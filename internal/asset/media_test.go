@@ -357,7 +357,7 @@ func uploadImage(service *asset.Service, ctx context.Context, projectID, fileNam
 	request := httptest.NewRequest(http.MethodPost, target, bytes.NewReader(data)).WithContext(ctx)
 	request.Header.Set("Content-Type", mimeType)
 	response := httptest.NewRecorder()
-	asset.ImageUploadHandler(service).ServeHTTP(response, request)
+	asset.MediaUploadHandler(service).ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
 		return asset.Asset{}, fmt.Errorf("upload: %s", response.Body.String())
 	}
@@ -368,7 +368,7 @@ func uploadImage(service *asset.Service, ctx context.Context, projectID, fileNam
 
 func TestLoopbackImageUploadAuthorizationAndCORS(test *testing.T) {
 	fixture := openMediaFixture(test)
-	fixture.media.SetUploadHandler(asset.ImageUploadHandler(fixture.service))
+	fixture.media.SetUploadHandler(asset.MediaUploadHandler(fixture.service))
 	target := fixture.service.ImageUploadURL("http://localhost:5173") + "&project_id=project&name=uploaded.png"
 	data := imageBytes(test, 7, 3, "png")
 	for _, scenario := range []struct {

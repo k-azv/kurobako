@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -198,4 +199,63 @@ func testMediaServer(test *testing.T) *platform.MediaServer {
 	}
 	test.Cleanup(func() { _ = media.Close() })
 	return media
+}
+
+func TestAudioContentReuseAndReference(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "nodes.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes)
+	path := filepath.Join(test.TempDir(), "sample.wav")
+	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", path).CombinedOutput(); err != nil {
+		test.Fatalf("%s %v", output, err)
+	}
+	record, err := assets.ImportMediaFile(ctx, "project", path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	source, err := nodes.CreateNode(ctx, "project", "audio")
+	if err != nil {
+		test.Fatal(err)
+	}
+	peer, err := nodes.CreateNode(ctx, "project", "audio")
+	if err != nil {
+		test.Fatal(err)
+	}
+	target, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, identity := range []string{source.ID, peer.ID} {
+		if _, err := nodes.SetNodeContent(ctx, identity, record.ID); err != nil {
+			test.Fatal(err)
+		}
+	}
+	if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	detail, err := nodes.GetNode(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(detail.NodeReferences) != 1 || detail.NodeReferences[0].SourceMedia == nil || detail.NodeReferences[0].SourceMedia.DurationMS != 1000 || detail.NodeReferences[0].SourceMedia.MediaURL != record.MediaURL {
+		test.Fatalf("reference: %#v", detail)
+	}
+	summaries, err := nodes.ListProjectNodeSummaries(ctx, "project")
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, summary := range summaries {
+		if summary.Type == "audio" && (summary.CurrentAssetID != record.ID || summary.Media == nil || summary.Media.MediaURL != record.MediaURL) {
+			test.Fatalf("reuse: %#v", summary)
+		}
+	}
 }

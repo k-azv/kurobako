@@ -22,7 +22,7 @@
 
 `NewMediaServer(root)` 创建受管媒体目录，绑定 `127.0.0.1:0` 取得系统分配的端口，并为当前进程生成随机访问 token。`URL(relativePath)` 返回带 token 的受控预览地址，token 不写入数据库
 
-服务只接受带有效 token 的 `GET` 和 `HEAD` 请求。文件路径必须位于 `Root()` 内并通过 `os.Root` 打开；缺少或错误 token 返回 `401`，不存在或越出根目录的路径返回 `404`。响应使用 `http.ServeContent`，带 Content-Type、Content-Length 与 Range 支持
+服务只接受带有效 token 的 `GET` 和 `HEAD` 请求。文件路径必须位于 `Root()` 内并通过 `os.Root` 打开；缺少或错误 token 返回 `401`，不存在或越出根目录的路径返回 `404`。响应使用 `http.ServeContent`，带 Content-Type、Content-Length 与 Range 支持，单段与偏移请求返回 `206`、`Accept-Ranges: bytes` 和 `Content-Range`，多段请求使用 `multipart/byteranges`
 
 `Close` 关闭 listener、活动连接与受管目录句柄。应用装配将 `MediaServer` 传给 `QuitCoordinator`，明确退出时释放端口
 
@@ -40,4 +40,4 @@
 go test ./internal/platform
 ```
 
-`/upload` 通过 token 与前端经业务绑定登记的 origin 校验请求，支持 CORS 预检和流式 POST，由 Assets 完成图片校验与入库
+`/upload` 通过 token 与前端经业务绑定登记的 origin 校验请求，支持 CORS 预检和流式 POST，由 Assets 完成图片、视频和音频校验与入库

@@ -13,6 +13,7 @@ export interface Asset {
   mime_type: string;
   relative_path: string;
   size_bytes: number;
+  duration_ms: number;
   width: number;
   height: number;
   media_url: string;
@@ -49,6 +50,7 @@ export interface DraftAsset {
 }
 
 export interface MediaPreview {
+  duration_ms: number;
   name: string;
   mime_type: string;
   media_url: string;
@@ -196,6 +198,9 @@ export const Assets = {
   importImageFile(projectID: string, sourcePath: string): Promise<Asset> {
     return call("Assets.ImportImageFile", projectID, sourcePath);
   },
+  importMediaFile(projectID: string, sourcePath: string): Promise<Asset> {
+    return call("Assets.ImportMediaFile", projectID, sourcePath);
+  },
   listProjectAssets(projectID: string): Promise<Asset[]> {
     return call("Assets.ListProjectAssets", projectID);
   },
@@ -217,6 +222,9 @@ export const MediaFiles = {
   },
   chooseImage(): Promise<string> {
     return call("MediaFiles.ChooseImage");
+  },
+  chooseMedia(): Promise<string> {
+    return call("MediaFiles.ChooseMedia");
   },
 } as const;
 

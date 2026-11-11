@@ -194,8 +194,11 @@ func cleanManagedPath(relativePath string) string {
 // Close stops the listener and releases the managed media root.
 func (media *MediaServer) Close() error {
 	media.closeOnce.Do(func() {
-		listenerErr := media.listener.Close()
 		serverErr := media.server.Close()
+		listenerErr := media.listener.Close()
+		if errors.Is(listenerErr, net.ErrClosed) {
+			listenerErr = nil
+		}
 		rootErr := media.rootFS.Close()
 		media.closeErr = errors.Join(listenerErr, serverErr, rootErr)
 	})

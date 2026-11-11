@@ -1,6 +1,7 @@
 package asset
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -15,7 +16,9 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -32,18 +35,20 @@ type Asset struct {
 	MIMEType     string `json:"mime_type"`
 	RelativePath string `json:"relative_path"`
 	SizeBytes    int64  `json:"size_bytes"`
+	DurationMS   int64  `json:"duration_ms"`
 	Width        int    `json:"width"`
 	Height       int    `json:"height"`
 	MediaURL     string `json:"media_url"`
 }
 
 type MediaPreview struct {
-	Name      string `json:"name"`
-	MIMEType  string `json:"mime_type"`
-	MediaURL  string `json:"media_url"`
-	SizeBytes int64  `json:"size_bytes"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
+	DurationMS int64  `json:"duration_ms"`
+	Name       string `json:"name"`
+	MIMEType   string `json:"mime_type"`
+	MediaURL   string `json:"media_url"`
+	SizeBytes  int64  `json:"size_bytes"`
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
 }
 
 type AssetUsage struct {
@@ -87,6 +92,7 @@ func Migrations() []platform.Migration {
 			{SQL: `ALTER TABLE assets ADD COLUMN height INTEGER NOT NULL DEFAULT 0`},
 			{SQL: `CREATE UNIQUE INDEX assets_managed_path ON assets(relative_path) WHERE relative_path <> ''`},
 		}},
+		{Version: 7, Statements: []sqlite.Statement{{SQL: `ALTER TABLE assets ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0`}}},
 	}
 }
 
@@ -135,18 +141,27 @@ func (service *Service) ImportImageFile(ctx context.Context, projectID, sourcePa
 		return Asset{}, fmt.Errorf("asset: open image: %w", err)
 	}
 	defer source.Close()
-	return service.importImage(ctx, projectID, filepath.Base(sourcePath), "", source)
+	return service.importMedia(ctx, projectID, filepath.Base(sourcePath), "", source, "image")
+}
+
+func (service *Service) ImportMediaFile(ctx context.Context, projectID, sourcePath string) (Asset, error) {
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return Asset{}, err
+	}
+	defer source.Close()
+	return service.importMedia(ctx, projectID, filepath.Base(sourcePath), "", source, "")
 }
 
 func (service *Service) ImageUploadURL(origin string) string {
 	return service.media.UploadURL(origin)
 }
 
-// ImageUploadHandler streams requests through the validated archive flow.
-func ImageUploadHandler(service *Service) http.Handler {
+// MediaUploadHandler streams requests through the validated archive flow.
+func MediaUploadHandler(service *Service) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		query := request.URL.Query()
-		record, err := service.importImage(request.Context(), query.Get("project_id"), query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+		record, err := service.importMedia(request.Context(), query.Get("project_id"), query.Get("name"), request.Header.Get("Content-Type"), request.Body, "")
 		if err != nil {
 			http.Error(response, err.Error(), http.StatusBadRequest)
 			return
@@ -156,7 +171,7 @@ func ImageUploadHandler(service *Service) http.Handler {
 	})
 }
 
-func (service *Service) importImage(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader) (assetRecord Asset, err error) {
+func (service *Service) importMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (assetRecord Asset, err error) {
 	id := rand.Text()
 	temporary, err := os.CreateTemp(service.media.Root(), "import-*.tmp")
 	if err != nil {
@@ -184,20 +199,30 @@ func (service *Service) importImage(ctx context.Context, projectID, fileName, de
 	if _, err = temporary.Seek(0, io.SeekStart); err != nil {
 		return Asset{}, fmt.Errorf("asset: inspect image: %w", err)
 	}
-	decoded, format, err := image.Decode(temporary)
-	if err != nil {
-		return Asset{}, fmt.Errorf("asset: decode image: %w", err)
+	kind, detectedMIME, extension := "image", "", ""
+	width, height := 0, 0
+	duration := int64(0)
+	decoded, format, decodeErr := image.Decode(temporary)
+	if decodeErr == nil {
+		width, height = decoded.Bounds().Dx(), decoded.Bounds().Dy()
+		var supported bool
+		detectedMIME, extension, supported = imageFormat(format)
+		if !supported || width <= 0 || height <= 0 {
+			return Asset{}, fmt.Errorf("asset: invalid image")
+		}
+	} else {
+		var probed probedMedia
+		probed, err = probeMedia(ctx, temporaryPath)
+		kind, detectedMIME, extension = probed.kind, probed.mimeType, probed.extension
+		width, height, duration = probed.width, probed.height, probed.duration
+		if err != nil {
+			return Asset{}, err
+		}
 	}
-	bounds := decoded.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-	if width <= 0 || height <= 0 {
-		return Asset{}, fmt.Errorf("asset: image has invalid dimensions")
+	if requiredKind != "" && kind != requiredKind {
+		return Asset{}, fmt.Errorf("asset: expected %s", requiredKind)
 	}
-	detectedMIME, extension, ok := imageFormat(format)
-	if !ok {
-		return Asset{}, fmt.Errorf("asset: unsupported image format %q", format)
-	}
-	if declared := normalizeImageMIME(declaredMIME); declared != "" && declared != detectedMIME {
+	if declared := normalizeMediaMIME(declaredMIME); declared != "" && declared != detectedMIME {
 		return Asset{}, fmt.Errorf("asset: declared MIME type %q does not match %q", declaredMIME, detectedMIME)
 	}
 	if err = temporary.Sync(); err != nil {
@@ -215,8 +240,9 @@ func (service *Service) importImage(ctx context.Context, projectID, fileName, de
 	assetRecord = Asset{
 		ID:           id,
 		ProjectID:    projectID,
-		Kind:         "image",
-		Name:         cleanImageName(fileName, extension),
+		Kind:         kind,
+		DurationMS:   duration,
+		Name:         cleanMediaName(fileName, extension),
 		MIMEType:     detectedMIME,
 		RelativePath: relativePath,
 		SizeBytes:    size,
@@ -226,12 +252,12 @@ func (service *Service) importImage(ctx context.Context, projectID, fileName, de
 	}
 	_, err = service.store.Transaction(ctx, []sqlite.Statement{{
 		SQL: `INSERT INTO assets(
-			id,project_id,kind,text_body,name,mime_type,relative_path,size_bytes,width,height
-		) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			id,project_id,kind,text_body,name,mime_type,relative_path,size_bytes,width,height,duration_ms
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		Args: []any{
 			assetRecord.ID, assetRecord.ProjectID, assetRecord.Kind, "",
 			assetRecord.Name, assetRecord.MIMEType, assetRecord.RelativePath,
-			assetRecord.SizeBytes, assetRecord.Width, assetRecord.Height,
+			assetRecord.SizeBytes, assetRecord.Width, assetRecord.Height, assetRecord.DurationMS,
 		},
 	}})
 	if err != nil {
@@ -280,12 +306,13 @@ func (service *Service) Preview(assetRecord Asset) *MediaPreview {
 		mediaURL = service.media.URL(assetRecord.RelativePath)
 	}
 	return &MediaPreview{
-		Name:      assetRecord.Name,
-		MIMEType:  assetRecord.MIMEType,
-		MediaURL:  mediaURL,
-		SizeBytes: assetRecord.SizeBytes,
-		Width:     assetRecord.Width,
-		Height:    assetRecord.Height,
+		DurationMS: assetRecord.DurationMS,
+		Name:       assetRecord.Name,
+		MIMEType:   assetRecord.MIMEType,
+		MediaURL:   mediaURL,
+		SizeBytes:  assetRecord.SizeBytes,
+		Width:      assetRecord.Width,
+		Height:     assetRecord.Height,
 	}
 }
 
@@ -493,11 +520,11 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 
 const assetColumns = `id,project_id,kind,text_body,
 	COALESCE(name,''),COALESCE(mime_type,''),COALESCE(relative_path,''),
-	COALESCE(size_bytes,0),COALESCE(width,0),COALESCE(height,0)`
+	COALESCE(size_bytes,0),COALESCE(width,0),COALESCE(height,0),COALESCE(duration_ms,0)`
 
 func (service *Service) fromRow(row []any) (Asset, error) {
-	if len(row) != 10 {
-		return Asset{}, fmt.Errorf("asset: expected 10 columns, got %d", len(row))
+	if len(row) != 11 {
+		return Asset{}, fmt.Errorf("asset: expected 11 columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	projectID, projectOK := row[1].(string)
@@ -509,7 +536,8 @@ func (service *Service) fromRow(row []any) (Asset, error) {
 	sizeBytes, sizeOK := row[7].(int64)
 	width, widthOK := row[8].(int64)
 	height, heightOK := row[9].(int64)
-	if !idOK || !projectOK || !kindOK || !textOK || !nameOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK {
+	duration, durationOK := row[10].(int64)
+	if !idOK || !projectOK || !kindOK || !textOK || !nameOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK || !durationOK {
 		return Asset{}, fmt.Errorf("asset: stored row has unexpected column types")
 	}
 	assetRecord := Asset{
@@ -523,6 +551,7 @@ func (service *Service) fromRow(row []any) (Asset, error) {
 		SizeBytes:    sizeBytes,
 		Width:        int(width),
 		Height:       int(height),
+		DurationMS:   duration,
 	}
 	if relativePath != "" {
 		assetRecord.MediaURL = service.media.URL(relativePath)
@@ -543,22 +572,122 @@ func imageFormat(format string) (string, string, bool) {
 	}
 }
 
-func normalizeImageMIME(value string) string {
+func normalizeMediaMIME(value string) string {
 	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(value))
 	if err != nil {
 		mediaType = strings.TrimSpace(value)
 	}
 	mediaType = strings.ToLower(mediaType)
-	if mediaType == "image/jpg" {
+	switch mediaType {
+	case "image/jpg":
 		return "image/jpeg"
+	case "audio/x-wav", "audio/wave":
+		return "audio/wav"
+	case "audio/mp3":
+		return "audio/mpeg"
 	}
 	return mediaType
 }
 
-func cleanImageName(name, extension string) string {
+func cleanMediaName(name, extension string) string {
 	name = filepath.Base(strings.TrimSpace(name))
 	if name == "" || name == "." || name == string(filepath.Separator) {
-		return "image" + extension
+		return "media" + extension
 	}
 	return name
+}
+
+type probedMedia struct {
+	kind, mimeType, extension string
+	width, height             int
+	duration                  int64
+}
+
+// probeMedia checks metadata and decodes the first media segment before archiving.
+func probeMedia(ctx context.Context, path string) (media probedMedia, err error) {
+	output, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
+	if err != nil {
+		return media, fmt.Errorf("asset: probe media: %w", err)
+	}
+	var result struct {
+		Streams []struct {
+			Index       int    `json:"index"`
+			CodecType   string `json:"codec_type"`
+			Width       int    `json:"width"`
+			Height      int    `json:"height"`
+			Disposition struct {
+				AttachedPic int `json:"attached_pic"`
+			} `json:"disposition"`
+			SideData []struct {
+				Rotation float64 `json:"rotation"`
+			} `json:"side_data_list"`
+			Tags struct {
+				Rotate string `json:"rotate"`
+			} `json:"tags"`
+		}
+		Format struct {
+			FormatName string `json:"format_name"`
+			Duration   string `json:"duration"`
+		}
+	}
+	if err = json.Unmarshal(output, &result); err != nil {
+		return
+	}
+	seconds, parseErr := strconv.ParseFloat(result.Format.Duration, 64)
+	if parseErr != nil || seconds <= 0 {
+		return media, fmt.Errorf("asset: invalid duration")
+	}
+	media.duration = int64(seconds * 1000)
+	streamIndex := -1
+	for _, stream := range result.Streams {
+		if stream.Disposition.AttachedPic == 1 {
+			continue
+		}
+		if stream.CodecType == "video" && stream.Width > 0 && stream.Height > 0 {
+			media.kind, media.width, media.height = "video", stream.Width, stream.Height
+			rotation, _ := strconv.ParseFloat(stream.Tags.Rotate, 64)
+			for _, sideData := range stream.SideData {
+				rotation = sideData.Rotation
+			}
+			if rotation == 90 || rotation == -90 || rotation == 270 || rotation == -270 {
+				media.width, media.height = media.height, media.width
+			}
+			streamIndex = stream.Index
+			break
+		}
+		if stream.CodecType == "audio" {
+			media.kind, streamIndex = "audio", stream.Index
+		}
+	}
+	switch {
+	case media.kind == "video" && strings.Contains(result.Format.FormatName, "mp4"):
+		media.mimeType, media.extension = "video/mp4", ".mp4"
+	case media.kind == "video" && strings.Contains(result.Format.FormatName, "webm"):
+		media.mimeType, media.extension = "video/webm", ".webm"
+	case media.kind == "audio" && result.Format.FormatName == "wav":
+		media.mimeType, media.extension = "audio/wav", ".wav"
+	case media.kind == "audio" && result.Format.FormatName == "mp3":
+		media.mimeType, media.extension = "audio/mpeg", ".mp3"
+	case media.kind == "audio" && result.Format.FormatName == "ogg":
+		media.mimeType, media.extension = "audio/ogg", ".ogg"
+	default:
+		return media, fmt.Errorf("asset: unsupported media container")
+	}
+	// A valid container can describe streams whose payload is missing or corrupt.
+	command := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-xerror", "-err_detect", "explode", "-i", path, "-map", "0:"+strconv.Itoa(streamIndex), "-t", "0.1", "-progress", "pipe:1", "-f", "null", "-")
+	var diagnostics bytes.Buffer
+	command.Stderr = &diagnostics
+	output, err = command.Output()
+	if err != nil {
+		return media, fmt.Errorf("asset: decode media: %w: %s", err, diagnostics.String())
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		if value, ok := strings.CutPrefix(line, "out_time_us="); ok {
+			elapsed, _ := strconv.ParseInt(value, 10, 64)
+			if elapsed > 0 {
+				return media, nil
+			}
+		}
+	}
+	return media, fmt.Errorf("asset: media contains no decodable frames")
 }

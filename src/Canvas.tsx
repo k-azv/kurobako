@@ -1,3 +1,4 @@
+import { useMediaConsumers } from "./mediaConsumers";
 import { useCallback, useEffect, useRef, useState, createContext, useContext } from "react";
 import {
   ReactFlow,
@@ -48,12 +49,12 @@ const ReferenceSummaryContext = createContext<(sourceNodeID: string, sourceAsset
   async () => "待设置内容",
 );
 const ReferenceSummaryRevisionContext = createContext(0);
-const ImageActionsContext = createContext<{
-  chooseImage: (id: string) => void;
-  exportImage: (id: string) => void;
+const MediaActionsContext = createContext<{
+  chooseMedia: (id: string) => void;
+  exportMedia: (id: string) => void;
 }>({
-  chooseImage: () => {},
-  exportImage: () => {},
+  chooseMedia: () => {},
+  exportMedia: () => {},
 });
 
 function ReferenceInput({ reference, target }: { reference: NodeReference; target: string }) {
@@ -87,7 +88,7 @@ function ReferenceInput({ reference, target }: { reference: NodeReference; targe
   const sourceLabel = types[sourceKind as keyof typeof types]?.label ?? sourceKind;
   return (
     <li ref={element} data-reference-source={sourceNodeID}>
-      {preview ? (
+      {preview?.mime_type.startsWith("image/") ? (
         <img
           className="reference-thumbnail"
           src={preview.media_url}
@@ -135,9 +136,39 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
   );
 }
 
+function StreamingPreview({ media, kind }: { media: MediaPreview; kind: "video" | "audio" }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const player = useRef<HTMLMediaElement | null>(null);
+  const [visible, setVisible] = useState(false);
+  const activeConsumer = useMediaConsumers(media.media_url);
+  const keepLoaded = visible || activeConsumer;
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry?.isIntersecting ?? false));
+    if (holder.current) observer.observe(holder.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const element = player.current;
+    if (!element || !keepLoaded) return;
+    element.src = media.media_url;
+    element.dataset.streamState = "loaded";
+    element.load();
+    return () => {
+      element.pause();
+      element.removeAttribute("src");
+      element.load();
+      element.dataset.streamState = "released";
+    };
+  }, [media.media_url, keepLoaded]);
+  return <div ref={holder} className="streaming-preview nodrag nowheel">
+    {kind === "video" ? <video ref={(element) => { player.current = element; }} controls preload="metadata" style={{ width: "100%", display: "block", aspectRatio: `${media.width} / ${media.height}` }} />
+      : <audio ref={(element) => { player.current = element; }} controls preload="metadata" style={{ width: "100%" }} />}
+  </div>;
+}
+
 function Content({ id, type, data }: NodeProps) {
   const edit = useContext(EditorContext);
-  const imageActions = useContext(ImageActionsContext);
+  const mediaActions = useContext(MediaActionsContext);
   const config = types[type as keyof typeof types];
   const [body, setBody] = useState(String(data.body ?? ""));
   const element = useRef<HTMLElement>(null);
@@ -162,16 +193,16 @@ function Content({ id, type, data }: NodeProps) {
       <header>
         <config.Icon size={17} />
         <span>{config.label}</span>
-        {type === "image" ? (
+        {type !== "text" ? (
           <div className="image-node-actions">
             <button
               className="nodrag"
               type="button"
-              data-testid={`import-image-${id}`}
-              aria-label="选择图片"
-              title="选择图片"
+              data-testid={`import-${type}-${id}`}
+              aria-label="选择媒体"
+              title="选择媒体"
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => imageActions.chooseImage(id)}
+              onClick={() => mediaActions.chooseMedia(id)}
             >
               <ImagePlus size={15} />
             </button>
@@ -179,11 +210,11 @@ function Content({ id, type, data }: NodeProps) {
               <button
                 className="nodrag"
                 type="button"
-                data-testid={`export-image-${id}`}
+                data-testid={`export-${type}-${id}`}
                 aria-label="另存为"
                 title="另存为"
                 onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => imageActions.exportImage(id)}
+                onClick={() => mediaActions.exportMedia(id)}
               >
                 <Download size={15} />
               </button>
@@ -214,17 +245,17 @@ function Content({ id, type, data }: NodeProps) {
           }}
           placeholder="编写剧本正文"
         />
-      ) : type === "image" ? (
+      ) : type !== "text" ? (
         preview ? (
-          <LazyImagePreview media={preview} />
+          type === "image" ? <LazyImagePreview media={preview} /> : <StreamingPreview media={preview} kind={type === "video" ? "video" : "audio"} />
         ) : (
           <button
             className="image-empty nodrag"
             type="button"
-            onClick={() => imageActions.chooseImage(id)}
+            onClick={() => mediaActions.chooseMedia(id)}
           >
             <ImagePlus size={28} />
-            <span>选择一张图片</span>
+            <span>选择{config.label}</span>
           </button>
         )
       ) : (
@@ -398,7 +429,7 @@ export function Canvas({
     </button>
   ));
 
-  const importImageAndBind = async (
+  const importMediaAndBind = async (
     importSource: () => Promise<Asset>,
     bind: (assetID: string) => Promise<void>,
     rollback?: () => Promise<void>,
@@ -414,12 +445,12 @@ export function Canvas({
     }
   };
 
-  const replaceImage = async (nodeID: string, importSource: () => Promise<Asset>) => {
+  const replaceMedia = async (nodeID: string, importSource: () => Promise<Asset>) => {
     const before = await Nodes.getNode(nodeID);
-    if (before.type !== "image") {
-      throw new Error("只能将图片设置到图片节点");
+    if (before.type === "text") {
+      throw new Error("请选择对应类型的媒体");
     }
-    await importImageAndBind(importSource, async (assetID) => {
+    await importMediaAndBind(importSource, async (assetID) => {
       await Nodes.setNodeContent(nodeID, assetID);
     });
     if (before.current_asset_id) {
@@ -433,12 +464,12 @@ export function Canvas({
     await load(nodeID);
   };
 
-  const createImage = async (position: { x: number; y: number }, importSource: () => Promise<Asset>) => {
+  const createMedia = async (position: { x: number; y: number }, importSource: () => Promise<Asset>, kind = "image") => {
     let createdID = "";
-    await importImageAndBind(
+    await importMediaAndBind(
       importSource,
       async (assetID) => {
-        const canvasNode = await Projects.createCanvasNode(projectID, "image", position.x, position.y);
+        const canvasNode = await Projects.createCanvasNode(projectID, kind, position.x, position.y);
         createdID = canvasNode.node.id;
         await Nodes.setNodeContent(createdID, assetID);
       },
@@ -462,20 +493,21 @@ export function Canvas({
     return await response.json() as Asset;
   };
 
-  const chooseImage = (nodeID: string) => {
+  const chooseMedia = (nodeID: string) => {
     void run(async () => {
-      const path = await MediaFiles.chooseImage();
+      const record = records.current.find((value) => value.node.id === nodeID);
+      const path = record?.node.type === "image" ? await MediaFiles.chooseImage() : await MediaFiles.chooseMedia();
       if (!path) return;
-      await replaceImage(nodeID, () => Assets.importImageFile(projectID, path));
+      await replaceMedia(nodeID, () => Assets.importMediaFile(projectID, path));
     });
   };
 
-  const exportImage = (nodeID: string) => {
+  const exportMedia = (nodeID: string) => {
     void run(async () => {
       const record = records.current.find((value) => value.node.id === nodeID);
       const preview = record?.node.media;
       if (!record || !preview || !record.node.current_asset_id) {
-        throw new Error("图片内容尚未就绪");
+        throw new Error("媒体内容尚未就绪");
       }
       const target = await MediaFiles.chooseExportPath(preview.name || "image.png");
       if (!target) return;
@@ -489,34 +521,34 @@ export function Canvas({
   };
 
   const drop = (event: React.DragEvent<HTMLDivElement>) => {
-    const file = imageFileFrom(event.dataTransfer);
+    const file = mediaFileFrom(event.dataTransfer);
     if (!file) return;
     event.preventDefault();
     const nodeElement = (event.target as Element).closest<HTMLElement>(".react-flow__node");
     const targetID = nodeElement?.dataset.id;
     if (targetID) {
       const targetRecord = records.current.find((value) => value.node.id === targetID);
-      if (!targetRecord || targetRecord.node.type !== "image") {
-        setError("图片只能拖入图片节点");
+      if (!targetRecord || targetRecord.node.type !== mediaKind(file)) {
+        setError("请拖入对应类型的节点");
         return;
       }
-      void run(() => replaceImage(targetID, () => importBrowserFile(file)));
+      void run(() => replaceMedia(targetID, () => importBrowserFile(file)));
       return;
     }
     const position = positionForDrop(event);
-    void run(() => createImage(position, () => importBrowserFile(file)));
+    void run(() => createMedia(position, () => importBrowserFile(file), mediaKind(file)));
   };
 
   const paste = (event: React.ClipboardEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).matches("textarea,input")) return;
-    const file = imageFileFrom(event.clipboardData);
+    const file = mediaFileFrom(event.clipboardData);
     if (!file) return;
     event.preventDefault();
-    const selectedImage = records.current.find((record) =>
-      record.node.type === "image" && nodes.some((node) => node.id === record.node.id && node.selected),
+    const selectedMedia = records.current.find((record) =>
+      record.node.type === mediaKind(file) && nodes.some((node) => node.id === record.node.id && node.selected),
     );
-    if (selectedImage) {
-      void run(() => replaceImage(selectedImage.node.id, () => importBrowserFile(file)));
+    if (selectedMedia) {
+      void run(() => replaceMedia(selectedMedia.node.id, () => importBrowserFile(file)));
       return;
     }
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -524,7 +556,7 @@ export function Canvas({
       x: bounds.left + bounds.width / 2,
       y: bounds.top + bounds.height / 2,
     });
-    void run(() => createImage({ x: center.x - 140, y: center.y - 80 }, () => importBrowserFile(file)));
+    void run(() => createMedia({ x: center.x - 140, y: center.y - 80 }, () => importBrowserFile(file), mediaKind(file)));
   };
 
   const remove = () => {
@@ -577,7 +609,7 @@ export function Canvas({
       <ReferenceSummaryContext value={loadReferenceSummary}>
         <ReferenceSummaryRevisionContext value={summaryRevision}>
           <EditorContext value={edit}>
-            <ImageActionsContext value={{ chooseImage, exportImage }}>
+            <MediaActionsContext value={{ chooseMedia, exportMedia }}>
               <div
                 className="ticket-canvas"
                 tabIndex={0}
@@ -675,7 +707,7 @@ export function Canvas({
                 )}
                 {error && <div role="alert">{error}</div>}
               </div>
-            </ImageActionsContext>
+            </MediaActionsContext>
           </EditorContext>
         </ReferenceSummaryRevisionContext>
       </ReferenceSummaryContext>
@@ -683,7 +715,7 @@ export function Canvas({
   );
 }
 
-function imageFileFrom(data: DataTransfer | null): File | undefined {
+function mediaFileFrom(data: DataTransfer | null): File | undefined {
   if (!data) return undefined;
   const files = Array.from(data.files);
   if (!files.length && data.items) {
@@ -694,10 +726,16 @@ function imageFileFrom(data: DataTransfer | null): File | undefined {
     }
   }
   return files.find((file) =>
-    file.type.startsWith("image/") || /\.(png|jpe?g|gif)$/i.test(file.name)
+    /^(image|video|audio)\//.test(file.type) || /\.(png|jpe?g|gif|mp4|webm|wav|mp3|ogg)$/i.test(file.name)
   );
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "图片操作失败，请重试";
+  return error instanceof Error ? error.message : "媒体操作失败，请重试";
+}
+
+function mediaKind(file: File) {
+ if (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name)) return "video";
+ if (file.type.startsWith("audio/") || /\.(wav|mp3|ogg)$/i.test(file.name)) return "audio";
+ return "image";
 }

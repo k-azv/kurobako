@@ -62,7 +62,7 @@ func main() {
 		_ = store.Close()
 		log.Fatal(err)
 	}
-	media.SetUploadHandler(asset.ImageUploadHandler(assets))
+	media.SetUploadHandler(asset.MediaUploadHandler(assets))
 	nodes := node.New(store, assets, changes)
 	assets.RegisterUsageChecker(nodes)
 	projects := project.New(store, changes)
@@ -212,11 +212,19 @@ type desktopFiles struct {
 }
 
 func (files *desktopFiles) ChooseImage(ctx context.Context) (string, error) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent:  files.window,
-		Title:   "选择图片",
-		Filters: imageDialogFilters(),
-	})
+	return files.chooseMedia(ctx, "image")
+}
+
+func (files *desktopFiles) ChooseMedia(ctx context.Context) (string, error) {
+	return files.chooseMedia(ctx, "")
+}
+
+func (files *desktopFiles) chooseMedia(ctx context.Context, kind string) (string, error) {
+	options := mygo.OpenDialogOptions{Parent: files.window, Title: "选择媒体"}
+	if kind == "image" {
+		options.Title, options.Filters = "选择图片", imageDialogFilters()
+	}
+	paths, err := mygo.Dialog.Open(options)
 	if err != nil {
 		return "", err
 	}
@@ -236,9 +244,8 @@ func (files *desktopFiles) ChooseExportPath(ctx context.Context, suggestedName s
 	}
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      files.window,
-		Title:       "另存图片",
+		Title:       "另存媒体",
 		DefaultPath: suggestedName,
-		Filters:     imageDialogFilters(),
 	})
 	if err != nil {
 		return "", err

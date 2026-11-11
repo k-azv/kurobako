@@ -46,3 +46,11 @@ python3 scripts/e2e-ticket04.py --screenshot /tmp/kurobako-ticket04-e2e.png
 ```
 
 脚本通过真实窗口验证文件选择导入、拖入替换与创建、剪贴板粘贴创建、节点宽高比、回环图片加载、内容撤销、另存为字节一致，以及关闭重开后的媒体关联与预览恢复。原生选择与另存对话框在页面运行时层返回测试路径，导入、归档、导出仍由 Go 后端执行
+
+## Ticket 05 音视频素材验证
+
+```sh
+python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-ticket05-e2e.png
+```
+
+依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过真实窗口验证视频拖入、音频粘贴、文件选择导入、视频宽高比、回环加载与 Seek、视频和音频实际播放及播放时间推进、音频引用、另存为字节一致、播放中离开视口与项目关闭时释放播放器和流资源，以及项目重开和应用重启后的播放恢复

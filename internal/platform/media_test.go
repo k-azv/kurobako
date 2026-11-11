@@ -3,6 +3,7 @@ package platform_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -160,4 +161,33 @@ func TestMediaServerCloseReleasesPort(test *testing.T) {
 		test.Fatalf("quit coordinator did not release %s: %v", shutdownURL.Host, err)
 	}
 	listener.Close()
+}
+
+func TestMediaServerRangeSeek(test *testing.T) {
+	root := test.TempDir()
+	content := bytes.Repeat([]byte("0123456789abcdef"), 16)
+	if err := os.WriteFile(filepath.Join(root, "stream.wav"), content, 0600); err != nil {
+		test.Fatal(err)
+	}
+	server, err := platform.NewMediaServer(root)
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = server.Close() })
+	for _, segment := range []struct {
+		header     string
+		start, end int
+	}{{"bytes=0-31", 0, 32}, {"bytes=16-", 16, 256}, {"bytes=-8", 248, 256}} {
+		request, _ := http.NewRequest("GET", server.URL("stream.wav"), nil)
+		request.Header.Set("Range", segment.header)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			test.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != 206 || response.Header.Get("Accept-Ranges") != "bytes" || response.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/256", segment.start, segment.end-1) || !bytes.Equal(body, content[segment.start:segment.end]) {
+			test.Fatalf("range: %s %d %v", segment.header, response.StatusCode, err)
+		}
+	}
 }
