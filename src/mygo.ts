@@ -49,6 +49,17 @@ export interface DraftAsset {
   asset_id: string;
 }
 
+export interface Input {
+  kind: string;
+  role: string;
+}
+
+export interface InputMode {
+  id: string;
+  label: string;
+  roles: Record<string, string[]>;
+}
+
 export interface MediaPreview {
   duration_ms: number;
   name: string;
@@ -59,7 +70,16 @@ export interface MediaPreview {
   height: number;
 }
 
+export interface ModelCapabilities {
+  id: string;
+  label: string;
+  node_kind: string;
+  modes: InputMode[];
+  parameters: Parameter[];
+}
+
 export interface Node {
+  draft?: NodeDraft;
   node_references: NodeReference[];
   draft_assets: DraftAsset[];
   id: string;
@@ -71,11 +91,27 @@ export interface Node {
   media?: MediaPreview;
 }
 
+export interface NodeDraft {
+  model_id: string;
+  input_mode: string;
+  prompt: string;
+  params: Record<string, string>;
+  references: ReferenceSlot[];
+  warnings: string[];
+}
+
 export interface NodeReference {
   source_node_id: string;
   source_type: string;
   current_asset_id: string;
   media?: MediaPreview;
+}
+
+export interface Parameter {
+  key: string;
+  label: string;
+  values: string[];
+  default: string;
 }
 
 export interface Position {
@@ -89,6 +125,14 @@ export interface Project {
   id: string;
   name: string;
   viewport: Viewport;
+}
+
+export interface ReferenceSlot {
+  kind: string;
+  source_node_id: string;
+  asset_id: string;
+  role: string;
+  media?: MediaPreview;
 }
 
 export interface Service {}
@@ -134,6 +178,9 @@ export const Nodes = {
   getNode(id: string): Promise<Node> {
     return call("Nodes.GetNode", id);
   },
+  getNodeDraft(id: string): Promise<NodeDraft> {
+    return call("Nodes.GetNodeDraft", id);
+  },
   /** ListProjectNodeSummaries reads identity and references without asset bodies */
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
@@ -148,6 +195,9 @@ export const Nodes = {
   restoreNodeStatements(nodeRecord: Node): Promise<Statement[]> {
     return call("Nodes.RestoreNodeStatements", nodeRecord);
   },
+  saveNodeDraft(id: string, draft: NodeDraft): Promise<NodeDraft> {
+    return call("Nodes.SaveNodeDraft", id, draft);
+  },
   setDraftAsset(id: string, slot: string, aid: string): Promise<void> {
     return call("Nodes.SetDraftAsset", id, slot, aid);
   },
@@ -156,6 +206,18 @@ export const Nodes = {
   },
   updateTextNodeBody(id: string, body: string): Promise<Node> {
     return call("Nodes.UpdateTextNodeBody", id, body);
+  },
+} as const;
+
+export const Generation = {
+  checkCompatibility(modelID: string, modeID: string, inputs: Input[], params: Record<string, string>): Promise<string[]> {
+    return call("Generation.CheckCompatibility", modelID, modeID, inputs, params);
+  },
+  getModelCapabilities(modelID: string): Promise<ModelCapabilities> {
+    return call("Generation.GetModelCapabilities", modelID);
+  },
+  listModels(nodeKind: string): Promise<ModelCapabilities[]> {
+    return call("Generation.ListModels", nodeKind);
   },
 } as const;
 

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/plugins/automation"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -63,12 +64,14 @@ func main() {
 		log.Fatal(err)
 	}
 	media.SetUploadHandler(asset.MediaUploadHandler(assets))
-	nodes := node.New(store, assets, changes)
+	catalog := generation.New()
+	nodes := node.New(store, assets, changes, catalog)
 	assets.RegisterUsageChecker(nodes)
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
 	files := &desktopFiles{}
 	mygo.BindAs("Nodes", nodes)
+	mygo.BindAs("Generation", catalog)
 	mygo.BindAs("Assets", assets)
 	mygo.BindAs("MediaFiles", files)
 	app := &desktop{

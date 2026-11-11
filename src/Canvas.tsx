@@ -1,3 +1,4 @@
+import { NodeConfiguration } from "./NodeConfiguration";
 import { useMediaConsumers } from "./mediaConsumers";
 import { useCallback, useEffect, useRef, useState, createContext, useContext } from "react";
 import {
@@ -366,6 +367,7 @@ export function Canvas({
     );
   };
 
+  const [configurationNode, setConfigurationNode] = useState<string | null>(null);
   const run = (fn: () => Promise<void>) => {
     const next = queue.current.then(fn);
     queue.current = next.catch(() => {});
@@ -635,6 +637,7 @@ export function Canvas({
                 onDrop={drop}
               >
                 <ReactFlow
+                  onNodeClick={(event, node) => { if (node.type !== "text" && !(event.target as HTMLElement).closest("button,audio,video,input,textarea")) setConfigurationNode(node.id); }}
                   onInit={(instance) => { flow.current = instance; }}
                   nodes={nodes}
                   edges={edges}
@@ -700,6 +703,7 @@ export function Canvas({
                   </Panel>
                   {children}
                 </ReactFlow>
+                {configurationNode && <NodeConfiguration key={configurationNode} nodeID={configurationNode} projectID={projectID} enqueue={run} close={() => setConfigurationNode(null)} />}
                 {menu && (
                   <div className="node-menu" style={{ left: menu.x, top: menu.y }}>
                     {creationButtons("context-add")}

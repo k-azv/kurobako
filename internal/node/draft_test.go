@@ -1,0 +1,129 @@
+package node_test
+
+import (
+	"context"
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDraftPersistenceAndReferences(test *testing.T) {
+	ctx := context.Background()
+	databasePath := filepath.Join(test.TempDir(), "draft.db")
+	store, err := platform.OpenStore(ctx, databasePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes, generation.New())
+	source, _ := nodes.CreateNode(ctx, "project", "text")
+	target, _ := nodes.CreateNode(ctx, "project", "video")
+	if err = nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil || len(draft.References) != 1 {
+		test.Fatal(draft, err)
+	}
+	draft.ModelID = "demo-video-text"
+	draft.Prompt = "镜头缓慢推进"
+	draft.InputMode = "text-to-video"
+	if _, err = nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		test.Fatal(err)
+	}
+	if err = store.Close(); err != nil {
+		test.Fatal(err)
+	}
+	reopened, err := platform.OpenStore(ctx, databasePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer reopened.Close()
+	assets = asset.New(reopened, changes, testMediaServer(test))
+	nodes = node.New(reopened, assets, changes, generation.New())
+	draft, err = nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil || draft.Prompt != "镜头缓慢推进" || len(draft.References) != 1 {
+		test.Fatal(draft, err)
+	}
+	text, _ := assets.CreateText(ctx, "project", "正文")
+	draft.References = append(draft.References, node.ReferenceSlot{Kind: "independent_asset", AssetID: text.ID, Role: "reference"})
+	if _, err = nodes.SaveNodeDraft(ctx, target.ID, draft); err == nil {
+		test.Fatal("text accepted")
+	}
+}
+
+func TestIndependentMediaSurvivesSourceChanges(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "independent.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes, generation.New())
+	assets.RegisterUsageChecker(nodes)
+	source, _ := nodes.CreateNode(ctx, "project", "image")
+	target, _ := nodes.CreateNode(ctx, "project", "video")
+	path := filepath.Join(test.TempDir(), "reference.png")
+	if err = os.WriteFile(path, testPNG(test, 11, 5), 0600); err != nil {
+		test.Fatal(err)
+	}
+	original, err := assets.ImportImageFile(ctx, "project", path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	replacement, err := assets.ImportImageFile(ctx, "project", path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err = nodes.SetNodeContent(ctx, source.ID, original.ID); err != nil {
+		test.Fatal(err)
+	}
+	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-frame"
+	draft.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: original.ID, Role: "first_frame"}}
+	if _, err = nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		test.Fatal(err)
+	}
+	if _, err = nodes.SetNodeContent(ctx, source.ID, replacement.ID); err != nil {
+		test.Fatal(err)
+	}
+	if err = nodes.DeleteNode(ctx, source.ID); err != nil {
+		test.Fatal(err)
+	}
+	draft, err = nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil || draft.References[0].AssetID != original.ID || draft.References[0].Media == nil {
+		test.Fatal(draft, err)
+	}
+	detail, _ := nodes.GetNode(ctx, target.ID)
+	if len(detail.NodeReferences) != 0 {
+		test.Fatal(detail)
+	}
+	if err = assets.DeleteAsset(ctx, original.ID); err == nil || !strings.Contains(err.Error(), target.ID) {
+		test.Fatal(err)
+	}
+	draft.References = []node.ReferenceSlot{}
+	if _, err = nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		test.Fatal(err)
+	}
+	if err = assets.DeleteAsset(ctx, original.ID); err != nil {
+		test.Fatal(err)
+	}
+}

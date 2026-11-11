@@ -3,6 +3,7 @@ package node_test
 import (
 	"bytes"
 	"context"
+	"github.com/k-azv/kurobako/internal/generation"
 	"image"
 	"image/png"
 	"io"
@@ -41,7 +42,7 @@ func TestImageMediaMetadataReuseAndReopen(test *testing.T) {
 	}
 	defer func() { _ = media.Close() }()
 	assets := asset.New(store, changes, media)
-	nodes := node.New(store, assets, changes)
+	nodes := node.New(store, assets, changes, generation.New())
 	assets.RegisterUsageChecker(nodes)
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
@@ -142,7 +143,7 @@ func TestImageMediaMetadataReuseAndReopen(test *testing.T) {
 	}
 	changes = platform.NewChanges()
 	assets = asset.New(store, changes, media)
-	nodes = node.New(store, assets, changes)
+	nodes = node.New(store, assets, changes, generation.New())
 	assets.RegisterUsageChecker(nodes)
 	projects = project.New(store, changes)
 	projects.AttachNodes(nodes)
@@ -213,7 +214,7 @@ func TestAudioContentReuseAndReference(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes)
+	nodes := node.New(store, assets, changes, generation.New())
 	path := filepath.Join(test.TempDir(), "sample.wav")
 	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", path).CombinedOutput(); err != nil {
 		test.Fatalf("%s %v", output, err)

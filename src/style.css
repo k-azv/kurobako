@@ -665,3 +665,20 @@ input:focus-visible {
 .image-preview-placeholder { color:#8b857b;font-size:12px }
 .image-empty { display:flex;width:100%;min-height:160px;align-items:center;justify-content:center;gap:9px;border:0;padding:18px;background:transparent;color:#777;cursor:pointer;font:inherit }
 .reference-thumbnail { width:24px;height:24px;flex:none;border-radius:4px;object-fit:cover;background:#eee }
+
+.node-configuration { position: absolute; z-index: 20; top: 16px; right: 16px; width: min(380px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; padding: 20px; background: var(--surface, #f5f4f1); color: var(--text, #222); border: 1px solid #8a8985; border-radius: 12px; }
+.node-configuration header { display: flex; align-items: center; justify-content: space-between; }
+.node-configuration h2 { margin: 0 0 16px; font-size: 20px; }
+.node-configuration label { display: grid; gap: 6px; margin-bottom: 14px; }
+.node-configuration textarea { min-height: 100px; resize: vertical; }
+.node-configuration select, .node-configuration textarea { width: 100%; padding: 8px; font: inherit; }
+.node-configuration button { display: inline-flex; align-items: center; gap: 6px; padding: 6px; cursor: pointer; }
+.node-configuration button:disabled { opacity: .45; cursor: default; }
+.node-configuration ol { padding: 0; list-style: none; }
+.node-configuration li { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.node-configuration li img { width: 64px; height: 48px; object-fit: contain; }
+.node-configuration li span { overflow-wrap: anywhere; flex: 1; }
+.compatibility-warning { padding: 10px; background: #fff1ce; color: #654200; }
+.asset-picker { margin-top: 16px; padding-top: 12px; border-top: 1px solid #8a8985; }
+.asset-picker [role=tablist] { display: flex; gap: 4px; margin-bottom: 12px; }
+.asset-picker [aria-selected=true] { font-weight: 700; text-decoration: underline; }

@@ -3,6 +3,7 @@ package node_test
 import (
 	"context"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"path/filepath"
@@ -21,7 +22,7 @@ func TestNodeReferences(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes)
+	nodes := node.New(store, assets, changes, generation.New())
 	source, err := nodes.CreateNode(ctx, "project", "text")
 	if err != nil {
 		test.Fatal(err)

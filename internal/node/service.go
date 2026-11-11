@@ -3,9 +3,11 @@ package node
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -28,6 +30,7 @@ type NodeReference struct {
 }
 
 type Node struct {
+	Draft          *NodeDraft          `json:"draft,omitempty"`
 	NodeReferences []NodeReference     `json:"node_references"`
 	DraftAssets    []DraftAsset        `json:"draft_assets"`
 	ID             string              `json:"id"`
@@ -42,13 +45,15 @@ type Service struct {
 	changes *platform.Changes
 	store   *platform.Store
 	assets  *asset.Service
+	catalog *generation.Catalog
 }
 
-func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes) *Service {
-	return &Service{changes: changes, store: store, assets: assetRecord}
+func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes, catalog *generation.Catalog) *Service {
+	return &Service{changes: changes, store: store, assets: assetRecord, catalog: catalog}
 }
 func Migrations() []platform.Migration {
 	return []platform.Migration{
+		{Version: 8, Statements: []sqlite.Statement{{SQL: `CREATE TABLE node_config(node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,config TEXT NOT NULL)`}}},
 		{Version: 3, Statements: []sqlite.Statement{
 			{SQL: `CREATE TABLE nodes(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,type_locked INTEGER NOT NULL DEFAULT 0,current_asset_id TEXT REFERENCES assets(id))`},
 			{SQL: `CREATE TABLE node_drafts(node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,slot TEXT NOT NULL,asset_id TEXT NOT NULL REFERENCES assets(id),PRIMARY KEY(node_id,slot))`},
@@ -163,6 +168,15 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 	nodeRecord.DraftAssets = []DraftAsset{}
 	for _, value := range drafts.Values {
 		nodeRecord.DraftAssets = append(nodeRecord.DraftAssets, DraftAsset{value[0].(string), value[1].(string)})
+	}
+	configs, configErr := service.store.Query(ctx, "SELECT config FROM node_config WHERE node_id=?", id)
+	if configErr != nil {
+		return Node{}, configErr
+	}
+	if len(configs.Values) > 0 {
+		if configErr = json.Unmarshal([]byte(configs.Values[0][0].(string)), &nodeRecord.Draft); configErr != nil {
+			return Node{}, configErr
+		}
 	}
 	nodeRecord.NodeReferences, operationErr = service.listNodeReferences(ctx, id)
 	if operationErr != nil {
@@ -325,6 +339,10 @@ func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
 // RestoreNode restores identity and content for a canvas deletion undo.
 func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statement {
 	statements := []sqlite.Statement{{SQL: "INSERT INTO nodes(id,project_id,type,type_locked,current_asset_id) VALUES(?,?,?,?,NULLIF(?,''))", Args: []any{nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.TypeLocked, nodeRecord.CurrentAssetID}}}
+	if nodeRecord.Draft != nil {
+		encoded, _ := json.Marshal(nodeRecord.Draft)
+		statements = append(statements, sqlite.Statement{SQL: "INSERT INTO node_config VALUES(?,?)", Args: []any{nodeRecord.ID, string(encoded)}})
+	}
 	for _, draft := range nodeRecord.DraftAssets {
 		statements = append(statements, sqlite.Statement{SQL: "INSERT INTO node_drafts VALUES(?,?,?)", Args: []any{nodeRecord.ID, draft.Slot, draft.AssetID}})
 	}

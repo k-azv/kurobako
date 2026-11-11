@@ -3,6 +3,7 @@ package node_test
 import (
 	"context"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"path/filepath"
@@ -21,7 +22,7 @@ func TestTextOwnership(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
-	nodeRecord := node.New(store, assetRecord, platform.NewChanges())
+	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), generation.New())
 	assetRecord.RegisterUsageChecker(nodeRecord)
 	value, operationErr := nodeRecord.CreateNode(ctx, "p", "text")
 	if operationErr != nil {
@@ -71,7 +72,7 @@ func TestNodeKindsAndDraftUsage(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
-	nodeRecord := node.New(store, assetRecord, platform.NewChanges())
+	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), generation.New())
 	assetRecord.RegisterUsageChecker(nodeRecord)
 	for _, kind := range []string{"text", "image", "video", "audio"} {
 		value, operationErr := nodeRecord.CreateNode(ctx, "p", kind)

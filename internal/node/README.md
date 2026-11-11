@@ -12,7 +12,7 @@
 
 验证：`go test ./internal/node`
 
-`New(store, assets, changes)` 接入应用共享通知器，成功持久化后发布 `platform.NodeResource` 通知
+`New(store, assets, changes, catalog)` 接入启动装配注入的模型能力目录与应用共享通知器，成功持久化后发布 `platform.NodeResource` 通知
 
 `CreateNodeStatements`、`RestoreNodeStatements` 和 `DeleteNodeStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
 
@@ -33,3 +33,13 @@
 画布视频和音频播放器通过受控回环 URL 加载，视频按探测宽高比展示，节点操作支持选择媒体与另存为。拖入或粘贴媒体到画布时通过流式 HTTP 上传并调用 `SetNodeContent`，匹配类型的节点接受替换，空白处创建对应类型节点
 
 画布按 IntersectionObserver 可见状态及 [活跃消费者注册](../../src/mediaConsumers.ts) 按需加载播放器。`registerMediaConsumer(url)` 返回释放注册的回调，查看器关闭时调用。节点离开视口且该媒体没有活跃注册，或播放器随项目关闭卸载时，暂停播放、移除 src 并调用 load 释放资源；重新进入视口恢复加载
+
+## 生成配置草稿
+
+`GetNodeDraft` 与 `SaveNodeDraft` 管理模型、输入模式、提示词、参数和有序参考槽位。配置存储于 `node_config`，槽位中的 `node_reference` 与 `node_references` 对应，读取时取得源节点当前内容；`independent_asset` 固定绑定本项目媒体素材，并通过 `node_drafts` 纳入 `AssetUsages` 删除保护
+
+保存草稿时校验素材归属与媒体类型，通过 [generation](../generation/README.md) 检查兼容性并返回警告。切换模型或输入模式仍保留参考槽位和连线。独立素材的内容在源节点替换或删除后继续保持
+
+配置浮窗中的编辑操作自动保存，焦点位于浮窗内时 Ctrl+Z 按修改顺序恢复草稿，使用独立于画布的撤销栈。素材选择提供画布当前媒体、本项目素材和本地上传三个来源，按当前输入模式可接受的媒体类型筛选
+
+浮窗订阅节点与素材变化，刷新参考槽位及画布素材来源；提示词编辑保存前读取最新引用，保持画布连线同步

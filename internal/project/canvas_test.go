@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -25,7 +26,7 @@ func TestCanvasRestore(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
-	nodeRecord := node.New(store, assetRecord, platform.NewChanges())
+	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), generation.New())
 	assetRecord.RegisterUsageChecker(nodeRecord)
 	projects := project.New(store, platform.NewChanges())
 	projects.AttachNodes(nodeRecord)
@@ -87,7 +88,7 @@ func TestCanvasBatchRollback(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes)
+	nodes := node.New(store, assets, changes, generation.New())
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
 	record, err := projects.CreateProject(ctx, "atomic")
@@ -162,7 +163,7 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 	changes := platform.NewChanges()
 	media := testMediaServer(test)
 	assets := asset.New(store, changes, media)
-	nodes := node.New(store, assets, changes)
+	nodes := node.New(store, assets, changes, generation.New())
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
 	record, err := projects.CreateProject(ctx, "references")
@@ -199,7 +200,7 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	nodes = node.New(store, asset.New(store, changes, media), changes)
+	nodes = node.New(store, asset.New(store, changes, media), changes, generation.New())
 	projects = project.New(store, changes)
 	projects.AttachNodes(nodes)
 	canvas, err = projects.GetCanvas(ctx, record.ID)
