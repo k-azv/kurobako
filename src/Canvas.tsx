@@ -1,3 +1,5 @@
+import { useManagedMediaElement } from "./useManagedMediaElement";
+import { MediaViewer, type ViewerMedia } from "./MediaViewer";
 import { NodeConfiguration } from "./NodeConfiguration";
 import { useMediaConsumers } from "./mediaConsumers";
 import { useCallback, useEffect, useRef, useState, createContext, useContext } from "react";
@@ -21,6 +23,8 @@ import {
   Download,
   FileText,
   Film,
+  Play,
+  Pause,
   Image as ImageIcon,
   ImagePlus,
   Trash2,
@@ -137,9 +141,12 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
   );
 }
 
-function StreamingPreview({ media, kind }: { media: MediaPreview; kind: "video" | "audio" }) {
+function StreamingPreview({ media, kind, nodeID }: { media: MediaPreview; kind: "video" | "audio"; nodeID: string }) {
   const holder = useRef<HTMLDivElement>(null);
-  const player = useRef<HTMLMediaElement | null>(null);
+  const [paused, setPaused] = useState(true);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [error, setError] = useState("");
   const [visible, setVisible] = useState(false);
   const activeConsumer = useMediaConsumers(media.media_url);
   const keepLoaded = visible || activeConsumer;
@@ -148,23 +155,30 @@ function StreamingPreview({ media, kind }: { media: MediaPreview; kind: "video" 
     if (holder.current) observer.observe(holder.current);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    const element = player.current;
-    if (!element || !keepLoaded) return;
-    element.src = media.media_url;
-    element.dataset.streamState = "loaded";
-    element.load();
-    return () => {
-      element.pause();
-      element.removeAttribute("src");
-      element.load();
-      element.dataset.streamState = "released";
-    };
-  }, [media.media_url, keepLoaded]);
-  return <div ref={holder} className="streaming-preview nodrag nowheel">
-    {kind === "video" ? <video ref={(element) => { player.current = element; }} controls preload="metadata" style={{ width: "100%", display: "block", aspectRatio: `${media.width} / ${media.height}` }} />
-      : <audio ref={(element) => { player.current = element; }} controls preload="metadata" style={{ width: "100%" }} />}
+  const player = useManagedMediaElement(media.media_url, keepLoaded);
+  return <div ref={holder} className="streaming-preview nodrag nowheel"
+    onClick={(event) => event.stopPropagation()}
+    onDoubleClick={(event) => event.stopPropagation()}>
+    {kind === "video" ? <video ref={(element) => { player.current = element; }} preload="metadata" onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onTimeUpdate={() => setPosition(player.current?.currentTime ?? 0)} onLoadedMetadata={() => setDuration(player.current?.duration ?? 0)} onEmptied={() => { setPosition(0); setDuration(0); }} style={{ width: "100%", display: "block", aspectRatio: `${media.width} / ${media.height}` }} />
+      : <audio ref={(element) => { player.current = element; }} preload="metadata" onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onTimeUpdate={() => setPosition(player.current?.currentTime ?? 0)} onLoadedMetadata={() => setDuration(player.current?.duration ?? 0)} onEmptied={() => { setPosition(0); setDuration(0); }} style={{ width: "100%" }} />}
+    <div className="media-playback-controls" data-testid={`media-playback-controls-${nodeID}`} onPointerDown={event => event.stopPropagation()}>
+      <button aria-label={paused ? "播放" : "暂停"} disabled={!duration} onClick={() => {
+        const element = player.current;
+        if (!element) return;
+        if (element.paused) void element.play().then(() => setError("")).catch(cause => setError(errorMessage(cause)));
+        else element.pause();
+      }}>{paused ? <Play size={16} /> : <Pause size={16} />}</button>
+      <input aria-label="播放进度" type="range" min={0} max={Number.isFinite(duration) ? duration : 0} step={0.01} value={position} disabled={!duration} onChange={event => {
+        if (player.current) player.current.currentTime = Number(event.target.value);
+        setPosition(Number(event.target.value));
+      }} />
+    </div>
+    {error && <span role="alert">{error}</span>}
   </div>;
+}
+
+function isInteractiveNodeControl(target: EventTarget | null) {
+  return target instanceof Element && !!target.closest("button,audio,video,input,textarea,.react-flow__handle,.streaming-preview");
 }
 
 function Content({ id, type, data }: NodeProps) {
@@ -248,7 +262,7 @@ function Content({ id, type, data }: NodeProps) {
         />
       ) : type !== "text" ? (
         preview ? (
-          type === "image" ? <LazyImagePreview media={preview} /> : <StreamingPreview media={preview} kind={type === "video" ? "video" : "audio"} />
+          type === "image" ? <LazyImagePreview media={preview} /> : <StreamingPreview nodeID={id} media={preview} kind={type === "video" ? "video" : "audio"} />
         ) : (
           <button
             className="image-empty nodrag"
@@ -367,7 +381,17 @@ export function Canvas({
     );
   };
 
+  const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(configurationClick.current), []);
+  const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
+  const openViewer = (nodeID: string) => {
+    clearTimeout(configurationClick.current);
+    const record = records.current.find(value => value.node.id === nodeID)?.node;
+    if (!record?.media || (record.type !== "image" && record.type !== "video" && record.type !== "audio")) return;
+    setConfigurationNode(null);
+    setViewer({ nodeID, assetID: record.current_asset_id, kind: record.type, media: record.media });
+  };
   const run = (fn: () => Promise<void>) => {
     const next = queue.current.then(fn);
     queue.current = next.catch(() => {});
@@ -637,7 +661,17 @@ export function Canvas({
                 onDrop={drop}
               >
                 <ReactFlow
-                  onNodeClick={(event, node) => { if (node.type !== "text" && !(event.target as HTMLElement).closest("button,audio,video,input,textarea")) setConfigurationNode(node.id); }}
+                  onNodeClick={(event, node) => {
+                    clearTimeout(configurationClick.current);
+                    if (node.type === "text" || isInteractiveNodeControl(event.target)) return;
+                    if (event.detail >= 2) { openViewer(node.id); return; }
+                    configurationClick.current = setTimeout(() => setConfigurationNode(node.id), 300);
+                  }}
+                  onNodeDoubleClick={(event, node) => {
+                    clearTimeout(configurationClick.current);
+                    if (isInteractiveNodeControl(event.target)) return;
+                    openViewer(node.id);
+                  }}
                   onInit={(instance) => { flow.current = instance; }}
                   nodes={nodes}
                   edges={edges}
@@ -703,6 +737,12 @@ export function Canvas({
                   </Panel>
                   {children}
                 </ReactFlow>
+                {viewer && <MediaViewer value={viewer} close={() => setViewer(null)} exportMedia={() => {
+                  void run(async () => {
+                    const target = await MediaFiles.chooseExportPath(viewer.media.name);
+                    if (target) await Assets.exportAssetToFile(viewer.assetID, target);
+                  });
+                }} />}
                 {configurationNode && <NodeConfiguration key={configurationNode} nodeID={configurationNode} projectID={projectID} enqueue={run} close={() => setConfigurationNode(null)} />}
                 {menu && (
                   <div className="node-menu" style={{ left: menu.x, top: menu.y }}>

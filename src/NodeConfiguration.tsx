@@ -91,7 +91,7 @@ export function NodeConfiguration({ nodeID, projectID, enqueue, close }: {
   const role=Object.entries(mode?.roles??{}).find(([,kinds])=>kinds.includes(asset.kind))?.[0]??"reference";
   applyDraftEdit({...current.current,references:[...current.current.references,{kind:"independent_asset",source_node_id:"",asset_id:asset.id,role}]});setPicker(false);
  };
- return <aside className="node-configuration nodrag nowheel" role="dialog" aria-label="生成配置" tabIndex={-1}
+ return <aside className="node-configuration nodrag nowheel" role="dialog" aria-label="生成配置" data-testid="node-configuration-dock" tabIndex={-1}
  onPointerDown={event=>event.stopPropagation()} onWheel={event=>event.stopPropagation()}
  onKeyDown={event=>{
   event.stopPropagation();
