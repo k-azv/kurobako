@@ -4,6 +4,31 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface Asset {
+  id: string;
+  project_id: string;
+  kind: string;
+  text_body: string;
+}
+
+export interface AssetUsage {
+  node_id: string;
+  location: string;
+}
+
+export interface Canvas {
+  project: Project;
+  nodes: CanvasNode[];
+}
+
+export interface CanvasNode {
+  node: Node;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** Change identifies a resource whose stored state has changed. */
 export interface Change {
   resource: string;
@@ -11,11 +36,40 @@ export interface Change {
   kind: string;
 }
 
+export interface DraftAsset {
+  slot: string;
+  asset_id: string;
+}
+
+export interface Node {
+  draft_assets: DraftAsset[];
+  id: string;
+  project_id: string;
+  type: string;
+  type_locked: boolean;
+  current_asset_id: string;
+  text_body: string;
+}
+
+export interface Position {
+  id: string;
+  x: number;
+  y: number;
+}
+
 /** Project is a locally persisted canvas project. */
 export interface Project {
   id: string;
   name: string;
   viewport: Viewport;
+}
+
+export interface Service {}
+
+/** Statement is one parameterized statement in a transaction. */
+export interface Statement {
+  SQL: string;
+  Args: unknown[];
 }
 
 /** Viewport is the canvas camera position and zoom. */
@@ -27,11 +81,96 @@ export interface Viewport {
 
 // ---- Services ----
 
+export const Nodes = {
+  assetUsages(id: string): Promise<AssetUsage[]> {
+    return call("Nodes.AssetUsages", id);
+  },
+  changeNodeType(id: string, kind: string): Promise<Node> {
+    return call("Nodes.ChangeNodeType", id, kind);
+  },
+  createNode(projectID: string, kind: string): Promise<Node> {
+    return call("Nodes.CreateNode", projectID, kind);
+  },
+  /** CreateNodeStatements builds a node insert for a caller-owned atomic batch */
+  createNodeStatements(created: Node): Promise<Statement[]> {
+    return call("Nodes.CreateNodeStatements", created);
+  },
+  deleteNode(id: string): Promise<void> {
+    return call("Nodes.DeleteNode", id);
+  },
+  deleteNodeStatements(id: string): Promise<Statement[]> {
+    return call("Nodes.DeleteNodeStatements", id);
+  },
+  getNode(id: string): Promise<Node> {
+    return call("Nodes.GetNode", id);
+  },
+  /** ListProjectNodeSummaries reads identity and references without asset bodies */
+  listProjectNodeSummaries(projectID: string): Promise<Node[]> {
+    return call("Nodes.ListProjectNodeSummaries", projectID);
+  },
+  restoreNode(nodeRecord: Node): Promise<void> {
+    return call("Nodes.RestoreNode", nodeRecord);
+  },
+  /** RestoreNode restores identity and content for a canvas deletion undo. */
+  restoreNodeStatements(nodeRecord: Node): Promise<Statement[]> {
+    return call("Nodes.RestoreNodeStatements", nodeRecord);
+  },
+  setDraftAsset(id: string, slot: string, aid: string): Promise<void> {
+    return call("Nodes.SetDraftAsset", id, slot, aid);
+  },
+  setNodeContent(id: string, aid: string): Promise<Node> {
+    return call("Nodes.SetNodeContent", id, aid);
+  },
+  updateTextNodeBody(id: string, body: string): Promise<Node> {
+    return call("Nodes.UpdateTextNodeBody", id, body);
+  },
+} as const;
+
+export const Assets = {
+  assetUsages(id: string): Promise<AssetUsage[]> {
+    return call("Assets.AssetUsages", id);
+  },
+  createAsset(projectID: string, kind: string, body: string): Promise<Asset> {
+    return call("Assets.CreateAsset", projectID, kind, body);
+  },
+  createText(projectID: string, body: string): Promise<Asset> {
+    return call("Assets.CreateText", projectID, body);
+  },
+  deleteAsset(id: string): Promise<void> {
+    return call("Assets.DeleteAsset", id);
+  },
+  /** EditText preserves shared bodies and returns the asset to associate with the editor. */
+  editText(id: string, nodeID: string, body: string): Promise<Asset> {
+    return call("Assets.EditText", id, nodeID, body);
+  },
+  getAsset(id: string): Promise<Asset> {
+    return call("Assets.GetAsset", id);
+  },
+  listProjectAssets(projectID: string): Promise<Asset[]> {
+    return call("Assets.ListProjectAssets", projectID);
+  },
+  registerUsageChecker(coordinator: unknown): Promise<void> {
+    return call("Assets.RegisterUsageChecker", coordinator);
+  },
+} as const;
+
 /** Service owns project records and their canvas viewport state. */
 export const Projects = {
+  attachNodes(nodeRecord: Service | null): Promise<void> {
+    return call("Projects.AttachNodes", nodeRecord);
+  },
+  createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
+  },
   /** CreateProject initializes a project with default viewport {X: 0, Y: 0, Zoom: 1}. */
   createProject(name: string): Promise<Project> {
     return call("Projects.CreateProject", name);
+  },
+  deleteCanvasNodes(projectID: string, ids: string[]): Promise<void> {
+    return call("Projects.DeleteCanvasNodes", projectID, ids);
+  },
+  getCanvas(id: string): Promise<Canvas> {
+    return call("Projects.GetCanvas", id);
   },
   getProject(id: string): Promise<Project> {
     return call("Projects.GetProject", id);
@@ -42,6 +181,12 @@ export const Projects = {
   },
   renameProject(id: string, name: string): Promise<Project> {
     return call("Projects.RenameProject", id, name);
+  },
+  restoreCanvasNodes(projectID: string, layouts: CanvasNode[]): Promise<void> {
+    return call("Projects.RestoreCanvasNodes", projectID, layouts);
+  },
+  updateNodePositions(projectID: string, positions: Position[]): Promise<void> {
+    return call("Projects.UpdateNodePositions", projectID, positions);
   },
   updateViewport(id: string, viewport: Viewport): Promise<Project> {
     return call("Projects.UpdateViewport", id, viewport);

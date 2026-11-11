@@ -8,6 +8,8 @@ import (
 
 // ProjectResource names project records and their viewport state.
 const ProjectResource = "project"
+const NodeResource = "node"
+const AssetResource = "asset"
 
 // Change identifies a resource whose stored state has changed.
 type Change struct {
@@ -33,31 +35,31 @@ func NewChanges() *Changes {
 }
 
 // Subscribe returns an no-op unsubscribe function if Close has already run.
-func (c *Changes) Subscribe(fn func(Change)) func() {
-	c.mu.Lock()
-	if c.released {
-		c.mu.Unlock()
+func (changes *Changes) Subscribe(fn func(Change)) func() {
+	changes.mu.Lock()
+	if changes.released {
+		changes.mu.Unlock()
 		return func() {}
 	}
-	c.next++
-	id := c.next
-	c.subs[id] = fn
-	c.mu.Unlock()
+	changes.next++
+	id := changes.next
+	changes.subs[id] = fn
+	changes.mu.Unlock()
 
 	return func() {
-		c.mu.Lock()
-		delete(c.subs, id)
-		c.mu.Unlock()
+		changes.mu.Lock()
+		delete(changes.subs, id)
+		changes.mu.Unlock()
 	}
 }
 
-func (c *Changes) Publish(change Change) {
-	c.mu.Lock()
-	subs := make([]func(Change), 0, len(c.subs))
-	for _, fn := range c.subs {
+func (changes *Changes) Publish(change Change) {
+	changes.mu.Lock()
+	subs := make([]func(Change), 0, len(changes.subs))
+	for _, fn := range changes.subs {
 		subs = append(subs, fn)
 	}
-	c.mu.Unlock()
+	changes.mu.Unlock()
 
 	for _, fn := range subs {
 		fn(change)
@@ -66,9 +68,9 @@ func (c *Changes) Publish(change Change) {
 }
 
 // Close releases subscribers. Later publishes have no listeners.
-func (c *Changes) Close() {
-	c.mu.Lock()
-	c.released = true
-	c.subs = nil
-	c.mu.Unlock()
+func (changes *Changes) Close() {
+	changes.mu.Lock()
+	changes.released = true
+	changes.subs = nil
+	changes.mu.Unlock()
 }

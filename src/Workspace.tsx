@@ -1,12 +1,8 @@
+import { Canvas } from "./Canvas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Background,
-  BackgroundVariant,
   Panel,
-  ReactFlow,
   useReactFlow,
-  type Edge,
-  type Node,
   type Viewport as FlowViewport,
 } from "@xyflow/react";
 import {
@@ -15,7 +11,6 @@ import {
   CircleAlert,
   LoaderCircle,
   Minus,
-  Move,
   Pencil,
   Plus,
   RotateCcw,
@@ -30,9 +25,6 @@ declare global {
   }
 }
 
-const emptyNodes: Node[] = [];
-const emptyEdges: Edge[] = [];
-
 export function Workspace({
   project,
   onBack,
@@ -46,6 +38,7 @@ export function Workspace({
   const [saveError, setSaveError] = useState("");
   const [leaving, setLeaving] = useState(false);
 
+  const canvasFlush = useRef<() => Promise<void>>(async () => {});
   const nameRef = useRef(project.name);
   const viewportRef = useRef(project.viewport);
   const persisted = useRef({
@@ -75,10 +68,7 @@ export function Workspace({
         }
       }
       if (!sameViewport(nextViewport, persisted.current.viewport)) {
-        const updated = await Projects.updateViewport(
-          project.id,
-          nextViewport,
-        );
+        const updated = await Projects.updateViewport(project.id, nextViewport);
         persisted.current.viewport = updated.viewport;
       }
       if (
@@ -176,6 +166,7 @@ export function Workspace({
 
   useEffect(() => {
     window.kurobakoFlushPending = async () => {
+      await canvasFlush.current();
       const saved = await flushNow();
       if (!saved) {
         throw new Error("项目仍有未保存的变更");
@@ -207,6 +198,7 @@ export function Workspace({
 
   const back = async () => {
     setLeaving(true);
+    await canvasFlush.current();
     const saved = await flushNow();
     setLeaving(false);
     if (saved) {
@@ -304,37 +296,20 @@ export function Workspace({
       </header>
 
       <section className="canvas-frame">
-        <ReactFlow
-          nodes={emptyNodes}
-          edges={emptyEdges}
-          defaultViewport={project.viewport}
-          minZoom={0.15}
-          maxZoom={2.5}
+        <Canvas
+          projectID={project.id}
+          viewport={project.viewport}
           onMove={move}
-          proOptions={{ hideAttribution: true }}
-          panOnScroll
-          zoomOnScroll
-          zoomOnPinch
-          zoomOnDoubleClick={false}
-          className="flow-canvas"
-          data-testid="flow-canvas"
+          registerFlush={(fn) => {
+            canvasFlush.current = fn;
+          }}
         >
-          <Background
-            variant={BackgroundVariant.Dots}
-            gap={24}
-            size={1.2}
-            color="var(--canvas-dot)"
-          />
-          <Panel position="top-left" className="canvas-note">
-            <Move size={15} strokeWidth={1.8} />
-            拖动平移，滚轮缩放
-          </Panel>
           <CanvasZoomControls
             onRegisterViewportSync={(fn) => {
               applyViewportRef.current = fn;
             }}
           />
-        </ReactFlow>
+        </Canvas>
         <div className="canvas-edge-label" aria-hidden="true">
           无限画布
         </div>
@@ -378,11 +353,11 @@ function CanvasZoomControls({
   );
 }
 
-function sameViewport(a: Viewport | FlowViewport, b: Viewport | FlowViewport) {
+function sameViewport(first: Viewport | FlowViewport, second: Viewport | FlowViewport) {
   return (
-    Math.abs(a.x - b.x) < 0.001 &&
-    Math.abs(a.y - b.y) < 0.001 &&
-    Math.abs(a.zoom - b.zoom) < 0.0001
+    Math.abs(first.x - second.x) < 0.001 &&
+    Math.abs(first.y - second.y) < 0.001 &&
+    Math.abs(first.zoom - second.zoom) < 0.0001
   );
 }
 

@@ -24,22 +24,22 @@ func NewQuitCoordinator(store *Store, changes *Changes, save func(context.Contex
 
 // Shutdown aborts and leaves the store open if save fails so the caller can
 // keep the application running and retry.
-func (q *QuitCoordinator) Shutdown(ctx context.Context) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.done {
-		return q.err
+func (coordinator *QuitCoordinator) Shutdown(ctx context.Context) error {
+	coordinator.mu.Lock()
+	defer coordinator.mu.Unlock()
+	if coordinator.done {
+		return coordinator.err
 	}
-	if q.save != nil {
-		if err := q.save(ctx); err != nil {
+	if coordinator.save != nil {
+		if err := coordinator.save(ctx); err != nil {
 			return fmt.Errorf("platform: save before quit: %w", err)
 		}
 	}
-	q.done = true
-	q.store.StopWrites()
-	q.changes.Close()
-	if err := q.store.closeDB(); err != nil {
-		q.err = fmt.Errorf("platform: close database: %w", err)
+	coordinator.done = true
+	coordinator.store.StopWrites()
+	coordinator.changes.Close()
+	if err := coordinator.store.closeDB(); err != nil {
+		coordinator.err = fmt.Errorf("platform: close database: %w", err)
 	}
-	return q.err
+	return coordinator.err
 }

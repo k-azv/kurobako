@@ -22,9 +22,9 @@ func NewTracer(module string) *Tracer {
 
 // Start begins a span and returns the context and a function that records
 // the phase result and duration before ending the span.
-func (t *Tracer) Start(ctx context.Context, phase string) (context.Context, func(error)) {
-	ctx, span := t.tracer.Start(ctx, phase, trace.WithAttributes(
-		attribute.String("kurobako.module", t.module),
+func (tracer *Tracer) Start(ctx context.Context, phase string) (context.Context, func(error)) {
+	ctx, span := tracer.tracer.Start(ctx, phase, trace.WithAttributes(
+		attribute.String("kurobako.module", tracer.module),
 		attribute.String("kurobako.phase", phase),
 	))
 	started := time.Now()

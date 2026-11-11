@@ -9,6 +9,8 @@ import (
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/plugins/automation"
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 )
@@ -38,13 +40,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := store.Migrate(context.Background(), project.Migrations()...); err != nil {
+	migrations := append(project.Migrations(), asset.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	migrations = append(migrations, project.CanvasMigrations()...)
+	if err := store.Migrate(context.Background(), migrations...); err != nil {
 		_ = store.Close()
 		log.Fatal(err)
 	}
 
 	changes := platform.NewChanges()
+	assets := asset.New(store, changes)
+	nodes := node.New(store, assets, changes)
+	assets.RegisterUsageChecker(nodes)
 	projects := project.New(store, changes)
+	projects.AttachNodes(nodes)
+	mygo.BindAs("Nodes", nodes)
+	mygo.BindAs("Assets", assets)
 	app := &desktop{coordinator: platform.NewQuitCoordinator(store, changes, nil)}
 
 	mygo.BindAs("Projects", projects)

@@ -28,3 +28,13 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 截图默认写入 `/tmp/kurobako-ticket01-e2e.png`
 
 默认模式依赖 `mutter`，测试子环境设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1`。使用 `--headed` 可显式选择当前桌面
+
+## Ticket 02 画布验证
+
+```sh
+python3 scripts/e2e-ticket02.py
+```
+
+复用桌面启动与独立 mutter 环境，通过窗口页面事件验证四类节点、右键创建、正文自动保存、文本与画布撤销、修饰键多选、批量移动、删除撤销及应用重启恢复
+
+截图写入 `/tmp/kurobako-ticket02-e2e.png`

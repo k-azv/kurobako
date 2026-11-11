@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -41,6 +42,7 @@ type Project struct {
 
 // Service owns project records and their canvas viewport state.
 type Service struct {
+	nodes   *node.Service
 	store   *platform.Store
 	changes *platform.Changes
 	tracer  *platform.Tracer
@@ -73,8 +75,8 @@ func Migrations() []platform.Migration {
 }
 
 // CreateProject initializes a project with default viewport {X: 0, Y: 0, Zoom: 1}.
-func (s *Service) CreateProject(ctx context.Context, name string) (created Project, err error) {
-	ctx, finish := s.tracer.Start(ctx, "create-project")
+func (service *Service) CreateProject(ctx context.Context, name string) (created Project, err error) {
+	ctx, finish := service.tracer.Start(ctx, "create-project")
 	defer func() { finish(err) }()
 
 	name = strings.TrimSpace(name)
@@ -86,18 +88,18 @@ func (s *Service) CreateProject(ctx context.Context, name string) (created Proje
 		return Project{}, err
 	}
 	now := time.Now().UnixMilli()
-	_, err = s.store.Transaction(ctx, []sqlite.Statement{{
+	_, err = service.store.Transaction(ctx, []sqlite.Statement{{
 		SQL:  "INSERT INTO projects(id, name, viewport_x, viewport_y, viewport_zoom, created_at, updated_at) VALUES (?, ?, 0, 0, 1, ?, ?)",
 		Args: []any{id, name, now, now},
 	}})
 	if err != nil {
 		return Project{}, err
 	}
-	created, err = s.GetProject(ctx, id)
+	created, err = service.GetProject(ctx, id)
 	if err != nil {
 		return Project{}, err
 	}
-	s.changes.Publish(platform.Change{
+	service.changes.Publish(platform.Change{
 		Resource: platform.ProjectResource,
 		ID:       id,
 		Kind:     "created",
@@ -105,8 +107,8 @@ func (s *Service) CreateProject(ctx context.Context, name string) (created Proje
 	return created, nil
 }
 
-func (s *Service) RenameProject(ctx context.Context, id, name string) (renamed Project, err error) {
-	ctx, finish := s.tracer.Start(ctx, "rename-project")
+func (service *Service) RenameProject(ctx context.Context, id, name string) (renamed Project, err error) {
+	ctx, finish := service.tracer.Start(ctx, "rename-project")
 	defer func() { finish(err) }()
 
 	name = strings.TrimSpace(name)
@@ -114,14 +116,14 @@ func (s *Service) RenameProject(ctx context.Context, id, name string) (renamed P
 		return Project{}, ErrInvalidName
 	}
 	now := time.Now().UnixMilli()
-	if err := s.update(ctx, id, "UPDATE projects SET name = ?, updated_at = ? WHERE id = ?", name, now, id); err != nil {
+	if err := service.update(ctx, id, "UPDATE projects SET name = ?, updated_at = ? WHERE id = ?", name, now, id); err != nil {
 		return Project{}, err
 	}
-	renamed, err = s.GetProject(ctx, id)
+	renamed, err = service.GetProject(ctx, id)
 	if err != nil {
 		return Project{}, err
 	}
-	s.changes.Publish(platform.Change{
+	service.changes.Publish(platform.Change{
 		Resource: platform.ProjectResource,
 		ID:       id,
 		Kind:     "renamed",
@@ -130,11 +132,11 @@ func (s *Service) RenameProject(ctx context.Context, id, name string) (renamed P
 }
 
 // ListProjects orders results by updated_at descending, then id ascending.
-func (s *Service) ListProjects(ctx context.Context) (projects []Project, err error) {
-	ctx, finish := s.tracer.Start(ctx, "list-projects")
+func (service *Service) ListProjects(ctx context.Context) (projects []Project, err error) {
+	ctx, finish := service.tracer.Start(ctx, "list-projects")
 	defer func() { finish(err) }()
 
-	rows, err := s.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects ORDER BY updated_at DESC, id")
+	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects ORDER BY updated_at DESC, id")
 	if err != nil {
 		return nil, err
 	}
@@ -149,11 +151,11 @@ func (s *Service) ListProjects(ctx context.Context) (projects []Project, err err
 	return projects, nil
 }
 
-func (s *Service) GetProject(ctx context.Context, id string) (project Project, err error) {
-	ctx, finish := s.tracer.Start(ctx, "get-project")
+func (service *Service) GetProject(ctx context.Context, id string) (project Project, err error) {
+	ctx, finish := service.tracer.Start(ctx, "get-project")
 	defer func() { finish(err) }()
 
-	rows, err := s.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects WHERE id = ?", id)
+	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects WHERE id = ?", id)
 	if err != nil {
 		return Project{}, err
 	}
@@ -163,26 +165,26 @@ func (s *Service) GetProject(ctx context.Context, id string) (project Project, e
 	return projectFromRow(rows.Values[0])
 }
 
-func (s *Service) UpdateViewport(ctx context.Context, id string, viewport Viewport) (updated Project, err error) {
-	ctx, finish := s.tracer.Start(ctx, "update-viewport")
+func (service *Service) UpdateViewport(ctx context.Context, id string, viewport Viewport) (updated Project, err error) {
+	ctx, finish := service.tracer.Start(ctx, "update-viewport")
 	defer func() { finish(err) }()
 
 	if err := validateViewport(viewport); err != nil {
 		return Project{}, err
 	}
 	now := time.Now().UnixMilli()
-	if err := s.update(ctx,
+	if err := service.update(ctx,
 		id,
 		"UPDATE projects SET viewport_x = ?, viewport_y = ?, viewport_zoom = ?, updated_at = ? WHERE id = ?",
 		viewport.X, viewport.Y, viewport.Zoom, now, id,
 	); err != nil {
 		return Project{}, err
 	}
-	updated, err = s.GetProject(ctx, id)
+	updated, err = service.GetProject(ctx, id)
 	if err != nil {
 		return Project{}, err
 	}
-	s.changes.Publish(platform.Change{
+	service.changes.Publish(platform.Change{
 		Resource: platform.ProjectResource,
 		ID:       id,
 		Kind:     "viewport-updated",
@@ -190,8 +192,8 @@ func (s *Service) UpdateViewport(ctx context.Context, id string, viewport Viewpo
 	return updated, nil
 }
 
-func (s *Service) update(ctx context.Context, id, sql string, args ...any) error {
-	results, err := s.store.Transaction(ctx, []sqlite.Statement{{SQL: sql, Args: args}})
+func (service *Service) update(ctx context.Context, id, sql string, args ...any) error {
+	results, err := service.store.Transaction(ctx, []sqlite.Statement{{SQL: sql, Args: args}})
 	if err != nil {
 		return err
 	}
@@ -207,8 +209,8 @@ func projectFromRow(row []any) (Project, error) {
 	}
 	id, idOK := row[0].(string)
 	name, nameOK := row[1].(string)
-	x, xOK := row[2].(float64)
-	y, yOK := row[3].(float64)
+	positionX, xOK := row[2].(float64)
+	positionY, yOK := row[3].(float64)
 	zoom, zoomOK := row[4].(float64)
 	if !idOK || !nameOK || !xOK || !yOK || !zoomOK {
 		return Project{}, errors.New("project: stored project has unexpected column types")
@@ -216,7 +218,7 @@ func projectFromRow(row []any) (Project, error) {
 	return Project{
 		ID:       id,
 		Name:     name,
-		Viewport: Viewport{X: x, Y: y, Zoom: zoom},
+		Viewport: Viewport{X: positionX, Y: positionY, Zoom: zoom},
 	}, nil
 }
 

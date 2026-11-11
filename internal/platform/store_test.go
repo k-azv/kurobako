@@ -10,13 +10,13 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func TestStoreMigratesAndCommitsAtomically(t *testing.T) {
+func TestStoreMigratesAndCommitsAtomically(test *testing.T) {
 	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, filepath.Join(t.TempDir(), "app.db"))
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "app.db"))
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
+	test.Cleanup(func() { _ = store.Close() })
 
 	err = store.Migrate(ctx, platform.Migration{
 		Version: 1,
@@ -25,7 +25,7 @@ func TestStoreMigratesAndCommitsAtomically(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 
 	_, err = store.Transaction(ctx, []sqlite.Statement{
@@ -33,7 +33,7 @@ func TestStoreMigratesAndCommitsAtomically(t *testing.T) {
 		{SQL: "INSERT INTO notes(title) VALUES (?)", Args: []any{"second"}},
 	})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 
 	_, err = store.Transaction(ctx, []sqlite.Statement{
@@ -41,27 +41,27 @@ func TestStoreMigratesAndCommitsAtomically(t *testing.T) {
 		{SQL: "INSERT INTO missing_table(title) VALUES (?)", Args: []any{"fails"}},
 	})
 	if err == nil {
-		t.Fatal("transaction with an invalid statement succeeded")
+		test.Fatal("transaction with an invalid statement succeeded")
 	}
 
 	rows, err := store.Query(ctx, "SELECT title FROM notes ORDER BY id")
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	if len(rows.Values) != 2 || rows.Values[0][0] != "first" || rows.Values[1][0] != "second" {
-		t.Fatalf("notes = %#v, want the two committed rows", rows.Values)
+		test.Fatalf("notes = %#v, want the two committed rows", rows.Values)
 	}
 
 	store.StopWrites()
 	_, err = store.Transaction(ctx, []sqlite.Statement{{SQL: "DELETE FROM notes"}})
 	if !errors.Is(err, platform.ErrWritesStopped) {
-		t.Fatalf("write after StopWrites = %v, want ErrWritesStopped", err)
+		test.Fatalf("write after StopWrites = %v, want ErrWritesStopped", err)
 	}
 }
 
-func TestChangesPublishesToSubscribers(t *testing.T) {
+func TestChangesPublishesToSubscribers(test *testing.T) {
 	changes := platform.NewChanges()
-	t.Cleanup(changes.Close)
+	test.Cleanup(changes.Close)
 
 	var got []platform.Change
 	unsubscribe := changes.Subscribe(func(change platform.Change) {
@@ -73,24 +73,24 @@ func TestChangesPublishesToSubscribers(t *testing.T) {
 
 	want := platform.Change{Resource: platform.ProjectResource, ID: "p1", Kind: "created"}
 	if len(got) != 1 || got[0] != want {
-		t.Fatalf("changes = %#v, want %#v", got, []platform.Change{want})
+		test.Fatalf("changes = %#v, want %#v", got, []platform.Change{want})
 	}
 }
 
-func TestQuitCoordinatorSavesThenStopsWritesAndWatch(t *testing.T) {
+func TestQuitCoordinatorSavesThenStopsWritesAndWatch(test *testing.T) {
 	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, filepath.Join(t.TempDir(), "app.db"))
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "app.db"))
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
+	test.Cleanup(func() { _ = store.Close() })
 	if err := store.Migrate(ctx, platform.Migration{
 		Version: 1,
 		Statements: []sqlite.Statement{
 			{SQL: "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"},
 		},
 	}); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 
 	changes := platform.NewChanges()
@@ -109,24 +109,24 @@ func TestQuitCoordinatorSavesThenStopsWritesAndWatch(t *testing.T) {
 	})
 
 	if err := coordinator.Shutdown(ctx); err == nil {
-		t.Fatal("shutdown succeeded when save failed")
+		test.Fatal("shutdown succeeded when save failed")
 	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{
 		{SQL: "INSERT INTO notes(title) VALUES (?)", Args: []any{"still writable after failed quit"}},
 	}); err != nil {
-		t.Fatalf("write after failed shutdown = %v, want nil", err)
+		test.Fatalf("write after failed shutdown = %v, want nil", err)
 	}
 
 	if err := coordinator.Shutdown(ctx); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{
 		{SQL: "INSERT INTO notes(title) VALUES (?)", Args: []any{"too late"}},
 	}); !errors.Is(err, platform.ErrWritesStopped) {
-		t.Fatalf("write after shutdown = %v, want ErrWritesStopped", err)
+		test.Fatalf("write after shutdown = %v, want ErrWritesStopped", err)
 	}
 	changes.Publish(platform.Change{Resource: platform.ProjectResource, ID: "p1", Kind: "updated"})
 	if notifications != 0 {
-		t.Fatalf("notifications after close = %d, want 0", notifications)
+		test.Fatalf("notifications after close = %d, want 0", notifications)
 	}
 }

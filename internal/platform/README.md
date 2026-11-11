@@ -6,11 +6,13 @@
 
 `OpenStore` 直接用 MyGo 官方 SQLite 插件打开 Go 连接，不需要注册页面插件。`Store.Query` 执行参数化查询，`Store.Transaction` 在同一把写锁下调用 `db.Transaction`，`Store.Migrate` 按版本记录 Schema 迁移
 
+`Store.WithWrite` 为跨模块读取、检查与写入提供统一写锁作用域，回调将所获 context 传入嵌套写操作，事务沿用该作用域
+
 `Store.StopWrites` 等待进行中的写事务结束，并让后续 `Store.Transaction` 返回 `ErrWritesStopped`。`Store.Close` 停止写入并关闭连接
 
 ## 资源变化
 
-`Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`
+`Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`，节点使用 `NodeResource`，素材使用 `AssetResource`
 
 ## 退出协调
 

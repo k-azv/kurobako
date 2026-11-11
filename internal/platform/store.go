@@ -36,32 +36,35 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-func (s *Store) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
-	return s.db.Query(ctx, sql, args...)
+func (store *Store) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
+	return store.db.Query(ctx, sql, args...)
 }
 
 // Transaction serializes all writes under writeMu and rejects writes once
 // StopWrites has been called.
-func (s *Store) Transaction(ctx context.Context, statements []sqlite.Statement) ([]sqlite.Result, error) {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if s.writesStopped {
+func (store *Store) Transaction(ctx context.Context, statements []sqlite.Statement) ([]sqlite.Result, error) {
+	if ctx.Value(writeScopeKey{}) == store {
+		return store.db.Transaction(ctx, statements)
+	}
+	store.writeMu.Lock()
+	defer store.writeMu.Unlock()
+	if store.writesStopped {
 		return nil, ErrWritesStopped
 	}
-	return s.db.Transaction(ctx, statements)
+	return store.db.Transaction(ctx, statements)
 }
 
 // Migrate applies each migration once, in the given order. Each version and
 // its schema_migrations row commit in one transaction.
-func (s *Store) Migrate(ctx context.Context, migrations ...Migration) error {
-	_, err := s.Transaction(ctx, []sqlite.Statement{{
+func (store *Store) Migrate(ctx context.Context, migrations ...Migration) error {
+	_, err := store.Transaction(ctx, []sqlite.Statement{{
 		SQL: "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)",
 	}})
 	if err != nil {
 		return err
 	}
 
-	rows, err := s.Query(ctx, "SELECT version FROM schema_migrations")
+	rows, err := store.Query(ctx, "SELECT version FROM schema_migrations")
 	if err != nil {
 		return err
 	}
@@ -83,7 +86,7 @@ func (s *Store) Migrate(ctx context.Context, migrations ...Migration) error {
 			SQL:  "INSERT INTO schema_migrations(version) VALUES (?)",
 			Args: []any{migration.Version},
 		})
-		if _, err := s.Transaction(ctx, statements); err != nil {
+		if _, err := store.Transaction(ctx, statements); err != nil {
 			return fmt.Errorf("platform: migrate schema version %d: %w", migration.Version, err)
 		}
 	}
@@ -92,18 +95,34 @@ func (s *Store) Migrate(ctx context.Context, migrations ...Migration) error {
 
 // StopWrites makes later transactions fail with ErrWritesStopped and waits
 // for an in-flight transaction to finish.
-func (s *Store) StopWrites() {
-	s.writeMu.Lock()
-	s.writesStopped = true
-	s.writeMu.Unlock()
+func (store *Store) StopWrites() {
+	store.writeMu.Lock()
+	store.writesStopped = true
+	store.writeMu.Unlock()
 }
 
 // Close is idempotent and safe to call multiple times.
-func (s *Store) Close() error {
-	s.StopWrites()
-	return s.closeDB()
+func (store *Store) Close() error {
+	store.StopWrites()
+	return store.closeDB()
 }
 
-func (s *Store) closeDB() error {
-	return s.db.Close()
+func (store *Store) closeDB() error {
+	return store.db.Close()
+}
+
+// WithWrite serializes a complete read/check/write operation across modules.
+// The callback must pass its scoped context to nested writes.
+type writeScopeKey struct{}
+
+func (store *Store) WithWrite(ctx context.Context, fn func(context.Context) error) error {
+	if ctx.Value(writeScopeKey{}) == store {
+		return fn(ctx)
+	}
+	store.writeMu.Lock()
+	defer store.writeMu.Unlock()
+	if store.writesStopped {
+		return ErrWritesStopped
+	}
+	return fn(context.WithValue(ctx, writeScopeKey{}, store))
 }
