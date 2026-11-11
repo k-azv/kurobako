@@ -45,14 +45,18 @@ class Automation:
         self.sock.close()
 
 
-def main() -> int:
+def default_screenshot(script_name: str) -> Path:
+    return Path(tempfile.gettempdir()) / f"kurobako-{script_name}-e2e-{os.getpid()}.png"
+
+
+def main(script_name: str = "ticket01") -> int:
     parser = argparse.ArgumentParser(
         description="Drive Kurobako through the MyGo automation socket"
     )
     parser.add_argument("app", nargs="?", help="path to an existing debug build with embedded frontend assets")
     parser.add_argument(
         "--screenshot",
-        default="/tmp/kurobako-ticket01-e2e.png",
+        default=None,
         help="output screenshot path",
     )
     parser.add_argument(
@@ -61,6 +65,7 @@ def main() -> int:
         help="run on the active desktop display instead of an isolated headless mutter compositor",
     )
     args = parser.parse_args()
+    screenshot = Path(args.screenshot) if args.screenshot else default_screenshot(script_name)
 
     with tempfile.TemporaryDirectory(prefix="kurobako-e2e-") as temp:
         temp_path = Path(temp)
@@ -100,7 +105,7 @@ def main() -> int:
                     automation,
                     window,
                     pid,
-                    Path(args.screenshot),
+                    screenshot,
                 ),
             )
             launch_and_run(
@@ -116,7 +121,7 @@ def main() -> int:
                 ),
             )
 
-    print(f"screenshot: {Path(args.screenshot).resolve()}")
+    print(f"screenshot: {screenshot.resolve()}")
     return 0
 
 

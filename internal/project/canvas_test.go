@@ -144,3 +144,85 @@ func TestCanvasBatchRollback(test *testing.T) {
 		test.Fatal(canvas, notifications, err)
 	}
 }
+
+func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
+	ctx := context.Background()
+	databasePath := filepath.Join(test.TempDir(), "references.db")
+	store, err := platform.OpenStore(ctx, databasePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() { store.Close() }()
+	migrations := append(project.Migrations(), asset.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	migrations = append(migrations, project.CanvasMigrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes)
+	nodes := node.New(store, assets, changes)
+	projects := project.New(store, changes)
+	projects.AttachNodes(nodes)
+	record, err := projects.CreateProject(ctx, "references")
+	if err != nil {
+		test.Fatal(err)
+	}
+	source, err := projects.CreateCanvasNode(ctx, record.ID, "text", 0, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	middle, err := projects.CreateCanvasNode(ctx, record.ID, "image", 320, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	target, err := projects.CreateCanvasNode(ctx, record.ID, "video", 640, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, pair := range [][2]string{{source.Node.ID, middle.Node.ID}, {middle.Node.ID, target.Node.ID}} {
+		if err = nodes.AddNodeReference(ctx, pair[0], pair[1]); err != nil {
+			test.Fatal(err)
+		}
+	}
+	updated, err := nodes.UpdateTextNodeBody(ctx, source.Node.ID, "latest")
+	if err != nil {
+		test.Fatal(err)
+	}
+	canvas, err := projects.GetCanvas(ctx, record.ID)
+	if err != nil || len(canvas.Nodes[1].Node.NodeReferences) != 1 || canvas.Nodes[1].Node.NodeReferences[0].CurrentAssetID != updated.CurrentAssetID || len(canvas.Nodes[2].Node.NodeReferences) != 1 || canvas.Nodes[2].Node.NodeReferences[0].SourceNodeID != middle.Node.ID {
+		test.Fatal(canvas, err)
+	}
+	store.Close()
+	store, err = platform.OpenStore(ctx, databasePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	nodes = node.New(store, asset.New(store, changes), changes)
+	projects = project.New(store, changes)
+	projects.AttachNodes(nodes)
+	canvas, err = projects.GetCanvas(ctx, record.ID)
+	if err != nil || len(canvas.Nodes[1].Node.NodeReferences) != 1 {
+		test.Fatal(canvas, err)
+	}
+	if err = projects.DeleteCanvasNodes(ctx, record.ID, []string{source.Node.ID}); err != nil {
+		test.Fatal(err)
+	}
+	detail, err := nodes.GetNode(ctx, middle.Node.ID)
+	if err != nil || len(detail.NodeReferences) != 0 {
+		test.Fatal(detail, err)
+	}
+	if err = projects.RestoreCanvasNodes(ctx, record.ID, canvas.Nodes[:1]); err != nil {
+		test.Fatal(err)
+	}
+	if err = nodes.AddNodeReference(ctx, source.Node.ID, middle.Node.ID); err != nil {
+		test.Fatal(err)
+	}
+	if err = nodes.DeleteNode(ctx, source.Node.ID); err != nil {
+		test.Fatal(err)
+	}
+	detail, err = nodes.GetNode(ctx, middle.Node.ID)
+	if err != nil || len(detail.NodeReferences) != 0 {
+		test.Fatal(detail, err)
+	}
+}

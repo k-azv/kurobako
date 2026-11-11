@@ -42,10 +42,12 @@ go test ./internal/project
 
 执行 `CanvasMigrations()` 后通过 `AttachNodes` 接入 [node](../node/README.md) 模块
 
-`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材及草稿素材引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。`CreateCanvasNode` 创建节点与布局，`UpdateNodePositions` 在拖动结束时批量保存位置
+`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。`CreateCanvasNode` 创建节点与布局，`UpdateNodePositions` 在拖动结束时批量保存位置
 
 创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。位置保存成功后发布 `canvas-updated` 项目通知
 
 `DeleteCanvasNodes` 删除节点与布局并保留素材，`RestoreCanvasNodes` 恢复撤销记录中的身份、布局与原素材关联
 
 公开契约见 [canvas.go](canvas.go)，集成验证见 [canvas_test.go](canvas_test.go)
+
+画布连线从节点摘要的 `node_references` 派生，引用事实与操作由 [node](../node/README.md#节点引用) 维护。`DeleteCanvasNodes` 在删除节点的事务中同时清理关联引用；界面撤销记录保存被删除节点和受影响引用，先恢复节点，再恢复引用

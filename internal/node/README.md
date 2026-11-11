@@ -15,3 +15,11 @@
 `CreateNodeStatements`、`RestoreNodeStatements` 和 `DeleteNodeStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
 
 `ListProjectNodeSummaries` 批量读取节点身份、类型、固定状态及素材引用；`GetNode` 按需补充完整文本正文和草稿详情
+
+## 节点引用
+
+`AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。`RemoveNodeReference` 供画布删除连线和参考列表移除共用，成功持久化后发布目标节点的 `NodeResource` 通知
+
+引用由节点模块的 `node_references` 表维护，源或目标节点删除时由外键在同一事务内清理。`GetNode` 与 `ListProjectNodeSummaries` 返回 `node_references`，包含源节点 ID、类型和当前素材 ID；素材关联在读取时解析，因此跟随源节点当前内容。文本正文通过源节点的 `GetNode` 按需读取
+
+引用只包含直接来源，建立引用只保存关系。画布节点删除撤销的恢复时序见 [project](../project/README.md#画布节点)

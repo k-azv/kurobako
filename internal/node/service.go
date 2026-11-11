@@ -20,14 +20,21 @@ type DraftAsset struct {
 	AssetID string `json:"asset_id"`
 }
 
+type NodeReference struct {
+	SourceNodeID   string `json:"source_node_id"`
+	SourceType     string `json:"source_type"`
+	CurrentAssetID string `json:"current_asset_id"`
+}
+
 type Node struct {
-	DraftAssets    []DraftAsset `json:"draft_assets"`
-	ID             string       `json:"id"`
-	ProjectID      string       `json:"project_id"`
-	Type           string       `json:"type"`
-	TypeLocked     bool         `json:"type_locked"`
-	CurrentAssetID string       `json:"current_asset_id"`
-	TextBody       string       `json:"text_body"`
+	NodeReferences []NodeReference `json:"node_references"`
+	DraftAssets    []DraftAsset    `json:"draft_assets"`
+	ID             string          `json:"id"`
+	ProjectID      string          `json:"project_id"`
+	Type           string          `json:"type"`
+	TypeLocked     bool            `json:"type_locked"`
+	CurrentAssetID string          `json:"current_asset_id"`
+	TextBody       string          `json:"text_body"`
 }
 type Service struct {
 	changes *platform.Changes
@@ -39,7 +46,15 @@ func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Ch
 	return &Service{changes: changes, store: store, assets: assetRecord}
 }
 func Migrations() []platform.Migration {
-	return []platform.Migration{{Version: 3, Statements: []sqlite.Statement{{SQL: `CREATE TABLE nodes(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,type_locked INTEGER NOT NULL DEFAULT 0,current_asset_id TEXT REFERENCES assets(id))`}, {SQL: `CREATE TABLE node_drafts(node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,slot TEXT NOT NULL,asset_id TEXT NOT NULL REFERENCES assets(id),PRIMARY KEY(node_id,slot))`}}}}
+	return []platform.Migration{
+		{Version: 3, Statements: []sqlite.Statement{
+			{SQL: `CREATE TABLE nodes(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,type_locked INTEGER NOT NULL DEFAULT 0,current_asset_id TEXT REFERENCES assets(id))`},
+			{SQL: `CREATE TABLE node_drafts(node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,slot TEXT NOT NULL,asset_id TEXT NOT NULL REFERENCES assets(id),PRIMARY KEY(node_id,slot))`},
+		}},
+		{Version: 5, Statements: []sqlite.Statement{
+			{SQL: `CREATE TABLE node_references(source_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,target_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,PRIMARY KEY(source_node_id,target_node_id),CHECK(source_node_id<>target_node_id))`},
+		}},
+	}
 }
 
 func NewNode(projectID, kind string) Node {
@@ -88,6 +103,17 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 		index := indices[reference[0].(string)]
 		summaries[index].DraftAssets = append(summaries[index].DraftAssets, DraftAsset{Slot: reference[1].(string), AssetID: reference[2].(string)})
 	}
+	for index := range summaries {
+		summaries[index].NodeReferences = []NodeReference{}
+	}
+	linked, err := service.store.Query(ctx, "SELECT target_node_id,source_node_id,source.type,COALESCE(source.current_asset_id,'') FROM node_references JOIN nodes source ON source.id=source_node_id JOIN nodes target ON target.id=target_node_id WHERE target.project_id=? ORDER BY source_node_id", projectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range linked.Values {
+		index := indices[row[0].(string)]
+		summaries[index].NodeReferences = append(summaries[index].NodeReferences, NodeReference{row[1].(string), row[2].(string), row[3].(string)})
+	}
 	return summaries, nil
 }
 func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
@@ -116,7 +142,8 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 	for _, value := range drafts.Values {
 		nodeRecord.DraftAssets = append(nodeRecord.DraftAssets, DraftAsset{value[0].(string), value[1].(string)})
 	}
-	return nodeRecord, nil
+	nodeRecord.NodeReferences, operationErr = service.listNodeReferences(ctx, id)
+	return nodeRecord, operationErr
 }
 func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (nodeRecord Node, err error) {
 	defer func() {

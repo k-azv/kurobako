@@ -2,7 +2,6 @@
 import importlib.util
 import json
 import base64
-import sys
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('ticket01', Path(__file__).with_name('e2e-ticket01.py'))
 h = importlib.util.module_from_spec(spec)
@@ -122,5 +121,4 @@ def restart(a, project, name, snapshot):
 h.run_flow=flow
 h.verify_restart=restart
 if __name__=='__main__':
-    if '--screenshot' not in sys.argv: sys.argv.extend(['--screenshot','/tmp/kurobako-ticket02-e2e.png'])
-    raise SystemExit(h.main())
+    raise SystemExit(h.main('ticket02'))

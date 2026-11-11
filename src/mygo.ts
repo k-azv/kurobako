@@ -42,6 +42,7 @@ export interface DraftAsset {
 }
 
 export interface Node {
+  node_references: NodeReference[];
   draft_assets: DraftAsset[];
   id: string;
   project_id: string;
@@ -49,6 +50,12 @@ export interface Node {
   type_locked: boolean;
   current_asset_id: string;
   text_body: string;
+}
+
+export interface NodeReference {
+  source_node_id: string;
+  source_type: string;
+  current_asset_id: string;
 }
 
 export interface Position {
@@ -82,6 +89,9 @@ export interface Viewport {
 // ---- Services ----
 
 export const Nodes = {
+  addNodeReference(sourceID: string, targetID: string): Promise<void> {
+    return call("Nodes.AddNodeReference", sourceID, targetID);
+  },
   assetUsages(id: string): Promise<AssetUsage[]> {
     return call("Nodes.AssetUsages", id);
   },
@@ -107,6 +117,9 @@ export const Nodes = {
   /** ListProjectNodeSummaries reads identity and references without asset bodies */
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
+  },
+  removeNodeReference(sourceID: string, targetID: string): Promise<void> {
+    return call("Nodes.RemoveNodeReference", sourceID, targetID);
   },
   restoreNode(nodeRecord: Node): Promise<void> {
     return call("Nodes.RestoreNode", nodeRecord);
