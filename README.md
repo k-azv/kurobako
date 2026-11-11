@@ -21,4 +21,7 @@ Kurobako 是一个开源的 AI 动画创作工具，希望从日本动画（ア�
 | 路径    | 说明         |
 | ------- | ------------ |
 | `docs/` | 项目文档目录 |
+| [`internal/`](internal/) | Go 基础能力与业务模块 |
+| [`src/`](src/) | MyGo WebView 前端 |
+| [`scripts/`](scripts/) | 真实桌面端到端验证脚本 |
 

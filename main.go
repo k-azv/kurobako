@@ -1,66 +1,178 @@
 package main
 
 import (
+	"context"
+	_ "embed"
 	"log"
-	"runtime"
+	"path/filepath"
 	"time"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/plugins/automation"
+	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/project"
 )
 
-// Greeter is callable from the frontend: `mygo generate` turns its methods
-// into typed TypeScript functions in src/mygo.ts.
-type Greeter struct{}
+//go:embed resources/icon.png
+var appIcon []byte
 
-// Greet returns a greeting for name.
-func (Greeter) Greet(name string) string {
-	if name == "" {
-		name = "stranger"
-	}
-	return "Hello, " + name + "! This message comes from Go."
+type desktop struct {
+	window      *mygo.Window
+	tray        *mygo.Tray
+	coordinator *platform.QuitCoordinator
+
+	quitPending bool
+	allowQuit   bool
 }
-
-// SystemInfo describes the machine the app runs on.
-type SystemInfo struct {
-	OS        string `json:"os"`
-	Arch      string `json:"arch"`
-	GoVersion string `json:"goVersion"`
-}
-
-// Info returns information about the system.
-func (Greeter) Info() SystemInfo {
-	return SystemInfo{OS: runtime.GOOS, Arch: runtime.GOARCH, GoVersion: runtime.Version()}
-}
-
-// Tick is sent to the page every second.
-var Tick = mygo.NewEvent[time.Time]("tick")
 
 func main() {
-	mygo.Bind(Greeter{})
+	platform.ConfigureWebKitGPU()
+	mygo.App.SetName("Kurobako")
+	mygo.App.SetVersion("0.1.0")
 
-	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:           "kurobako",
-			Width:           960,
-			Height:          640,
-			MinWidth:        480,
-			MinHeight:       360,
-			BackgroundColor: "light-dark(#f6f7f9, #0f1115)", // the page's --bg in src/style.css
-			// Opens where the user left it last time.
-			StateKey: "main",
-			// The frontend: devUrl during `mygo dev`, frontendDist
-			// embedded by `mygo build` otherwise (see mygo.json).
-			URL: "/",
-		})
-		go func() {
-			for t := range time.Tick(time.Second) {
-				if Tick.Emit(win, t) != nil {
-					return // the window was closed
-				}
-			}
-		}()
-	})
-	if err := mygo.App.Run(); err != nil {
+	dataDir, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
 		log.Fatal(err)
 	}
+	store, err := platform.OpenStore(context.Background(), filepath.Join(dataDir, "kurobako.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := store.Migrate(context.Background(), project.Migrations()...); err != nil {
+		_ = store.Close()
+		log.Fatal(err)
+	}
+
+	changes := platform.NewChanges()
+	projects := project.New(store, changes)
+	app := &desktop{coordinator: platform.NewQuitCoordinator(store, changes, nil)}
+
+	mygo.BindAs("Projects", projects)
+	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.OnBeforeQuit(app.beforeQuit)
+	mygo.App.OnQuitCanceled(app.quitCanceled)
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if app.tray != nil {
+			app.tray.Destroy()
+		}
+	})
+	mygo.App.OnQuit(func() {
+		_ = app.coordinator.Shutdown(context.Background())
+	})
+	mygo.App.OnActivate(func(bool) { app.show() })
+	mygo.App.WhenReady(app.ready)
+
+	if err := mygo.App.Run(); err != nil {
+		_ = app.coordinator.Shutdown(context.Background())
+		log.Fatal(err)
+	}
+}
+
+func (a *desktop) ready() {
+	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+		{Role: mygo.RoleAppMenu},
+		{Label: "文件", Submenu: []*mygo.MenuItem{
+			{Label: "显示窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
+			mygo.Separator(),
+			{Label: "退出 Kurobako", Accelerator: "CmdOrCtrl+" + "Q", Click: func(*mygo.MenuItem, *mygo.Window) {
+				mygo.App.Quit()
+			}},
+		}},
+		{Role: mygo.RoleEditMenu},
+		{Role: mygo.RoleViewMenu},
+		{Role: mygo.RoleWindowMenu},
+	}))
+
+	a.window = mygo.NewWindow(mygo.WindowOptions{
+		Title:           "Kurobako",
+		Width:           1180,
+		Height:          760,
+		MinWidth:        860,
+		MinHeight:       560,
+		BackgroundColor: "light-dark(#f5f4f1, #121211)",
+		StateKey:        "main",
+		Hidden:          true,
+		URL:             "/",
+	})
+	a.window.OnReadyToShow(a.window.Show)
+	a.window.OnClose(func(event *mygo.CloseEvent) {
+		if !a.allowQuit {
+			event.PreventDefault()
+			a.window.Hide()
+		}
+	})
+
+	tray, err := mygo.NewTray(mygo.TrayOptions{
+		ID:      "main",
+		Icon:    appIcon,
+		ToolTip: "Kurobako",
+		Menu: mygo.NewMenu([]*mygo.MenuItem{
+			{Label: "显示 Kurobako", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
+			mygo.Separator(),
+			{Label: "退出 Kurobako", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+		}),
+	})
+	if err != nil {
+		log.Print("tray: ", err)
+		return
+	}
+	a.tray = tray
+}
+
+func (a *desktop) show() {
+	if a.window == nil || a.window.IsDestroyed() {
+		return
+	}
+	a.window.Show()
+	a.window.Focus()
+}
+
+func (a *desktop) beforeQuit(event *mygo.QuitEvent) {
+	if a.allowQuit {
+		return
+	}
+	if event.SessionEnding {
+		a.allowQuit = true
+		_ = a.coordinator.Shutdown(context.Background())
+		return
+	}
+	if a.quitPending {
+		event.PreventDefault()
+		return
+	}
+	a.quitPending = true
+	event.PreventDefault()
+	go a.finishQuit()
+}
+
+func (a *desktop) finishQuit() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if a.window != nil && !a.window.IsDestroyed() {
+		if _, err := a.window.Page().EvalContext(ctx, "window.kurobakoFlushPending?.()"); err != nil {
+			mygo.RunOnMain(func() {
+				a.quitPending = false
+				a.allowQuit = false
+			})
+			return
+		}
+	}
+	if err := a.coordinator.Shutdown(ctx); err != nil {
+		mygo.RunOnMain(func() {
+			a.quitPending = false
+			a.allowQuit = false
+		})
+		return
+	}
+	mygo.RunOnMain(func() {
+		a.quitPending = false
+		a.allowQuit = true
+		mygo.App.Quit()
+	})
+}
+
+func (a *desktop) quitCanceled() {
+	a.quitPending = false
+	a.allowQuit = false
 }

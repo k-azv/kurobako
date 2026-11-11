@@ -1,0 +1,30 @@
+# scripts
+
+## 桌面端到端验证
+
+默认自动构建保留 inspector 且嵌入前端资源的 Linux 应用，在独立的 `mutter --wayland --headless --no-x11 --virtual-monitor 1280x800` 中运行，临时构建目录随测试结束清理：
+
+```sh
+python3 scripts/e2e-ticket01.py
+```
+
+也可传入已有构建：
+
+```sh
+out=$(mktemp -d /tmp/kurobako-e2e-build.XXXXXX)
+node_modules/.bin/mygo build -debug -skip-installer -o "$out"
+```
+
+运行 Ticket 01 验证：
+
+```sh
+scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
+```
+
+脚本在临时 `XDG_CONFIG_HOME` 中启动应用，通过 `MYGO_AUTOMATION` Unix socket 驱动页面。验证内容包括项目创建与重命名、画布平移缩放、保存反馈、关闭窗口隐藏、从 StatusNotifierItem 托盘菜单恢复窗口、通过绑定接口更新后由 `resourceChanged` 同步已打开项目名称和画布视口、退出前待保存视口落盘、重启恢复以及截图
+
+托盘恢复依赖 `python3-dbus` 和会话总线上的 `org.kde.StatusNotifierWatcher`
+
+截图默认写入 `/tmp/kurobako-ticket01-e2e.png`
+
+默认模式依赖 `mutter`，测试子环境设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1`。使用 `--headed` 可显式选择当前桌面

@@ -1,0 +1,692 @@
+#!/usr/bin/env python3
+
+import argparse
+import base64
+from contextlib import contextmanager
+import json
+import os
+import platform
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+class Automation:
+    def __init__(self, socket_path: str, window: int):
+        self.window = window
+        self.next_id = 0
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.connect(socket_path)
+        self.stream = self.sock.makefile("rwb", buffering=0)
+
+    def call(self, method: str, params=None):
+        self.next_id += 1
+        request = {"id": self.next_id, "method": method}
+        if params is not None:
+            request["params"] = params
+        self.stream.write((json.dumps(request) + "\n").encode())
+        answer = json.loads(self.stream.readline())
+        if "error" in answer:
+            raise RuntimeError(f"{method}: {answer['error']}")
+        return answer["result"]
+
+    def eval(self, script: str):
+        return self.call("eval", {"window": self.window, "script": script})["value"]
+
+    def menu(self, *path: str):
+        return self.call("menu", {"window": self.window, "path": list(path)})
+
+    def close(self):
+        self.stream.close()
+        self.sock.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Drive Kurobako through the MyGo automation socket"
+    )
+    parser.add_argument("app", nargs="?", help="path to an existing debug build with embedded frontend assets")
+    parser.add_argument(
+        "--screenshot",
+        default="/tmp/kurobako-ticket01-e2e.png",
+        help="output screenshot path",
+    )
+    parser.add_argument(
+        "--headed",
+        action="store_true",
+        help="run on the active desktop display instead of an isolated headless mutter compositor",
+    )
+    args = parser.parse_args()
+
+    with tempfile.TemporaryDirectory(prefix="kurobako-e2e-") as temp:
+        temp_path = Path(temp)
+        if args.app:
+            app = Path(args.app).resolve()
+            if not app.is_file():
+                parser.error(f"app does not exist: {app}")
+        else:
+            root = Path(__file__).resolve().parent.parent
+            output = temp_path / "build"
+            subprocess.run(
+                [str(root / "node_modules/.bin/mygo"), "build", "-debug",
+                 "-skip-installer", "-o", str(output)],
+                cwd=root,
+                check=True,
+            )
+            arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
+            app = output / f"linux-{arch}" / "kurobako"
+        socket_path = str(temp_path / "automation.sock")
+        config_home = temp_path / "config"
+        config_home.mkdir()
+        env = os.environ.copy()
+        env.update(
+            {
+                "MYGO_AUTOMATION": socket_path,
+                "XDG_CONFIG_HOME": str(config_home),
+            }
+        )
+
+        with isolated_display(temp_path, env, args.headed):
+            project_id, renamed, pending_viewport = launch_and_run(
+                app,
+                env,
+                socket_path,
+                temp_path / "first.log",
+                lambda automation, window, pid: run_flow(
+                    automation,
+                    window,
+                    pid,
+                    Path(args.screenshot),
+                ),
+            )
+            launch_and_run(
+                app,
+                env,
+                socket_path,
+                temp_path / "second.log",
+                lambda automation, _window, _pid: verify_restart(
+                    automation,
+                    project_id,
+                    renamed,
+                    pending_viewport,
+                ),
+            )
+
+    print(f"screenshot: {Path(args.screenshot).resolve()}")
+    return 0
+
+
+@contextmanager
+def isolated_display(temp_path: Path, env: dict, headed: bool):
+    mutter = shutil.which("mutter")
+    if headed:
+        yield
+        return
+
+    if not mutter:
+        raise RuntimeError("headless E2E requires mutter")
+
+    display_name = f"kurobako-e2e-{os.getpid()}"
+    runtime_dir = Path(env.get("XDG_RUNTIME_DIR", "/tmp"))
+    wayland_sock = runtime_dir / display_name
+    mutter_log = (temp_path / "mutter.log").open("w")
+    compositor = subprocess.Popen(
+        [
+            mutter,
+            "--wayland",
+            "--headless",
+            "--no-x11",
+            "--virtual-monitor",
+            "1280x800",
+            "--wayland-display",
+            display_name,
+        ],
+        env=env,
+        stdout=mutter_log,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        deadline = time.time() + 10
+        while time.time() < deadline and not wayland_sock.exists():
+            if compositor.poll() is not None:
+                mutter_log.flush()
+                raise RuntimeError(
+                    f"headless mutter exited early:\n"
+                    f"{(temp_path / 'mutter.log').read_text(errors='replace')}"
+                )
+            time.sleep(0.05)
+        if not wayland_sock.exists():
+            raise RuntimeError(f"headless Wayland socket did not appear: {wayland_sock}")
+        env["WAYLAND_DISPLAY"] = display_name
+        env["GDK_BACKEND"] = "wayland"
+        env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+        env.pop("DISPLAY", None)
+        yield
+    finally:
+        stop_process(compositor)
+        mutter_log.close()
+
+
+def launch_and_run(app: Path, env, socket_path: str, log_path: Path, run):
+    with log_path.open("w") as log:
+        process = subprocess.Popen(
+            [str(app)],
+            cwd=app.parent,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        automation = None
+        try:
+            wait_for_socket(socket_path, process, 15)
+            window = first_window_id(socket_path)
+            automation = Automation(socket_path, window)
+            result = run(automation, window, process.pid)
+            wait_for_exit(process)
+            return result
+        except Exception:
+            log.flush()
+            print(log_path.read_text(errors="replace"), file=sys.stderr)
+            raise
+        finally:
+            if automation is not None:
+                try:
+                    automation.close()
+                except OSError:
+                    pass
+            stop_process(process)
+
+
+def wait_for_exit(process: subprocess.Popen):
+    deadline = time.time() + 10
+    while process.poll() is None and time.time() < deadline:
+        time.sleep(0.05)
+    if process.poll() is None:
+        raise AssertionError("application did not exit after the quit action")
+    if process.returncode != 0:
+        raise AssertionError(f"application exited with status {process.returncode}")
+
+
+def stop_process(process: subprocess.Popen):
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=3)
+
+
+def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=\"create-project-input\"]')",
+        "project entry view",
+    )
+
+    project_name = f"E2E 项目 {time.strftime('%H%M%S')}"
+    set_input(automation, "create-project-input", project_name)
+    automation.eval(
+        "document.querySelector('[data-testid=\"create-project-submit\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=\"workspace\"]')",
+        "workspace",
+    )
+    project_id = automation.eval(
+        "return document.querySelector('[data-testid=\"workspace\"]').dataset.projectId;"
+    )
+    initial = read_viewport(automation)
+    assert_viewport(initial, (0.0, 0.0, 1.0), "initial viewport")
+
+    renamed = f"{project_name} 已重命名"
+    set_input(automation, "project-name", renamed)
+    automation.eval(
+        "document.querySelector('[data-testid=\"project-name\"]').blur(); return true;"
+    )
+    wait_for_saved(automation)
+
+    verify_concurrent_saves(automation, project_id, project_name)
+
+    pan_canvas(automation, 160, 90)
+    wait_for(
+        automation,
+        "const w = document.querySelector('[data-testid=\"workspace\"]'); "
+        "return Math.abs(Number(w.dataset.viewportX)) > 100 && "
+        "Math.abs(Number(w.dataset.viewportY)) > 50;",
+        "canvas pan",
+    )
+
+    automation.eval(
+        "document.querySelector('[data-testid=\"zoom-in\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return Number(document.querySelector('[data-testid=\"workspace\"]')"
+        ".dataset.viewportZoom) > 1.1;",
+        "canvas zoom",
+    )
+    wait_for_saved(automation)
+    saved_viewport = read_viewport(automation)
+    assert saved_viewport != initial, "pan and zoom did not change the viewport"
+
+    renamed = f"{project_name} 绑定更新"
+    automation.eval(
+        f"await window.mygo.call('Projects.RenameProject', {json.dumps(project_id)}, "
+        f"{json.dumps(renamed)}); return true;"
+    )
+    wait_for(
+        automation,
+        "return document.querySelector('[data-testid=\"project-name\"]').value === "
+        f"{json.dumps(renamed)};",
+        "resourceChanged name synchronization",
+    )
+    saved_viewport = (235.0, -87.0, 1.4)
+    automation.eval(
+        f"await window.mygo.call('Projects.UpdateViewport', {json.dumps(project_id)}, "
+        "{x: 235, y: -87, zoom: 1.4}); return true;"
+    )
+    wait_for(
+        automation,
+        "return true;",
+        "resourceChanged viewport synchronization",
+        condition=lambda: all(
+            abs(actual - expected) < 0.01
+            for actual, expected in zip(read_viewport(automation), saved_viewport)
+        ),
+    )
+    wait_for(
+        automation,
+        "return document.querySelector('.react-flow__viewport').style.transform === "
+        "'translate(235px, -87px) scale(1.4)';",
+        "ReactFlow viewport synchronization",
+    )
+    wait_for_saved(automation)
+
+    automation.eval("await window.mygo.window.close(); return true;")
+    wait_for(
+        automation,
+        "return false;",
+        "window hide",
+        condition=lambda: window_visible(automation) is False,
+    )
+    assert automation.call("windows")["windows"], "window disappeared instead of hiding"
+
+    restore_from_tray(pid, automation)
+    wait_for(
+        automation,
+        "return true;",
+        "window restore",
+        condition=lambda: window_visible(automation) is True,
+    )
+
+    automation.eval(
+        "document.querySelector('[data-testid=\"back-to-projects\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=\"project-list\"]')",
+        "project list after returning",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=\"project-card-{project_id}\"]')"
+        ".click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=\"workspace\"]')",
+        "reopened workspace",
+    )
+    wait_for_saved(automation)
+
+    reopened_name = automation.eval(
+        "return document.querySelector('[data-testid=\"project-name\"]').value;"
+    )
+    assert reopened_name == renamed, f"reopened name = {reopened_name!r}"
+    assert_viewport(
+        read_viewport(automation),
+        saved_viewport,
+        "reopened viewport",
+    )
+
+    capture = automation.call("capture", {"window": window})
+    screenshot.parent.mkdir(parents=True, exist_ok=True)
+    screenshot.write_bytes(base64.b64decode(capture["png"]))
+    if capture["width"] <= 0 or capture["height"] <= 0:
+        raise AssertionError("window capture has no pixels")
+
+    pan_canvas(automation, 64, 32)
+    wait_for(
+        automation,
+        "return document.querySelector('[data-testid=\"save-status\"]')"
+        ".dataset.state === 'pending';",
+        "pending viewport before quit",
+    )
+    pending_viewport = read_viewport(automation)
+    assert_viewport(
+        pending_viewport,
+        (
+            saved_viewport[0] + 64,
+            saved_viewport[1] + 32,
+            saved_viewport[2],
+        ),
+        "viewport before quit",
+    )
+
+    automation.menu("文件", "退出 Kurobako")
+    return project_id, renamed, pending_viewport
+
+
+def verify_concurrent_saves(automation: Automation, project_id: str, name: str):
+    automation.eval(
+        """
+        const handler = window.webkit.messageHandlers.mygo;
+        const original = handler.postMessage;
+        window.e2eSave = {handler, original, releases: [], calls: []};
+        handler.postMessage = function(message) {
+          const payload = JSON.parse(message.slice(message.indexOf('{')));
+          if (payload.m === 'Projects.RenameProject') {
+            window.e2eSave.calls.push(payload.a[1]);
+            window.e2eSave.releases.push(() => original.call(handler, message));
+            return;
+          }
+          return original.call(handler, message);
+        };
+        return true;
+        """
+    )
+    first = f"{name} 保存中"
+    latest = f"{name} 最新输入"
+    try:
+        set_input(automation, "project-name", first)
+        automation.eval(
+            "window.e2eSave.first = window.kurobakoFlushPending(); return true;"
+        )
+        wait_for(automation, "return window.e2eSave.releases.length === 1;", "held rename response")
+        set_input(automation, "project-name", latest)
+        automation.eval("window.e2eSave.releases.shift()(); return true;")
+        wait_for(automation, "return window.e2eSave.releases.length === 1;", "latest rename request")
+        actual = automation.eval(
+            "return document.querySelector('[data-testid=\"project-name\"]').value;"
+        )
+        assert actual == latest, f"input during save = {actual!r}, want {latest!r}"
+        automation.eval(
+            "window.e2eSave.concurrent = Promise.all([window.e2eSave.first, "
+            "window.kurobakoFlushPending(), window.kurobakoFlushPending()])"
+            ".then(() => { window.e2eSave.done = true; }); "
+            "window.e2eSave.releases.shift()(); return true;"
+        )
+        wait_for(automation, "return window.e2eSave.done === true;", "concurrent flush completion")
+        wait_for_saved(automation)
+        stored = automation.eval(
+            f"return (await window.mygo.call('Projects.GetProject', {json.dumps(project_id)})).name;"
+        )
+        assert stored == latest, f"stored concurrent name = {stored!r}, want {latest!r}"
+        calls = automation.eval("return window.e2eSave.calls;")
+        assert calls == [first, latest], f"rename calls = {calls!r}"
+    finally:
+        automation.eval(
+            "window.e2eSave.handler.postMessage = window.e2eSave.original; "
+            "window.e2eSave.releases.forEach(resolve => resolve()); "
+            "delete window.e2eSave; return true;"
+        )
+
+
+def restore_from_tray(pid: int, automation: Automation):
+    try:
+        import dbus
+    except ImportError as cause:
+        raise AssertionError(
+            "tray restoration requires python3-dbus and a session bus"
+        ) from cause
+
+    bus = dbus.SessionBus()
+    dbus_object = bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus")
+    service = None
+    for name in bus.list_names():
+        name = str(name)
+        if not name.startswith(":"):
+            continue
+        try:
+            owner = dbus_object.GetConnectionUnixProcessID(
+                name,
+                dbus_interface="org.freedesktop.DBus",
+            )
+        except dbus.DBusException:
+            continue
+        if owner == pid:
+            service = name
+            break
+    if service is None:
+        raise AssertionError("application has no session bus connection")
+
+    watcher = bus.get_object(
+        "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher",
+    )
+    watcher_props = dbus.Interface(watcher, "org.freedesktop.DBus.Properties")
+    registered = [
+        str(item)
+        for item in watcher_props.Get(
+            "org.kde.StatusNotifierWatcher",
+            "RegisteredStatusNotifierItems",
+        )
+    ]
+
+    item = None
+    for path in (value for value in registered if value.startswith("/")):
+        try:
+            properties = dbus.Interface(
+                bus.get_object(service, path),
+                "org.freedesktop.DBus.Properties",
+            ).GetAll("org.kde.StatusNotifierItem")
+        except dbus.DBusException:
+            continue
+        if str(properties.get("Id", "")).startswith(f"mygo-{pid}-"):
+            item = properties
+            break
+    if item is None:
+        raise AssertionError("application tray item is not registered")
+
+    menu = bus.get_object(service, str(item["Menu"]))
+    menu_interface = dbus.Interface(menu, "com.canonical.dbusmenu")
+    _, layout = menu_interface.GetLayout(0, -1, [])
+    target = find_menu_item(layout, "显示 Kurobako")
+    if target is None:
+        raise AssertionError("tray menu has no window restore item")
+    menu_interface.Event(
+        target,
+        "clicked",
+        dbus.UInt32(0, variant_level=1),
+        0,
+    )
+
+
+def find_menu_item(node, label: str):
+    item_id, properties, children = node
+    if str(properties.get("label", "")) == label:
+        return item_id
+    for child in children:
+        found = find_menu_item(child, label)
+        if found is not None:
+            return found
+    return None
+
+
+def verify_restart(automation: Automation, project_id: str, name: str, viewport):
+    wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=\"project-card-{project_id}\"]')",
+        "persisted project after restart",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=\"project-card-{project_id}\"]')"
+        ".click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=\"workspace\"]')",
+        "reopened workspace after restart",
+    )
+    wait_for_saved(automation)
+    reopened_name = automation.eval(
+        "return document.querySelector('[data-testid=\"project-name\"]').value;"
+    )
+    assert reopened_name == name, f"name after restart = {reopened_name!r}"
+    assert_viewport(read_viewport(automation), viewport, "viewport after restart")
+    automation.menu("文件", "退出 Kurobako")
+
+
+def pan_canvas(automation: Automation, dx: int, dy: int):
+    automation.eval(
+        f"""
+        const pane = document.querySelector('.react-flow__pane');
+        const rect = pane.getBoundingClientRect();
+        const x = rect.left + rect.width * 0.52;
+        const y = rect.top + rect.height * 0.5;
+        const base = {{
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          button: 0,
+          buttons: 1,
+        }};
+        pane.dispatchEvent(
+          new MouseEvent('mousedown', {{...base, clientX: x, clientY: y}})
+        );
+        window.dispatchEvent(
+          new MouseEvent('mousemove', {{
+            ...base,
+            clientX: x + {dx},
+            clientY: y + {dy},
+          }})
+        );
+        window.dispatchEvent(
+          new MouseEvent('mouseup', {{
+            ...base,
+            clientX: x + {dx},
+            clientY: y + {dy},
+            buttons: 0,
+          }})
+        );
+        return true;
+        """
+    )
+
+
+def set_input(automation: Automation, test_id: str, value: str):
+    automation.eval(
+        f"""
+        const input = document.querySelector('[data-testid="{test_id}"]');
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value'
+        ).set;
+        setter.call(input, {json.dumps(value)});
+        input.dispatchEvent(new Event('input', {{bubbles: true}}));
+        return true;
+        """
+    )
+
+
+def wait_for_saved(automation: Automation):
+    wait_for(
+        automation,
+        "const status = document.querySelector('[data-testid=\"save-status\"]'); "
+        "return status?.dataset.state === 'saved';",
+        "saved state",
+    )
+
+
+def read_viewport(automation: Automation):
+    value = automation.eval(
+        """
+        const workspace = document.querySelector('[data-testid="workspace"]');
+        return {
+          x: Number(workspace.dataset.viewportX),
+          y: Number(workspace.dataset.viewportY),
+          zoom: Number(workspace.dataset.viewportZoom),
+        };
+        """
+    )
+    return (value["x"], value["y"], value["zoom"])
+
+
+def assert_viewport(got, want, label: str):
+    if len(got) != 3 or len(want) != 3:
+        raise AssertionError(f"{label} has an invalid shape")
+    for actual, expected in zip(got, want):
+        if abs(actual - expected) > 0.01:
+            raise AssertionError(f"{label} = {got}, want {want}")
+
+
+def window_visible(automation: Automation):
+    windows = automation.call("windows")["windows"]
+    for window in windows:
+        if window["id"] == automation.window:
+            return window["visible"]
+    return None
+
+
+def wait_for(automation: Automation, script: str, label: str, condition=None):
+    deadline = time.time() + 10
+    last_error = None
+    while time.time() < deadline:
+        try:
+            value = condition() if condition else automation.eval(script)
+            if value:
+                return
+        except Exception as cause:
+            last_error = cause
+        time.sleep(0.1)
+    detail = f": {last_error}" if last_error else ""
+    raise AssertionError(f"timed out waiting for {label}{detail}")
+
+
+def wait_for_socket(socket_path: str, process: subprocess.Popen, timeout: float):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if process.poll() is not None:
+            raise AssertionError(
+                f"application exited before opening the automation socket "
+                f"with status {process.returncode}"
+            )
+        if os.path.exists(socket_path):
+            try:
+                probe = socket.socket(socket.AF_UNIX)
+                probe.connect(socket_path)
+                probe.close()
+                return
+            except OSError:
+                pass
+        time.sleep(0.05)
+    raise AssertionError(f"automation socket did not appear: {socket_path}")
+
+
+def first_window_id(socket_path: str):
+    deadline = time.time() + 10
+    last_error = None
+    while time.time() < deadline:
+        client = None
+        try:
+            client = Automation(socket_path, window=0)
+            windows = client.call("windows")["windows"]
+            if windows:
+                return windows[0]["id"]
+        except Exception as cause:
+            last_error = cause
+        finally:
+            if client is not None:
+                client.close()
+        time.sleep(0.1)
+    raise AssertionError(f"application did not expose a window: {last_error}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

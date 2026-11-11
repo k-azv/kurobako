@@ -4,27 +4,47 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
-/** SystemInfo describes the machine the app runs on. */
-export interface SystemInfo {
-  os: string;
-  arch: string;
-  goVersion: string;
+/** Change identifies a resource whose stored state has changed. */
+export interface Change {
+  resource: string;
+  id?: string;
+  kind: string;
+}
+
+/** Project is a locally persisted canvas project. */
+export interface Project {
+  id: string;
+  name: string;
+  viewport: Viewport;
+}
+
+/** Viewport is the canvas camera position and zoom. */
+export interface Viewport {
+  x: number;
+  y: number;
+  zoom: number;
 }
 
 // ---- Services ----
 
-/**
- * Greeter is callable from the frontend: `mygo generate` turns its methods
- * into typed TypeScript functions in src/mygo.ts.
- */
-export const Greeter = {
-  /** Greet returns a greeting for name. */
-  greet(name: string): Promise<string> {
-    return call("Greeter.Greet", name);
+/** Service owns project records and their canvas viewport state. */
+export const Projects = {
+  /** CreateProject initializes a project with default viewport {X: 0, Y: 0, Zoom: 1}. */
+  createProject(name: string): Promise<Project> {
+    return call("Projects.CreateProject", name);
   },
-  /** Info returns information about the system. */
-  info(): Promise<SystemInfo> {
-    return call("Greeter.Info");
+  getProject(id: string): Promise<Project> {
+    return call("Projects.GetProject", id);
+  },
+  /** ListProjects orders results by updated_at descending, then id ascending. */
+  listProjects(): Promise<Project[]> {
+    return call("Projects.ListProjects");
+  },
+  renameProject(id: string, name: string): Promise<Project> {
+    return call("Projects.RenameProject", id, name);
+  },
+  updateViewport(id: string, viewport: Viewport): Promise<Project> {
+    return call("Projects.UpdateViewport", id, viewport);
   },
 } as const;
 
@@ -32,6 +52,6 @@ export const Greeter = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
-  /** Tick is sent to the page every second. */
-  tick: event<string>("tick"),
+  /** ResourceChanged is the frontend notification for every resource change. */
+  resourceChanged: event<Change>("resourceChanged"),
 } as const;
