@@ -38,3 +38,11 @@ python3 scripts/e2e-ticket02.py
 复用桌面启动与独立 mutter 环境，通过窗口页面事件验证四类节点、右键创建、正文自动保存、文本与画布撤销、修饰键多选、批量移动、删除撤销及应用重启恢复
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket02-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
+
+## Ticket 04 图片素材验证
+
+```sh
+python3 scripts/e2e-ticket04.py --screenshot /tmp/kurobako-ticket04-e2e.png
+```
+
+脚本通过真实窗口验证文件选择导入、拖入替换与创建、剪贴板粘贴创建、节点宽高比、回环图片加载、内容撤销、另存为字节一致，以及关闭重开后的媒体关联与预览恢复。原生选择与另存对话框在页面运行时层返回测试路径，导入、归档、导出仍由 Go 后端执行

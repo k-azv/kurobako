@@ -9,6 +9,13 @@ export interface Asset {
   project_id: string;
   kind: string;
   text_body: string;
+  name: string;
+  mime_type: string;
+  relative_path: string;
+  size_bytes: number;
+  width: number;
+  height: number;
+  media_url: string;
 }
 
 export interface AssetUsage {
@@ -41,6 +48,15 @@ export interface DraftAsset {
   asset_id: string;
 }
 
+export interface MediaPreview {
+  name: string;
+  mime_type: string;
+  media_url: string;
+  size_bytes: number;
+  width: number;
+  height: number;
+}
+
 export interface Node {
   node_references: NodeReference[];
   draft_assets: DraftAsset[];
@@ -50,12 +66,14 @@ export interface Node {
   type_locked: boolean;
   current_asset_id: string;
   text_body: string;
+  media?: MediaPreview;
 }
 
 export interface NodeReference {
   source_node_id: string;
   source_type: string;
   current_asset_id: string;
+  media?: MediaPreview;
 }
 
 export interface Position {
@@ -143,6 +161,13 @@ export const Assets = {
   assetUsages(id: string): Promise<AssetUsage[]> {
     return call("Assets.AssetUsages", id);
   },
+  /**
+   * CleanupIncompleteArchives removes managed files that have no committed asset
+   * record, including temporary files left by interrupted imports.
+   */
+  cleanupIncompleteArchives(): Promise<void> {
+    return call("Assets.CleanupIncompleteArchives");
+  },
   createAsset(projectID: string, kind: string, body: string): Promise<Asset> {
     return call("Assets.CreateAsset", projectID, kind, body);
   },
@@ -156,14 +181,42 @@ export const Assets = {
   editText(id: string, nodeID: string, body: string): Promise<Asset> {
     return call("Assets.EditText", id, nodeID, body);
   },
+  exportAssetToFile(assetID: string, targetPath: string): Promise<void> {
+    return call("Assets.ExportAssetToFile", assetID, targetPath);
+  },
   getAsset(id: string): Promise<Asset> {
     return call("Assets.GetAsset", id);
+  },
+  getMediaPreviews(assetIDs: string[]): Promise<Record<string, MediaPreview>> {
+    return call("Assets.GetMediaPreviews", assetIDs);
+  },
+  imageUploadURL(origin: string): Promise<string> {
+    return call("Assets.ImageUploadURL", origin);
+  },
+  importImageFile(projectID: string, sourcePath: string): Promise<Asset> {
+    return call("Assets.ImportImageFile", projectID, sourcePath);
   },
   listProjectAssets(projectID: string): Promise<Asset[]> {
     return call("Assets.ListProjectAssets", projectID);
   },
+  /**
+   * Preview returns display metadata for a media asset, or nil for text and
+   * assets without a managed file.
+   */
+  preview(assetRecord: Asset): Promise<MediaPreview | null> {
+    return call("Assets.Preview", assetRecord);
+  },
   registerUsageChecker(coordinator: unknown): Promise<void> {
     return call("Assets.RegisterUsageChecker", coordinator);
+  },
+} as const;
+
+export const MediaFiles = {
+  chooseExportPath(suggestedName: string): Promise<string> {
+    return call("MediaFiles.ChooseExportPath", suggestedName);
+  },
+  chooseImage(): Promise<string> {
+    return call("MediaFiles.ChooseImage");
   },
 } as const;
 

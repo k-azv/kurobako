@@ -21,20 +21,22 @@ type DraftAsset struct {
 }
 
 type NodeReference struct {
-	SourceNodeID   string `json:"source_node_id"`
-	SourceType     string `json:"source_type"`
-	CurrentAssetID string `json:"current_asset_id"`
+	SourceNodeID   string              `json:"source_node_id"`
+	SourceType     string              `json:"source_type"`
+	CurrentAssetID string              `json:"current_asset_id"`
+	SourceMedia    *asset.MediaPreview `json:"media,omitempty"`
 }
 
 type Node struct {
-	NodeReferences []NodeReference `json:"node_references"`
-	DraftAssets    []DraftAsset    `json:"draft_assets"`
-	ID             string          `json:"id"`
-	ProjectID      string          `json:"project_id"`
-	Type           string          `json:"type"`
-	TypeLocked     bool            `json:"type_locked"`
-	CurrentAssetID string          `json:"current_asset_id"`
-	TextBody       string          `json:"text_body"`
+	NodeReferences []NodeReference     `json:"node_references"`
+	DraftAssets    []DraftAsset        `json:"draft_assets"`
+	ID             string              `json:"id"`
+	ProjectID      string              `json:"project_id"`
+	Type           string              `json:"type"`
+	TypeLocked     bool                `json:"type_locked"`
+	CurrentAssetID string              `json:"current_asset_id"`
+	TextBody       string              `json:"text_body"`
+	Media          *asset.MediaPreview `json:"media,omitempty"`
 }
 type Service struct {
 	changes *platform.Changes
@@ -83,13 +85,22 @@ func (service *Service) CreateNode(ctx context.Context, projectID, kind string) 
 
 // ListProjectNodeSummaries reads identity and references without asset bodies
 func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID string) ([]Node, error) {
-	rows, err := service.store.Query(ctx, "SELECT id,project_id,type,type_locked,COALESCE(current_asset_id,'') FROM nodes WHERE project_id=? ORDER BY rowid", projectID)
+	rows, err := service.store.Query(ctx, `SELECT
+		id,project_id,type,type_locked,COALESCE(current_asset_id,'')
+		FROM nodes WHERE project_id=? ORDER BY rowid`, projectID)
 	if err != nil {
 		return nil, err
 	}
 	summaries := []Node{}
 	for _, row := range rows.Values {
-		summaries = append(summaries, Node{DraftAssets: []DraftAsset{}, ID: row[0].(string), ProjectID: row[1].(string), Type: row[2].(string), TypeLocked: row[3].(int64) != 0, CurrentAssetID: row[4].(string)})
+		summaries = append(summaries, Node{
+			DraftAssets:    []DraftAsset{},
+			ID:             row[0].(string),
+			ProjectID:      row[1].(string),
+			Type:           row[2].(string),
+			TypeLocked:     row[3].(int64) != 0,
+			CurrentAssetID: row[4].(string),
+		})
 	}
 	references, err := service.store.Query(ctx, "SELECT node_drafts.node_id,slot,asset_id FROM node_drafts JOIN nodes ON nodes.id=node_drafts.node_id WHERE nodes.project_id=? ORDER BY slot", projectID)
 	if err != nil {
@@ -112,7 +123,18 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 	}
 	for _, row := range linked.Values {
 		index := indices[row[0].(string)]
-		summaries[index].NodeReferences = append(summaries[index].NodeReferences, NodeReference{row[1].(string), row[2].(string), row[3].(string)})
+		summaries[index].NodeReferences = append(summaries[index].NodeReferences, NodeReference{
+			SourceNodeID:   row[1].(string),
+			SourceType:     row[2].(string),
+			CurrentAssetID: row[3].(string),
+		})
+	}
+	nodePointers := make([]*Node, len(summaries))
+	for index := range summaries {
+		nodePointers[index] = &summaries[index]
+	}
+	if err := service.attachMediaPreviews(ctx, nodePointers); err != nil {
+		return nil, err
 	}
 	return summaries, nil
 }
@@ -143,7 +165,13 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 		nodeRecord.DraftAssets = append(nodeRecord.DraftAssets, DraftAsset{value[0].(string), value[1].(string)})
 	}
 	nodeRecord.NodeReferences, operationErr = service.listNodeReferences(ctx, id)
-	return nodeRecord, operationErr
+	if operationErr != nil {
+		return Node{}, operationErr
+	}
+	if operationErr = service.attachMediaPreviews(ctx, []*Node{&nodeRecord}); operationErr != nil {
+		return Node{}, operationErr
+	}
+	return nodeRecord, nil
 }
 func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (nodeRecord Node, err error) {
 	defer func() {
@@ -169,10 +197,56 @@ func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (nod
 			nodeRecord.CurrentAssetID = aid
 			nodeRecord.TypeLocked = true
 			nodeRecord.TextBody = assetRecord.TextBody
+			nodeRecord.Media = service.assets.Preview(assetRecord)
 		}
 		return operationErr
 	})
 	return
+}
+
+func (service *Service) attachMediaPreviews(ctx context.Context, nodes []*Node) error {
+	assetIDs := []string{}
+	seen := map[string]struct{}{}
+	collect := func(assetID string) {
+		if assetID == "" {
+			return
+		}
+		if _, ok := seen[assetID]; ok {
+			return
+		}
+		seen[assetID] = struct{}{}
+		assetIDs = append(assetIDs, assetID)
+	}
+	for _, nodeRecord := range nodes {
+		collect(nodeRecord.CurrentAssetID)
+		for _, reference := range nodeRecord.NodeReferences {
+			collect(reference.CurrentAssetID)
+		}
+	}
+	if len(assetIDs) == 0 {
+		return nil
+	}
+	previews, err := service.assets.GetMediaPreviews(ctx, assetIDs)
+	if err != nil {
+		return err
+	}
+	for _, nodeRecord := range nodes {
+		if nodeRecord.Type != "text" {
+			if preview, ok := previews[nodeRecord.CurrentAssetID]; ok {
+				nodeRecord.Media = &preview
+			}
+		}
+		for index := range nodeRecord.NodeReferences {
+			reference := &nodeRecord.NodeReferences[index]
+			if reference.SourceType == "text" {
+				continue
+			}
+			if preview, ok := previews[reference.CurrentAssetID]; ok {
+				reference.SourceMedia = &preview
+			}
+		}
+	}
+	return nil
 }
 func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (nodeRecord Node, err error) {
 	defer func() {

@@ -20,7 +20,7 @@ func TestTextOwnership(test *testing.T) {
 	if operationErr = store.Migrate(ctx, migrations...); operationErr != nil {
 		test.Fatal(operationErr)
 	}
-	assetRecord := asset.New(store, platform.NewChanges())
+	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
 	nodeRecord := node.New(store, assetRecord, platform.NewChanges())
 	assetRecord.RegisterUsageChecker(nodeRecord)
 	value, operationErr := nodeRecord.CreateNode(ctx, "p", "text")
@@ -70,7 +70,7 @@ func TestNodeKindsAndDraftUsage(test *testing.T) {
 	if operationErr = store.Migrate(ctx, migrations...); operationErr != nil {
 		test.Fatal(operationErr)
 	}
-	assetRecord := asset.New(store, platform.NewChanges())
+	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
 	nodeRecord := node.New(store, assetRecord, platform.NewChanges())
 	assetRecord.RegisterUsageChecker(nodeRecord)
 	for _, kind := range []string{"text", "image", "video", "audio"} {

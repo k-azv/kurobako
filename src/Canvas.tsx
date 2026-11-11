@@ -2,66 +2,146 @@ import { useCallback, useEffect, useRef, useState, createContext, useContext } f
 import {
   ReactFlow,
   Background,
-  Handle, Position, applyEdgeChanges, type Edge,
+  Handle,
+  Position,
+  applyEdgeChanges,
+  type Edge,
   Panel,
   applyNodeChanges,
   useUpdateNodeInternals,
   type Node as FlowNode,
   type NodeProps,
   type Viewport,
- type ReactFlowInstance,
+  type ReactFlowInstance,
 } from "@xyflow/react";
-import { FileText, Image, Film, AudioLines, Trash2 } from "lucide-react";
-import { Projects, Nodes, events, type CanvasNode, type NodeReference } from "./mygo";
+import {
+  AudioLines,
+  Download,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  ImagePlus,
+  Trash2,
+} from "lucide-react";
+import {
+  Assets,
+  MediaFiles,
+  Nodes,
+  Projects,
+  events,
+  type Asset,
+  type CanvasNode,
+  type MediaPreview,
+  type NodeReference,
+} from "./mygo";
+
 const types = {
   text: { label: "文本", Icon: FileText },
-  image: { label: "图片", Icon: Image },
+  image: { label: "图片", Icon: ImageIcon },
   video: { label: "视频", Icon: Film },
   audio: { label: "音频", Icon: AudioLines },
 };
-const EditorContext = createContext<(id: string, body: string) => void>(
-  () => {},
-);
+
+const EditorContext = createContext<(id: string, body: string) => void>(() => {});
 const ReferenceContext = createContext<(source: string, target: string) => void>(() => {});
 const ReferenceSummaryContext = createContext<(sourceNodeID: string, sourceAssetID: string) => Promise<string>>(
   async () => "待设置内容",
 );
 const ReferenceSummaryRevisionContext = createContext(0);
+const ImageActionsContext = createContext<{
+  chooseImage: (id: string) => void;
+  exportImage: (id: string) => void;
+}>({
+  chooseImage: () => {},
+  exportImage: () => {},
+});
+
 function ReferenceInput({ reference, target }: { reference: NodeReference; target: string }) {
- const removeReference = useContext(ReferenceContext);
- const loadSummary = useContext(ReferenceSummaryContext);
- const summaryRevision = useContext(ReferenceSummaryRevisionContext);
- const element = useRef<HTMLLIElement>(null);
- const [summary, setSummary] = useState(reference.current_asset_id || "待设置内容");
- const sourceNodeID = reference.source_node_id;
- const sourceKind = reference.source_type;
- const sourceAssetID = reference.current_asset_id;
- useEffect(() => {
-  if (sourceKind !== "text") {
-   setSummary(sourceAssetID || "待设置内容");
-   return;
-  }
-  let active = true;
-  const observer = new IntersectionObserver((entries) => {
-   if (!entries.some((entry) => entry.isIntersecting)) return;
-   observer.disconnect();
-   void loadSummary(sourceNodeID, sourceAssetID)
-    .then((value) => { if (active) setSummary(value); })
-    .catch(() => { if (active) setSummary(sourceAssetID || "待设置内容"); });
-  });
-  if (element.current) observer.observe(element.current);
-  return () => { active = false; observer.disconnect(); };
- }, [sourceNodeID, sourceKind, sourceAssetID, loadSummary, summaryRevision]);
- return <li ref={element} data-reference-source={sourceNodeID}>
-  <span>{types[reference.source_type as keyof typeof types].label} · {summary}</span>
-  <button className="nodrag" aria-label="移除引用" onClick={() => removeReference(sourceNodeID, target)}><Trash2 size={14} /></button>
- </li>;
+  const removeReference = useContext(ReferenceContext);
+  const loadSummary = useContext(ReferenceSummaryContext);
+  const summaryRevision = useContext(ReferenceSummaryRevisionContext);
+  const element = useRef<HTMLLIElement>(null);
+  const [summary, setSummary] = useState(reference.current_asset_id || "待设置内容");
+  const sourceNodeID = reference.source_node_id;
+  const sourceKind = reference.source_type;
+  const sourceAssetID = reference.current_asset_id;
+  const preview = reference.media;
+
+  useEffect(() => {
+    if (sourceKind !== "text") {
+      setSummary(preview?.name || sourceAssetID || "待设置内容");
+      return;
+    }
+    let active = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      void loadSummary(sourceNodeID, sourceAssetID)
+        .then((value) => { if (active) setSummary(value); })
+        .catch(() => { if (active) setSummary(sourceAssetID || "待设置内容"); });
+    });
+    if (element.current) observer.observe(element.current);
+    return () => { active = false; observer.disconnect(); };
+  }, [sourceNodeID, sourceKind, sourceAssetID, loadSummary, summaryRevision, preview?.name]);
+
+  const sourceLabel = types[sourceKind as keyof typeof types]?.label ?? sourceKind;
+  return (
+    <li ref={element} data-reference-source={sourceNodeID}>
+      {preview ? (
+        <img
+          className="reference-thumbnail"
+          src={preview.media_url}
+          alt=""
+          loading="lazy"
+          data-reference-media
+        />
+      ) : null}
+      <span>{sourceLabel} · {preview?.name || summary}</span>
+      <button className="nodrag" aria-label="移除引用" onClick={() => removeReference(sourceNodeID, target)}>
+        <Trash2 size={14} />
+      </button>
+    </li>
+  );
 }
+
+function LazyImagePreview({ media }: { media: MediaPreview }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry) setVisible(entry.isIntersecting);
+    });
+    if (holder.current) observer.observe(holder.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 1;
+  return (
+    <div
+      ref={holder}
+      className="image-preview"
+      style={{ aspectRatio: ratio }}
+      data-media-width={media.width}
+      data-media-height={media.height}
+      data-media-ratio={ratio}
+    >
+      {visible ? (
+        <img src={media.media_url} alt={media.name || "图片内容"} draggable={false} />
+      ) : (
+        <span className="image-preview-placeholder">图片预览</span>
+      )}
+    </div>
+  );
+}
+
 function Content({ id, type, data }: NodeProps) {
   const edit = useContext(EditorContext);
+  const imageActions = useContext(ImageActionsContext);
   const config = types[type as keyof typeof types];
   const [body, setBody] = useState(String(data.body ?? ""));
   const element = useRef<HTMLElement>(null);
+  const preview = data.media as MediaPreview | undefined;
   useEffect(() => {
     if (type !== "text") return;
     const observer = new IntersectionObserver((entries) => {
@@ -76,12 +156,40 @@ function Content({ id, type, data }: NodeProps) {
   const textHistory = useRef<string[]>([]);
 
   return (
-    <article ref={element} className="content-node">
+    <article ref={element} className={`content-node ${type}-node`}>
       <Handle type="target" position={Position.Left} aria-label="输入连接" />
       <Handle type="source" position={Position.Right} aria-label="输出连接" />
       <header>
         <config.Icon size={17} />
-        {config.label}
+        <span>{config.label}</span>
+        {type === "image" ? (
+          <div className="image-node-actions">
+            <button
+              className="nodrag"
+              type="button"
+              data-testid={`import-image-${id}`}
+              aria-label="选择图片"
+              title="选择图片"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => imageActions.chooseImage(id)}
+            >
+              <ImagePlus size={15} />
+            </button>
+            {preview ? (
+              <button
+                className="nodrag"
+                type="button"
+                data-testid={`export-image-${id}`}
+                aria-label="另存为"
+                title="另存为"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => imageActions.exportImage(id)}
+              >
+                <Download size={15} />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </header>
       {type === "text" ? (
         <textarea
@@ -106,6 +214,19 @@ function Content({ id, type, data }: NodeProps) {
           }}
           placeholder="编写剧本正文"
         />
+      ) : type === "image" ? (
+        preview ? (
+          <LazyImagePreview media={preview} />
+        ) : (
+          <button
+            className="image-empty nodrag"
+            type="button"
+            onClick={() => imageActions.chooseImage(id)}
+          >
+            <ImagePlus size={28} />
+            <span>选择一张图片</span>
+          </button>
+        )
       ) : (
         <div className="media-placeholder">
           <config.Icon size={32} />
@@ -113,27 +234,39 @@ function Content({ id, type, data }: NodeProps) {
         </div>
       )}
       <ul className="node-references" aria-label="当前输入参考">
-       {((data.references ?? []) as NodeReference[]).map(reference => <ReferenceInput key={reference.source_node_id} reference={reference} target={id} />)}
+        {((data.references ?? []) as NodeReference[]).map((reference) => (
+          <ReferenceInput key={reference.source_node_id} reference={reference} target={id} />
+        ))}
       </ul>
     </article>
   );
 }
+
 const nodeTypes = {
   text: Content,
   image: Content,
   video: Content,
   audio: Content,
 };
-function NodeInternalsSync({ ids }: { ids: string[] }) {
+
+function NodeInternalsSync({ nodes }: { nodes: FlowNode[] }) {
   const updateNodeInternals = useUpdateNodeInternals();
-  const key = ids.join(",");
+  const ids = nodes.map((node) => node.id);
+  const key = nodes
+    .map((node) => {
+      const media = node.data.media as MediaPreview | undefined;
+      return `${node.id}:${media?.width ?? 0}x${media?.height ?? 0}`;
+    })
+    .join(",");
   useEffect(() => {
-    // 受控节点对象更新会丢失 handleBounds，节点集合变化后强制重新测量
+    // 受控节点对象更新会丢失 handleBounds，内容尺寸变化后必须重新测量
     if (ids.length) updateNodeInternals(ids);
   }, [key, updateNodeInternals]);
   return null;
 }
+
 type Undo = () => Promise<void>;
+
 export function Canvas({
   projectID,
   viewport,
@@ -151,65 +284,85 @@ export function Canvas({
   const [nodes, setNodes] = useState<FlowNode[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [error, setError] = useState("");
-  const flow = useRef<Pick<ReactFlowInstance, "getViewport"> | null>(null);
+  const flow = useRef<Pick<ReactFlowInstance, "getViewport" | "screenToFlowPosition"> | null>(null);
   const records = useRef<CanvasNode[]>([]);
   const history = useRef<Undo[]>([]);
   const queue = useRef(Promise.resolve());
   const dragBefore = useRef<CanvasNode[]>([]);
   const referenceSummaries = useRef(new Map<string, Promise<string>>());
   const [summaryRevision, setSummaryRevision] = useState(0);
+
   const loadReferenceSummary = useCallback((sourceNodeID: string, sourceAssetID: string) => {
     const key = JSON.stringify([sourceNodeID, sourceAssetID]);
     const cached = referenceSummaries.current.get(key);
     if (cached) return cached;
     const pending = Nodes.getNode(sourceNodeID)
       .then((source) => source.text_body || source.current_asset_id || "待设置内容")
-      .catch((error) => {
+      .catch((cause) => {
         referenceSummaries.current.delete(key);
-        throw error;
+        throw cause;
       });
     referenceSummaries.current.set(key, pending);
     return pending;
   }, []);
+
   const load = async (changedNodeID?: string) => {
     const canvas = await Projects.getCanvas(projectID);
     records.current = canvas.nodes;
-    setEdges(current => canvas.nodes.flatMap(value => (value.node.node_references ?? []).map(reference => ({
-     id: reference.source_node_id + "->" + value.node.id, source: reference.source_node_id, target: value.node.id,
-     selected: current.find(edge => edge.source === reference.source_node_id && edge.target === value.node.id)?.selected ?? false,
+    setEdges((current) => canvas.nodes.flatMap((value) => (value.node.node_references ?? []).map((reference) => ({
+      id: reference.source_node_id + "->" + value.node.id,
+      source: reference.source_node_id,
+      target: value.node.id,
+      selected: current.find((edge) => edge.source === reference.source_node_id && edge.target === value.node.id)?.selected ?? false,
     }))));
     setNodes((currentNodes) =>
-      canvas.nodes.map((value) => ({
-        ...currentNodes.find(existing => existing.id === value.node.id),
-        id: value.node.id,
-        type: value.node.type,
-        position: { x: value.x, y: value.y },
-        data: { references: value.node.node_references, currentAssetID: value.node.current_asset_id, revision: (currentNodes.find((existing) => existing.id === value.node.id)?.data.revision as number ?? 0) + (changedNodeID === value.node.id ? 1 : 0) },
-        selected: currentNodes.find((existing) => existing.id === value.node.id)?.selected ?? false,
-      })),
+      canvas.nodes.map((value) => {
+        const existing = currentNodes.find((candidate) => candidate.id === value.node.id);
+        return {
+          ...existing,
+          id: value.node.id,
+          type: value.node.type,
+          position: { x: value.x, y: value.y },
+          data: {
+            references: value.node.node_references,
+            currentAssetID: value.node.current_asset_id,
+            media: value.node.media ?? null,
+            revision: (existing?.data.revision as number ?? 0) + (changedNodeID === value.node.id ? 1 : 0),
+          },
+          selected: existing?.selected ?? false,
+        };
+      }),
     );
   };
+
   const run = (fn: () => Promise<void>) => {
     const next = queue.current.then(fn);
     queue.current = next.catch(() => {});
-    void next.catch((event) => {
-      setError(String(event));
+    void next.catch((cause) => {
+      setError(errorMessage(cause));
     });
     return next;
   };
+
   useEffect(() => {
-    void load().catch((event) => setError(String(event)));
+    void load().catch((cause) => setError(errorMessage(cause)));
     registerFlush(() => queue.current);
     return events.resourceChanged.on((change) => {
       if (change.resource === "node" || change.resource === "asset") {
         referenceSummaries.current.clear();
         setSummaryRevision((revision) => revision + 1);
       }
-      if ((change.resource === "project" && change.id === projectID && change.kind !== "viewport-updated") || (change.resource === "node" && records.current.some((record) => record.node.id === change.id))) {
-        void queue.current.then(() => load(change.resource === "node" ? change.id : undefined)).catch((error) => setError(String(error)));
+      if (
+        (change.resource === "project" && change.id === projectID && change.kind !== "viewport-updated") ||
+        (change.resource === "node" && records.current.some((record) => record.node.id === change.id))
+      ) {
+        void queue.current
+          .then(() => load(change.resource === "node" ? change.id : undefined))
+          .catch((cause) => setError(errorMessage(cause)));
       }
     });
   }, [projectID]);
+
   const edit = (id: string, body: string) =>
     run(async () => {
       const nodeRecord = await Nodes.updateTextNodeBody(id, body);
@@ -217,13 +370,13 @@ export function Canvas({
         value.node.id === id ? { ...value, node: nodeRecord } : value,
       );
     });
+
   const add = (kind: string) => {
     const location = menu;
     setMenu(null);
-    run(async () => {
+    void run(async () => {
       const positionX = location?.x ?? 100 + (records.current.length % 3) * 320;
-      const positionY =
-        location?.y ?? 100 + Math.floor(records.current.length / 3) * 240;
+      const positionY = location?.y ?? 100 + Math.floor(records.current.length / 3) * 240;
       const currentViewport = flow.current!.getViewport();
       const value = await Projects.createCanvasNode(
         projectID,
@@ -238,26 +391,163 @@ export function Canvas({
       await load();
     });
   };
+
   const creationButtons = (prefix: string) => Object.entries(types).map(([kind, { label, Icon }]) => (
-    <button key={kind} data-testid={`${prefix}-${kind}`} onClick={() => add(kind)}><Icon size={16} />{label}</button>
+    <button key={kind} data-testid={`${prefix}-${kind}`} onClick={() => add(kind)}>
+      <Icon size={16} />{label}
+    </button>
   ));
+
+  const importImageAndBind = async (
+    importSource: () => Promise<Asset>,
+    bind: (assetID: string) => Promise<void>,
+    rollback?: () => Promise<void>,
+  ) => {
+    let imported: Asset | undefined;
+    try {
+      imported = await importSource();
+      await bind(imported.id);
+    } catch (cause) {
+      if (rollback) await rollback().catch(() => {});
+      if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
+      throw cause;
+    }
+  };
+
+  const replaceImage = async (nodeID: string, importSource: () => Promise<Asset>) => {
+    const before = await Nodes.getNode(nodeID);
+    if (before.type !== "image") {
+      throw new Error("只能将图片设置到图片节点");
+    }
+    await importImageAndBind(importSource, async (assetID) => {
+      await Nodes.setNodeContent(nodeID, assetID);
+    });
+    if (before.current_asset_id) {
+      history.current.push(async () => {
+        await Nodes.setNodeContent(nodeID, before.current_asset_id);
+        await load();
+      });
+    } else {
+      history.current = [];
+    }
+    await load(nodeID);
+  };
+
+  const createImage = async (position: { x: number; y: number }, importSource: () => Promise<Asset>) => {
+    let createdID = "";
+    await importImageAndBind(
+      importSource,
+      async (assetID) => {
+        const canvasNode = await Projects.createCanvasNode(projectID, "image", position.x, position.y);
+        createdID = canvasNode.node.id;
+        await Nodes.setNodeContent(createdID, assetID);
+      },
+      async () => {
+        if (createdID) await Projects.deleteCanvasNodes(projectID, [createdID]);
+      },
+    );
+    history.current.push(async () => {
+      await Projects.deleteCanvasNodes(projectID, [createdID]);
+      await load();
+    });
+    await load(createdID);
+  };
+
+  const importBrowserFile = async (file: File) => {
+    const url = new URL(await Assets.imageUploadURL(window.location.origin));
+    url.searchParams.set("project_id", projectID);
+    url.searchParams.set("name", file.name || "clipboard.png");
+    const response = await fetch(url, { method: "POST", body: file });
+    if (!response.ok) throw new Error(await response.text());
+    return await response.json() as Asset;
+  };
+
+  const chooseImage = (nodeID: string) => {
+    void run(async () => {
+      const path = await MediaFiles.chooseImage();
+      if (!path) return;
+      await replaceImage(nodeID, () => Assets.importImageFile(projectID, path));
+    });
+  };
+
+  const exportImage = (nodeID: string) => {
+    void run(async () => {
+      const record = records.current.find((value) => value.node.id === nodeID);
+      const preview = record?.node.media;
+      if (!record || !preview || !record.node.current_asset_id) {
+        throw new Error("图片内容尚未就绪");
+      }
+      const target = await MediaFiles.chooseExportPath(preview.name || "image.png");
+      if (!target) return;
+      await Assets.exportAssetToFile(record.node.current_asset_id, target);
+    });
+  };
+
+  const positionForDrop = (event: React.DragEvent) => {
+    const point = flow.current!.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    return { x: point.x - 140, y: point.y - 80 };
+  };
+
+  const drop = (event: React.DragEvent<HTMLDivElement>) => {
+    const file = imageFileFrom(event.dataTransfer);
+    if (!file) return;
+    event.preventDefault();
+    const nodeElement = (event.target as Element).closest<HTMLElement>(".react-flow__node");
+    const targetID = nodeElement?.dataset.id;
+    if (targetID) {
+      const targetRecord = records.current.find((value) => value.node.id === targetID);
+      if (!targetRecord || targetRecord.node.type !== "image") {
+        setError("图片只能拖入图片节点");
+        return;
+      }
+      void run(() => replaceImage(targetID, () => importBrowserFile(file)));
+      return;
+    }
+    const position = positionForDrop(event);
+    void run(() => createImage(position, () => importBrowserFile(file)));
+  };
+
+  const paste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).matches("textarea,input")) return;
+    const file = imageFileFrom(event.clipboardData);
+    if (!file) return;
+    event.preventDefault();
+    const selectedImage = records.current.find((record) =>
+      record.node.type === "image" && nodes.some((node) => node.id === record.node.id && node.selected),
+    );
+    if (selectedImage) {
+      void run(() => replaceImage(selectedImage.node.id, () => importBrowserFile(file)));
+      return;
+    }
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const center = flow.current!.screenToFlowPosition({
+      x: bounds.left + bounds.width / 2,
+      y: bounds.top + bounds.height / 2,
+    });
+    void run(() => createImage({ x: center.x - 140, y: center.y - 80 }, () => importBrowserFile(file)));
+  };
+
   const remove = () => {
     const ids = nodes.filter((nodeRecord) => nodeRecord.selected).map((nodeRecord) => nodeRecord.id);
-    const selectedEdges = edges.filter(edge => edge.selected);
+    const selectedEdges = edges.filter((edge) => edge.selected);
     if (!ids.length && !selectedEdges.length) return;
-    run(async () => {
+    void run(async () => {
       const latest = await Projects.getCanvas(projectID);
-      const saved = await Promise.all(latest.nodes.filter((value) => ids.includes(value.node.id)).map(async (layout) => ({ ...layout, node: await Nodes.getNode(layout.node.id) })));
+      const saved = await Promise.all(
+        latest.nodes
+          .filter((value) => ids.includes(value.node.id))
+          .map(async (layout) => ({ ...layout, node: await Nodes.getNode(layout.node.id) })),
+      );
       const deletedNodeIDs = new Set(ids);
-      const selectedReferences = new Set(selectedEdges.map(edge => `${edge.source}->${edge.target}`));
+      const selectedReferences = new Set(selectedEdges.map((edge) => `${edge.source}->${edge.target}`));
       const referencesToRestore = latest.nodes.flatMap(({ node }) =>
         (node.node_references ?? [])
-          .filter(reference =>
+          .filter((reference) =>
             deletedNodeIDs.has(node.id) ||
             deletedNodeIDs.has(reference.source_node_id) ||
             selectedReferences.has(`${reference.source_node_id}->${node.id}`)
           )
-          .map(reference => ({ source: reference.source_node_id, target: node.id }))
+          .map((reference) => ({ source: reference.source_node_id, target: node.id }))
       );
       await Projects.deleteCanvasNodes(projectID, ids);
       for (const edge of selectedEdges) await Nodes.removeNodeReference(edge.source, edge.target);
@@ -269,115 +559,145 @@ export function Canvas({
       await load();
     });
   };
-  const changeReference = (source: string, target: string, connect: boolean) => run(async () => {
-   const applyChange = connect ? Nodes.addNodeReference : Nodes.removeNodeReference;
-   const revertChange = connect ? Nodes.removeNodeReference : Nodes.addNodeReference;
-   await applyChange(source, target);
-   history.current.push(async () => {
-    await revertChange(source, target);
-    await load();
-   });
-   await load();
-  });
+
+  const changeReference = (source: string, target: string, connect: boolean) =>
+    run(async () => {
+      const applyChange = connect ? Nodes.addNodeReference : Nodes.removeNodeReference;
+      const revertChange = connect ? Nodes.removeNodeReference : Nodes.addNodeReference;
+      await applyChange(source, target);
+      history.current.push(async () => {
+        await revertChange(source, target);
+        await load();
+      });
+      await load();
+    });
+
   return (
     <ReferenceContext value={(source, target) => { void changeReference(source, target, false); }}>
-    <ReferenceSummaryContext value={loadReferenceSummary}>
-    <ReferenceSummaryRevisionContext value={summaryRevision}>
-    <EditorContext value={edit}>
-      <div
-        className="ticket-canvas"
-        tabIndex={0}
-        onKeyDown={(event) => {
-          if ((event.target as HTMLElement).matches("textarea,input")) return;
-          if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-            event.preventDefault();
-            run(async () => {
-              await history.current.pop()?.();
-            });
-          } else if (event.key === "Delete" || event.key === "Backspace") {
-            event.preventDefault();
-            remove();
-          }
-        }}
-      >
-        <ReactFlow
-          onInit={(instance) => { flow.current = instance; }}
-          nodes={nodes}
-          edges={edges}
-          onEdgesChange={changes => setEdges(current => applyEdgeChanges(changes, current))}
-          onConnect={connection => { void changeReference(connection.source, connection.target, true); }}
-          nodeTypes={nodeTypes}
-          defaultViewport={viewport}
-          onMove={onMove}
-          onNodesChange={(changes) =>
-            setNodes((ns) => applyNodeChanges(changes, ns))
-          }
-          onNodeDragStart={() => {
-            dragBefore.current = records.current.map((value) => ({ ...value }));
-          }}
-          onNodeDragStop={(_e, _n, moved) => {
-            const positions = moved.map((value) => ({ id: value.id, ...value.position }));
-            run(async () => {
-              const before = dragBefore.current.filter((value) =>
-                positions.some((position) => position.id === value.node.id),
-              );
-              await Projects.updateNodePositions(projectID, positions);
-              history.current.push(async () => {
-                await Projects.updateNodePositions(
-                  projectID,
-                  before.map((value) => ({ id: value.node.id, x: value.x, y: value.y })),
-                );
-                await load();
-              });
-              records.current = records.current.map((value) => {
-                const pos = positions.find((position) => position.id === value.node.id);
-                return pos ? { ...value, x: pos.x, y: pos.y } : value;
-              });
-            });
-          }}
-          onPaneContextMenu={(event) => {
-            event.preventDefault();
-            const bounds = (event.target as HTMLElement)
-              .closest(".ticket-canvas")!
-              .getBoundingClientRect();
-            setMenu({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
-          }}
-          onPaneClick={() => setMenu(null)}
-          selectionOnDrag
-          panOnDrag={[0, 1]}
-          multiSelectionKeyCode={["Shift", "Control", "Meta"]}
-          deleteKeyCode={null}
-          minZoom={0.15}
-          maxZoom={2.5}
-          panOnScroll
-          zoomOnScroll
-          zoomOnDoubleClick={false}
-          proOptions={{ hideAttribution: true }}
-          className="flow-canvas"
-          data-testid="flow-canvas"
-        >
-          <NodeInternalsSync ids={nodes.map((node) => node.id)} />
-          <Background gap={24} />
-          <Panel position="top-left">
-            <div className="node-toolbar">
-              {creationButtons("add")}
-              <button aria-label="删除选中节点" onClick={remove}>
-                <Trash2 size={16} />
-              </button>
-            </div>
-          </Panel>
-          {children}
-        </ReactFlow>
-        {menu && (
-          <div className="node-menu" style={{ left: menu.x, top: menu.y }}>
-            {creationButtons("context-add")}
-          </div>
-        )}
-        {error && <div role="alert">{error}</div>}
-      </div>
-    </EditorContext>
-    </ReferenceSummaryRevisionContext>
-    </ReferenceSummaryContext>
+      <ReferenceSummaryContext value={loadReferenceSummary}>
+        <ReferenceSummaryRevisionContext value={summaryRevision}>
+          <EditorContext value={edit}>
+            <ImageActionsContext value={{ chooseImage, exportImage }}>
+              <div
+                className="ticket-canvas"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if ((event.target as HTMLElement).matches("textarea,input")) return;
+                  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+                    event.preventDefault();
+                    void run(async () => {
+                      await history.current.pop()?.();
+                    });
+                  } else if (event.key === "Delete" || event.key === "Backspace") {
+                    event.preventDefault();
+                    remove();
+                  }
+                }}
+                onPaste={paste}
+                onDragOver={(event) => {
+                  if (Array.from(event.dataTransfer.types).includes("Files")) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "copy";
+                  }
+                }}
+                onDrop={drop}
+              >
+                <ReactFlow
+                  onInit={(instance) => { flow.current = instance; }}
+                  nodes={nodes}
+                  edges={edges}
+                  onEdgesChange={(changes) => setEdges((current) => applyEdgeChanges(changes, current))}
+                  onConnect={(connection) => { void changeReference(connection.source, connection.target, true); }}
+                  nodeTypes={nodeTypes}
+                  defaultViewport={viewport}
+                  onMove={onMove}
+                  onNodesChange={(changes) => setNodes((current) => applyNodeChanges(changes, current))}
+                  onNodeDragStart={() => {
+                    dragBefore.current = records.current.map((value) => ({ ...value }));
+                  }}
+                  onNodeDragStop={(_event, _node, moved) => {
+                    const positions = moved.map((value) => ({ id: value.id, ...value.position }));
+                    void run(async () => {
+                      const before = dragBefore.current.filter((value) =>
+                        positions.some((position) => position.id === value.node.id),
+                      );
+                      await Projects.updateNodePositions(projectID, positions);
+                      history.current.push(async () => {
+                        await Projects.updateNodePositions(
+                          projectID,
+                          before.map((value) => ({ id: value.node.id, x: value.x, y: value.y })),
+                        );
+                        await load();
+                      });
+                      records.current = records.current.map((value) => {
+                        const position = positions.find((candidate) => candidate.id === value.node.id);
+                        return position ? { ...value, x: position.x, y: position.y } : value;
+                      });
+                    });
+                  }}
+                  onPaneContextMenu={(event) => {
+                    event.preventDefault();
+                    const bounds = (event.target as HTMLElement)
+                      .closest(".ticket-canvas")!
+                      .getBoundingClientRect();
+                    setMenu({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
+                  }}
+                  onPaneClick={() => setMenu(null)}
+                  selectionOnDrag
+                  panOnDrag={[0, 1]}
+                  multiSelectionKeyCode={["Shift", "Control", "Meta"]}
+                  deleteKeyCode={null}
+                  minZoom={0.15}
+                  maxZoom={2.5}
+                  panOnScroll
+                  zoomOnScroll
+                  zoomOnDoubleClick={false}
+                  proOptions={{ hideAttribution: true }}
+                  className="flow-canvas"
+                  data-testid="flow-canvas"
+                >
+                  <NodeInternalsSync nodes={nodes} />
+                  <Background gap={24} />
+                  <Panel position="top-left">
+                    <div className="node-toolbar">
+                      {creationButtons("add")}
+                      <button aria-label="删除选中节点" onClick={remove}>
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </Panel>
+                  {children}
+                </ReactFlow>
+                {menu && (
+                  <div className="node-menu" style={{ left: menu.x, top: menu.y }}>
+                    {creationButtons("context-add")}
+                  </div>
+                )}
+                {error && <div role="alert">{error}</div>}
+              </div>
+            </ImageActionsContext>
+          </EditorContext>
+        </ReferenceSummaryRevisionContext>
+      </ReferenceSummaryContext>
     </ReferenceContext>
   );
+}
+
+function imageFileFrom(data: DataTransfer | null): File | undefined {
+  if (!data) return undefined;
+  const files = Array.from(data.files);
+  if (!files.length && data.items) {
+    for (const item of Array.from(data.items)) {
+      if (item.kind !== "file") continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  return files.find((file) =>
+    file.type.startsWith("image/") || /\.(png|jpe?g|gif)$/i.test(file.name)
+  );
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "图片操作失败，请重试";
 }

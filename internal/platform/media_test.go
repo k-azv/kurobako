@@ -1,0 +1,163 @@
+package platform_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/k-azv/kurobako/internal/platform"
+)
+
+func TestMediaServerServesManagedFilesWithToken(test *testing.T) {
+	root := test.TempDir()
+	content := []byte("\x89PNG\r\n\x1a\nmanaged image")
+	if err := os.WriteFile(filepath.Join(root, "sample.png"), content, 0o600); err != nil {
+		test.Fatal(err)
+	}
+	server, err := platform.NewMediaServer(root)
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = server.Close() })
+
+	response, err := http.Get(server.URL("sample.png"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		test.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK || !bytes.Equal(body, content) {
+		test.Fatalf("GET = %d %q, want 200 with managed content", response.StatusCode, body)
+	}
+	if contentType := response.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "image/png") {
+		test.Fatalf("Content-Type = %q, want image/png", contentType)
+	}
+
+	head, err := http.Head(server.URL("sample.png"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	head.Body.Close()
+	if head.StatusCode != http.StatusOK || head.ContentLength != int64(len(content)) {
+		test.Fatalf("HEAD = %d length %d", head.StatusCode, head.ContentLength)
+	}
+
+	request, err := http.NewRequest(http.MethodGet, server.URL("sample.png"), nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	request.Header.Set("Range", "bytes=0-3")
+	ranged, err := http.DefaultClient.Do(request)
+	if err != nil {
+		test.Fatal(err)
+	}
+	rangedBody, err := io.ReadAll(ranged.Body)
+	if err != nil {
+		test.Fatal(err)
+	}
+	ranged.Body.Close()
+	if ranged.StatusCode != http.StatusPartialContent || !bytes.Equal(rangedBody, content[:4]) {
+		test.Fatalf("range GET = %d %q", ranged.StatusCode, rangedBody)
+	}
+}
+
+func TestMediaServerRejectsMissingTokenAndEscapingPaths(test *testing.T) {
+	root := test.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "sample.png"), []byte("managed"), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	secret := filepath.Join(filepath.Dir(root), "secret.txt")
+	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
+		test.Fatal(err)
+	}
+
+	server, err := platform.NewMediaServer(root)
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = server.Close() })
+	valid, err := url.Parse(server.URL("sample.png"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	base := valid.Scheme + "://" + valid.Host
+
+	for _, target := range []string{
+		base + "/media/sample.png",
+		base + "/media/sample.png?token=wrong",
+	} {
+		response, err := http.Get(target)
+		if err != nil {
+			test.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusUnauthorized {
+			test.Fatalf("%s = %d, want 401", target, response.StatusCode)
+		}
+	}
+
+	traversal := *valid
+	traversal.Path = "/media/../secret.txt"
+	response, err := http.Get(traversal.String())
+	if err != nil {
+		test.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNotFound && response.StatusCode != http.StatusForbidden {
+		test.Fatalf("traversal = %d, want 403 or 404", response.StatusCode)
+	}
+}
+
+func TestMediaServerCloseReleasesPort(test *testing.T) {
+	server, err := platform.NewMediaServer(test.TempDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	mediaURL, err := url.Parse(server.URL("sample.png"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := server.Close(); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := http.Get(server.URL("sample.png")); err == nil {
+		test.Fatal("request succeeded after close")
+	}
+	listener, err := net.Listen("tcp", mediaURL.Host)
+	if err != nil {
+		test.Fatalf("port %s not released: %v", mediaURL.Host, err)
+	}
+	listener.Close()
+
+	store, err := platform.OpenStore(context.Background(), filepath.Join(test.TempDir(), "app.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	shutdownServer, err := platform.NewMediaServer(test.TempDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	shutdownURL, err := url.Parse(shutdownServer.URL("sample.png"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	coordinator := platform.NewQuitCoordinator(store, platform.NewChanges(), nil, shutdownServer)
+	if err := coordinator.Shutdown(context.Background()); err != nil {
+		test.Fatal(err)
+	}
+	listener, err = net.Listen("tcp", shutdownURL.Host)
+	if err != nil {
+		test.Fatalf("quit coordinator did not release %s: %v", shutdownURL.Host, err)
+	}
+	listener.Close()
+}

@@ -24,7 +24,7 @@ func TestCanvasRestore(test *testing.T) {
 	if operationErr = store.Migrate(ctx, migrations...); operationErr != nil {
 		test.Fatal(operationErr)
 	}
-	assetRecord := asset.New(store, platform.NewChanges())
+	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
 	nodeRecord := node.New(store, assetRecord, platform.NewChanges())
 	assetRecord.RegisterUsageChecker(nodeRecord)
 	projects := project.New(store, platform.NewChanges())
@@ -86,7 +86,7 @@ func TestCanvasBatchRollback(test *testing.T) {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()
-	assets := asset.New(store, changes)
+	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes)
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
@@ -160,7 +160,8 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()
-	assets := asset.New(store, changes)
+	media := testMediaServer(test)
+	assets := asset.New(store, changes, media)
 	nodes := node.New(store, assets, changes)
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
@@ -198,7 +199,7 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	nodes = node.New(store, asset.New(store, changes), changes)
+	nodes = node.New(store, asset.New(store, changes, media), changes)
 	projects = project.New(store, changes)
 	projects.AttachNodes(nodes)
 	canvas, err = projects.GetCanvas(ctx, record.ID)
@@ -225,4 +226,14 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 	if err != nil || len(detail.NodeReferences) != 0 {
 		test.Fatal(detail, err)
 	}
+}
+
+func testMediaServer(test *testing.T) *platform.MediaServer {
+	test.Helper()
+	media, err := platform.NewMediaServer(test.TempDir())
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = media.Close() })
+	return media
 }

@@ -42,7 +42,7 @@ go test ./internal/project
 
 执行 `CanvasMigrations()` 后通过 `AttachNodes` 接入 [node](../node/README.md) 模块
 
-`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。`CreateCanvasNode` 创建节点与布局，`UpdateNodePositions` 在拖动结束时批量保存位置
+`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL 与实际宽高，界面据此按内容比例展示。`CreateCanvasNode` 创建节点与布局，`UpdateNodePositions` 在拖动结束时批量保存位置
 
 创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。位置保存成功后发布 `canvas-updated` 项目通知
 

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"log"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -22,6 +23,7 @@ type desktop struct {
 	window      *mygo.Window
 	tray        *mygo.Tray
 	coordinator *platform.QuitCoordinator
+	files       *desktopFiles
 
 	quitPending bool
 	allowQuit   bool
@@ -47,16 +49,32 @@ func main() {
 		_ = store.Close()
 		log.Fatal(err)
 	}
+	media, err := platform.NewMediaServer(filepath.Join(dataDir, "media"))
+	if err != nil {
+		_ = store.Close()
+		log.Fatal(err)
+	}
 
 	changes := platform.NewChanges()
-	assets := asset.New(store, changes)
+	assets := asset.New(store, changes, media)
+	if err := assets.CleanupIncompleteArchives(context.Background()); err != nil {
+		_ = media.Close()
+		_ = store.Close()
+		log.Fatal(err)
+	}
+	media.SetUploadHandler(asset.ImageUploadHandler(assets))
 	nodes := node.New(store, assets, changes)
 	assets.RegisterUsageChecker(nodes)
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
+	files := &desktopFiles{}
 	mygo.BindAs("Nodes", nodes)
 	mygo.BindAs("Assets", assets)
-	app := &desktop{coordinator: platform.NewQuitCoordinator(store, changes, nil)}
+	mygo.BindAs("MediaFiles", files)
+	app := &desktop{
+		coordinator: platform.NewQuitCoordinator(store, changes, nil, media),
+		files:       files,
+	}
 
 	mygo.BindAs("Projects", projects)
 	mygo.App.OnWindowAllClosed(func() {})
@@ -105,6 +123,7 @@ func (a *desktop) ready() {
 		Hidden:          true,
 		URL:             "/",
 	})
+	a.files.window = a.window
 	a.window.OnReadyToShow(a.window.Show)
 	a.window.OnClose(func(event *mygo.CloseEvent) {
 		if !a.allowQuit {
@@ -186,4 +205,54 @@ func (a *desktop) finishQuit() {
 func (a *desktop) quitCanceled() {
 	a.quitPending = false
 	a.allowQuit = false
+}
+
+type desktopFiles struct {
+	window *mygo.Window
+}
+
+func (files *desktopFiles) ChooseImage(ctx context.Context) (string, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:  files.window,
+		Title:   "选择图片",
+		Filters: imageDialogFilters(),
+	})
+	if err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", nil
+	}
+	return paths[0], nil
+}
+
+func (files *desktopFiles) ChooseExportPath(ctx context.Context, suggestedName string) (string, error) {
+	suggestedName = filepath.Base(strings.TrimSpace(suggestedName))
+	if suggestedName == "" || suggestedName == "." {
+		suggestedName = "image.png"
+	}
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      files.window,
+		Title:       "另存图片",
+		DefaultPath: suggestedName,
+		Filters:     imageDialogFilters(),
+	})
+	if err != nil {
+		return "", err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func imageDialogFilters() []mygo.FileFilter {
+	return []mygo.FileFilter{{
+		Name:       "图片",
+		Extensions: []string{"png", "jpg", "jpeg", "gif"},
+		MIMETypes:  []string{"image/*"},
+	}}
 }

@@ -8,13 +8,21 @@ import (
 )
 
 func (service *Service) listNodeReferences(ctx context.Context, targetID string) ([]NodeReference, error) {
-	rows, err := service.store.Query(ctx, "SELECT source_node_id,type,COALESCE(current_asset_id,'') FROM node_references JOIN nodes ON nodes.id=source_node_id WHERE target_node_id=? ORDER BY source_node_id", targetID)
+	rows, err := service.store.Query(ctx, `SELECT
+		nodes.id,nodes.type,COALESCE(nodes.current_asset_id,'')
+		FROM node_references
+		JOIN nodes ON nodes.id=source_node_id
+		WHERE target_node_id=? ORDER BY source_node_id`, targetID)
 	if err != nil {
 		return nil, err
 	}
 	references := []NodeReference{}
 	for _, row := range rows.Values {
-		references = append(references, NodeReference{row[0].(string), row[1].(string), row[2].(string)})
+		references = append(references, NodeReference{
+			SourceNodeID:   row[0].(string),
+			SourceType:     row[1].(string),
+			CurrentAssetID: row[2].(string),
+		})
 	}
 	return references, nil
 }

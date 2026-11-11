@@ -20,7 +20,7 @@ func TestNodeReferences(test *testing.T) {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()
-	assets := asset.New(store, changes)
+	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes)
 	source, err := nodes.CreateNode(ctx, "project", "text")
 	if err != nil {

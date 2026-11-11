@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+import atexit
+import base64
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import struct
+import tempfile
+import time
+import zlib
+
+spec = importlib.util.spec_from_file_location("ticket01", Path(__file__).with_name("e2e-ticket01.py"))
+harness = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(harness)
+
+MEDIA_DIR = Path(tempfile.mkdtemp(prefix="kurobako-ticket04-media-"))
+atexit.register(shutil.rmtree, MEDIA_DIR, ignore_errors=True)
+SCREENSHOT = Path("/tmp/kurobako-ticket04-e2e.png")
+
+
+def make_png(width: int, height: int, color: tuple[int, int, int]) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        )
+
+    row = b"\x00" + bytes(color) * width
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(row * height, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def samples():
+    values = {
+        "primary": ("primary.png", 7, 3, (213, 103, 72)),
+        "replacement": ("replacement.png", 3, 5, (62, 123, 156)),
+        "dragged": ("dragged.png", 5, 2, (92, 145, 91)),
+        "pasted": ("pasted.png", 4, 4, (168, 116, 63)),
+    }
+    paths = {}
+    for name, (file_name, width, height, color) in values.items():
+        path = MEDIA_DIR / file_name
+        path.write_bytes(make_png(width, height, color))
+        paths[name] = (path, width, height)
+    return paths
+
+
+def install_native_responses(automation, responses):
+    automation.eval(
+        f"""
+        (() => {{
+          const handler = window.webkit.messageHandlers.mygo;
+          if (!window.__ticket04Native) {{
+            const original = handler.postMessage.bind(handler);
+            window.__ticket04Native = {{ original, responses: {{}} }};
+            handler.postMessage = (message) => {{
+              const payload = JSON.parse(message.slice(message.indexOf('{{')));
+              if (Object.prototype.hasOwnProperty.call(window.__ticket04Native.responses, payload.m)) {{
+                window.__mygo.receive([{{
+                  t: "reply",
+                  k: payload.k,
+                  id: payload.id,
+                  ok: true,
+                  v: window.__ticket04Native.responses[payload.m],
+                }}]);
+                return;
+              }}
+              return original(message);
+            }};
+          }}
+          Object.assign(window.__ticket04Native.responses, {json.dumps(responses)});
+          return true;
+        }})()
+        """
+    )
+
+
+def file_event_script(name: str, width: int, height: int, target: str, paste: bool = False):
+    return f"""
+    (() => {{
+      const bytes = Uint8Array.from(
+        atob({json.dumps(base64.b64encode(make_png(width, height, (180, 90, 60))).decode())}),
+        (character) => character.charCodeAt(0)
+      );
+      const file = new File([bytes], {json.dumps(name)}, {{ type: "image/png" }});
+      const data = {{ types: ["Files"], files: [file], dropEffect: "copy" }};
+      const target = document.querySelector({json.dumps(target)});
+      if (!target) throw new Error("missing event target");
+      const bounds = target.getBoundingClientRect();
+      const event = new Event({json.dumps("paste" if paste else "drop")}, {{
+        bubbles: true,
+        cancelable: true,
+      }});
+      Object.defineProperties(event, {{
+        clientX: {{ value: bounds.left + bounds.width / 2 }},
+        clientY: {{ value: bounds.top + bounds.height / 2 }},
+        {"clipboardData" if paste else "dataTransfer"}: {{ value: data }},
+      }});
+      {"" if paste else "target.focus?.();"}
+      target.dispatchEvent(event);
+      return true;
+    }})()
+    """
+
+
+def node_ids(automation):
+    return automation.eval(
+        "return [...document.querySelectorAll('.react-flow__node')].map((element) => element.dataset.id)"
+    )
+
+
+def wait_image(automation, node_id: str, width: int, height: int):
+    harness.wait_for(
+        automation,
+        f"""
+        const node = document.querySelector('[data-id="{node_id}"]');
+        const preview = node?.querySelector('.image-preview');
+        const image = preview?.querySelector('img');
+        return !!image &&
+          image.complete &&
+          image.naturalWidth === {width} &&
+          image.naturalHeight === {height} &&
+          preview.dataset.mediaWidth === "{width}" &&
+          preview.dataset.mediaHeight === "{height}" &&
+          image.src.startsWith("http://127.0.0.1:");
+        """,
+        f"image {node_id}",
+    )
+    layout = automation.eval(
+        f"""
+        const node = document.querySelector('[data-id="{node_id}"]');
+        const preview = node.querySelector('.image-preview');
+        const image = preview.querySelector('img');
+        const bounds = preview.getBoundingClientRect();
+        const url = new URL(image.src);
+        return {{
+          natural: image.naturalWidth / image.naturalHeight,
+          layout: bounds.width / bounds.height,
+          host: url.hostname,
+          token: url.searchParams.get("token"),
+          complete: image.complete,
+        }};
+        """
+    )
+    assert layout["host"] == "127.0.0.1", layout
+    assert layout["token"], layout
+    assert layout["complete"], layout
+    assert abs(layout["natural"] - layout["layout"]) < 0.02, layout
+    assert abs(layout["natural"] - width / height) < 0.001, layout
+
+
+def set_deselected(automation):
+    automation.eval(
+        """
+        const pane = document.querySelector('.react-flow__pane');
+        const bounds = pane.getBoundingClientRect();
+        pane.setPointerCapture = () => {};
+        pane.releasePointerCapture = () => {};
+        const base = {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          view: window,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+        };
+        const x = bounds.left + 12;
+        const y = bounds.top + 12;
+        pane.dispatchEvent(new PointerEvent('pointerdown', { ...base, clientX: x, clientY: y }));
+        pane.dispatchEvent(new PointerEvent('pointerup', { ...base, clientX: x, clientY: y }));
+        pane.dispatchEvent(new MouseEvent('click', { ...base, clientX: x, clientY: y }));
+        return true;
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node.selected').length === 0",
+        "empty canvas selection",
+    )
+
+
+def undo_canvas(automation):
+    automation.eval(
+        """
+        const canvas = document.querySelector('.ticket-canvas');
+        canvas.focus();
+        canvas.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'z',
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }));
+        return true;
+        """
+    )
+
+
+def wait_export(path: Path, expected: bytes):
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        if path.exists() and path.read_bytes() == expected:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"export did not produce exact bytes at {path}")
+
+
+def flow(automation, window, _pid, screenshot):
+    global SCREENSHOT
+    SCREENSHOT = Path(screenshot)
+    media = samples()
+    primary_path, primary_width, primary_height = media["primary"]
+    replacement_path, replacement_width, replacement_height = media["replacement"]
+    _, drag_width, drag_height = media["dragged"]
+    _, paste_width, paste_height = media["pasted"]
+
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=create-project-input]')",
+        "entry",
+    )
+    harness.set_input(automation, "create-project-input", "Ticket 04")
+    automation.eval("document.querySelector('[data-testid=create-project-submit]').click();return true")
+    harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", "canvas")
+    automation.eval("document.querySelector('[data-testid=add-image]').click();return true")
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 1",
+        "image node",
+    )
+    image_node = node_ids(automation)[0]
+
+    install_native_responses(automation, {"MediaFiles.ChooseImage": str(primary_path)})
+    automation.eval(
+        f"document.querySelector('[data-testid=\"import-image-{image_node}\"]').click();return true"
+    )
+    wait_image(automation, image_node, primary_width, primary_height)
+    imported = automation.eval(
+        f"return await window.mygo.call('Nodes.GetNode', {json.dumps(image_node)})"
+    )
+    assert imported["current_asset_id"], imported
+    assert imported["media"]["name"] == "primary.png", imported
+    assert imported["media"]["width"] == primary_width, imported
+    assert imported["media"]["height"] == primary_height, imported
+
+    undo_canvas(automation)
+    wait_image(automation, image_node, primary_width, primary_height)
+    assert image_node in node_ids(automation)
+
+    install_native_responses(automation, {"MediaFiles.ChooseImage": str(replacement_path)})
+    automation.eval(
+        f"document.querySelector('[data-testid=\"import-image-{image_node}\"]').click();return true"
+    )
+    wait_image(automation, image_node, replacement_width, replacement_height)
+    undo_canvas(automation)
+    wait_image(automation, image_node, primary_width, primary_height)
+
+    automation.eval(
+        file_event_script("dragged.png", drag_width, drag_height, f'[data-id="{image_node}"]')
+    )
+    wait_image(automation, image_node, drag_width, drag_height)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 1",
+        "replacement keeps one node",
+    )
+    undo_canvas(automation)
+    wait_image(automation, image_node, primary_width, primary_height)
+
+    before_drag = set(node_ids(automation))
+    automation.eval(
+        file_event_script("dragged.png", drag_width, drag_height, ".react-flow__pane")
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 2",
+        "drag-created node",
+    )
+    drag_node = next(iter(set(node_ids(automation)) - before_drag))
+    wait_image(automation, drag_node, drag_width, drag_height)
+
+    set_deselected(automation)
+    before_paste = set(node_ids(automation))
+    automation.eval(
+        file_event_script("pasted.png", paste_width, paste_height, ".ticket-canvas", paste=True)
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 3",
+        "paste-created node",
+    )
+    paste_node = next(iter(set(node_ids(automation)) - before_paste))
+    wait_image(automation, paste_node, paste_width, paste_height)
+
+    export_path = MEDIA_DIR / "exported-primary.png"
+    install_native_responses(
+        automation,
+        {"MediaFiles.ChooseExportPath": str(export_path)},
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=\"export-image-{image_node}\"]').click();return true"
+    )
+    wait_export(export_path, primary_path.read_bytes())
+
+    undo_canvas(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 2",
+        "paste creation undo",
+    )
+    undo_canvas(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 1",
+        "drag creation undo",
+    )
+    wait_image(automation, image_node, primary_width, primary_height)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    snapshot = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas', "
+        f"document.querySelector('[data-testid=workspace]').dataset.projectId)"
+    )
+    assert len(snapshot["nodes"]) == 1, snapshot
+    assert snapshot["nodes"][0]["node"]["media"]["width"] == primary_width, snapshot
+    project = automation.eval(
+        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
+    )
+    automation.menu("文件", "退出 Kurobako")
+    return project, str(primary_path), f"{primary_width}/{primary_height}"
+
+
+def verify_restart(automation, project, primary_path, expected_ratio):
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=project-card-{project}]')",
+        "persisted project",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 1",
+        "restored image node",
+    )
+    image_node = node_ids(automation)[0]
+    width, height = (int(value) for value in expected_ratio.split("/"))
+    wait_image(automation, image_node, width, height)
+    detail = automation.eval(
+        f"return await window.mygo.call('Nodes.GetNode', {json.dumps(image_node)})"
+    )
+    assert Path(primary_path).name == detail["media"]["name"], detail
+    assert detail["media"]["width"] == width and detail["media"]["height"] == height, detail
+    automation.eval(
+        f"return await window.mygo.call('Assets.ExportAssetToFile', "
+        f"{json.dumps(detail['current_asset_id'])}, {json.dumps(str(MEDIA_DIR / 'reopened-export.png'))})"
+    )
+    wait_export(MEDIA_DIR / "reopened-export.png", Path(primary_path).read_bytes())
+
+    capture = automation.call("capture", {"window": automation.window})
+    SCREENSHOT.parent.mkdir(parents=True, exist_ok=True)
+    SCREENSHOT.write_bytes(base64.b64decode(capture["png"]))
+    if capture["width"] <= 0 or capture["height"] <= 0:
+        raise AssertionError("window capture has no pixels")
+    automation.menu("文件", "退出 Kurobako")
+
+
+harness.run_flow = flow
+harness.verify_restart = verify_restart
+if __name__ == "__main__":
+    raise SystemExit(harness.main("ticket04"))

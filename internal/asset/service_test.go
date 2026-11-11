@@ -18,7 +18,12 @@ func TestTextAssets(test *testing.T) {
 	if operationErr = store.Migrate(ctx, asset.Migrations()...); operationErr != nil {
 		test.Fatal(operationErr)
 	}
-	assetRecord := asset.New(store, platform.NewChanges())
+	media, operationErr := platform.NewMediaServer(test.TempDir())
+	if operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	defer media.Close()
+	assetRecord := asset.New(store, platform.NewChanges(), media)
 	value, operationErr := assetRecord.CreateText(ctx, "p", "正文")
 	if operationErr != nil {
 		test.Fatal(operationErr)

@@ -16,7 +16,15 @@
 
 ## 退出协调
 
-`QuitCoordinator.Shutdown` 按顺序先执行待落盘状态保存；若保存失败则立即返回错误并保持数据库与订阅可用以便重试，仅当保存成功后才停止新写入、释放变化订阅并关闭数据库
+`QuitCoordinator.Shutdown` 按顺序先执行待落盘状态保存；若保存失败则立即返回错误并保持数据库、订阅与资源可用以便重试，仅当保存成功后才停止新写入、释放变化订阅、关闭新增的 `io.Closer` 并关闭数据库
+
+## 回环媒体服务
+
+`NewMediaServer(root)` 创建受管媒体目录，绑定 `127.0.0.1:0` 取得系统分配的端口，并为当前进程生成随机访问 token。`URL(relativePath)` 返回带 token 的受控预览地址，token 不写入数据库
+
+服务只接受带有效 token 的 `GET` 和 `HEAD` 请求。文件路径必须位于 `Root()` 内并通过 `os.Root` 打开；缺少或错误 token 返回 `401`，不存在或越出根目录的路径返回 `404`。响应使用 `http.ServeContent`，带 Content-Type、Content-Length 与 Range 支持
+
+`Close` 关闭 listener、活动连接与受管目录句柄。应用装配将 `MediaServer` 传给 `QuitCoordinator`，明确退出时释放端口
 
 ## 可观测性
 
@@ -31,3 +39,5 @@
 ```sh
 go test ./internal/platform
 ```
+
+`/upload` 通过 token 与前端经业务绑定登记的 origin 校验请求，支持 CORS 预检和流式 POST，由 Assets 完成图片校验与入库
