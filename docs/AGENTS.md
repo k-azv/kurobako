@@ -97,9 +97,7 @@ ADR、Agent 指令、Skill、阶段性规划文档等具有独立格式或用途
 - 普通说明使用中文，避免不必要的中英文混杂
 - 不得为了缩短句子而改变 `must`、`may`、`never` 等约束强度、时间条件、例外或其他行为契约
 - 代码示例和命令保持原样
-- ADR 遵循现有 Matt Pocock 工作流自身的英文写作规范，不受中文正文要求约束
-
-具体的页面表达、Summary、段落组织和强调方式由 `maintain-repo-docs` Skill 的写作标准负责
+- 具体的页面表达、Summary、段落组织和强调方式由 `maintain-repo-docs` Skill 的写作标准负责
 
 ## Wordcount Budgets
 
