@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -34,6 +35,14 @@ func main() {
 	platform.ConfigureWebKitGPU()
 	mygo.App.SetName("Kurobako")
 	mygo.App.SetVersion("0.1.0")
+
+	if os.Getenv("MYGO_GENERATE") != "" {
+		bindServices(&node.Service{}, generation.New(), &asset.Service{}, &desktopFiles{}, &project.Service{})
+		if err := mygo.App.Run(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
@@ -70,16 +79,12 @@ func main() {
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
 	files := &desktopFiles{}
-	mygo.BindAs("Nodes", nodes)
-	mygo.BindAs("Generation", catalog)
-	mygo.BindAs("Assets", assets)
-	mygo.BindAs("MediaFiles", files)
+	bindServices(nodes, catalog, assets, files, projects)
 	app := &desktop{
 		coordinator: platform.NewQuitCoordinator(store, changes, nil, media),
 		files:       files,
 	}
 
-	mygo.BindAs("Projects", projects)
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(app.beforeQuit)
 	mygo.App.OnQuitCanceled(app.quitCanceled)
@@ -98,6 +103,14 @@ func main() {
 		_ = app.coordinator.Shutdown(context.Background())
 		log.Fatal(err)
 	}
+}
+
+func bindServices(nodes *node.Service, catalog *generation.Catalog, assets *asset.Service, files *desktopFiles, projects *project.Service) {
+	mygo.BindAs("Nodes", nodes)
+	mygo.BindAs("Generation", catalog)
+	mygo.BindAs("Assets", assets)
+	mygo.BindAs("MediaFiles", files)
+	mygo.BindAs("Projects", projects)
 }
 
 func (a *desktop) ready() {
