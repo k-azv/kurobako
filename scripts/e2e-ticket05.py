@@ -14,9 +14,12 @@ def flow(automation, window, _pid, screenshot):
     harness.set_input(automation, 'create-project-input', 'Ticket 05')
     automation.eval("document.querySelector('[data-testid=create-project-submit]').click();return true")
     harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", 'canvas')
-    for kind, extension, source, codec in [('video', '.mp4', 'color=size=160x90:rate=10', 'libx264'), ('audio', '.wav', 'sine=frequency=440', 'pcm_s16le')]:
+    for kind, extension, source, codec, duration, extra in [
+        ('video', '.mp4', 'color=size=160x90:rate=10', 'libx264', '10', []),
+        ('audio', '.wav', 'sine=frequency=440:sample_rate=8000', 'pcm_s16le', '1', ['-ac', '1']),
+    ]:
         path = previous.MEDIA_DIR / ('sample' + extension)
-        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', source, '-t', '10', '-c', codec, str(path)], check=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', source, '-t', duration, *extra, '-c', codec, str(path)], check=True)
         encoded = base64.b64encode(path.read_bytes()).decode()
         event_kind = 'drop' if kind == 'video' else 'paste'
         automation.eval(f'''const target=document.querySelector('.ticket-canvas');
@@ -25,7 +28,7 @@ def flow(automation, window, _pid, screenshot):
         const bounds=target.getBoundingClientRect();
         Object.defineProperties(event,{{clientX:{{value:bounds.left+300}},clientY:{{value:bounds.top+200}},{'dataTransfer' if kind=='video' else 'clipboardData'}:{{value:{{files:[file],types:['Files']}}}}}});
         if(file.type.startsWith('video/')) window.__ticket05Video=file;
-        target.dispatchEvent(event);return true''')
+        setTimeout(()=>target.dispatchEvent(event),0);return true''')
         harness.wait_for(automation, f"return !!document.querySelector('{kind}') && Boolean(document.querySelector('{kind}').getAttribute('src')) && document.querySelector('{kind}').readyState>=1", kind+' ready')
         automation.eval(f"document.querySelector('{kind}').currentTime=0.5;return true")
         harness.wait_for(automation, f"return Math.abs(document.querySelector('{kind}').currentTime-0.5)<0.1 && !document.querySelector('{kind}').seeking", 'seek')
@@ -44,7 +47,7 @@ def flow(automation, window, _pid, screenshot):
             assert abs(ratio-160/90)<0.02,ratio
     previous.set_deselected(automation)
     existing=set(previous.node_ids(automation))
-    automation.eval("const event=new Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(event,'clipboardData',{value:{files:[window.__ticket05Video],types:['Files']}});document.querySelector('.ticket-canvas').dispatchEvent(event);return true")
+    automation.eval("const event=new Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(event,'clipboardData',{value:{files:[window.__ticket05Video],types:['Files']}});setTimeout(()=>document.querySelector('.ticket-canvas').dispatchEvent(event),0);return true")
     harness.wait_for(automation,"return document.querySelectorAll('video').length===2",'paste-created video')
     pasted=next(iter(set(previous.node_ids(automation))-existing))
     harness.wait_for(automation,f"return Boolean(document.querySelector('[data-id=\"{pasted}\"] video').getAttribute('src')) && document.querySelector('[data-id=\"{pasted}\"] video').readyState>=1",'pasted video ready')
@@ -67,6 +70,7 @@ def flow(automation, window, _pid, screenshot):
     harness.wait_for(automation,"return [...document.querySelectorAll('video,audio')].length===2 && [...document.querySelectorAll('video,audio')].every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)",'project reopen')
     automation.eval("await window.kurobakoFlushPending();return true")
     capture=automation.call('capture',{'window':automation.window})
+    Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
     Path(screenshot).write_bytes(base64.b64decode(capture['png']))
     automation.menu('文件','退出 Kurobako')
     return '', '', ''

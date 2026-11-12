@@ -280,9 +280,24 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 		if _, ok := rules[kind]; !ok {
 			return fmt.Errorf("node: invalid type")
 		}
-		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET type=? WHERE id=?", Args: []any{kind, id}}})
+		changed := nodeRecord.Type != kind
+		statements := []sqlite.Statement{{SQL: "UPDATE nodes SET type=? WHERE id=?", Args: []any{kind, id}}}
+		if changed {
+			statements = append(statements,
+				sqlite.Statement{SQL: "DELETE FROM node_config WHERE node_id=?", Args: []any{id}},
+				sqlite.Statement{SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{id}},
+			)
+		}
+		_, operationErr = service.store.Transaction(ctx, statements)
+		if operationErr != nil {
+			return operationErr
+		}
 		nodeRecord.Type = kind
-		return operationErr
+		if changed {
+			nodeRecord.Draft = nil
+			nodeRecord.DraftAssets = []DraftAsset{}
+		}
+		return nil
 	})
 	return
 }

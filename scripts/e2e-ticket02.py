@@ -106,6 +106,7 @@ def flow(a, window, pid, screenshot):
     a.eval("await window.kurobakoFlushPending();return true")
     snapshot = a.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
     capture=a.call('capture', {'window':window})
+    Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
     Path(screenshot).write_bytes(base64.b64decode(capture['png']))
     a.menu('文件','退出 Kurobako')
     return project, 'Ticket 02', snapshot

@@ -166,7 +166,16 @@ func (a *desktop) beforeQuit(event *mygo.QuitEvent) {
 	}
 	if event.SessionEnding {
 		a.allowQuit = true
-		_ = a.coordinator.Shutdown(context.Background())
+		flushCtx, cancelFlush := context.WithTimeout(context.Background(), time.Second)
+		if err := a.flushFrontend(flushCtx); err != nil {
+			log.Printf("flush pending before session end: %v", err)
+		}
+		cancelFlush()
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), time.Second)
+		if err := a.coordinator.Shutdown(shutdownCtx); err != nil {
+			log.Printf("shutdown after session end: %v", err)
+		}
+		cancelShutdown()
 		return
 	}
 	if a.quitPending {
@@ -179,30 +188,38 @@ func (a *desktop) beforeQuit(event *mygo.QuitEvent) {
 }
 
 func (a *desktop) finishQuit() {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
+	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelFlush()
 
-	if a.window != nil && !a.window.IsDestroyed() {
-		if _, err := a.window.Page().EvalContext(ctx, "window.kurobakoFlushPending?.()"); err != nil {
-			mygo.RunOnMain(func() {
-				a.quitPending = false
-				a.allowQuit = false
-			})
-			return
-		}
-	}
-	if err := a.coordinator.Shutdown(ctx); err != nil {
+	if err := a.flushFrontend(flushCtx); err != nil {
+		log.Printf("flush pending before quit: %v", err)
 		mygo.RunOnMain(func() {
 			a.quitPending = false
 			a.allowQuit = false
+			a.show()
 		})
 		return
+	}
+	cancelFlush()
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelShutdown()
+	// Cleanup errors cannot restore writes or closed resources; complete quit after reporting them.
+	if err := a.coordinator.Shutdown(shutdownCtx); err != nil {
+		log.Printf("shutdown cleanup: %v", err)
 	}
 	mygo.RunOnMain(func() {
 		a.quitPending = false
 		a.allowQuit = true
 		mygo.App.Quit()
 	})
+}
+
+func (a *desktop) flushFrontend(ctx context.Context) error {
+	if a.window == nil || a.window.IsDestroyed() {
+		return nil
+	}
+	_, err := a.window.Page().EvalContext(ctx, "window.kurobakoFlushPending?.()")
+	return err
 }
 
 func (a *desktop) quitCanceled() {

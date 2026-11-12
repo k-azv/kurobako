@@ -3,8 +3,10 @@ package asset_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/gif"
@@ -248,6 +250,61 @@ func TestImportImageFailureLeavesNoRecordOrFile(test *testing.T) {
 	}
 }
 
+func TestImportImageRejectsOversizedDimensions(test *testing.T) {
+	fixture := openMediaFixture(test)
+	for _, scenario := range []struct {
+		name          string
+		width, height int
+	}{
+		{"side", 16385, 1},
+		{"pixels", 12000, 12000},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			_, err := uploadImage(
+				fixture.service,
+				fixture.ctx,
+				"project",
+				"oversized.png",
+				"image/png",
+				pngHeader(scenario.width, scenario.height),
+			)
+			if err == nil || !strings.Contains(err.Error(), "dimensions") {
+				test.Fatalf("oversized image error = %v", err)
+			}
+		})
+	}
+	list, err := fixture.service.ListProjectAssets(fixture.ctx, "project")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(list) != 0 {
+		test.Fatalf("assets after oversized imports = %#v", list)
+	}
+}
+
+func pngHeader(width, height int) []byte {
+	var value bytes.Buffer
+	value.WriteString("\x89PNG\r\n\x1a\n")
+	header := make([]byte, 13)
+	binary.BigEndian.PutUint32(header[0:4], uint32(width))
+	binary.BigEndian.PutUint32(header[4:8], uint32(height))
+	header[8] = 8
+	header[9] = 2
+	value.Write(pngChunk("IHDR", header))
+	value.Write(pngChunk("IEND", nil))
+	return value.Bytes()
+}
+
+func pngChunk(kind string, data []byte) []byte {
+	var value bytes.Buffer
+	_ = binary.Write(&value, binary.BigEndian, uint32(len(data)))
+	value.WriteString(kind)
+	value.Write(data)
+	checksum := append([]byte(kind), data...)
+	_ = binary.Write(&value, binary.BigEndian, crc32.ChecksumIEEE(checksum))
+	return value.Bytes()
+}
+
 func TestGetMediaPreviewsFiltersAndBatchesAssets(test *testing.T) {
 	fixture := openMediaFixture(test)
 	imported, err := uploadImage(fixture.service,
@@ -329,6 +386,9 @@ func TestDeleteAndExportImageAsset(test *testing.T) {
 		test.Fatal(err)
 	}
 	target := filepath.Join(test.TempDir(), "导出.png")
+	if err := os.WriteFile(target, []byte("旧目标内容"), 0o600); err != nil {
+		test.Fatal(err)
+	}
 	if err := fixture.service.ExportAssetToFile(fixture.ctx, imported.ID, target); err != nil {
 		test.Fatal(err)
 	}

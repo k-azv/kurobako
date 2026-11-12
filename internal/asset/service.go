@@ -202,17 +202,26 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 	kind, detectedMIME, extension := "image", "", ""
 	width, height := 0, 0
 	duration := int64(0)
-	decoded, format, decodeErr := image.Decode(temporary)
-	if decodeErr == nil {
-		width, height = decoded.Bounds().Dx(), decoded.Bounds().Dy()
+	config, format, configErr := image.DecodeConfig(temporary)
+	if configErr == nil {
+		if err = validateImageDimensions(config.Width, config.Height); err != nil {
+			return Asset{}, err
+		}
 		var supported bool
 		detectedMIME, extension, supported = imageFormat(format)
-		if !supported || width <= 0 || height <= 0 {
+		if !supported {
 			return Asset{}, fmt.Errorf("asset: invalid image")
 		}
+		if _, err = temporary.Seek(0, io.SeekStart); err != nil {
+			return Asset{}, fmt.Errorf("asset: rewind image: %w", err)
+		}
+		if _, _, decodeErr := image.Decode(temporary); decodeErr != nil {
+			return Asset{}, fmt.Errorf("asset: decode image: %w", decodeErr)
+		}
+		width, height = config.Width, config.Height
 	} else {
 		var probed probedMedia
-		probed, err = probeMedia(ctx, temporaryPath)
+		probed, err = probeMedia(ctx, temporaryPath, fileName)
 		kind, detectedMIME, extension = probed.kind, probed.mimeType, probed.extension
 		width, height, duration = probed.width, probed.height, probed.duration
 		if err != nil {
@@ -266,6 +275,24 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 	managedPath = ""
 	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
 	return assetRecord, nil
+}
+
+const (
+	maxImageDimension = 16384
+	maxImagePixels    = int64(100_000_000)
+)
+
+func validateImageDimensions(width, height int) error {
+	if width <= 0 || height <= 0 {
+		return fmt.Errorf("asset: invalid image dimensions %dx%d", width, height)
+	}
+	if width > maxImageDimension || height > maxImageDimension {
+		return fmt.Errorf("asset: image dimensions exceed %d pixels per side", maxImageDimension)
+	}
+	if int64(width) > maxImagePixels/int64(height) {
+		return fmt.Errorf("asset: image dimensions exceed %d total pixels", maxImagePixels)
+	}
+	return nil
 }
 
 func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) {
@@ -449,32 +476,42 @@ func (service *Service) ExportAssetToFile(ctx context.Context, assetID, targetPa
 	if targetInfo, statErr := os.Stat(targetPath); statErr == nil && os.SameFile(sourceInfo, targetInfo) {
 		return fmt.Errorf("asset: export target is the managed file")
 	}
-	target, err := os.OpenFile(targetPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	target, err := os.CreateTemp(filepath.Dir(targetPath), "."+filepath.Base(targetPath)+".tmp-*")
 	if err != nil {
-		return fmt.Errorf("asset: open export target: %w", err)
+		return fmt.Errorf("asset: create export temporary file: %w", err)
 	}
+	temporaryPath := target.Name()
+	removeTemporary := true
+	defer func() {
+		_ = target.Close()
+		if removeTemporary {
+			_ = os.Remove(temporaryPath)
+		}
+	}()
 	written, copyErr := io.Copy(target, source)
-	syncErr := target.Sync()
-	closeErr := target.Close()
 	if copyErr != nil {
-		return fmt.Errorf("asset: export image: %w", copyErr)
-	}
-	if syncErr != nil {
-		return fmt.Errorf("asset: sync exported image: %w", syncErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("asset: close exported image: %w", closeErr)
+		return fmt.Errorf("asset: copy exported media: %w", copyErr)
 	}
 	if written != sourceInfo.Size() {
 		return fmt.Errorf("asset: exported %d of %d bytes", written, sourceInfo.Size())
 	}
-	exportedInfo, err := os.Stat(targetPath)
+	if err = target.Sync(); err != nil {
+		return fmt.Errorf("asset: sync exported media: %w", err)
+	}
+	if err = target.Close(); err != nil {
+		return fmt.Errorf("asset: close exported media: %w", err)
+	}
+	exportedInfo, err := os.Stat(temporaryPath)
 	if err != nil {
-		return fmt.Errorf("asset: confirm exported image: %w", err)
+		return fmt.Errorf("asset: confirm exported media: %w", err)
 	}
 	if exportedInfo.Size() != sourceInfo.Size() {
-		return fmt.Errorf("asset: exported image has size %d, want %d", exportedInfo.Size(), sourceInfo.Size())
+		return fmt.Errorf("asset: exported media has size %d, want %d", exportedInfo.Size(), sourceInfo.Size())
 	}
+	if err = os.Rename(temporaryPath, targetPath); err != nil {
+		return fmt.Errorf("asset: replace export target: %w", err)
+	}
+	removeTemporary = false
 	return nil
 }
 
@@ -604,7 +641,7 @@ type probedMedia struct {
 }
 
 // probeMedia checks metadata and decodes the first media segment before archiving.
-func probeMedia(ctx context.Context, path string) (media probedMedia, err error) {
+func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, err error) {
 	output, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
 	if err != nil {
 		return media, fmt.Errorf("asset: probe media: %w", err)
@@ -613,6 +650,7 @@ func probeMedia(ctx context.Context, path string) (media probedMedia, err error)
 		Streams []struct {
 			Index       int    `json:"index"`
 			CodecType   string `json:"codec_type"`
+			CodecName   string `json:"codec_name"`
 			Width       int    `json:"width"`
 			Height      int    `json:"height"`
 			Disposition struct {
@@ -628,6 +666,9 @@ func probeMedia(ctx context.Context, path string) (media probedMedia, err error)
 		Format struct {
 			FormatName string `json:"format_name"`
 			Duration   string `json:"duration"`
+			Tags       struct {
+				MajorBrand string `json:"major_brand"`
+			} `json:"tags"`
 		}
 	}
 	if err = json.Unmarshal(output, &result); err != nil {
@@ -659,10 +700,38 @@ func probeMedia(ctx context.Context, path string) (media probedMedia, err error)
 			media.kind, streamIndex = "audio", stream.Index
 		}
 	}
+	webmCompatible := func() bool {
+		found := false
+		for _, stream := range result.Streams {
+			if stream.Disposition.AttachedPic == 1 {
+				continue
+			}
+			switch stream.CodecType {
+			case "video":
+				if stream.CodecName != "vp8" && stream.CodecName != "vp9" && stream.CodecName != "av1" {
+					return false
+				}
+			case "audio":
+				if stream.CodecName != "opus" && stream.CodecName != "vorbis" {
+					return false
+				}
+			default:
+				return false
+			}
+			found = true
+		}
+		return found
+	}
 	switch {
 	case media.kind == "video" && strings.Contains(result.Format.FormatName, "mp4"):
+		if !isMP4MajorBrand(result.Format.Tags.MajorBrand) {
+			return media, fmt.Errorf("asset: unsupported MP4 brand %q", result.Format.Tags.MajorBrand)
+		}
 		media.mimeType, media.extension = "video/mp4", ".mp4"
 	case media.kind == "video" && strings.Contains(result.Format.FormatName, "webm"):
+		if !strings.EqualFold(filepath.Ext(fileName), ".webm") || !webmCompatible() || !hasWebMDocType(path) {
+			return media, fmt.Errorf("asset: incompatible WebM container")
+		}
 		media.mimeType, media.extension = "video/webm", ".webm"
 	case media.kind == "audio" && result.Format.FormatName == "wav":
 		media.mimeType, media.extension = "audio/wav", ".wav"
@@ -690,4 +759,61 @@ func probeMedia(ctx context.Context, path string) (media probedMedia, err error)
 		}
 	}
 	return media, fmt.Errorf("asset: media contains no decodable frames")
+}
+
+func isMP4MajorBrand(brand string) bool {
+	brand = strings.ToLower(strings.TrimSpace(brand))
+	if brand == "" {
+		return false
+	}
+	for _, prefix := range []string{"qt", "3gp", "3g2", "m4a", "m4b", "m4p"} {
+		if strings.HasPrefix(brand, prefix) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasWebMDocType(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	header := make([]byte, 128)
+	size, err := io.ReadFull(file, header)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false
+	}
+	header = header[:size]
+	offset := bytes.Index(header, []byte{0x42, 0x82})
+	if offset < 0 || offset+2 >= len(header) {
+		return false
+	}
+	documentSize, sizeLength, ok := readEBMLVint(header[offset+2:])
+	if !ok || sizeLength >= len(header)-offset-2 || documentSize > uint64(len(header)-offset-2-sizeLength) {
+		return false
+	}
+	start := offset + 2 + sizeLength
+	return string(header[start:start+int(documentSize)]) == "webm"
+}
+
+func readEBMLVint(value []byte) (uint64, int, bool) {
+	if len(value) == 0 {
+		return 0, 0, false
+	}
+	mask := byte(0x80)
+	length := 1
+	for length <= 8 && value[0]&mask == 0 {
+		mask >>= 1
+		length++
+	}
+	if length > 8 || len(value) < length {
+		return 0, 0, false
+	}
+	result := uint64(value[0] & (mask - 1))
+	for _, current := range value[1:length] {
+		result = result<<8 | uint64(current)
+	}
+	return result, length, true
 }

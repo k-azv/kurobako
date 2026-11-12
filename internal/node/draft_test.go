@@ -127,3 +127,71 @@ func TestIndependentMediaSurvivesSourceChanges(test *testing.T) {
 		test.Fatal(err)
 	}
 }
+
+func TestChangeNodeTypeResetsDraftAndPreservesReferences(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "change-type.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes, generation.New())
+
+	source, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	target, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err = nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	path := filepath.Join(test.TempDir(), "reference.png")
+	if err = os.WriteFile(path, testPNG(test, 5, 3), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	image, err := assets.ImportImageFile(ctx, "project", path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.Prompt = "旧视频草稿"
+	draft.Params["duration"] = "10"
+	draft.References = append(draft.References, node.ReferenceSlot{
+		Kind: "independent_asset", AssetID: image.ID, Role: "reference",
+	})
+	if _, err = nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		test.Fatal(err)
+	}
+
+	changed, err := nodes.ChangeNodeType(ctx, target.ID, "audio")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if changed.Type != "audio" || changed.Draft != nil || len(changed.DraftAssets) != 0 || len(changed.NodeReferences) != 1 {
+		test.Fatalf("changed node = %#v", changed)
+	}
+
+	draft, err = nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if draft.ModelID != "demo-audio" || draft.InputMode != "tts" || draft.Prompt != "" ||
+		draft.Params["voice"] != "neutral" || draft.Params["speed"] != "1" {
+		test.Fatalf("reset draft = %#v", draft)
+	}
+	if len(draft.References) != 1 || draft.References[0].Kind != "node_reference" ||
+		draft.References[0].SourceNodeID != source.ID || draft.References[0].AssetID != "" {
+		test.Fatalf("references = %#v", draft.References)
+	}
+}

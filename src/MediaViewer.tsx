@@ -28,6 +28,17 @@ export function MediaViewer({ value, close, exportMedia }: {
     };
   }, [media.media_url]);
 
+  const renderMedia = () => {
+    switch (value.kind) {
+      case "image":
+        return <img src={media.media_url} alt={media.name} />;
+      case "video":
+        return <video ref={(element) => { player.current = element; }} controls preload="metadata" />;
+      case "audio":
+        return <audio ref={(element) => { player.current = element; }} controls preload="metadata" />;
+    }
+  };
+
   return createPortal(<dialog ref={dialog} className="media-viewer" aria-label="媒体查看器"
     onCancel={(event) => { event.preventDefault(); close(); }}
     onKeyDown={(event) => event.stopPropagation()}>
@@ -36,9 +47,7 @@ export function MediaViewer({ value, close, exportMedia }: {
       <button aria-label="关闭" onClick={close}><X size={20} /></button>
     </div></header>
     <div className="media-viewer-content">
-      {value.kind === "image" ? <img src={media.media_url} alt={media.name} />
-        : value.kind === "video" ? <video ref={(element) => { player.current = element; }} controls preload="metadata" />
-        : <audio ref={(element) => { player.current = element; }} controls preload="metadata" />}
+      {renderMedia()}
     </div>
     <dl>
       <div><dt>文件名</dt><dd>{media.name}</dd></div>

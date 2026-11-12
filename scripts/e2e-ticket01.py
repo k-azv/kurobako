@@ -20,6 +20,7 @@ class Automation:
         self.window = window
         self.next_id = 0
         self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(15.0)
         self.sock.connect(socket_path)
         self.stream = self.sock.makefile("rwb", buffering=0)
 
@@ -49,7 +50,7 @@ def default_screenshot(script_name: str) -> Path:
     return Path(tempfile.gettempdir()) / f"kurobako-{script_name}-e2e-{os.getpid()}.png"
 
 
-def main(script_name: str = "ticket01") -> int:
+def main(script_name: str = "ticket01", after_run=None) -> int:
     parser = argparse.ArgumentParser(
         description="Drive Kurobako through the MyGo automation socket"
     )
@@ -120,6 +121,8 @@ def main(script_name: str = "ticket01") -> int:
                     pending_viewport,
                 ),
             )
+            if after_run is not None:
+                after_run(app, args.headed)
 
     print(f"screenshot: {screenshot.resolve()}")
     return 0

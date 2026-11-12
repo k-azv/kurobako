@@ -166,10 +166,16 @@ export function Workspace({
 
   useEffect(() => {
     window.kurobakoFlushPending = async () => {
-      await canvasFlush.current();
-      const saved = await flushNow();
-      if (!saved) {
-        throw new Error("项目仍有未保存的变更");
+      try {
+        await canvasFlush.current();
+        const saved = await flushNow();
+        if (!saved) {
+          throw new Error("项目仍有未保存的变更");
+        }
+      } catch (cause) {
+        setSaveError(errorMessage(cause));
+        setStatus("error");
+        throw cause;
       }
     };
     return () => {
@@ -198,11 +204,17 @@ export function Workspace({
 
   const back = async () => {
     setLeaving(true);
-    await canvasFlush.current();
-    const saved = await flushNow();
-    setLeaving(false);
-    if (saved) {
-      onBack();
+    try {
+      await canvasFlush.current();
+      const saved = await flushNow();
+      if (saved) {
+        onBack();
+      }
+    } catch (cause) {
+      setSaveError(errorMessage(cause));
+      setStatus("error");
+    } finally {
+      setLeaving(false);
     }
   };
 

@@ -168,6 +168,47 @@ func TestRejectDamagedMP4(test *testing.T) {
 	}
 }
 
+func TestMediaContainerClassification(test *testing.T) {
+	fixture := openMediaFixture(test)
+	base := filepath.Join(test.TempDir(), "source.mkv")
+	runFFmpeg(test, "-f", "lavfi", "-i", "color=size=160x90:rate=10", "-t", "1", "-c:v", "libx264", base)
+	mkvData, err := os.ReadFile(base)
+	if err != nil {
+		test.Fatal(err)
+	}
+	disguisedWebM := filepath.Join(test.TempDir(), "disguised.webm")
+	if err = os.WriteFile(disguisedWebM, mkvData, 0o600); err != nil {
+		test.Fatal(err)
+	}
+	vp9MKV := filepath.Join(test.TempDir(), "vp9.mkv")
+	runFFmpeg(test, "-f", "lavfi", "-i", "color=size=160x90:rate=10", "-t", "1", "-c:v", "libvpx-vp9", vp9MKV)
+	vp9Data, err := os.ReadFile(vp9MKV)
+	if err != nil {
+		test.Fatal(err)
+	}
+	disguisedVP9WebM := filepath.Join(test.TempDir(), "disguised-vp9.webm")
+	if err = os.WriteFile(disguisedVP9WebM, vp9Data, 0o600); err != nil {
+		test.Fatal(err)
+	}
+	mov := filepath.Join(test.TempDir(), "clip.mov")
+	runFFmpeg(test, "-f", "lavfi", "-i", "color=size=160x90:rate=10", "-t", "1", "-c:v", "libx264", mov)
+	for _, path := range []string{base, disguisedWebM, disguisedVP9WebM, mov} {
+		if _, err := fixture.service.ImportMediaFile(fixture.ctx, "project", path); err == nil {
+			test.Fatalf("accepted incompatible container %s", filepath.Base(path))
+		}
+	}
+
+	webm := filepath.Join(test.TempDir(), "clip.webm")
+	runFFmpeg(test, "-f", "lavfi", "-i", "color=size=160x90:rate=10", "-t", "1", "-c:v", "libvpx-vp9", webm)
+	record, err := fixture.service.ImportMediaFile(fixture.ctx, "project", webm)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if record.Kind != "video" || record.MIMEType != "video/webm" || filepath.Ext(record.RelativePath) != ".webm" {
+		test.Fatalf("WebM import = %#v", record)
+	}
+}
+
 func TestAudioWithAttachedCover(test *testing.T) {
 	fixture := openMediaFixture(test)
 	path := filepath.Join(test.TempDir(), "cover.mp3")

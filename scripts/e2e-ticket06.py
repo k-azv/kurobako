@@ -81,13 +81,26 @@ def flow(automation, window, _pid, screenshot):
     automation.eval("document.querySelector('[data-id=\"'+window.__ticket06.target+'\"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));return true")
     harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset] img').length===3 && document.querySelector('[aria-label=模型]').selectedOptions[0]?.textContent==='演示视频配置'", 'restored preview')
     capture = automation.call('capture', {'window': automation.window})
+    Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
     Path(screenshot).write_bytes(base64.b64decode(capture['png']))
+    project = automation.eval("return window.__ticket06.project")
+    target = automation.eval("return window.__ticket06.target")
+    expected = automation.eval("return window.__expectedDraft")
     automation.menu('文件', '退出 Kurobako')
-    return '', '', ''
+    return project, target, expected
 
 
-def restart(automation, *_args):
-    harness.wait_for(automation, "return !!document.querySelector('[data-testid^=project-card-]')", 'restart')
+def restart(automation, project, target, expected):
+    harness.wait_for(automation, f"return !!document.querySelector('[data-testid=project-card-{project}]')", 'restart')
+    automation.eval(f"document.querySelector('[data-testid=project-card-{project}]').click();return true")
+    harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", 'reopened project')
+    actual = automation.eval(f"return await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(target)})")
+    for field in ('prompt', 'model_id', 'input_mode', 'params'):
+        assert actual[field] == expected[field], (field, actual[field], expected[field])
+    slot_fields = ('kind', 'source_node_id', 'asset_id', 'role')
+    actual_slots = [{field: slot.get(field) for field in slot_fields} for slot in actual['references']]
+    expected_slots = [{field: slot.get(field) for field in slot_fields} for slot in expected['references']]
+    assert actual_slots == expected_slots, (actual_slots, expected_slots)
     automation.menu('文件', '退出 Kurobako')
 
 

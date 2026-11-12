@@ -2,7 +2,7 @@
 
 管理节点身份、类型与当前素材关联，公开契约见 [service.go](service.go)
 
-业务类型显式登记为 `text`、`image`、`video`、`audio`，`SetNodeContent` 按素材种类与项目归属校验并固定节点类型，`ChangeNodeType` 只允许修改尚未固定的节点
+业务类型显式登记为 `text`、`image`、`video`、`audio`，`SetNodeContent` 按素材种类与项目归属校验并固定节点类型，`ChangeNodeType` 只允许修改尚未固定的节点。类型实际变化时，同一事务内删除该节点的 `node_config` 草稿配置和 `node_drafts` 独立素材槽位，保留 `node_references` 连线；后续 `GetNodeDraft` 返回新类型的默认模型配置
 
 `UpdateTextNodeBody` 通过 [asset](../asset/README.md) 管理文本正文及写时分离，检查与内容关联写入处于同一写锁范围。`AssetUsages` 汇总当前内容与草稿槽位占用
 

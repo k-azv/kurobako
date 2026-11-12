@@ -72,6 +72,57 @@ export function App() {
     }
   };
 
+  const renderProjects = () => {
+    if (loading) {
+      return (
+        <div className="loading-row">
+          <LoaderCircle className="spin" size={18} />
+          正在读取项目
+        </div>
+      );
+    }
+    if (projects.length === 0) {
+      return (
+        <div className="empty-projects">
+          <Layers3 size={28} strokeWidth={1.4} />
+          <p>还没有项目</p>
+          <span>从左侧创建第一块画布</span>
+        </div>
+      );
+    }
+    return (
+      <div className="project-list" data-testid="project-list">
+        {projects.map((project, index) => (
+          <button
+            className="project-row"
+            data-testid={`project-card-${project.id}`}
+            type="button"
+            key={project.id}
+            onClick={() => void open(project.id)}
+            disabled={openingID !== null}
+          >
+            <span className="project-index">
+              {String(index + 1).padStart(2, "0")}
+            </span>
+            <span className="project-row-copy">
+              <strong>{project.name}</strong>
+              <small>
+                视口 {Math.round(project.viewport.zoom * 100)}% ·{" "}
+                {Math.round(project.viewport.x)},{" "}
+                {Math.round(project.viewport.y)}
+              </small>
+            </span>
+            {openingID === project.id ? (
+              <LoaderCircle className="spin" size={17} />
+            ) : (
+              <ArrowUpRight size={18} />
+            )}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
   if (openProject) {
     return (
       <Workspace
@@ -154,48 +205,7 @@ export function App() {
 
           {error ? <p className="inline-error">{error}</p> : null}
 
-          {loading ? (
-            <div className="loading-row">
-              <LoaderCircle className="spin" size={18} />
-              正在读取项目
-            </div>
-          ) : projects.length === 0 ? (
-            <div className="empty-projects">
-              <Layers3 size={28} strokeWidth={1.4} />
-              <p>还没有项目</p>
-              <span>从左侧创建第一块画布</span>
-            </div>
-          ) : (
-            <div className="project-list" data-testid="project-list">
-              {projects.map((project, index) => (
-                <button
-                  className="project-row"
-                  data-testid={`project-card-${project.id}`}
-                  type="button"
-                  key={project.id}
-                  onClick={() => void open(project.id)}
-                  disabled={openingID !== null}
-                >
-                  <span className="project-index">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <span className="project-row-copy">
-                    <strong>{project.name}</strong>
-                    <small>
-                      视口 {Math.round(project.viewport.zoom * 100)}% ·{" "}
-                      {Math.round(project.viewport.x)},{" "}
-                      {Math.round(project.viewport.y)}
-                    </small>
-                  </span>
-                  {openingID === project.id ? (
-                    <LoaderCircle className="spin" size={17} />
-                  ) : (
-                    <ArrowUpRight size={18} />
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
+          {renderProjects()}
         </section>
       </section>
     </main>

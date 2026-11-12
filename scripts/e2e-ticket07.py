@@ -106,6 +106,7 @@ def flow(automation, window, _pid, screenshot):
         previous.wait_export(target, path.read_bytes())
         if kind == 'audio':
             capture = automation.call('capture', {'window': window})
+            Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
             Path(screenshot).write_bytes(base64.b64decode(capture['png']))
         automation.eval("document.querySelector('.media-viewer [aria-label=关闭]').click();return true")
         harness.wait_for(automation, "return !document.querySelector('.media-viewer')", 'close')
@@ -145,9 +146,15 @@ def restart(automation, project, _name, snapshot):
 
 harness.run_flow = flow
 harness.verify_restart = restart
+
+
+def run_children(app, headed):
+    for ticket in ('02', '03', '04', '05', '06'):
+        command = [sys.executable, str(Path(__file__).with_name(f'e2e-ticket{ticket}.py')), str(app)]
+        if headed:
+            command.append('--headed')
+        subprocess.run(command, check=True)
+
+
 if __name__ == '__main__':
-    result = harness.main('ticket07')
-    if result == 0:
-        for ticket in ('02', '03', '04', '05', '06'):
-            subprocess.run([sys.executable, str(Path(__file__).with_name(f'e2e-ticket{ticket}.py'))], check=True)
-    raise SystemExit(result)
+    raise SystemExit(harness.main('ticket07', after_run=run_children))

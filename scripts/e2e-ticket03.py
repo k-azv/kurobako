@@ -99,6 +99,7 @@ def flow(automation, window, pid, screenshot):
     project = automation.eval("return document.querySelector('[data-testid=workspace]').dataset.projectId")
     snapshot = automation.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
     capture = automation.call("capture", {"window": window})
+    Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
     Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
     automation.menu("文件", "退出 Kurobako")
     return project, "Ticket 03", snapshot
