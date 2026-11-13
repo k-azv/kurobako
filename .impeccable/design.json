@@ -1,0 +1,315 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-13T14:00:00Z",
+  "title": "Design System: Kurobako",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Pure Specular White",
+        "canonical": "#F8FAFC",
+        "tonalRamp": [
+          "#1E293B",
+          "#334155",
+          "#475569",
+          "#64748B",
+          "#94A3B8",
+          "#CBD5E1",
+          "#E2E8F0",
+          "#F8FAFC"
+        ]
+      },
+      "status-done": {
+        "role": "secondary",
+        "displayName": "Restrained Sage",
+        "canonical": "#93C4AE",
+        "tonalRamp": [
+          "#1A2D24",
+          "#274436",
+          "#375E4B",
+          "#4B7C65",
+          "#659B82",
+          "#7EB39A",
+          "#93C4AE",
+          "#C3DED1"
+        ]
+      },
+      "status-running": {
+        "role": "secondary",
+        "displayName": "Specular Progress",
+        "canonical": "#F4F6FA",
+        "tonalRamp": [
+          "#1E222B",
+          "#323846",
+          "#4A5264",
+          "#687185",
+          "#949CAB",
+          "#B4BCCB",
+          "#D6DCE8",
+          "#F4F6FA"
+        ]
+      },
+      "status-failed": {
+        "role": "secondary",
+        "displayName": "Muted Alert Rose",
+        "canonical": "#E59494",
+        "tonalRamp": [
+          "#2C1414",
+          "#4A2020",
+          "#6B3030",
+          "#8E4545",
+          "#B35E5E",
+          "#D98282",
+          "#E59494",
+          "#F3AAAA"
+        ]
+      },
+      "canvas-pitch": {
+        "role": "neutral",
+        "displayName": "Canvas Pitch",
+        "canonical": "#08090C",
+        "tonalRamp": [
+          "#08090C",
+          "#0D0F14",
+          "#12151C",
+          "#181C26",
+          "#222734",
+          "#32394A",
+          "#4A5368",
+          "#6E7891"
+        ]
+      },
+      "surface-obsidian": {
+        "role": "neutral",
+        "displayName": "Obsidian Glass",
+        "canonical": "#12151C",
+        "tonalRamp": [
+          "#08090C",
+          "#12151C",
+          "#1B202B",
+          "#262C3A",
+          "#353D4F",
+          "#4B556B",
+          "#68738D",
+          "#949FB8"
+        ]
+      },
+      "surface-slate": {
+        "role": "neutral",
+        "displayName": "Slate Well",
+        "canonical": "#1B202B",
+        "tonalRamp": [
+          "#0D1017",
+          "#141821",
+          "#1B202B",
+          "#252B39",
+          "#333B4D",
+          "#475166",
+          "#647087",
+          "#8E96A8"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Primary Ink",
+        "canonical": "#F4F6FA",
+        "tonalRamp": [
+          "#1E222B",
+          "#323846",
+          "#4A5264",
+          "#687185",
+          "#8E96A8",
+          "#B4BCCB",
+          "#D6DCE8",
+          "#F4F6FA"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Ink",
+        "canonical": "#949CAB",
+        "tonalRamp": [
+          "#161920",
+          "#242934",
+          "#363D4C",
+          "#4D5668",
+          "#6B7487",
+          "#949CAB",
+          "#B5BDCE",
+          "#E1E6F0"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#7C8596",
+        "tonalRamp": [
+          "#111318",
+          "#1B1F27",
+          "#282E3A",
+          "#394050",
+          "#555E70",
+          "#7C8596",
+          "#9DA6B6",
+          "#C3CBD8"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "顶部项目主标题与独立视图标题"
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "模态查看器与分组主标题"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "浮层标题与面板区段标题"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "多行提示词输入井（13px）与正文阅读（14px）"
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "按钮文案、模型参数胶囊与参考图芯片"
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "版本号、时长、分辨率与进度百分比等宽数字"
+      }
+    },
+    "shadows": [
+      {
+        "name": "aperture-resting",
+        "value": "0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.08)",
+        "purpose": "画布常规节点默认阴影与 1px 高光内描边"
+      },
+      {
+        "name": "aperture-focused",
+        "value": "0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px rgba(255, 255, 255, 0.18)",
+        "purpose": "当前激活节点的抬升阴影与中性高光内描边（无彩色焦点环）"
+      },
+      {
+        "name": "floating-composer",
+        "value": "0 28px 68px rgba(0, 0, 0, 0.82)",
+        "purpose": "节点下方毛玻璃配置浮舱与弹出面板环境阴影"
+      },
+      {
+        "name": "hud-pill",
+        "value": "0 10px 28px rgba(0, 0, 0, 0.52)",
+        "purpose": "顶部导航胶囊、左栏工具条与左下角缩放控制栏阴影"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-optical-fast",
+        "value": "160ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "悬停控件、下拉菜单与淡入淡出的阻尼过渡"
+      },
+      {
+        "name": "ease-optical-morph",
+        "value": "360ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "照片叠片、悬浮音轨抽屉展开与共享容器形变过渡"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "desktop",
+        "value": "1280px"
+      },
+      {
+        "name": "wide",
+        "value": "1440px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "高对比纯白圆角按钮，用于主提交与确认操作",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">生成</button>",
+      "css": ".ds-btn-primary { background: #F8FAFC; color: #08090C; font-family: Inter, PingFang SC, Noto Sans SC, sans-serif; font-size: 13px; font-weight: 700; padding: 8px 24px; border: none; border-radius: 999px; cursor: pointer; transition: background 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: #FFFFFF; transform: scale(1.04); } .ds-btn-primary:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.32); outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Parameter & Reference Capsule",
+      "kind": "chip",
+      "refersTo": "chip-parameter",
+      "description": "用于模型参数项与参考输入胶囊的圆角控件",
+      "html": "<button class=\"ds-chip-param\" type=\"button\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/><circle cx=\"8.5\" cy=\"8.5\" r=\"1.5\"/><path d=\"M21 15l-5-5L5 21\"/></svg><span>首帧：站台色彩参考</span></button>",
+      "css": ".ds-chip-param { display: inline-flex; align-items: center; gap: 7px; background: rgba(255, 255, 255, 0.06); color: #F4F6FA; border: none; border-radius: 999px; padding: 6px 12px; font-family: Inter, PingFang SC, Noto Sans SC, sans-serif; font-size: 12px; font-weight: 500; cursor: pointer; transition: background 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-chip-param:hover { background: rgba(255, 255, 255, 0.11); } .ds-chip-param:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.32); outline-offset: 2px; }"
+    },
+    {
+      "name": "Recessed Prompt Well",
+      "kind": "input",
+      "refersTo": "input-prompt-well",
+      "description": "配置浮舱内部的深色内凹提示词输入井（13px / 1.55）",
+      "html": "<textarea class=\"ds-prompt-well\" rows=\"2\">雨刚停，站台的暖黄灯光映在积水里，列车从远处减速进站，低机位缓慢推进</textarea>",
+      "css": ".ds-prompt-well { width: 100%; background: rgba(0, 0, 0, 0.36); color: #F4F6FA; border: none; border-radius: 14px; padding: 10px 12px; font-family: Inter, PingFang SC, Noto Sans SC, sans-serif; font-size: 13px; line-height: 1.55; resize: none; transition: background 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-prompt-well:focus-visible { outline: none; background: rgba(0, 0, 0, 0.46); }"
+    },
+    {
+      "name": "Floating Glass Composer",
+      "kind": "card",
+      "refersTo": "card-floating-composer",
+      "description": "水平居中锚定在激活节点正下方的半透明毛玻璃配置浮舱",
+      "html": "<div class=\"ds-floating-composer\"><div class=\"ds-composer-well\">雨刚停，站台的暖黄灯光映在积水里</div><div class=\"ds-composer-foot\"><span class=\"ds-composer-pill\">Wan 3.0 · 16:9 · 10S</span><button class=\"ds-composer-submit\" type=\"button\">生成</button></div></div>",
+      "css": ".ds-floating-composer { background: rgba(19, 21, 27, 0.94); backdrop-filter: blur(24px); border-radius: 22px; padding: 14px 16px; color: #F4F6FA; font-family: Inter, PingFang SC, Noto Sans SC, sans-serif; box-shadow: 0 28px 68px rgba(0, 0, 0, 0.82), inset 0 0 0 1px rgba(255, 255, 255, 0.08); } .ds-composer-well { background: rgba(0, 0, 0, 0.36); border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.55; margin-bottom: 11px; } .ds-composer-foot { display: flex; justify-content: space-between; align-items: center; } .ds-composer-pill { background: rgba(255, 255, 255, 0.06); padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; } .ds-composer-submit { background: #F4F6FA; color: #08090C; border: none; border-radius: 999px; width: 34px; height: 34px; font-size: 13px; font-weight: 700; cursor: pointer; } .ds-composer-submit:hover { background: #FFFFFF; }"
+    },
+    {
+      "name": "Full-Bleed Aperture Container",
+      "kind": "custom",
+      "refersTo": "card-floating-composer",
+      "description": "10px 微倒角满幅媒体节点容器，右下角常驻折叠照片叠片",
+      "html": "<div class=\"ds-aperture\" tabindex=\"0\"></div>",
+      "css": ".ds-aperture { position: relative; width: 224px; height: 126px; border-radius: 10px; overflow: hidden; background: #13161C; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.08); font-family: Inter, PingFang SC, Noto Sans SC, sans-serif; color: #F4F6FA; transition: box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-aperture:hover, .ds-aperture:focus-visible { outline: none; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px rgba(255, 255, 255, 0.18); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Darkroom Optical Aperture",
+    "overview": "Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭黑背景与满幅呈现的视觉画面结合。界面容器退居幕后，让动画分镜、色彩参考与视频画面占据全部视觉重心\n\n控制面板采用半透明毛玻璃浮层与内嵌深色输入槽构建清晰的视觉分区。附属信息与多版本缩略图遵循渐进式显隐原则，在悬停或激活时通过克制顺滑的阻尼过渡呈现，兼顾高密度创作操作与画布整洁度",
+    "keyCharacteristics": [
+      "纯正深黑光学画布背景（#08090C），凸显明亮的动画色彩与光影细节",
+      "100% 满幅圆角画面容器（Full-Bleed Aperture），画面直接构成容器边界",
+      "悬浮毛玻璃控制舱（Floating Glass Composer），内部以明暗色阶切分参考区、输入井与参数胶囊条",
+      "渐进式内嵌信息层（In-Frame Scrim & Filmstrip），按需展示标题、状态与多版本帧序列"
+    ],
+    "rules": [
+      {
+        "name": "The Neutral Darkroom Rule",
+        "body": "画布与浮层底色严格保持中性冷灰黑阶，保护创作者对画面冷暖色温的感知",
+        "section": "colors"
+      },
+      {
+        "name": "The Specular Rim Rule",
+        "body": "深色容器与满幅画面采用 1px 的微弱高光内描边（rgba(255, 255, 255, 0.08)）界定边界",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Timecode Rule",
+        "body": "所有涉及时长、帧率、分辨率、进度与版本号的文本统一启用 font-variant-numeric: tabular-nums",
+        "section": "typography"
+      },
+      {
+        "name": "The Progressive Disclosure Rule",
+        "body": "悬停控件与常规浮层采用 160ms–200ms cubic-bezier(0.22, 1, 0.36, 1) 渐进显隐，版本叠片与音频悬浮抽屉展开采用 280ms–360ms 阻尼过渡",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do 让图片与视频直接撑满 10px 微倒角容器边界，不叠加装饰性文字或发光状态点",
+      "Do 在悬浮编辑舱内部使用清晰的明度阶梯（#13151B 面板底 → rgba(0,0,0,0.36) 输入井 → rgba(255,255,255,0.06) 参数胶囊）来建立视觉分区",
+      "Do 将所有展开的编辑与版本控件就近锚定在当前激活的节点周围，并在全画布范围内保持单一激活展开实例",
+      "Do 常规显隐使用 160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)，版本展开与容器形变使用 280ms–360ms"
+    ],
+    "donts": [
+      "Don't 在媒体画面外围额外包裹一层厚重的实色卡片底板或固定表头栏",
+      "Don't 在界面中使用偏棕或高饱和度的画布背景色，以免干扰创作者对画面色彩的判断",
+      "Don't 将后端数据结构术语直接作为面向用户的界面文案展示",
+      "Don't 使用带有夸张回弹（Overshoot）的弹簧动画"
+    ]
+  }
+}
