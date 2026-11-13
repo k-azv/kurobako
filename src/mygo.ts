@@ -35,6 +35,7 @@ export interface CanvasNode {
   y: number;
   width: number;
   height: number;
+  z_index: number;
 }
 
 /** Change identifies a resource whose stored state has changed. */
@@ -118,6 +119,7 @@ export interface Position {
   id: string;
   x: number;
   y: number;
+  z_index: number;
 }
 
 /** Project is a locally persisted canvas project. */

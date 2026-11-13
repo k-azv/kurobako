@@ -14,11 +14,13 @@ type CanvasNode struct {
 	Y      float64   `json:"y"`
 	Width  float64   `json:"width"`
 	Height float64   `json:"height"`
+	ZIndex int       `json:"z_index"`
 }
 type Position struct {
-	ID string  `json:"id"`
-	X  float64 `json:"x"`
-	Y  float64 `json:"y"`
+	ID     string  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	ZIndex int     `json:"z_index"`
 }
 type Canvas struct {
 	Project Project      `json:"project"`
@@ -27,14 +29,17 @@ type Canvas struct {
 
 func (service *Service) AttachNodes(nodeRecord *node.Service) { service.nodes = nodeRecord }
 func CanvasMigrations() []platform.Migration {
-	return []platform.Migration{{Version: 4, Statements: []sqlite.Statement{{SQL: `CREATE TABLE canvas_nodes(node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,project_id TEXT NOT NULL REFERENCES projects(id),x REAL NOT NULL,y REAL NOT NULL,width REAL NOT NULL,height REAL NOT NULL)`}}}}
+	return []platform.Migration{
+		{Version: 4, Statements: []sqlite.Statement{{SQL: `CREATE TABLE canvas_nodes(node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,project_id TEXT NOT NULL REFERENCES projects(id),x REAL NOT NULL,y REAL NOT NULL,width REAL NOT NULL,height REAL NOT NULL)`}}},
+		{Version: 9, Statements: []sqlite.Statement{{SQL: `ALTER TABLE canvas_nodes ADD COLUMN z_index INTEGER NOT NULL DEFAULT 0`}}},
+	}
 }
 func (service *Service) GetCanvas(ctx context.Context, id string) (Canvas, error) {
 	projectRecord, operationErr := service.GetProject(ctx, id)
 	if operationErr != nil {
 		return Canvas{}, operationErr
 	}
-	rows, operationErr := service.store.Query(ctx, "SELECT node_id,x,y,width,height FROM canvas_nodes WHERE project_id=? ORDER BY rowid", id)
+	rows, operationErr := service.store.Query(ctx, "SELECT node_id,x,y,width,height,z_index FROM canvas_nodes WHERE project_id=? ORDER BY z_index ASC, rowid ASC", id)
 	if operationErr != nil {
 		return Canvas{}, operationErr
 	}
@@ -48,7 +53,18 @@ func (service *Service) GetCanvas(ctx context.Context, id string) (Canvas, error
 	}
 	canvas := Canvas{Project: projectRecord, Nodes: []CanvasNode{}}
 	for _, layout := range rows.Values {
-		canvas.Nodes = append(canvas.Nodes, CanvasNode{byID[layout[0].(string)], layout[1].(float64), layout[2].(float64), layout[3].(float64), layout[4].(float64)})
+		value := CanvasNode{
+			Node:   byID[layout[0].(string)],
+			X:      layout[1].(float64),
+			Y:      layout[2].(float64),
+			Width:  layout[3].(float64),
+			Height: layout[4].(float64),
+		}
+		value.ZIndex, operationErr = canvasZIndex(layout[5])
+		if operationErr != nil {
+			return Canvas{}, operationErr
+		}
+		canvas.Nodes = append(canvas.Nodes, value)
 	}
 	return canvas, nil
 }
@@ -57,12 +73,23 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
 			return operationErr
 		}
+		rows, operationErr := service.store.Query(ctx, "SELECT COALESCE(MAX(z_index), 0) + 1 FROM canvas_nodes WHERE project_id=?", projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
+			return fmt.Errorf("project: expected one next canvas z_index row")
+		}
+		zIndex, operationErr := canvasZIndex(rows.Values[0][0])
+		if operationErr != nil {
+			return operationErr
+		}
 		nodeRecord := node.NewNode(projectID, kind)
 		statements, operationErr := service.nodes.CreateNodeStatements(nodeRecord)
 		if operationErr != nil {
 			return operationErr
 		}
-		value = CanvasNode{nodeRecord, positionX, positionY, 280, 200}
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 280, Height: 200, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
 		return operationErr
 	})
@@ -73,7 +100,7 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 	return
 }
 func (service *Service) layoutStatement(projectID string, layout CanvasNode) sqlite.Statement {
-	return sqlite.Statement{SQL: "INSERT INTO canvas_nodes VALUES(?,?,?,?,?,?)", Args: []any{layout.Node.ID, projectID, layout.X, layout.Y, layout.Width, layout.Height}}
+	return sqlite.Statement{SQL: "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height,z_index) VALUES(?,?,?,?,?,?,?)", Args: []any{layout.Node.ID, projectID, layout.X, layout.Y, layout.Width, layout.Height, layout.ZIndex}}
 }
 func (service *Service) publishCanvas(projectID string) {
 	service.changes.Publish(platform.Change{Resource: platform.ProjectResource, ID: projectID, Kind: "canvas-updated"})
@@ -81,7 +108,7 @@ func (service *Service) publishCanvas(projectID string) {
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []Position) error {
 	statements := []sqlite.Statement{}
 	for _, value := range positions {
-		statements = append(statements, sqlite.Statement{SQL: "UPDATE canvas_nodes SET x=?,y=? WHERE project_id=? AND node_id=?", Args: []any{value.X, value.Y, projectID, value.ID}})
+		statements = append(statements, sqlite.Statement{SQL: "UPDATE canvas_nodes SET x=?,y=?,z_index=? WHERE project_id=? AND node_id=?", Args: []any{value.X, value.Y, value.ZIndex, projectID, value.ID}})
 	}
 	_, operationErr := service.store.Transaction(ctx, statements)
 	if operationErr == nil {
@@ -113,6 +140,17 @@ func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string,
 		_, err := service.store.Transaction(ctx, statements)
 		return err
 	})
+}
+func canvasZIndex(value any) (int, error) {
+	zIndex, ok := value.(int64)
+	if !ok {
+		return 0, fmt.Errorf("project: stored canvas z_index has type %T", value)
+	}
+	converted := int(zIndex)
+	if int64(converted) != zIndex {
+		return 0, fmt.Errorf("project: stored canvas z_index %d is out of range", zIndex)
+	}
+	return converted, nil
 }
 func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string, layouts []CanvasNode) (err error) {
 	defer func() {

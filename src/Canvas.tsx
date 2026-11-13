@@ -762,7 +762,11 @@ export function Canvas({
                       dragBefore.current = records.current.map((value) => ({ ...value }));
                     }}
                     onNodeDragStop={(_event, _node, moved) => {
-                      const positions = moved.map((value) => ({ id: value.id, ...value.position }));
+                      const positions = moved.map((value) => ({
+                        id: value.id,
+                        ...value.position,
+                        z_index: records.current.find((record) => record.node.id === value.id)?.z_index ?? 0,
+                      }));
                       void run(async () => {
                         const before = dragBefore.current.filter((value) =>
                           positions.some((position) => position.id === value.node.id),
@@ -771,13 +775,15 @@ export function Canvas({
                         history.current.push(async () => {
                           await Projects.updateNodePositions(
                             projectID,
-                            before.map((value) => ({ id: value.node.id, x: value.x, y: value.y })),
+                            before.map((value) => ({ id: value.node.id, x: value.x, y: value.y, z_index: value.z_index })),
                           );
                           await load();
                         });
                         records.current = records.current.map((value) => {
                           const position = positions.find((candidate) => candidate.id === value.node.id);
-                          return position ? { ...value, x: position.x, y: position.y } : value;
+                          return position
+                            ? { ...value, x: position.x, y: position.y, z_index: position.z_index }
+                            : value;
                         });
                       });
                     }}
