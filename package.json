@@ -11,11 +11,27 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tiptap/extension-placeholder": "^3.34.0",
+    "@tiptap/pm": "^3.34.0",
+    "@tiptap/react": "^3.34.0",
+    "@tiptap/starter-kit": "^3.34.0",
+    "@wavesurfer/react": "^1.0.14",
     "@xyflow/react": "^12.12.1",
+    "clsx": "^2.1.1",
     "lucide-react": "^1.72.0",
+    "motion": "^14.14.0",
     "mygo-runtime": "0.9.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.0",
+    "tailwindcss": "^4.3.5",
+    "tiptap-markdown": "^0.9.0",
+    "wavesurfer.js": "^8.1.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",

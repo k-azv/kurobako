@@ -1,4 +1,3 @@
-import { Canvas } from "./Canvas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Panel,
@@ -9,12 +8,21 @@ import {
   ArrowLeft,
   Check,
   CircleAlert,
+  ListTodo,
   LoaderCircle,
   Minus,
-  Pencil,
   Plus,
   RotateCcw,
-} from "lucide-react";
+  Scan,
+} from "./components/ui/icons";
+import { Button } from "./components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "./components/ui/popover";
+import { Canvas } from "./Canvas";
 import { events, Projects, type Project, type Viewport } from "./mygo";
 
 type SaveStatus = "pending" | "saved" | "error";
@@ -227,26 +235,26 @@ export function Workspace({
       data-viewport-y={viewport.y.toFixed(4)}
       data-viewport-zoom={viewport.zoom.toFixed(4)}
     >
-      <header className="workspace-bar">
-        <button
-          className="icon-button"
-          data-testid="back-to-projects"
-          type="button"
-          onClick={() => void back()}
-          disabled={leaving}
-          aria-label="返回项目列表"
-          title="返回项目列表"
-        >
-          {leaving ? (
-            <LoaderCircle className="spin" size={18} />
-          ) : (
-            <ArrowLeft size={18} />
-          )}
-        </button>
+      <div className="workspace-hud">
+        <div className="hud-pill project-hud">
+          <button
+            className="hud-icon-button"
+            data-testid="back-to-projects"
+            type="button"
+            onClick={() => void back()}
+            disabled={leaving}
+            aria-label="返回项目列表"
+            title="返回项目列表"
+          >
+            {leaving ? (
+              <LoaderCircle className="spin" size={16} />
+            ) : (
+              <ArrowLeft size={16} />
+            )}
+          </button>
 
-        <div className="project-title-edit">
-          <Pencil size={14} strokeWidth={1.8} aria-hidden="true" />
           <input
+            className="project-name-input"
             data-testid="project-name"
             aria-label="项目名称"
             value={name}
@@ -254,7 +262,9 @@ export function Workspace({
               const next = event.target.value;
               setName(next);
               nameRef.current = next;
-              markDirty();
+              if (status !== "error") {
+                markDirty();
+              }
             }}
             onBlur={commitName}
             onKeyDown={(event) => {
@@ -264,48 +274,50 @@ export function Workspace({
             }}
             maxLength={120}
           />
+
+          <span className="hud-divider" aria-hidden="true" />
+
+          <span
+            className="save-status"
+            data-testid="save-status"
+            data-state={status}
+            aria-live="polite"
+          >
+            {status === "pending" ? (
+              <>
+                <LoaderCircle className="spin" size={13} />
+                待保存
+              </>
+            ) : null}
+            {status === "saved" ? (
+              <>
+                <Check size={13} />
+                已保存
+              </>
+            ) : null}
+            {status === "error" ? (
+              <>
+                <CircleAlert size={13} />
+                <span title={saveError}>保存失败</span>
+                <Button
+                  className="save-retry"
+                  data-testid="retry-save"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void flushNow()}
+                >
+                  <RotateCcw size={12} />
+                  重试
+                </Button>
+              </>
+            ) : null}
+          </span>
         </div>
 
-        <span className="toolbar-spacer" />
-
-        <span className="zoom-readout" data-testid="zoom-level">
-          {Math.round(viewport.zoom * 100)}%
-        </span>
-
-        <div
-          className="save-status"
-          data-testid="save-status"
-          data-state={status}
-          aria-live="polite"
-        >
-          {status === "pending" ? (
-            <>
-              <LoaderCircle className="spin" size={15} />
-              待保存
-            </>
-          ) : null}
-          {status === "saved" ? (
-            <>
-              <Check size={15} />
-              已保存
-            </>
-          ) : null}
-          {status === "error" ? (
-            <>
-              <CircleAlert size={15} />
-              <span title={saveError}>保存失败</span>
-              <button
-                data-testid="retry-save"
-                type="button"
-                onClick={() => void flushNow()}
-              >
-                <RotateCcw size={13} />
-                重试
-              </button>
-            </>
-          ) : null}
+        <div className="hud-pill task-hud">
+          <TaskListPopover />
         </div>
-      </header>
+      </div>
 
       <section className="canvas-frame">
         <Canvas
@@ -317,55 +329,121 @@ export function Workspace({
           }}
         >
           <CanvasZoomControls
+            zoom={viewport.zoom}
             onRegisterViewportSync={(fn) => {
               applyViewportRef.current = fn;
             }}
           />
         </Canvas>
-        <div className="canvas-edge-label" aria-hidden="true">
-          无限画布
-        </div>
       </section>
     </main>
   );
 }
 
+function TaskListPopover() {
+  return (
+    <Popover>
+      <PopoverTrigger
+        className="task-trigger"
+        data-testid="task-list-trigger"
+        type="button"
+        aria-label="任务列表"
+      >
+        <ListTodo size={15} />
+        <span>任务列表</span>
+        <span className="task-summary" aria-label="暂无进行中或失败任务">
+          <Check size={12} />
+        </span>
+      </PopoverTrigger>
+      <PopoverContent
+        className="task-list-popover"
+        data-testid="task-list-popover"
+        align="end"
+        sideOffset={10}
+      >
+        <header className="task-list-header">
+          <PopoverTitle>任务列表</PopoverTitle>
+          <span>当前项目</span>
+        </header>
+        <div className="task-list-empty" data-testid="task-list-empty">
+          <span className="task-empty-icon">
+            <ListTodo size={20} />
+          </span>
+          <p>暂无任务记录</p>
+          <span>任务提交后会在这里显示状态</span>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function CanvasZoomControls({
+  zoom,
   onRegisterViewportSync,
 }: {
+  zoom: number;
   onRegisterViewportSync: (fn: (next: Viewport) => void) => void;
 }) {
-  const { zoomIn, zoomOut, setViewport } = useReactFlow();
+  const { zoomIn, zoomOut, zoomTo, fitView, setViewport } = useReactFlow();
+
   useEffect(() => {
     onRegisterViewportSync((next) => {
       void setViewport(next);
     });
   }, [onRegisterViewportSync, setViewport]);
+
   return (
-    <Panel position="bottom-right" className="canvas-zoom-controls">
+    <Panel
+      position="bottom-left"
+      className="canvas-zoom-controls"
+      data-testid="canvas-zoom-controls"
+    >
       <button
         type="button"
         data-testid="zoom-out"
-        onClick={() => void zoomOut()}
+        onClick={() => void zoomOut({ duration: 160 })}
         aria-label="缩小"
         title="缩小"
       >
-        <Minus size={16} />
+        <Minus size={15} />
+      </button>
+      <button
+        className="zoom-level"
+        type="button"
+        data-testid="zoom-level"
+        onClick={() => void zoomTo(1, { duration: 160 })}
+        aria-label="重置为 100%"
+        title="重置为 100%"
+      >
+        {Math.round(zoom * 100)}%
       </button>
       <button
         type="button"
         data-testid="zoom-in"
-        onClick={() => void zoomIn()}
+        onClick={() => void zoomIn({ duration: 160 })}
         aria-label="放大"
         title="放大"
       >
-        <Plus size={16} />
+        <Plus size={15} />
+      </button>
+      <span className="zoom-divider" aria-hidden="true" />
+      <button
+        type="button"
+        data-testid="zoom-fit"
+        onClick={() => void fitView({ padding: 0.2, duration: 220 })}
+        aria-label="适应画布"
+        title="适应画布"
+      >
+        <Scan size={15} />
       </button>
     </Panel>
   );
 }
 
-function sameViewport(first: Viewport | FlowViewport, second: Viewport | FlowViewport) {
+function sameViewport(
+  first: Viewport | FlowViewport,
+  second: Viewport | FlowViewport,
+) {
   return (
     Math.abs(first.x - second.x) < 0.001 &&
     Math.abs(first.y - second.y) < 0.001 &&

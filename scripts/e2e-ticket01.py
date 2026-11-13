@@ -50,7 +50,108 @@ def default_screenshot(script_name: str) -> Path:
     return Path(tempfile.gettempdir()) / f"kurobako-{script_name}-e2e-{os.getpid()}.png"
 
 
+def serve_status_notifier_watcher():
+    import dbus
+    import dbus.mainloop.glib
+    import dbus.service
+    from gi.repository import GLib
+
+    bus_name = "org.kde.StatusNotifierWatcher"
+    object_path = "/StatusNotifierWatcher"
+    interface = "org.kde.StatusNotifierWatcher"
+    properties = "org.freedesktop.DBus.Properties"
+
+    class Watcher(dbus.service.Object):
+        def __init__(self, bus):
+            super().__init__(bus, object_path)
+            self.items = []
+
+        @dbus.service.method(interface, in_signature="s", out_signature="")
+        def RegisterStatusNotifierItem(self, service):
+            if service not in self.items:
+                self.items.append(service)
+                self.StatusNotifierItemRegistered(service)
+                self.PropertiesChanged(
+                    interface,
+                    {
+                        "RegisteredStatusNotifierItems": dbus.Array(
+                            self.items, signature="s"
+                        )
+                    },
+                    [],
+                )
+
+        @dbus.service.method(interface, in_signature="s", out_signature="")
+        def RegisterStatusNotifierHost(self, service):
+            return
+
+        @dbus.service.method(properties, in_signature="ss", out_signature="v")
+        def Get(self, _interface, prop):
+            return self.property_value(prop)
+
+        @dbus.service.method(properties, in_signature="s", out_signature="a{sv}")
+        def GetAll(self, _interface):
+            return self.properties_map()
+
+        def properties_map(self):
+            return {
+                "RegisteredStatusNotifierItems": dbus.Array(
+                    self.items, signature="s"
+                ),
+                "IsStatusNotifierHostRegistered": dbus.Boolean(True),
+                "ProtocolVersion": dbus.Int32(0),
+            }
+
+        @dbus.service.method(properties, in_signature="ssv", out_signature="")
+        def Set(self, _interface, _prop, _value):
+            raise dbus.exceptions.DBusException(
+                "Read-only property",
+                name="org.freedesktop.DBus.Error.PropertyReadOnly",
+            )
+
+        def property_value(self, prop):
+            properties = self.properties_map()
+            if prop in properties:
+                return properties[prop]
+            raise dbus.exceptions.DBusException(
+                "Unknown property",
+                name="org.freedesktop.DBus.Error.UnknownProperty",
+            )
+
+        @dbus.service.signal(interface, signature="s")
+        def StatusNotifierItemRegistered(self, service):
+            return
+
+        @dbus.service.signal(interface, signature="s")
+        def StatusNotifierItemUnregistered(self, service):
+            return
+
+        @dbus.service.signal(interface, signature="")
+        def StatusNotifierHostRegistered(self):
+            return
+
+        @dbus.service.signal(interface, signature="")
+        def StatusNotifierHostUnregistered(self):
+            return
+
+        @dbus.service.signal(properties, signature="sa{sv}as")
+        def PropertiesChanged(self, interface_name, changed, invalidated):
+            return
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    # BusName 与 Object 必须持有引用，否则服务在进入主循环前被回收
+    owned = dbus.service.BusName(bus_name, bus=bus, do_not_queue=True)
+    watcher = Watcher(bus)
+    watcher.StatusNotifierHostRegistered()
+    GLib.MainLoop().run()
+
+
 def main(script_name: str = "ticket01", after_run=None) -> int:
+    if os.environ.get("KUROBAKO_E2E_SNI_WATCHER") == "1":
+        serve_status_notifier_watcher()
+        return 0
+
     parser = argparse.ArgumentParser(
         description="Drive Kurobako through the MyGo automation socket"
     )
@@ -96,36 +197,127 @@ def main(script_name: str = "ticket01", after_run=None) -> int:
             }
         )
 
-        with isolated_display(temp_path, env, args.headed):
-            project_id, renamed, pending_viewport = launch_and_run(
-                app,
-                env,
-                socket_path,
-                temp_path / "first.log",
-                lambda automation, window, pid: run_flow(
-                    automation,
-                    window,
-                    pid,
-                    screenshot,
-                ),
-            )
-            launch_and_run(
-                app,
-                env,
-                socket_path,
-                temp_path / "second.log",
-                lambda automation, _window, _pid: verify_restart(
-                    automation,
-                    project_id,
-                    renamed,
-                    pending_viewport,
-                ),
-            )
-            if after_run is not None:
-                after_run(app, args.headed)
+        with isolated_session_bus(temp_path, env):
+            with status_notifier_watcher(temp_path, env):
+                with isolated_display(temp_path, env, args.headed):
+                    project_id, renamed, pending_viewport = launch_and_run(
+                        app,
+                        env,
+                        socket_path,
+                        temp_path / "first.log",
+                        lambda automation, window, pid: run_flow(
+                            automation,
+                            window,
+                            pid,
+                            screenshot,
+                        ),
+                    )
+                    launch_and_run(
+                        app,
+                        env,
+                        socket_path,
+                        temp_path / "second.log",
+                        lambda automation, _window, _pid: verify_restart(
+                            automation,
+                            project_id,
+                            renamed,
+                            pending_viewport,
+                        ),
+                    )
+                    if after_run is not None:
+                        after_run(app, args.headed)
 
     print(f"screenshot: {screenshot.resolve()}")
     return 0
+
+
+@contextmanager
+def isolated_session_bus(temp_path: Path, env: dict):
+    daemon = shutil.which("dbus-daemon")
+    if not daemon:
+        raise RuntimeError("desktop E2E requires dbus-daemon")
+
+    log = (temp_path / "dbus.log").open("w")
+    process = subprocess.Popen(
+        [daemon, "--session", "--nofork", "--print-address=1"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=log,
+        text=True,
+    )
+    previous = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    try:
+        address = process.stdout.readline().strip()
+        if not address:
+            log.flush()
+            raise RuntimeError(
+                f"isolated D-Bus session did not start:\n"
+                f"{(temp_path / 'dbus.log').read_text(errors='replace')}"
+            )
+        env["DBUS_SESSION_BUS_ADDRESS"] = address
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
+        yield address
+    finally:
+        if previous is None:
+            os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
+        else:
+            os.environ["DBUS_SESSION_BUS_ADDRESS"] = previous
+        stop_process(process)
+        if process.stdout is not None:
+            process.stdout.close()
+        log.close()
+
+
+@contextmanager
+def status_notifier_watcher(temp_path: Path, env: dict):
+    log_path = temp_path / "status-notifier-watcher.log"
+    log = log_path.open("w")
+    child_env = env.copy()
+    child_env["KUROBAKO_E2E_SNI_WATCHER"] = "1"
+    process = subprocess.Popen(
+        [sys.executable, str(Path(__file__).resolve())],
+        env=child_env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        wait_for_status_notifier_watcher(
+            env["DBUS_SESSION_BUS_ADDRESS"],
+            process,
+            log_path,
+        )
+        yield
+    finally:
+        stop_process(process)
+        log.close()
+
+
+def wait_for_status_notifier_watcher(
+    address: str,
+    process: subprocess.Popen,
+    log_path: Path,
+):
+    import dbus
+
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"status notifier watcher exited early:\n"
+                f"{log_path.read_text(errors='replace')}"
+            )
+        bus = None
+        try:
+            bus = dbus.bus.BusConnection(address)
+            if bus.name_has_owner("org.kde.StatusNotifierWatcher"):
+                return
+        except dbus.DBusException:
+            pass
+        finally:
+            if bus is not None:
+                bus.close()
+        time.sleep(0.05)
+    raise RuntimeError("status notifier watcher did not acquire its bus name")
 
 
 @contextmanager
@@ -252,6 +444,7 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
     )
     initial = read_viewport(automation)
     assert_viewport(initial, (0.0, 0.0, 1.0), "initial viewport")
+    verify_task_popover(automation)
 
     renamed = f"{project_name} 已重命名"
     set_input(automation, "project-name", renamed)
@@ -261,6 +454,7 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
     wait_for_saved(automation)
 
     verify_concurrent_saves(automation, project_id, project_name)
+    verify_save_retry(automation, project_id, project_name)
 
     pan_canvas(automation, 160, 90)
     wait_for(
@@ -283,6 +477,7 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
     wait_for_saved(automation)
     saved_viewport = read_viewport(automation)
     assert saved_viewport != initial, "pan and zoom did not change the viewport"
+    verify_zoom_controls(automation)
 
     renamed = f"{project_name} 绑定更新"
     automation.eval(
@@ -389,6 +584,141 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
 
     automation.menu("文件", "退出 Kurobako")
     return project_id, renamed, pending_viewport
+
+
+def verify_task_popover(automation: Automation):
+    layout = automation.eval(
+        """
+        const project = document.querySelector('.project-hud').getBoundingClientRect();
+        const task = document.querySelector('[data-testid="task-list-trigger"]').getBoundingClientRect();
+        return {
+          projectTop: project.top,
+          projectLeft: project.left,
+          taskRight: task.right,
+          viewportWidth: innerWidth,
+        };
+        """
+    )
+    assert abs(layout["projectTop"] - 16) < 2, f"HUD top = {layout['projectTop']}"
+    assert abs(layout["projectLeft"] - 18) < 2, f"HUD left = {layout['projectLeft']}"
+    assert abs(layout["taskRight"] - (layout["viewportWidth"] - 18)) < 2, (
+        f"task HUD right = {layout['taskRight']}"
+    )
+
+    automation.eval(
+        "document.querySelector('[data-testid=\"task-list-trigger\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "const popover = document.querySelector('[data-testid=\"task-list-popover\"]'); "
+        "return !!popover && popover.textContent.includes('暂无任务记录') && "
+        "popover.getBoundingClientRect().width > 0;",
+        "task list empty popover",
+    )
+    automation.eval(
+        "document.querySelector('[data-testid=\"task-list-trigger\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=\"task-list-popover\"]');",
+        "task list popover close",
+    )
+
+
+def verify_zoom_controls(automation: Automation):
+    before = read_viewport(automation)
+    automation.eval(
+        "document.querySelector('[data-testid=\"zoom-out\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return Number(document.querySelector('[data-testid=\"workspace\"]')"
+        f".dataset.viewportZoom) < {before[2] - 0.02};",
+        "zoom out control",
+    )
+    wait_for_saved(automation)
+
+    automation.eval(
+        "document.querySelector('[data-testid=\"zoom-level\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return Math.abs(Number(document.querySelector('[data-testid=\"workspace\"]')"
+        ".dataset.viewportZoom) - 1) < 0.01;",
+        "zoom level reset",
+    )
+    wait_for_saved(automation)
+    readout = automation.eval(
+        "return document.querySelector('[data-testid=\"zoom-level\"]').textContent.trim();"
+    )
+    assert readout == "100%", f"zoom readout = {readout!r}"
+
+    automation.eval(
+        "document.querySelector('[data-testid=\"zoom-in\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return Number(document.querySelector('[data-testid=\"workspace\"]')"
+        ".dataset.viewportZoom) > 1.1;",
+        "zoom in before fit",
+    )
+    wait_for_saved(automation)
+
+    placement = automation.eval(
+        """
+        const rect = document.querySelector('[data-testid="canvas-zoom-controls"]').getBoundingClientRect();
+        return {left: rect.left, bottom: rect.bottom, height: innerHeight};
+        """
+    )
+    assert placement["left"] < 220, f"zoom bar left = {placement['left']}"
+    assert placement["bottom"] > placement["height"] - 120, (
+        f"zoom bar bottom = {placement['bottom']}"
+    )
+
+    fit_before = read_viewport(automation)
+    automation.eval(
+        "document.querySelector('[data-testid=\"zoom-fit\"]').click(); return true;"
+    )
+    time.sleep(0.35)
+    assert_viewport(read_viewport(automation), fit_before, "fit view on empty canvas")
+
+    automation.eval(
+        "document.querySelector('[data-testid=\"zoom-level\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return Math.abs(Number(document.querySelector('[data-testid=\"workspace\"]')"
+        ".dataset.viewportZoom) - 1) < 0.01;",
+        "zoom level after fit",
+    )
+    wait_for_saved(automation)
+
+
+def verify_save_retry(automation: Automation, project_id: str, name: str):
+    set_input(automation, "project-name", "")
+    automation.eval(
+        "document.querySelector('[data-testid=\"project-name\"]').blur(); return true;"
+    )
+    wait_for(
+        automation,
+        "const status = document.querySelector('[data-testid=\"save-status\"]'); "
+        "return status?.dataset.state === 'error' && "
+        "!!document.querySelector('[data-testid=\"retry-save\"]');",
+        "save error with retry",
+    )
+
+    retried = f"{name} 重试成功"
+    set_input(
+        automation,
+        "project-name",
+        retried,
+        "document.querySelector('[data-testid=\"retry-save\"]').click();",
+    )
+    wait_for_saved(automation)
+    stored = automation.eval(
+        f"return (await window.mygo.call('Projects.GetProject', {json.dumps(project_id)})).name;"
+    )
+    assert stored == retried, f"retried name = {stored!r}, want {retried!r}"
 
 
 def verify_concurrent_saves(automation: Automation, project_id: str, name: str):
@@ -588,7 +918,12 @@ def pan_canvas(automation: Automation, dx: int, dy: int):
     )
 
 
-def set_input(automation: Automation, test_id: str, value: str):
+def set_input(
+    automation: Automation,
+    test_id: str,
+    value: str,
+    follow_up: str = "",
+):
     automation.eval(
         f"""
         const input = document.querySelector('[data-testid="{test_id}"]');
@@ -598,6 +933,7 @@ def set_input(automation: Automation, test_id: str, value: str):
         ).set;
         setter.call(input, {json.dumps(value)});
         input.dispatchEvent(new Event('input', {{bubbles: true}}));
+        {follow_up}
         return true;
         """
     )

@@ -130,11 +130,11 @@ func (a *desktop) ready() {
 
 	a.window = mygo.NewWindow(mygo.WindowOptions{
 		Title:           "Kurobako",
-		Width:           1180,
-		Height:          760,
+		Width:           1280,
+		Height:          860,
 		MinWidth:        860,
 		MinHeight:       560,
-		BackgroundColor: "light-dark(#f5f4f1, #121211)",
+		BackgroundColor: "#08090C",
 		StateKey:        "main",
 		Hidden:          true,
 		URL:             "/",

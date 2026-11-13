@@ -21,9 +21,9 @@ node_modules/.bin/mygo build -debug -skip-installer -o "$out"
 scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 ```
 
-脚本在临时 `XDG_CONFIG_HOME` 中启动应用，通过 `MYGO_AUTOMATION` Unix socket 驱动页面。验证内容包括项目创建与重命名、画布平移缩放、保存反馈、关闭窗口隐藏、从 StatusNotifierItem 托盘菜单恢复窗口、通过绑定接口更新后由 `resourceChanged` 同步已打开项目名称和画布视口、退出前待保存视口落盘、重启恢复以及截图
+脚本在临时 `XDG_CONFIG_HOME` 与隔离 D-Bus 会话中启动应用，通过 `MYGO_AUTOMATION` Unix socket 驱动页面。验证内容包括项目创建与重命名、HUD 保存状态与失败重试、任务列表浮窗空态、左下角缩放控制、画布平移缩放、关闭窗口隐藏、从应用注册的 StatusNotifierItem 托盘菜单恢复窗口、通过绑定接口更新后由 `resourceChanged` 同步已打开项目名称和画布视口、退出前待保存视口落盘、重启恢复以及截图
 
-托盘恢复依赖 `python3-dbus` 和会话总线上的 `org.kde.StatusNotifierWatcher`
+托盘恢复依赖 `python3-dbus`、PyGObject 与 `dbus-daemon`；脚本自行启动测试用 `org.kde.StatusNotifierWatcher`，不依赖桌面环境预先提供 watcher
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket01-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
 

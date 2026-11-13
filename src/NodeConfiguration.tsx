@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { X, Plus, Trash2, ArrowUp, ArrowDown } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from "./components/ui/icons";
 import { Assets, Generation, MediaFiles, Nodes, Projects, events, type Asset, type NodeDraft, type ModelCapabilities } from "./mygo";
 
 export function NodeConfiguration({ nodeID, projectID, enqueue, close }: {

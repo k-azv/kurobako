@@ -5,7 +5,8 @@ import {
   Layers3,
   LoaderCircle,
   Plus,
-} from "lucide-react";
+} from "./components/ui/icons";
+import { Button } from "./components/ui/button";
 import { events, Projects, type Project } from "./mygo";
 import { Workspace } from "./Workspace";
 
@@ -17,6 +18,7 @@ export function App() {
   const [creating, setCreating] = useState(false);
   const [openingID, setOpeningID] = useState<string | null>(null);
   const [error, setError] = useState("");
+
   const refresh = useCallback(async (showLoading = false) => {
     if (showLoading) {
       setLoading(true);
@@ -140,14 +142,17 @@ export function App() {
     <main className="project-home">
       <header className="brand-bar">
         <div className="brand-mark" aria-hidden="true">
-          <Layers3 size={19} strokeWidth={1.8} />
+          <Layers3 size={18} strokeWidth={1.8} />
         </div>
         <span className="brand-name">Kurobako</span>
         <span className="brand-context">本地创作工作区</span>
       </header>
 
       <section className="project-intro">
-        <p className="eyebrow">Projects</p>
+        <p className="eyebrow">
+          <FolderOpen size={13} strokeWidth={1.8} />
+          Projects
+        </p>
         <h1>把创作放回画布</h1>
         <p className="intro-copy">
           项目保存在本机，进入无限画布组织素材、节点与生成记录
@@ -177,10 +182,12 @@ export function App() {
             maxLength={120}
             autoFocus
           />
-          <button
-            className="primary-button"
+          <Button
+            className="create-submit"
             data-testid="create-project-submit"
             type="submit"
+            variant="primary"
+            size="lg"
             disabled={creating}
           >
             {creating ? (
@@ -189,7 +196,7 @@ export function App() {
               <ArrowUpRight size={17} />
             )}
             创建并进入画布
-          </button>
+          </Button>
         </form>
 
         <section className="projects-panel" aria-labelledby="projects-title">

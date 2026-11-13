@@ -23,12 +23,12 @@ import {
   Download,
   FileText,
   Film,
-  Play,
-  Pause,
-  Image as ImageIcon,
+  ImageIcon,
   ImagePlus,
+  Pause,
+  Play,
   Trash2,
-} from "lucide-react";
+} from "./components/ui/icons";
 import {
   Assets,
   MediaFiles,
@@ -809,7 +809,11 @@ export function Canvas({
                     data-testid="flow-canvas"
                   >
                     <NodeInternalsSync nodes={nodes} />
-                    <Background gap={24} />
+                    <Background
+                      gap={24}
+                      color="rgba(255, 255, 255, 0.06)"
+                      bgColor="#08090C"
+                    />
                     <Panel position="top-left">
                       <div className="node-toolbar">
                         {creationButtons("add")}

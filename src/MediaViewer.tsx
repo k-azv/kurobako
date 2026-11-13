@@ -1,7 +1,7 @@
 import { useManagedMediaElement } from "./useManagedMediaElement";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Download, X } from "lucide-react";
+import { Download, X } from "./components/ui/icons";
 import { registerMediaConsumer } from "./mediaConsumers";
 import type { MediaPreview } from "./mygo";
 
