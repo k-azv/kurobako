@@ -137,6 +137,7 @@ func (a *desktop) ready() {
 		BackgroundColor: "#08090C",
 		StateKey:        "main",
 		Hidden:          true,
+		AutoHideMenuBar: true,
 		URL:             "/",
 	})
 	a.files.window = a.window
