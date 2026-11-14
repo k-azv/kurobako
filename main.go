@@ -32,6 +32,9 @@ type desktop struct {
 }
 
 func main() {
+	if err := platform.ConfigureFileDialogs(); err != nil {
+		log.Fatal(err)
+	}
 	platform.ConfigureWebKitGPU()
 	mygo.App.SetName("Kurobako")
 	mygo.App.SetVersion("0.1.0")
