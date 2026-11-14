@@ -24,6 +24,7 @@ import {
 } from "./components/ui/popover";
 import { Canvas } from "./Canvas";
 import { events, Projects, type Project, type Viewport } from "./mygo";
+import { ensureMediaOrigin } from "./mediaOrigin";
 
 type SaveStatus = "pending" | "saved" | "error";
 
@@ -136,6 +137,10 @@ export function Workspace({
       void flushNow();
     }, 420);
   }, [flushNow]);
+
+  useEffect(() => {
+    void ensureMediaOrigin().catch(() => {});
+  }, []);
 
   useEffect(() => {
     return events.resourceChanged.on((change) => {

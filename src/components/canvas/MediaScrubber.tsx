@@ -1,0 +1,98 @@
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+
+export function MediaScrubber({
+  value,
+  max,
+  label,
+  testID,
+  showTime = false,
+  className = "",
+  onSeek,
+}: {
+  value: number;
+  max: number;
+  label: string;
+  testID?: string;
+  showTime?: boolean;
+  className?: string;
+  onSeek: (value: number) => void;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const track = useRef<HTMLDivElement>(null);
+  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+
+  return (
+    <div className={`media-scrubber ${className}`.trim()} data-testid={testID}>
+      <div
+        ref={track}
+        className="media-scrubber-track"
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // Synthetic automation events do not own a pointer capture.
+          }
+          setDragging(true);
+          seekFromElementPointer(event, track.current, max, onSeek);
+        }}
+        onPointerMove={(event) => {
+          if (!dragging) return;
+          event.stopPropagation();
+          seekFromElementPointer(event, track.current, max, onSeek);
+        }}
+        onPointerUp={(event) => {
+          event.stopPropagation();
+          seekFromElementPointer(event, track.current, max, onSeek);
+          setDragging(false);
+        }}
+        onPointerCancel={() => setDragging(false)}
+        onKeyDown={(event) => {
+          const delta = event.shiftKey ? max / 10 : max / 100;
+          if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+            event.preventDefault();
+            event.stopPropagation();
+            onSeek(Math.max(0, value - delta));
+          }
+          if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+            event.preventDefault();
+            event.stopPropagation();
+            onSeek(Math.min(max, value + delta));
+          }
+        }}
+      >
+        <span className="media-scrubber-fill" style={{ width: `${ratio * 100}%` }} />
+      </div>
+      {showTime ? (
+        <span className="media-scrubber-time">
+          {formatTime(value)} / {formatTime(max)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function seekFromElementPointer(
+  event: ReactPointerEvent<HTMLElement>,
+  target: HTMLElement | null,
+  duration: number,
+  onSeek: (value: number) => void,
+) {
+  const bounds = target?.getBoundingClientRect();
+  if (!bounds || bounds.width <= 0 || duration <= 0) return;
+  const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+  onSeek(ratio * duration);
+}
+
+export function formatTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}

@@ -307,6 +307,29 @@ flowchart TD
 
 [媒体查看器](../src/MediaViewer.tsx) 使用模态对话框展示完整图片或音视频播放器、素材元信息和另存为操作。打开时通过 [媒体消费者注册](../src/mediaConsumers.ts) 持有媒体 URL，关闭或卸载时暂停播放器、清除播放源并释放注册。画布播放器与查看器共用 [useManagedMediaElement](../src/useManagedMediaElement.ts) 管理播放源挂载及 `pause()`、移除 `src`、`load()` 释放流程。画布播放器在节点可见或同一 URL 存在活跃消费者时保持加载，两者都结束后释放播放源
 
+### 画布前端模块
+
+Stage 1B 的画布运行时由 [Canvas.tsx](../src/Canvas.tsx) 编排。Canvas 读取轻量画布结构，维护画布撤销栈与文本保存队列；拖动开始时为参与拖动的节点分配单调递增的 `zIndex`，释放后通过 `Projects.UpdateNodePositions` 保存 `x`、`y` 与 `z_index`，撤销恢复拖动前的位置和叠放层级
+
+节点界面按职责拆到 [src/components/canvas](../src/components/canvas)：
+
+| 模块 | 当前职责 |
+| --- | --- |
+| `CanvasToolbar` | 左栏居中工具栏，提供统一 `+` 创建菜单、资源库占位提示和本地媒体导入 |
+| `CanvasContextMenu` | 画布空白、节点和连线的实体右键菜单 |
+| `NodeFrame` | 224px 节点主卡、左右居中 Handle、输入引用列表和单节点 ResizeObserver |
+| `TextNode` | 限高 Markdown 预览与按需正文读取 |
+| `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、视频进度条、音频 Wavesurfer 波形与资源生命周期 |
+| `usePlaybackLifecycle` | 视频与音频共享的可见性、播放状态、焦点暂停与媒体事件处理 |
+| `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、格式化工具栏与 `layoutId` 形变 |
+| `MediaScrubber` | 视频与音频进度条的统一点击、拖拽与键盘 Seek |
+
+文本编辑期间，Canvas 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
+
+Canvas 导出 `SelectedNodeAnchor` 并接受 `onSelectionAnchorChange` 回调。回调提供单选节点的屏幕矩形、右/下边界、中心点和类型，在节点移动、画布平移缩放及节点尺寸变化后按帧更新，供后续居中配置浮舱直接消费。当前配置编辑仍由 [NodeConfiguration.tsx](../src/NodeConfiguration.tsx) 右侧停靠面板承载
+
+Workspace 挂载时登记当前页面 origin，回环媒体的 origin 与 CORS 契约见 [platform](../internal/platform/README.md#回环媒体服务)。Wavesurfer 因而可以在 WebKitGTK 中 `fetch` 解码本地音频，同时原生 `<video>`、`<audio>` 继续使用受控流式 URL
+
 ## 运行结构与生命周期
 
 应用以单一 Go 进程承载桌面生命周期、业务模块、SQLite 访问、并发任务调度及本地媒体流服务；桌面界面现阶段采用系统 WebView 承载 React 与 React Flow 工作区，并保留后续按需将局部界面或独立窗口替换为 MyGo Native UI 的空间

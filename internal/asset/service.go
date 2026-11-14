@@ -157,6 +157,11 @@ func (service *Service) ImageUploadURL(origin string) string {
 	return service.media.UploadURL(origin)
 }
 
+// RegisterMediaOrigin authorizes browser CORS reads for managed media.
+func (service *Service) RegisterMediaOrigin(origin string) error {
+	return service.media.RegisterOrigin(origin)
+}
+
 // MediaUploadHandler streams requests through the validated archive flow.
 func MediaUploadHandler(service *Service) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {

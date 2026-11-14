@@ -116,6 +116,50 @@ def node_ids(automation):
     )
 
 
+def click(automation, selector):
+    automation.eval(
+        f"""
+        const element=document.querySelector({json.dumps(selector)});
+        if(!element)throw new Error('missing '+{json.dumps(selector)});
+        const bounds=element.getBoundingClientRect();
+        element.dispatchEvent(new MouseEvent('click',{{
+          bubbles:true,cancelable:true,view:window,button:0,detail:1,
+          clientX:bounds.left+bounds.width/2,clientY:bounds.top+bounds.height/2,
+        }}));
+        return true
+        """
+    )
+
+
+def add_image_node(automation):
+    click(automation, "[data-testid=toolbar-add]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=add-image]')",
+        "create menu",
+    )
+    click(automation, "[data-testid=add-image]")
+
+
+def node_context(automation, node_id, test_id):
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]');
+        const bounds=node.getBoundingClientRect();
+        node.dispatchEvent(new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,clientX:bounds.left+24,clientY:bounds.top+24,
+        }}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid={test_id}]')",
+        "node context menu",
+    )
+    click(automation, f"[data-testid={test_id}]")
+
+
 def wait_image(automation, node_id: str, width: int, height: int):
     harness.wait_for(
         automation,
@@ -143,6 +187,7 @@ def wait_image(automation, node_id: str, width: int, height: int):
         return {{
           natural: image.naturalWidth / image.naturalHeight,
           layout: bounds.width / bounds.height,
+          width: bounds.width,
           host: url.hostname,
           token: url.searchParams.get("token"),
           complete: image.complete,
@@ -152,6 +197,7 @@ def wait_image(automation, node_id: str, width: int, height: int):
     assert layout["host"] == "127.0.0.1", layout
     assert layout["token"], layout
     assert layout["complete"], layout
+    assert abs(layout["width"] - 224) < 0.5, layout
     assert abs(layout["natural"] - layout["layout"]) < 0.02, layout
     assert abs(layout["natural"] - width / height) < 0.001, layout
 
@@ -227,9 +273,15 @@ def flow(automation, window, _pid, screenshot):
         "entry",
     )
     harness.set_input(automation, "create-project-input", "Ticket 04")
-    automation.eval("document.querySelector('[data-testid=create-project-submit]').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", "canvas")
-    automation.eval("document.querySelector('[data-testid=add-image]').click();return true")
+    automation.eval(
+        "document.querySelector('[data-testid=create-project-submit]').click();return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.ticket-canvas')",
+        "canvas",
+    )
+    add_image_node(automation)
     harness.wait_for(
         automation,
         "return document.querySelectorAll('.react-flow__node').length === 1",
@@ -237,10 +289,14 @@ def flow(automation, window, _pid, screenshot):
     )
     image_node = node_ids(automation)[0]
 
-    install_native_responses(automation, {"MediaFiles.ChooseImage": str(primary_path)})
-    automation.eval(
-        f"document.querySelector('[data-testid=\"import-image-{image_node}\"]').click();return true"
+    install_native_responses(
+        automation,
+        {
+            "MediaFiles.ChooseImage": str(primary_path),
+            "MediaFiles.ChooseMedia": str(primary_path),
+        },
     )
+    node_context(automation, image_node, "node-context-import")
     wait_image(automation, image_node, primary_width, primary_height)
     imported = automation.eval(
         f"return await window.mygo.call('Nodes.GetNode', {json.dumps(image_node)})"
@@ -250,20 +306,26 @@ def flow(automation, window, _pid, screenshot):
     assert imported["media"]["width"] == primary_width, imported
     assert imported["media"]["height"] == primary_height, imported
 
-    undo_canvas(automation)
-    wait_image(automation, image_node, primary_width, primary_height)
-    assert image_node in node_ids(automation)
-
-    install_native_responses(automation, {"MediaFiles.ChooseImage": str(replacement_path)})
-    automation.eval(
-        f"document.querySelector('[data-testid=\"import-image-{image_node}\"]').click();return true"
+    install_native_responses(
+        automation,
+        {
+            "MediaFiles.ChooseImage": str(replacement_path),
+            "MediaFiles.ChooseMedia": str(replacement_path),
+        },
     )
+    node_context(automation, image_node, "node-context-replace")
     wait_image(automation, image_node, replacement_width, replacement_height)
+    automation.eval("await window.kurobakoFlushPending();return true")
     undo_canvas(automation)
     wait_image(automation, image_node, primary_width, primary_height)
 
     automation.eval(
-        file_event_script("dragged.png", drag_width, drag_height, f'[data-id="{image_node}"]')
+        file_event_script(
+            "dragged.png",
+            drag_width,
+            drag_height,
+            f'[data-id="{image_node}"]',
+        )
     )
     wait_image(automation, image_node, drag_width, drag_height)
     harness.wait_for(
@@ -271,12 +333,18 @@ def flow(automation, window, _pid, screenshot):
         "return document.querySelectorAll('.react-flow__node').length === 1",
         "replacement keeps one node",
     )
+    automation.eval("await window.kurobakoFlushPending();return true")
     undo_canvas(automation)
     wait_image(automation, image_node, primary_width, primary_height)
 
     before_drag = set(node_ids(automation))
     automation.eval(
-        file_event_script("dragged.png", drag_width, drag_height, ".react-flow__pane")
+        file_event_script(
+            "dragged.png",
+            drag_width,
+            drag_height,
+            ".react-flow__pane",
+        )
     )
     harness.wait_for(
         automation,
@@ -289,7 +357,13 @@ def flow(automation, window, _pid, screenshot):
     set_deselected(automation)
     before_paste = set(node_ids(automation))
     automation.eval(
-        file_event_script("pasted.png", paste_width, paste_height, ".ticket-canvas", paste=True)
+        file_event_script(
+            "pasted.png",
+            paste_width,
+            paste_height,
+            ".ticket-canvas",
+            paste=True,
+        )
     )
     harness.wait_for(
         automation,
@@ -304,11 +378,10 @@ def flow(automation, window, _pid, screenshot):
         automation,
         {"MediaFiles.ChooseExportPath": str(export_path)},
     )
-    automation.eval(
-        f"document.querySelector('[data-testid=\"export-image-{image_node}\"]').click();return true"
-    )
+    node_context(automation, image_node, "node-context-export")
     wait_export(export_path, primary_path.read_bytes())
 
+    automation.eval("await window.kurobakoFlushPending();return true")
     undo_canvas(automation)
     harness.wait_for(
         automation,
@@ -322,10 +395,38 @@ def flow(automation, window, _pid, screenshot):
         "drag creation undo",
     )
     wait_image(automation, image_node, primary_width, primary_height)
+
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{image_node}"]');
+        const bounds=node.getBoundingClientRect();
+        node.dispatchEvent(new MouseEvent('dblclick',{{
+          bubbles:true,cancelable:true,view:window,detail:2,
+          clientX:bounds.left+24,clientY:bounds.top+24,
+        }}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[aria-label=媒体查看器]')",
+        "double-click media viewer",
+    )
+    assert automation.eval(
+        "return document.querySelector('.media-viewer img').naturalWidth==="
+        f"{primary_width}"
+    )
+    click(automation, ".media-viewer [aria-label=关闭]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[aria-label=媒体查看器]')",
+        "media viewer close",
+    )
+
     automation.eval("await window.kurobakoFlushPending();return true")
     snapshot = automation.eval(
-        f"return await window.mygo.call('Projects.GetCanvas', "
-        f"document.querySelector('[data-testid=workspace]').dataset.projectId)"
+        "return await window.mygo.call('Projects.GetCanvas',"
+        "document.querySelector('[data-testid=workspace]').dataset.projectId)"
     )
     assert len(snapshot["nodes"]) == 1, snapshot
     assert snapshot["nodes"][0]["node"]["media"]["width"] == primary_width, snapshot
@@ -358,11 +459,14 @@ def verify_restart(automation, project, primary_path, expected_ratio):
     )
     assert Path(primary_path).name == detail["media"]["name"], detail
     assert detail["media"]["width"] == width and detail["media"]["height"] == height, detail
-    automation.eval(
-        f"return await window.mygo.call('Assets.ExportAssetToFile', "
-        f"{json.dumps(detail['current_asset_id'])}, {json.dumps(str(MEDIA_DIR / 'reopened-export.png'))})"
+
+    reopened_export = MEDIA_DIR / "reopened-export.png"
+    install_native_responses(
+        automation,
+        {"MediaFiles.ChooseExportPath": str(reopened_export)},
     )
-    wait_export(MEDIA_DIR / "reopened-export.png", Path(primary_path).read_bytes())
+    node_context(automation, image_node, "node-context-export")
+    wait_export(reopened_export, Path(primary_path).read_bytes())
 
     capture = automation.call("capture", {"window": automation.window})
     SCREENSHOT.parent.mkdir(parents=True, exist_ok=True)

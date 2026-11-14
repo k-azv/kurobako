@@ -191,3 +191,77 @@ func TestMediaServerRangeSeek(test *testing.T) {
 		}
 	}
 }
+
+func TestMediaServerAllowsRegisteredMediaOrigin(test *testing.T) {
+	root := test.TempDir()
+	content := []byte("managed audio")
+	if err := os.WriteFile(filepath.Join(root, "stream.wav"), content, 0o600); err != nil {
+		test.Fatal(err)
+	}
+	server, err := platform.NewMediaServer(root)
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = server.Close() })
+	const origin = "mygo://kurobako"
+	if err := server.RegisterOrigin(origin); err != nil {
+		test.Fatal(err)
+	}
+
+	request, err := http.NewRequest(http.MethodGet, server.URL("stream.wav"), nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	request.Header.Set("Origin", origin)
+	request.Header.Set("Range", "bytes=0-6")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusPartialContent {
+		test.Fatalf("GET status = %d, want 206", response.StatusCode)
+	}
+	if got := response.Header.Get("Access-Control-Allow-Origin"); got != origin {
+		test.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, origin)
+	}
+	if got := response.Header.Get("Access-Control-Expose-Headers"); !strings.Contains(got, "Content-Range") {
+		test.Fatalf("Access-Control-Expose-Headers = %q, want Content-Range", got)
+	}
+	if !strings.Contains(response.Header.Get("Vary"), "Origin") {
+		test.Fatalf("Vary = %q, want Origin", response.Header.Get("Vary"))
+	}
+
+	preflight, err := http.NewRequest(http.MethodOptions, server.URL("stream.wav"), nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	preflight.Header.Set("Origin", origin)
+	preflight.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	preflight.Header.Set("Access-Control-Request-Headers", "Range")
+	optionsResponse, err := http.DefaultClient.Do(preflight)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer optionsResponse.Body.Close()
+	if optionsResponse.StatusCode != http.StatusNoContent {
+		test.Fatalf("OPTIONS status = %d, want 204", optionsResponse.StatusCode)
+	}
+	if got := optionsResponse.Header.Get("Access-Control-Allow-Headers"); !strings.Contains(got, "Range") {
+		test.Fatalf("Access-Control-Allow-Headers = %q, want Range", got)
+	}
+
+	unregistered, err := http.NewRequest(http.MethodGet, server.URL("stream.wav"), nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	unregistered.Header.Set("Origin", "https://example.invalid")
+	unregisteredResponse, err := http.DefaultClient.Do(unregistered)
+	if err != nil {
+		test.Fatal(err)
+	}
+	unregisteredResponse.Body.Close()
+	if got := unregisteredResponse.Header.Get("Access-Control-Allow-Origin"); got != "" {
+		test.Fatalf("unregistered origin header = %q, want empty", got)
+	}
+}

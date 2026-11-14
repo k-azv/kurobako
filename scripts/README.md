@@ -32,25 +32,37 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 ## Ticket 02 画布验证
 
 ```sh
-python3 scripts/e2e-ticket02.py
+python3 scripts/e2e-ticket02.py --screenshot /tmp/kurobako-stage1b-02.png
 ```
 
-复用桌面启动与独立 mutter 环境，通过窗口页面事件验证四类节点、右键创建、正文自动保存、文本与画布撤销、修饰键多选、批量移动、删除撤销及应用重启恢复
+复用桌面启动与独立 mutter 环境，通过窗口页面事件验证左栏创建菜单、四类节点、右键坐标创建、Tiptap 正文编辑与 Markdown 形变、编辑器局部撤销、文本框选、单引用正文原位更新、多引用写时分离、空节点类型变更与内容写入后的类型锁定、嵌套及有序列表标记、批量移动、节点右键批量删除与撤销、拖动实时置顶、`z_index` 落盘及重启恢复。文本变化通过 `window.kurobakoFlushPending()` 落盘，后台主动推送用例单独调用 `Nodes.UpdateTextNodeBody` 触发 `resourceChanged` 同步
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket02-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
+
+## Ticket 03 节点引用验证
+
+```sh
+python3 scripts/e2e-ticket03.py --screenshot /tmp/kurobako-stage1b-03.png
+```
+
+通过 Handle 拖拽建立直接节点引用，验证参考列表双向同步、连线创建与移除撤销、连线右键「断开连线」、源节点删除与恢复，以及项目重开后的引用和连线一致
 
 ## Ticket 04 图片素材验证
 
 ```sh
-python3 scripts/e2e-ticket04.py --screenshot /tmp/kurobako-ticket04-e2e.png
+python3 scripts/e2e-ticket04.py --screenshot /tmp/kurobako-stage1b-04.png
 ```
 
-脚本通过真实窗口验证文件选择导入、拖入替换与创建、剪贴板粘贴创建、节点宽高比、回环图片加载、内容撤销、另存为字节一致，以及关闭重开后的媒体关联与预览恢复。原生选择与另存对话框在页面运行时层返回测试路径，导入、归档、导出仍由 Go 后端执行
+脚本通过节点右键菜单验证空图片节点导入、已有内容替换与另存为，并覆盖拖入替换、拖入/粘贴创建、224px 内容宽度与真实宽高比、回环图片加载、替换和创建撤销、双击媒体查看器，以及重启后的右键另存为字节一致。原生选择与另存对话框在页面运行时层返回测试路径，导入、归档、导出仍由 Go 后端执行
 
 ## Ticket 05 音视频素材验证
 
 ```sh
-python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-ticket05-e2e.png
+python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-stage1b-05.png
 ```
 
-依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过真实窗口验证视频拖入、音频粘贴、文件选择导入、视频宽高比、回环加载与 Seek、视频和音频实际播放及播放时间推进、音频引用、另存为字节一致、播放中离开视口与项目关闭时释放播放器和流资源，以及项目重开和应用重启后的播放恢复
+依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过工具栏本地导入、拖入和剪贴板粘贴真实 MP4 字节、播放按钮、视频进度条与音频波形 Seek、Handle 拖拽连线和键盘删除验证视频和音频实际播放、Wavesurfer 跨源解码、音频主卡增高与 Handle 重新居中、窗口失焦、查看器打开、选中其他节点和配置输入聚焦时暂停、离开视口及关闭项目时释放播放器资源、右键另存为字节一致，以及项目重开和应用重启后的播放恢复
+
+## 界面操作与只读断言
+
+Ticket 02–05 的用户状态变更统一通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件和键盘快捷键完成。`window.mygo.call` 用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Assets.GetAsset` 等只读断言，Ticket 02 的 `resourceChanged` 文本更新用例，以及 Ticket 02 直接验证类型锁定和多引用写时分离的 `Nodes.ChangeNodeType`、`Nodes.SetNodeContent` 调用。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行

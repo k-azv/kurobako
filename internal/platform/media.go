@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,9 +26,9 @@ type MediaServer struct {
 	listener net.Listener
 	server   *http.Server
 
-	uploadMu      sync.RWMutex
+	originMu      sync.RWMutex
 	uploadHandler http.Handler
-	uploadOrigins map[string]bool
+	origins       map[string]bool
 
 	closeOnce sync.Once
 	closeErr  error
@@ -86,27 +87,39 @@ func (media *MediaServer) URL(relativePath string) string {
 
 // SetUploadHandler installs the application's streaming import endpoint.
 func (media *MediaServer) SetUploadHandler(handler http.Handler) {
-	media.uploadMu.Lock()
-	defer media.uploadMu.Unlock()
+	media.originMu.Lock()
+	defer media.originMu.Unlock()
 	media.uploadHandler = handler
+}
+
+// RegisterOrigin authorizes a frontend origin for upload and media CORS.
+func (media *MediaServer) RegisterOrigin(origin string) error {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" ||
+		parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") ||
+		parsed.RawQuery != "" || parsed.Fragment != "" {
+		return fmt.Errorf("platform: invalid media origin %q", origin)
+	}
+	media.originMu.Lock()
+	defer media.originMu.Unlock()
+	if media.origins == nil {
+		media.origins = map[string]bool{}
+	}
+	media.origins[origin] = true
+	return nil
 }
 
 // UploadURL authorizes the frontend origin supplied through the trusted binding.
 func (media *MediaServer) UploadURL(origin string) string {
-	media.uploadMu.Lock()
-	defer media.uploadMu.Unlock()
-	if media.uploadOrigins == nil {
-		media.uploadOrigins = map[string]bool{}
-	}
-	media.uploadOrigins[origin] = true
+	_ = media.RegisterOrigin(origin)
 	return "http://" + media.listener.Addr().String() + "/upload?token=" + media.token
 }
 
 func (media *MediaServer) serveUpload(response http.ResponseWriter, request *http.Request) {
-	media.uploadMu.RLock()
-	allowed := media.uploadOrigins[request.Header.Get("Origin")]
+	media.originMu.RLock()
+	allowed := media.origins[request.Header.Get("Origin")]
 	handler := media.uploadHandler
-	media.uploadMu.RUnlock()
+	media.originMu.RUnlock()
 	if !allowed {
 		http.Error(response, "forbidden origin", http.StatusForbidden)
 		return
@@ -142,14 +155,21 @@ func (media *MediaServer) serve(response http.ResponseWriter, request *http.Requ
 		media.serveUpload(response, request)
 		return
 	}
-	if request.Method != http.MethodGet && request.Method != http.MethodHead {
-		response.Header().Set("Allow", "GET, HEAD")
-		http.Error(response, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
 	provided := request.URL.Query().Get("token")
 	if subtle.ConstantTimeCompare([]byte(provided), []byte(media.token)) != 1 {
 		http.Error(response, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	origin := request.Header.Get("Origin")
+	if media.setCORSHeaders(response, origin) && request.Method == http.MethodOptions {
+		response.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+		response.Header().Set("Access-Control-Allow-Headers", "Range")
+		response.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		response.Header().Set("Allow", "GET, HEAD, OPTIONS")
+		http.Error(response, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	if !strings.HasPrefix(request.URL.Path, mediaPathPrefix) {
@@ -174,6 +194,22 @@ func (media *MediaServer) serve(response http.ResponseWriter, request *http.Requ
 	}
 	response.Header().Set("Cache-Control", "private, no-store")
 	http.ServeContent(response, request, info.Name(), info.ModTime(), file)
+}
+
+func (media *MediaServer) setCORSHeaders(response http.ResponseWriter, origin string) bool {
+	if origin == "" {
+		return false
+	}
+	media.originMu.RLock()
+	allowed := media.origins[origin]
+	media.originMu.RUnlock()
+	if !allowed {
+		return false
+	}
+	response.Header().Set("Access-Control-Allow-Origin", origin)
+	response.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range")
+	response.Header().Add("Vary", "Origin")
+	return true
 }
 
 func cleanManagedPath(relativePath string) string {

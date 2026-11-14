@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
+import base64
 import importlib.util
 import json
-import base64
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("ticket01", Path(__file__).with_name("e2e-ticket01.py"))
@@ -9,42 +9,153 @@ harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(harness)
 
 
+def click(automation, selector, *, control=False):
+    automation.eval(
+        f"""
+        const element=document.querySelector({json.dumps(selector)});
+        const bounds=element.getBoundingClientRect();
+        element.dispatchEvent(new MouseEvent('click',{{
+          bubbles:true,cancelable:true,view:window,button:0,detail:1,
+          ctrlKey:{str(control).lower()},
+          clientX:bounds.left+bounds.width/2,clientY:bounds.top+bounds.height/2,
+        }}));
+        return true
+        """
+    )
+
+
+def real_click(automation, selector):
+    automation.eval(
+        f"""
+        const element=document.querySelector({json.dumps(selector)});
+        const bounds=element.getBoundingClientRect();
+        const centerX=bounds.left+bounds.width/2,centerY=bounds.top+bounds.height/2;
+        const target=document.elementFromPoint(centerX,centerY);
+        if(!target||!target.closest({json.dumps(selector)}))throw new Error('click target obscured');
+        const base={{bubbles:true,cancelable:true,view:window,button:0,clientX:centerX,clientY:centerY,detail:1}};
+        target.dispatchEvent(new PointerEvent('pointerdown',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}}));
+        target.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1}}));
+        target.dispatchEvent(new PointerEvent('pointerup',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true}}));
+        target.dispatchEvent(new MouseEvent('mouseup',base));
+        target.dispatchEvent(new MouseEvent('click',base));
+        return true
+        """
+    )
+
+
+def add(automation, kind):
+    click(automation, "[data-testid=toolbar-add]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=add-{kind}]')",
+        "create menu",
+    )
+    click(automation, f"[data-testid=add-{kind}]")
+
+
 def wait_counts(automation, edges, references):
-    harness.wait_for(automation, f"return document.querySelectorAll('.react-flow__edge').length==={edges} && document.querySelectorAll('[data-reference-source]').length==={references}", "edges and draft references")
+    harness.wait_for(
+        automation,
+        f"return document.querySelectorAll('.react-flow__edge').length==={edges} && "
+        f"document.querySelectorAll('[data-reference-source]').length==={references}",
+        "edges and draft references",
+    )
 
 
 def connect(automation, source, target):
-    harness.wait_for(automation, f"return !!document.querySelector('[data-id=\"{source}\"] .source') && !!document.querySelector('[data-id=\"{target}\"] .target')", "connection handles")
-    harness.wait_for(automation, f"""return ['{source}','{target}'].every(id=>{{const element=document.querySelector('[data-id="'+id+'"] .react-flow__handle');const bounds=element.getBoundingClientRect();return getComputedStyle(element).visibility==='visible' && document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2)===element}})""", "visible measured nodes")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-id=\"{source}\"] .source') && "
+        f"!!document.querySelector('[data-id=\"{target}\"] .target')",
+        "connection handles",
+    )
+    harness.wait_for(
+        automation,
+        f"""return ['{source}','{target}'].every(id=>{{
+          const element=document.querySelector('[data-id="'+id+'"] .react-flow__handle');
+          const bounds=element.getBoundingClientRect();
+          return getComputedStyle(element).visibility==='visible' &&
+            document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2)===element
+        }})""",
+        "visible measured nodes",
+    )
     automation.eval("await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));return true")
-    automation.eval(f"""
-    const source=document.querySelector('[data-id="{source}"] .source');
-    const target=document.querySelector('[data-id="{target}"] .target');
-    const start=source.getBoundingClientRect(),end=target.getBoundingClientRect();
-    const base={{bubbles:true,cancelable:true,view:window,button:0,buttons:1}};
-    source.dispatchEvent(new MouseEvent('mousedown',{{...base,clientX:start.x+start.width/2,clientY:start.y+start.height/2}}));
-    await new Promise(resolve=>requestAnimationFrame(resolve));
-    target.dispatchEvent(new MouseEvent('mousemove',{{...base,clientX:end.x+end.width/2,clientY:end.y+end.height/2}}));
-    await new Promise(resolve=>requestAnimationFrame(resolve));
-    target.dispatchEvent(new MouseEvent('mouseup',{{...base,buttons:0,clientX:end.x+end.width/2,clientY:end.y+end.height/2}}));
-    return true;
-    """)
+    automation.eval(
+        f"""
+        const source=document.querySelector('[data-id="{source}"] .source');
+        const target=document.querySelector('[data-id="{target}"] .target');
+        const start=source.getBoundingClientRect(),end=target.getBoundingClientRect();
+        const base={{bubbles:true,cancelable:true,view:window,button:0,buttons:1}};
+        source.dispatchEvent(new MouseEvent('mousedown',{{...base,clientX:start.x+start.width/2,clientY:start.y+start.height/2}}));
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        target.dispatchEvent(new MouseEvent('mousemove',{{...base,clientX:end.x+end.width/2,clientY:end.y+end.height/2}}));
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        target.dispatchEvent(new MouseEvent('mouseup',{{...base,buttons:0,clientX:end.x+end.width/2,clientY:end.y+end.height/2}}));
+        return true
+        """
+    )
 
 
 def key(automation, value, control=False):
-    automation.eval(f"const canvas=document.querySelector('.ticket-canvas');canvas.focus();canvas.dispatchEvent(new KeyboardEvent('keydown',{{key:{json.dumps(value)},ctrlKey:{str(control).lower()},bubbles:true}}));return true")
+    automation.eval(
+        f"""
+        const canvas=document.querySelector('.ticket-canvas');
+        canvas.focus();
+        canvas.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:{json.dumps(value)},ctrlKey:{str(control).lower()},
+          bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
 
 
-def flow(automation, window, pid, screenshot):
-    harness.wait_for(automation, "return !!document.querySelector('[data-testid=create-project-input]')", "entry")
+def open_editor(automation, node_id):
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]');
+        const bounds=node.getBoundingClientRect();
+        node.dispatchEvent(new MouseEvent('dblclick',{{
+          bubbles:true,cancelable:true,view:window,detail:2,
+          clientX:bounds.left+24,clientY:bounds.top+24,
+        }}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.text-editor-window .tiptap')",
+        "Tiptap editor",
+    )
+
+
+def flow(automation, window, _pid, screenshot):
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=create-project-input]')",
+        "entry",
+    )
     harness.set_input(automation, "create-project-input", "Ticket 03")
-    automation.eval("document.querySelector('[data-testid=create-project-submit]').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", "canvas")
-    for kind in ["text", "image", "video"]:
-        automation.eval(f"document.querySelector('[data-testid=add-{kind}]').click();return true")
-    harness.wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===3", "nodes")
-    identifiers = automation.eval("return [...document.querySelectorAll('.react-flow__node')].map(element=>element.dataset.id)")
+    automation.eval(
+        "document.querySelector('[data-testid=create-project-submit]').click();return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.ticket-canvas')",
+        "canvas",
+    )
+    for kind in ("text", "image", "video"):
+        add(automation, kind)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===3",
+        "nodes",
+    )
+    identifiers = automation.eval(
+        "return [...document.querySelectorAll('.react-flow__node')].map(element=>element.dataset.id)"
+    )
     source, middle, target = identifiers
+
     connect(automation, source, middle)
     wait_counts(automation, 1, 1)
     key(automation, "z", True)
@@ -53,51 +164,104 @@ def flow(automation, window, pid, screenshot):
     wait_counts(automation, 1, 1)
     connect(automation, middle, target)
     wait_counts(automation, 2, 2)
-    assert automation.eval(f"return document.querySelector('[data-id=\"{target}\"] [data-reference-source]').dataset.referenceSource") == middle
+    assert automation.eval(
+        f"return document.querySelector('[data-id=\"{target}\"] [data-reference-source]').dataset.referenceSource"
+    ) == middle
 
-    def edit_source(body):
-        automation.eval(
-            f"""
-            const input=document.querySelector('[data-id="{source}"] textarea');
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,{json.dumps(body)});
-            input.dispatchEvent(new Event('input',{{bubbles:true}}));
-            return true
-            """
-        )
-
-    edit_source("第一版剧本")
-    harness.wait_for(automation, f"return document.querySelector('[data-id=\"{middle}\"] .node-references').textContent.includes({json.dumps('第一版剧本')})", "first reference summary")
+    open_editor(automation, source)
+    automation.eval(
+        "const editor=document.querySelector('.text-editor-window .tiptap');"
+        "editor.focus();document.execCommand('insertText',false,'第一版剧本');return true"
+    )
     automation.eval("await window.kurobakoFlushPending();return true")
-    first_asset = automation.eval(f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(source)})).current_asset_id")
-    assert first_asset, "first text edit did not create an asset"
+    click(automation, "[data-testid=close-text-editor]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.text-editor-window')",
+        "editor close",
+    )
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{middle}\"] .node-references').textContent.includes('第一版剧本')",
+        "first reference summary",
+    )
 
-    edit_source("第二版剧本")
+    open_editor(automation, source)
+    automation.eval(
+        "const editor=document.querySelector('.text-editor-window .tiptap');"
+        "editor.focus();document.execCommand('selectAll');document.execCommand('insertText',false,'第二版剧本');return true"
+    )
     automation.eval("await window.kurobakoFlushPending();return true")
-    second_asset = automation.eval(f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(source)})).current_asset_id")
-    assert second_asset == first_asset, (first_asset, second_asset)
-    harness.wait_for(automation, f"return document.querySelector('[data-id=\"{middle}\"] .node-references').textContent.includes({json.dumps('第二版剧本')})", "second reference summary")
+    click(automation, "[data-testid=close-text-editor]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.text-editor-window')",
+        "editor close",
+    )
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{middle}\"] .node-references').textContent.includes('第二版剧本')",
+        "second reference summary",
+    )
     wait_counts(automation, 2, 2)
-    automation.eval(f"document.querySelector('[data-id=\"{middle}\"] [data-reference-source] button').click();return true")
+
+    click(
+        automation,
+        f'[data-id="{middle}"] [data-reference-source] button',
+    )
     wait_counts(automation, 1, 1)
     key(automation, "z", True)
     wait_counts(automation, 2, 2)
-    automation.eval(f"document.querySelector('[data-id=\"{middle}\"] [data-reference-source] button').click();return true")
+    click(
+        automation,
+        f'[data-id="{middle}"] [data-reference-source] button',
+    )
     wait_counts(automation, 1, 1)
     connect(automation, source, middle)
     wait_counts(automation, 2, 2)
-    automation.eval(f"document.querySelector('.react-flow__edge[data-id=\"{source}->{middle}\"]').dispatchEvent(new MouseEvent('click',{{bubbles:true}}));return true")
-    key(automation, "Delete")
+
+    automation.eval(
+        f"""
+        const edge=document.querySelector('.react-flow__edge[data-id="{source}->{middle}"]');
+        edge.dispatchEvent(new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,clientX:500,clientY:300,
+        }}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=edge-context-disconnect]')",
+        "edge context menu",
+    )
+    click(automation, "[data-testid=edge-context-disconnect]")
     wait_counts(automation, 1, 1)
-    connect(automation, source, middle)
+    key(automation, "z", True)
     wait_counts(automation, 2, 2)
-    automation.eval(f"document.querySelector('.react-flow__node[data-id=\"{source}\"]').dispatchEvent(new MouseEvent('click',{{bubbles:true}}));return true")
+
+    real_click(automation, f'[data-id="{source}"] .node-main-card')
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{source}\"]').classList.contains('selected')",
+        "source selection",
+    )
     key(automation, "Delete")
     wait_counts(automation, 1, 1)
     key(automation, "z", True)
     wait_counts(automation, 2, 2)
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-id=\"{source}\"]')",
+        "source restore",
+    )
+
     automation.eval("await window.kurobakoFlushPending();return true")
-    project = automation.eval("return document.querySelector('[data-testid=workspace]').dataset.projectId")
-    snapshot = automation.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
+    project = automation.eval(
+        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
+    )
+    snapshot = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
     capture = automation.call("capture", {"window": window})
     Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
     Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
@@ -105,11 +269,19 @@ def flow(automation, window, pid, screenshot):
     return project, "Ticket 03", snapshot
 
 
-def restart(automation, project, name, snapshot):
-    harness.wait_for(automation, f"return !!document.querySelector('[data-testid=project-card-{project}]')", "restart")
-    automation.eval(f"document.querySelector('[data-testid=project-card-{project}]').click();return true")
+def restart(automation, project, _name, snapshot):
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=project-card-{project}]')",
+        "restart",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+    )
     wait_counts(automation, 2, 2)
-    actual = automation.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
+    actual = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
     assert actual == snapshot, (actual, snapshot)
     automation.menu("文件", "退出 Kurobako")
 

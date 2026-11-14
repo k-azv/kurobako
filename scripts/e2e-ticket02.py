@@ -1,125 +1,745 @@
 #!/usr/bin/env python3
+import base64
 import importlib.util
 import json
-import base64
 from pathlib import Path
-spec = importlib.util.spec_from_file_location('ticket01', Path(__file__).with_name('e2e-ticket01.py'))
-h = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(h)
 
-def flow(a, window, pid, screenshot):
-    h.wait_for(a, "return !!document.querySelector('[data-testid=create-project-input]')", 'entry')
-    h.set_input(a, 'create-project-input', 'Ticket 02')
-    a.eval("document.querySelector('[data-testid=create-project-submit]').click(); return true")
-    h.wait_for(a, "return !!document.querySelector('.ticket-canvas')", 'canvas')
-    project = a.eval("return document.querySelector('[data-testid=workspace]').dataset.projectId")
-    for kind in ['text', 'image', 'video', 'audio']:
-        a.eval(f"document.querySelector('[data-testid=add-{kind}]').click(); return true")
-    h.wait_for(a, "return document.querySelectorAll('.react-flow__node').length === 4", 'four nodes')
-    for index,kind in enumerate(['text','image','video','audio']):
-        a.eval("const p=document.querySelector('.react-flow__pane');p.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:500,clientY:350}));return true")
-        h.wait_for(a, f"return !!document.querySelector('[data-testid=context-add-{kind}]')", 'context menu')
-        a.eval(f"document.querySelector('[data-testid=context-add-{kind}]').click();return true")
-        h.wait_for(a, f"return document.querySelectorAll('.react-flow__node').length === {5+index}", 'context node')
-    a.eval("const t=document.querySelector('textarea');t.focus();Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'剧本初稿');t.dispatchEvent(new Event('input',{bubbles:true}));return true")
-    a.eval("await window.kurobakoFlushPending();return true")
-    a.eval("const t=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'剧本修订');t.dispatchEvent(new Event('input',{bubbles:true}));return true")
-    a.eval("document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true}));return true")
-    h.wait_for(a, "return document.querySelector('textarea').value === '剧本初稿'", 'text undo')
-    for count in [7,6,5,4]:
-        a.eval("const c=document.querySelector('.ticket-canvas');c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true}));return true")
-        h.wait_for(a, f"return document.querySelectorAll('.react-flow__node').length === {count}", 'canvas undo creation')
-    a.eval("await window.kurobakoFlushPending();return true")
-    a.eval(f"""
-    const project={json.dumps(project)};
-    const canvas=await window.mygo.call('Projects.GetCanvas',project);
-    const created=await window.mygo.call('Nodes.CreateNode',project,'text');
-    const text=await window.mygo.call('Nodes.UpdateTextNodeBody',created.id,'原始正文');
-    const original=text.current_asset_id;
-    const solo=await window.mygo.call('Nodes.UpdateTextNodeBody',text.id,'独占修订');
-    if(solo.current_asset_id!==original)throw Error('exclusive edit changed identity');
-    const shared=await window.mygo.call('Nodes.CreateNode',project,'text');
-    await window.mygo.call('Nodes.SetNodeContent',shared.id,original);
-    const split=await window.mygo.call('Nodes.UpdateTextNodeBody',text.id,'分离修订');
-    const old=await window.mygo.call('Assets.GetAsset',original);
-    if(split.current_asset_id===original||old.text_body!=='独占修订')throw Error('copy on write failed');
-    let locked=false;
-    try{{await window.mygo.call('Nodes.ChangeNodeType',text.id,'image')}}catch(e){{locked=true}}
-    if(!locked)throw Error('type changed after content');
-    await window.mygo.call('Nodes.DeleteNode',shared.id);
-    await window.mygo.call('Nodes.DeleteNode',text.id);
-    return true;
-    """)
-    # Select two nodes with the same modifier used by the desktop canvas
-    a.eval("""
-    const ns=[...document.querySelectorAll('.react-flow__node')];
-    for(const el of ns.slice(0,2)){
-      const r=el.getBoundingClientRect();
-      el.dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true,clientX:r.x+10,clientY:r.y+10}));
+spec = importlib.util.spec_from_file_location(
+    "ticket01", Path(__file__).with_name("e2e-ticket01.py")
+)
+support = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(support)
+
+
+def click(automation, selector, *, detail=1, control=False, shift=False):
+    automation.eval(
+        f"""
+        const element=document.querySelector({json.dumps(selector)});
+        if(!element)throw new Error('missing '+{json.dumps(selector)});
+        const bounds=element.getBoundingClientRect();
+        const options={{
+          bubbles:true,cancelable:true,view:window,button:0,
+          clientX:bounds.left+bounds.width/2,
+          clientY:bounds.top+bounds.height/2,
+          detail:{detail},ctrlKey:{str(control).lower()},shiftKey:{str(shift).lower()},
+        }};
+        element.dispatchEvent(new MouseEvent('click',options));
+        return true;
+        """
+    )
+
+
+def real_click(automation, selector, *, detail=1):
+    automation.eval(
+        f"""
+        const element=document.querySelector({json.dumps(selector)});
+        const bounds=element.getBoundingClientRect();
+        const centerX=bounds.left+bounds.width/2,centerY=bounds.top+bounds.height/2;
+        const target=document.elementFromPoint(centerX,centerY);
+        if(!target||!target.closest({json.dumps(selector)}))throw new Error('click target obscured');
+        const base={{bubbles:true,cancelable:true,view:window,button:0,clientX:centerX,clientY:centerY,detail:{detail}}};
+        target.dispatchEvent(new PointerEvent('pointerdown',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}}));
+        target.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1}}));
+        target.dispatchEvent(new PointerEvent('pointerup',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true}}));
+        target.dispatchEvent(new MouseEvent('mouseup',base));
+        target.dispatchEvent(new MouseEvent('click',base));
+        return true
+        """
+    )
+
+
+def open_add_menu(automation):
+    click(automation, "[data-testid=toolbar-add]")
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=add-text]')",
+        "create menu",
+    )
+
+
+def add_node(automation, kind):
+    open_add_menu(automation)
+    click(automation, f"[data-testid=add-{kind}]")
+
+
+def open_node_editor(automation, node_id):
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]');
+        const bounds=node.getBoundingClientRect();
+        node.dispatchEvent(new MouseEvent('dblclick',{{
+          bubbles:true,cancelable:true,view:window,detail:2,
+          clientX:bounds.left+24,clientY:bounds.top+24,
+        }}));
+        return true;
+        """
+    )
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('.text-editor-window .tiptap')",
+        "Tiptap editor",
+    )
+
+
+def type_in_editor(automation, text):
+    automation.eval(
+        f"""
+        const editor=document.querySelector('.text-editor-window .tiptap');
+        editor.focus();
+        const selection=window.getSelection();
+        const range=document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        document.execCommand('insertText',false,{json.dumps(text)});
+        return true;
+        """
+    )
+
+
+def replace_editor_text(automation, text):
+    automation.eval(
+        f"""
+        const editor=document.querySelector('.text-editor-window .tiptap');
+        editor.focus();
+        document.execCommand('selectAll');
+        document.execCommand('insertText',false,{json.dumps(text)});
+        return true;
+        """
+    )
+
+
+def editor_key(automation, key, *, control=False):
+    automation.eval(
+        f"""
+        const editor=document.querySelector('.text-editor-window .tiptap');
+        editor.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:{json.dumps(key)},code:{json.dumps('KeyZ' if key.lower()=='z' else '')},
+          ctrlKey:{str(control).lower()},metaKey:false,
+          bubbles:true,cancelable:true,
+        }}));
+        return true;
+        """
+    )
+
+
+def canvas_key(automation, key, *, control=False):
+    automation.eval(
+        f"""
+        const canvas=document.querySelector('.ticket-canvas');
+        canvas.focus();
+        canvas.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:{json.dumps(key)},ctrlKey:{str(control).lower()},
+          bubbles:true,cancelable:true,
+        }}));
+        return true;
+        """
+    )
+
+
+def node_ids(automation):
+    return automation.eval(
+        "return [...document.querySelectorAll('.react-flow__node')].map(element=>element.dataset.id)"
+    )
+
+
+def get_node(automation, node_id):
+    return automation.eval(
+        f"return await window.mygo.call('Nodes.GetNode',{json.dumps(node_id)})"
+    )
+
+
+def close_editor(automation):
+    click(automation, "[data-testid=close-text-editor]")
+    support.wait_for(
+        automation,
+        "return !document.querySelector('.text-editor-window')",
+        "editor close",
+    )
+
+
+def drag_node(automation, node_id, delta_x, delta_y, inspect=None):
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]');
+        const bounds=node.getBoundingClientRect();
+        const pointerX=bounds.left+24,pointerY=bounds.top+24;
+        const base={{bubbles:true,cancelable:true,view:window,button:0}};
+        node.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1,clientX:pointerX,clientY:pointerY}}));
+        window.dispatchEvent(new MouseEvent('mousemove',{{...base,buttons:1,clientX:pointerX+4,clientY:pointerY+4}}));
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        window.dispatchEvent(new MouseEvent('mousemove',{{...base,buttons:1,clientX:pointerX+{delta_x},clientY:pointerY+{delta_y}}}));
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return true;
+        """
+    )
+    if inspect is not None:
+        inspect()
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]');
+        const bounds=node.getBoundingClientRect();
+        const pointerX=bounds.left+24,pointerY=bounds.top+24;
+        const base={{bubbles:true,cancelable:true,view:window,button:0}};
+        window.dispatchEvent(new MouseEvent('mouseup',{{...base,buttons:0,clientX:pointerX,clientY:pointerY}}));
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return true;
+        """
+    )
+
+
+def z_index(automation, node_id):
+    return automation.eval(
+        f"return Number(getComputedStyle(document.querySelector('[data-id=\"{node_id}\"]')).zIndex)"
+    )
+
+
+def select_box(automation, selected_node_ids):
+    bounds = automation.eval(
+        f"""
+        const rects={json.dumps(selected_node_ids)}.map(id=>document.querySelector('[data-id="'+id+'"]').getBoundingClientRect());
+        return {{
+          left:Math.min(...rects.map(rect=>rect.left))-18,
+          top:Math.min(...rects.map(rect=>rect.top))-18,
+          right:Math.max(...rects.map(rect=>rect.right))+18,
+          bottom:Math.max(...rects.map(rect=>rect.bottom))+18,
+        }}
+        """
+    )
+    automation.eval(
+        f"""
+        const pane=document.querySelector('.react-flow__pane');
+        pane.setPointerCapture=()=>{{}};
+        pane.releasePointerCapture=()=>{{}};
+        const base={{bubbles:true,cancelable:true,view:window,button:0,pointerId:1,pointerType:'mouse',isPrimary:true}};
+        pane.dispatchEvent(new PointerEvent('pointerdown',{{...base,buttons:1,clientX:{bounds["left"]},clientY:{bounds["top"]}}}));
+        pane.dispatchEvent(new PointerEvent('pointermove',{{...base,buttons:1,clientX:{bounds["left"] + (bounds["right"] - bounds["left"]) / 2},clientY:{bounds["top"] + (bounds["bottom"] - bounds["top"]) / 2}}}));
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        pane.dispatchEvent(new PointerEvent('pointermove',{{...base,buttons:1,clientX:{bounds["right"]},clientY:{bounds["bottom"]}}}));
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        pane.dispatchEvent(new PointerEvent('pointerup',{{...base,buttons:0,clientX:{bounds["right"]},clientY:{bounds["bottom"]}}}));
+        return true
+        """
+    )
+
+
+def flow(automation, window, _pid, screenshot):
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=create-project-input]')",
+        "entry",
+    )
+    support.set_input(automation, "create-project-input", "Ticket 02")
+    automation.eval(
+        "document.querySelector('[data-testid=create-project-submit]').click();return true"
+    )
+    support.wait_for(
+        automation, "return !!document.querySelector('.ticket-canvas')", "canvas"
+    )
+    project = automation.eval(
+        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
+    )
+
+    support.wait_for(
+        automation,
+        "const toolbar=document.querySelector('[data-testid=canvas-toolbar]');"
+        "return toolbar && Math.abs(toolbar.getBoundingClientRect().top+toolbar.getBoundingClientRect().height/2-innerHeight/2)<2;",
+        "centered left toolbar",
+    )
+    click(automation, "[data-testid=toolbar-library]")
+    support.wait_for(
+        automation,
+        "return document.body.textContent.includes('资源库与素材管理将在后续阶段接入')",
+        "library placeholder",
+    )
+    click(automation, "[data-testid=toolbar-library]")
+    for kind in ("text", "image", "video", "audio"):
+        add_node(automation, kind)
+    support.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===4",
+        "four created nodes",
+    )
+
+    for index, kind in enumerate(("text", "image", "video", "audio")):
+        automation.eval(
+            "const pane=document.querySelector('.react-flow__pane');"
+            "pane.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:520,clientY:330}));"
+            "return true"
+        )
+        support.wait_for(
+            automation,
+            f"return !!document.querySelector('[data-testid=context-add-{kind}]')",
+            "pane context menu",
+        )
+        click(automation, f"[data-testid=context-add-{kind}]")
+        support.wait_for(
+            automation,
+            f"return document.querySelectorAll('.react-flow__node').length==={5+index}",
+            "context-created node",
+        )
+    for count in (7, 6, 5, 4):
+        canvas_key(automation, "z", control=True)
+        support.wait_for(
+            automation,
+            f"return document.querySelectorAll('.react-flow__node').length==={count}",
+            "context creation undo",
+        )
+    automation.eval(
+        "const pane=document.querySelector('.react-flow__pane');"
+        "pane.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:620,clientY:360}));"
+        "return true"
+    )
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=context-add-text]')",
+        "second text menu",
+    )
+    click(automation, "[data-testid=context-add-text]")
+    support.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===5",
+        "second text node",
+    )
+
+    identifiers = node_ids(automation)
+    first_text, image_node, _video_node, _audio_node, second_text = identifiers
+    automation.eval("await window.kurobakoFlushPending();return true")
+    positioned = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    second_layout = next(
+        entry for entry in positioned["nodes"] if entry["node"]["id"] == second_text
+    )
+    assert second_layout["x"] == 620 and second_layout["y"] == 360, second_layout
+    open_node_editor(automation, first_text)
+    assert automation.eval(
+        "return !!document.querySelector('.text-editor-format-button') && "
+        "document.querySelectorAll('.text-editor-format-button').length===6"
+    )
+    type_in_editor(automation, "剧本初稿")
+    editor_key(automation, "z", control=True)
+    support.wait_for(
+        automation,
+        "const editor=document.querySelector('.text-editor-window .tiptap');"
+        "return editor && !editor.innerText.includes('剧本初稿')",
+        "editor-local undo",
+    )
+    assert automation.eval(
+        "return document.querySelectorAll('.react-flow__node').length===5"
+    )
+    type_in_editor(automation, "剧本初稿")
+    automation.eval("await window.kurobakoFlushPending();return true")
+    support.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(first_text)})).text_body.includes('剧本初稿')",
+        "text save",
+    )
+    close_editor(automation)
+    support.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{first_text}\"]').textContent.includes('剧本初稿')",
+        "text preview",
+    )
+    support.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(first_text)})).text_body==='剧本初稿'",
+        "flushed editor body",
+    )
+
+    first_record = get_node(automation, first_text)
+    original_asset_id = first_record["current_asset_id"]
+    assert original_asset_id, first_record
+    open_node_editor(automation, first_text)
+    replace_editor_text(automation, "剧本初稿修订")
+    automation.eval("await window.kurobakoFlushPending();return true")
+    close_editor(automation)
+    support.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{first_text}\"]').textContent.includes('剧本初稿修订')",
+        "single-owner text preview",
+    )
+    single_owner = get_node(automation, first_text)
+    assert single_owner["current_asset_id"] == original_asset_id, single_owner
+    assert single_owner["text_body"] == "剧本初稿修订", single_owner
+
+    automation.eval(
+        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps('# 通知刷新\n\n**粗体**')});return true"
+    )
+    support.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{first_text}\"]').textContent.includes('通知刷新')",
+        "resourceChanged text refresh",
+    )
+    support.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview h1') && "
+        f"!!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview strong')",
+        "markdown preview structure",
+    )
+    open_node_editor(automation, first_text)
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('.text-editor-window .tiptap h1') && "
+        "!!document.querySelector('.text-editor-window .tiptap strong')",
+        "markdown editor structure",
+    )
+    replace_editor_text(automation, "剧本终稿")
+    close_editor(automation)
+    support.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{first_text}\"]').textContent.includes('剧本终稿')",
+        "final text preview",
+    )
+
+    second_record = get_node(automation, second_text)
+    assert second_record["type_locked"] is False, second_record
+    changed_type = automation.eval(
+        f"return await window.mygo.call('Nodes.ChangeNodeType',{json.dumps(second_text)},'image')"
+    )
+    assert changed_type["type"] == "image", changed_type
+    restored_type = automation.eval(
+        f"return await window.mygo.call('Nodes.ChangeNodeType',{json.dumps(second_text)},'text')"
+    )
+    assert restored_type["type"] == "text", restored_type
+    assert get_node(automation, second_text)["type_locked"] is False
+
+    first_record = get_node(automation, first_text)
+    shared_asset_id = first_record["current_asset_id"]
+    shared_body = first_record["text_body"]
+    assert "剧本终稿" in shared_body, first_record
+    automation.eval(
+        f"await window.mygo.call('Nodes.SetNodeContent',{json.dumps(second_text)},{json.dumps(shared_asset_id)});return true"
+    )
+    locked_second = get_node(automation, second_text)
+    assert locked_second["type_locked"] is True, locked_second
+    assert locked_second["current_asset_id"] == shared_asset_id, locked_second
+    lock_error = automation.eval(
+        f"""
+        try {{
+          await window.mygo.call('Nodes.ChangeNodeType',{json.dumps(second_text)},'image');
+          return '';
+        }} catch (cause) {{
+          return String(cause);
+        }}
+        """
+    )
+    assert lock_error, "locked node accepted a type change"
+
+    open_node_editor(automation, first_text)
+    replace_editor_text(automation, "共享后正文")
+    automation.eval("await window.kurobakoFlushPending();return true")
+    close_editor(automation)
+    support.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{first_text}\"]').textContent.includes('共享后正文')",
+        "copy-on-write text preview",
+    )
+    first_after_cow = get_node(automation, first_text)
+    original_asset = automation.eval(
+        f"return await window.mygo.call('Assets.GetAsset',{json.dumps(shared_asset_id)})"
+    )
+    second_after_cow = get_node(automation, second_text)
+    assert first_after_cow["current_asset_id"] != shared_asset_id, first_after_cow
+    assert "共享后正文" in first_after_cow["text_body"], first_after_cow
+    assert original_asset["text_body"] == shared_body, original_asset
+    assert second_after_cow["current_asset_id"] == shared_asset_id, second_after_cow
+    assert second_after_cow["text_body"] == shared_body, second_after_cow
+
+    nested_markdown = "- 一级\n  - 二级\n5. 第五\n6. 第六"
+    automation.eval(
+        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps(nested_markdown)});return true"
+    )
+    support.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview ul li') && "
+        f"!!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview ul ul li') && "
+        f"!!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview ol li')",
+        "nested markdown preview structure",
+    )
+    preview_markers = automation.eval(
+        f"return [...document.querySelectorAll('[data-id=\"{first_text}\"] .markdown-preview ul li, [data-id=\"{first_text}\"] .markdown-preview ol li')]"
+        ".map(element=>getComputedStyle(element).listStyleType)"
+    )
+    assert preview_markers and all(value != "none" for value in preview_markers), (
+        preview_markers
+    )
+    assert automation.eval(
+        f"return document.querySelector('[data-id=\"{first_text}\"] .markdown-preview ol').start===5"
+    )
+    open_node_editor(automation, first_text)
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('.text-editor-window .tiptap ul li') && "
+        "!!document.querySelector('.text-editor-window .tiptap ul ul li') && "
+        "!!document.querySelector('.text-editor-window .tiptap ol li')",
+        "nested markdown editor structure",
+    )
+    editor_markers = automation.eval(
+        "return [...document.querySelectorAll('.text-editor-window .tiptap ul li, .text-editor-window .tiptap ol li')]"
+        ".map(element=>getComputedStyle(element).listStyleType)"
+    )
+    assert editor_markers and all(value != "none" for value in editor_markers), (
+        editor_markers
+    )
+    close_editor(automation)
+    loose_markdown = "1. 第一项\n\n1. 第二项\n\n   - 子项"
+    automation.eval(
+        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps(loose_markdown)});return true"
+    )
+    support.wait_for(
+        automation,
+        f"return document.querySelectorAll('[data-id=\"{first_text}\"] .markdown-preview > ol').length===1 && "
+        f"document.querySelectorAll('[data-id=\"{first_text}\"] .markdown-preview > ol > li').length===2 && "
+        f"!!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview > ol > li ul li')",
+        "loose list markdown preview",
+    )
+    automation.eval(
+        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps(nested_markdown)});return true"
+    )
+    support.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview ul li') && "
+        f"document.querySelector('[data-id=\"{first_text}\"] .markdown-preview ol').start===5",
+        "restored nested markdown preview",
+    )
+
+    first_rect = automation.eval(
+        f"const rect=document.querySelector('[data-id=\"{first_text}\"]').getBoundingClientRect();"
+        "return {left:rect.left,top:rect.top}"
+    )
+    second_rect = automation.eval(
+        f"const rect=document.querySelector('[data-id=\"{second_text}\"]').getBoundingClientRect();"
+        "return {left:rect.left,top:rect.top}"
+    )
+
+    def capture_first_top():
+        assert z_index(automation, first_text) > z_index(automation, second_text)
+
+    drag_node(
+        automation,
+        first_text,
+        second_rect["left"] - first_rect["left"],
+        second_rect["top"] - first_rect["top"],
+        capture_first_top,
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+    after_first = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    first_after = next(
+        entry for entry in after_first["nodes"] if entry["node"]["id"] == first_text
+    )
+    second_after = next(
+        entry for entry in after_first["nodes"] if entry["node"]["id"] == second_text
+    )
+    assert first_after["z_index"] > second_after["z_index"], (
+        first_after,
+        second_after,
+    )
+
+    second_rect = automation.eval(
+        f"const rect=document.querySelector('[data-id=\"{second_text}\"]').getBoundingClientRect();"
+        "return {left:rect.left,top:rect.top}"
+    )
+    first_rect = automation.eval(
+        f"const rect=document.querySelector('[data-id=\"{first_text}\"]').getBoundingClientRect();"
+        "return {left:rect.left,top:rect.top}"
+    )
+
+    def capture_second_top():
+        assert z_index(automation, second_text) > z_index(automation, first_text)
+
+    drag_node(
+        automation,
+        second_text,
+        first_rect["left"] - second_rect["left"],
+        first_rect["top"] - second_rect["top"],
+        capture_second_top,
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+    before_drag_undo = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    second_rect = automation.eval(
+        f"const rect=document.querySelector('[data-id=\"{second_text}\"]').getBoundingClientRect();"
+        "return {left:rect.left,top:rect.top}"
+    )
+    drag_node(automation, second_text, 80, 45)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    shifted = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    shifted_second = next(
+        entry for entry in shifted["nodes"] if entry["node"]["id"] == second_text
+    )
+    before_second = next(
+        entry
+        for entry in before_drag_undo["nodes"]
+        if entry["node"]["id"] == second_text
+    )
+    assert abs(shifted_second["x"] - before_second["x"]) > 20, (
+        shifted_second,
+        before_second,
+    )
+    canvas_key(automation, "z", control=True)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    restored = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    assert restored == before_drag_undo, (restored, before_drag_undo)
+    drag_node(automation, second_text, -260, 120)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    before_multi = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    before_multi_by_id = {
+        entry["node"]["id"]: entry for entry in before_multi["nodes"]
     }
-    return true;
-    """)
-    h.wait_for(a,"return document.querySelectorAll('.react-flow__node.selected').length === 2",'modifier selection')
-    a.eval("""
-    const el=document.querySelector('.react-flow__node.selected');const r=el.getBoundingClientRect();
-    const base={bubbles:true,cancelable:true,view:window,button:0,buttons:1};
-    el.dispatchEvent(new MouseEvent('mousedown',{...base,clientX:r.x+20,clientY:r.y+20}));
-    window.dispatchEvent(new MouseEvent('mousemove',{...base,clientX:r.x+40,clientY:r.y+40}));
-    window.dispatchEvent(new MouseEvent('mousemove',{...base,clientX:r.x+100,clientY:r.y+80}));
-    window.dispatchEvent(new MouseEvent('mouseup',{...base,clientX:r.x+100,clientY:r.y+80,buttons:0}));
-    return true;
-    """)
-    a.eval("await window.kurobakoFlushPending();return true")
-    moved=a.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
-    assert moved['nodes'][0]['x'] == 160, moved
-    assert moved['nodes'][1]['x'] == 480, moved
-    a.eval("const c=document.querySelector('.ticket-canvas');c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));return true")
-    h.wait_for(a,"return document.querySelectorAll('.react-flow__node').length === 2",'delete selection')
-    a.eval("document.querySelector('.ticket-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true}));return true")
-    h.wait_for(a,"return document.querySelectorAll('.react-flow__node').length === 4",'undo deletion')
-    a.eval("await window.kurobakoFlushPending();return true")
-    snapshot = a.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
-    text_id = next(layout for layout in snapshot['nodes'] if layout['node']['type']=='text')['node']['id']
-    assert all(layout['node']['text_body'] == '' for layout in snapshot['nodes'])
-    detail = a.eval(f"return await window.mygo.call('Nodes.GetNode',{json.dumps(text_id)})")
-    assert detail['text_body'] == '剧本初稿'
-    a.eval("document.querySelector('[data-testid=zoom-in]').click();return true")
-    h.wait_for(a, "return Number(document.querySelector('[data-testid=workspace]').dataset.viewportZoom)>1", 'live zoom')
-    a.eval("await window.kurobakoFlushPending();return true")
-    camera = a.eval(f"return (await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})).project.viewport")
-    bounds = a.eval("const bounds=document.querySelector('.ticket-canvas').getBoundingClientRect();return {left:bounds.left,top:bounds.top}")
-    a.eval("document.querySelector('.react-flow__pane').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:500,clientY:350}));return true")
-    h.wait_for(a, "return !!document.querySelector('[data-testid=context-add-audio]')", 'zoom context menu')
-    a.eval("document.querySelector('[data-testid=context-add-audio]').click();return true")
-    h.wait_for(a, "return document.querySelectorAll('.react-flow__node').length===5", 'zoom creation')
-    a.eval("await window.kurobakoFlushPending();return true")
-    zoomed = a.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
-    created = zoomed['nodes'][-1]
-    assert abs(created['x'] - (500-bounds['left']-camera['x'])/camera['zoom']) < 0.001, created
-    assert abs(created['y'] - (350-bounds['top']-camera['y'])/camera['zoom']) < 0.001, created
-    a.eval("document.querySelector('.ticket-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true}));return true")
-    h.wait_for(a, "return document.querySelectorAll('.react-flow__node').length===4", 'zoom creation undo')
-    a.eval(f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(text_id)},'通知刷新');return true")
-    h.wait_for(a, "return [...document.querySelectorAll('textarea')].some(element=>element.value==='通知刷新')", 'node change notification')
-    a.eval(f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(text_id)},'剧本初稿');return true")
-    h.wait_for(a, "return [...document.querySelectorAll('textarea')].some(element=>element.value==='剧本初稿')", 'node detail refresh')
-    a.eval("await window.kurobakoFlushPending();return true")
-    snapshot = a.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
-    capture=a.call('capture', {'window':window})
+
+    select_box(automation, [first_text, second_text])
+    support.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node.selected').length===2",
+        "multi selection",
+    )
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{first_text}"]');
+        const bounds=node.getBoundingClientRect();
+        const pointerX=bounds.left+24,pointerY=bounds.top+24;
+        const base={{bubbles:true,cancelable:true,view:window,button:0}};
+        node.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1,clientX:pointerX,clientY:pointerY}}));
+        window.dispatchEvent(new MouseEvent('mousemove',{{...base,buttons:1,clientX:pointerX+40,clientY:pointerY+30}}));
+        window.dispatchEvent(new MouseEvent('mousemove',{{...base,buttons:1,clientX:pointerX+100,clientY:pointerY+80}}));
+        window.dispatchEvent(new MouseEvent('mouseup',{{...base,buttons:0,clientX:pointerX+100,clientY:pointerY+80}}));
+        return true
+        """
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+    moved = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    moved_by_id = {entry["node"]["id"]: entry for entry in moved["nodes"]}
+    for node_id in (first_text, second_text):
+        original = before_multi_by_id[node_id]
+        assert abs(moved_by_id[node_id]["x"] - original["x"]) > 20, (
+            node_id,
+            original,
+            moved_by_id[node_id],
+        )
+
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{first_text}"]');
+        const bounds=node.getBoundingClientRect();
+        node.dispatchEvent(new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,clientX:bounds.left+24,clientY:bounds.top+24,
+        }}));
+        return true
+        """
+    )
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=node-context-delete]')",
+        "node context menu",
+    )
+    assert automation.eval(
+        "return document.querySelector('[data-testid=node-context-delete]').textContent.includes('2 个节点')"
+    )
+    click(automation, "[data-testid=node-context-delete]")
+    support.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===3",
+        "context batch delete",
+    )
+    canvas_key(automation, "z", control=True)
+    support.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===5",
+        "context delete undo",
+    )
+    automation.eval(
+        "await window.kurobakoFlushPending();"
+        "await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));"
+        "return true"
+    )
+
+    click(automation, f'[data-id="{image_node}"] .node-main-card')
+    real_click(automation, f'[data-id="{image_node}"] .node-main-card')
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=node-configuration-dock]')",
+        "single-click configuration",
+    )
+    automation.eval(
+        "document.querySelector('[aria-label=关闭生成配置]').click();return true"
+    )
+    support.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=node-configuration-dock]')",
+        "configuration close",
+    )
+    automation.eval(
+        "const pane=document.querySelector('.react-flow__pane');"
+        "pane.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:900,clientY:650}));"
+        "return true"
+    )
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=context-fit-view]')",
+        "fit view menu item",
+    )
+    click(automation, ".canvas-menu-dismiss")
+    support.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=canvas-context-menu]')",
+        "context menu dismiss",
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+    snapshot = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    assert snapshot["nodes"], snapshot
+    capture = automation.call("capture", {"window": window})
     Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
-    Path(screenshot).write_bytes(base64.b64decode(capture['png']))
-    a.menu('文件','退出 Kurobako')
-    return project, 'Ticket 02', snapshot
+    Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
+    automation.menu("文件", "退出 Kurobako")
+    return project, "Ticket 02", snapshot
 
-def restart(a, project, name, snapshot):
-    h.wait_for(a,f"return !!document.querySelector('[data-testid=project-card-{project}]')",'restart')
-    a.eval(f"document.querySelector('[data-testid=project-card-{project}]').click();return true")
-    h.wait_for(a,"return document.querySelectorAll('.react-flow__node').length === 4",'restored nodes')
-    actual=a.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
-    assert actual == snapshot, (actual,snapshot)
-    a.menu('文件','退出 Kurobako')
 
-h.run_flow=flow
-h.verify_restart=restart
-if __name__=='__main__':
-    raise SystemExit(h.main('ticket02'))
+def restart(automation, project, _name, snapshot):
+    support.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=project-card-{project}]')",
+        "restart",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+    )
+    support.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===5",
+        "restored nodes",
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+    actual = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    assert actual == snapshot, (actual, snapshot)
+    nodes = {entry["node"]["id"]: entry for entry in actual["nodes"]}
+    for entry in actual["nodes"]:
+        node_id = entry["node"]["id"]
+        assert z_index(automation, node_id) == nodes[node_id]["z_index"], (
+            node_id,
+            nodes[node_id]["z_index"],
+            z_index(automation, node_id),
+        )
+    automation.menu("文件", "退出 Kurobako")
+
+
+support.run_flow = flow
+support.verify_restart = restart
+if __name__ == "__main__":
+    raise SystemExit(support.main("ticket02"))

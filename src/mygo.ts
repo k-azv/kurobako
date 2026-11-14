@@ -275,6 +275,10 @@ export const Assets = {
   preview(assetRecord: Asset): Promise<MediaPreview | null> {
     return call("Assets.Preview", assetRecord);
   },
+  /** RegisterMediaOrigin authorizes browser CORS reads for managed media. */
+  registerMediaOrigin(origin: string): Promise<void> {
+    return call("Assets.RegisterMediaOrigin", origin);
+  },
   registerUsageChecker(coordinator: unknown): Promise<void> {
     return call("Assets.RegisterUsageChecker", coordinator);
   },

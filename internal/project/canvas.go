@@ -89,7 +89,7 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 		if operationErr != nil {
 			return operationErr
 		}
-		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 280, Height: 200, ZIndex: zIndex}
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 224, Height: 126, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
 		return operationErr
 	})

@@ -18,6 +18,8 @@
 
 `GetAsset` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 计算当前进程的 `media_url`，不持久化访问 token。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`
 
+`RegisterMediaOrigin` 将当前前端 origin 交给 `platform.MediaServer` 登记，使已授权来源可以跨源读取受管媒体并为 Wavesurfer 提供 CORS 响应头
+
 `CleanupIncompleteArchives` 查询 `assets` 中已登记的 `relative_path`，递归删除受管目录内没有对应素材记录的孤立文件，包括导入中断留下的 `*.tmp`。应用在迁移完成后、开放绑定前调用它清理上次中断留下的归档
 
 ## 复用、删除与导出

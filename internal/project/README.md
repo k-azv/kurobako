@@ -44,7 +44,7 @@ go test ./internal/project
 
 `GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL 与实际宽高，界面据此按内容比例展示。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列；从旧版本迁移的布局保留原记录并使用默认 `z_index` `0`
 
-`CreateCanvasNode` 创建节点与布局，并在写事务作用域内分配递增的 `z_index`，使新节点位于当前项目已有节点之上。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`
+`CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index`，使新节点位于当前项目已有节点之上。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`
 
 创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。位置与叠放层级保存成功后发布 `canvas-updated` 项目通知
 

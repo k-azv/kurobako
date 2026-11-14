@@ -1,34 +1,46 @@
-import { useManagedMediaElement } from "./useManagedMediaElement";
+import { AnimatePresence } from "motion/react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+} from "react";
+import {
+  Background,
+  ReactFlow,
+  applyEdgeChanges,
+  applyNodeChanges,
+  type Connection,
+  type Edge,
+  type EdgeChange,
+  type NodeChange,
+  type ReactFlowInstance,
+  type Viewport,
+} from "@xyflow/react";
 import { MediaViewer, type ViewerMedia } from "./MediaViewer";
 import { NodeConfiguration } from "./NodeConfiguration";
-import { useMediaConsumers } from "./mediaConsumers";
-import { useCallback, useEffect, useRef, useState, createContext, useContext } from "react";
 import {
-  ReactFlow,
-  Background,
-  Handle,
-  Position,
-  applyEdgeChanges,
-  type Edge,
-  Panel,
-  applyNodeChanges,
-  useUpdateNodeInternals,
-  type Node as FlowNode,
-  type NodeProps,
-  type Viewport,
-  type ReactFlowInstance,
-} from "@xyflow/react";
+  canvasNodeTypes,
+  type CanvasFlowNode,
+} from "./components/canvas/CanvasFlowNode";
 import {
-  AudioLines,
-  Download,
-  FileText,
-  Film,
-  ImageIcon,
-  ImagePlus,
-  Pause,
-  Play,
-  Trash2,
-} from "./components/ui/icons";
+  CanvasContextMenu,
+  type CanvasMenu,
+} from "./components/canvas/CanvasContextMenu";
+import { CanvasToolbar } from "./components/canvas/CanvasToolbar";
+import { TextEditor } from "./components/canvas/TextEditor";
+import {
+  EditingTextContext,
+  NodeResizeContext,
+  PlaybackSuspensionContext,
+  ReferenceContext,
+  ReferenceSummaryContext,
+  ReferenceSummaryRevisionContext,
+  TextDocumentContext,
+} from "./components/canvas/contexts";
+import type { NodeKind } from "./components/canvas/nodeKinds";
 import {
   Assets,
   MediaFiles,
@@ -37,333 +49,84 @@ import {
   events,
   type Asset,
   type CanvasNode,
-  type MediaPreview,
-  type NodeReference,
 } from "./mygo";
 
-const types = {
-  text: { label: "文本", Icon: FileText },
-  image: { label: "图片", Icon: ImageIcon },
-  video: { label: "视频", Icon: Film },
-  audio: { label: "音频", Icon: AudioLines },
-};
-
-const PendingTextContext = createContext<(id: string) => boolean>(() => false);
-const EditorContext = createContext<(id: string, body: string) => void>(() => {});
-const ReferenceContext = createContext<(source: string, target: string) => void>(() => {});
-const ReferenceSummaryContext = createContext<(sourceNodeID: string, sourceAssetID: string) => Promise<string>>(
-  async () => "待设置内容",
-);
-const ReferenceSummaryRevisionContext = createContext(0);
-const MediaActionsContext = createContext<{
-  chooseMedia: (id: string) => void;
-  exportMedia: (id: string) => void;
-}>({
-  chooseMedia: () => {},
-  exportMedia: () => {},
-});
-
-function ReferenceInput({ reference, target }: { reference: NodeReference; target: string }) {
-  const removeReference = useContext(ReferenceContext);
-  const loadSummary = useContext(ReferenceSummaryContext);
-  const summaryRevision = useContext(ReferenceSummaryRevisionContext);
-  const element = useRef<HTMLLIElement>(null);
-  const [summary, setSummary] = useState(reference.current_asset_id || "待设置内容");
-  const sourceNodeID = reference.source_node_id;
-  const sourceKind = reference.source_type;
-  const sourceAssetID = reference.current_asset_id;
-  const preview = reference.media;
-
-  useEffect(() => {
-    if (sourceKind !== "text") {
-      setSummary(preview?.name || sourceAssetID || "待设置内容");
-      return;
-    }
-    let active = true;
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      void loadSummary(sourceNodeID, sourceAssetID)
-        .then((value) => { if (active) setSummary(value); })
-        .catch(() => { if (active) setSummary(sourceAssetID || "待设置内容"); });
-    });
-    if (element.current) observer.observe(element.current);
-    return () => { active = false; observer.disconnect(); };
-  }, [sourceNodeID, sourceKind, sourceAssetID, loadSummary, summaryRevision, preview?.name]);
-
-  const sourceLabel = types[sourceKind as keyof typeof types]?.label ?? sourceKind;
-  return (
-    <li ref={element} data-reference-source={sourceNodeID}>
-      {preview?.mime_type.startsWith("image/") ? (
-        <img
-          className="reference-thumbnail"
-          src={preview.media_url}
-          alt=""
-          loading="lazy"
-          data-reference-media
-        />
-      ) : null}
-      <span>{sourceLabel} · {preview?.name || summary}</span>
-      <button className="nodrag" aria-label="移除引用" onClick={() => removeReference(sourceNodeID, target)}>
-        <Trash2 size={14} />
-      </button>
-    </li>
-  );
-}
-
-function LazyImagePreview({ media }: { media: MediaPreview }) {
-  const holder = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry) setVisible(entry.isIntersecting);
-    });
-    if (holder.current) observer.observe(holder.current);
-    return () => observer.disconnect();
-  }, []);
-
-  const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 1;
-  return (
-    <div
-      ref={holder}
-      className="image-preview"
-      style={{ aspectRatio: ratio }}
-      data-media-width={media.width}
-      data-media-height={media.height}
-      data-media-ratio={ratio}
-    >
-      {visible ? (
-        <img src={media.media_url} alt={media.name || "图片内容"} draggable={false} />
-      ) : (
-        <span className="image-preview-placeholder">图片预览</span>
-      )}
-    </div>
-  );
-}
-
-function StreamingPreview({ media, kind, nodeID }: { media: MediaPreview; kind: "video" | "audio"; nodeID: string }) {
-  const holder = useRef<HTMLDivElement>(null);
-  const [paused, setPaused] = useState(true);
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [error, setError] = useState("");
-  const [visible, setVisible] = useState(false);
-  const activeConsumer = useMediaConsumers(media.media_url);
-  const keepLoaded = visible || activeConsumer;
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry?.isIntersecting ?? false));
-    if (holder.current) observer.observe(holder.current);
-    return () => observer.disconnect();
-  }, []);
-  const player = useManagedMediaElement(media.media_url, keepLoaded);
-  return <div ref={holder} className="streaming-preview nodrag nowheel"
-    onClick={(event) => event.stopPropagation()}
-    onDoubleClick={(event) => event.stopPropagation()}>
-    {kind === "video" ? <video ref={(element) => { player.current = element; }} preload="metadata" onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onTimeUpdate={() => setPosition(player.current?.currentTime ?? 0)} onLoadedMetadata={() => setDuration(player.current?.duration ?? 0)} onEmptied={() => { setPosition(0); setDuration(0); }} style={{ width: "100%", display: "block", aspectRatio: `${media.width} / ${media.height}` }} />
-      : <audio ref={(element) => { player.current = element; }} preload="metadata" onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onTimeUpdate={() => setPosition(player.current?.currentTime ?? 0)} onLoadedMetadata={() => setDuration(player.current?.duration ?? 0)} onEmptied={() => { setPosition(0); setDuration(0); }} style={{ width: "100%" }} />}
-    <div className="media-playback-controls" data-testid={`media-playback-controls-${nodeID}`} onPointerDown={event => event.stopPropagation()}>
-      <button aria-label={paused ? "播放" : "暂停"} disabled={!duration} onClick={() => {
-        const element = player.current;
-        if (!element) return;
-        if (element.paused) void element.play().then(() => setError("")).catch(cause => setError(errorMessage(cause)));
-        else element.pause();
-      }}>{paused ? <Play size={16} /> : <Pause size={16} />}</button>
-      <input aria-label="播放进度" type="range" min={0} max={Number.isFinite(duration) ? duration : 0} step={0.01} value={position} disabled={!duration} onChange={event => {
-        if (player.current) player.current.currentTime = Number(event.target.value);
-        setPosition(Number(event.target.value));
-      }} />
-    </div>
-    {error && <span role="alert">{error}</span>}
-  </div>;
-}
-
-function isInteractiveNodeControl(target: EventTarget | null) {
-  return target instanceof Element && !!target.closest("button,audio,video,input,textarea,.react-flow__handle,.streaming-preview");
-}
-
-function Content({ id, type, data }: NodeProps) {
-  const edit = useContext(EditorContext);
-  const mediaActions = useContext(MediaActionsContext);
-  const hasPendingText = useContext(PendingTextContext);
-  const config = types[type as keyof typeof types];
-  const [body, setBody] = useState(String(data.body ?? ""));
-  const [readError, setReadError] = useState("");
-  const element = useRef<HTMLElement>(null);
-  const editRevision = useRef(0);
-  const readGeneration = useRef(0);
-  const preview = data.media as MediaPreview | undefined;
-  useEffect(() => {
-    if (type !== "text") return;
-    let active = true;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        observer.disconnect();
-        if (hasPendingText(id)) return;
-        const generation = ++readGeneration.current;
-        const revision = editRevision.current;
-        void Nodes.getNode(id)
-          .then((detail) => {
-            if (!active || generation !== readGeneration.current || editRevision.current !== revision || hasPendingText(id)) return;
-            setBody(detail.text_body);
-            setReadError("");
-          })
-          .catch((cause) => {
-            if (!active || generation !== readGeneration.current) return;
-            setReadError(errorMessage(cause));
-          });
-      }
-    });
-    if (element.current) observer.observe(element.current);
-    return () => {
-      active = false;
-      readGeneration.current += 1;
-      observer.disconnect();
-    };
-  }, [id, type, data.currentAssetID, data.revision]);
-  const textHistory = useRef<string[]>([]);
-
-  return (
-    <article ref={element} className={`content-node ${type}-node`}>
-      <Handle type="target" position={Position.Left} aria-label="输入连接" />
-      <Handle type="source" position={Position.Right} aria-label="输出连接" />
-      <header>
-        <config.Icon size={17} />
-        <span>{config.label}</span>
-        {type !== "text" ? (
-          <div className="image-node-actions">
-            <button
-              className="nodrag"
-              type="button"
-              data-testid={`import-${type}-${id}`}
-              aria-label="选择媒体"
-              title="选择媒体"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => mediaActions.chooseMedia(id)}
-            >
-              <ImagePlus size={15} />
-            </button>
-            {preview ? (
-              <button
-                className="nodrag"
-                type="button"
-                data-testid={`export-${type}-${id}`}
-                aria-label="另存为"
-                title="另存为"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => mediaActions.exportMedia(id)}
-              >
-                <Download size={15} />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      </header>
-      {type === "text" ? (
-        <textarea
-          className="nodrag nowheel"
-          aria-label="剧本正文"
-          value={body}
-          onChange={(event) => {
-            textHistory.current.push(body);
-            editRevision.current += 1;
-            setBody(event.target.value);
-            edit(id, event.target.value);
-          }}
-          onKeyDown={(event) => {
-            event.stopPropagation();
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-              event.preventDefault();
-              const previous = textHistory.current.pop();
-              if (previous !== undefined) {
-                editRevision.current += 1;
-                setBody(previous);
-                edit(id, previous);
-              }
-            }
-          }}
-          placeholder="编写剧本正文"
-        />
-      ) : type !== "text" ? (
-        preview ? (
-          type === "image" ? <LazyImagePreview media={preview} /> : <StreamingPreview nodeID={id} media={preview} kind={type === "video" ? "video" : "audio"} />
-        ) : (
-          <button
-            className="image-empty nodrag"
-            type="button"
-            onClick={() => mediaActions.chooseMedia(id)}
-          >
-            <ImagePlus size={28} />
-            <span>选择{config.label}</span>
-          </button>
-        )
-      ) : (
-        <div className="media-placeholder">
-          <config.Icon size={32} />
-          <span>{config.label}内容</span>
-        </div>
-      )}
-      <ul className="node-references" aria-label="当前输入参考">
-        {((data.references ?? []) as NodeReference[]).map((reference) => (
-          <ReferenceInput key={reference.source_node_id} reference={reference} target={id} />
-        ))}
-      </ul>
-      {readError ? <p className="node-error" role="alert">{readError}</p> : null}
-    </article>
-  );
-}
-
-const nodeTypes = {
-  text: Content,
-  image: Content,
-  video: Content,
-  audio: Content,
-};
-
-function NodeInternalsSync({ nodes }: { nodes: FlowNode[] }) {
-  const updateNodeInternals = useUpdateNodeInternals();
-  const ids = nodes.map((node) => node.id);
-  const key = nodes
-    .map((node) => {
-      const media = node.data.media as MediaPreview | undefined;
-      return `${node.id}:${media?.width ?? 0}x${media?.height ?? 0}`;
-    })
-    .join(",");
-  useEffect(() => {
-    // 受控节点对象更新会丢失 handleBounds，内容尺寸变化后必须重新测量
-    if (ids.length) updateNodeInternals(ids);
-  }, [key, updateNodeInternals]);
-  return null;
-}
-
 type Undo = () => Promise<void>;
+type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
+
+export interface SelectedNodeAnchor {
+  nodeID: string;
+  type: NodeKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+  centerX: number;
+  centerY: number;
+}
 
 export function Canvas({
   projectID,
   viewport,
   onMove,
   registerFlush,
+  onSelectionAnchorChange,
   children,
 }: {
   projectID: string;
   viewport: Viewport;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
   registerFlush: (fn: () => Promise<void>) => void;
+  onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
   children: React.ReactNode;
 }) {
+  const canvas = useRef<HTMLDivElement>(null);
+  const flow = useRef<FlowInstance | null>(null);
+  const [nodes, setNodes] = useState<CanvasFlowNode[]>([]);
+  const nodesRef = useRef<CanvasFlowNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
-  const [nodes, setNodes] = useState<FlowNode[]>([]);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<CanvasMenu | null>(null);
   const [error, setError] = useState("");
-  const flow = useRef<Pick<ReactFlowInstance, "getViewport" | "screenToFlowPosition"> | null>(null);
+  const [configurationNode, setConfigurationNode] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<ViewerMedia | null>(null);
+  const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{
+    id: string;
+    body: string;
+    session: number;
+  } | null>(null);
+  const [textRevision, setTextRevision] = useState(0);
+  const [summaryRevision, setSummaryRevision] = useState(0);
+
   const records = useRef<CanvasNode[]>([]);
   const history = useRef<Undo[]>([]);
   const queue = useRef(Promise.resolve());
   const dirtyText = useRef(new Map<string, string>());
+  const textBodies = useRef(new Map<string, string>());
+  const textSaveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const loadGeneration = useRef(0);
-  const dragBefore = useRef<CanvasNode[]>([]);
   const referenceSummaries = useRef(new Map<string, Promise<string>>());
-  const [summaryRevision, setSummaryRevision] = useState(0);
+  const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const dragBefore = useRef<CanvasNode[]>([]);
+  const promotedZ = useRef(new Map<string, number>());
+  const nextZIndex = useRef(1);
+  const selectedID = useRef<string | null>(null);
+  const selectedType = useRef<NodeKind | null>(null);
+  const anchorFrame = useRef<number | null>(null);
+  const editorRequest = useRef(0);
+  const editorSession = useRef(0);
+  const anchorCallback = useRef(onSelectionAnchorChange);
+  anchorCallback.current = onSelectionAnchorChange;
+
+  const replaceNodes = useCallback((update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => {
+    setNodes((current) => {
+      const next = update(current);
+      nodesRef.current = next;
+      return next;
+    });
+  }, []);
 
   const loadReferenceSummary = useCallback((sourceNodeID: string, sourceAssetID: string) => {
     const key = JSON.stringify([sourceNodeID, sourceAssetID]);
@@ -381,57 +144,65 @@ export function Canvas({
 
   const load = async (changedNodeID?: string) => {
     const generation = ++loadGeneration.current;
-    try {
-      const canvas = await Projects.getCanvas(projectID);
-      if (generation !== loadGeneration.current) return;
-      records.current = canvas.nodes;
-      setEdges((current) => canvas.nodes.flatMap((value) => (value.node.node_references ?? []).map((reference) => ({
-        id: reference.source_node_id + "->" + value.node.id,
-        source: reference.source_node_id,
-        target: value.node.id,
-        selected: current.find((edge) => edge.source === reference.source_node_id && edge.target === value.node.id)?.selected ?? false,
-      }))));
-      setNodes((currentNodes) =>
-        canvas.nodes.map((value) => {
-          const existing = currentNodes.find((candidate) => candidate.id === value.node.id);
-          return {
-            ...existing,
-            id: value.node.id,
-            type: value.node.type,
-            position: { x: value.x, y: value.y },
-            data: {
-              references: value.node.node_references,
-              currentAssetID: value.node.current_asset_id,
-              media: value.node.media ?? null,
-              revision: (existing?.data.revision as number ?? 0) + (changedNodeID === value.node.id ? 1 : 0),
-            },
-            selected: existing?.selected ?? false,
-          };
-        }),
-      );
-    } catch (cause) {
-      if (generation === loadGeneration.current) throw cause;
-    }
+    const canvasValue = await Projects.getCanvas(projectID);
+    if (generation !== loadGeneration.current) return;
+    records.current = canvasValue.nodes;
+    nextZIndex.current = Math.max(
+      nextZIndex.current,
+      ...canvasValue.nodes.map((value) => value.z_index + 1),
+    );
+    setEdges((current) =>
+      canvasValue.nodes.flatMap((value) =>
+        (value.node.node_references ?? []).map((reference) => ({
+          id: `${reference.source_node_id}->${value.node.id}`,
+          source: reference.source_node_id,
+          target: value.node.id,
+          selected:
+            current.find(
+              (edge) =>
+                edge.source === reference.source_node_id &&
+                edge.target === value.node.id,
+            )?.selected ?? false,
+        })),
+      ),
+    );
+    replaceNodes((currentNodes) =>
+      canvasValue.nodes.map((value) => {
+        const existing = currentNodes.find((candidate) => candidate.id === value.node.id);
+        return {
+          ...existing,
+          id: value.node.id,
+          type: value.node.type as NodeKind,
+          position: { x: value.x, y: value.y },
+          zIndex: value.z_index,
+          data: {
+            references: value.node.node_references,
+            currentAssetID: value.node.current_asset_id,
+            media: value.node.media ?? null,
+            revision:
+              ((existing?.data.revision as number | undefined) ?? 0) +
+              (changedNodeID === value.node.id ? 1 : 0),
+            taskLocked: Boolean(existing?.data.taskLocked),
+          },
+          selected: existing?.selected ?? false,
+        };
+      }),
+    );
   };
 
-  const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(configurationClick.current), []);
-  const [viewer, setViewer] = useState<ViewerMedia | null>(null);
-  const [configurationNode, setConfigurationNode] = useState<string | null>(null);
-  const openViewer = (nodeID: string) => {
-    clearTimeout(configurationClick.current);
-    const record = records.current.find(value => value.node.id === nodeID)?.node;
-    if (!record?.media || (record.type !== "image" && record.type !== "video" && record.type !== "audio")) return;
-    setConfigurationNode(null);
-    setViewer({ nodeID, assetID: record.current_asset_id, kind: record.type, media: record.media });
-  };
-  const run = (fn: () => Promise<void>) => {
-    const next = queue.current.then(fn);
+  const run = (work: () => Promise<void>) => {
+    const next = queue.current.then(work);
     queue.current = next.catch(() => {});
-    void next.catch((cause) => {
-      setError(errorMessage(cause));
-    });
+    void next.catch((cause) => setError(errorMessage(cause)));
     return next;
+  };
+
+  const clearTextTimer = (id: string) => {
+    const timer = textSaveTimers.current.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      textSaveTimers.current.delete(id);
+    }
   };
 
   const saveText = async (id: string, body: string) => {
@@ -444,7 +215,33 @@ export function Canvas({
     }
   };
 
+  const flushText = useCallback((id: string) => {
+    clearTextTimer(id);
+    const body = dirtyText.current.get(id);
+    if (body === undefined) return;
+    void run(() => saveText(id, body));
+  }, []);
+
+  const stageText = useCallback((id: string, body: string) => {
+    dirtyText.current.set(id, body);
+    textBodies.current.set(id, body);
+    setTextRevision((value) => value + 1);
+    clearTextTimer(id);
+    textSaveTimers.current.set(
+      id,
+      setTimeout(() => {
+        textSaveTimers.current.delete(id);
+        const latest = dirtyText.current.get(id);
+        if (latest !== undefined) {
+          void run(() => saveText(id, latest));
+        }
+      }, 260),
+    );
+  }, []);
+
   const flushPending = async () => {
+    for (const timer of textSaveTimers.current.values()) clearTimeout(timer);
+    textSaveTimers.current.clear();
     while (true) {
       await queue.current;
       const pending = [...dirtyText.current.entries()];
@@ -483,9 +280,16 @@ export function Canvas({
         referenceSummaries.current.clear();
         setSummaryRevision((revision) => revision + 1);
       }
+      if (change.resource === "node" && change.id && !dirtyText.current.has(change.id)) {
+        textBodies.current.delete(change.id);
+        setTextRevision((revision) => revision + 1);
+      }
       if (
-        (change.resource === "project" && change.id === projectID && change.kind !== "viewport-updated") ||
-        (change.resource === "node" && records.current.some((record) => record.node.id === change.id))
+        (change.resource === "project" &&
+          change.id === projectID &&
+          change.kind !== "viewport-updated") ||
+        (change.resource === "node" &&
+          records.current.some((record) => record.node.id === change.id))
       ) {
         void run(async () => {
           if (active) await load(change.resource === "node" ? change.id : undefined);
@@ -496,26 +300,103 @@ export function Canvas({
       active = false;
       loadGeneration.current += 1;
       unsubscribe();
+      for (const timer of textSaveTimers.current.values()) clearTimeout(timer);
+      textSaveTimers.current.clear();
+      clearTimeout(configurationClick.current);
     };
   }, [projectID]);
 
-  const edit = (id: string, body: string) => {
-    dirtyText.current.set(id, body);
-    void run(() => saveText(id, body));
-  };
+  const scheduleAnchor = useCallback(() => {
+    const callback = anchorCallback.current;
+    if (!callback) return;
+    if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
+    anchorFrame.current = requestAnimationFrame(() => {
+      anchorFrame.current = null;
+      const nodeID = selectedID.current;
+      const type = selectedType.current;
+      if (!nodeID || !type || !canvas.current) {
+        callback(null);
+        return;
+      }
+      const element = canvas.current.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${nodeID}"]`,
+      );
+      if (!element) {
+        callback(null);
+        return;
+      }
+      const rect = element.getBoundingClientRect();
+      callback({
+        nodeID,
+        type,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        right: rect.right,
+        bottom: rect.bottom,
+        centerX: rect.left + rect.width / 2,
+        centerY: rect.top + rect.height / 2,
+      });
+    });
+  }, []);
 
-  const add = (kind: string) => {
-    const location = menu;
+  useEffect(() => {
+    const selected = nodes.filter((node) => node.selected);
+    selectedID.current = selected.length === 1 ? selected[0]!.id : null;
+    selectedType.current =
+      selected.length === 1 ? (selected[0]!.type as NodeKind) : null;
+    setSelectedNodeID(selectedID.current);
+    scheduleAnchor();
+  }, [nodes, scheduleAnchor]);
+
+  useEffect(() => {
+    scheduleAnchor();
+  }, [scheduleAnchor, viewport]);
+
+  useEffect(() => {
+    return () => {
+      if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
+      anchorCallback.current?.(null);
+    };
+  }, []);
+
+  const notifyNodeResize = useCallback(
+    (nodeID: string) => {
+      if (selectedID.current === nodeID) scheduleAnchor();
+    },
+    [scheduleAnchor],
+  );
+
+  const textDocuments = useMemo(
+    () => ({
+      body: (id: string) => textBodies.current.get(id),
+      change: stageText,
+      flush: flushText,
+      revision: textRevision,
+    }),
+    [flushText, stageText, textRevision],
+  );
+
+  const playbackSuspension = useMemo(
+    () => ({
+      suspended: Boolean(viewer || editing),
+      selectedNodeID,
+    }),
+    [editing, selectedNodeID, viewer],
+  );
+
+  const add = (kind: NodeKind, screenPoint?: { x: number; y: number }) => {
     setMenu(null);
     void run(async () => {
-      const positionX = location?.x ?? 100 + (records.current.length % 3) * 320;
-      const positionY = location?.y ?? 100 + Math.floor(records.current.length / 3) * 240;
-      const currentViewport = flow.current!.getViewport();
+      const position = screenPoint
+        ? flow.current!.screenToFlowPosition(screenPoint)
+        : defaultNodePosition(records.current.length);
       const value = await Projects.createCanvasNode(
         projectID,
         kind,
-        (positionX - currentViewport.x) / currentViewport.zoom,
-        (positionY - currentViewport.y) / currentViewport.zoom,
+        position.x,
+        position.y,
       );
       history.current.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [value.node.id]);
@@ -524,12 +405,6 @@ export function Canvas({
       await load();
     });
   };
-
-  const creationButtons = (prefix: string) => Object.entries(types).map(([kind, { label, Icon }]) => (
-    <button key={kind} data-testid={`${prefix}-${kind}`} onClick={() => add(kind)}>
-      <Icon size={16} />{label}
-    </button>
-  ));
 
   const importMediaAndBind = async (
     importSource: () => Promise<Asset>,
@@ -540,6 +415,7 @@ export function Canvas({
     try {
       imported = await importSource();
       await bind(imported.id);
+      return imported;
     } catch (cause) {
       if (rollback) await rollback().catch(() => {});
       if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
@@ -560,30 +436,44 @@ export function Canvas({
         await Nodes.setNodeContent(nodeID, before.current_asset_id);
         await load();
       });
-    } else {
-      history.current = [];
     }
     await load(nodeID);
   };
 
-  const createMedia = async (position: { x: number; y: number }, importSource: () => Promise<Asset>, kind = "image") => {
+  const createMedia = async (
+    screenPoint: { x: number; y: number } | undefined,
+    importSource: () => Promise<Asset>,
+  ) => {
+    let imported: Asset | undefined;
     let createdID = "";
-    await importMediaAndBind(
-      importSource,
-      async (assetID) => {
-        const canvasNode = await Projects.createCanvasNode(projectID, kind, position.x, position.y);
-        createdID = canvasNode.node.id;
-        await Nodes.setNodeContent(createdID, assetID);
-      },
-      async () => {
-        if (createdID) await Projects.deleteCanvasNodes(projectID, [createdID]);
-      },
-    );
-    history.current.push(async () => {
-      await Projects.deleteCanvasNodes(projectID, [createdID]);
-      await load();
-    });
-    await load(createdID);
+    try {
+      imported = await importSource();
+      if (!isNodeKind(imported.kind)) {
+        throw new Error("无法识别媒体类型");
+      }
+      const position = screenPoint
+        ? flow.current!.screenToFlowPosition(screenPoint)
+        : defaultNodePosition(records.current.length);
+      const canvasNode = await Projects.createCanvasNode(
+        projectID,
+        imported.kind,
+        position.x,
+        position.y,
+      );
+      createdID = canvasNode.node.id;
+      await Nodes.setNodeContent(createdID, imported.id);
+      history.current.push(async () => {
+        await Projects.deleteCanvasNodes(projectID, [createdID]);
+        await load();
+      });
+      await load(createdID);
+    } catch (cause) {
+      if (createdID) {
+        await Projects.deleteCanvasNodes(projectID, [createdID]).catch(() => {});
+      }
+      if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
+      throw cause;
+    }
   };
 
   const importBrowserFile = async (file: File) => {
@@ -592,15 +482,27 @@ export function Canvas({
     url.searchParams.set("name", file.name || "clipboard.png");
     const response = await fetch(url, { method: "POST", body: file });
     if (!response.ok) throw new Error(await response.text());
-    return await response.json() as Asset;
+    return (await response.json()) as Asset;
   };
 
   const chooseMedia = (nodeID: string) => {
     void run(async () => {
       const record = records.current.find((value) => value.node.id === nodeID);
-      const path = record?.node.type === "image" ? await MediaFiles.chooseImage() : await MediaFiles.chooseMedia();
+      const path =
+        record?.node.type === "image"
+          ? await MediaFiles.chooseImage()
+          : await MediaFiles.chooseMedia();
       if (!path) return;
       await replaceMedia(nodeID, () => Assets.importMediaFile(projectID, path));
+    });
+  };
+
+  const importLocal = (screenPoint?: { x: number; y: number }) => {
+    setMenu(null);
+    void run(async () => {
+      const path = await MediaFiles.chooseMedia();
+      if (!path) return;
+      await createMedia(screenPoint, () => Assets.importMediaFile(projectID, path));
     });
   };
 
@@ -611,83 +513,99 @@ export function Canvas({
       if (!record || !preview || !record.node.current_asset_id) {
         throw new Error("媒体内容尚未就绪");
       }
-      const target = await MediaFiles.chooseExportPath(preview.name || "image.png");
+      const target = await MediaFiles.chooseExportPath(preview.name || "media.bin");
       if (!target) return;
       await Assets.exportAssetToFile(record.node.current_asset_id, target);
     });
   };
 
-  const positionForDrop = (event: React.DragEvent) => {
-    const point = flow.current!.screenToFlowPosition({ x: event.clientX, y: event.clientY });
-    return { x: point.x - 140, y: point.y - 80 };
-  };
-
-  const drop = (event: React.DragEvent<HTMLDivElement>) => {
-    const file = mediaFileFrom(event.dataTransfer);
-    if (!file) return;
-    event.preventDefault();
-    const nodeElement = (event.target as Element).closest<HTMLElement>(".react-flow__node");
-    const targetID = nodeElement?.dataset.id;
-    if (targetID) {
-      const targetRecord = records.current.find((value) => value.node.id === targetID);
-      if (!targetRecord || targetRecord.node.type !== mediaKind(file)) {
-        setError("请拖入对应类型的节点");
-        return;
-      }
-      void run(() => replaceMedia(targetID, () => importBrowserFile(file)));
+  const openViewer = (nodeID: string) => {
+    clearTimeout(configurationClick.current);
+    const record = records.current.find((value) => value.node.id === nodeID)?.node;
+    if (
+      !record?.media ||
+      (record.type !== "image" &&
+        record.type !== "video" &&
+        record.type !== "audio")
+    ) {
       return;
     }
-    const position = positionForDrop(event);
-    void run(() => createMedia(position, () => importBrowserFile(file), mediaKind(file)));
-  };
-
-  const paste = (event: React.ClipboardEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).matches("textarea,input")) return;
-    const file = mediaFileFrom(event.clipboardData);
-    if (!file) return;
-    event.preventDefault();
-    const selectedMedia = records.current.find((record) =>
-      record.node.type === mediaKind(file) && nodes.some((node) => node.id === record.node.id && node.selected),
-    );
-    if (selectedMedia) {
-      void run(() => replaceMedia(selectedMedia.node.id, () => importBrowserFile(file)));
-      return;
-    }
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const center = flow.current!.screenToFlowPosition({
-      x: bounds.left + bounds.width / 2,
-      y: bounds.top + bounds.height / 2,
+    setConfigurationNode(null);
+    setEditing(null);
+    setViewer({
+      nodeID,
+      assetID: record.current_asset_id,
+      kind: record.type,
+      media: record.media,
     });
-    void run(() => createMedia({ x: center.x - 140, y: center.y - 80 }, () => importBrowserFile(file), mediaKind(file)));
   };
 
-  const remove = () => {
-    const ids = nodes.filter((nodeRecord) => nodeRecord.selected).map((nodeRecord) => nodeRecord.id);
-    const selectedEdges = edges.filter((edge) => edge.selected);
+  const openTextEditor = (nodeID: string) => {
+    const request = ++editorRequest.current;
+    clearTimeout(configurationClick.current);
+    setConfigurationNode(null);
+    setViewer(null);
+    void run(async () => {
+      const nodeRecord = await Nodes.getNode(nodeID);
+      if (request !== editorRequest.current || nodeRecord.type !== "text") return;
+      textBodies.current.set(nodeID, nodeRecord.text_body);
+      setTextRevision((value) => value + 1);
+      setEditing({
+        id: nodeID,
+        body: nodeRecord.text_body,
+        session: ++editorSession.current,
+      });
+    });
+  };
+
+  const closeTextEditor = () => {
+    editorRequest.current += 1;
+    const id = editing?.id;
+    setEditing(null);
+    if (id) flushText(id);
+  };
+
+  const deleteNodes = (ids: string[], selectedEdges: Edge[] = []) => {
     if (!ids.length && !selectedEdges.length) return;
     void run(async () => {
       const latest = await Projects.getCanvas(projectID);
       const saved = await Promise.all(
         latest.nodes
           .filter((value) => ids.includes(value.node.id))
-          .map(async (layout) => ({ ...layout, node: await Nodes.getNode(layout.node.id) })),
+          .map(async (layout) => ({
+            ...layout,
+            node: await Nodes.getNode(layout.node.id),
+          })),
       );
       const deletedNodeIDs = new Set(ids);
-      const selectedReferences = new Set(selectedEdges.map((edge) => `${edge.source}->${edge.target}`));
-      const referencesToRestore = latest.nodes.flatMap(({ node }) =>
-        (node.node_references ?? [])
-          .filter((reference) =>
+      const selectedReferences = new Set(
+        selectedEdges.map((edge) => `${edge.source}->${edge.target}`),
+      );
+      const referencesToRestore = new Map<string, { source: string; target: string }>();
+      for (const { node } of latest.nodes) {
+        for (const reference of node.node_references ?? []) {
+          if (
             deletedNodeIDs.has(node.id) ||
             deletedNodeIDs.has(reference.source_node_id) ||
             selectedReferences.has(`${reference.source_node_id}->${node.id}`)
-          )
-          .map((reference) => ({ source: reference.source_node_id, target: node.id }))
-      );
+          ) {
+            const key = `${reference.source_node_id}->${node.id}`;
+            referencesToRestore.set(key, {
+              source: reference.source_node_id,
+              target: node.id,
+            });
+          }
+        }
+      }
       await Projects.deleteCanvasNodes(projectID, ids);
-      for (const edge of selectedEdges) await Nodes.removeNodeReference(edge.source, edge.target);
+      for (const edge of selectedEdges) {
+        await Nodes.removeNodeReference(edge.source, edge.target);
+      }
       history.current.push(async () => {
         await Projects.restoreCanvasNodes(projectID, saved);
-        for (const reference of referencesToRestore) await Nodes.addNodeReference(reference.source, reference.target);
+        for (const reference of referencesToRestore.values()) {
+          await Nodes.addNodeReference(reference.source, reference.target);
+        }
         await load();
       });
       await load();
@@ -706,145 +624,487 @@ export function Canvas({
       await load();
     });
 
+  const removeSelection = () => {
+    const ids = nodesRef.current.filter((node) => node.selected).map((node) => node.id);
+    const selectedEdges = edges.filter((edge) => edge.selected);
+    deleteNodes(ids, selectedEdges);
+  };
+
+  const undo = () => {
+    void run(async () => {
+      await history.current.pop()?.();
+    });
+  };
+
+  const positionForDrop = (event: ReactDragEvent) => {
+    const point = flow.current!.screenToFlowPosition({
+      x: event.clientX,
+      y: event.clientY,
+    });
+    return { x: point.x - 112, y: point.y - 63 };
+  };
+
+  const drop = (event: ReactDragEvent<HTMLDivElement>) => {
+    const file = mediaFileFrom(event.dataTransfer);
+    if (!file) return;
+    event.preventDefault();
+    const nodeElement = (event.target as Element).closest<HTMLElement>(
+      ".react-flow__node",
+    );
+    const targetID = nodeElement?.dataset.id;
+    if (targetID) {
+      const targetRecord = records.current.find(
+        (value) => value.node.id === targetID,
+      );
+      if (!targetRecord || targetRecord.node.type !== mediaKind(file)) {
+        setError("请拖入对应类型的节点");
+        return;
+      }
+      void run(() => replaceMedia(targetID, () => importBrowserFile(file)));
+      return;
+    }
+    const position = positionForDrop(event);
+    void run(() =>
+      createMedia(
+        {
+          x: position.x + 112,
+          y: position.y + 63,
+        },
+        () => importBrowserFile(file),
+      ),
+    );
+  };
+
+  const paste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    if (isTextEntryTarget(event.target)) return;
+    const file = mediaFileFrom(event.clipboardData);
+    if (!file) return;
+    event.preventDefault();
+    const selectedMedia = records.current.find(
+      (record) =>
+        record.node.type === mediaKind(file) &&
+        nodesRef.current.some(
+          (node) => node.id === record.node.id && node.selected,
+        ),
+    );
+    if (selectedMedia) {
+      void run(() =>
+        replaceMedia(selectedMedia.node.id, () => importBrowserFile(file)),
+      );
+      return;
+    }
+    const bounds = event.currentTarget.getBoundingClientRect();
+    void run(() =>
+      createMedia(
+        {
+          x: bounds.left + bounds.width / 2,
+          y: bounds.top + bounds.height / 2,
+        },
+        () => importBrowserFile(file),
+      ),
+    );
+  };
+
+  const promoteDraggedNodes = (nodeID: string) => {
+    const current = nodesRef.current;
+    const selected = current.filter((node) => node.selected).map((node) => node.id);
+    const candidates = selected.includes(nodeID) ? selected : [nodeID];
+    const ordered = [...candidates.filter((id) => id !== nodeID), nodeID];
+    let next = nextZIndex.current;
+    const assignments = new Map<string, number>();
+    for (const id of ordered) {
+      assignments.set(id, next);
+      next += 1;
+    }
+    promotedZ.current = assignments;
+    nextZIndex.current = next;
+    replaceNodes((values) =>
+      values.map((node) =>
+        assignments.has(node.id)
+          ? { ...node, zIndex: assignments.get(node.id)! }
+          : node,
+      ),
+    );
+  };
+
+  const menuCoordinates = (clientX: number, clientY: number) => {
+    const bounds = canvas.current?.getBoundingClientRect();
+    const width = bounds?.width ?? window.innerWidth;
+    const height = bounds?.height ?? window.innerHeight;
+    return {
+      x: Math.max(12, Math.min(width - 206, clientX - (bounds?.left ?? 0))),
+      y: Math.max(12, Math.min(height - 258, clientY - (bounds?.top ?? 0))),
+    };
+  };
+
+  const nodeMenuRecord =
+    menu?.kind === "node"
+      ? records.current.find((record) => record.node.id === menu.nodeID)
+      : undefined;
+
   return (
-    <ReferenceContext value={(source, target) => { void changeReference(source, target, false); }}>
-      <ReferenceSummaryContext value={loadReferenceSummary}>
-        <ReferenceSummaryRevisionContext value={summaryRevision}>
-          <PendingTextContext value={(id) => dirtyText.current.has(id)}>
-            <EditorContext value={edit}>
-              <MediaActionsContext value={{ chooseMedia, exportMedia }}>
-                <div
-                  className={`ticket-canvas${configurationNode ? " with-configuration" : ""}`}
-                  tabIndex={0}
-                  onKeyDown={(event) => {
-                    if ((event.target as HTMLElement).matches("textarea,input")) return;
-                    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-                      event.preventDefault();
-                      void run(async () => {
-                        await history.current.pop()?.();
-                      });
-                    } else if (event.key === "Delete" || event.key === "Backspace") {
-                      event.preventDefault();
-                      remove();
-                    }
-                  }}
-                  onPaste={paste}
-                  onDragOver={(event) => {
-                    if (Array.from(event.dataTransfer.types).includes("Files")) {
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = "copy";
-                    }
-                  }}
-                  onDrop={drop}
-                >
-                  <ReactFlow
-                    onNodeClick={(event, node) => {
-                      clearTimeout(configurationClick.current);
-                      if (node.type === "text" || isInteractiveNodeControl(event.target)) return;
-                      if (event.detail >= 2) { openViewer(node.id); return; }
-                      configurationClick.current = setTimeout(() => setConfigurationNode(node.id), 300);
-                    }}
-                    onNodeDoubleClick={(event, node) => {
-                      clearTimeout(configurationClick.current);
-                      if (isInteractiveNodeControl(event.target)) return;
-                      openViewer(node.id);
-                    }}
-                    onInit={(instance) => { flow.current = instance; }}
-                    nodes={nodes}
-                    edges={edges}
-                    onEdgesChange={(changes) => setEdges((current) => applyEdgeChanges(changes, current))}
-                    onConnect={(connection) => { void changeReference(connection.source, connection.target, true); }}
-                    nodeTypes={nodeTypes}
-                    defaultViewport={viewport}
-                    onMove={onMove}
-                    onNodesChange={(changes) => setNodes((current) => applyNodeChanges(changes, current))}
-                    onNodeDragStart={() => {
-                      dragBefore.current = records.current.map((value) => ({ ...value }));
-                    }}
-                    onNodeDragStop={(_event, _node, moved) => {
-                      const positions = moved.map((value) => ({
-                        id: value.id,
-                        ...value.position,
-                        z_index: records.current.find((record) => record.node.id === value.id)?.z_index ?? 0,
-                      }));
-                      void run(async () => {
-                        const before = dragBefore.current.filter((value) =>
-                          positions.some((position) => position.id === value.node.id),
-                        );
-                        await Projects.updateNodePositions(projectID, positions);
-                        history.current.push(async () => {
-                          await Projects.updateNodePositions(
-                            projectID,
-                            before.map((value) => ({ id: value.node.id, x: value.x, y: value.y, z_index: value.z_index })),
+    <TextDocumentContext value={textDocuments}>
+      <ReferenceContext
+        value={(source, target) => {
+          void changeReference(source, target, false);
+        }}
+      >
+        <ReferenceSummaryContext value={loadReferenceSummary}>
+          <ReferenceSummaryRevisionContext value={summaryRevision}>
+            <EditingTextContext value={editing?.id ?? null}>
+              <PlaybackSuspensionContext value={playbackSuspension}>
+                <NodeResizeContext value={notifyNodeResize}>
+                    <div
+                      ref={canvas}
+                      className={`ticket-canvas${configurationNode ? " with-configuration" : ""}`}
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (isTextEntryTarget(event.target)) return;
+                        if (
+                          (event.ctrlKey || event.metaKey) &&
+                          event.key.toLowerCase() === "z"
+                        ) {
+                          event.preventDefault();
+                          undo();
+                        } else if (
+                          event.key === "Delete" ||
+                          event.key === "Backspace"
+                        ) {
+                          event.preventDefault();
+                          removeSelection();
+                        } else if (event.key === "Escape") {
+                          setMenu(null);
+                          setConfigurationNode(null);
+                        }
+                      }}
+                      onPaste={paste}
+                      onDragOver={(event) => {
+                        if (Array.from(event.dataTransfer.types).includes("Files")) {
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = "copy";
+                        }
+                      }}
+                      onDrop={drop}
+                    >
+                      <ReactFlow<CanvasFlowNode, Edge>
+                        nodes={nodes}
+                        edges={edges}
+                        nodeTypes={canvasNodeTypes}
+                        defaultViewport={viewport}
+                        onInit={(instance) => {
+                          flow.current = instance;
+                          scheduleAnchor();
+                        }}
+                        onNodesChange={(changes: NodeChange<CanvasFlowNode>[]) => {
+                          replaceNodes((current) =>
+                            applyNodeChanges(changes, current),
                           );
-                          await load();
-                        });
-                        records.current = records.current.map((value) => {
-                          const position = positions.find((candidate) => candidate.id === value.node.id);
-                          return position
-                            ? { ...value, x: position.x, y: position.y, z_index: position.z_index }
-                            : value;
-                        });
-                      });
-                    }}
-                    onPaneContextMenu={(event) => {
-                      event.preventDefault();
-                      const bounds = (event.target as HTMLElement)
-                        .closest(".ticket-canvas")!
-                        .getBoundingClientRect();
-                      setMenu({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
-                    }}
-                    onPaneClick={() => setMenu(null)}
-                    selectionOnDrag
-                    panOnDrag={[0, 1]}
-                    multiSelectionKeyCode={["Shift", "Control", "Meta"]}
-                    deleteKeyCode={null}
-                    minZoom={0.15}
-                    maxZoom={2.5}
-                    panOnScroll
-                    zoomOnScroll
-                    zoomOnDoubleClick={false}
-                    proOptions={{ hideAttribution: true }}
-                    className="flow-canvas"
-                    data-testid="flow-canvas"
-                  >
-                    <NodeInternalsSync nodes={nodes} />
-                    <Background
-                      gap={24}
-                      color="rgba(255, 255, 255, 0.06)"
-                      bgColor="#08090C"
-                    />
-                    <Panel position="top-left">
-                      <div className="node-toolbar">
-                        {creationButtons("add")}
-                        <button aria-label="删除选中节点" onClick={remove}>
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </Panel>
-                    {children}
-                  </ReactFlow>
-                  {viewer && <MediaViewer value={viewer} close={() => setViewer(null)} exportMedia={() => {
-                    void run(async () => {
-                      const target = await MediaFiles.chooseExportPath(viewer.media.name);
-                      if (target) await Assets.exportAssetToFile(viewer.assetID, target);
-                    });
-                  }} />}
-                  {configurationNode && <NodeConfiguration key={configurationNode} nodeID={configurationNode} projectID={projectID} enqueue={run} close={() => setConfigurationNode(null)} />}
-                  {menu && (
-                    <div className="node-menu" style={{ left: menu.x, top: menu.y }}>
-                      {creationButtons("context-add")}
+                        }}
+                        onEdgesChange={(changes: EdgeChange[]) =>
+                          setEdges((current) =>
+                            applyEdgeChanges(changes, current),
+                          )
+                        }
+                        onConnect={(connection: Connection) => {
+                          if (connection.source && connection.target) {
+                            void changeReference(
+                              connection.source,
+                              connection.target,
+                              true,
+                            );
+                          }
+                        }}
+                        onNodeClick={(event, node) => {
+                          clearTimeout(configurationClick.current);
+                          if (
+                            node.type === "text" ||
+                            isInteractiveNodeControl(event.target)
+                          ) {
+                            return;
+                          }
+                          if (event.detail >= 2) {
+                            openViewer(node.id);
+                            return;
+                          }
+                          configurationClick.current = setTimeout(
+                            () => setConfigurationNode(node.id),
+                            300,
+                          );
+                        }}
+                        onNodeDoubleClick={(event, node) => {
+                          clearTimeout(configurationClick.current);
+                          if (isInteractiveNodeControl(event.target)) return;
+                          if (node.type === "text") {
+                            openTextEditor(node.id);
+                            return;
+                          }
+                          openViewer(node.id);
+                        }}
+                        onNodeContextMenu={(event, node) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          clearTimeout(configurationClick.current);
+                          let selectedIDs = nodesRef.current
+                            .filter((value) => value.selected)
+                            .map((value) => value.id);
+                          if (!selectedIDs.includes(node.id)) {
+                            selectedIDs = [node.id];
+                            replaceNodes((current) =>
+                              current.map((value) => ({
+                                ...value,
+                                selected: value.id === node.id,
+                              })),
+                            );
+                          }
+                          const position = menuCoordinates(
+                            event.clientX,
+                            event.clientY,
+                          );
+                          setMenu({
+                            kind: "node",
+                            ...position,
+                            nodeID: node.id,
+                            selectedIDs,
+                            taskLocked: Boolean(node.data.taskLocked),
+                          });
+                        }}
+                        onEdgeContextMenu={(event, edge) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setMenu({
+                            kind: "edge",
+                            ...menuCoordinates(event.clientX, event.clientY),
+                            source: edge.source,
+                            target: edge.target,
+                          });
+                        }}
+                        onPaneContextMenu={(event) => {
+                          event.preventDefault();
+                          setMenu({
+                            kind: "pane",
+                            ...menuCoordinates(event.clientX, event.clientY),
+                            clientX: event.clientX,
+                            clientY: event.clientY,
+                          });
+                        }}
+                        onPaneClick={() => setMenu(null)}
+                        onMove={(event, value) => {
+                          onMove(event, value);
+                          scheduleAnchor();
+                        }}
+                        onNodeDragStart={(_event, node) => {
+                          dragBefore.current = records.current.map((value) => ({
+                            ...value,
+                          }));
+                          promoteDraggedNodes(node.id);
+                        }}
+                        onNodeDrag={scheduleAnchor}
+                        onNodeDragStop={(_event, _node, moved) => {
+                          const ids = new Set(moved.map((value) => value.id));
+                          const positions = moved.map((value) => ({
+                            id: value.id,
+                            x: value.position.x,
+                            y: value.position.y,
+                            z_index:
+                              promotedZ.current.get(value.id) ??
+                              records.current.find(
+                                (record) => record.node.id === value.id,
+                              )?.z_index ??
+                              value.zIndex ??
+                              0,
+                          }));
+                          if (!positions.length) return;
+                          void run(async () => {
+                            const before = dragBefore.current.filter((value) =>
+                              ids.has(value.node.id),
+                            );
+                            await Projects.updateNodePositions(
+                              projectID,
+                              positions,
+                            );
+                            history.current.push(async () => {
+                              await Projects.updateNodePositions(
+                                projectID,
+                                before.map((value) => ({
+                                  id: value.node.id,
+                                  x: value.x,
+                                  y: value.y,
+                                  z_index: value.z_index,
+                                })),
+                              );
+                              await load();
+                            });
+                            records.current = records.current.map((value) => {
+                              const position = positions.find(
+                                (candidate) => candidate.id === value.node.id,
+                              );
+                              return position
+                                ? {
+                                    ...value,
+                                    x: position.x,
+                                    y: position.y,
+                                    z_index: position.z_index,
+                                  }
+                                : value;
+                            });
+                            promotedZ.current.clear();
+                          });
+                        }}
+                        selectionOnDrag
+                        panOnDrag={[0, 1]}
+                        multiSelectionKeyCode={["Shift", "Control", "Meta"]}
+                        deleteKeyCode={null}
+                        minZoom={0.15}
+                        maxZoom={2.5}
+                        panOnScroll
+                        zoomOnScroll
+                        zoomOnDoubleClick={false}
+                        proOptions={{ hideAttribution: true }}
+                        className="flow-canvas"
+                        data-testid="flow-canvas"
+                      >
+                        <Background
+                          gap={24}
+                          color="rgba(255, 255, 255, 0.06)"
+                          bgColor="#08090C"
+                        />
+                        {children}
+                      </ReactFlow>
+
+                      <CanvasToolbar
+                        onAdd={(kind) => add(kind)}
+                        onImport={() => importLocal()}
+                      />
+
+                      {menu ? (
+                        <CanvasContextMenu
+                          menu={menu}
+                          record={nodeMenuRecord}
+                          onClose={() => setMenu(null)}
+                          onAdd={(kind) =>
+                            add(
+                              kind,
+                              menu.kind === "pane"
+                                ? { x: menu.clientX, y: menu.clientY }
+                                : undefined,
+                            )
+                          }
+                          onImportLocal={() =>
+                            importLocal(
+                              menu.kind === "pane"
+                                ? { x: menu.clientX, y: menu.clientY }
+                                : undefined,
+                            )
+                          }
+                          onFitView={() => {
+                            void flow.current?.fitView({
+                              padding: 0.2,
+                              duration: 220,
+                            });
+                          }}
+                          onPreview={openViewer}
+                          onReplace={chooseMedia}
+                          onExport={exportMedia}
+                          onEditText={openTextEditor}
+                          onDeleteNodes={(ids) => deleteNodes(ids)}
+                          onDisconnect={(source, target) => {
+                            void changeReference(source, target, false);
+                          }}
+                        />
+                      ) : null}
+
+                      {viewer ? (
+                        <MediaViewer
+                          value={viewer}
+                          close={() => setViewer(null)}
+                          exportMedia={() => {
+                            void run(async () => {
+                              const target = await MediaFiles.chooseExportPath(
+                                viewer.media.name,
+                              );
+                              if (target) {
+                                await Assets.exportAssetToFile(
+                                  viewer.assetID,
+                                  target,
+                                );
+                              }
+                            });
+                          }}
+                        />
+                      ) : null}
+                      {configurationNode ? (
+                        <NodeConfiguration
+                          key={configurationNode}
+                          nodeID={configurationNode}
+                          projectID={projectID}
+                          enqueue={run}
+                          close={() => setConfigurationNode(null)}
+                        />
+                      ) : null}
+                      <AnimatePresence>
+                        {editing ? (
+                          <TextEditor
+                            key={`${editing.id}-${editing.session}`}
+                            nodeID={editing.id}
+                            initialBody={editing.body}
+                            readOnly={Boolean(
+                              nodesRef.current.find(
+                                (node) => node.id === editing.id,
+                              )?.data.taskLocked,
+                            )}
+                            onChange={(body) => stageText(editing.id, body)}
+                            onFlush={() => flushText(editing.id)}
+                            onClose={closeTextEditor}
+                          />
+                        ) : null}
+                      </AnimatePresence>
+                      {error ? (
+                        <div className="canvas-error" role="alert">
+                          {error}
+                        </div>
+                      ) : null}
                     </div>
-                  )}
-                  {error && <div role="alert">{error}</div>}
-                </div>
-              </MediaActionsContext>
-            </EditorContext>
-          </PendingTextContext>
-        </ReferenceSummaryRevisionContext>
-      </ReferenceSummaryContext>
-    </ReferenceContext>
+                </NodeResizeContext>
+              </PlaybackSuspensionContext>
+            </EditingTextContext>
+          </ReferenceSummaryRevisionContext>
+        </ReferenceSummaryContext>
+      </ReferenceContext>
+    </TextDocumentContext>
   );
+}
+
+function defaultNodePosition(count: number) {
+  return {
+    x: 100 + (count % 3) * 280,
+    y: 100 + Math.floor(count / 3) * 190,
+  };
+}
+
+function isInteractiveNodeControl(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        "button,input,textarea,select,[role='slider'],[contenteditable='true'],.react-flow__handle,.react-flow__node .nodrag",
+      ),
+    )
+  );
+}
+
+function isTextEntryTarget(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        "input,textarea,select,[contenteditable='true'],.text-editor-window",
+      ),
+    )
+  );
+}
+
+function isNodeKind(value: string): value is NodeKind {
+  return value === "text" || value === "image" || value === "video" || value === "audio";
 }
 
 function mediaFileFrom(data: DataTransfer | null): File | undefined {
@@ -857,8 +1117,10 @@ function mediaFileFrom(data: DataTransfer | null): File | undefined {
       if (file) files.push(file);
     }
   }
-  return files.find((file) =>
-    /^(image|video|audio)\//.test(file.type) || /\.(png|jpe?g|gif|mp4|webm|wav|mp3|ogg)$/i.test(file.name)
+  return files.find(
+    (file) =>
+      /^(image|video|audio)\//.test(file.type) ||
+      /\.(png|jpe?g|gif|mp4|webm|wav|mp3|ogg)$/i.test(file.name),
   );
 }
 
@@ -867,7 +1129,11 @@ function errorMessage(error: unknown) {
 }
 
 function mediaKind(file: File) {
- if (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name)) return "video";
- if (file.type.startsWith("audio/") || /\.(wav|mp3|ogg)$/i.test(file.name)) return "audio";
- return "image";
+  if (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name)) {
+    return "video";
+  }
+  if (file.type.startsWith("audio/") || /\.(wav|mp3|ogg)$/i.test(file.name)) {
+    return "audio";
+  }
+  return "image";
 }

@@ -38,6 +38,9 @@ func TestCanvasRestore(test *testing.T) {
 	if operationErr != nil {
 		test.Fatal(operationErr)
 	}
+	if value.Width != 224 || value.Height != 126 {
+		test.Fatalf("created node size = %vx%v, want 224x126", value.Width, value.Height)
+	}
 	_, operationErr = nodeRecord.UpdateTextNodeBody(ctx, value.Node.ID, "剧本")
 	if operationErr != nil {
 		test.Fatal(operationErr)
