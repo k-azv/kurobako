@@ -1,6 +1,7 @@
 package project_test
 
 import (
+	"bytes"
 	"context"
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -8,9 +9,276 @@ import (
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
+	"image"
+	"image/png"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
+
+func TestProjectSummariesIncludeMediaCountsAndCovers(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "project-summaries.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	migrations := append(project.Migrations(), asset.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	migrations = append(migrations, project.CanvasMigrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes, generation.New())
+	projects := project.New(store, changes)
+	projects.AttachNodes(nodes)
+
+	mediaDirectory := test.TempDir()
+	imagePath := filepath.Join(mediaDirectory, "cover.png")
+	var imageData bytes.Buffer
+	if err = png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		test.Fatal(err)
+	}
+	if err = os.WriteFile(imagePath, imageData.Bytes(), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	videoPath := filepath.Join(mediaDirectory, "cover.mp4")
+	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=10", "-t", "1", "-c", "mpeg4", videoPath).CombinedOutput(); err != nil {
+		test.Fatalf("sample video: %v %s", err, output)
+	}
+	audioPath := filepath.Join(mediaDirectory, "cover.wav")
+	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", audioPath).CombinedOutput(); err != nil {
+		test.Fatalf("sample audio: %v %s", err, output)
+	}
+	importImage := func(projectID string) asset.Asset {
+		test.Helper()
+		record, operationErr := assets.ImportImageFile(ctx, projectID, imagePath)
+		if operationErr != nil {
+			test.Fatal(operationErr)
+		}
+		return record
+	}
+	importMedia := func(projectID, path string) asset.Asset {
+		test.Helper()
+		record, operationErr := assets.ImportMediaFile(ctx, projectID, path)
+		if operationErr != nil {
+			test.Fatal(operationErr)
+		}
+		return record
+	}
+
+	mediaProject, err := projects.CreateProject(ctx, "媒体封面")
+	if err != nil {
+		test.Fatal(err)
+	}
+	textNode, err := projects.CreateCanvasNode(ctx, mediaProject.ID, "text", 0, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	videoNode, err := projects.CreateCanvasNode(ctx, mediaProject.ID, "video", 240, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	imageNode, err := projects.CreateCanvasNode(ctx, mediaProject.ID, "image", 480, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	secondImageNode, err := projects.CreateCanvasNode(ctx, mediaProject.ID, "image", 720, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err = nodes.UpdateTextNodeBody(ctx, textNode.Node.ID, "旁白"); err != nil {
+		test.Fatal(err)
+	}
+	imageAsset := importImage(mediaProject.ID)
+	secondImageAsset := importImage(mediaProject.ID)
+	videoAsset := importMedia(mediaProject.ID, videoPath)
+	importMedia(mediaProject.ID, audioPath)
+	if _, err = nodes.SetNodeContent(ctx, videoNode.Node.ID, videoAsset.ID); err != nil {
+		test.Fatal(err)
+	}
+	if _, err = nodes.SetNodeContent(ctx, imageNode.Node.ID, imageAsset.ID); err != nil {
+		test.Fatal(err)
+	}
+	if _, err = nodes.SetNodeContent(ctx, secondImageNode.Node.ID, secondImageAsset.ID); err != nil {
+		test.Fatal(err)
+	}
+
+	videoProject, err := projects.CreateProject(ctx, "视频封面")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err = projects.CreateCanvasNode(ctx, videoProject.ID, "image", 0, 0); err != nil {
+		test.Fatal(err)
+	}
+	videoCoverNode, err := projects.CreateCanvasNode(ctx, videoProject.ID, "video", 240, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	importImage(videoProject.ID)
+	videoCoverAsset := importMedia(videoProject.ID, videoPath)
+	if _, err = nodes.SetNodeContent(ctx, videoCoverNode.Node.ID, videoCoverAsset.ID); err != nil {
+		test.Fatal(err)
+	}
+	assetProject, err := projects.CreateProject(ctx, "独立素材封面")
+	if err != nil {
+		test.Fatal(err)
+	}
+	assetTextNode, err := projects.CreateCanvasNode(ctx, assetProject.ID, "text", 0, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err = nodes.UpdateTextNodeBody(ctx, assetTextNode.Node.ID, "没有媒体节点"); err != nil {
+		test.Fatal(err)
+	}
+	fallbackImage := importImage(assetProject.ID)
+	importMedia(assetProject.ID, videoPath)
+	importMedia(assetProject.ID, audioPath)
+
+	emptyProject, err := projects.CreateProject(ctx, "空项目")
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertProjectSummary(test, emptyProject, 0, 0, "", "")
+
+	listed, err := projects.ListProjects(ctx)
+	if err != nil {
+		test.Fatal(err)
+	}
+	byID := map[string]project.Project{}
+	for _, record := range listed {
+		byID[record.ID] = record
+	}
+	expected := []struct {
+		id         string
+		nodeCount  int
+		assetCount int
+		coverURL   string
+		coverKind  string
+	}{
+		{mediaProject.ID, 4, 4, imageAsset.MediaURL, "image"},
+		{videoProject.ID, 2, 2, videoCoverAsset.MediaURL, "video"},
+		{assetProject.ID, 1, 3, fallbackImage.MediaURL, "image"},
+		{emptyProject.ID, 0, 0, "", ""},
+	}
+	for _, want := range expected {
+		listedRecord, ok := byID[want.id]
+		if !ok {
+			test.Fatalf("project %s missing from list", want.id)
+		}
+		assertProjectSummary(test, listedRecord, want.nodeCount, want.assetCount, want.coverURL, want.coverKind)
+		detail, operationErr := projects.GetProject(ctx, want.id)
+		if operationErr != nil {
+			test.Fatal(operationErr)
+		}
+		assertProjectSummary(test, detail, want.nodeCount, want.assetCount, want.coverURL, want.coverKind)
+	}
+
+	tiedPositions := []project.Position{
+		{ID: imageNode.Node.ID, X: 480, Y: 0, ZIndex: 7},
+		{ID: secondImageNode.Node.ID, X: 720, Y: 0, ZIndex: 7},
+	}
+	if err = projects.UpdateNodePositions(ctx, mediaProject.ID, tiedPositions); err != nil {
+		test.Fatal(err)
+	}
+	assertSummaryCoverFromServices(test, ctx, projects, mediaProject.ID, 4, 4, imageAsset.MediaURL, "image")
+
+	raisedPositions := []project.Position{
+		{ID: imageNode.Node.ID, X: 480, Y: 0, ZIndex: 7},
+		{ID: secondImageNode.Node.ID, X: 720, Y: 0, ZIndex: 0},
+	}
+	if err = projects.UpdateNodePositions(ctx, mediaProject.ID, raisedPositions); err != nil {
+		test.Fatal(err)
+	}
+	assertSummaryCoverFromServices(test, ctx, projects, mediaProject.ID, 4, 4, secondImageAsset.MediaURL, "image")
+
+	renamed, err := projects.RenameProject(ctx, mediaProject.ID, "媒体封面更新")
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertProjectSummary(test, renamed, 4, 4, secondImageAsset.MediaURL, "image")
+
+	updated, err := projects.UpdateViewport(ctx, mediaProject.ID, project.Viewport{X: 12, Y: -8, Zoom: 1.25})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertProjectSummary(test, updated, 4, 4, secondImageAsset.MediaURL, "image")
+}
+
+func TestProjectSummariesWithoutCanvasMigrations(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "project-summaries-no-canvas.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	migrations := append(project.Migrations(), asset.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes, generation.New())
+	projects := project.New(store, changes)
+	projects.AttachNodes(nodes)
+	created, err := projects.CreateProject(ctx, "未迁移画布")
+	if err != nil {
+		test.Fatal(err)
+	}
+	nodeRecord, err := nodes.CreateNode(ctx, created.ID, "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	imagePath := filepath.Join(test.TempDir(), "without-canvas.png")
+	var imageData bytes.Buffer
+	if err = png.Encode(&imageData, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		test.Fatal(err)
+	}
+	if err = os.WriteFile(imagePath, imageData.Bytes(), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	imageAsset, err := assets.ImportImageFile(ctx, created.ID, imagePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err = nodes.SetNodeContent(ctx, nodeRecord.ID, imageAsset.ID); err != nil {
+		test.Fatal(err)
+	}
+	assertSummaryCoverFromServices(test, ctx, projects, created.ID, 1, 1, imageAsset.MediaURL, "image")
+}
+
+func assertSummaryCoverFromServices(test *testing.T, ctx context.Context, projects *project.Service, projectID string, nodeCount, assetCount int, coverURL, coverKind string) {
+	test.Helper()
+	detail, err := projects.GetProject(ctx, projectID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertProjectSummary(test, detail, nodeCount, assetCount, coverURL, coverKind)
+	listed, err := projects.ListProjects(ctx)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, record := range listed {
+		if record.ID == projectID {
+			assertProjectSummary(test, record, nodeCount, assetCount, coverURL, coverKind)
+			return
+		}
+	}
+	test.Fatalf("project %s missing from list", projectID)
+}
+
+func assertProjectSummary(test *testing.T, record project.Project, nodeCount, assetCount int, coverURL, coverKind string) {
+	test.Helper()
+	if record.NodeCount != nodeCount || record.AssetCount != assetCount || record.CoverMediaURL != coverURL || record.CoverMediaKind != coverKind {
+		test.Fatalf("project summary = (%d, %d, %q, %q), want (%d, %d, %q, %q)",
+			record.NodeCount, record.AssetCount, record.CoverMediaURL, record.CoverMediaKind,
+			nodeCount, assetCount, coverURL, coverKind)
+	}
+}
 
 func TestCanvasRestore(test *testing.T) {
 	ctx := context.Background()

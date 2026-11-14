@@ -3,6 +3,7 @@
 import base64
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -34,8 +35,18 @@ node_record = configuration.get_node
 import_node_media = configuration.import_node_media
 close_config = configuration.close_config
 press_escape = configuration.press_escape
+set_prompt = configuration.set_prompt
 open_reference_picker = configuration.open_reference_picker
 choose_picker_asset = configuration.choose_picker_asset
+
+
+def click_element(automation, selector):
+    automation.eval(
+        f"const element=document.querySelector({json.dumps(selector)});"
+        "if(!element)throw new Error('missing '+"
+        f"{json.dumps(selector)});"
+        "element.click();return true"
+    )
 
 
 def node_point(automation, node_id, x_fraction=0.82, y_fraction=0.18):
@@ -160,6 +171,87 @@ def assert_layer_keys_isolated(automation, project, selector, label):
     assert after == before, label
 
 
+def begin_config_node_drag(automation, node_id, delta_x, delta_y):
+    return automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]');
+        const card=node?.querySelector('.node-main-card');
+        if(!node||!card)throw new Error('missing configuration drag node');
+        const bounds=card.getBoundingClientRect();
+        const startX=bounds.left+28,startY=bounds.top+26;
+        const hit=document.elementFromPoint(startX,startY);
+        if(!hit||!hit.closest('[data-id="{node_id}"] .node-main-card')){{
+          throw new Error('configuration drag target obscured');
+        }}
+        const base={{
+          bubbles:true,cancelable:true,view:window,button:0,
+          pointerId:41,pointerType:'mouse',isPrimary:true,
+        }};
+        hit.dispatchEvent(new PointerEvent('pointerdown',{{
+          ...base,buttons:1,clientX:startX,clientY:startY,
+        }}));
+        hit.dispatchEvent(new MouseEvent('mousedown',{{
+          ...base,buttons:1,clientX:startX,clientY:startY,
+        }}));
+        window.__configDrag={{
+          nodeID:{json.dumps(node_id)},
+          startX,startY,
+          endX:startX+{float(delta_x)},
+          endY:startY+{float(delta_y)},
+          start:{{left:bounds.left,top:bounds.top}},
+        }};
+        for(let step=1;step<=6;step++){{
+          window.dispatchEvent(new MouseEvent('mousemove',{{
+            ...base,buttons:1,
+            clientX:startX+{float(delta_x)}*step/6,
+            clientY:startY+{float(delta_y)}*step/6,
+          }}));
+          await new Promise(resolve=>requestAnimationFrame(()=>
+            requestAnimationFrame(resolve)
+          ));
+        }}
+        let dock;
+        for(let attempt=0;attempt<10;attempt++){{
+          dock=document.querySelector('[data-testid=node-configuration-dock]');
+          if(dock?.dataset.suspended==='true')break;
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }}
+        return {{
+          sameDock:dock===window.__configDragDock,
+          present:Boolean(dock),
+          suspended:dock?.dataset.suspended??null,
+          ariaHidden:dock?.getAttribute('aria-hidden')??null,
+          inert:dock?.hasAttribute('inert')??false,
+          visibility:dock?getComputedStyle(dock).visibility:null,
+          pointerEvents:dock?getComputedStyle(dock).pointerEvents:null,
+          focusInside:Boolean(
+            dock&&document.activeElement&&dock.contains(document.activeElement)
+          ),
+        }}
+        """
+    )
+
+
+def end_config_node_drag(automation):
+    automation.eval(
+        """
+        const state=window.__configDrag;
+        if(!state)throw new Error('missing configuration drag state');
+        const base={
+          bubbles:true,cancelable:true,view:window,button:0,
+          pointerId:41,pointerType:'mouse',isPrimary:true,
+        };
+        window.dispatchEvent(new MouseEvent('mouseup',{
+          ...base,buttons:0,clientX:state.endX,clientY:state.endY,
+        }));
+        window.dispatchEvent(new PointerEvent('pointerup',{
+          ...base,buttons:0,clientX:state.endX,clientY:state.endY,
+        }));
+        return true
+        """
+    )
+
+
 def open_library(automation):
     click(automation, "[data-testid=toolbar-library]")
     harness.wait_for(
@@ -232,18 +324,7 @@ def drag_library_asset(automation, asset_id, point):
 
 
 def flow(automation, window, _pid, screenshot):
-    harness.wait_for(
-        automation,
-        "return !!document.querySelector('[data-testid=create-project-input]')",
-        "entry",
-    )
-    harness.set_input(automation, "create-project-input", "Ticket 07")
-    automation.eval(
-        "document.querySelector('[data-testid=create-project-submit]').click();return true"
-    )
-    harness.wait_for(
-        automation, "return !!document.querySelector('.ticket-canvas')", "canvas"
-    )
+    project = harness.create_project(automation, "Ticket 07")
     harness.set_input(automation, "project-name", "Slice 1 集成回归")
     automation.eval(
         "document.querySelector('[data-testid=project-name]').blur();return true"
@@ -383,6 +464,18 @@ def flow(automation, window, _pid, screenshot):
         return true
         """
     )
+    harness.wait_for(
+        automation,
+        "const editor=document.querySelector('.text-editor-window');"
+        "return editor && Number(getComputedStyle(editor).opacity)===1",
+        "text editor settled",
+    )
+    time.sleep(0.4)
+    harness.capture_scene(
+        automation,
+        window,
+        "kurobako-scene-05-text-editor.png",
+    )
     press_escape(automation, ".text-editor-window")
     harness.wait_for(
         automation,
@@ -436,6 +529,16 @@ def flow(automation, window, _pid, screenshot):
         return true
         """
     )
+    harness.wait_for(
+        automation,
+        f"""
+        return [document.querySelector('[data-id="{video}"] video'),
+          document.querySelector('[data-id="{audio}"] audio')]
+          .every(player=>Boolean(player?.getAttribute('src')) &&
+            player.readyState>=1)
+        """,
+        "canvas media ready",
+    )
     click(automation, f"[data-testid=video-play-{video}]")
     harness.wait_for(
         automation,
@@ -443,14 +546,23 @@ def flow(automation, window, _pid, screenshot):
         f"document.querySelector('[data-id=\"{video}\"] video').currentTime>0",
         "canvas video playback",
     )
-    click(automation, f"[data-testid=audio-play-{audio}]")
+    click_element(automation, f"[data-testid=audio-play-{audio}]")
     harness.wait_for(
         automation,
-        f"return document.querySelector('[data-id=\"{video}\"] video').paused && "
-        f"!document.querySelector('[data-id=\"{audio}\"] audio').paused",
+        f"return !document.querySelector('[data-id=\"{audio}\"] audio').paused",
+        "canvas audio starts after video",
+    )
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{video}\"] video').paused",
         "starting another node pauses video",
     )
-    click(automation, f"[data-testid=audio-play-{audio}]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{audio}\"] audio').paused",
+        "canvas audio retains playback",
+    )
+    click_element(automation, f"[data-testid=audio-play-{audio}]")
     harness.wait_for(
         automation,
         f"return document.querySelector('[data-id=\"{audio}\"] audio').paused",
@@ -563,6 +675,78 @@ def flow(automation, window, _pid, screenshot):
             Math.abs(node.top-dock.bottom-12)<1.5) &&
           Math.abs((dock.left+dock.width/2)-(node.left+node.width/2))<1.5""",
         "configuration anchor follows canvas",
+    )
+
+    prompt_before = automation.eval(
+        f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)})).prompt"
+    )
+    automation.eval(
+        "const input=document.querySelector('.node-configuration textarea[aria-label=提示词]');"
+        "input.focus();return document.activeElement===input"
+    )
+    set_prompt(automation, "拖动前提示词")
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)})).prompt==='拖动前提示词'",
+        "prompt before configuration drag",
+    )
+    automation.eval(
+        "window.__configDragDock=document.querySelector('[data-testid=node-configuration-dock]');"
+        "return true"
+    )
+    suspended = begin_config_node_drag(automation, video, 96, 42)
+    assert suspended["sameDock"], suspended
+    assert suspended["present"], suspended
+    assert suspended["suspended"] == "true", suspended
+    assert suspended["ariaHidden"] == "true", suspended
+    assert suspended["inert"], suspended
+    assert suspended["visibility"] == "hidden", suspended
+    assert suspended["pointerEvents"] == "none", suspended
+    assert not suspended["focusInside"], suspended
+    end_config_node_drag(automation)
+    harness.wait_for(
+        automation,
+        f"""
+        const node=document.querySelector('[data-id="{video}"]');
+        const dock=document.querySelector('[data-testid=node-configuration-dock]');
+        const state=window.__configDrag;
+        if(!node||!dock||!state||dock!==window.__configDragDock)return false;
+        const nodeBounds=node.getBoundingClientRect();
+        const dockBounds=dock.getBoundingClientRect();
+        const topGap=dockBounds.top-nodeBounds.bottom;
+        const bottomGap=nodeBounds.top-dockBounds.bottom;
+        return dock.dataset.suspended==='false' &&
+          getComputedStyle(dock).visibility==='visible' &&
+          Math.abs(nodeBounds.left-state.start.left)>20 &&
+          Math.abs(
+            (dockBounds.left+dockBounds.width/2)-
+            (nodeBounds.left+nodeBounds.width/2)
+          )<1.5 && (
+            Math.abs(topGap-12)<1.5 || Math.abs(bottomGap-12)<1.5
+          );
+        """,
+        "configuration resumes anchored after drag",
+    )
+    harness.wait_for(
+        automation,
+        "return document.activeElement===document.querySelector('[data-testid=node-configuration-dock]')",
+        "configuration refocus after drag",
+    )
+    automation.eval(
+        "document.querySelector('[data-testid=node-configuration-dock]').dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));"
+        "return true"
+    )
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)})).prompt==={json.dumps(prompt_before)}",
+        "configuration undo after drag",
+    )
+    assert automation.eval(
+        "return document.querySelector('[data-testid=node-configuration-dock]')===window.__configDragDock"
+    )
+    automation.eval(
+        "delete window.__configDrag;delete window.__configDragDock;return true"
     )
 
     double_click_node(automation, video)
@@ -757,6 +941,11 @@ def flow(automation, window, _pid, screenshot):
     assert waveform["progress"]["opaqueBright"] > 50, waveform
     assert waveform["wave"]["dark"] > 50, waveform
     assert 0.4 < waveform["ratio"] < 0.65, waveform
+    harness.capture_scene(
+        automation,
+        window,
+        "kurobako-scene-06-media-viewer.png",
+    )
     export_audio = previous.MEDIA_DIR / "export-viewer.wav"
     previous.install_native_responses(
         automation, {"MediaFiles.ChooseExportPath": str(export_audio)}
@@ -1052,6 +1241,7 @@ def restart(automation, project, _name, snapshot):
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
     )
     for canvas in (actual, snapshot):
+        canvas["project"].pop("cover_media_url", None)
         for record in canvas["nodes"]:
             if record["node"].get("media"):
                 record["node"]["media"].pop("media_url", None)
@@ -1063,6 +1253,7 @@ def restart(automation, project, _name, snapshot):
 
 
 def run_children(app, headed):
+    env = os.environ.copy()
     for ticket in ("02", "03", "04", "05", "06"):
         command = [
             sys.executable,
@@ -1071,7 +1262,7 @@ def run_children(app, headed):
         ]
         if headed:
             command.append("--headed")
-        subprocess.run(command, check=True)
+        subprocess.run(command, check=True, env=env)
 
 
 harness.run_flow = flow

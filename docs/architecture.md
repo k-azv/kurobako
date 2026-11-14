@@ -209,7 +209,7 @@
 
 节点提交、生成执行及成果接入的职责分工见 [ADR 0003](adr/0003-prepare-generation-requests-in-node-module.md)，当前协作行为遵循上文 [版本、提交与 metadata](#版本提交与-metadata)
 
-服务商与模型型号分别描述，每个型号声明可用输入模式、参数和输出能力；生成模块公开提供模型能力目录查询接口，节点模块与配置界面统一调用该接口展示可用选项并校验输入兼容性。适配器承担凭据使用、参考媒体传输、远端状态与错误转换，不把服务商协议传播到画布和编辑模块
+服务商与模型型号分别描述，每个型号声明可用输入模式、各媒体类型输入数量上限、参数和输出能力；生成模块公开提供模型能力目录查询接口，节点模块与配置界面统一调用该接口展示可用选项并校验输入兼容性。适配器承担凭据使用、参考媒体传输、远端状态与错误转换，不把服务商协议传播到画布和编辑模块
 
 生成模块调用素材管理模块保存成果，保存成功后在同一 `db.Transaction` 批次内记录任务结果、成功版本并执行节点模块在启动装配时注册的成果接入语句，原子更新目标节点的当前内容与生成锁定状态。素材管理模块通过启动装配时注册的只读 Usage Checker 接口查询上层模块的素材引用情况，不在包导入层面反向依赖上层模块。资源库管理的条目保存与项目成果持久化分别处理，行为遵循上文 [本项目素材与资源库](#本项目素材与资源库)
 
@@ -301,11 +301,15 @@ flowchart TD
 
 素材删除遵循 [素材保留与删除](#素材保留与删除)，使用关系与文件删除由素材管理模块统一维护
 
+### 项目首页
+
+项目首页在顶部展示产品名称与新建按钮，正文使用 `.project-grid` 卡片网格。每张卡片以 16:9 区域展示项目首个图片或视频封面，无媒体时显示暗室占位，并展示 `节点 · 素材` 计数。重命名图标进入卡片内联输入，按 Enter 提交并就地刷新名称，点击输入框、重命名按钮或表单控件不会触发进入画布
+
 ### 画布交互与媒体查看器
 
 画布在单击节点非播放、非版本、非参数区域后等待约 `240ms` 区分双击；文本节点与媒体节点均展开配置浮舱，正常空间下水平居中锚定在节点正下方 `12px`，下方空间不足时上翻并将横向位置与高度约束在视口内。点击已展开配置的同一节点不清除现浮舱，也不重播入场动画；双击媒体节点立即清除单击计时器、收起浮舱并打开共用查看器，双击文本节点则打开 Tiptap Markdown 编辑器。浮舱使用固定定位覆盖在节点层之上，开关不改变 `ReactFlow` 容器宽度，节点尺寸与画布镜头保持稳定
 
-[NodeConfiguration](../src/NodeConfiguration.tsx) 采用模式标签、媒体参考槽位、提示词输入井与单行参数底栏四段结构，通过 `@dnd-kit` 支持参考槽位横向指针排序并调用节点服务保存草稿；[ReferencePicker](../src/components/canvas/ReferencePicker.tsx) 承接四来源独立参考媒体选入，具体草稿、引用同步与撤销契约见 [node 生成配置草稿](../internal/node/README.md#生成配置草稿)
+[NodeConfiguration](../src/NodeConfiguration.tsx) 采用模式标签、媒体参考槽位、提示词输入井与单行参数底栏四段结构。模式行按当前型号与输入模式能力展示纯图标媒体配额，参考槽位整卡支持 `@dnd-kit` 指针与键盘排序，并通过节点服务保存草稿；[ReferencePicker](../src/components/canvas/ReferencePicker.tsx) 承接四来源独立参考媒体选入，具体草稿、引用同步与撤销契约见 [node 生成配置草稿](../internal/node/README.md#生成配置草稿)
 
 [LibraryModal](../src/components/canvas/LibraryModal.tsx) 由左栏资源库按钮打开，固定为项目资源库、全局资源库、本项目素材三个标签。本项目素材按全部、图片、视频、音频过滤；指针拖拽期间弹窗与遮罩半透明并显示固定预览层，落入兼容空节点时设置节点内容，落入画布空白处时创建对应类型节点，重叠节点按视觉叠放序命中顶层节点。占用中的素材删除请求展示具体节点与画布位置，未占用素材删除后刷新列表
 
@@ -323,20 +327,22 @@ flowchart TD
 | --- | --- |
 | `CanvasToolbar` | 左栏居中工具栏，提供统一 `+` 创建菜单、资源库弹窗和本地媒体导入 |
 | `CanvasContextMenu` | 画布空白、节点和连线的实体右键菜单 |
-| `NodeFrame` | 224px 节点主卡、左右居中 Handle、输入引用列表和单节点 ResizeObserver |
+| `NodeFrame` | 224px 节点主卡、左右居中 Handle 和单节点 ResizeObserver |
 | `TextNode` | 限高 Markdown 预览与按需正文读取 |
 | `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、视频进度条、音频 Wavesurfer 波形与资源生命周期 |
 | `usePlaybackLifecycle` | 视频与音频共享的可见性、播放状态、焦点暂停与媒体事件处理 |
-| `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、格式化工具栏与 `layoutId` 形变 |
+| `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、格式化工具栏与基于源节点 `getBoundingClientRect()` 测量结果的放大过渡 |
 | `MediaScrubber` | 视频与音频进度条的统一点击、拖拽与键盘 Seek |
-| `NodeConfiguration` | `556px` 居中毛玻璃配置浮舱、模式标签、参考槽位排序、提示词井与参数底栏 |
+| `NodeConfiguration` | `556px` 居中毛玻璃配置浮舱、模式标签、能力配额、参考槽位排序、提示词井与参数底栏 |
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入 |
 | `LibraryModal` | 三标签资源库、项目素材类型过滤、拖拽入画布、预览与占用保护删除 |
 | `MediaViewer` | 图片、视频、音频共用大查看器、受管媒体生命周期、元信息与另存 |
 
 文本编辑期间，Canvas 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
 
-Canvas 导出 `SelectedNodeAnchor` 并接受 `onSelectionAnchorChange` 回调。锚点提供单选节点的屏幕矩形、边界、中心点和类型，在节点拖动、画布平移缩放、窗口尺寸变化及节点尺寸变化后按帧更新。配置浮舱消费该锚点选择上下展开方向，默认水平居中，并将宽度、横向位置与可用高度约束在视口内
+[TextEditor](../src/components/canvas/TextEditor.tsx) 打开前由 Canvas 对源文本节点调用 `getBoundingClientRect()`，将实测矩形传给 portal 中的编辑器作为入场起点。编辑器遮罩位于 React Flow 节点层之上，按源节点实测矩形执行入场过渡
+
+Canvas 导出 `SelectedNodeAnchor` 并接受 `onSelectionAnchorChange` 回调。锚点提供单选节点的屏幕矩形、边界、中心点和类型，在画布平移缩放、窗口尺寸变化及节点尺寸变化后按帧更新；节点拖动期间暂停锚点计算并暂隐配置浮舱，保留编辑实例与撤销历史，最后一个拖动会话结束后重新计算锚点并恢复浮舱显示。配置浮舱消费该锚点选择上下展开方向，默认水平居中，并将宽度、横向位置与可用高度约束在视口内
 
 Workspace 挂载时登记当前页面 origin，回环媒体的 origin 与 CORS 契约见 [platform](../internal/platform/README.md#回环媒体服务)。Wavesurfer 因而可以在 WebKitGTK 中 `fetch` 解码本地音频，同时原生 `<video>`、`<audio>` 继续使用受控流式 URL
 

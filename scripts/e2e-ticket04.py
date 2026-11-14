@@ -299,23 +299,7 @@ def flow(automation, window, _pid, screenshot):
     _, drag_width, drag_height = media["dragged"]
     _, paste_width, paste_height = media["pasted"]
 
-    harness.wait_for(
-        automation,
-        "return !!document.querySelector('[data-testid=create-project-input]')",
-        "entry",
-    )
-    harness.set_input(automation, "create-project-input", "Ticket 04")
-    automation.eval(
-        "document.querySelector('[data-testid=create-project-submit]').click();return true"
-    )
-    harness.wait_for(
-        automation,
-        "return !!document.querySelector('.ticket-canvas')",
-        "canvas",
-    )
-    project = automation.eval(
-        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
-    )
+    project = harness.create_project(automation, "Ticket 04")
     add_image_node(automation)
     harness.wait_for(
         automation,

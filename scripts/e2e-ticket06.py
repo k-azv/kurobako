@@ -2,6 +2,7 @@
 import base64
 import importlib.util
 import json
+import re
 import time
 from pathlib import Path
 
@@ -74,6 +75,32 @@ def add_node(automation, kind):
         automation,
         f"return document.querySelectorAll('.react-flow__node').length==={len(before) + 1}",
         f"{kind} node creation",
+    )
+    return next(value for value in node_ids(automation) if value not in before)
+
+
+def add_node_at(automation, kind, client_x, client_y):
+    before = set(node_ids(automation))
+    automation.eval(
+        f"""
+        const pane=document.querySelector('.react-flow__pane');
+        pane.dispatchEvent(new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,clientX:{client_x},clientY:{client_y},
+        }}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=context-add-{kind}]')",
+        "scene create menu",
+    )
+    click(automation, f"[data-testid=context-add-{kind}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelectorAll('.react-flow__node').length==="
+        f"{len(before) + 1}",
+        "scene node creation",
     )
     return next(value for value in node_ids(automation) if value not in before)
 
@@ -254,13 +281,11 @@ def drag_slot(automation, source, target):
 def keyboard_reorder_slot(automation, slot):
     automation.eval(
         f"""
-        const handle=document.querySelector(
-          '[data-testid=reference-slot-{slot}] .reference-slot-handle'
-        );
-        if(!handle)throw new Error('missing slot keyboard handle');
-        handle.focus();
+        const item=document.querySelector('[data-testid=reference-slot-{slot}]');
+        if(!item)throw new Error('missing slot keyboard target');
+        item.focus();
         const press=async(code)=>{{
-          handle.dispatchEvent(new KeyboardEvent('keydown',{{
+          item.dispatchEvent(new KeyboardEvent('keydown',{{
             code,key:code,bubbles:true,cancelable:true,
           }}));
           await new Promise(resolve=>setTimeout(resolve,40));
@@ -273,6 +298,42 @@ def keyboard_reorder_slot(automation, slot):
     )
 
 
+def assert_configuration_shell(automation):
+    shell = automation.eval(
+        """
+        const dock=document.querySelector('[data-testid=node-configuration-dock]');
+        return {
+          text:dock?.textContent ?? '',
+          close:!!dock?.querySelector('[aria-label=关闭生成配置]'),
+        }
+        """
+    )
+    assert "已保存" not in shell["text"], shell
+    assert "正在保存" not in shell["text"], shell
+    assert shell["close"] is False, shell
+
+
+def assert_quota(automation, labels):
+    chips = automation.eval(
+        """
+        return [...document.querySelectorAll(
+          '.configuration-quota .quota-chip'
+        )].map(chip=>({
+          label:chip.getAttribute('aria-label')??'',
+          svg:!!chip.querySelector('svg'),
+          text:chip.textContent.trim(),
+          numericSpans:[...chip.querySelectorAll('span')].length,
+        }))
+        """
+    )
+    assert len(chips) == len(labels), chips
+    for chip, label in zip(chips, labels):
+        assert chip["svg"], chip
+        assert label in chip["label"], chip
+        assert re.fullmatch(r"\d+/\d+", chip["text"]), chip
+        assert chip["numericSpans"] == 1, chip
+
+
 def independent_assets(draft):
     return [
         slot["asset_id"]
@@ -282,21 +343,7 @@ def independent_assets(draft):
 
 
 def flow(automation, window, _pid, screenshot):
-    harness.wait_for(
-        automation,
-        "return !!document.querySelector('[data-testid=create-project-input]')",
-        "entry",
-    )
-    harness.set_input(automation, "create-project-input", "Ticket 06")
-    automation.eval(
-        "document.querySelector('[data-testid=create-project-submit]').click();return true"
-    )
-    harness.wait_for(
-        automation, "return !!document.querySelector('.ticket-canvas')", "canvas"
-    )
-    project = automation.eval(
-        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
-    )
+    project = harness.create_project(automation, "Ticket 06")
 
     image = add_node(automation, "image")
     video = add_node(automation, "video")
@@ -333,6 +380,38 @@ def flow(automation, window, _pid, screenshot):
         or abs(geometry["bottomGap"] - 12) < 1.5
     ), geometry
     assert geometry["centerGap"] < 1.5, geometry
+    assert_configuration_shell(automation)
+    assert automation.eval(
+        "return document.querySelectorAll("
+        "'.configuration-quota .quota-chip').length===0"
+    )
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['input_mode']=='omni-reference'",
+        "omni reference mode",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll("
+        "'.configuration-quota .quota-chip').length===3",
+        "omni quota chips",
+    )
+    assert_quota(automation, ["图片参考", "视频参考", "音频参考"])
+    click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['input_mode']=='text-to-video'",
+        "text video mode",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll("
+        "'.configuration-quota .quota-chip').length===0",
+        "quota hidden without media limits",
+    )
     harness.wait_for(
         automation,
         "return document.querySelector('[data-slot-asset]')?.dataset.slotAsset==="
@@ -608,9 +687,6 @@ def flow(automation, window, _pid, screenshot):
         ),
         "slot reorder",
     )
-    assert automation.eval(
-        "return document.querySelector('[data-testid=reference-slot-1] .reference-slot-source')?.textContent.trim()==='独立素材'"
-    )
     pointer_order = [
         slot["asset_id"] for slot in get_draft(automation, video)["references"]
     ]
@@ -645,6 +721,56 @@ def flow(automation, window, _pid, screenshot):
         keyboard_order,
         pointer_order,
     )
+    close_config(automation)
+    scene_video = add_node_at(automation, "video", 528, 250)
+    open_config(automation, scene_video)
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_draft(
+        automation,
+        scene_video,
+        lambda value: "value['input_mode']=='omni-reference'",
+        "scene reference mode",
+    )
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-canvas]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector("
+        f"'[data-testid=reference-asset-{source_asset}]')",
+        "scene reference asset",
+    )
+    choose_picker_asset(automation, source_asset)
+    wait_draft(
+        automation,
+        scene_video,
+        lambda value: "value['references'].length===1",
+        "scene reference slot",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll("
+        "'.configuration-quota .quota-chip').length===3 && "
+        "document.querySelectorAll('[data-slot-asset]').length===1",
+        "scene configuration",
+    )
+    assert_configuration_shell(automation)
+    assert_quota(automation, ["图片参考", "视频参考", "音频参考"])
+    assert not automation.eval(
+        "return !!document.querySelector('.configuration-feedback')"
+    )
+    harness.capture_scene(
+        automation,
+        window,
+        "kurobako-scene-04-config-dock.png",
+    )
+    close_config(automation)
+    previous.node_context(automation, scene_video, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{scene_video}\"]')",
+        "scene node cleanup",
+    )
+    open_config(automation, video)
 
     before_model_switch = independent_assets(get_draft(automation, video))
     select_option(automation, "[aria-label=模型]", "演示文生视频配置")
@@ -760,18 +886,36 @@ def flow(automation, window, _pid, screenshot):
     assert switched_draft["model_id"] == "demo-text", switched_draft
     assert switched_draft["prompt"] == "", switched_draft
     close_config(automation)
+    open_config(automation, switched)
+    previous.node_context(automation, switched, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{switched}\"]') && "
+        "!document.querySelector('[data-testid=node-configuration-dock]')",
+        "configuration target deletion",
+    )
+    time.sleep(0.3)
+    assert not automation.eval(
+        "return !!document.querySelector('.canvas-error')"
+    ), "deleting the configured node left a canvas error"
 
     before_source_change = independent_assets(get_draft(automation, video))
     replacement_asset_id = import_node_media(automation, image, replacement)
     assert replacement_asset_id != source_asset
     source_changed = get_draft(automation, video)
     assert independent_assets(source_changed) == before_source_change
+    open_config(automation, image)
     previous.node_context(automation, image, "node-context-delete")
     harness.wait_for(
         automation,
-        f"return !document.querySelector('[data-id=\"{image}\"]')",
+        f"return !document.querySelector('[data-id=\"{image}\"]') && "
+        "!document.querySelector('[data-testid=node-configuration-dock]')",
         "source node deletion",
     )
+    time.sleep(0.3)
+    assert not automation.eval(
+        "return !!document.querySelector('.canvas-error')"
+    ), "deleting a referenced node left a canvas error"
     after_source_delete = get_draft(automation, video)
     assert independent_assets(after_source_delete) == before_source_change
     assert all(

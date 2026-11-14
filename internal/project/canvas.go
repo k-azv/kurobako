@@ -3,6 +3,8 @@ package project
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -28,6 +30,58 @@ type Canvas struct {
 }
 
 func (service *Service) AttachNodes(nodeRecord *node.Service) { service.nodes = nodeRecord }
+
+func (service *Service) projectNodeOrder(ctx context.Context, projectIDs []string) (map[string][]string, error) {
+	order := map[string][]string{}
+	uniqueIDs := make([]string, 0, len(projectIDs))
+	seen := make(map[string]struct{}, len(projectIDs))
+	for _, projectID := range projectIDs {
+		if _, exists := seen[projectID]; exists {
+			continue
+		}
+		seen[projectID] = struct{}{}
+		uniqueIDs = append(uniqueIDs, projectID)
+	}
+	if len(uniqueIDs) == 0 {
+		return order, nil
+	}
+	table, err := service.store.Query(ctx, "PRAGMA table_info(canvas_nodes)")
+	if err != nil {
+		return nil, err
+	}
+	exists := false
+	hasZIndex := false
+	for _, row := range table.Values {
+		exists = true
+		if len(row) > 1 && row[1] == "z_index" {
+			hasZIndex = true
+		}
+	}
+	if !exists {
+		return order, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(uniqueIDs)), ",")
+	args := make([]any, len(uniqueIDs))
+	for index, projectID := range uniqueIDs {
+		args[index] = projectID
+	}
+	query := "SELECT project_id,node_id FROM canvas_nodes WHERE project_id IN (" + placeholders + ")"
+	if hasZIndex {
+		query += " ORDER BY project_id,z_index ASC,rowid ASC"
+	} else {
+		query += " ORDER BY project_id,rowid ASC"
+	}
+	rows, err := service.store.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows.Values {
+		projectID := row[0].(string)
+		order[projectID] = append(order[projectID], row[1].(string))
+	}
+	return order, nil
+}
+
 func CanvasMigrations() []platform.Migration {
 	return []platform.Migration{
 		{Version: 4, Statements: []sqlite.Statement{{SQL: `CREATE TABLE canvas_nodes(node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,project_id TEXT NOT NULL REFERENCES projects(id),x REAL NOT NULL,y REAL NOT NULL,width REAL NOT NULL,height REAL NOT NULL)`}}},

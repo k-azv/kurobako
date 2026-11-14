@@ -24,12 +24,14 @@ type ReferenceSource = "canvas" | "project" | "library" | "local";
 
 export function ReferencePicker({
   open,
+  suspended = false,
   projectID,
   acceptedKinds,
   onOpenChange,
   onChoose,
 }: {
   open: boolean;
+  suspended?: boolean;
   projectID: string;
   acceptedKinds: Set<string>;
   onOpenChange: (open: boolean) => void;
@@ -46,6 +48,10 @@ export function ReferencePicker({
     setSource("canvas");
     setError("");
   }, [open]);
+
+  useEffect(() => {
+    if (suspended && open) onOpenChange(false);
+  }, [onOpenChange, open, suspended]);
 
   const acceptedKindKey = [...acceptedKinds].sort().join("|");
 
@@ -144,9 +150,15 @@ export function ReferencePicker({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open && !suspended}
+      onOpenChange={(nextOpen) => {
+        if (!suspended) onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent
         className="reference-picker-dialog"
+        finalFocus={!suspended}
         data-testid="reference-picker-dialog"
         onKeyDown={(event) => {
           if (event.key === "Escape") {

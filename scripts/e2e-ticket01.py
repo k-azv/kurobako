@@ -50,6 +50,59 @@ def default_screenshot(script_name: str) -> Path:
     return Path(tempfile.gettempdir()) / f"kurobako-{script_name}-e2e-{os.getpid()}.png"
 
 
+def open_create_project_dialog(automation: Automation):
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=new-project-button]')",
+        "new project button",
+    )
+    automation.eval(
+        "document.querySelector('[data-testid=new-project-button]').click();"
+        "return true;"
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=create-project-dialog]') && "
+        "!!document.querySelector('[data-testid=create-project-input]')",
+        "create project dialog",
+    )
+
+
+def create_project(automation: Automation, name: str):
+    open_create_project_dialog(automation)
+    set_input(automation, "create-project-input", name)
+    automation.eval(
+        "document.querySelector('[data-testid=create-project-submit]').click();"
+        "return true;"
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=workspace]')",
+        "workspace",
+    )
+    return automation.eval(
+        "return document.querySelector('[data-testid=workspace]').dataset.projectId;"
+    )
+
+
+def capture_window(automation: Automation, window: int, path: Path) -> Path:
+    capture = automation.call("capture", {"window": window})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(base64.b64decode(capture["png"]))
+    if capture["width"] <= 0 or capture["height"] <= 0:
+        raise AssertionError("window capture has no pixels")
+    return path
+
+
+def capture_scene(automation: Automation, window: int, name: str):
+    directory = os.environ.get("KUROBAKO_SCENE_DIR")
+    if not directory:
+        return None
+    path = capture_window(automation, window, Path(directory) / name)
+    print(f"scene: {path.resolve()}")
+    return path
+
+
 def serve_status_notifier_watcher():
     import dbus
     import dbus.mainloop.glib
@@ -680,25 +733,8 @@ def stop_process(process: subprocess.Popen):
 
 
 def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
-    wait_for(
-        automation,
-        "return !!document.querySelector('[data-testid=\"create-project-input\"]')",
-        "project entry view",
-    )
-
     project_name = f"E2E 项目 {time.strftime('%H%M%S')}"
-    set_input(automation, "create-project-input", project_name)
-    automation.eval(
-        "document.querySelector('[data-testid=\"create-project-submit\"]').click(); return true;"
-    )
-    wait_for(
-        automation,
-        "return !!document.querySelector('[data-testid=\"workspace\"]')",
-        "workspace",
-    )
-    project_id = automation.eval(
-        "return document.querySelector('[data-testid=\"workspace\"]').dataset.projectId;"
-    )
+    project_id = create_project(automation, project_name)
     initial = read_viewport(automation)
     assert_viewport(initial, (0.0, 0.0, 1.0), "initial viewport")
     verify_task_popover(automation)
@@ -794,6 +830,93 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
         "return !!document.querySelector('[data-testid=\"project-list\"]')",
         "project list after returning",
     )
+    project_card = automation.eval(
+        f"""
+        const card=document.querySelector(
+          '[data-testid="project-card-{project_id}"]'
+        );
+        if(!card)throw new Error('missing project card');
+        const cover=card.querySelector('.project-card-cover');
+        const coverBounds=cover?.getBoundingClientRect();
+        return {{
+          cards:document.querySelectorAll('.project-grid .project-card').length,
+          cover:!cover
+            ? null
+            : {{
+                placeholder:cover.classList.contains(
+                  'project-card-cover-placeholder'
+                ),
+                ratio:coverBounds.height
+                  ? coverBounds.width/coverBounds.height
+                  : 0,
+              }},
+          meta:card.querySelector('.project-card-meta')?.textContent.trim() ?? '',
+        }}
+        """
+    )
+    assert project_card["cards"] >= 1, project_card
+    assert project_card["cover"] is not None, project_card
+    assert project_card["cover"]["placeholder"], project_card
+    assert abs(project_card["cover"]["ratio"] - 16 / 9) < 0.03, project_card
+    assert project_card["meta"].endswith("节点 · 0 素材"), project_card
+
+    card_renamed = f"{renamed} 卡片重命名"
+    automation.eval(
+        f"""
+        document.querySelector(
+          '[data-testid="rename-project-{project_id}"]'
+        ).click();
+        return true
+        """
+    )
+    wait_for(
+        automation,
+        f"return !!document.querySelector("
+        f"'[data-testid=\"rename-project-input-{project_id}\"]')",
+        "inline project rename input",
+    )
+    automation.eval(
+        f"""
+        const input=document.querySelector(
+          '[data-testid="rename-project-input-{project_id}"]'
+        );
+        const setter=Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value'
+        ).set;
+        setter.call(input,{json.dumps(card_renamed)});
+        input.dispatchEvent(new Event('input',{{bubbles:true}}));
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        input.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:'Enter',code:'Enter',bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+    wait_for(
+        automation,
+        f"return !document.querySelector("
+        f"'[data-testid=\"rename-project-input-{project_id}\"]') && "
+        f"document.querySelector("
+        f"'[data-testid=\"project-card-{project_id}\"] .project-card-title')"
+        f"?.textContent.trim()==={json.dumps(card_renamed)}",
+        "inline project rename",
+    )
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=workspace]')"
+    ), "inline rename entered the canvas"
+    stored_card_name = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Projects.GetProject',{json.dumps(project_id)})).name"
+    )
+    assert stored_card_name == card_renamed, stored_card_name
+    renamed = card_renamed
+    capture_scene(
+        automation,
+        window,
+        "kurobako-scene-01-projects.png",
+    )
+
     automation.eval(
         f"document.querySelector('[data-testid=\"project-card-{project_id}\"]')"
         ".click(); return true;"
@@ -815,11 +938,7 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
         "reopened viewport",
     )
 
-    capture = automation.call("capture", {"window": window})
-    screenshot.parent.mkdir(parents=True, exist_ok=True)
-    screenshot.write_bytes(base64.b64decode(capture["png"]))
-    if capture["width"] <= 0 or capture["height"] <= 0:
-        raise AssertionError("window capture has no pixels")
+    capture_window(automation, window, screenshot)
 
     pan_canvas(automation, 64, 32)
     wait_for(

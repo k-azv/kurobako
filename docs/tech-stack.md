@@ -12,7 +12,7 @@
 | React Flow（`@xyflow/react`） | 节点画布、视口、选择与连线交互 | 画布、视口、选择、连线、四类自定义节点、拖动置顶与 `z_index` 持久化已接入；实际负载验证待完成 |
 | Tailwind CSS v4（`tailwindcss`、`@tailwindcss/vite`、`clsx`、`tailwind-merge`） | 界面样式组织与 [DESIGN.md](../DESIGN.md) 设计 Token（色阶、同心圆角、背景模糊、阴影与 `tabular-nums` 排版）承载 | 已接入 `@tailwindcss/vite`、`@theme` token 与全局样式层 |
 | Base UI（`@base-ui/react`，shadcn/ui 无头内核） | 下拉选择器（Select）、模态框（Dialog）、悬浮面板（Popover）、标签页（Tabs）与目录树折叠（Collapsible）的无头交互状态机、视口防越界定位及焦点管理 | 暗色 Button、Dialog、Popover、Select、Tabs、Collapsible 原语已封装于 `src/components/ui/`；节点类型、模型与参数选择、四来源参考窗口、三标签资源库、占用提示及共用媒体查看器已接入 |
-| `motion` | 跨层级共享容器形变（双击文本节点原位放大为编辑器 `layoutId`）、音频节点底部悬浮音轨版本抽屉与照片叠片收放及浮层过渡动画（`AnimatePresence`） | 文本节点 `layoutId` 编辑器形变、工具栏与浮层过渡已接入；版本抽屉动画待实现 |
+| `motion` | 文本编辑器从源节点实测矩形放大入场、配置浮舱与媒体层出现/退出动画、工具栏和弹层过渡（`AnimatePresence`） | 文本编辑器源矩形形变、配置浮舱与媒体层过渡已接入 |
 | Tiptap（`@tiptap/react`、`@tiptap/pm`、`@tiptap/starter-kit`、`tiptap-markdown`、`@tiptap/extension-placeholder`、`markdown-it`） | 文本节点展开后的所见即所得（WYSIWYG）Markdown 实时排版编辑、双向序列化及画布预览 | 双击文本节点编辑器、格式化工具栏、Markdown 双向序列化、只读参数、编辑器局部撤销及 `markdown-it` token 预览渲染已接入 |
 | `dnd-kit`（`@dnd-kit/core`、`@dnd-kit/sortable`、`@dnd-kit/utilities`） | 编辑区媒体参考槽位（首尾帧、多图参考）横向拖拽排序、位置互换、自定义圆角拖拽预览层及画布指针事件隔离 | 配置浮舱参考槽位排序、`54×54px` 拖拽预览、`PointerSensor` 距离阈值、`KeyboardSensor` 键盘排序与持久化顺序已接入；资源库到画布的跨层拖放使用指针事件与固定预览层 |
 | `lucide-react` | 全局 SVG 矢量图标（含配额预算、播放控制、资源库目录树与任务状态图标），通过统一出口封装以支持后续按需替换为自绘 SVG | 统一出口已封装于 `src/components/ui/icons.tsx` |

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import base64
 import importlib.util
 import json
 from pathlib import Path
@@ -54,10 +53,24 @@ def add(automation, kind):
 
 
 def wait_counts(automation, edges, references):
+    expected = ",".join(
+        f"{json.dumps(node_id)}:{count}"
+        for node_id, count in references.items()
+    )
     harness.wait_for(
         automation,
-        f"return document.querySelectorAll('.react-flow__edge').length==={edges} && "
-        f"document.querySelectorAll('[data-reference-source]').length==={references}",
+        f"""
+        const expected={{{expected}}};
+        for(const [nodeID,count] of Object.entries(expected)){{
+          const persisted=await window.mygo.call('Nodes.GetNode',nodeID);
+          const draft=await window.mygo.call('Nodes.GetNodeDraft',nodeID);
+          if(
+            persisted.node_references.length!==count ||
+            draft.references.length!==count
+          )return false;
+        }}
+        return document.querySelectorAll('.react-flow__edge').length==={edges}
+        """,
         "edges and draft references",
     )
 
@@ -110,6 +123,22 @@ def key(automation, value, control=False):
     )
 
 
+def config_key(automation, value, control=False):
+    automation.eval(
+        f"""
+        const dock=document.querySelector(
+          '[data-testid=node-configuration-dock]'
+        );
+        if(!dock)throw new Error('missing configuration dock');
+        dock.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:{json.dumps(value)},ctrlKey:{str(control).lower()},
+          bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+
+
 def open_editor(automation, node_id):
     automation.eval(
         f"""
@@ -129,21 +158,21 @@ def open_editor(automation, node_id):
     )
 
 
-def flow(automation, window, _pid, screenshot):
-    harness.wait_for(
-        automation,
-        "return !!document.querySelector('[data-testid=create-project-input]')",
-        "entry",
-    )
-    harness.set_input(automation, "create-project-input", "Ticket 03")
+def close_config(automation):
     automation.eval(
-        "document.querySelector('[data-testid=create-project-submit]').click();return true"
+        "document.querySelector('[data-testid=node-configuration-dock]')"
+        "?.dispatchEvent(new KeyboardEvent('keydown',{"
+        "key:'Escape',bubbles:true,cancelable:true}));return true"
     )
     harness.wait_for(
         automation,
-        "return !!document.querySelector('.ticket-canvas')",
-        "canvas",
+        "return !document.querySelector('[data-testid=node-configuration-dock]')",
+        "configuration close",
     )
+
+
+def flow(automation, window, _pid, screenshot):
+    harness.create_project(automation, "Ticket 03")
     for kind in ("text", "image", "video"):
         add(automation, kind)
     harness.wait_for(
@@ -157,16 +186,18 @@ def flow(automation, window, _pid, screenshot):
     source, middle, target = identifiers
 
     connect(automation, source, middle)
-    wait_counts(automation, 1, 1)
+    wait_counts(automation, 1, {middle: 1})
     key(automation, "z", True)
-    wait_counts(automation, 0, 0)
+    wait_counts(automation, 0, {middle: 0})
     connect(automation, source, middle)
-    wait_counts(automation, 1, 1)
+    wait_counts(automation, 1, {middle: 1})
     connect(automation, middle, target)
-    wait_counts(automation, 2, 2)
+    wait_counts(automation, 2, {middle: 1, target: 1})
     assert automation.eval(
-        f"return document.querySelector('[data-id=\"{target}\"] [data-reference-source]').dataset.referenceSource"
-    ) == middle
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(target)}))"
+        f".node_references.some(reference=>"
+        f"reference.source_node_id==={json.dumps(middle)})"
+    )
 
     open_editor(automation, source)
     automation.eval(
@@ -180,11 +211,16 @@ def flow(automation, window, _pid, screenshot):
         "return !document.querySelector('.text-editor-window')",
         "editor close",
     )
+    real_click(automation, f'[data-id="{middle}"] .node-main-card')
     harness.wait_for(
         automation,
-        f"return document.querySelector('[data-id=\"{middle}\"] .node-references').textContent.includes('第一版剧本')",
-        "first reference summary",
+        f"return document.querySelector('[data-testid=node-configuration-dock]')"
+        f"?.dataset.nodeId==={json.dumps(middle)} && "
+        "document.querySelector('.configuration-text-pill')"
+        "?.textContent.includes('第一版剧本')",
+        "first reference text pill",
     )
+    close_config(automation)
 
     open_editor(automation, source)
     automation.eval(
@@ -198,27 +234,32 @@ def flow(automation, window, _pid, screenshot):
         "return !document.querySelector('.text-editor-window')",
         "editor close",
     )
+    real_click(automation, f'[data-id="{middle}"] .node-main-card')
     harness.wait_for(
         automation,
-        f"return document.querySelector('[data-id=\"{middle}\"] .node-references').textContent.includes('第二版剧本')",
-        "second reference summary",
+        f"return document.querySelector('[data-testid=node-configuration-dock]')"
+        f"?.dataset.nodeId==={json.dumps(middle)} && "
+        "document.querySelector('.configuration-text-pill')"
+        "?.textContent.includes('第二版剧本')",
+        "second reference text pill",
     )
-    wait_counts(automation, 2, 2)
+    wait_counts(automation, 2, {middle: 1, target: 1})
 
-    click(
+    click(automation, ".configuration-text-pill button")
+    wait_counts(automation, 1, {middle: 0, target: 1})
+    config_key(automation, "z", True)
+    wait_counts(automation, 2, {middle: 1, target: 1})
+    harness.wait_for(
         automation,
-        f'[data-id="{middle}"] [data-reference-source] button',
+        "return document.querySelector('.configuration-text-pill')"
+        "?.textContent.includes('第二版剧本')",
+        "restored reference text pill",
     )
-    wait_counts(automation, 1, 1)
-    key(automation, "z", True)
-    wait_counts(automation, 2, 2)
-    click(
-        automation,
-        f'[data-id="{middle}"] [data-reference-source] button',
-    )
-    wait_counts(automation, 1, 1)
+    click(automation, ".configuration-text-pill button")
+    wait_counts(automation, 1, {middle: 0, target: 1})
     connect(automation, source, middle)
-    wait_counts(automation, 2, 2)
+    wait_counts(automation, 2, {middle: 1, target: 1})
+    close_config(automation)
 
     automation.eval(
         f"""
@@ -235,9 +276,9 @@ def flow(automation, window, _pid, screenshot):
         "edge context menu",
     )
     click(automation, "[data-testid=edge-context-disconnect]")
-    wait_counts(automation, 1, 1)
+    wait_counts(automation, 1, {middle: 0, target: 1})
     key(automation, "z", True)
-    wait_counts(automation, 2, 2)
+    wait_counts(automation, 2, {middle: 1, target: 1})
 
     real_click(automation, f'[data-id="{source}"] .node-main-card')
     harness.wait_for(
@@ -246,9 +287,9 @@ def flow(automation, window, _pid, screenshot):
         "source selection",
     )
     key(automation, "Delete")
-    wait_counts(automation, 1, 1)
+    wait_counts(automation, 1, {middle: 0, target: 1})
     key(automation, "z", True)
-    wait_counts(automation, 2, 2)
+    wait_counts(automation, 2, {middle: 1, target: 1})
     harness.wait_for(
         automation,
         f"return !!document.querySelector('[data-id=\"{source}\"]')",
@@ -262,9 +303,7 @@ def flow(automation, window, _pid, screenshot):
     snapshot = automation.eval(
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
     )
-    capture = automation.call("capture", {"window": window})
-    Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
-    Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
+    harness.capture_window(automation, window, Path(screenshot))
     automation.menu("文件", "退出 Kurobako")
     return project, "Ticket 03", snapshot
 
@@ -278,7 +317,20 @@ def restart(automation, project, _name, snapshot):
     automation.eval(
         f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
     )
-    wait_counts(automation, 2, 2)
+    by_id = {entry["node"]["id"]: entry for entry in snapshot["nodes"]}
+    target_node = next(
+        entry["node"]["id"]
+        for entry in snapshot["nodes"]
+        if any(
+            reference["source_node_id"] in by_id
+            and by_id[reference["source_node_id"]]["node"]["node_references"]
+            for reference in entry["node"]["node_references"]
+        )
+    )
+    middle_node = by_id[target_node]["node"]["node_references"][0][
+        "source_node_id"
+    ]
+    wait_counts(automation, 2, {middle_node: 1, target_node: 1})
     actual = automation.eval(
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
     )

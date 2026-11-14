@@ -13,9 +13,10 @@ type Parameter struct {
 	Default string   `json:"default"`
 }
 type InputMode struct {
-	ID    string              `json:"id"`
-	Label string              `json:"label"`
-	Roles map[string][]string `json:"roles"`
+	ID     string              `json:"id"`
+	Label  string              `json:"label"`
+	Roles  map[string][]string `json:"roles"`
+	Limits map[string]int      `json:"limits"`
 }
 type ModelCapabilities struct {
 	ID         string      `json:"id"`
@@ -32,15 +33,16 @@ type Catalog struct{}
 
 func New() *Catalog { return &Catalog{} }
 func models() []ModelCapabilities {
-	text := InputMode{ID: "text-to-video", Label: "文生视频", Roles: map[string][]string{"reference": {"text"}}}
-	first := InputMode{ID: "first-frame", Label: "首帧图生视频", Roles: map[string][]string{"first_frame": {"image"}, "reference": {"text"}}}
-	last := InputMode{ID: "first-last-frame", Label: "首尾帧图生视频", Roles: map[string][]string{"first_frame": {"image"}, "last_frame": {"image"}, "reference": {"text"}}}
+	text := InputMode{ID: "text-to-video", Label: "文生视频", Roles: map[string][]string{"reference": {"text"}}, Limits: map[string]int{}}
+	first := InputMode{ID: "first-frame", Label: "首帧图生视频", Roles: map[string][]string{"first_frame": {"image"}, "reference": {"text"}}, Limits: map[string]int{"image": 1}}
+	last := InputMode{ID: "first-last-frame", Label: "首尾帧图生视频", Roles: map[string][]string{"first_frame": {"image"}, "last_frame": {"image"}, "reference": {"text"}}, Limits: map[string]int{"image": 2}}
+	omni := InputMode{ID: "omni-reference", Label: "全能参考", Roles: map[string][]string{"reference": {"text", "image", "video", "audio"}}, Limits: map[string]int{"image": 10, "video": 5, "audio": 5}}
 	return []ModelCapabilities{
-		{ID: "demo-text", Label: "演示文本配置", NodeKind: "text", Modes: []InputMode{{ID: "script", Label: "剧本生成", Roles: map[string][]string{"reference": {"text", "image"}}}}, Parameters: []Parameter{}},
-		{ID: "demo-video", Label: "演示视频配置", NodeKind: "video", Modes: []InputMode{text, first, last}, Parameters: []Parameter{{Key: "duration", Label: "时长", Values: []string{"5", "10"}, Default: "5"}, {Key: "aspect_ratio", Label: "宽高比", Values: []string{"16:9", "9:16", "1:1"}, Default: "16:9"}}},
+		{ID: "demo-text", Label: "演示文本配置", NodeKind: "text", Modes: []InputMode{{ID: "script", Label: "剧本生成", Roles: map[string][]string{"reference": {"text", "image"}}, Limits: map[string]int{"image": 5}}}, Parameters: []Parameter{}},
+		{ID: "demo-video", Label: "演示视频配置", NodeKind: "video", Modes: []InputMode{text, first, last, omni}, Parameters: []Parameter{{Key: "duration", Label: "时长", Values: []string{"5", "10"}, Default: "5"}, {Key: "aspect_ratio", Label: "宽高比", Values: []string{"16:9", "9:16", "1:1"}, Default: "16:9"}}},
 		{ID: "demo-video-text", Label: "演示文生视频配置", NodeKind: "video", Modes: []InputMode{text}, Parameters: []Parameter{{Key: "duration", Label: "时长", Values: []string{"5"}, Default: "5"}}},
-		{ID: "demo-audio", Label: "演示语音配置", NodeKind: "audio", Modes: []InputMode{{ID: "tts", Label: "语音合成", Roles: map[string][]string{"reference": {"text"}}}}, Parameters: []Parameter{{Key: "voice", Label: "音色", Values: []string{"neutral", "warm"}, Default: "neutral"}, {Key: "speed", Label: "语速", Values: []string{"0.5", "1", "1.5", "2"}, Default: "1"}}},
-		{ID: "demo-image", Label: "演示图片配置", NodeKind: "image", Modes: []InputMode{{ID: "reference", Label: "参考图片", Roles: map[string][]string{"reference": {"text", "image"}}}}, Parameters: []Parameter{}},
+		{ID: "demo-audio", Label: "演示语音配置", NodeKind: "audio", Modes: []InputMode{{ID: "tts", Label: "语音合成", Roles: map[string][]string{"reference": {"text"}}, Limits: map[string]int{}}}, Parameters: []Parameter{{Key: "voice", Label: "音色", Values: []string{"neutral", "warm"}, Default: "neutral"}, {Key: "speed", Label: "语速", Values: []string{"0.5", "1", "1.5", "2"}, Default: "1"}}},
+		{ID: "demo-image", Label: "演示图片配置", NodeKind: "image", Modes: []InputMode{{ID: "reference", Label: "参考图片", Roles: map[string][]string{"reference": {"text", "image"}}, Limits: map[string]int{"image": 10}}}, Parameters: []Parameter{}},
 	}
 }
 func (*Catalog) ListModels(ctx context.Context, nodeKind string) ([]ModelCapabilities, error) {

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { Nodes, type NodeReference } from "../../mygo";
+import { Nodes } from "../../mygo";
+import { isMissingNode } from "../../nodeErrors";
 import { NodeFrame } from "./NodeFrame";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { EditingTextContext, TextDocumentContext } from "./contexts";
@@ -11,7 +12,6 @@ export function TextNode({
   id: string;
   data: {
     revision?: number;
-    references?: NodeReference[];
     textBody?: string;
   };
 }) {
@@ -44,7 +44,9 @@ export function TextNode({
         }
       })
       .catch((cause) => {
-        if (active) setReadError(errorMessage(cause));
+        if (active && !isMissingNode(cause)) {
+          setReadError(errorMessage(cause));
+        }
       });
     return () => {
       active = false;
@@ -55,8 +57,6 @@ export function TextNode({
     <NodeFrame
       nodeID={id}
       variant="text"
-      references={data.references ?? []}
-      layoutID={editing === id ? undefined : `text-node-${id}`}
       hidden={editing === id}
     >
       <div ref={holder} className="text-node-content">

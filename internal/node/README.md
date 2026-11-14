@@ -18,9 +18,11 @@
 
 `ListProjectNodeSummaries` 批量读取节点身份、类型、固定状态、当前媒体展示信息及素材引用；`GetNode` 按需补充完整文本正文、媒体信息和草稿详情
 
+`ProjectSummary`、`ProjectSummaries` 与 `ProjectSummariesWithNodeOrder` 返回项目节点数、非文本素材数和封面。候选封面只查询 `nodes` 并按 `rowid` 读取；`ProjectSummariesWithNodeOrder` 再按调用方提供的节点顺序在同媒体类型内重排，图片优先于视频。画布顺序由 [project](../project/README.md#画布节点) 从 `canvas_nodes` 读取并传入；未执行 `CanvasMigrations` 时保持 `nodes` 存储顺序。画布节点都没有可用封面时，按 `ListProjectAssets` 中图片、视频的先后顺序回退到素材预览。未查询到节点或素材时计数与封面均为零值
+
 ## 节点引用
 
-`AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。`RemoveNodeReference` 供画布删除连线和参考列表移除共用，成功持久化后发布目标节点的 `NodeResource` 通知
+`AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。`RemoveNodeReference` 供画布删除连线和配置浮舱文本参考移除共用，成功持久化后发布目标节点的 `NodeResource` 通知
 
 引用由节点模块的 `node_references` 表维护，源或目标节点删除时由外键在同一事务内清理。`GetNode` 与 `ListProjectNodeSummaries` 返回 `node_references`，包含源节点 ID、类型、当前素材 ID 和媒体展示信息；素材关联在读取时解析，因此跟随源节点当前内容。文本正文通过源节点的 `GetNode` 按需读取，图片名称和缩略预览直接使用引用中的 `media`
 

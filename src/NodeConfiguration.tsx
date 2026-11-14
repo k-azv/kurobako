@@ -20,12 +20,21 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
 } from "react";
-import { ArrowUp, GripVertical, Plus, Trash2, X } from "./components/ui/icons";
+import type { SelectRootProps } from "@base-ui/react/select";
+import {
+  ArrowUp,
+  AudioLines,
+  Film,
+  ImageIcon,
+  Plus,
+  X,
+} from "./components/ui/icons";
 import {
   Select,
   SelectContent,
@@ -54,6 +63,7 @@ import {
   uploadBrowserMedia,
 } from "./mediaAssets";
 import type { SelectedNodeAnchor } from "./Canvas";
+import { isMissingNode } from "./nodeErrors";
 
 const nodeTypes = [
   { value: "text", label: "文本" },
@@ -65,17 +75,33 @@ const nodeTypes = [
 const configurationGap = 12;
 const configurationMargin = 16;
 const configurationMinimumHeight = 220;
+const quotaKinds = ["image", "video", "audio"] as const;
+type QuotaKind = (typeof quotaKinds)[number];
+
+const quotaIcons = {
+  image: ImageIcon,
+  video: Film,
+  audio: AudioLines,
+};
+
+const quotaLabels: Record<QuotaKind, string> = {
+  image: "图片参考",
+  video: "视频参考",
+  audio: "音频参考",
+};
 
 export function NodeConfiguration({
   nodeID,
   projectID,
   anchor,
+  suspended,
   enqueue,
   close,
 }: {
   nodeID: string;
   projectID: string;
   anchor: SelectedNodeAnchor;
+  suspended: boolean;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
 }) {
@@ -86,19 +112,45 @@ export function NodeConfiguration({
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  const active = useRef(true);
+  const nodeDeleted = useRef(false);
+  const deletedSources = useRef(new Set<string>());
   const enqueueRef = useRef(enqueue);
+  const closeRef = useRef(close);
+  const suspendedRef = useRef(suspended);
   enqueueRef.current = enqueue;
+  closeRef.current = close;
+  suspendedRef.current = suspended;
+
+  const closeDeletedNode = useCallback(() => {
+    if (nodeDeleted.current) return;
+    nodeDeleted.current = true;
+    if (noticeTimer.current) {
+      clearTimeout(noticeTimer.current);
+      noticeTimer.current = undefined;
+    }
+    closeRef.current();
+  }, []);
+
+  const closeIfMissingNode = useCallback(
+    (cause: unknown) => {
+      if (!isMissingNode(cause)) return false;
+      closeDeletedNode();
+      return true;
+    },
+    [closeDeletedNode],
+  );
 
   const [node, setNode] = useState<Node>();
   const [draft, setDraftState] = useState<NodeDraft>();
   const [models, setModels] = useState<ModelCapabilities[]>([]);
   const [sources, setSources] = useState<Record<string, Node>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
+  const resumedFromSuspension = useRef(false);
   const layout = configurationLayout(anchor);
 
   const setDraft = useCallback((value: NodeDraft | undefined) => {
@@ -111,7 +163,9 @@ export function NodeConfiguration({
       Nodes.getNode(nodeID),
       Nodes.getNodeDraft(nodeID),
     ]);
+    if (!active.current || nodeDeleted.current) return;
     const available = await Generation.listModels(nodeRecord.type);
+    if (!active.current || nodeDeleted.current) return;
     setNode(nodeRecord);
     setModels(available);
     setDraft(draftValue);
@@ -119,15 +173,23 @@ export function NodeConfiguration({
   }, [nodeID, setDraft]);
 
   const loadSources = useCallback(async (sourceIDs: string[]) => {
-    if (!sourceIDs.length) {
+    if (!active.current || nodeDeleted.current) return;
+    const liveIDs = sourceIDs.filter(
+      (sourceID) => !deletedSources.current.has(sourceID),
+    );
+    if (!liveIDs.length) {
       setSources({});
       return;
     }
     const settled = await Promise.allSettled(
-      sourceIDs.map((sourceID) => Nodes.getNode(sourceID)),
+      liveIDs.map((sourceID) => Nodes.getNode(sourceID)),
     );
+    if (!active.current || nodeDeleted.current) return;
     const records = settled.flatMap((result) =>
-      result.status === "fulfilled" ? [result.value] : [],
+      result.status === "fulfilled" &&
+      !deletedSources.current.has(result.value.id)
+        ? [result.value]
+        : [],
     );
     setSources(
       Object.fromEntries(records.map((record) => [record.id, record])),
@@ -145,28 +207,77 @@ export function NodeConfiguration({
   );
 
   useEffect(() => {
-    let active = true;
+    active.current = true;
     void load().catch((cause) => {
-      if (active) setError(message(cause));
+      if (!active.current || nodeDeleted.current) return;
+      if (closeIfMissingNode(cause)) return;
+      setError(message(cause));
     });
     return () => {
-      active = false;
+      active.current = false;
     };
-  }, [load]);
+  }, [closeIfMissingNode, load]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      dock.current?.focus({ preventScroll: true });
+      if (!suspendedRef.current) {
+        dock.current?.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, []);
+
+  useLayoutEffect(() => {
+    if (suspended) {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && dock.current?.contains(focused)) {
+        focused.blur();
+      }
+      setPickerOpen(false);
+      setDropHover(false);
+      setActiveSlot(null);
+      resumedFromSuspension.current = true;
+      return;
+    }
+    if (!resumedFromSuspension.current) return;
+    resumedFromSuspension.current = false;
+    const frame = requestAnimationFrame(() => {
+      if (!suspendedRef.current) {
+        dock.current?.focus({ preventScroll: true });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [suspended]);
 
   useEffect(() => {
     const sourceIDs = new Set(
       referenceKey ? referenceKey.split("|") : [],
     );
     return events.resourceChanged.on((change) => {
+      if (!active.current || nodeDeleted.current) return;
+      if (
+        change.resource === "node" &&
+        change.kind === "deleted" &&
+        change.id === nodeID
+      ) {
+        closeDeletedNode();
+        return;
+      }
       if (change.resource !== "node" && change.resource !== "asset") return;
+      if (
+        change.resource === "node" &&
+        change.kind === "deleted" &&
+        change.id &&
+        sourceIDs.has(change.id)
+      ) {
+        const deletedID = change.id;
+        deletedSources.current.add(deletedID);
+        setSources((current) => {
+          const next = { ...current };
+          delete next[deletedID];
+          return next;
+        });
+      }
       if (
         change.resource === "node" &&
         change.id &&
@@ -177,39 +288,55 @@ export function NodeConfiguration({
       }
       void enqueueRef
         .current(async () => {
-          const [nodeRecord, latest] = await Promise.all([
-            Nodes.getNode(nodeID),
-            Nodes.getNodeDraft(nodeID),
-          ]);
-          const available = await Generation.listModels(nodeRecord.type);
-          setNode(nodeRecord);
-          setModels(available);
-          const value = current.current
-            ? {
-                ...current.current,
-                references: latest.references,
-                warnings: latest.warnings,
-              }
-            : latest;
-          setDraft(value);
-          await loadSources(
-            value.references
-              .filter((slot) => slot.kind === "node_reference")
-              .map((slot) => slot.source_node_id),
-          );
+          try {
+            const [nodeRecord, latest] = await Promise.all([
+              Nodes.getNode(nodeID),
+              Nodes.getNodeDraft(nodeID),
+            ]);
+            if (!active.current || nodeDeleted.current) return;
+            const available = await Generation.listModels(nodeRecord.type);
+            if (!active.current || nodeDeleted.current) return;
+            setNode(nodeRecord);
+            setModels(available);
+            const value = current.current
+              ? {
+                  ...current.current,
+                  references: latest.references,
+                  warnings: latest.warnings,
+                }
+              : latest;
+            setDraft(value);
+            await loadSources(
+              value.references
+                .filter((slot) => slot.kind === "node_reference")
+                .map((slot) => slot.source_node_id),
+            );
+          } catch (cause) {
+            if (!active.current || nodeDeleted.current) return;
+            if (closeIfMissingNode(cause)) return;
+            setError(message(cause));
+          }
         })
-        .catch((cause) => setError(message(cause)));
+        .catch(() => {});
     });
-  }, [loadSources, nodeID, referenceKey, setDraft]);
+  }, [
+    closeDeletedNode,
+    closeIfMissingNode,
+    loadSources,
+    nodeID,
+    referenceKey,
+    setDraft,
+  ]);
 
   useEffect(() => {
+    if (!active.current || nodeDeleted.current) return;
     const ids = [...new Set(referenceKey ? referenceKey.split("|") : [])];
     void loadSources(ids);
   }, [loadSources, referenceKey]);
 
   const saveDraft = (value: NodeDraft, referencesEdited: boolean) => {
+    if (!active.current || nodeDeleted.current) return;
     setDraft(value);
-    setSaving(true);
     const serial = ++revision.current;
     void enqueue(async () => {
       try {
@@ -220,15 +347,19 @@ export function NodeConfiguration({
               references: (await Nodes.getNodeDraft(nodeID)).references,
             };
         const saved = await Nodes.saveNodeDraft(nodeID, next);
-        if (serial === revision.current) {
+        if (
+          serial === revision.current &&
+          active.current &&
+          !nodeDeleted.current
+        ) {
           setDraft(saved);
           setError("");
-          setSaving(false);
         }
       } catch (cause) {
+        if (!active.current || nodeDeleted.current) return;
+        if (closeIfMissingNode(cause)) return;
         if (serial === revision.current) {
           setError(message(cause));
-          setSaving(false);
         }
         throw cause;
       }
@@ -394,20 +525,28 @@ export function NodeConfiguration({
   const changeNodeType = (kind: string) => {
     if (!node || node.type_locked || node.type === kind) return;
     void enqueue(async () => {
-      const changed = await Nodes.changeNodeType(nodeID, kind);
-      history.current = [];
-      revision.current += 1;
-      setNode(changed);
-      setModels([]);
-      setDraft(undefined);
-      const [available, nextDraft] = await Promise.all([
-        Generation.listModels(changed.type),
-        Nodes.getNodeDraft(nodeID),
-      ]);
-      setModels(available);
-      setDraft(nextDraft);
-      setError("");
-    }).catch((cause) => setError(message(cause)));
+      try {
+        const changed = await Nodes.changeNodeType(nodeID, kind);
+        if (!active.current || nodeDeleted.current) return;
+        history.current = [];
+        revision.current += 1;
+        setNode(changed);
+        setModels([]);
+        setDraft(undefined);
+        const [available, nextDraft] = await Promise.all([
+          Generation.listModels(changed.type),
+          Nodes.getNodeDraft(nodeID),
+        ]);
+        if (!active.current || nodeDeleted.current) return;
+        setModels(available);
+        setDraft(nextDraft);
+        setError("");
+      } catch (cause) {
+        if (!active.current || nodeDeleted.current) return;
+        if (closeIfMissingNode(cause)) return;
+        setError(message(cause));
+      }
+    }).catch(() => {});
   };
 
   const changeModel = (modelID: string) => {
@@ -453,6 +592,15 @@ export function NodeConfiguration({
     activeSlot === null
       ? undefined
       : draft?.references[Number(activeSlot)];
+  const imageSlots = mediaSlots.filter(({ slot }) => slotKind(slot) === "image");
+  const quotaEntries = quotaKinds.flatMap((kind) => {
+    const maximum = mode?.limits[kind] ?? 0;
+    if (maximum <= 0) return [];
+    const used = (draft?.references ?? []).filter(
+      (slot) => slotKind(slot) === kind,
+    ).length;
+    return [{ kind, used, maximum }];
+  });
 
   return (
     <aside
@@ -460,9 +608,12 @@ export function NodeConfiguration({
       className="node-configuration nodrag nowheel"
       role="dialog"
       aria-label="生成配置"
+      aria-hidden={suspended}
+      inert={suspended}
       data-testid="node-configuration-dock"
       data-node-id={nodeID}
       data-placement={layout.placement}
+      data-suspended={suspended}
       tabIndex={-1}
       style={{
         left: layout.left,
@@ -474,6 +625,11 @@ export function NodeConfiguration({
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
+        if (suspended) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         const undoing =
           (event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "z";
@@ -517,17 +673,25 @@ export function NodeConfiguration({
             </button>
           ))}
         </div>
-        <div className="configuration-dock-actions">
-          <span aria-live="polite">{saving ? "正在保存" : "已保存"}</span>
-          <button
-            type="button"
-            aria-label="关闭生成配置"
-            title="关闭生成配置"
-            onClick={close}
-          >
-            <X size={15} />
-          </button>
-        </div>
+        {quotaEntries.length ? (
+          <div className="configuration-quota" aria-label="参考素材配额">
+            {quotaEntries.map((entry) => {
+              const Icon = quotaIcons[entry.kind];
+              return (
+                <span
+                  key={entry.kind}
+                  className="quota-chip"
+                  aria-label={`${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}`}
+                >
+                  <Icon size={12} aria-hidden="true" />
+                  <span>
+                    {entry.used}/{entry.maximum}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
       <div
@@ -558,6 +722,18 @@ export function NodeConfiguration({
           void addBrowserFile(file);
         }}
       >
+        <button
+          className="reference-slot-add"
+          type="button"
+          aria-label="添加参考素材"
+          title="添加参考素材"
+          onClick={() => setPickerOpen(true)}
+        >
+          <Plus size={17} />
+        </button>
+        {mediaSlots.length ? (
+          <span className="slot-divider" aria-hidden="true" />
+        ) : null}
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -576,9 +752,13 @@ export function NodeConfiguration({
                 number={position + 1}
                 slot={slot}
                 kind={slotKind(slot)}
-                source={
-                  slot.kind === "node_reference" ? "节点关联" : "独立素材"
+                suspended={suspended}
+                imageOrdinal={
+                  imageSlots.findIndex(
+                    ({ index: candidateIndex }) => candidateIndex === index,
+                  ) + 1
                 }
+                imageSlotCount={imageSlots.length}
                 roles={roles}
                 roleKinds={roleKinds}
                 onRoleChange={(role) => {
@@ -630,15 +810,6 @@ export function NodeConfiguration({
             ) : null}
           </DragOverlay>
         </DndContext>
-        <button
-          className="reference-slot-add"
-          type="button"
-          aria-label="添加参考素材"
-          title="添加参考素材"
-          onClick={() => setPickerOpen(true)}
-        >
-          <Plus size={17} />
-        </button>
       </div>
 
       <div className="configuration-prompt-well">
@@ -690,7 +861,8 @@ export function NodeConfiguration({
       ) : null}
 
       <div className="configuration-footer">
-        <Select
+        <ConfigurationSelect
+          suspended={suspended}
           items={nodeTypes}
           value={node?.type ?? ""}
           disabled={!node || node.type_locked}
@@ -705,16 +877,17 @@ export function NodeConfiguration({
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent finalFocus={!suspended}>
             {nodeTypes.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
               </SelectItem>
             ))}
           </SelectContent>
-        </Select>
+        </ConfigurationSelect>
 
-        <Select
+        <ConfigurationSelect
+          suspended={suspended}
           items={models.map((value) => ({
             value: value.id,
             label: value.label,
@@ -730,18 +903,19 @@ export function NodeConfiguration({
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent finalFocus={!suspended}>
             {models.map((value) => (
               <SelectItem key={value.id} value={value.id}>
                 {value.label}
               </SelectItem>
             ))}
           </SelectContent>
-        </Select>
+        </ConfigurationSelect>
 
         {model?.parameters.map((parameter) => (
-          <Select
+          <ConfigurationSelect
             key={parameter.key}
+            suspended={suspended}
             items={parameter.values.map((value) => ({
               value,
               label: `${parameter.label} ${value}`,
@@ -762,14 +936,14 @@ export function NodeConfiguration({
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent finalFocus={!suspended}>
               {parameter.values.map((value) => (
                 <SelectItem key={value} value={value}>
                   {parameter.label} {value}
                 </SelectItem>
               ))}
             </SelectContent>
-          </Select>
+          </ConfigurationSelect>
         ))}
 
         <button
@@ -785,6 +959,7 @@ export function NodeConfiguration({
 
       <ReferencePicker
         open={pickerOpen}
+        suspended={suspended}
         projectID={projectID}
         acceptedKinds={acceptedKinds}
         onOpenChange={setPickerOpen}
@@ -794,12 +969,45 @@ export function NodeConfiguration({
   );
 }
 
+function ConfigurationSelect({
+  suspended,
+  open,
+  onOpenChange,
+  children,
+  ...props
+}: SelectRootProps<string> & { suspended: boolean }) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    if (suspended) setUncontrolledOpen(false);
+  }, [suspended]);
+
+  return (
+    <Select
+      {...props}
+      open={suspended ? false : (open ?? uncontrolledOpen)}
+      onOpenChange={(nextOpen, details) => {
+        if (suspended) {
+          setUncontrolledOpen(false);
+          return;
+        }
+        if (open === undefined) setUncontrolledOpen(nextOpen);
+        onOpenChange?.(nextOpen, details);
+      }}
+    >
+      {children}
+    </Select>
+  );
+}
+
 function SortableReferenceSlot({
   id,
   number,
   slot,
   kind,
-  source,
+  suspended,
+  imageOrdinal,
+  imageSlotCount,
   roles,
   roleKinds,
   onRoleChange,
@@ -809,7 +1017,9 @@ function SortableReferenceSlot({
   number: number;
   slot: ReferenceSlot;
   kind: string;
-  source: string;
+  suspended: boolean;
+  imageOrdinal: number;
+  imageSlotCount: number;
   roles: string[];
   roleKinds: Record<string, string[]>;
   onRoleChange: (role: string) => void;
@@ -819,6 +1029,9 @@ function SortableReferenceSlot({
   const compatibleRoles = roles.filter(
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
   );
+  const chooseRole = compatibleRoles.length > 1;
+  const showImageOrdinal =
+    !chooseRole && kind === "image" && imageSlotCount > 1;
   return (
     <article
       ref={sortable.setNodeRef}
@@ -826,13 +1039,12 @@ function SortableReferenceSlot({
       data-testid={`reference-slot-${number}`}
       data-slot-asset={slot.asset_id}
       aria-label={`参考素材 ${number}`}
+      {...sortable.attributes}
+      {...sortable.listeners}
+      tabIndex={0}
       style={{
         transform: CSS.Transform.toString(sortable.transform),
         transition: sortable.transition,
-      }}
-      onPointerDown={(event) => {
-        sortable.listeners?.onPointerDown?.(event);
-        event.stopPropagation();
       }}
     >
       <div className="reference-slot-visual">
@@ -843,47 +1055,40 @@ function SortableReferenceSlot({
           mode={kind === "image" ? "thumbnail" : "icon"}
         />
       </div>
-      <button
-        className="reference-slot-handle"
-        type="button"
-        aria-label={`调整参考素材 ${number} 顺序`}
-        {...sortable.attributes}
-        onKeyDown={(event) => sortable.listeners?.onKeyDown?.(event)}
-        onPointerDown={(event) => {
-          sortable.listeners?.onPointerDown?.(event);
-          event.stopPropagation();
-        }}
-      >
-        <GripVertical size={11} />
-      </button>
-      <span className="reference-slot-source">{source}</span>
-      <Select
-        items={compatibleRoles.map((role) => ({
-          value: role,
-          label: roleLabel(role),
-        }))}
-        value={slot.role}
-        onValueChange={(value) => {
-          if (typeof value === "string") onRoleChange(value);
-        }}
-      >
-        <SelectTrigger
-          className="reference-slot-role"
-          aria-label={`参考素材 ${number} 用途`}
-          onPointerDown={(event) => event.stopPropagation()}
+      {chooseRole ? (
+        <ConfigurationSelect
+          suspended={suspended}
+          items={compatibleRoles.map((role) => ({
+            value: role,
+            label: roleLabel(role),
+          }))}
+          value={slot.role}
+          onValueChange={(value) => {
+            if (typeof value === "string") onRoleChange(value);
+          }}
         >
-          <SelectValue>
-            {(value) => roleLabel(String(value ?? ""))}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {compatibleRoles.map((role) => (
-            <SelectItem key={role} value={role}>
-              {roleLabel(role)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            className="reference-slot-role"
+            data-testid={`reference-slot-${number}-role`}
+            aria-label={`参考素材 ${number} 用途`}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <SelectValue>
+              {(value) => roleLabel(String(value ?? ""))}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent finalFocus={!suspended}>
+            {compatibleRoles.map((role) => (
+              <SelectItem key={role} value={role}>
+                {roleLabel(role)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </ConfigurationSelect>
+      ) : null}
+      {showImageOrdinal ? (
+        <span className="reference-slot-role-label">图{imageOrdinal}</span>
+      ) : null}
       <button
         className="reference-slot-remove"
         type="button"
@@ -892,7 +1097,7 @@ function SortableReferenceSlot({
         onPointerDown={(event) => event.stopPropagation()}
         onClick={onRemove}
       >
-        <Trash2 size={10} />
+        <X size={10} />
       </button>
     </article>
   );

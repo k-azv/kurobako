@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { MediaPreview, NodeReference } from "../../mygo";
+import type { MediaPreview } from "../../mygo";
 import { NodeFrame } from "./NodeFrame";
 import { EmptyMediaNode } from "./EmptyMediaNode";
 
@@ -8,11 +8,11 @@ export function ImageNode({
   data,
 }: {
   id: string;
-  data: { media?: MediaPreview | null; references?: NodeReference[]; revision?: number };
+  data: { media?: MediaPreview | null; revision?: number };
 }) {
   const media = data.media;
   return (
-    <NodeFrame nodeID={id} variant="image" references={data.references ?? []}>
+    <NodeFrame nodeID={id} variant="image">
       {media ? <LazyImagePreview media={media} /> : <EmptyMediaNode kind="图片" />}
     </NodeFrame>
   );

@@ -3,6 +3,7 @@ import base64
 import importlib.util
 import json
 import subprocess
+import time
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("ticket04", Path(__file__).with_name("e2e-ticket04.py"))
@@ -25,10 +26,20 @@ def click(automation, selector):
 
 
 def wait_counts(automation, edges, references):
+    expected = ",".join(
+        f"{json.dumps(node_id)}:{count}"
+        for node_id, count in references.items()
+    )
     harness.wait_for(
         automation,
-        f"return document.querySelectorAll('.react-flow__edge').length==={edges} && "
-        f"document.querySelectorAll('[data-reference-source]').length==={references}",
+        f"""
+        const expected={{{expected}}};
+        for(const [nodeID,count] of Object.entries(expected)){{
+          const record=await window.mygo.call('Nodes.GetNode',nodeID);
+          if(record.node_references.length!==count)return false;
+        }}
+        return document.querySelectorAll('.react-flow__edge').length==={edges}
+        """,
         "edges and references",
     )
 
@@ -145,7 +156,7 @@ def delete_node(automation, node_id, expected_count):
     )
 
 
-def verify_browser_imports(automation, video_path: Path):
+def verify_browser_imports(automation, video_path: Path, video_id: str):
     previous.set_deselected(automation)
     before_drop = set(previous.node_ids(automation))
     automation.eval(media_event_script(video_path, ".react-flow__pane"))
@@ -169,7 +180,90 @@ def verify_browser_imports(automation, video_path: Path):
     paste_video_id = next(iter(set(previous.node_ids(automation)) - before_paste))
     wait_video_ready(automation, paste_video_id, "paste-imported video ready")
     delete_node(automation, paste_video_id, 2)
-    wait_counts(automation, 1, 1)
+    wait_counts(automation, 1, {video_id: 1})
+
+
+def move_node_to_screen(automation, node_id, left, top):
+    bounds = automation.eval(
+        f"const rect=document.querySelector("
+        f"'[data-id=\"{node_id}\"]').getBoundingClientRect();"
+        "return {left:rect.left,top:rect.top}"
+    )
+    ticket02.drag_node(
+        automation,
+        node_id,
+        left - bounds["left"],
+        top - bounds["top"],
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+
+
+def prepare_scene_canvas(automation, audio_id, video_id):
+    scene_image = import_media(
+        automation,
+        previous.samples()["primary"][0],
+        3,
+    )
+    before = set(previous.node_ids(automation))
+    ticket02.add_node(automation, "image")
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===4",
+        "scene empty media node",
+    )
+    scene_empty = next(
+        node_id for node_id in previous.node_ids(automation) if node_id not in before
+    )
+    before = set(previous.node_ids(automation))
+    ticket02.add_node(automation, "text")
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===5",
+        "scene text node",
+    )
+    scene_text = next(
+        node_id for node_id in previous.node_ids(automation) if node_id not in before
+    )
+    click(automation, "[data-testid=zoom-fit]")
+    time.sleep(0.4)
+    for node_id, left, top in (
+        (scene_text, 120, 165),
+        (scene_image, 470, 165),
+        (video_id, 820, 165),
+        (scene_empty, 470, 440),
+        (audio_id, 820, 450),
+    ):
+        move_node_to_screen(automation, node_id, left, top)
+    previous.set_deselected(automation)
+    for node_id in (audio_id, video_id):
+        selector = (
+            f"[data-testid=audio-play-{node_id}]"
+            if node_id == audio_id
+            else f"[data-testid=video-play-{node_id}]"
+        )
+        if not automation.eval(
+            f"return document.querySelector('{selector}')"
+            f"?.getAttribute('aria-label')==='暂停音频' || "
+            f"document.querySelector('{selector}')"
+            f"?.getAttribute('aria-label')==='暂停视频'"
+        ):
+            continue
+        click(automation, selector)
+    harness.wait_for(
+        automation,
+        f"return document.querySelector("
+        f"'[data-id=\"{audio_id}\"] .audio-node-card') && "
+        "parseFloat(getComputedStyle(document.querySelector("
+        f"'[data-id=\"{audio_id}\"] .audio-node-card')).height)<65 && "
+        f"document.querySelector('[data-id=\"{video_id}\"] video').paused && "
+        f"document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
+        "scene media idle",
+    )
+    harness.capture_scene(
+        automation,
+        automation.window,
+        "kurobako-scene-02-canvas-nodes.png",
+    )
 
 
 def flow(automation, window, _pid, screenshot):
@@ -199,20 +293,7 @@ def flow(automation, window, _pid, screenshot):
         )
         paths[kind] = path
 
-    harness.wait_for(
-        automation,
-        "return !!document.querySelector('[data-testid=create-project-input]')",
-        "entry",
-    )
-    harness.set_input(automation, "create-project-input", "Ticket 05")
-    automation.eval(
-        "document.querySelector('[data-testid=create-project-submit]').click();return true"
-    )
-    harness.wait_for(
-        automation,
-        "return !!document.querySelector('.ticket-canvas')",
-        "canvas",
-    )
+    harness.create_project(automation, "Ticket 05")
 
     audio_id = import_media(automation, paths["audio"], 1)
     harness.wait_for(
@@ -300,13 +381,37 @@ def flow(automation, window, _pid, screenshot):
         f"return document.querySelector('[data-testid=\"waveform-{audio_id}\"]')?.dataset.ready==='true'",
         "wavesurfer ready",
     )
-    base_handle_offset = automation.eval(
+    silent_audio = automation.eval(
         f"""
         const node=document.querySelector('[data-id="{audio_id}"]');
+        const card=node.querySelector('.audio-node-card');
         const handle=node.querySelector('.react-flow__handle-right');
-        const nodeBounds=node.getBoundingClientRect(),handleBounds=handle.getBoundingClientRect();
-        return handleBounds.top+handleBounds.height/2-nodeBounds.top
+        const leftHandle=node.querySelector('.react-flow__handle-left');
+        const nodeBounds=node.getBoundingClientRect();
+        const cardBounds=card.getBoundingClientRect();
+        const handleBounds=handle.getBoundingClientRect();
+        const leftBounds=leftHandle.getBoundingClientRect();
+        return {{
+          width:parseFloat(getComputedStyle(card).width),
+          height:parseFloat(getComputedStyle(card).height),
+          boundsWidth:cardBounds.width,
+          boundsHeight:cardBounds.height,
+          rightOffset:handleBounds.top+handleBounds.height/2-nodeBounds.top,
+          leftOffset:leftBounds.top+leftBounds.height/2-nodeBounds.top,
+          nodeHeight:nodeBounds.height,
+        }}
         """
+    )
+    assert abs(silent_audio["width"] - 224) < 1, silent_audio
+    assert abs(silent_audio["height"] - 64) < 1, silent_audio
+    assert abs(
+        silent_audio["rightOffset"] - silent_audio["nodeHeight"] / 2
+    ) < 1, silent_audio
+    assert abs(
+        silent_audio["leftOffset"] - silent_audio["nodeHeight"] / 2
+    ) < 1, silent_audio
+    assert abs(silent_audio["rightOffset"] - silent_audio["leftOffset"]) < 0.5, (
+        silent_audio
     )
     click(automation, f"[data-testid=audio-play-{audio_id}]")
     harness.wait_for(
@@ -317,21 +422,41 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        f"return document.querySelector('[data-id=\"{audio_id}\"] .audio-node-card').getBoundingClientRect().height>86",
+        f"const card=document.querySelector("
+        f"'[data-id=\"{audio_id}\"] .audio-node-card');"
+        "const height=parseFloat(getComputedStyle(card).height);"
+        "return height>86 && height<90",
         "audio expanded height",
     )
-    expanded_handle_offset = automation.eval(
+    expanded_audio = automation.eval(
         f"""
         const node=document.querySelector('[data-id="{audio_id}"]');
+        const card=node.querySelector('.audio-node-card');
         const handle=node.querySelector('.react-flow__handle-right');
-        const nodeBounds=node.getBoundingClientRect(),handleBounds=handle.getBoundingClientRect();
-        return handleBounds.top+handleBounds.height/2-nodeBounds.top
+        const leftHandle=node.querySelector('.react-flow__handle-left');
+        const nodeBounds=node.getBoundingClientRect();
+        const cardBounds=card.getBoundingClientRect();
+        const handleBounds=handle.getBoundingClientRect();
+        const leftBounds=leftHandle.getBoundingClientRect();
+        return {{
+          height:parseFloat(getComputedStyle(card).height),
+          boundsHeight:cardBounds.height,
+          rightOffset:handleBounds.top+handleBounds.height/2-nodeBounds.top,
+          leftOffset:leftBounds.top+leftBounds.height/2-nodeBounds.top,
+          nodeHeight:nodeBounds.height,
+        }}
         """
     )
-    assert expanded_handle_offset > base_handle_offset + 8, (
-        base_handle_offset,
-        expanded_handle_offset,
-    )
+    assert expanded_audio["height"] > 86, expanded_audio
+    assert abs(
+        expanded_audio["rightOffset"] - expanded_audio["nodeHeight"] / 2
+    ) < 1, expanded_audio
+    assert abs(
+        expanded_audio["leftOffset"] - expanded_audio["nodeHeight"] / 2
+    ) < 1, expanded_audio
+    assert abs(
+        expanded_audio["rightOffset"] - expanded_audio["leftOffset"]
+    ) < 0.5, expanded_audio
     click_at(automation, f'[data-id="{audio_id}"] .audio-waveform-canvas', 0.5)
     harness.wait_for(
         automation,
@@ -359,7 +484,8 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        f"return document.querySelector('[data-id=\"{audio_id}\"] .audio-node-card').getBoundingClientRect().height<70",
+        f"return parseFloat(getComputedStyle(document.querySelector("
+        f"'[data-id=\"{audio_id}\"] .audio-node-card')).height)<65",
         "audio collapse",
     )
     harness.wait_for(
@@ -368,7 +494,7 @@ def flow(automation, window, _pid, screenshot):
         const node=document.querySelector('[data-id="{audio_id}"]');
         const handle=node.querySelector('.react-flow__handle-right');
         const nodeBounds=node.getBoundingClientRect(),handleBounds=handle.getBoundingClientRect();
-        return Math.abs(handleBounds.top+handleBounds.height/2-nodeBounds.top-{base_handle_offset})<1
+        return Math.abs(handleBounds.top+handleBounds.height/2-nodeBounds.top-{silent_audio["rightOffset"]})<1
         """,
         "audio handle recenter",
     )
@@ -408,7 +534,7 @@ def flow(automation, window, _pid, screenshot):
     )
 
     connect(automation, audio_id, video_id)
-    wait_counts(automation, 1, 1)
+    wait_counts(automation, 1, {video_id: 1})
 
     for kind, node_id in (("video", video_id), ("audio", audio_id)):
         target = previous.MEDIA_DIR / f"export-{kind}{paths[kind].suffix}"
@@ -508,8 +634,24 @@ def flow(automation, window, _pid, screenshot):
         automation,
         f"return document.querySelector('[data-id=\"{video_id}\"] video').paused && "
         f"!document.querySelector('[data-id=\"{audio_id}\"] audio').paused && "
-        f"document.querySelector('[data-id=\"{audio_id}\"] audio').currentTime>0",
+        f"document.querySelector('[data-id=\"{audio_id}\"] audio').currentTime>0 && "
+        f"!document.querySelector("
+        f"'[data-id=\"{video_id}\"] .media-inline-error')",
         "audio playback after focus reset",
+    )
+    harness.wait_for(
+        automation,
+        f"const card=document.querySelector("
+        f"'[data-id=\"{audio_id}\"] .audio-node-card');"
+        "const height=parseFloat(getComputedStyle(card).height);"
+        "return height>86 && height<90 && "
+        "document.querySelectorAll('.react-flow__edge').length===1",
+        "audio playback scene",
+    )
+    harness.capture_scene(
+        automation,
+        automation.window,
+        "kurobako-scene-03-audio-playing.png",
     )
     automation.eval(
         "document.querySelector('.react-flow__pane').dispatchEvent(new WheelEvent('wheel',{deltaX:10000,deltaY:10000,bubbles:true,cancelable:true}));return true"
@@ -527,7 +669,7 @@ def flow(automation, window, _pid, screenshot):
         "return window.__players.every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)",
         "viewport restore",
     )
-    verify_browser_imports(automation, paths["video"])
+    verify_browser_imports(automation, paths["video"], video_id)
 
     automation.eval("await window.kurobakoFlushPending();return true")
     project = automation.eval(
@@ -551,19 +693,55 @@ def flow(automation, window, _pid, screenshot):
         "[...document.querySelectorAll('video,audio')].every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)",
         "project reopen",
     )
-    wait_counts(automation, 1, 1)
+    wait_counts(automation, 1, {video_id: 1})
     assert automation.eval(
         "return document.querySelectorAll('.react-flow__node').length===2 && "
         "document.querySelectorAll('.react-flow__edge').length===1"
     )
-    capture = automation.call("capture", {"window": window})
-    Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
-    Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
+    prepare_scene_canvas(automation, audio_id, video_id)
+
+    automation.eval("await window.kurobakoFlushPending();return true")
+    automation.eval(
+        "document.querySelector('[data-testid=back-to-projects]').click();return true"
+    )
+    harness.wait_for(
+        automation,
+        f"""
+        const card=document.querySelector('[data-testid=project-card-{project}]');
+        const cover=card?.querySelector('.project-card-cover');
+        if(!card||!cover)return false;
+        const bounds=cover.getBoundingClientRect();
+        const loaded=cover.tagName==='VIDEO'
+          ? cover.readyState>=1
+          : cover.complete&&cover.naturalWidth>0;
+        return loaded && bounds.height>0 &&
+          Math.abs(bounds.width/bounds.height-16/9)<0.03 &&
+          /\\d+ 节点 · \\d+ 素材/.test(
+            card.querySelector('.project-card-meta')?.textContent??''
+          );
+        """,
+        "project cover card",
+    )
+    harness.capture_scene(
+        automation,
+        window,
+        "kurobako-scene-01-projects.png",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=project-card-{project}]').click();"
+        "return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===5",
+        "scene project reopen",
+    )
+    harness.capture_window(automation, window, Path(screenshot))
     automation.menu("文件", "退出 Kurobako")
-    return project, "", ""
+    return project, "", 5
 
 
-def restart(automation, project, _name, _viewport):
+def restart(automation, project, _name, expected_nodes):
     harness.wait_for(
         automation,
         f"return !!document.querySelector('[data-testid=project-card-{project}]')",
@@ -574,11 +752,18 @@ def restart(automation, project, _name, _viewport):
     )
     harness.wait_for(
         automation,
-        "return document.querySelectorAll('.react-flow__node').length===2 && "
+        f"return document.querySelectorAll('.react-flow__node').length==={expected_nodes} && "
         "[...document.querySelectorAll('video,audio')].every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)",
         "restored players",
     )
-    wait_counts(automation, 1, 1)
+    target_id = automation.eval(
+        "const canvas=await window.mygo.call('Projects.GetCanvas',"
+        f"{json.dumps(project)});"
+        "return canvas.nodes.find(entry=>entry.node.node_references.length>0)"
+        "?.node.id??''"
+    )
+    assert target_id, "restored project has no referenced node"
+    wait_counts(automation, 1, {target_id: 1})
     automation.eval("await window.kurobakoFlushPending();return true")
     automation.menu("文件", "退出 Kurobako")
 

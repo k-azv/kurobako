@@ -35,9 +35,13 @@ type Viewport struct {
 
 // Project is a locally persisted canvas project.
 type Project struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Viewport Viewport `json:"viewport"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Viewport       Viewport `json:"viewport"`
+	NodeCount      int      `json:"node_count"`
+	AssetCount     int      `json:"asset_count"`
+	CoverMediaURL  string   `json:"cover_media_url"`
+	CoverMediaKind string   `json:"cover_media_kind,omitempty"`
 }
 
 // Service owns project records and their canvas viewport state.
@@ -148,6 +152,19 @@ func (service *Service) ListProjects(ctx context.Context) (projects []Project, e
 		}
 		projects = append(projects, project)
 	}
+	if len(projects) > 0 {
+		projectIDs := make([]string, len(projects))
+		for index := range projects {
+			projectIDs[index] = projects[index].ID
+		}
+		summaries, err := service.projectSummaries(ctx, projectIDs)
+		if err != nil {
+			return nil, err
+		}
+		for index := range projects {
+			applyProjectSummary(&projects[index], summaries[projects[index].ID])
+		}
+	}
 	return projects, nil
 }
 
@@ -162,7 +179,34 @@ func (service *Service) GetProject(ctx context.Context, id string) (project Proj
 	if len(rows.Values) == 0 {
 		return Project{}, fmt.Errorf("%w: %s", ErrProjectNotFound, id)
 	}
-	return projectFromRow(rows.Values[0])
+	project, err = projectFromRow(rows.Values[0])
+	if err != nil {
+		return Project{}, err
+	}
+	summaries, err := service.projectSummaries(ctx, []string{id})
+	if err != nil {
+		return Project{}, err
+	}
+	applyProjectSummary(&project, summaries[id])
+	return project, nil
+}
+
+func (service *Service) projectSummaries(ctx context.Context, projectIDs []string) (map[string]node.ProjectSummary, error) {
+	if service.nodes == nil || len(projectIDs) == 0 {
+		return map[string]node.ProjectSummary{}, nil
+	}
+	order, err := service.projectNodeOrder(ctx, projectIDs)
+	if err != nil {
+		return nil, err
+	}
+	return service.nodes.ProjectSummariesWithNodeOrder(ctx, projectIDs, order)
+}
+
+func applyProjectSummary(project *Project, summary node.ProjectSummary) {
+	project.NodeCount = summary.NodeCount
+	project.AssetCount = summary.AssetCount
+	project.CoverMediaURL = summary.CoverMediaURL
+	project.CoverMediaKind = summary.CoverMediaKind
 }
 
 func (service *Service) UpdateViewport(ctx context.Context, id string, viewport Viewport) (updated Project, err error) {

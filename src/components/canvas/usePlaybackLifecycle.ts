@@ -43,6 +43,7 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
     selectedNodeID,
     playingNodeID,
     startPlayback,
+    reportPlayback,
     finishPlayback,
   } = useContext(PlaybackSuspensionContext);
   const previousSelectedRef = useRef(selectedNodeID);
@@ -82,14 +83,20 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
   );
 
   useEffect(() => {
-    const onFocusIn = (event: FocusEvent) => {
-      const target = event.target;
+    const updateFocusSuspension = (event: FocusEvent) => {
+      // focusout 的 relatedTarget 才是当前焦点去向，activeElement 此时可能仍是旧元素
+      const target =
+        event.type === "focusin" ? event.target : event.relatedTarget;
       setFocusSuspended(
         target instanceof Element && Boolean(target.closest(suspendedFocusTargets)),
       );
     };
-    document.addEventListener("focusin", onFocusIn);
-    return () => document.removeEventListener("focusin", onFocusIn);
+    document.addEventListener("focusin", updateFocusSuspension);
+    document.addEventListener("focusout", updateFocusSuspension);
+    return () => {
+      document.removeEventListener("focusin", updateFocusSuspension);
+      document.removeEventListener("focusout", updateFocusSuspension);
+    };
   }, []);
 
   useEffect(() => {
@@ -136,9 +143,13 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
         .play()
         .then(() => setError(""))
         .catch((cause) => {
+          finishPlayback(nodeID);
+          if (cause instanceof DOMException && cause.name === "AbortError") {
+            setPaused(element.paused);
+            return;
+          }
           setPaused(true);
           setError(mediaPlaybackErrorMessage(cause, failureMessage));
-          finishPlayback(nodeID);
         });
     } else {
       element.pause();
@@ -157,7 +168,7 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
         setPaused(false);
         setSelectionSuspended(false);
         setError("");
-        startPlayback(nodeID);
+        reportPlayback(nodeID);
       },
       onPause: () => {
         setPaused(true);
@@ -188,7 +199,7 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
         finishPlayback(nodeID);
       },
     }),
-    [failureMessage, finishPlayback, nodeID, startPlayback],
+    [failureMessage, finishPlayback, nodeID, reportPlayback, startPlayback],
   );
 
   return { surface, mediaRef, visible, paused, position, duration, error, toggle, seek, handlers };

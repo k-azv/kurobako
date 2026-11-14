@@ -14,6 +14,8 @@
 
 名称去除首尾空白后不能为空。视口坐标必须有限，`zoom` 必须大于 0
 
+`Project` 的 `node_count`、`asset_count`、`cover_media_url` 和 `cover_media_kind` 由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充。project 模块批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入；未执行 `CanvasMigrations` 时传入空顺序，节点模块按 `nodes` 存储顺序选择封面。`ListProjects` 使用批量查询。未通过 `AttachNodes` 接入节点模块时这些字段保持零值。`CreateProject`、`RenameProject` 和 `UpdateViewport` 通过 `GetProject` 返回同样的摘要
+
 每次成功写入后发布 `platform.ProjectResource` 变化，`Kind` 分别为 `created`、`renamed` 和 `viewport-updated`。失败写入不发布变化
 
 ## 装配

@@ -31,14 +31,14 @@ import {
 } from "./components/canvas/CanvasContextMenu";
 import { CanvasToolbar } from "./components/canvas/CanvasToolbar";
 import { LibraryModal } from "./components/canvas/LibraryModal";
-import { TextEditor } from "./components/canvas/TextEditor";
+import {
+  TextEditor,
+  type TextEditorSourceRect,
+} from "./components/canvas/TextEditor";
 import {
   EditingTextContext,
   NodeResizeContext,
   PlaybackSuspensionContext,
-  ReferenceContext,
-  ReferenceSummaryContext,
-  ReferenceSummaryRevisionContext,
   TextDocumentContext,
 } from "./components/canvas/contexts";
 import type { NodeKind } from "./components/canvas/nodeKinds";
@@ -58,6 +58,7 @@ import {
   mediaKindFromFile,
   uploadBrowserMedia,
 } from "./mediaAssets";
+import { isMissingNode } from "./nodeErrors";
 
 type Undo = () => Promise<void>;
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
@@ -134,16 +135,19 @@ export function Canvas({
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [selectedAnchor, setSelectedAnchor] =
     useState<SelectedNodeAnchor | null>(null);
+  const [configurationAnchorPending, setConfigurationAnchorPending] =
+    useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
   const [playingNodeID, setPlayingNodeID] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [editing, setEditing] = useState<{
     id: string;
     body: string;
     session: number;
+    sourceRect: TextEditorSourceRect | null;
   } | null>(null);
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
-  const [summaryRevision, setSummaryRevision] = useState(0);
 
   const records = useRef<CanvasNode[]>([]);
   const history = useRef<Undo[]>([]);
@@ -152,16 +156,18 @@ export function Canvas({
   const textBodies = useRef(new Map<string, string>());
   const textSaveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const loadGeneration = useRef(0);
-  const referenceSummaries = useRef(new Map<string, Promise<string>>());
   const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dragSessions = useRef(new Map<string, DragSession>());
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
   const selectedType = useRef<NodeKind | null>(null);
+  const requestedPlayback = useRef<string | null>(null);
   const anchorFrame = useRef<number | null>(null);
   const editorRequest = useRef(0);
   const editorSession = useRef(0);
+  const editingID = useRef<string | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
+  editingID.current = editing?.id ?? null;
   anchorCallback.current = onSelectionAnchorChange;
 
   const replaceNodes = useCallback((update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => {
@@ -179,29 +185,36 @@ export function Canvas({
     }));
   }, []);
 
+  const clearTextTimer = (id: string) => {
+    const timer = textSaveTimers.current.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      textSaveTimers.current.delete(id);
+    }
+  };
+
+  const discardTextState = (id: string) => {
+    clearTextTimer(id);
+    dirtyText.current.delete(id);
+    textBodies.current.delete(id);
+    bumpTextRevision(id);
+  };
+
   const cancelConfigurationClick = useCallback(() => {
     clearTimeout(configurationClick.current);
     configurationClick.current = undefined;
-  }, []);
-
-  const loadReferenceSummary = useCallback((sourceNodeID: string, sourceAssetID: string) => {
-    const key = JSON.stringify([sourceNodeID, sourceAssetID]);
-    const cached = referenceSummaries.current.get(key);
-    if (cached) return cached;
-    const pending = Nodes.getNode(sourceNodeID)
-      .then((source) => source.text_body || source.current_asset_id || "待设置内容")
-      .catch((cause) => {
-        referenceSummaries.current.delete(key);
-        throw cause;
-      });
-    referenceSummaries.current.set(key, pending);
-    return pending;
   }, []);
 
   const load = async (changedNodeID?: string) => {
     const generation = ++loadGeneration.current;
     const canvasValue = await Projects.getCanvas(projectID);
     if (generation !== loadGeneration.current) return;
+    const liveNodeIDs = new Set(canvasValue.nodes.map((value) => value.node.id));
+    for (const record of records.current) {
+      if (!liveNodeIDs.has(record.node.id)) {
+        discardTextState(record.node.id);
+      }
+    }
     records.current = canvasValue.nodes;
     nextZIndex.current = Math.max(
       nextZIndex.current,
@@ -242,7 +255,6 @@ export function Canvas({
           position: activeDrag ? activeDrag.position : { x: value.x, y: value.y },
           zIndex: activeDrag ? activeDrag.zIndex : value.z_index,
           data: {
-            references: value.node.node_references,
             currentAssetID: value.node.current_asset_id,
             media: value.node.media ?? null,
             revision:
@@ -254,21 +266,25 @@ export function Canvas({
         };
       }),
     );
+    setConfigurationNode((current) =>
+      current && liveNodeIDs.has(current) ? current : null,
+    );
+    setEditing((current) =>
+      current && liveNodeIDs.has(current.id) ? current : null,
+    );
+    setViewer((current) => {
+      if (!current?.nodeID) return current;
+      return liveNodeIDs.has(current.nodeID) ? current : null;
+    });
   };
 
-  const run = (work: () => Promise<void>) => {
+  const run = (work: () => Promise<void>, reportError = true) => {
     const next = queue.current.then(work);
     queue.current = next.catch(() => {});
-    void next.catch((cause) => setError(errorMessage(cause)));
-    return next;
-  };
-
-  const clearTextTimer = (id: string) => {
-    const timer = textSaveTimers.current.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      textSaveTimers.current.delete(id);
+    if (reportError) {
+      void next.catch((cause) => setError(errorMessage(cause)));
     }
+    return next;
   };
 
   const saveText = async (id: string, body: string) => {
@@ -342,13 +358,34 @@ export function Canvas({
     registerFlush(flushPending);
     const unsubscribe = events.resourceChanged.on((change) => {
       if (!active) return;
-      if (change.resource === "node" || change.resource === "asset") {
-        referenceSummaries.current.clear();
-        setSummaryRevision((revision) => revision + 1);
-      }
-      if (change.resource === "node" && change.id && !dirtyText.current.has(change.id)) {
+      if (
+        change.resource === "node" &&
+        change.id &&
+        !dirtyText.current.has(change.id)
+      ) {
         textBodies.current.delete(change.id);
         bumpTextRevision(change.id);
+      }
+      if (
+        change.resource === "node" &&
+        change.kind === "deleted" &&
+        change.id
+      ) {
+        const deletedID = change.id;
+        cancelConfigurationClick();
+        setConfigurationNode((current) =>
+          current === deletedID ? null : current,
+        );
+        if (editingID.current === deletedID) {
+          editorRequest.current += 1;
+        }
+        setEditing((current) =>
+          current?.id === deletedID ? null : current,
+        );
+        setViewer((current) =>
+          current?.nodeID === deletedID ? null : current,
+        );
+        discardTextState(deletedID);
       }
       if (
         (change.resource === "project" &&
@@ -373,10 +410,13 @@ export function Canvas({
   }, [bumpTextRevision, cancelConfigurationClick, projectID]);
 
   const scheduleAnchor = useCallback(() => {
+    if (dragSessions.current.size > 0) return;
     const callback = anchorCallback.current;
     if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
     anchorFrame.current = requestAnimationFrame(() => {
       anchorFrame.current = null;
+      if (dragSessions.current.size > 0) return;
+      setConfigurationAnchorPending(false);
       const nodeID = selectedID.current;
       const type = selectedType.current;
       if (!nodeID || !type || !canvas.current) {
@@ -477,10 +517,19 @@ export function Canvas({
   );
 
   const startPlayback = useCallback((nodeID: string) => {
+    requestedPlayback.current = nodeID;
     setPlayingNodeID(nodeID);
   }, []);
 
+  const reportPlayback = useCallback((nodeID: string) => {
+    // 播放事件可能晚于后续请求到达，已达到的旧节点不能重新取得播放权
+    if (requestedPlayback.current === nodeID) setPlayingNodeID(nodeID);
+  }, []);
+
   const finishPlayback = useCallback((nodeID: string) => {
+    if (requestedPlayback.current === nodeID) {
+      requestedPlayback.current = null;
+    }
     setPlayingNodeID((current) => (current === nodeID ? null : current));
   }, []);
 
@@ -490,9 +539,18 @@ export function Canvas({
       selectedNodeID,
       playingNodeID,
       startPlayback,
+      reportPlayback,
       finishPlayback,
     }),
-    [editing, finishPlayback, playingNodeID, selectedNodeID, startPlayback, viewer],
+    [
+      editing,
+      finishPlayback,
+      playingNodeID,
+      reportPlayback,
+      selectedNodeID,
+      startPlayback,
+      viewer,
+    ],
   );
 
   const add = (kind: NodeKind, screenPoint?: { x: number; y: number }) => {
@@ -722,18 +780,46 @@ export function Canvas({
 
   const openTextEditor = (nodeID: string) => {
     const request = ++editorRequest.current;
+    const sourceElement =
+      canvas.current?.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${nodeID}"] .text-node-card`,
+      ) ??
+      canvas.current?.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${nodeID}"]`,
+      );
+    const bounds = sourceElement?.getBoundingClientRect();
+    const sourceRect = bounds
+      ? {
+          left: bounds.left,
+          top: bounds.top,
+          width: bounds.width,
+          height: bounds.height,
+        }
+      : null;
     cancelConfigurationClick();
     setConfigurationNode(null);
     setViewer(null);
     void run(async () => {
-      const nodeRecord = await Nodes.getNode(nodeID);
-      if (request !== editorRequest.current || nodeRecord.type !== "text") return;
+      const nodeRecord = await Nodes.getNode(nodeID).catch((cause: unknown) => {
+        if (request !== editorRequest.current || isMissingNode(cause)) {
+          return null;
+        }
+        throw cause;
+      });
+      if (
+        !nodeRecord ||
+        request !== editorRequest.current ||
+        nodeRecord.type !== "text"
+      ) {
+        return;
+      }
       textBodies.current.set(nodeID, nodeRecord.text_body);
       bumpTextRevision(nodeID);
       setEditing({
         id: nodeID,
         body: nodeRecord.text_body,
         session: ++editorSession.current,
+        sourceRect,
       });
     });
   };
@@ -747,6 +833,18 @@ export function Canvas({
 
   const deleteNodes = (ids: string[], selectedEdges: Edge[] = []) => {
     if (!ids.length && !selectedEdges.length) return;
+    cancelConfigurationClick();
+    setConfigurationNode((current) =>
+      current && ids.includes(current) ? null : current,
+    );
+    setEditing((current) =>
+      current && ids.includes(current.id) ? null : current,
+    );
+    setViewer((current) => {
+      if (!current?.nodeID) return current;
+      return ids.includes(current.nodeID) ? null : current;
+    });
+    for (const id of ids) discardTextState(id);
     void run(async () => {
       const latest = await Projects.getCanvas(projectID);
       const saved = await Promise.all(
@@ -916,16 +1014,9 @@ export function Canvas({
 
   return (
     <TextDocumentContext value={textDocuments}>
-      <ReferenceContext
-        value={(source, target) => {
-          void changeReference(source, target, false);
-        }}
-      >
-        <ReferenceSummaryContext value={loadReferenceSummary}>
-          <ReferenceSummaryRevisionContext value={summaryRevision}>
-            <EditingTextContext value={editing?.id ?? null}>
-              <PlaybackSuspensionContext value={playbackSuspension}>
-                <NodeResizeContext value={notifyNodeResize}>
+      <EditingTextContext value={editing?.id ?? null}>
+        <PlaybackSuspensionContext value={playbackSuspension}>
+          <NodeResizeContext value={notifyNodeResize}>
                     <div
                       ref={canvas}
                       className="ticket-canvas"
@@ -1072,6 +1163,11 @@ export function Canvas({
                           scheduleAnchor();
                         }}
                         onNodeDragStart={(_event, node) => {
+                          cancelConfigurationClick();
+                          if (anchorFrame.current !== null) {
+                            cancelAnimationFrame(anchorFrame.current);
+                            anchorFrame.current = null;
+                          }
                           const snapshotNodes = nodesRef.current;
                           const promoted = promoteDraggedNodes(node.id);
                           dragSessions.current.set(node.id, {
@@ -1083,11 +1179,16 @@ export function Canvas({
                             })),
                             promoted,
                           });
+                          setConfigurationAnchorPending(true);
+                          setDragging(true);
                         }}
-                        onNodeDrag={scheduleAnchor}
                         onNodeDragStop={(_event, node, moved) => {
                           const session = dragSessions.current.get(node.id);
                           dragSessions.current.delete(node.id);
+                          if (dragSessions.current.size === 0) {
+                            setDragging(false);
+                            scheduleAnchor();
+                          }
                           const ids = new Set(moved.map((value) => value.id));
                           const positions = moved.map((value) => ({
                             id: value.id,
@@ -1225,7 +1326,8 @@ export function Canvas({
                           nodeID={configurationNode}
                           projectID={projectID}
                           anchor={selectedAnchor}
-                          enqueue={run}
+                          suspended={dragging || configurationAnchorPending}
+                          enqueue={(work) => run(work, false)}
                           close={() => setConfigurationNode(null)}
                         />
                       ) : null}
@@ -1242,6 +1344,7 @@ export function Canvas({
                             key={`${editing.id}-${editing.session}`}
                             nodeID={editing.id}
                             initialBody={editing.body}
+                            sourceRect={editing.sourceRect}
                             readOnly={Boolean(
                               nodesRef.current.find(
                                 (node) => node.id === editing.id,
@@ -1259,12 +1362,9 @@ export function Canvas({
                         </div>
                       ) : null}
                     </div>
-                </NodeResizeContext>
-              </PlaybackSuspensionContext>
-            </EditingTextContext>
-          </ReferenceSummaryRevisionContext>
-        </ReferenceSummaryContext>
-      </ReferenceContext>
+          </NodeResizeContext>
+        </PlaybackSuspensionContext>
+      </EditingTextContext>
     </TextDocumentContext>
   );
 }

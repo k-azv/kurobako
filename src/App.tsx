@@ -1,14 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
 import {
-  ArrowUpRight,
-  FolderOpen,
-  Layers3,
-  LoaderCircle,
-  Plus,
-} from "./components/ui/icons";
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
+import { Layers3, LoaderCircle, Pencil, Plus, X } from "./components/ui/icons";
 import { Button } from "./components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "./components/ui/dialog";
+import { ensureMediaOrigin } from "./mediaOrigin";
 import { events, Projects, type Project } from "./mygo";
 import { Workspace } from "./Workspace";
+
+type RenameDraft = {
+  id: string;
+  value: string;
+};
 
 export function App() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -16,8 +29,11 @@ export function App() {
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [openingID, setOpeningID] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
   const [error, setError] = useState("");
+  const renameCancelled = useRef(false);
 
   const refresh = useCallback(async (showLoading = false) => {
     if (showLoading) {
@@ -44,15 +60,21 @@ export function App() {
     });
   }, [refresh]);
 
-  const createProject = async (event: React.FormEvent) => {
+  useEffect(() => {
+    void ensureMediaOrigin().catch(() => {});
+  }, []);
+
+  const createProject = async (event: FormEvent) => {
     event.preventDefault();
-    if (creating) {
+    const projectName = name.trim();
+    if (creating || !projectName) {
       return;
     }
     setCreating(true);
     try {
-      const project = await Projects.createProject(name);
+      const project = await Projects.createProject(projectName);
       setName("");
+      setCreateOpen(false);
       setOpenProject(project);
       await refresh();
     } catch (cause) {
@@ -63,6 +85,9 @@ export function App() {
   };
 
   const open = async (id: string) => {
+    if (openingID !== null) {
+      return;
+    }
     setOpeningID(id);
     try {
       setOpenProject(await Projects.getProject(id));
@@ -74,55 +99,50 @@ export function App() {
     }
   };
 
-  const renderProjects = () => {
-    if (loading) {
-      return (
-        <div className="loading-row">
-          <LoaderCircle className="spin" size={18} />
-          正在读取项目
-        </div>
-      );
+  const beginRename = (project: Project) => {
+    renameCancelled.current = false;
+    setRenameDraft({ id: project.id, value: project.name });
+  };
+
+  const commitRename = async (project: Project, nextName: string) => {
+    if (renameCancelled.current) {
+      renameCancelled.current = false;
+      setRenameDraft(null);
+      return;
     }
-    if (projects.length === 0) {
-      return (
-        <div className="empty-projects">
-          <Layers3 size={28} strokeWidth={1.4} />
-          <p>还没有项目</p>
-          <span>从左侧创建第一块画布</span>
-        </div>
-      );
+    const trimmed = nextName.trim();
+    if (!trimmed || trimmed === project.name) {
+      setRenameDraft(null);
+      return;
     }
-    return (
-      <div className="project-list" data-testid="project-list">
-        {projects.map((project, index) => (
-          <button
-            className="project-row"
-            data-testid={`project-card-${project.id}`}
-            type="button"
-            key={project.id}
-            onClick={() => void open(project.id)}
-            disabled={openingID !== null}
-          >
-            <span className="project-index">
-              {String(index + 1).padStart(2, "0")}
-            </span>
-            <span className="project-row-copy">
-              <strong>{project.name}</strong>
-              <small>
-                视口 {Math.round(project.viewport.zoom * 100)}% ·{" "}
-                {Math.round(project.viewport.x)},{" "}
-                {Math.round(project.viewport.y)}
-              </small>
-            </span>
-            {openingID === project.id ? (
-              <LoaderCircle className="spin" size={17} />
-            ) : (
-              <ArrowUpRight size={18} />
-            )}
-          </button>
-        ))}
-      </div>
-    );
+    try {
+      const renamed = await Projects.renameProject(project.id, trimmed);
+      setProjects((current) =>
+        current.map((candidate) =>
+          candidate.id === renamed.id ? renamed : candidate,
+        ),
+      );
+      setError("");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setRenameDraft(null);
+    }
+  };
+
+  const openCard = (event: MouseEvent, project: Project) => {
+    if (isProjectCardControl(event.target)) return;
+    void open(project.id);
+  };
+
+  const openCardWithKeyboard = (
+    event: KeyboardEvent<HTMLElement>,
+    project: Project,
+  ) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    void open(project.id);
   };
 
   if (openProject) {
@@ -140,82 +160,227 @@ export function App() {
 
   return (
     <main className="project-home">
-      <header className="brand-bar">
-        <div className="brand-mark" aria-hidden="true">
-          <Layers3 size={18} strokeWidth={1.8} />
-        </div>
-        <span className="brand-name">Kurobako</span>
-        <span className="brand-context">本地创作工作区</span>
+      <header className="project-list-header">
+        <span className="project-list-brand">Kurobako</span>
+        <Button
+          className="project-create-trigger"
+          data-testid="new-project-button"
+          type="button"
+          variant="primary"
+          size="lg"
+          onClick={() => {
+            setName("");
+            setError("");
+            setCreateOpen(true);
+          }}
+        >
+          <Plus size={15} />
+          新建项目
+        </Button>
       </header>
 
-      <section className="project-intro">
-        <p className="eyebrow">
-          <FolderOpen size={13} strokeWidth={1.8} />
-          Projects
-        </p>
-        <h1>把创作放回画布</h1>
-        <p className="intro-copy">
-          项目保存在本机，进入无限画布组织素材、节点与生成记录
-        </p>
+      {error && !createOpen ? <p className="inline-error">{error}</p> : null}
+
+      <section
+        className="project-grid"
+        data-testid="project-list"
+        aria-label="项目列表"
+      >
+        {loading ? (
+          <div className="project-loading">
+            <LoaderCircle className="spin" size={18} />
+            正在读取项目
+          </div>
+        ) : null}
+
+        {!loading && projects.length === 0 ? (
+          <div className="project-empty">
+            <Layers3 size={26} strokeWidth={1.4} />
+            <p>还没有项目</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => {
+                setName("");
+                setError("");
+                setCreateOpen(true);
+              }}
+            >
+              新建项目
+            </Button>
+          </div>
+        ) : null}
+
+        {projects.map((project) => {
+          const renaming = renameDraft?.id === project.id;
+          return (
+            <article
+              key={project.id}
+              className="project-card"
+              data-testid={`project-card-${project.id}`}
+              role="button"
+              tabIndex={0}
+              aria-busy={openingID === project.id}
+              onClick={(event) => openCard(event, project)}
+              onKeyDown={(event) => openCardWithKeyboard(event, project)}
+            >
+              <ProjectCover project={project} />
+
+              <div className="project-card-body">
+                <div className="project-card-title-row">
+                  {renaming ? (
+                    <input
+                      className="project-card-rename-input"
+                      data-testid={`rename-project-input-${project.id}`}
+                      value={renameDraft.value}
+                      maxLength={120}
+                      autoFocus
+                      aria-label={`项目名称 ${project.name}`}
+                      onFocus={(event) => event.currentTarget.select()}
+                      onChange={(event) =>
+                        setRenameDraft({
+                          id: project.id,
+                          value: event.target.value,
+                        })
+                      }
+                      onBlur={(event) => {
+                        void commitRename(project, event.currentTarget.value);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          renameCancelled.current = true;
+                          setRenameDraft(null);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <span className="project-card-title" title={project.name}>
+                      {project.name}
+                    </span>
+                  )}
+                  {renaming ? null : (
+                    <button
+                      className="project-card-rename"
+                      data-testid={`rename-project-${project.id}`}
+                      type="button"
+                      aria-label={`重命名项目 ${project.name}`}
+                      title="重命名项目"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        beginRename(project);
+                      }}
+                    >
+                      <Pencil size={12} />
+                    </button>
+                  )}
+                </div>
+                <div className="project-card-meta">
+                  {project.node_count} 节点 · {project.asset_count} 素材
+                </div>
+              </div>
+
+              {openingID === project.id ? (
+                <span className="project-card-loading" aria-hidden="true">
+                  <LoaderCircle className="spin" size={18} />
+                </span>
+              ) : null}
+            </article>
+          );
+        })}
       </section>
 
-      <section className="project-layout">
-        <form className="create-panel" onSubmit={createProject}>
-          <div className="panel-heading">
-            <span className="panel-icon">
-              <Plus size={17} strokeWidth={1.9} />
-            </span>
-            <div>
-              <h2>新建项目</h2>
-              <p>为这一块画布命名</p>
-            </div>
-          </div>
-          <label className="field-label" htmlFor="project-name-input">
-            项目名称
-          </label>
-          <input
-            id="project-name-input"
-            data-testid="create-project-input"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="例如：第一幕"
-            maxLength={120}
-            autoFocus
-          />
-          <Button
-            className="create-submit"
-            data-testid="create-project-submit"
-            type="submit"
-            variant="primary"
-            size="lg"
-            disabled={creating}
-          >
-            {creating ? (
-              <LoaderCircle className="spin" size={17} />
-            ) : (
-              <ArrowUpRight size={17} />
-            )}
-            创建并进入画布
-          </Button>
-        </form>
-
-        <section className="projects-panel" aria-labelledby="projects-title">
-          <div className="panel-heading list-heading">
-            <span className="panel-icon">
-              <FolderOpen size={17} strokeWidth={1.8} />
-            </span>
-            <div>
-              <h2 id="projects-title">最近项目</h2>
-              <p>{projects.length} 个本地项目</p>
-            </div>
-          </div>
-
-          {error ? <p className="inline-error">{error}</p> : null}
-
-          {renderProjects()}
-        </section>
-      </section>
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent
+          className="project-create-dialog"
+          data-testid="create-project-dialog"
+        >
+          <form className="project-create-form" onSubmit={createProject}>
+            <header className="project-create-header">
+              <DialogTitle>新建项目</DialogTitle>
+              <button
+                className="project-create-close"
+                type="button"
+                aria-label="关闭新建项目"
+                title="关闭"
+                onClick={() => setCreateOpen(false)}
+              >
+                <X size={15} />
+              </button>
+            </header>
+            <input
+              data-testid="create-project-input"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="项目名称"
+              aria-label="项目名称"
+              maxLength={120}
+              autoFocus
+            />
+            {error && createOpen ? (
+              <p className="project-create-error">{error}</p>
+            ) : null}
+            <Button
+              data-testid="create-project-submit"
+              type="submit"
+              variant="primary"
+              size="lg"
+              disabled={creating || !name.trim()}
+            >
+              {creating ? (
+                <LoaderCircle className="spin" size={16} />
+              ) : (
+                <Plus size={15} />
+              )}
+              创建项目
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </main>
+  );
+}
+
+function ProjectCover({ project }: { project: Project }) {
+  if (!project.cover_media_url) {
+    return (
+      <div
+        className="project-card-cover project-card-cover-placeholder"
+        aria-hidden="true"
+      />
+    );
+  }
+  if (project.cover_media_kind === "video") {
+    return (
+      <video
+        className="project-card-cover"
+        src={project.cover_media_url}
+        muted
+        playsInline
+        preload="metadata"
+        aria-hidden="true"
+      />
+    );
+  }
+  return (
+    <img
+      className="project-card-cover"
+      src={project.cover_media_url}
+      alt=""
+      loading="lazy"
+    />
+  );
+}
+
+function isProjectCardControl(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest("button,input,textarea,select,a"))
   );
 }
 

@@ -1,5 +1,5 @@
 import type { Node as FlowNode, NodeProps } from "@xyflow/react";
-import type { MediaPreview, NodeReference } from "../../mygo";
+import type { MediaPreview } from "../../mygo";
 import { AudioNode } from "./AudioNode";
 import { ImageNode } from "./ImageNode";
 import { TextNode } from "./TextNode";
@@ -7,7 +7,6 @@ import { VideoNode } from "./VideoNode";
 import type { NodeKind } from "./nodeKinds";
 
 export interface CanvasNodeData extends Record<string, unknown> {
-  references: NodeReference[];
   currentAssetID: string;
   media: MediaPreview | null;
   revision: number;

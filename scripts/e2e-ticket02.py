@@ -237,6 +237,29 @@ def open_config(automation, node_id):
     )
 
 
+def open_config_dock(automation, node_id):
+    real_click(automation, f'[data-id="{node_id}"] .node-main-card')
+    support.wait_for(
+        automation,
+        f"return document.querySelector('[data-testid=node-configuration-dock]')"
+        f"?.dataset.nodeId==={json.dumps(node_id)}",
+        "drag configuration dock",
+    )
+
+
+def close_config_dock(automation):
+    automation.eval(
+        "document.querySelector('[data-testid=node-configuration-dock]')"
+        "?.dispatchEvent(new KeyboardEvent('keydown',{"
+        "key:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    support.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=node-configuration-dock]')",
+        "drag configuration close",
+    )
+
+
 def select_option(automation, trigger, label):
     click(automation, trigger)
     support.wait_for(
@@ -290,6 +313,195 @@ def z_index(automation, node_id):
     )
 
 
+def drag_node_multistep(automation, node_id, delta_x, delta_y, steps=10):
+    state = automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]');
+        const card=node.querySelector('.node-main-card');
+        if(!card)throw new Error('missing draggable card');
+        const bounds=card.getBoundingClientRect();
+        const startX=bounds.left+28,startY=bounds.top+26;
+        const hit=document.elementFromPoint(startX,startY);
+        if(!hit||!hit.closest('[data-id="{node_id}"] .node-main-card')){{
+          throw new Error('drag target obscured');
+        }}
+        const base={{
+          bubbles:true,cancelable:true,view:window,button:0,
+          pointerId:31,pointerType:'mouse',isPrimary:true,
+        }};
+        hit.dispatchEvent(new PointerEvent('pointerdown',{{
+          ...base,buttons:1,clientX:startX,clientY:startY,
+        }}));
+        hit.dispatchEvent(new MouseEvent('mousedown',{{
+          ...base,buttons:1,clientX:startX,clientY:startY,
+        }}));
+        window.__kurobakoDrag={{
+          nodeID:{json.dumps(node_id)},
+          startX,startY,
+          endX:startX+{float(delta_x)},
+          endY:startY+{float(delta_y)},
+        }};
+        const positions=[];
+        const docks=[];
+        for(let step=1;step<={steps};step++){{
+          window.dispatchEvent(new MouseEvent('mousemove',{{
+            ...base,buttons:1,
+            clientX:startX+{float(delta_x)}*step/{steps},
+            clientY:startY+{float(delta_y)}*step/{steps},
+          }}));
+          await new Promise(resolve=>requestAnimationFrame(()=>
+            requestAnimationFrame(resolve)
+          ));
+          const current=node.getBoundingClientRect();
+          positions.push({{
+            left:current.left,top:current.top,
+            width:current.width,height:current.height,
+          }});
+          const currentDock=document.querySelector(
+            '[data-testid=node-configuration-dock]'
+          );
+          docks.push({{
+            present:!!currentDock,
+            nodeID:currentDock?.dataset.nodeId??null,
+            suspended:currentDock?.dataset.suspended??null,
+            visibility:currentDock
+              ? getComputedStyle(currentDock).visibility
+              : null,
+          }});
+        }}
+        return {{
+          positions,
+          docks,
+          start:{{
+            left:bounds.left,top:bounds.top,
+            width:bounds.width,height:bounds.height,
+          }},
+        }}
+        """
+    )
+    for dock in state["docks"]:
+        assert dock["present"], state
+        assert dock["nodeID"] == node_id, state
+        assert dock["suspended"] == "true", state
+        assert dock["visibility"] == "hidden", state
+    start = state["start"]
+    positions = state["positions"]
+    assert len(positions) == steps, positions
+    final = positions[-1]
+    assert abs(final["left"] - (start["left"] + delta_x)) < 24, state
+    assert abs(final["top"] - (start["top"] + delta_y)) < 24, state
+    for previous, current in zip(positions, positions[1:]):
+        step_x = current["left"] - previous["left"]
+        step_y = current["top"] - previous["top"]
+        if abs(delta_x) > 0.01:
+            direction = 1 if delta_x > 0 else -1
+            assert step_x * direction >= -0.5, (previous, current)
+            assert abs(step_x) <= abs(delta_x) / steps + 24, (
+                previous,
+                current,
+            )
+        if abs(delta_y) > 0.01:
+            direction = 1 if delta_y > 0 else -1
+            assert step_y * direction >= -0.5, (previous, current)
+            assert abs(step_y) <= abs(delta_y) / steps + 24, (
+                previous,
+                current,
+            )
+
+    released = automation.eval(
+        f"""
+        const state=window.__kurobakoDrag;
+        const node=document.querySelector('[data-id="{node_id}"]');
+        if(!state||state.nodeID!=={json.dumps(node_id)}||!node){{
+          throw new Error('missing drag state');
+        }}
+        const before=node.getBoundingClientRect();
+        const base={{
+          bubbles:true,cancelable:true,view:window,button:0,
+          pointerId:31,pointerType:'mouse',isPrimary:true,
+        }};
+        window.dispatchEvent(new MouseEvent('mouseup',{{
+          ...base,buttons:0,clientX:state.endX,clientY:state.endY,
+        }}));
+        window.dispatchEvent(new PointerEvent('pointerup',{{
+          ...base,buttons:0,clientX:state.endX,clientY:state.endY,
+        }}));
+        await new Promise(resolve=>requestAnimationFrame(()=>
+          requestAnimationFrame(resolve)
+        ));
+        const after=node.getBoundingClientRect();
+        delete window.__kurobakoDrag;
+        return {{
+          before:{{left:before.left,top:before.top}},
+          after:{{left:after.left,top:after.top}},
+        }}
+        """
+    )
+    assert abs(released["before"]["left"] - final["left"]) < 1.5, (
+        released,
+        final,
+    )
+    assert abs(released["before"]["top"] - final["top"]) < 1.5, (
+        released,
+        final,
+    )
+    assert abs(released["after"]["left"] - released["before"]["left"]) < 1.5, (
+        released,
+    )
+    assert abs(released["after"]["top"] - released["before"]["top"]) < 1.5, (
+        released,
+    )
+    support.wait_for(
+        automation,
+        f"""const dock=document.querySelector(
+          '[data-testid=node-configuration-dock]'
+        );
+        return dock?.dataset.nodeId==={json.dumps(node_id)} &&
+          dock.dataset.suspended==='false' &&
+          getComputedStyle(dock).visibility==='visible'""",
+        "configuration after drag",
+    )
+    support.wait_for(
+        automation,
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]')
+          .getBoundingClientRect();
+        const dock=document.querySelector(
+          '[data-testid=node-configuration-dock]'
+        ).getBoundingClientRect();
+        const topGap=dock.top-node.bottom;
+        const bottomGap=node.top-dock.bottom;
+        return Math.abs(
+          (dock.left+dock.width/2)-(node.left+node.width/2)
+        )<1.5 && (
+          Math.abs(topGap-12)<1.5 || Math.abs(bottomGap-12)<1.5
+        );
+        """,
+        "configuration anchored after drag",
+    )
+    geometry = automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]').getBoundingClientRect();
+        const dock=document.querySelector(
+          '[data-testid=node-configuration-dock]'
+        ).getBoundingClientRect();
+        return {{
+          topGap:dock.top-node.bottom,
+          bottomGap:node.top-dock.bottom,
+          centerGap:Math.abs(
+            (dock.left+dock.width/2)-(node.left+node.width/2)
+          ),
+        }}
+        """
+    )
+    assert (
+        abs(geometry["topGap"] - 12) < 1.5
+        or abs(geometry["bottomGap"] - 12) < 1.5
+    ), geometry
+    assert geometry["centerGap"] < 1.5, geometry
+    return released["after"]
+
+
 def select_box(automation, selected_node_ids):
     bounds = automation.eval(
         f"""
@@ -321,21 +533,7 @@ def select_box(automation, selected_node_ids):
 
 
 def flow(automation, window, _pid, screenshot):
-    support.wait_for(
-        automation,
-        "return !!document.querySelector('[data-testid=create-project-input]')",
-        "entry",
-    )
-    support.set_input(automation, "create-project-input", "Ticket 02")
-    automation.eval(
-        "document.querySelector('[data-testid=create-project-submit]').click();return true"
-    )
-    support.wait_for(
-        automation, "return !!document.querySelector('.ticket-canvas')", "canvas"
-    )
-    project = automation.eval(
-        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
-    )
+    project = support.create_project(automation, "Ticket 02")
 
     support.wait_for(
         automation,
@@ -409,7 +607,7 @@ def flow(automation, window, _pid, screenshot):
     )
 
     identifiers = node_ids(automation)
-    first_text, image_node, _video_node, _audio_node, second_text = identifiers
+    first_text, image_node, video_node, audio_node, second_text = identifiers
     automation.eval("await window.kurobakoFlushPending();return true")
     positioned = automation.eval(
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
@@ -922,6 +1120,89 @@ def flow(automation, window, _pid, screenshot):
         "return !document.querySelector('[data-testid=canvas-context-menu]')",
         "context menu dismiss",
     )
+    click(automation, "[data-testid=zoom-fit]")
+    time.sleep(0.4)
+    for node_id, kind, requested_x, delta_y in (
+        (first_text, "text", 80, 45),
+        (image_node, "image", -70, 40),
+        (video_node, "video", 65, -35),
+        (audio_node, "audio", -60, -40),
+    ):
+        open_config_dock(automation, node_id)
+        center = automation.eval(
+            f"const bounds=document.querySelector("
+            f"'[data-id=\"{node_id}\"]').getBoundingClientRect();"
+            "return bounds.left+bounds.width/2"
+        )
+        safe_min = 330
+        safe_max = automation.eval("return innerWidth") - 350
+        target_center = min(
+            max(center + requested_x, safe_min),
+            safe_max,
+        )
+        if abs(target_center - center) < 5:
+            target_center = (
+                min(center + 120, safe_max)
+                if center < (safe_min + safe_max) / 2
+                else max(center - 120, safe_min)
+            )
+        delta_x = target_center - center
+        automation.eval("await window.kurobakoFlushPending();return true")
+        before_canvas = automation.eval(
+            f"return await window.mygo.call("
+            f"'Projects.GetCanvas',{json.dumps(project)})"
+        )
+        before_entry = next(
+            entry
+            for entry in before_canvas["nodes"]
+            if entry["node"]["id"] == node_id
+        )
+        drag_node_multistep(automation, node_id, delta_x, delta_y)
+        automation.eval("await window.kurobakoFlushPending();return true")
+        support.wait_for(
+            automation,
+            f"""
+            const canvas=await window.mygo.call(
+              'Projects.GetCanvas',{json.dumps(project)}
+            );
+            const entry=canvas.nodes.find(value=>value.node.id===
+              {json.dumps(node_id)}
+            );
+            const element=document.querySelector(
+              '[data-id="{node_id}"]'
+            );
+            if(!entry||!element)return false;
+            const matrix=new DOMMatrix(getComputedStyle(element).transform);
+            return Math.abs(entry.x-matrix.e)<0.6 &&
+              Math.abs(entry.y-matrix.f)<0.6;
+            """,
+            f"{kind} drag persistence",
+        )
+        after_canvas = automation.eval(
+            f"return await window.mygo.call("
+            f"'Projects.GetCanvas',{json.dumps(project)})"
+        )
+        after_entry = next(
+            entry
+            for entry in after_canvas["nodes"]
+            if entry["node"]["id"] == node_id
+        )
+        assert abs(after_entry["x"] - before_entry["x"]) > 5, (
+            kind,
+            before_entry,
+            after_entry,
+        )
+        assert abs(after_entry["y"] - before_entry["y"]) > 5, (
+            kind,
+            before_entry,
+            after_entry,
+        )
+        assert after_entry["z_index"] > before_entry["z_index"], (
+            kind,
+            before_entry,
+            after_entry,
+        )
+        close_config_dock(automation)
     automation.eval("await window.kurobakoFlushPending();return true")
     snapshot = automation.eval(
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"

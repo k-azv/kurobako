@@ -11,9 +11,17 @@ import { createPortal } from "react-dom";
 import { Markdown } from "tiptap-markdown";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote, X } from "../ui/icons";
 
+export interface TextEditorSourceRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export function TextEditor({
   nodeID,
   initialBody,
+  sourceRect,
   readOnly = false,
   onChange,
   onFlush,
@@ -21,6 +29,7 @@ export function TextEditor({
 }: {
   nodeID: string;
   initialBody: string;
+  sourceRect: TextEditorSourceRect | null;
   readOnly?: boolean;
   onChange: (body: string) => void;
   onFlush: () => void;
@@ -28,6 +37,7 @@ export function TextEditor({
 }) {
   const handlers = useRef({ onChange, onFlush, onClose, nodeID });
   const windowRef = useRef<HTMLElement | null>(null);
+  const initialFrame = editorInitialFrame(sourceRect);
   handlers.current = { onChange, onFlush, onClose, nodeID };
   const editor = useEditor({
     editable: !readOnly,
@@ -115,7 +125,8 @@ export function TextEditor({
       <motion.section
         ref={windowRef}
         className="text-editor-window"
-        layoutId={`text-node-${nodeID}`}
+        initial={initialFrame}
+        animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
         transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
         role="dialog"
         aria-modal="true"
@@ -211,6 +222,25 @@ export function TextEditor({
     </motion.div>,
     document.body,
   );
+}
+
+function editorInitialFrame(sourceRect: TextEditorSourceRect | null) {
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  const targetWidth = Math.min(760, viewportWidth * 0.88);
+  const targetHeight = Math.min(620, viewportHeight * 0.78);
+  if (!sourceRect) {
+    return { opacity: 0, scaleX: 0.985, scaleY: 0.985 };
+  }
+  const targetLeft = (viewportWidth - targetWidth) / 2;
+  const targetTop = (viewportHeight - targetHeight) / 2;
+  return {
+    x: sourceRect.left - targetLeft,
+    y: sourceRect.top - targetTop,
+    scaleX: targetWidth > 0 ? sourceRect.width / targetWidth : 0.3,
+    scaleY: targetHeight > 0 ? sourceRect.height / targetHeight : 0.3,
+    opacity: 0.35,
+  };
 }
 
 function trapFocus(

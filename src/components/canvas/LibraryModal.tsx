@@ -275,12 +275,7 @@ export function LibraryModal({
         }}
       >
         <header className="library-modal-header">
-          <div>
-            <DialogTitle>资源库</DialogTitle>
-            <DialogDescription>
-              管理项目素材与可复用内容
-            </DialogDescription>
-          </div>
+          <DialogTitle>资源库</DialogTitle>
           <button
             type="button"
             aria-label="关闭资源库"
@@ -309,16 +304,10 @@ export function LibraryModal({
           </TabsList>
 
           <TabsPanel value="project-library" className="library-panel">
-            <LibraryTreeShell
-              title="项目资源库"
-              detail="项目内保存的素材与提示词将在这里按文件树组织"
-            />
+            <LibraryTreeShell title="项目资源库" />
           </TabsPanel>
           <TabsPanel value="global-library" className="library-panel">
-            <LibraryTreeShell
-              title="全局资源库"
-              detail="跨项目复用的素材与提示词将在这里按文件树组织"
-            />
+            <LibraryTreeShell title="全局资源库" />
           </TabsPanel>
           <TabsPanel value="project-assets" className="library-panel">
             <div className="library-assets-toolbar">
@@ -484,13 +473,7 @@ export function LibraryModal({
   );
 }
 
-function LibraryTreeShell({
-  title,
-  detail,
-}: {
-  title: string;
-  detail: string;
-}) {
+function LibraryTreeShell({ title }: { title: string }) {
   return (
     <div className="library-tree-layout">
       <aside className="library-tree" aria-label={`${title}文件树`}>
@@ -510,7 +493,6 @@ function LibraryTreeShell({
       <div className="library-empty">
         <Library size={26} />
         <strong>{title}暂无内容</strong>
-        <span>{detail}</span>
       </div>
     </div>
   );

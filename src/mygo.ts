@@ -59,6 +59,7 @@ export interface InputMode {
   id: string;
   label: string;
   roles: Record<string, string[]>;
+  limits: Record<string, number>;
 }
 
 export interface MediaPreview {
@@ -127,6 +128,18 @@ export interface Project {
   id: string;
   name: string;
   viewport: Viewport;
+  node_count: number;
+  asset_count: number;
+  cover_media_url: string;
+  cover_media_kind?: string;
+}
+
+/** ProjectSummary describes the node and media totals of one project and its cover. */
+export interface ProjectSummary {
+  node_count: number;
+  asset_count: number;
+  cover_media_url: string;
+  cover_media_kind: string;
 }
 
 export interface ReferenceSlot {
@@ -186,6 +199,21 @@ export const Nodes = {
   /** ListProjectNodeSummaries reads identity and references without asset bodies */
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
+  },
+  /** ProjectSummaries returns summaries for the requested projects. Missing projects map to zero values. */
+  projectSummaries(projectIDs: string[]): Promise<Record<string, ProjectSummary>> {
+    return call("Nodes.ProjectSummaries", projectIDs);
+  },
+  /**
+   * ProjectSummariesWithNodeOrder returns summaries using the supplied node order
+   * for cover selection. Nodes absent from a project's order retain storage order.
+   */
+  projectSummariesWithNodeOrder(projectIDs: string[], nodeOrder: Record<string, string[]>): Promise<Record<string, ProjectSummary>> {
+    return call("Nodes.ProjectSummariesWithNodeOrder", projectIDs, nodeOrder);
+  },
+  /** ProjectSummary returns the summary for one project. */
+  projectSummary(projectID: string): Promise<ProjectSummary> {
+    return call("Nodes.ProjectSummary", projectID);
   },
   removeNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.RemoveNodeReference", sourceID, targetID);

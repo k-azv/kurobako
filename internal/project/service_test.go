@@ -25,6 +25,7 @@ func TestProjectLifecyclePersistsViewportAndNotifies(test *testing.T) {
 	if created.Name != "第一幕" || created.Viewport != (project.Viewport{X: 0, Y: 0, Zoom: 1}) {
 		test.Fatalf("created project = %#v", created)
 	}
+	assertProjectSummary(test, created, 0, 0, "", "")
 	assertChange(test, notifications, platform.Change{
 		Resource: platform.ProjectResource,
 		ID:       created.ID,
@@ -38,6 +39,7 @@ func TestProjectLifecyclePersistsViewportAndNotifies(test *testing.T) {
 	if len(projects) != 1 || projects[0].ID != created.ID {
 		test.Fatalf("projects = %#v", projects)
 	}
+	assertProjectSummary(test, projects[0], 0, 0, "", "")
 
 	renamed, err := service.RenameProject(ctx, created.ID, "开场")
 	if err != nil {
@@ -46,6 +48,7 @@ func TestProjectLifecyclePersistsViewportAndNotifies(test *testing.T) {
 	if renamed.Name != "开场" {
 		test.Fatalf("renamed project = %#v", renamed)
 	}
+	assertProjectSummary(test, renamed, 0, 0, "", "")
 	assertChange(test, notifications, platform.Change{
 		Resource: platform.ProjectResource,
 		ID:       created.ID,
@@ -60,6 +63,7 @@ func TestProjectLifecyclePersistsViewportAndNotifies(test *testing.T) {
 	if updated.Viewport != viewport {
 		test.Fatalf("viewport = %#v, want %#v", updated.Viewport, viewport)
 	}
+	assertProjectSummary(test, updated, 0, 0, "", "")
 	assertChange(test, notifications, platform.Change{
 		Resource: platform.ProjectResource,
 		ID:       created.ID,
@@ -78,6 +82,7 @@ func TestProjectLifecyclePersistsViewportAndNotifies(test *testing.T) {
 	if reopened.Name != "开场" || reopened.Viewport != viewport {
 		test.Fatalf("reopened project = %#v", reopened)
 	}
+	assertProjectSummary(test, reopened, 0, 0, "", "")
 }
 
 func TestProjectRejectsChangesAfterShutdown(test *testing.T) {
