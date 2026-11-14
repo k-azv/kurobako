@@ -320,6 +320,257 @@ def wait_for_status_notifier_watcher(
     raise RuntimeError("status notifier watcher did not acquire its bus name")
 
 
+NULL_SINK_NAME = "kurobako-e2e-null"
+
+PIPEWIRE_CONFIG = """
+context.properties = {
+    core.daemon = true
+    core.name = pipewire-0
+    default.clock.rate = 48000
+    default.clock.quantum = 1024
+}
+
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.* = support/libspa-support
+}
+
+context.modules = [
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    { name = libpipewire-module-access }
+    { name = libpipewire-module-metadata }
+    { name = libpipewire-module-session-manager }
+    { name = libpipewire-module-link-factory }
+]
+
+context.objects = [
+    { factory = adapter
+      args = {
+        factory.name = support.null-audio-sink
+        node.name = @NULL_SINK@
+        node.description = "Kurobako E2E Null"
+        media.class = "Audio/Sink"
+        audio.position = [ FL FR ]
+        monitor.channel-volumes = true
+        priority.session = 1000
+      }
+    }
+]
+""".lstrip().replace("@NULL_SINK@", NULL_SINK_NAME)
+
+PIPEWIRE_PULSE_CONFIG = """
+context.properties = {}
+
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.* = support/libspa-support
+}
+
+context.modules = [
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    { name = libpipewire-module-metadata }
+    { name = libpipewire-module-protocol-pulse }
+]
+
+pulse.properties = {
+    server.address = [ "unix:native" ]
+}
+""".lstrip()
+
+
+@contextmanager
+def isolated_audio(temp_path: Path, env: dict, runtime_dir: Path):
+    commands = {
+        name: shutil.which(name)
+        for name in ("pipewire", "pipewire-pulse", "wireplumber", "pw-dump")
+    }
+    missing = [name for name, command in commands.items() if command is None]
+    if missing:
+        raise RuntimeError(f"headless E2E requires {', '.join(missing)}")
+
+    pulse_dir = runtime_dir / "pulse"
+    pulse_dir.mkdir(mode=0o700)
+    os.chmod(pulse_dir, 0o700)
+    cookie = pulse_dir / "cookie"
+    cookie.touch(mode=0o600)
+    os.chmod(cookie, 0o600)
+
+    audio_vars = {
+        "PIPEWIRE_RUNTIME_DIR": str(runtime_dir),
+        "PIPEWIRE_REMOTE": "pipewire-0",
+        "PULSE_SERVER": f"unix:{pulse_dir / 'native'}",
+        "PULSE_COOKIE": str(cookie),
+        "PULSE_RUNTIME_PATH": str(pulse_dir),
+    }
+    env.update(audio_vars)
+    audio_env = env.copy()
+    state_home = temp_path / "state"
+    state_home.mkdir(mode=0o700)
+    cache_home = temp_path / "cache"
+    cache_home.mkdir(mode=0o700)
+    audio_env.update(
+        {
+            "XDG_STATE_HOME": str(state_home),
+            "XDG_CACHE_HOME": str(cache_home),
+        }
+    )
+
+    pipewire_conf = temp_path / "pipewire.conf"
+    pipewire_conf.write_text(PIPEWIRE_CONFIG)
+    pulse_conf = temp_path / "pipewire-pulse.conf"
+    pulse_conf.write_text(PIPEWIRE_PULSE_CONFIG)
+
+    processes = []
+    logs = []
+    try:
+        pipewire_log_path = temp_path / "pipewire.log"
+        pipewire_log = pipewire_log_path.open("w")
+        logs.append(pipewire_log)
+        pipewire = subprocess.Popen(
+            [commands["pipewire"], "-c", str(pipewire_conf)],
+            env=audio_env,
+            stdout=pipewire_log,
+            stderr=subprocess.STDOUT,
+        )
+        processes.append(pipewire)
+        wait_for_pipewire(
+            audio_env,
+            commands["pw-dump"],
+            pipewire,
+            pipewire_log_path,
+            has_null_sink,
+            "isolated PipeWire null sink",
+        )
+
+        wireplumber_log_path = temp_path / "wireplumber.log"
+        wireplumber_log = wireplumber_log_path.open("w")
+        logs.append(wireplumber_log)
+        wireplumber = subprocess.Popen(
+            [commands["wireplumber"], "-p", "policy"],
+            env=audio_env,
+            stdout=wireplumber_log,
+            stderr=subprocess.STDOUT,
+        )
+        processes.append(wireplumber)
+        wait_for_pipewire(
+            audio_env,
+            commands["pw-dump"],
+            wireplumber,
+            wireplumber_log_path,
+            has_default_sink,
+            "isolated WirePlumber default sink",
+        )
+
+        pulse_log_path = temp_path / "pipewire-pulse.log"
+        pulse_log = pulse_log_path.open("w")
+        logs.append(pulse_log)
+        pulse = subprocess.Popen(
+            [commands["pipewire-pulse"], "-c", str(pulse_conf)],
+            env=audio_env,
+            stdout=pulse_log,
+            stderr=subprocess.STDOUT,
+        )
+        processes.append(pulse)
+        wait_for_audio_socket(
+            pulse_dir / "native",
+            pulse,
+            pulse_log_path,
+            "pipewire-pulse",
+        )
+        yield
+    finally:
+        for process in reversed(processes):
+            stop_process(process)
+        for log in logs:
+            log.close()
+
+
+def has_null_sink(objects) -> bool:
+    return any(
+        obj.get("type") == "PipeWire:Interface:Node"
+        and obj.get("info", {}).get("props", {}).get("node.name") == NULL_SINK_NAME
+        and obj.get("info", {}).get("props", {}).get("media.class") == "Audio/Sink"
+        for obj in objects
+    )
+
+
+def has_default_sink(objects) -> bool:
+    for obj in objects:
+        if obj.get("type") != "PipeWire:Interface:Metadata":
+            continue
+        metadata = obj.get("metadata") or obj.get("info", {}).get("metadata") or []
+        for item in metadata:
+            if item.get("key") != "default.audio.sink":
+                continue
+            value = item.get("value")
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except json.JSONDecodeError:
+                    continue
+            if isinstance(value, dict) and value.get("name") == NULL_SINK_NAME:
+                return True
+    return False
+
+
+def wait_for_pipewire(
+    env: dict,
+    pw_dump: str,
+    process: subprocess.Popen,
+    log_path: Path,
+    predicate,
+    label: str,
+):
+    deadline = time.time() + 10
+    last_error = None
+    while time.time() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"{label} exited early:\n"
+                f"{log_path.read_text(errors='replace')}"
+            )
+        try:
+            result = subprocess.run(
+                [pw_dump],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            if result.returncode == 0 and predicate(json.loads(result.stdout)):
+                return
+            if result.returncode != 0:
+                last_error = result.stderr.strip()
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as cause:
+            last_error = str(cause)
+        time.sleep(0.05)
+    detail = f": {last_error}" if last_error else ""
+    raise RuntimeError(f"{label} did not become ready{detail}")
+
+
+def wait_for_audio_socket(
+    path: Path,
+    process: subprocess.Popen,
+    log_path: Path,
+    label: str,
+):
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(
+                f"{label} exited early:\n"
+                f"{log_path.read_text(errors='replace')}"
+            )
+        if path.exists():
+            return
+        time.sleep(0.05)
+    raise RuntimeError(f"{label} socket did not appear: {path}")
+
+
 @contextmanager
 def isolated_display(temp_path: Path, env: dict, headed: bool):
     mutter = shutil.which("mutter")
@@ -330,45 +581,51 @@ def isolated_display(temp_path: Path, env: dict, headed: bool):
     if not mutter:
         raise RuntimeError("headless E2E requires mutter")
 
+    runtime_dir = temp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700)
+    os.chmod(runtime_dir, 0o700)
+    env["XDG_RUNTIME_DIR"] = str(runtime_dir)
+
     display_name = f"kurobako-e2e-{os.getpid()}"
-    runtime_dir = Path(env.get("XDG_RUNTIME_DIR", "/tmp"))
     wayland_sock = runtime_dir / display_name
-    mutter_log = (temp_path / "mutter.log").open("w")
-    compositor = subprocess.Popen(
-        [
-            mutter,
-            "--wayland",
-            "--headless",
-            "--no-x11",
-            "--virtual-monitor",
-            "1280x800",
-            "--wayland-display",
-            display_name,
-        ],
-        env=env,
-        stdout=mutter_log,
-        stderr=subprocess.STDOUT,
-    )
-    try:
-        deadline = time.time() + 10
-        while time.time() < deadline and not wayland_sock.exists():
-            if compositor.poll() is not None:
-                mutter_log.flush()
-                raise RuntimeError(
-                    f"headless mutter exited early:\n"
-                    f"{(temp_path / 'mutter.log').read_text(errors='replace')}"
-                )
-            time.sleep(0.05)
-        if not wayland_sock.exists():
-            raise RuntimeError(f"headless Wayland socket did not appear: {wayland_sock}")
-        env["WAYLAND_DISPLAY"] = display_name
-        env["GDK_BACKEND"] = "wayland"
-        env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
-        env.pop("DISPLAY", None)
-        yield
-    finally:
-        stop_process(compositor)
-        mutter_log.close()
+    with isolated_audio(temp_path, env, runtime_dir):
+        with (temp_path / "mutter.log").open("w") as mutter_log:
+            compositor = subprocess.Popen(
+                [
+                    mutter,
+                    "--wayland",
+                    "--headless",
+                    "--no-x11",
+                    "--virtual-monitor",
+                    "1280x800",
+                    "--wayland-display",
+                    display_name,
+                ],
+                env=env,
+                stdout=mutter_log,
+                stderr=subprocess.STDOUT,
+            )
+            try:
+                deadline = time.time() + 10
+                while time.time() < deadline and not wayland_sock.exists():
+                    if compositor.poll() is not None:
+                        mutter_log.flush()
+                        raise RuntimeError(
+                            f"headless mutter exited early:\n"
+                            f"{(temp_path / 'mutter.log').read_text(errors='replace')}"
+                        )
+                    time.sleep(0.05)
+                if not wayland_sock.exists():
+                    raise RuntimeError(
+                        f"headless Wayland socket did not appear: {wayland_sock}"
+                    )
+                env["WAYLAND_DISPLAY"] = display_name
+                env["GDK_BACKEND"] = "wayland"
+                env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+                env.pop("DISPLAY", None)
+                yield
+            finally:
+                stop_process(compositor)
 
 
 def launch_and_run(app: Path, env, socket_path: str, log_path: Path, run):
