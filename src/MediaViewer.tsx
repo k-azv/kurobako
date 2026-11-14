@@ -1,61 +1,323 @@
-import { useManagedMediaElement } from "./useManagedMediaElement";
-import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
-import { Download, X } from "./components/ui/icons";
+import { useWavesurfer } from "@wavesurfer/react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "./components/ui/dialog";
+import { Download, Pause, Play, X } from "./components/ui/icons";
+import {
+  MediaScrubber,
+  seekFromElementPointer,
+} from "./components/canvas/MediaScrubber";
+import { ensureMediaOrigin } from "./mediaOrigin";
+import { formatBytes, formatDuration, mediaKindLabel } from "./mediaAssets";
 import { registerMediaConsumer } from "./mediaConsumers";
+import { useManagedMediaElement } from "./useManagedMediaElement";
 import type { MediaPreview } from "./mygo";
 
 export interface ViewerMedia {
-  nodeID: string;
+  nodeID?: string;
   assetID: string;
   kind: "image" | "video" | "audio";
   media: MediaPreview;
 }
 
-export function MediaViewer({ value, close, exportMedia }: {
+export function MediaViewer({
+  value,
+  close,
+  exportMedia,
+}: {
   value: ViewerMedia;
   close: () => void;
   exportMedia: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const player = useManagedMediaElement(value.media.media_url, value.kind !== "image");
   const { media } = value;
-  useEffect(() => {
-    const release = registerMediaConsumer(media.media_url);
-    dialog.current?.showModal();
-    return () => {
-      release();
-    };
-  }, [media.media_url]);
+  const [element, setElement] = useState<HTMLMediaElement | null>(null);
+  const player = useManagedMediaElement(
+    media.media_url,
+    value.kind !== "image",
+    element,
+  );
+  const [paused, setPaused] = useState(true);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(media.duration_ms / 1000);
+  const [originReady, setOriginReady] = useState(false);
 
-  const renderMedia = () => {
-    switch (value.kind) {
-      case "image":
-        return <img src={media.media_url} alt={media.name} />;
-      case "video":
-        return <video ref={(element) => { player.current = element; }} controls preload="metadata" />;
-      case "audio":
-        return <audio ref={(element) => { player.current = element; }} controls preload="metadata" />;
-    }
+  useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
+
+  useEffect(() => {
+    if (value.kind !== "audio") return;
+    let active = true;
+    void ensureMediaOrigin()
+      .then(() => {
+        if (active) setOriginReady(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [value.kind]);
+
+  const setMediaElement = useCallback(
+    (next: HTMLMediaElement | null) => {
+      player.current = next;
+      setElement(next);
+    },
+    [player],
+  );
+
+  const toggle = () => {
+    if (!element) return;
+    if (element.paused) void element.play().catch(() => {});
+    else element.pause();
   };
 
-  return createPortal(<dialog ref={dialog} className="media-viewer" aria-label="媒体查看器"
-    onCancel={(event) => { event.preventDefault(); close(); }}
-    onKeyDown={(event) => event.stopPropagation()}>
-    <header><h2>{media.name}</h2><div>
-      <button aria-label="另存为" onClick={exportMedia}><Download size={18} />另存为</button>
-      <button aria-label="关闭" onClick={close}><X size={20} /></button>
-    </div></header>
-    <div className="media-viewer-content">
-      {renderMedia()}
-    </div>
-    <dl>
-      <div><dt>文件名</dt><dd>{media.name}</dd></div>
-      <div><dt>媒体类型</dt><dd>{value.kind} · {media.mime_type}</dd></div>
-      <div><dt>尺寸</dt><dd>{media.width} × {media.height}</dd></div>
-      <div><dt>时长</dt><dd>{media.duration_ms} ms</dd></div>
-      <div><dt>文件大小</dt><dd>{media.size_bytes} bytes</dd></div>
-      <div><dt>素材 ID</dt><dd>{value.assetID}</dd></div>
-    </dl>
-  </dialog>, document.body);
+  const seek = (next: number) => {
+    if (element) element.currentTime = next;
+    setPosition(next);
+  };
+
+  const handlers = {
+    onPlay: () => setPaused(false),
+    onPause: () => setPaused(true),
+    onEnded: () => setPaused(true),
+    onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) =>
+      setPosition(event.currentTarget.currentTime),
+    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const next = event.currentTarget.duration;
+      if (Number.isFinite(next) && next > 0) setDuration(next);
+    },
+    onEmptied: () => {
+      setPosition(0);
+      setPaused(true);
+    },
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent
+        className="media-viewer"
+        aria-label="媒体查看器"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          }
+        }}
+      >
+        <header className="media-viewer-header">
+          <DialogTitle>{media.name || "媒体素材"}</DialogTitle>
+          <div className="media-viewer-actions">
+            <button
+              type="button"
+              aria-label="另存为"
+              title="另存为"
+              onClick={exportMedia}
+            >
+              <Download size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label="关闭"
+              title="关闭"
+              onClick={close}
+            >
+              <X size={19} />
+            </button>
+          </div>
+        </header>
+
+        <div className={`media-viewer-stage is-${value.kind}`}>
+          {value.kind === "image" ? (
+            <img src={media.media_url} alt={media.name || "图片素材"} />
+          ) : null}
+          {value.kind === "video" ? (
+            <video
+              ref={setMediaElement}
+              aria-label={media.name || "视频素材"}
+              playsInline
+              preload="metadata"
+              {...handlers}
+            />
+          ) : null}
+          {value.kind === "audio" ? (
+            <div className="media-viewer-audio">
+              <audio
+                className="native-media-element"
+                aria-hidden="true"
+                ref={setMediaElement}
+                preload="metadata"
+                {...handlers}
+              />
+              <button
+                className="media-viewer-play"
+                type="button"
+                aria-label={paused ? "播放音频" : "暂停音频"}
+                data-testid="viewer-audio-play"
+                onClick={toggle}
+              >
+                {paused ? (
+                  <Play size={20} fill="currentColor" />
+                ) : (
+                  <Pause size={20} fill="currentColor" />
+                )}
+              </button>
+              <div
+                className="media-viewer-waveform nodrag"
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  try {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                  } catch {
+                    // Synthetic automation events do not own a pointer capture.
+                  }
+                  seekFromElementPointer(
+                    event,
+                    event.currentTarget,
+                    duration,
+                    seek,
+                  );
+                }}
+                onPointerMove={(event) => {
+                  if (event.buttons !== 1) return;
+                  seekFromElementPointer(
+                    event,
+                    event.currentTarget,
+                    duration,
+                    seek,
+                  );
+                }}
+                onPointerUp={(event) => {
+                  seekFromElementPointer(
+                    event,
+                    event.currentTarget,
+                    duration,
+                    seek,
+                  );
+                }}
+              >
+                {originReady && element ? (
+                  <ViewerWaveform element={element} media={media} />
+                ) : (
+                  <div className="waveform-placeholder" aria-hidden="true">
+                    {Array.from({ length: 48 }, (_, index) => (
+                      <span
+                        key={index}
+                        style={{ height: `${8 + ((index * 9) % 28)}px` }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+              <MediaScrubber
+                testID="viewer-audio-scrubber"
+                label="音频进度"
+                value={position}
+                max={duration}
+                showTime
+                onSeek={seek}
+              />
+            </div>
+          ) : null}
+          {value.kind === "video" ? (
+            <div className="media-viewer-video-controls">
+              <button
+                type="button"
+                aria-label={paused ? "播放视频" : "暂停视频"}
+                data-testid="viewer-video-play"
+                onClick={toggle}
+              >
+                {paused ? (
+                  <Play size={17} fill="currentColor" />
+                ) : (
+                  <Pause size={17} fill="currentColor" />
+                )}
+              </button>
+              <MediaScrubber
+                testID="viewer-video-scrubber"
+                label="视频进度"
+                value={position}
+                max={duration}
+                showTime
+                onSeek={seek}
+              />
+            </div>
+          ) : null}
+        </div>
+
+        <dl className="media-viewer-meta">
+          <div>
+            <dt>文件名</dt>
+            <dd>{media.name || "—"}</dd>
+          </div>
+          <div>
+            <dt>媒体类型</dt>
+            <dd>
+              {mediaKindLabel(value.kind)} · {media.mime_type || "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>尺寸</dt>
+            <dd>
+              {media.width > 0 && media.height > 0
+                ? `${media.width} × ${media.height}`
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>时长</dt>
+            <dd>{formatDuration(media.duration_ms)}</dd>
+          </div>
+          <div>
+            <dt>文件大小</dt>
+            <dd>{formatBytes(media.size_bytes)}</dd>
+          </div>
+          <div>
+            <dt>素材 ID</dt>
+            <dd>{value.assetID}</dd>
+          </div>
+        </dl>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ViewerWaveform({
+  element,
+  media,
+}: {
+  element: HTMLMediaElement;
+  media: MediaPreview;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const { isReady } = useWavesurfer({
+    container,
+    media: element,
+    url: media.media_url,
+    height: 76,
+    waveColor: "#4A4F5A",
+    progressColor: "#F4F6FA",
+    barWidth: 2,
+    barGap: 2,
+    barRadius: 2,
+    normalize: true,
+    interact: false,
+    dragToSeek: false,
+  });
+  return (
+    <div
+      ref={container}
+      className="media-viewer-waveform-track"
+      data-testid="viewer-audio-waveform"
+      data-ready={isReady}
+    />
+  );
 }

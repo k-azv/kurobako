@@ -4,9 +4,10 @@ import { cn } from "../../lib/utils";
 
 export type DialogContentProps = Omit<
   ComponentProps<typeof DialogPrimitive.Popup>,
-  "className"
+  "className" | "children"
 > & {
   className?: string;
+  backdropClassName?: string;
   children?: ReactNode;
 };
 
@@ -16,10 +17,18 @@ export const DialogClose = DialogPrimitive.Close;
 export const DialogTitle = DialogPrimitive.Title;
 export const DialogDescription = DialogPrimitive.Description;
 
-export function DialogContent({ className, ...props }: DialogContentProps) {
+export function DialogContent({
+  className,
+  backdropClassName,
+  ...props
+}: DialogContentProps) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Backdrop className="ui-dialog-backdrop" />
+      <DialogPrimitive.Backdrop
+        className={["ui-dialog-backdrop", backdropClassName]
+          .filter(Boolean)
+          .join(" ")}
+      />
       <DialogPrimitive.Viewport className="ui-dialog-viewport">
         <DialogPrimitive.Popup
           {...props}

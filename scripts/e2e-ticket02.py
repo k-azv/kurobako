@@ -250,10 +250,19 @@ def flow(automation, window, _pid, screenshot):
     click(automation, "[data-testid=toolbar-library]")
     support.wait_for(
         automation,
-        "return document.body.textContent.includes('资源库与素材管理将在后续阶段接入')",
-        "library placeholder",
+        "return !!document.querySelector('[data-testid=library-modal]') && "
+        "document.querySelector('[data-testid=library-tab-project]')?.hasAttribute('data-active')",
+        "library modal",
     )
-    click(automation, "[data-testid=toolbar-library]")
+    automation.eval(
+        "document.querySelector('[data-testid=library-modal]')?.dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    support.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]')",
+        "library modal close",
+    )
     for kind in ("text", "image", "video", "audio"):
         add_node(automation, kind)
     support.wait_for(
@@ -674,7 +683,8 @@ def flow(automation, window, _pid, screenshot):
         "single-click configuration",
     )
     automation.eval(
-        "document.querySelector('[aria-label=关闭生成配置]').click();return true"
+        "document.querySelector('[data-testid=node-configuration-dock]')?.dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
     )
     support.wait_for(
         automation,

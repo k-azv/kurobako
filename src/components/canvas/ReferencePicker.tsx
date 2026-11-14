@@ -1,0 +1,345 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "../ui/dialog";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "../ui/tabs";
+import { Library, LoaderCircle, Upload, X } from "../ui/icons";
+import {
+  Assets,
+  MediaFiles,
+  Projects,
+  type Asset,
+} from "../../mygo";
+import {
+  assetPreview,
+  isMediaKind,
+  mediaKindLabel,
+} from "../../mediaAssets";
+import { MediaAssetVisual } from "./MediaAssetVisual";
+
+type ReferenceSource = "canvas" | "project" | "library" | "local";
+
+export function ReferencePicker({
+  open,
+  projectID,
+  acceptedKinds,
+  onOpenChange,
+  onChoose,
+}: {
+  open: boolean;
+  projectID: string;
+  acceptedKinds: Set<string>;
+  onOpenChange: (open: boolean) => void;
+  onChoose: (asset: Asset) => Promise<void>;
+}) {
+  const [source, setSource] = useState<ReferenceSource>("canvas");
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setSource("canvas");
+    setError("");
+  }, [open]);
+
+  const acceptedKindKey = [...acceptedKinds].sort().join("|");
+
+  useEffect(() => {
+    if (
+      !open ||
+      !acceptedKindKey ||
+      (source !== "canvas" && source !== "project")
+    ) {
+      setAssets([]);
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    setLoading(true);
+    void (async () => {
+      let values: Asset[] = [];
+      if (source === "project") {
+        values = await Assets.listProjectAssets(projectID);
+      } else {
+        const canvas = await Projects.getCanvas(projectID);
+        values = await Promise.all(
+          canvas.nodes
+            .filter(
+              ({ node }) =>
+                node.type !== "text" && Boolean(node.current_asset_id),
+            )
+            .map(({ node }) => Assets.getAsset(node.current_asset_id)),
+        );
+      }
+      if (active) {
+        setAssets(
+          values.filter(
+            (asset) =>
+              isMediaKind(asset.kind) && acceptedKinds.has(asset.kind),
+          ),
+        );
+      }
+    })()
+      .catch((cause) => {
+        if (active) setError(message(cause));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [acceptedKindKey, open, projectID, source]);
+
+  const sources = useMemo(
+    () =>
+      [
+        { value: "canvas", label: "画布节点" },
+        { value: "project", label: "本项目素材" },
+        { value: "library", label: "资源库" },
+        { value: "local", label: "本地上传" },
+      ] as const,
+    [],
+  );
+
+  const choose = async (asset: Asset) => {
+    if (!acceptedKinds.has(asset.kind)) {
+      setError("当前输入模式不接受该媒体类型");
+      return;
+    }
+    setChoosing(true);
+    try {
+      await onChoose(asset);
+      setError("");
+      onOpenChange(false);
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setChoosing(false);
+    }
+  };
+
+  const upload = async () => {
+    setChoosing(true);
+    try {
+      const path = await MediaFiles.chooseMedia();
+      if (!path) return;
+      const asset = await Assets.importMediaFile(projectID, path);
+      if (!acceptedKinds.has(asset.kind)) {
+        await Assets.deleteAsset(asset.id).catch(() => {});
+        setError("当前输入模式不接受该媒体类型");
+        return;
+      }
+      await choose(asset);
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setChoosing(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="reference-picker-dialog"
+        data-testid="reference-picker-dialog"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onOpenChange(false);
+          }
+        }}
+      >
+        <header className="reference-picker-header">
+          <div>
+            <DialogTitle>添加参考素材</DialogTitle>
+            <DialogDescription>
+              选入后作为独立素材保存具体内容，不建立画布连线
+            </DialogDescription>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭参考素材窗口"
+            onClick={() => onOpenChange(false)}
+          >
+            <X size={17} />
+          </button>
+        </header>
+
+        <Tabs value={source} onValueChange={(value) => setSource(value as ReferenceSource)}>
+          <TabsList className="reference-picker-tabs" aria-label="参考素材来源">
+            {sources.map((item) => (
+              <TabsTab
+                key={item.value}
+                value={item.value}
+                data-testid={`reference-tab-${item.value}`}
+              >
+                {item.label}
+              </TabsTab>
+            ))}
+          </TabsList>
+
+          <TabsPanel value="canvas" className="reference-picker-panel">
+            <AssetChoices
+              assets={assets}
+              loading={loading}
+              acceptedKinds={acceptedKinds}
+              choosing={choosing}
+              empty="画布上暂无兼容当前输入模式的媒体"
+              onChoose={choose}
+            />
+          </TabsPanel>
+          <TabsPanel value="project" className="reference-picker-panel">
+            <AssetChoices
+              assets={assets}
+              loading={loading}
+              acceptedKinds={acceptedKinds}
+              choosing={choosing}
+              empty="项目内暂无兼容当前输入模式的媒体素材"
+              onChoose={choose}
+            />
+          </TabsPanel>
+          <TabsPanel value="library" className="reference-picker-panel">
+            {acceptedKinds.size ? (
+              <PickerEmpty
+                icon={<Library size={24} />}
+                title="资源库暂无内容"
+                detail="资源库持久化将在下一阶段接入"
+              />
+            ) : (
+              <PickerEmpty
+                icon={<Library size={24} />}
+                title="当前输入模式不支持媒体参考"
+                detail="请切换输入模式后重试"
+              />
+            )}
+          </TabsPanel>
+          <TabsPanel value="local" className="reference-picker-panel">
+            {acceptedKinds.size ? (
+              <button
+                className="reference-local-upload"
+                type="button"
+                disabled={choosing}
+                onClick={() => void upload()}
+              >
+                {choosing ? (
+                  <LoaderCircle className="spin" size={22} />
+                ) : (
+                  <Upload size={22} />
+                )}
+                <span>选择本地媒体文件</span>
+                <small>支持图片、视频与音频</small>
+              </button>
+            ) : (
+              <PickerEmpty
+                icon={<Upload size={22} />}
+                title="当前输入模式不支持媒体参考"
+                detail="请切换输入模式后重试"
+              />
+            )}
+          </TabsPanel>
+        </Tabs>
+        {error ? (
+          <p className="reference-picker-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AssetChoices({
+  assets,
+  loading,
+  acceptedKinds,
+  choosing,
+  empty,
+  onChoose,
+}: {
+  assets: Asset[];
+  loading: boolean;
+  acceptedKinds: Set<string>;
+  choosing: boolean;
+  empty: string;
+  onChoose: (asset: Asset) => Promise<void>;
+}) {
+  if (!acceptedKinds.size) {
+    return (
+      <PickerEmpty
+        icon={<Library size={24} />}
+        title="当前输入模式不支持媒体参考"
+        detail="请切换输入模式后重试"
+      />
+    );
+  }
+  if (loading) {
+    return (
+      <PickerEmpty
+        icon={<LoaderCircle className="spin" size={22} />}
+        title="正在读取素材"
+        detail=""
+      />
+    );
+  }
+  const compatibleAssets = assets.filter((asset) =>
+    acceptedKinds.has(asset.kind),
+  );
+  if (!compatibleAssets.length) {
+    return <PickerEmpty icon={<Library size={24} />} title={empty} detail="" />;
+  }
+  return (
+    <div className="reference-picker-grid">
+      {compatibleAssets.map((asset) => (
+        <button
+          key={asset.id}
+          type="button"
+          className="reference-picker-item"
+          data-testid={`reference-asset-${asset.id}`}
+          disabled={choosing}
+          onClick={() => void onChoose(asset)}
+        >
+          <span className="reference-picker-visual">
+            <MediaAssetVisual
+              kind={asset.kind}
+              media={assetPreview(asset)}
+              name={asset.name}
+            />
+          </span>
+          <span className="reference-picker-copy">
+            <strong>{asset.name || asset.id}</strong>
+            <small>{mediaKindLabel(asset.kind)}</small>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PickerEmpty({
+  icon,
+  title,
+  detail,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  detail: string;
+}) {
+  return (
+    <div className="reference-picker-empty">
+      <span>{icon}</span>
+      <strong>{title}</strong>
+      {detail ? <small>{detail}</small> : null}
+    </div>
+  );
+}
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : "读取参考素材失败";
+}

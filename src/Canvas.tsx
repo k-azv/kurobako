@@ -30,6 +30,7 @@ import {
   type CanvasMenu,
 } from "./components/canvas/CanvasContextMenu";
 import { CanvasToolbar } from "./components/canvas/CanvasToolbar";
+import { LibraryModal } from "./components/canvas/LibraryModal";
 import { TextEditor } from "./components/canvas/TextEditor";
 import {
   EditingTextContext,
@@ -50,6 +51,13 @@ import {
   type Asset,
   type CanvasNode,
 } from "./mygo";
+import {
+  assetPreview,
+  isMediaKind,
+  mediaFileFrom,
+  mediaKindFromFile,
+  uploadBrowserMedia,
+} from "./mediaAssets";
 
 type Undo = () => Promise<void>;
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
@@ -91,6 +99,9 @@ export function Canvas({
   const [error, setError] = useState("");
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
+  const [selectedAnchor, setSelectedAnchor] =
+    useState<SelectedNodeAnchor | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
     id: string;
@@ -126,6 +137,11 @@ export function Canvas({
       nodesRef.current = next;
       return next;
     });
+  }, []);
+
+  const cancelConfigurationClick = useCallback(() => {
+    clearTimeout(configurationClick.current);
+    configurationClick.current = undefined;
   }, []);
 
   const loadReferenceSummary = useCallback((sourceNodeID: string, sourceAssetID: string) => {
@@ -302,31 +318,32 @@ export function Canvas({
       unsubscribe();
       for (const timer of textSaveTimers.current.values()) clearTimeout(timer);
       textSaveTimers.current.clear();
-      clearTimeout(configurationClick.current);
+      cancelConfigurationClick();
     };
-  }, [projectID]);
+  }, [cancelConfigurationClick, projectID]);
 
   const scheduleAnchor = useCallback(() => {
     const callback = anchorCallback.current;
-    if (!callback) return;
     if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
     anchorFrame.current = requestAnimationFrame(() => {
       anchorFrame.current = null;
       const nodeID = selectedID.current;
       const type = selectedType.current;
       if (!nodeID || !type || !canvas.current) {
-        callback(null);
+        setSelectedAnchor(null);
+        callback?.(null);
         return;
       }
       const element = canvas.current.querySelector<HTMLElement>(
         `.react-flow__node[data-id="${nodeID}"]`,
       );
       if (!element) {
-        callback(null);
+        setSelectedAnchor(null);
+        callback?.(null);
         return;
       }
       const rect = element.getBoundingClientRect();
-      callback({
+      const next = {
         nodeID,
         type,
         x: rect.x,
@@ -337,7 +354,9 @@ export function Canvas({
         bottom: rect.bottom,
         centerX: rect.left + rect.width / 2,
         centerY: rect.top + rect.height / 2,
-      });
+      };
+      setSelectedAnchor(next);
+      callback?.(next);
     });
   }, []);
 
@@ -355,11 +374,40 @@ export function Canvas({
   }, [scheduleAnchor, viewport]);
 
   useEffect(() => {
+    const resize = () => scheduleAnchor();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [scheduleAnchor]);
+
+  useEffect(() => {
     return () => {
       if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
       anchorCallback.current?.(null);
     };
   }, []);
+
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (hasOpenLayer(event.target)) return;
+      if (hasOpenLayer()) return;
+      if (menu) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelConfigurationClick();
+        setMenu(null);
+        return;
+      }
+      cancelConfigurationClick();
+      if (configurationNode) {
+        event.preventDefault();
+        event.stopPropagation();
+        setConfigurationNode(null);
+      }
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [cancelConfigurationClick, configurationNode, menu]);
 
   const notifyNodeResize = useCallback(
     (nodeID: string) => {
@@ -476,14 +524,58 @@ export function Canvas({
     }
   };
 
-  const importBrowserFile = async (file: File) => {
-    const url = new URL(await Assets.imageUploadURL(window.location.origin));
-    url.searchParams.set("project_id", projectID);
-    url.searchParams.set("name", file.name || "clipboard.png");
-    const response = await fetch(url, { method: "POST", body: file });
-    if (!response.ok) throw new Error(await response.text());
-    return (await response.json()) as Asset;
+  const dropLibraryAsset = async (
+    asset: Asset,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => {
+    if (!isNodeKind(asset.kind)) {
+      throw new Error("该素材不能放入画布");
+    }
+    if (nodeID) {
+      const record = records.current.find(
+        (candidate) => candidate.node.id === nodeID,
+      );
+      if (!record || record.node.type !== asset.kind) {
+        throw new Error("请拖入兼容类型的节点");
+      }
+      if (record.node.current_asset_id) {
+        throw new Error("请拖入兼容类型的空节点");
+      }
+      await run(async () => {
+        await Nodes.setNodeContent(nodeID, asset.id);
+        await load(nodeID);
+      });
+      return;
+    }
+
+    await run(async () => {
+      const position = flow.current!.screenToFlowPosition(point);
+      const created = await Projects.createCanvasNode(
+        projectID,
+        asset.kind,
+        position.x - 112,
+        position.y - 63,
+      );
+      const createdID = created.node.id;
+      try {
+        await Nodes.setNodeContent(createdID, asset.id);
+      } catch (cause) {
+        await Projects.deleteCanvasNodes(projectID, [createdID]).catch(
+          () => {},
+        );
+        throw cause;
+      }
+      history.current.push(async () => {
+        await Projects.deleteCanvasNodes(projectID, [createdID]);
+        await load();
+      });
+      await load(createdID);
+    });
   };
+
+  const importBrowserFile = (file: File) =>
+    uploadBrowserMedia(projectID, file);
 
   const chooseMedia = (nodeID: string) => {
     void run(async () => {
@@ -506,6 +598,14 @@ export function Canvas({
     });
   };
 
+  const exportAsset = async (assetID: string, suggestedName: string) => {
+    const target = await MediaFiles.chooseExportPath(
+      suggestedName || "media.bin",
+    );
+    if (!target) return;
+    await Assets.exportAssetToFile(assetID, target);
+  };
+
   const exportMedia = (nodeID: string) => {
     void run(async () => {
       const record = records.current.find((value) => value.node.id === nodeID);
@@ -513,14 +613,12 @@ export function Canvas({
       if (!record || !preview || !record.node.current_asset_id) {
         throw new Error("媒体内容尚未就绪");
       }
-      const target = await MediaFiles.chooseExportPath(preview.name || "media.bin");
-      if (!target) return;
-      await Assets.exportAssetToFile(record.node.current_asset_id, target);
+      await exportAsset(record.node.current_asset_id, preview.name);
     });
   };
 
   const openViewer = (nodeID: string) => {
-    clearTimeout(configurationClick.current);
+    cancelConfigurationClick();
     const record = records.current.find((value) => value.node.id === nodeID)?.node;
     if (
       !record?.media ||
@@ -540,9 +638,21 @@ export function Canvas({
     });
   };
 
+  const openLibraryViewer = (asset: Asset) => {
+    if (!isMediaKind(asset.kind)) return;
+    cancelConfigurationClick();
+    setConfigurationNode(null);
+    setEditing(null);
+    setViewer({
+      assetID: asset.id,
+      kind: asset.kind,
+      media: assetPreview(asset),
+    });
+  };
+
   const openTextEditor = (nodeID: string) => {
     const request = ++editorRequest.current;
-    clearTimeout(configurationClick.current);
+    cancelConfigurationClick();
     setConfigurationNode(null);
     setViewer(null);
     void run(async () => {
@@ -656,7 +766,7 @@ export function Canvas({
       const targetRecord = records.current.find(
         (value) => value.node.id === targetID,
       );
-      if (!targetRecord || targetRecord.node.type !== mediaKind(file)) {
+      if (!targetRecord || targetRecord.node.type !== mediaKindFromFile(file)) {
         setError("请拖入对应类型的节点");
         return;
       }
@@ -682,7 +792,7 @@ export function Canvas({
     event.preventDefault();
     const selectedMedia = records.current.find(
       (record) =>
-        record.node.type === mediaKind(file) &&
+        record.node.type === mediaKindFromFile(file) &&
         nodesRef.current.some(
           (node) => node.id === record.node.id && node.selected,
         ),
@@ -756,7 +866,7 @@ export function Canvas({
                 <NodeResizeContext value={notifyNodeResize}>
                     <div
                       ref={canvas}
-                      className={`ticket-canvas${configurationNode ? " with-configuration" : ""}`}
+                      className="ticket-canvas"
                       tabIndex={0}
                       onKeyDown={(event) => {
                         if (isTextEntryTarget(event.target)) return;
@@ -772,9 +882,6 @@ export function Canvas({
                         ) {
                           event.preventDefault();
                           removeSelection();
-                        } else if (event.key === "Escape") {
-                          setMenu(null);
-                          setConfigurationNode(null);
                         }
                       }}
                       onPaste={paste}
@@ -815,24 +922,26 @@ export function Canvas({
                           }
                         }}
                         onNodeClick={(event, node) => {
-                          clearTimeout(configurationClick.current);
-                          if (
-                            node.type === "text" ||
-                            isInteractiveNodeControl(event.target)
-                          ) {
-                            return;
-                          }
+                          cancelConfigurationClick();
+                          if (isInteractiveNodeControl(event.target)) return;
                           if (event.detail >= 2) {
-                            openViewer(node.id);
+                            if (node.type === "text") openTextEditor(node.id);
+                            else openViewer(node.id);
                             return;
                           }
+                          if (configurationNode === node.id) return;
+                          setConfigurationNode(null);
                           configurationClick.current = setTimeout(
-                            () => setConfigurationNode(node.id),
-                            300,
+                            () => {
+                              configurationClick.current = undefined;
+                              setConfigurationNode(node.id);
+                              scheduleAnchor();
+                            },
+                            240,
                           );
                         }}
                         onNodeDoubleClick={(event, node) => {
-                          clearTimeout(configurationClick.current);
+                          cancelConfigurationClick();
                           if (isInteractiveNodeControl(event.target)) return;
                           if (node.type === "text") {
                             openTextEditor(node.id);
@@ -843,7 +952,7 @@ export function Canvas({
                         onNodeContextMenu={(event, node) => {
                           event.preventDefault();
                           event.stopPropagation();
-                          clearTimeout(configurationClick.current);
+                          cancelConfigurationClick();
                           let selectedIDs = nodesRef.current
                             .filter((value) => value.selected)
                             .map((value) => value.id);
@@ -887,7 +996,10 @@ export function Canvas({
                             clientY: event.clientY,
                           });
                         }}
-                        onPaneClick={() => setMenu(null)}
+                        onPaneClick={() => {
+                          setMenu(null);
+                          setConfigurationNode(null);
+                        }}
                         onMove={(event, value) => {
                           onMove(event, value);
                           scheduleAnchor();
@@ -974,6 +1086,10 @@ export function Canvas({
                       <CanvasToolbar
                         onAdd={(kind) => add(kind)}
                         onImport={() => importLocal()}
+                        onOpenLibrary={() => {
+                          setMenu(null);
+                          setLibraryOpen(true);
+                        }}
                       />
 
                       {menu ? (
@@ -1019,28 +1135,32 @@ export function Canvas({
                           close={() => setViewer(null)}
                           exportMedia={() => {
                             void run(async () => {
-                              const target = await MediaFiles.chooseExportPath(
+                              await exportAsset(
+                                viewer.assetID,
                                 viewer.media.name,
                               );
-                              if (target) {
-                                await Assets.exportAssetToFile(
-                                  viewer.assetID,
-                                  target,
-                                );
-                              }
                             });
                           }}
                         />
                       ) : null}
-                      {configurationNode ? (
+                      {configurationNode &&
+                      selectedAnchor?.nodeID === configurationNode ? (
                         <NodeConfiguration
                           key={configurationNode}
                           nodeID={configurationNode}
                           projectID={projectID}
+                          anchor={selectedAnchor}
                           enqueue={run}
                           close={() => setConfigurationNode(null)}
                         />
                       ) : null}
+                      <LibraryModal
+                        open={libraryOpen}
+                        projectID={projectID}
+                        onOpenChange={setLibraryOpen}
+                        onDropAsset={dropLibraryAsset}
+                        onPreview={openLibraryViewer}
+                      />
                       <AnimatePresence>
                         {editing ? (
                           <TextEditor
@@ -1107,33 +1227,19 @@ function isNodeKind(value: string): value is NodeKind {
   return value === "text" || value === "image" || value === "video" || value === "audio";
 }
 
-function mediaFileFrom(data: DataTransfer | null): File | undefined {
-  if (!data) return undefined;
-  const files = Array.from(data.files);
-  if (!files.length && data.items) {
-    for (const item of Array.from(data.items)) {
-      if (item.kind !== "file") continue;
-      const file = item.getAsFile();
-      if (file) files.push(file);
-    }
-  }
-  return files.find(
-    (file) =>
-      /^(image|video|audio)\//.test(file.type) ||
-      /\.(png|jpe?g|gif|mp4|webm|wav|mp3|ogg)$/i.test(file.name),
-  );
-}
-
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "媒体操作失败，请重试";
 }
 
-function mediaKind(file: File) {
-  if (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name)) {
-    return "video";
+const blockingLayerSelector =
+  ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window";
+
+function hasOpenLayer(target?: EventTarget | null) {
+  if (
+    target instanceof Element &&
+    target.closest(blockingLayerSelector)
+  ) {
+    return true;
   }
-  if (file.type.startsWith("audio/") || /\.(wav|mp3|ogg)$/i.test(file.name)) {
-    return "audio";
-  }
-  return "image";
+  return Boolean(document.querySelector(blockingLayerSelector));
 }

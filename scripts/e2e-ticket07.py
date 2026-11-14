@@ -5,134 +5,865 @@ import importlib.util
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location('ticket04', Path(__file__).with_name('e2e-ticket04.py'))
-previous = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(previous)
+spec = importlib.util.spec_from_file_location(
+    "ticket05", Path(__file__).with_name("e2e-ticket05.py")
+)
+media = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(media)
+previous = media.previous
 harness = previous.harness
 
+spec = importlib.util.spec_from_file_location(
+    "ticket06", Path(__file__).with_name("e2e-ticket06.py")
+)
+configuration = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(configuration)
 
-def click_at(automation, selector, fraction=0.5, detail=1, point=None):
+spec = importlib.util.spec_from_file_location(
+    "ticket02", Path(__file__).with_name("e2e-ticket02.py")
+)
+canvas = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(canvas)
+
+click = configuration.click
+add_node = configuration.add_node
+node_record = configuration.get_node
+import_node_media = configuration.import_node_media
+close_config = configuration.close_config
+press_escape = configuration.press_escape
+open_reference_picker = configuration.open_reference_picker
+choose_picker_asset = configuration.choose_picker_asset
+
+
+def node_point(automation, node_id, x_fraction=0.82, y_fraction=0.18):
+    return automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"]');
+        const bounds=node.getBoundingClientRect();
+        return [bounds.left+bounds.width*{x_fraction},bounds.top+bounds.height*{y_fraction}]
+        """
+    )
+
+
+def node_click(automation, node_id, detail=1, point=None):
     if point is None:
-        point = automation.eval(f"const r=document.querySelector({json.dumps(selector)}).getBoundingClientRect();return [r.left+r.width*{fraction},r.top+r.height/2]")
-    automation.eval(f"""const [x,y]={json.dumps(point)};
-    const target=document.elementFromPoint(x,y);
-    if (!target || !target.closest({json.dumps(selector)})) throw new Error('Click target obscured: '+{json.dumps(selector)});
-    const options={{bubbles:true,cancelable:true,clientX:x,clientY:y,detail:{detail},button:0}};
-    target.dispatchEvent(new PointerEvent('pointerdown',{{...options,pointerId:1,pointerType:'mouse',buttons:1}}));
-    target.dispatchEvent(new MouseEvent('mousedown',{{...options,buttons:1}}));
-    target.dispatchEvent(new PointerEvent('pointerup',{{...options,pointerId:1,pointerType:'mouse'}}));
-    target.dispatchEvent(new MouseEvent('mouseup',options));
-    target.dispatchEvent(new MouseEvent('click',options));
-    return true""")
+        point = node_point(automation, node_id)
+    automation.eval(
+        f"""
+        const [x,y]={json.dumps(point)};
+        const target=document.elementFromPoint(x,y);
+        if(!target||!target.closest('[data-id="{node_id}"] .node-main-card'))throw new Error('node click obscured');
+        const base={{bubbles:true,cancelable:true,view:window,button:0,clientX:x,clientY:y,detail:{detail}}};
+        target.dispatchEvent(new PointerEvent('pointerdown',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}}));
+        target.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1}}));
+        target.dispatchEvent(new PointerEvent('pointerup',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true}}));
+        target.dispatchEvent(new MouseEvent('mouseup',base));
+        target.dispatchEvent(new MouseEvent('click',base));
+        return true
+        """
+    )
     return point
 
 
+def open_config(automation, node_id):
+    configuration.open_config(
+        automation,
+        node_id,
+        click_fraction=(0.82, 0.18),
+    )
+
+
+def double_click(automation, selector, point=None, guard=None):
+    x = json.dumps(point[0]) if point else "bounds.left+bounds.width/2"
+    y = json.dumps(point[1]) if point else "bounds.top+bounds.height/2"
+    target_guard = guard or selector
+    automation.eval(
+        f"""
+        const element=document.querySelector({json.dumps(selector)});
+        if(!element)throw new Error('missing '+{json.dumps(selector)});
+        const bounds=element.getBoundingClientRect();
+        const x={x},y={y};
+        const target=document.elementFromPoint(x,y);
+        if(!target||!target.closest({json.dumps(target_guard)}))throw new Error('dblclick obscured');
+        const base={{bubbles:true,cancelable:true,view:window,button:0,clientX:x,clientY:y}};
+        const send=(detail)=>{{
+          target.dispatchEvent(new PointerEvent('pointerdown',{{...base,detail,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}}));
+          target.dispatchEvent(new MouseEvent('mousedown',{{...base,detail,buttons:1}}));
+          target.dispatchEvent(new PointerEvent('pointerup',{{...base,detail,pointerId:1,pointerType:'mouse',isPrimary:true}}));
+          target.dispatchEvent(new MouseEvent('mouseup',{{...base,detail}}));
+          target.dispatchEvent(new MouseEvent('click',{{...base,detail}}));
+        }};
+        send(1);
+        await new Promise(resolve=>setTimeout(resolve,60));
+        send(2);
+        target.dispatchEvent(new MouseEvent('dblclick',{{...base,detail:2}}));
+        return true
+        """
+    )
+
+
+def double_click_node(automation, node_id, point=None):
+    point = point or node_point(automation, node_id)
+    selector = f'[data-id="{node_id}"] .node-main-card'
+    double_click(automation, selector, point=point, guard=selector)
+    return point
+
+
+def double_click_selector(automation, selector):
+    double_click(automation, selector)
+
+
+def wait_viewer(automation):
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[aria-label=媒体查看器]')",
+        "media viewer",
+    )
+
+
+def viewer_close(automation):
+    click(automation, ".media-viewer [aria-label=关闭]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[aria-label=媒体查看器]')",
+        "viewer close",
+    )
+
+
+def open_library(automation):
+    click(automation, "[data-testid=toolbar-library]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=library-modal]')",
+        "library modal",
+    )
+
+
+def library_assets(automation):
+    click(automation, "[data-testid=library-tab-assets]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=library-tab-assets]')?.hasAttribute('data-active')",
+        "library assets tab",
+    )
+
+
+def library_asset_card(automation, asset_id):
+    return f"[data-testid=library-asset-{asset_id}]"
+
+
+def drag_library_asset(automation, asset_id, point):
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector({json.dumps(library_asset_card(automation, asset_id))})",
+        "library drag asset",
+    )
+    automation.eval(
+        f"""
+        const card=document.querySelector({json.dumps(library_asset_card(automation, asset_id))});
+        if(!card)throw new Error('missing library asset');
+        const bounds=card.getBoundingClientRect();
+        const sx=bounds.left+bounds.width/2,sy=bounds.top+bounds.height/2;
+        const [tx,ty]={json.dumps(point)};
+        const base={{bubbles:true,cancelable:true,pointerId:23,pointerType:'mouse',isPrimary:true}};
+        card.dispatchEvent(new PointerEvent('pointerdown',{{...base,button:0,buttons:1,clientX:sx,clientY:sy}}));
+        for(let step=1;step<=5;step++){{
+          window.dispatchEvent(new PointerEvent('pointermove',{{
+            ...base,buttons:1,
+            clientX:sx+(tx-sx)*step/5,
+            clientY:sy+(ty-sy)*step/5,
+          }}));
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }}
+        window.__libraryDrag={{
+          body:document.body.classList.contains('library-dragging'),
+          ghost:!!document.querySelector('.library-drag-ghost'),
+          backdrop:!!document.querySelector('.ui-dialog-backdrop.is-dragging-out'),
+        }};
+        window.dispatchEvent(new PointerEvent('pointerup',{{
+          ...base,button:0,buttons:0,clientX:tx,clientY:ty,
+        }}));
+        return true
+        """
+    )
+    state = automation.eval("return window.__libraryDrag")
+    assert state["body"] and state["ghost"] and state["backdrop"], state
+
+
 def flow(automation, window, _pid, screenshot):
-    harness.wait_for(automation, "return !!document.querySelector('[data-testid=create-project-input]')", 'entry')
-    harness.set_input(automation, 'create-project-input', 'Ticket 07')
-    automation.eval("document.querySelector('[data-testid=create-project-submit]').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", 'canvas')
-    harness.set_input(automation, 'project-name', 'Slice 1 集成回归')
-    automation.eval("document.querySelector('[data-testid=project-name]').blur();return true")
-    harness.wait_for(automation, "return (await window.mygo.call('Projects.GetProject',document.querySelector('[data-testid=workspace]').dataset.projectId)).name==='Slice 1 集成回归'", 'project rename')
-    automation.eval("await window.kurobakoFlushPending();document.querySelector('[data-testid=back-to-projects]').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('[data-testid^=project-card-]')", 'project list')
-    automation.eval("document.querySelector('[data-testid^=project-card-]').click();return true")
-    harness.wait_for(automation, "return document.querySelector('[data-testid=project-name]')?.value==='Slice 1 集成回归'", 'reopen named project')
-    image = previous.samples()['primary'][0]
-    sources = [('image', image)]
-    for kind, extension, source, codec in [('video', '.mp4', 'color=size=160x90:rate=10', 'libx264'), ('audio', '.wav', 'sine=frequency=440', 'pcm_s16le')]:
-        path = previous.MEDIA_DIR / ('viewer' + extension)
-        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', source, '-t', '10', '-c', codec, str(path)], check=True)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=create-project-input]')",
+        "entry",
+    )
+    harness.set_input(automation, "create-project-input", "Ticket 07")
+    automation.eval(
+        "document.querySelector('[data-testid=create-project-submit]').click();return true"
+    )
+    harness.wait_for(
+        automation, "return !!document.querySelector('.ticket-canvas')", "canvas"
+    )
+    harness.set_input(automation, "project-name", "Slice 1 集成回归")
+    automation.eval(
+        "document.querySelector('[data-testid=project-name]').blur();return true"
+    )
+    project = automation.eval(
+        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
+    )
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Projects.GetProject',{json.dumps(project)})).name==='Slice 1 集成回归'",
+        "project rename",
+    )
+    automation.eval(
+        "await window.kurobakoFlushPending();"
+        "document.querySelector('[data-testid=back-to-projects]').click();return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid^=project-card-]')",
+        "project list",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=project-name]')?.value==='Slice 1 集成回归'",
+        "reopened project",
+    )
+
+    image_path = previous.samples()["primary"][0]
+    sources = [("image", image_path)]
+    for kind, extension, source, codec in [
+        ("video", ".mp4", "color=size=160x90:rate=10", "libx264"),
+        ("audio", ".wav", "sine=frequency=440", "pcm_s16le"),
+    ]:
+        path = previous.MEDIA_DIR / ("viewer" + extension)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                source,
+                "-t",
+                "10",
+                "-c",
+                codec,
+                str(path),
+            ],
+            check=True,
+        )
         sources.append((kind, path))
-    automation.eval("window.__viewerNodes={};return true")
-    for index, (kind, path) in enumerate(sources):
-        automation.eval(f'''const project=document.querySelector('[data-testid=workspace]').dataset.projectId;
-        const asset=await window.mygo.call('Assets.ImportMediaFile',project,{json.dumps(str(path))});
-        const record=await window.mygo.call('Projects.CreateCanvasNode',project,{json.dumps(kind)},{40+index*320},150);
-        await window.mygo.call('Nodes.SetNodeContent',record.node.id,asset.id);
-        window.__viewerNodes[{json.dumps(kind)}]={{id:record.node.id,asset}};return true''')
-    harness.wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===3", 'media nodes')
-    automation.eval("""const project=document.querySelector('[data-testid=workspace]').dataset.projectId;
-    const text=await window.mygo.call('Projects.CreateCanvasNode',project,'text',40,430);
-    await window.mygo.call('Nodes.UpdateTextNodeBody',text.node.id,'Slice 1 视频参考文本');
-    for(const source of [text.node.id,window.__viewerNodes.image.id,window.__viewerNodes.audio.id]) {
-      await window.mygo.call('Nodes.AddNodeReference',source,window.__viewerNodes.video.id);
-    }
-    return true""")
-    harness.wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===3", 'text image audio references to video')
-    for kind, path in sources:
-        selector = f'.{kind}-node'
-        harness.wait_for(automation, f"return !!document.querySelector('{selector}')", kind)
-        if kind != 'image':
-            harness.wait_for(automation, f"return Boolean(document.querySelector('{selector} {kind}').getAttribute('src')) && document.querySelector('{selector} {kind}').readyState>=1", 'stream ready')
-            controls = f'{selector} .media-playback-controls'
-            automation.eval(f"document.querySelector('{selector} {kind}').muted=true;return true")
-            click_at(automation, controls+' button')
-            harness.wait_for(automation, f"return !document.querySelector('{selector} {kind}').paused && document.querySelector('{selector} {kind}').currentTime>0", 'playing')
-            assert not automation.eval("return !!document.querySelector('.node-configuration')")
-            click_at(automation, controls+' button')
-            harness.wait_for(automation, f"return document.querySelector('{selector} {kind}').paused", 'paused')
-            click_at(automation, controls+' input', fraction=0.4)
-            harness.wait_for(automation, f"return !document.querySelector('{selector} {kind}').seeking && Math.abs(document.querySelector('{selector} {kind}').currentTime-4)<0.3", 'seek')
-            # 等待配置单击延迟后再检查冒泡结果
-            automation.eval("await new Promise(resolve=>setTimeout(resolve,400));return true")
-            assert not automation.eval("return !!document.querySelector('.node-configuration')")
-        before = automation.eval(f"const bounds=document.querySelector('{selector}').getBoundingClientRect();return [bounds.width,bounds.height]")
-        point = click_at(automation, selector+" header")
-        harness.wait_for(automation, "return !!document.querySelector('[aria-label=提示词]')", 'configuration')
-        assert automation.eval(f"const bounds=document.querySelector('{selector}').getBoundingClientRect();return [bounds.width,bounds.height]") == before
-        assert automation.eval(f"return document.querySelector('.node-configuration').getBoundingClientRect().left >= document.querySelector('.flow-canvas').getBoundingClientRect().right")
-        click_at(automation, selector+" header", detail=2, point=point)
-        harness.wait_for(automation, "return !!document.querySelector('[aria-label=媒体查看器]')", 'viewer')
-        assert not automation.eval("return !!document.querySelector('[aria-label=提示词]')")
-        assert automation.eval("return document.querySelector('.media-viewer').getBoundingClientRect().width>700")
-        assert automation.eval(f'''const viewer=document.querySelector('[aria-label=媒体查看器]');const asset=window.__viewerNodes.{kind}.asset;
-        return [asset.name,asset.id,asset.kind,asset.mime_type,String(asset.size_bytes),String(asset.duration_ms),asset.width+' × '+asset.height].every(value=>viewer.textContent.includes(value))''')
-        if kind == 'image':
-            harness.wait_for(automation, "return document.querySelector('.media-viewer img').naturalWidth===7", 'full image')
-        else:
-            harness.wait_for(automation, f"return Boolean(document.querySelector('.media-viewer {kind}').getAttribute('src')) && document.querySelector('.media-viewer {kind}').readyState>=1", 'viewer stream')
-            automation.eval(f"const player=document.querySelector('.media-viewer {kind}');player.muted=true;await player.play();player.currentTime=5;window.__viewerPlayer=player;return true")
-            harness.wait_for(automation, "return !window.__viewerPlayer.seeking && window.__viewerPlayer.currentTime>=5", 'viewer seek')
-            automation.eval("document.querySelector('.react-flow__pane').dispatchEvent(new WheelEvent('wheel',{deltaX:10000,deltaY:10000,bubbles:true,cancelable:true}));return true")
-            harness.wait_for(automation, f"return document.querySelector('{selector}').getBoundingClientRect().right<0", 'node outside viewport')
-            harness.wait_for(automation, f"return [document.querySelector('{selector} {kind}'),window.__viewerPlayer].every(el=>Boolean(el.getAttribute('src')) && el.readyState>=1)", 'active viewer retains stream')
-        target = previous.MEDIA_DIR / ('export-' + path.name)
-        previous.install_native_responses(automation, {'MediaFiles.ChooseExportPath': str(target)})
-        automation.eval("document.querySelector('.media-viewer [aria-label=另存为]').click();return true")
-        previous.wait_export(target, path.read_bytes())
-        if kind == 'audio':
-            capture = automation.call('capture', {'window': window})
-            Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
-            Path(screenshot).write_bytes(base64.b64decode(capture['png']))
-        automation.eval("document.querySelector('.media-viewer [aria-label=关闭]').click();return true")
-        harness.wait_for(automation, "return !document.querySelector('.media-viewer')", 'close')
-        if kind != 'image':
-            harness.wait_for(automation, f"return [document.querySelector('{selector} {kind}'),window.__viewerPlayer].every(el=>!el.getAttribute('src') && el.readyState===0 && el.paused===true)", 'release after close')
-            automation.eval("document.querySelector('.react-flow__pane').dispatchEvent(new WheelEvent('wheel',{deltaX:-10000,deltaY:-10000,bubbles:true,cancelable:true}));return true")
-            harness.wait_for(automation, f"return Boolean(document.querySelector('{selector} {kind}').getAttribute('src')) && document.querySelector('{selector} {kind}').readyState>=1", 'restore viewport')
-        assert automation.eval(f"const bounds=document.querySelector('{selector}').getBoundingClientRect();return [bounds.width,bounds.height]") == before
-    point = click_at(automation, '.image-node header')
-    click_at(automation, '.image-node header', detail=2, point=point)
-    harness.wait_for(automation, "return !!document.querySelector('.media-viewer')", 'fast double click')
-    automation.eval("await new Promise(resolve=>setTimeout(resolve,400));return true")
-    assert not automation.eval("return !!document.querySelector('.node-configuration')")
-    automation.eval("document.querySelector('.media-viewer [aria-label=关闭]').click();return true")
+
+    image = add_node(automation, "image")
+    video = add_node(automation, "video")
+    audio = add_node(automation, "audio")
+    text = add_node(automation, "text")
+    for node_id, (_, path) in zip((image, video, audio), sources):
+        import_node_media(automation, node_id, path)
+    image_asset = node_record(automation, image)["current_asset_id"]
+    video_asset = node_record(automation, video)["current_asset_id"]
+    audio_asset = node_record(automation, audio)["current_asset_id"]
+
+    open_config(automation, video)
+    open_reference_picker(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=reference-picker-dialog]')"
+        ".textContent.includes('当前输入模式不支持媒体参考')",
+        "empty reference mode",
+    )
+    assert automation.eval(
+        "return document.querySelectorAll('[data-testid^=reference-asset-]').length===0"
+    )
+    press_escape(automation, "[data-testid=reference-picker-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]') && "
+        "!!document.querySelector('[data-testid=node-configuration-dock]')",
+        "reference empty close layer",
+    )
+    close_config(automation)
+
+    open_config(automation, image)
+    open_reference_picker(automation)
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=reference-asset-{image_asset}]')",
+        "compatible canvas asset",
+    )
+    assert not automation.eval(
+        f"return !!document.querySelector('[data-testid=reference-asset-{video_asset}]') || "
+        f"!!document.querySelector('[data-testid=reference-asset-{audio_asset}]')"
+    )
+    click(automation, "[data-testid=reference-tab-project]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=reference-asset-{image_asset}]')",
+        "compatible project asset",
+    )
+    assert not automation.eval(
+        f"return !!document.querySelector('[data-testid=reference-asset-{video_asset}]') || "
+        f"!!document.querySelector('[data-testid=reference-asset-{audio_asset}]')"
+    )
+    press_escape(automation, "[data-testid=reference-picker-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]') && "
+        "!!document.querySelector('[data-testid=node-configuration-dock]')",
+        "reference filter close layer",
+    )
+    close_config(automation)
+
+    open_config(automation, text)
+    double_click_node(automation, text)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.text-editor-window .tiptap') && "
+        "!document.querySelector('[data-testid=node-configuration-dock]')",
+        "text editor from double click",
+    )
+    automation.eval(
+        """
+        const editor=document.querySelector('.text-editor-window .tiptap');
+        editor.focus();
+        document.execCommand('selectAll');
+        document.execCommand('insertText',false,'Slice 1 视频参考文本');
+        return true
+        """
+    )
+    press_escape(automation, ".text-editor-window")
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(text)})).text_body.includes('Slice 1 视频参考文本')",
+        "text body save",
+    )
+
+    for source in (text, image, audio):
+        media.connect(automation, source, video)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__edge').length===3",
+        "three node references",
+    )
+
+    open_config(automation, video)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[aria-label=断开文本引用]')",
+        "text reference pill",
+    )
+    click(automation, "[aria-label=断开文本引用]")
+    harness.wait_for(
+        automation,
+        f"""const value=await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)});
+        return document.querySelectorAll('.react-flow__edge').length===2 &&
+          !document.querySelector('[aria-label=断开文本引用]') &&
+          value.references.every(slot=>slot.kind!=='node_reference'||slot.source_node_id!=={json.dumps(text)})""",
+        "text reference removal",
+    )
+    automation.eval(
+        "document.querySelector('[data-testid=node-configuration-dock]').dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        f"""const value=await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)});
+        return document.querySelectorAll('.react-flow__edge').length===3 &&
+          !!document.querySelector('[aria-label=断开文本引用]') &&
+          value.references.some(slot=>slot.kind==='node_reference'&&slot.source_node_id==={json.dumps(text)})""",
+        "text reference undo",
+    )
+    close_config(automation)
+
+    automation.eval(
+        f"""
+        for(const id of [{json.dumps(video)},{json.dumps(audio)}]) {{
+          const player=document.querySelector('[data-id="'+id+'"] video,[data-id="'+id+'"] audio');
+          if(player)player.muted=true;
+        }}
+        return true
+        """
+    )
+    click(automation, f"[data-testid=video-play-{video}]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{video}\"] video').paused && "
+        f"document.querySelector('[data-id=\"{video}\"] video').currentTime>0",
+        "canvas video playback",
+    )
+    time.sleep(0.4)
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=node-configuration-dock]')"
+    )
+    click(automation, f"[data-testid=video-play-{video}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{video}\"] video').paused",
+        "canvas video pause",
+    )
+    media.click_at(
+        automation, f"[data-testid=video-scrubber-{video}] [role=slider]", 0.4
+    )
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{video}\"] video').seeking && "
+        f"Math.abs(document.querySelector('[data-id=\"{video}\"] video').currentTime-4)<0.4",
+        "canvas video seek",
+    )
+    click(automation, f"[data-testid=audio-play-{audio}]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{audio}\"] audio').paused",
+        "canvas audio playback",
+    )
+    click(automation, f"[data-testid=audio-play-{audio}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{audio}\"] audio').paused",
+        "canvas audio pause",
+    )
+
+    open_config(automation, video)
+    geometry = automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{video}"]').getBoundingClientRect();
+        const dock=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();
+        const flow=document.querySelector('.flow-canvas').getBoundingClientRect();
+        return {{
+          width:dock.width,topGap:dock.top-node.bottom,
+          centerGap:Math.abs((dock.left+dock.width/2)-(node.left+node.width/2)),
+          flowWidth:flow.width,
+        }}
+        """
+    )
+    assert abs(geometry["width"] - 556) < 1, geometry
+    assert abs(geometry["topGap"] - 12) < 1.5, geometry
+    assert geometry["centerGap"] < 1.5, geometry
+    automation.eval(
+        "window.__dock=document.querySelector('[data-testid=node-configuration-dock]');return true"
+    )
+    node_click(automation, video)
+    time.sleep(0.34)
+    assert automation.eval(
+        "return document.querySelector('[data-testid=node-configuration-dock]')===window.__dock"
+    )
+    assert abs(
+        automation.eval(
+            "return document.querySelector('.flow-canvas').getBoundingClientRect().width"
+        )
+        - geometry["flowWidth"]
+    ) < 0.5
+    before_move = automation.eval(
+        f"const r=document.querySelector('[data-id=\"{video}\"]').getBoundingClientRect();"
+        "return [r.left,r.top]"
+    )
+    click(automation, "[data-testid=zoom-in]")
+    harness.wait_for(
+        automation,
+        f"""const node=document.querySelector('[data-id="{video}"]').getBoundingClientRect();
+        const dock=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();
+        return Math.hypot(node.left-{before_move[0]},node.top-{before_move[1]})>7 &&
+          Math.abs(dock.top-node.bottom-12)<1.5 &&
+          Math.abs((dock.left+dock.width/2)-(node.left+node.width/2))<1.5""",
+        "configuration anchor follows canvas",
+    )
+
+    double_click_node(automation, video)
+    wait_viewer(automation)
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=node-configuration-dock]')"
+    )
+    assert automation.eval(
+        "return document.querySelector('.media-viewer').getBoundingClientRect().width>700"
+    )
+    metadata = automation.eval(
+        f"return await window.mygo.call('Nodes.GetNode',{json.dumps(video)})"
+    )
+    assert automation.eval(
+        f"""const viewer=document.querySelector('[aria-label=媒体查看器]');
+        return [{json.dumps(metadata['media']['name'])},{json.dumps(video_asset)},
+          {json.dumps(metadata['media']['mime_type'])},
+          {json.dumps(str(metadata['media']['width']) + ' × ' + str(metadata['media']['height']))}]
+          .every(value=>viewer.textContent.includes(value))"""
+    )
+    automation.eval(
+        "const player=document.querySelector('.media-viewer video');player.muted=true;return true"
+    )
+    click(automation, "[data-testid=viewer-video-play]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer video').paused && "
+        "document.querySelector('.media-viewer video').currentTime>0",
+        "viewer video playback",
+    )
+    media.click_at(
+        automation, "[data-testid=viewer-video-scrubber] [role=slider]", 0.4
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer video').seeking && "
+        "Math.abs(document.querySelector('.media-viewer video').currentTime-4)<0.5",
+        "viewer video seek",
+    )
+
+    automation.eval(
+        "document.querySelector('.react-flow__pane').dispatchEvent("
+        "new WheelEvent('wheel',{deltaX:10000,deltaY:10000,bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{video}\"]').getBoundingClientRect().right<0",
+        "video node outside viewport",
+    )
+    harness.wait_for(
+        automation,
+        "return [document.querySelector('.media-viewer video'),"
+        f"document.querySelector('[data-id=\"{video}\"] video')]"
+        ".every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)",
+        "viewer retains active stream",
+    )
+    export_video = previous.MEDIA_DIR / "export-viewer.mp4"
+    previous.install_native_responses(
+        automation, {"MediaFiles.ChooseExportPath": str(export_video)}
+    )
+    click(automation, ".media-viewer [aria-label=另存为]")
+    previous.wait_export(export_video, sources[1][1].read_bytes())
+    viewer_close(automation)
+    harness.wait_for(
+        automation,
+        "return [document.querySelector('.media-viewer video'),"
+        f"document.querySelector('[data-id=\"{video}\"] video')]"
+        ".every(player=>!player||(!player.getAttribute('src')&&player.readyState===0))",
+        "viewer and offscreen release",
+    )
+    automation.eval(
+        "document.querySelector('.react-flow__pane').dispatchEvent("
+        "new WheelEvent('wheel',{deltaX:-10000,deltaY:-10000,bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        f"return Boolean(document.querySelector('[data-id=\"{video}\"] video')?.getAttribute('src'))",
+        "canvas viewport restore",
+    )
+    click(automation, "[data-testid=zoom-fit]")
+    time.sleep(0.4)
+    harness.wait_for(
+        automation,
+        f"""const r=document.querySelector('[data-id="{audio}"]').getBoundingClientRect();
+        return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight""",
+        "audio node visible",
+    )
+
+    open_config(automation, audio)
+    double_click_node(automation, audio)
+    wait_viewer(automation)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=viewer-audio-waveform][data-ready=true]')",
+        "viewer waveform",
+    )
+    click(automation, "[data-testid=viewer-audio-play]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer audio').paused && "
+        "document.querySelector('.media-viewer audio').currentTime>0",
+        "viewer audio playback",
+    )
+    media.click_at(automation, ".media-viewer-waveform", 0.5)
+    harness.wait_for(
+        automation,
+        "return Math.abs(document.querySelector('.media-viewer audio').currentTime-5)<0.6",
+        "viewer audio seek",
+    )
+    click(automation, "[data-testid=viewer-audio-play]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.media-viewer audio').paused",
+        "viewer audio pause after seek",
+    )
+    time.sleep(0.2)
+    waveform = automation.eval(
+        """
+        const root=document.querySelector('[data-testid=viewer-audio-waveform]');
+        const shadow=root?.firstElementChild?.shadowRoot;
+        const progress=shadow?.querySelector('.progress canvas');
+        const wave=shadow?.querySelector('.canvases canvas');
+        if(!progress||!wave)return {ready:false};
+        const sample=(canvas)=>{
+          const data=canvas.getContext('2d')
+            .getImageData(0,0,canvas.width,canvas.height).data;
+          let bright=0,opaqueBright=0,dark=0;
+          for(let index=0;index<data.length;index+=4){
+            const r=data[index],g=data[index+1],b=data[index+2],a=data[index+3];
+            if(r>=235&&g>=238&&b>=242){
+              bright++;
+              if(a>=240)opaqueBright++;
+            }
+            if(r<100&&g<110&&b<125&&a>=240)dark++;
+          }
+          return {bright,opaqueBright,dark,width:canvas.width,height:canvas.height};
+        };
+        const wrapper=shadow.querySelector('.progress').getBoundingClientRect();
+        const track=shadow.querySelector('.wrapper').getBoundingClientRect();
+        return {
+          ready:true,
+          progress:sample(progress),
+          wave:sample(wave),
+          ratio:wrapper.width/track.width,
+        };
+        """
+    )
+    assert waveform["ready"], waveform
+    assert waveform["progress"]["opaqueBright"] > 50, waveform
+    assert waveform["wave"]["dark"] > 50, waveform
+    assert 0.4 < waveform["ratio"] < 0.65, waveform
+    export_audio = previous.MEDIA_DIR / "export-viewer.wav"
+    previous.install_native_responses(
+        automation, {"MediaFiles.ChooseExportPath": str(export_audio)}
+    )
+    click(automation, ".media-viewer [aria-label=另存为]")
+    previous.wait_export(export_audio, sources[2][1].read_bytes())
+    capture = automation.call("capture", {"window": window})
+    Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
+    Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
+    press_escape(automation, "[aria-label=媒体查看器]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[aria-label=媒体查看器]')",
+        "viewer escape close",
+    )
+
+    open_config(automation, image)
+    assert automation.eval(
+        "return document.querySelector('[aria-label=节点类型]').disabled===true"
+    )
+    double_click_node(automation, image)
+    wait_viewer(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.media-viewer img').naturalWidth===7",
+        "full image",
+    )
+    export_image = previous.MEDIA_DIR / "export-viewer.png"
+    previous.install_native_responses(
+        automation, {"MediaFiles.ChooseExportPath": str(export_image)}
+    )
+    click(automation, ".media-viewer [aria-label=另存为]")
+    previous.wait_export(export_image, sources[0][1].read_bytes())
+    viewer_close(automation)
+    previous.node_context(automation, image, "node-context-preview")
+    wait_viewer(automation)
+    viewer_close(automation)
+
+    open_config(automation, image)
+    open_library(automation)
+    assert automation.eval(
+        "return document.querySelector('[data-testid=library-tab-project]')?.hasAttribute('data-active')"
+    )
+    library_assets(automation)
+    click(automation, "[data-testid=library-filter-image]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector({json.dumps(library_asset_card(automation, image_asset))})",
+        "filtered image assets",
+    )
+    double_click_selector(automation, library_asset_card(automation, image_asset))
+    wait_viewer(automation)
+    assert automation.eval(
+        "return !!document.querySelector('[data-testid=library-modal]')"
+    )
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=node-configuration-dock]')"
+    )
+    press_escape(automation, "[aria-label=媒体查看器]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[aria-label=媒体查看器]') && "
+        "!!document.querySelector('[data-testid=library-modal]') && "
+        "!document.querySelector('[data-testid=node-configuration-dock]')",
+        "viewer layer close",
+    )
+    press_escape(automation, "[data-testid=library-modal]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]')",
+        "library escape close",
+    )
+
+    open_library(automation)
+    library_assets(automation)
+    click(
+        automation,
+        f"{library_asset_card(automation, image_asset)} .library-asset-delete",
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=asset-usage-dialog]')",
+        "asset usage dialog",
+    )
+    assert automation.eval(
+        f"return !!document.querySelector('[data-testid=asset-usage-{image}]')"
+    )
+    press_escape(automation, "[data-testid=asset-usage-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=asset-usage-dialog]') && "
+        "!!document.querySelector('[data-testid=library-modal]')",
+        "usage layer close",
+    )
+    press_escape(automation, "[data-testid=library-modal]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]')",
+        "library close after usage",
+    )
+
+    replacement_path = previous.samples()["replacement"][0]
+    import_node_media(automation, image, replacement_path)
+    replacement_asset = node_record(automation, image)["current_asset_id"]
+    assert replacement_asset != image_asset
+    open_library(automation)
+    library_assets(automation)
+    click(automation, "[data-testid=library-filter-image]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector({json.dumps(library_asset_card(automation, image_asset))})",
+        "unused image asset",
+    )
+    click(
+        automation,
+        f"{library_asset_card(automation, image_asset)} .library-asset-delete",
+    )
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector({json.dumps(library_asset_card(automation, image_asset))})",
+        "unused asset delete",
+    )
+    press_escape(automation, "[data-testid=library-modal]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]')",
+        "library close",
+    )
+
+    empty_image = add_node(automation, "image")
+    click(automation, "[data-testid=zoom-fit]")
+    time.sleep(0.35)
+    assert automation.eval(
+        f"""const r=document.querySelector('[data-id="{empty_image}"]').getBoundingClientRect();
+        return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight"""
+    )
+    empty_point = node_point(automation, empty_image, 0.5, 0.5)
+    open_library(automation)
+    library_assets(automation)
+    drag_library_asset(automation, replacement_asset, empty_point)
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(empty_image)})).current_asset_id==={json.dumps(replacement_asset)}",
+        "library drop into empty node",
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]')",
+        "library close after node drop",
+    )
+
+    overlap_bottom = add_node(automation, "video")
+    overlap_top = add_node(automation, "video")
+    click(automation, "[data-testid=zoom-fit]")
+    time.sleep(0.35)
+    bottom_point = node_point(automation, overlap_bottom, 0.5, 0.5)
+    top_point = node_point(automation, overlap_top, 0.5, 0.5)
+    canvas.drag_node(
+        automation,
+        overlap_top,
+        bottom_point[0] - top_point[0],
+        bottom_point[1] - top_point[1],
+    )
+    harness.wait_for(
+        automation,
+        f"""const bottom=document.querySelector('[data-id="{overlap_bottom}"]').getBoundingClientRect();
+        const top=document.querySelector('[data-id="{overlap_top}"]').getBoundingClientRect();
+        const x=bottom.left+bottom.width/2,y=bottom.top+bottom.height/2;
+        return top.left<=x&&x<=top.right&&top.top<=y&&y<=top.bottom&&
+          document.elementsFromPoint(x,y).some(element=>
+            Boolean(element.closest('[data-id="{overlap_top}"]')))""",
+        "overlapping nodes",
+    )
+    assert canvas.z_index(automation, overlap_top) > canvas.z_index(
+        automation, overlap_bottom
+    )
+    open_library(automation)
+    library_assets(automation)
+    drag_library_asset(automation, video_asset, bottom_point)
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(overlap_top)})).current_asset_id==={json.dumps(video_asset)}",
+        "top overlapping node drop",
+    )
+    assert not node_record(automation, overlap_bottom).get("current_asset_id")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]')",
+        "library close after overlap drop",
+    )
+
+    before_drop = set(previous.node_ids(automation))
+    pane_point = automation.eval(
+        "const r=document.querySelector('.react-flow__pane').getBoundingClientRect();"
+        "return [r.left+r.width*0.78,r.top+r.height*0.72]"
+    )
+    open_library(automation)
+    library_assets(automation)
+    drag_library_asset(automation, video_asset, pane_point)
+    harness.wait_for(
+        automation,
+        f"return document.querySelectorAll('.react-flow__node').length==={len(before_drop) + 1}",
+        "library drop creates canvas node",
+    )
+    created = next(
+        value for value in previous.node_ids(automation) if value not in before_drop
+    )
+    created_record = node_record(automation, created)
+    assert created_record["type"] == "video"
+    assert created_record["current_asset_id"] == video_asset
+
     automation.eval("await window.kurobakoFlushPending();return true")
-    project = automation.eval("return document.querySelector('[data-testid=workspace]').dataset.projectId")
-    snapshot = automation.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
-    automation.menu('文件', '退出 Kurobako')
-    return project, 'Ticket 07', snapshot
+    snapshot = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    automation.menu("文件", "退出 Kurobako")
+    return project, "Slice 1 集成回归", snapshot
 
 
 def restart(automation, project, _name, snapshot):
-    harness.wait_for(automation, f"return !!document.querySelector('[data-testid=project-card-{project}]')", 'restart')
-    automation.eval(f"document.querySelector('[data-testid=project-card-{project}]').click();return true")
-    harness.wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===4 && [...document.querySelectorAll('video,audio')].every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)", 'restored media')
-    actual = automation.eval(f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=project-card-{project}]')",
+        "restart",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length>="
+        f"{len(snapshot['nodes'])} && "
+        "[...document.querySelectorAll('.react-flow__node video,.react-flow__node audio')]"
+        ".every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)",
+        "restored media",
+    )
+    actual = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
     for canvas in (actual, snapshot):
         for record in canvas["nodes"]:
             if record["node"].get("media"):
@@ -141,20 +872,23 @@ def restart(automation, project, _name, snapshot):
                 if reference.get("media"):
                     reference["media"].pop("media_url", None)
     assert actual == snapshot, (actual, snapshot)
-    automation.menu('文件', '退出 Kurobako')
+    automation.menu("文件", "退出 Kurobako")
+
+
+def run_children(app, headed):
+    for ticket in ("02", "03", "04", "05", "06"):
+        command = [
+            sys.executable,
+            str(Path(__file__).with_name(f"e2e-ticket{ticket}.py")),
+            str(app),
+        ]
+        if headed:
+            command.append("--headed")
+        subprocess.run(command, check=True)
 
 
 harness.run_flow = flow
 harness.verify_restart = restart
 
-
-def run_children(app, headed):
-    for ticket in ('02', '03', '04', '05', '06'):
-        command = [sys.executable, str(Path(__file__).with_name(f'e2e-ticket{ticket}.py')), str(app)]
-        if headed:
-            command.append('--headed')
-        subprocess.run(command, check=True)
-
-
-if __name__ == '__main__':
-    raise SystemExit(harness.main('ticket07', after_run=run_children))
+if __name__ == "__main__":
+    raise SystemExit(harness.main("ticket07", after_run=run_children))

@@ -36,6 +36,7 @@ func models() []ModelCapabilities {
 	first := InputMode{ID: "first-frame", Label: "首帧图生视频", Roles: map[string][]string{"first_frame": {"image"}, "reference": {"text"}}}
 	last := InputMode{ID: "first-last-frame", Label: "首尾帧图生视频", Roles: map[string][]string{"first_frame": {"image"}, "last_frame": {"image"}, "reference": {"text"}}}
 	return []ModelCapabilities{
+		{ID: "demo-text", Label: "演示文本配置", NodeKind: "text", Modes: []InputMode{{ID: "script", Label: "剧本生成", Roles: map[string][]string{"reference": {"text", "image"}}}}, Parameters: []Parameter{}},
 		{ID: "demo-video", Label: "演示视频配置", NodeKind: "video", Modes: []InputMode{text, first, last}, Parameters: []Parameter{{Key: "duration", Label: "时长", Values: []string{"5", "10"}, Default: "5"}, {Key: "aspect_ratio", Label: "宽高比", Values: []string{"16:9", "9:16", "1:1"}, Default: "16:9"}}},
 		{ID: "demo-video-text", Label: "演示文生视频配置", NodeKind: "video", Modes: []InputMode{text}, Parameters: []Parameter{{Key: "duration", Label: "时长", Values: []string{"5"}, Default: "5"}}},
 		{ID: "demo-audio", Label: "演示语音配置", NodeKind: "audio", Modes: []InputMode{{ID: "tts", Label: "语音合成", Roles: map[string][]string{"reference": {"text"}}}}, Parameters: []Parameter{{Key: "voice", Label: "音色", Values: []string{"neutral", "warm"}, Default: "neutral"}, {Key: "speed", Label: "语速", Values: []string{"0.5", "1", "1.5", "2"}, Default: "1"}}},

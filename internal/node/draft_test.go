@@ -195,3 +195,52 @@ func TestChangeNodeTypeResetsDraftAndPreservesReferences(test *testing.T) {
 		test.Fatalf("references = %#v", draft.References)
 	}
 }
+
+func TestTextDraftSupportsPromptAndIndependentImage(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "text-draft.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes, generation.New())
+
+	text, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft, err := nodes.GetNodeDraft(ctx, text.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if draft.ModelID != "demo-text" || draft.InputMode != "script" {
+		test.Fatalf("default text draft = %#v", draft)
+	}
+	path := filepath.Join(test.TempDir(), "reference.png")
+	if err = os.WriteFile(path, testPNG(test, 8, 4), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	image, err := assets.ImportImageFile(ctx, "project", path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.Prompt = "扩写第三镜"
+	draft.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: image.ID, Role: "reference",
+	}}
+	saved, err := nodes.SaveNodeDraft(ctx, text.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if saved.Prompt != draft.Prompt || len(saved.References) != 1 || saved.References[0].AssetID != image.ID {
+		test.Fatalf("saved text draft = %#v", saved)
+	}
+	if len(saved.Warnings) != 0 {
+		test.Fatalf("text draft warnings = %#v", saved.Warnings)
+	}
+}

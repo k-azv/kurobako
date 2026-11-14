@@ -198,7 +198,7 @@ function WaveformTrack({
     media: element,
     url: media.media_url,
     height: 30,
-    waveColor: "rgba(255, 255, 255, 0.28)",
+    waveColor: "#4A4F5A",
     progressColor: "#F4F6FA",
     barWidth: 2,
     barGap: 2,

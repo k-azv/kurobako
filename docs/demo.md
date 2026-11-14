@@ -142,7 +142,9 @@ Kurobako 的完整产品方向见 [项目介绍](../README.md)，系统整体结
 ```sh
 go test -race -count=1 ./...
 bun run typecheck && bun run build:web
-python3 scripts/e2e-ticket07.py --screenshot /tmp/kurobako-ticket07-e2e.png
+python3 scripts/e2e-ticket01.py
+python3 scripts/e2e-ticket06.py --screenshot /tmp/kurobako-stage1c-06.png
+python3 scripts/e2e-ticket07.py --screenshot /tmp/kurobako-stage1c-07.png
 ```
 
 Ticket 07 脚本在隔离配置目录和 `mutter --headless` 下启动真实 MyGo 桌面应用，通过 `MYGO_AUTOMATION` 派发 DOM 事件并检查可观察状态，随后串联 Ticket 02–06 回归。原生文件选择与保存对话框使用预设路径，实际导入、归档和导出仍经过应用绑定接口，导出文件按字节比较
@@ -156,8 +158,14 @@ Ticket 07 脚本在隔离配置目录和 `mutter --headless` 下启动真实 MyG
 | AC-09 音频子集 | 播放、节点引用和另存为 |
 | AC-10 本地子集 | 节点、引用、视口、媒体与草稿恢复 |
 | AC-11 | 图片、视频、音频导出文件与输入逐字节一致 |
+| 配置草稿子集 | 文本模型、四类节点类型切换、四来源独立素材、槽位排序与编辑区撤销 |
+| 资源库子集 | 三标签弹窗、项目素材类型过滤、拖拽入画布、占用保护删除与大查看器 |
 
 媒体查看器专项检查完整图片、音视频播放与 Seek、文件名、类型、宽高、时长、文件大小及素材 ID，并验证节点移出视口时活跃查看器保留媒体、关闭查看器后释放播放器资源
+
+2026-11-14 上述五组命令均通过，Ticket 06 的配置草稿与独立素材链路、Ticket 07 的查看器与资源库链路及串联的 Ticket 02–06 真实桌面回归全部完成
+
+2026-11-14 验证环境：Linux x86_64、mutter 51.1、MyGo 0.9.0、系统 WebKitGTK。截图路径为 `/tmp/kurobako-stage1c-06.png` 与 `/tmp/kurobako-stage1c-07.png`。Ticket 06 与 Ticket 07 的节点创建、媒体导入、内容写入、引用增删、槽位排序、资源库拖放与删除均通过真实界面完成，`window.mygo.call` 只读取状态；原生文件选择与保存对话框使用预设路径，导入、归档、导出和引用保护仍由应用后端执行
 
 2026-11-12 上述三组命令均通过，Ticket 07 专项及串联的 Ticket 02–06 真实桌面回归全部完成
 

@@ -456,8 +456,8 @@ def flow(automation, window, _pid, screenshot):
         "configuration focus pauses video",
     )
     automation.eval(
-        "const close=document.querySelector('[aria-label=关闭生成配置]');"
-        "if(close)close.click();return true"
+        "document.querySelector('[data-testid=node-configuration-dock]')?.dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
     )
     harness.wait_for(
         automation,

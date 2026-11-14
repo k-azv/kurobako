@@ -2,109 +2,753 @@
 import base64
 import importlib.util
 import json
+import time
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location('ticket04', Path(__file__).with_name('e2e-ticket04.py'))
+spec = importlib.util.spec_from_file_location(
+    "ticket04", Path(__file__).with_name("e2e-ticket04.py")
+)
 previous = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(previous)
 harness = previous.harness
 
+spec = importlib.util.spec_from_file_location(
+    "ticket03", Path(__file__).with_name("e2e-ticket03.py")
+)
+references = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(references)
+
+
+def click(automation, selector):
+    previous.click(automation, selector)
+
+
+def node_ids(automation):
+    return previous.node_ids(automation)
+
+
+def canvas_nodes(automation, project):
+    return automation.eval(
+        f"return (await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})).nodes"
+    )
+
+
+def node_by_type(automation, project, kind):
+    for record in canvas_nodes(automation, project):
+        if record["node"]["type"] == kind:
+            return record["node"]["id"]
+    raise AssertionError(f"missing {kind} node")
+
+
+def get_node(automation, node_id):
+    return automation.eval(
+        f"return await window.mygo.call('Nodes.GetNode',{json.dumps(node_id)})"
+    )
+
+
+def get_draft(automation, node_id):
+    return automation.eval(
+        f"return await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(node_id)})"
+    )
+
+
+def wait_draft(automation, node_id, condition, label):
+    expression = condition("value")
+    harness.wait_for(
+        automation,
+        f"return (async()=>{{const value=await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(node_id)});return {expression};}})()",
+        label,
+    )
+
+
+def add_node(automation, kind):
+    before = set(node_ids(automation))
+    click(automation, "[data-testid=toolbar-add]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=add-{kind}]')",
+        "create menu",
+    )
+    click(automation, f"[data-testid=add-{kind}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelectorAll('.react-flow__node').length==={len(before) + 1}",
+        f"{kind} node creation",
+    )
+    return next(value for value in node_ids(automation) if value not in before)
+
+
+def import_node_media(automation, node_id, path):
+    record = get_node(automation, node_id)
+    previous_asset = record["current_asset_id"]
+    menu = "node-context-replace" if previous_asset else "node-context-import"
+    previous.install_native_responses(
+        automation,
+        {
+            "MediaFiles.ChooseImage": str(path),
+            "MediaFiles.ChooseMedia": str(path),
+        },
+    )
+    previous.node_context(automation, node_id, menu)
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(node_id)})).current_asset_id!=={json.dumps(previous_asset)}",
+        "node media import",
+    )
+    return get_node(automation, node_id)["current_asset_id"]
+
+
+def open_config(automation, node_id, click_fraction=(0.5, 0.5)):
+    ready = automation.eval(
+        f"""const node=document.querySelector('[data-id="{node_id}"] .node-main-card');
+        if(!node)return false;
+        const r=node.getBoundingClientRect();
+        const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return r.width>80 && Boolean(hit?.closest('[data-id="{node_id}"] .node-main-card'))"""
+    )
+    if not ready:
+        click(automation, "[data-testid=zoom-fit]")
+        time.sleep(0.35)
+    harness.wait_for(
+        automation,
+        f"""const node=document.querySelector('[data-id="{node_id}"] .node-main-card');
+        if(!node)return false;
+        const r=node.getBoundingClientRect();
+        const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return r.width>80 && hit && Boolean(hit.closest('[data-id="{node_id}"] .node-main-card'))""",
+        "configuration node ready",
+    )
+    selector = f'[data-id="{node_id}"] .node-main-card'
+    fraction_x, fraction_y = click_fraction
+    automation.eval(
+        f"""
+        const card=document.querySelector({json.dumps(selector)});
+        if(!card)throw new Error('missing configuration node');
+        const bounds=card.getBoundingClientRect();
+        const x=bounds.left+bounds.width*{fraction_x};
+        const y=bounds.top+bounds.height*{fraction_y};
+        const target=document.elementFromPoint(x,y);
+        if(!target||!target.closest({json.dumps(selector)}))throw new Error('configuration node obscured');
+        const base={{bubbles:true,cancelable:true,view:window,button:0,clientX:x,clientY:y,detail:1}};
+        target.dispatchEvent(new PointerEvent('pointerdown',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}}));
+        target.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1}}));
+        target.dispatchEvent(new PointerEvent('pointerup',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true}}));
+        target.dispatchEvent(new MouseEvent('mouseup',base));
+        target.dispatchEvent(new MouseEvent('click',base));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId==={json.dumps(node_id)}",
+        "configuration dock",
+    )
+    time.sleep(0.32)
+
+
+def close_config(automation):
+    automation.eval(
+        "document.querySelector('[data-testid=node-configuration-dock]')?.dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=node-configuration-dock]')",
+        "configuration close",
+    )
+
+
+def set_prompt(automation, value):
+    automation.eval(
+        f"""
+        const input=document.querySelector('.node-configuration textarea[aria-label=提示词]');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,{json.dumps(value)});
+        input.dispatchEvent(new Event('input',{{bubbles:true}}));
+        return true
+        """
+    )
+
+
+def click_text(automation, selector, text):
+    automation.eval(
+        f"""
+        const element=[...document.querySelectorAll({json.dumps(selector)})]
+          .find(value=>value.textContent.trim()==={json.dumps(text)});
+        if(!element)throw new Error('missing text '+{json.dumps(text)});
+        element.click();
+        return true
+        """
+    )
+
+
+def select_option(automation, trigger, label):
+    click(automation, trigger)
+    harness.wait_for(
+        automation,
+        f"return [...document.querySelectorAll('[role=option]')].some(value=>value.textContent.trim()==={json.dumps(label)})",
+        f"option {label}",
+    )
+    click_text(automation, "[role=option]", label)
+    time.sleep(0.25)
+
+
+def open_reference_picker(automation):
+    click(automation, "[aria-label=添加参考素材]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=reference-picker-dialog]')",
+        "reference picker",
+    )
+
+
+def choose_picker_asset(automation, asset_id):
+    click(automation, f"[data-testid=reference-asset-{asset_id}]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]')",
+        "reference picker close",
+    )
+
+
+def press_escape(automation, selector):
+    automation.eval(
+        f"""
+        const target=document.querySelector({json.dumps(selector)});
+        if(!target)throw new Error('missing escape target '+{json.dumps(selector)});
+        target.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:'Escape',bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+
+
+def drag_slot(automation, source, target):
+    automation.eval(
+        f"""
+        const source=document.querySelector('[data-testid=reference-slot-{source}]');
+        const target=document.querySelector('[data-testid=reference-slot-{target}]');
+        if(!source||!target)throw new Error('missing slots');
+        const s=source.getBoundingClientRect(),t=target.getBoundingClientRect();
+        const sx=s.left+s.width/2,sy=s.top+s.height/2,tx=t.left+t.width/2,ty=t.top+t.height/2;
+        const base={{bubbles:true,cancelable:true,pointerId:19,pointerType:'mouse',isPrimary:true}};
+        source.dispatchEvent(new PointerEvent('pointerdown',{{...base,button:0,buttons:1,clientX:sx,clientY:sy}}));
+        for(let step=1;step<=4;step++){{
+          document.dispatchEvent(new PointerEvent('pointermove',{{
+            ...base,buttons:1,
+            clientX:sx+(tx-sx)*step/4,
+            clientY:sy+(ty-sy)*step/4,
+          }}));
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }}
+        window.__slotOverlay=!!document.querySelector('.reference-slot-drag-overlay');
+        document.dispatchEvent(new PointerEvent('pointerup',{{
+          ...base,button:0,buttons:0,clientX:tx,clientY:ty,
+        }}));
+        return true
+        """
+    )
+    assert automation.eval("return window.__slotOverlay===true")
+
+
+def independent_assets(draft):
+    return [
+        slot["asset_id"]
+        for slot in draft["references"]
+        if slot["kind"] == "independent_asset"
+    ]
+
 
 def flow(automation, window, _pid, screenshot):
-    harness.wait_for(automation, "return !!document.querySelector('[data-testid=create-project-input]')", 'entry')
-    harness.set_input(automation, 'create-project-input', 'Ticket 06')
-    automation.eval("document.querySelector('[data-testid=create-project-submit]').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", 'canvas')
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=create-project-input]')",
+        "entry",
+    )
+    harness.set_input(automation, "create-project-input", "Ticket 06")
+    automation.eval(
+        "document.querySelector('[data-testid=create-project-submit]').click();return true"
+    )
+    harness.wait_for(
+        automation, "return !!document.querySelector('.ticket-canvas')", "canvas"
+    )
+    project = automation.eval(
+        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
+    )
+
+    image = add_node(automation, "image")
+    video = add_node(automation, "video")
+    text = add_node(automation, "text")
     paths = previous.samples()
-    original = str(paths['primary'][0])
-    replacement = str(paths['replacement'][0])
-    automation.eval(f'''const project=document.querySelector('[data-testid=workspace]').dataset.projectId;
-    const image=await window.mygo.call('Assets.ImportMediaFile',project,{json.dumps(original)});
-    const source=await window.mygo.call('Projects.CreateCanvasNode',project,'image',50,150);
-    await window.mygo.call('Nodes.SetNodeContent',source.node.id,image.id);
-    const target=await window.mygo.call('Projects.CreateCanvasNode',project,'video',420,150);
-    await window.mygo.call('Projects.CreateCanvasNode',project,'text',50,400);
-    window.__ticket06={{project,source:source.node.id,target:target.node.id,asset:image.id}};return true''')
-    harness.wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===3", 'nodes')
-    automation.eval("const node=document.querySelector('[data-id=\"'+window.__ticket06.target+'\"]');node.dispatchEvent(new MouseEvent('click',{bubbles:true}));return true")
-    harness.wait_for(automation, "return !!document.querySelector('[aria-label=提示词]')", 'popover')
-    automation.eval("const input=document.querySelector('[aria-label=提示词]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'视频提示词');input.dispatchEvent(new Event('input',{bubbles:true}));return true")
-    harness.wait_for(automation, "return (await window.mygo.call('Nodes.GetNodeDraft',window.__ticket06.target)).prompt==='视频提示词'", 'initial prompt save')
-    automation.eval("await window.mygo.call('Nodes.AddNodeReference',window.__ticket06.source,window.__ticket06.target);return true")
-    harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset]').length===1", 'live canvas reference')
-    automation.eval("const input=document.querySelector('[aria-label=提示词]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'连线后的提示词');input.dispatchEvent(new Event('input',{bubbles:true}));return true")
-    harness.wait_for(automation, "return (await window.mygo.call('Nodes.GetNodeDraft',window.__ticket06.target)).prompt==='连线后的提示词'", 'connected prompt save')
-    assert automation.eval("return (await window.mygo.call('Nodes.GetNode',window.__ticket06.target)).node_references.some(value=>value.source_node_id===window.__ticket06.source)")
-    automation.eval("await window.mygo.call('Nodes.RemoveNodeReference',window.__ticket06.source,window.__ticket06.target);return true")
-    harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset]').length===0", 'live canvas reference removal')
-    def select(label, value):
-        automation.eval(f"const input=document.querySelector('[aria-label={label}]');input.value={json.dumps(value)};input.dispatchEvent(new Event('change',{{bubbles:true}}));return true")
-    select('输入模式', 'first-frame')
-    harness.wait_for(automation, "return (await window.mygo.call('Nodes.GetNodeDraft',window.__ticket06.target)).input_mode==='first-frame'", 'mode save')
-    def open_picker(tab):
-        automation.eval("[...document.querySelectorAll('button')].find(button=>button.textContent==='添加参考素材').click();return true")
-        automation.eval(f"[...document.querySelectorAll('[role=tab]')].find(button=>button.textContent==={json.dumps(tab)}).click();return true")
-    open_picker('画布节点')
-    harness.wait_for(automation, "return document.querySelector('.asset-picker').textContent.includes('primary.png')", 'canvas media')
-    assert not automation.eval("return document.querySelector('.asset-picker').textContent.includes('文本')")
-    automation.eval("[...document.querySelectorAll('.asset-picker button')].find(button=>button.textContent==='primary.png').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('[data-slot-asset] img')", 'independent preview')
-    select('模型', 'demo-video-text')
-    harness.wait_for(automation, "return !!document.querySelector('.compatibility-warning')", 'compatibility')
-    select('模型', 'demo-video')
-    open_picker('本项目素材')
-    harness.wait_for(automation, "return document.querySelector('.asset-picker').textContent.includes('primary.png')", 'project media')
-    automation.eval("[...document.querySelectorAll('.asset-picker button')].find(button=>button.textContent==='primary.png').click();return true")
-    harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset]').length===2", 'project selection')
-    previous.install_native_responses(automation, {'MediaFiles.ChooseMedia': replacement})
-    open_picker('本地上传')
-    automation.eval("[...document.querySelectorAll('.asset-picker button')].find(button=>button.textContent==='选择媒体文件').click();return true")
-    harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset]').length===3", 'upload selection')
-    automation.eval("await window.mygo.call('Nodes.AddNodeReference',window.__ticket06.source,window.__ticket06.target);return true")
-    harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset]').length===4", 'source reference')
-    automation.eval(f"const state=window.__ticket06;const image=await window.mygo.call('Assets.ImportMediaFile',state.project,{json.dumps(replacement)});state.replacement=image.id;await window.mygo.call('Nodes.SetNodeContent',state.source,image.id);return true")
-    harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset]')[3]?.dataset.slotAsset===window.__ticket06.replacement", 'live source replacement')
-    automation.eval("await window.mygo.call('Projects.DeleteCanvasNodes',window.__ticket06.project,[window.__ticket06.source]);return true")
-    harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset]').length===3", 'live source deletion')
-    assert automation.eval("const state=window.__ticket06;const draft=await window.mygo.call('Nodes.GetNodeDraft',state.target);const node=await window.mygo.call('Nodes.GetNode',state.target);return draft.references[0].asset_id===state.asset&&node.node_references.length===0")
-    select('时长', '10')
-    harness.wait_for(automation, "return (await window.mygo.call('Nodes.GetNodeDraft',window.__ticket06.target)).params.duration==='10'", 'parameter')
-    automation.eval("document.querySelector('[aria-label=时长]').dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true")
-    harness.wait_for(automation, "return (await window.mygo.call('Nodes.GetNodeDraft',window.__ticket06.target)).params.duration==='5'", 'draft undo')
-    automation.eval("await window.kurobakoFlushPending();window.__expectedDraft=await window.mygo.call('Nodes.GetNodeDraft',window.__ticket06.target);document.querySelector('[data-testid=back-to-projects]').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('[data-testid^=project-card-]')", 'project close')
-    automation.eval("document.querySelector('[data-testid^=project-card-]').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", 'project reopen')
-    actual = automation.eval("return await window.mygo.call('Nodes.GetNodeDraft',window.__ticket06.target)")
-    expected = automation.eval("return window.__expectedDraft")
-    assert actual == expected, (actual, expected)
-    automation.eval("document.querySelector('[data-id=\"'+window.__ticket06.target+'\"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));return true")
-    harness.wait_for(automation, "return document.querySelectorAll('[data-slot-asset] img').length===3 && document.querySelector('[aria-label=模型]').selectedOptions[0]?.textContent==='演示视频配置'", 'restored preview')
-    capture = automation.call('capture', {'window': automation.window})
+    original = str(paths["primary"][0])
+    replacement = str(paths["replacement"][0])
+    source_asset = import_node_media(automation, image, original)
+
+    references.connect(automation, image, video)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__edge').length===1",
+        "node reference edge",
+    )
+
+    open_config(automation, video)
+    geometry = automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{video}"]').getBoundingClientRect();
+        const dock=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();
+        const canvas=document.querySelector('.flow-canvas').getBoundingClientRect();
+        return {{
+          width:dock.width,topGap:dock.top-node.bottom,
+          centerGap:Math.abs((dock.left+dock.width/2)-(node.left+node.width/2)),
+          canvasWidth:canvas.width,
+        }}
+        """
+    )
+    assert abs(geometry["width"] - 556) < 1, geometry
+    assert abs(geometry["topGap"] - 12) < 1.5, geometry
+    assert geometry["centerGap"] < 1.5, geometry
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-slot-asset]')?.dataset.slotAsset==="
+        + json.dumps(source_asset),
+        "linked reference slot",
+    )
+
+    open_reference_picker(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=reference-picker-dialog]')"
+        ".textContent.includes('当前输入模式不支持媒体参考')",
+        "empty reference mode",
+    )
+    assert automation.eval(
+        "return document.querySelectorAll('[data-testid^=reference-asset-]').length===0"
+    )
+    press_escape(automation, "[data-testid=reference-picker-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]') && "
+        "!!document.querySelector('[data-testid=node-configuration-dock]')",
+        "empty reference close layer",
+    )
+
+    references.connect(automation, text, video)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__edge').length===2 && "
+        "!!document.querySelector('[aria-label=断开文本引用]')",
+        "text reference pill",
+    )
+    click(automation, "[aria-label=断开文本引用]")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['references'].every("
+        "slot=>slot['kind']!='node_reference'||slot['source_node_id']!="
+        + json.dumps(text)
+        + ")",
+        "text reference removal",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__edge').length===1 && "
+        "!document.querySelector('[aria-label=断开文本引用]')",
+        "text reference edge removal",
+    )
+    automation.eval(
+        "document.querySelector('[data-testid=node-configuration-dock]').dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true"
+    )
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['references'].some("
+        "slot=>slot['kind']=='node_reference'&&slot['source_node_id']=="
+        + json.dumps(text)
+        + ")",
+        "text reference undo",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__edge').length===2 && "
+        "!!document.querySelector('[aria-label=断开文本引用]')",
+        "text reference edge undo",
+    )
+    click(automation, "[aria-label=断开文本引用]")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['references'].length===1",
+        "text reference cleanup",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__edge').length===1",
+        "text reference cleanup edge",
+    )
+
+    set_prompt(automation, "视频提示词")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='视频提示词'",
+        "prompt save",
+    )
+    automation.eval(
+        "window.__sameDock=document.querySelector('[data-testid=node-configuration-dock]');return true"
+    )
+    references.real_click(automation, f'[data-id="{video}"] .node-main-card')
+    time.sleep(0.36)
+    assert automation.eval(
+        "return document.querySelector('[data-testid=node-configuration-dock]')===window.__sameDock"
+    )
+    assert get_draft(automation, video)["prompt"] == "视频提示词"
+
+    open_reference_picker(automation)
+    press_escape(automation, "[data-testid=reference-picker-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]') && "
+        "!!document.querySelector('[data-testid=node-configuration-dock]')",
+        "reference picker escape layer",
+    )
+    automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{video}"]');
+        const bounds=node.getBoundingClientRect();
+        node.dispatchEvent(new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,clientX:bounds.left+24,clientY:bounds.top+24,
+        }}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=node-context-menu]')",
+        "node context menu",
+    )
+    automation.eval(
+        "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=node-context-menu]') && "
+        "!!document.querySelector('[data-testid=node-configuration-dock]')",
+        "context menu escape layer",
+    )
+
+    click(automation, "[aria-label='移除参考素材 1']")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['references'].length===0",
+        "reference removal",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__edge').length===0",
+        "edge removal",
+    )
+    references.connect(automation, image, video)
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['references'].length===1",
+        "reference reconnect",
+    )
+
+    click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['input_mode']=='first-last-frame'",
+        "input mode",
+    )
+
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-canvas]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=reference-asset-{source_asset}]')",
+        "canvas source assets",
+    )
+    assert not automation.eval(
+        "return document.querySelector('[data-testid=reference-picker-dialog]').textContent.includes('文本节点')"
+    )
+    choose_picker_asset(automation, source_asset)
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['references'].filter(slot=>slot['kind']=='independent_asset').length===1",
+        "canvas independent asset",
+    )
+
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-project]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=reference-asset-{source_asset}]')",
+        "project assets",
+    )
+    choose_picker_asset(automation, source_asset)
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['references'].length===3",
+        "project independent asset",
+    )
+
+    previous.install_native_responses(automation, {"MediaFiles.ChooseMedia": replacement})
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-local]")
+    click(automation, ".reference-local-upload")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]')",
+        "local reference close",
+    )
+    harness.wait_for(
+        automation,
+        "return (await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(video)
+        + ")).references.length===4",
+        "local independent asset",
+    )
+    replacement_asset = get_draft(automation, video)["references"][3]["asset_id"]
+
+    automation.eval(
+        previous.file_event_script(
+            "dropped-reference.png", 5, 2, ".configuration-slots"
+        )
+    )
+    harness.wait_for(
+        automation,
+        "return (await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(video)
+        + ")).references.length===5",
+        "dropped reference",
+    )
+
+    before_order = [
+        slot["asset_id"] for slot in get_draft(automation, video)["references"]
+    ]
+    assert len(set(before_order)) >= 3, before_order
+    drag_slot(automation, 1, 5)
+    expected_order = before_order[1:] + [before_order[0]]
+    harness.wait_for(
+        automation,
+        "return JSON.stringify((await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(video)
+        + ")).references.map(slot=>slot.asset_id))==="
+        + json.dumps(
+            json.dumps(expected_order, separators=(",", ":"))
+        ),
+        "slot reorder",
+    )
+    assert automation.eval(
+        "return document.querySelector('[data-testid=reference-slot-1] .reference-slot-source')?.textContent.trim()==='独立素材'"
+    )
+
+    select_option(
+        automation, "[aria-label='参考素材 2 用途']", "尾帧"
+    )
+    harness.wait_for(
+        automation,
+        "return (await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(video)
+        + ")).references[1].role==='last_frame'",
+        "slot role",
+    )
+    assert automation.eval(
+        "return document.querySelector('[aria-label=\\'参考素材 2 用途\\']')?.textContent.includes('尾帧')"
+    )
+
+    before_model_switch = independent_assets(get_draft(automation, video))
+    select_option(automation, "[aria-label=模型]", "演示文生视频配置")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['model_id']=='demo-video-text'",
+        "model switch",
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.configuration-feedback')",
+        "compatibility feedback",
+    )
+    assert independent_assets(get_draft(automation, video)) == before_model_switch
+    select_option(automation, "[aria-label=模型]", "演示视频配置")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['model_id']=='demo-video'",
+        "model restore",
+    )
+
+    select_option(automation, "[aria-label=时长]", "时长 10")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['params']['duration']=='10'",
+        "parameter save",
+    )
+    automation.eval(
+        "document.querySelector('[data-testid=node-configuration-dock]').dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true"
+    )
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['params']['duration']=='5'",
+        "draft undo",
+    )
+    click(automation, "[aria-label=生成]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')?.textContent.includes('生成任务执行将在下一阶段接入')",
+        "generation placeholder",
+    )
+    close_config(automation)
+
+    references.real_click(automation, f'[data-id="{video}"] .node-main-card')
+    automation.eval(
+        "document.querySelector('[data-testid=toolbar-library]').focus();"
+        "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));"
+        "return true"
+    )
+    time.sleep(0.35)
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=node-configuration-dock]')"
+    )
+
+    open_config(automation, video)
+    automation.eval(
+        "document.querySelector('[data-testid=toolbar-library]').focus();"
+        "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));"
+        "return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=node-configuration-dock]')",
+        "escape outside canvas closes configuration",
+    )
+
+    open_config(automation, text)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[aria-label=模型]')?.textContent.includes('演示文本配置')",
+        "text model",
+    )
+    set_prompt(automation, "扩写第三镜")
+    wait_draft(
+        automation,
+        text,
+        lambda value: "value['model_id']=='demo-text' && value['prompt']=='扩写第三镜'",
+        "text draft",
+    )
+    close_config(automation)
+
+    switched = add_node(automation, "audio")
+    open_config(automation, switched)
+    select_option(automation, "[aria-label=节点类型]", "文本")
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(switched)})).type==='text'",
+        "node type switch",
+    )
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(switched)})).model_id==='demo-text'",
+        "switched text draft",
+    )
+    close_config(automation)
+
+    before_source_change = independent_assets(get_draft(automation, video))
+    replacement_asset_id = import_node_media(automation, image, replacement)
+    assert replacement_asset_id != source_asset
+    source_changed = get_draft(automation, video)
+    assert independent_assets(source_changed) == before_source_change
+    previous.node_context(automation, image, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{image}\"]')",
+        "source node deletion",
+    )
+    after_source_delete = get_draft(automation, video)
+    assert independent_assets(after_source_delete) == before_source_change
+    assert all(
+        slot["kind"] != "node_reference"
+        for slot in after_source_delete["references"]
+    )
+
+    open_config(automation, video)
+    harness.wait_for(
+        automation,
+        f"return document.querySelectorAll('[data-slot-asset]').length==={len(before_source_change)}",
+        "independent slots after source removal",
+    )
+    close_config(automation)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    expected = get_draft(automation, video)
+    automation.eval(
+        "document.querySelector('[data-testid=back-to-projects]').click();return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid^=project-card-]')",
+        "project close",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+    )
+    harness.wait_for(
+        automation, "return !!document.querySelector('.ticket-canvas')", "project reopen"
+    )
+    actual = get_draft(automation, video)
+    for field in ("prompt", "model_id", "input_mode", "params"):
+        assert actual[field] == expected[field], (field, actual[field], expected[field])
+    for field in ("kind", "source_node_id", "asset_id", "role"):
+        assert [slot.get(field) for slot in actual["references"]] == [
+            slot.get(field) for slot in expected["references"]
+        ], field
+
+    open_config(automation, video)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('[data-slot-asset]').length>0",
+        "restored configuration slots",
+    )
+    capture = automation.call("capture", {"window": window})
     Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
-    Path(screenshot).write_bytes(base64.b64decode(capture['png']))
-    project = automation.eval("return window.__ticket06.project")
-    target = automation.eval("return window.__ticket06.target")
-    expected = automation.eval("return window.__expectedDraft")
-    automation.menu('文件', '退出 Kurobako')
-    return project, target, expected
+    Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
+    automation.menu("文件", "退出 Kurobako")
+    return project, video, expected
 
 
 def restart(automation, project, target, expected):
-    harness.wait_for(automation, f"return !!document.querySelector('[data-testid=project-card-{project}]')", 'restart')
-    automation.eval(f"document.querySelector('[data-testid=project-card-{project}]').click();return true")
-    harness.wait_for(automation, "return !!document.querySelector('.ticket-canvas')", 'reopened project')
-    actual = automation.eval(f"return await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(target)})")
-    for field in ('prompt', 'model_id', 'input_mode', 'params'):
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=project-card-{project}]')",
+        "restart",
+    )
+    automation.eval(
+        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+    )
+    harness.wait_for(
+        automation, "return !!document.querySelector('.ticket-canvas')", "project reopen"
+    )
+    actual = get_draft(automation, target)
+    for field in ("prompt", "model_id", "input_mode", "params"):
         assert actual[field] == expected[field], (field, actual[field], expected[field])
-    slot_fields = ('kind', 'source_node_id', 'asset_id', 'role')
-    actual_slots = [{field: slot.get(field) for field in slot_fields} for slot in actual['references']]
-    expected_slots = [{field: slot.get(field) for field in slot_fields} for slot in expected['references']]
-    assert actual_slots == expected_slots, (actual_slots, expected_slots)
-    automation.menu('文件', '退出 Kurobako')
+    for field in ("kind", "source_node_id", "asset_id", "role"):
+        assert [slot.get(field) for slot in actual["references"]] == [
+            slot.get(field) for slot in expected["references"]
+        ], field
+    automation.menu("文件", "退出 Kurobako")
 
 
 harness.run_flow = flow
 harness.verify_restart = restart
-if __name__ == '__main__':
-    raise SystemExit(harness.main('ticket06'))
+
+if __name__ == "__main__":
+    raise SystemExit(harness.main("ticket06"))

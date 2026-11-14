@@ -3,7 +3,6 @@ import {
   Popover,
   PopoverClose,
   PopoverContent,
-  PopoverDescription,
   PopoverTitle,
   PopoverTrigger,
 } from "../ui/popover";
@@ -12,9 +11,11 @@ import { nodeKinds, type NodeKind } from "./nodeKinds";
 export function CanvasToolbar({
   onAdd,
   onImport,
+  onOpenLibrary,
 }: {
   onAdd: (kind: NodeKind) => void;
   onImport: () => void;
+  onOpenLibrary: () => void;
 }) {
   return (
     <div
@@ -50,20 +51,16 @@ export function CanvasToolbar({
         </PopoverContent>
       </Popover>
 
-      <Popover>
-        <PopoverTrigger
-          className="canvas-toolbar-button"
-          data-testid="toolbar-library"
-          aria-label="资源库"
-          title="资源库"
-        >
-          <Library size={16} />
-        </PopoverTrigger>
-        <PopoverContent side="right" align="center" sideOffset={10} className="canvas-library-notice">
-          <PopoverTitle>资源库</PopoverTitle>
-          <PopoverDescription>资源库与素材管理将在后续阶段接入</PopoverDescription>
-        </PopoverContent>
-      </Popover>
+      <button
+        className="canvas-toolbar-button"
+        data-testid="toolbar-library"
+        type="button"
+        aria-label="资源库"
+        title="资源库"
+        onClick={onOpenLibrary}
+      >
+        <Library size={16} />
+      </button>
 
       <button
         className="canvas-toolbar-button"
