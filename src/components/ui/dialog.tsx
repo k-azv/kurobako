@@ -20,6 +20,7 @@ export const DialogDescription = DialogPrimitive.Description;
 export function DialogContent({
   className,
   backdropClassName,
+  onKeyDown,
   ...props
 }: DialogContentProps) {
   return (
@@ -32,6 +33,10 @@ export function DialogContent({
       <DialogPrimitive.Viewport className="ui-dialog-viewport">
         <DialogPrimitive.Popup
           {...props}
+          onKeyDown={(event) => {
+            onKeyDown?.(event);
+            event.stopPropagation();
+          }}
           className={cn("ui-dialog", className)}
         />
       </DialogPrimitive.Viewport>

@@ -22,6 +22,7 @@ export function TextNode({
   const [remoteBody, setRemoteBody] = useState("");
   const [readError, setReadError] = useState("");
   const stagedBody = documents.body(id);
+  const documentRevision = documents.revision(id);
   const body = stagedBody ?? remoteBody;
 
   useEffect(() => {
@@ -48,7 +49,7 @@ export function TextNode({
     return () => {
       active = false;
     };
-  }, [data.revision, documents.revision, id, stagedBody, visible]);
+  }, [data.revision, documentRevision, id, stagedBody, visible]);
 
   return (
     <NodeFrame

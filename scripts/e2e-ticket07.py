@@ -133,6 +133,33 @@ def viewer_close(automation):
     )
 
 
+def assert_layer_keys_isolated(automation, project, selector, label):
+    automation.eval("await window.kurobakoFlushPending();return true")
+    before = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    automation.eval(
+        f"""
+        const target=document.querySelector({json.dumps(selector)});
+        if(!target)throw new Error('missing layer key target');
+        target.focus();
+        target.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:'Delete',bubbles:true,cancelable:true,
+        }}));
+        target.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:'z',ctrlKey:true,bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+    time.sleep(0.25)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    after = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    assert after == before, label
+
+
 def open_library(automation):
     click(automation, "[data-testid=toolbar-library]")
     harness.wait_for(
@@ -155,7 +182,7 @@ def library_asset_card(automation, asset_id):
     return f"[data-testid=library-asset-{asset_id}]"
 
 
-def drag_library_asset(automation, asset_id, point):
+def begin_library_drag(automation, asset_id, point):
     harness.wait_for(
         automation,
         f"return !!document.querySelector({json.dumps(library_asset_card(automation, asset_id))})",
@@ -183,14 +210,25 @@ def drag_library_asset(automation, asset_id, point):
           ghost:!!document.querySelector('.library-drag-ghost'),
           backdrop:!!document.querySelector('.ui-dialog-backdrop.is-dragging-out'),
         }};
-        window.dispatchEvent(new PointerEvent('pointerup',{{
-          ...base,button:0,buttons:0,clientX:tx,clientY:ty,
-        }}));
         return true
         """
     )
     state = automation.eval("return window.__libraryDrag")
     assert state["body"] and state["ghost"] and state["backdrop"], state
+
+
+def drag_library_asset(automation, asset_id, point):
+    begin_library_drag(automation, asset_id, point)
+    automation.eval(
+        f"""
+        const [targetX,targetY]={json.dumps(point)};
+        const base={{bubbles:true,cancelable:true,pointerId:23,pointerType:'mouse',isPrimary:true}};
+        window.dispatchEvent(new PointerEvent('pointerup',{{
+          ...base,button:0,buttons:0,clientX:targetX,clientY:targetY,
+        }}));
+        return true
+        """
+    )
 
 
 def flow(automation, window, _pid, screenshot):
@@ -303,6 +341,12 @@ def flow(automation, window, _pid, screenshot):
         f"return !!document.querySelector('[data-testid=reference-asset-{video_asset}]') || "
         f"!!document.querySelector('[data-testid=reference-asset-{audio_asset}]')"
     )
+    assert_layer_keys_isolated(
+        automation,
+        project,
+        "[data-testid=reference-tab-project]",
+        "reference picker key isolation",
+    )
     click(automation, "[data-testid=reference-tab-project]")
     harness.wait_for(
         automation,
@@ -399,6 +443,25 @@ def flow(automation, window, _pid, screenshot):
         f"document.querySelector('[data-id=\"{video}\"] video').currentTime>0",
         "canvas video playback",
     )
+    click(automation, f"[data-testid=audio-play-{audio}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{video}\"] video').paused && "
+        f"!document.querySelector('[data-id=\"{audio}\"] audio').paused",
+        "starting another node pauses video",
+    )
+    click(automation, f"[data-testid=audio-play-{audio}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{audio}\"] audio').paused",
+        "canvas audio pause after coordination",
+    )
+    click(automation, f"[data-testid=video-play-{video}]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{video}\"] video').paused",
+        "canvas video resume after coordination",
+    )
     time.sleep(0.4)
     assert not automation.eval(
         "return !!document.querySelector('[data-testid=node-configuration-dock]')"
@@ -409,6 +472,37 @@ def flow(automation, window, _pid, screenshot):
         f"return document.querySelector('[data-id=\"{video}\"] video').paused",
         "canvas video pause",
     )
+    automation.eval(
+        f"""
+        const player=document.querySelector('[data-id="{video}"] video');
+        window.__canvasVideoSource=player.getAttribute('src');
+        player.src='data:video/mp4;base64,AAAA';
+        player.load();
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"const player=document.querySelector('[data-id=\"{video}\"] video');"
+        "return player.paused && "
+        f"!!document.querySelector('[data-id=\"{video}\"] .media-inline-error')",
+        "canvas video error",
+    )
+    automation.eval(
+        f"""
+        const player=document.querySelector('[data-id="{video}"] video');
+        player.src=window.__canvasVideoSource;
+        player.load();
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"const player=document.querySelector('[data-id=\"{video}\"] video');"
+        f"return !document.querySelector('[data-id=\"{video}\"] .media-inline-error') && "
+        "player.readyState>=1",
+        "canvas video error clear",
+    )
     media.click_at(
         automation, f"[data-testid=video-scrubber-{video}] [role=slider]", 0.4
     )
@@ -418,19 +512,6 @@ def flow(automation, window, _pid, screenshot):
         f"Math.abs(document.querySelector('[data-id=\"{video}\"] video').currentTime-4)<0.4",
         "canvas video seek",
     )
-    click(automation, f"[data-testid=audio-play-{audio}]")
-    harness.wait_for(
-        automation,
-        f"return !document.querySelector('[data-id=\"{audio}\"] audio').paused",
-        "canvas audio playback",
-    )
-    click(automation, f"[data-testid=audio-play-{audio}]")
-    harness.wait_for(
-        automation,
-        f"return document.querySelector('[data-id=\"{audio}\"] audio').paused",
-        "canvas audio pause",
-    )
-
     open_config(automation, video)
     geometry = automation.eval(
         f"""
@@ -439,14 +520,21 @@ def flow(automation, window, _pid, screenshot):
         const flow=document.querySelector('.flow-canvas').getBoundingClientRect();
         return {{
           width:dock.width,topGap:dock.top-node.bottom,
+          bottomGap:node.top-dock.bottom,
           centerGap:Math.abs((dock.left+dock.width/2)-(node.left+node.width/2)),
-          flowWidth:flow.width,
+          flowWidth:flow.width,left:dock.left,right:dock.right,top:dock.top,
+          bottom:dock.bottom,viewportWidth:innerWidth,viewportHeight:innerHeight,
         }}
         """
     )
     assert abs(geometry["width"] - 556) < 1, geometry
-    assert abs(geometry["topGap"] - 12) < 1.5, geometry
+    assert (
+        abs(geometry["topGap"] - 12) < 1.5
+        or abs(geometry["bottomGap"] - 12) < 1.5
+    ), geometry
     assert geometry["centerGap"] < 1.5, geometry
+    assert geometry["left"] >= 0 and geometry["right"] <= geometry["viewportWidth"], geometry
+    assert geometry["top"] >= 0 and geometry["bottom"] <= geometry["viewportHeight"], geometry
     automation.eval(
         "window.__dock=document.querySelector('[data-testid=node-configuration-dock]');return true"
     )
@@ -471,13 +559,50 @@ def flow(automation, window, _pid, screenshot):
         f"""const node=document.querySelector('[data-id="{video}"]').getBoundingClientRect();
         const dock=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();
         return Math.hypot(node.left-{before_move[0]},node.top-{before_move[1]})>7 &&
-          Math.abs(dock.top-node.bottom-12)<1.5 &&
+          (Math.abs(dock.top-node.bottom-12)<1.5 ||
+            Math.abs(node.top-dock.bottom-12)<1.5) &&
           Math.abs((dock.left+dock.width/2)-(node.left+node.width/2))<1.5""",
         "configuration anchor follows canvas",
     )
 
     double_click_node(automation, video)
     wait_viewer(automation)
+    assert_layer_keys_isolated(
+        automation,
+        project,
+        ".media-viewer [aria-label=关闭]",
+        "media viewer key isolation",
+    )
+    automation.eval(
+        """
+        const player=document.querySelector('.media-viewer video');
+        window.__viewerValidSource=player.getAttribute('src');
+        player.src='data:video/mp4;base64,AAAA';
+        player.load();
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "const player=document.querySelector('.media-viewer video');"
+        "return player.paused && "
+        "document.querySelector('.media-viewer-error')?.textContent.includes('媒体')",
+        "viewer media error",
+    )
+    automation.eval(
+        """
+        const player=document.querySelector('.media-viewer video');
+        player.src=window.__viewerValidSource;
+        player.load();
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "const player=document.querySelector('.media-viewer video');"
+        "return !document.querySelector('.media-viewer-error') && player.readyState>=1",
+        "viewer media retry",
+    )
     assert not automation.eval(
         "return !!document.querySelector('[data-testid=node-configuration-dock]')"
     )
@@ -536,12 +661,19 @@ def flow(automation, window, _pid, screenshot):
     )
     click(automation, ".media-viewer [aria-label=另存为]")
     previous.wait_export(export_video, sources[1][1].read_bytes())
+    automation.eval(
+        "window.__releasedViewerPlayers=["
+        "document.querySelector('.media-viewer video'),"
+        f"document.querySelector('[data-id=\"{video}\"] video')"
+        "];return true"
+    )
     viewer_close(automation)
     harness.wait_for(
         automation,
-        "return [document.querySelector('.media-viewer video'),"
-        f"document.querySelector('[data-id=\"{video}\"] video')]"
-        ".every(player=>!player||(!player.getAttribute('src')&&player.readyState===0))",
+        """const [viewer,node]=window.__releasedViewerPlayers;
+        return !viewer.isConnected &&
+          !viewer.getAttribute('src') && viewer.readyState===0 && viewer.paused &&
+          !node.getAttribute('src') && node.readyState===0 && node.paused""",
         "viewer and offscreen release",
     )
     automation.eval(
@@ -669,6 +801,55 @@ def flow(automation, window, _pid, screenshot):
         "return document.querySelector('[data-testid=library-tab-project]')?.hasAttribute('data-active')"
     )
     library_assets(automation)
+    assert_layer_keys_isolated(
+        automation,
+        project,
+        "[data-testid=library-filter-image]",
+        "library key isolation",
+    )
+    nodes_before_cancel = set(previous.node_ids(automation))
+    cancel_point = automation.eval(
+        "const rect=document.querySelector('.react-flow__pane').getBoundingClientRect();"
+        "return [rect.left+rect.width*0.7,rect.top+rect.height*0.6]"
+    )
+    begin_library_drag(automation, image_asset, cancel_point)
+    automation.eval(
+        """
+        const base={bubbles:true,cancelable:true,pointerId:23,pointerType:'mouse',isPrimary:true};
+        window.dispatchEvent(new PointerEvent('pointercancel',{...base,buttons:0}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return !document.body.classList.contains('library-dragging') && "
+        "!document.querySelector('.library-drag-ghost') && "
+        "!!document.querySelector('[data-testid=library-modal]')",
+        "library pointer cancel",
+    )
+    begin_library_drag(automation, image_asset, cancel_point)
+    press_escape(automation, "[data-testid=library-modal]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]') && "
+        "!document.body.classList.contains('library-dragging') && "
+        "!document.querySelector('.library-drag-ghost')",
+        "library drag escape cancel",
+    )
+    automation.eval(
+        f"""
+        const [releaseX,releaseY]={json.dumps(cancel_point)};
+        const base={{bubbles:true,cancelable:true,pointerId:23,pointerType:'mouse',isPrimary:true}};
+        window.dispatchEvent(new PointerEvent('pointerup',{{
+          ...base,button:0,buttons:0,clientX:releaseX,clientY:releaseY,
+        }}));
+        return true
+        """
+    )
+    time.sleep(0.2)
+    assert set(previous.node_ids(automation)) == nodes_before_cancel
+    open_library(automation)
+    library_assets(automation)
     click(automation, "[data-testid=library-filter-image]")
     harness.wait_for(
         automation,
@@ -711,6 +892,12 @@ def flow(automation, window, _pid, screenshot):
     )
     assert automation.eval(
         f"return !!document.querySelector('[data-testid=asset-usage-{image}]')"
+    )
+    assert_layer_keys_isolated(
+        automation,
+        project,
+        "[data-testid=asset-usage-dialog] button",
+        "asset usage key isolation",
     )
     press_escape(automation, "[data-testid=asset-usage-dialog]")
     harness.wait_for(
@@ -819,7 +1006,7 @@ def flow(automation, window, _pid, screenshot):
     before_drop = set(previous.node_ids(automation))
     pane_point = automation.eval(
         "const r=document.querySelector('.react-flow__pane').getBoundingClientRect();"
-        "return [r.left+r.width*0.78,r.top+r.height*0.72]"
+        "return [r.left+r.width*0.08,r.top+r.height*0.82]"
     )
     open_library(automation)
     library_assets(automation)

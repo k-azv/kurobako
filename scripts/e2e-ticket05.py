@@ -15,6 +15,10 @@ ticket03 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ticket03)
 connect = ticket03.connect
 
+spec = importlib.util.spec_from_file_location("ticket02", Path(__file__).with_name("e2e-ticket02.py"))
+ticket02 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ticket02)
+
 
 def click(automation, selector):
     previous.click(automation, selector)
@@ -313,7 +317,7 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        f"return document.querySelector('[data-id=\"{audio_id}\"] .audio-node-card').getBoundingClientRect().height>70",
+        f"return document.querySelector('[data-id=\"{audio_id}\"] .audio-node-card').getBoundingClientRect().height>86",
         "audio expanded height",
     )
     expanded_handle_offset = automation.eval(
@@ -424,23 +428,42 @@ def flow(automation, window, _pid, screenshot):
     click(automation, f"[data-testid=audio-play-{audio_id}]")
     harness.wait_for(
         automation,
-        "return window.__players.length===2 && window.__players.every(player=>!player.paused && player.currentTime>0)",
-        "both players active",
+        f"return window.__players.length===2 && "
+        f"document.querySelector('[data-id=\"{video_id}\"] video').paused && "
+        f"!document.querySelector('[data-id=\"{audio_id}\"] audio').paused && "
+        f"document.querySelector('[data-id=\"{audio_id}\"] audio').currentTime>0",
+        "starting audio pauses video",
     )
-    click(automation, f'[data-id="{video_id}"]')
+    ticket02.select_box(automation, [video_id])
     harness.wait_for(
         automation,
-        f"return document.querySelector('[data-id=\"{video_id}\"]').classList.contains('selected')",
-        "video selection",
+        f"return document.querySelector('[data-id=\"{video_id}\"]').classList.contains('selected') && "
+        f"!document.querySelector('[data-testid=node-configuration-dock]')",
+        "box selection without configuration",
     )
     harness.wait_for(
         automation,
         f"return document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
-        "selecting another node pauses audio",
+        "box selecting another node pauses audio",
     )
-    assert automation.eval(
-        f"return !document.querySelector('[data-id=\"{video_id}\"] video').paused"
+    click(automation, f"[data-testid=audio-play-{audio_id}]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
+        "audio replay while another node stays selected",
     )
+    click(automation, f"[data-testid=video-play-{video_id}]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{video_id}\"] video').paused",
+        "video playback after selection",
+    )
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
+        "starting video pauses audio",
+    )
+    click(automation, f'[data-id="{video_id}"]')
     harness.wait_for(
         automation,
         "return !!document.querySelector('.node-configuration textarea[aria-label=提示词]')",
@@ -483,8 +506,10 @@ def flow(automation, window, _pid, screenshot):
     click(automation, f"[data-testid=audio-play-{audio_id}]")
     harness.wait_for(
         automation,
-        "return window.__players.every(player=>!player.paused && player.currentTime>0)",
-        "both players active after focus reset",
+        f"return document.querySelector('[data-id=\"{video_id}\"] video').paused && "
+        f"!document.querySelector('[data-id=\"{audio_id}\"] audio').paused && "
+        f"document.querySelector('[data-id=\"{audio_id}\"] audio').currentTime>0",
+        "audio playback after focus reset",
     )
     automation.eval(
         "document.querySelector('.react-flow__pane').dispatchEvent(new WheelEvent('wheel',{deltaX:10000,deltaY:10000,bubbles:true,cancelable:true}));return true"

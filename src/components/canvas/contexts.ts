@@ -4,12 +4,12 @@ export const TextDocumentContext = createContext<{
   body: (nodeID: string) => string | undefined;
   change: (nodeID: string, body: string) => void;
   flush: (nodeID: string) => void;
-  revision: number;
+  revision: (nodeID: string) => number;
 }>({
   body: () => undefined,
   change: () => {},
   flush: () => {},
-  revision: 0,
+  revision: () => 0,
 });
 
 export const EditingTextContext = createContext<string | null>(null);
@@ -25,6 +25,15 @@ export const ReferenceSummaryRevisionContext = createContext(0);
 export const PlaybackSuspensionContext = createContext<{
   suspended: boolean;
   selectedNodeID: string | null;
-}>({ suspended: false, selectedNodeID: null });
+  playingNodeID: string | null;
+  startPlayback: (nodeID: string) => void;
+  finishPlayback: (nodeID: string) => void;
+}>({
+  suspended: false,
+  selectedNodeID: null,
+  playingNodeID: null,
+  startPlayback: () => {},
+  finishPlayback: () => {},
+});
 
 export const NodeResizeContext = createContext<(nodeID: string) => void>(() => {});

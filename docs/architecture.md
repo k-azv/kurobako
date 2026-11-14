@@ -303,7 +303,7 @@ flowchart TD
 
 ### 画布交互与媒体查看器
 
-画布在单击节点非播放、非版本、非参数区域后等待约 `240ms` 区分双击；文本节点与媒体节点均展开水平居中锚定在节点正下方 `12px` 的配置浮舱。点击已展开配置的同一节点不清除现浮舱，也不重播入场动画；双击媒体节点立即清除单击计时器、收起浮舱并打开共用查看器，双击文本节点则打开 Tiptap Markdown 编辑器。浮舱使用固定定位覆盖在节点层之上，开关不改变 `ReactFlow` 容器宽度，节点尺寸与画布镜头保持稳定
+画布在单击节点非播放、非版本、非参数区域后等待约 `240ms` 区分双击；文本节点与媒体节点均展开配置浮舱，正常空间下水平居中锚定在节点正下方 `12px`，下方空间不足时上翻并将横向位置与高度约束在视口内。点击已展开配置的同一节点不清除现浮舱，也不重播入场动画；双击媒体节点立即清除单击计时器、收起浮舱并打开共用查看器，双击文本节点则打开 Tiptap Markdown 编辑器。浮舱使用固定定位覆盖在节点层之上，开关不改变 `ReactFlow` 容器宽度，节点尺寸与画布镜头保持稳定
 
 [NodeConfiguration](../src/NodeConfiguration.tsx) 采用模式标签、媒体参考槽位、提示词输入井与单行参数底栏四段结构，通过 `@dnd-kit` 支持参考槽位横向指针排序并调用节点服务保存草稿；[ReferencePicker](../src/components/canvas/ReferencePicker.tsx) 承接四来源独立参考媒体选入，具体草稿、引用同步与撤销契约见 [node 生成配置草稿](../internal/node/README.md#生成配置草稿)
 
@@ -336,7 +336,7 @@ flowchart TD
 
 文本编辑期间，Canvas 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
 
-Canvas 导出 `SelectedNodeAnchor` 并接受 `onSelectionAnchorChange` 回调。锚点提供单选节点的屏幕矩形、边界、中心点和类型，在节点拖动、画布平移缩放、窗口尺寸变化及节点尺寸变化后按帧更新。配置浮舱直接消费该锚点水平居中定位，并根据窗口宽度限制为 `min(556px, calc(100vw - 32px))`
+Canvas 导出 `SelectedNodeAnchor` 并接受 `onSelectionAnchorChange` 回调。锚点提供单选节点的屏幕矩形、边界、中心点和类型，在节点拖动、画布平移缩放、窗口尺寸变化及节点尺寸变化后按帧更新。配置浮舱消费该锚点选择上下展开方向，默认水平居中，并将宽度、横向位置与可用高度约束在视口内
 
 Workspace 挂载时登记当前页面 origin，回环媒体的 origin 与 CORS 契约见 [platform](../internal/platform/README.md#回环媒体服务)。Wavesurfer 因而可以在 WebKitGTK 中 `fetch` 解码本地音频，同时原生 `<video>`、`<audio>` 继续使用受控流式 URL
 

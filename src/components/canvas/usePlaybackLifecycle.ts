@@ -10,6 +10,10 @@ import {
 import type { MediaPreview } from "../../mygo";
 import { useManagedMediaElement } from "../../useManagedMediaElement";
 import { useMediaConsumers } from "../../mediaConsumers";
+import {
+  mediaElementErrorMessage,
+  mediaPlaybackErrorMessage,
+} from "../../mediaAssets";
 import { PlaybackSuspensionContext } from "./contexts";
 
 const suspendedFocusTargets =
@@ -33,7 +37,15 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
   const [duration, setDuration] = useState(media.duration_ms / 1000);
   const [error, setError] = useState("");
   const [focusSuspended, setFocusSuspended] = useState(false);
-  const suspension = useContext(PlaybackSuspensionContext);
+  const [selectionSuspended, setSelectionSuspended] = useState(false);
+  const {
+    suspended: suspensionActive,
+    selectedNodeID,
+    playingNodeID,
+    startPlayback,
+    finishPlayback,
+  } = useContext(PlaybackSuspensionContext);
+  const previousSelectedRef = useRef(selectedNodeID);
   const activeConsumer = useMediaConsumers(media.media_url);
   const player = useManagedMediaElement(media.media_url, visible || activeConsumer);
 
@@ -52,6 +64,22 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
     if (surface.current) observer.observe(surface.current);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    player.current?.pause();
+    setDuration(media.duration_ms / 1000);
+    setPosition(0);
+    setPaused(true);
+    setError("");
+    finishPlayback(nodeID);
+  }, [finishPlayback, media.duration_ms, media.media_url, nodeID, player]);
+
+  useEffect(
+    () => () => {
+      finishPlayback(nodeID);
+    },
+    [finishPlayback, nodeID],
+  );
 
   useEffect(() => {
     const onFocusIn = (event: FocusEvent) => {
@@ -77,9 +105,22 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
     };
   }, [player]);
 
-  const selectionSuspended =
-    suspension.selectedNodeID !== null && suspension.selectedNodeID !== nodeID;
-  const suspended = suspension.suspended || focusSuspended || selectionSuspended;
+  useEffect(() => {
+    const previous = previousSelectedRef.current;
+    previousSelectedRef.current = selectedNodeID;
+    if (selectedNodeID === null || selectedNodeID === nodeID) {
+      setSelectionSuspended(false);
+      return;
+    }
+    if (previous !== selectedNodeID) {
+      setSelectionSuspended(true);
+    }
+  }, [nodeID, selectedNodeID]);
+
+  const anotherNodePlaying =
+    playingNodeID !== null && playingNodeID !== nodeID;
+  const suspended =
+    suspensionActive || focusSuspended || selectionSuspended || anotherNodePlaying;
 
   useEffect(() => {
     if (!visible || suspended) player.current?.pause();
@@ -89,14 +130,21 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
     const element = player.current;
     if (!element) return;
     if (element.paused) {
+      setSelectionSuspended(false);
+      startPlayback(nodeID);
       void element
         .play()
         .then(() => setError(""))
-        .catch((cause) => setError(errorMessage(cause, failureMessage)));
+        .catch((cause) => {
+          setPaused(true);
+          setError(mediaPlaybackErrorMessage(cause, failureMessage));
+          finishPlayback(nodeID);
+        });
     } else {
       element.pause();
+      finishPlayback(nodeID);
     }
-  }, [failureMessage, player]);
+  }, [failureMessage, finishPlayback, nodeID, player, startPlayback]);
 
   const seek = useCallback((value: number) => {
     if (player.current) player.current.currentTime = value;
@@ -105,27 +153,43 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
 
   const handlers = useMemo(
     () => ({
-      onPlay: () => setPaused(false),
-      onPause: () => setPaused(true),
-      onEnded: () => setPaused(true),
+      onPlay: () => {
+        setPaused(false);
+        setSelectionSuspended(false);
+        setError("");
+        startPlayback(nodeID);
+      },
+      onPause: () => {
+        setPaused(true);
+        finishPlayback(nodeID);
+      },
+      onEnded: () => {
+        setPaused(true);
+        finishPlayback(nodeID);
+      },
+      onError: (event: SyntheticEvent<HTMLMediaElement>) => {
+        setPaused(true);
+        setError(
+          mediaElementErrorMessage(event.currentTarget.error, failureMessage),
+        );
+        finishPlayback(nodeID);
+      },
       onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
         setPosition(event.currentTarget.currentTime);
       },
       onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
         const next = event.currentTarget.duration;
         if (Number.isFinite(next) && next > 0) setDuration(next);
+        setError("");
       },
       onEmptied: () => {
         setPosition(0);
         setPaused(true);
+        finishPlayback(nodeID);
       },
     }),
-    [],
+    [failureMessage, finishPlayback, nodeID, startPlayback],
   );
 
   return { surface, mediaRef, visible, paused, position, duration, error, toggle, seek, handlers };
-}
-
-function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
 }

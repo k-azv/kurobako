@@ -2,6 +2,7 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
@@ -11,6 +12,7 @@ import {
 import {
   arrayMove,
   horizontalListSortingStrategy,
+  sortableKeyboardCoordinates,
   SortableContext,
   useSortable,
 } from "@dnd-kit/sortable";
@@ -23,7 +25,7 @@ import {
   useState,
   type DragEvent as ReactDragEvent,
 } from "react";
-import { ArrowUp, Plus, Trash2, X } from "./components/ui/icons";
+import { ArrowUp, GripVertical, Plus, Trash2, X } from "./components/ui/icons";
 import {
   Select,
   SelectContent,
@@ -34,6 +36,7 @@ import {
 import { MediaAssetVisual } from "./components/canvas/MediaAssetVisual";
 import { ReferencePicker } from "./components/canvas/ReferencePicker";
 import {
+  Assets,
   events,
   Generation,
   Nodes,
@@ -46,6 +49,7 @@ import {
 import {
   isMediaKind,
   mediaFileFrom,
+  mediaKindFromFile,
   roleLabel,
   uploadBrowserMedia,
 } from "./mediaAssets";
@@ -57,6 +61,10 @@ const nodeTypes = [
   { value: "video", label: "视频" },
   { value: "audio", label: "音频" },
 ];
+
+const configurationGap = 12;
+const configurationMargin = 16;
+const configurationMinimumHeight = 220;
 
 export function NodeConfiguration({
   nodeID,
@@ -91,8 +99,9 @@ export function NodeConfiguration({
   const [notice, setNotice] = useState("");
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
+  const layout = configurationLayout(anchor);
 
-  const setDraft = useCallback((value: NodeDraft) => {
+  const setDraft = useCallback((value: NodeDraft | undefined) => {
     current.current = value;
     setDraftState(value);
   }, []);
@@ -108,6 +117,32 @@ export function NodeConfiguration({
     setDraft(draftValue);
     setError("");
   }, [nodeID, setDraft]);
+
+  const loadSources = useCallback(async (sourceIDs: string[]) => {
+    if (!sourceIDs.length) {
+      setSources({});
+      return;
+    }
+    const settled = await Promise.allSettled(
+      sourceIDs.map((sourceID) => Nodes.getNode(sourceID)),
+    );
+    const records = settled.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    setSources(
+      Object.fromEntries(records.map((record) => [record.id, record])),
+    );
+  }, []);
+
+  const referenceKey = useMemo(
+    () =>
+      (draft?.references ?? [])
+        .filter((slot) => slot.kind === "node_reference")
+        .map((slot) => slot.source_node_id)
+        .sort()
+        .join("|"),
+    [draft?.references],
+  );
 
   useEffect(() => {
     let active = true;
@@ -127,9 +162,19 @@ export function NodeConfiguration({
   }, []);
 
   useEffect(() => {
+    const sourceIDs = new Set(
+      referenceKey ? referenceKey.split("|") : [],
+    );
     return events.resourceChanged.on((change) => {
       if (change.resource !== "node" && change.resource !== "asset") return;
-      if (change.resource === "node" && change.id && change.id !== nodeID) return;
+      if (
+        change.resource === "node" &&
+        change.id &&
+        change.id !== nodeID &&
+        !sourceIDs.has(change.id)
+      ) {
+        return;
+      }
       void enqueueRef
         .current(async () => {
           const [nodeRecord, latest] = await Promise.all([
@@ -147,40 +192,20 @@ export function NodeConfiguration({
               }
             : latest;
           setDraft(value);
+          await loadSources(
+            value.references
+              .filter((slot) => slot.kind === "node_reference")
+              .map((slot) => slot.source_node_id),
+          );
         })
         .catch((cause) => setError(message(cause)));
     });
-  }, [nodeID, setDraft]);
-
-  const referenceKey = useMemo(
-    () =>
-      (draft?.references ?? [])
-        .filter((slot) => slot.kind === "node_reference")
-        .map((slot) => slot.source_node_id)
-        .sort()
-        .join("|"),
-    [draft?.references],
-  );
+  }, [loadSources, nodeID, referenceKey, setDraft]);
 
   useEffect(() => {
     const ids = [...new Set(referenceKey ? referenceKey.split("|") : [])];
-    if (!ids.length) {
-      setSources({});
-      return;
-    }
-    let active = true;
-    void Promise.all(ids.map((id) => Nodes.getNode(id)))
-      .then((records) => {
-        if (!active) return;
-        setSources(
-          Object.fromEntries(records.map((record) => [record.id, record])),
-        );
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [referenceKey]);
+    void loadSources(ids);
+  }, [loadSources, referenceKey]);
 
   const saveDraft = (value: NodeDraft, referencesEdited: boolean) => {
     setDraft(value);
@@ -302,9 +327,18 @@ export function NodeConfiguration({
   };
 
   const addBrowserFile = async (file: File) => {
+    if (!acceptedKinds.has(mediaKindFromFile(file))) {
+      setError("当前输入模式不接受该媒体类型");
+      return;
+    }
+    let uploaded: Asset | undefined;
     try {
-      const asset = await uploadBrowserMedia(projectID, file);
-      await addAsset(asset);
+      uploaded = await uploadBrowserMedia(projectID, file);
+      if (!acceptedKinds.has(uploaded.kind)) {
+        await Assets.deleteAsset(uploaded.id).catch(() => {});
+        throw new Error("当前输入模式不接受该媒体类型");
+      }
+      await addAsset(uploaded);
     } catch (cause) {
       setError(message(cause));
     }
@@ -352,15 +386,24 @@ export function NodeConfiguration({
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
 
   const changeNodeType = (kind: string) => {
     if (!node || node.type_locked || node.type === kind) return;
     void enqueue(async () => {
       const changed = await Nodes.changeNodeType(nodeID, kind);
-      const available = await Generation.listModels(changed.type);
-      const nextDraft = await Nodes.getNodeDraft(nodeID);
+      history.current = [];
+      revision.current += 1;
       setNode(changed);
+      setModels([]);
+      setDraft(undefined);
+      const [available, nextDraft] = await Promise.all([
+        Generation.listModels(changed.type),
+        Nodes.getNodeDraft(nodeID),
+      ]);
       setModels(available);
       setDraft(nextDraft);
       setError("");
@@ -419,18 +462,30 @@ export function NodeConfiguration({
       aria-label="生成配置"
       data-testid="node-configuration-dock"
       data-node-id={nodeID}
+      data-placement={layout.placement}
       tabIndex={-1}
       style={{
-        left: anchor.centerX,
-        top: anchor.bottom + 12,
-        width: "min(556px, calc(100vw - 32px))",
-        maxHeight: `calc(100vh - ${anchor.bottom + 24}px)`,
+        left: layout.left,
+        top: layout.top,
+        bottom: layout.bottom,
+        width: layout.width,
+        maxHeight: layout.maxHeight,
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        event.stopPropagation();
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        const undoing =
+          (event.ctrlKey || event.metaKey) &&
+          event.key.toLowerCase() === "z";
+        if (
+          undoing ||
+          event.key === "Delete" ||
+          event.key === "Backspace" ||
+          event.key === "Escape"
+        ) {
+          event.stopPropagation();
+        }
+        if (undoing) {
           event.preventDefault();
           undo();
         }
@@ -775,7 +830,6 @@ function SortableReferenceSlot({
         transform: CSS.Transform.toString(sortable.transform),
         transition: sortable.transition,
       }}
-      {...sortable.attributes}
       onPointerDown={(event) => {
         sortable.listeners?.onPointerDown?.(event);
         event.stopPropagation();
@@ -789,6 +843,19 @@ function SortableReferenceSlot({
           mode={kind === "image" ? "thumbnail" : "icon"}
         />
       </div>
+      <button
+        className="reference-slot-handle"
+        type="button"
+        aria-label={`调整参考素材 ${number} 顺序`}
+        {...sortable.attributes}
+        onKeyDown={(event) => sortable.listeners?.onKeyDown?.(event)}
+        onPointerDown={(event) => {
+          sortable.listeners?.onPointerDown?.(event);
+          event.stopPropagation();
+        }}
+      >
+        <GripVertical size={11} />
+      </button>
       <span className="reference-slot-source">{source}</span>
       <Select
         items={compatibleRoles.map((role) => ({
@@ -835,6 +902,83 @@ function summary(value?: string) {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
   if (!text) return "文本节点";
   return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+}
+
+function configurationLayout(anchor: SelectedNodeAnchor): {
+  left: number;
+  top?: number;
+  bottom?: number;
+  width: number;
+  maxHeight: number;
+  placement: "above" | "below" | "viewport";
+} {
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  const width = Math.min(
+    556,
+    Math.max(1, viewportWidth - configurationMargin * 2),
+  );
+  const halfWidth = width / 2;
+  const maximumLeft = Math.max(
+    configurationMargin + halfWidth,
+    viewportWidth - configurationMargin - halfWidth,
+  );
+  const left = Math.min(
+    Math.max(anchor.centerX, configurationMargin + halfWidth),
+    maximumLeft,
+  );
+  const availableBelow =
+    viewportHeight - anchor.bottom - configurationGap - configurationMargin;
+  const availableAbove =
+    anchor.y - configurationGap - configurationMargin;
+  let placement: "above" | "below" | "viewport" = "below";
+  if (availableBelow < configurationMinimumHeight) {
+    placement = availableAbove > availableBelow ? "above" : "below";
+  }
+  if (availableBelow < 1 && availableAbove < 1) {
+    placement = "viewport";
+  }
+  if (placement === "viewport") {
+    return {
+      left,
+      top: configurationMargin,
+      width,
+      maxHeight: Math.max(1, viewportHeight - configurationMargin * 2),
+      placement,
+    };
+  }
+  if (placement === "above") {
+    const maximumBottom = Math.max(
+      configurationMargin,
+      viewportHeight - configurationMargin - 1,
+    );
+    const bottom = Math.min(
+      Math.max(configurationMargin, viewportHeight - anchor.y + configurationGap),
+      maximumBottom,
+    );
+    return {
+      left,
+      bottom,
+      width,
+      maxHeight: Math.max(1, viewportHeight - configurationMargin - bottom),
+      placement,
+    };
+  }
+  const maximumTop = Math.max(
+    configurationMargin,
+    viewportHeight - configurationMargin - 1,
+  );
+  const top = Math.min(
+    Math.max(configurationMargin, anchor.bottom + configurationGap),
+    maximumTop,
+  );
+  return {
+    left,
+    top,
+    width,
+    maxHeight: Math.max(1, viewportHeight - configurationMargin - top),
+    placement,
+  };
 }
 
 function message(error: unknown) {

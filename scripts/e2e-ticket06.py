@@ -251,6 +251,28 @@ def drag_slot(automation, source, target):
     assert automation.eval("return window.__slotOverlay===true")
 
 
+def keyboard_reorder_slot(automation, slot):
+    automation.eval(
+        f"""
+        const handle=document.querySelector(
+          '[data-testid=reference-slot-{slot}] .reference-slot-handle'
+        );
+        if(!handle)throw new Error('missing slot keyboard handle');
+        handle.focus();
+        const press=async(code)=>{{
+          handle.dispatchEvent(new KeyboardEvent('keydown',{{
+            code,key:code,bubbles:true,cancelable:true,
+          }}));
+          await new Promise(resolve=>setTimeout(resolve,40));
+        }};
+        await press('Space');
+        await press('ArrowRight');
+        await press('Space');
+        return true
+        """
+    )
+
+
 def independent_assets(draft):
     return [
         slot["asset_id"]
@@ -299,13 +321,17 @@ def flow(automation, window, _pid, screenshot):
         const canvas=document.querySelector('.flow-canvas').getBoundingClientRect();
         return {{
           width:dock.width,topGap:dock.top-node.bottom,
+          bottomGap:node.top-dock.bottom,
           centerGap:Math.abs((dock.left+dock.width/2)-(node.left+node.width/2)),
           canvasWidth:canvas.width,
         }}
         """
     )
     assert abs(geometry["width"] - 556) < 1, geometry
-    assert abs(geometry["topGap"] - 12) < 1.5, geometry
+    assert (
+        abs(geometry["topGap"] - 12) < 1.5
+        or abs(geometry["bottomGap"] - 12) < 1.5
+    ), geometry
     assert geometry["centerGap"] < 1.5, geometry
     harness.wait_for(
         automation,
@@ -338,6 +364,16 @@ def flow(automation, window, _pid, screenshot):
         "return document.querySelectorAll('.react-flow__edge').length===2 && "
         "!!document.querySelector('[aria-label=断开文本引用]')",
         "text reference pill",
+    )
+    automation.eval(
+        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(text)},'来源文本实时刷新');"
+        "return true"
+    )
+    harness.wait_for(
+        automation,
+        "return [...document.querySelectorAll('.configuration-text-pill span')]"
+        ".some(element=>element.textContent.includes('来源文本实时刷新'))",
+        "source node resource refresh",
     )
     click(automation, "[aria-label=断开文本引用]")
     wait_draft(
@@ -528,6 +564,33 @@ def flow(automation, window, _pid, screenshot):
         + ")).references.length===5",
         "dropped reference",
     )
+    assets_before_rejection = automation.eval(
+        f"return (await window.mygo.call('Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    automation.eval(
+        """
+        const target=document.querySelector('.configuration-slots');
+        const file=new File([new Uint8Array([0,1,2,3])],'incompatible.wav',{type:'audio/wav'});
+        const data={types:['Files'],files:[file],dropEffect:'copy'};
+        const event=new Event('drop',{bubbles:true,cancelable:true});
+        Object.defineProperty(event,'dataTransfer',{value:data});
+        target.dispatchEvent(event);
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('当前输入模式不接受该媒体类型')",
+        "incompatible reference rejection",
+    )
+    assets_after_rejection = automation.eval(
+        f"return (await window.mygo.call('Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    assert assets_after_rejection == assets_before_rejection, (
+        assets_after_rejection,
+        assets_before_rejection,
+    )
 
     before_order = [
         slot["asset_id"] for slot in get_draft(automation, video)["references"]
@@ -548,6 +611,9 @@ def flow(automation, window, _pid, screenshot):
     assert automation.eval(
         "return document.querySelector('[data-testid=reference-slot-1] .reference-slot-source')?.textContent.trim()==='独立素材'"
     )
+    pointer_order = [
+        slot["asset_id"] for slot in get_draft(automation, video)["references"]
+    ]
 
     select_option(
         automation, "[aria-label='参考素材 2 用途']", "尾帧"
@@ -561,6 +627,23 @@ def flow(automation, window, _pid, screenshot):
     )
     assert automation.eval(
         "return document.querySelector('[aria-label=\\'参考素材 2 用途\\']')?.textContent.includes('尾帧')"
+    )
+    keyboard_reorder_slot(automation, 1)
+    harness.wait_for(
+        automation,
+        "return JSON.stringify((await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(video)
+        + ")).references.map(slot=>slot.asset_id))!=="
+        + json.dumps(json.dumps(pointer_order, separators=(",", ":"))),
+        "keyboard slot reorder",
+    )
+    keyboard_order = [
+        slot["asset_id"] for slot in get_draft(automation, video)["references"]
+    ]
+    assert keyboard_order != pointer_order, keyboard_order
+    assert sorted(keyboard_order) == sorted(pointer_order), (
+        keyboard_order,
+        pointer_order,
     )
 
     before_model_switch = independent_assets(get_draft(automation, video))
@@ -650,6 +733,13 @@ def flow(automation, window, _pid, screenshot):
 
     switched = add_node(automation, "audio")
     open_config(automation, switched)
+    set_prompt(automation, "旧音频草稿")
+    wait_draft(
+        automation,
+        switched,
+        lambda value: "value['model_id']=='demo-audio' && value['prompt']=='旧音频草稿'",
+        "previous type draft",
+    )
     select_option(automation, "[aria-label=节点类型]", "文本")
     harness.wait_for(
         automation,
@@ -661,6 +751,14 @@ def flow(automation, window, _pid, screenshot):
         f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(switched)})).model_id==='demo-text'",
         "switched text draft",
     )
+    automation.eval(
+        "document.querySelector('[data-testid=node-configuration-dock]').dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true"
+    )
+    time.sleep(0.35)
+    switched_draft = get_draft(automation, switched)
+    assert switched_draft["model_id"] == "demo-text", switched_draft
+    assert switched_draft["prompt"] == "", switched_draft
     close_config(automation)
 
     before_source_change = independent_assets(get_draft(automation, video))

@@ -18,6 +18,7 @@
         "@xyflow/react": "^12.12.1",
         "clsx": "^2.1.1",
         "lucide-react": "^1.72.0",
+        "markdown-it": "^14.3.3",
         "motion": "^14.14.0",
         "mygo-runtime": "0.9.0",
         "react": "^19.3.1",
@@ -28,6 +29,7 @@
         "wavesurfer.js": "^8.1.0",
       },
       "devDependencies": {
+        "@types/markdown-it": "^13.0.9",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.3.0",

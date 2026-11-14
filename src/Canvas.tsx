@@ -61,6 +61,39 @@ import {
 
 type Undo = () => Promise<void>;
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
+type DragSnapshot = {
+  id: string;
+  x: number;
+  y: number;
+  z_index: number;
+};
+type DragSession = {
+  before: DragSnapshot[];
+  promoted: Map<string, number>;
+};
+
+const mediaNodeOffset = { x: -112, y: -63 };
+const defaultNodeSize = { width: 224, height: 126 };
+const widePlacementOffsets = [
+  { x: 0, y: 0 },
+  { x: 260, y: 0 },
+  { x: -260, y: 0 },
+  { x: 0, y: 150 },
+  { x: 0, y: -150 },
+  { x: 260, y: 150 },
+  { x: -260, y: -150 },
+  { x: 260, y: -150 },
+  { x: -260, y: 150 },
+] as const;
+const narrowPlacementOffsets = [
+  { x: 0, y: 0 },
+  { x: 0, y: 150 },
+  { x: 0, y: -150 },
+  { x: 0, y: 300 },
+  { x: 0, y: -300 },
+  { x: 0, y: 450 },
+  { x: 0, y: -450 },
+] as const;
 
 export interface SelectedNodeAnchor {
   nodeID: string;
@@ -103,12 +136,13 @@ export function Canvas({
     useState<SelectedNodeAnchor | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
+  const [playingNodeID, setPlayingNodeID] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
     id: string;
     body: string;
     session: number;
   } | null>(null);
-  const [textRevision, setTextRevision] = useState(0);
+  const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
   const [summaryRevision, setSummaryRevision] = useState(0);
 
   const records = useRef<CanvasNode[]>([]);
@@ -120,8 +154,7 @@ export function Canvas({
   const loadGeneration = useRef(0);
   const referenceSummaries = useRef(new Map<string, Promise<string>>());
   const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const dragBefore = useRef<CanvasNode[]>([]);
-  const promotedZ = useRef(new Map<string, number>());
+  const dragSessions = useRef(new Map<string, DragSession>());
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
   const selectedType = useRef<NodeKind | null>(null);
@@ -137,6 +170,13 @@ export function Canvas({
       nodesRef.current = next;
       return next;
     });
+  }, []);
+
+  const bumpTextRevision = useCallback((nodeID: string) => {
+    setTextRevisions((current) => ({
+      ...current,
+      [nodeID]: (current[nodeID] ?? 0) + 1,
+    }));
   }, []);
 
   const cancelConfigurationClick = useCallback(() => {
@@ -182,15 +222,25 @@ export function Canvas({
         })),
       ),
     );
+    const activeDragNodes = new Map<string, CanvasFlowNode>();
+    for (const session of dragSessions.current.values()) {
+      for (const nodeID of session.promoted.keys()) {
+        const currentNode = nodesRef.current.find(
+          (candidate) => candidate.id === nodeID,
+        );
+        if (currentNode) activeDragNodes.set(nodeID, currentNode);
+      }
+    }
     replaceNodes((currentNodes) =>
       canvasValue.nodes.map((value) => {
         const existing = currentNodes.find((candidate) => candidate.id === value.node.id);
+        const activeDrag = activeDragNodes.get(value.node.id);
         return {
           ...existing,
           id: value.node.id,
           type: value.node.type as NodeKind,
-          position: { x: value.x, y: value.y },
-          zIndex: value.z_index,
+          position: activeDrag ? activeDrag.position : { x: value.x, y: value.y },
+          zIndex: activeDrag ? activeDrag.zIndex : value.z_index,
           data: {
             references: value.node.node_references,
             currentAssetID: value.node.current_asset_id,
@@ -241,7 +291,7 @@ export function Canvas({
   const stageText = useCallback((id: string, body: string) => {
     dirtyText.current.set(id, body);
     textBodies.current.set(id, body);
-    setTextRevision((value) => value + 1);
+    bumpTextRevision(id);
     clearTextTimer(id);
     textSaveTimers.current.set(
       id,
@@ -253,7 +303,7 @@ export function Canvas({
         }
       }, 260),
     );
-  }, []);
+  }, [bumpTextRevision]);
 
   const flushPending = async () => {
     for (const timer of textSaveTimers.current.values()) clearTimeout(timer);
@@ -298,7 +348,7 @@ export function Canvas({
       }
       if (change.resource === "node" && change.id && !dirtyText.current.has(change.id)) {
         textBodies.current.delete(change.id);
-        setTextRevision((revision) => revision + 1);
+        bumpTextRevision(change.id);
       }
       if (
         (change.resource === "project" &&
@@ -320,7 +370,7 @@ export function Canvas({
       textSaveTimers.current.clear();
       cancelConfigurationClick();
     };
-  }, [cancelConfigurationClick, projectID]);
+  }, [bumpTextRevision, cancelConfigurationClick, projectID]);
 
   const scheduleAnchor = useCallback(() => {
     const callback = anchorCallback.current;
@@ -421,17 +471,28 @@ export function Canvas({
       body: (id: string) => textBodies.current.get(id),
       change: stageText,
       flush: flushText,
-      revision: textRevision,
+      revision: (id: string) => textRevisions[id] ?? 0,
     }),
-    [flushText, stageText, textRevision],
+    [flushText, stageText, textRevisions],
   );
+
+  const startPlayback = useCallback((nodeID: string) => {
+    setPlayingNodeID(nodeID);
+  }, []);
+
+  const finishPlayback = useCallback((nodeID: string) => {
+    setPlayingNodeID((current) => (current === nodeID ? null : current));
+  }, []);
 
   const playbackSuspension = useMemo(
     () => ({
       suspended: Boolean(viewer || editing),
       selectedNodeID,
+      playingNodeID,
+      startPlayback,
+      finishPlayback,
     }),
-    [editing, selectedNodeID, viewer],
+    [editing, finishPlayback, playingNodeID, selectedNodeID, startPlayback, viewer],
   );
 
   const add = (kind: NodeKind, screenPoint?: { x: number; y: number }) => {
@@ -439,7 +500,11 @@ export function Canvas({
     void run(async () => {
       const position = screenPoint
         ? flow.current!.screenToFlowPosition(screenPoint)
-        : defaultNodePosition(records.current.length);
+        : defaultNodePlacement(
+            flow.current!,
+            canvas.current,
+            records.current.length,
+          );
       const value = await Projects.createCanvasNode(
         projectID,
         kind,
@@ -491,6 +556,7 @@ export function Canvas({
   const createMedia = async (
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
+    offset = { x: 0, y: 0 },
   ) => {
     let imported: Asset | undefined;
     let createdID = "";
@@ -501,20 +567,19 @@ export function Canvas({
       }
       const position = screenPoint
         ? flow.current!.screenToFlowPosition(screenPoint)
-        : defaultNodePosition(records.current.length);
+        : defaultNodePlacement(
+            flow.current!,
+            canvas.current,
+            records.current.length,
+          );
       const canvasNode = await Projects.createCanvasNode(
         projectID,
         imported.kind,
-        position.x,
-        position.y,
+        position.x + offset.x,
+        position.y + offset.y,
       );
       createdID = canvasNode.node.id;
       await Nodes.setNodeContent(createdID, imported.id);
-      history.current.push(async () => {
-        await Projects.deleteCanvasNodes(projectID, [createdID]);
-        await load();
-      });
-      await load(createdID);
     } catch (cause) {
       if (createdID) {
         await Projects.deleteCanvasNodes(projectID, [createdID]).catch(() => {});
@@ -522,6 +587,11 @@ export function Canvas({
       if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
       throw cause;
     }
+    history.current.push(async () => {
+      await Projects.deleteCanvasNodes(projectID, [createdID]);
+      await load();
+    });
+    await load(createdID);
   };
 
   const dropLibraryAsset = async (
@@ -659,7 +729,7 @@ export function Canvas({
       const nodeRecord = await Nodes.getNode(nodeID);
       if (request !== editorRequest.current || nodeRecord.type !== "text") return;
       textBodies.current.set(nodeID, nodeRecord.text_body);
-      setTextRevision((value) => value + 1);
+      bumpTextRevision(nodeID);
       setEditing({
         id: nodeID,
         body: nodeRecord.text_body,
@@ -746,14 +816,6 @@ export function Canvas({
     });
   };
 
-  const positionForDrop = (event: ReactDragEvent) => {
-    const point = flow.current!.screenToFlowPosition({
-      x: event.clientX,
-      y: event.clientY,
-    });
-    return { x: point.x - 112, y: point.y - 63 };
-  };
-
   const drop = (event: ReactDragEvent<HTMLDivElement>) => {
     const file = mediaFileFrom(event.dataTransfer);
     if (!file) return;
@@ -773,14 +835,14 @@ export function Canvas({
       void run(() => replaceMedia(targetID, () => importBrowserFile(file)));
       return;
     }
-    const position = positionForDrop(event);
     void run(() =>
       createMedia(
         {
-          x: position.x + 112,
-          y: position.y + 63,
+          x: event.clientX,
+          y: event.clientY,
         },
         () => importBrowserFile(file),
+        mediaNodeOffset,
       ),
     );
   };
@@ -826,7 +888,6 @@ export function Canvas({
       assignments.set(id, next);
       next += 1;
     }
-    promotedZ.current = assignments;
     nextZIndex.current = next;
     replaceNodes((values) =>
       values.map((node) =>
@@ -835,6 +896,7 @@ export function Canvas({
           : node,
       ),
     );
+    return assignments;
   };
 
   const menuCoordinates = (clientX: number, clientY: number) => {
@@ -869,7 +931,12 @@ export function Canvas({
                       className="ticket-canvas"
                       tabIndex={0}
                       onKeyDown={(event) => {
-                        if (isTextEntryTarget(event.target)) return;
+                        if (
+                          isTextEntryTarget(event.target) ||
+                          isShortcutLayerTarget(event.target)
+                        ) {
+                          return;
+                        }
                         if (
                           (event.ctrlKey || event.metaKey) &&
                           event.key.toLowerCase() === "z"
@@ -1005,20 +1072,29 @@ export function Canvas({
                           scheduleAnchor();
                         }}
                         onNodeDragStart={(_event, node) => {
-                          dragBefore.current = records.current.map((value) => ({
-                            ...value,
-                          }));
-                          promoteDraggedNodes(node.id);
+                          const snapshotNodes = nodesRef.current;
+                          const promoted = promoteDraggedNodes(node.id);
+                          dragSessions.current.set(node.id, {
+                            before: snapshotNodes.map((value) => ({
+                              id: value.id,
+                              x: value.position.x,
+                              y: value.position.y,
+                              z_index: value.zIndex ?? 0,
+                            })),
+                            promoted,
+                          });
                         }}
                         onNodeDrag={scheduleAnchor}
-                        onNodeDragStop={(_event, _node, moved) => {
+                        onNodeDragStop={(_event, node, moved) => {
+                          const session = dragSessions.current.get(node.id);
+                          dragSessions.current.delete(node.id);
                           const ids = new Set(moved.map((value) => value.id));
                           const positions = moved.map((value) => ({
                             id: value.id,
                             x: value.position.x,
                             y: value.position.y,
                             z_index:
-                              promotedZ.current.get(value.id) ??
+                              session?.promoted.get(value.id) ??
                               records.current.find(
                                 (record) => record.node.id === value.id,
                               )?.z_index ??
@@ -1026,10 +1102,10 @@ export function Canvas({
                               0,
                           }));
                           if (!positions.length) return;
+                          const before = session?.before.filter((value) =>
+                            ids.has(value.id),
+                          ) ?? [];
                           void run(async () => {
-                            const before = dragBefore.current.filter((value) =>
-                              ids.has(value.node.id),
-                            );
                             await Projects.updateNodePositions(
                               projectID,
                               positions,
@@ -1038,7 +1114,7 @@ export function Canvas({
                               await Projects.updateNodePositions(
                                 projectID,
                                 before.map((value) => ({
-                                  id: value.node.id,
+                                  id: value.id,
                                   x: value.x,
                                   y: value.y,
                                   z_index: value.z_index,
@@ -1059,7 +1135,6 @@ export function Canvas({
                                   }
                                 : value;
                             });
-                            promotedZ.current.clear();
                           });
                         }}
                         selectionOnDrag
@@ -1194,13 +1269,6 @@ export function Canvas({
   );
 }
 
-function defaultNodePosition(count: number) {
-  return {
-    x: 100 + (count % 3) * 280,
-    y: 100 + Math.floor(count / 3) * 190,
-  };
-}
-
 function isInteractiveNodeControl(target: EventTarget | null) {
   return (
     target instanceof Element &&
@@ -1223,6 +1291,76 @@ function isTextEntryTarget(target: EventTarget | null) {
   );
 }
 
+function visibleCanvasCenter(canvas: HTMLElement | null) {
+  const bounds = canvas?.getBoundingClientRect();
+  if (!bounds) {
+    return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  }
+  return {
+    x: bounds.left + bounds.width / 2,
+    y: bounds.top + bounds.height / 2,
+  };
+}
+
+function defaultNodePlacement(
+  flow: FlowInstance,
+  canvas: HTMLElement | null,
+  count: number,
+) {
+  const canvasBounds = canvas?.getBoundingClientRect();
+  const legacy = defaultNodePosition(count);
+  if (canvasBounds) {
+    const topLeft = flow.flowToScreenPosition(legacy);
+    const bottomRight = flow.flowToScreenPosition({
+      x: legacy.x + defaultNodeSize.width,
+      y: legacy.y + defaultNodeSize.height,
+    });
+    if (
+      topLeft.x >= canvasBounds.left + 16 &&
+      topLeft.y >= canvasBounds.top + 16 &&
+      bottomRight.x <= canvasBounds.right - 16 &&
+      bottomRight.y <= canvasBounds.bottom - 16
+    ) {
+      return legacy;
+    }
+  }
+  const screenCenter = visibleCanvasCenter(canvas);
+  const placementOffsets =
+    window.innerWidth >= 760 ? widePlacementOffsets : narrowPlacementOffsets;
+  const slot =
+    placementOffsets[count % placementOffsets.length]!;
+  const zoom = flow.getZoom();
+  const nodeScreenWidth = defaultNodeSize.width * zoom;
+  const nodeScreenHeight = defaultNodeSize.height * zoom;
+  let targetScreenX = screenCenter.x + slot.x - nodeScreenWidth / 2;
+  let targetScreenY = screenCenter.y + slot.y - nodeScreenHeight / 2;
+  if (canvasBounds) {
+    const minScreenX = canvasBounds.left + 16;
+    const maxScreenX = Math.max(
+      minScreenX,
+      canvasBounds.right - 16 - nodeScreenWidth,
+    );
+    const minScreenY = canvasBounds.top + 16;
+    const maxScreenY = Math.max(
+      minScreenY,
+      canvasBounds.bottom - 16 - nodeScreenHeight,
+    );
+    targetScreenX = Math.min(Math.max(targetScreenX, minScreenX), maxScreenX);
+    targetScreenY = Math.min(Math.max(targetScreenY, minScreenY), maxScreenY);
+  }
+  return flow.screenToFlowPosition({
+    x: targetScreenX,
+    y: targetScreenY,
+  });
+}
+
+function defaultNodePosition(count: number) {
+  return {
+    x: 100 + (count % 3) * 280,
+    y: 100 + Math.floor(count / 3) * 190,
+  };
+}
+
 function isNodeKind(value: string): value is NodeKind {
   return value === "text" || value === "image" || value === "video" || value === "audio";
 }
@@ -1233,6 +1371,15 @@ function errorMessage(error: unknown) {
 
 const blockingLayerSelector =
   ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window";
+const shortcutLayerSelector =
+  ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window, .node-configuration, [role='dialog']";
+
+function isShortcutLayerTarget(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest(shortcutLayerSelector))
+  );
+}
 
 function hasOpenLayer(target?: EventTarget | null) {
   if (

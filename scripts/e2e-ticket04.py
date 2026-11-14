@@ -249,6 +249,38 @@ def undo_canvas(automation):
     )
 
 
+def read_viewport(automation):
+    return automation.eval(
+        """
+        const workspace=document.querySelector('[data-testid=workspace]');
+        return {
+          x:Number(workspace.dataset.viewportX),
+          y:Number(workspace.dataset.viewportY),
+          zoom:Number(workspace.dataset.viewportZoom),
+        }
+        """
+    )
+
+
+def wait_viewport_stable(automation, label: str):
+    deadline = time.time() + 10
+    previous = read_viewport(automation)
+    stable_since = time.time()
+    while time.time() < deadline:
+        time.sleep(0.08)
+        current = read_viewport(automation)
+        if all(
+            abs(current[key] - previous[key]) < 0.001
+            for key in ("x", "y", "zoom")
+        ):
+            if time.time() - stable_since >= 0.3:
+                return current
+        else:
+            stable_since = time.time()
+        previous = current
+    raise AssertionError(f"{label} viewport did not stabilize")
+
+
 def wait_export(path: Path, expected: bytes):
     deadline = time.time() + 10
     while time.time() < deadline:
@@ -280,6 +312,9 @@ def flow(automation, window, _pid, screenshot):
         automation,
         "return !!document.querySelector('.ticket-canvas')",
         "canvas",
+    )
+    project = automation.eval(
+        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
     )
     add_image_node(automation)
     harness.wait_for(
@@ -336,6 +371,158 @@ def flow(automation, window, _pid, screenshot):
     automation.eval("await window.kurobakoFlushPending();return true")
     undo_canvas(automation)
     wait_image(automation, image_node, primary_width, primary_height)
+
+    click(automation, "[data-testid=zoom-level]")
+    harness.wait_for(
+        automation,
+        "return Math.abs(Number(document.querySelector('[data-testid=workspace]')"
+        ".dataset.viewportZoom)-1)<0.01",
+        "placement zoom reset",
+    )
+    base_viewport = wait_viewport_stable(automation, "placement base viewport")
+    harness.pan_canvas(automation, 600, 250)
+    harness.pan_canvas(automation, 600, 250)
+    harness.wait_for(
+        automation,
+        "const workspace=document.querySelector('[data-testid=workspace]');"
+        f"return Number(workspace.dataset.viewportX)-{base_viewport['x']}>800",
+        "placement viewport pan",
+    )
+    click(automation, "[data-testid=zoom-out]")
+    harness.wait_for(
+        automation,
+        "return Number(document.querySelector('[data-testid=workspace]')"
+        ".dataset.viewportZoom)<0.9",
+        "placement viewport zoom",
+    )
+    placement_viewport = wait_viewport_stable(automation, "placement viewport")
+    pane = automation.eval(
+        "const rect=document.querySelector('.ticket-canvas').getBoundingClientRect();"
+        "return {left:rect.left,top:rect.top,width:rect.width,height:rect.height}"
+    )
+    center_x = pane["left"] + pane["width"] / 2
+    center_y = pane["top"] + pane["height"] / 2
+    expected_center_x = (
+        center_x - pane["left"] - placement_viewport["x"]
+    ) / placement_viewport["zoom"]
+    expected_center_y = (
+        center_y - pane["top"] - placement_viewport["y"]
+    ) / placement_viewport["zoom"]
+    default_slot_x = 260
+    default_slot_y = 0
+    node_screen_width = 224 * placement_viewport["zoom"]
+    node_screen_height = 126 * placement_viewport["zoom"]
+    minimum_screen_x = pane["left"] + 16
+    maximum_screen_x = max(
+        minimum_screen_x,
+        pane["left"] + pane["width"] - 16 - node_screen_width,
+    )
+    minimum_screen_y = pane["top"] + 16
+    maximum_screen_y = max(
+        minimum_screen_y,
+        pane["top"] + pane["height"] - 16 - node_screen_height,
+    )
+    target_screen_x = min(
+        max(
+            center_x + default_slot_x - node_screen_width / 2,
+            minimum_screen_x,
+        ),
+        maximum_screen_x,
+    )
+    target_screen_y = min(
+        max(
+            center_y + default_slot_y - node_screen_height / 2,
+            minimum_screen_y,
+        ),
+        maximum_screen_y,
+    )
+    expected_toolbar_x = (
+        target_screen_x - pane["left"] - placement_viewport["x"]
+    ) / placement_viewport["zoom"]
+    expected_toolbar_y = (
+        target_screen_y - pane["top"] - placement_viewport["y"]
+    ) / placement_viewport["zoom"]
+
+    add_image_node(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===2",
+        "toolbar node in panned viewport",
+    )
+    toolbar_node = next(iter(set(node_ids(automation)) - {image_node}))
+    toolbar_layout = next(
+        entry
+        for entry in automation.eval(
+            f"return (await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})).nodes"
+        )
+        if entry["node"]["id"] == toolbar_node
+    )
+    assert abs(toolbar_layout["x"] - expected_toolbar_x) < 1, toolbar_layout
+    assert abs(toolbar_layout["y"] - expected_toolbar_y) < 1, toolbar_layout
+    undo_canvas(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===1",
+        "toolbar placement undo",
+    )
+
+    automation.eval(
+        file_event_script(
+            "viewport-drop.png",
+            drag_width,
+            drag_height,
+            ".react-flow__pane",
+        )
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===2",
+        "file drop in panned viewport",
+    )
+    viewport_drop_node = next(
+        iter(set(node_ids(automation)) - {image_node})
+    )
+    viewport_drop_layout = next(
+        entry
+        for entry in automation.eval(
+            f"return (await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})).nodes"
+        )
+        if entry["node"]["id"] == viewport_drop_node
+    )
+    assert abs(viewport_drop_layout["x"] - (expected_center_x - 112)) < 1, (
+        viewport_drop_layout
+    )
+    assert abs(viewport_drop_layout["y"] - (expected_center_y - 63)) < 1, (
+        viewport_drop_layout
+    )
+    undo_canvas(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length===1",
+        "panned drop undo",
+    )
+    click(automation, "[data-testid=zoom-level]")
+    harness.wait_for(
+        automation,
+        "return Math.abs(Number(document.querySelector('[data-testid=workspace]')"
+        ".dataset.viewportZoom)-1)<0.01",
+        "viewport zoom restore",
+    )
+    wait_viewport_stable(automation, "viewport zoom restore")
+    harness.pan_canvas(automation, -600, -250)
+    harness.pan_canvas(automation, -600, -250)
+    restored_viewport = wait_viewport_stable(automation, "restored viewport")
+    assert all(
+        abs(restored_viewport[key] - base_viewport[key]) < 0.05
+        for key in ("x", "y", "zoom")
+    ), restored_viewport
+    harness.wait_for(
+        automation,
+        f"""const rect=document.querySelector('[data-id="{image_node}"]').getBoundingClientRect();
+        return rect.left>=0 && rect.top>=0 &&
+          rect.right<=innerWidth && rect.bottom<=innerHeight""",
+        "image node visible after viewport restore",
+    )
 
     before_drag = set(node_ids(automation))
     automation.eval(
@@ -409,12 +596,9 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        "return !!document.querySelector('[aria-label=媒体查看器]')",
+        f"""const image=document.querySelector('.media-viewer img');
+        return !!image && image.complete && image.naturalWidth==={primary_width}""",
         "double-click media viewer",
-    )
-    assert automation.eval(
-        "return document.querySelector('.media-viewer img').naturalWidth==="
-        f"{primary_width}"
     )
     click(automation, ".media-viewer [aria-label=关闭]")
     harness.wait_for(
@@ -430,9 +614,6 @@ def flow(automation, window, _pid, screenshot):
     )
     assert len(snapshot["nodes"]) == 1, snapshot
     assert snapshot["nodes"][0]["node"]["media"]["width"] == primary_width, snapshot
-    project = automation.eval(
-        "return document.querySelector('[data-testid=workspace]').dataset.projectId"
-    )
     automation.menu("文件", "退出 Kurobako")
     return project, str(primary_path), f"{primary_width}/{primary_height}"
 

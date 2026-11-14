@@ -35,7 +35,7 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 python3 scripts/e2e-ticket02.py --screenshot /tmp/kurobako-stage1b-02.png
 ```
 
-复用桌面启动与独立 mutter 环境，通过窗口页面事件验证左栏创建菜单、三标签资源库弹窗、四类节点、右键坐标创建、Tiptap 正文编辑与 Markdown 形变、编辑器局部撤销、文本框选、单引用正文原位更新、多引用写时分离、空节点类型变更与内容写入后的类型锁定、嵌套及有序列表标记、批量移动、节点右键批量删除与撤销、拖动实时置顶、`z_index` 落盘及重启恢复。资源库与配置浮舱通过 `Escape` 收起；文本变化通过 `window.kurobakoFlushPending()` 落盘，后台主动推送用例单独调用 `Nodes.UpdateTextNodeBody` 触发 `resourceChanged` 同步
+复用桌面启动与独立 mutter 环境，通过窗口页面事件验证左栏创建菜单、三标签资源库弹窗、四类节点、右键坐标创建、Tiptap 正文编辑与 Markdown 形变、编辑器局部撤销、文本框选、单引用正文原位更新、空节点类型切换、嵌套及有序列表标记、批量移动、节点右键批量删除与撤销、拖动实时置顶、`z_index` 落盘及重启恢复。资源库与配置浮舱通过 `Escape` 收起；文本变化通过 `window.kurobakoFlushPending()` 落盘，后台主动推送用例单独调用 `Nodes.UpdateTextNodeBody` 触发 `resourceChanged` 同步
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket02-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
 
@@ -71,6 +71,8 @@ python3 scripts/e2e-ticket06.py --screenshot /tmp/kurobako-stage1c-06.png
 
 通过真实界面创建图片、视频与文本节点，验证文本节点配置、未锁定节点的四类类型切换、居中配置浮舱的尺寸与锚定、输入模式胶囊、模型与参数选择、提示词保存、参考槽位角色切换、`@dnd-kit` 指针排序与 `54×54px` 拖拽预览、本地文件直接拖入槽位、四来源参考窗口、独立素材具体 `asset_id` 保存、源节点内容替换或删除后的独立素材保持、编辑区 `Ctrl+Z`、生成占位提示，以及项目重开和应用重启后的草稿恢复
 
+`Nodes.UpdateTextNodeBody` 仅在验证来源节点变更通知（`resourceChanged`）时调用，其他节点与草稿操作全部通过真实界面完成
+
 ## Ticket 07 查看器、资源库与 Slice 1 集成验证
 
 ```sh
@@ -81,4 +83,4 @@ python3 scripts/e2e-ticket07.py --screenshot /tmp/kurobako-stage1c-07.png
 
 ## 界面操作与只读断言
 
-Ticket 02–07 的用户状态变更统一通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、资源库和键盘快捷键完成。Ticket 06 与 Ticket 07 不通过 `window.mygo.call` 模拟创建、导入、内容写入、引用增删或删除；`window.mygo.call` 仅用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft` 等只读断言。Ticket 02 的 `resourceChanged` 文本更新用例及类型锁定、多引用写时分离验证仍直接调用对应节点操作。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行
+Ticket 02–07 的用户状态变更统一通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、资源库和键盘快捷键完成。Ticket 06 与 Ticket 07 不通过 `window.mygo.call` 模拟创建、导入、引用增删或删除；除下述文本更新专项外，`window.mygo.call` 仅用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft` 等只读断言。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务层契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行

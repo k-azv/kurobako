@@ -52,6 +52,10 @@ func TestTextOwnership(test *testing.T) {
 	if operationErr != nil || old.TextBody != "修订" {
 		test.Fatal(old, operationErr)
 	}
+	otherNode, operationErr := nodeRecord.GetNode(ctx, other.ID)
+	if operationErr != nil || otherNode.CurrentAssetID != id || otherNode.TextBody != "修订" {
+		test.Fatal(otherNode, operationErr)
+	}
 	if _, operationErr = nodeRecord.ChangeNodeType(ctx, value.ID, "image"); operationErr == nil {
 		test.Fatal("locked type changed")
 	}
@@ -134,5 +138,34 @@ func TestNodeKindsAndDraftUsage(test *testing.T) {
 	}
 	if operationErr = assetRecord.DeleteAsset(ctx, old); operationErr != nil {
 		test.Fatal(operationErr)
+	}
+}
+
+func TestChangeNodeTypeRejectsUnknownKind(test *testing.T) {
+	ctx := context.Background()
+	store, operationErr := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "db"))
+	if operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	defer store.Close()
+	migrations := append(asset.Migrations(), node.Migrations()...)
+	if operationErr = store.Migrate(ctx, migrations...); operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	assets := asset.New(store, platform.NewChanges(), testMediaServer(test))
+	nodes := node.New(store, assets, platform.NewChanges(), generation.New())
+	value, operationErr := nodes.CreateNode(ctx, "project", "text")
+	if operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	if _, operationErr = nodes.ChangeNodeType(ctx, value.ID, "document"); operationErr == nil {
+		test.Fatal("unknown type accepted")
+	}
+	current, operationErr := nodes.GetNode(ctx, value.ID)
+	if operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	if current.Type != "text" {
+		test.Fatalf("type changed after rejection: %#v", current)
 	}
 }

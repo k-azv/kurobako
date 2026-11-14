@@ -82,6 +82,40 @@ export function mediaKindLabel(kind: string) {
   }
 }
 
+export function mediaElementErrorMessage(
+  error: MediaError | null,
+  fallback: string,
+) {
+  switch (error?.code) {
+    case MediaError.MEDIA_ERR_ABORTED:
+      return `${fallback}：媒体加载已中止`;
+    case MediaError.MEDIA_ERR_NETWORK:
+      return `${fallback}：媒体网络加载失败`;
+    case MediaError.MEDIA_ERR_DECODE:
+      return `${fallback}：媒体解码失败`;
+    case MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
+      return `${fallback}：媒体格式不受支持或文件不可用`;
+    default:
+      return fallback;
+  }
+}
+
+export function mediaPlaybackErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof DOMException) {
+    switch (error.name) {
+      case "NotAllowedError":
+        return `${fallback}：播放权限不足`;
+      case "NotSupportedError":
+        return `${fallback}：媒体格式不受支持或文件不可用`;
+      case "AbortError":
+        return `${fallback}：媒体加载已中止`;
+      default:
+        return fallback;
+    }
+  }
+  return fallback;
+}
+
 export function formatBytes(value: number) {
   if (!Number.isFinite(value) || value <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];

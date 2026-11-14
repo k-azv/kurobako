@@ -76,8 +76,23 @@ export function LibraryModal({
   const dragRef = useRef<DragState | null>(null);
   const dropRef = useRef(onDropAsset);
   const closeRef = useRef(onOpenChange);
+
+  const cancelDrag = useCallback(() => {
+    dragRef.current = null;
+    setDrag(null);
+    document.body.classList.remove("library-dragging");
+  }, []);
+
+  const requestOpenChange = useCallback(
+    (next: boolean) => {
+      if (!next) cancelDrag();
+      onOpenChange(next);
+    },
+    [cancelDrag, onOpenChange],
+  );
+
   dropRef.current = onDropAsset;
-  closeRef.current = onOpenChange;
+  closeRef.current = requestOpenChange;
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -101,6 +116,10 @@ export function LibraryModal({
   }, [open, refresh]);
 
   useEffect(() => {
+    if (!open) cancelDrag();
+  }, [cancelDrag, open]);
+
+  useEffect(() => {
     if (!open) return;
     return events.resourceChanged.on((change) => {
       if (change.resource !== "asset" && change.resource !== "project") return;
@@ -109,6 +128,7 @@ export function LibraryModal({
   }, [open, refresh]);
 
   useEffect(() => {
+    if (!open) return;
     const move = (event: PointerEvent) => {
       const current = dragRef.current;
       if (!current) return;
@@ -166,14 +186,19 @@ export function LibraryModal({
         })
         .catch((cause) => setError(message(cause)));
     };
+    const cancel = () => cancelDrag();
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", cancel);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      document.body.classList.remove("library-dragging");
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", cancel);
+      cancelDrag();
     };
-  }, []);
+  }, [cancelDrag, open]);
 
   const filtered = useMemo(
     () =>
@@ -236,7 +261,7 @@ export function LibraryModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={requestOpenChange}>
       <DialogContent
         className="library-modal"
         backdropClassName={drag?.active ? "is-dragging-out" : undefined}
@@ -245,7 +270,7 @@ export function LibraryModal({
           if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
-            onOpenChange(false);
+            requestOpenChange(false);
           }
         }}
       >
@@ -260,7 +285,7 @@ export function LibraryModal({
             type="button"
             aria-label="关闭资源库"
             title="关闭资源库"
-            onClick={() => onOpenChange(false)}
+            onClick={() => requestOpenChange(false)}
           >
             <X size={17} />
           </button>

@@ -2,7 +2,11 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import {
+  useEffect,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { Markdown } from "tiptap-markdown";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote, X } from "../ui/icons";
@@ -23,6 +27,7 @@ export function TextEditor({
   onClose: () => void;
 }) {
   const handlers = useRef({ onChange, onFlush, onClose, nodeID });
+  const windowRef = useRef<HTMLElement | null>(null);
   handlers.current = { onChange, onFlush, onClose, nodeID };
   const editor = useEditor({
     editable: !readOnly,
@@ -59,8 +64,34 @@ export function TextEditor({
 
   useEffect(() => {
     if (!editor) return;
-    editor.setEditable(!readOnly);
+    editor.setEditable(!readOnly, false);
   }, [editor, readOnly]);
+
+  useEffect(() => {
+    const root = document.getElementById("root");
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const rootWasInert = root?.inert ?? false;
+    if (root) root.inert = true;
+    const redirectFocus = (event: FocusEvent) => {
+      const container = windowRef.current;
+      if (!container) return;
+      if (event.target instanceof globalThis.Node && container.contains(event.target)) {
+        return;
+      }
+      focusFirst(container)?.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", redirectFocus);
+    return () => {
+      document.removeEventListener("focusin", redirectFocus);
+      if (root) root.inert = rootWasInert;
+      if (previousFocus?.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!editor) return;
@@ -82,6 +113,7 @@ export function TextEditor({
       onPointerDown={onClose}
     >
       <motion.section
+        ref={windowRef}
         className="text-editor-window"
         layoutId={`text-node-${nodeID}`}
         transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
@@ -91,9 +123,15 @@ export function TextEditor({
         data-node-id={nodeID}
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Tab") {
+            if (!event.defaultPrevented) {
+              trapFocus(event, windowRef.current);
+            }
+            return;
+          }
           if (event.key === "Escape") {
             event.preventDefault();
-            event.stopPropagation();
             onClose();
           }
         }}
@@ -173,6 +211,44 @@ export function TextEditor({
     </motion.div>,
     document.body,
   );
+}
+
+function trapFocus(
+  event: ReactKeyboardEvent<HTMLElement>,
+  container: HTMLElement | null,
+) {
+  if (!container) return;
+  const focusable = focusableElements(container);
+  if (!focusable.length) {
+    event.preventDefault();
+    return;
+  }
+  const first = focusable[0]!;
+  const last = focusable[focusable.length - 1]!;
+  const active = document.activeElement;
+  if (event.shiftKey) {
+    if (active === first || !container.contains(active)) {
+      event.preventDefault();
+      last.focus({ preventScroll: true });
+    }
+    return;
+  }
+  if (active === last || !container.contains(active)) {
+    event.preventDefault();
+    first.focus({ preventScroll: true });
+  }
+}
+
+function focusFirst(container: HTMLElement) {
+  return focusableElements(container)[0] ?? null;
+}
+
+function focusableElements(container: HTMLElement) {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1']), [contenteditable='true']",
+    ),
+  ).filter((element) => element.getClientRects().length > 0);
 }
 
 function FormatButton({

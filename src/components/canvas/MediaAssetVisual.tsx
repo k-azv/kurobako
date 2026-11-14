@@ -1,6 +1,12 @@
 import { AudioLines, Film, ImageIcon } from "../ui/icons";
 import type { MediaPreview } from "../../mygo";
 
+const visualByKind = {
+  image: { Icon: ImageIcon, label: "空媒体" },
+  video: { Icon: Film, label: "视频" },
+  audio: { Icon: AudioLines, label: "音频" },
+} as const;
+
 export function MediaAssetVisual({
   kind,
   media,
@@ -26,12 +32,17 @@ export function MediaAssetVisual({
       />
     );
   }
-  const Icon = kind === "video" ? Film : kind === "audio" ? AudioLines : ImageIcon;
+  const visual =
+    visualByKind[kind as keyof typeof visualByKind] ?? {
+      Icon: ImageIcon,
+      label: "空媒体",
+    };
+  const Icon = visual.Icon;
   return (
     <span className={`media-asset-icon media-asset-icon--${kind}`} aria-hidden="true">
       <Icon size={mode === "thumbnail" ? 22 : 16} />
       {mode === "thumbnail" ? (
-        <small>{kind === "video" ? "视频" : kind === "audio" ? "音频" : "空媒体"}</small>
+        <small>{visual.label}</small>
       ) : null}
     </span>
   );

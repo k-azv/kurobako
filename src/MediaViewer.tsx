@@ -17,7 +17,13 @@ import {
   seekFromElementPointer,
 } from "./components/canvas/MediaScrubber";
 import { ensureMediaOrigin } from "./mediaOrigin";
-import { formatBytes, formatDuration, mediaKindLabel } from "./mediaAssets";
+import {
+  formatBytes,
+  formatDuration,
+  mediaElementErrorMessage,
+  mediaKindLabel,
+  mediaPlaybackErrorMessage,
+} from "./mediaAssets";
 import { registerMediaConsumer } from "./mediaConsumers";
 import { useManagedMediaElement } from "./useManagedMediaElement";
 import type { MediaPreview } from "./mygo";
@@ -49,8 +55,17 @@ export function MediaViewer({
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(media.duration_ms / 1000);
   const [originReady, setOriginReady] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
+
+  useEffect(() => {
+    element?.pause();
+    setPaused(true);
+    setPosition(0);
+    setDuration(media.duration_ms / 1000);
+    setError("");
+  }, [element, media.duration_ms, media.media_url]);
 
   useEffect(() => {
     if (value.kind !== "audio") return;
@@ -75,8 +90,17 @@ export function MediaViewer({
 
   const toggle = () => {
     if (!element) return;
-    if (element.paused) void element.play().catch(() => {});
-    else element.pause();
+    if (element.paused) {
+      void element
+        .play()
+        .then(() => setError(""))
+        .catch((cause) => {
+          setPaused(true);
+          setError(mediaPlaybackErrorMessage(cause, "媒体播放失败"));
+        });
+      return;
+    }
+    element.pause();
   };
 
   const seek = (next: number) => {
@@ -85,14 +109,24 @@ export function MediaViewer({
   };
 
   const handlers = {
-    onPlay: () => setPaused(false),
+    onPlay: () => {
+      setPaused(false);
+      setError("");
+    },
     onPause: () => setPaused(true),
     onEnded: () => setPaused(true),
+    onError: (event: SyntheticEvent<HTMLMediaElement>) => {
+      setPaused(true);
+      setError(
+        mediaElementErrorMessage(event.currentTarget.error, "媒体播放失败"),
+      );
+    },
     onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) =>
       setPosition(event.currentTarget.currentTime),
     onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
       const next = event.currentTarget.duration;
       if (Number.isFinite(next) && next > 0) setDuration(next);
+      setError("");
     },
     onEmptied: () => {
       setPosition(0);
@@ -137,7 +171,11 @@ export function MediaViewer({
 
         <div className={`media-viewer-stage is-${value.kind}`}>
           {value.kind === "image" ? (
-            <img src={media.media_url} alt={media.name || "图片素材"} />
+            <img
+              src={media.media_url}
+              alt={media.name || "图片素材"}
+              onError={() => setError("图片加载失败")}
+            />
           ) : null}
           {value.kind === "video" ? (
             <video
@@ -250,6 +288,11 @@ export function MediaViewer({
                 onSeek={seek}
               />
             </div>
+          ) : null}
+          {error ? (
+            <p className="media-viewer-error" role="alert">
+              {error}
+            </p>
           ) : null}
         </div>
 

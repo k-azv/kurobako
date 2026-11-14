@@ -12,6 +12,7 @@ export {
   FileText,
   Film,
   FolderOpen,
+  GripVertical,
   Heading1,
   Image as ImageIcon,
   ImagePlus,

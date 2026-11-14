@@ -1,24 +1,14 @@
-import type { ElementType, ReactNode } from "react";
+import MarkdownIt from "markdown-it";
+import { Fragment, type ReactNode } from "react";
 
-const headingTags = ["h1", "h2", "h3", "h4", "h5", "h6"] as const satisfies readonly ElementType[];
+const markdown = new MarkdownIt({
+  html: false,
+  breaks: false,
+  linkify: true,
+  typographer: false,
+});
 
-interface ListLine {
-  indent: number;
-  ordered: boolean;
-  start: number;
-  content: string;
-}
-
-interface ListBlock {
-  ordered: boolean;
-  start: number;
-  items: ListItem[];
-}
-
-interface ListItem {
-  content: string;
-  children: ListBlock[];
-}
+type MarkdownToken = ReturnType<typeof markdown.parse>[number];
 
 export function MarkdownPreview({ source }: { source: string }) {
   if (!source.trim()) {
@@ -28,175 +18,155 @@ export function MarkdownPreview({ source }: { source: string }) {
       </div>
     );
   }
-  return <div className="markdown-preview">{renderBlocks(source)}</div>;
-}
-
-function renderBlocks(source: string) {
-  const lines = source.replace(/\r\n?/g, "\n").split("\n");
-  const blocks: ReactNode[] = [];
-  let paragraph: string[] = [];
-  let quote: string[] = [];
-  let list: ListLine[] | null = null;
-
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    blocks.push(<p key={`p-${blocks.length}`}>{renderInline(paragraph.join(" "))}</p>);
-    paragraph = [];
-  };
-  const flushQuote = () => {
-    if (!quote.length) return;
-    blocks.push(
-      <blockquote key={`q-${blocks.length}`}>{renderInline(quote.join(" "))}</blockquote>,
-    );
-    quote = [];
-  };
-  const flushList = () => {
-    if (!list) return;
-    const prefix = `list-${blocks.length}`;
-    for (const [index, block] of buildListBlocks(list).entries()) {
-      blocks.push(renderListBlock(block, `${prefix}-${index}`));
-    }
-    list = null;
-  };
-  const flushAll = () => {
-    flushParagraph();
-    flushQuote();
-    flushList();
-  };
-
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!;
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    const blockquote = /^>\s?(.*)$/.exec(line);
-    const listItem = /^(\s*)([-*+]|\d+\.)\s+(.*)$/.exec(line);
-    if (!line.trim()) {
-      if (list && shouldContinueList(lines, index + 1, list[0]!.ordered)) {
-        continue;
-      }
-      flushAll();
-      continue;
-    }
-    if (heading) {
-      flushAll();
-      const level = heading[1]!.length;
-      const content = renderInline(heading[2]!);
-      const Tag = headingTags[level - 1]!;
-      blocks.push(<Tag key={`h-${blocks.length}`}>{content}</Tag>);
-      continue;
-    }
-    if (blockquote) {
-      flushParagraph();
-      flushList();
-      quote.push(blockquote[1]!);
-      continue;
-    }
-    if (listItem) {
-      flushParagraph();
-      flushQuote();
-      const marker = listItem[2]!;
-      list ??= [];
-      list.push({
-        indent: listItem[1]!.replace(/\t/g, "    ").length,
-        ordered: marker.endsWith("."),
-        start: Number.parseInt(marker, 10),
-        content: listItem[3]!,
-      });
-      continue;
-    }
-    flushQuote();
-    flushList();
-    paragraph.push(line);
-  }
-  flushAll();
-  return blocks;
-}
-
-function shouldContinueList(lines: string[], startIndex: number, rootOrdered: boolean) {
-  for (let index = startIndex; index < lines.length; index++) {
-    const candidate = lines[index]!;
-    if (!candidate.trim()) continue;
-    const match = /^(\s*)([-*+]|\d+\.)\s+(.*)$/.exec(candidate);
-    if (!match) return false;
-    return match[1]!.length > 0 || match[2]!.endsWith(".") === rootOrdered;
-  }
-  return false;
-}
-
-function buildListBlocks(lines: ListLine[]) {
-  const roots: ListBlock[] = [];
-  const stack: Array<{ indent: number; block: ListBlock; parentItem: ListItem | null }> = [];
-  for (const line of lines) {
-    while (stack.length && line.indent < stack[stack.length - 1]!.indent) {
-      stack.pop();
-    }
-    const frame = stack[stack.length - 1];
-    if (!frame) {
-      const block: ListBlock = { ordered: line.ordered, start: line.start, items: [] };
-      roots.push(block);
-      stack.push({ indent: line.indent, block, parentItem: null });
-      block.items.push({ content: line.content, children: [] });
-      continue;
-    }
-    if (line.indent > frame.indent) {
-      const parentItem = frame.block.items[frame.block.items.length - 1]!;
-      const block: ListBlock = { ordered: line.ordered, start: line.start, items: [] };
-      parentItem.children.push(block);
-      stack.push({ indent: line.indent, block, parentItem });
-      block.items.push({ content: line.content, children: [] });
-      continue;
-    }
-    if (frame.block.ordered !== line.ordered) {
-      const block: ListBlock = { ordered: line.ordered, start: line.start, items: [] };
-      if (frame.parentItem) {
-        frame.parentItem.children.push(block);
-      } else {
-        roots.push(block);
-      }
-      stack.pop();
-      stack.push({ indent: line.indent, block, parentItem: frame.parentItem });
-      block.items.push({ content: line.content, children: [] });
-      continue;
-    }
-    frame.block.items.push({ content: line.content, children: [] });
-  }
-  return roots;
-}
-
-function renderListBlock(block: ListBlock, key: string): ReactNode {
-  const items = block.items.map((item, index) => (
-    <li key={`${key}-${index}`}>
-      {renderInline(item.content)}
-      {item.children.map((child, childIndex) =>
-        renderListBlock(child, `${key}-${index}-${childIndex}`),
-      )}
-    </li>
-  ));
-  return block.ordered ? (
-    <ol key={key} start={block.start === 1 ? undefined : block.start}>
-      {items}
-    </ol>
-  ) : (
-    <ul key={key}>{items}</ul>
+  return (
+    <div className="markdown-preview">
+      {renderTokenSequence(markdown.parse(source, {}), "root")}
+    </div>
   );
 }
 
-function renderInline(source: string) {
-  const parts: ReactNode[] = [];
-  const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*|_[^_]+_|`[^`]+`)/g;
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(source))) {
-    if (match.index > cursor) parts.push(source.slice(cursor, match.index));
-    const value = match[0];
-    if (value.startsWith("**")) {
-      parts.push(<strong key={`b-${match.index}`}>{value.slice(2, -2)}</strong>);
-    } else if (value.startsWith("`")) {
-      parts.push(<code key={`c-${match.index}`}>{value.slice(1, -1)}</code>);
-    } else {
-      parts.push(<em key={`i-${match.index}`}>{value.slice(1, -1)}</em>);
+function renderTokenSequence(tokens: MarkdownToken[], keyPrefix: string): ReactNode[] {
+  const rendered: ReactNode[] = [];
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index]!;
+    if (token.nesting === 1) {
+      const closeIndex = findClosingToken(tokens, index);
+      const children = tokens.slice(index + 1, closeIndex);
+      rendered.push(renderOpenToken(token, children, `${keyPrefix}-${index}`));
+      index = closeIndex + 1;
+      continue;
     }
-    cursor = match.index + value.length;
+    if (token.nesting === 0) {
+      rendered.push(renderStandaloneToken(token, `${keyPrefix}-${index}`));
+    }
+    index += 1;
   }
-  if (cursor < source.length) parts.push(source.slice(cursor));
-  return parts;
+  return rendered;
+}
+
+function findClosingToken(tokens: MarkdownToken[], startIndex: number) {
+  let depth = 0;
+  for (let index = startIndex; index < tokens.length; index += 1) {
+    const token = tokens[index]!;
+    if (token.nesting === 1) depth += 1;
+    if (token.nesting !== -1) continue;
+    depth -= 1;
+    if (depth === 0) return index;
+  }
+  return tokens.length - 1;
+}
+
+function renderOpenToken(
+  token: MarkdownToken,
+  children: MarkdownToken[],
+  key: string,
+): ReactNode {
+  const content = renderTokenSequence(children, key);
+  switch (token.type) {
+    case "paragraph_open":
+      return token.hidden ? (
+        <Fragment key={key}>{content}</Fragment>
+      ) : (
+        <p key={key}>{content}</p>
+      );
+    case "heading_open":
+      return <Fragment key={key}>{renderHeading(token.tag, content)}</Fragment>;
+    case "blockquote_open":
+      return <blockquote key={key}>{content}</blockquote>;
+    case "bullet_list_open":
+      return <ul key={key}>{content}</ul>;
+    case "ordered_list_open":
+      return (
+        <ol key={key} start={orderedListStart(token)}>
+          {content}
+        </ol>
+      );
+    case "list_item_open":
+      return <li key={key}>{content}</li>;
+    case "strong_open":
+      return <strong key={key}>{content}</strong>;
+    case "em_open":
+      return <em key={key}>{content}</em>;
+    case "s_open":
+      return <s key={key}>{content}</s>;
+    case "link_open":
+      return (
+        <a
+          key={key}
+          href={token.attrGet("href") ?? undefined}
+          title={token.attrGet("title") ?? undefined}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {content}
+        </a>
+      );
+    default:
+      return <Fragment key={key}>{content}</Fragment>;
+  }
+}
+
+function renderHeading(tag: string, content: ReactNode[]) {
+  switch (tag) {
+    case "h1":
+      return <h1>{content}</h1>;
+    case "h2":
+      return <h2>{content}</h2>;
+    case "h3":
+      return <h3>{content}</h3>;
+    case "h4":
+      return <h4>{content}</h4>;
+    case "h5":
+      return <h5>{content}</h5>;
+    default:
+      return <h6>{content}</h6>;
+  }
+}
+
+function orderedListStart(token: MarkdownToken) {
+  const start = Number(token.attrGet("start") ?? "1");
+  return Number.isFinite(start) ? start : 1;
+}
+
+function renderStandaloneToken(token: MarkdownToken, key: string): ReactNode {
+  switch (token.type) {
+    case "inline":
+      return (
+        <Fragment key={key}>
+          {renderTokenSequence(token.children ?? [], key)}
+        </Fragment>
+      );
+    case "text":
+    case "html_inline":
+    case "html_block":
+      return token.content;
+    case "code_inline":
+      return <code key={key}>{token.content}</code>;
+    case "code_block":
+    case "fence":
+      return (
+        <pre key={key}>
+          <code>{token.content}</code>
+        </pre>
+      );
+    case "hardbreak":
+      return <br key={key} />;
+    case "softbreak":
+      return " ";
+    case "hr":
+      return <hr key={key} />;
+    case "image":
+      return (
+        <img
+          key={key}
+          src={token.attrGet("src") ?? ""}
+          alt={token.content}
+          title={token.attrGet("title") ?? undefined}
+          loading="lazy"
+        />
+      );
+    default:
+      return null;
+  }
 }

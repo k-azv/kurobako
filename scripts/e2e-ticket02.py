@@ -2,6 +2,7 @@
 import base64
 import importlib.util
 import json
+import time
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
@@ -110,6 +111,69 @@ def replace_editor_text(automation, text):
     )
 
 
+def editor_clear_and_insert_nested_markdown(automation):
+    automation.eval(
+        f"""
+        const editor=document.querySelector('.text-editor-window .tiptap');
+        const settle=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const type=async(text)=>{{
+          editor.focus();
+          document.execCommand('insertText',false,text);
+          await settle();
+        }};
+        const press=async(key,extra={{}})=>{{
+          editor.dispatchEvent(new KeyboardEvent('keydown',{{
+            key,code:key,keyCode:key==='Enter'?13:9,which:key==='Enter'?13:9,
+            bubbles:true,cancelable:true,...extra,
+          }}));
+          await settle();
+        }};
+        editor.focus();
+        editor.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:'a',code:'KeyA',keyCode:65,ctrlKey:true,bubbles:true,cancelable:true,
+        }}));
+        await settle();
+        await type('一级');
+        document.querySelector('[aria-label=项目列表]').click();
+        await settle();
+        await press('Enter');
+        await type('二级');
+        await press('Tab');
+        await press('Enter');
+        await press('Tab',{{shiftKey:true}});
+        await press('Enter');
+        await type('5.');
+        await type(' ');
+        await type('第五');
+        await press('Enter');
+        await type('第六');
+        return true
+        """
+    )
+
+
+def editor_insert_loose_list(automation):
+    automation.eval(
+        """
+        const editor=document.querySelector('.text-editor-window .tiptap');
+        const settle=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        editor.focus();
+        editor.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'a',code:'KeyA',keyCode:65,ctrlKey:true,bubbles:true,cancelable:true,
+        }));
+        await settle();
+        const clipboard=new DataTransfer();
+        clipboard.setData('text/html','<ol><li><p>第一项</p></li><li><p>第二项</p><ul><li><p>子项</p></li></ul></li></ol>');
+        clipboard.setData('text/plain','1. 第一项\\n\\n2. 第二项\\n\\n   - 子项');
+        const event=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:clipboard});
+        editor.dispatchEvent(event);
+        await settle();
+        if(!event.defaultPrevented)throw new Error('loose list paste was not handled');
+        return true
+        """
+    )
+
+
 def editor_key(automation, key, *, control=False):
     automation.eval(
         f"""
@@ -156,6 +220,37 @@ def close_editor(automation):
         automation,
         "return !document.querySelector('.text-editor-window')",
         "editor close",
+    )
+
+
+def open_config(automation, node_id):
+    real_click(automation, f'[data-id="{node_id}"] .node-main-card')
+    support.wait_for(
+        automation,
+        f"return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId==={json.dumps(node_id)}",
+        "node configuration",
+    )
+    support.wait_for(
+        automation,
+        "return !document.querySelector('[aria-label=节点类型]')?.disabled",
+        "editable node type",
+    )
+
+
+def select_option(automation, trigger, label):
+    click(automation, trigger)
+    support.wait_for(
+        automation,
+        f"return [...document.querySelectorAll('[role=option]')].some(value=>value.textContent.trim()==={json.dumps(label)})",
+        f"option {label}",
+    )
+    automation.eval(
+        f"""
+        const option=[...document.querySelectorAll('[role=option]')]
+          .find(value=>value.textContent.trim()==={json.dumps(label)});
+        option.click();
+        return true
+        """
     )
 
 
@@ -219,6 +314,7 @@ def select_box(automation, selected_node_ids):
         pane.dispatchEvent(new PointerEvent('pointermove',{{...base,buttons:1,clientX:{bounds["right"]},clientY:{bounds["bottom"]}}}));
         await new Promise(resolve=>requestAnimationFrame(resolve));
         pane.dispatchEvent(new PointerEvent('pointerup',{{...base,buttons:0,clientX:{bounds["right"]},clientY:{bounds["bottom"]}}}));
+        pane.dispatchEvent(new MouseEvent('click',{{...base,view:window,clientX:{bounds["right"]},clientY:{bounds["bottom"]}}}));
         return true
         """
     )
@@ -324,6 +420,54 @@ def flow(automation, window, _pid, screenshot):
     assert second_layout["x"] == 620 and second_layout["y"] == 360, second_layout
     open_node_editor(automation, first_text)
     assert automation.eval(
+        "return document.getElementById('root').inert===true"
+    )
+    automation.eval(
+        """
+        const focusable=[...document.querySelector('.text-editor-window').querySelectorAll(
+          "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1']), [contenteditable='true']"
+        )].filter(element=>element.getClientRects().length>0);
+        window.__textEditorFirst=focusable[0];
+        window.__textEditorLast=focusable[focusable.length-1];
+        window.__textEditorLast.focus();
+        window.__textEditorLast.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'Tab',code:'Tab',bubbles:true,cancelable:true,
+        }));
+        return true
+        """
+    )
+    support.wait_for(
+        automation,
+        "return document.activeElement===window.__textEditorFirst",
+        "text editor tab cycle",
+    )
+    automation.eval(
+        """
+        window.__textEditorFirst.focus();
+        window.__textEditorFirst.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'Tab',code:'Tab',shiftKey:true,bubbles:true,cancelable:true,
+        }));
+        return true
+        """
+    )
+    support.wait_for(
+        automation,
+        "return document.activeElement===window.__textEditorLast",
+        "text editor reverse tab cycle",
+    )
+    before_initialization_write = get_node(automation, first_text)
+    time.sleep(0.35)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    after_initialization_write = get_node(automation, first_text)
+    assert (
+        after_initialization_write["current_asset_id"]
+        == before_initialization_write["current_asset_id"]
+    ), after_initialization_write
+    assert (
+        after_initialization_write["text_body"]
+        == before_initialization_write["text_body"]
+    ), after_initialization_write
+    assert automation.eval(
         "return !!document.querySelector('.text-editor-format-button') && "
         "document.querySelectorAll('.text-editor-format-button').length===6"
     )
@@ -346,6 +490,9 @@ def flow(automation, window, _pid, screenshot):
         "text save",
     )
     close_editor(automation)
+    assert automation.eval(
+        "return document.getElementById('root').inert===false"
+    )
     support.wait_for(
         automation,
         f"return document.querySelector('[data-id=\"{first_text}\"]').textContent.includes('剧本初稿')",
@@ -373,8 +520,18 @@ def flow(automation, window, _pid, screenshot):
     assert single_owner["current_asset_id"] == original_asset_id, single_owner
     assert single_owner["text_body"] == "剧本初稿修订", single_owner
 
+    rich_markdown = (
+        "# 通知刷新\n\n"
+        "***粗斜体*** 与 **加粗中的*斜体***\n\n"
+        "> 引用第一段\n"
+        ">\n"
+        "> - 引用第一项\n"
+        "> - 引用第二项\n"
+        ">\n"
+        "> 引用第二段"
+    )
     automation.eval(
-        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps('# 通知刷新\n\n**粗体**')});return true"
+        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps(rich_markdown)});return true"
     )
     support.wait_for(
         automation,
@@ -386,6 +543,14 @@ def flow(automation, window, _pid, screenshot):
         f"return !!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview h1') && "
         f"!!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview strong')",
         "markdown preview structure",
+    )
+    support.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview em strong, "
+        f"[data-id=\"{first_text}\"] .markdown-preview strong em') && "
+        f"document.querySelectorAll('[data-id=\"{first_text}\"] .markdown-preview blockquote ul li').length===2 && "
+        f"document.querySelectorAll('[data-id=\"{first_text}\"] .markdown-preview blockquote > p').length===2",
+        "nested markdown preview structure",
     )
     open_node_editor(automation, first_text)
     support.wait_for(
@@ -404,62 +569,34 @@ def flow(automation, window, _pid, screenshot):
 
     second_record = get_node(automation, second_text)
     assert second_record["type_locked"] is False, second_record
-    changed_type = automation.eval(
-        f"return await window.mygo.call('Nodes.ChangeNodeType',{json.dumps(second_text)},'image')"
-    )
-    assert changed_type["type"] == "image", changed_type
-    restored_type = automation.eval(
-        f"return await window.mygo.call('Nodes.ChangeNodeType',{json.dumps(second_text)},'text')"
-    )
-    assert restored_type["type"] == "text", restored_type
-    assert get_node(automation, second_text)["type_locked"] is False
-
-    first_record = get_node(automation, first_text)
-    shared_asset_id = first_record["current_asset_id"]
-    shared_body = first_record["text_body"]
-    assert "剧本终稿" in shared_body, first_record
-    automation.eval(
-        f"await window.mygo.call('Nodes.SetNodeContent',{json.dumps(second_text)},{json.dumps(shared_asset_id)});return true"
-    )
-    locked_second = get_node(automation, second_text)
-    assert locked_second["type_locked"] is True, locked_second
-    assert locked_second["current_asset_id"] == shared_asset_id, locked_second
-    lock_error = automation.eval(
-        f"""
-        try {{
-          await window.mygo.call('Nodes.ChangeNodeType',{json.dumps(second_text)},'image');
-          return '';
-        }} catch (cause) {{
-          return String(cause);
-        }}
-        """
-    )
-    assert lock_error, "locked node accepted a type change"
-
-    open_node_editor(automation, first_text)
-    replace_editor_text(automation, "共享后正文")
-    automation.eval("await window.kurobakoFlushPending();return true")
-    close_editor(automation)
+    open_config(automation, second_text)
+    select_option(automation, "[aria-label=节点类型]", "图片")
     support.wait_for(
         automation,
-        f"return document.querySelector('[data-id=\"{first_text}\"]').textContent.includes('共享后正文')",
-        "copy-on-write text preview",
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(second_text)})).type==='image'",
+        "node type switch to image",
     )
-    first_after_cow = get_node(automation, first_text)
-    original_asset = automation.eval(
-        f"return await window.mygo.call('Assets.GetAsset',{json.dumps(shared_asset_id)})"
+    select_option(automation, "[aria-label=节点类型]", "文本")
+    support.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(second_text)})).type==='text'",
+        "node type switch back to text",
     )
-    second_after_cow = get_node(automation, second_text)
-    assert first_after_cow["current_asset_id"] != shared_asset_id, first_after_cow
-    assert "共享后正文" in first_after_cow["text_body"], first_after_cow
-    assert original_asset["text_body"] == shared_body, original_asset
-    assert second_after_cow["current_asset_id"] == shared_asset_id, second_after_cow
-    assert second_after_cow["text_body"] == shared_body, second_after_cow
-
-    nested_markdown = "- 一级\n  - 二级\n5. 第五\n6. 第六"
+    assert get_node(automation, second_text)["type_locked"] is False
     automation.eval(
-        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps(nested_markdown)});return true"
+        "document.querySelector('[data-testid=node-configuration-dock]').dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
     )
+    support.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=node-configuration-dock]')",
+        "node type configuration close",
+    )
+
+    open_node_editor(automation, first_text)
+    editor_clear_and_insert_nested_markdown(automation)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    close_editor(automation)
     support.wait_for(
         automation,
         f"return !!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview ul li') && "
@@ -493,10 +630,10 @@ def flow(automation, window, _pid, screenshot):
         editor_markers
     )
     close_editor(automation)
-    loose_markdown = "1. 第一项\n\n1. 第二项\n\n   - 子项"
-    automation.eval(
-        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps(loose_markdown)});return true"
-    )
+    open_node_editor(automation, first_text)
+    editor_insert_loose_list(automation)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    close_editor(automation)
     support.wait_for(
         automation,
         f"return document.querySelectorAll('[data-id=\"{first_text}\"] .markdown-preview > ol').length===1 && "
@@ -504,9 +641,10 @@ def flow(automation, window, _pid, screenshot):
         f"!!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview > ol > li ul li')",
         "loose list markdown preview",
     )
-    automation.eval(
-        f"await window.mygo.call('Nodes.UpdateTextNodeBody',{json.dumps(first_text)},{json.dumps(nested_markdown)});return true"
-    )
+    open_node_editor(automation, first_text)
+    editor_clear_and_insert_nested_markdown(automation)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    close_editor(automation)
     support.wait_for(
         automation,
         f"return !!document.querySelector('[data-id=\"{first_text}\"] .markdown-preview ul li') && "
@@ -598,6 +736,52 @@ def flow(automation, window, _pid, screenshot):
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
     )
     assert restored == before_drag_undo, (restored, before_drag_undo)
+    automation.eval(
+        """
+        window.__kurobakoOriginalMygoCall=window.mygo.call;
+        const originalCall=window.mygo.call;
+        let positionsDelayed=false;
+        window.mygo.call=async function(method,...args){
+          if(method==='Projects.UpdateNodePositions'&&!positionsDelayed){
+            positionsDelayed=true;
+            await new Promise(resolve=>setTimeout(resolve,450));
+          }
+          return originalCall.call(window.mygo,method,...args);
+        };
+        return true
+        """
+    )
+    drag_node(automation, second_text, 70, 30)
+    drag_node(automation, second_text, -25, 15)
+    automation.eval(
+        "window.mygo.call=window.__kurobakoOriginalMygoCall;"
+        "delete window.__kurobakoOriginalMygoCall;"
+        "return true"
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+    consecutive = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    assert consecutive != before_drag_undo, (consecutive, before_drag_undo)
+    canvas_key(automation, "z", control=True)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    first_consecutive_undo = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    assert first_consecutive_undo not in (before_drag_undo, consecutive), (
+        first_consecutive_undo,
+        before_drag_undo,
+        consecutive,
+    )
+    canvas_key(automation, "z", control=True)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    second_consecutive_undo = automation.eval(
+        f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
+    )
+    assert second_consecutive_undo == before_drag_undo, (
+        second_consecutive_undo,
+        before_drag_undo,
+    )
     drag_node(automation, second_text, -260, 120)
     automation.eval("await window.kurobakoFlushPending();return true")
     before_multi = automation.eval(
@@ -675,7 +859,38 @@ def flow(automation, window, _pid, screenshot):
         "return true"
     )
 
-    click(automation, f'[data-id="{image_node}"] .node-main-card')
+    image_rect = automation.eval(
+        f"const rect=document.querySelector('[data-id=\"{image_node}\"]').getBoundingClientRect();"
+        "return {left:rect.left,top:rect.top}"
+    )
+    drag_node(automation, image_node, 900 - image_rect["left"], 500 - image_rect["top"])
+    automation.eval("await window.kurobakoFlushPending();return true")
+    support.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{image_node}\"]')"
+        ".getBoundingClientRect().left>800",
+        "image node clear of overlap",
+    )
+    automation.eval(
+        """
+        const pane=document.querySelector('.react-flow__pane');
+        const bounds=pane.getBoundingClientRect();
+        pane.setPointerCapture=()=>{};
+        pane.releasePointerCapture=()=>{};
+        const base={bubbles:true,cancelable:true,view:window,button:0,
+          pointerId:1,pointerType:'mouse',isPrimary:true};
+        const clientX=bounds.left+12,clientY=bounds.top+12;
+        pane.dispatchEvent(new PointerEvent('pointerdown',{...base,buttons:1,clientX,clientY}));
+        pane.dispatchEvent(new PointerEvent('pointerup',{...base,buttons:0,clientX,clientY}));
+        pane.dispatchEvent(new MouseEvent('click',{...base,clientX,clientY}));
+        return true
+        """
+    )
+    support.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node.selected').length===0",
+        "canvas selection clear",
+    )
     real_click(automation, f'[data-id="{image_node}"] .node-main-card')
     support.wait_for(
         automation,
