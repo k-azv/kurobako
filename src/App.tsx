@@ -34,6 +34,7 @@ export function App() {
   const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
   const [error, setError] = useState("");
   const renameCancelled = useRef(false);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = useCallback(async (showLoading = false) => {
     if (showLoading) {
@@ -125,9 +126,12 @@ export function App() {
       setError("");
     } catch (cause) {
       setError(errorMessage(cause));
-    } finally {
-      setRenameDraft(null);
+      requestAnimationFrame(() => {
+        renameInputRef.current?.focus({ preventScroll: true });
+      });
+      return;
     }
+    setRenameDraft(null);
   };
 
   const openCard = (event: MouseEvent, project: Project) => {
@@ -231,6 +235,7 @@ export function App() {
                 <div className="project-card-title-row">
                   {renaming ? (
                     <input
+                      ref={renameInputRef}
                       className="project-card-rename-input"
                       data-testid={`rename-project-input-${project.id}`}
                       value={renameDraft.value}

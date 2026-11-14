@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import {
   Download,
   Pencil,
@@ -48,9 +49,38 @@ export function CanvasContextMenu({
   onDeleteNodes: (nodeIDs: string[]) => void;
   onDisconnect: (source: string, target: string) => void;
 }) {
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const previous =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const container = menuRef.current;
+    focusMenuItem(container, 0);
+    return () => {
+      const active = document.activeElement;
+      if (
+        previous?.isConnected &&
+        (!active ||
+          active === document.body ||
+          (active instanceof Element &&
+            active.classList.contains("canvas-menu-dismiss")) ||
+          Boolean(container?.contains(active)))
+      ) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [menu]);
+
   if (menu.kind === "edge") {
     return (
-      <MenuShell menu={menu} onClose={onClose} testID="edge-context-menu">
+      <MenuShell
+        menu={menu}
+        menuRef={menuRef}
+        onClose={onClose}
+        testID="edge-context-menu"
+      >
         <MenuItem
           testID="edge-context-disconnect"
           icon={<Unplug size={15} />}
@@ -67,7 +97,12 @@ export function CanvasContextMenu({
 
   if (menu.kind === "pane") {
     return (
-      <MenuShell menu={menu} onClose={onClose} testID="canvas-context-menu">
+      <MenuShell
+        menu={menu}
+        menuRef={menuRef}
+        onClose={onClose}
+        testID="canvas-context-menu"
+      >
         <MenuSection>添加节点</MenuSection>
         {nodeKinds.map(({ kind, label, Icon }) => (
           <MenuItem
@@ -82,7 +117,7 @@ export function CanvasContextMenu({
             {label}
           </MenuItem>
         ))}
-        <span className="canvas-menu-divider" />
+        <span className="canvas-menu-divider" role="separator" />
         <MenuItem
           testID="context-import-media"
           icon={<Upload size={15} />}
@@ -113,7 +148,12 @@ export function CanvasContextMenu({
   const deleting = menu.selectedIDs.length > 1;
   const MediaIcon = nodeKinds.find(({ kind }) => kind === node.type)?.Icon ?? nodeKinds[1].Icon;
   return (
-    <MenuShell menu={menu} onClose={onClose} testID="node-context-menu">
+    <MenuShell
+      menu={menu}
+      menuRef={menuRef}
+      onClose={onClose}
+      testID="node-context-menu"
+    >
       {node.type === "text" ? (
         <MenuItem
           testID="node-context-edit"
@@ -172,7 +212,7 @@ export function CanvasContextMenu({
           导入本地媒体
         </MenuItem>
       )}
-      <span className="canvas-menu-divider" />
+      <span className="canvas-menu-divider" role="separator" />
       <MenuItem
         testID="node-context-delete"
         icon={<Trash2 size={15} />}
@@ -191,23 +231,53 @@ export function CanvasContextMenu({
 
 function MenuShell({
   menu,
+  menuRef,
   onClose,
   testID,
   children,
 }: {
   menu: { x: number; y: number };
+  menuRef: React.RefObject<HTMLDivElement | null>;
   onClose: () => void;
   testID: string;
   children: React.ReactNode;
 }) {
   return (
     <>
-      <button className="canvas-menu-dismiss" type="button" aria-label="关闭菜单" onClick={onClose} />
+      <button
+        className="canvas-menu-dismiss"
+        type="button"
+        aria-label="关闭菜单"
+        tabIndex={-1}
+        onClick={onClose}
+      />
       <div
+        ref={menuRef}
         className="node-menu canvas-context-menu"
         style={{ left: menu.x, top: menu.y }}
         data-testid={testID}
+        role="menu"
+        aria-label="画布菜单"
         onContextMenu={(event) => event.preventDefault()}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+            return;
+          }
+          if (
+            event.key !== "ArrowDown" &&
+            event.key !== "ArrowUp" &&
+            event.key !== "Home" &&
+            event.key !== "End"
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          moveMenuFocus(event.currentTarget, event.key);
+        }}
       >
         {children}
       </div>
@@ -234,6 +304,8 @@ function MenuItem({
     <button
       className={`canvas-context-item${danger ? " is-danger" : ""}`}
       type="button"
+      role="menuitem"
+      tabIndex={-1}
       data-testid={testID}
       disabled={disabled}
       onClick={onClick}
@@ -245,5 +317,49 @@ function MenuItem({
 }
 
 function MenuSection({ children }: { children: React.ReactNode }) {
-  return <span className="canvas-menu-section">{children}</span>;
+  return (
+    <span className="canvas-menu-section" role="presentation">
+      {children}
+    </span>
+  );
+}
+
+function menuItems(container: HTMLElement | null) {
+  if (!container) return [];
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      "[role='menuitem']:not([disabled])",
+    ),
+  );
+}
+
+function focusMenuItem(container: HTMLElement | null, index: number) {
+  const items = menuItems(container);
+  if (!items.length) return;
+  items[index]?.focus({ preventScroll: true });
+}
+
+function moveMenuFocus(
+  container: HTMLElement,
+  key: "ArrowDown" | "ArrowUp" | "Home" | "End",
+) {
+  const items = menuItems(container);
+  if (!items.length) return;
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  if (key === "Home") {
+    items[0]!.focus({ preventScroll: true });
+    return;
+  }
+  if (key === "End") {
+    items[items.length - 1]!.focus({ preventScroll: true });
+    return;
+  }
+  const direction = key === "ArrowDown" ? 1 : -1;
+  let next: number;
+  if (current < 0) {
+    next = direction > 0 ? 0 : items.length - 1;
+  } else {
+    next = (current + direction + items.length) % items.length;
+  }
+  items[next]!.focus({ preventScroll: true });
 }

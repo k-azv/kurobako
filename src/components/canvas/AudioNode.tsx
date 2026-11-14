@@ -1,16 +1,11 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-} from "react";
 import { Pause, Play } from "../ui/icons";
-import { useWavesurfer } from "@wavesurfer/react";
 import type { MediaPreview } from "../../mygo";
-import { MediaScrubber, formatTime, seekFromElementPointer } from "./MediaScrubber";
+import { MediaScrubber, formatPlaybackTime } from "./MediaScrubber";
 import { NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "./usePlaybackLifecycle";
-import { ensureMediaOrigin } from "../../mediaOrigin";
 import { EmptyMediaNode } from "./EmptyMediaNode";
+
+const audioWaveHeights = [7, 14, 18, 11, 15] as const;
 
 export function AudioNode({
   id,
@@ -37,12 +32,10 @@ function AudioPlayer({
   data: { media: MediaPreview; revision?: number };
 }) {
   const { media } = data;
-  const [element, setElement] = useState<HTMLAudioElement | null>(null);
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
     nodeID: id,
     media,
     failureMessage: "音频播放失败",
-    onElement: setElement,
   });
 
   return (
@@ -80,26 +73,16 @@ function AudioPlayer({
           </button>
           <span className="audio-node-meta">
             <strong>{media.name || "音频内容"}</strong>
-            <small>
-              {formatTime(playback.position)} / {formatTime(playback.duration)}
-            </small>
+            <small>{formatPlaybackTime(playback.duration)}</small>
           </span>
           <div
-            className="audio-waveform nodrag"
+            className={`audio-wave${playback.paused ? "" : " playing"}`}
             data-testid={`audio-waveform-${id}`}
+            aria-hidden="true"
           >
-            {playback.visible && element ? (
-              <AudioWaveform
-                id={id}
-                element={element}
-                media={media}
-                duration={playback.duration}
-                active={!playback.paused || playback.position > 0}
-                onSeek={playback.seek}
-              />
-            ) : (
-              <WaveformPlaceholder />
-            )}
+            {audioWaveHeights.map((height, index) => (
+              <span key={`${height}-${index}`} style={{ height }} />
+            ))}
           </div>
         </div>
         <div className="audio-scrubber-row">
@@ -111,6 +94,9 @@ function AudioPlayer({
             className="audio-progress"
             onSeek={playback.seek}
           />
+          <span className="audio-elapsed">
+            {formatPlaybackTime(playback.position)}
+          </span>
         </div>
         {playback.error ? (
           <span className="media-inline-error" role="alert">
@@ -119,121 +105,6 @@ function AudioPlayer({
         ) : null}
       </div>
     </NodeFrame>
-  );
-}
-
-function AudioWaveform({
-  id,
-  element,
-  media,
-  duration,
-  active,
-  onSeek,
-}: {
-  id: string;
-  element: HTMLAudioElement;
-  media: MediaPreview;
-  duration: number;
-  active: boolean;
-  onSeek: (value: number) => void;
-}) {
-  const container = useRef<HTMLDivElement>(null);
-  const [originReady, setOriginReady] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void ensureMediaOrigin()
-      .then(() => {
-        if (active) setOriginReady(true);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  return (
-    <div
-      ref={container}
-      className="audio-waveform-canvas"
-      onPointerDown={(event) => {
-        event.stopPropagation();
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-          // Synthetic automation events do not own a pointer capture.
-        }
-        seekFromElementPointer(event, container.current, duration, onSeek);
-      }}
-      onPointerMove={(event) => {
-        if (event.buttons !== 1) return;
-        event.stopPropagation();
-        seekFromElementPointer(event, container.current, duration, onSeek);
-      }}
-      onPointerUp={(event) => {
-        event.stopPropagation();
-        seekFromElementPointer(event, container.current, duration, onSeek);
-      }}
-      onPointerCancel={(event) => event.stopPropagation()}
-      onClick={(event) => event.stopPropagation()}
-      onDoubleClick={(event) => event.stopPropagation()}
-    >
-      {originReady ? (
-        <WaveformTrack
-          element={element}
-          media={media}
-          active={active}
-          testID={`waveform-${id}`}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function WaveformTrack({
-  element,
-  media,
-  active,
-  testID,
-}: {
-  element: HTMLAudioElement;
-  media: MediaPreview;
-  active: boolean;
-  testID: string;
-}) {
-  const container = useRef<HTMLDivElement>(null);
-  const { isReady, wavesurfer } = useWavesurfer({
-    container,
-    media: element,
-    url: media.media_url,
-    height: 22,
-    waveColor: "#F4F6FA",
-    progressColor: "#F4F6FA",
-    barWidth: 2,
-    barGap: 2,
-    barRadius: 2,
-    normalize: true,
-    interact: false,
-    dragToSeek: false,
-  });
-
-  useEffect(() => {
-    wavesurfer?.setOptions({
-      waveColor: active ? "rgba(255, 255, 255, 0.34)" : "#F4F6FA",
-      progressColor: "#F4F6FA",
-    });
-  }, [active, isReady, wavesurfer]);
-
-  return <div ref={container} className="waveform-render" data-testid={testID} data-ready={isReady} />;
-}
-
-function WaveformPlaceholder() {
-  return (
-    <div className="waveform-placeholder" aria-hidden="true">
-      {Array.from({ length: 12 }, (_, index) => (
-        <span key={index} style={{ height: `${7 + ((index * 7) % 15)}px` }} />
-      ))}
-    </div>
   );
 }
 

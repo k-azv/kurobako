@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Markdown } from "tiptap-markdown";
-import { Bold, Heading1, Italic, List, ListOrdered, Quote, X } from "../ui/icons";
+import { Bold, Heading1, Italic, List, ListOrdered, Quote } from "../ui/icons";
 
 export interface TextEditorSourceRect {
   left: number;
@@ -174,6 +174,14 @@ export function TextEditor({
               <Italic size={15} />
             </FormatButton>
             <FormatButton
+              label="引用"
+              active={editor.isActive("blockquote")}
+              disabled={readOnly}
+              onClick={() => editor.chain().focus().toggleBlockquote().run()}
+            >
+              <Quote size={15} />
+            </FormatButton>
+            <FormatButton
               label="项目列表"
               active={editor.isActive("bulletList")}
               disabled={readOnly}
@@ -189,23 +197,15 @@ export function TextEditor({
             >
               <ListOrdered size={15} />
             </FormatButton>
-            <FormatButton
-              label="引用"
-              active={editor.isActive("blockquote")}
-              disabled={readOnly}
-              onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            >
-              <Quote size={15} />
-            </FormatButton>
           </div>
           <button
             className="text-editor-close"
             type="button"
-            aria-label="关闭正文编辑器"
+            aria-label="完成正文编辑"
             data-testid="close-text-editor"
             onClick={onClose}
           >
-            <X size={17} />
+            完成
           </button>
         </header>
         <div
@@ -227,8 +227,8 @@ export function TextEditor({
 function editorInitialFrame(sourceRect: TextEditorSourceRect | null) {
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
-  const targetWidth = Math.min(760, viewportWidth * 0.88);
-  const targetHeight = Math.min(620, viewportHeight * 0.78);
+  const targetWidth = Math.min(1024, viewportWidth * 0.8);
+  const targetHeight = Math.min(620, viewportHeight * 0.72);
   if (!sourceRect) {
     return { opacity: 0, scaleX: 0.985, scaleY: 0.985 };
   }
@@ -299,6 +299,7 @@ function FormatButton({
       className="text-editor-format-button"
       type="button"
       aria-label={label}
+      title={label}
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}

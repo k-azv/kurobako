@@ -66,20 +66,22 @@ function VideoPlayer({
             <Pause size={17} fill="currentColor" />
           )}
         </button>
-        <div
-          className="video-inline-scrubber nodrag"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => event.stopPropagation()}
-          onDoubleClick={(event) => event.stopPropagation()}
-        >
-          <MediaScrubber
-            testID={`video-scrubber-${id}`}
-            label="视频进度"
-            value={playback.position}
-            max={playback.duration}
-            onSeek={playback.seek}
-          />
-        </div>
+        {playback.paused ? null : (
+          <div
+            className="video-inline-scrubber nodrag"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <MediaScrubber
+              testID={`video-scrubber-${id}`}
+              label="视频进度"
+              value={playback.position}
+              max={playback.duration}
+              onSeek={playback.seek}
+            />
+          </div>
+        )}
         {playback.error ? (
           <span className="media-inline-error" role="alert">
             {playback.error}

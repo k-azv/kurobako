@@ -69,19 +69,38 @@ func (catalog *Catalog) CheckCompatibility(ctx context.Context, modelID, modeID 
 	}
 	warnings := []string{}
 	roles := map[string][]string{}
+	limits := map[string]int{}
 	found := false
 	for _, mode := range model.Modes {
 		if mode.ID == modeID {
 			roles = mode.Roles
+			limits = mode.Limits
 			found = true
 		}
 	}
 	if !found {
 		warnings = append(warnings, "当前模型不支持输入模式 "+modeID)
 	}
+	compatibleKinds := map[string]struct{}{}
+	for _, kinds := range roles {
+		for _, kind := range kinds {
+			compatibleKinds[kind] = struct{}{}
+		}
+	}
+	counts := map[string]int{}
 	for index, input := range inputs {
 		if !slices.Contains(roles[input.Role], input.Kind) {
 			warnings = append(warnings, fmt.Sprintf("参考素材 %d 的类型 %s 与用途 %s 不兼容", index+1, input.Kind, input.Role))
+			continue
+		}
+		counts[input.Kind]++
+	}
+	for kind, limit := range limits {
+		if _, compatible := compatibleKinds[kind]; !compatible {
+			continue
+		}
+		if counts[kind] > limit {
+			warnings = append(warnings, fmt.Sprintf("%s参考数量 %d 超出上限 %d", inputKindLabel(kind), counts[kind], limit))
 		}
 	}
 	for key, value := range params {
@@ -97,4 +116,19 @@ func (catalog *Catalog) CheckCompatibility(ctx context.Context, modelID, modeID 
 	}
 	slices.Sort(warnings)
 	return warnings, nil
+}
+
+func inputKindLabel(kind string) string {
+	switch kind {
+	case "image":
+		return "图片"
+	case "video":
+		return "视频"
+	case "audio":
+		return "音频"
+	case "text":
+		return "文本"
+	default:
+		return kind
+	}
 }

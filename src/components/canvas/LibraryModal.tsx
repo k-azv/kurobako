@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "../ui/tabs";
 import {
   FileText,
   FolderOpen,
+  Eye,
   Library,
   LoaderCircle,
   Trash2,
@@ -274,34 +275,33 @@ export function LibraryModal({
           }
         }}
       >
-        <header className="library-modal-header">
-          <DialogTitle>资源库</DialogTitle>
-          <button
-            type="button"
-            aria-label="关闭资源库"
-            title="关闭资源库"
-            onClick={() => requestOpenChange(false)}
-          >
-            <X size={17} />
-          </button>
-        </header>
-
         <Tabs
           value={scope}
           onValueChange={(value) => setScope(value as LibraryScope)}
           className="library-scope-tabs"
         >
-          <TabsList aria-label="资源库范围">
-            <TabsTab value="project-library" data-testid="library-tab-project">
-              项目资源库
-            </TabsTab>
-            <TabsTab value="global-library" data-testid="library-tab-global">
-              全局资源库
-            </TabsTab>
-            <TabsTab value="project-assets" data-testid="library-tab-assets">
-              本项目素材
-            </TabsTab>
-          </TabsList>
+          <header className="library-modal-header">
+            <TabsList aria-label="资源库范围">
+              <TabsTab value="project-library" data-testid="library-tab-project">
+                项目资源库
+              </TabsTab>
+              <TabsTab value="global-library" data-testid="library-tab-global">
+                全局资源库
+              </TabsTab>
+              <TabsTab value="project-assets" data-testid="library-tab-assets">
+                本项目素材
+              </TabsTab>
+            </TabsList>
+            <DialogTitle className="sr-only">资源库</DialogTitle>
+            <button
+              type="button"
+              aria-label="关闭资源库"
+              title="关闭资源库"
+              onClick={() => requestOpenChange(false)}
+            >
+              <X size={17} />
+            </button>
+          </header>
 
           <TabsPanel value="project-library" className="library-panel">
             <LibraryTreeShell title="项目资源库" />
@@ -315,8 +315,8 @@ export function LibraryModal({
                 {(
                   [
                     ["all", "全部"],
-                    ["image", "图片"],
                     ["video", "视频"],
+                    ["image", "图片"],
                     ["audio", "音频"],
                   ] as const
                 ).map(([value, label]) => (
@@ -346,7 +346,16 @@ export function LibraryModal({
                     key={asset.id}
                     className="library-asset-card"
                     data-testid={`library-asset-${asset.id}`}
+                    role="group"
+                    tabIndex={0}
+                    aria-label={`素材 ${asset.name || asset.id}`}
                     onPointerDown={(event) => beginDrag(asset, event)}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      onPreview(asset);
+                    }}
                     onDoubleClick={(event) => {
                       if ((event.target as Element).closest("button")) return;
                       onPreview(asset);
@@ -373,6 +382,20 @@ export function LibraryModal({
                           : formatBytes(asset.size_bytes)}
                       </small>
                     </div>
+                    <button
+                      className="library-asset-preview"
+                      type="button"
+                      aria-label={`预览素材 ${asset.name || asset.id}`}
+                      title="预览素材"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onPreview(asset);
+                      }}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                    >
+                      <Eye size={13} />
+                    </button>
                     <button
                       className="library-asset-delete"
                       type="button"

@@ -23,19 +23,31 @@ export function mediaFileFrom(data: DataTransfer | null): File | undefined {
   );
 }
 
-export function mediaKindFromFile(file: File): MediaKind {
-  if (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name)) {
+function mediaKindFromName(name: string, mimeType = "") {
+  if (mimeType.startsWith("video/") || /\.(mp4|webm)$/i.test(name)) {
     return "video";
   }
-  if (file.type.startsWith("audio/") || /\.(wav|mp3|ogg)$/i.test(file.name)) {
+  if (mimeType.startsWith("audio/") || /\.(wav|mp3|ogg)$/i.test(name)) {
     return "audio";
   }
-  return "image";
+  if (mimeType.startsWith("image/") || /\.(png|jpe?g|gif)$/i.test(name)) {
+    return "image";
+  }
+  return undefined;
+}
+
+export function mediaKindFromFile(file: File) {
+  return mediaKindFromName(file.name, file.type);
+}
+
+export function mediaKindFromPath(path: string) {
+  return mediaKindFromName(path);
 }
 
 export function assetPreview(asset: Asset): MediaPreview {
   return {
     duration_ms: asset.duration_ms,
+    fps: asset.fps,
     name: asset.name,
     mime_type: asset.mime_type,
     media_url: asset.media_url,

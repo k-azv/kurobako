@@ -21,7 +21,6 @@ import {
   formatBytes,
   formatDuration,
   mediaElementErrorMessage,
-  mediaKindLabel,
   mediaPlaybackErrorMessage,
 } from "./mediaAssets";
 import { registerMediaConsumer } from "./mediaConsumers";
@@ -147,27 +146,9 @@ export function MediaViewer({
           }
         }}
       >
-        <header className="media-viewer-header">
-          <DialogTitle>{media.name || "媒体素材"}</DialogTitle>
-          <div className="media-viewer-actions">
-            <button
-              type="button"
-              aria-label="另存为"
-              title="另存为"
-              onClick={exportMedia}
-            >
-              <Download size={18} />
-            </button>
-            <button
-              type="button"
-              aria-label="关闭"
-              title="关闭"
-              onClick={close}
-            >
-              <X size={19} />
-            </button>
-          </div>
-        </header>
+        <DialogTitle className="sr-only">
+          {media.name || "媒体素材"}
+        </DialogTitle>
 
         <div className={`media-viewer-stage is-${value.kind}`}>
           {value.kind === "image" ? (
@@ -296,38 +277,32 @@ export function MediaViewer({
           ) : null}
         </div>
 
-        <dl className="media-viewer-meta">
-          <div>
-            <dt>文件名</dt>
-            <dd>{media.name || "—"}</dd>
+        <footer className="viewer-footer">
+          <div className="viewer-meta-group">
+            <div className="viewer-title">{media.name || "媒体素材"}</div>
+            <div className="viewer-specs">
+              {viewerSpecs(value.kind, media)}
+            </div>
           </div>
-          <div>
-            <dt>媒体类型</dt>
-            <dd>
-              {mediaKindLabel(value.kind)} · {media.mime_type || "—"}
-            </dd>
+          <div className="viewer-actions">
+            <button
+              type="button"
+              aria-label="另存为"
+              title="另存为"
+              onClick={exportMedia}
+            >
+              <Download size={17} />
+            </button>
+            <button
+              type="button"
+              aria-label="关闭"
+              title="关闭"
+              onClick={close}
+            >
+              <X size={18} />
+            </button>
           </div>
-          <div>
-            <dt>尺寸</dt>
-            <dd>
-              {media.width > 0 && media.height > 0
-                ? `${media.width} × ${media.height}`
-                : "—"}
-            </dd>
-          </div>
-          <div>
-            <dt>时长</dt>
-            <dd>{formatDuration(media.duration_ms)}</dd>
-          </div>
-          <div>
-            <dt>文件大小</dt>
-            <dd>{formatBytes(media.size_bytes)}</dd>
-          </div>
-          <div>
-            <dt>素材 ID</dt>
-            <dd>{value.assetID}</dd>
-          </div>
-        </dl>
+        </footer>
       </DialogContent>
     </Dialog>
   );
@@ -341,13 +316,15 @@ function ViewerWaveform({
   media: MediaPreview;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const waveColor = cssColorToken("--wave-unplayed");
+  const progressColor = cssColorToken("--wave-played");
   const { isReady } = useWavesurfer({
     container,
     media: element,
     url: media.media_url,
     height: 76,
-    waveColor: "#4A4F5A",
-    progressColor: "#F4F6FA",
+    waveColor,
+    progressColor,
     barWidth: 2,
     barGap: 2,
     barRadius: 2,
@@ -363,4 +340,32 @@ function ViewerWaveform({
       data-ready={isReady}
     />
   );
+}
+
+function viewerSpecs(kind: ViewerMedia["kind"], media: MediaPreview) {
+  const fps = formatFrameRate(media.fps);
+  return [
+    media.width > 0 && media.height > 0
+      ? `${media.width}×${media.height}`
+      : "",
+    kind === "video" ? fps : "",
+    kind !== "image" && media.duration_ms > 0
+      ? formatDuration(media.duration_ms)
+      : "",
+    formatBytes(media.size_bytes),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function formatFrameRate(fps: number) {
+  if (!Number.isFinite(fps) || fps <= 0) return "";
+  const rounded = Math.round(fps * 100) / 100;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)} fps`;
+}
+
+function cssColorToken(name: string) {
+  return getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
 }

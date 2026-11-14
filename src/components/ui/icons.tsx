@@ -9,6 +9,7 @@ export {
   ChevronDown,
   CircleAlert,
   Download,
+  Eye,
   FileText,
   Film,
   FolderOpen,

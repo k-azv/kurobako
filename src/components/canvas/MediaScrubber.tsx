@@ -96,3 +96,13 @@ export function formatTime(seconds: number) {
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
+
+export function formatPlaybackTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00.0";
+  const tenths = Math.floor(seconds * 10);
+  const minutes = Math.floor(tenths / 600);
+  const remainder = tenths % 600;
+  return `${String(minutes).padStart(2, "0")}:${String(
+    Math.floor(remainder / 10),
+  ).padStart(2, "0")}.${remainder % 10}`;
+}

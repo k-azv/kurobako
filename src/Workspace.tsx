@@ -375,7 +375,7 @@ function TaskListPopover() {
             <ListTodo size={20} />
           </span>
           <p>暂无任务记录</p>
-          <span>任务提交后会在这里显示状态</span>
+          <span>生成任务列表将在下一阶段接入</span>
         </div>
       </PopoverContent>
     </Popover>

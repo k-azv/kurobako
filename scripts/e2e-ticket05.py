@@ -2,6 +2,7 @@
 import base64
 import importlib.util
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -256,7 +257,8 @@ def prepare_scene_canvas(automation, audio_id, video_id):
         "parseFloat(getComputedStyle(document.querySelector("
         f"'[data-id=\"{audio_id}\"] .audio-node-card')).height)<65 && "
         f"document.querySelector('[data-id=\"{video_id}\"] video').paused && "
-        f"document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
+        f"document.querySelector('[data-id=\"{audio_id}\"] audio').paused && "
+        f"!document.querySelector('[data-testid=video-scrubber-{video_id}]')",
         "scene media idle",
     )
     harness.capture_scene(
@@ -347,6 +349,11 @@ def flow(automation, window, _pid, screenshot):
         "return !video.paused && video.currentTime>0",
         "video playback",
     )
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=video-scrubber-{video_id}]')",
+        "video scrubber visible while playing",
+    )
     assert not automation.eval(
         "return !!document.querySelector('[data-testid=node-configuration-dock]')"
     )
@@ -375,12 +382,49 @@ def flow(automation, window, _pid, screenshot):
         f"return document.querySelector('[data-id=\"{video_id}\"] video').paused",
         "video pause",
     )
-
     harness.wait_for(
         automation,
-        f"return document.querySelector('[data-testid=\"waveform-{audio_id}\"]')?.dataset.ready==='true'",
-        "wavesurfer ready",
+        f"return !document.querySelector('[data-testid=video-scrubber-{video_id}]')",
+        "video scrubber hidden while paused",
     )
+
+    audio_indicator = automation.eval(
+        f"""
+        const indicator=document.querySelector('[data-testid="audio-waveform-{audio_id}"]');
+        if(!indicator)return null;
+        const bars=[...indicator.querySelectorAll('span')];
+        return {{
+          count:bars.length,
+          heights:bars.map(bar=>parseFloat(getComputedStyle(bar).height)),
+          colors:bars.map(bar=>getComputedStyle(bar).backgroundColor),
+          playing:indicator.classList.contains('playing'),
+          animation:bars.map(bar=>getComputedStyle(bar).animationName),
+          scrubbers:document.querySelectorAll(
+            '[data-id="{audio_id}"] .audio-scrubber-row .media-scrubber'
+          ).length,
+          legacyCanvas:!!document.querySelector(
+            '[data-id="{audio_id}"] .audio-waveform-canvas'
+          ),
+          legacyWaveform:!!document.querySelector(
+            '[data-testid="waveform-{audio_id}"]'
+          ),
+        }}
+        """
+    )
+    assert audio_indicator is not None, audio_indicator
+    assert audio_indicator["count"] == 5, audio_indicator
+    assert audio_indicator["heights"] == [7, 14, 18, 11, 15], audio_indicator
+    assert all(
+        color == "rgb(244, 246, 250)"
+        for color in audio_indicator["colors"]
+    ), audio_indicator
+    assert not audio_indicator["playing"], audio_indicator
+    assert all(
+        animation == "none" for animation in audio_indicator["animation"]
+    ), audio_indicator
+    assert audio_indicator["scrubbers"] == 1, audio_indicator
+    assert not audio_indicator["legacyCanvas"], audio_indicator
+    assert not audio_indicator["legacyWaveform"], audio_indicator
     silent_audio = automation.eval(
         f"""
         const node=document.querySelector('[data-id="{audio_id}"]');
@@ -422,6 +466,17 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
+        f"""const indicator=document.querySelector(
+          '[data-testid="audio-waveform-{audio_id}"]'
+        );
+        return !!indicator && indicator.classList.contains('playing') &&
+          [...indicator.querySelectorAll('span')].every(
+            bar=>getComputedStyle(bar).animationName==='waveBounce'
+          )""",
+        "audio indicator animation",
+    )
+    harness.wait_for(
+        automation,
         f"const card=document.querySelector("
         f"'[data-id=\"{audio_id}\"] .audio-node-card');"
         "const height=parseFloat(getComputedStyle(card).height);"
@@ -457,12 +512,16 @@ def flow(automation, window, _pid, screenshot):
     assert abs(
         expanded_audio["rightOffset"] - expanded_audio["leftOffset"]
     ) < 0.5, expanded_audio
-    click_at(automation, f'[data-id="{audio_id}"] .audio-waveform-canvas', 0.5)
+    click_at(
+        automation,
+        f'[data-testid="audio-scrubber-{audio_id}"] [role=slider]',
+        0.5,
+    )
     harness.wait_for(
         automation,
         f"const audio=document.querySelector('[data-id=\"{audio_id}\"] audio');"
         "return !audio.seeking && Math.abs(audio.currentTime-1)<0.3",
-        "waveform seek",
+        "audio progress click seek",
     )
     drag_slider(
         automation,
@@ -481,6 +540,17 @@ def flow(automation, window, _pid, screenshot):
         automation,
         f"return document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
         "blur auto pause",
+    )
+    harness.wait_for(
+        automation,
+        f"""const indicator=document.querySelector(
+          '[data-testid="audio-waveform-{audio_id}"]'
+        );
+        return !!indicator && !indicator.classList.contains('playing') &&
+          [...indicator.querySelectorAll('span')].every(
+            bar=>getComputedStyle(bar).animationName==='none'
+          )""",
+        "audio indicator still after pause",
     )
     harness.wait_for(
         automation,
@@ -628,6 +698,10 @@ def flow(automation, window, _pid, screenshot):
         "toolbar focus pauses video",
     )
     automation.eval("document.querySelector('.ticket-canvas').focus();return true")
+    automation.eval(
+        f"const audio=document.querySelector('[data-id=\"{audio_id}\"] audio');"
+        "audio.loop=true;audio.currentTime=0;return true"
+    )
     click(automation, f"[data-testid=video-play-{video_id}]")
     click(automation, f"[data-testid=audio-play-{audio_id}]")
     harness.wait_for(
@@ -648,10 +722,34 @@ def flow(automation, window, _pid, screenshot):
         "document.querySelectorAll('.react-flow__edge').length===1",
         "audio playback scene",
     )
+    audio_status = automation.eval(
+        f"""
+        const node=document.querySelector('[data-id="{audio_id}"]');
+        const elapsed=node.querySelector('.audio-elapsed')?.textContent.trim()??'';
+        const duration=node.querySelector('.audio-node-meta small')
+          ?.textContent.trim()??'';
+        return {{
+          elapsed,
+          duration,
+          scrubbers:node.querySelectorAll(
+            '.audio-scrubber-row .media-scrubber'
+          ).length,
+          timestamps:node.querySelectorAll('.media-scrubber-time').length,
+        }}
+        """
+    )
+    assert re.fullmatch(r"\d{2}:\d{2}\.\d", audio_status["elapsed"]), audio_status
+    assert re.fullmatch(r"\d{2}:\d{2}\.\d", audio_status["duration"]), audio_status
+    assert audio_status["scrubbers"] == 1, audio_status
+    assert audio_status["timestamps"] == 0, audio_status
     harness.capture_scene(
         automation,
         automation.window,
         "kurobako-scene-03-audio-playing.png",
+    )
+    automation.eval(
+        f"const audio=document.querySelector('[data-id=\"{audio_id}\"] audio');"
+        "audio.loop=false;return true"
     )
     automation.eval(
         "document.querySelector('.react-flow__pane').dispatchEvent(new WheelEvent('wheel',{deltaX:10000,deltaY:10000,bubbles:true,cancelable:true}));return true"

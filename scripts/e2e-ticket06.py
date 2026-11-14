@@ -3,6 +3,7 @@ import base64
 import importlib.util
 import json
 import re
+import subprocess
 import time
 from pathlib import Path
 
@@ -351,6 +352,24 @@ def flow(automation, window, _pid, screenshot):
     paths = previous.samples()
     original = str(paths["primary"][0])
     replacement = str(paths["replacement"][0])
+    scene_video_path = previous.MEDIA_DIR / "scene-config.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x355f6b:size=160x90:rate=24",
+            "-t",
+            "2",
+            "-c:v",
+            "libx264",
+            str(scene_video_path),
+        ],
+        check=True,
+    )
     source_asset = import_node_media(automation, image, original)
 
     references.connect(automation, image, video)
@@ -572,12 +591,12 @@ def flow(automation, window, _pid, screenshot):
         "reference reconnect",
     )
 
-    click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
     wait_draft(
         automation,
         video,
-        lambda value: "value['input_mode']=='first-last-frame'",
-        "input mode",
+        lambda value: "value['input_mode']=='omni-reference'",
+        "omni input mode",
     )
 
     open_reference_picker(automation)
@@ -643,34 +662,6 @@ def flow(automation, window, _pid, screenshot):
         + ")).references.length===5",
         "dropped reference",
     )
-    assets_before_rejection = automation.eval(
-        f"return (await window.mygo.call('Assets.ListProjectAssets',{json.dumps(project)})).length"
-    )
-    automation.eval(
-        """
-        const target=document.querySelector('.configuration-slots');
-        const file=new File([new Uint8Array([0,1,2,3])],'incompatible.wav',{type:'audio/wav'});
-        const data={types:['Files'],files:[file],dropEffect:'copy'};
-        const event=new Event('drop',{bubbles:true,cancelable:true});
-        Object.defineProperty(event,'dataTransfer',{value:data});
-        target.dispatchEvent(event);
-        return true
-        """
-    )
-    harness.wait_for(
-        automation,
-        "return document.querySelector('.configuration-feedback')"
-        ".textContent.includes('当前输入模式不接受该媒体类型')",
-        "incompatible reference rejection",
-    )
-    assets_after_rejection = automation.eval(
-        f"return (await window.mygo.call('Assets.ListProjectAssets',{json.dumps(project)})).length"
-    )
-    assert assets_after_rejection == assets_before_rejection, (
-        assets_after_rejection,
-        assets_before_rejection,
-    )
-
     before_order = [
         slot["asset_id"] for slot in get_draft(automation, video)["references"]
     ]
@@ -691,19 +682,6 @@ def flow(automation, window, _pid, screenshot):
         slot["asset_id"] for slot in get_draft(automation, video)["references"]
     ]
 
-    select_option(
-        automation, "[aria-label='参考素材 2 用途']", "尾帧"
-    )
-    harness.wait_for(
-        automation,
-        "return (await window.mygo.call('Nodes.GetNodeDraft',"
-        + json.dumps(video)
-        + ")).references[1].role==='last_frame'",
-        "slot role",
-    )
-    assert automation.eval(
-        "return document.querySelector('[aria-label=\\'参考素材 2 用途\\']')?.textContent.includes('尾帧')"
-    )
     keyboard_reorder_slot(automation, 1)
     harness.wait_for(
         automation,
@@ -722,8 +700,153 @@ def flow(automation, window, _pid, screenshot):
         pointer_order,
     )
     close_config(automation)
+
+    quota_video = add_node_at(automation, "video", 300, 520)
+    open_config(automation, quota_video)
+    click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['input_mode']=='first-frame'",
+        "quota first frame mode",
+    )
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-local]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.reference-local-upload small')"
+        "?.textContent.trim()==='支持图片'",
+        "quota local support hint",
+    )
+    assets_before_incompatible = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    automation.eval(
+        """
+        const target=document.querySelector('.configuration-slots');
+        const file=new File([new Uint8Array([0,1,2,3])],'incompatible.wav',{type:'audio/wav'});
+        const data={types:['Files'],files:[file],dropEffect:'copy'};
+        const event=new Event('drop',{bubbles:true,cancelable:true});
+        Object.defineProperty(event,'dataTransfer',{value:data});
+        target.dispatchEvent(event);
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('当前输入模式不接受该媒体类型')",
+        "incompatible reference rejection",
+    )
+    assets_after_incompatible = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    assert assets_after_incompatible == assets_before_incompatible
+    click(automation, "[data-testid=reference-tab-canvas]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=reference-asset-{source_asset}]')",
+        "quota source asset",
+    )
+    choose_picker_asset(automation, source_asset)
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['references'].length==1",
+        "quota first reference",
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[aria-label=\\'图片参考 1/1\\']')",
+        "quota first reference full",
+    )
+    click(automation, "[aria-label=添加参考素材]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]') && "
+        "document.querySelector('.configuration-feedback')"
+        ".textContent.includes('该输入模式最多支持 1 个图片参考')",
+        "quota blocks reference picker",
+    )
+    assets_before_quota_drop = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    automation.eval(
+        previous.file_event_script(
+            "quota-second.png", 5, 2, ".configuration-slots"
+        )
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('该输入模式最多支持 1 个图片参考')",
+        "quota blocks local drop",
+    )
+    assert len(get_draft(automation, quota_video)["references"]) == 1
+    assets_after_quota_drop = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    assert assets_after_quota_drop == assets_before_quota_drop
+
+    click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['input_mode']=='first-last-frame'",
+        "quota first last mode",
+    )
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-project]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=reference-asset-{source_asset}]')",
+        "quota project asset",
+    )
+    choose_picker_asset(automation, source_asset)
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['references'].length==2",
+        "quota boundary reference",
+    )
+    select_option(automation, "[aria-label='参考素材 2 用途']", "尾帧")
+    harness.wait_for(
+        automation,
+        "return (await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(quota_video)
+        + ")).references[1].role==='last_frame'",
+        "quota slot role",
+    )
+    click(automation, "[aria-label=添加参考素材]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]') && "
+        "document.querySelector('.configuration-feedback')"
+        ".textContent.includes('该输入模式最多支持 2 个图片参考')",
+        "quota boundary blocks picker",
+    )
+    close_config(automation)
+    previous.node_context(automation, quota_video, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{quota_video}\"]')",
+        "quota node cleanup",
+    )
+
     scene_video = add_node_at(automation, "video", 528, 250)
-    open_config(automation, scene_video)
+    import_node_media(automation, scene_video, scene_video_path)
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{scene_video}\"] video');"
+        "return video && video.paused && video.readyState>=1 && "
+        f"!document.querySelector('[data-testid=video-scrubber-{scene_video}]')",
+        "scene video paused",
+    )
+    open_config(automation, scene_video, (0.82, 0.18))
     click_text(automation, ".configuration-mode-tabs button", "全能参考")
     wait_draft(
         automation,
@@ -814,7 +937,10 @@ def flow(automation, window, _pid, screenshot):
     click(automation, "[aria-label=生成]")
     harness.wait_for(
         automation,
-        "return document.querySelector('.configuration-feedback')?.textContent.includes('生成任务执行将在下一阶段接入')",
+        "return document.querySelector('.configuration-notice')"
+        "?.textContent.includes('生成任务执行将在下一阶段接入') && "
+        "!document.querySelector('.configuration-feedback')"
+        "?.textContent.includes('生成任务执行将在下一阶段接入')",
         "generation placeholder",
     )
     close_config(automation)

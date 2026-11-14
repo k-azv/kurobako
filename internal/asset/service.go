@@ -27,28 +27,30 @@ import (
 )
 
 type Asset struct {
-	ID           string `json:"id"`
-	ProjectID    string `json:"project_id"`
-	Kind         string `json:"kind"`
-	TextBody     string `json:"text_body"`
-	Name         string `json:"name"`
-	MIMEType     string `json:"mime_type"`
-	RelativePath string `json:"relative_path"`
-	SizeBytes    int64  `json:"size_bytes"`
-	DurationMS   int64  `json:"duration_ms"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	MediaURL     string `json:"media_url"`
+	ID           string  `json:"id"`
+	ProjectID    string  `json:"project_id"`
+	Kind         string  `json:"kind"`
+	TextBody     string  `json:"text_body"`
+	Name         string  `json:"name"`
+	MIMEType     string  `json:"mime_type"`
+	RelativePath string  `json:"relative_path"`
+	SizeBytes    int64   `json:"size_bytes"`
+	DurationMS   int64   `json:"duration_ms"`
+	FPS          float64 `json:"fps"`
+	Width        int     `json:"width"`
+	Height       int     `json:"height"`
+	MediaURL     string  `json:"media_url"`
 }
 
 type MediaPreview struct {
-	DurationMS int64  `json:"duration_ms"`
-	Name       string `json:"name"`
-	MIMEType   string `json:"mime_type"`
-	MediaURL   string `json:"media_url"`
-	SizeBytes  int64  `json:"size_bytes"`
-	Width      int    `json:"width"`
-	Height     int    `json:"height"`
+	DurationMS int64   `json:"duration_ms"`
+	FPS        float64 `json:"fps"`
+	Name       string  `json:"name"`
+	MIMEType   string  `json:"mime_type"`
+	MediaURL   string  `json:"media_url"`
+	SizeBytes  int64   `json:"size_bytes"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
 }
 
 type AssetUsage struct {
@@ -93,6 +95,7 @@ func Migrations() []platform.Migration {
 			{SQL: `CREATE UNIQUE INDEX assets_managed_path ON assets(relative_path) WHERE relative_path <> ''`},
 		}},
 		{Version: 7, Statements: []sqlite.Statement{{SQL: `ALTER TABLE assets ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0`}}},
+		{Version: 10, Statements: []sqlite.Statement{{SQL: `ALTER TABLE assets ADD COLUMN fps REAL NOT NULL DEFAULT 0`}}},
 	}
 }
 
@@ -207,6 +210,7 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 	kind, detectedMIME, extension := "image", "", ""
 	width, height := 0, 0
 	duration := int64(0)
+	fps := float64(0)
 	config, format, configErr := image.DecodeConfig(temporary)
 	if configErr == nil {
 		if err = validateImageDimensions(config.Width, config.Height); err != nil {
@@ -229,6 +233,7 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 		probed, err = probeMedia(ctx, temporaryPath, fileName)
 		kind, detectedMIME, extension = probed.kind, probed.mimeType, probed.extension
 		width, height, duration = probed.width, probed.height, probed.duration
+		fps = probed.fps
 		if err != nil {
 			return Asset{}, err
 		}
@@ -256,6 +261,7 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 		ProjectID:    projectID,
 		Kind:         kind,
 		DurationMS:   duration,
+		FPS:          fps,
 		Name:         cleanMediaName(fileName, extension),
 		MIMEType:     detectedMIME,
 		RelativePath: relativePath,
@@ -266,12 +272,12 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 	}
 	_, err = service.store.Transaction(ctx, []sqlite.Statement{{
 		SQL: `INSERT INTO assets(
-			id,project_id,kind,text_body,name,mime_type,relative_path,size_bytes,width,height,duration_ms
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			id,project_id,kind,text_body,name,mime_type,relative_path,size_bytes,width,height,duration_ms,fps
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
 		Args: []any{
 			assetRecord.ID, assetRecord.ProjectID, assetRecord.Kind, "",
 			assetRecord.Name, assetRecord.MIMEType, assetRecord.RelativePath,
-			assetRecord.SizeBytes, assetRecord.Width, assetRecord.Height, assetRecord.DurationMS,
+			assetRecord.SizeBytes, assetRecord.Width, assetRecord.Height, assetRecord.DurationMS, assetRecord.FPS,
 		},
 	}})
 	if err != nil {
@@ -339,6 +345,7 @@ func (service *Service) Preview(assetRecord Asset) *MediaPreview {
 	}
 	return &MediaPreview{
 		DurationMS: assetRecord.DurationMS,
+		FPS:        assetRecord.FPS,
 		Name:       assetRecord.Name,
 		MIMEType:   assetRecord.MIMEType,
 		MediaURL:   mediaURL,
@@ -562,11 +569,11 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 
 const assetColumns = `id,project_id,kind,text_body,
 	COALESCE(name,''),COALESCE(mime_type,''),COALESCE(relative_path,''),
-	COALESCE(size_bytes,0),COALESCE(width,0),COALESCE(height,0),COALESCE(duration_ms,0)`
+	COALESCE(size_bytes,0),COALESCE(width,0),COALESCE(height,0),COALESCE(duration_ms,0),COALESCE(fps,0)`
 
 func (service *Service) fromRow(row []any) (Asset, error) {
-	if len(row) != 11 {
-		return Asset{}, fmt.Errorf("asset: expected 11 columns, got %d", len(row))
+	if len(row) != 12 {
+		return Asset{}, fmt.Errorf("asset: expected 12 columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	projectID, projectOK := row[1].(string)
@@ -579,7 +586,8 @@ func (service *Service) fromRow(row []any) (Asset, error) {
 	width, widthOK := row[8].(int64)
 	height, heightOK := row[9].(int64)
 	duration, durationOK := row[10].(int64)
-	if !idOK || !projectOK || !kindOK || !textOK || !nameOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK || !durationOK {
+	fps, fpsOK := row[11].(float64)
+	if !idOK || !projectOK || !kindOK || !textOK || !nameOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK || !durationOK || !fpsOK {
 		return Asset{}, fmt.Errorf("asset: stored row has unexpected column types")
 	}
 	assetRecord := Asset{
@@ -594,6 +602,7 @@ func (service *Service) fromRow(row []any) (Asset, error) {
 		Width:        int(width),
 		Height:       int(height),
 		DurationMS:   duration,
+		FPS:          fps,
 	}
 	if relativePath != "" {
 		assetRecord.MediaURL = service.media.URL(relativePath)
@@ -643,6 +652,7 @@ type probedMedia struct {
 	kind, mimeType, extension string
 	width, height             int
 	duration                  int64
+	fps                       float64
 }
 
 // probeMedia checks metadata and decodes the first media segment before archiving.
@@ -653,12 +663,14 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 	}
 	var result struct {
 		Streams []struct {
-			Index       int    `json:"index"`
-			CodecType   string `json:"codec_type"`
-			CodecName   string `json:"codec_name"`
-			Width       int    `json:"width"`
-			Height      int    `json:"height"`
-			Disposition struct {
+			Index        int    `json:"index"`
+			CodecType    string `json:"codec_type"`
+			CodecName    string `json:"codec_name"`
+			AvgFrameRate string `json:"avg_frame_rate"`
+			RFrameRate   string `json:"r_frame_rate"`
+			Width        int    `json:"width"`
+			Height       int    `json:"height"`
+			Disposition  struct {
 				AttachedPic int `json:"attached_pic"`
 			} `json:"disposition"`
 			SideData []struct {
@@ -691,6 +703,10 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 		}
 		if stream.CodecType == "video" && stream.Width > 0 && stream.Height > 0 {
 			media.kind, media.width, media.height = "video", stream.Width, stream.Height
+			media.fps = parseFrameRate(stream.AvgFrameRate)
+			if media.fps == 0 {
+				media.fps = parseFrameRate(stream.RFrameRate)
+			}
 			rotation, _ := strconv.ParseFloat(stream.Tags.Rotate, 64)
 			for _, sideData := range stream.SideData {
 				rotation = sideData.Rotation
@@ -764,6 +780,23 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 		}
 	}
 	return media, fmt.Errorf("asset: media contains no decodable frames")
+}
+
+func parseFrameRate(value string) float64 {
+	numerator, denominator, isFraction := strings.Cut(strings.TrimSpace(value), "/")
+	if !isFraction {
+		fps, err := strconv.ParseFloat(numerator, 64)
+		if err != nil || fps <= 0 {
+			return 0
+		}
+		return fps
+	}
+	top, topErr := strconv.ParseFloat(numerator, 64)
+	bottom, bottomErr := strconv.ParseFloat(denominator, 64)
+	if topErr != nil || bottomErr != nil || top <= 0 || bottom <= 0 {
+		return 0
+	}
+	return top / bottom
 }
 
 func isMP4MajorBrand(brand string) bool {

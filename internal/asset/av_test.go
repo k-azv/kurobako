@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/k-azv/kurobako/internal/asset"
 	"io"
+	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -35,9 +36,19 @@ func TestAVImport(test *testing.T) {
 			if record.Kind != kind || record.DurationMS < 900 || (kind == "video" && (record.Width != 160 || record.Height != 90)) {
 				test.Fatalf("metadata: %#v", record)
 			}
+			if kind == "video" && record.FPS != 10 {
+				test.Fatalf("video fps = %v, want 10", record.FPS)
+			}
+			if kind == "audio" && record.FPS != 0 {
+				test.Fatalf("audio fps = %v, want unknown", record.FPS)
+			}
+			preview := fixture.service.Preview(record)
+			if preview == nil || preview.FPS != record.FPS {
+				test.Fatalf("preview: %#v", preview)
+			}
 			fixture.reopen(test)
 			restored, err := fixture.service.GetAsset(fixture.ctx, record.ID)
-			if err != nil || restored.DurationMS != record.DurationMS {
+			if err != nil || restored.DurationMS != record.DurationMS || restored.FPS != record.FPS {
 				test.Fatalf("restore: %#v %v", restored, err)
 			}
 			target := filepath.Join(test.TempDir(), "export"+extension)
@@ -124,6 +135,26 @@ func TestAVStreamingUploadAndRanges(test *testing.T) {
 		if err != nil || !bytes.Equal(actual, expected) {
 			test.Fatal("multipart bytes")
 		}
+	}
+}
+
+func TestFractionalVideoFPS(test *testing.T) {
+	fixture := openMediaFixture(test)
+	path := filepath.Join(test.TempDir(), "fractional.mp4")
+	runFFmpeg(
+		test,
+		"-f", "lavfi",
+		"-i", "testsrc2=size=160x90:rate=30000/1001",
+		"-t", "1",
+		"-c:v", "libx264",
+		path,
+	)
+	record, err := fixture.service.ImportMediaFile(fixture.ctx, "project", path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if math.Abs(record.FPS-30000.0/1001.0) > 0.0001 {
+		test.Fatalf("fractional fps = %v", record.FPS)
 	}
 }
 

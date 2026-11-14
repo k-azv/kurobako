@@ -338,6 +338,10 @@ def flow(automation, window, _pid, screenshot):
     undo_canvas(automation)
     wait_image(automation, image_node, primary_width, primary_height)
 
+    assets_before_rejected_drop = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
     automation.eval(
         file_event_script(
             "dragged.png",
@@ -346,14 +350,51 @@ def flow(automation, window, _pid, screenshot):
             f'[data-id="{image_node}"]',
         )
     )
-    wait_image(automation, image_node, drag_width, drag_height)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.canvas-error')"
+        ".textContent.includes('请拖入兼容类型的空节点')",
+        "filled node rejects local drop",
+    )
+    wait_image(automation, image_node, primary_width, primary_height)
     harness.wait_for(
         automation,
         "return document.querySelectorAll('.react-flow__node').length === 1",
-        "replacement keeps one node",
+        "rejected drop keeps one node",
     )
-    automation.eval("await window.kurobakoFlushPending();return true")
+    assets_after_rejected_drop = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    assert assets_after_rejected_drop == assets_before_rejected_drop
+
+    add_image_node(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 2",
+        "empty image node for local drop",
+    )
+    empty_drop_node = next(iter(set(node_ids(automation)) - {image_node}))
+    automation.eval(
+        file_event_script(
+            "dragged.png",
+            drag_width,
+            drag_height,
+            f'[data-id="{empty_drop_node}"]',
+        )
+    )
+    wait_image(automation, empty_drop_node, drag_width, drag_height)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 2",
+        "empty node local drop",
+    )
     undo_canvas(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 1",
+        "empty drop node undo",
+    )
     wait_image(automation, image_node, primary_width, primary_height)
 
     click(automation, "[data-testid=zoom-level]")

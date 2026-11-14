@@ -27,15 +27,19 @@ export function ReferencePicker({
   suspended = false,
   projectID,
   acceptedKinds,
+  kindError,
   onOpenChange,
   onChoose,
+  onChoosePath,
 }: {
   open: boolean;
   suspended?: boolean;
   projectID: string;
   acceptedKinds: Set<string>;
+  kindError: (kind: string) => string;
   onOpenChange: (open: boolean) => void;
   onChoose: (asset: Asset) => Promise<void>;
+  onChoosePath: (path: string) => Promise<void>;
 }) {
   const [source, setSource] = useState<ReferenceSource>("canvas");
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -54,6 +58,10 @@ export function ReferencePicker({
   }, [onOpenChange, open, suspended]);
 
   const acceptedKindKey = [...acceptedKinds].sort().join("|");
+  const availableKinds = new Set(
+    [...acceptedKinds].filter((kind) => !kindError(kind)),
+  );
+  const acceptedSupportText = supportedMediaText(acceptedKinds, availableKinds);
 
   useEffect(() => {
     if (
@@ -114,17 +122,15 @@ export function ReferencePicker({
   );
 
   const choose = async (asset: Asset) => {
-    if (!acceptedKinds.has(asset.kind)) {
-      setError("当前输入模式不接受该媒体类型");
-      return;
-    }
     setChoosing(true);
     try {
       await onChoose(asset);
       setError("");
       onOpenChange(false);
+      return true;
     } catch (cause) {
       setError(message(cause));
+      return false;
     } finally {
       setChoosing(false);
     }
@@ -135,13 +141,9 @@ export function ReferencePicker({
     try {
       const path = await MediaFiles.chooseMedia();
       if (!path) return;
-      const asset = await Assets.importMediaFile(projectID, path);
-      if (!acceptedKinds.has(asset.kind)) {
-        await Assets.deleteAsset(asset.id).catch(() => {});
-        setError("当前输入模式不接受该媒体类型");
-        return;
-      }
-      await choose(asset);
+      await onChoosePath(path);
+      setError("");
+      onOpenChange(false);
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -172,7 +174,7 @@ export function ReferencePicker({
           <div>
             <DialogTitle>添加参考素材</DialogTitle>
             <DialogDescription>
-              选入后作为独立素材保存具体内容，不建立画布连线
+              选择用于当前输入模式的媒体参考
             </DialogDescription>
           </div>
           <button
@@ -202,6 +204,7 @@ export function ReferencePicker({
               assets={assets}
               loading={loading}
               acceptedKinds={acceptedKinds}
+              kindError={kindError}
               choosing={choosing}
               empty="画布上暂无兼容当前输入模式的媒体"
               onChoose={choose}
@@ -212,6 +215,7 @@ export function ReferencePicker({
               assets={assets}
               loading={loading}
               acceptedKinds={acceptedKinds}
+              kindError={kindError}
               choosing={choosing}
               empty="项目内暂无兼容当前输入模式的媒体素材"
               onChoose={choose}
@@ -222,7 +226,7 @@ export function ReferencePicker({
               <PickerEmpty
                 icon={<Library size={24} />}
                 title="资源库暂无内容"
-                detail="资源库持久化将在下一阶段接入"
+                detail="资源库内容将在下一阶段接入"
               />
             ) : (
               <PickerEmpty
@@ -246,7 +250,7 @@ export function ReferencePicker({
                   <Upload size={22} />
                 )}
                 <span>选择本地媒体文件</span>
-                <small>支持图片、视频与音频</small>
+                <small>{acceptedSupportText}</small>
               </button>
             ) : (
               <PickerEmpty
@@ -271,6 +275,7 @@ function AssetChoices({
   assets,
   loading,
   acceptedKinds,
+  kindError,
   choosing,
   empty,
   onChoose,
@@ -278,9 +283,10 @@ function AssetChoices({
   assets: Asset[];
   loading: boolean;
   acceptedKinds: Set<string>;
+  kindError: (kind: string) => string;
   choosing: boolean;
   empty: string;
-  onChoose: (asset: Asset) => Promise<void>;
+  onChoose: (asset: Asset) => Promise<boolean>;
 }) {
   if (!acceptedKinds.size) {
     return (
@@ -308,28 +314,33 @@ function AssetChoices({
   }
   return (
     <div className="reference-picker-grid">
-      {compatibleAssets.map((asset) => (
-        <button
-          key={asset.id}
-          type="button"
-          className="reference-picker-item"
-          data-testid={`reference-asset-${asset.id}`}
-          disabled={choosing}
-          onClick={() => void onChoose(asset)}
-        >
-          <span className="reference-picker-visual">
-            <MediaAssetVisual
-              kind={asset.kind}
-              media={assetPreview(asset)}
-              name={asset.name}
-            />
-          </span>
-          <span className="reference-picker-copy">
-            <strong>{asset.name || asset.id}</strong>
-            <small>{mediaKindLabel(asset.kind)}</small>
-          </span>
-        </button>
-      ))}
+      {compatibleAssets.map((asset) => {
+        const rejection = kindError(asset.kind);
+        return (
+          <button
+            key={asset.id}
+            type="button"
+            className="reference-picker-item"
+            data-testid={`reference-asset-${asset.id}`}
+            data-blocked={rejection ? "true" : undefined}
+            title={rejection || undefined}
+            disabled={choosing}
+            onClick={() => void onChoose(asset)}
+          >
+            <span className="reference-picker-visual">
+              <MediaAssetVisual
+                kind={asset.kind}
+                media={assetPreview(asset)}
+                name={asset.name}
+              />
+            </span>
+            <span className="reference-picker-copy">
+              <strong>{asset.name || asset.id}</strong>
+              <small>{rejection || mediaKindLabel(asset.kind)}</small>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -354,4 +365,20 @@ function PickerEmpty({
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : "读取参考素材失败";
+}
+
+function supportedMediaText(kinds: Set<string>, available: Set<string>) {
+  if (!available.size) return "当前输入模式的参考配额已满";
+  const labels = ["image", "video", "audio"]
+    .filter((kind) => available.has(kind))
+    .map(mediaKindLabel);
+  if (!labels.length) return "";
+  const acceptedMediaCount = [...kinds].filter((kind) =>
+    ["image", "video", "audio"].includes(kind),
+  ).length;
+  if (available.size < acceptedMediaCount) {
+    return `仍可添加${labels.join("、")}`;
+  }
+  if (labels.length === 1) return `支持${labels[0]}`;
+  return `支持${labels.slice(0, -1).join("、")}与${labels[labels.length - 1]}`;
 }

@@ -14,6 +14,7 @@ export interface Asset {
   relative_path: string;
   size_bytes: number;
   duration_ms: number;
+  fps: number;
   width: number;
   height: number;
   media_url: string;
@@ -64,6 +65,7 @@ export interface InputMode {
 
 export interface MediaPreview {
   duration_ms: number;
+  fps: number;
   name: string;
   mime_type: string;
   media_url: string;

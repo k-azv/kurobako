@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -131,7 +132,7 @@ func (a *desktop) ready() {
 		{Role: mygo.RoleWindowMenu},
 	}))
 
-	a.window = mygo.NewWindow(mygo.WindowOptions{
+	windowOptions := mygo.WindowOptions{
 		Title:           "Kurobako",
 		Width:           1280,
 		Height:          860,
@@ -142,7 +143,18 @@ func (a *desktop) ready() {
 		Hidden:          true,
 		AutoHideMenuBar: true,
 		URL:             "/",
-	})
+	}
+	if contentSize := os.Getenv("KUROBAKO_E2E_CONTENT_SIZE"); contentSize != "" {
+		widthText, heightText, found := strings.Cut(contentSize, "x")
+		width, widthErr := strconv.Atoi(widthText)
+		height, heightErr := strconv.Atoi(heightText)
+		if found && widthErr == nil && heightErr == nil && width > 0 && height > 0 {
+			windowOptions.Width = width
+			windowOptions.Height = height
+			windowOptions.UseContentSize = true
+		}
+	}
+	a.window = mygo.NewWindow(windowOptions)
 	a.files.window = a.window
 	a.window.OnReadyToShow(a.window.Show)
 	a.window.OnClose(func(event *mygo.CloseEvent) {

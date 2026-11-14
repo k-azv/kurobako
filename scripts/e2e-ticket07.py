@@ -4,6 +4,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -30,14 +31,17 @@ canvas = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(canvas)
 
 click = configuration.click
+click_text = configuration.click_text
 add_node = configuration.add_node
 node_record = configuration.get_node
+get_draft = configuration.get_draft
 import_node_media = configuration.import_node_media
 close_config = configuration.close_config
 press_escape = configuration.press_escape
 set_prompt = configuration.set_prompt
 open_reference_picker = configuration.open_reference_picker
 choose_picker_asset = configuration.choose_picker_asset
+wait_draft = configuration.wait_draft
 
 
 def click_element(automation, selector):
@@ -169,6 +173,208 @@ def assert_layer_keys_isolated(automation, project, selector, label):
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
     )
     assert after == before, label
+
+
+def media_file_event_script(path: Path, target: str, *, paste: bool = False):
+    payload = base64.b64encode(path.read_bytes()).decode()
+    mime_type = {
+        ".png": "image/png",
+        ".mp4": "video/mp4",
+        ".wav": "audio/wav",
+    }[path.suffix.lower()]
+    event_name = "paste" if paste else "drop"
+    data_name = "clipboardData" if paste else "dataTransfer"
+    return f"""
+    (() => {{
+      const bytes = Uint8Array.from(
+        atob({json.dumps(payload)}),
+        (character) => character.charCodeAt(0)
+      );
+      const file = new File([bytes], {json.dumps(path.name)}, {{
+        type: {json.dumps(mime_type)},
+      }});
+      const data = {{ types: ["Files"], files: [file], dropEffect: "copy" }};
+      const target = document.querySelector({json.dumps(target)});
+      if (!target) throw new Error("missing event target");
+      const bounds = target.getBoundingClientRect();
+      const event = new Event({json.dumps(event_name)}, {{
+        bubbles: true,
+        cancelable: true,
+      }});
+      Object.defineProperties(event, {{
+        clientX: {{ value: bounds.left + bounds.width * 0.72 }},
+        clientY: {{ value: bounds.top + bounds.height * 0.78 }},
+        {json.dumps(data_name)}: {{ value: data }},
+      }});
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    }})()
+    """
+
+
+def project_asset_count(automation, project):
+    return automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+
+
+def verify_mixed_reference_quota(
+    automation,
+    project,
+    source_video,
+    source_video_asset,
+    image_asset,
+    image_path,
+    video_path,
+):
+    quota_video = add_node(automation, "video")
+    open_config(automation, quota_video)
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['input_mode']=='omni-reference'",
+        "mixed quota omni mode",
+    )
+
+    for count in range(1, 11):
+        open_reference_picker(automation)
+        click(automation, "[data-testid=reference-tab-project]")
+        harness.wait_for(
+            automation,
+            f"return !!document.querySelector("
+            f"'[data-testid=reference-asset-{image_asset}]')",
+            "mixed quota image asset",
+        )
+        choose_picker_asset(automation, image_asset)
+        wait_draft(
+            automation,
+            quota_video,
+            lambda value: f"value['references'].length=={count}",
+            f"mixed quota image {count}",
+        )
+
+    assets_before_picker_rejection = project_asset_count(automation, project)
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-project]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector("
+        f"'[data-testid=reference-asset-{image_asset}]') && "
+        f"!!document.querySelector("
+        f"'[data-testid=reference-asset-{source_video_asset}]')",
+        "mixed quota picker assets",
+    )
+    click(automation, f"[data-testid=reference-asset-{image_asset}]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=reference-picker-dialog]') && "
+        "document.querySelector('.reference-picker-error')"
+        "?.textContent.includes('最多支持 10 个图片参考')",
+        "mixed quota picker image rejection",
+    )
+    choose_picker_asset(automation, source_video_asset)
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['references'].length==11",
+        "mixed quota video selection",
+    )
+
+    previous.install_native_responses(
+        automation, {"MediaFiles.ChooseMedia": str(image_path)}
+    )
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-local]")
+    click(automation, ".reference-local-upload")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=reference-picker-dialog]') && "
+        "document.querySelector('.reference-picker-error')"
+        "?.textContent.includes('最多支持 10 个图片参考')",
+        "mixed quota local image rejection",
+    )
+    assert project_asset_count(automation, project) == assets_before_picker_rejection
+    press_escape(automation, "[data-testid=reference-picker-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]')",
+        "mixed quota picker close",
+    )
+
+    nodes_before_events = sorted(previous.node_ids(automation))
+    video_content_before_events = node_record(automation, source_video)[
+        "current_asset_id"
+    ]
+    assets_before_events = project_asset_count(automation, project)
+    assert automation.eval(
+        media_file_event_script(image_path, ".configuration-slots")
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        "?.textContent.includes('最多支持 10 个图片参考')",
+        "mixed quota image drop rejection",
+    )
+    assert automation.eval(
+        media_file_event_script(image_path, ".configuration-slots", paste=True)
+    )
+    time.sleep(0.2)
+    assert len(get_draft(automation, quota_video)["references"]) == 11
+    assert project_asset_count(automation, project) == assets_before_events
+
+    text_paste_prevented = automation.eval(
+        """
+        const target=document.querySelector(
+          '.node-configuration textarea[aria-label=提示词]'
+        );
+        const event=new Event('paste',{bubbles:true,cancelable:true});
+        Object.defineProperty(event,'clipboardData',{
+          value:{
+            types:['text/plain'],
+            files:[],
+            items:[],
+            getData:()=> '普通文字',
+          },
+        });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+        """
+    )
+    assert text_paste_prevented is False
+
+    assert automation.eval(
+        media_file_event_script(video_path, ".configuration-slots")
+    )
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['references'].length==12",
+        "mixed quota video drop",
+    )
+    assert automation.eval(
+        media_file_event_script(video_path, ".configuration-slots", paste=True)
+    )
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['references'].length==13",
+        "mixed quota video paste",
+    )
+    assert sorted(previous.node_ids(automation)) == nodes_before_events
+    assert (
+        node_record(automation, source_video)["current_asset_id"]
+        == video_content_before_events
+    )
+
+    close_config(automation)
+    previous.node_context(automation, quota_video, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{quota_video}\"]')",
+        "mixed quota node cleanup",
+    )
 
 
 def begin_config_node_drag(automation, node_id, delta_x, delta_y):
@@ -358,7 +564,7 @@ def flow(automation, window, _pid, screenshot):
     image_path = previous.samples()["primary"][0]
     sources = [("image", image_path)]
     for kind, extension, source, codec in [
-        ("video", ".mp4", "color=size=160x90:rate=10", "libx264"),
+        ("video", ".mp4", "testsrc2=size=160x90:rate=10", "libx264"),
         ("audio", ".wav", "sine=frequency=440", "pcm_s16le"),
     ]:
         path = previous.MEDIA_DIR / ("viewer" + extension)
@@ -447,6 +653,16 @@ def flow(automation, window, _pid, screenshot):
     )
     close_config(automation)
 
+    verify_mixed_reference_quota(
+        automation,
+        project,
+        video,
+        video_asset,
+        image_asset,
+        image_path,
+        sources[1][1],
+    )
+
     open_config(automation, text)
     double_click_node(automation, text)
     harness.wait_for(
@@ -471,6 +687,31 @@ def flow(automation, window, _pid, screenshot):
         "text editor settled",
     )
     time.sleep(0.4)
+    editor_geometry = automation.eval(
+        """
+        const bounds=document.querySelector(
+          '.text-editor-window'
+        ).getBoundingClientRect();
+        return {
+          width:bounds.width,
+          height:bounds.height,
+          left:bounds.left,
+          top:bounds.top,
+          viewportWidth:innerWidth,
+          viewportHeight:innerHeight,
+        };
+        """
+    )
+    assert abs(editor_geometry["width"] - 1024) < 1, editor_geometry
+    assert 618 <= editor_geometry["height"] <= 621, editor_geometry
+    assert abs(
+        editor_geometry["left"]
+        - (editor_geometry["viewportWidth"] - editor_geometry["width"]) / 2
+    ) < 1, editor_geometry
+    assert abs(
+        editor_geometry["top"]
+        - (editor_geometry["viewportHeight"] - editor_geometry["height"]) / 2
+    ) < 1, editor_geometry
     harness.capture_scene(
         automation,
         window,
@@ -519,6 +760,107 @@ def flow(automation, window, _pid, screenshot):
         "text reference undo",
     )
     close_config(automation)
+
+    node_click(automation, video)
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{video}\"]').classList.contains('selected')",
+        "keyboard menu node selection",
+    )
+    time.sleep(0.3)
+    if automation.eval(
+        "return !!document.querySelector('[data-testid=node-configuration-dock]')"
+    ):
+        close_config(automation)
+    automation.eval(
+        """
+        const canvas=document.querySelector('.ticket-canvas');
+        canvas.focus();
+        canvas.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
+        }));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=node-context-menu]') && "
+        "document.activeElement?.getAttribute('data-testid')==='node-context-preview'",
+        "keyboard node menu focus",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-replace'",
+        "keyboard node menu arrow down",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'End',code:'End',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-delete'",
+        "keyboard node menu end",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Home',code:'Home',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-preview'",
+        "keyboard node menu home",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=node-context-menu]') && "
+        "document.activeElement?.classList.contains('ticket-canvas')",
+        "keyboard node menu close focus",
+    )
+    previous.set_deselected(automation)
+    automation.eval(
+        """
+        const canvas=document.querySelector('.ticket-canvas');
+        canvas.focus();
+        canvas.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'ContextMenu',code:'ContextMenu',bubbles:true,cancelable:true,
+        }));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=canvas-context-menu]') && "
+        "document.activeElement?.getAttribute('data-testid')==='context-add-text'",
+        "keyboard canvas menu focus",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'ArrowUp',code:'ArrowUp',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='context-fit-view'",
+        "keyboard canvas menu wrap",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=canvas-context-menu]') && "
+        "document.activeElement?.classList.contains('ticket-canvas')",
+        "keyboard canvas menu close focus",
+    )
 
     automation.eval(
         f"""
@@ -615,6 +957,13 @@ def flow(automation, window, _pid, screenshot):
         "player.readyState>=1",
         "canvas video error clear",
     )
+    click(automation, f"[data-testid=video-play-{video}]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{video}\"] video').paused && "
+        f"!!document.querySelector('[data-testid=video-scrubber-{video}]')",
+        "canvas video scrubber visible",
+    )
     media.click_at(
         automation, f"[data-testid=video-scrubber-{video}] [role=slider]", 0.4
     )
@@ -623,6 +972,13 @@ def flow(automation, window, _pid, screenshot):
         f"return !document.querySelector('[data-id=\"{video}\"] video').seeking && "
         f"Math.abs(document.querySelector('[data-id=\"{video}\"] video').currentTime-4)<0.4",
         "canvas video seek",
+    )
+    click(automation, f"[data-testid=video-play-{video}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{video}\"] video').paused && "
+        f"!document.querySelector('[data-testid=video-scrubber-{video}]')",
+        "canvas video scrubber hidden",
     )
     open_config(automation, video)
     geometry = automation.eval(
@@ -796,13 +1152,68 @@ def flow(automation, window, _pid, screenshot):
     metadata = automation.eval(
         f"return await window.mygo.call('Nodes.GetNode',{json.dumps(video)})"
     )
-    assert automation.eval(
-        f"""const viewer=document.querySelector('[aria-label=媒体查看器]');
-        return [{json.dumps(metadata['media']['name'])},{json.dumps(video_asset)},
-          {json.dumps(metadata['media']['mime_type'])},
-          {json.dumps(str(metadata['media']['width']) + ' × ' + str(metadata['media']['height']))}]
-          .every(value=>viewer.textContent.includes(value))"""
+    viewer_layout = automation.eval(
+        """
+        const viewer=document.querySelector('.media-viewer');
+        const stage=viewer.querySelector('.media-viewer-stage');
+        const footer=viewer.querySelector('.viewer-footer');
+        const title=footer?.querySelector('.viewer-title');
+        const specs=footer?.querySelector('.viewer-specs');
+        const actions=[...footer.querySelectorAll('.viewer-actions button')];
+        const selectOf=(element)=>{
+          if(!element)return '';
+          const style=getComputedStyle(element);
+          return style.userSelect||style.webkitUserSelect||
+            style.getPropertyValue('user-select');
+        };
+        return {
+          noHeader:!viewer.querySelector('.media-viewer-header'),
+          noMeta:!viewer.querySelector('.media-viewer-meta'),
+          stageGap:Math.abs(stage.getBoundingClientRect().width-
+            viewer.getBoundingClientRect().width),
+          title:title?.textContent.trim()??'',
+          specs:specs?.textContent??'',
+          titleSelect:selectOf(title),
+          specsSelect:selectOf(specs),
+          actions:actions.map(button=>({
+            text:button.textContent.trim(),
+            icon:!!button.querySelector('svg'),
+          })),
+        }
+        """
     )
+    assert viewer_layout["noHeader"], viewer_layout
+    assert viewer_layout["noMeta"], viewer_layout
+    assert viewer_layout["stageGap"] < 3, viewer_layout
+    assert viewer_layout["title"] == metadata["media"]["name"], viewer_layout
+    assert (
+        f"{metadata['media']['width']}×{metadata['media']['height']}"
+        in viewer_layout["specs"]
+    ), viewer_layout
+    assert "10 fps" in viewer_layout["specs"], viewer_layout
+    assert "0:10" in viewer_layout["specs"], viewer_layout
+    assert re.search(r"\d+(\.\d+)? (B|KB|MB|GB)", viewer_layout["specs"]), (
+        viewer_layout
+    )
+    assert viewer_layout["titleSelect"] == "text", viewer_layout
+    assert viewer_layout["specsSelect"] == "text", viewer_layout
+    assert len(viewer_layout["actions"]) == 2, viewer_layout
+    assert all(
+        not action["text"] and action["icon"]
+        for action in viewer_layout["actions"]
+    ), viewer_layout
+    copied_specs = automation.eval(
+        """
+        const specs=document.querySelector('.media-viewer .viewer-specs');
+        const range=document.createRange();
+        range.selectNodeContents(specs);
+        const selection=window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return selection.toString();
+        """
+    )
+    assert "10 fps" in copied_specs, copied_specs
     automation.eval(
         "const player=document.querySelector('.media-viewer video');player.muted=true;return true"
     )
@@ -821,6 +1232,17 @@ def flow(automation, window, _pid, screenshot):
         "return !document.querySelector('.media-viewer video').seeking && "
         "Math.abs(document.querySelector('.media-viewer video').currentTime-4)<0.5",
         "viewer video seek",
+    )
+    click(automation, "[data-testid=viewer-video-play]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.media-viewer video').paused",
+        "viewer video pause for scene",
+    )
+    harness.capture_scene(
+        automation,
+        window,
+        "kurobako-scene-08-video-viewer.png",
     )
 
     automation.eval(
@@ -990,6 +1412,71 @@ def flow(automation, window, _pid, screenshot):
         "return document.querySelector('[data-testid=library-tab-project]')?.hasAttribute('data-active')"
     )
     library_assets(automation)
+    filter_labels = automation.eval(
+        "return [...document.querySelectorAll('.library-kind-filters button')]"
+        ".map(button=>button.textContent.trim())"
+    )
+    assert filter_labels == ["全部", "视频", "图片", "音频"], filter_labels
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector({json.dumps(library_asset_card(automation, image_asset))})",
+        "scene library assets",
+    )
+    library_geometry = automation.eval(
+        """
+        const modal=document.querySelector(
+          '[data-testid=library-modal]'
+        ).getBoundingClientRect();
+        const header=document.querySelector(
+          '.library-modal-header'
+        );
+        const tabs=header?.querySelector('[role=tablist]');
+        const close=header?.querySelector('[aria-label=关闭资源库]');
+        const title=header?.querySelector('h2');
+        const backdrop=document.querySelector('.ui-dialog-backdrop');
+        const backdropStyle=backdrop?getComputedStyle(backdrop):null;
+        return {
+          width:modal.width,
+          height:modal.height,
+          left:modal.left,
+          top:modal.top,
+          viewportWidth:innerWidth,
+          viewportHeight:innerHeight,
+          headerHasTabs:Boolean(tabs),
+          headerHasClose:Boolean(close),
+          titleHidden:Boolean(title) && title.getBoundingClientRect().width <= 1,
+          backdrop:{
+            standardSupport:CSS.supports('backdrop-filter','blur(8px)'),
+            prefixedSupport:CSS.supports(
+              '-webkit-backdrop-filter','blur(8px)'
+            ),
+            standard:backdropStyle?.backdropFilter??'',
+            prefixed:backdropStyle?.getPropertyValue(
+              '-webkit-backdrop-filter'
+            )??'',
+          },
+        };
+        """
+    )
+    assert abs(library_geometry["width"] - 860) < 1, library_geometry
+    assert abs(library_geometry["height"] - 560) < 1, library_geometry
+    assert abs(
+        library_geometry["left"]
+        - (library_geometry["viewportWidth"] - library_geometry["width"]) / 2
+    ) < 1, library_geometry
+    assert abs(
+        library_geometry["top"]
+        - (library_geometry["viewportHeight"] - library_geometry["height"]) / 2
+    ) < 1, library_geometry
+    assert library_geometry["headerHasTabs"], library_geometry
+    assert library_geometry["headerHasClose"], library_geometry
+    assert library_geometry["titleHidden"], library_geometry
+    print(f"backdrop: {json.dumps(library_geometry['backdrop'])}")
+    harness.capture_scene(
+        automation,
+        window,
+        "kurobako-scene-07-library-modal.png",
+    )
     assert_layer_keys_isolated(
         automation,
         project,
@@ -1045,6 +1532,45 @@ def flow(automation, window, _pid, screenshot):
         f"return !!document.querySelector({json.dumps(library_asset_card(automation, image_asset))})",
         "filtered image assets",
     )
+    click(
+        automation,
+        f"{library_asset_card(automation, image_asset)} .library-asset-preview",
+    )
+    wait_viewer(automation)
+    viewer_close(automation)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=library-modal]')",
+        "library remains after preview button",
+    )
+    automation.eval(
+        f"""
+        const card=document.querySelector(
+          {json.dumps(library_asset_card(automation, image_asset))}
+        );
+        card.focus();
+        card.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:'Enter',code:'Enter',bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+    wait_viewer(automation)
+    viewer_close(automation)
+    automation.eval(
+        f"""
+        const card=document.querySelector(
+          {json.dumps(library_asset_card(automation, image_asset))}
+        );
+        card.focus();
+        card.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:' ',code:'Space',bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+    wait_viewer(automation)
+    viewer_close(automation)
     double_click_selector(automation, library_asset_card(automation, image_asset))
     wait_viewer(automation)
     assert automation.eval(

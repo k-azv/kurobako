@@ -24,6 +24,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
 } from "react";
 import type { SelectRootProps } from "@base-ui/react/select";
@@ -59,6 +60,8 @@ import {
   isMediaKind,
   mediaFileFrom,
   mediaKindFromFile,
+  mediaKindFromPath,
+  mediaKindLabel,
   roleLabel,
   uploadBrowserMedia,
 } from "./mediaAssets";
@@ -435,6 +438,33 @@ export function NodeConfiguration({
     return sourceType(slot) ?? "image";
   };
 
+  const countReferences = (kind: string) =>
+    (draft?.references ?? []).filter((slot) => slotKind(slot) === kind).length;
+
+  const limitFor = (kind: string) => mode?.limits[kind];
+
+  const atLimit = (kind: string) => {
+    const maximum = limitFor(kind);
+    return maximum !== undefined && countReferences(kind) >= maximum;
+  };
+
+  const limitMessage = (kind: string) =>
+    `该输入模式最多支持 ${limitFor(kind)} 个${mediaKindLabel(kind)}参考`;
+
+  const referenceError = (kind: string) => {
+    if (!acceptedKinds.has(kind)) {
+      return "当前输入模式不接受该媒体类型";
+    }
+    if (atLimit(kind)) {
+      return limitMessage(kind);
+    }
+    return "";
+  };
+
+  const remainingAcceptedKinds = [...acceptedKinds].filter(
+    (kind) => !referenceError(kind),
+  );
+
   const roleFor = (kind: string) => {
     const compatible = Object.entries(roleKinds).find(([, kinds]) =>
       kinds.includes(kind),
@@ -442,35 +472,68 @@ export function NodeConfiguration({
     return compatible?.[0] ?? "reference";
   };
 
-  const addAsset = async (asset: Asset) => {
+  const appendAsset = (asset: Asset) => {
     const value = current.current;
     if (!value) return;
-    if (!acceptedKinds.has(asset.kind)) {
-      throw new Error("当前输入模式不接受该媒体类型");
-    }
     const slot: ReferenceSlot = {
       kind: "independent_asset",
       source_node_id: "",
       asset_id: asset.id,
       role: roleFor(asset.kind),
     };
+    setError("");
     edit({ ...value, references: [...value.references, slot] }, true);
   };
 
+  const addAsset = async (asset: Asset) => {
+    const rejection = referenceError(asset.kind);
+    if (rejection) throw new Error(rejection);
+    appendAsset(asset);
+  };
+
+  const addLocalPath = async (path: string) => {
+    const guessedKind = mediaKindFromPath(path);
+    const rejection = guessedKind ? referenceError(guessedKind) : "";
+    if (rejection) throw new Error(rejection);
+    let uploaded: Asset | undefined;
+    try {
+      uploaded = await Assets.importMediaFile(projectID, path);
+      if (uploaded.kind !== guessedKind) {
+        const actualRejection = referenceError(uploaded.kind);
+        if (actualRejection) throw new Error(actualRejection);
+      }
+      appendAsset(uploaded);
+    } catch (cause) {
+      if (uploaded) {
+        await Assets.deleteAsset(uploaded.id).catch(() => {});
+      }
+      throw cause;
+    }
+  };
+
   const addBrowserFile = async (file: File) => {
-    if (!acceptedKinds.has(mediaKindFromFile(file))) {
-      setError("当前输入模式不接受该媒体类型");
+    const kind = mediaKindFromFile(file);
+    if (!kind) {
+      setError("无法识别媒体类型");
+      return;
+    }
+    const rejection = referenceError(kind);
+    if (rejection) {
+      setError(rejection);
       return;
     }
     let uploaded: Asset | undefined;
     try {
       uploaded = await uploadBrowserMedia(projectID, file);
-      if (!acceptedKinds.has(uploaded.kind)) {
-        await Assets.deleteAsset(uploaded.id).catch(() => {});
-        throw new Error("当前输入模式不接受该媒体类型");
+      if (uploaded.kind !== kind) {
+        const actualRejection = referenceError(uploaded.kind);
+        if (actualRejection) throw new Error(actualRejection);
       }
-      await addAsset(uploaded);
+      appendAsset(uploaded);
     } catch (cause) {
+      if (uploaded) {
+        await Assets.deleteAsset(uploaded.id).catch(() => {});
+      }
       setError(message(cause));
     }
   };
@@ -596,9 +659,7 @@ export function NodeConfiguration({
   const quotaEntries = quotaKinds.flatMap((kind) => {
     const maximum = mode?.limits[kind] ?? 0;
     if (maximum <= 0) return [];
-    const used = (draft?.references ?? []).filter(
-      (slot) => slotKind(slot) === kind,
-    ).length;
+    const used = countReferences(kind);
     return [{ kind, used, maximum }];
   });
 
@@ -624,6 +685,13 @@ export function NodeConfiguration({
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
+      onPaste={(event: ReactClipboardEvent<HTMLElement>) => {
+        const file = mediaFileFrom(event.clipboardData);
+        if (!file) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void addBrowserFile(file);
+      }}
       onKeyDown={(event) => {
         if (suspended) {
           event.preventDefault();
@@ -727,7 +795,14 @@ export function NodeConfiguration({
           type="button"
           aria-label="添加参考素材"
           title="添加参考素材"
-          onClick={() => setPickerOpen(true)}
+          onClick={() => {
+            if (acceptedKinds.size > 0 && remainingAcceptedKinds.length === 0) {
+              const blockedKind = [...acceptedKinds][0];
+              if (blockedKind) setError(limitMessage(blockedKind));
+              return;
+            }
+            setPickerOpen(true);
+          }}
         >
           <Plus size={17} />
         </button>
@@ -847,16 +922,20 @@ export function NodeConfiguration({
         />
       </div>
 
-      {draft?.warnings?.length || error || notice ? (
+      {draft?.warnings?.length || error ? (
         <div
           className="configuration-feedback"
           role={error ? "alert" : "status"}
         >
           {error ? <p>{error}</p> : null}
-          {notice ? <p>{notice}</p> : null}
           {draft?.warnings?.map((warning) => (
             <p key={warning}>{warning}</p>
           ))}
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="configuration-notice" role="status">
+          {notice}
         </div>
       ) : null}
 
@@ -962,8 +1041,10 @@ export function NodeConfiguration({
         suspended={suspended}
         projectID={projectID}
         acceptedKinds={acceptedKinds}
+        kindError={referenceError}
         onOpenChange={setPickerOpen}
         onChoose={addAsset}
+        onChoosePath={addLocalPath}
       />
     </aside>
   );

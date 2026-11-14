@@ -260,3 +260,56 @@ func TestAudioContentReuseAndReference(test *testing.T) {
 		}
 	}
 }
+
+func TestVideoFPSPropagatesToNodeAndReference(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "video-fps.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes, generation.New())
+	path := filepath.Join(test.TempDir(), "sample.mp4")
+	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=24", "-t", "1", "-c:v", "libx264", path).CombinedOutput(); err != nil {
+		test.Fatalf("%s %v", output, err)
+	}
+	record, err := assets.ImportMediaFile(ctx, "project", path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	source, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	target, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := nodes.SetNodeContent(ctx, source.ID, record.ID); err != nil {
+		test.Fatal(err)
+	}
+	if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	detail, err := nodes.GetNode(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(detail.NodeReferences) != 1 || detail.NodeReferences[0].SourceMedia == nil || detail.NodeReferences[0].SourceMedia.FPS != 24 {
+		test.Fatalf("reference fps: %#v", detail.NodeReferences)
+	}
+	summaries, err := nodes.ListProjectNodeSummaries(ctx, "project")
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, summary := range summaries {
+		if summary.ID == source.ID && (summary.Media == nil || summary.Media.FPS != 24) {
+			test.Fatalf("node fps: %#v", summary)
+		}
+	}
+}

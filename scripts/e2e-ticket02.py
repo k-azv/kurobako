@@ -665,10 +665,18 @@ def flow(automation, window, _pid, screenshot):
         after_initialization_write["text_body"]
         == before_initialization_write["text_body"]
     ), after_initialization_write
-    assert automation.eval(
-        "return !!document.querySelector('.text-editor-format-button') && "
-        "document.querySelectorAll('.text-editor-format-button').length===6"
+    format_labels = automation.eval(
+        "return [...document.querySelectorAll('.text-editor-format-button')]"
+        ".map(button=>button.getAttribute('aria-label'))"
     )
+    assert format_labels == [
+        "标题",
+        "加粗",
+        "斜体",
+        "引用",
+        "项目列表",
+        "有序列表",
+    ], format_labels
     type_in_editor(automation, "剧本初稿")
     editor_key(automation, "z", control=True)
     support.wait_for(

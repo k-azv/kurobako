@@ -6,7 +6,7 @@
 
 `UpdateTextNodeBody` 通过 [asset](../asset/README.md) 管理文本正文及写时分离，检查与内容关联写入处于同一写锁范围。`AssetUsages` 汇总当前内容与草稿槽位占用
 
-图片等媒体素材设置为节点内容后，`GetNode` 与 `ListProjectNodeSummaries` 的 `media` 字段携带 `name`、`mime_type`、`media_url`、`size_bytes`、`width`、`height` 和 `duration_ms`。节点模块先查询自身节点表与节点引用表，收集非空 `asset_id` 后调用 [asset](../asset/README.md) 的 `GetMediaPreviews` 批量组装展示信息，不读取媒体字节，也不在 SQL 中连接素材表
+图片等媒体素材设置为节点内容后，`GetNode` 与 `ListProjectNodeSummaries` 的 `media` 字段携带 `name`、`mime_type`、`media_url`、`size_bytes`、`width`、`height`、`duration_ms` 和 `fps`。节点模块先查询自身节点表与节点引用表，收集非空 `asset_id` 后调用 [asset](../asset/README.md) 的 `GetMediaPreviews` 批量组装展示信息，不读取媒体字节，也不在 SQL 中连接素材表
 
 删除节点解除草稿与画布布局引用，底层素材继续保留。`RestoreNode` 供画布撤销恢复节点身份与内容关联
 
@@ -32,9 +32,9 @@
 
 ## 音视频预览生命周期
 
-画布视频和音频播放器通过受控回环 URL 加载，视频按探测宽高比展示，节点操作支持选择媒体与另存为。拖入或粘贴媒体到画布时通过流式 HTTP 上传并调用 `SetNodeContent`，匹配类型的节点接受替换，空白处创建对应类型节点。工具栏与节点右键菜单的本地导入同样先完成素材归档，再创建对应类型节点并设置内容
+画布视频和音频播放器通过受控回环 URL 加载，视频按探测宽高比展示，节点操作支持选择媒体与另存为。拖入或粘贴媒体到画布时通过流式 HTTP 上传并调用 `SetNodeContent`；兼容类型且当前无内容的空节点接受填充，已有内容的节点保留原内容并提示拖入兼容空节点，画布空白处创建对应类型节点。工具栏与节点右键菜单的本地导入同样先完成素材归档，再创建对应类型节点并设置内容
 
-音频节点使用 [Wavesurfer](../../src/components/canvas/AudioNode.tsx) 从受控回环 URL 解码柱状波形，已播部分使用 `#F4F6FA`，未播部分使用 `#4A4F5A`；播放按钮与波形、进度条均直接控制原生 `<audio>`。Workspace 挂载时登记当前页面 origin，CORS 契约见 [platform](../platform/README.md#回环媒体服务)，Wavesurfer 因而可以跨源读取本地回环音频
+音频节点以纯白动态指示器表达活跃播放，底部只保留唯一进度与 Seek 条并在右侧显示已播时间；具体视觉和交互契约由 [DESIGN.md](../../DESIGN.md) 与 [画布 Surface Brief](../../.impeccable/surfaces/canvas-workspace.md) 维护。共用查看器使用 Wavesurfer 从受控回环 URL 解码柱状波形。Workspace 挂载时登记当前页面 origin，CORS 契约见 [platform](../platform/README.md#回环媒体服务)，查看器中的 Wavesurfer 因而可以跨源读取本地回环音频
 
 画布按 IntersectionObserver 可见状态及 [活跃消费者注册](../../src/mediaConsumers.ts) 按需加载播放器。`registerMediaConsumer(url)` 返回释放注册的回调，查看器关闭时调用。窗口失焦、页面隐藏、打开查看器或文本编辑器、焦点进入配置面板或文本输入控件、选中其他节点，以及播放节点离开视口时暂停画布内播放；节点离开视口且该媒体没有活跃注册，或播放器随项目关闭卸载时，移除 src 并调用 load 释放资源。重新进入视口恢复加载
 
@@ -42,7 +42,7 @@
 
 `GetNodeDraft` 与 `SaveNodeDraft` 管理模型、输入模式、提示词、参数和有序参考槽位。配置存储于 `node_config`，槽位中的 `node_reference` 与 `node_references` 对应，读取时取得源节点当前内容；`independent_asset` 固定绑定本项目媒体素材，并通过 `node_drafts` 纳入 `AssetUsages` 删除保护
 
-文本节点使用 [generation](../generation/README.md) 声明的演示型号，可保存提示词、参数及文本或图片参考。保存草稿时校验素材归属与媒体类型，通过 generation 检查兼容性并返回警告。切换模型或输入模式仍保留参考槽位和连线。独立素材的内容在源节点替换或删除后继续保持
+文本节点使用 [generation](../generation/README.md) 声明的演示型号，可保存提示词、参数及文本或图片参考。保存草稿时校验素材归属与媒体类型，通过 generation 检查兼容性并返回类型、用途、参数及参考数量超限警告。前端参考准入与粘贴交互见 [画布交互与媒体查看器](../../docs/architecture.md#画布交互与媒体查看器)。切换模型或输入模式仍保留参考槽位和连线。独立素材的内容在源节点替换或删除后继续保持
 
 配置浮舱中的编辑操作自动保存，焦点位于浮舱内时 Ctrl+Z 按修改顺序恢复草稿，使用独立于画布的撤销栈。参考素材槽位保存横向顺序与用途。添加参考素材窗口提供画布节点、本项目素材、资源库与本地上传四个来源；打开或切换标签时，“画布节点”与“本项目素材”读取当前素材并按目标输入类型筛选媒体，“资源库”在 Slice 1 为结构壳空态，等待 Slice 2 接入持久化。本地上传的文件完成归档后同样以 `independent_asset` 保存具体 `asset_id`
 

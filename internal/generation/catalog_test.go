@@ -110,6 +110,126 @@ func TestCatalogProvidesOmniReferenceMode(test *testing.T) {
 	}
 }
 
+func TestCatalogCompatibilityEnforcesReferenceLimits(test *testing.T) {
+	catalog := generation.New()
+	imageInputs := func(count int, roles ...string) []generation.Input {
+		inputs := make([]generation.Input, count)
+		for index := range inputs {
+			inputs[index] = generation.Input{
+				Kind: "image",
+				Role: roles[index%len(roles)],
+			}
+		}
+		return inputs
+	}
+	tests := []struct {
+		name    string
+		modelID string
+		modeID  string
+		inputs  []generation.Input
+		want    []string
+	}{
+		{
+			name:    "first frame boundary",
+			modelID: "demo-video",
+			modeID:  "first-frame",
+			inputs:  imageInputs(1, "first_frame"),
+		},
+		{
+			name:    "first frame over limit",
+			modelID: "demo-video",
+			modeID:  "first-frame",
+			inputs:  imageInputs(2, "first_frame"),
+			want:    []string{"图片参考数量 2 超出上限 1"},
+		},
+		{
+			name:    "first last frame boundary",
+			modelID: "demo-video",
+			modeID:  "first-last-frame",
+			inputs:  imageInputs(2, "first_frame", "last_frame"),
+		},
+		{
+			name:    "first last frame over limit",
+			modelID: "demo-video",
+			modeID:  "first-last-frame",
+			inputs:  imageInputs(3, "first_frame", "last_frame"),
+			want:    []string{"图片参考数量 3 超出上限 2"},
+		},
+		{
+			name:    "omni boundary",
+			modelID: "demo-video",
+			modeID:  "omni-reference",
+			inputs: append(
+				append(imageInputs(10, "reference"), repeatedInputs("video", 5)...),
+				repeatedInputs("audio", 5)...,
+			),
+		},
+		{
+			name:    "omni over limit",
+			modelID: "demo-video",
+			modeID:  "omni-reference",
+			inputs: append(
+				append(imageInputs(11, "reference"), repeatedInputs("video", 6)...),
+				repeatedInputs("audio", 6)...,
+			),
+			want: []string{
+				"图片参考数量 11 超出上限 10",
+				"视频参考数量 6 超出上限 5",
+				"音频参考数量 6 超出上限 5",
+			},
+		},
+		{
+			name:    "demo image boundary",
+			modelID: "demo-image",
+			modeID:  "reference",
+			inputs:  imageInputs(10, "reference"),
+		},
+		{
+			name:    "demo image over limit",
+			modelID: "demo-image",
+			modeID:  "reference",
+			inputs:  imageInputs(11, "reference"),
+			want:    []string{"图片参考数量 11 超出上限 10"},
+		},
+		{
+			name:    "incompatible input does not count",
+			modelID: "demo-video",
+			modeID:  "first-frame",
+			inputs: append(
+				imageInputs(1, "first_frame"),
+				imageInputs(1, "reference")...,
+			),
+			want: []string{"参考素材 2 的类型 image 与用途 reference 不兼容"},
+		},
+	}
+	for _, current := range tests {
+		test.Run(current.name, func(subtest *testing.T) {
+			warnings, err := catalog.CheckCompatibility(
+				context.Background(),
+				current.modelID,
+				current.modeID,
+				current.inputs,
+				map[string]string{},
+			)
+			if err != nil {
+				subtest.Fatal(err)
+			}
+			slices.Sort(current.want)
+			if !slices.Equal(warnings, current.want) {
+				subtest.Fatalf("warnings = %#v, want %#v", warnings, current.want)
+			}
+		})
+	}
+}
+
+func repeatedInputs(kind string, count int) []generation.Input {
+	inputs := make([]generation.Input, count)
+	for index := range inputs {
+		inputs[index] = generation.Input{Kind: kind, Role: "reference"}
+	}
+	return inputs
+}
+
 func findMode(model generation.ModelCapabilities, modeID string) (generation.InputMode, bool) {
 	for _, mode := range model.Modes {
 		if mode.ID == modeID {

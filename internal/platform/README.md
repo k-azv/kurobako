@@ -24,7 +24,7 @@
 
 服务只接受带有效 token 的 `GET`、`HEAD` 和 `OPTIONS` 请求。文件路径必须位于 `Root()` 内并通过 `os.Root` 打开；缺少或错误 token 返回 `401`，不存在或越出根目录的路径返回 `404`。响应使用 `http.ServeContent`，带 Content-Type、Content-Length 与 Range 支持，单段与偏移请求返回 `206`、`Accept-Ranges: bytes` 和 `Content-Range`，多段请求使用 `multipart/byteranges`
 
-`RegisterOrigin(origin)` 登记可信前端 origin。已登记 origin 的媒体 `GET`、`HEAD` 与预检响应包含 `Access-Control-Allow-Origin`、`Vary: Origin` 及 Range 相关暴露头，未登记 origin 不获得 CORS 授权。`Assets.RegisterMediaOrigin` 通过业务绑定登记当前 Workspace origin，供 Wavesurfer 以 `fetch` 解码回环音频
+`RegisterOrigin(origin)` 登记可信前端 origin。已登记 origin 的媒体 `GET`、`HEAD` 与预检响应包含 `Access-Control-Allow-Origin`、`Vary: Origin` 及 Range 相关暴露头，未登记 origin 不获得 CORS 授权。`Assets.RegisterMediaOrigin` 通过业务绑定登记当前 Workspace origin，供共用查看器中的 Wavesurfer 以 `fetch` 解码回环音频
 
 `Close` 关闭 listener、活动连接与受管目录句柄。应用装配将 `MediaServer` 传给 `QuitCoordinator`，明确退出时释放端口
 

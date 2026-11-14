@@ -2,7 +2,7 @@
 
 ## 桌面端到端验证
 
-默认自动构建保留 inspector 且嵌入前端资源的 Linux 应用，在独立的 `mutter --wayland --headless --no-x11 --virtual-monitor 1280x800` 中运行，临时构建目录随测试结束清理：
+默认自动构建保留 inspector 且嵌入前端资源的 Linux 应用，在独立的 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 中运行，临时构建目录随测试结束清理。无头测试通过 `KUROBAKO_E2E_CONTENT_SIZE=1280x860` 将窗口页面区固定为验收视口，虚拟显示器预留窗口装饰所需空间：
 
 ```sh
 python3 scripts/e2e-ticket01.py
@@ -53,7 +53,7 @@ python3 scripts/e2e-ticket03.py --screenshot /tmp/kurobako-stage1b-03.png
 python3 scripts/e2e-ticket04.py --screenshot /tmp/kurobako-stage1b-04.png
 ```
 
-脚本通过节点右键菜单验证空图片节点导入、已有内容替换与另存为，并覆盖拖入替换、拖入/粘贴创建、224px 内容宽度与真实宽高比、回环图片加载、替换和创建撤销、双击媒体查看器，以及重启后的右键另存为字节一致。原生选择与另存对话框在页面运行时层返回测试路径，导入、归档、导出仍由 Go 后端执行
+脚本通过节点右键菜单验证空图片节点导入、已有内容替换与另存为，并覆盖拖入已有内容节点时拒绝覆盖并提示、拖入兼容空节点填充、拖入/粘贴创建、224px 内容宽度与真实宽高比、回环图片加载、替换和创建撤销、双击媒体查看器，以及重启后的右键另存为字节一致。原生选择与另存对话框在页面运行时层返回测试路径，导入、归档、导出仍由 Go 后端执行
 
 ## Ticket 05 音视频素材验证
 
@@ -61,7 +61,7 @@ python3 scripts/e2e-ticket04.py --screenshot /tmp/kurobako-stage1b-04.png
 python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-stage1b-05.png
 ```
 
-依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过工具栏本地导入、拖入和剪贴板粘贴真实 MP4 字节、播放按钮、视频进度条与音频波形 Seek、Handle 拖拽连线和键盘删除验证视频和音频实际播放、Wavesurfer 跨源解码、音频主卡静默态 `224×64px`、播放态 `88px`、左右 Handle 垂直居中跟随、窗口失焦、查看器打开、选中其他节点和配置输入聚焦时暂停、离开视口及关闭项目时释放播放器资源、右键另存为字节一致，以及项目重开和应用重启后的播放恢复
+依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过工具栏本地导入、拖入和剪贴板粘贴真实 MP4 字节、播放按钮、播放态视频进度条、音频纯白动态指示器与底部进度条 Seek、Handle 拖拽连线和键盘删除验证视频和音频实际播放、共用查看器 Wavesurfer 跨源解码、音频主卡静默态 `224×64px`、播放态 `88px`、左右 Handle 垂直居中跟随、窗口失焦、查看器打开、选中其他节点和配置输入聚焦时暂停、离开视口及关闭项目时释放播放器资源、右键另存为字节一致，以及项目重开和应用重启后的播放恢复
 
 ## Ticket 06 节点草稿与独立素材验证
 
@@ -69,7 +69,7 @@ python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-stage1b-05.png
 python3 scripts/e2e-ticket06.py --screenshot /tmp/kurobako-stage1c-06.png
 ```
 
-通过真实界面创建图片、视频与文本节点，验证文本节点配置、未锁定节点的四类类型切换、居中配置浮舱的尺寸与锚定、输入模式胶囊与随模型能力变化的纯图标配额、模型与参数选择、提示词保存、参考槽位角色切换、整张槽位卡片的 `@dnd-kit` 指针与键盘排序、`54×54px` 拖拽预览、本地文件直接拖入槽位、四来源参考窗口、独立素材具体 `asset_id` 保存、源节点内容替换或删除后的独立素材保持、编辑区 `Ctrl+Z`、生成占位提示，以及项目重开和应用重启后的草稿恢复。配置浮舱不渲染 HUD 式「已保存 / 正在保存」文字与关闭按钮；删除正在配置或被下游引用的节点后浮舱立即关闭且不残留 `.canvas-error`
+通过真实界面创建图片、视频与文本节点，验证文本节点配置、未锁定节点的四类类型切换、居中配置浮舱的尺寸与锚定、输入模式胶囊与随模型能力变化的纯图标配额、`first-frame` 与 `first-last-frame` 参考数量上限拦截、参考窗口选入与本地拖入超限时不新增或上传、模型与参数选择、提示词保存、参考槽位角色切换、整张槽位卡片的 `@dnd-kit` 指针与键盘排序、`54×54px` 拖拽预览、本地文件直接拖入槽位、四来源参考窗口、独立素材具体 `asset_id` 保存、源节点内容替换或删除后的独立素材保持、编辑区 `Ctrl+Z`、中性生成占位提示，以及项目重开和应用重启后的草稿恢复。配置场景使用经真实界面导入并暂停的已加载视频。配置浮舱不渲染 HUD 式「已保存 / 正在保存」文字与关闭按钮；错误与兼容警告使用 `.configuration-feedback`，生成占位使用 `.configuration-notice`；删除正在配置或被下游引用的节点后浮舱立即关闭且不残留 `.canvas-error`
 
 `Nodes.UpdateTextNodeBody` 仅在验证来源节点变更通知（`resourceChanged`）时调用，其他节点与草稿操作全部通过真实界面完成
 
@@ -79,7 +79,7 @@ python3 scripts/e2e-ticket06.py --screenshot /tmp/kurobako-stage1c-06.png
 python3 scripts/e2e-ticket07.py --screenshot /tmp/kurobako-stage1c-07.png
 ```
 
-在真实桌面应用中验证文本双击编辑器与 `Escape` 收起、三类媒体双击共用查看器、图片原比例、视频与音频 UI 播放和 Seek、节点移出视口时查看器保留流并在关闭后释放、查看器元信息与逐字节另存、三标签资源库及类型过滤、查看器与资源库的 `Escape` 分层、资源占用删除保护、无占用素材删除、半透明避让与拖拽预览、拖入空节点填充及拖入空白处创建节点，随后串联 Ticket 02–06 回归。重启快照比较会剔除节点 `media_url` 与项目 `cover_media_url`，因为 `MediaServer` 端口和 token 会随进程重启变化
+在真实桌面应用中验证文本双击编辑器的居中尺寸与格式顺序、`Escape` 收起、三类媒体双击共用查看器、图片原比例、视频分辨率与已知 fps、播放态视频进度条、音频纯白动态指示器与唯一底部进度条、节点移出视口时查看器保留流并在关闭后释放、查看器无顶部栏的 `.viewer-footer` 标题与可复制规格及逐字节另存、三标签资源库及「全部 / 视频 / 图片 / 音频」过滤顺序、素材卡片预览按钮与键盘 Enter/Space 打开查看器、画布右键菜单键盘导航与焦点恢复、查看器与资源库的 `Escape` 分层、资源占用删除保护、无占用素材删除、半透明避让与拖拽预览、拖入空节点填充及拖入空白处创建节点。混合媒体配额专项验证图片上限已满时视频仍可添加、参考窗口与本地选择在图片上传前拒绝、满额图片拖入和粘贴不归档也不改变画布、余量视频拖入和粘贴成功，以及普通文字粘贴不被拦截。随后串联 Ticket 02–06 回归。重启快照比较会剔除节点 `media_url` 与项目 `cover_media_url`，因为 `MediaServer` 端口和 token 会随进程重启变化
 
 ## 验收截图回归
 
@@ -93,12 +93,14 @@ KUROBAKO_SCENE_DIR=/tmp python3 scripts/e2e-ticket07.py
 | 文件 | 场景 |
 | --- | --- |
 | `kurobako-scene-01-projects.png` | 含 16:9 媒体封面与 `节点 · 素材` 计数的项目卡片网格 |
-| `kurobako-scene-02-canvas-nodes.png` | 空媒体节点、文本节点、图像/视频节点与静默态音频节点 |
-| `kurobako-scene-03-audio-playing.png` | 音频播放态、展开进度条与居中 Handle/连线 |
-| `kurobako-scene-04-config-dock.png` | 节点下方配置浮舱、参考缩略图与纯图标配额 |
+| `kurobako-scene-02-canvas-nodes.png` | 空媒体节点、文本节点、图像节点、视频暂停态与静默态音频节点 |
+| `kurobako-scene-03-audio-playing.png` | 音频播放态纯白动态竖条、唯一底部进度条与居中 Handle/连线 |
+| `kurobako-scene-04-config-dock.png` | 已加载视频暂停态正下方的居中配置浮舱、参考缩略图与纯图标配额 |
 | `kurobako-scene-05-text-editor.png` | 双击文本节点后的 Tiptap WYSIWYG 编辑器 |
-| `kurobako-scene-06-media-viewer.png` | 共用大媒体查看器 |
+| `kurobako-scene-06-media-viewer.png` | 音频共用大查看器、Wavesurfer 波形、底部标题规格与纯图标另存/关闭 |
+| `kurobako-scene-07-library-modal.png` | 本项目素材视图与「全部 / 视频 / 图片 / 音频」过滤顺序 |
+| `kurobako-scene-08-video-viewer.png` | 已加载视频的共用大查看器、分辨率与 fps 规格、底部纯图标另存/关闭 |
 
 ## 界面操作与只读断言
 
-Ticket 02–07 的用户状态变更统一通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、资源库和键盘快捷键完成。Ticket 06 与 Ticket 07 不通过 `window.mygo.call` 模拟创建、导入、引用增删或删除；除下述文本更新专项外，`window.mygo.call` 仅用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft` 等只读断言。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务层契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行
+Ticket 02–07 的用户状态变更统一通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、资源库和键盘快捷键完成。Ticket 06 与 Ticket 07 不通过 `window.mygo.call` 模拟创建、导入、引用增删或删除；除下述文本更新专项外，`window.mygo.call` 仅用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft`、`Assets.GetAsset`、`Assets.ListProjectAssets` 等只读断言。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行

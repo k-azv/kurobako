@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
   Background,
@@ -917,6 +918,11 @@ export function Canvas({
   const drop = (event: ReactDragEvent<HTMLDivElement>) => {
     const file = mediaFileFrom(event.dataTransfer);
     if (!file) return;
+    const kind = mediaKindFromFile(file);
+    if (!kind) {
+      setError("无法识别媒体类型");
+      return;
+    }
     event.preventDefault();
     const nodeElement = (event.target as Element).closest<HTMLElement>(
       ".react-flow__node",
@@ -926,11 +932,23 @@ export function Canvas({
       const targetRecord = records.current.find(
         (value) => value.node.id === targetID,
       );
-      if (!targetRecord || targetRecord.node.type !== mediaKindFromFile(file)) {
-        setError("请拖入对应类型的节点");
+      if (!targetRecord || targetRecord.node.type !== kind) {
+        setError("请拖入兼容类型的节点");
         return;
       }
-      void run(() => replaceMedia(targetID, () => importBrowserFile(file)));
+      if (targetRecord.node.current_asset_id) {
+        setError("请拖入兼容类型的空节点");
+        return;
+      }
+      void run(async () => {
+        await importMediaAndBind(
+          () => importBrowserFile(file),
+          async (assetID) => {
+            await Nodes.setNodeContent(targetID, assetID);
+          },
+        );
+        await load(targetID);
+      });
       return;
     }
     void run(() =>
@@ -949,10 +967,15 @@ export function Canvas({
     if (isTextEntryTarget(event.target)) return;
     const file = mediaFileFrom(event.clipboardData);
     if (!file) return;
+    const kind = mediaKindFromFile(file);
+    if (!kind) {
+      setError("无法识别媒体类型");
+      return;
+    }
     event.preventDefault();
     const selectedMedia = records.current.find(
       (record) =>
-        record.node.type === mediaKindFromFile(file) &&
+        record.node.type === kind &&
         nodesRef.current.some(
           (node) => node.id === record.node.id && node.selected,
         ),
@@ -1007,6 +1030,57 @@ export function Canvas({
     };
   };
 
+  const openContextMenuFromKeyboard = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+  ) => {
+    const requested =
+      event.key === "ContextMenu" ||
+      (event.shiftKey && event.key === "F10");
+    if (!requested) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    cancelConfigurationClick();
+    const selectedNodes = nodesRef.current.filter((node) => node.selected);
+    if (selectedNodes.length) {
+      const node = selectedNodes[0]!;
+      const bounds = canvas.current
+        ?.querySelector<HTMLElement>(
+          `.react-flow__node[data-id="${node.id}"]`,
+        )
+        ?.getBoundingClientRect();
+      const point = bounds
+        ? { x: bounds.left + bounds.width / 2, y: bounds.top + 24 }
+        : visibleCanvasCenter(canvas.current);
+      setMenu({
+        kind: "node",
+        ...menuCoordinates(point.x, point.y),
+        nodeID: node.id,
+        selectedIDs: selectedNodes.map((value) => value.id),
+        taskLocked: Boolean(node.data.taskLocked),
+      });
+      return true;
+    }
+    const selectedEdge = edges.find((edge) => edge.selected);
+    if (selectedEdge) {
+      const point = visibleCanvasCenter(canvas.current);
+      setMenu({
+        kind: "edge",
+        ...menuCoordinates(point.x, point.y),
+        source: selectedEdge.source,
+        target: selectedEdge.target,
+      });
+      return true;
+    }
+    const point = visibleCanvasCenter(canvas.current);
+    setMenu({
+      kind: "pane",
+      ...menuCoordinates(point.x, point.y),
+      clientX: point.x,
+      clientY: point.y,
+    });
+    return true;
+  };
+
   const nodeMenuRecord =
     menu?.kind === "node"
       ? records.current.find((record) => record.node.id === menu.nodeID)
@@ -1028,6 +1102,7 @@ export function Canvas({
                         ) {
                           return;
                         }
+                        if (openContextMenuFromKeyboard(event)) return;
                         if (
                           (event.ctrlKey || event.metaKey) &&
                           event.key.toLowerCase() === "z"
@@ -1472,7 +1547,7 @@ function errorMessage(error: unknown) {
 const blockingLayerSelector =
   ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window";
 const shortcutLayerSelector =
-  ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window, .node-configuration, [role='dialog']";
+  ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window, .node-configuration, [role='dialog'], [role='menu']";
 
 function isShortcutLayerTarget(target: EventTarget | null) {
   return (

@@ -638,6 +638,7 @@ def isolated_display(temp_path: Path, env: dict, headed: bool):
     runtime_dir.mkdir(mode=0o700)
     os.chmod(runtime_dir, 0o700)
     env["XDG_RUNTIME_DIR"] = str(runtime_dir)
+    env["KUROBAKO_E2E_CONTENT_SIZE"] = "1280x860"
 
     display_name = f"kurobako-e2e-{os.getpid()}"
     wayland_sock = runtime_dir / display_name
@@ -650,7 +651,7 @@ def isolated_display(temp_path: Path, env: dict, headed: bool):
                     "--headless",
                     "--no-x11",
                     "--virtual-monitor",
-                    "1280x800",
+                    "1440x1000",
                     "--wayland-display",
                     display_name,
                 ],
@@ -911,6 +912,30 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
     )
     assert stored_card_name == card_renamed, stored_card_name
     renamed = card_renamed
+    home_layout = automation.eval(
+        f"""
+        const button=document.querySelector(
+          '[data-testid=new-project-button]'
+        ).getBoundingClientRect();
+        const card=document.querySelector(
+          '[data-testid="project-card-{project_id}"]'
+        ).getBoundingClientRect();
+        return {{
+          buttonWidth:button.width,
+          buttonHeight:button.height,
+          cardLeft:card.left,
+          cardTop:card.top,
+          viewportWidth:innerWidth,
+          viewportHeight:innerHeight,
+        }}
+        """
+    )
+    assert home_layout["viewportWidth"] == 1280, home_layout
+    assert home_layout["viewportHeight"] == 860, home_layout
+    assert 32 <= home_layout["buttonHeight"] <= 34, home_layout
+    assert 75 <= home_layout["buttonWidth"] <= 95, home_layout
+    assert abs(home_layout["cardLeft"] - 34) < 1, home_layout
+    assert abs(home_layout["cardTop"] - 83) < 1, home_layout
     capture_scene(
         automation,
         window,
@@ -967,9 +992,12 @@ def verify_task_popover(automation: Automation):
         """
         const project = document.querySelector('.project-hud').getBoundingClientRect();
         const task = document.querySelector('[data-testid="task-list-trigger"]').getBoundingClientRect();
+        const style = getComputedStyle(document.querySelector('.project-hud'));
         return {
           projectTop: project.top,
           projectLeft: project.left,
+          paddingTop: style.paddingTop,
+          paddingLeft: style.paddingLeft,
           taskRight: task.right,
           viewportWidth: innerWidth,
         };
@@ -980,6 +1008,8 @@ def verify_task_popover(automation: Automation):
     assert abs(layout["taskRight"] - (layout["viewportWidth"] - 18)) < 2, (
         f"task HUD right = {layout['taskRight']}"
     )
+    assert layout["paddingTop"] == "6px", layout
+    assert layout["paddingLeft"] == "14px", layout
 
     automation.eval(
         "document.querySelector('[data-testid=\"task-list-trigger\"]').click(); return true;"
@@ -988,6 +1018,7 @@ def verify_task_popover(automation: Automation):
         automation,
         "const popover = document.querySelector('[data-testid=\"task-list-popover\"]'); "
         "return !!popover && popover.textContent.includes('暂无任务记录') && "
+        "popover.textContent.includes('生成任务列表将在下一阶段接入') && "
         "popover.getBoundingClientRect().width > 0;",
         "task list empty popover",
     )
