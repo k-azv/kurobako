@@ -32,6 +32,12 @@
 
 `NewTracer(module).Start(ctx, phase)` 创建 OpenTelemetry span，结束时写入 `kurobako.module`、`kurobako.phase`、`kurobako.result` 和 `kurobako.duration_ms`。SDK 与 OTLP 导出器由应用装配决定
 
+## 文件选择器
+
+应用在 MyGo 初始化前调用 `ConfigureFileDialogs`，在 Linux 为当前进程默认设置 `GTK_USE_PORTAL=1`，已有环境变量值保持优先。GTK 的 `GtkFileChooserNative` 通过 XDG Desktop Portal 请求当前桌面配置的文件选择后端，界面随桌面环境及其后端版本变化；Portal 不可用时由 GTK 回退到内置选择器
+
+图片选择、媒体导入与替换、参考素材导入和导出保存统一通过应用装配层的 `desktopFiles` 调用 MyGo `Dialog.Open` / `Dialog.Save`，共用上述选择机制
+
 ## Linux WebKitGTK
 
 `ConfigureWebKitGPU` 在 Linux 调用 `mygo.App.SetDMABUFRenderer(mygo.DMABUFRendererAuto)`。MyGo 只在已知能使用 DMA-BUF renderer 的主机启用，用户设置的 `WEBKIT_DISABLE_DMABUF_RENDERER` 保持优先
