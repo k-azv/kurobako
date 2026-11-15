@@ -141,10 +141,11 @@ Kurobako 的完整产品方向见 [项目介绍](../README.md)，系统整体结
 ### Slice 1 验证入口
 
 ```sh
-go test -race -count=1 ./...
-bun run typecheck && bun run build:web
+CGO_ENABLED=0 go test -count=1 ./...
+bun run check
+bun run build:web
+python3 scripts/smoke-mygo-dev.py
 python3 scripts/e2e-ticket01.py
-python3 scripts/e2e-ticket06.py --screenshot /tmp/kurobako-stage1c-06.png
 python3 scripts/e2e-ticket07.py --screenshot /tmp/kurobako-stage1c-07.png
 ```
 
@@ -164,13 +165,9 @@ Ticket 07 脚本在隔离配置目录和 `mutter --headless` 下启动真实 MyG
 
 媒体查看器专项检查完整图片、音视频播放与 Seek、文件名、类型、宽高、时长、文件大小及素材 ID，并验证节点移出视口时活跃查看器保留媒体、关闭查看器后释放播放器资源
 
-2026-11-14 上述五组命令均通过，Ticket 06 的配置草稿与独立素材链路、Ticket 07 的查看器与资源库链路及串联的 Ticket 02–06 真实桌面回归全部完成
+验证环境：Linux x86_64、mutter 51.1、MyGo 0.9.0、系统 WebKitGTK。Ticket 01 与 Ticket 07 的截图由脚本输出路径定位；隔离运行机制与冷启动冒烟说明见 [验证脚本](../scripts/README.md)
 
-2026-11-14 验证环境：Linux x86_64、mutter 51.1、MyGo 0.9.0、系统 WebKitGTK。截图路径为 `/tmp/kurobako-stage1c-06.png` 与 `/tmp/kurobako-stage1c-07.png`。Ticket 06 与 Ticket 07 的节点创建、媒体导入、引用增删、槽位排序、资源库拖放与删除均通过真实界面完成。Ticket 06 仅在来源节点 `resourceChanged` 通知专项调用 `Nodes.UpdateTextNodeBody` 写入来源文本，其余节点与草稿操作均经真实界面执行；Ticket 07 的 `window.mygo.call` 只读取状态。原生文件选择与保存对话框使用预设路径，导入、归档、导出和引用保护仍由应用后端执行
-
-2026-11-12 上述三组命令均通过，Ticket 07 专项及串联的 Ticket 02–06 真实桌面回归全部完成
-
-2026-11-12 验证环境：Linux x86_64、mutter 51.1、MyGo 0.9.0、系统 WebKitGTK。截图路径为 `/tmp/kurobako-ticket07-e2e.png`。节点播放、暂停与 Seek 通过 `elementFromPoint` 校验坐标命中后派发指针及点击事件，检查媒体元素的播放时间与暂停状态；配置区出现后在原节点坐标派发第二次点击，验证查看器打开。媒体加载与释放直接检查 `src`、`readyState` 和 `paused`
+Ticket 06 与 Ticket 07 的节点创建、媒体导入、引用增删、槽位排序、资源库拖放与删除均通过真实界面完成。Ticket 06 仅在来源节点 `resourceChanged` 通知专项调用 `Nodes.UpdateTextNodeBody` 写入来源文本，其余节点与草稿操作均经真实界面执行；Ticket 07 的 `window.mygo.call` 只读取状态。节点播放、暂停与 Seek 通过 `elementFromPoint` 校验坐标命中后派发指针及点击事件，检查媒体元素的播放时间与暂停状态；配置区出现后在原节点坐标派发第二次点击，验证查看器打开。媒体加载与释放直接检查 `src`、`readyState` 和 `paused`
 
 ## 材料依据
 

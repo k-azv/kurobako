@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-import importlib.util
 import json
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("ticket01", Path(__file__).with_name("e2e-ticket01.py"))
-harness = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(harness)
+import e2e_harness as harness
 
 
 def click(automation, selector, *, control=False):
@@ -158,17 +155,7 @@ def open_editor(automation, node_id):
     )
 
 
-def close_config(automation):
-    automation.eval(
-        "document.querySelector('[data-testid=node-configuration-dock]')"
-        "?.dispatchEvent(new KeyboardEvent('keydown',{"
-        "key:'Escape',bubbles:true,cancelable:true}));return true"
-    )
-    harness.wait_for(
-        automation,
-        "return !document.querySelector('[data-testid=node-configuration-dock]')",
-        "configuration close",
-    )
+close_config = harness.close_config
 
 
 def flow(automation, window, _pid, screenshot):
@@ -338,7 +325,5 @@ def restart(automation, project, _name, snapshot):
     automation.menu("文件", "退出 Kurobako")
 
 
-harness.run_flow = flow
-harness.verify_restart = restart
 if __name__ == "__main__":
-    raise SystemExit(harness.main("ticket03"))
+    raise SystemExit(harness.main("ticket03", flow, restart))

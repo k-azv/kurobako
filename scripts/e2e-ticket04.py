@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import atexit
 import base64
-import importlib.util
 import json
 from pathlib import Path
 import shutil
@@ -10,9 +9,7 @@ import tempfile
 import time
 import zlib
 
-spec = importlib.util.spec_from_file_location("ticket01", Path(__file__).with_name("e2e-ticket01.py"))
-harness = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(harness)
+import e2e_harness as harness
 
 MEDIA_DIR = Path(tempfile.mkdtemp(prefix="kurobako-ticket04-media-"))
 atexit.register(shutil.rmtree, MEDIA_DIR, ignore_errors=True)
@@ -682,7 +679,5 @@ def verify_restart(automation, project, primary_path, expected_ratio):
     automation.menu("文件", "退出 Kurobako")
 
 
-harness.run_flow = flow
-harness.verify_restart = verify_restart
 if __name__ == "__main__":
-    raise SystemExit(harness.main("ticket04"))
+    raise SystemExit(harness.main("ticket04", flow, verify_restart))

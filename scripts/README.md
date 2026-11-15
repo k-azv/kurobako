@@ -27,7 +27,39 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket01-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
 
-默认模式依赖 `mutter`、`pipewire`、`pipewire-pulse`、`wireplumber` 与 `pw-dump`，测试子环境设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1`。无头模式在临时目录下创建权限 `0700` 的 `runtime/`，将 `XDG_RUNTIME_DIR` 与 `PIPEWIRE_RUNTIME_DIR` 指向该目录，Wayland socket 与 PipeWire socket 均位于此隔离路径。脚本通过临时 `pipewire.conf` 加载 `libpipewire-module-protocol-native`、`libpipewire-module-client-node`、`libpipewire-module-adapter`、`libpipewire-module-access`、`libpipewire-module-metadata`、`libpipewire-module-session-manager` 与 `libpipewire-module-link-factory`，并用 `support.null-audio-sink` 创建 `kurobako-e2e-null` 虚拟音频输出；随后启动仅加载策略的 `wireplumber -p policy` 设置默认节点与流连线，并在 `runtime/pulse/native` 启动 `pipewire-pulse`，通过 `PULSE_SERVER`、`PULSE_COOKIE` 与 `PULSE_RUNTIME_PATH` 将该会话的 Pulse 客户端限制在隔离 socket 内。无头测试的音频只进入虚拟 null sink，不连接宿主音频设备；测试退出时终止 `pipewire`、`pipewire-pulse`、WirePlumber 与 `mutter`，每个进程使用独立临时 runtime，支持并发运行。使用 `--headed` 可显式选择当前桌面，音频保持当前桌面外放
+默认模式依赖 `mutter`、`pipewire`、`pipewire-pulse`、`wireplumber` 与 `pw-dump`，测试子环境设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1`。无头模式在临时目录下创建权限 `0700` 的 `runtime/`，将 `XDG_RUNTIME_DIR` 与 `PIPEWIRE_RUNTIME_DIR` 指向该目录，Wayland socket 与 PipeWire socket 均位于此隔离路径。脚本通过临时 `pipewire.conf` 加载 `libpipewire-module-protocol-native`、`libpipewire-module-client-node`、`libpipewire-module-adapter`、`libpipewire-module-access`、`libpipewire-module-metadata`、`libpipewire-module-session-manager` 与 `libpipewire-module-link-factory`，并用 `support.null-audio-sink` 创建 `kurobako-e2e-null` 虚拟音频输出（名称由 `e2e_harness.py` 的 `NULL_SINK_NAME` 定义）；随后启动仅加载策略的 `wireplumber -p policy` 设置默认节点与流连线，并在 `runtime/pulse/native` 启动 `pipewire-pulse`，通过 `PULSE_SERVER`、`PULSE_COOKIE` 与 `PULSE_RUNTIME_PATH` 将该会话的 Pulse 客户端限制在隔离 socket 内。无头测试的音频只进入虚拟 null sink，不连接宿主音频设备；测试退出时终止 `pipewire`、`pipewire-pulse`、WirePlumber 与 `mutter`，每个进程使用独立临时 runtime，支持并发运行。使用 `--headed` 可显式选择当前桌面，音频保持当前桌面外放
+
+## 共享 E2E 基座
+
+[e2e_harness.py](e2e_harness.py) 负责 D-Bus 会话、托盘 watcher、无头 mutter、隔离 PipeWire、`MYGO_AUTOMATION` socket 客户端、应用启动与退出、截图、项目创建、保存与视口断言，以及配置浮舱的 Escape 收起
+
+Ticket 01–07 各自维护验收流程，通过 `main(script_name, run_flow, verify_restart, after_run=None)` 显式传入首次运行与重启回调；各入口继续接受可选二进制路径、`--screenshot` 和 `--headed`
+
+## mygo dev 冷启动冒烟
+
+```sh
+python3 scripts/smoke-mygo-dev.py
+```
+
+脚本将项目复制到临时目录并复用已安装的 `node_modules`，在副本中移除生成绑定，使用 `CGO_ENABLED=0` 启动真实 `mygo dev`。临时配置同时指定可用的回环端口和 Vite 启动参数，保留宿主 `5173`；D-Bus、无头 mutter、音频与应用配置沿用共享基座的隔离机制
+
+检查先确认 `MYGO_GENERATE` 重新生成绑定、Vite 返回带开发客户端的页面，再确认 Go 桌面窗口从该地址渲染项目列表。通过应用菜单退出后，检查 `mygo dev` 正常退出、会话子进程全部结束、开发端口释放；失败路径输出开发日志并清理本次会话进程和临时目录
+
+## ocr 隔离运行
+
+每次使用独立临时 `HOME`，只将宿主登录目录 `~/.opencodereview/auth` 软链到临时配置目录。下面的预览命令可核对审查范围，实际审查使用相同参数执行 `ocr review` 并省略 `--preview`：
+
+```sh
+ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
+(
+  trap 'python3 -c '\''import shutil, sys; shutil.rmtree(sys.argv[1])'\'' "$ocr_home"' EXIT
+  mkdir -p "$ocr_home/.opencodereview"
+  ln -s "$HOME/.opencodereview/auth" "$ocr_home/.opencodereview/auth"
+  HOME="$ocr_home" ocr review --preview --provider chatgpt --model gpt-6.1-sol --effort high
+)
+```
+
+审查配置、缓存和会话记录由各自的临时 HOME 持有，避免并发实例共享这些写入位置；登录凭据由软链共享，登录和刷新凭据应单独进行
 
 ## Ticket 02 画布验证
 

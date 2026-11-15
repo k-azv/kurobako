@@ -1,0 +1,190 @@
+.ui-dialog.media-viewer {
+  display: flex;
+  width: min(820px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-xl);
+  background: rgba(16, 18, 24, 0.98);
+  box-shadow:
+    0 36px 90px rgba(0, 0, 0, 0.88),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  backdrop-filter: blur(28px);
+}
+
+.media-viewer-stage {
+  position: relative;
+  display: flex;
+  height: min(56vh, 440px);
+  min-height: 260px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #060709;
+}
+
+.media-viewer-stage > img,
+.media-viewer-stage > video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.media-viewer-stage > video {
+  background: #060709;
+}
+
+.media-viewer-error {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  left: 50%;
+  max-width: calc(100% - 48px);
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid rgba(229, 148, 148, 0.24);
+  border-radius: 7px;
+  background: rgba(43, 16, 16, 0.92);
+  color: #f0b2b2;
+  font-size: 10.5px;
+  transform: translateX(-50%);
+}
+
+.media-viewer-video-controls {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(10, 12, 16, 0.78);
+  backdrop-filter: blur(16px);
+}
+
+.media-viewer-video-controls > button,
+.media-viewer-play {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--canvas);
+  cursor: pointer;
+}
+
+.media-viewer-video-controls .media-scrubber {
+  flex: 1;
+}
+
+.media-viewer-audio {
+  display: grid;
+  width: min(760px, calc(100% - 56px));
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.media-viewer-play {
+  width: 42px;
+  height: 42px;
+  background: var(--ink);
+  color: var(--canvas);
+}
+
+.media-viewer-waveform {
+  width: 100%;
+  min-height: 76px;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.media-viewer-waveform-track {
+  width: 100%;
+}
+
+.media-viewer-waveform .waveform-placeholder {
+  display: flex;
+  height: 76px;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.5;
+}
+
+.media-viewer-audio > .media-scrubber {
+  grid-column: 2;
+}
+
+.viewer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  user-select: text;
+}
+
+.viewer-meta-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.viewer-title,
+.viewer-specs {
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+
+.viewer-title {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-specs {
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.viewer-actions button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.viewer-actions button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+}

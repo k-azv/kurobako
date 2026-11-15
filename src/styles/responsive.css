@@ -1,0 +1,115 @@
+.spin {
+  animation: spin 850ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .project-home {
+    width: min(100% - 28px, 620px);
+    padding-top: 18px;
+  }
+
+  .project-list-header {
+    margin-bottom: 18px;
+  }
+
+  .workspace-hud {
+    right: 12px;
+    left: 12px;
+  }
+
+  .project-name-input {
+    width: min(38vw, 180px);
+  }
+
+  .save-status {
+    min-width: 0;
+  }
+
+  .task-trigger > span:nth-child(2) {
+    display: none;
+  }
+
+  .node-configuration {
+    padding: 12px;
+  }
+
+  .configuration-footer {
+    gap: 4px;
+  }
+
+  .configuration-footer .configuration-select.ui-select-trigger {
+    padding: 0 7px;
+    font-size: 10px;
+  }
+
+  .configuration-generate {
+    width: 34px;
+    height: 34px;
+  }
+
+  .library-assets-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .library-tree {
+    width: 144px;
+  }
+
+  .ui-dialog.media-viewer {
+    width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+  }
+
+  .text-editor-window {
+    width: calc(100vw - 24px);
+    height: min(620px, calc(100vh - 24px));
+  }
+
+  .text-editor-body .tiptap {
+    padding: 22px 24px;
+  }
+}
+
+@media (max-width: 480px) {
+  .workspace-hud {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .project-hud {
+    flex: 1 1 100%;
+    border-radius: 16px;
+  }
+
+  .project-name-input {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 90px;
+  }
+
+  .save-status {
+    flex-wrap: wrap;
+  }
+
+  .task-hud {
+    margin-left: auto;
+  }
+}

@@ -1,0 +1,89 @@
+.canvas-context-menu {
+  position: absolute;
+  z-index: 71;
+  display: grid;
+  gap: 2px;
+  min-width: 188px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: rgba(22, 25, 32, 0.97);
+  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  backdrop-filter: blur(22px);
+}
+
+.canvas-menu-dismiss {
+  position: absolute;
+  z-index: 70;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.canvas-menu-section {
+  display: block;
+  padding: 5px 9px 4px;
+  color: var(--ink-faint);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.canvas-menu-divider {
+  display: block;
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+.canvas-context-menu button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.canvas-context-menu button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink);
+}
+
+.canvas-context-menu button:disabled {
+  cursor: default;
+  opacity: 0.38;
+}
+
+.canvas-context-menu .is-danger {
+  color: #e6a2a2;
+}
+
+.canvas-context-menu .is-danger:hover:not(:disabled) {
+  background: rgba(229, 148, 148, 0.1);
+  color: #f2b5b5;
+}
+
+.canvas-error {
+  position: absolute;
+  z-index: 80;
+  left: 50%;
+  bottom: 72px;
+  max-width: min(640px, calc(100% - 48px));
+  padding: 9px 13px;
+  border: 1px solid rgba(229, 148, 148, 0.22);
+  border-radius: var(--radius-sm);
+  background: rgba(36, 16, 18, 0.94);
+  box-shadow: var(--shadow-hud-pill);
+  color: #f0b2b2;
+  font-size: 11px;
+  transform: translateX(-50%);
+}

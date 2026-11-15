@@ -16,7 +16,7 @@ spec = importlib.util.spec_from_file_location(
 media = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(media)
 previous = media.previous
-harness = previous.harness
+import e2e_harness as harness
 
 spec = importlib.util.spec_from_file_location(
     "ticket06", Path(__file__).with_name("e2e-ticket06.py")
@@ -1790,9 +1790,5 @@ def run_children(app, headed):
             command.append("--headed")
         subprocess.run(command, check=True, env=env)
 
-
-harness.run_flow = flow
-harness.verify_restart = restart
-
 if __name__ == "__main__":
-    raise SystemExit(harness.main("ticket07", after_run=run_children))
+    raise SystemExit(harness.main("ticket07", flow, restart, after_run=run_children))

@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
 import base64
-import importlib.util
 import json
 import time
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location(
-    "ticket01", Path(__file__).with_name("e2e-ticket01.py")
-)
-support = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(support)
+import e2e_harness as support
 
 
 def click(automation, selector, *, detail=1, control=False, shift=False):
@@ -247,17 +242,7 @@ def open_config_dock(automation, node_id):
     )
 
 
-def close_config_dock(automation):
-    automation.eval(
-        "document.querySelector('[data-testid=node-configuration-dock]')"
-        "?.dispatchEvent(new KeyboardEvent('keydown',{"
-        "key:'Escape',bubbles:true,cancelable:true}));return true"
-    )
-    support.wait_for(
-        automation,
-        "return !document.querySelector('[data-testid=node-configuration-dock]')",
-        "drag configuration close",
-    )
+close_config_dock = support.close_config
 
 
 def select_option(automation, trigger, label):
@@ -1253,7 +1238,5 @@ def restart(automation, project, _name, snapshot):
     automation.menu("文件", "退出 Kurobako")
 
 
-support.run_flow = flow
-support.verify_restart = restart
 if __name__ == "__main__":
-    raise SystemExit(support.main("ticket02"))
+    raise SystemExit(support.main("ticket02", flow, restart))

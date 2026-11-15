@@ -10,7 +10,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location("ticket04", Path(__file__).with_name("e2e-ticket04.py"))
 previous = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(previous)
-harness = previous.harness
+import e2e_harness as harness
 
 spec = importlib.util.spec_from_file_location("ticket03", Path(__file__).with_name("e2e-ticket03.py"))
 ticket03 = importlib.util.module_from_spec(spec)
@@ -866,7 +866,5 @@ def restart(automation, project, _name, expected_nodes):
     automation.menu("文件", "退出 Kurobako")
 
 
-harness.run_flow = flow
-harness.verify_restart = restart
 if __name__ == "__main__":
-    raise SystemExit(harness.main("ticket05"))
+    raise SystemExit(harness.main("ticket05", flow, restart))

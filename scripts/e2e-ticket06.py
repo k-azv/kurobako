@@ -12,7 +12,7 @@ spec = importlib.util.spec_from_file_location(
 )
 previous = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(previous)
-harness = previous.harness
+import e2e_harness as harness
 
 spec = importlib.util.spec_from_file_location(
     "ticket03", Path(__file__).with_name("e2e-ticket03.py")
@@ -174,16 +174,7 @@ def open_config(automation, node_id, click_fraction=(0.5, 0.5)):
     time.sleep(0.32)
 
 
-def close_config(automation):
-    automation.eval(
-        "document.querySelector('[data-testid=node-configuration-dock]')?.dispatchEvent("
-        "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
-    )
-    harness.wait_for(
-        automation,
-        "return !document.querySelector('[data-testid=node-configuration-dock]')",
-        "configuration close",
-    )
+close_config = harness.close_config
 
 
 def set_prompt(automation, value):
@@ -1114,9 +1105,5 @@ def restart(automation, project, target, expected):
         ], field
     automation.menu("文件", "退出 Kurobako")
 
-
-harness.run_flow = flow
-harness.verify_restart = restart
-
 if __name__ == "__main__":
-    raise SystemExit(harness.main("ticket06"))
+    raise SystemExit(harness.main("ticket06", flow, restart))
