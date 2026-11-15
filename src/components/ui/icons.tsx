@@ -36,5 +36,5 @@ export {
   Trash2,
   Unplug,
   Upload,
-  X,
+  X as XIcon,
 } from "lucide-react";

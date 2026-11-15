@@ -6,7 +6,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "../ui/tabs";
-import { Library, LoaderCircle, Upload, X } from "../ui/icons";
+import { Library, LoaderCircle, Upload, XIcon } from "../ui/icons";
 import {
   Assets,
   MediaFiles,
@@ -182,7 +182,7 @@ export function ReferencePicker({
             aria-label="关闭参考素材窗口"
             onClick={() => onOpenChange(false)}
           >
-            <X size={17} />
+            <XIcon size={17} />
           </button>
         </header>
 

@@ -11,7 +11,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "./components/ui/dialog";
-import { Download, Pause, Play, X } from "./components/ui/icons";
+import { Download, Pause, Play, XIcon } from "./components/ui/icons";
 import {
   MediaScrubber,
   seekFromElementPointer,
@@ -227,7 +227,7 @@ export function MediaViewer({
                   <ViewerWaveform element={element} media={media} />
                 ) : (
                   <div className="waveform-placeholder" aria-hidden="true">
-                    {Array.from({ length: 48 }, (_, index) => (
+                    {Array.from({ length: 48 }, (unusedBar, index) => (
                       <span
                         key={index}
                         style={{ height: `${8 + ((index * 9) % 28)}px` }}
@@ -299,7 +299,7 @@ export function MediaViewer({
               title="关闭"
               onClick={close}
             >
-              <X size={18} />
+              <XIcon size={18} />
             </button>
           </div>
         </footer>

@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { Layers3, LoaderCircle, Pencil, Plus, X } from "./components/ui/icons";
+import { Layers3, LoaderCircle, Pencil, Plus, XIcon } from "./components/ui/icons";
 import { Button } from "./components/ui/button";
 import {
   Dialog,
@@ -315,7 +315,7 @@ export function App() {
                 title="关闭"
                 onClick={() => setCreateOpen(false)}
               >
-                <X size={15} />
+                <XIcon size={15} />
               </button>
             </header>
             <input

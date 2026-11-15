@@ -34,7 +34,7 @@ import {
   Film,
   ImageIcon,
   Plus,
-  X,
+  XIcon,
 } from "./components/ui/icons";
 import {
   Select,
@@ -859,7 +859,7 @@ export function NodeConfiguration({
                     {
                       ...value,
                       references: value.references.filter(
-                        (_, slotIndex) => slotIndex !== index,
+                        (unusedReference, slotIndex) => slotIndex !== index,
                       ),
                     },
                     true,
@@ -904,7 +904,7 @@ export function NodeConfiguration({
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={() => removeTextReference(slot.source_node_id)}
                 >
-                  <X size={11} />
+                  <XIcon size={11} />
                 </button>
               </span>
             ))}
@@ -1178,7 +1178,7 @@ function SortableReferenceSlot({
         onPointerDown={(event) => event.stopPropagation()}
         onClick={onRemove}
       >
-        <X size={10} />
+        <XIcon size={10} />
       </button>
     </article>
   );

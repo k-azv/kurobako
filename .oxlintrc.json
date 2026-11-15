@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "off"
+  },
+  "ignorePatterns": ["src/mygo.ts"],
+  "rules": {
+    "id-length": ["error", { "min": 2, "properties": "never" }],
+    "id-match": [
+      "error",
+      "^.{2,}$",
+      {
+        "ignoreDestructuring": false,
+        "onlyDeclarations": true,
+        "properties": false
+      }
+    ],
+    "no-nested-ternary": "error"
+  }
+}

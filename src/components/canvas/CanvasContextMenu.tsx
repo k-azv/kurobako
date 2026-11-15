@@ -147,61 +147,35 @@ export function CanvasContextMenu({
   const taskLocked = menu.taskLocked;
   const deleting = menu.selectedIDs.length > 1;
   const MediaIcon = nodeKinds.find(({ kind }) => kind === node.type)?.Icon ?? nodeKinds[1].Icon;
-  return (
-    <MenuShell
-      menu={menu}
-      menuRef={menuRef}
-      onClose={onClose}
-      testID="node-context-menu"
-    >
-      {node.type === "text" ? (
+  let nodeItems: React.ReactNode;
+  if (node.type === "text") {
+    nodeItems = (
+      <MenuItem
+        testID="node-context-edit"
+        icon={<Pencil size={15} />}
+        onClick={() => {
+          onEditText(node.id);
+          onClose();
+        }}
+      >
+        编辑正文
+      </MenuItem>
+    );
+  } else if (node.media) {
+    nodeItems = (
+      <>
         <MenuItem
-          testID="node-context-edit"
-          icon={<Pencil size={15} />}
+          testID="node-context-preview"
+          icon={<MediaIcon size={15} />}
           onClick={() => {
-            onEditText(node.id);
+            onPreview(node.id);
             onClose();
           }}
         >
-          编辑正文
+          预览
         </MenuItem>
-      ) : node.media ? (
-        <>
-          <MenuItem
-            testID="node-context-preview"
-            icon={<MediaIcon size={15} />}
-            onClick={() => {
-              onPreview(node.id);
-              onClose();
-            }}
-          >
-            预览
-          </MenuItem>
-          <MenuItem
-            testID="node-context-replace"
-            icon={<Upload size={15} />}
-            disabled={taskLocked}
-            onClick={() => {
-              onReplace(node.id);
-              onClose();
-            }}
-          >
-            替换本地媒体
-          </MenuItem>
-          <MenuItem
-            testID="node-context-export"
-            icon={<Download size={15} />}
-            onClick={() => {
-              onExport(node.id);
-              onClose();
-            }}
-          >
-            另存为
-          </MenuItem>
-        </>
-      ) : (
         <MenuItem
-          testID="node-context-import"
+          testID="node-context-replace"
           icon={<Upload size={15} />}
           disabled={taskLocked}
           onClick={() => {
@@ -209,9 +183,43 @@ export function CanvasContextMenu({
             onClose();
           }}
         >
-          导入本地媒体
+          替换本地媒体
         </MenuItem>
-      )}
+        <MenuItem
+          testID="node-context-export"
+          icon={<Download size={15} />}
+          onClick={() => {
+            onExport(node.id);
+            onClose();
+          }}
+        >
+          另存为
+        </MenuItem>
+      </>
+    );
+  } else {
+    nodeItems = (
+      <MenuItem
+        testID="node-context-import"
+        icon={<Upload size={15} />}
+        disabled={taskLocked}
+        onClick={() => {
+          onReplace(node.id);
+          onClose();
+        }}
+      >
+        导入本地媒体
+      </MenuItem>
+    );
+  }
+  return (
+    <MenuShell
+      menu={menu}
+      menuRef={menuRef}
+      onClose={onClose}
+      testID="node-context-menu"
+    >
+      {nodeItems}
       <span className="canvas-menu-divider" role="separator" />
       <MenuItem
         testID="node-context-delete"

@@ -14,7 +14,7 @@ import {
   Library,
   LoaderCircle,
   Trash2,
-  X,
+  XIcon,
 } from "../ui/icons";
 import {
   Assets,
@@ -261,6 +261,101 @@ export function LibraryModal({
     });
   };
 
+  let projectAssetContent: React.ReactNode;
+  if (loading) {
+    projectAssetContent = (
+      <div className="library-empty">
+        <LoaderCircle className="spin" size={24} />
+        <strong>正在读取本项目素材</strong>
+      </div>
+    );
+  } else if (filtered.length) {
+    projectAssetContent = (
+      <div className="library-assets-grid">
+        {filtered.map((asset) => (
+          <article
+            key={asset.id}
+            className="library-asset-card"
+            data-testid={`library-asset-${asset.id}`}
+            role="group"
+            tabIndex={0}
+            aria-label={`素材 ${asset.name || asset.id}`}
+            onPointerDown={(event) => beginDrag(asset, event)}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              onPreview(asset);
+            }}
+            onDoubleClick={(event) => {
+              if ((event.target as Element).closest("button")) return;
+              onPreview(asset);
+            }}
+          >
+            <div className="library-asset-visual">
+              <MediaAssetVisual
+                kind={asset.kind}
+                media={asset}
+                name={asset.name}
+              />
+            </div>
+            <div className="library-asset-copy">
+              <strong>{asset.name || asset.id}</strong>
+              <span>
+                {mediaKindLabel(asset.kind)}
+                {asset.width > 0 && asset.height > 0
+                  ? ` · ${asset.width}×${asset.height}`
+                  : ""}
+              </span>
+              <small>
+                {asset.kind === "audio"
+                  ? formatDuration(asset.duration_ms)
+                  : formatBytes(asset.size_bytes)}
+              </small>
+            </div>
+            <button
+              className="library-asset-preview"
+              type="button"
+              aria-label={`预览素材 ${asset.name || asset.id}`}
+              title="预览素材"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onPreview(asset);
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              <Eye size={13} />
+            </button>
+            <button
+              className="library-asset-delete"
+              type="button"
+              aria-label={`删除素材 ${asset.name || asset.id}`}
+              title="删除素材"
+              disabled={deleting === asset.id}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => void requestDelete(asset)}
+            >
+              {deleting === asset.id ? (
+                <LoaderCircle className="spin" size={13} />
+              ) : (
+                <Trash2 size={13} />
+              )}
+            </button>
+          </article>
+        ))}
+      </div>
+    );
+  } else {
+    projectAssetContent = (
+      <div className="library-empty">
+        <Library size={24} />
+        <strong>当前类型暂无本项目素材</strong>
+        <span>从画布导入或拖入本地媒体后会显示在这里</span>
+      </div>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={requestOpenChange}>
       <DialogContent
@@ -299,7 +394,7 @@ export function LibraryModal({
               title="关闭资源库"
               onClick={() => requestOpenChange(false)}
             >
-              <X size={17} />
+              <XIcon size={17} />
             </button>
           </header>
 
@@ -334,93 +429,7 @@ export function LibraryModal({
               </div>
               <span>{filtered.length} 项</span>
             </div>
-            {loading ? (
-              <div className="library-empty">
-                <LoaderCircle className="spin" size={24} />
-                <strong>正在读取本项目素材</strong>
-              </div>
-            ) : filtered.length ? (
-              <div className="library-assets-grid">
-                {filtered.map((asset) => (
-                  <article
-                    key={asset.id}
-                    className="library-asset-card"
-                    data-testid={`library-asset-${asset.id}`}
-                    role="group"
-                    tabIndex={0}
-                    aria-label={`素材 ${asset.name || asset.id}`}
-                    onPointerDown={(event) => beginDrag(asset, event)}
-                    onKeyDown={(event) => {
-                      if (event.target !== event.currentTarget) return;
-                      if (event.key !== "Enter" && event.key !== " ") return;
-                      event.preventDefault();
-                      onPreview(asset);
-                    }}
-                    onDoubleClick={(event) => {
-                      if ((event.target as Element).closest("button")) return;
-                      onPreview(asset);
-                    }}
-                  >
-                    <div className="library-asset-visual">
-                      <MediaAssetVisual
-                        kind={asset.kind}
-                        media={asset}
-                        name={asset.name}
-                      />
-                    </div>
-                    <div className="library-asset-copy">
-                      <strong>{asset.name || asset.id}</strong>
-                      <span>
-                        {mediaKindLabel(asset.kind)}
-                        {asset.width > 0 && asset.height > 0
-                          ? ` · ${asset.width}×${asset.height}`
-                          : ""}
-                      </span>
-                      <small>
-                        {asset.kind === "audio"
-                          ? formatDuration(asset.duration_ms)
-                          : formatBytes(asset.size_bytes)}
-                      </small>
-                    </div>
-                    <button
-                      className="library-asset-preview"
-                      type="button"
-                      aria-label={`预览素材 ${asset.name || asset.id}`}
-                      title="预览素材"
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onPreview(asset);
-                      }}
-                      onDoubleClick={(event) => event.stopPropagation()}
-                    >
-                      <Eye size={13} />
-                    </button>
-                    <button
-                      className="library-asset-delete"
-                      type="button"
-                      aria-label={`删除素材 ${asset.name || asset.id}`}
-                      title="删除素材"
-                      disabled={deleting === asset.id}
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onClick={() => void requestDelete(asset)}
-                    >
-                      {deleting === asset.id ? (
-                        <LoaderCircle className="spin" size={13} />
-                      ) : (
-                        <Trash2 size={13} />
-                      )}
-                    </button>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className="library-empty">
-                <Library size={24} />
-                <strong>当前类型暂无本项目素材</strong>
-                <span>从画布导入或拖入本地媒体后会显示在这里</span>
-              </div>
-            )}
+            {projectAssetContent}
           </TabsPanel>
         </Tabs>
         {error ? (
