@@ -1,3 +1,4 @@
+import { Slider } from "@base-ui/react/slider";
 import {
   useEffect,
   useRef,
@@ -18,7 +19,6 @@ import { Volume1, Volume2, VolumeX } from "./icons";
 export interface VolumeControlProps {
   variant: "horizontal" | "vertical";
   testID?: string;
-  className?: string;
 }
 
 function volumeIcon(effectivePct: number) {
@@ -27,28 +27,16 @@ function volumeIcon(effectivePct: number) {
   return Volume2;
 }
 
-export function VolumeControl({
-  variant,
-  testID,
-  className,
-}: VolumeControlProps) {
+export function VolumeControl({ variant, testID }: VolumeControlProps) {
   const state = usePlaybackVolume();
   const effective = effectivePlaybackVolumePct(state);
   const isHorizontal = variant === "horizontal";
-  const [dragging, setDragging] = useState(false);
   // WebKitGTK suppresses :focus-within while the window is unfocused (including headless mutter E2E); mirror focus via React state
   const [focused, setFocused] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const dragCleanupRef = useRef<(() => void) | null>(null);
-
-  const cleanupDragListeners = () => {
-    dragCleanupRef.current?.();
-    dragCleanupRef.current = null;
-  };
 
   useEffect(() => {
     return () => {
-      cleanupDragListeners();
       persistPlaybackVolume();
     };
   }, []);
@@ -68,22 +56,12 @@ export function VolumeControl({
     };
   }, []);
 
-  const updateFromClientPoint = (
-    clientX: number,
-    clientY: number,
-    target: HTMLDivElement,
-    persist: boolean,
-  ) => {
-    const rect = target.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const rawRatio = isHorizontal
-      ? (clientX - rect.left) / rect.width
-      : (rect.bottom - clientY) / rect.height;
-    const ratio = Math.min(1, Math.max(0, rawRatio));
-    setPlaybackVolumePct(Math.round(ratio * 100), { persist });
-  };
+  const handleThumbKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "PageUp" || event.key === "PageDown") {
+      event.stopPropagation();
+    }
+    if (!state.muted) return;
 
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? 10 : 5;
     if (event.key === "ArrowUp" || event.key === "ArrowRight") {
       event.preventDefault();
@@ -95,6 +73,16 @@ export function VolumeControl({
       event.preventDefault();
       event.stopPropagation();
       stepPlaybackVolume(-step);
+      return;
+    }
+    if (event.key === "PageUp") {
+      event.preventDefault();
+      stepPlaybackVolume(10);
+      return;
+    }
+    if (event.key === "PageDown") {
+      event.preventDefault();
+      stepPlaybackVolume(-10);
       return;
     }
     if (event.key === "Home") {
@@ -119,9 +107,7 @@ export function VolumeControl({
       className={cn(
         "volume-control",
         `volume-control--${variant}`,
-        dragging && "is-dragging",
         focused && "is-focused",
-        className,
       )}
       data-testid={testID}
       onFocus={() => setFocused(true)}
@@ -153,91 +139,46 @@ export function VolumeControl({
         role="group"
         aria-label="播放音量"
       >
-        <div
-          className={cn("volume-track", `volume-track--${variant}`)}
-          data-testid={testID ? `${testID}-slider` : undefined}
-          role="slider"
-          tabIndex={0}
-          aria-label="播放音量"
-          aria-orientation={variant}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={effective}
-          aria-valuetext={`${effective}%`}
-          onPointerDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            const slider = event.currentTarget;
-            const pointerId = event.pointerId;
-            try {
-              slider.setPointerCapture(pointerId);
-            } catch {
-              // Synthetic automation events do not own a pointer capture
-            }
-            cleanupDragListeners();
-            setDragging(true);
-            updateFromClientPoint(event.clientX, event.clientY, slider, false);
-
-            const finish = (pointerEvent: globalThis.PointerEvent) => {
-              if (pointerEvent.pointerId !== pointerId) return;
-              if (pointerEvent.type === "pointerup") {
-                updateFromClientPoint(
-                  pointerEvent.clientX,
-                  pointerEvent.clientY,
-                  slider,
-                  false,
-                );
-              }
-              cleanupDragListeners();
-              setDragging(false);
-              persistPlaybackVolume();
-              try {
-                if (slider.hasPointerCapture(pointerId)) {
-                  slider.releasePointerCapture(pointerId);
-                }
-              } catch {
-                // Synthetic automation events do not own a pointer capture
-              }
-            };
-
-            const move = (pointerEvent: globalThis.PointerEvent) => {
-              if (pointerEvent.pointerId !== pointerId) return;
-              updateFromClientPoint(
-                pointerEvent.clientX,
-                pointerEvent.clientY,
-                slider,
-                false,
-              );
-            };
-
-            const cancelOnBlur = () => {
-              cleanupDragListeners();
-              setDragging(false);
-              persistPlaybackVolume();
-            };
-
-            window.addEventListener("pointermove", move, true);
-            window.addEventListener("pointerup", finish, true);
-            window.addEventListener("pointercancel", finish, true);
-            window.addEventListener("blur", cancelOnBlur);
-            dragCleanupRef.current = () => {
-              window.removeEventListener("pointermove", move, true);
-              window.removeEventListener("pointerup", finish, true);
-              window.removeEventListener("pointercancel", finish, true);
-              window.removeEventListener("blur", cancelOnBlur);
-            };
+        <Slider.Root
+          className="volume-slider"
+          min={0}
+          max={100}
+          step={5}
+          largeStep={10}
+          orientation={variant}
+          value={effective}
+          onValueChange={(nextValue, details) => {
+            setPlaybackVolumePct(nextValue, {
+              persist: details.reason !== "drag",
+            });
           }}
-          onKeyDown={handleKeyDown}
+          onValueCommitted={() => {
+            persistPlaybackVolume();
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
         >
-          <div
-            className={cn("volume-fill", `volume-fill--${variant}`)}
-            style={{ [isHorizontal ? "width" : "height"]: `${effective}%` }}
-          />
-          <div
-            className={cn("volume-thumb", `volume-thumb--${variant}`)}
-            style={{ [isHorizontal ? "left" : "bottom"]: `${effective}%` }}
-          />
-        </div>
+          <Slider.Control
+            className={cn(
+              "volume-slider-control",
+              `volume-slider-control--${variant}`,
+            )}
+            data-testid={testID ? `${testID}-slider` : undefined}
+          >
+            <Slider.Track className={cn("volume-track", `volume-track--${variant}`)}>
+              <Slider.Indicator
+                className={cn("volume-fill", `volume-fill--${variant}`)}
+              />
+              <Slider.Thumb
+                aria-label="播放音量"
+                aria-valuetext={`${effective}%`}
+                className={cn("volume-thumb", `volume-thumb--${variant}`)}
+                onKeyDown={handleThumbKeyDown}
+              />
+            </Slider.Track>
+          </Slider.Control>
+        </Slider.Root>
 
         <span
           className="volume-percent"

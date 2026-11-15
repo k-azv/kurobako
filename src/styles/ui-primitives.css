@@ -250,3 +250,79 @@
   color: var(--ink-secondary);
   font-size: 12px;
 }
+
+.volume-control {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.volume-control .volume-mute-button.is-muted {
+  color: var(--ink-faint);
+}
+
+.volume-control .volume-mute-button.is-muted:hover {
+  color: var(--ink);
+}
+
+.volume-popover {
+  position: absolute;
+  left: 50%;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--ease-optical),
+    transform 180ms var(--ease-optical);
+}
+
+.volume-control:hover .volume-popover,
+.volume-control:focus-within .volume-popover,
+.volume-control.is-focused .volume-popover,
+.volume-control:has([data-dragging]) .volume-popover {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.volume-slider-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.volume-track {
+  position: relative;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.volume-track:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.volume-fill {
+  border-radius: inherit;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.volume-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.volume-percent {
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}

@@ -54,6 +54,15 @@
   transform: translateX(-50%);
 }
 
+.media-viewer-video-controls,
+.media-viewer-audio-controls,
+.volume-popover--vertical {
+  border-radius: var(--radius-pill);
+  background: rgba(10, 12, 16, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px);
+}
+
 .media-viewer-video-controls {
   position: absolute;
   z-index: 2;
@@ -64,10 +73,6 @@
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
-  border-radius: var(--radius-pill);
-  background: rgba(10, 12, 16, 0.78);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px);
 }
 
 .media-viewer-video-controls > button,
@@ -133,10 +138,6 @@
   align-items: center;
   gap: 10px;
   padding: 5px 8px 5px 12px;
-  border-radius: var(--radius-pill);
-  background: rgba(10, 12, 16, 0.78);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px);
 }
 
 .volume-control--vertical .volume-mute-button {
@@ -169,10 +170,6 @@
   justify-items: center;
   gap: 8px;
   padding: 10px 0 11px;
-  border-radius: var(--radius-pill);
-  background: rgba(10, 12, 16, 0.78);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px);
   transform: translateX(-50%) translateY(4px);
 }
 
@@ -188,32 +185,18 @@
 .volume-control--vertical:hover .volume-popover--vertical,
 .volume-control--vertical:focus-within .volume-popover--vertical,
 .volume-control--vertical.is-focused .volume-popover--vertical,
-.volume-control--vertical.is-dragging .volume-popover--vertical {
-  opacity: 1;
-  pointer-events: auto;
+.volume-control--vertical:has([data-dragging]) .volume-popover--vertical {
   transform: translateX(-50%) translateY(0);
+}
+
+.volume-slider-control--vertical {
+  width: 24px;
+  height: 82px;
 }
 
 .volume-track--vertical {
   width: 4px;
-  height: 82px;
-}
-
-.volume-track--vertical::before {
-  position: absolute;
-  inset: -4px -10px;
-  content: "";
-}
-
-.volume-fill--vertical {
-  right: 0;
-  bottom: 0;
-  left: 0;
-}
-
-.volume-thumb--vertical {
-  left: 50%;
-  transform: translate(-50%, 50%);
+  height: 100%;
 }
 
 .volume-popover--vertical .volume-percent {

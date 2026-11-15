@@ -77,16 +77,24 @@ describe("playbackVolume", () => {
     expect(store.getSnapshot()).toEqual({ sliderPct: 72, muted: false });
     expect(effectivePlaybackVolumePct(store.getSnapshot())).toBe(72);
 
-    // Stepping or dragging above 0 from muted state clears muted
+    // Stepping while muted adjusts from the pre-mute sliderPct and unmutes above 0
     store.toggleMuted();
     store.stepSliderPct(5);
-    expect(store.getSnapshot()).toEqual({ sliderPct: 5, muted: false });
+    expect(store.getSnapshot()).toEqual({ sliderPct: 77, muted: false });
 
-    // Stepping down while muted stays muted at 0
+    // Stepping down while muted adjusts from pre-mute sliderPct and unmutes when result stays above 0
     store.setSliderPct(40);
     store.toggleMuted();
     store.stepSliderPct(-5);
+    expect(store.getSnapshot()).toEqual({ sliderPct: 35, muted: false });
+
+    // Stepping down to 0 from muted state stays muted at 0, while stepping up from 0 unmutes to 5
+    store.setSliderPct(5);
+    store.toggleMuted();
+    store.stepSliderPct(-5);
     expect(store.getSnapshot()).toEqual({ sliderPct: 0, muted: true });
+    store.stepSliderPct(5);
+    expect(store.getSnapshot()).toEqual({ sliderPct: 5, muted: false });
 
     // Setting slider to 0 without muting keeps muted false
     store.setMuted(false);

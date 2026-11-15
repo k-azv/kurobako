@@ -88,7 +88,9 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
       const target =
         event.type === "focusin" ? event.target : event.relatedTarget;
       setFocusSuspended(
-        target instanceof Element && Boolean(target.closest(suspendedFocusTargets)),
+        target instanceof Element &&
+          !target.closest(".volume-control") &&
+          Boolean(target.closest(suspendedFocusTargets)),
       );
     };
     document.addEventListener("focusin", updateFocusSuspension);

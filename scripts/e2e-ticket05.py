@@ -405,7 +405,7 @@ def flow(automation, window, _pid, screenshot):
         f"""
         const audio=document.querySelector('[data-id="{audio_id}"] audio');
         const video=document.querySelector('[data-id="{video_id}"] video');
-        const slider=document.querySelector('[data-testid=hud-volume-slider]');
+        const slider=document.querySelector('[data-testid=hud-volume-slider] input[type="range"]');
         const value=document.querySelector('[data-testid=hud-volume-value]');
         return {{
           audioVolume:audio?.volume,
@@ -1065,7 +1065,7 @@ def flow(automation, window, _pid, screenshot):
     )
     automation.eval(
         """
-        const slider=document.querySelector('[data-testid=hud-volume-slider]');
+        const slider=document.querySelector('[data-testid=hud-volume-slider] input[type="range"]');
         slider.focus();
         if(document.activeElement!==slider)throw new Error('slider did not receive focus');
         document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));
@@ -1077,16 +1077,56 @@ def flow(automation, window, _pid, screenshot):
         f"""
         const audio=document.querySelector('[data-id="{audio_id}"] audio');
         const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
-        return !audio.paused && val==='5%' && !audio.muted && Math.abs(audio.volume-0.0025)<0.0005
+        return !audio.paused && val==='85%' && !audio.muted && Math.abs(audio.volume-0.7225)<0.005
         """,
-        "arrow key auto unmutes while audio plays",
+        "arrow up from muted steps from pre-mute 80% to 85% while audio plays",
+    )
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=hud-volume-mute]')?.getAttribute('aria-pressed')==='true'",
+        "hud remute before arrow down while audio plays",
+    )
+    automation.eval(
+        """
+        const slider=document.querySelector('[data-testid=hud-volume-slider] input[type="range"]');
+        slider.focus();
+        if(document.activeElement!==slider)throw new Error('slider did not receive focus');
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !audio.paused && val==='80%' && !audio.muted && Math.abs(audio.volume-0.64)<0.005
+        """,
+        "arrow down from muted steps from pre-mute 85% to 80% while audio plays",
+    )
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=hud-volume-mute]')?.getAttribute('aria-pressed')==='true'",
+        "hud remute before wheel while audio plays",
     )
     hit_wheel(automation, "[data-testid=hud-volume]", -120)
     harness.wait_for(
         automation,
         f"""
         const audio=document.querySelector('[data-id="{audio_id}"] audio');
-        return !audio.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='10%'
+        const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !audio.paused && !audio.muted && val==='85%'
+        """,
+        "wheel from muted steps from pre-mute 80% to 85% while audio plays",
+    )
+    hit_wheel(automation, "[data-testid=hud-volume]", -120)
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        return !audio.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='90%'
         """,
         "wheel step volume while audio plays",
     )
@@ -1116,12 +1156,12 @@ def flow(automation, window, _pid, screenshot):
     harness.wait_for(
         automation,
         f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
-        "return !video.paused && !video.muted && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='10%'",
+        "return !video.paused && !video.muted && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='90%'",
         "hud unmute preserves playing video",
     )
     automation.eval(
         """
-        const slider=document.querySelector('[data-testid=hud-volume-slider]');
+        const slider=document.querySelector('[data-testid=hud-volume-slider] input[type="range"]');
         slider.focus();
         if(document.activeElement!==slider)throw new Error('slider did not receive focus');
         document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));
@@ -1131,17 +1171,17 @@ def flow(automation, window, _pid, screenshot):
     harness.wait_for(
         automation,
         f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
-        "return !video.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='15%'",
+        "return !video.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='95%'",
         "hud arrow key preserves playing video",
     )
     hit_wheel(automation, "[data-testid=hud-volume]", -120)
     harness.wait_for(
         automation,
         f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
-        "return !video.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='20%'",
+        "return !video.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='100%'",
         "hud wheel preserves playing video",
     )
-    hit_drag_slider(automation, "[data-testid=hud-volume-slider]", 0.2, 0.5)
+    hit_drag_slider(automation, "[data-testid=hud-volume-slider]", 0.8, 0.5)
     harness.wait_for(
         automation,
         f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
@@ -1240,7 +1280,7 @@ def restart(automation, project, _name, expected_nodes):
     restored_volume = automation.eval(
         """
         const players=[...document.querySelectorAll('video,audio')];
-        const slider=document.querySelector('[data-testid=hud-volume-slider]');
+        const slider=document.querySelector('[data-testid=hud-volume-slider] input[type="range"]');
         const value=document.querySelector('[data-testid=hud-volume-value]');
         return {
           sliderNow:slider?.getAttribute('aria-valuenow'),

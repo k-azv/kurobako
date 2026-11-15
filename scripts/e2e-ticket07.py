@@ -171,7 +171,7 @@ def verify_viewer_volume(
     initial = automation.eval(
         f"""
         const media=document.querySelector({json.dumps(media_selector)});
-        const slider=document.querySelector('[data-testid=viewer-volume-slider]');
+        const slider=document.querySelector('[data-testid=viewer-volume-slider] input[type="range"]');
         const value=document.querySelector('[data-testid=viewer-volume-value]');
         const bar=document.querySelector({json.dumps(bar_selector)});
         const wrap=document.querySelector('[data-testid=viewer-volume]');
@@ -324,13 +324,40 @@ def verify_viewer_volume(
         "viewer unmute restores while playing",
     )
 
+    # Muted keyboard ArrowDown should unmute and step down from pre-mute synced_pct
+    media.hit_click(automation, "[data-testid=viewer-volume-mute]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=viewer-volume-mute]')?.getAttribute('aria-pressed')==='true'",
+        "viewer remute before arrow down",
+    )
+    automation.eval(
+        """
+        const slider=document.querySelector('[data-testid=viewer-volume-slider] input[type="range"]');
+        slider.focus();
+        if(document.activeElement!==slider)throw new Error('viewer slider did not receive focus');
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        const expected=Math.max(0,{synced_pct}-5);
+        const val=Number(document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim());
+        return !media.paused && !media.muted && val===expected
+        """,
+        "viewer muted arrow down steps from pre-mute level",
+    )
+
     media.hit_wheel(automation, "[data-testid=viewer-volume]", -120)
     harness.wait_for(
         automation,
         f"""
         const media=document.querySelector({json.dumps(media_selector)});
         const val=Number(document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim());
-        return !media.paused && val===Math.min(100,{synced_pct}+5)
+        return !media.paused && val==={synced_pct}
         """,
         "viewer wheel volume step while playing",
     )
@@ -341,7 +368,7 @@ def verify_viewer_volume(
         automation,
         f"""
         const media=document.querySelector({json.dumps(media_selector)});
-        const slider=document.querySelector('[data-testid=viewer-volume-slider]');
+        const slider=document.querySelector('[data-testid=viewer-volume-slider] input[type="range"]');
         const val=Number(document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim());
         return !media.paused && slider && Math.abs(val-50)<=2
         """,
@@ -349,7 +376,7 @@ def verify_viewer_volume(
     )
     automation.eval(
         """
-        const slider=document.querySelector('[data-testid=viewer-volume-slider]');
+        const slider=document.querySelector('[data-testid=viewer-volume-slider] input[type="range"]');
         slider.focus();
         if(document.activeElement!==slider)throw new Error('viewer slider did not receive focus');
         for(let step=0;step<5;step++){

@@ -179,7 +179,7 @@ export function createPlaybackVolumeStore(
       if (!Number.isFinite(delta) || delta === 0) {
         return;
       }
-      const base = current.muted ? 0 : current.sliderPct;
+      const base = current.sliderPct;
       setLevel(base + delta, true);
     },
     toggleMuted: () => {
