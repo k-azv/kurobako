@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "./components/ui/dialog";
 import { Download, Pause, Play, XIcon } from "./components/ui/icons";
+import { VolumeControl } from "./components/ui/volume-control";
 import {
   MediaScrubber,
   seekFromElementPointer,
@@ -236,14 +237,17 @@ export function MediaViewer({
                   </div>
                 )}
               </div>
-              <MediaScrubber
-                testID="viewer-audio-scrubber"
-                label="音频进度"
-                value={position}
-                max={duration}
-                showTime
-                onSeek={seek}
-              />
+              <div className="media-viewer-audio-controls">
+                <MediaScrubber
+                  testID="viewer-audio-scrubber"
+                  label="音频进度"
+                  value={position}
+                  max={duration}
+                  showTime
+                  onSeek={seek}
+                />
+                <VolumeControl variant="vertical" testID="viewer-volume" />
+              </div>
             </div>
           ) : null}
           {value.kind === "video" ? (
@@ -268,6 +272,7 @@ export function MediaViewer({
                 showTime
                 onSeek={seek}
               />
+              <VolumeControl variant="vertical" testID="viewer-volume" />
             </div>
           ) : null}
           {error ? (

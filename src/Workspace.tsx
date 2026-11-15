@@ -22,6 +22,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "./components/ui/popover";
+import { VolumeControl } from "./components/ui/volume-control";
 import { Canvas } from "./Canvas";
 import { events, Projects, type Project, type Viewport } from "./mygo";
 import { ensureMediaOrigin } from "./mediaOrigin";
@@ -319,8 +320,11 @@ export function Workspace({
           </span>
         </div>
 
-        <div className="hud-pill task-hud">
-          <TaskListPopover />
+        <div className="workspace-hud-right">
+          <VolumeControl variant="horizontal" testID="hud-volume" />
+          <div className="hud-pill task-hud">
+            <TaskListPopover />
+          </div>
         </div>
       </div>
 

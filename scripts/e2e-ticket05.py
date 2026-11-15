@@ -62,22 +62,117 @@ def click_at(automation, selector, fraction=0.5):
     assert point is True
 
 
-def drag_slider(automation, selector, start_fraction, end_fraction):
-    automation.eval(
+def hit_click(automation, selector, x_fraction=0.5, y_fraction=0.5):
+    ok = automation.eval(
         f"""
         const element=document.querySelector({json.dumps(selector)});
         if(!element)throw new Error('missing '+{json.dumps(selector)});
         const bounds=element.getBoundingClientRect();
-        const trackY=bounds.top+bounds.height/2;
-        const base={{bubbles:true,cancelable:true,view:window,button:0,pointerId:1,pointerType:'mouse',isPrimary:true}};
-        element.dispatchEvent(new PointerEvent('pointerdown',{{...base,buttons:1,clientX:bounds.left+bounds.width*{start_fraction},clientY:trackY}}));
-        await new Promise(resolve=>requestAnimationFrame(resolve));
-        element.dispatchEvent(new PointerEvent('pointermove',{{...base,buttons:1,clientX:bounds.left+bounds.width*{end_fraction},clientY:trackY}}));
-        await new Promise(resolve=>requestAnimationFrame(resolve));
-        element.dispatchEvent(new PointerEvent('pointerup',{{...base,buttons:0,clientX:bounds.left+bounds.width*{end_fraction},clientY:trackY}}));
+        const x=bounds.left+bounds.width*{x_fraction};
+        const y=bounds.top+bounds.height*{y_fraction};
+        const hit=document.elementFromPoint(x,y);
+        if(!hit||!hit.closest({json.dumps(selector)})){{
+          throw new Error('click target obscured for '+{json.dumps(selector)}+' hit='+(hit?hit.tagName+'.'+hit.className:'null')+' at '+x+','+y);
+        }}
+        const base={{bubbles:true,cancelable:true,view:window,button:0,clientX:x,clientY:y,detail:1}};
+        hit.dispatchEvent(new PointerEvent('pointerover',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true}}));
+        hit.dispatchEvent(new MouseEvent('mouseover',base));
+        hit.dispatchEvent(new PointerEvent('pointermove',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true}}));
+        hit.dispatchEvent(new MouseEvent('mousemove',base));
+        const down=new PointerEvent('pointerdown',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}});
+        hit.dispatchEvent(down);
+        hit.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1}}));
+        if(!down.defaultPrevented){{
+          const focusTarget=hit.closest('button,input,textarea,select,[tabindex],[role=slider]');
+          focusTarget?.focus?.();
+        }}
+        hit.dispatchEvent(new PointerEvent('pointerup',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:0}}));
+        hit.dispatchEvent(new MouseEvent('mouseup',{{...base,buttons:0}}));
+        hit.dispatchEvent(new MouseEvent('click',base));
         return true
         """
     )
+    assert ok is True
+
+
+def hit_drag_slider(
+    automation,
+    selector,
+    start_fraction,
+    end_fraction,
+    *,
+    vertical=False,
+    steps=4,
+    exit_outside=False,
+    mid_check=None,
+):
+    result = automation.eval(
+        f"""
+        const element=document.querySelector({json.dumps(selector)});
+        if(!element)throw new Error('missing '+{json.dumps(selector)});
+        const bounds=element.getBoundingClientRect();
+        const sx={ "bounds.left+bounds.width/2" if vertical else f"bounds.left+bounds.width*{start_fraction}" };
+        const sy={ f"bounds.bottom-bounds.height*{start_fraction}" if vertical else "bounds.top+bounds.height/2" };
+        const exAxis={ "bounds.left+bounds.width/2" if vertical else f"bounds.left+bounds.width*{end_fraction}" };
+        const eyAxis={ f"bounds.bottom-bounds.height*{end_fraction}" if vertical else "bounds.top+bounds.height/2" };
+        const ex={ "(exAxis+18)" if (vertical and exit_outside) else "exAxis" };
+        const ey={ "eyAxis" if (vertical or not exit_outside) else "(eyAxis+18)" };
+        const hit=document.elementFromPoint(sx,sy);
+        if(!hit||!hit.closest({json.dumps(selector)})){{
+          const pop=element.closest('.volume-popover');
+          const popStyle=pop?getComputedStyle(pop):null;
+          throw new Error('slider start obscured for '+{json.dumps(selector)}+' hit='+(hit?hit.tagName+'.'+hit.className:'null')+' at '+sx+','+sy+' pe='+(popStyle?.pointerEvents)+' op='+(popStyle?.opacity)+' active='+(document.activeElement?.tagName+'.'+document.activeElement?.className));
+        }}
+        const base={{bubbles:true,cancelable:true,view:window,button:0,pointerId:1,pointerType:'mouse',isPrimary:true}};
+        hit.dispatchEvent(new PointerEvent('pointerover',{{...base,clientX:sx,clientY:sy}}));
+        hit.dispatchEvent(new MouseEvent('mouseover',{{...base,clientX:sx,clientY:sy}}));
+        hit.dispatchEvent(new PointerEvent('pointermove',{{...base,clientX:sx,clientY:sy}}));
+        hit.dispatchEvent(new MouseEvent('mousemove',{{...base,clientX:sx,clientY:sy}}));
+        hit.dispatchEvent(new PointerEvent('pointerdown',{{...base,buttons:1,clientX:sx,clientY:sy}}));
+        hit.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1,clientX:sx,clientY:sy}}));
+        for(let step=1;step<={steps};step++){{
+          const mx=sx+(ex-sx)*step/{steps};
+          const my=sy+(ey-sy)*step/{steps};
+          const moveTarget=document.elementFromPoint(mx,my)||window;
+          moveTarget.dispatchEvent(new PointerEvent('pointermove',{{...base,buttons:1,clientX:mx,clientY:my}}));
+          moveTarget.dispatchEvent(new MouseEvent('mousemove',{{...base,buttons:1,clientX:mx,clientY:my}}));
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }}
+        let mid=null;
+        {f"mid = (() => {{ {mid_check} }})();" if mid_check else ""}
+        const upTarget=document.elementFromPoint(ex,ey)||window;
+        upTarget.dispatchEvent(new PointerEvent('pointerup',{{...base,buttons:0,clientX:ex,clientY:ey}}));
+        upTarget.dispatchEvent(new MouseEvent('mouseup',{{...base,buttons:0,clientX:ex,clientY:ey}}));
+        return {{ok:true,mid}}
+        """
+    )
+    assert result["ok"] is True
+    return result["mid"]
+
+
+def hit_wheel(automation, selector, delta_y):
+    ok = automation.eval(
+        f"""
+        const element=document.querySelector({json.dumps(selector)});
+        if(!element)throw new Error('missing '+{json.dumps(selector)});
+        const bounds=element.getBoundingClientRect();
+        const x=bounds.left+bounds.width/2;
+        const y=bounds.top+bounds.height/2;
+        const hit=document.elementFromPoint(x,y);
+        if(!hit||!hit.closest({json.dumps(selector)})){{
+          throw new Error('wheel target obscured for '+{json.dumps(selector)}+' hit='+(hit?hit.tagName+'.'+hit.className:'null'));
+        }}
+        hit.dispatchEvent(new WheelEvent('wheel',{{
+          deltaY:{delta_y},clientX:x,clientY:y,bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+    assert ok is True
+
+
+def drag_slider(automation, selector, start_fraction, end_fraction):
+    hit_drag_slider(automation, selector, start_fraction, end_fraction)
 
 
 def import_media(automation, path: Path, expected_count: int):
@@ -306,6 +401,30 @@ def flow(automation, window, _pid, screenshot):
     )
     video_id = import_media(automation, paths["video"], 2)
     wait_video_ready(automation, video_id, "video ready")
+    default_volume = automation.eval(
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const video=document.querySelector('[data-id="{video_id}"] video');
+        const slider=document.querySelector('[data-testid=hud-volume-slider]');
+        const value=document.querySelector('[data-testid=hud-volume-value]');
+        return {{
+          audioVolume:audio?.volume,
+          audioMuted:audio?.muted,
+          videoVolume:video?.volume,
+          videoMuted:video?.muted,
+          sliderNow:slider?.getAttribute('aria-valuenow'),
+          readout:value?.textContent.trim(),
+          nodeVolumeControls:document.querySelectorAll('.canvas-node .volume-control').length,
+        }};
+        """
+    )
+    assert abs(default_volume["audioVolume"] - 0.25) < 0.001, default_volume
+    assert default_volume["audioMuted"] is False, default_volume
+    assert abs(default_volume["videoVolume"] - 0.25) < 0.001, default_volume
+    assert default_volume["videoMuted"] is False, default_volume
+    assert default_volume["sliderNow"] == "50", default_volume
+    assert default_volume["readout"] == "50%", default_volume
+    assert default_volume["nodeVolumeControls"] == 0, default_volume
     ratio = automation.eval(
         f"const bounds=document.querySelector('[data-id=\"{video_id}\"] video').getBoundingClientRect();"
         "return {width:bounds.width,height:bounds.height}"
@@ -796,6 +915,256 @@ def flow(automation, window, _pid, screenshot):
         "return document.querySelectorAll('.react-flow__node').length===2 && "
         "document.querySelectorAll('.react-flow__edge').length===1"
     )
+
+    # Verify HUD volume popover via real hit-tested pointer/focus, drag sync, deferred persistence, mute orthogonality, keyboard/wheel, and audio+video continuity
+    automation.eval(
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const video=document.querySelector('[data-id="{video_id}"] video');
+        if(audio)audio.loop=true;
+        if(video)video.loop=true;
+        return true
+        """
+    )
+    hit_click(automation, f"[data-testid=audio-play-{audio_id}]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
+        "audio playing before hud volume adjustment",
+    )
+
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        "const pop=document.querySelector('[data-testid=hud-volume-popover]');"
+        "return document.activeElement===document.querySelector('[data-testid=hud-volume-mute]') && "
+        "pop && parseFloat(getComputedStyle(pop).opacity)>0.95",
+        "hud volume popover open via mute button focus",
+    )
+    hud_geom = automation.eval(
+        """
+        const btnEl=document.querySelector('[data-testid=hud-volume-mute]');
+        const btn=btnEl.getBoundingClientRect();
+        const pop=document.querySelector('[data-testid=hud-volume-popover]').getBoundingClientRect();
+        const task=document.querySelector('.task-hud').getBoundingClientRect();
+        const valStyle=getComputedStyle(document.querySelector('[data-testid=hud-volume-value]'));
+        return {
+          btnHeight:btn.height,
+          btnColor:getComputedStyle(btnEl).color,
+          valFontSize:valStyle.fontSize,
+          centerDiff:Math.abs((pop.left+pop.width/2)-(btn.left+btn.width/2)),
+          belowBtn:pop.top>btn.bottom,
+          leftOfTask:btn.right<task.left,
+          inViewport:pop.left>=0&&pop.right<=innerWidth&&pop.top>=0&&pop.bottom<=innerHeight,
+        };
+        """
+    )
+    assert abs(hud_geom["btnHeight"] - 38) < 1.5, hud_geom
+    assert hud_geom["btnColor"] != "rgb(229, 148, 148)", hud_geom
+    assert hud_geom["valFontSize"] == "11px", hud_geom
+    assert hud_geom["centerDiff"] < 1.5, hud_geom
+    assert hud_geom["belowBtn"] and hud_geom["leftOfTask"] and hud_geom["inViewport"], hud_geom
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const video=document.querySelector('[data-id="{video_id}"] video');
+        const btn=document.querySelector('[data-testid=hud-volume-mute]');
+        const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !audio.paused && btn?.getAttribute('aria-pressed')==='true' && val==='0%' &&
+          audio.muted && video.muted &&
+          Math.abs(audio.volume-0.25)<0.005 && Math.abs(video.volume-0.25)<0.005
+        """,
+        "hud mute preserves playing audio and orthogonal gain",
+    )
+
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const video=document.querySelector('[data-id="{video_id}"] video');
+        const btn=document.querySelector('[data-testid=hud-volume-mute]');
+        const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !audio.paused && btn?.getAttribute('aria-pressed')==='false' && val==='50%' &&
+          !audio.muted && !video.muted &&
+          Math.abs(audio.volume-0.25)<0.005 && Math.abs(video.volume-0.25)<0.005
+        """,
+        "hud unmute restores 50% while audio keeps playing",
+    )
+
+    mid_drag = hit_drag_slider(
+        automation,
+        "[data-testid=hud-volume-slider]",
+        0.5,
+        0.8,
+        exit_outside=True,
+        mid_check=f"""
+          const audio=document.querySelector('[data-id="{audio_id}"] audio');
+          return {{
+            val:document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim(),
+            stored:localStorage.getItem('kurobako.playback-volume'),
+            audioVolume:audio?.volume,
+            paused:audio?.paused,
+          }};
+        """,
+    )
+    assert mid_drag["val"] == "80%", mid_drag
+    assert mid_drag["paused"] is False, mid_drag
+    assert abs(mid_drag["audioVolume"] - 0.64) < 0.01, mid_drag
+    assert mid_drag["stored"] != '{"sliderPct":80,"muted":false}', mid_drag
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const video=document.querySelector('[data-id="{video_id}"] video');
+        const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        const stored=JSON.parse(localStorage.getItem('kurobako.playback-volume')||'null');
+        return val==='80%' && !audio.paused &&
+          stored?.sliderPct===80 && stored?.muted===false &&
+          Math.abs(audio.volume-0.64)<0.01 && Math.abs(video.volume-0.64)<0.01 &&
+          !audio.muted && !video.muted
+        """,
+        "hud volume drag syncs playing audio and persists on pointerup",
+    )
+
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const video=document.querySelector('[data-id="{video_id}"] video');
+        const btn=document.querySelector('[data-testid=hud-volume-mute]');
+        const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !audio.paused && btn?.getAttribute('aria-pressed')==='true' && val==='0%' &&
+          audio.muted && video.muted &&
+          Math.abs(audio.volume-0.64)<0.01 && Math.abs(video.volume-0.64)<0.01
+        """,
+        "hud mute orthogonal while audio plays",
+    )
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const video=document.querySelector('[data-id="{video_id}"] video');
+        const btn=document.querySelector('[data-testid=hud-volume-mute]');
+        const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !audio.paused && btn?.getAttribute('aria-pressed')==='false' && val==='80%' &&
+          !audio.muted && !video.muted &&
+          Math.abs(audio.volume-0.64)<0.01 && Math.abs(video.volume-0.64)<0.01
+        """,
+        "hud unmute restores percentage while audio plays",
+    )
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{audio_id}\"] audio').paused && "
+        "document.querySelector('[data-testid=hud-volume-mute]')?.getAttribute('aria-pressed')==='true'",
+        "hud remute before arrow key while audio plays",
+    )
+    automation.eval(
+        """
+        const slider=document.querySelector('[data-testid=hud-volume-slider]');
+        slider.focus();
+        if(document.activeElement!==slider)throw new Error('slider did not receive focus');
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const val=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !audio.paused && val==='5%' && !audio.muted && Math.abs(audio.volume-0.0025)<0.0005
+        """,
+        "arrow key auto unmutes while audio plays",
+    )
+    hit_wheel(automation, "[data-testid=hud-volume]", -120)
+    harness.wait_for(
+        automation,
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        return !audio.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='10%'
+        """,
+        "wheel step volume while audio plays",
+    )
+
+    # Also verify live canvas video continuity across mute, unmute, arrow key, and wheel
+    hit_click(automation, f"[data-testid=audio-play-{audio_id}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
+        "pause audio before video hud volume continuity check",
+    )
+    hit_click(automation, f"[data-testid=video-play-{video_id}]")
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && video.currentTime>0",
+        "video playing before hud volume continuity check",
+    )
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && video.muted && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='0%'",
+        "hud mute preserves playing video",
+    )
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && !video.muted && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='10%'",
+        "hud unmute preserves playing video",
+    )
+    automation.eval(
+        """
+        const slider=document.querySelector('[data-testid=hud-volume-slider]');
+        slider.focus();
+        if(document.activeElement!==slider)throw new Error('slider did not receive focus');
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='15%'",
+        "hud arrow key preserves playing video",
+    )
+    hit_wheel(automation, "[data-testid=hud-volume]", -120)
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='20%'",
+        "hud wheel preserves playing video",
+    )
+    hit_drag_slider(automation, "[data-testid=hud-volume-slider]", 0.2, 0.5)
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='50%'",
+        "restore default 50% while video plays",
+    )
+    automation.eval("document.activeElement?.blur?.();return true")
+    hit_click(automation, f"[data-testid=video-play-{video_id}]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{video_id}\"] video').paused",
+        "pause video before scene capture",
+    )
+    automation.eval(
+        f"""
+        const audio=document.querySelector('[data-id="{audio_id}"] audio');
+        const video=document.querySelector('[data-id="{video_id}"] video');
+        if(audio)audio.loop=false;
+        if(video)video.loop=false;
+        return true
+        """
+    )
+
     prepare_scene_canvas(automation, audio_id, video_id)
 
     automation.eval("await window.kurobakoFlushPending();return true")
@@ -814,6 +1183,7 @@ def flow(automation, window, _pid, screenshot):
           : cover.complete&&cover.naturalWidth>0;
         return loaded && bounds.height>0 &&
           Math.abs(bounds.width/bounds.height-16/9)<0.03 &&
+          (cover.tagName!=='VIDEO' || cover.muted===true) &&
           /\\d+ 节点 · \\d+ 素材/.test(
             card.querySelector('.project-card-meta')?.textContent??''
           );
@@ -835,6 +1205,19 @@ def flow(automation, window, _pid, screenshot):
         "scene project reopen",
     )
     harness.capture_window(automation, window, Path(screenshot))
+    hit_click(automation, "[data-testid=hud-volume-mute]")
+    harness.wait_for(
+        automation,
+        "const pop=document.querySelector('[data-testid=hud-volume-popover]');"
+        "return pop && parseFloat(getComputedStyle(pop).opacity)>0.95",
+        "open hud volume popover before 70% drag",
+    )
+    hit_drag_slider(automation, "[data-testid=hud-volume-slider]", 0.5, 0.7)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='70%'",
+        "persist 70% before restart",
+    )
     automation.menu("文件", "退出 Kurobako")
     return project, "", 5
 
@@ -854,6 +1237,23 @@ def restart(automation, project, _name, expected_nodes):
         "[...document.querySelectorAll('video,audio')].every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)",
         "restored players",
     )
+    restored_volume = automation.eval(
+        """
+        const players=[...document.querySelectorAll('video,audio')];
+        const slider=document.querySelector('[data-testid=hud-volume-slider]');
+        const value=document.querySelector('[data-testid=hud-volume-value]');
+        return {
+          sliderNow:slider?.getAttribute('aria-valuenow'),
+          readout:value?.textContent.trim(),
+          volumes:players.map(p=>p.volume),
+          mutes:players.map(p=>p.muted),
+        };
+        """
+    )
+    assert restored_volume["sliderNow"] == "70", restored_volume
+    assert restored_volume["readout"] == "70%", restored_volume
+    assert all(abs(v - 0.49) < 0.01 for v in restored_volume["volumes"]), restored_volume
+    assert all(m is False for m in restored_volume["mutes"]), restored_volume
     target_id = automation.eval(
         "const canvas=await window.mygo.call('Projects.GetCanvas',"
         f"{json.dumps(project)});"

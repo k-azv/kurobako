@@ -244,11 +244,14 @@ def main(script_name: str, run_flow, verify_restart, after_run=None) -> int:
         socket_path = str(temp_path / "automation.sock")
         config_home = temp_path / "config"
         config_home.mkdir()
+        data_home = temp_path / "data"
+        data_home.mkdir()
         env = os.environ.copy()
         env.update(
             {
                 "MYGO_AUTOMATION": socket_path,
                 "XDG_CONFIG_HOME": str(config_home),
+                "XDG_DATA_HOME": str(data_home),
             }
         )
 

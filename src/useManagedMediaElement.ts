@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { applyPlaybackVolume, usePlaybackVolume } from "./playbackVolume";
 
 export function useManagedMediaElement(
   url: string,
@@ -6,6 +7,8 @@ export function useManagedMediaElement(
   target?: HTMLMediaElement | null,
 ) {
   const player = useRef<HTMLMediaElement | null>(null);
+  const volumeState = usePlaybackVolume();
+
   useEffect(() => {
     const element = target === undefined ? player.current : target;
     if (!element || !active) return;
@@ -17,5 +20,12 @@ export function useManagedMediaElement(
       element.load();
     };
   }, [url, active, target]);
+
+  useEffect(() => {
+    const element = target === undefined ? player.current : target;
+    if (!element) return;
+    applyPlaybackVolume(element, volumeState);
+  }, [url, active, target, volumeState]);
+
   return player;
 }

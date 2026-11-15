@@ -313,7 +313,11 @@ flowchart TD
 
 [LibraryModal](../src/components/canvas/LibraryModal.tsx) 由左栏资源库按钮打开，固定为项目资源库、全局资源库、本项目素材三个标签。本项目素材按全部、视频、图片、音频过滤；素材卡片支持双击、显式预览按钮与键盘 Enter/Space 打开共用查看器，同时保留指针拖拽。指针拖拽期间弹窗与遮罩半透明并显示固定预览层，落入兼容空节点时设置节点内容，落入画布空白处时创建对应类型节点，重叠节点按视觉叠放序命中顶层节点。占用中的素材删除请求展示具体节点与画布位置，未占用素材删除后刷新列表
 
-[媒体查看器](../src/MediaViewer.tsx) 同时服务画布节点双击、节点右键预览与资源库条目双击。打开时通过 [媒体消费者注册](../src/mediaConsumers.ts) 持有媒体 URL，画布播放器与查看器共用 [useManagedMediaElement](../src/useManagedMediaElement.ts) 管理播放源挂载及 `pause()`、移除 `src`、`load()` 释放流程。媒体全幅占据上方 `.media-viewer-stage`，底部 `.viewer-footer` 左侧显示可选中复制的文件名与等宽规格，右侧提供「另存为」与「关闭」纯图标按钮。视频规格包含分辨率、已知帧率、时长与文件大小，未知帧率不显示零值。图片与视频按原比例展示；音频在查看器内使用 Wavesurfer 柱状波形、UI 播放按钮与波形/进度条 Seek，底层仍绑定受管 `<audio>` 元素，波形未播与已播颜色分别读取 `--wave-unplayed` 与 `--wave-played` Token
+[媒体查看器](../src/MediaViewer.tsx) 同时服务画布节点双击、节点右键预览与资源库条目双击。打开时通过 [媒体消费者注册](../src/mediaConsumers.ts) 持有媒体 URL，画布播放器与查看器共用 [useManagedMediaElement](../src/useManagedMediaElement.ts) 管理播放源挂载及 `pause()`、移除 `src`、`load()` 释放流程，并订阅全局 [playbackVolume](../src/playbackVolume.ts) 同步受管媒体元素的音量与静音状态（缩略图与封面 `<video>` 保持 `muted`）
+
+媒体全幅占据上方 `.media-viewer-stage`，底部 `.viewer-footer` 左侧显示可选中复制的文件名与等宽规格，右侧提供「另存为」与「关闭」纯图标按钮。视频规格包含分辨率、已知帧率、时长与文件大小，未知帧率不显示零值。图片与视频按原比例展示；音频在查看器内使用 Wavesurfer 柱状波形、UI 播放按钮与第二列等宽控制胶囊（包含进度条与右侧音量控件），底层仍绑定受管 `<audio>` 元素，波形未播与已播颜色分别读取 `--wave-unplayed` 与 `--wave-played` Token
+
+[VolumeControl](../src/components/ui/volume-control.tsx) 分别挂载于工作区顶栏任务列表左侧（`.hud-pill` 之外的横向滑轨）与媒体查看器视频及音频控制条最右侧（竖向滑轨），画布节点本体不叠加音量控件。操作顶栏音量控件不会触发画布播放器的焦点自动暂停；产品交互与视觉契约见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md)
 
 `Escape` 按层级收起：占用提示、参考选入、查看器或编辑器、资源库、下拉菜单与右键菜单优先处理，无上层弹层时再关闭配置浮舱；焦点不在画布内时同样生效，并清除待触发的单击计时器；单个按键不会连续关闭两层。右键菜单使用 `role="menu"` 与 `role="menuitem"`，打开时聚焦首个可用项，支持方向键、Home、End 循环导航与 Escape 关闭，关闭后恢复触发前焦点；画布焦点下按 `Shift+F10` 或 `ContextMenu` 打开选中节点、选中连线或画布菜单
 

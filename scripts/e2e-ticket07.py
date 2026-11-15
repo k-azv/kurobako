@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -145,6 +146,245 @@ def viewer_close(automation):
         automation,
         "return !document.querySelector('[aria-label=媒体查看器]')",
         "viewer close",
+    )
+
+
+def drag_vertical_slider(automation, selector, start_fraction, end_fraction):
+    media.hit_drag_slider(
+        automation,
+        selector,
+        start_fraction,
+        end_fraction,
+        vertical=True,
+        exit_outside=True,
+    )
+
+
+def verify_viewer_volume(
+    automation,
+    bar_selector,
+    media_selector,
+    canvas_media_selector,
+    play_selector,
+    target_pct,
+):
+    initial = automation.eval(
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        const slider=document.querySelector('[data-testid=viewer-volume-slider]');
+        const value=document.querySelector('[data-testid=viewer-volume-value]');
+        const bar=document.querySelector({json.dumps(bar_selector)});
+        const wrap=document.querySelector('[data-testid=viewer-volume]');
+        return {{
+          volume:media?.volume,
+          muted:media?.muted,
+          sliderNow:slider?.getAttribute('aria-valuenow'),
+          valueText:value?.textContent.trim(),
+          inBar:Boolean(bar && wrap && bar.contains(wrap)),
+          atRightEdge:bar && wrap ? bar.lastElementChild === wrap : false,
+        }};
+        """
+    )
+    assert abs(initial["volume"] - 0.25) < 0.001, initial
+    assert initial["muted"] is False, initial
+    assert initial["sliderNow"] == "50", initial
+    assert initial["valueText"] == "50", initial
+    assert initial["inBar"] and initial["atRightEdge"], initial
+
+    automation.eval(
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        if(media){{media.loop=true;media.currentTime=0;}}
+        return true
+        """
+    )
+    media.hit_click(automation, play_selector)
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        return media && !media.paused && media.currentTime>0
+        """,
+        "viewer media playing before volume adjustment",
+    )
+
+    media.hit_click(automation, "[data-testid=viewer-volume-mute]")
+    harness.wait_for(
+        automation,
+        "const pop=document.querySelector('[data-testid=viewer-volume-popover]');"
+        "return document.activeElement===document.querySelector('[data-testid=viewer-volume-mute]') && "
+        "pop && parseFloat(getComputedStyle(pop).opacity)>0.99",
+        "viewer volume popover open via mute click",
+    )
+    layout = automation.eval(
+        f"""
+        const viewer=document.querySelector('.ui-dialog.media-viewer').getBoundingClientRect();
+        const stage=document.querySelector('.media-viewer-stage').getBoundingClientRect();
+        const bar=document.querySelector({json.dumps(bar_selector)});
+        const btnEl=document.querySelector('[data-testid=viewer-volume-mute]');
+        const btn=btnEl.getBoundingClientRect();
+        const pop=document.querySelector('[data-testid=viewer-volume-popover]');
+        const popRect=pop.getBoundingClientRect();
+        const barStyle=getComputedStyle(bar);
+        const popStyle=getComputedStyle(pop);
+        const valStyle=getComputedStyle(document.querySelector('[data-testid=viewer-volume-value]'));
+        const barBlur=barStyle.backdropFilter||barStyle.getPropertyValue('-webkit-backdrop-filter');
+        const popBlur=popStyle.backdropFilter||popStyle.getPropertyValue('-webkit-backdrop-filter');
+        const media=document.querySelector({json.dumps(media_selector)});
+        return {{
+          paused:media?.paused,
+          muted:media?.muted,
+          btnColor:getComputedStyle(btnEl).color,
+          valFontSize:valStyle.fontSize,
+          centerDiff:Math.abs((popRect.left+popRect.width/2)-(btn.left+btn.width/2)),
+          aboveBtn:popRect.bottom<btn.top,
+          insideStage:popRect.top>=stage.top&&popRect.bottom<=stage.bottom&&popRect.left>=stage.left&&popRect.right<=stage.right,
+          insideViewer:popRect.top>=viewer.top&&popRect.bottom<=viewer.bottom&&popRect.left>=viewer.left&&popRect.right<=viewer.right,
+          inViewport:popRect.left>=0&&popRect.right<=innerWidth&&popRect.top>=0&&popRect.bottom<=innerHeight,
+          sameBg:popStyle.backgroundColor===barStyle.backgroundColor,
+          sameBlur:popBlur===barBlur,
+          popShadow:popStyle.boxShadow,
+          barShadow:barStyle.boxShadow,
+        }};
+        """
+    )
+    assert layout["paused"] is False, layout
+    assert layout["muted"] is True, layout
+    assert layout["btnColor"] != "rgb(229, 148, 148)", layout
+    assert layout["valFontSize"] == "11px", layout
+    assert layout["centerDiff"] < 1.5, layout
+    assert layout["aboveBtn"], layout
+    assert layout["insideStage"] and layout["insideViewer"] and layout["inViewport"], layout
+    assert layout["sameBg"] and layout["sameBlur"], layout
+    assert layout["popShadow"] == layout["barShadow"], layout
+
+    media.hit_click(automation, "[data-testid=viewer-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        const canvasMedia=document.querySelector({json.dumps(canvas_media_selector)});
+        return !media.paused && !media.muted && !canvasMedia.muted &&
+          document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim()==='50'
+        """,
+        "viewer unmute before drag preserves playback",
+    )
+
+    fraction = target_pct / 100.0
+    drag_vertical_slider(automation, "[data-testid=viewer-volume-slider]", 0.5, fraction)
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        const canvasMedia=document.querySelector({json.dumps(canvas_media_selector)});
+        const viewerVal=document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim()??'';
+        const hudVal=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()??'';
+        const pct=Number(viewerVal);
+        const gain=(pct/100)**2;
+        return !media.paused && Number.isInteger(pct) &&
+          Math.abs(pct-{target_pct})<=2 &&
+          hudVal===`${{pct}}%` &&
+          Math.abs(media.volume-gain)<0.002 &&
+          Math.abs(canvasMedia.volume-gain)<0.002 &&
+          !media.muted && !canvasMedia.muted
+        """,
+        "viewer volume cross-entry sync while playing",
+    )
+    synced_pct = automation.eval(
+        "return Number(document.querySelector('[data-testid=viewer-volume-value]').textContent.trim())"
+    )
+    synced_gain = (synced_pct / 100.0) ** 2
+
+    media.hit_click(automation, "[data-testid=viewer-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        const canvasMedia=document.querySelector({json.dumps(canvas_media_selector)});
+        const viewerVal=document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim();
+        const hudVal=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !media.paused && viewerVal==='0' && hudVal==='0%' && media.muted && canvasMedia.muted &&
+          Math.abs(media.volume-{synced_gain})<0.002
+        """,
+        "viewer mute orthogonal while playing",
+    )
+    media.hit_click(automation, "[data-testid=viewer-volume-mute]")
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        const canvasMedia=document.querySelector({json.dumps(canvas_media_selector)});
+        const viewerVal=document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim();
+        const hudVal=document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim();
+        return !media.paused && viewerVal==={json.dumps(str(synced_pct))} &&
+          hudVal==={json.dumps(f"{synced_pct}%")} &&
+          !media.muted && !canvasMedia.muted &&
+          Math.abs(media.volume-{synced_gain})<0.002
+        """,
+        "viewer unmute restores while playing",
+    )
+
+    media.hit_wheel(automation, "[data-testid=viewer-volume]", -120)
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        const val=Number(document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim());
+        return !media.paused && val===Math.min(100,{synced_pct}+5)
+        """,
+        "viewer wheel volume step while playing",
+    )
+
+    # Restore exact 50% via drag + arrow keys while playing so scene screenshot starts at 50%
+    drag_vertical_slider(automation, "[data-testid=viewer-volume-slider]", fraction, 0.5)
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        const slider=document.querySelector('[data-testid=viewer-volume-slider]');
+        const val=Number(document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim());
+        return !media.paused && slider && Math.abs(val-50)<=2
+        """,
+        "viewer volume near 50% while playing",
+    )
+    automation.eval(
+        """
+        const slider=document.querySelector('[data-testid=viewer-volume-slider]');
+        slider.focus();
+        if(document.activeElement!==slider)throw new Error('viewer slider did not receive focus');
+        for(let step=0;step<5;step++){
+          const current=Number(slider.getAttribute('aria-valuenow'));
+          if(current===50)break;
+          document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{
+            key:current<50?'ArrowUp':'ArrowDown',bubbles:true,cancelable:true
+          }));
+        }
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        return !media.paused &&
+          document.querySelector('[data-testid=viewer-volume-value]')?.textContent.trim()==='50' &&
+          document.querySelector('[data-testid=hud-volume-value]')?.textContent.trim()==='50%'
+        """,
+        "viewer volume restored to 50% while playing",
+    )
+    automation.eval("document.activeElement?.blur?.();return true")
+    media.hit_click(automation, play_selector)
+    harness.wait_for(
+        automation,
+        f"return document.querySelector({json.dumps(media_selector)}).paused",
+        "pause viewer media after volume verification",
+    )
+    automation.eval(
+        f"""
+        const media=document.querySelector({json.dumps(media_selector)});
+        if(media){{media.loop=false;media.currentTime=0;}}
+        return true
+        """
     )
 
 
@@ -1214,6 +1454,14 @@ def flow(automation, window, _pid, screenshot):
         """
     )
     assert "10 fps" in copied_specs, copied_specs
+    verify_viewer_volume(
+        automation,
+        ".media-viewer-video-controls",
+        ".media-viewer video",
+        f'[data-id="{video}"] video',
+        "[data-testid=viewer-video-play]",
+        60,
+    )
     automation.eval(
         "const player=document.querySelector('.media-viewer video');player.muted=true;return true"
     )
@@ -1307,6 +1555,25 @@ def flow(automation, window, _pid, screenshot):
         automation,
         "return !!document.querySelector('[data-testid=viewer-audio-waveform][data-ready=true]')",
         "viewer waveform",
+    )
+    audio_bar_align = automation.eval(
+        """
+        const wave=document.querySelector('.media-viewer-waveform').getBoundingClientRect();
+        const bar=document.querySelector('.media-viewer-audio-controls').getBoundingClientRect();
+        return {
+          leftDiff:Math.abs(wave.left-bar.left),
+          rightDiff:Math.abs(wave.right-bar.right),
+        };
+        """
+    )
+    assert audio_bar_align["leftDiff"] < 2 and audio_bar_align["rightDiff"] < 2, audio_bar_align
+    verify_viewer_volume(
+        automation,
+        ".media-viewer-audio-controls",
+        ".media-viewer audio",
+        f'[data-id="{audio}"] audio',
+        "[data-testid=viewer-audio-play]",
+        80,
     )
     click(automation, "[data-testid=viewer-audio-play]")
     harness.wait_for(
@@ -1778,7 +2045,123 @@ def restart(automation, project, _name, snapshot):
     automation.menu("文件", "退出 Kurobako")
 
 
+def verify_short_viewer_long_audio(app, headed):
+    with tempfile.TemporaryDirectory(prefix="kurobako-short-e2e-") as temp:
+        temp_path = Path(temp)
+        long_name = (
+            "long-audio-recording-2026-session-master-track-01-stereo-"
+            "uncompressed-reference-take-" + ("x" * 72) + ".wav"
+        )
+        long_audio = temp_path / long_name
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=8000",
+                "-t",
+                "4",
+                "-ac",
+                "1",
+                "-c",
+                "pcm_s16le",
+                str(long_audio),
+            ],
+            check=True,
+        )
+        socket_path = str(temp_path / "automation.sock")
+        config_home = temp_path / "config"
+        config_home.mkdir()
+        data_home = temp_path / "data"
+        data_home.mkdir()
+        env = os.environ.copy()
+        env.update(
+            {
+                "MYGO_AUTOMATION": socket_path,
+                "XDG_CONFIG_HOME": str(config_home),
+                "XDG_DATA_HOME": str(data_home),
+            }
+        )
+
+        def run_short(automation, _window, _pid):
+            harness.create_project(automation, "Short Viewer")
+            audio_node = add_node(automation, "audio")
+            import_node_media(automation, audio_node, long_audio)
+            double_click_node(automation, audio_node)
+            wait_viewer(automation)
+            harness.wait_for(
+                automation,
+                "return !!document.querySelector('[data-testid=viewer-audio-waveform][data-ready=true]')",
+                "short window viewer waveform",
+            )
+            media.hit_click(automation, "[data-testid=viewer-audio-play]")
+            harness.wait_for(
+                automation,
+                "const audio=document.querySelector('.media-viewer audio');"
+                "return audio && !audio.paused && audio.currentTime>0",
+                "short window viewer audio playing",
+            )
+            media.hit_click(automation, "[data-testid=viewer-volume-mute]")
+            harness.wait_for(
+                automation,
+                "const pop=document.querySelector('[data-testid=viewer-volume-popover]');"
+                "return pop && parseFloat(getComputedStyle(pop).opacity)>0.99",
+                "short window vertical volume popover open",
+            )
+            bounds = automation.eval(
+                """
+                const viewer=document.querySelector('.ui-dialog.media-viewer').getBoundingClientRect();
+                const stage=document.querySelector('.media-viewer-stage').getBoundingClientRect();
+                const footer=document.querySelector('.viewer-footer').getBoundingClientRect();
+                const title=document.querySelector('.viewer-title')?.textContent.trim()??'';
+                const pop=document.querySelector('[data-testid=viewer-volume-popover]').getBoundingClientRect();
+                const audio=document.querySelector('.media-viewer audio');
+                return {
+                  innerWidth,
+                  innerHeight,
+                  title,
+                  paused:audio?.paused,
+                  popTop:pop.top,
+                  stageTop:stage.top,
+                  popBottom:pop.bottom,
+                  stageBottom:stage.bottom,
+                  viewerTop:viewer.top,
+                  viewerBottom:viewer.bottom,
+                  footerBottom:footer.bottom,
+                  inViewport:pop.left>=0&&pop.right<=innerWidth&&pop.top>=0&&pop.bottom<=innerHeight,
+                };
+                """
+            )
+            if not headed:
+                assert bounds["innerWidth"] == 860 and bounds["innerHeight"] == 560, bounds
+            assert bounds["title"].startswith("long-audio-recording-2026"), bounds
+            assert bounds["paused"] is False, bounds
+            assert bounds["popTop"] >= bounds["stageTop"], bounds
+            assert bounds["popBottom"] <= bounds["stageBottom"], bounds
+            assert bounds["popTop"] >= bounds["viewerTop"], bounds
+            assert bounds["popBottom"] <= bounds["viewerBottom"], bounds
+            assert bounds["footerBottom"] <= bounds["viewerBottom"] + 0.5, bounds
+            assert bounds["inViewport"], bounds
+            automation.menu("文件", "退出 Kurobako")
+
+        with harness.isolated_session_bus(temp_path, env):
+            with harness.status_notifier_watcher(temp_path, env):
+                with harness.isolated_display(temp_path, env, headed):
+                    env["KUROBAKO_E2E_CONTENT_SIZE"] = "860x560"
+                    harness.launch_and_run(
+                        Path(app),
+                        env,
+                        socket_path,
+                        temp_path / "short-viewer.log",
+                        run_short,
+                    )
+
+
 def run_children(app, headed):
+    verify_short_viewer_long_audio(app, headed)
     env = os.environ.copy()
     for ticket in ("02", "03", "04", "05", "06"):
         command = [

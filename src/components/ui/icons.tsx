@@ -36,5 +36,8 @@ export {
   Trash2,
   Unplug,
   Upload,
+  Volume1,
+  Volume2,
+  VolumeX,
   X as XIcon,
 } from "lucide-react";
