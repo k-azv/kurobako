@@ -796,6 +796,186 @@ def drag_library_asset(automation, asset_id, point):
     )
 
 
+def record_asset_metadata(automation, project, output_asset, input_asset, prompt):
+    automation.eval(
+        f"""
+        const input=await window.mygo.call('Assets.GetAsset',{json.dumps(input_asset)});
+        await window.mygo.call('Assets.RecordAssetMetadata',{{
+          asset_id:{json.dumps(output_asset)},
+          project_id:{json.dumps(project)},
+          provider_id:'e2e-provider',
+          model_id:'e2e-model',
+          input_mode:'reference',
+          prompt:{json.dumps(prompt)},
+          params_json:'{{"duration":"5"}}',
+          created_at:0,
+          inputs:[{{
+            slot_index:0,
+            role:'reference',
+            kind:'image',
+            name:'输入图.png',
+            input_asset_id:{json.dumps(input_asset)},
+            input_blob_id:input.blob_id,
+            removed:false,
+          }}],
+        }});
+        return true
+        """
+    )
+
+
+def verify_asset_metadata_and_two_tier_deletion(
+    automation,
+    project,
+    image,
+    video,
+    image_asset,
+    video_asset,
+    image_path,
+):
+    unused_node = add_node(automation, "image")
+    import_node_media(automation, unused_node, image_path)
+    unused_asset = node_record(automation, unused_node)["current_asset_id"]
+    previous.node_context(automation, unused_node, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{unused_node}\"]')",
+        "metadata input node cleanup",
+    )
+
+    record_asset_metadata(
+        automation,
+        project,
+        image_asset,
+        unused_asset,
+        "镜头从雨夜街道缓慢推进",
+    )
+    harness.wait_for(
+        automation,
+        f"""const canvas=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)});
+        const record=canvas.nodes.find(value=>value.node.id==={json.dumps(image)});
+        return Boolean(record?.node.media?.has_metadata)""",
+        "image metadata flag",
+    )
+    time.sleep(0.2)
+    previous.node_context(automation, image, "node-context-metadata")
+    wait_viewer(automation)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=viewer-metadata-panel]') && "
+        "!!document.querySelector('[data-testid=viewer-metadata-toggle]')",
+        "viewer metadata panel",
+    )
+    panel_text = automation.eval(
+        "return document.querySelector('[data-testid=viewer-metadata-panel]').textContent"
+    )
+    assert "e2e-model" in panel_text
+    assert "e2e-provider" in panel_text
+    assert "镜头从雨夜街道缓慢推进" in panel_text
+    assert "duration" in panel_text
+    assert "输入图.png" in panel_text
+    assert automation.eval(
+        "return !!document.querySelector('[data-testid=metadata-input-0]')"
+    )
+
+    click(automation, "[data-testid=viewer-metadata-toggle]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=viewer-metadata-panel]') && "
+        "!!document.querySelector('.media-viewer')",
+        "metadata panel collapse",
+    )
+    click(automation, "[data-testid=viewer-metadata-toggle]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=viewer-metadata-panel]')",
+        "metadata panel expand",
+    )
+    press_escape(automation, ".media-viewer")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=viewer-metadata-panel]') && "
+        "!!document.querySelector('.media-viewer')",
+        "metadata escape layer",
+    )
+    press_escape(automation, ".media-viewer")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer')",
+        "viewer close after metadata layer",
+    )
+
+    open_library(automation)
+    library_assets(automation)
+    click(automation, "[data-testid=library-filter-image]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector({json.dumps(library_asset_card(automation, unused_asset))})",
+        "metadata input library asset",
+    )
+    click(
+        automation,
+        f"{library_asset_card(automation, unused_asset)} .library-asset-delete",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=asset-usage-dialog]')?.dataset.tier==='2'",
+        "tier two deletion dialog",
+    )
+    assert automation.eval(
+        f"return !!document.querySelector('[data-testid=asset-usage-output-{image_asset}]')"
+    )
+    assert "槽位 1" in automation.eval(
+        "return document.querySelector('[data-testid=asset-usage-dialog]').textContent"
+    )
+
+    record_asset_metadata(
+        automation,
+        project,
+        video_asset,
+        unused_asset,
+        "视频节点使用同一历史参考",
+    )
+    click(automation, "[data-testid=confirm-detach-delete]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.asset-usage-expanded') && "
+        f"!!document.querySelector('[data-testid=asset-usage-output-{image_asset}]') && "
+        f"!!document.querySelector('[data-testid=asset-usage-output-{video_asset}]')",
+        "tier two scope expansion",
+    )
+    assert "影响范围已变化" in automation.eval(
+        "return document.querySelector('.asset-usage-expanded').textContent"
+    )
+    click(automation, "[data-testid=confirm-detach-delete]")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector({json.dumps(library_asset_card(automation, unused_asset))}) && "
+        "!document.querySelector('[data-testid=asset-usage-dialog]')",
+        "confirmed tier two deletion",
+    )
+    press_escape(automation, "[data-testid=library-modal]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]')",
+        "library close after tier two deletion",
+    )
+
+    previous.node_context(automation, image, "node-context-metadata")
+    wait_viewer(automation)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=metadata-input-removed-0]')",
+        "removed metadata input placeholder",
+    )
+    removed_text = automation.eval(
+        "return document.querySelector('[data-testid=metadata-input-removed-0]').textContent"
+    )
+    assert "输入图.png" in removed_text
+    assert "已移除（不可用）" in removed_text
+    viewer_close(automation)
+
+
 def flow(automation, window, _pid, screenshot):
     project = harness.create_project(automation, "Ticket 07")
     harness.set_input(automation, "project-name", "Slice 1 集成回归")
@@ -930,6 +1110,16 @@ def flow(automation, window, _pid, screenshot):
         sources[1][1],
     )
 
+    verify_asset_metadata_and_two_tier_deletion(
+        automation,
+        project,
+        image,
+        video,
+        image_asset,
+        video_asset,
+        image_path,
+    )
+
     open_config(automation, text)
     double_click_node(automation, text)
     harness.wait_for(
@@ -1061,8 +1251,17 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-metadata'",
+        "keyboard node menu metadata",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
         "return document.activeElement?.getAttribute('data-testid')==='node-context-replace'",
-        "keyboard node menu arrow down",
+        "keyboard node menu replace",
     )
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
@@ -1464,7 +1663,10 @@ def flow(automation, window, _pid, screenshot):
     )
     assert viewer_layout["titleSelect"] == "text", viewer_layout
     assert viewer_layout["specsSelect"] == "text", viewer_layout
-    assert len(viewer_layout["actions"]) == 2, viewer_layout
+    assert len(viewer_layout["actions"]) == 3, viewer_layout
+    assert automation.eval(
+        "return !!document.querySelector('[data-testid=viewer-metadata-toggle]')"
+    )
     assert all(
         not action["text"] and action["icon"]
         for action in viewer_layout["actions"]

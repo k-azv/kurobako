@@ -10,13 +10,25 @@
 
 `Store.StopWrites` 等待进行中的写事务结束，并让后续 `Store.Transaction` 返回 `ErrWritesStopped`。`Store.Close` 停止写入并关闭连接
 
+`ResetLegacyDatabase` 在打开 Slice 2 数据库前检查已有文件。存在 Slice 1 的 `assets` 表，或存在 `schema_migrations` 但缺少 `blobs` 表时，关闭检查连接并删除数据库及 `-wal`、`-shm`、`-journal` 配套文件
+
+## 单实例所有权
+
+`AcquireSingleInstance(dataDir, onActivate)` 在用户数据目录取得 `kurobako.lock` 的 OS 级独占锁，并启动仅绑定 `127.0.0.1` 的激活端点。锁文件在持有和释放期间不删除、不重命名，保持同一 inode
+
+同一目录已有实例时，调用方在有界窗口内读取锁文件端点，校验主机为 loopback 后发送随机 token。运行实例确认 token 后返回 `ok` 并异步调用其 `onActivate`，新进程返回 `(nil, false, nil)`
+
+目录创建、锁文件打开、锁操作或端点校验失败均返回错误，调用方必须中止启动。不同 `dataDir` 使用不同锁文件与端点，可并发运行
+
+Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固定高偏移区间。`Close` 关闭 listener、释放锁并关闭文件，不删除锁文件
+
 ## 资源变化
 
 `Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`，节点使用 `NodeResource`，素材使用 `AssetResource`
 
 ## 退出协调
 
-`QuitCoordinator.Shutdown` 按顺序先执行待落盘状态保存；若保存失败则立即返回错误并保持数据库、订阅与资源可用以便重试，仅当保存成功后才停止新写入、释放变化订阅、关闭新增的 `io.Closer` 并关闭数据库
+`QuitCoordinator.Shutdown` 按顺序先执行待落盘状态保存；若保存失败则立即返回错误并保持数据库、订阅与资源可用以便重试，仅当保存成功后才停止新写入、释放变化订阅、关闭新增的 `io.Closer` 并关闭数据库。桌面装配将媒体服务作为 `io.Closer` 交由退出协调器释放，并在 `QuitCoordinator.Shutdown` 关闭数据库之后释放 `SingleInstance`
 
 ## 回环媒体服务
 
@@ -47,5 +59,7 @@
 ```sh
 go test ./internal/platform
 ```
+
+测试覆盖迁移原子性、退出顺序、旧库清理、同目录激活与释放重取、锁异常 fail-closed 及不同数据目录隔离
 
 `/upload` 通过 token 与前端经业务绑定登记的 origin 校验请求，支持 CORS 预检和流式 POST，由 Assets 完成图片、视频和音频校验与入库。媒体读取与上传共用同一份已授权 origin 集合

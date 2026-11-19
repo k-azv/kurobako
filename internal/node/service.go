@@ -30,16 +30,18 @@ type NodeReference struct {
 }
 
 type Node struct {
-	Draft          *NodeDraft          `json:"draft,omitempty"`
-	NodeReferences []NodeReference     `json:"node_references"`
-	DraftAssets    []DraftAsset        `json:"draft_assets"`
-	ID             string              `json:"id"`
-	ProjectID      string              `json:"project_id"`
-	Type           string              `json:"type"`
-	TypeLocked     bool                `json:"type_locked"`
-	CurrentAssetID string              `json:"current_asset_id"`
-	TextBody       string              `json:"text_body"`
-	Media          *asset.MediaPreview `json:"media,omitempty"`
+	Draft             *NodeDraft          `json:"draft,omitempty"`
+	NodeReferences    []NodeReference     `json:"node_references"`
+	DraftAssets       []DraftAsset        `json:"draft_assets"`
+	ID                string              `json:"id"`
+	ProjectID         string              `json:"project_id"`
+	Type              string              `json:"type"`
+	TypeLocked        bool                `json:"type_locked"`
+	CurrentAssetID    string              `json:"current_asset_id"`
+	SelectedVersionID string              `json:"selected_version_id"`
+	NextVersionNumber int                 `json:"next_version_number"`
+	TextBody          string              `json:"text_body"`
+	Media             *asset.MediaPreview `json:"media,omitempty"`
 }
 type Service struct {
 	changes *platform.Changes
@@ -52,20 +54,48 @@ func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Ch
 	return &Service{changes: changes, store: store, assets: assetRecord, catalog: catalog}
 }
 func Migrations() []platform.Migration {
-	return []platform.Migration{
-		{Version: 8, Statements: []sqlite.Statement{{SQL: `CREATE TABLE node_config(node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,config TEXT NOT NULL)`}}},
-		{Version: 3, Statements: []sqlite.Statement{
-			{SQL: `CREATE TABLE nodes(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,type TEXT NOT NULL,type_locked INTEGER NOT NULL DEFAULT 0,current_asset_id TEXT REFERENCES assets(id))`},
-			{SQL: `CREATE TABLE node_drafts(node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,slot TEXT NOT NULL,asset_id TEXT NOT NULL REFERENCES assets(id),PRIMARY KEY(node_id,slot))`},
-		}},
-		{Version: 5, Statements: []sqlite.Statement{
-			{SQL: `CREATE TABLE node_references(source_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,target_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,PRIMARY KEY(source_node_id,target_node_id),CHECK(source_node_id<>target_node_id))`},
-		}},
-	}
+	return []platform.Migration{{
+		Version: 4,
+		Statements: []sqlite.Statement{
+			{SQL: `CREATE TABLE nodes(
+				id TEXT PRIMARY KEY,
+				project_id TEXT NOT NULL,
+				type TEXT NOT NULL CHECK(type IN ('text','image','video','audio')),
+				type_locked INTEGER NOT NULL DEFAULT 0 CHECK(type_locked IN (0,1)),
+				current_asset_id TEXT REFERENCES project_assets(id),
+				selected_version_id TEXT REFERENCES generation_versions(id) ON DELETE SET NULL,
+				next_version_number INTEGER NOT NULL DEFAULT 1 CHECK(next_version_number >= 1),
+				UNIQUE(project_id,id)
+			)`},
+			{SQL: `CREATE INDEX nodes_project ON nodes(project_id)`},
+			{SQL: `CREATE TABLE node_config(
+				node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+				config TEXT NOT NULL,
+				revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)
+			)`},
+			{SQL: `CREATE TABLE node_drafts(
+				node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+				slot TEXT NOT NULL,
+				asset_id TEXT NOT NULL REFERENCES project_assets(id),
+				PRIMARY KEY(node_id,slot)
+			)`},
+			{SQL: `CREATE INDEX node_drafts_asset ON node_drafts(asset_id)`},
+			{SQL: `CREATE TABLE node_references(
+				source_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+				target_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+				PRIMARY KEY(source_node_id,target_node_id),
+				CHECK(source_node_id<>target_node_id)
+			)`},
+			{SQL: `CREATE INDEX node_references_target ON node_references(target_node_id)`},
+		},
+	}}
 }
 
 func NewNode(projectID, kind string) Node {
-	return Node{ID: rand.Text(), ProjectID: projectID, Type: kind, DraftAssets: []DraftAsset{}}
+	return Node{
+		ID: rand.Text(), ProjectID: projectID, Type: kind,
+		DraftAssets: []DraftAsset{}, NextVersionNumber: 1,
+	}
 }
 
 // CreateNodeStatements builds a node insert for a caller-owned atomic batch
@@ -91,7 +121,8 @@ func (service *Service) CreateNode(ctx context.Context, projectID, kind string) 
 // ListProjectNodeSummaries reads identity and references without asset bodies
 func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID string) ([]Node, error) {
 	rows, err := service.store.Query(ctx, `SELECT
-		id,project_id,type,type_locked,COALESCE(current_asset_id,'')
+		id,project_id,type,type_locked,COALESCE(current_asset_id,''),
+		COALESCE(selected_version_id,''),next_version_number
 		FROM nodes WHERE project_id=? ORDER BY rowid`, projectID)
 	if err != nil {
 		return nil, err
@@ -99,12 +130,14 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 	summaries := []Node{}
 	for _, row := range rows.Values {
 		summaries = append(summaries, Node{
-			DraftAssets:    []DraftAsset{},
-			ID:             row[0].(string),
-			ProjectID:      row[1].(string),
-			Type:           row[2].(string),
-			TypeLocked:     row[3].(int64) != 0,
-			CurrentAssetID: row[4].(string),
+			DraftAssets:       []DraftAsset{},
+			ID:                row[0].(string),
+			ProjectID:         row[1].(string),
+			Type:              row[2].(string),
+			TypeLocked:        row[3].(int64) != 0,
+			CurrentAssetID:    row[4].(string),
+			SelectedVersionID: row[5].(string),
+			NextVersionNumber: int(row[6].(int64)),
 		})
 	}
 	references, err := service.store.Query(ctx, "SELECT node_drafts.node_id,slot,asset_id FROM node_drafts JOIN nodes ON nodes.id=node_drafts.node_id WHERE nodes.project_id=? ORDER BY slot", projectID)
@@ -144,7 +177,10 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 	return summaries, nil
 }
 func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
-	rows, operationErr := service.store.Query(ctx, "SELECT id,project_id,type,type_locked,COALESCE(current_asset_id,'') FROM nodes WHERE id=?", id)
+	rows, operationErr := service.store.Query(ctx, `SELECT
+		id,project_id,type,type_locked,COALESCE(current_asset_id,''),
+		COALESCE(selected_version_id,''),next_version_number
+		FROM nodes WHERE id=?`, id)
 	if operationErr != nil {
 		return Node{}, operationErr
 	}
@@ -152,7 +188,12 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 		return Node{}, fmt.Errorf("node: not found: %s", id)
 	}
 	value := rows.Values[0]
-	nodeRecord := Node{ID: value[0].(string), ProjectID: value[1].(string), Type: value[2].(string), TypeLocked: value[3].(int64) != 0, CurrentAssetID: value[4].(string)}
+	nodeRecord := Node{
+		ID: value[0].(string), ProjectID: value[1].(string),
+		Type: value[2].(string), TypeLocked: value[3].(int64) != 0,
+		CurrentAssetID: value[4].(string), SelectedVersionID: value[5].(string),
+		NextVersionNumber: int(value[6].(int64)),
+	}
 	if nodeRecord.CurrentAssetID != "" && nodeRecord.Type == "text" {
 		assetRecord, operationErr := service.assets.GetAsset(ctx, nodeRecord.CurrentAssetID)
 		if operationErr != nil {
@@ -169,7 +210,7 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 	for _, value := range drafts.Values {
 		nodeRecord.DraftAssets = append(nodeRecord.DraftAssets, DraftAsset{value[0].(string), value[1].(string)})
 	}
-	configs, configErr := service.store.Query(ctx, "SELECT config FROM node_config WHERE node_id=?", id)
+	configs, configErr := service.store.Query(ctx, "SELECT config,revision FROM node_config WHERE node_id=?", id)
 	if configErr != nil {
 		return Node{}, configErr
 	}
@@ -177,6 +218,11 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 		if configErr = json.Unmarshal([]byte(configs.Values[0][0].(string)), &nodeRecord.Draft); configErr != nil {
 			return Node{}, configErr
 		}
+		revision, ok := configs.Values[0][1].(int64)
+		if !ok {
+			return Node{}, fmt.Errorf("node: stored config revision has unexpected type")
+		}
+		nodeRecord.Draft.Revision = int(revision)
 	}
 	nodeRecord.NodeReferences, operationErr = service.listNodeReferences(ctx, id)
 	if operationErr != nil {
@@ -206,9 +252,10 @@ func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (nod
 		if rules[nodeRecord.Type].ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
 			return fmt.Errorf("node: incompatible content")
 		}
-		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET current_asset_id=?,type_locked=1 WHERE id=?", Args: []any{aid, id}}})
+		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?", Args: []any{aid, id}}})
 		if operationErr == nil {
 			nodeRecord.CurrentAssetID = aid
+			nodeRecord.SelectedVersionID = ""
 			nodeRecord.TypeLocked = true
 			nodeRecord.TextBody = assetRecord.TextBody
 			nodeRecord.Media = service.assets.Preview(assetRecord)
@@ -302,11 +349,8 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 	return
 }
 func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string) (nodeRecord Node, err error) {
-	defer func() {
-		if err == nil {
-			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
-		}
-	}()
+	var assetRecord asset.Asset
+	var assetChangeKind string
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		var operationErr error
 		nodeRecord, operationErr = service.GetNode(ctx, id)
@@ -316,18 +360,42 @@ func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string)
 		if nodeRecord.Type != "text" {
 			return fmt.Errorf("node: expected text")
 		}
-		var assetRecord asset.Asset
+		var statements []sqlite.Statement
 		if nodeRecord.CurrentAssetID == "" {
-			assetRecord, operationErr = service.assets.CreateText(ctx, nodeRecord.ProjectID, body)
+			assetRecord, statements, operationErr = service.assets.CreateTextStatements(ctx, nodeRecord.ProjectID, body)
+			assetChangeKind = "created"
 		} else {
-			assetRecord, operationErr = service.assets.EditText(ctx, nodeRecord.CurrentAssetID, id, body)
+			originalID := nodeRecord.CurrentAssetID
+			assetRecord, statements, operationErr = service.assets.EditTextStatements(ctx, originalID, id, body)
+			assetChangeKind = "updated"
+			if assetRecord.ID != originalID {
+				assetChangeKind = "created"
+			}
 		}
 		if operationErr != nil {
 			return operationErr
 		}
-		nodeRecord, operationErr = service.SetNodeContent(ctx, id, assetRecord.ID)
-		return operationErr
+		statements = append(statements, sqlite.Statement{
+			SQL:  `UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?`,
+			Args: []any{assetRecord.ID, id},
+		})
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		nodeRecord.CurrentAssetID = assetRecord.ID
+		nodeRecord.SelectedVersionID = ""
+		nodeRecord.TypeLocked = true
+		nodeRecord.TextBody = body
+		return nil
 	})
+	if err == nil {
+		service.changes.Publish(platform.Change{
+			Resource: platform.AssetResource, ID: assetRecord.ID, Kind: assetChangeKind,
+		})
+		service.changes.Publish(platform.Change{
+			Resource: platform.NodeResource, ID: id, Kind: "updated",
+		})
+	}
 	return
 }
 func (service *Service) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
@@ -337,7 +405,18 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]asset.Ass
 	}
 	out := []asset.AssetUsage{}
 	for _, value := range rows.Values {
-		out = append(out, asset.AssetUsage{NodeID: value[0].(string), Location: value[1].(string)})
+		nodeID := value[0].(string)
+		location := value[1].(string)
+		kind := "node_draft"
+		if location == "current_asset_id" {
+			kind = "node_content"
+		}
+		out = append(out, asset.AssetUsage{
+			Tier:     asset.UsageTierBlocking,
+			Kind:     kind,
+			NodeID:   nodeID,
+			Location: location,
+		})
 	}
 	return out, nil
 }
@@ -353,13 +432,35 @@ func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
 
 // RestoreNode restores identity and content for a canvas deletion undo.
 func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statement {
-	statements := []sqlite.Statement{{SQL: "INSERT INTO nodes(id,project_id,type,type_locked,current_asset_id) VALUES(?,?,?,?,NULLIF(?,''))", Args: []any{nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.TypeLocked, nodeRecord.CurrentAssetID}}}
+	nextVersion := nodeRecord.NextVersionNumber
+	if nextVersion < 1 {
+		nextVersion = 1
+	}
+	statements := []sqlite.Statement{{
+		SQL: `INSERT INTO nodes(
+			id,project_id,type,type_locked,current_asset_id,selected_version_id,next_version_number
+		) VALUES(?,?,?,?,NULLIF(?,''),NULLIF(?,''),?)`,
+		Args: []any{
+			nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.TypeLocked,
+			nodeRecord.CurrentAssetID, nodeRecord.SelectedVersionID, nextVersion,
+		},
+	}}
 	if nodeRecord.Draft != nil {
 		encoded, _ := json.Marshal(nodeRecord.Draft)
-		statements = append(statements, sqlite.Statement{SQL: "INSERT INTO node_config VALUES(?,?)", Args: []any{nodeRecord.ID, string(encoded)}})
+		revision := nodeRecord.Draft.Revision
+		if revision < 1 {
+			revision = 1
+		}
+		statements = append(statements, sqlite.Statement{
+			SQL:  "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,?)",
+			Args: []any{nodeRecord.ID, string(encoded), revision},
+		})
 	}
 	for _, draft := range nodeRecord.DraftAssets {
-		statements = append(statements, sqlite.Statement{SQL: "INSERT INTO node_drafts VALUES(?,?,?)", Args: []any{nodeRecord.ID, draft.Slot, draft.AssetID}})
+		statements = append(statements, sqlite.Statement{
+			SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
+			Args: []any{nodeRecord.ID, draft.Slot, draft.AssetID},
+		})
 	}
 	return statements
 }
@@ -372,6 +473,10 @@ func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error 
 }
 func (service *Service) DeleteNodeStatements(id string) []sqlite.Statement {
 	return []sqlite.Statement{{SQL: "DELETE FROM nodes WHERE id=?", Args: []any{id}}}
+}
+
+func (service *Service) DeleteProjectStatements(projectID string) []sqlite.Statement {
+	return []sqlite.Statement{{SQL: "DELETE FROM nodes WHERE project_id=?", Args: []any{projectID}}}
 }
 
 func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string) (err error) {
@@ -392,7 +497,11 @@ func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string)
 		if assetRecord.ProjectID != nodeRecord.ProjectID {
 			return fmt.Errorf("node: incompatible project")
 		}
-		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{SQL: "INSERT INTO node_drafts VALUES(?,?,?) ON CONFLICT(node_id,slot) DO UPDATE SET asset_id=excluded.asset_id", Args: []any{id, slot, aid}}})
+		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{
+			SQL: `INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)
+				ON CONFLICT(node_id,slot) DO UPDATE SET asset_id=excluded.asset_id`,
+			Args: []any{id, slot, aid},
+		}})
 		return operationErr
 	})
 }

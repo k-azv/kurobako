@@ -29,6 +29,7 @@ import {
   formatDuration,
   isMediaKind,
   mediaKindLabel,
+  roleLabel,
 } from "../../mediaAssets";
 import { MediaAssetVisual } from "./MediaAssetVisual";
 
@@ -37,6 +38,9 @@ type AssetFilter = "all" | "image" | "video" | "audio";
 
 type UsageReport = {
   asset: Asset;
+  tier: 1 | 2;
+  scopeExpanded: boolean;
+  expectedAffectedOutputIDs: string[];
   usages: { usage: AssetUsage; node?: CanvasNode }[];
 };
 
@@ -74,6 +78,9 @@ export function LibraryModal({
   const [deleting, setDeleting] = useState("");
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const responseVersion = useRef(0);
+  const loadVersion = useRef(0);
+  const openRef = useRef(open);
   const dragRef = useRef<DragState | null>(null);
   const dropRef = useRef(onDropAsset);
   const closeRef = useRef(onOpenChange);
@@ -83,6 +90,8 @@ export function LibraryModal({
     setDrag(null);
     document.body.classList.remove("library-dragging");
   }, []);
+
+  openRef.current = open;
 
   const requestOpenChange = useCallback(
     (next: boolean) => {
@@ -96,17 +105,30 @@ export function LibraryModal({
   closeRef.current = requestOpenChange;
 
   const refresh = useCallback(async () => {
+    const version = responseVersion.current;
+    const load = ++loadVersion.current;
     setLoading(true);
     try {
       const values = await Assets.listProjectAssets(projectID);
+      if (version !== responseVersion.current || load !== loadVersion.current) return;
       setAssets(values.filter((asset) => isMediaKind(asset.kind)));
       setError("");
     } catch (cause) {
+      if (version !== responseVersion.current || load !== loadVersion.current) return;
       setError(message(cause));
     } finally {
-      setLoading(false);
+      if (version === responseVersion.current && load === loadVersion.current) {
+        setLoading(false);
+      }
     }
   }, [projectID]);
+
+  useEffect(() => {
+    responseVersion.current += 1;
+    loadVersion.current += 1;
+    setUsage(null);
+    setDeleting("");
+  }, [open, projectID]);
 
   useEffect(() => {
     if (!open) return;
@@ -224,41 +246,91 @@ export function LibraryModal({
   };
 
   const requestDelete = async (asset: Asset) => {
+    const version = responseVersion.current;
     setDeleting(asset.id);
     try {
-      const usages = await Assets.assetUsages(asset.id);
-      if (usages.length) {
-        await showUsage(asset, usages);
+      const result = await Assets.deleteProjectAsset(asset.id, [], false);
+      if (version !== responseVersion.current || !openRef.current) return;
+      if (result.deleted) {
+        await refresh();
         return;
       }
-      try {
-        await Assets.deleteAsset(asset.id);
-        await refresh();
-      } catch (cause) {
-        const latest = await Assets.assetUsages(asset.id);
-        if (latest.length) {
-          await showUsage(asset, latest);
-          return;
-        }
-        throw cause;
+      if (result.blocked_tier === 1 || result.blocked_tier === 2) {
+        await showUsage(
+          asset,
+          result.usages,
+          result.blocked_tier,
+          result.scope_expanded,
+          version,
+        );
       }
     } catch (cause) {
+      if (version !== responseVersion.current || !openRef.current) return;
       setError(message(cause));
     } finally {
-      setDeleting("");
+      if (version === responseVersion.current) setDeleting("");
     }
   };
 
-  const showUsage = async (asset: Asset, usages: AssetUsage[]) => {
-    const canvas = await Projects.getCanvas(projectID);
-    const byID = new Map(canvas.nodes.map((record) => [record.node.id, record]));
+  const showUsage = async (
+    asset: Asset,
+    usages: AssetUsage[],
+    tier: 1 | 2,
+    scopeExpanded: boolean,
+    version: number,
+  ) => {
+    const byID = new Map<string, CanvasNode>();
+    if (tier === 1 && usages.some((entry) => entry.node_id)) {
+      const canvas = await Projects.getCanvas(projectID);
+      if (version !== responseVersion.current || !openRef.current) return;
+      for (const record of canvas.nodes) byID.set(record.node.id, record);
+    }
+    if (version !== responseVersion.current || !openRef.current) return;
     setUsage({
       asset,
+      tier,
+      scopeExpanded,
+      expectedAffectedOutputIDs: uniqueOutputIDs(usages),
       usages: usages.map((entry) => ({
         usage: entry,
         node: byID.get(entry.node_id),
       })),
     });
+  };
+
+  const confirmDetach = async () => {
+    if (!usage || usage.tier !== 2) return;
+    const version = responseVersion.current;
+    const asset = usage.asset;
+    setDeleting(asset.id);
+    try {
+      const result = await Assets.deleteProjectAsset(
+        asset.id,
+        usage.expectedAffectedOutputIDs,
+        true,
+      );
+      if (version !== responseVersion.current || !openRef.current) return;
+      if (result.deleted) {
+        setUsage(null);
+        await refresh();
+        return;
+      }
+      if (result.blocked_tier === 1 || result.blocked_tier === 2) {
+        await showUsage(
+          asset,
+          result.usages,
+          result.blocked_tier,
+          result.scope_expanded,
+          version,
+        );
+        if (result.scope_expanded) await refresh();
+      }
+    } catch (cause) {
+      if (version !== responseVersion.current || !openRef.current) return;
+      setError(message(cause));
+    } finally {
+      if (version === responseVersion.current) setDeleting("");
+    }
   };
 
   let projectAssetContent: React.ReactNode;
@@ -443,6 +515,7 @@ export function LibraryModal({
         <DialogContent
           className="asset-usage-dialog"
           data-testid="asset-usage-dialog"
+          data-tier={usage?.tier === 2 ? "2" : undefined}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -451,36 +524,76 @@ export function LibraryModal({
             }
           }}
         >
-          <DialogTitle>无法删除正在使用的素材</DialogTitle>
+          <DialogTitle>
+            {usage?.tier === 2
+              ? "删除将解除历史生成参考"
+              : "无法删除正在使用的素材"}
+          </DialogTitle>
           <DialogDescription>
-            {usage?.asset.name || usage?.asset.id} 仍被以下位置引用
+            {usage?.tier === 2
+              ? `${usage.asset.name || usage.asset.id} 仍被以下成果的历史生成记录引用。确认后仅解除历史参考关联并删除素材，成果与配方保留`
+              : `${usage?.asset.name || usage?.asset.id} 仍被以下位置直接引用，必须先解除这些引用`}
           </DialogDescription>
+          {usage?.tier === 2 && usage.scopeExpanded ? (
+            <p className="asset-usage-expanded" role="status">
+              删除影响范围已变化，请核对最新成果清单后再次确认
+            </p>
+          ) : null}
           <div className="asset-usage-list">
-            {usage?.usages.map(({ usage: entry, node }) => (
-              <div
-                key={`${entry.node_id}-${entry.location}`}
-                className="asset-usage-item"
-                data-testid={`asset-usage-${entry.node_id}`}
-              >
-                <strong>
-                  {node
-                    ? `${mediaKindLabel(node.node.type)}节点`
-                    : `节点 ${entry.node_id}`}
-                </strong>
-                <span>
-                  {entry.location.startsWith("draft:")
-                    ? "草稿参考素材"
-                    : "当前节点内容"}
-                  {node
-                    ? ` · 画布位置 ${Math.round(node.x)}, ${Math.round(node.y)}`
-                    : " · 画布位置不可用"}
-                </span>
-              </div>
-            ))}
+            {usage?.tier === 1
+              ? usage.usages.map(({ usage: entry, node }) => (
+                  <div
+                    key={`${entry.node_id}-${entry.location}`}
+                    className="asset-usage-item"
+                    data-testid={`asset-usage-${entry.node_id || entry.kind}`}
+                  >
+                    <strong>{usageNodeLabel(entry, node)}</strong>
+                    <span>{usageDetail(entry, node)}</span>
+                  </div>
+                ))
+              : usageOutputGroups(
+                  usage?.usages.map(({ usage: entry }) => entry) ?? [],
+                ).map((group) => (
+                  <div
+                    key={group.outputAssetID}
+                    className="asset-usage-item"
+                    data-testid={`asset-usage-output-${group.outputAssetID}`}
+                  >
+                    <strong>{group.outputName || group.outputAssetID}</strong>
+                    <span>
+                      {group.entries.map((entry) => metadataSlotLabel(entry.location)).join(" · ")}
+                    </span>
+                  </div>
+                ))}
           </div>
           <div className="asset-usage-actions">
-            <button type="button" onClick={() => setUsage(null)}>
-              知道了
+            {usage?.tier === 2 ? (
+              <button
+                className="is-secondary"
+                type="button"
+                disabled={deleting === usage.asset.id}
+                onClick={() => setUsage(null)}
+              >
+                取消
+              </button>
+            ) : null}
+            <button
+              type="button"
+              data-testid={
+                usage?.tier === 2 ? "confirm-detach-delete" : undefined
+              }
+              disabled={usage?.tier === 2 && deleting === usage.asset.id}
+              onClick={() => {
+                if (usage?.tier === 2) {
+                  void confirmDetach();
+                  return;
+                }
+                setUsage(null);
+              }}
+            >
+              {usage?.tier === 2
+                ? "解除历史参考关联并彻底删除"
+                : "知道了"}
             </button>
           </div>
         </DialogContent>
@@ -532,4 +645,79 @@ function LibraryTreeShell({ title }: { title: string }) {
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : "素材操作失败";
+}
+
+function uniqueOutputIDs(usages: AssetUsage[]) {
+  return Array.from(
+    new Set(
+      usages
+        .map((usage) => usage.output_asset_id)
+        .filter((outputID) => Boolean(outputID)),
+    ),
+  ).sort();
+}
+
+function usageOutputGroups(usages: AssetUsage[]) {
+  const groups = new Map<
+    string,
+    { outputAssetID: string; outputName: string; entries: AssetUsage[] }
+  >();
+  for (const usage of usages) {
+    const outputAssetID = usage.output_asset_id;
+    const existing = groups.get(outputAssetID);
+    if (existing) {
+      existing.entries.push(usage);
+      continue;
+    }
+    groups.set(outputAssetID, {
+      outputAssetID,
+      outputName: usage.output_name,
+      entries: [usage],
+    });
+  }
+  return Array.from(groups.values()).sort((left, right) =>
+    (left.outputName || left.outputAssetID).localeCompare(
+      right.outputName || right.outputAssetID,
+    ),
+  );
+}
+
+function metadataSlotLabel(location: string) {
+  const match = /^metadata_input:(\d+):(.*)$/.exec(location);
+  if (!match) return "历史生成参考";
+  const slot = Number(match[1]) + 1;
+  const role = match[2] || "reference";
+  return `槽位 ${slot} · ${roleLabel(role)}`;
+}
+
+function usageKindLabel(kind: string) {
+  switch (kind) {
+    case "node_content":
+      return "当前节点内容";
+    case "node_draft":
+      return "节点草稿参考素材";
+    case "task_input":
+      return "生成任务输入";
+    case "generation_version":
+      return "生成版本成果";
+    case "edit_clip":
+      return "剪辑引用";
+    default:
+      return "素材引用";
+  }
+}
+
+function usageNodeLabel(entry: AssetUsage, node?: CanvasNode) {
+  if (node) return `${mediaKindLabel(node.node.type)}节点`;
+  if (entry.node_id) return `节点 ${entry.node_id}`;
+  return usageKindLabel(entry.kind);
+}
+
+function usageDetail(entry: AssetUsage, node?: CanvasNode) {
+  const label = usageKindLabel(entry.kind);
+  if (node) {
+    return `${label} · 画布位置 ${Math.round(node.x)}, ${Math.round(node.y)}`;
+  }
+  if (entry.node_id) return `${label} · 画布位置不可用`;
+  return label;
 }

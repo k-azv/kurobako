@@ -20,7 +20,9 @@ func TestDraftPersistenceAndReferences(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()
@@ -69,7 +71,9 @@ func TestIndependentMediaSurvivesSourceChanges(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()
@@ -135,7 +139,9 @@ func TestChangeNodeTypeResetsDraftAndPreservesReferences(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()
@@ -203,7 +209,9 @@ func TestTextDraftSupportsPromptAndIndependentImage(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()

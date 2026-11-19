@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -50,6 +51,10 @@ type Service struct {
 	store   *platform.Store
 	changes *platform.Changes
 	tracer  *platform.Tracer
+
+	cleanupMu    sync.Mutex
+	taskCheckers []NonTerminalTaskChecker
+	cleanupHooks []ProjectCleanupHook
 }
 
 func New(store *platform.Store, changes *platform.Changes) *Service {
@@ -166,6 +171,14 @@ func (service *Service) ListProjects(ctx context.Context) (projects []Project, e
 		}
 	}
 	return projects, nil
+}
+
+func (service *Service) ProjectExists(ctx context.Context, id string) (bool, error) {
+	rows, err := service.store.Query(ctx, "SELECT 1 FROM projects WHERE id=?", id)
+	if err != nil {
+		return false, err
+	}
+	return len(rows.Values) > 0, nil
 }
 
 func (service *Service) GetProject(ctx context.Context, id string) (project Project, err error) {

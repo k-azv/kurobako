@@ -54,6 +54,7 @@ export function assetPreview(asset: Asset): MediaPreview {
     size_bytes: asset.size_bytes,
     width: asset.width,
     height: asset.height,
+    has_metadata: asset.has_metadata,
   };
 }
 

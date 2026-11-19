@@ -17,7 +17,9 @@ func TestNodeReferences(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	if err = store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()

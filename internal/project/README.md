@@ -11,12 +11,21 @@
 | `ListProjects(ctx)` | 按最近更新时间倒序返回项目 |
 | `GetProject(ctx, id)` | 读取单个项目 |
 | `UpdateViewport(ctx, id, Viewport)` | 保存画布平移与缩放 |
+| `DeleteProject(ctx, id)` | 校验未终结任务后级联删除项目记录 |
 
 名称去除首尾空白后不能为空。视口坐标必须有限，`zoom` 必须大于 0
 
 `Project` 的 `node_count`、`asset_count`、`cover_media_url` 和 `cover_media_kind` 由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充。project 模块批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入；未执行 `CanvasMigrations` 时传入空顺序，节点模块按 `nodes` 存储顺序选择封面。`ListProjects` 使用批量查询。未通过 `AttachNodes` 接入节点模块时这些字段保持零值。`CreateProject`、`RenameProject` 和 `UpdateViewport` 通过 `GetProject` 返回同样的摘要
 
 每次成功写入后发布 `platform.ProjectResource` 变化，`Kind` 分别为 `created`、`renamed` 和 `viewport-updated`。失败写入不发布变化
+
+## 项目删除
+
+`RegisterTaskChecker` 注册实现 `NonTerminalTaskChecker` 的模块。`DeleteProject` 在 `Store.WithWrite` 内先确认项目存在，再拒绝任何检查器报告的未终结任务并返回 `ErrProjectHasActiveTasks`
+
+`RegisterCleanupHook` 注册实现 `ProjectCleanupHook` 的模块。检查通过后，删除批次按 `canvas_nodes`、`nodes`、各注册钩子、`projects` 顺序组装，并在单次事务内提交。钩子可返回提交后回调，用于复核并回收显式持有者归零的 `Blob`。`ProjectExists` 供素材模块通过 `RegisterProjectChecker` 在写锁作用域内校验项目是否存在
+
+删除成功后发布 `platform.ProjectResource` 的 `deleted` 变化。钩子提交后错误仍会随项目删除结果返回
 
 ## 装配
 
@@ -42,9 +51,9 @@ go test ./internal/project
 
 ## 画布节点
 
-执行 `CanvasMigrations()` 后通过 `AttachNodes` 接入 [node](../node/README.md) 模块
+执行 `CanvasMigrations()` 后通过 `AttachNodes` 接入 [node](../node/README.md) 模块。迁移版本 6 创建 `canvas_nodes` 与 `(project_id, z_index)` 索引
 
-`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL 与实际宽高，界面据此按内容比例展示。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列；从旧版本迁移的布局保留原记录并使用默认 `z_index` `0`
+`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列
 
 `CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index`，使新节点位于当前项目已有节点之上。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`
 

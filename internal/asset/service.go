@@ -12,7 +12,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"io/fs"
 	"mime"
 	"net/http"
 	"os"
@@ -21,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -30,6 +30,7 @@ type Asset struct {
 	ID           string  `json:"id"`
 	ProjectID    string  `json:"project_id"`
 	Kind         string  `json:"kind"`
+	BlobID       string  `json:"blob_id"`
 	TextBody     string  `json:"text_body"`
 	Name         string  `json:"name"`
 	MIMEType     string  `json:"mime_type"`
@@ -40,26 +41,57 @@ type Asset struct {
 	Width        int     `json:"width"`
 	Height       int     `json:"height"`
 	MediaURL     string  `json:"media_url"`
+	HasMetadata  bool    `json:"has_metadata"`
+}
+
+// Blob is the immutable managed media file shared by logical records.
+type Blob struct {
+	ID           string  `json:"id"`
+	Kind         string  `json:"kind"`
+	MIMEType     string  `json:"mime_type"`
+	RelativePath string  `json:"relative_path"`
+	SizeBytes    int64   `json:"size_bytes"`
+	Width        int     `json:"width"`
+	Height       int     `json:"height"`
+	DurationMS   int64   `json:"duration_ms"`
+	FPS          float64 `json:"fps"`
+	CreatedAt    int64   `json:"created_at"`
+	MediaURL     string  `json:"media_url"`
 }
 
 type MediaPreview struct {
-	DurationMS int64   `json:"duration_ms"`
-	FPS        float64 `json:"fps"`
-	Name       string  `json:"name"`
-	MIMEType   string  `json:"mime_type"`
-	MediaURL   string  `json:"media_url"`
-	SizeBytes  int64   `json:"size_bytes"`
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
+	DurationMS  int64   `json:"duration_ms"`
+	FPS         float64 `json:"fps"`
+	Name        string  `json:"name"`
+	MIMEType    string  `json:"mime_type"`
+	MediaURL    string  `json:"media_url"`
+	SizeBytes   int64   `json:"size_bytes"`
+	Width       int     `json:"width"`
+	Height      int     `json:"height"`
+	HasMetadata bool    `json:"has_metadata"`
 }
 
+const (
+	UsageTierBlocking   = 1
+	UsageTierDetachable = 2
+)
+
 type AssetUsage struct {
-	NodeID   string `json:"node_id"`
-	Location string `json:"location"`
+	Tier          int    `json:"tier"`
+	Kind          string `json:"kind"`
+	NodeID        string `json:"node_id"`
+	Location      string `json:"location"`
+	OutputAssetID string `json:"output_asset_id"`
+	OutputName    string `json:"output_name"`
 }
 
 type UsageChecker interface {
 	AssetUsages(context.Context, string) ([]AssetUsage, error)
+}
+
+// ProjectChecker reports whether a target project exists.
+type ProjectChecker interface {
+	ProjectExists(ctx context.Context, projectID string) (bool, error)
 }
 
 type InUseError struct{ Usages []AssetUsage }
@@ -69,73 +101,103 @@ func (operationErr *InUseError) Error() string {
 }
 
 type Service struct {
-	changes  *platform.Changes
-	store    *platform.Store
-	media    *platform.MediaServer
-	mu       sync.RWMutex
-	checkers []UsageChecker
+	changes         *platform.Changes
+	store           *platform.Store
+	media           *platform.MediaServer
+	mu              sync.RWMutex
+	checkers        []UsageChecker
+	blobCheckers    []BlobHolderChecker
+	projectCheckers []ProjectChecker
 }
 
 func New(store *platform.Store, changes *platform.Changes, media *platform.MediaServer) *Service {
 	return &Service{store: store, changes: changes, media: media}
 }
 
-func Migrations() []platform.Migration {
-	return []platform.Migration{
-		{Version: 2, Statements: []sqlite.Statement{{
-			SQL: `CREATE TABLE assets(id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('text','image','video','audio')), text_body TEXT NOT NULL DEFAULT '')`,
-		}}},
-		{Version: 6, Statements: []sqlite.Statement{
-			{SQL: `ALTER TABLE assets ADD COLUMN name TEXT NOT NULL DEFAULT ''`},
-			{SQL: `ALTER TABLE assets ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''`},
-			{SQL: `ALTER TABLE assets ADD COLUMN relative_path TEXT NOT NULL DEFAULT ''`},
-			{SQL: `ALTER TABLE assets ADD COLUMN size_bytes INTEGER NOT NULL DEFAULT 0`},
-			{SQL: `ALTER TABLE assets ADD COLUMN width INTEGER NOT NULL DEFAULT 0`},
-			{SQL: `ALTER TABLE assets ADD COLUMN height INTEGER NOT NULL DEFAULT 0`},
-			{SQL: `CREATE UNIQUE INDEX assets_managed_path ON assets(relative_path) WHERE relative_path <> ''`},
-		}},
-		{Version: 7, Statements: []sqlite.Statement{{SQL: `ALTER TABLE assets ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0`}}},
-		{Version: 10, Statements: []sqlite.Statement{{SQL: `ALTER TABLE assets ADD COLUMN fps REAL NOT NULL DEFAULT 0`}}},
-	}
-}
-
-func (service *Service) RegisterUsageChecker(coordinator UsageChecker) {
+func (service *Service) RegisterProjectChecker(checker ProjectChecker) {
 	service.mu.Lock()
 	defer service.mu.Unlock()
-	service.checkers = append(service.checkers, coordinator)
+	service.projectCheckers = append(service.projectCheckers, checker)
 }
 
-func (service *Service) AssetUsages(ctx context.Context, id string) ([]AssetUsage, error) {
+func (service *Service) ensureProjectExists(ctx context.Context, projectID string) error {
+	if projectID == "" {
+		return fmt.Errorf("asset: project id is required")
+	}
 	service.mu.RLock()
-	defer service.mu.RUnlock()
-	out := []AssetUsage{}
-	for _, coordinator := range service.checkers {
-		usages, operationErr := coordinator.AssetUsages(ctx, id)
-		if operationErr != nil {
-			return nil, operationErr
+	checkers := append([]ProjectChecker(nil), service.projectCheckers...)
+	service.mu.RUnlock()
+	for _, checker := range checkers {
+		exists, err := checker.ProjectExists(ctx, projectID)
+		if err != nil {
+			return err
 		}
-		out = append(out, usages...)
+		if !exists {
+			return fmt.Errorf("asset: project not found: %s", projectID)
+		}
 	}
-	return out, nil
+	return nil
 }
 
-func (service *Service) CreateText(ctx context.Context, projectID, body string) (Asset, error) {
-	return service.CreateAsset(ctx, projectID, "text", body)
-}
-
-func (service *Service) CreateAsset(ctx context.Context, projectID, kind, body string) (Asset, error) {
-	if kind != "text" && kind != "image" && kind != "video" && kind != "audio" {
-		return Asset{}, fmt.Errorf("asset: invalid kind")
-	}
-	assetRecord := Asset{ID: rand.Text(), ProjectID: projectID, Kind: kind, TextBody: body}
-	_, operationErr := service.store.Transaction(ctx, []sqlite.Statement{{
-		SQL:  "INSERT INTO assets(id,project_id,kind,text_body) VALUES(?,?,?,?)",
-		Args: []any{assetRecord.ID, projectID, kind, body},
-	}})
-	if operationErr == nil {
-		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
-	}
-	return assetRecord, operationErr
+func Migrations() []platform.Migration {
+	return []platform.Migration{{
+		Version: 2,
+		Statements: []sqlite.Statement{
+			{SQL: `CREATE TABLE blobs(
+				id TEXT PRIMARY KEY,
+				kind TEXT NOT NULL CHECK(kind IN ('image','video','audio')),
+				mime_type TEXT NOT NULL,
+				relative_path TEXT NOT NULL UNIQUE,
+				size_bytes INTEGER NOT NULL,
+				width INTEGER NOT NULL DEFAULT 0,
+				height INTEGER NOT NULL DEFAULT 0,
+				duration_ms INTEGER NOT NULL DEFAULT 0,
+				fps REAL NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL
+			)`},
+			{SQL: `CREATE TABLE project_assets(
+				id TEXT PRIMARY KEY,
+				project_id TEXT NOT NULL,
+				kind TEXT NOT NULL CHECK(kind IN ('text','image','video','audio')),
+				blob_id TEXT REFERENCES blobs(id),
+				text_body TEXT NOT NULL DEFAULT '',
+				name TEXT NOT NULL DEFAULT '',
+				created_at INTEGER NOT NULL,
+				UNIQUE(project_id,id),
+				CHECK((kind='text' AND blob_id IS NULL) OR (kind<>'text' AND blob_id IS NOT NULL))
+			)`},
+			{SQL: `CREATE INDEX project_assets_project_kind ON project_assets(project_id,kind)`},
+			{SQL: `CREATE INDEX project_assets_blob ON project_assets(blob_id)`},
+			{SQL: `CREATE TABLE asset_metadata(
+				asset_id TEXT PRIMARY KEY,
+				project_id TEXT NOT NULL,
+				provider_id TEXT NOT NULL DEFAULT '',
+				model_id TEXT NOT NULL,
+				input_mode TEXT NOT NULL,
+				prompt TEXT NOT NULL DEFAULT '',
+				params_json TEXT NOT NULL DEFAULT '{}',
+				created_at INTEGER NOT NULL,
+				FOREIGN KEY(project_id,asset_id) REFERENCES project_assets(project_id,id) ON DELETE CASCADE,
+				UNIQUE(project_id,asset_id)
+			)`},
+			{SQL: `CREATE INDEX asset_metadata_project ON asset_metadata(project_id)`},
+			{SQL: `CREATE TABLE asset_metadata_inputs(
+				id TEXT PRIMARY KEY,
+				output_asset_id TEXT NOT NULL,
+				project_id TEXT NOT NULL,
+				slot_index INTEGER NOT NULL,
+				role TEXT NOT NULL,
+				kind TEXT NOT NULL CHECK(kind IN ('text','image','video','audio')),
+				name TEXT NOT NULL DEFAULT '',
+				input_asset_id TEXT REFERENCES project_assets(id) ON DELETE SET NULL,
+				input_blob_id TEXT REFERENCES blobs(id) ON DELETE SET NULL,
+				removed INTEGER NOT NULL DEFAULT 0 CHECK(removed IN (0,1)),
+				FOREIGN KEY(project_id,output_asset_id) REFERENCES asset_metadata(project_id,asset_id) ON DELETE CASCADE,
+				UNIQUE(output_asset_id,slot_index)
+			)`},
+			{SQL: `CREATE INDEX asset_metadata_inputs_input_asset ON asset_metadata_inputs(input_asset_id) WHERE input_asset_id IS NOT NULL`},
+		},
+	}}
 }
 
 func (service *Service) ImportImageFile(ctx context.Context, projectID, sourcePath string) (Asset, error) {
@@ -180,7 +242,11 @@ func MediaUploadHandler(service *Service) http.Handler {
 }
 
 func (service *Service) importMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (assetRecord Asset, err error) {
-	id := rand.Text()
+	if err = service.ensureProjectExists(ctx, projectID); err != nil {
+		return Asset{}, err
+	}
+	blobID := rand.Text()
+	assetID := rand.Text()
 	temporary, err := os.CreateTemp(service.media.Root(), "import-*.tmp")
 	if err != nil {
 		return Asset{}, fmt.Errorf("asset: create temporary image: %w", err)
@@ -251,15 +317,16 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 		return Asset{}, fmt.Errorf("asset: close image: %w", err)
 	}
 
-	relativePath := id + extension
+	relativePath := blobID + extension
 	managedPath = filepath.Join(service.media.Root(), relativePath)
 	if err = os.Rename(temporaryPath, managedPath); err != nil {
 		return Asset{}, fmt.Errorf("asset: archive image: %w", err)
 	}
 	assetRecord = Asset{
-		ID:           id,
+		ID:           assetID,
 		ProjectID:    projectID,
 		Kind:         kind,
+		BlobID:       blobID,
 		DurationMS:   duration,
 		FPS:          fps,
 		Name:         cleanMediaName(fileName, extension),
@@ -270,16 +337,32 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 		Height:       height,
 		MediaURL:     service.media.URL(relativePath),
 	}
-	_, err = service.store.Transaction(ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO assets(
-			id,project_id,kind,text_body,name,mime_type,relative_path,size_bytes,width,height,duration_ms,fps
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-		Args: []any{
-			assetRecord.ID, assetRecord.ProjectID, assetRecord.Kind, "",
-			assetRecord.Name, assetRecord.MIMEType, assetRecord.RelativePath,
-			assetRecord.SizeBytes, assetRecord.Width, assetRecord.Height, assetRecord.DurationMS, assetRecord.FPS,
-		},
-	}})
+	now := time.Now().UnixMilli()
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if err := service.ensureProjectExists(ctx, projectID); err != nil {
+			return err
+		}
+		_, err := service.store.Transaction(ctx, []sqlite.Statement{
+			{
+				SQL: `INSERT INTO blobs(
+					id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+				) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+				Args: []any{
+					blobID, kind, detectedMIME, relativePath, size,
+					width, height, duration, fps, now,
+				},
+			},
+			{
+				SQL: `INSERT INTO project_assets(
+					id,project_id,kind,blob_id,text_body,name,created_at
+				) VALUES(?,?,?,?,?,?,?)`,
+				Args: []any{
+					assetID, projectID, kind, blobID, "", assetRecord.Name, now,
+				},
+			},
+		})
+		return err
+	})
 	if err != nil {
 		return Asset{}, fmt.Errorf("asset: record image: %w", err)
 	}
@@ -307,7 +390,8 @@ func validateImageDimensions(width, height int) error {
 }
 
 func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) {
-	rows, operationErr := service.store.Query(ctx, `SELECT `+assetColumns+` FROM assets WHERE id=?`, id)
+	rows, operationErr := service.store.Query(ctx, `SELECT `+assetColumns+`
+		FROM project_assets pa LEFT JOIN blobs b ON b.id=pa.blob_id WHERE pa.id=?`, id)
 	if operationErr != nil {
 		return Asset{}, operationErr
 	}
@@ -318,7 +402,9 @@ func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) 
 }
 
 func (service *Service) ListProjectAssets(ctx context.Context, projectID string) ([]Asset, error) {
-	rows, operationErr := service.store.Query(ctx, `SELECT `+assetColumns+` FROM assets WHERE project_id=? AND kind!='text' ORDER BY id`, projectID)
+	rows, operationErr := service.store.Query(ctx, `SELECT `+assetColumns+`
+		FROM project_assets pa LEFT JOIN blobs b ON b.id=pa.blob_id
+		WHERE pa.project_id=? AND pa.kind!='text' ORDER BY pa.id`, projectID)
 	if operationErr != nil {
 		return nil, operationErr
 	}
@@ -344,14 +430,15 @@ func (service *Service) Preview(assetRecord Asset) *MediaPreview {
 		mediaURL = service.media.URL(assetRecord.RelativePath)
 	}
 	return &MediaPreview{
-		DurationMS: assetRecord.DurationMS,
-		FPS:        assetRecord.FPS,
-		Name:       assetRecord.Name,
-		MIMEType:   assetRecord.MIMEType,
-		MediaURL:   mediaURL,
-		SizeBytes:  assetRecord.SizeBytes,
-		Width:      assetRecord.Width,
-		Height:     assetRecord.Height,
+		DurationMS:  assetRecord.DurationMS,
+		FPS:         assetRecord.FPS,
+		Name:        assetRecord.Name,
+		MIMEType:    assetRecord.MIMEType,
+		MediaURL:    mediaURL,
+		SizeBytes:   assetRecord.SizeBytes,
+		Width:       assetRecord.Width,
+		Height:      assetRecord.Height,
+		HasMetadata: assetRecord.HasMetadata,
 	}
 }
 
@@ -373,8 +460,9 @@ func (service *Service) GetMediaPreviews(ctx context.Context, assetIDs []string)
 		return previews, nil
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	rows, err := service.store.Query(ctx, `SELECT `+assetColumns+` FROM assets
-		WHERE kind!='text' AND relative_path<>'' AND id IN (`+placeholders+`)`, ids...)
+	rows, err := service.store.Query(ctx, `SELECT `+assetColumns+`
+		FROM project_assets pa JOIN blobs b ON b.id=pa.blob_id
+		WHERE pa.kind!='text' AND pa.id IN (`+placeholders+`)`, ids...)
 	if err != nil {
 		return nil, err
 	}
@@ -388,77 +476,6 @@ func (service *Service) GetMediaPreviews(ctx context.Context, assetIDs []string)
 		}
 	}
 	return previews, nil
-}
-
-// EditText preserves shared bodies and returns the asset to associate with the editor.
-func (service *Service) EditText(ctx context.Context, id, nodeID, body string) (assetRecord Asset, err error) {
-	defer func() {
-		if err == nil {
-			service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "updated"})
-		}
-	}()
-	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		var operationErr error
-		assetRecord, operationErr = service.GetAsset(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
-		if assetRecord.Kind != "text" {
-			return fmt.Errorf("asset: expected text")
-		}
-		usages, operationErr := service.AssetUsages(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
-		if len(usages) != 1 || usages[0].NodeID != nodeID || usages[0].Location != "current_asset_id" {
-			assetRecord, operationErr = service.CreateText(ctx, assetRecord.ProjectID, body)
-			return operationErr
-		}
-		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{
-			SQL:  "UPDATE assets SET text_body=? WHERE id=?",
-			Args: []any{body, id},
-		}})
-		assetRecord.TextBody = body
-		return operationErr
-	})
-	return
-}
-
-func (service *Service) DeleteAsset(ctx context.Context, id string) (err error) {
-	published := false
-	defer func() {
-		if published {
-			service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: id, Kind: "deleted"})
-		}
-	}()
-	return service.store.WithWrite(ctx, func(ctx context.Context) error {
-		assetRecord, operationErr := service.GetAsset(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
-		usages, operationErr := service.AssetUsages(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
-		if len(usages) > 0 {
-			return &InUseError{usages}
-		}
-		if _, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{
-			SQL:  "DELETE FROM assets WHERE id=?",
-			Args: []any{id},
-		}}); operationErr != nil {
-			return operationErr
-		}
-		published = true
-		if assetRecord.RelativePath == "" {
-			return nil
-		}
-		managedPath := filepath.Join(service.media.Root(), filepath.FromSlash(assetRecord.RelativePath))
-		if removeErr := os.Remove(managedPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-			return fmt.Errorf("asset: remove managed file: %w", removeErr)
-		}
-		return nil
-	})
 }
 
 func (service *Service) ExportAssetToFile(ctx context.Context, assetID, targetPath string) error {
@@ -527,73 +544,38 @@ func (service *Service) ExportAssetToFile(ctx context.Context, assetID, targetPa
 	return nil
 }
 
-// CleanupIncompleteArchives removes managed files that have no committed asset
-// record, including temporary files left by interrupted imports.
-func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
-	rows, err := service.store.Query(ctx, "SELECT relative_path FROM assets WHERE relative_path<>''")
-	if err != nil {
-		return err
-	}
-	registered := make(map[string]struct{}, len(rows.Values))
-	for _, row := range rows.Values {
-		relativePath, ok := row[0].(string)
-		if !ok {
-			return fmt.Errorf("asset: stored relative path has unexpected type")
-		}
-		registered[filepath.ToSlash(relativePath)] = struct{}{}
-	}
-	root := service.media.Root()
-	return filepath.WalkDir(root, func(currentPath string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		relativePath, err := filepath.Rel(root, currentPath)
-		if err != nil {
-			return err
-		}
-		if _, ok := registered[filepath.ToSlash(relativePath)]; ok {
-			return nil
-		}
-		if err := os.Remove(currentPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("asset: remove orphaned media file %s: %w", currentPath, err)
-		}
-		return nil
-	})
-}
-
-const assetColumns = `id,project_id,kind,text_body,
-	COALESCE(name,''),COALESCE(mime_type,''),COALESCE(relative_path,''),
-	COALESCE(size_bytes,0),COALESCE(width,0),COALESCE(height,0),COALESCE(duration_ms,0),COALESCE(fps,0)`
+const assetColumns = `pa.id,pa.project_id,pa.kind,COALESCE(pa.blob_id,''),pa.text_body,
+	pa.name,COALESCE(b.mime_type,''),COALESCE(b.relative_path,''),
+	COALESCE(b.size_bytes,0),COALESCE(b.width,0),COALESCE(b.height,0),
+	COALESCE(b.duration_ms,0),COALESCE(b.fps,0.0),
+	EXISTS(SELECT 1 FROM asset_metadata am WHERE am.asset_id=pa.id)`
 
 func (service *Service) fromRow(row []any) (Asset, error) {
-	if len(row) != 12 {
-		return Asset{}, fmt.Errorf("asset: expected 12 columns, got %d", len(row))
+	if len(row) != 14 {
+		return Asset{}, fmt.Errorf("asset: expected 14 columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	projectID, projectOK := row[1].(string)
 	kind, kindOK := row[2].(string)
-	textBody, textOK := row[3].(string)
-	name, nameOK := row[4].(string)
-	mimeType, mimeOK := row[5].(string)
-	relativePath, pathOK := row[6].(string)
-	sizeBytes, sizeOK := row[7].(int64)
-	width, widthOK := row[8].(int64)
-	height, heightOK := row[9].(int64)
-	duration, durationOK := row[10].(int64)
-	fps, fpsOK := row[11].(float64)
-	if !idOK || !projectOK || !kindOK || !textOK || !nameOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK || !durationOK || !fpsOK {
+	blobID, blobOK := row[3].(string)
+	textBody, textOK := row[4].(string)
+	name, nameOK := row[5].(string)
+	mimeType, mimeOK := row[6].(string)
+	relativePath, pathOK := row[7].(string)
+	sizeBytes, sizeOK := row[8].(int64)
+	width, widthOK := row[9].(int64)
+	height, heightOK := row[10].(int64)
+	duration, durationOK := row[11].(int64)
+	fps, fpsOK := row[12].(float64)
+	hasMetadata, metadataOK := row[13].(int64)
+	if !idOK || !projectOK || !kindOK || !blobOK || !textOK || !nameOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK || !durationOK || !fpsOK || !metadataOK {
 		return Asset{}, fmt.Errorf("asset: stored row has unexpected column types")
 	}
 	assetRecord := Asset{
 		ID:           id,
 		ProjectID:    projectID,
 		Kind:         kind,
+		BlobID:       blobID,
 		TextBody:     textBody,
 		Name:         name,
 		MIMEType:     mimeType,
@@ -603,6 +585,7 @@ func (service *Service) fromRow(row []any) (Asset, error) {
 		Height:       int(height),
 		DurationMS:   duration,
 		FPS:          fps,
+		HasMetadata:  hasMetadata != 0,
 	}
 	if relativePath != "" {
 		assetRecord.MediaURL = service.media.URL(relativePath)

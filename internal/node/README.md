@@ -2,9 +2,13 @@
 
 管理节点身份、类型与当前素材关联，公开契约见 [service.go](service.go)
 
+`Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_drafts` 与 `node_references`。`nodes` 保存当前素材、可空 `selected_version_id` 与单调递增的 `next_version_number`；`node_config` 保存草稿 JSON 与单调递增的 `revision`
+
 业务类型显式登记为 `text`、`image`、`video`、`audio`，`SetNodeContent` 按素材种类与项目归属校验并固定节点类型，`ChangeNodeType` 只允许修改尚未固定的节点。类型实际变化时，同一事务内删除该节点的 `node_config` 草稿配置和 `node_drafts` 独立素材槽位，保留 `node_references` 连线；后续 `GetNodeDraft` 返回新类型的默认模型配置
 
-`UpdateTextNodeBody` 通过 [asset](../asset/README.md) 管理文本正文及写时分离，检查与内容关联写入处于同一写锁范围。`AssetUsages` 汇总当前内容与草稿槽位占用
+`SetNodeContent` 将 `selected_version_id` 置空，保留既有生成版本。`GetNode` 与 `ListProjectNodeSummaries` 返回 `selected_version_id` 与 `next_version_number`
+
+`UpdateTextNodeBody` 通过 [asset](../asset/README.md) 的 `CreateTextStatements` 或 `EditTextStatements` 生成文本写入语句，与 `UPDATE nodes` 合并进同一次 `store.Transaction`，提交成功后才发布素材与节点通知。`AssetUsages` 返回 `Tier = 1` 的 `node_content` 与 `node_draft` 占用
 
 图片等媒体素材设置为节点内容后，`GetNode` 与 `ListProjectNodeSummaries` 的 `media` 字段携带 `name`、`mime_type`、`media_url`、`size_bytes`、`width`、`height`、`duration_ms` 和 `fps`。节点模块先查询自身节点表与节点引用表，收集非空 `asset_id` 后调用 [asset](../asset/README.md) 的 `GetMediaPreviews` 批量组装展示信息，不读取媒体字节，也不在 SQL 中连接素材表
 
@@ -14,7 +18,7 @@
 
 `New(store, assets, changes, catalog)` 接入启动装配注入的模型能力目录与应用共享通知器，成功持久化后发布 `platform.NodeResource` 通知
 
-`CreateNodeStatements`、`RestoreNodeStatements` 和 `DeleteNodeStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
+`CreateNodeStatements`、`RestoreNodeStatements`、`DeleteNodeStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
 
 `ListProjectNodeSummaries` 批量读取节点身份、类型、固定状态、当前媒体展示信息及素材引用；`GetNode` 按需补充完整文本正文、媒体信息和草稿详情
 
@@ -40,7 +44,7 @@
 
 ## 生成配置草稿
 
-`GetNodeDraft` 与 `SaveNodeDraft` 管理模型、输入模式、提示词、参数和有序参考槽位。配置存储于 `node_config`，槽位中的 `node_reference` 与 `node_references` 对应，读取时取得源节点当前内容；`independent_asset` 固定绑定本项目媒体素材，并通过 `node_drafts` 纳入 `AssetUsages` 删除保护
+`GetNodeDraft` 与 `SaveNodeDraft` 管理模型、输入模式、提示词、参数、修订号和有序参考槽位。配置存储于 `node_config`，每次 `SaveNodeDraft` 在写入配置的同一语句中把 `revision` 加一，并返回最新修订号。槽位中的 `node_reference` 与 `node_references` 对应，读取时取得源节点当前内容；`independent_asset` 固定绑定本项目媒体素材，并通过 `node_drafts` 纳入一级删除保护
 
 文本节点使用 [generation](../generation/README.md) 声明的演示型号，可保存提示词、参数及文本或图片参考。保存草稿时校验素材归属与媒体类型，通过 generation 检查兼容性并返回类型、用途、参数及参考数量超限警告。前端参考准入与粘贴交互见 [画布交互与媒体查看器](../../docs/architecture.md#画布交互与媒体查看器)。切换模型或输入模式仍保留参考槽位和连线。独立素材的内容在源节点替换或删除后继续保持
 

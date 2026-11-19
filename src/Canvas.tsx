@@ -393,7 +393,11 @@ export function Canvas({
           change.id === projectID &&
           change.kind !== "viewport-updated") ||
         (change.resource === "node" &&
-          records.current.some((record) => record.node.id === change.id))
+          records.current.some((record) => record.node.id === change.id)) ||
+        (change.resource === "asset" &&
+          records.current.some(
+            (record) => record.node.current_asset_id === change.id,
+          ))
       ) {
         void run(async () => {
           if (active) await load(change.resource === "node" ? change.id : undefined);
@@ -746,7 +750,7 @@ export function Canvas({
     });
   };
 
-  const openViewer = (nodeID: string) => {
+  const openViewer = (nodeID: string, metadataOpen = false) => {
     cancelConfigurationClick();
     const record = records.current.find((value) => value.node.id === nodeID)?.node;
     if (
@@ -764,6 +768,7 @@ export function Canvas({
       assetID: record.current_asset_id,
       kind: record.type,
       media: record.media,
+      metadataOpen,
     });
   };
 
@@ -1370,6 +1375,7 @@ export function Canvas({
                             });
                           }}
                           onPreview={openViewer}
+                          onMetadata={(nodeID) => openViewer(nodeID, true)}
                           onReplace={chooseMedia}
                           onExport={exportMedia}
                           onEditText={openTextEditor}

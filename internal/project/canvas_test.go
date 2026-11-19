@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -24,9 +25,7 @@ func TestProjectSummariesIncludeMediaCountsAndCovers(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
-	migrations = append(migrations, project.CanvasMigrations()...)
+	migrations := allMigrations()
 	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
@@ -208,15 +207,14 @@ func TestProjectSummariesIncludeMediaCountsAndCovers(test *testing.T) {
 	assertProjectSummary(test, updated, 4, 4, secondImageAsset.MediaURL, "image")
 }
 
-func TestProjectSummariesWithoutCanvasMigrations(test *testing.T) {
+func TestProjectSummariesWithoutCanvasOrder(test *testing.T) {
 	ctx := context.Background()
 	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "project-summaries-no-canvas.db"))
 	if err != nil {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
+	migrations := allMigrations()
 	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
@@ -287,9 +285,7 @@ func TestCanvasRestore(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	defer store.Close()
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
-	migrations = append(migrations, project.CanvasMigrations()...)
+	migrations := allMigrations()
 	if operationErr = store.Migrate(ctx, migrations...); operationErr != nil {
 		test.Fatal(operationErr)
 	}
@@ -351,9 +347,7 @@ func TestCanvasBatchRollback(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
-	migrations = append(migrations, project.CanvasMigrations()...)
+	migrations := allMigrations()
 	if err := store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
@@ -425,9 +419,7 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer func() { store.Close() }()
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
-	migrations = append(migrations, project.CanvasMigrations()...)
+	migrations := allMigrations()
 	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
@@ -500,68 +492,6 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 	}
 }
 
-func TestCanvasZIndexMigrationFromVersion4(test *testing.T) {
-	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "canvas-z-index-migration.db"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer store.Close()
-	legacyMigrations := append(project.Migrations(), asset.Migrations()...)
-	legacyMigrations = append(legacyMigrations, node.Migrations()...)
-	for _, migration := range project.CanvasMigrations() {
-		if migration.Version == 4 {
-			legacyMigrations = append(legacyMigrations, migration)
-		}
-	}
-	if err = store.Migrate(ctx, legacyMigrations...); err != nil {
-		test.Fatal(err)
-	}
-	changes := platform.NewChanges()
-	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
-	record, err := projects.CreateProject(ctx, "migration")
-	if err != nil {
-		test.Fatal(err)
-	}
-	legacyIDs := []string{}
-	for index := range 2 {
-		legacyNode, operationErr := nodes.CreateNode(ctx, record.ID, "text")
-		if operationErr != nil {
-			test.Fatal(operationErr)
-		}
-		legacyIDs = append(legacyIDs, legacyNode.ID)
-		if _, operationErr = store.Transaction(ctx, []sqlite.Statement{{
-			SQL:  "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height) VALUES(?,?,?,?,?,?)",
-			Args: []any{legacyNode.ID, record.ID, float64(index * 10), 0.0, 280.0, 200.0},
-		}}); operationErr != nil {
-			test.Fatal(operationErr)
-		}
-	}
-	if err = store.Migrate(ctx, project.CanvasMigrations()...); err != nil {
-		test.Fatal(err)
-	}
-	canvas, err := projects.GetCanvas(ctx, record.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	assertCanvasOrder(test, canvas, legacyIDs, []int{0, 0})
-	created, err := projects.CreateCanvasNode(ctx, record.ID, "image", 20, 0)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if created.ZIndex != 1 {
-		test.Fatalf("created z_index = %d, want 1", created.ZIndex)
-	}
-	canvas, err = projects.GetCanvas(ctx, record.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	assertCanvasOrder(test, canvas, append(legacyIDs, created.Node.ID), []int{0, 0, 1})
-}
-
 func TestCanvasCreateNodeZIndexOrder(test *testing.T) {
 	ctx := context.Background()
 	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "canvas-z-index-create.db"))
@@ -569,9 +499,7 @@ func TestCanvasCreateNodeZIndexOrder(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
-	migrations = append(migrations, project.CanvasMigrations()...)
+	migrations := allMigrations()
 	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
@@ -610,9 +538,7 @@ func TestCanvasZIndexPersistsAcrossReopen(test *testing.T) {
 		test.Fatal(err)
 	}
 	test.Cleanup(func() { _ = store.Close() })
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
-	migrations = append(migrations, project.CanvasMigrations()...)
+	migrations := allMigrations()
 	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
@@ -677,9 +603,7 @@ func TestCanvasZIndexRestoredAfterDeletion(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
-	migrations = append(migrations, project.CanvasMigrations()...)
+	migrations := allMigrations()
 	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
@@ -750,4 +674,14 @@ func testMediaServer(test *testing.T) *platform.MediaServer {
 	}
 	test.Cleanup(func() { _ = media.Close() })
 	return media
+}
+
+func allMigrations() []platform.Migration {
+	migrations := append([]platform.Migration{}, project.Migrations()...)
+	migrations = append(migrations, asset.Migrations()...)
+	migrations = append(migrations, generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	migrations = append(migrations, library.Migrations()...)
+	migrations = append(migrations, project.CanvasMigrations()...)
+	return migrations
 }

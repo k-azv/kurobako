@@ -8,6 +8,7 @@ export interface Asset {
   id: string;
   project_id: string;
   kind: string;
+  blob_id: string;
   text_body: string;
   name: string;
   mime_type: string;
@@ -18,11 +19,40 @@ export interface Asset {
   width: number;
   height: number;
   media_url: string;
+  has_metadata: boolean;
+}
+
+/** AssetMetadata records the single-hop generation inputs of an asset. */
+export interface AssetMetadata {
+  asset_id: string;
+  project_id: string;
+  provider_id: string;
+  model_id: string;
+  input_mode: string;
+  prompt: string;
+  params_json: string;
+  created_at: number;
+  inputs: AssetMetadataInput[];
+}
+
+/** AssetMetadataInput is one direct materialized input of a generated asset. */
+export interface AssetMetadataInput {
+  slot_index: number;
+  role: string;
+  kind: string;
+  name: string;
+  input_asset_id: string;
+  input_blob_id: string;
+  removed: boolean;
 }
 
 export interface AssetUsage {
+  tier: number;
+  kind: string;
   node_id: string;
   location: string;
+  output_asset_id: string;
+  output_name: string;
 }
 
 export interface Canvas {
@@ -44,6 +74,17 @@ export interface Change {
   resource: string;
   id?: string;
   kind: string;
+}
+
+/**
+ * DeleteAssetResult reports whether a project asset was removed or which
+ * usage tier blocked deletion.
+ */
+export interface DeleteAssetResult {
+  deleted: boolean;
+  blocked_tier: number;
+  scope_expanded: boolean;
+  usages: AssetUsage[];
 }
 
 export interface DraftAsset {
@@ -72,6 +113,7 @@ export interface MediaPreview {
   size_bytes: number;
   width: number;
   height: number;
+  has_metadata: boolean;
 }
 
 export interface ModelCapabilities {
@@ -91,11 +133,14 @@ export interface Node {
   type: string;
   type_locked: boolean;
   current_asset_id: string;
+  selected_version_id: string;
+  next_version_number: number;
   text_body: string;
   media?: MediaPreview;
 }
 
 export interface NodeDraft {
+  revision: number;
   model_id: string;
   input_mode: string;
   prompt: string;
@@ -192,6 +237,9 @@ export const Nodes = {
   deleteNodeStatements(id: string): Promise<Statement[]> {
     return call("Nodes.DeleteNodeStatements", id);
   },
+  deleteProjectStatements(projectID: string): Promise<Statement[]> {
+    return call("Nodes.DeleteProjectStatements", projectID);
+  },
   getNode(id: string): Promise<Node> {
     return call("Nodes.GetNode", id);
   },
@@ -257,31 +305,20 @@ export const Assets = {
   assetUsages(id: string): Promise<AssetUsage[]> {
     return call("Assets.AssetUsages", id);
   },
-  /**
-   * CleanupIncompleteArchives removes managed files that have no committed asset
-   * record, including temporary files left by interrupted imports.
-   */
-  cleanupIncompleteArchives(): Promise<void> {
-    return call("Assets.CleanupIncompleteArchives");
-  },
-  createAsset(projectID: string, kind: string, body: string): Promise<Asset> {
-    return call("Assets.CreateAsset", projectID, kind, body);
-  },
-  createText(projectID: string, body: string): Promise<Asset> {
-    return call("Assets.CreateText", projectID, body);
-  },
   deleteAsset(id: string): Promise<void> {
     return call("Assets.DeleteAsset", id);
   },
-  /** EditText preserves shared bodies and returns the asset to associate with the editor. */
-  editText(id: string, nodeID: string, body: string): Promise<Asset> {
-    return call("Assets.EditText", id, nodeID, body);
+  deleteProjectAsset(id: string, expectedAffectedOutputIDs: string[], confirmDetach: boolean): Promise<DeleteAssetResult> {
+    return call("Assets.DeleteProjectAsset", id, expectedAffectedOutputIDs, confirmDetach);
   },
   exportAssetToFile(assetID: string, targetPath: string): Promise<void> {
     return call("Assets.ExportAssetToFile", assetID, targetPath);
   },
   getAsset(id: string): Promise<Asset> {
     return call("Assets.GetAsset", id);
+  },
+  getAssetMetadata(assetID: string): Promise<AssetMetadata | null> {
+    return call("Assets.GetAssetMetadata", assetID);
   },
   getMediaPreviews(assetIDs: string[]): Promise<Record<string, MediaPreview>> {
     return call("Assets.GetMediaPreviews", assetIDs);
@@ -298,19 +335,11 @@ export const Assets = {
   listProjectAssets(projectID: string): Promise<Asset[]> {
     return call("Assets.ListProjectAssets", projectID);
   },
-  /**
-   * Preview returns display metadata for a media asset, or nil for text and
-   * assets without a managed file.
-   */
-  preview(assetRecord: Asset): Promise<MediaPreview | null> {
-    return call("Assets.Preview", assetRecord);
+  recordAssetMetadata(metadata: AssetMetadata): Promise<void> {
+    return call("Assets.RecordAssetMetadata", metadata);
   },
-  /** RegisterMediaOrigin authorizes browser CORS reads for managed media. */
   registerMediaOrigin(origin: string): Promise<void> {
     return call("Assets.RegisterMediaOrigin", origin);
-  },
-  registerUsageChecker(coordinator: unknown): Promise<void> {
-    return call("Assets.RegisterUsageChecker", coordinator);
   },
 } as const;
 
@@ -341,6 +370,15 @@ export const Projects = {
   deleteCanvasNodes(projectID: string, ids: string[]): Promise<void> {
     return call("Projects.DeleteCanvasNodes", projectID, ids);
   },
+  /**
+   * DeleteProject rejects deletion while any registered task checker reports
+   * non-terminal work. Otherwise it removes canvas layout, nodes, registered
+   * module records, and the project in one transaction, then runs post-commit
+   * blob reclamation while still holding the write scope.
+   */
+  deleteProject(id: string): Promise<void> {
+    return call("Projects.DeleteProject", id);
+  },
   getCanvas(id: string): Promise<Canvas> {
     return call("Projects.GetCanvas", id);
   },
@@ -350,6 +388,15 @@ export const Projects = {
   /** ListProjects orders results by updated_at descending, then id ascending. */
   listProjects(): Promise<Project[]> {
     return call("Projects.ListProjects");
+  },
+  projectExists(id: string): Promise<boolean> {
+    return call("Projects.ProjectExists", id);
+  },
+  registerCleanupHook(hook: unknown): Promise<void> {
+    return call("Projects.RegisterCleanupHook", hook);
+  },
+  registerTaskChecker(checker: unknown): Promise<void> {
+    return call("Projects.RegisterTaskChecker", checker);
   },
   renameProject(id: string, name: string): Promise<Project> {
     return call("Projects.RenameProject", id, name);

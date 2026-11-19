@@ -6,6 +6,8 @@ import (
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -17,7 +19,8 @@ func TestTextOwnership(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	defer store.Close()
-	migrations := append(asset.Migrations(), node.Migrations()...)
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
 	if operationErr = store.Migrate(ctx, migrations...); operationErr != nil {
 		test.Fatal(operationErr)
 	}
@@ -71,13 +74,44 @@ func TestNodeKindsAndDraftUsage(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	defer store.Close()
-	migrations := append(asset.Migrations(), node.Migrations()...)
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
 	if operationErr = store.Migrate(ctx, migrations...); operationErr != nil {
 		test.Fatal(operationErr)
 	}
 	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
 	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), generation.New())
 	assetRecord.RegisterUsageChecker(nodeRecord)
+	contents := map[string]asset.Asset{}
+	contents["text"], operationErr = assetRecord.CreateText(ctx, "p", "")
+	if operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	imagePath := filepath.Join(test.TempDir(), "node.png")
+	if operationErr = os.WriteFile(imagePath, testPNG(test, 4, 3), 0o600); operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	contents["image"], operationErr = assetRecord.ImportImageFile(ctx, "p", imagePath)
+	if operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	videoPath := filepath.Join(test.TempDir(), "node.mp4")
+	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x36:rate=10", "-t", "0.2", "-c:v", "mpeg4", videoPath).CombinedOutput(); err != nil {
+		test.Fatalf("sample video: %v %s", err, output)
+	}
+	contents["video"], operationErr = assetRecord.ImportMediaFile(ctx, "p", videoPath)
+	if operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	audioPath := filepath.Join(test.TempDir(), "node.wav")
+	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.2", audioPath).CombinedOutput(); err != nil {
+		test.Fatalf("sample audio: %v %s", err, output)
+	}
+	contents["audio"], operationErr = assetRecord.ImportMediaFile(ctx, "p", audioPath)
+	if operationErr != nil {
+		test.Fatal(operationErr)
+	}
+	wrongKinds := map[string]string{"text": "image", "image": "text", "video": "audio", "audio": "video"}
 	for _, kind := range []string{"text", "image", "video", "audio"} {
 		value, operationErr := nodeRecord.CreateNode(ctx, "p", kind)
 		if operationErr != nil {
@@ -87,18 +121,8 @@ func TestNodeKindsAndDraftUsage(test *testing.T) {
 		if operationErr != nil {
 			test.Fatal(operationErr)
 		}
-		content, operationErr := assetRecord.CreateAsset(ctx, "p", kind, "")
-		if operationErr != nil {
-			test.Fatal(operationErr)
-		}
-		wrongKind := "text"
-		if kind == "text" {
-			wrongKind = "image"
-		}
-		wrong, operationErr := assetRecord.CreateAsset(ctx, "p", wrongKind, "")
-		if operationErr != nil {
-			test.Fatal(operationErr)
-		}
+		content := contents[kind]
+		wrong := contents[wrongKinds[kind]]
 		if _, operationErr = nodeRecord.SetNodeContent(ctx, value.ID, wrong.ID); operationErr == nil {
 			test.Fatal("incompatible asset accepted")
 		}
@@ -148,7 +172,8 @@ func TestChangeNodeTypeRejectsUnknownKind(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	defer store.Close()
-	migrations := append(asset.Migrations(), node.Migrations()...)
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
 	if operationErr = store.Migrate(ctx, migrations...); operationErr != nil {
 		test.Fatal(operationErr)
 	}

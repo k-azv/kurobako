@@ -6,8 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 func TestGenerateClientWithoutPackagedResources(t *testing.T) {
@@ -67,4 +71,103 @@ func entryNames(entries []os.DirEntry) string {
 		names[index] = entry.Name()
 	}
 	return strings.Join(names, ", ")
+}
+
+func TestSingleInstanceDesktopProcesses(test *testing.T) {
+	if runtime.GOOS != "linux" {
+		test.Skip("single-instance desktop E2E uses headless mutter on Linux")
+	}
+	for _, command := range []string{"mutter", "dbus-daemon", "python3"} {
+		if _, err := exec.LookPath(command); err != nil {
+			test.Skipf("single-instance desktop E2E requires %s", command)
+		}
+	}
+	if err := exec.Command("python3", "-c", "import dbus, gi").Run(); err != nil {
+		test.Skip("single-instance desktop E2E requires Python dbus and gi")
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		test.Fatal(err)
+	}
+	output := filepath.Join(test.TempDir(), "build")
+	build := exec.Command(
+		filepath.Join(root, "node_modules", ".bin", "mygo"),
+		"build",
+		"-debug",
+		"-skip-installer",
+		"-o",
+		output,
+	)
+	build.Dir = root
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if result, err := build.CombinedOutput(); err != nil {
+		test.Fatalf("build desktop app: %v\n%s", err, result)
+	}
+	app := filepath.Join(output, "linux-"+runtime.GOARCH, "kurobako")
+	if _, err := os.Stat(app); err != nil {
+		test.Fatalf("desktop binary: %v", err)
+	}
+	script := filepath.Join(root, "scripts", "e2e-single-instance.py")
+	run := exec.Command("python3", script, app)
+	run.Dir = root
+	if result, err := run.CombinedOutput(); err != nil {
+		test.Fatalf("single-instance E2E: %v\n%s", err, result)
+	}
+}
+
+func TestSecondInstanceBinaryExitsBeforeOpeningDatabase(test *testing.T) {
+	if runtime.GOOS != "linux" {
+		test.Skip("XDG_CONFIG_HOME data directory override targets Linux")
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		test.Fatal(err)
+	}
+	binary := filepath.Join(test.TempDir(), "kurobako")
+	ldflags := "-X github.com/egoist/mygo.packageIdentifier=com.example.kurobako.dev"
+	build := exec.Command("go", "build", "-ldflags", ldflags, "-o", binary, ".")
+	build.Dir = root
+	if output, err := build.CombinedOutput(); err != nil {
+		test.Fatalf("build app: %v\n%s", err, output)
+	}
+
+	configHome := test.TempDir()
+	dataDir := filepath.Join(configHome, "Kurobako")
+	activated := make(chan struct{}, 1)
+	instance, acquired, err := platform.AcquireSingleInstance(dataDir, func() {
+		select {
+		case activated <- struct{}{}:
+		default:
+		}
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !acquired {
+		test.Fatal("expected initial instance lock acquisition")
+	}
+	defer func() {
+		if err := instance.Close(); err != nil {
+			test.Fatalf("close instance lock: %v", err)
+		}
+	}()
+
+	test.Setenv("XDG_CONFIG_HOME", configHome)
+	test.Setenv("MYGO_NATIVE_SQLITECORE", "")
+	run := exec.Command(binary)
+	run.Dir = root
+	if output, err := run.CombinedOutput(); err != nil {
+		test.Fatalf("second instance exited with error: %v\n%s", err, output)
+	}
+
+	select {
+	case <-activated:
+	case <-time.After(3 * time.Second):
+		test.Fatal("timed out waiting for second-instance activation")
+	}
+
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	if _, err := os.Stat(dbPath); !errors.Is(err, os.ErrNotExist) {
+		test.Fatalf("second instance touched database %s: err=%v", dbPath, err)
+	}
 }

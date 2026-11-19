@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"sync"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -34,6 +36,52 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	return &Store{db: db}, nil
+}
+
+// ResetLegacyDatabase removes a Slice 1 database before the Slice 2 schema is
+// opened. It recognizes the old assets table and a migration table without
+// blobs, then removes the database and its SQLite sidecar files.
+func ResetLegacyDatabase(ctx context.Context, dbPath string) error {
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("platform: inspect database: %w", err)
+	}
+	db, err := sqlite.Open(ctx, dbPath, sqlite.OpenOptions{})
+	if err != nil {
+		return fmt.Errorf("platform: open database for legacy check: %w", err)
+	}
+	rows, queryErr := db.Query(ctx, `SELECT name FROM sqlite_master
+		WHERE type='table' AND name IN ('assets','schema_migrations','blobs')`)
+	closeErr := db.Close()
+	if queryErr != nil {
+		return fmt.Errorf("platform: inspect legacy tables: %w", queryErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("platform: close database after legacy check: %w", closeErr)
+	}
+	tables := make(map[string]bool, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 1 {
+			return fmt.Errorf("platform: legacy table row has %d columns", len(row))
+		}
+		name, ok := row[0].(string)
+		if !ok {
+			return fmt.Errorf("platform: legacy table name has type %T", row[0])
+		}
+		tables[name] = true
+	}
+	legacy := tables["assets"] || (tables["schema_migrations"] && !tables["blobs"])
+	if !legacy {
+		return nil
+	}
+	for _, path := range []string{dbPath, dbPath + "-wal", dbPath + "-shm", dbPath + "-journal"} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("platform: remove legacy database file %s: %w", path, err)
+		}
+	}
+	return nil
 }
 
 func (store *Store) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {

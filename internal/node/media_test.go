@@ -30,6 +30,7 @@ func TestImageMediaMetadataReuseAndReopen(test *testing.T) {
 	}
 	defer func() { _ = store.Close() }()
 	migrations := append(project.Migrations(), asset.Migrations()...)
+	migrations = append(migrations, generation.Migrations()...)
 	migrations = append(migrations, node.Migrations()...)
 	migrations = append(migrations, project.CanvasMigrations()...)
 	if err := store.Migrate(ctx, migrations...); err != nil {
@@ -209,7 +210,9 @@ func TestAudioContentReuseAndReference(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err := store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()
@@ -268,7 +271,9 @@ func TestVideoFPSPropagatesToNodeAndReference(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.Migrate(ctx, append(asset.Migrations(), node.Migrations()...)...); err != nil {
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err := store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}
 	changes := platform.NewChanges()

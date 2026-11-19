@@ -19,7 +19,8 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(test *testing.T) {
 		test.Fatal(err)
 	}
 	defer store.Close()
-	migrations := append(asset.Migrations(), node.Migrations()...)
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
 	if err = store.Migrate(ctx, migrations...); err != nil {
 		test.Fatal(err)
 	}

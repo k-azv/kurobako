@@ -39,7 +39,10 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 		if sourceID == targetID || source.ProjectID != target.ProjectID {
 			return fmt.Errorf("node: incompatible reference")
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{SQL: "INSERT INTO node_references VALUES(?,?)", Args: []any{sourceID, targetID}}})
+		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
+			SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
+			Args: []any{sourceID, targetID},
+		}})
 		return err
 	})
 	if err == nil {

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import {
   Download,
+  Info,
   Pencil,
   Scan,
   Trash2,
@@ -30,6 +31,7 @@ export function CanvasContextMenu({
   onImportLocal,
   onFitView,
   onPreview,
+  onMetadata,
   onReplace,
   onExport,
   onEditText,
@@ -43,6 +45,7 @@ export function CanvasContextMenu({
   onImportLocal: () => void;
   onFitView: () => void;
   onPreview: (nodeID: string) => void;
+  onMetadata: (nodeID: string) => void;
   onReplace: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
   onEditText: (nodeID: string) => void;
@@ -174,6 +177,18 @@ export function CanvasContextMenu({
         >
           预览
         </MenuItem>
+        {node.media.has_metadata ? (
+          <MenuItem
+            testID="node-context-metadata"
+            icon={<Info size={15} />}
+            onClick={() => {
+              onMetadata(node.id);
+              onClose();
+            }}
+          >
+            生成信息
+          </MenuItem>
+        ) : null}
         <MenuItem
           testID="node-context-replace"
           icon={<Upload size={15} />}

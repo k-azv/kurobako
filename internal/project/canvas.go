@@ -45,33 +45,13 @@ func (service *Service) projectNodeOrder(ctx context.Context, projectIDs []strin
 	if len(uniqueIDs) == 0 {
 		return order, nil
 	}
-	table, err := service.store.Query(ctx, "PRAGMA table_info(canvas_nodes)")
-	if err != nil {
-		return nil, err
-	}
-	exists := false
-	hasZIndex := false
-	for _, row := range table.Values {
-		exists = true
-		if len(row) > 1 && row[1] == "z_index" {
-			hasZIndex = true
-		}
-	}
-	if !exists {
-		return order, nil
-	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(uniqueIDs)), ",")
 	args := make([]any, len(uniqueIDs))
 	for index, projectID := range uniqueIDs {
 		args[index] = projectID
 	}
-	query := "SELECT project_id,node_id FROM canvas_nodes WHERE project_id IN (" + placeholders + ")"
-	if hasZIndex {
-		query += " ORDER BY project_id,z_index ASC,rowid ASC"
-	} else {
-		query += " ORDER BY project_id,rowid ASC"
-	}
-	rows, err := service.store.Query(ctx, query, args...)
+	rows, err := service.store.Query(ctx, `SELECT project_id,node_id FROM canvas_nodes
+		WHERE project_id IN (`+placeholders+`) ORDER BY project_id,z_index ASC,rowid ASC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -83,10 +63,21 @@ func (service *Service) projectNodeOrder(ctx context.Context, projectIDs []strin
 }
 
 func CanvasMigrations() []platform.Migration {
-	return []platform.Migration{
-		{Version: 4, Statements: []sqlite.Statement{{SQL: `CREATE TABLE canvas_nodes(node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,project_id TEXT NOT NULL REFERENCES projects(id),x REAL NOT NULL,y REAL NOT NULL,width REAL NOT NULL,height REAL NOT NULL)`}}},
-		{Version: 9, Statements: []sqlite.Statement{{SQL: `ALTER TABLE canvas_nodes ADD COLUMN z_index INTEGER NOT NULL DEFAULT 0`}}},
-	}
+	return []platform.Migration{{
+		Version: 6,
+		Statements: []sqlite.Statement{
+			{SQL: `CREATE TABLE canvas_nodes(
+				node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+				project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+				x REAL NOT NULL,
+				y REAL NOT NULL,
+				width REAL NOT NULL,
+				height REAL NOT NULL,
+				z_index INTEGER NOT NULL DEFAULT 0
+			)`},
+			{SQL: `CREATE INDEX canvas_nodes_project_z ON canvas_nodes(project_id,z_index ASC)`},
+		},
+	}}
 }
 func (service *Service) GetCanvas(ctx context.Context, id string) (Canvas, error) {
 	projectRecord, operationErr := service.GetProject(ctx, id)

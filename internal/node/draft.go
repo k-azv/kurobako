@@ -18,6 +18,7 @@ type ReferenceSlot struct {
 	Media        *asset.MediaPreview `json:"media,omitempty"`
 }
 type NodeDraft struct {
+	Revision   int               `json:"revision"`
 	ModelID    string            `json:"model_id"`
 	InputMode  string            `json:"input_mode"`
 	Prompt     string            `json:"prompt"`
@@ -125,7 +126,10 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 				if media.Kind == "text" || media.ProjectID != record.ProjectID {
 					return fmt.Errorf("请选择本项目媒体素材")
 				}
-				statements = append(statements, sqlite.Statement{SQL: "INSERT INTO node_drafts VALUES(?,?,?)", Args: []any{id, fmt.Sprintf("reference:%d:%s", index, slot.Role), slot.AssetID}})
+				statements = append(statements, sqlite.Statement{
+					SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
+					Args: []any{id, fmt.Sprintf("reference:%d:%s", index, slot.Role), slot.AssetID},
+				})
 			case "node_reference":
 				source, err := service.GetNode(ctx, slot.SourceNodeID)
 				if err != nil {
@@ -135,7 +139,10 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 					return fmt.Errorf("节点引用不兼容")
 				}
 				slot.AssetID = ""
-				statements = append(statements, sqlite.Statement{SQL: "INSERT INTO node_references VALUES(?,?)", Args: []any{source.ID, id}})
+				statements = append(statements, sqlite.Statement{
+					SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
+					Args: []any{source.ID, id},
+				})
 			default:
 				return fmt.Errorf("未知参考素材类型")
 			}
@@ -145,7 +152,13 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 		if err != nil {
 			return err
 		}
-		statements = append(statements, sqlite.Statement{SQL: "INSERT INTO node_config VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET config=excluded.config", Args: []any{id, string(encoded)}})
+		statements = append(statements, sqlite.Statement{
+			SQL: `INSERT INTO node_config(node_id,config,revision) VALUES(?,?,1)
+				ON CONFLICT(node_id) DO UPDATE SET
+					config=excluded.config,
+					revision=node_config.revision+1`,
+			Args: []any{id, string(encoded)},
+		})
 		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})

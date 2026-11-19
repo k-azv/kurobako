@@ -11,28 +11,44 @@ import {
   DialogContent,
   DialogTitle,
 } from "./components/ui/dialog";
-import { Download, Pause, Play, XIcon } from "./components/ui/icons";
+import {
+  CircleSlash2,
+  Download,
+  FileText,
+  Info,
+  Pause,
+  Play,
+  XIcon,
+} from "./components/ui/icons";
 import { VolumeControl } from "./components/ui/volume-control";
 import {
   MediaScrubber,
   seekFromElementPointer,
 } from "./components/canvas/MediaScrubber";
+import { MediaAssetVisual } from "./components/canvas/MediaAssetVisual";
 import { ensureMediaOrigin } from "./mediaOrigin";
 import {
   formatBytes,
   formatDuration,
+  mediaKindLabel,
   mediaElementErrorMessage,
   mediaPlaybackErrorMessage,
+  roleLabel,
 } from "./mediaAssets";
 import { registerMediaConsumer } from "./mediaConsumers";
 import { useManagedMediaElement } from "./useManagedMediaElement";
-import type { MediaPreview } from "./mygo";
+import {
+  Assets,
+  type AssetMetadata,
+  type MediaPreview,
+} from "./mygo";
 
 export interface ViewerMedia {
   nodeID?: string;
   assetID: string;
   kind: "image" | "video" | "audio";
   media: MediaPreview;
+  metadataOpen?: boolean;
 }
 
 export function MediaViewer({
@@ -56,6 +72,13 @@ export function MediaViewer({
   const [duration, setDuration] = useState(media.duration_ms / 1000);
   const [originReady, setOriginReady] = useState(false);
   const [error, setError] = useState("");
+  const [metadata, setMetadata] = useState<AssetMetadata | null>(null);
+  const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
+  const [metadataPreviews, setMetadataPreviews] = useState<
+    Record<string, MediaPreview>
+  >({});
+  const [metadataError, setMetadataError] = useState("");
+  const metadataRequest = useRef(0);
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
 
@@ -66,6 +89,39 @@ export function MediaViewer({
     setDuration(media.duration_ms / 1000);
     setError("");
   }, [element, media.duration_ms, media.media_url]);
+
+  useEffect(() => {
+    const request = ++metadataRequest.current;
+    setMetadataOpen(Boolean(value.metadataOpen));
+    setMetadata(null);
+    setMetadataPreviews({});
+    setMetadataError("");
+    void (async () => {
+      try {
+        const next = await Assets.getAssetMetadata(value.assetID);
+        if (request !== metadataRequest.current) return;
+        setMetadata(next);
+        if (!next) return;
+        const assetIDs = next.inputs
+          .filter(
+            (input) =>
+              !input.removed &&
+              input.kind !== "text" &&
+              Boolean(input.input_asset_id),
+          )
+          .map((input) => input.input_asset_id);
+        if (!assetIDs.length) return;
+        const previews = await Assets.getMediaPreviews(assetIDs);
+        if (request === metadataRequest.current) {
+          setMetadataPreviews(previews);
+        }
+      } catch (cause) {
+        if (request === metadataRequest.current) {
+          setMetadataError(metadataMessage(cause));
+        }
+      }
+    })();
+  }, [value.assetID, value.metadataOpen]);
 
   useEffect(() => {
     if (value.kind !== "audio") return;
@@ -134,8 +190,20 @@ export function MediaViewer({
     },
   };
 
+  const showMetadataPanel = Boolean(metadataOpen && (metadata || metadataError));
+
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (open) return;
+        if (showMetadataPanel) {
+          setMetadataOpen(false);
+          return;
+        }
+        close();
+      }}
+    >
       <DialogContent
         className="media-viewer"
         aria-label="媒体查看器"
@@ -143,6 +211,10 @@ export function MediaViewer({
           if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
+            if (showMetadataPanel) {
+              setMetadataOpen(false);
+              return;
+            }
             close();
           }
         }}
@@ -282,6 +354,14 @@ export function MediaViewer({
           ) : null}
         </div>
 
+        {showMetadataPanel ? (
+          <MetadataPanel
+            metadata={metadata}
+            previews={metadataPreviews}
+            error={metadataError}
+          />
+        ) : null}
+
         <footer className="viewer-footer">
           <div className="viewer-meta-group">
             <div className="viewer-title">{media.name || "媒体素材"}</div>
@@ -290,6 +370,18 @@ export function MediaViewer({
             </div>
           </div>
           <div className="viewer-actions">
+            {metadata || metadataError ? (
+              <button
+                type="button"
+                aria-label="生成信息"
+                title="生成信息"
+                aria-pressed={metadataOpen}
+                data-testid="viewer-metadata-toggle"
+                onClick={() => setMetadataOpen((current) => !current)}
+              >
+                <Info size={17} />
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label="另存为"
@@ -310,6 +402,115 @@ export function MediaViewer({
         </footer>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function MetadataPanel({
+  metadata,
+  previews,
+  error,
+}: {
+  metadata: AssetMetadata | null;
+  previews: Record<string, MediaPreview>;
+  error: string;
+}) {
+  return (
+    <section
+      className="viewer-metadata-panel"
+      data-testid="viewer-metadata-panel"
+      aria-label="生成信息"
+    >
+      {metadata ? (
+        <>
+          <div className="viewer-metadata-facts">
+            <MetadataFact label="模型" value={metadata.model_id} />
+            <MetadataFact label="服务商" value={metadata.provider_id || "未记录"} />
+            <MetadataFact label="输入模式" value={metadata.input_mode} />
+          </div>
+          <div className="viewer-metadata-section">
+            <span>提示词</span>
+            <p className="viewer-metadata-prompt">
+              {metadata.prompt || "未记录提示词"}
+            </p>
+          </div>
+          <div className="viewer-metadata-section">
+            <span>参数</span>
+            <pre className="viewer-metadata-params">
+              {prettyParams(metadata.params_json)}
+            </pre>
+          </div>
+          <div className="viewer-metadata-section">
+            <span>直接输入</span>
+            {metadata.inputs.length ? (
+              <div className="viewer-metadata-inputs">
+                {metadata.inputs.map((input) =>
+                  input.removed ? (
+                    <div
+                      key={input.slot_index}
+                      className="viewer-metadata-input is-removed"
+                      data-testid={`metadata-input-removed-${input.slot_index}`}
+                    >
+                      <span className="viewer-metadata-input-visual">
+                        <CircleSlash2 size={16} />
+                      </span>
+                      <span className="viewer-metadata-input-copy">
+                        <strong>{input.name || "未命名输入"}</strong>
+                        <small>
+                          {mediaKindLabel(input.kind)} · {roleLabel(input.role)} · 槽位{" "}
+                          {input.slot_index + 1}
+                        </small>
+                      </span>
+                      <em>已移除（不可用）</em>
+                    </div>
+                  ) : (
+                    <div
+                      key={input.slot_index}
+                      className="viewer-metadata-input"
+                      data-testid={`metadata-input-${input.slot_index}`}
+                    >
+                      <span className="viewer-metadata-input-visual">
+                        {input.kind === "text" ? (
+                          <FileText size={16} />
+                        ) : (
+                          <MediaAssetVisual
+                            kind={input.kind}
+                            media={previews[input.input_asset_id]}
+                            name={input.name}
+                          />
+                        )}
+                      </span>
+                      <span className="viewer-metadata-input-copy">
+                        <strong>{input.name || "未命名输入"}</strong>
+                        <small>
+                          {mediaKindLabel(input.kind)} · {roleLabel(input.role)} · 槽位{" "}
+                          {input.slot_index + 1}
+                        </small>
+                      </span>
+                    </div>
+                  ),
+                )}
+              </div>
+            ) : (
+              <p className="viewer-metadata-empty">未记录直接输入</p>
+            )}
+          </div>
+        </>
+      ) : null}
+      {error ? (
+        <p className="viewer-metadata-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function MetadataFact({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <span>{label}</span>
+      <strong>{value || "未记录"}</strong>
+    </div>
   );
 }
 
@@ -367,6 +568,18 @@ function formatFrameRate(fps: number) {
   if (!Number.isFinite(fps) || fps <= 0) return "";
   const rounded = Math.round(fps * 100) / 100;
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)} fps`;
+}
+
+function prettyParams(value: string) {
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value || "{}";
+  }
+}
+
+function metadataMessage(error: unknown) {
+  return error instanceof Error ? error.message : "生成信息读取失败";
 }
 
 function cssColorToken(name: string) {

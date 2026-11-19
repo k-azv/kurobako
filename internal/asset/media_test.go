@@ -227,7 +227,7 @@ func TestImportImageFailureLeavesNoRecordOrFile(test *testing.T) {
 	}
 
 	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: "CREATE TRIGGER reject_image BEFORE INSERT ON assets WHEN NEW.kind='image' BEGIN SELECT RAISE(ABORT,'rejected'); END",
+		SQL: "CREATE TRIGGER reject_image BEFORE INSERT ON project_assets WHEN NEW.kind='image' BEGIN SELECT RAISE(ABORT,'rejected'); END",
 	}}); err != nil {
 		test.Fatal(err)
 	}
@@ -334,53 +334,6 @@ func TestGetMediaPreviewsFiltersAndBatchesAssets(test *testing.T) {
 	preview, ok := previews[imported.ID]
 	if !ok || preview.Name != "preview.png" || preview.Width != 9 || preview.Height != 4 || preview.MediaURL == "" {
 		test.Fatalf("preview = %#v", preview)
-	}
-}
-
-func TestFPSMigrationPreservesLegacyMedia(test *testing.T) {
-	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "legacy.db"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer store.Close()
-	legacy := []platform.Migration{}
-	for _, migration := range asset.Migrations() {
-		if migration.Version < 10 {
-			legacy = append(legacy, migration)
-		}
-	}
-	if err := store.Migrate(ctx, legacy...); err != nil {
-		test.Fatal(err)
-	}
-	_, err = store.Transaction(ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO assets(
-			id,project_id,kind,text_body,name,mime_type,relative_path,size_bytes,width,height,duration_ms
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		Args: []any{"legacy", "project", "video", "", "legacy.mp4", "video/mp4", "legacy.mp4", 10, 160, 90, 1000},
-	}})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if err := store.Migrate(ctx, asset.Migrations()...); err != nil {
-		test.Fatal(err)
-	}
-	media, err := platform.NewMediaServer(test.TempDir())
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer media.Close()
-	service := asset.New(store, platform.NewChanges(), media)
-	record, err := service.GetAsset(ctx, "legacy")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if record.FPS != 0 {
-		test.Fatalf("legacy fps = %v, want unknown", record.FPS)
-	}
-	preview := service.Preview(record)
-	if preview == nil || preview.FPS != 0 {
-		test.Fatalf("legacy preview = %#v", preview)
 	}
 }
 
