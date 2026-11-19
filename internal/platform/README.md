@@ -22,6 +22,12 @@
 
 Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固定高偏移区间。`Close` 关闭 listener、释放锁并关闭文件，不删除锁文件
 
+## HTTP 回环守卫
+
+`IsLoopbackURL` 只接受 `http`、`https` 协议下的 `localhost`、IPv4 loopback 与 IPv6 loopback 字面量。`WrapLoopbackTransport` 在每次 `RoundTrip` 前校验 URL；传入 `*http.Transport` 时克隆该 transport，并强制 `Proxy = nil` 与 `DialContext = dialLoopbackOnly`，拨号前解析全部地址并拒绝任一非 loopback 结果
+
+`NewLoopbackHTTPClient`、`NewHTTPClient` 与 `InstallLoopbackGuard` 安装的默认客户端共用跳转校验：拒绝跳出 loopback 的重定向；跳转链中任意一跳与初始请求的主机或协议不同时，从该跳起后续每一跳都会移除 `Authorization`、`X-Api-Key`、`X-Goog-Api-Key` 与 `Cookie`，包括最终回到初始源。`InstallLoopbackGuard` 启用进程默认守卫并包装 `http.DefaultTransport`；`KUROBAKO_LOOPBACK_ONLY=1` 同样启用 `NewHTTPClient` 的默认守卫
+
 ## 资源变化
 
 `Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`，节点使用 `NodeResource`，素材使用 `AssetResource`

@@ -11,6 +11,9 @@ const ProjectResource = "project"
 const NodeResource = "node"
 const AssetResource = "asset"
 
+// ProviderResource names provider configuration records stored outside the project database.
+const ProviderResource = "provider"
+
 // Change identifies a resource whose stored state has changed.
 type Change struct {
 	Resource string `json:"resource"`
