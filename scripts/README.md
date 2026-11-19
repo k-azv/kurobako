@@ -109,7 +109,9 @@ python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-stage1b-05.png
 python3 scripts/e2e-ticket06.py --screenshot /tmp/kurobako-stage1c-06.png
 ```
 
-通过真实界面创建图片、视频与文本节点，验证文本节点配置、未锁定节点的四类类型切换、居中配置浮舱的尺寸与锚定、输入模式胶囊与随模型能力变化的纯图标配额、`first-frame` 与 `first-last-frame` 参考数量上限拦截、参考窗口选入与本地拖入超限时不新增或上传、模型与参数选择、提示词保存、参考槽位角色切换、整张槽位卡片的 `@dnd-kit` 指针与键盘排序、`54×54px` 拖拽预览、本地文件直接拖入槽位、四来源参考窗口、独立素材具体 `asset_id` 保存、源节点内容替换或删除后的独立素材保持、编辑区 `Ctrl+Z`、中性生成占位提示，以及项目重开和应用重启后的草稿恢复。配置场景使用经真实界面导入并暂停的已加载视频。配置浮舱不渲染 HUD 式「已保存 / 正在保存」文字与关闭按钮；错误与兼容警告使用 `.configuration-feedback`，生成占位使用 `.configuration-notice`；删除正在配置或被下游引用的节点后浮舱立即关闭且不残留 `.canvas-error`
+通过真实界面创建图片、视频与文本节点，验证文本节点配置、未锁定与锁定节点的类型胶囊、居中配置浮舱的尺寸与锚定、输入模式胶囊与随模型能力变化的纯图标配额、`first-frame` 与 `first-last-frame` 参考数量上限拦截、并发上传争抢最后配额、参考窗口选入与本地拖入超限时不新增或上传、模型与参数选择、提示词保存、参考槽位角色切换、整张槽位卡片的 `@dnd-kit` 指针与键盘排序、`54×54px` 拖拽预览、本地文件直接拖入槽位、四来源参考窗口、独立素材具体 `asset_id` 保存、源节点内容替换或删除后的独立素材保持、编辑区 `Ctrl+Z`、中性生成占位提示，以及项目重开和应用重启后的草稿恢复。配置场景使用经真实界面导入并暂停的已加载视频。配置浮舱不渲染 HUD 式「已保存 / 正在保存」文字与关闭按钮；错误与兼容警告使用 `.configuration-feedback`，生成占位使用 `.configuration-notice`；删除正在配置或被下游引用的节点后浮舱立即关闭且不残留 `.canvas-error`
+
+服务商专项通过真实管理界面创建、编辑、Ping、删除官方媒体与文本服务商，使用 `127.0.0.1` HTTP 替身验证文本模型发现与手填合并、音色搜索、刷新及断网缓存回退，并验证复用已保存密钥时修改目标地址的确认流程。隔离 SQLite 触发器制造真实 `Nodes.SaveNodeDraft` 失败，结合页面保存尝试计数验证失败期间不再派发保存、重试只发送一笔当前修订请求、生成被失败保存阻断、冲突刷新清空撤销栈、关闭浮舱后错误条保持、返回项目与原生退出被阻断，以及放弃时清理未落盘上传素材。`generation_tasks` 临时行验证 `locked_by_tasks` 对连接字段、删除与同账号密钥轮换的约束；`1280x860` 与 `860x560` 视口使用长模型名和服务商名验证底栏单行与两段可见宽度
 
 `Nodes.UpdateTextNodeBody` 仅在验证来源节点变更通知（`resourceChanged`）时调用，其他节点与草稿操作全部通过真实界面完成
 
@@ -119,7 +121,7 @@ python3 scripts/e2e-ticket06.py --screenshot /tmp/kurobako-stage1c-06.png
 python3 scripts/e2e-ticket07.py --screenshot /tmp/kurobako-stage1c-07.png
 ```
 
-在真实桌面应用中验证文本双击编辑器的居中尺寸与格式顺序、`Escape` 收起、三类媒体双击共用查看器、图片原比例、视频分辨率与已知 fps、播放态视频进度条、音频纯白动态指示器与唯一底部进度条、视频与音频查看器右侧竖向音量条同材质无投影与无裁切展开及顶栏/画布跨入口实时同步、节点移出视口时查看器保留流并在关闭后释放、查看器无顶部栏的 `.viewer-footer` 标题与可复制规格及逐字节另存、三标签资源库及「全部 / 视频 / 图片 / 音频」过滤顺序、素材卡片预览按钮与键盘 Enter/Space 打开查看器、画布右键菜单键盘导航与焦点恢复、查看器与资源库的 `Escape` 分层、一级资源占用删除保护、二级历史参考断链确认、影响范围扩大重确认、无占用素材删除、半透明避让与拖拽预览、拖入空节点填充及拖入空白处创建节点。媒体节点右键「生成信息」与查看器 `Info` 切换验证单跳元数据、已移除输入占位和分层 `Escape`。混合媒体配额专项验证图片上限已满时视频仍可添加、参考窗口与本地选择在图片上传前拒绝、满额图片拖入和粘贴不归档也不改变画布、余量视频拖入和粘贴成功，以及普通文字粘贴不被拦截。随后串联 Ticket 02–06 回归。重启快照比较会剔除节点 `media_url` 与项目 `cover_media_url`，因为 `MediaServer` 端口和 token 会随进程重启变化
+在真实桌面应用中验证文本双击编辑器的居中尺寸与格式顺序、`Escape` 收起、三类媒体双击共用查看器、图片原比例、视频分辨率与已知 fps、播放态视频进度条、音频纯白动态指示器与唯一底部进度条、视频与音频查看器右侧竖向音量条同材质无投影与无裁切展开及顶栏/画布跨入口实时同步、节点移出视口时查看器保留流并在关闭后释放、查看器无顶部栏的 `.viewer-footer` 标题与可复制规格及逐字节另存、三标签资源库及「全部 / 视频 / 图片 / 音频」过滤顺序、素材卡片预览按钮与键盘 Enter/Space 打开查看器、画布右键菜单键盘导航与焦点恢复、查看器与资源库的 `Escape` 分层、一级资源占用删除保护、二级历史参考断链确认、影响范围扩大重确认、无占用素材删除、半透明避让与拖拽预览、拖入空节点填充及拖入空白处创建节点。媒体节点右键「生成信息」与查看器 `Info` 切换验证单跳元数据、已移除输入占位和分层 `Escape`。混合媒体配额专项验证图片上限已满时视频仍可添加、参考窗口与本地选择在图片上传前拒绝、满额图片拖入和粘贴不归档也不改变画布、余量视频拖入和粘贴成功，以及普通文字粘贴不被拦截。独立的 `860x560` 短视口启动使用长播放器名称、长模型名与长服务商名验证查看器边界和配置底栏单行显示。随后串联 Ticket 02–06 回归。重启快照比较会剔除节点 `media_url` 与项目 `cover_media_url`，因为 `MediaServer` 端口和 token 会随进程重启变化
 
 ## 验收截图回归
 
@@ -143,4 +145,4 @@ KUROBAKO_SCENE_DIR=/tmp python3 scripts/e2e-ticket07.py
 
 ## 界面操作与只读断言
 
-Ticket 02–07 的用户状态变更统一通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、资源库和键盘快捷键完成。Ticket 06 与 Ticket 07 不通过 `window.mygo.call` 模拟创建、导入、引用增删或删除；`window.mygo.call` 用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft`、`Assets.GetAsset`、`Assets.ListProjectAssets` 等只读断言。Ticket 07 额外调用 `Assets.RecordAssetMetadata` 写入测试用单跳元数据，因为生成任务界面属于后续 Ticket。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行
+Ticket 02–07 的用户状态变更统一通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、资源库与键盘快捷键完成。Ticket 06 与 Ticket 07 不通过 `window.mygo.call` 模拟创建、导入、引用增删或删除；`window.mygo.call` 用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft`、`Assets.GetAsset`、`Assets.ListProjectAssets` 等只读断言。Ticket 06 的冲突专项通过原始 `Nodes.SaveNodeDraft` 推进一次外部修订，隔离 SQLite 只用于制造保存失败和临时任务锁定；Ticket 07 额外调用 `Assets.RecordAssetMetadata` 写入测试用单跳元数据，因为生成任务界面属于后续 Ticket。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行

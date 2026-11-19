@@ -252,6 +252,7 @@ def main(script_name: str, run_flow, verify_restart, after_run=None) -> int:
                 "MYGO_AUTOMATION": socket_path,
                 "XDG_CONFIG_HOME": str(config_home),
                 "XDG_DATA_HOME": str(data_home),
+                "KUROBAKO_LOOPBACK_ONLY": "1",
             }
         )
 

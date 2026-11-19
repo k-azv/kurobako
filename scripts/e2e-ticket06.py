@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 import base64
 import importlib.util
+import http.server
 import json
+import os
 import re
+import sqlite3
 import subprocess
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -54,12 +59,308 @@ def get_draft(automation, node_id):
     )
 
 
+def ensure_minimax_provider(automation):
+    existing = automation.eval(
+        "return await window.mygo.call('Generation.ListProviders')"
+    )
+    for provider in existing:
+        if provider["track"] == "media" and provider["preset_id"] == "minimax":
+            return provider["id"]
+    click(automation, "[data-testid=hud-providers-button]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=provider-manager-dialog]')",
+        "provider manager",
+    )
+    click(automation, "[data-testid=provider-new-button]")
+    harness.set_input(automation, "provider-name-input", "MiniMax 验收账号")
+    click(automation, "[data-testid=provider-save-button]")
+    harness.wait_for(
+        automation,
+        "const values=await window.mygo.call('Generation.ListProviders');"
+        "return values.some(value=>value.track==='media'&&value.preset_id==='minimax')",
+        "MiniMax provider save",
+    )
+    provider_id = automation.eval(
+        "const values=await window.mygo.call('Generation.ListProviders');"
+        "return values.find(value=>value.track==='media'&&value.preset_id==='minimax').id"
+    )
+    click(automation, "[aria-label=关闭服务商管理]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=provider-manager-dialog]')",
+        "provider manager close",
+    )
+    return provider_id
+
+
+def open_provider_manager(automation):
+    if automation.eval(
+        "return !!document.querySelector("
+        "'[data-testid=provider-manager-dialog]')"
+    ):
+        return
+    click(automation, "[data-testid=hud-providers-button]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector("
+        "'[data-testid=provider-manager-dialog]')",
+        "provider manager open",
+    )
+
+
+def close_provider_manager(automation):
+    click(automation, "[aria-label=关闭服务商管理]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=provider-manager-dialog]')",
+        "provider manager close",
+    )
+
+
+def set_select(automation, test_id, value):
+    automation.eval(
+        f"""
+        const select=document.querySelector(
+          '[data-testid="{test_id}"]'
+        );
+        if(!select)throw new Error('missing select {test_id}');
+        Object.getOwnPropertyDescriptor(
+          HTMLSelectElement.prototype,'value'
+        ).set.call(select,{json.dumps(value)});
+        select.dispatchEvent(new Event('change',{{bubbles:true}}));
+        return true
+        """
+    )
+
+
+def create_provider_ui(
+    automation,
+    name,
+    track="text",
+    protocol="openai_chat",
+    base_url="",
+    api_key="e2e-key",
+    manual_models=None,
+):
+    open_provider_manager(automation)
+    click(automation, "[data-testid=provider-new-button]")
+    harness.set_input(automation, "provider-name-input", name)
+    if track == "text":
+        click(automation, "[data-testid=provider-track-text]")
+        click(automation, "[data-testid=provider-custom]")
+        set_select(automation, "provider-protocol", protocol)
+    if base_url:
+        automation.eval(
+            "const details=document.querySelector('.provider-advanced');"
+            "details.open=true;return true"
+        )
+        harness.set_input(automation, "provider-base-url-input", base_url)
+    harness.set_input(automation, "provider-api-key-input", api_key)
+    for model in manual_models or []:
+        harness.set_input(automation, "provider-manual-model-input", model)
+        click(automation, "[data-testid=provider-add-manual-model]")
+    click(automation, "[data-testid=provider-save-button]")
+    harness.wait_for(
+        automation,
+        "return (await window.mygo.call('Generation.ListProviders'))"
+        f".some(provider=>provider.name==={json.dumps(name)})",
+        f"provider {name} save",
+    )
+    summary = automation.eval(
+        "return (await window.mygo.call('Generation.ListProviders'))"
+        f".find(provider=>provider.name==={json.dumps(name)})"
+    )
+    return summary
+
+
+def choose_model(automation, provider_id, model_id):
+    click(automation, "[data-testid=configuration-model-trigger]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector("
+        f"'button[data-provider-id={json.dumps(provider_id)}]"
+        f"[data-model-id={json.dumps(model_id)}]')",
+        "model option",
+    )
+    automation.eval(
+        f"document.querySelector("
+        f"'button[data-provider-id={json.dumps(provider_id)}]"
+        f"[data-model-id={json.dumps(model_id)}]').click();return true"
+    )
+    wait_draft(
+        automation,
+        automation.eval(
+            "return document.querySelector("
+            "'[data-testid=node-configuration-dock]').dataset.nodeId"
+        ),
+        lambda value: "value['provider_id']==="
+        + json.dumps(provider_id)
+        + " && value['model_id']==="
+        + json.dumps(model_id),
+        "model selection",
+    )
+
+
+def wait_save_failure(automation):
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.canvas-error') && "
+        "document.querySelector('.canvas-error').textContent"
+        ".includes('e2e draft save failure')",
+        "draft save failure",
+    )
+
+
+def set_save_failure(pid, enabled):
+    database = app_config_database(pid)
+    with sqlite3.connect(database, timeout=5) as connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS e2e_save_failure(
+              id INTEGER PRIMARY KEY CHECK(id=1),
+              enabled INTEGER NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO e2e_save_failure(id,enabled) VALUES(1,?)
+            ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled
+            """,
+            (1 if enabled else 0,),
+        )
+        connection.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS e2e_node_config_save_failure
+            BEFORE INSERT ON node_config
+            WHEN (SELECT enabled FROM e2e_save_failure WHERE id=1)=1
+            BEGIN
+              SELECT RAISE(ABORT,'e2e draft save failure');
+            END
+            """
+        )
+        connection.commit()
+
+
+def clear_save_failure(pid):
+    database = app_config_database(pid)
+    with sqlite3.connect(database, timeout=5) as connection:
+        connection.execute("DROP TRIGGER IF EXISTS e2e_node_config_save_failure")
+        connection.execute("DROP TABLE IF EXISTS e2e_save_failure")
+        connection.commit()
+
+
+def save_attempts(automation):
+    return int(
+        automation.eval(
+            "return document.querySelector("
+            "'[data-testid=node-configuration-dock]').dataset.saveAttempts"
+        )
+    )
+
+
+def app_config_database(pid):
+    environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    config_home = next(
+        value.split(b"=", 1)[1].decode()
+        for value in environment
+        if value.startswith(b"XDG_CONFIG_HOME=")
+    )
+    return Path(config_home) / "Kurobako" / "kurobako.db"
+
+
+class MediaStub(http.server.ThreadingHTTPServer):
+    def __init__(self):
+        self.voice_refreshes = 0
+        self.requests = []
+        super().__init__(("127.0.0.1", 0), MediaStubHandler)
+
+    @property
+    def base_url(self):
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+
+class MediaStubHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, _format, *_args):
+        return
+
+    def send_json(self, value):
+        payload = json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        self.server.requests.append(
+            {
+                "method": "GET",
+                "path": self.path,
+                "authorization": self.headers.get("Authorization", ""),
+            }
+        )
+        if self.path.endswith("/models"):
+            self.send_json(
+                {
+                    "data": [
+                        {"id": "remote-e2e-model"},
+                        {"id": "manual-e2e-model"},
+                    ]
+                }
+            )
+            return
+        self.send_error(404)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length:
+            self.rfile.read(length)
+        self.server.requests.append(
+            {
+                "method": "POST",
+                "path": self.path,
+                "authorization": self.headers.get("Authorization", ""),
+            }
+        )
+        if self.path.endswith("/get_voice"):
+            self.server.voice_refreshes += 1
+            self.send_json(
+                {
+                    "base_resp": {"status_code": 0, "status_msg": "ok"},
+                    "system_voice": [
+                        {
+                            "voice_id": "stub-voice-alice",
+                            "voice_name": "Alice Stub Voice",
+                        }
+                    ],
+                    "voice_cloning": [],
+                    "voice_generation": [],
+                }
+            )
+            return
+        self.send_error(404)
+
+
 def wait_draft(automation, node_id, condition, label):
     expression = condition("value")
     harness.wait_for(
         automation,
         f"return (async()=>{{const value=await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(node_id)});return {expression};}})()",
         label,
+    )
+
+
+def wait_configuration_idle(automation):
+    harness.wait_for(
+        automation,
+        "const dock=document.querySelector("
+        "'[data-testid=node-configuration-dock]');"
+        "return dock && dock.dataset.draftPending==='0' && "
+        "dock.dataset.draftSaving!=='true'",
+        "configuration draft idle",
     )
 
 
@@ -252,13 +553,14 @@ def drag_slot(automation, source, target):
         const sx=s.left+s.width/2,sy=s.top+s.height/2,tx=t.left+t.width/2,ty=t.top+t.height/2;
         const base={{bubbles:true,cancelable:true,pointerId:19,pointerType:'mouse',isPrimary:true}};
         source.dispatchEvent(new PointerEvent('pointerdown',{{...base,button:0,buttons:1,clientX:sx,clientY:sy}}));
-        for(let step=1;step<=4;step++){{
+        for(let step=1;step<=8;step++){{
           document.dispatchEvent(new PointerEvent('pointermove',{{
             ...base,buttons:1,
-            clientX:sx+(tx-sx)*step/4,
-            clientY:sy+(ty-sy)*step/4,
+            clientX:sx+(tx-sx)*step/8,
+            clientY:sy+(ty-sy)*step/8,
           }}));
           await new Promise(resolve=>requestAnimationFrame(resolve));
+          await new Promise(resolve=>setTimeout(resolve,16));
         }}
         window.__slotOverlay=!!document.querySelector('.reference-slot-drag-overlay');
         document.dispatchEvent(new PointerEvent('pointerup',{{
@@ -334,8 +636,890 @@ def independent_assets(draft):
     ]
 
 
+def verify_provider_manager_and_discovery(automation, stub):
+    long_name = "跨区域低延迟文本服务商长名称验收节点"
+    manual_model = (
+        "manual-e2e-model-with-a-deliberately-long-identifier-for-footer"
+    )
+    provider = create_provider_ui(
+        automation,
+        long_name,
+        track="text",
+        protocol="openai_chat",
+        base_url=stub.base_url,
+        api_key="stub-api-key",
+        manual_models=[manual_model],
+    )
+    assert provider["track"] == "text", provider
+
+    click(automation, "[data-testid=provider-ping-button]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.provider-feedback')"
+        ".textContent.includes('连通性测试成功')",
+        "text provider ping",
+    )
+    click(automation, "[data-testid=provider-discover-models]")
+    harness.wait_for(
+        automation,
+        "return [...document.querySelectorAll('.provider-model-list')]"
+        ".some(list=>list.textContent.includes('remote-e2e-model'))",
+        "discovered text models",
+    )
+    assert manual_model in automation.eval(
+        "return document.querySelector('.provider-model-list').textContent"
+    )
+    summary = automation.eval(
+        "return await window.mygo.call("
+        f"'Generation.GetProviderSummary',{json.dumps(provider['id'])})"
+    )
+    assert manual_model in summary["models"], summary
+    assert "remote-e2e-model" in summary["models"], summary
+
+    harness.set_input(
+        automation,
+        "provider-api-key-input",
+        "replacement-key",
+    )
+    time.sleep(0.15)
+    request_count = len(stub.requests)
+    click(automation, "[data-testid=provider-ping-button]")
+    harness.wait_for(
+        automation,
+        f"return {len(stub.requests)} > {request_count}",
+        "new key ping request",
+    )
+    ping_request = stub.requests[-1]
+    assert ping_request["authorization"] == "Bearer replacement-key", (
+        ping_request
+    )
+    automation.eval(
+        "document.querySelector('.provider-edit-shortcut').click();return true"
+    )
+
+    automation.eval(
+        "const details=document.querySelector('.provider-advanced');"
+        "details.open=true;return true"
+    )
+    harness.set_input(
+        automation,
+        "provider-base-url-input",
+        stub.base_url + "/moved",
+    )
+    click(automation, "[data-testid=provider-ping-button]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector("
+        "'[data-testid=provider-target-confirmation]')",
+        "credential target confirmation",
+    )
+    click(automation, "[data-testid=provider-confirm-target]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.provider-feedback')"
+        ".textContent.includes('连通性测试成功')",
+        "confirmed target ping",
+    )
+    target_request = stub.requests[-1]
+    assert target_request["path"] == "/moved/models", target_request
+    assert target_request["authorization"] == "Bearer stub-api-key", (
+        target_request
+    )
+    click(automation, "[data-testid=provider-save-button]")
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Generation.GetProviderSummary',"
+        f"{json.dumps(provider['id'])})).base_url"
+        f"==={json.dumps(stub.base_url + '/moved')}",
+        "confirmed target save",
+    )
+
+    temporary = create_provider_ui(
+        automation,
+        "待删除服务商",
+        track="text",
+        protocol="openai_chat",
+        base_url=stub.base_url,
+        api_key="temporary-key",
+        manual_models=["temporary-model"],
+    )
+    click(automation, f"[data-testid=provider-item-{temporary['id']}]")
+    click(automation, "[data-testid=provider-delete-button]")
+    click(automation, "[data-testid=provider-delete-button]")
+    harness.wait_for(
+        automation,
+        "return !(await window.mygo.call('Generation.ListProviders'))"
+        f".some(provider=>provider.id==={json.dumps(temporary['id'])})",
+        "provider delete",
+    )
+    close_provider_manager(automation)
+    return {
+        "provider": automation.eval(
+            "return await window.mygo.call("
+            f"'Generation.GetProviderSummary',{json.dumps(provider['id'])})"
+        ),
+        "manual_model": manual_model,
+    }
+
+
+def verify_voice_options(automation, stub):
+    provider = create_provider_ui(
+        automation,
+        "本地音色服务商",
+        track="media",
+        base_url=stub.base_url,
+        api_key="voice-key",
+    )
+    close_provider_manager(automation)
+    audio = add_node(automation, "audio")
+    open_config(automation, audio)
+    choose_model(automation, provider["id"], "speech-2.8-turbo")
+    click(automation, "[data-testid=configuration-dynamic-voice_id]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector("
+        "'[data-testid=dynamic-option-popover]')",
+        "voice options popover",
+    )
+    click(automation, "[data-testid=refresh-options-button]")
+    harness.wait_for(
+        automation,
+        "return [...document.querySelectorAll("
+        "'.configuration-dynamic-options [role=option]')]"
+        ".some(option=>option.textContent.includes('Alice Stub Voice'))",
+        "remote voice options",
+    )
+    assert stub.voice_refreshes >= 1
+    automation.eval(
+        """
+        const input=document.querySelector('[aria-label=搜索音色]');
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,'value'
+        ).set.call(input,'Alice');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return [...document.querySelectorAll("
+        "'.configuration-dynamic-options [role=option]')]"
+        ".every(option=>option.textContent.includes('Alice'))",
+        "voice search",
+    )
+    automation.eval(
+        """
+        document.querySelector(
+          '.configuration-dynamic-options [role=option]'
+        ).click();
+        return true
+        """
+    )
+    wait_draft(
+        automation,
+        audio,
+        lambda value: "value['params']['voice_id']=='stub-voice-alice'",
+        "voice selection",
+    )
+    stub.shutdown()
+    stub.server_close()
+    click(automation, "[data-testid=configuration-dynamic-voice_id]")
+    click(automation, "[data-testid=refresh-options-button]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-option-note')"
+        ".textContent.includes('已使用缓存音色')",
+        "voice cache fallback",
+    )
+    close_config(automation)
+
+
+def verify_save_gates(automation, pid, project, image_asset, replacement):
+    gate = add_node(automation, "video")
+    open_config(automation, gate)
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_draft(
+        automation,
+        gate,
+        lambda value: "value['input_mode']=='omni-reference'",
+        "gate omni mode",
+    )
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-project]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector("
+        f"'[data-testid=reference-asset-{image_asset}]')",
+        "gate project asset",
+    )
+    choose_picker_asset(automation, image_asset)
+    wait_draft(
+        automation,
+        gate,
+        lambda value: "value['references'].length==1",
+        "gate baseline reference",
+    )
+    wait_configuration_idle(automation)
+    baseline = get_draft(automation, gate)
+
+    set_save_failure(pid, True)
+    set_prompt(automation, "首次失败后的提示词")
+    wait_save_failure(automation)
+    calls_after_failure = save_attempts(automation)
+
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-project]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector("
+        f"'[data-testid=reference-asset-{image_asset}]')",
+        "gate pending asset",
+    )
+    choose_picker_asset(automation, image_asset)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('[data-slot-asset]').length===2",
+        "gate pending reference",
+    )
+    assert save_attempts(automation) == calls_after_failure, (
+        "a paused save failure kept dispatching background saves"
+    )
+
+    set_save_failure(pid, False)
+    click(automation, "[data-testid=retry-draft-save]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.canvas-error')",
+        "draft save retry",
+    )
+    wait_draft(
+        automation,
+        gate,
+        lambda value: "value['prompt']=='首次失败后的提示词' && "
+        "value['references'].length==2",
+        "retry persisted merged draft",
+    )
+    assert save_attempts(automation) == calls_after_failure + 1
+    assert int(
+        automation.eval(
+            "return document.querySelector("
+            "'[data-testid=node-configuration-dock]')"
+            ".dataset.lastExpectedRevision"
+        )
+    ) == baseline["revision"]
+
+    attempts_before_gate = save_attempts(automation)
+    set_save_failure(pid, True)
+    set_prompt(automation, "生成门禁待重试")
+    wait_save_failure(automation)
+    click(automation, "[aria-label=生成]")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector("
+        "'[data-testid=node-configuration-dock]')"
+        f".dataset.saveAttempts==='{attempts_before_gate + 2}' && "
+        "!document.querySelector('.configuration-notice')",
+        "generation blocked by failed save",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('草稿保存失败，无法生成')",
+        "generation save gate feedback",
+    )
+    set_save_failure(pid, False)
+    click(automation, "[aria-label=生成]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.configuration-notice') && "
+        "document.querySelector('.configuration-notice').textContent"
+        ".includes('生成任务执行将在下一阶段接入')",
+        "generation after save retry",
+    )
+    assert save_attempts(automation) == attempts_before_gate + 3
+
+    wait_configuration_idle(automation)
+    conflict_base = get_draft(automation, gate)
+    set_save_failure(pid, True)
+    set_prompt(automation, "冲突前的本地撤销记录")
+    wait_save_failure(automation)
+    set_save_failure(pid, False)
+    automation.eval(
+        f"""
+        const draft=await window.mygo.call(
+          'Nodes.GetNodeDraft',{json.dumps(gate)}
+        );
+        draft.prompt='外部桥接推进会话';
+        draft.expected_revision=draft.revision;
+        await window.mygo.call(
+          'Nodes.SaveNodeDraft',{json.dumps(gate)},draft
+        );
+        return true
+        """
+    )
+    click(automation, "[data-testid=retry-draft-save]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-notice')"
+        ".textContent.includes('草稿版本冲突')",
+        "draft conflict notice",
+    )
+    wait_draft(
+        automation,
+        gate,
+        lambda value: "value['prompt']=='外部桥接推进会话'",
+        "conflict refresh",
+    )
+    assert get_draft(automation, gate)["revision"] > conflict_base["revision"]
+    automation.eval(
+        "document.querySelector('[data-testid=node-configuration-dock]')"
+        ".dispatchEvent(new KeyboardEvent('keydown',{"
+        "key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true"
+    )
+    time.sleep(0.35)
+    assert get_draft(automation, gate)["prompt"] == "外部桥接推进会话"
+
+    before_assets = set(
+        asset["id"]
+        for asset in automation.eval(
+            f"return await window.mygo.call("
+            f"'Assets.ListProjectAssets',{json.dumps(project)})"
+        )
+    )
+    previous.install_native_responses(
+        automation, {"MediaFiles.ChooseMedia": str(replacement)}
+    )
+    set_save_failure(pid, True)
+    wait_configuration_idle(automation)
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-local]")
+    click(automation, ".reference-local-upload")
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+        f"=={len(before_assets) + 1}",
+        "failed save upload asset",
+    )
+    wait_save_failure(automation)
+    failed_asset = next(
+        asset["id"]
+        for asset in automation.eval(
+            f"return await window.mygo.call("
+            f"'Assets.ListProjectAssets',{json.dumps(project)})"
+        )
+        if asset["id"] not in before_assets
+    )
+    assert failed_asset in automation.eval(
+        "return document.querySelector('.canvas-error').dataset.failedAssets"
+    ).split(",")
+
+    press_escape(automation, "[data-testid=node-configuration-dock]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=node-configuration-dock]') && "
+        "!!document.querySelector('.canvas-error')",
+        "escaped dock keeps save error",
+    )
+    click(automation, "[data-testid=back-to-projects]")
+    time.sleep(0.4)
+    assert automation.eval(
+        "return !!document.querySelector('[data-testid=workspace]')"
+    ), "failed draft did not block returning to projects"
+    automation.menu("文件", "退出 Kurobako")
+    time.sleep(0.8)
+    os.kill(pid, 0)
+    assert automation.eval("return 1+1") == 2
+
+    set_save_failure(pid, False)
+    click(automation, "[data-testid=retry-draft-save]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.canvas-error')",
+        "recovered failed upload",
+    )
+    wait_draft(
+        automation,
+        gate,
+        lambda value: f"value['references'].some("
+        f"slot=>slot['asset_id']==={json.dumps(failed_asset)})",
+        "recovered upload persisted",
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+
+    open_config(automation, gate)
+    before_discard_assets = set(
+        asset["id"]
+        for asset in automation.eval(
+            f"return await window.mygo.call("
+            f"'Assets.ListProjectAssets',{json.dumps(project)})"
+        )
+    )
+    set_save_failure(pid, True)
+    set_prompt(automation, "放弃前未保存提示词")
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-local]")
+    click(automation, ".reference-local-upload")
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+        f"=={len(before_discard_assets) + 1}",
+        "discard upload asset",
+    )
+    wait_save_failure(automation)
+    discarded_asset = next(
+        asset["id"]
+        for asset in automation.eval(
+            f"return await window.mygo.call("
+            f"'Assets.ListProjectAssets',{json.dumps(project)})"
+        )
+        if asset["id"] not in before_discard_assets
+    )
+    click(automation, "[data-testid=discard-draft-save]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.canvas-error')",
+        "discard failed draft",
+    )
+    harness.wait_for(
+        automation,
+        f"return !(await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)}))"
+        f".some(asset=>asset.id==={json.dumps(discarded_asset)})",
+        "discarded upload cleanup",
+    )
+    assert get_draft(automation, gate)["prompt"] == "外部桥接推进会话"
+    set_save_failure(pid, False)
+    wait_configuration_idle(automation)
+    set_save_failure(pid, True)
+    set_prompt(automation, "冲突阻断生成")
+    wait_save_failure(automation)
+    set_save_failure(pid, False)
+    automation.eval(
+        f"""
+        const draft=await window.mygo.call(
+          'Nodes.GetNodeDraft',{json.dumps(gate)}
+        );
+        draft.prompt='';
+        draft.expected_revision=draft.revision;
+        await window.mygo.call(
+          'Nodes.SaveNodeDraft',{json.dumps(gate)},draft
+        );
+        return true
+        """
+    )
+    click(automation, "[aria-label=生成]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('草稿版本冲突')",
+        "generation conflict feedback",
+    )
+    assert not automation.eval(
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('提交前需要填写提示词')"
+    ), "a draft revision conflict proceeded to ValidateDraft"
+    assert not automation.eval(
+        "return document.querySelector('.configuration-notice')"
+        "?.textContent.includes('生成任务执行将在下一阶段接入')"
+    )
+    wait_draft(
+        automation,
+        gate,
+        lambda value: "value['prompt']==''",
+        "generation conflict refresh",
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+    close_config(automation)
+    clear_save_failure(pid)
+
+
+def verify_concurrent_upload_quota(automation, project):
+    video = add_node(automation, "video")
+    open_config(automation, video)
+    click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['input_mode']=='first-frame'",
+        "concurrent upload mode",
+    )
+    before_assets = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    automation.eval(
+        """
+        window.__e2eOriginalFetch=window.fetch;
+        window.__e2eUploadReleases=[];
+        window.fetch=async function(...args){
+          if(String(args[0]).includes('/upload')){
+            await new Promise(resolve=>{
+              window.__e2eUploadReleases.push(resolve);
+            });
+          }
+          return window.__e2eOriginalFetch(...args);
+        };
+        return true
+        """
+    )
+    automation.eval(
+        previous.file_event_script(
+            "quota-race-one.png", 5, 2, ".configuration-slots"
+        )
+    )
+    harness.wait_for(
+        automation,
+        "return window.__e2eUploadReleases.length===1",
+        "first upload reserved",
+    )
+    automation.eval(
+        previous.file_event_script(
+            "quota-race-two.png", 5, 2, ".configuration-slots"
+        )
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('最多支持 1 个图片参考')",
+        "concurrent upload quota rejection",
+    )
+    assert automation.eval(
+        "return window.__e2eUploadReleases.length===1"
+    )
+    automation.eval(
+        "window.__e2eUploadReleases.forEach(resolve=>resolve());"
+        "return true"
+    )
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+        f"=={before_assets + 1}",
+        "concurrent upload final asset",
+    )
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['references'].length===1",
+        "concurrent upload final slot",
+    )
+    automation.eval(
+        "window.fetch=window.__e2eOriginalFetch;"
+        "delete window.__e2eOriginalFetch;"
+        "delete window.__e2eUploadReleases;return true"
+    )
+    close_config(automation)
+
+
+def verify_warning_visibility_and_static_camera(automation):
+    source = add_node(automation, "image")
+    target = add_node(automation, "video")
+    open_config(automation, target)
+    before = automation.eval(
+        "const workspace=document.querySelector("
+        "'[data-testid=workspace]');"
+        "return [workspace.dataset.viewportX,"
+        "workspace.dataset.viewportY,workspace.dataset.viewportZoom]"
+    )
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['input_mode']=='omni-reference'",
+        "warning camera mode",
+    )
+    after = automation.eval(
+        "const workspace=document.querySelector("
+        "'[data-testid=workspace]');"
+        "return [workspace.dataset.viewportX,"
+        "workspace.dataset.viewportY,workspace.dataset.viewportZoom]"
+    )
+    assert before == after, (before, after)
+    references.connect(automation, source, target)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('尚未包含可用内容')",
+        "draft warning visibility",
+    )
+    close_config(automation)
+
+
+def verify_empty_reference_submit_gate(automation):
+    source = add_node(automation, "image")
+    target = add_node(automation, "video")
+    open_config(automation, target)
+    click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['input_mode']=='first-frame'",
+        "empty reference mode",
+    )
+    references.connect(automation, source, target)
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['references'].length===1 && "
+        "value['references'][0]['role']=='first_frame'",
+        "empty reference slot",
+    )
+    set_prompt(automation, "空引用提交门禁")
+    click(automation, "[aria-label=生成]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('提交前需要至少 1 个首帧参考')",
+        "empty reference submit gate",
+    )
+    assert not automation.eval(
+        "return document.querySelector('.configuration-notice')"
+        "?.textContent.includes('生成任务执行将在下一阶段接入')"
+    )
+    close_config(automation)
+    previous.node_context(automation, source, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{source}\"]')",
+        "empty reference source cleanup",
+    )
+
+
+def verify_provider_task_lock(automation, pid, project, provider_id, node_id):
+    database = app_config_database(pid)
+    now = int(time.time() * 1000)
+    task_id = f"e2e-lock-{now}"
+    with sqlite3.connect(database, timeout=5) as connection:
+        connection.execute(
+            """
+            INSERT INTO generation_tasks(
+              id,project_id,node_id,node_kind,status,provider_id,model_id,
+              input_mode,prompt,params_json,frozen_inputs_json,remote_task_id,
+              supports_cancel,progress,error_message,created_at,updated_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                task_id,
+                project,
+                node_id,
+                "video",
+                "queued",
+                provider_id,
+                "MiniMax-H3",
+                "text-to-video",
+                "",
+                "{}",
+                "[]",
+                "",
+                1,
+                0,
+                "",
+                now,
+                now,
+            ),
+        )
+        connection.commit()
+    try:
+        open_provider_manager(automation)
+        harness.wait_for(
+            automation,
+            "const values=await window.mygo.call('Generation.ListProviders');"
+            f"return values.find(value=>value.id==={json.dumps(provider_id)})"
+            ".locked_by_tasks===true",
+            "provider task lock",
+        )
+        click(automation, f"[data-testid=provider-item-{provider_id}]")
+        assert automation.eval(
+            "return document.querySelector("
+            "'[data-testid=provider-site-cn]').disabled===true && "
+            "document.querySelector("
+            "'[data-testid=provider-delete-button]').disabled===true"
+        )
+        harness.set_input(
+            automation,
+            "provider-api-key-input",
+            "rotated-key",
+        )
+        harness.wait_for(
+            automation,
+            "return !!document.querySelector("
+            "'[data-testid=provider-confirm-same-account]')",
+            "same account confirmation",
+        )
+        click(automation, "[data-testid=provider-save-button]")
+        harness.wait_for(
+            automation,
+            "return document.querySelector('.provider-feedback.is-error')"
+            ".textContent.includes('同一账号')",
+            "same account rotation gate",
+        )
+    finally:
+        with sqlite3.connect(database, timeout=5) as connection:
+            connection.execute(
+                "DELETE FROM generation_tasks WHERE id=?",
+                (task_id,),
+            )
+            connection.commit()
+    close_provider_manager(automation)
+    open_provider_manager(automation)
+    harness.wait_for(
+        automation,
+        "const values=await window.mygo.call('Generation.ListProviders');"
+        f"return values.find(value=>value.id==={json.dumps(provider_id)})"
+        ".locked_by_tasks===false",
+        "provider task unlock",
+    )
+    click(automation, f"[data-testid=provider-item-{provider_id}]")
+    assert automation.eval(
+        "return document.querySelector("
+        "'[data-testid=provider-site-cn]').disabled===false"
+    )
+    close_provider_manager(automation)
+
+
+def assert_footer_layout(metrics, expect_more):
+    assert metrics["modelNameWidth"] >= 40, metrics
+    assert metrics["providerWidth"] >= 40, metrics
+    assert metrics["footerScrollHeight"] <= metrics["footerClientHeight"] + 1, metrics
+    assert metrics["footerScrollWidth"] <= metrics["footerClientWidth"] + 1, metrics
+    assert metrics["modelTriggerWidth"] <= metrics["dockWidth"], metrics
+    assert metrics["singleLine"], metrics
+    assert metrics["controlsWithinFooter"], metrics
+    assert metrics["moreVisible"] == expect_more, metrics
+
+
+def verify_media_footer(automation, provider_id):
+    video = add_node(automation, "video")
+    open_config(automation, video)
+    choose_model(automation, provider_id, "MiniMax-H3")
+    wait_configuration_idle(automation)
+    metrics = measure_footer_width(automation)
+    assert_footer_layout(metrics, True)
+    assert metrics["inlineParameterCount"] >= 3, metrics
+    click(automation, "[data-testid=configuration-more-trigger]")
+    harness.wait_for(
+        automation,
+        "const popover=document.querySelector("
+        "'[data-testid=configuration-more-popover]');"
+        "return popover && "
+        "!!popover.querySelector('[aria-label=提示词优化]') && "
+        "!!popover.querySelector('[aria-label=快速预处理]')",
+        "media footer more parameters",
+    )
+    press_escape(
+        automation,
+        "[data-testid=configuration-more-popover]",
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=configuration-more-popover]')",
+        "media footer more close",
+    )
+    close_config(automation)
+    previous.node_context(automation, video, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{video}\"]')",
+        "media footer node cleanup",
+    )
+    return metrics
+
+
+def verify_footer_width(automation, provider, model_id, media_provider_id):
+    text = add_node(automation, "text")
+    open_config(automation, text)
+    choose_model(automation, provider["id"], model_id)
+    wait_configuration_idle(automation)
+    click(automation, "[data-testid=configuration-model-trigger]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector("
+        "'[data-testid=config-manage-providers]')",
+        "configuration provider manager entry",
+    )
+    click(automation, "[data-testid=config-manage-providers]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector("
+        "'[data-testid=provider-manager-dialog]')",
+        "configuration provider manager",
+    )
+    press_escape(automation, "[data-testid=provider-manager-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=provider-manager-dialog]')",
+        "configuration provider manager escape",
+    )
+    harness.wait_for(
+        automation,
+        "return document.activeElement===document.querySelector("
+        "'[data-testid=node-configuration-dock]')",
+        "configuration focus return",
+    )
+    metrics = measure_footer_width(automation)
+    assert_footer_layout(metrics, False)
+    close_config(automation)
+    return verify_media_footer(automation, media_provider_id)
+
+
+def measure_footer_width(automation):
+    return automation.eval(
+        """
+        const footer=document.querySelector('.configuration-footer');
+        const dock=document.querySelector(
+          '[data-testid=node-configuration-dock]'
+        );
+        const trigger=document.querySelector(
+          '[data-testid=configuration-model-trigger]'
+        );
+        const name=document.querySelector('.configuration-model-name');
+        const provider=document.querySelector(
+          '.configuration-model-provider'
+        );
+        const more=document.querySelector(
+          '[data-testid=configuration-more-trigger]'
+        );
+        const rect=element=>element.getBoundingClientRect();
+        const controls=[...footer.children].map(element=>element.getBoundingClientRect());
+        const footerRect=rect(footer);
+        return {
+          viewportWidth:innerWidth,
+          viewportHeight:innerHeight,
+          dockWidth:rect(dock).width,
+          footerWidth:footerRect.width,
+          footerClientWidth:footer.clientWidth,
+          footerScrollWidth:footer.scrollWidth,
+          footerClientHeight:footer.clientHeight,
+          footerScrollHeight:footer.scrollHeight,
+          dockClientHeight:dock.clientHeight,
+          dockScrollHeight:dock.scrollHeight,
+          modelTriggerWidth:rect(trigger).width,
+          modelNameWidth:rect(name).width,
+          providerWidth:provider ? rect(provider).width : 0,
+          inlineParameterCount:footer.querySelectorAll(
+            ':scope > .configuration-parameter, '
+            + ':scope > .configuration-toggle, '
+            + ':scope > .configuration-dynamic-trigger'
+          ).length,
+          moreVisible:Boolean(more),
+          singleLine:footer.clientHeight<=40,
+          controlsWithinFooter:controls.every(
+            value=>value.bottom<=footerRect.bottom+1 &&
+              value.right<=footerRect.right+1
+          ),
+        }
+        """
+    )
+
+
 def flow(automation, window, _pid, screenshot):
     project = harness.create_project(automation, "Ticket 06")
+    media_provider_id = ensure_minimax_provider(automation)
 
     image = add_node(automation, "image")
     video = add_node(automation, "video")
@@ -581,6 +1765,12 @@ def flow(automation, window, _pid, screenshot):
         lambda value: "value['references'].length===1",
         "reference reconnect",
     )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-slot-asset]')"
+        f"?.dataset.slotAsset==={json.dumps(source_asset)}",
+        "reference reconnect refresh",
+    )
 
     click_text(automation, ".configuration-mode-tabs button", "全能参考")
     wait_draft(
@@ -657,6 +1847,7 @@ def flow(automation, window, _pid, screenshot):
         slot["asset_id"] for slot in get_draft(automation, video)["references"]
     ]
     assert len(set(before_order)) >= 3, before_order
+    wait_configuration_idle(automation)
     drag_slot(automation, 1, 5)
     expected_order = before_order[1:] + [before_order[0]]
     harness.wait_for(
@@ -783,6 +1974,25 @@ def flow(automation, window, _pid, screenshot):
     )
     assert assets_after_quota_drop == assets_before_quota_drop
 
+    wait_configuration_idle(automation)
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['input_mode']=='omni-reference' && "
+        "value['references'][0]['role']=='reference'",
+        "role remap omni mode",
+    )
+    wait_configuration_idle(automation)
+    click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+    harness.wait_for(
+        automation,
+        "return (await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(quota_video)
+        + ")).references[0].role==='first_frame'",
+        "role remap persisted first frame",
+    )
+
     click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
     wait_draft(
         automation,
@@ -887,11 +2097,11 @@ def flow(automation, window, _pid, screenshot):
     open_config(automation, video)
 
     before_model_switch = independent_assets(get_draft(automation, video))
-    select_option(automation, "[aria-label=模型]", "演示文生视频配置")
+    select_option(automation, "[aria-label=模型]", "MiniMax-Hailuo-02")
     wait_draft(
         automation,
         video,
-        lambda value: "value['model_id']=='demo-video-text'",
+        lambda value: "value['model_id']=='MiniMax-Hailuo-02'",
         "model switch",
     )
     harness.wait_for(
@@ -900,15 +2110,22 @@ def flow(automation, window, _pid, screenshot):
         "compatibility feedback",
     )
     assert independent_assets(get_draft(automation, video)) == before_model_switch
-    select_option(automation, "[aria-label=模型]", "演示视频配置")
+    select_option(automation, "[aria-label=模型]", "MiniMax-H3")
     wait_draft(
         automation,
         video,
-        lambda value: "value['model_id']=='demo-video'",
+        lambda value: "value['model_id']=='MiniMax-H3'",
         "model restore",
     )
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['input_mode']=='omni-reference'",
+        "generation reference mode",
+    )
 
-    select_option(automation, "[aria-label=时长]", "时长 10")
+    select_option(automation, "[aria-label=时长]", "10 秒")
     wait_draft(
         automation,
         video,
@@ -933,6 +2150,40 @@ def flow(automation, window, _pid, screenshot):
         "!document.querySelector('.configuration-feedback')"
         "?.textContent.includes('生成任务执行将在下一阶段接入')",
         "generation placeholder",
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.configuration-notice')",
+        "generation placeholder cleared",
+    )
+    select_option(automation, "[aria-label=时长]", "15 秒")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['params']['duration']=='15'",
+        "long duration save",
+    )
+    select_option(automation, "[aria-label=分辨率]", "2K")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['params']['resolution']=='2K'",
+        "constrained resolution save",
+    )
+    assert automation.eval(
+        "return document.querySelector('[aria-label=时长]')"
+        ".textContent.includes('15 秒')"
+    )
+    click(automation, "[aria-label=生成]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('2K 分辨率下时长仅支持 5、8、10 秒')",
+        "constrained duration submit gate",
+    )
+    assert not automation.eval(
+        "return document.querySelector('.configuration-notice')"
+        "?.textContent.includes('生成任务执行将在下一阶段接入')"
     )
     close_config(automation)
 
@@ -962,14 +2213,14 @@ def flow(automation, window, _pid, screenshot):
     open_config(automation, text)
     harness.wait_for(
         automation,
-        "return document.querySelector('[aria-label=模型]')?.textContent.includes('演示文本配置')",
+        "return document.querySelector('[aria-label=模型]')?.textContent.includes('MiniMax-M3.1-Flash')",
         "text model",
     )
     set_prompt(automation, "扩写第三镜")
     wait_draft(
         automation,
         text,
-        lambda value: "value['model_id']=='demo-text' && value['prompt']=='扩写第三镜'",
+        lambda value: "value['model_id']=='MiniMax-M3.1-Flash' && value['prompt']=='扩写第三镜'",
         "text draft",
     )
     close_config(automation)
@@ -980,7 +2231,7 @@ def flow(automation, window, _pid, screenshot):
     wait_draft(
         automation,
         switched,
-        lambda value: "value['model_id']=='demo-audio' && value['prompt']=='旧音频草稿'",
+        lambda value: "value['model_id']=='speech-2.8-turbo' && value['prompt']=='旧音频草稿'",
         "previous type draft",
     )
     select_option(automation, "[aria-label=节点类型]", "文本")
@@ -991,7 +2242,7 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(switched)})).model_id==='demo-text'",
+        f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(switched)})).model_id==='MiniMax-M3.1-Flash'",
         "switched text draft",
     )
     automation.eval(
@@ -1000,7 +2251,7 @@ def flow(automation, window, _pid, screenshot):
     )
     time.sleep(0.35)
     switched_draft = get_draft(automation, switched)
-    assert switched_draft["model_id"] == "demo-text", switched_draft
+    assert switched_draft["model_id"] == "MiniMax-M3.1-Flash", switched_draft
     assert switched_draft["prompt"] == "", switched_draft
     close_config(automation)
     open_config(automation, switched)
@@ -1071,6 +2322,46 @@ def flow(automation, window, _pid, screenshot):
             slot.get(field) for slot in expected["references"]
         ], field
 
+    stub = MediaStub()
+    stub_thread = threading.Thread(
+        target=stub.serve_forever,
+        daemon=True,
+    )
+    stub_thread.start()
+    try:
+        discovery = verify_provider_manager_and_discovery(
+            automation,
+            stub,
+        )
+        verify_save_gates(
+            automation,
+            _pid,
+            project,
+            source_asset,
+            replacement,
+        )
+        verify_concurrent_upload_quota(automation, project)
+        verify_warning_visibility_and_static_camera(automation)
+        verify_empty_reference_submit_gate(automation)
+        verify_provider_task_lock(
+            automation,
+            _pid,
+            project,
+            media_provider_id,
+            video,
+        )
+        verify_footer_width(
+            automation,
+            discovery["provider"],
+            discovery["manual_model"],
+            media_provider_id,
+        )
+        verify_voice_options(automation, stub)
+    finally:
+        if stub_thread.is_alive():
+            stub.shutdown()
+            stub.server_close()
+
     open_config(automation, video)
     harness.wait_for(
         automation,
@@ -1080,6 +2371,7 @@ def flow(automation, window, _pid, screenshot):
     capture = automation.call("capture", {"window": window})
     Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
     Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
+    automation.eval("await window.kurobakoFlushPending();return true")
     automation.menu("文件", "退出 Kurobako")
     return project, video, expected
 
@@ -1105,5 +2397,56 @@ def restart(automation, project, target, expected):
         ], field
     automation.menu("文件", "退出 Kurobako")
 
+
+def short_footer_flow(automation, _window, _pid):
+    harness.create_project(automation, "Ticket 06 short footer")
+    provider_id = ensure_minimax_provider(automation)
+    metrics = verify_media_footer(automation, provider_id)
+    if os.environ.get("KUROBAKO_E2E_EXPECT_860X560") == "1":
+        assert metrics["viewportWidth"] == 860, metrics
+        assert metrics["viewportHeight"] == 560, metrics
+    automation.eval("await window.kurobakoFlushPending();return true")
+    automation.menu("文件", "退出 Kurobako")
+
+
+def run_short_footer(app, headed):
+    with tempfile.TemporaryDirectory(prefix="kurobako-footer-e2e-") as temp:
+        root = Path(temp)
+        socket_path = str(root / "automation.sock")
+        config_home = root / "config"
+        config_home.mkdir()
+        data_home = root / "data"
+        data_home.mkdir()
+        env = os.environ.copy()
+        env.update(
+            {
+                "MYGO_AUTOMATION": socket_path,
+                "XDG_CONFIG_HOME": str(config_home),
+                "XDG_DATA_HOME": str(data_home),
+                "KUROBAKO_LOOPBACK_ONLY": "1",
+            }
+        )
+        with harness.isolated_session_bus(root, env):
+            with harness.status_notifier_watcher(root, env):
+                with harness.isolated_display(root, env, headed):
+                    env["KUROBAKO_E2E_CONTENT_SIZE"] = "860x560"
+                    if not headed:
+                        env["KUROBAKO_E2E_EXPECT_860X560"] = "1"
+                    harness.launch_and_run(
+                        Path(app),
+                        env,
+                        socket_path,
+                        root / "short-footer.log",
+                        short_footer_flow,
+                    )
+
+
 if __name__ == "__main__":
-    raise SystemExit(harness.main("ticket06", flow, restart))
+    raise SystemExit(
+        harness.main(
+            "ticket06",
+            flow,
+            restart,
+            after_run=run_short_footer,
+        )
+    )

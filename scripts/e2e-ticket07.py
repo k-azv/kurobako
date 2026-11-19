@@ -43,6 +43,7 @@ set_prompt = configuration.set_prompt
 open_reference_picker = configuration.open_reference_picker
 choose_picker_asset = configuration.choose_picker_asset
 wait_draft = configuration.wait_draft
+ensure_minimax_provider = configuration.ensure_minimax_provider
 
 
 def click_element(automation, selector):
@@ -1007,6 +1008,7 @@ def flow(automation, window, _pid, screenshot):
         "return document.querySelector('[data-testid=project-name]')?.value==='Slice 1 集成回归'",
         "reopened project",
     )
+    ensure_minimax_provider(automation)
 
     image_path = previous.samples()["primary"][0]
     sources = [("image", image_path)]
@@ -1065,6 +1067,13 @@ def flow(automation, window, _pid, screenshot):
     close_config(automation)
 
     open_config(automation, image)
+    click_text(automation, ".configuration-mode-tabs button", "参考生图")
+    wait_draft(
+        automation,
+        image,
+        lambda value: "value['input_mode']=='reference'",
+        "image reference mode",
+    )
     open_reference_picker(automation)
     harness.wait_for(
         automation,
@@ -1882,7 +1891,22 @@ def flow(automation, window, _pid, screenshot):
 
     open_config(automation, image)
     assert automation.eval(
-        "return document.querySelector('[aria-label=节点类型]').disabled===true"
+        "return document.querySelector('[aria-label=节点类型]').disabled===false"
+    )
+    click(automation, "[aria-label=节点类型]")
+    harness.wait_for(
+        automation,
+        "return [...document.querySelectorAll('[role=option]')]"
+        ".map(option=>option.textContent.trim()).join('|')==='图片'",
+        "locked node type options",
+    )
+    press_escape(automation, "[aria-label=节点类型]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector("
+        "'[aria-label=节点类型]').getAttribute('aria-expanded')==='false' && "
+        "!!document.querySelector('[data-testid=node-configuration-dock]')",
+        "locked node type popup close",
     )
     double_click_node(automation, image)
     wait_viewer(automation)
@@ -2312,6 +2336,7 @@ def verify_short_viewer_long_audio(app, headed):
                 "MYGO_AUTOMATION": socket_path,
                 "XDG_CONFIG_HOME": str(config_home),
                 "XDG_DATA_HOME": str(data_home),
+                "KUROBAKO_LOOPBACK_ONLY": "1",
             }
         )
 
@@ -2374,6 +2399,50 @@ def verify_short_viewer_long_audio(app, headed):
             assert bounds["popBottom"] <= bounds["viewerBottom"], bounds
             assert bounds["footerBottom"] <= bounds["viewerBottom"] + 0.5, bounds
             assert bounds["inViewport"], bounds
+            press_escape(automation, ".media-viewer")
+            harness.wait_for(
+                automation,
+                "return !document.querySelector('.media-viewer')",
+                "short viewer close",
+            )
+            configuration.ensure_minimax_provider(automation)
+            long_provider_name = (
+                "超长文本服务商名称用于窄视口配置底栏宽度验收"
+            )
+            long_model_id = (
+                "text-model-with-an-extremely-long-identifier-"
+                + ("segment-" * 7)
+            )
+            provider = configuration.create_provider_ui(
+                automation,
+                long_provider_name,
+                track="text",
+                protocol="openai_chat",
+                base_url="http://127.0.0.1:9",
+                api_key="short-viewport-key",
+                manual_models=[long_model_id],
+            )
+            configuration.close_provider_manager(automation)
+            text_node = add_node(automation, "text")
+            open_config(automation, text_node)
+            configuration.choose_model(
+                automation,
+                provider["id"],
+                long_model_id,
+            )
+            configuration.wait_configuration_idle(automation)
+            metrics = configuration.measure_footer_width(automation)
+            if not headed:
+                assert metrics["viewportWidth"] == 860, metrics
+                assert metrics["viewportHeight"] == 560, metrics
+            assert metrics["modelNameWidth"] >= 40, metrics
+            assert metrics["providerWidth"] >= 40, metrics
+            assert (
+                metrics["footerScrollHeight"]
+                <= metrics["footerClientHeight"] + 1
+            ), metrics
+            close_config(automation)
+            automation.eval("await window.kurobakoFlushPending();return true")
             automation.menu("文件", "退出 Kurobako")
 
         with harness.isolated_session_bus(temp_path, env):
