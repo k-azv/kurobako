@@ -15,4 +15,4 @@ status: accepted
 
 ## 关联文档
 
-当前行为约定由 [架构文档](../architecture.md#已确认的创作与生成约定) 维护，统一术语见 [术语表](../../GLOSSARY.md)
+当前行为约定由 [架构文档](../architecture.md#已确认的创作与生成约定) 维护，统一术语见 [术语表](../../GLOSSARY.md)，存储分层、两级删除与版本草稿恢复边界见 [ADR 0005](0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md) 与 [ADR 0006](0006-derive-version-draft-restoration-from-asset-metadata.md)
