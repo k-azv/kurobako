@@ -3,6 +3,7 @@ package generation_test
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -51,5 +52,12 @@ func TestGenerationTaskLifecycleQueries(test *testing.T) {
 	}
 	if statements := generation.DeleteProjectStatements("p"); len(statements) != 2 {
 		test.Fatalf("delete statements = %d, want 2", len(statements))
+	}
+}
+
+func TestNonTerminalTaskStatuses(test *testing.T) {
+	want := []string{"local_queued", "submitting", "queued", "running", "downloading_archiving", "uncertain"}
+	if !slices.Equal(generation.NonTerminalTaskStatuses, want) {
+		test.Fatalf("non-terminal statuses = %v", generation.NonTerminalTaskStatuses)
 	}
 }

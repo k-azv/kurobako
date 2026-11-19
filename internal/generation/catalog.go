@@ -2,133 +2,294 @@ package generation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
-type Parameter struct {
-	Key     string   `json:"key"`
-	Label   string   `json:"label"`
-	Values  []string `json:"values"`
-	Default string   `json:"default"`
-}
-type InputMode struct {
-	ID     string              `json:"id"`
-	Label  string              `json:"label"`
-	Roles  map[string][]string `json:"roles"`
-	Limits map[string]int      `json:"limits"`
-}
-type ModelCapabilities struct {
-	ID         string      `json:"id"`
-	Label      string      `json:"label"`
-	NodeKind   string      `json:"node_kind"`
-	Modes      []InputMode `json:"modes"`
-	Parameters []Parameter `json:"parameters"`
-}
-type Input struct {
-	Kind string `json:"kind"`
-	Role string `json:"role"`
-}
-type Catalog struct{}
+// TrackMedia and TrackText are the two provider tracks.
+const (
+	TrackMedia = "media"
+	TrackText  = "text"
+)
 
-func New() *Catalog { return &Catalog{} }
-func models() []ModelCapabilities {
-	text := InputMode{ID: "text-to-video", Label: "文生视频", Roles: map[string][]string{"reference": {"text"}}, Limits: map[string]int{}}
-	first := InputMode{ID: "first-frame", Label: "首帧图生视频", Roles: map[string][]string{"first_frame": {"image"}, "reference": {"text"}}, Limits: map[string]int{"image": 1}}
-	last := InputMode{ID: "first-last-frame", Label: "首尾帧图生视频", Roles: map[string][]string{"first_frame": {"image"}, "last_frame": {"image"}, "reference": {"text"}}, Limits: map[string]int{"image": 2}}
-	omni := InputMode{ID: "omni-reference", Label: "全能参考", Roles: map[string][]string{"reference": {"text", "image", "video", "audio"}}, Limits: map[string]int{"image": 10, "video": 5, "audio": 5}}
-	return []ModelCapabilities{
-		{ID: "demo-text", Label: "演示文本配置", NodeKind: "text", Modes: []InputMode{{ID: "script", Label: "剧本生成", Roles: map[string][]string{"reference": {"text", "image"}}, Limits: map[string]int{"image": 5}}}, Parameters: []Parameter{}},
-		{ID: "demo-video", Label: "演示视频配置", NodeKind: "video", Modes: []InputMode{text, first, last, omni}, Parameters: []Parameter{{Key: "duration", Label: "时长", Values: []string{"5", "10"}, Default: "5"}, {Key: "aspect_ratio", Label: "宽高比", Values: []string{"16:9", "9:16", "1:1"}, Default: "16:9"}}},
-		{ID: "demo-video-text", Label: "演示文生视频配置", NodeKind: "video", Modes: []InputMode{text}, Parameters: []Parameter{{Key: "duration", Label: "时长", Values: []string{"5"}, Default: "5"}}},
-		{ID: "demo-audio", Label: "演示语音配置", NodeKind: "audio", Modes: []InputMode{{ID: "tts", Label: "语音合成", Roles: map[string][]string{"reference": {"text"}}, Limits: map[string]int{}}}, Parameters: []Parameter{{Key: "voice", Label: "音色", Values: []string{"neutral", "warm"}, Default: "neutral"}, {Key: "speed", Label: "语速", Values: []string{"0.5", "1", "1.5", "2"}, Default: "1"}}},
-		{ID: "demo-image", Label: "演示图片配置", NodeKind: "image", Modes: []InputMode{{ID: "reference", Label: "参考图片", Roles: map[string][]string{"reference": {"text", "image"}}, Limits: map[string]int{"image": 10}}}, Parameters: []Parameter{}},
-	}
+// Text provider protocols.
+const (
+	ProtocolOpenAIChat        = "openai_chat"
+	ProtocolOpenAIResponses   = "openai_responses"
+	ProtocolAnthropicMessages = "anthropic_messages"
+	ProtocolGoogleGemini      = "google_gemini"
+)
+
+// Node kinds exposed by the capability catalog.
+const (
+	NodeKindText  = "text"
+	NodeKindImage = "image"
+	NodeKindVideo = "video"
+	NodeKindAudio = "audio"
+)
+
+var nodeKinds = []string{NodeKindText, NodeKindImage, NodeKindVideo, NodeKindAudio}
+
+// ParameterOption is one machine value with its display label.
+type ParameterOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
-func (*Catalog) ListModels(ctx context.Context, nodeKind string) ([]ModelCapabilities, error) {
-	result := []ModelCapabilities{}
-	for _, model := range models() {
-		if model.NodeKind == nodeKind {
-			result = append(result, model)
+
+// Parameter describes one generation parameter of a model.
+type Parameter struct {
+	Key            string            `json:"key"`
+	Label          string            `json:"label"`
+	Kind           string            `json:"kind"`
+	Options        []ParameterOption `json:"options"`
+	Default        string            `json:"default"`
+	LowFrequency   bool              `json:"low_frequency"`
+	DynamicOptions bool              `json:"dynamic_options"`
+}
+
+// RoleRule constrains how many references a role accepts.
+type RoleRule struct {
+	Kinds         []string `json:"kinds"`
+	Min           int      `json:"min"`
+	Max           int      `json:"max"`
+	ExclusiveWith []string `json:"exclusive_with"`
+}
+
+// ParameterOverride replaces a parameter definition inside one input mode.
+type ParameterOverride struct {
+	Disabled bool              `json:"disabled"`
+	Options  []ParameterOption `json:"options"`
+	Default  string            `json:"default"`
+}
+
+// ParameterConstraint links one parameter value to another parameter.
+type ParameterConstraint struct {
+	WhenParam     string   `json:"when_param"`
+	WhenValues    []string `json:"when_values"`
+	TargetParam   string   `json:"target_param"`
+	AllowedValues []string `json:"allowed_values"`
+	Disabled      bool     `json:"disabled"`
+	Message       string   `json:"message"`
+	Severity      string   `json:"severity"`
+}
+
+// InputMode declares roles, limits and parameter overrides for one input mode.
+type InputMode struct {
+	ID                 string                       `json:"id"`
+	Label              string                       `json:"label"`
+	Roles              map[string][]string          `json:"roles"`
+	RoleRules          map[string]RoleRule          `json:"role_rules"`
+	Limits             map[string]int               `json:"limits"`
+	ParameterOverrides map[string]ParameterOverride `json:"parameter_overrides"`
+}
+
+// ModelCapabilities is the resolved capability of one provider model.
+type ModelCapabilities struct {
+	ID             string                `json:"id"`
+	Label          string                `json:"label"`
+	ProviderID     string                `json:"provider_id"`
+	ProviderName   string                `json:"provider_name"`
+	PresetID       string                `json:"preset_id"`
+	Protocol       string                `json:"protocol"`
+	NodeKind       string                `json:"node_kind"`
+	SupportsCancel bool                  `json:"supports_cancel"`
+	Modes          []InputMode           `json:"modes"`
+	Parameters     []Parameter           `json:"parameters"`
+	Constraints    []ParameterConstraint `json:"constraints"`
+}
+
+// Input is one reference slot description used by validation.
+type Input struct {
+	Kind  string `json:"kind"`
+	Role  string `json:"role"`
+	Empty bool   `json:"empty,omitempty"`
+}
+
+// DefaultParams returns the effective parameter defaults for one input mode,
+// including mode-scoped overrides.
+func DefaultParams(model ModelCapabilities, modeID string) map[string]string {
+	overrides := map[string]ParameterOverride{}
+	for _, mode := range model.Modes {
+		if mode.ID == modeID {
+			overrides = mode.ParameterOverrides
+			break
 		}
 	}
-	return result, ctx.Err()
+	params := map[string]string{}
+	for _, parameter := range model.Parameters {
+		if override, ok := overrides[parameter.Key]; ok && override.Disabled {
+			continue
+		}
+		value := parameter.Default
+		if override, ok := overrides[parameter.Key]; ok && override.Default != "" {
+			value = override.Default
+		}
+		if value != "" {
+			params[parameter.Key] = value
+		}
+	}
+	return params
 }
-func (*Catalog) GetModelCapabilities(ctx context.Context, modelID string) (ModelCapabilities, error) {
-	for _, model := range models() {
-		if model.ID == modelID {
+
+// ListModels returns every model available for one node kind across the
+// configured providers, in provider creation order.
+func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]ModelCapabilities, error) {
+	if err := service.ready(); err != nil {
+		return nil, err
+	}
+	providers := service.providerCopies()
+	models := []ModelCapabilities{}
+	for _, provider := range providers {
+		models = append(models, service.capabilitiesFor(provider, nodeKind)...)
+	}
+	return models, ctx.Err()
+}
+
+// ResolveProviderModel resolves one model by provider and model identity.
+// A non-empty nodeKind rejects models of another node kind with
+// ErrModelNodeKind.
+func (service *Service) ResolveProviderModel(ctx context.Context, providerID, modelID, nodeKind string) (ModelCapabilities, error) {
+	if err := service.ready(); err != nil {
+		return ModelCapabilities{}, err
+	}
+	provider, ok := service.providerCopy(providerID)
+	if !ok {
+		return ModelCapabilities{}, fmt.Errorf("%w: %s", ErrProviderNotFound, providerID)
+	}
+	if modelID == "" {
+		return ModelCapabilities{}, fmt.Errorf("%w: %q", ErrModelNotFound, modelID)
+	}
+	for _, kind := range nodeKinds {
+		for _, model := range service.capabilitiesFor(provider, kind) {
+			if model.ID != modelID {
+				continue
+			}
+			if nodeKind != "" && nodeKind != kind {
+				return ModelCapabilities{}, fmt.Errorf("%w: %s/%s", ErrModelNodeKind, modelID, nodeKind)
+			}
 			return model, ctx.Err()
 		}
 	}
-	return ModelCapabilities{}, fmt.Errorf("未知模型 %s", modelID)
-}
-func (catalog *Catalog) CheckCompatibility(ctx context.Context, modelID, modeID string, inputs []Input, params map[string]string) ([]string, error) {
-	model, err := catalog.GetModelCapabilities(ctx, modelID)
-	if err != nil {
-		return nil, err
-	}
-	warnings := []string{}
-	roles := map[string][]string{}
-	limits := map[string]int{}
-	found := false
-	for _, mode := range model.Modes {
-		if mode.ID == modeID {
-			roles = mode.Roles
-			limits = mode.Limits
-			found = true
-		}
-	}
-	if !found {
-		warnings = append(warnings, "当前模型不支持输入模式 "+modeID)
-	}
-	compatibleKinds := map[string]struct{}{}
-	for _, kinds := range roles {
-		for _, kind := range kinds {
-			compatibleKinds[kind] = struct{}{}
-		}
-	}
-	counts := map[string]int{}
-	for index, input := range inputs {
-		if !slices.Contains(roles[input.Role], input.Kind) {
-			warnings = append(warnings, fmt.Sprintf("参考素材 %d 的类型 %s 与用途 %s 不兼容", index+1, input.Kind, input.Role))
-			continue
-		}
-		counts[input.Kind]++
-	}
-	for kind, limit := range limits {
-		if _, compatible := compatibleKinds[kind]; !compatible {
-			continue
-		}
-		if counts[kind] > limit {
-			warnings = append(warnings, fmt.Sprintf("%s参考数量 %d 超出上限 %d", inputKindLabel(kind), counts[kind], limit))
-		}
-	}
-	for key, value := range params {
-		valid := false
-		for _, parameter := range model.Parameters {
-			if parameter.Key == key && slices.Contains(parameter.Values, value) {
-				valid = true
-			}
-		}
-		if !valid {
-			warnings = append(warnings, "参数不兼容："+key+"="+value)
-		}
-	}
-	slices.Sort(warnings)
-	return warnings, nil
+	return ModelCapabilities{}, fmt.Errorf("%w: %s", ErrModelNotFound, modelID)
 }
 
-func inputKindLabel(kind string) string {
-	switch kind {
-	case "image":
-		return "图片"
-	case "video":
-		return "视频"
-	case "audio":
-		return "音频"
-	case "text":
-		return "文本"
-	default:
-		return kind
+func (service *Service) capabilitiesFor(provider Provider, nodeKind string) []ModelCapabilities {
+	if provider.Track == TrackMedia {
+		if provider.PresetID != presetMiniMax {
+			return nil
+		}
+		if nodeKind == NodeKindText {
+			ids := textModelIDs(provider)
+			models := make([]ModelCapabilities, 0, len(ids))
+			for _, id := range ids {
+				models = append(models, newCapabilities(provider, textPresetModel(id), ProtocolOpenAIChat))
+			}
+			return models
+		}
+		models := []ModelCapabilities{}
+		for _, preset := range minimaxPresetModels() {
+			if preset.Kind == nodeKind {
+				models = append(models, newCapabilities(provider, preset, ""))
+			}
+		}
+		return models
+	}
+	if provider.Track != TrackText || nodeKind != NodeKindText {
+		return nil
+	}
+	ids := textModelIDs(provider)
+	models := make([]ModelCapabilities, 0, len(ids))
+	for _, id := range ids {
+		models = append(models, newCapabilities(provider, textPresetModel(id), provider.Protocol))
+	}
+	return models
+}
+
+func newCapabilities(provider Provider, preset presetModel, protocol string) ModelCapabilities {
+	if preset.Modes == nil {
+		preset.Modes = []InputMode{}
+	}
+	if preset.Parameters == nil {
+		preset.Parameters = []Parameter{}
+	}
+	if preset.Constraints == nil {
+		preset.Constraints = []ParameterConstraint{}
+	}
+	return ModelCapabilities{
+		ID:             preset.ID,
+		Label:          preset.ID,
+		ProviderID:     provider.ID,
+		ProviderName:   provider.Name,
+		PresetID:       provider.PresetID,
+		Protocol:       protocol,
+		NodeKind:       preset.Kind,
+		SupportsCancel: preset.SupportsCancel,
+		Modes:          preset.Modes,
+		Parameters:     preset.Parameters,
+		Constraints:    preset.Constraints,
 	}
 }
+
+// textModelIDs returns the non-destructive merge of preset, manual and
+// discovered text model identifiers.
+func textModelIDs(provider Provider) []string {
+	ids := []string{}
+	if provider.PresetID == presetMiniMax {
+		ids = append(ids, minimaxTextModelIDs...)
+	}
+	ids = append(ids, provider.ManualModels...)
+	ids = append(ids, provider.DiscoveredModels...)
+	return uniqueStrings(ids)
+}
+
+// providerModelIDs lists every model identifier a provider exposes across
+// all node kinds.
+func providerModelIDs(provider Provider) []string {
+	if provider.Track == TrackText {
+		return textModelIDs(provider)
+	}
+	ids := []string{}
+	for _, preset := range minimaxPresetModels() {
+		ids = append(ids, preset.ID)
+	}
+	ids = append(ids, minimaxTextModelIDs...)
+	return uniqueStrings(ids)
+}
+
+func uniqueStrings(values []string) []string {
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || slices.Contains(result, value) {
+			continue
+		}
+		result = append(result, value)
+	}
+	return result
+}
+
+func findMode(model ModelCapabilities, modeID string) (InputMode, bool) {
+	for _, mode := range model.Modes {
+		if mode.ID == modeID {
+			return mode, true
+		}
+	}
+	return InputMode{}, false
+}
+
+func parameterByKey(model ModelCapabilities, key string) (Parameter, bool) {
+	for _, parameter := range model.Parameters {
+		if parameter.Key == key {
+			return parameter, true
+		}
+	}
+	return Parameter{}, false
+}
+
+func validNodeKind(kind string) bool {
+	return slices.Contains(nodeKinds, kind)
+}
+
+var ErrModelNodeKind = errors.New("generation: model does not support node kind")

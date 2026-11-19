@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -56,13 +57,28 @@ func Migrations() []platform.Migration {
 	}}
 }
 
-// HasNonTerminalProjectTasks reports whether the project has a task that is
-// still running or waiting for reconciliation.
-func HasNonTerminalProjectTasks(ctx context.Context, store *platform.Store, projectID string) (bool, error) {
-	rows, err := store.Query(ctx, `SELECT COUNT(*) FROM generation_tasks
-		WHERE project_id=? AND status IN (
-			'local_queued','submitting','queued','running','downloading_archiving','uncertain'
-		)`, projectID)
+// NonTerminalTaskStatuses lists the task states that still hold provider
+// resources or need reconciliation. Provider deletion and connection edits
+// are forbidden while any of them exists.
+var NonTerminalTaskStatuses = []string{
+	"local_queued",
+	"submitting",
+	"queued",
+	"running",
+	"downloading_archiving",
+	"uncertain",
+}
+
+func nonTerminalStatusList() string {
+	quoted := make([]string, len(NonTerminalTaskStatuses))
+	for index, status := range NonTerminalTaskStatuses {
+		quoted[index] = "'" + status + "'"
+	}
+	return strings.Join(quoted, ",")
+}
+
+func countTasks(ctx context.Context, store *platform.Store, query string, args ...any) (bool, error) {
+	rows, err := store.Query(ctx, query, args...)
 	if err != nil {
 		return false, err
 	}
@@ -74,6 +90,26 @@ func HasNonTerminalProjectTasks(ctx context.Context, store *platform.Store, proj
 		return false, fmt.Errorf("generation: task count has type %T", rows.Values[0][0])
 	}
 	return count > 0, nil
+}
+
+// HasNonTerminalProjectTasks reports whether the project has a task that is
+// still running or waiting for reconciliation.
+func HasNonTerminalProjectTasks(ctx context.Context, store *platform.Store, projectID string) (bool, error) {
+	if store == nil {
+		return false, nil
+	}
+	return countTasks(ctx, store, `SELECT COUNT(*) FROM generation_tasks
+		WHERE project_id=? AND status IN (`+nonTerminalStatusList()+`)`, projectID)
+}
+
+// HasNonTerminalProviderTasks reports whether the provider has a task that is
+// still running or waiting for reconciliation.
+func HasNonTerminalProviderTasks(ctx context.Context, store *platform.Store, providerID string) (bool, error) {
+	if store == nil {
+		return false, nil
+	}
+	return countTasks(ctx, store, `SELECT COUNT(*) FROM generation_tasks
+		WHERE provider_id=? AND status IN (`+nonTerminalStatusList()+`)`, providerID)
 }
 
 // ProjectTaskChecker adapts generation task state to project deletion.
