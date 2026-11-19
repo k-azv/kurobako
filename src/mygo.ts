@@ -76,6 +76,18 @@ export interface Change {
   kind: string;
 }
 
+/** CreateProviderInput configures a new provider instance. */
+export interface CreateProviderInput {
+  name: string;
+  track: string;
+  preset_id: string;
+  site_id: string;
+  protocol: string;
+  base_url: string;
+  api_key: string;
+  manual_models: string[];
+}
+
 /**
  * DeleteAssetResult reports whether a project asset was removed or which
  * usage tier blocked deletion.
@@ -87,21 +99,42 @@ export interface DeleteAssetResult {
   usages: AssetUsage[];
 }
 
+/** DiscoverModelsResult reports remote model discovery state. */
+export interface DiscoverModelsResult {
+  models: string[];
+  discovered_models: string[];
+  supported: boolean;
+  notice?: string;
+}
+
 export interface DraftAsset {
   slot: string;
   asset_id: string;
 }
 
+/** DynamicOptionsResult is one dynamic option list with cache provenance. */
+export interface DynamicOptionsResult {
+  options: ParameterOption[];
+  from_cache: boolean;
+  cached_at: number;
+  refresh_error?: string;
+}
+
+/** Input is one reference slot description used by validation. */
 export interface Input {
   kind: string;
   role: string;
+  empty?: boolean;
 }
 
+/** InputMode declares roles, limits and parameter overrides for one input mode. */
 export interface InputMode {
   id: string;
   label: string;
   roles: Record<string, string[]>;
+  role_rules: Record<string, RoleRule>;
   limits: Record<string, number>;
+  parameter_overrides: Record<string, ParameterOverride>;
 }
 
 export interface MediaPreview {
@@ -116,12 +149,19 @@ export interface MediaPreview {
   has_metadata: boolean;
 }
 
+/** ModelCapabilities is the resolved capability of one provider model. */
 export interface ModelCapabilities {
   id: string;
   label: string;
+  provider_id: string;
+  provider_name: string;
+  preset_id: string;
+  protocol: string;
   node_kind: string;
+  supports_cancel: boolean;
   modes: InputMode[];
   parameters: Parameter[];
+  constraints: ParameterConstraint[];
 }
 
 export interface Node {
@@ -139,13 +179,34 @@ export interface Node {
   media?: MediaPreview;
 }
 
+/**
+ * NodeDeletionPlan carries one cascade deletion batch and the surviving
+ * downstream nodes whose drafts changed.
+ */
+export interface NodeDeletionPlan {
+  statements: Statement[];
+  affected_node_ids: string[];
+}
+
+/**
+ * NodeDraft is the editable generation configuration of one node. Only the
+ * configuration facts are persisted; revision and availability fields are
+ * read views.
+ */
 export interface NodeDraft {
   revision: number;
+  expected_revision: number;
+  provider_id: string;
+  provider_name: string;
+  provider_available: boolean;
   model_id: string;
+  model_available: boolean;
   input_mode: string;
   prompt: string;
   params: Record<string, string>;
+  param_stash: Record<string, Record<string, string>>;
   references: ReferenceSlot[];
+  errors: string[];
   warnings: string[];
 }
 
@@ -156,11 +217,61 @@ export interface NodeReference {
   media?: MediaPreview;
 }
 
+/** Parameter describes one generation parameter of a model. */
 export interface Parameter {
   key: string;
   label: string;
-  values: string[];
+  kind: string;
+  options: ParameterOption[];
   default: string;
+  low_frequency: boolean;
+  dynamic_options: boolean;
+}
+
+/** ParameterConstraint links one parameter value to another parameter. */
+export interface ParameterConstraint {
+  when_param: string;
+  when_values: string[];
+  target_param: string;
+  allowed_values: string[];
+  disabled: boolean;
+  message: string;
+  severity: string;
+}
+
+/** ParameterOption is one machine value with its display label. */
+export interface ParameterOption {
+  value: string;
+  label: string;
+}
+
+/** ParameterOverride replaces a parameter definition inside one input mode. */
+export interface ParameterOverride {
+  disabled: boolean;
+  options: ParameterOption[];
+  default: string;
+}
+
+/**
+ * PingProviderInput tests an unsaved provider draft. ReuseStoredAPIKey reads
+ * only the saved credential and uses every other field from this input.
+ */
+export interface PingProviderInput {
+  provider_id: string;
+  track: string;
+  preset_id: string;
+  site_id: string;
+  protocol: string;
+  base_url: string;
+  api_key: string;
+  reuse_stored_api_key: boolean;
+}
+
+/** PingResult reports connectivity and whether model discovery is available. */
+export interface PingResult {
+  ok: boolean;
+  discovery_supported: boolean;
+  message: string;
 }
 
 export interface Position {
@@ -189,6 +300,26 @@ export interface ProjectSummary {
   cover_media_kind: string;
 }
 
+/** ProviderSummary is the redacted provider view returned to the interface. */
+export interface ProviderSummary {
+  id: string;
+  name: string;
+  track: string;
+  preset_id: string;
+  site_id: string;
+  protocol: string;
+  base_url: string;
+  has_api_key: boolean;
+  api_key_masked: string;
+  effective_base_url: string;
+  manual_models: string[];
+  discovered_models: string[];
+  models: string[];
+  locked_by_tasks: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
 export interface ReferenceSlot {
   kind: string;
   source_node_id: string;
@@ -197,12 +328,70 @@ export interface ReferenceSlot {
   media?: MediaPreview;
 }
 
+/** RoleRule constrains how many references a role accepts. */
+export interface RoleRule {
+  kinds: string[];
+  min: number;
+  max: number;
+  exclusive_with: string[];
+}
+
 export interface Service {}
 
 /** Statement is one parameterized statement in a transaction. */
 export interface Statement {
   SQL: string;
   Args: unknown[];
+}
+
+/**
+ * UpdateProviderInput replaces provider fields. KeepAPIKey retains the stored
+ * credential; ClearAPIKey removes it; a non-empty APIKey replaces it. An
+ * APIKey change while non-terminal tasks exist requires ConfirmSameAccount.
+ */
+export interface UpdateProviderInput {
+  id: string;
+  name: string;
+  track: string;
+  preset_id: string;
+  site_id: string;
+  protocol: string;
+  base_url: string;
+  api_key: string;
+  keep_api_key: boolean;
+  clear_api_key: boolean;
+  manual_models: string[];
+  confirm_same_account: boolean;
+}
+
+/** ValidationIssue is one graded draft validation finding. */
+export interface ValidationIssue {
+  severity: string;
+  code: string;
+  message: string;
+  field: string;
+}
+
+/**
+ * ValidationRequest describes a draft to validate. Drafts remain saveable;
+ * only errors block submission.
+ */
+export interface ValidationRequest {
+  provider_id: string;
+  model_id: string;
+  node_kind: string;
+  input_mode: string;
+  prompt: string;
+  params: Record<string, string>;
+  inputs: Input[];
+  for_submit: boolean;
+}
+
+/** ValidationResult separates blocking errors from informational warnings. */
+export interface ValidationResult {
+  valid: boolean;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
 }
 
 /** Viewport is the canvas camera position and zoom. */
@@ -215,6 +404,10 @@ export interface Viewport {
 // ---- Services ----
 
 export const Nodes = {
+  /**
+   * AddNodeReference inserts one canvas wire and records the matching reference
+   * slot on the target draft inside the same transaction.
+   */
   addNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddNodeReference", sourceID, targetID);
   },
@@ -234,8 +427,13 @@ export const Nodes = {
   deleteNode(id: string): Promise<void> {
     return call("Nodes.DeleteNode", id);
   },
-  deleteNodeStatements(id: string): Promise<Statement[]> {
-    return call("Nodes.DeleteNodeStatements", id);
+  /**
+   * DeleteNodesStatements deletes nodes and repairs surviving downstream node
+   * configurations that referenced them. AffectedNodeIDs lets the caller
+   * publish NodeResource updates after commit.
+   */
+  deleteNodesStatements(ids: string[]): Promise<NodeDeletionPlan> {
+    return call("Nodes.DeleteNodesStatements", ids);
   },
   deleteProjectStatements(projectID: string): Promise<Statement[]> {
     return call("Nodes.DeleteProjectStatements", projectID);
@@ -265,6 +463,10 @@ export const Nodes = {
   projectSummary(projectID: string): Promise<ProjectSummary> {
     return call("Nodes.ProjectSummary", projectID);
   },
+  /**
+   * RemoveNodeReference deletes one canvas wire and the matching target draft
+   * slot. Removing an absent wire is a successful no-op.
+   */
   removeNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.RemoveNodeReference", sourceID, targetID);
   },
@@ -289,15 +491,85 @@ export const Nodes = {
   },
 } as const;
 
+/**
+ * Service owns provider configuration, the capability catalog, validation and
+ * dynamic option caching. Provider data lives in the application user data
+ * directory, never in the project database.
+ */
 export const Generation = {
-  checkCompatibility(modelID: string, modeID: string, inputs: Input[], params: Record<string, string>): Promise<string[]> {
-    return call("Generation.CheckCompatibility", modelID, modeID, inputs, params);
+  /** CreateProvider validates and persists a new provider. */
+  createProvider(input: CreateProviderInput): Promise<ProviderSummary> {
+    return call("Generation.CreateProvider", input);
   },
-  getModelCapabilities(modelID: string): Promise<ModelCapabilities> {
-    return call("Generation.GetModelCapabilities", modelID);
+  /** DeleteProvider removes a provider unless a task still depends on it. */
+  deleteProvider(id: string): Promise<void> {
+    return call("Generation.DeleteProvider", id);
   },
+  /**
+   * DiscoverProviderModels fetches the remote model list for a text provider and
+   * merges it non-destructively with manual model identifiers.
+   */
+  discoverProviderModels(id: string): Promise<DiscoverModelsResult> {
+    return call("Generation.DiscoverProviderModels", id);
+  },
+  /** GetProviderSummary returns one provider with task locks resolved. */
+  getProviderSummary(id: string): Promise<ProviderSummary> {
+    return call("Generation.GetProviderSummary", id);
+  },
+  /** HasNonTerminalProviderTasks reports whether any task still owns the provider. */
+  hasNonTerminalProviderTasks(providerID: string): Promise<boolean> {
+    return call("Generation.HasNonTerminalProviderTasks", providerID);
+  },
+  /** HasProvider reports whether the identifier is configured. */
+  hasProvider(id: string): Promise<boolean> {
+    return call("Generation.HasProvider", id);
+  },
+  /**
+   * ListModels returns every model available for one node kind across the
+   * configured providers, in provider creation order.
+   */
   listModels(nodeKind: string): Promise<ModelCapabilities[]> {
     return call("Generation.ListModels", nodeKind);
+  },
+  /**
+   * ListOptions returns dynamic options for one provider parameter. For
+   * voice_id it uses the local cache, refreshes from the MiniMax get_voice
+   * endpoint, and falls back to built-in voices when no cache exists.
+   */
+  listOptions(providerID: string, paramKey: string, refresh: boolean): Promise<DynamicOptionsResult> {
+    return call("Generation.ListOptions", providerID, paramKey, refresh);
+  },
+  /** ListProviders returns every configured provider with task locks resolved. */
+  listProviders(): Promise<ProviderSummary[]> {
+    return call("Generation.ListProviders");
+  },
+  /** PingProvider verifies connectivity for a stored provider. */
+  pingProvider(id: string): Promise<PingResult> {
+    return call("Generation.PingProvider", id);
+  },
+  /**
+   * PingProviderInput verifies an unsaved provider draft. With ReuseStoredAPIKey
+   * it reads only the stored credential of ProviderID when APIKey is empty;
+   * otherwise every field comes from the input.
+   */
+  pingProviderInput(input: PingProviderInput): Promise<PingResult> {
+    return call("Generation.PingProviderInput", input);
+  },
+  /**
+   * ResolveProviderModel resolves one model by provider and model identity.
+   * A non-empty nodeKind rejects models of another node kind with
+   * ErrModelNodeKind.
+   */
+  resolveProviderModel(providerID: string, modelID: string, nodeKind: string): Promise<ModelCapabilities> {
+    return call("Generation.ResolveProviderModel", providerID, modelID, nodeKind);
+  },
+  /** UpdateProvider validates and persists provider changes. */
+  updateProvider(input: UpdateProviderInput): Promise<ProviderSummary> {
+    return call("Generation.UpdateProvider", input);
+  },
+  /** ValidateDraft grades a draft against the resolved model capabilities. */
+  validateDraft(request: ValidationRequest): Promise<ValidationResult> {
+    return call("Generation.ValidateDraft", request);
   },
 } as const;
 

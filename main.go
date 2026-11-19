@@ -38,6 +38,9 @@ type desktop struct {
 }
 
 func main() {
+	if os.Getenv("KUROBAKO_LOOPBACK_ONLY") == "1" {
+		platform.InstallLoopbackGuard()
+	}
 	if err := platform.ConfigureFileDialogs(); err != nil {
 		log.Fatal(err)
 	}
@@ -46,7 +49,7 @@ func main() {
 	mygo.App.SetVersion("0.1.0")
 
 	if os.Getenv("MYGO_GENERATE") != "" {
-		bindServices(&node.Service{}, generation.New(), &asset.Service{}, &desktopFiles{}, &project.Service{})
+		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{})
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal(err)
 		}
@@ -96,7 +99,7 @@ func main() {
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, media)
 	media.SetUploadHandler(asset.MediaUploadHandler(assets))
-	catalog := generation.New()
+	catalog := generation.New(store, changes, dataDir)
 	nodes := node.New(store, assets, changes, catalog)
 	assets.RegisterUsageChecker(nodes)
 	projects := project.New(store, changes)
@@ -139,7 +142,7 @@ func main() {
 	}
 }
 
-func bindServices(nodes *node.Service, catalog *generation.Catalog, assets *asset.Service, files *desktopFiles, projects *project.Service) {
+func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service) {
 	mygo.BindAs("Nodes", nodes)
 	mygo.BindAs("Generation", catalog)
 	mygo.BindAs("Assets", assetsAPI{service: assets})
