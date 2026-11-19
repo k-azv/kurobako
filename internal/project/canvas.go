@@ -162,16 +162,19 @@ func (service *Service) UpdateNodePositions(ctx context.Context, projectID strin
 	return operationErr
 }
 func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) (err error) {
+	affected := []string{}
 	defer func() {
 		if err == nil {
 			service.publishCanvas(projectID)
 			for _, id := range ids {
 				service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
 			}
+			for _, id := range affected {
+				service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+			}
 		}
 	}()
 	return service.store.WithWrite(ctx, func(ctx context.Context) error {
-		statements := []sqlite.Statement{}
 		for _, id := range ids {
 			nodeRecord, operationErr := service.nodes.GetNode(ctx, id)
 			if operationErr != nil {
@@ -180,10 +183,14 @@ func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string,
 			if nodeRecord.ProjectID != projectID {
 				return fmt.Errorf("project: node belongs to another project")
 			}
-			statements = append(statements, service.nodes.DeleteNodeStatements(id)...)
 		}
-		_, err := service.store.Transaction(ctx, statements)
-		return err
+		plan, operationErr := service.nodes.DeleteNodesStatements(ctx, ids)
+		if operationErr != nil {
+			return operationErr
+		}
+		affected = plan.AffectedNodeIDs
+		_, operationErr = service.store.Transaction(ctx, plan.Statements)
+		return operationErr
 	})
 }
 func canvasZIndex(value any) (int, error) {

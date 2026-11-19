@@ -114,7 +114,7 @@ func TestDeleteProjectBlocksTasksAndPreservesGlobalLibrary(test *testing.T) {
 	changes := platform.NewChanges()
 	media := testMediaServer(test)
 	assets := asset.New(store, changes, media)
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
 	libraries := library.New(store)
