@@ -1,0 +1,594 @@
+import { describe, expect, test } from "bun:test";
+import {
+  assessReferenceAddition,
+  cloneDraft,
+  paramStashKey,
+  partitionFooterParameters,
+  referencesDiffer,
+  remapReferencesForMode,
+  switchInputMode,
+  switchModelOrProvider,
+} from "../src/draftHelpers";
+import type {
+  InputMode,
+  ModelCapabilities,
+  NodeDraft,
+  Parameter,
+  ReferenceSlot,
+} from "../src/mygo";
+
+const aspectOverride: InputMode["parameter_overrides"] = {
+  aspect_ratio: {
+    disabled: true,
+    options: [{ value: "adaptive", label: "自适应" }],
+    default: "adaptive",
+  },
+};
+
+function parameter(
+  key: string,
+  defaultValue: string,
+  options = [
+    { value: defaultValue, label: defaultValue },
+    { value: "alternate", label: "alternate" },
+  ],
+): Parameter {
+  return {
+    key,
+    label: key,
+    kind: "select",
+    options,
+    default: defaultValue,
+    low_frequency: false,
+    dynamic_options: key === "voice_id",
+  };
+}
+
+function mode(
+  id: string,
+  overrides: InputMode["parameter_overrides"] = {},
+): InputMode {
+  return {
+    id,
+    label: id,
+    roles: { reference: ["text", "image", "video", "audio"] },
+    role_rules: {},
+    limits: {},
+    parameter_overrides: overrides,
+  };
+}
+
+function model(
+  providerID: string,
+  providerName: string,
+  id: string,
+  parameters: Parameter[],
+  modes: InputMode[] = [mode("generate")],
+): ModelCapabilities {
+  return {
+    id,
+    label: id,
+    provider_id: providerID,
+    provider_name: providerName,
+    preset_id: "",
+    protocol: "",
+    node_kind: "video",
+    supports_cancel: false,
+    modes,
+    parameters,
+    constraints: [],
+  };
+}
+
+function draft(
+  providerID: string,
+  modelID: string,
+  params: Record<string, string>,
+  inputMode = "generate",
+): NodeDraft {
+  const references: ReferenceSlot[] = [
+    {
+      kind: "node_reference",
+      source_node_id: "source-1",
+      asset_id: "asset-1",
+      role: "reference",
+    },
+  ];
+  return {
+    revision: 4,
+    expected_revision: 4,
+    provider_id: providerID,
+    provider_name: providerID,
+    provider_available: true,
+    model_id: modelID,
+    model_available: true,
+    input_mode: inputMode,
+    prompt: "保留提示词",
+    params,
+    param_stash: {},
+    references,
+    errors: [],
+    warnings: [],
+  };
+}
+
+describe("draftHelpers model switching", () => {
+  test("isolates dynamic parameters by provider and restores the prior value", () => {
+    const providerA = model("provider-a", "服务商 A", "model-a", [
+      parameter("voice_id", "voice-a-default", []),
+    ]);
+    const providerB = model("provider-b", "服务商 B", "model-b", [
+      parameter("voice_id", "voice-b-default", []),
+    ]);
+    const original = draft("provider-a", "model-a", {
+      voice_id: "voice-a-selected",
+    });
+
+    expect(paramStashKey("provider-a", "model-a")).toBe(
+      "provider-a|model-a",
+    );
+
+    const atB = switchModelOrProvider(original, providerB);
+    expect(atB.prompt).toBe("保留提示词");
+    expect(atB.references).toEqual(original.references);
+    expect(atB.params.voice_id).toBe("voice-b-default");
+    expect(
+      atB.param_stash["provider-a|model-a"]?.voice_id,
+    ).toBe("voice-a-selected");
+
+    atB.params.voice_id = "voice-b-selected";
+    const backAtA = switchModelOrProvider(atB, providerA);
+    expect(backAtA.provider_id).toBe("provider-a");
+    expect(backAtA.model_id).toBe("model-a");
+    expect(backAtA.params.voice_id).toBe("voice-a-selected");
+    expect(
+      backAtA.param_stash["provider-b|model-b"]?.voice_id,
+    ).toBe("voice-b-selected");
+  });
+
+  test("keeps disabled parameter user values through mode and model round trips", () => {
+    const h3 = model(
+      "minimax",
+      "MiniMax",
+      "MiniMax-H3",
+      [parameter("aspect_ratio", "16:9")],
+      [mode("text-to-video"), mode("first-frame", aspectOverride)],
+    );
+    const other = model("other", "其他服务商", "other-video", [
+      parameter("aspect_ratio", "1:1"),
+    ]);
+    const original = draft("minimax", "MiniMax-H3", {
+      aspect_ratio: "16:9",
+    }, "text-to-video");
+
+    const firstFrame = switchInputMode(
+      original,
+      h3,
+      "first-frame",
+    );
+    expect(firstFrame.input_mode).toBe("first-frame");
+    expect(firstFrame.params.aspect_ratio).toBe("16:9");
+
+    const away = switchModelOrProvider(firstFrame, other);
+    expect(away.params.aspect_ratio).toBe("1:1");
+
+    const restored = switchModelOrProvider(
+      away,
+      h3,
+      "text-to-video",
+    );
+    expect(restored.input_mode).toBe("text-to-video");
+    expect(restored.params.aspect_ratio).toBe("16:9");
+  });
+});
+
+describe("draftHelpers draft copies", () => {
+  test("clones mutable draft fields without sharing nested values", () => {
+    const original = draft("provider-a", "model-a", {
+      duration: "5",
+    });
+    original.param_stash["provider-a|model-a"] = {
+      duration: "10",
+    };
+    original.references[0]!.media = {
+      duration_ms: 0,
+      fps: 0,
+      name: "frame.png",
+      mime_type: "image/png",
+      media_url: "kurobako://media/frame",
+      size_bytes: 3,
+      width: 1,
+      height: 1,
+      has_metadata: true,
+    };
+
+    const copy = cloneDraft(original);
+    copy.params.duration = "15";
+    copy.param_stash["provider-a|model-a"]!.duration = "15";
+    copy.references[0]!.role = "first_frame";
+    copy.references[0]!.media!.name = "copy.png";
+
+    expect(original.params.duration).toBe("5");
+    expect(original.param_stash["provider-a|model-a"]!.duration).toBe("10");
+    expect(original.references[0]!.role).toBe("reference");
+    expect(original.references[0]!.media!.name).toBe("frame.png");
+  });
+
+  test("compares reference identity and role but ignores media details", () => {
+    const references: ReferenceSlot[] = [
+      {
+        kind: "node_reference",
+        source_node_id: "source-1",
+        asset_id: "asset-1",
+        role: "reference",
+      },
+    ];
+    const copy = references.map((slot) => ({ ...slot }));
+    expect(referencesDiffer(references, copy)).toBe(false);
+
+    copy[0]!.role = "first_frame";
+    expect(referencesDiffer(references, copy)).toBe(true);
+
+    copy[0]!.role = "reference";
+    copy[0]!.asset_id = "asset-2";
+    expect(referencesDiffer(references, copy)).toBe(true);
+
+    copy[0]!.asset_id = "asset-1";
+    copy.push({
+      kind: "independent_asset",
+      source_node_id: "",
+      asset_id: "asset-2",
+      role: "reference",
+    });
+    expect(referencesDiffer(references, copy)).toBe(true);
+  });
+});
+
+describe("draftHelpers reference remapping", () => {
+  test("fills first and last frame slots within their role limits", () => {
+    const firstLast: InputMode = {
+      id: "first-last-frame",
+      label: "首尾帧图生视频",
+      roles: {
+        first_frame: ["image"],
+        last_frame: ["image"],
+        reference: ["text"],
+      },
+      role_rules: {
+        first_frame: {
+          kinds: ["image"],
+          min: 1,
+          max: 1,
+          exclusive_with: [],
+        },
+        last_frame: {
+          kinds: ["image"],
+          min: 1,
+          max: 1,
+          exclusive_with: [],
+        },
+      },
+      limits: { image: 2 },
+      parameter_overrides: {},
+    };
+    const references: ReferenceSlot[] = [
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "image-1",
+        role: "first_frame",
+      },
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "image-2",
+        role: "first_frame",
+      },
+      {
+        kind: "node_reference",
+        source_node_id: "text-1",
+        asset_id: "text-asset",
+        role: "reference",
+      },
+    ];
+
+    expect(remapReferencesForMode(references, firstLast)).toEqual([
+      references[0],
+      { ...references[1], role: "last_frame" },
+      references[2],
+    ]);
+    expect(remapReferencesForMode(references, firstLast)).toEqual(
+      remapReferencesForMode(references, firstLast),
+    );
+  });
+
+  test("honors exclusive roles and preserves the original slot when no role fits", () => {
+    const exclusive: InputMode = {
+      id: "exclusive",
+      label: "互斥角色",
+      roles: {
+        hero: ["image"],
+        villain: ["image"],
+        other: ["image"],
+        reference: ["text"],
+      },
+      role_rules: {
+        hero: {
+          kinds: ["image"],
+          min: 1,
+          max: 1,
+          exclusive_with: ["villain"],
+        },
+        villain: {
+          kinds: ["image"],
+          min: 1,
+          max: 1,
+          exclusive_with: ["hero"],
+        },
+        other: {
+          kinds: ["image"],
+          min: 0,
+          max: 1,
+          exclusive_with: [],
+        },
+      },
+      limits: { image: 3 },
+      parameter_overrides: {},
+    };
+    const assigned = remapReferencesForMode(
+      [
+        {
+          kind: "independent_asset",
+          source_node_id: "",
+          asset_id: "hero-1",
+          role: "hero",
+        },
+        {
+          kind: "independent_asset",
+          source_node_id: "",
+          asset_id: "hero-2",
+          role: "hero",
+        },
+      ],
+      exclusive,
+      () => "image",
+    );
+    expect(assigned.map((slot) => slot.role)).toEqual(["hero", "other"]);
+
+    const noRoom: InputMode = {
+      ...exclusive,
+      roles: { hero: ["image"] },
+      role_rules: {
+        hero: {
+          kinds: ["image"],
+          min: 1,
+          max: 1,
+          exclusive_with: [],
+        },
+      },
+    };
+    const preserved = remapReferencesForMode(
+      [
+        {
+          kind: "independent_asset",
+          source_node_id: "",
+          asset_id: "hero-1",
+          role: "hero",
+        },
+        {
+          kind: "independent_asset",
+          source_node_id: "",
+          asset_id: "image-2",
+          role: "reference",
+        },
+      ],
+      noRoom,
+      () => "image",
+    );
+    expect(preserved.map((slot) => slot.role)).toEqual([
+      "hero",
+      "reference",
+    ]);
+  });
+});
+
+describe("draftHelpers reference admission", () => {
+  const frameMode: InputMode = {
+    id: "first-last-frame",
+    label: "首尾帧图生视频",
+    roles: {
+      first_frame: ["image"],
+      last_frame: ["image"],
+      reference: ["text"],
+    },
+    role_rules: {
+      first_frame: {
+        kinds: ["image"],
+        min: 1,
+        max: 1,
+        exclusive_with: [],
+      },
+      last_frame: {
+        kinds: ["image"],
+        min: 1,
+        max: 1,
+        exclusive_with: [],
+      },
+    },
+    limits: { image: 2 },
+    parameter_overrides: {},
+  };
+  test("reserves in-flight uploads against the media limit", () => {
+    const current = draft("minimax", "MiniMax-H3", {}, "first-last-frame");
+    current.references = [
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "image-1",
+        role: "first_frame",
+      },
+    ];
+
+    expect(
+      assessReferenceAddition(
+        current,
+        frameMode,
+        "image",
+        () => "image",
+        { image: 1 },
+      ),
+    ).toEqual({
+      allowed: false,
+      reason: "该输入模式最多支持 2 个图片参考",
+    });
+    expect(
+      assessReferenceAddition(
+        current,
+        frameMode,
+        "image",
+        () => "image",
+      ),
+    ).toEqual({ allowed: true, role: "last_frame" });
+    expect(
+      assessReferenceAddition(
+        current,
+        frameMode,
+        "audio",
+        () => "audio",
+      ),
+    ).toEqual({
+      allowed: false,
+      reason: "当前输入模式不接受该媒体类型",
+    });
+  });
+
+  test("reports when every compatible role is occupied", () => {
+    const current = draft("minimax", "MiniMax-H3", {}, "first-last-frame");
+    current.references = [
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "image-1",
+        role: "first_frame",
+      },
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "image-2",
+        role: "last_frame",
+      },
+    ];
+    const roomy = {
+      ...frameMode,
+      limits: { image: 3 },
+    };
+    expect(
+      assessReferenceAddition(
+        current,
+        roomy,
+        "image",
+        () => "image",
+      ),
+    ).toEqual({ allowed: false, reason: "没有可用的参考角色" });
+  });
+});
+
+describe("draftHelpers footer partitioning", () => {
+  function footerFixture() {
+    const option = (value: string) => [{ value, label: value }];
+    const parameters: Parameter[] = [
+      parameter("h1", "a", option("a")),
+      parameter("h2", "c", option("c")),
+      {
+        ...parameter("emotion", "calm", option("calm")),
+        low_frequency: true,
+      },
+      parameter("h3", "d", option("d")),
+      parameter("h4", "f", option("f")),
+      parameter("gone", "x", option("x")),
+    ];
+    const target = model("minimax", "MiniMax", "video", parameters, [
+      {
+        ...mode("text-to-video"),
+        parameter_overrides: {
+          h2: {
+            disabled: false,
+            options: [
+              { value: "x", label: "选项 X" },
+              { value: "y", label: "选项 Y" },
+            ],
+            default: "y",
+          },
+          h3: {
+            disabled: false,
+            options: [],
+            default: "z",
+          },
+          gone: {
+            disabled: true,
+            options: [],
+            default: "",
+          },
+        },
+      },
+    ]);
+    return target;
+  }
+
+  test("fills one line from the standard width and applies overrides", () => {
+    const target = footerFixture();
+    const { inlineParams, moreParams } = partitionFooterParameters(
+      target,
+      target.modes[0]!,
+      508,
+    );
+    expect(inlineParams.map((value) => value.key)).toEqual([
+      "h1",
+      "h2",
+      "h3",
+    ]);
+    expect(inlineParams[1]?.default).toBe("y");
+    expect(inlineParams[1]?.options.map((option) => option.value)).toEqual([
+      "x",
+      "y",
+    ]);
+    expect(inlineParams[2]?.default).toBe("z");
+    expect(moreParams.map((value) => value.key)).toEqual([
+      "h4",
+      "emotion",
+    ]);
+  });
+
+  test("includes low-frequency parameters when the footer has room", () => {
+    const target = footerFixture();
+    const { inlineParams, moreParams } = partitionFooterParameters(
+      target,
+      target.modes[0]!,
+      620,
+    );
+    expect(inlineParams.map((value) => value.key)).toEqual([
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "emotion",
+    ]);
+    expect(moreParams).toEqual([]);
+  });
+
+  test("moves overflowed high-frequency parameters into more on narrow footers", () => {
+    const target = footerFixture();
+    const { inlineParams, moreParams } = partitionFooterParameters(
+      target,
+      target.modes[0]!,
+      380,
+    );
+    expect(inlineParams.map((value) => value.key)).toEqual(["h1"]);
+    expect(moreParams.map((value) => value.key)).toEqual([
+      "h2",
+      "h3",
+      "h4",
+      "emotion",
+    ]);
+  });
+});

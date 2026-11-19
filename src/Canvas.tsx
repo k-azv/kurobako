@@ -52,6 +52,7 @@ import {
   type Asset,
   type CanvasNode,
 } from "./mygo";
+import { NodeDraftController } from "./nodeDraftController";
 import {
   assetPreview,
   isMediaKind,
@@ -149,10 +150,12 @@ export function Canvas({
     sourceRect: TextEditorSourceRect | null;
   } | null>(null);
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
+  const [draftVersion, setDraftVersion] = useState(0);
 
   const records = useRef<CanvasNode[]>([]);
   const history = useRef<Undo[]>([]);
   const queue = useRef(Promise.resolve());
+  const draftControllers = useRef(new Map<string, NodeDraftController>());
   const dirtyText = useRef(new Map<string, string>());
   const textBodies = useRef(new Map<string, string>());
   const textSaveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -177,6 +180,21 @@ export function Canvas({
       nodesRef.current = next;
       return next;
     });
+  }, []);
+
+  const draftControllerFor = useCallback((nodeID: string) => {
+    const existing = draftControllers.current.get(nodeID);
+    if (existing) return existing;
+    const controller = new NodeDraftController(nodeID, {
+      load: (id) => Nodes.getNodeDraft(id),
+      save: (id, draft) => Nodes.saveNodeDraft(id, draft),
+      deleteAsset: (assetID) => Assets.deleteAsset(assetID),
+      onChange: () => setDraftVersion((value) => value + 1),
+      isLive: () =>
+        records.current.some((record) => record.node.id === nodeID),
+    });
+    draftControllers.current.set(nodeID, controller);
+    return controller;
   }, []);
 
   const bumpTextRevision = useCallback((nodeID: string) => {
@@ -214,6 +232,8 @@ export function Canvas({
     for (const record of records.current) {
       if (!liveNodeIDs.has(record.node.id)) {
         discardTextState(record.node.id);
+        draftControllers.current.get(record.node.id)?.dispose();
+        draftControllers.current.delete(record.node.id);
       }
     }
     records.current = canvasValue.nodes;
@@ -328,7 +348,7 @@ export function Canvas({
     while (true) {
       await queue.current;
       const pending = [...dirtyText.current.entries()];
-      if (!pending.length) return;
+      if (!pending.length) break;
       let failed = false;
       let failure: unknown;
       const retry = queue.current.then(async () => {
@@ -348,6 +368,27 @@ export function Canvas({
         setError(errorMessage(cause));
         throw cause;
       }
+    }
+    const results = await Promise.allSettled(
+      [...draftControllers.current.values()].map((controller) =>
+        controller.flush(),
+      ),
+    );
+    const failure = results.find(
+      (result): result is PromiseRejectedResult =>
+        result.status === "rejected",
+    );
+    if (failure) {
+      setError(errorMessage(failure.reason));
+      throw failure.reason;
+    }
+    const failedDraft = [...draftControllers.current.values()].find(
+      (controller) => controller.snapshot.failedSave,
+    );
+    if (failedDraft?.snapshot.failedSave) {
+      const cause = new Error(failedDraft.snapshot.failedSave.error);
+      setError(cause.message);
+      throw cause;
     }
   };
 
@@ -1090,6 +1131,30 @@ export function Canvas({
     menu?.kind === "node"
       ? records.current.find((record) => record.node.id === menu.nodeID)
       : undefined;
+  const failedDraftControllers = [
+    ...draftControllers.current.values(),
+  ].filter((controller) => controller.snapshot.failedSave);
+  const configurationController = configurationNode
+    ? draftControllerFor(configurationNode)
+    : null;
+
+  const retryFailedDrafts = async () => {
+    const results = await Promise.allSettled(
+      failedDraftControllers.map((controller) => controller.retry()),
+    );
+    const failure = results.find(
+      (result): result is PromiseRejectedResult =>
+        result.status === "rejected",
+    );
+    setError(failure ? errorMessage(failure.reason) : "");
+  };
+
+  const discardFailedDrafts = async () => {
+    await Promise.allSettled(
+      failedDraftControllers.map((controller) => controller.discard()),
+    );
+    setError("");
+  };
 
   return (
     <TextDocumentContext value={textDocuments}>
@@ -1401,12 +1466,14 @@ export function Canvas({
                         />
                       ) : null}
                       {configurationNode &&
-                      selectedAnchor?.nodeID === configurationNode ? (
+                      selectedAnchor?.nodeID === configurationNode &&
+                      configurationController ? (
                         <NodeConfiguration
                           key={configurationNode}
                           nodeID={configurationNode}
                           projectID={projectID}
                           anchor={selectedAnchor}
+                          controller={configurationController}
                           suspended={dragging || configurationAnchorPending}
                           enqueue={(work) => run(work, false)}
                           close={() => setConfigurationNode(null)}
@@ -1437,9 +1504,47 @@ export function Canvas({
                           />
                         ) : null}
                       </AnimatePresence>
-                      {error ? (
-                        <div className="canvas-error" role="alert">
-                          {error}
+                      {error || failedDraftControllers.length ? (
+                        <div
+                          className="canvas-error"
+                          role="alert"
+                          data-save-version={draftVersion}
+                          data-failed-assets={failedDraftControllers
+                            .flatMap(
+                              (controller) =>
+                                controller.snapshot.failedSave?.draft
+                                  .references ?? [],
+                            )
+                            .filter(
+                              (slot) => slot.kind === "independent_asset",
+                            )
+                            .map((slot) => slot.asset_id)
+                            .join(",")}
+                        >
+                          {error ? <span>{error}</span> : null}
+                          {failedDraftControllers.map((controller) => (
+                            <span key={controller.nodeID}>
+                              {controller.snapshot.failedSave?.error}
+                            </span>
+                          ))}
+                          {failedDraftControllers.length ? (
+                            <span className="canvas-error-actions">
+                              <button
+                                type="button"
+                                data-testid="retry-draft-save"
+                                onClick={() => void retryFailedDrafts()}
+                              >
+                                重试保存
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="discard-draft-save"
+                                onClick={() => void discardFailedDrafts()}
+                              >
+                                放弃未保存修改
+                              </button>
+                            </span>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>

@@ -1,0 +1,438 @@
+import type {
+  InputMode,
+  ModelCapabilities,
+  NodeDraft,
+  Parameter,
+  ReferenceSlot,
+} from "./mygo";
+
+export type ReferenceKindResolver = (
+  slot: ReferenceSlot,
+) => string | undefined;
+
+const footerNodeTypeWidth = 66;
+const footerModelWidth = 140;
+const footerSubmitWidth = 34;
+const footerGap = 5;
+const footerMoreWidth = 35;
+
+export function paramStashKey(providerID: string, modelID: string) {
+  return `${providerID}|${modelID}`;
+}
+
+export function switchModelOrProvider(
+  draft: NodeDraft,
+  nextModel: ModelCapabilities,
+  nextModeID?: string,
+  slotKind?: ReferenceKindResolver,
+): NodeDraft {
+  const inputMode = selectMode(draft, nextModel, nextModeID);
+  const mode = nextModel.modes.find((candidate) => candidate.id === inputMode);
+  const stash = cloneStash(draft.param_stash);
+  stash[paramStashKey(draft.provider_id, draft.model_id)] = {
+    ...draft.params,
+  };
+
+  const params = resolveParameters(
+    draft,
+    nextModel,
+    mode,
+    stash[paramStashKey(nextModel.provider_id, nextModel.id)] ?? {},
+  );
+  return {
+    ...cloneDraft(draft),
+    provider_id: nextModel.provider_id,
+    provider_name: nextModel.provider_name,
+    provider_available: true,
+    model_id: nextModel.id,
+    model_available: true,
+    input_mode: inputMode,
+    params,
+    param_stash: stash,
+    references: mode
+      ? remapReferencesForMode(draft.references, mode, slotKind)
+      : cloneReferences(draft.references),
+  };
+}
+
+export function switchInputMode(
+  draft: NodeDraft,
+  model: ModelCapabilities,
+  nextModeID: string,
+  slotKind?: ReferenceKindResolver,
+): NodeDraft {
+  const nextMode = model.modes.find((candidate) => candidate.id === nextModeID);
+  return {
+    ...cloneDraft(draft),
+    input_mode: nextModeID,
+    references: nextMode
+      ? remapReferencesForMode(draft.references, nextMode, slotKind)
+      : cloneReferences(draft.references),
+  };
+}
+
+export function assessReferenceAddition(
+  draft: NodeDraft,
+  mode: InputMode,
+  newKind: string,
+  slotKind?: ReferenceKindResolver,
+  reservedPendingKinds: Record<string, number> = {},
+): { allowed: true; role: string } | { allowed: false; reason: string } {
+  const acceptedKinds = new Set(Object.values(mode.roles).flat());
+  if (!acceptedKinds.has(newKind)) {
+    return {
+      allowed: false,
+      reason: "当前输入模式不接受该媒体类型",
+    };
+  }
+
+  const used = draft.references.filter(
+    (slot) => (slotKind?.(slot) ?? inferReferenceKind(slot)) === newKind,
+  ).length;
+  const maximum = mode.limits[newKind];
+  if (
+    maximum !== undefined &&
+    used + (reservedPendingKinds[newKind] ?? 0) + 1 > maximum
+  ) {
+    return {
+      allowed: false,
+      reason: `该输入模式最多支持 ${maximum} 个${kindName(newKind)}参考`,
+    };
+  }
+
+  const roleCounts = new Map<string, number>();
+  const selectedRoles = new Set<string>();
+  for (const slot of draft.references) {
+    if (!slot.role) continue;
+    roleCounts.set(slot.role, (roleCounts.get(slot.role) ?? 0) + 1);
+    selectedRoles.add(slot.role);
+  }
+  const role = Object.keys(mode.roles)
+    .sort()
+    .find((candidate) =>
+      canAssignRole(
+        candidate,
+        newKind,
+        mode,
+        roleCounts,
+        selectedRoles,
+      ),
+    );
+  if (!role) {
+    return { allowed: false, reason: "没有可用的参考角色" };
+  }
+  return { allowed: true, role };
+}
+
+export function partitionFooterParameters(
+  model: ModelCapabilities,
+  mode: InputMode,
+  footerWidthPx = 508,
+) {
+  const highFrequency: Parameter[] = [];
+  const lowFrequency: Parameter[] = [];
+  for (const parameter of model.parameters) {
+    const override = mode.parameter_overrides[parameter.key];
+    if (override?.disabled) continue;
+    const effective: Parameter = {
+      ...parameter,
+      options:
+        override && override.options.length
+          ? override.options
+          : parameter.options,
+      default: override?.default || parameter.default,
+    };
+    (effective.low_frequency ? lowFrequency : highFrequency).push(effective);
+  }
+  const ordered = [...highFrequency, ...lowFrequency];
+  const widths = ordered.map(parameterCapsuleWidth);
+  const fixedWidth =
+    footerNodeTypeWidth + footerModelWidth + footerSubmitWidth;
+  const fits = (count: number, withMore: boolean) => {
+    const itemCount = 2 + count + (withMore ? 1 : 0) + 1;
+    const contentWidth = widths
+      .slice(0, count)
+      .reduce((total, width) => total + width, 0);
+    return (
+      fixedWidth +
+        footerGap * (itemCount - 1) +
+        (withMore ? footerMoreWidth : 0) +
+        contentWidth <=
+      footerWidthPx
+    );
+  };
+
+  let inlineCount = ordered.length;
+  if (!fits(ordered.length, false)) {
+    inlineCount = 0;
+    while (
+      inlineCount < ordered.length - 1 &&
+      fits(inlineCount + 1, true)
+    ) {
+      inlineCount += 1;
+    }
+  }
+  return {
+    inlineParams: ordered.slice(0, inlineCount),
+    moreParams: ordered.slice(inlineCount),
+  };
+}
+
+export function remapReferencesForMode(
+  references: ReferenceSlot[],
+  mode: InputMode,
+  slotKind?: ReferenceKindResolver,
+): ReferenceSlot[] {
+  const assigned: (string | undefined)[] = Array.from(
+    { length: references.length },
+    () => undefined,
+  );
+  const roleCounts = new Map<string, number>();
+  const selectedRoles = new Set<string>();
+  const roles = Object.keys(mode.roles).sort();
+  const kinds = references.map(
+    (slot) => slotKind?.(slot) ?? inferReferenceKind(slot),
+  );
+
+  for (const [index, slot] of references.entries()) {
+    const kind = kinds[index];
+    if (
+      kind &&
+      slot.role &&
+      canAssignRole(
+        slot.role,
+        kind,
+        mode,
+        roleCounts,
+        selectedRoles,
+      )
+    ) {
+      assignRole(slot.role, index, assigned, roleCounts, selectedRoles);
+    }
+  }
+
+  for (const requiredPass of [true, false]) {
+    for (const [index, kind] of kinds.entries()) {
+      if (!kind || assigned[index] !== undefined) continue;
+      const role = roles.find((candidate) => {
+        const rule = mode.role_rules[candidate];
+        if (requiredPass && (roleCounts.get(candidate) ?? 0) >= (rule?.min ?? 0)) {
+          return false;
+        }
+        if (!requiredPass && (rule?.min ?? 0) > 0 &&
+            (roleCounts.get(candidate) ?? 0) < (rule?.min ?? 0)) {
+          return false;
+        }
+        return canAssignRole(
+          candidate,
+          kind,
+          mode,
+          roleCounts,
+          selectedRoles,
+        );
+      });
+      if (role) {
+        assignRole(role, index, assigned, roleCounts, selectedRoles);
+      }
+    }
+  }
+
+  return references.map((slot, index) => ({
+    ...cloneReference(slot),
+    role: assigned[index] ?? slot.role,
+  }));
+}
+
+function canAssignRole(
+  role: string,
+  kind: string,
+  mode: InputMode,
+  roleCounts: Map<string, number>,
+  selectedRoles: Set<string>,
+) {
+  const kinds = mode.roles[role];
+  if (!kinds?.includes(kind)) return false;
+  const rule = mode.role_rules[role];
+  if (rule && !rule.kinds.includes(kind)) return false;
+  if (rule && rule.max > 0 && (roleCounts.get(role) ?? 0) >= rule.max) {
+    return false;
+  }
+  for (const selected of selectedRoles) {
+    if (selected === role) continue;
+    const selectedRule = mode.role_rules[selected];
+    if (
+      rule?.exclusive_with.includes(selected) ||
+      selectedRule?.exclusive_with.includes(role)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function assignRole(
+  role: string,
+  index: number,
+  assigned: (string | undefined)[],
+  roleCounts: Map<string, number>,
+  selectedRoles: Set<string>,
+) {
+  assigned[index] = role;
+  roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
+  selectedRoles.add(role);
+}
+
+function inferReferenceKind(slot: ReferenceSlot) {
+  const mime = slot.media?.mime_type ?? "";
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  if (slot.role === "first_frame" || slot.role === "last_frame") {
+    return "image";
+  }
+  if (slot.kind === "node_reference") return "text";
+  return undefined;
+}
+
+function kindName(kind: string) {
+  switch (kind) {
+    case "image":
+      return "图片";
+    case "video":
+      return "视频";
+    case "audio":
+      return "音频";
+    default:
+      return kind;
+  }
+}
+
+function selectMode(
+  draft: NodeDraft,
+  model: ModelCapabilities,
+  requested?: string,
+) {
+  if (requested && model.modes.some((candidate) => candidate.id === requested)) {
+    return requested;
+  }
+  if (model.modes.some((candidate) => candidate.id === draft.input_mode)) {
+    return draft.input_mode;
+  }
+  return model.modes[0]?.id ?? "";
+}
+
+function resolveParameters(
+  draft: NodeDraft,
+  model: ModelCapabilities,
+  mode: InputMode | undefined,
+  stashed: Record<string, string>,
+) {
+  const params: Record<string, string> = {};
+  for (const parameter of model.parameters) {
+    const override = mode?.parameter_overrides[parameter.key];
+    if (override?.disabled) {
+      const existing = draft.params[parameter.key];
+      if (existing !== undefined) params[parameter.key] = existing;
+      continue;
+    }
+    const options =
+      override && override.options.length
+        ? override.options
+        : parameter.options;
+    const stashedValue = stashed[parameter.key];
+    if (
+      stashedValue !== undefined &&
+      validParameterValue(parameter, options, stashedValue)
+    ) {
+      params[parameter.key] = stashedValue;
+      continue;
+    }
+    const inherited = draft.params[parameter.key];
+    if (
+      inherited !== undefined &&
+      validParameterValue(parameter, options, inherited) &&
+      (!parameter.dynamic_options ||
+        model.provider_id === draft.provider_id)
+    ) {
+      params[parameter.key] = inherited;
+      continue;
+    }
+    params[parameter.key] = override?.default || parameter.default;
+  }
+  return params;
+}
+
+function validParameterValue(
+  parameter: Parameter,
+  options: Parameter["options"],
+  value: string,
+) {
+  if (!value) return false;
+  if (!options.length) return parameter.dynamic_options;
+  return options.some((option) => option.value === value);
+}
+
+function cloneStash(
+  stash: Record<string, Record<string, string>> | undefined,
+) {
+  return Object.fromEntries(
+    Object.entries(stash ?? {}).map(([key, values]) => [
+      key,
+      { ...values },
+    ]),
+  );
+}
+
+function cloneReferences(references: ReferenceSlot[]) {
+  return references.map(cloneReference);
+}
+
+function cloneReference(slot: ReferenceSlot) {
+  return slot.media
+    ? { ...slot, media: { ...slot.media } }
+    : { ...slot };
+}
+
+export function cloneDraft(draft: NodeDraft): NodeDraft {
+  return {
+    ...draft,
+    params: { ...draft.params },
+    param_stash: cloneStash(draft.param_stash),
+    references: cloneReferences(draft.references),
+    errors: [...draft.errors],
+    warnings: [...draft.warnings],
+  };
+}
+
+export function referencesDiffer(
+  left: ReferenceSlot[],
+  right: ReferenceSlot[],
+) {
+  return (
+    left.length !== right.length ||
+    left.some((slot, index) => {
+      const other = right[index];
+      return (
+        !other ||
+        slot.kind !== other.kind ||
+        slot.source_node_id !== other.source_node_id ||
+        slot.asset_id !== other.asset_id ||
+        slot.role !== other.role
+      );
+    })
+  );
+}
+
+function parameterCapsuleWidth(parameter: Parameter) {
+  const label =
+    parameter.options.find(
+      (option) => option.value === parameter.default,
+    )?.label ?? (parameter.default || parameter.label);
+  const labelWidth = Array.from(label).reduce(
+    (width, character) =>
+      width + (/^[\u0000-\u00ff]$/.test(character) ? 7 : 12),
+    0,
+  );
+  const chromeWidth = parameter.kind === "toggle" ? 34 : 42;
+  return Math.min(92, Math.max(38, labelWidth + chromeWidth));
+}

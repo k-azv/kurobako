@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCcw,
   Scan,
+  Server,
 } from "./components/ui/icons";
 import { Button } from "./components/ui/button";
 import {
@@ -26,6 +27,7 @@ import { VolumeControl } from "./components/ui/volume-control";
 import { Canvas } from "./Canvas";
 import { events, Projects, type Project, type Viewport } from "./mygo";
 import { ensureMediaOrigin } from "./mediaOrigin";
+import { ProviderManagerDialog } from "./components/providers/ProviderManagerDialog";
 
 type SaveStatus = "pending" | "saved" | "error";
 
@@ -47,6 +49,7 @@ export function Workspace({
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [saveError, setSaveError] = useState("");
   const [leaving, setLeaving] = useState(false);
+  const [providersOpen, setProvidersOpen] = useState(false);
 
   const canvasFlush = useRef<() => Promise<void>>(async () => {});
   const nameRef = useRef(project.name);
@@ -321,6 +324,15 @@ export function Workspace({
         </div>
 
         <div className="workspace-hud-right">
+          <button
+            className="workspace-provider-trigger"
+            data-testid="hud-providers-button"
+            type="button"
+            onClick={() => setProvidersOpen(true)}
+          >
+            <Server size={13} />
+            服务商
+          </button>
           <VolumeControl variant="horizontal" testID="hud-volume" />
           <div className="hud-pill task-hud">
             <TaskListPopover />
@@ -345,6 +357,10 @@ export function Workspace({
           />
         </Canvas>
       </section>
+      <ProviderManagerDialog
+        open={providersOpen}
+        onOpenChange={setProvidersOpen}
+      />
     </main>
   );
 }

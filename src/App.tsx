@@ -7,7 +7,14 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { Layers3, LoaderCircle, Pencil, Plus, XIcon } from "./components/ui/icons";
+import {
+  Layers3,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Server,
+  XIcon,
+} from "./components/ui/icons";
 import { Button } from "./components/ui/button";
 import {
   Dialog,
@@ -17,6 +24,7 @@ import {
 import { ensureMediaOrigin } from "./mediaOrigin";
 import { events, Projects, type Project } from "./mygo";
 import { Workspace } from "./Workspace";
+import { ProviderManagerDialog } from "./components/providers/ProviderManagerDialog";
 
 type RenameDraft = {
   id: string;
@@ -30,6 +38,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [providersOpen, setProvidersOpen] = useState(false);
   const [openingID, setOpeningID] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
   const [error, setError] = useState("");
@@ -166,21 +175,32 @@ export function App() {
     <main className="project-home">
       <header className="project-list-header">
         <span className="project-list-brand">Kurobako</span>
-        <Button
-          className="project-create-trigger"
-          data-testid="new-project-button"
-          type="button"
-          variant="primary"
-          size="lg"
-          onClick={() => {
-            setName("");
-            setError("");
-            setCreateOpen(true);
-          }}
-        >
-          <Plus size={15} />
-          新建项目
-        </Button>
+        <div className="project-list-actions">
+          <button
+            className="project-provider-trigger"
+            data-testid="open-providers-button"
+            type="button"
+            onClick={() => setProvidersOpen(true)}
+          >
+            <Server size={14} />
+            服务商
+          </button>
+          <Button
+            className="project-create-trigger"
+            data-testid="new-project-button"
+            type="button"
+            variant="primary"
+            size="lg"
+            onClick={() => {
+              setName("");
+              setError("");
+              setCreateOpen(true);
+            }}
+          >
+            <Plus size={15} />
+            新建项目
+          </Button>
+        </div>
       </header>
 
       {error && !createOpen ? <p className="inline-error">{error}</p> : null}
@@ -347,6 +367,10 @@ export function App() {
           </form>
         </DialogContent>
       </Dialog>
+      <ProviderManagerDialog
+        open={providersOpen}
+        onOpenChange={setProvidersOpen}
+      />
     </main>
   );
 }
