@@ -45,6 +45,10 @@
 
 ## Agent skills
 
+### Issue tracker
+
+本地 markdown tracker，spec 与 ticket 位于 `.scratch/<feature-slug>/`，约定见 [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)
+
 ### Domain docs
 
 采用单一上下文（single-context）布局，统一使用根目录的 `GLOSSARY.md` 和 `docs/adr/`，阅读与维护规则见 [docs/agents/domain.md](docs/agents/domain.md)

@@ -55,6 +55,7 @@ ADR、Agent 指令、Skill、阶段性规划文档等具有独立格式或用途
 | [demo.md](demo.md)                   | Demo 阶段的目标、功能范围、交互要求、验收条件及待确认事项             | 已经超出 Demo 范围的长期架构契约、与 Demo 无关的任务进度   |
 | 根 `GLOSSARY.md`                     | 项目领域术语及其统一定义                                              | 一般技术词典、详细实现说明和决策过程                       |
 | [agents/domain.md](agents/domain.md) | Domain docs 的阅读和维护规则，以及术语和 ADR 的管理方式               | 具体业务实现、重复的术语定义和 ADR 正文                    |
+| [issue-tracker.md](agents/issue-tracker.md)                                                                  | issue tracker 的目录约定、发布与读取操作                   | 具体 spec 正文、已发布的 ticket 内容 |
 | `docs/adr/`                          | 使用现有 ADR 工作流记录长期有效的重要设计决策、背景、取舍及结果       | 普通局部修改记录、临时任务计划、测试操作手册               |
 | 模块 `README.md`                     | 模块自身的使用契约，包括配置、语义、限制及扩展点                      | JSDoc 复述、生成清单、其他模块的详细职责                   |
 | 源码注释与 API 文档                  | 局部接口、类型、前置条件、结果、失败、时序、所有权和不变量            | 推理过程、测试执行经过、远距离模块的重复说明               |
