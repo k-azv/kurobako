@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"strings"
+
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -47,10 +49,10 @@ type Service struct {
 	changes *platform.Changes
 	store   *platform.Store
 	assets  *asset.Service
-	catalog *generation.Catalog
+	catalog *generation.Service
 }
 
-func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes, catalog *generation.Catalog) *Service {
+func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes, catalog *generation.Service) *Service {
 	return &Service{changes: changes, store: store, assets: assetRecord, catalog: catalog}
 }
 func Migrations() []platform.Migration {
@@ -327,24 +329,28 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 		if _, ok := rules[kind]; !ok {
 			return fmt.Errorf("node: invalid type")
 		}
-		changed := nodeRecord.Type != kind
-		statements := []sqlite.Statement{{SQL: "UPDATE nodes SET type=? WHERE id=?", Args: []any{kind, id}}}
-		if changed {
-			statements = append(statements,
-				sqlite.Statement{SQL: "DELETE FROM node_config WHERE node_id=?", Args: []any{id}},
-				sqlite.Statement{SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{id}},
-			)
+		if nodeRecord.Type == kind {
+			return nil
 		}
-		_, operationErr = service.store.Transaction(ctx, statements)
-		if operationErr != nil {
+		currentRevision := 0
+		if nodeRecord.Draft != nil {
+			currentRevision = nodeRecord.Draft.Revision
+		}
+		defaults := service.defaultDraft(ctx, kind)
+		encoded, encodeErr := encodeDraftConfig(configFromDraft(defaults))
+		if encodeErr != nil {
+			return encodeErr
+		}
+		statements := []sqlite.Statement{
+			{SQL: "UPDATE nodes SET type=? WHERE id=?", Args: []any{kind, id}},
+			{SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{id}},
+			draftConfigStatement(id, encoded, currentRevision+1),
+		}
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
-		nodeRecord.Type = kind
-		if changed {
-			nodeRecord.Draft = nil
-			nodeRecord.DraftAssets = []DraftAsset{}
-		}
-		return nil
+		nodeRecord, operationErr = service.GetNode(ctx, id)
+		return operationErr
 	})
 	return
 }
@@ -421,13 +427,24 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]asset.Ass
 	return out, nil
 }
 func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
-	defer func() {
-		if err == nil {
-			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
+	affected := []string{}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		plan, operationErr := service.DeleteNodesStatements(ctx, []string{id})
+		if operationErr != nil {
+			return operationErr
 		}
-	}()
-	_, operationErr := service.store.Transaction(ctx, service.DeleteNodeStatements(id))
-	return operationErr
+		affected = plan.AffectedNodeIDs
+		_, operationErr = service.store.Transaction(ctx, plan.Statements)
+		return operationErr
+	})
+	if err != nil {
+		return err
+	}
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
+	for _, targetID := range affected {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
+	}
+	return nil
 }
 
 // RestoreNode restores identity and content for a canvas deletion undo.
@@ -446,14 +463,14 @@ func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statemen
 		},
 	}}
 	if nodeRecord.Draft != nil {
-		encoded, _ := json.Marshal(nodeRecord.Draft)
+		encoded, _ := encodeDraftConfig(configFromDraft(*nodeRecord.Draft))
 		revision := nodeRecord.Draft.Revision
 		if revision < 1 {
 			revision = 1
 		}
 		statements = append(statements, sqlite.Statement{
 			SQL:  "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,?)",
-			Args: []any{nodeRecord.ID, string(encoded), revision},
+			Args: []any{nodeRecord.ID, encoded, revision},
 		})
 	}
 	for _, draft := range nodeRecord.DraftAssets {
@@ -471,8 +488,76 @@ func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error 
 	}
 	return err
 }
-func (service *Service) DeleteNodeStatements(id string) []sqlite.Statement {
-	return []sqlite.Statement{{SQL: "DELETE FROM nodes WHERE id=?", Args: []any{id}}}
+
+// NodeDeletionPlan carries one cascade deletion batch and the surviving
+// downstream nodes whose drafts changed.
+type NodeDeletionPlan struct {
+	Statements      []sqlite.Statement `json:"statements"`
+	AffectedNodeIDs []string           `json:"affected_node_ids"`
+}
+
+// DeleteNodesStatements deletes nodes and repairs surviving downstream node
+// configurations that referenced them. AffectedNodeIDs lets the caller
+// publish NodeResource updates after commit.
+func (service *Service) DeleteNodesStatements(ctx context.Context, ids []string) (NodeDeletionPlan, error) {
+	unique := make([]string, 0, len(ids))
+	deleted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id == "" || deleted[id] {
+			continue
+		}
+		deleted[id] = true
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return NodeDeletionPlan{}, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(unique)), ",")
+	args := make([]any, len(unique))
+	for index, id := range unique {
+		args[index] = id
+	}
+	rows, err := service.store.Query(ctx, `SELECT DISTINCT target_node_id FROM node_references
+		WHERE source_node_id IN (`+placeholders+`) ORDER BY target_node_id`, args...)
+	if err != nil {
+		return NodeDeletionPlan{}, err
+	}
+	statements := []sqlite.Statement{}
+	affected := []string{}
+	for _, row := range rows.Values {
+		targetID, ok := row[0].(string)
+		if !ok {
+			return NodeDeletionPlan{}, fmt.Errorf("node: stored reference target has type %T", row[0])
+		}
+		if deleted[targetID] {
+			continue
+		}
+		config, revision, exists, err := service.loadDraftConfig(ctx, targetID)
+		if err != nil {
+			return NodeDeletionPlan{}, err
+		}
+		if !exists {
+			continue
+		}
+		filtered := make([]ReferenceSlot, 0, len(config.References))
+		for _, slot := range config.References {
+			if slot.Kind == "node_reference" && deleted[slot.SourceNodeID] {
+				continue
+			}
+			filtered = append(filtered, slot)
+		}
+		config.References = filtered
+		encoded, err := encodeDraftConfig(config)
+		if err != nil {
+			return NodeDeletionPlan{}, err
+		}
+		statements = append(statements, draftConfigStatement(targetID, encoded, revision+1))
+		affected = append(affected, targetID)
+	}
+	for _, id := range unique {
+		statements = append(statements, sqlite.Statement{SQL: "DELETE FROM nodes WHERE id=?", Args: []any{id}})
+	}
+	return NodeDeletionPlan{Statements: statements, AffectedNodeIDs: affected}, nil
 }
 
 func (service *Service) DeleteProjectStatements(projectID string) []sqlite.Statement {
@@ -497,11 +582,46 @@ func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string)
 		if assetRecord.ProjectID != nodeRecord.ProjectID {
 			return fmt.Errorf("node: incompatible project")
 		}
-		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{
-			SQL: `INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)
-				ON CONFLICT(node_id,slot) DO UPDATE SET asset_id=excluded.asset_id`,
-			Args: []any{id, slot, aid},
-		}})
+		config, revision, exists, operationErr := service.loadDraftConfig(ctx, id)
+		if operationErr != nil {
+			return operationErr
+		}
+		if !exists {
+			config = configFromDraft(service.defaultDraft(ctx, nodeRecord.Type))
+			revision = 0
+		}
+		references := make([]ReferenceSlot, 0, len(config.References)+1)
+		for _, existing := range config.References {
+			if existing.Kind == "independent_asset" && existing.AssetID == aid {
+				continue
+			}
+			references = append(references, existing)
+		}
+		references = append(references, ReferenceSlot{Kind: "independent_asset", AssetID: aid, Role: slotRole(slot)})
+		config.References = references
+		encoded, operationErr := encodeDraftConfig(config)
+		if operationErr != nil {
+			return operationErr
+		}
+		statements := []sqlite.Statement{
+			{
+				SQL: `INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)
+					ON CONFLICT(node_id,slot) DO UPDATE SET asset_id=excluded.asset_id`,
+				Args: []any{id, slot, aid},
+			},
+			draftConfigStatement(id, encoded, revision+1),
+		}
+		_, operationErr = service.store.Transaction(ctx, statements)
 		return operationErr
 	})
+}
+
+func slotRole(slot string) string {
+	if index := strings.LastIndex(slot, ":"); index >= 0 && index+1 < len(slot) {
+		return slot[index+1:]
+	}
+	if slot == "" {
+		return "reference"
+	}
+	return slot
 }

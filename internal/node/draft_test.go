@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
@@ -10,7 +11,131 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestGetNodeDraftWaitsForWriteScope(test *testing.T) {
+	ctx := context.Background()
+	store, _, _, nodes, _ := newTestNodeStore(test)
+	video, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	writerDone := make(chan struct{})
+	go func() {
+		_ = store.WithWrite(ctx, func(context.Context) error {
+			close(entered)
+			<-release
+			return nil
+		})
+		close(writerDone)
+	}()
+	<-entered
+	result := make(chan error, 1)
+	go func() {
+		_, readErr := nodes.GetNodeDraft(ctx, video.ID)
+		result <- readErr
+	}()
+	select {
+	case readErr := <-result:
+		close(release)
+		<-writerDone
+		test.Fatalf("GetNodeDraft completed inside an active write scope: %v", readErr)
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(release)
+	<-writerDone
+	if readErr := <-result; readErr != nil {
+		test.Fatal(readErr)
+	}
+}
+
+func TestDraftSaveDoesNotCommitWhenViewPreparationFails(test *testing.T) {
+	ctx := context.Background()
+	dataDir := test.TempDir()
+	setupCatalog := generation.New(nil, nil, dataDir)
+	provider, err := setupCatalog.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "视图失败账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "view-failure.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
+		test.Fatal(err)
+	}
+	if _, err = store.Transaction(ctx, []sqlite.Statement{{
+		SQL: "ALTER TABLE generation_tasks RENAME TO unavailable_generation_tasks",
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	catalog := generation.New(store, nil, dataDir)
+	nodes := node.New(store, assets, changes, catalog)
+	video, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft := node.NodeDraft{
+		ProviderID: provider.ID,
+		ModelID:    "MiniMax-H3",
+		InputMode:  "text-to-video",
+		Prompt:     "不得落盘",
+		Params:     map[string]string{"duration": "5", "resolution": "768P"},
+	}
+	if _, err = nodes.SaveNodeDraft(ctx, video.ID, draft); err == nil {
+		test.Fatal("save unexpectedly succeeded without generation_tasks")
+	}
+	rows, err := store.Query(ctx, "SELECT COUNT(*) FROM node_config WHERE node_id=?", video.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 || rows.Values[0][0].(int64) != 0 {
+		test.Fatalf("failed view preparation committed a draft: %#v", rows.Values)
+	}
+}
+
+func TestEmptyNodeReferenceDraftWarnsWithoutBlockingSave(test *testing.T) {
+	ctx := context.Background()
+	_, _, _, nodes, _ := newTestNodeStore(test)
+	source, err := nodes.CreateNode(ctx, "project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	target, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err = nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-frame"
+	draft.References[0].Role = "first_frame"
+	saved, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if saved.Revision != draft.Revision+1 || len(saved.Errors) != 0 {
+		test.Fatalf("empty reference draft = %#v", saved)
+	}
+	if !strings.Contains(strings.Join(saved.Warnings, "\n"), "尚未包含可用内容") {
+		test.Fatalf("empty reference warning = %#v", saved.Warnings)
+	}
+}
 
 func TestDraftPersistenceAndReferences(test *testing.T) {
 	ctx := context.Background()
@@ -27,7 +152,8 @@ func TestDraftPersistenceAndReferences(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
+	catalog := newTestGeneration(test)
+	nodes := node.New(store, assets, changes, catalog)
 	source, _ := nodes.CreateNode(ctx, "project", "text")
 	target, _ := nodes.CreateNode(ctx, "project", "video")
 	if err = nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
@@ -37,7 +163,7 @@ func TestDraftPersistenceAndReferences(test *testing.T) {
 	if err != nil || len(draft.References) != 1 {
 		test.Fatal(draft, err)
 	}
-	draft.ModelID = "demo-video-text"
+	draft.ModelID = "MiniMax-Hailuo-02"
 	draft.Prompt = "镜头缓慢推进"
 	draft.InputMode = "text-to-video"
 	if _, err = nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
@@ -52,7 +178,7 @@ func TestDraftPersistenceAndReferences(test *testing.T) {
 	}
 	defer reopened.Close()
 	assets = asset.New(reopened, changes, testMediaServer(test))
-	nodes = node.New(reopened, assets, changes, generation.New())
+	nodes = node.New(reopened, assets, changes, catalog)
 	draft, err = nodes.GetNodeDraft(ctx, target.ID)
 	if err != nil || draft.Prompt != "镜头缓慢推进" || len(draft.References) != 1 {
 		test.Fatal(draft, err)
@@ -78,7 +204,7 @@ func TestIndependentMediaSurvivesSourceChanges(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
 	assets.RegisterUsageChecker(nodes)
 	source, _ := nodes.CreateNode(ctx, "project", "image")
 	target, _ := nodes.CreateNode(ctx, "project", "video")
@@ -146,7 +272,7 @@ func TestChangeNodeTypeResetsDraftAndPreservesReferences(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
 
 	source, err := nodes.CreateNode(ctx, "project", "text")
 	if err != nil {
@@ -184,7 +310,7 @@ func TestChangeNodeTypeResetsDraftAndPreservesReferences(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if changed.Type != "audio" || changed.Draft != nil || len(changed.DraftAssets) != 0 || len(changed.NodeReferences) != 1 {
+	if changed.Type != "audio" || changed.Draft == nil || changed.Draft.ModelID != "speech-2.8-turbo" || len(changed.DraftAssets) != 0 || len(changed.NodeReferences) != 1 {
 		test.Fatalf("changed node = %#v", changed)
 	}
 
@@ -192,8 +318,8 @@ func TestChangeNodeTypeResetsDraftAndPreservesReferences(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if draft.ModelID != "demo-audio" || draft.InputMode != "tts" || draft.Prompt != "" ||
-		draft.Params["voice"] != "neutral" || draft.Params["speed"] != "1" {
+	if draft.ModelID != "speech-2.8-turbo" || draft.InputMode != "tts" || draft.Prompt != "" ||
+		draft.Params["voice_id"] != "male-qn-qingse" || draft.Params["speed"] != "1" {
 		test.Fatalf("reset draft = %#v", draft)
 	}
 	if len(draft.References) != 1 || draft.References[0].Kind != "node_reference" ||
@@ -216,7 +342,7 @@ func TestTextDraftSupportsPromptAndIndependentImage(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
 
 	text, err := nodes.CreateNode(ctx, "project", "text")
 	if err != nil {
@@ -226,7 +352,7 @@ func TestTextDraftSupportsPromptAndIndependentImage(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if draft.ModelID != "demo-text" || draft.InputMode != "script" {
+	if draft.ModelID != "MiniMax-M3.1-Flash" || draft.InputMode != "script" {
 		test.Fatalf("default text draft = %#v", draft)
 	}
 	path := filepath.Join(test.TempDir(), "reference.png")

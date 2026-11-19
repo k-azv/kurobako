@@ -34,7 +34,7 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(test *testing.T) {
 
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
 	imagePath := filepath.Join(test.TempDir(), "cover.png")
 	if err = os.WriteFile(imagePath, testPNG(test, 9, 6), 0o600); err != nil {
 		test.Fatal(err)

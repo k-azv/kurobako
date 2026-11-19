@@ -24,7 +24,7 @@ func TestNodeReferences(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
 	source, err := nodes.CreateNode(ctx, "project", "text")
 	if err != nil {
 		test.Fatal(err)
@@ -80,4 +80,65 @@ func TestNodeReferences(test *testing.T) {
 	if err != nil || len(detail.NodeReferences) != 0 {
 		test.Fatal(detail, err)
 	}
+}
+
+func TestAddNodeReferenceSelectsCompatibleVideoRole(test *testing.T) {
+	ctx := context.Background()
+	_, _, _, nodes, _ := newTestNodeStore(test)
+	target, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-last-frame"
+	if _, err = nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		test.Fatal(err)
+	}
+	first, err := nodes.CreateNode(ctx, "project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	second, err := nodes.CreateNode(ctx, "project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err = nodes.AddNodeReference(ctx, first.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	assertReferenceRole := func(sourceID, want string) {
+		test.Helper()
+		current, currentErr := nodes.GetNodeDraft(ctx, target.ID)
+		if currentErr != nil {
+			test.Fatal(currentErr)
+		}
+		for _, slot := range current.References {
+			if slot.SourceNodeID == sourceID {
+				if slot.Role != want {
+					test.Fatalf("source %s role = %q, want %q; references = %#v", sourceID, slot.Role, want, current.References)
+				}
+				return
+			}
+		}
+		test.Fatalf("source %s missing from references = %#v", sourceID, current.References)
+	}
+	assertReferenceRole(first.ID, "first_frame")
+
+	if err = nodes.AddNodeReference(ctx, second.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	assertReferenceRole(first.ID, "first_frame")
+	assertReferenceRole(second.ID, "last_frame")
+
+	if err = nodes.RemoveNodeReference(ctx, first.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	assertReferenceRole(second.ID, "last_frame")
+	if err = nodes.AddNodeReference(ctx, first.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	assertReferenceRole(first.ID, "first_frame")
+	assertReferenceRole(second.ID, "last_frame")
 }

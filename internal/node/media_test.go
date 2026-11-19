@@ -43,7 +43,7 @@ func TestImageMediaMetadataReuseAndReopen(test *testing.T) {
 	}
 	defer func() { _ = media.Close() }()
 	assets := asset.New(store, changes, media)
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
 	assets.RegisterUsageChecker(nodes)
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
@@ -144,7 +144,7 @@ func TestImageMediaMetadataReuseAndReopen(test *testing.T) {
 	}
 	changes = platform.NewChanges()
 	assets = asset.New(store, changes, media)
-	nodes = node.New(store, assets, changes, generation.New())
+	nodes = node.New(store, assets, changes, newTestGeneration(test))
 	assets.RegisterUsageChecker(nodes)
 	projects = project.New(store, changes)
 	projects.AttachNodes(nodes)
@@ -217,7 +217,7 @@ func TestAudioContentReuseAndReference(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
 	path := filepath.Join(test.TempDir(), "sample.wav")
 	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", path).CombinedOutput(); err != nil {
 		test.Fatalf("%s %v", output, err)
@@ -278,7 +278,7 @@ func TestVideoFPSPropagatesToNodeAndReference(test *testing.T) {
 	}
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
-	nodes := node.New(store, assets, changes, generation.New())
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
 	path := filepath.Join(test.TempDir(), "sample.mp4")
 	if output, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=24", "-t", "1", "-c:v", "libx264", path).CombinedOutput(); err != nil {
 		test.Fatalf("%s %v", output, err)

@@ -25,7 +25,7 @@ func TestTextOwnership(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
-	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), generation.New())
+	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), newTestGeneration(test))
 	assetRecord.RegisterUsageChecker(nodeRecord)
 	value, operationErr := nodeRecord.CreateNode(ctx, "p", "text")
 	if operationErr != nil {
@@ -80,7 +80,7 @@ func TestNodeKindsAndDraftUsage(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
-	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), generation.New())
+	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), newTestGeneration(test))
 	assetRecord.RegisterUsageChecker(nodeRecord)
 	contents := map[string]asset.Asset{}
 	contents["text"], operationErr = assetRecord.CreateText(ctx, "p", "")
@@ -178,7 +178,7 @@ func TestChangeNodeTypeRejectsUnknownKind(test *testing.T) {
 		test.Fatal(operationErr)
 	}
 	assets := asset.New(store, platform.NewChanges(), testMediaServer(test))
-	nodes := node.New(store, assets, platform.NewChanges(), generation.New())
+	nodes := node.New(store, assets, platform.NewChanges(), newTestGeneration(test))
 	value, operationErr := nodes.CreateNode(ctx, "project", "text")
 	if operationErr != nil {
 		test.Fatal(operationErr)
