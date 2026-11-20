@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/plugins/automation"
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
@@ -49,7 +50,7 @@ func main() {
 	mygo.App.SetVersion("0.1.0")
 
 	if os.Getenv("MYGO_GENERATE") != "" {
-		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{})
+		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{})
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal(err)
 		}
@@ -105,7 +106,9 @@ func main() {
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
 	assets.RegisterProjectChecker(projects)
-	libraries := library.New(store)
+	libraries := library.New(store, assets, changes)
+	nodes.AttachSavedPrompts(savedPromptAdapter{library: libraries})
+	libraries.AttachNodeContent(nodes)
 	assets.RegisterBlobHolderChecker(libraries)
 	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
 	projects.RegisterCleanupHook(generationCleanupHook{})
@@ -118,7 +121,7 @@ func main() {
 		log.Fatal(err)
 	}
 	files := &desktopFiles{}
-	bindServices(nodes, catalog, assets, files, projects)
+	bindServices(nodes, catalog, assets, files, projects, libraries)
 	app.coordinator = platform.NewQuitCoordinator(store, changes, nil, media)
 	app.files = files
 
@@ -142,16 +145,243 @@ func main() {
 	}
 }
 
-func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service) {
-	mygo.BindAs("Nodes", nodes)
+func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service) {
+	mygo.BindAs("Nodes", nodeAPI{service: nodes})
 	mygo.BindAs("Generation", catalog)
 	mygo.BindAs("Assets", assetsAPI{service: assets})
 	mygo.BindAs("MediaFiles", files)
 	mygo.BindAs("Projects", projects)
+	mygo.BindAs("Library", libraryAPI{service: libraries})
 }
 
 type assetsAPI struct {
 	service *asset.Service
+}
+
+type nodeAPI struct {
+	service *node.Service
+}
+
+// AddDraftBlobReference materializes a shared blob in the node's project and
+// appends it to the draft in one write scope.
+func (api nodeAPI) AddDraftBlobReference(ctx context.Context, nodeID string, expectedRevision int, blobID, name, role string) (node.NodeDraft, error) {
+	return api.service.AddDraftBlobReference(ctx, nodeID, expectedRevision, blobID, name, role)
+}
+
+// AddNodeReference inserts one canvas wire and records the matching reference
+// slot on the target draft inside the same transaction.
+func (api nodeAPI) AddNodeReference(ctx context.Context, sourceID, targetID string) error {
+	return api.service.AddNodeReference(ctx, sourceID, targetID)
+}
+
+// ApplySavedPrompt restores a saved generation recipe while preserving every
+// live canvas wire.
+func (api nodeAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeDraft, error) {
+	return api.service.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
+}
+
+func (api nodeAPI) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
+	return api.service.AssetUsages(ctx, id)
+}
+
+func (api nodeAPI) ChangeNodeType(ctx context.Context, id, kind string) (node.Node, error) {
+	return api.service.ChangeNodeType(ctx, id, kind)
+}
+
+func (api nodeAPI) CreateNode(ctx context.Context, projectID, kind string) (node.Node, error) {
+	return api.service.CreateNode(ctx, projectID, kind)
+}
+
+// CreateNodeStatements builds a node insert for a caller-owned atomic batch
+func (api nodeAPI) CreateNodeStatements(created node.Node) ([]sqlite.Statement, error) {
+	return api.service.CreateNodeStatements(created)
+}
+
+func (api nodeAPI) DeleteNode(ctx context.Context, id string) error {
+	return api.service.DeleteNode(ctx, id)
+}
+
+// DeleteNodesStatements deletes nodes and repairs surviving downstream node
+// configurations that referenced them.
+func (api nodeAPI) DeleteNodesStatements(ctx context.Context, ids []string) (node.NodeDeletionPlan, error) {
+	return api.service.DeleteNodesStatements(ctx, ids)
+}
+
+func (api nodeAPI) DeleteProjectStatements(projectID string) []sqlite.Statement {
+	return api.service.DeleteProjectStatements(projectID)
+}
+
+// FillEmptyTextNode creates text content only when the text node has no
+// current asset.
+func (api nodeAPI) FillEmptyTextNode(ctx context.Context, nodeID, body string) (node.Node, error) {
+	return api.service.FillEmptyTextNode(ctx, nodeID, body)
+}
+
+func (api nodeAPI) GetNode(ctx context.Context, id string) (node.Node, error) {
+	return api.service.GetNode(ctx, id)
+}
+
+func (api nodeAPI) GetNodeDraft(ctx context.Context, id string) (node.NodeDraft, error) {
+	return api.service.GetNodeDraft(ctx, id)
+}
+
+// ListProjectNodeSummaries reads identity and references without asset bodies
+func (api nodeAPI) ListProjectNodeSummaries(ctx context.Context, projectID string) ([]node.Node, error) {
+	return api.service.ListProjectNodeSummaries(ctx, projectID)
+}
+
+// ProjectSummaries returns summaries for the requested projects. Missing projects map to zero values.
+func (api nodeAPI) ProjectSummaries(ctx context.Context, projectIDs []string) (map[string]node.ProjectSummary, error) {
+	return api.service.ProjectSummaries(ctx, projectIDs)
+}
+
+// ProjectSummariesWithNodeOrder returns summaries using the supplied node order
+// for cover selection. Nodes absent from a project's order retain storage order.
+func (api nodeAPI) ProjectSummariesWithNodeOrder(ctx context.Context, projectIDs []string, nodeOrder map[string][]string) (map[string]node.ProjectSummary, error) {
+	return api.service.ProjectSummariesWithNodeOrder(ctx, projectIDs, nodeOrder)
+}
+
+// ProjectSummary returns the summary for one project.
+func (api nodeAPI) ProjectSummary(ctx context.Context, projectID string) (node.ProjectSummary, error) {
+	return api.service.ProjectSummary(ctx, projectID)
+}
+
+// RemoveNodeReference deletes one canvas wire and the matching target draft
+// slot. Removing an absent wire is a successful no-op.
+func (api nodeAPI) RemoveNodeReference(ctx context.Context, sourceID, targetID string) error {
+	return api.service.RemoveNodeReference(ctx, sourceID, targetID)
+}
+
+func (api nodeAPI) RestoreNode(ctx context.Context, nodeRecord node.Node) error {
+	return api.service.RestoreNode(ctx, nodeRecord)
+}
+
+// RestoreNode restores identity and content for a canvas deletion undo.
+func (api nodeAPI) RestoreNodeStatements(nodeRecord node.Node) []sqlite.Statement {
+	return api.service.RestoreNodeStatements(nodeRecord)
+}
+
+func (api nodeAPI) SaveNodeDraft(ctx context.Context, id string, draft node.NodeDraft) (node.NodeDraft, error) {
+	return api.service.SaveNodeDraft(ctx, id, draft)
+}
+
+func (api nodeAPI) SetDraftAsset(ctx context.Context, id, slot, aid string) error {
+	return api.service.SetDraftAsset(ctx, id, slot, aid)
+}
+
+func (api nodeAPI) SetNodeContent(ctx context.Context, id, aid string) (node.Node, error) {
+	return api.service.SetNodeContent(ctx, id, aid)
+}
+
+// SetNodeContentFromBlob reuses a project asset for an existing immutable blob
+// and makes it the node content.
+func (api nodeAPI) SetNodeContentFromBlob(ctx context.Context, nodeID, blobID, name string, onlyIfEmpty bool) (node.Node, error) {
+	return api.service.SetNodeContentFromBlob(ctx, nodeID, blobID, name, onlyIfEmpty)
+}
+
+func (api nodeAPI) UpdateTextNodeBody(ctx context.Context, id, body string) (node.Node, error) {
+	return api.service.UpdateTextNodeBody(ctx, id, body)
+}
+
+type savedPromptAdapter struct {
+	library *library.Service
+}
+
+func (adapter savedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (node.SavedPromptRecipe, error) {
+	prompt, err := adapter.library.GetSavedPrompt(ctx, id)
+	if err != nil {
+		return node.SavedPromptRecipe{}, err
+	}
+	if prompt.Scope != library.ScopeGlobal &&
+		(prompt.Scope != library.ScopeProject || prompt.ProjectID != targetProjectID) {
+		return node.SavedPromptRecipe{}, library.ErrScopeMismatch
+	}
+	recipe := node.SavedPromptRecipe{
+		ID: prompt.ID, Scope: prompt.Scope, ProjectID: prompt.ProjectID,
+		NodeKind: prompt.NodeKind, ProviderID: prompt.ProviderID,
+		ModelID: prompt.ModelID, InputMode: prompt.InputMode,
+		Prompt: prompt.Prompt, ParamsJSON: prompt.ParamsJSON,
+		Attachments: make([]node.SavedPromptAttachmentRecipe, 0, len(prompt.Attachments)),
+	}
+	for _, attachment := range prompt.Attachments {
+		recipe.Attachments = append(recipe.Attachments, node.SavedPromptAttachmentRecipe{
+			SlotIndex: attachment.SlotIndex, Role: attachment.Role,
+			Kind: attachment.Kind, Name: attachment.Name, BlobID: attachment.BlobID,
+		})
+	}
+	return recipe, nil
+}
+
+type libraryAPI struct {
+	service *library.Service
+}
+
+func (api libraryAPI) ListLibrary(ctx context.Context, scope, projectID string) (library.LibrarySnapshot, error) {
+	return api.service.ListLibrary(ctx, scope, projectID)
+}
+
+func (api libraryAPI) ListMediaItems(ctx context.Context, projectID string) ([]library.AssetItem, error) {
+	return api.service.ListMediaItems(ctx, projectID)
+}
+
+func (api libraryAPI) SaveProjectAssetToLibrary(ctx context.Context, input library.SaveAssetToLibraryInput) (library.AssetItem, error) {
+	return api.service.SaveProjectAssetToLibrary(ctx, input)
+}
+
+func (api libraryAPI) SaveTextToLibrary(ctx context.Context, input library.SaveTextToLibraryInput) (library.AssetItem, error) {
+	return api.service.SaveTextToLibrary(ctx, input)
+}
+
+func (api libraryAPI) ImportMediaFile(ctx context.Context, input library.ImportLibraryMediaInput) (library.AssetItem, error) {
+	return api.service.ImportMediaFile(ctx, input)
+}
+
+func (api libraryAPI) RenameAssetItem(ctx context.Context, id, name string) (library.AssetItem, error) {
+	return api.service.RenameAssetItem(ctx, id, name)
+}
+
+func (api libraryAPI) MoveAssetItem(ctx context.Context, id, folderID string) (library.AssetItem, error) {
+	return api.service.MoveAssetItem(ctx, id, folderID)
+}
+
+func (api libraryAPI) DeleteAssetItem(ctx context.Context, id string) error {
+	return api.service.DeleteAssetItem(ctx, id)
+}
+
+func (api libraryAPI) CreateFolder(ctx context.Context, input library.CreateFolderInput) (library.Folder, error) {
+	return api.service.CreateFolder(ctx, input)
+}
+
+func (api libraryAPI) RenameFolder(ctx context.Context, id, name string) (library.Folder, error) {
+	return api.service.RenameFolder(ctx, id, name)
+}
+
+func (api libraryAPI) MoveFolder(ctx context.Context, id, parentID string) (library.Folder, error) {
+	return api.service.MoveFolder(ctx, id, parentID)
+}
+
+func (api libraryAPI) DeleteFolder(ctx context.Context, id string) error {
+	return api.service.DeleteFolder(ctx, id)
+}
+
+func (api libraryAPI) SavePromptFromAsset(ctx context.Context, input library.SavePromptFromAssetInput) (library.SavedPrompt, error) {
+	return api.service.SavePromptFromAsset(ctx, input)
+}
+
+func (api libraryAPI) GetSavedPrompt(ctx context.Context, id string) (library.SavedPrompt, error) {
+	return api.service.GetSavedPrompt(ctx, id)
+}
+
+func (api libraryAPI) RenameSavedPrompt(ctx context.Context, id, name string) (library.SavedPrompt, error) {
+	return api.service.RenameSavedPrompt(ctx, id, name)
+}
+
+func (api libraryAPI) MoveSavedPrompt(ctx context.Context, id, folderID string) (library.SavedPrompt, error) {
+	return api.service.MoveSavedPrompt(ctx, id, folderID)
+}
+
+func (api libraryAPI) DeleteSavedPrompt(ctx context.Context, id string) error {
+	return api.service.DeleteSavedPrompt(ctx, id)
 }
 
 func (api assetsAPI) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
@@ -168,6 +398,10 @@ func (api assetsAPI) DeleteProjectAsset(ctx context.Context, id string, expected
 
 func (api assetsAPI) ExportAssetToFile(ctx context.Context, assetID, targetPath string) error {
 	return api.service.ExportAssetToFile(ctx, assetID, targetPath)
+}
+
+func (api assetsAPI) ExportBlobToFile(ctx context.Context, blobID, targetPath string) error {
+	return api.service.ExportBlobToFile(ctx, blobID, targetPath)
 }
 
 func (api assetsAPI) GetAsset(ctx context.Context, id string) (asset.Asset, error) {

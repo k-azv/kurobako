@@ -22,6 +22,20 @@ export interface Asset {
   has_metadata: boolean;
 }
 
+export interface AssetItem {
+  id: string;
+  scope: string;
+  project_id?: string;
+  folder_id?: string;
+  kind: string;
+  name: string;
+  blob_id?: string;
+  text_body?: string;
+  media?: MediaPreview;
+  created_at: number;
+  updated_at: number;
+}
+
 /** AssetMetadata records the single-hop generation inputs of an asset. */
 export interface AssetMetadata {
   asset_id: string;
@@ -76,6 +90,13 @@ export interface Change {
   kind: string;
 }
 
+export interface CreateFolderInput {
+  scope: string;
+  project_id: string;
+  parent_id: string;
+  name: string;
+}
+
 /** CreateProviderInput configures a new provider instance. */
 export interface CreateProviderInput {
   name: string;
@@ -120,6 +141,24 @@ export interface DynamicOptionsResult {
   refresh_error?: string;
 }
 
+export interface Folder {
+  id: string;
+  scope: string;
+  project_id?: string;
+  parent_id?: string;
+  name: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ImportLibraryMediaInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  name: string;
+  source_path: string;
+}
+
 /** Input is one reference slot description used by validation. */
 export interface Input {
   kind: string;
@@ -135,6 +174,12 @@ export interface InputMode {
   role_rules: Record<string, RoleRule>;
   limits: Record<string, number>;
   parameter_overrides: Record<string, ParameterOverride>;
+}
+
+export interface LibrarySnapshot {
+  folders: Folder[];
+  asset_items: AssetItem[];
+  prompts: SavedPrompt[];
 }
 
 export interface MediaPreview {
@@ -336,6 +381,60 @@ export interface RoleRule {
   exclusive_with: string[];
 }
 
+export interface SaveAssetToLibraryInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  asset_id: string;
+  name: string;
+}
+
+export interface SavePromptFromAssetInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  name: string;
+  node_kind: string;
+  selected_slot_indices: number[];
+}
+
+export interface SaveTextToLibraryInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  name: string;
+  text_body: string;
+}
+
+export interface SavedPrompt {
+  id: string;
+  scope: string;
+  project_id?: string;
+  folder_id?: string;
+  name: string;
+  node_kind: string;
+  provider_id: string;
+  model_id: string;
+  input_mode: string;
+  prompt: string;
+  params_json: string;
+  attachments: SavedPromptAttachment[];
+  created_at: number;
+  updated_at: number;
+}
+
+export interface SavedPromptAttachment {
+  id: string;
+  slot_index: number;
+  role: string;
+  kind: string;
+  name: string;
+  blob_id: string;
+  media?: MediaPreview;
+}
+
 export interface Service {}
 
 /** Statement is one parameterized statement in a transaction. */
@@ -405,11 +504,25 @@ export interface Viewport {
 
 export const Nodes = {
   /**
+   * AddDraftBlobReference materializes a shared blob in the node's project and
+   * appends it to the draft in one write scope.
+   */
+  addDraftBlobReference(nodeID: string, expectedRevision: number, blobID: string, name: string, role: string): Promise<NodeDraft> {
+    return call("Nodes.AddDraftBlobReference", nodeID, expectedRevision, blobID, name, role);
+  },
+  /**
    * AddNodeReference inserts one canvas wire and records the matching reference
    * slot on the target draft inside the same transaction.
    */
   addNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddNodeReference", sourceID, targetID);
+  },
+  /**
+   * ApplySavedPrompt restores a saved generation recipe while preserving every
+   * live canvas wire.
+   */
+  applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeDraft> {
+    return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);
   },
   assetUsages(id: string): Promise<AssetUsage[]> {
     return call("Nodes.AssetUsages", id);
@@ -429,14 +542,20 @@ export const Nodes = {
   },
   /**
    * DeleteNodesStatements deletes nodes and repairs surviving downstream node
-   * configurations that referenced them. AffectedNodeIDs lets the caller
-   * publish NodeResource updates after commit.
+   * configurations that referenced them.
    */
   deleteNodesStatements(ids: string[]): Promise<NodeDeletionPlan> {
     return call("Nodes.DeleteNodesStatements", ids);
   },
   deleteProjectStatements(projectID: string): Promise<Statement[]> {
     return call("Nodes.DeleteProjectStatements", projectID);
+  },
+  /**
+   * FillEmptyTextNode creates text content only when the text node has no
+   * current asset.
+   */
+  fillEmptyTextNode(nodeID: string, body: string): Promise<Node> {
+    return call("Nodes.FillEmptyTextNode", nodeID, body);
   },
   getNode(id: string): Promise<Node> {
     return call("Nodes.GetNode", id);
@@ -485,6 +604,13 @@ export const Nodes = {
   },
   setNodeContent(id: string, aid: string): Promise<Node> {
     return call("Nodes.SetNodeContent", id, aid);
+  },
+  /**
+   * SetNodeContentFromBlob reuses a project asset for an existing immutable blob
+   * and makes it the node content.
+   */
+  setNodeContentFromBlob(nodeID: string, blobID: string, name: string, onlyIfEmpty: boolean): Promise<Node> {
+    return call("Nodes.SetNodeContentFromBlob", nodeID, blobID, name, onlyIfEmpty);
   },
   updateTextNodeBody(id: string, body: string): Promise<Node> {
     return call("Nodes.UpdateTextNodeBody", id, body);
@@ -586,6 +712,9 @@ export const Assets = {
   exportAssetToFile(assetID: string, targetPath: string): Promise<void> {
     return call("Assets.ExportAssetToFile", assetID, targetPath);
   },
+  exportBlobToFile(blobID: string, targetPath: string): Promise<void> {
+    return call("Assets.ExportBlobToFile", blobID, targetPath);
+  },
   getAsset(id: string): Promise<Asset> {
     return call("Assets.GetAsset", id);
   },
@@ -635,6 +764,20 @@ export const Projects = {
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
+  /**
+   * CreateCanvasNodeFromBlob creates a media node from an existing immutable
+   * blob and places it on the canvas in one transaction.
+   */
+  createCanvasNodeFromBlob(projectID: string, blobID: string, name: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeFromBlob", projectID, blobID, name, positionX, positionY);
+  },
+  /**
+   * CreateCanvasNodeWithText creates a text node with its content and places it
+   * on the canvas in one transaction.
+   */
+  createCanvasNodeWithText(projectID: string, textBody: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeWithText", projectID, textBody, positionX, positionY);
+  },
   /** CreateProject initializes a project with default viewport {X: 0, Y: 0, Zoom: 1}. */
   createProject(name: string): Promise<Project> {
     return call("Projects.CreateProject", name);
@@ -681,6 +824,60 @@ export const Projects = {
   },
   updateViewport(id: string, viewport: Viewport): Promise<Project> {
     return call("Projects.UpdateViewport", id, viewport);
+  },
+} as const;
+
+export const Library = {
+  createFolder(input: CreateFolderInput): Promise<Folder> {
+    return call("Library.CreateFolder", input);
+  },
+  deleteAssetItem(id: string): Promise<void> {
+    return call("Library.DeleteAssetItem", id);
+  },
+  deleteFolder(id: string): Promise<void> {
+    return call("Library.DeleteFolder", id);
+  },
+  deleteSavedPrompt(id: string): Promise<void> {
+    return call("Library.DeleteSavedPrompt", id);
+  },
+  getSavedPrompt(id: string): Promise<SavedPrompt> {
+    return call("Library.GetSavedPrompt", id);
+  },
+  importMediaFile(input: ImportLibraryMediaInput): Promise<AssetItem> {
+    return call("Library.ImportMediaFile", input);
+  },
+  listLibrary(scope: string, projectID: string): Promise<LibrarySnapshot> {
+    return call("Library.ListLibrary", scope, projectID);
+  },
+  listMediaItems(projectID: string): Promise<AssetItem[]> {
+    return call("Library.ListMediaItems", projectID);
+  },
+  moveAssetItem(id: string, folderID: string): Promise<AssetItem> {
+    return call("Library.MoveAssetItem", id, folderID);
+  },
+  moveFolder(id: string, parentID: string): Promise<Folder> {
+    return call("Library.MoveFolder", id, parentID);
+  },
+  moveSavedPrompt(id: string, folderID: string): Promise<SavedPrompt> {
+    return call("Library.MoveSavedPrompt", id, folderID);
+  },
+  renameAssetItem(id: string, name: string): Promise<AssetItem> {
+    return call("Library.RenameAssetItem", id, name);
+  },
+  renameFolder(id: string, name: string): Promise<Folder> {
+    return call("Library.RenameFolder", id, name);
+  },
+  renameSavedPrompt(id: string, name: string): Promise<SavedPrompt> {
+    return call("Library.RenameSavedPrompt", id, name);
+  },
+  saveProjectAssetToLibrary(input: SaveAssetToLibraryInput): Promise<AssetItem> {
+    return call("Library.SaveProjectAssetToLibrary", input);
+  },
+  savePromptFromAsset(input: SavePromptFromAssetInput): Promise<SavedPrompt> {
+    return call("Library.SavePromptFromAsset", input);
+  },
+  saveTextToLibrary(input: SaveTextToLibraryInput): Promise<AssetItem> {
+    return call("Library.SaveTextToLibrary", input);
   },
 } as const;
 
