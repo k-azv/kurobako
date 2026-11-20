@@ -57,6 +57,8 @@ go test ./internal/project
 
 `CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index`，使新节点位于当前项目已有节点之上。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`
 
+`CreateCanvasNodeFromBlob` 从已有 `Blob` 创建媒体节点，目标项目中没有该 `blob_id` 的素材时登记新的 `ProjectAsset`，已有则直接复用且不复制物理文件。`CreateCanvasNodeWithText` 创建带正文的文本节点。两者都通过 node 模块的准备方法组合素材、节点与 `canvas_nodes` 语句，并在同一写作用域提交；提交后按需发布 `AssetResource` 的 `created`，并发布 `canvas-updated` 与 `NodeResource` 的 `created`
+
 创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。位置与叠放层级保存成功后发布 `canvas-updated` 项目通知
 
 `DeleteCanvasNodes` 删除节点与布局并保留素材，同时通过 [node](../node/README.md#节点引用) 的 `DeleteNodesStatements` 清理存活的被引用节点草稿槽位并递增其 `revision`，提交后发布被删节点与受影响下游节点的 `NodeResource` 通知。`RestoreCanvasNodes` 恢复撤销记录中的身份、布局、原 `z_index` 与原素材关联
