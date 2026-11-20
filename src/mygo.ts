@@ -224,7 +224,7 @@ export interface Parameter {
   kind: string;
   options: ParameterOption[];
   default: string;
-  low_frequency: boolean;
+  advanced: boolean;
   dynamic_options: boolean;
 }
 
