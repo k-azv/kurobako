@@ -315,7 +315,7 @@ flowchart TD
 
 项目首页在顶部展示产品名称、服务商入口与新建按钮，正文使用 `.project-grid` 卡片网格。每张卡片以 16:9 区域展示项目首个图片或视频封面，无媒体时显示暗室占位，并展示 `节点 · 素材` 计数。重命名图标进入卡片内联输入，按 Enter 提交并就地刷新名称；保存失败时保留当前输入草稿与错误提示，用户可修正后重试，Escape 取消编辑。点击输入框、重命名按钮或表单控件不会触发进入画布。任务列表无记录时显示「暂无任务记录」与「生成任务列表将在下一阶段接入」
 
-[ProviderManagerDialog](../src/components/providers/ProviderManagerDialog.tsx) 从项目首页、工作区 HUD 与配置浮舱模型弹出层进入，维护官方媒体预设与文本服务商。表单区分 MiniMax 站点、四种文本协议、自定义 `Base URL`、凭据替换或清除、手填模型与远端发现模型；连接字段未保存时禁用发现。复用已保存密钥而修改有效地址时，只有 Ping 在发出网络请求前要求确认凭据发送目标，保存本地 `providers.json` 不触发该确认；存在未终结任务时连接字段与删除操作禁用，轮换密钥要求确认仍属同一账号。接口与错误契约见 [generation](../internal/generation/README.md#服务商配置)
+[ProviderManagerDialog](../src/components/providers/ProviderManagerDialog.tsx) 从项目首页、工作区 HUD 与配置浮舱模型弹出层进入，维护官方媒体预设与文本服务商。表单区分 MiniMax 站点、四种文本协议、自定义 `Base URL`、凭据替换或清除、手填模型与远端发现模型；文本轨道的服务类型紧接轨道切换栏，站点仅在 MiniMax 官方预设下显示，连接字段未保存时禁用发现。存在未终结任务时连接字段与删除操作禁用，轮换密钥要求确认仍属同一账号，删除按钮在二次确认时切换为高对比危险态。接口与错误契约见 [generation](../internal/generation/README.md#服务商配置)
 
 ### 画布交互与媒体查看器
 
@@ -323,7 +323,7 @@ flowchart TD
 
 [NodeConfiguration](../src/NodeConfiguration.tsx) 采用模式标签、媒体参考槽位、提示词输入井与单行参数底栏四段结构。模式行按当前型号与输入模式能力展示纯图标媒体配额，并在参考窗口选入、槽位文件拖入、配置区媒体粘贴和本地文件上传前按当前输入模式上限阻止超量新增；在途上传计入实时预留配额，完成时按最新草稿再次核对，节点已删除或配额已满时立即删除新素材。配额已满时不打开参考窗口，某一媒体类型已满不影响仍有配额的类型。参考槽位整卡支持 `@dnd-kit` 指针与键盘排序，并通过节点服务保存草稿；[ReferencePicker](../src/components/canvas/ReferencePicker.tsx) 承接四来源独立参考媒体选入，本地文件面板按当前模式剩余可添加类型显示支持范围。本地路径的扩展名仅用于上传前 UI 预检，归档后的媒体类型以后端探测结果为准
 
-底栏通过 [draftHelpers](../src/draftHelpers.ts) 计算参数暂存、模式与模型切换、参考角色重映射、准入判断和参数收纳。高频参数先于低频参数排列，`ResizeObserver` 读取底栏实际宽度后结合节点类型、模型、提交按钮、间距与「更多」触发器占位，按胶囊估算宽度把参数装入单行，放不下的参数进入提交按钮左侧「更多」弹层。模型胶囊按 `(provider_id, model_id)` 精确展示 `<模型名> · <Provider名>`，按服务商分组并提供管理入口；`Generation.ListOptions(providerID, paramKey, refresh)` 按 `(provider_id, param_key)` 缓存，前端动态选项请求附带 `(provider_id, model_id, key, nonce)` 并以 nonce 丢弃乱序响应，音色面板支持搜索与刷新，刷新失败时保留缓存选项。生成操作先通过画布保存门禁，只有待保存草稿成功落盘后才调用 `Generation.ValidateDraft({ for_submit: true })`，修订冲突会中止提交并显示冲突提示，阻断错误与警告显示在 `.configuration-feedback`，通过后的占位状态显示在 `.configuration-notice`。具体草稿、引用同步与撤销契约见 [node 生成配置草稿](../internal/node/README.md#生成配置草稿)
+底栏通过 [draftHelpers](../src/draftHelpers.ts) 计算参数暂存、模式与模型切换、参考角色重映射、准入判断和参数收纳。`Parameter.Advanced` 为真的进阶参数固定进入提交按钮左侧的「更多参数」弹层；常规参数优先保留在单行底栏，只有视口允许的最大宽度仍不足时才逐步溢出。浮舱以 `556px` 为下限，按节点类型、`<模型名> · <Provider名>` 与常规参数胶囊的估算宽度扩展，上限为 `min(760px, 视口宽度 - 32px)`。节点类型胶囊完整展示类型名；开关参数在底栏显示 `<参数名> · <当前值>`，在「更多参数」弹层中每项以参数名与控件左右两栏排布。模型选择弹层为单层列表，每条选项直接展示 `<模型名> · <Provider名>` 并提供管理入口；`Generation.ListOptions(providerID, paramKey, refresh)` 按 `(provider_id, param_key)` 缓存，前端动态选项请求附带 `(provider_id, model_id, key, nonce)` 并以 nonce 丢弃乱序响应，音色面板支持搜索与刷新，刷新失败时保留缓存选项。生成操作先通过画布保存门禁，只有待保存草稿成功落盘后才调用 `Generation.ValidateDraft({ for_submit: true })`，修订冲突会中止提交并显示冲突提示，阻断错误与警告显示在 `.configuration-feedback`，通过后的占位状态显示在 `.configuration-notice`。具体草稿、引用同步与撤销契约见 [node 生成配置草稿](../internal/node/README.md#生成配置草稿)
 
 [LibraryModal](../src/components/canvas/LibraryModal.tsx) 由左栏资源库按钮打开，固定为项目资源库、全局资源库、本项目素材三个标签。本项目素材按全部、视频、图片、音频过滤；素材卡片支持双击、显式预览按钮与键盘 Enter/Space 打开共用查看器，同时保留指针拖拽。指针拖拽期间弹窗与遮罩半透明并显示固定预览层，落入兼容空节点时设置节点内容，落入画布空白处时创建对应类型节点，重叠节点按视觉叠放序命中顶层节点。占用中的素材删除请求展示具体节点与画布位置，未占用素材删除后刷新列表
 
@@ -353,7 +353,7 @@ flowchart TD
 | `usePlaybackLifecycle` | 视频与音频共享的可见性、播放状态、焦点暂停与媒体事件处理 |
 | `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、格式化工具栏与基于源节点 `getBoundingClientRect()` 测量结果的放大过渡 |
 | `MediaScrubber` | 视频与音频进度条的统一点击、拖拽与键盘 Seek |
-| `NodeConfiguration` | `556px` 居中毛玻璃配置浮舱、模式标签、能力配额、参考槽位排序、提示词井与参数底栏 |
+| `NodeConfiguration` | `556–760px` 自适应居中毛玻璃配置浮舱、模式标签、能力配额、参考槽位排序、提示词井与参数底栏 |
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入 |
 | `LibraryModal` | 三标签资源库、项目素材类型过滤、拖拽入画布、预览与占用保护删除 |
 | `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、受管媒体生命周期与另存 |
