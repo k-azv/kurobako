@@ -7,7 +7,6 @@ import {
 import {
   Check,
   ChevronDown,
-  CircleAlert,
   LoaderCircle,
   Lock,
   Pencil,
@@ -75,8 +74,6 @@ export function ProviderManagerDialog({
   const [clearAPIKey, setClearAPIKey] = useState(false);
   const [manualModel, setManualModel] = useState("");
   const [confirmSameAccount, setConfirmSameAccount] = useState(false);
-  const [confirmTarget, setConfirmTarget] = useState(false);
-  const [pendingTargetPing, setPendingTargetPing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -122,8 +119,6 @@ export function ProviderManagerDialog({
   }, [open]);
 
   useEffect(() => {
-    setConfirmTarget(false);
-    setPendingTargetPing(false);
     setConfirmDelete(false);
   }, [
     form.baseURL,
@@ -139,13 +134,6 @@ export function ProviderManagerDialog({
     !clearAPIKey &&
     apiKey.trim() === "";
   const effectiveBaseURL = providerEffectiveBaseURL(form);
-  const targetChanged = Boolean(
-    editing &&
-      normalizeBaseURL(effectiveBaseURL) !==
-        normalizeBaseURL(editing.effective_base_url),
-  );
-  const needsTargetConfirmation =
-    willReuseStoredKey && targetChanged;
   const connectionDirty =
     !editing ||
     form.track !== editing.track ||
@@ -173,8 +161,6 @@ export function ProviderManagerDialog({
     setClearAPIKey(false);
     setManualModel("");
     setConfirmSameAccount(false);
-    setConfirmTarget(false);
-    setPendingTargetPing(false);
     setConfirmDelete(false);
     setError("");
     setNotice("");
@@ -196,8 +182,6 @@ export function ProviderManagerDialog({
     setClearAPIKey(false);
     setManualModel("");
     setConfirmSameAccount(false);
-    setConfirmTarget(false);
-    setPendingTargetPing(false);
     setConfirmDelete(false);
     setError("");
     setNotice("");
@@ -259,8 +243,6 @@ export function ProviderManagerDialog({
       setApiKey("");
       setClearAPIKey(false);
       setConfirmSameAccount(false);
-      setConfirmTarget(false);
-      setPendingTargetPing(false);
       setNotice("服务商已保存");
       await refresh();
     } catch (cause) {
@@ -270,12 +252,7 @@ export function ProviderManagerDialog({
     }
   };
 
-  const ping = async (confirmedTarget = false) => {
-    if (needsTargetConfirmation && !confirmedTarget) {
-      setPendingTargetPing(true);
-      setConfirmTarget(true);
-      return;
-    }
+  const ping = async () => {
     setBusy(true);
     setError("");
     setNotice("");
@@ -427,6 +404,9 @@ export function ProviderManagerDialog({
               <h3>{editing ? "编辑服务商" : "新建服务商"}</h3>
               {editing && providerNames.has(editing.id) ? (
                 <Button
+                  className={`provider-delete-button${
+                    confirmDelete ? " is-confirming" : ""
+                  }`}
                   data-testid="provider-delete-button"
                   type="button"
                   variant="ghost"
@@ -490,37 +470,13 @@ export function ProviderManagerDialog({
               </button>
             </div>
 
-            {form.track === "media" || form.presetID === "minimax" ? (
+            {form.track === "media" ? (
               <>
                 <div className="provider-field">
                   <span>MiniMax 官方预设</span>
                   <div className="provider-preset-row">
                     <strong>MiniMax</strong>
                     <span>官方模型清单</span>
-                  </div>
-                </div>
-                <div className="provider-field">
-                  <span>服务站点</span>
-                  <div className="provider-site-switch" role="group" aria-label="服务站点">
-                    {(["cn", "intl"] as const).map((site) => (
-                      <button
-                        key={site}
-                        data-testid={`provider-site-${site}`}
-                        className={form.siteID === site ? "is-active" : ""}
-                        type="button"
-                        aria-pressed={form.siteID === site}
-                        disabled={locked}
-                        onClick={() =>
-                          setForm({
-                            ...form,
-                            siteID: site,
-                            presetID: "minimax",
-                          })
-                        }
-                      >
-                        {site === "cn" ? "中国大陆" : "国际站"}
-                      </button>
-                    ))}
                   </div>
                 </div>
               </>
@@ -530,8 +486,13 @@ export function ProviderManagerDialog({
               <>
                 <div className="provider-field">
                   <span>服务类型</span>
-                  <div className="provider-preset-switch" role="group" aria-label="文本服务类型">
+                  <div
+                    className="provider-preset-switch"
+                    role="group"
+                    aria-label="文本服务类型"
+                  >
                     <button
+                      data-testid="provider-preset-minimax"
                       className={form.presetID === "minimax" ? "is-active" : ""}
                       type="button"
                       aria-pressed={form.presetID === "minimax"}
@@ -560,6 +521,38 @@ export function ProviderManagerDialog({
                     </button>
                   </div>
                 </div>
+
+                {form.presetID === "minimax" ? (
+                  <div className="provider-field">
+                    <span>服务站点</span>
+                    <div
+                      className="provider-site-switch"
+                      role="group"
+                      aria-label="服务站点"
+                    >
+                      {(["cn", "intl"] as const).map((site) => (
+                        <button
+                          key={site}
+                          data-testid={`provider-site-${site}`}
+                          className={form.siteID === site ? "is-active" : ""}
+                          type="button"
+                          aria-pressed={form.siteID === site}
+                          disabled={locked}
+                          onClick={() =>
+                            setForm({
+                              ...form,
+                              siteID: site,
+                              presetID: "minimax",
+                            })
+                          }
+                        >
+                          {site === "cn" ? "中国大陆" : "国际站"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="provider-field">
                   <span>协议</span>
                   <select
@@ -581,6 +574,37 @@ export function ProviderManagerDialog({
                   </select>
                 </div>
               </>
+            ) : null}
+
+            {form.track === "media" ? (
+              <div className="provider-field">
+                <span>服务站点</span>
+                <div
+                  className="provider-site-switch"
+                  role="group"
+                  aria-label="服务站点"
+                >
+                  {(["cn", "intl"] as const).map((site) => (
+                    <button
+                      key={site}
+                      data-testid={`provider-site-${site}`}
+                      className={form.siteID === site ? "is-active" : ""}
+                      type="button"
+                      aria-pressed={form.siteID === site}
+                      disabled={locked}
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          siteID: site,
+                          presetID: "minimax",
+                        })
+                      }
+                    >
+                      {site === "cn" ? "中国大陆" : "国际站"}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : null}
 
             <details className="provider-advanced">
@@ -664,37 +688,6 @@ export function ProviderManagerDialog({
                 />
                 <span>确认新密钥仍属于同一账号</span>
               </label>
-            ) : null}
-
-            {confirmTarget ? (
-              <div
-                className="provider-confirm-target"
-                data-testid="provider-target-confirmation"
-                role="alert"
-              >
-                <CircleAlert size={14} />
-                <div>
-                  <strong>确认凭据发送目标</strong>
-                  <p>
-                    已保存密钥将发送到 {effectiveBaseURL || "未配置地址"}
-                  </p>
-                </div>
-                <Button
-                  data-testid="provider-confirm-target"
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setConfirmTarget(false);
-                    if (pendingTargetPing) {
-                      setPendingTargetPing(false);
-                      void ping(true);
-                    }
-                  }}
-                >
-                  继续
-                </Button>
-              </div>
             ) : null}
 
             <div className="provider-actions">

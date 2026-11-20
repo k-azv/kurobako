@@ -10,8 +10,12 @@ export type ReferenceKindResolver = (
   slot: ReferenceSlot,
 ) => string | undefined;
 
-const footerNodeTypeWidth = 66;
-const footerModelWidth = 140;
+const footerMinimumWidth = 556;
+const footerDockChromeWidth = 34;
+const footerNodeTypeChromeWidth = 34;
+const footerModelMinimumWidth = 140;
+const footerModelMaximumWidth = 520;
+const footerModelChromeWidth = 37;
 const footerSubmitWidth = 34;
 const footerGap = 5;
 const footerMoreWidth = 35;
@@ -127,28 +131,19 @@ export function assessReferenceAddition(
 export function partitionFooterParameters(
   model: ModelCapabilities,
   mode: InputMode,
-  footerWidthPx = 508,
+  maxInlineWidthPx = 760,
 ) {
-  const highFrequency: Parameter[] = [];
-  const lowFrequency: Parameter[] = [];
-  for (const parameter of model.parameters) {
-    const override = mode.parameter_overrides[parameter.key];
-    if (override?.disabled) continue;
-    const effective: Parameter = {
-      ...parameter,
-      options:
-        override && override.options.length
-          ? override.options
-          : parameter.options,
-      default: override?.default || parameter.default,
-    };
-    (effective.low_frequency ? lowFrequency : highFrequency).push(effective);
-  }
-  const ordered = [...highFrequency, ...lowFrequency];
-  const widths = ordered.map(parameterCapsuleWidth);
+  const { regular, advanced, effective } = footerParameterGroups(
+    model,
+    mode,
+  );
+  const widths = regular.map(parameterCapsuleWidth);
   const fixedWidth =
-    footerNodeTypeWidth + footerModelWidth + footerSubmitWidth;
-  const fits = (count: number, withMore: boolean) => {
+    nodeTypeCapsuleWidth(model.node_kind) +
+    modelCapsuleWidth(model) +
+    footerSubmitWidth;
+  const fits = (count: number) => {
+    const withMore = advanced.length > 0 || count < regular.length;
     const itemCount = 2 + count + (withMore ? 1 : 0) + 1;
     const contentWidth = widths
       .slice(0, count)
@@ -158,23 +153,78 @@ export function partitionFooterParameters(
         footerGap * (itemCount - 1) +
         (withMore ? footerMoreWidth : 0) +
         contentWidth <=
-      footerWidthPx
+      maxInlineWidthPx
     );
   };
 
-  let inlineCount = ordered.length;
-  if (!fits(ordered.length, false)) {
+  let inlineCount = regular.length;
+  if (!fits(inlineCount)) {
     inlineCount = 0;
     while (
-      inlineCount < ordered.length - 1 &&
-      fits(inlineCount + 1, true)
+      inlineCount < regular.length - 1 &&
+      fits(inlineCount + 1)
     ) {
       inlineCount += 1;
     }
   }
+  const inline = regular.slice(0, inlineCount);
+  const inlineKeys = new Set(inline.map((parameter) => parameter.key));
   return {
-    inlineParams: ordered.slice(0, inlineCount),
-    moreParams: ordered.slice(inlineCount),
+    inlineParams: inline,
+    moreParams: effective.filter(
+      (parameter) => !inlineKeys.has(parameter.key),
+    ),
+  };
+}
+
+/**
+ * Estimates the dock width needed to keep every regular parameter on one
+ * line. Advanced parameters only contribute the "more" trigger.
+ */
+export function footerDesiredWidth(
+  model: ModelCapabilities,
+  mode: InputMode,
+) {
+  const { regular, advanced } = footerParameterGroups(model, mode);
+  const withMore = advanced.length > 0;
+  const itemCount = 2 + regular.length + (withMore ? 1 : 0) + 1;
+  const contentWidth =
+    nodeTypeCapsuleWidth(model.node_kind) +
+    modelCapsuleWidth(model) +
+    regular.reduce(
+      (total, parameter) => total + parameterCapsuleWidth(parameter),
+      0,
+    ) +
+    (withMore ? footerMoreWidth : 0) +
+    footerGap * (itemCount - 1) +
+    footerSubmitWidth;
+  return Math.max(
+    footerMinimumWidth,
+    contentWidth + footerDockChromeWidth,
+  );
+}
+
+function footerParameterGroups(
+  model: ModelCapabilities,
+  mode: InputMode,
+) {
+  const effective: Parameter[] = [];
+  for (const parameter of model.parameters) {
+    const override = mode.parameter_overrides[parameter.key];
+    if (override?.disabled) continue;
+    effective.push({
+      ...parameter,
+      options:
+        override && override.options.length
+          ? override.options
+          : parameter.options,
+      default: override?.default || parameter.default,
+    });
+  }
+  return {
+    regular: effective.filter((parameter) => !parameter.advanced),
+    advanced: effective.filter((parameter) => parameter.advanced),
+    effective,
   };
 }
 
@@ -424,15 +474,58 @@ export function referencesDiffer(
 }
 
 function parameterCapsuleWidth(parameter: Parameter) {
-  const label =
+  const value =
     parameter.options.find(
       (option) => option.value === parameter.default,
     )?.label ?? (parameter.default || parameter.label);
+  const label =
+    parameter.kind === "toggle"
+      ? `${parameter.label} · ${value}`
+      : value;
   const labelWidth = Array.from(label).reduce(
     (width, character) =>
       width + (/^[\u0000-\u00ff]$/.test(character) ? 7 : 12),
     0,
   );
-  const chromeWidth = parameter.kind === "toggle" ? 34 : 42;
-  return Math.min(92, Math.max(38, labelWidth + chromeWidth));
+  const chromeWidth = parameterChromeWidth(parameter.kind);
+  const maximumWidth =
+    parameter.kind === "dynamic_option" ? 112 : 160;
+  return Math.min(
+    maximumWidth,
+    Math.max(38, labelWidth + chromeWidth),
+  );
+}
+
+function parameterChromeWidth(kind: string) {
+  if (kind === "dynamic_option") return 48;
+  if (kind === "toggle") return 34;
+  return 42;
+}
+
+function nodeTypeCapsuleWidth(nodeKind: string) {
+  const label =
+    { text: "文本", image: "图片", video: "视频", audio: "音频" }[
+      nodeKind
+    ] ?? "节点";
+  return textWidth(label) + footerNodeTypeChromeWidth;
+}
+
+function modelCapsuleWidth(model: ModelCapabilities) {
+  return Math.min(
+    footerModelMaximumWidth,
+    Math.max(
+      footerModelMinimumWidth,
+      textWidth(
+        `${model.label} · ${model.provider_name}`,
+      ) + footerModelChromeWidth,
+    ),
+  );
+}
+
+function textWidth(value: string) {
+  return Array.from(value).reduce(
+    (width, character) =>
+      width + (/^[\u0000-\u00ff]$/.test(character) ? 7 : 12),
+    0,
+  );
 }

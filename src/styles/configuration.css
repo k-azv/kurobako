@@ -474,7 +474,8 @@
 }
 
 .configuration-node-type {
-  max-width: 66px;
+  max-width: none;
+  white-space: nowrap;
 }
 
 .configuration-model {
@@ -482,7 +483,7 @@
 }
 
 .configuration-parameter {
-  max-width: 92px;
+  max-width: 160px;
 }
 
 .configuration-generate {
@@ -515,8 +516,14 @@
 
 .configuration-footer .configuration-node-type {
   width: auto;
-  max-width: 66px;
-  flex: 0 1 66px;
+  max-width: none;
+  flex: none;
+  white-space: nowrap;
+}
+
+.configuration-footer .configuration-node-type > span {
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .configuration-footer .configuration-model-trigger {
@@ -525,7 +532,7 @@
   max-width: none;
   min-height: 30px;
   height: 30px;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   align-items: center;
   gap: 3px;
   padding: 0 8px;
@@ -546,7 +553,7 @@
 
 .configuration-model-name {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -559,7 +566,7 @@
 
 .configuration-model-provider {
   min-width: 40px;
-  max-width: 46%;
+  max-width: none;
   flex: 0 1 auto;
   overflow: hidden;
   color: var(--ink-faint);
@@ -574,8 +581,9 @@
 
 .configuration-footer .configuration-parameter.ui-select-trigger {
   min-width: 38px;
-  max-width: 92px;
-  flex: 0 1 92px;
+  max-width: 160px;
+  width: auto;
+  flex: none;
   gap: 3px;
   padding: 0 8px;
 }
@@ -593,10 +601,11 @@
 .configuration-toggle {
   display: inline-flex;
   min-width: 38px;
-  max-width: 92px;
+  max-width: 160px;
   min-height: 30px;
   height: 30px;
-  flex: 0 1 92px;
+  width: auto;
+  flex: none;
   align-items: center;
   justify-content: center;
   gap: 4px;
@@ -643,7 +652,7 @@
   max-width: 112px;
   min-height: 30px;
   height: 30px;
-  flex: 0 1 112px;
+  flex: 0 1 auto;
   align-items: center;
   gap: 4px;
   padding: 0 9px;
@@ -716,9 +725,26 @@
   gap: 7px;
 }
 
-.configuration-more-list .configuration-parameter.ui-select-trigger,
-.configuration-more-list .configuration-toggle,
-.configuration-more-list .configuration-dynamic-trigger {
+.configuration-more-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(96px, 160px);
+  align-items: center;
+  gap: 12px;
+  padding: 1px 3px;
+}
+
+.configuration-more-label {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.configuration-more-row .configuration-parameter.ui-select-trigger,
+.configuration-more-row .configuration-toggle,
+.configuration-more-row .configuration-dynamic-trigger {
   width: 100%;
   max-width: none;
   min-height: 32px;
@@ -729,7 +755,7 @@
 }
 
 .configuration-model-popover {
-  width: min(308px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - 24px));
   max-height: min(420px, calc(100vh - 96px));
   padding: 9px;
   overflow-y: auto;
@@ -775,25 +801,17 @@
   color: var(--ink);
 }
 
-.configuration-model-group {
+.configuration-model-options {
   display: grid;
   gap: 2px;
-  padding: 4px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.055);
 }
 
-.configuration-model-group > span {
-  padding: 5px 8px 3px;
-  overflow: hidden;
-  color: var(--ink-faint);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.configuration-model-group > button {
+.configuration-model-option {
+  display: flex;
   min-width: 0;
   height: 31px;
+  align-items: center;
+  gap: 6px;
   padding: 0 9px;
   overflow: hidden;
   border: 0;
@@ -804,18 +822,32 @@
   font-family: inherit;
   font-size: 12px;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.configuration-model-group > button:hover {
+.configuration-model-option:hover {
   background: rgba(255, 255, 255, 0.06);
   color: var(--ink);
 }
 
-.configuration-model-group > button.is-active {
+.configuration-model-option.is-active {
   background: rgba(255, 255, 255, 0.09);
   color: var(--ink);
+}
+
+.configuration-model-option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.configuration-model-option-provider {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--ink-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .configuration-model-empty {

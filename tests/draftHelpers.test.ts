@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   assessReferenceAddition,
   cloneDraft,
+  footerDesiredWidth,
   paramStashKey,
   partitionFooterParameters,
   referencesDiffer,
@@ -39,7 +40,7 @@ function parameter(
     kind: "select",
     options,
     default: defaultValue,
-    low_frequency: false,
+    advanced: false,
     dynamic_options: key === "voice_id",
   };
 }
@@ -501,7 +502,7 @@ describe("draftHelpers footer partitioning", () => {
       parameter("h2", "c", option("c")),
       {
         ...parameter("emotion", "calm", option("calm")),
-        low_frequency: true,
+        advanced: true,
       },
       parameter("h3", "d", option("d")),
       parameter("h4", "f", option("f")),
@@ -535,17 +536,18 @@ describe("draftHelpers footer partitioning", () => {
     return target;
   }
 
-  test("fills one line from the standard width and applies overrides", () => {
+  test("keeps every regular parameter inline within the expanded width", () => {
     const target = footerFixture();
     const { inlineParams, moreParams } = partitionFooterParameters(
       target,
       target.modes[0]!,
-      508,
+      760,
     );
     expect(inlineParams.map((value) => value.key)).toEqual([
       "h1",
       "h2",
       "h3",
+      "h4",
     ]);
     expect(inlineParams[1]?.default).toBe("y");
     expect(inlineParams[1]?.options.map((option) => option.value)).toEqual([
@@ -553,13 +555,10 @@ describe("draftHelpers footer partitioning", () => {
       "y",
     ]);
     expect(inlineParams[2]?.default).toBe("z");
-    expect(moreParams.map((value) => value.key)).toEqual([
-      "h4",
-      "emotion",
-    ]);
+    expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
   });
 
-  test("includes low-frequency parameters when the footer has room", () => {
+  test("keeps advanced parameters in more when the footer has room", () => {
     const target = footerFixture();
     const { inlineParams, moreParams } = partitionFooterParameters(
       target,
@@ -571,12 +570,11 @@ describe("draftHelpers footer partitioning", () => {
       "h2",
       "h3",
       "h4",
-      "emotion",
     ]);
-    expect(moreParams).toEqual([]);
+    expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
   });
 
-  test("moves overflowed high-frequency parameters into more on narrow footers", () => {
+  test("moves regular overflow into more on narrow footers", () => {
     const target = footerFixture();
     const { inlineParams, moreParams } = partitionFooterParameters(
       target,
@@ -586,9 +584,22 @@ describe("draftHelpers footer partitioning", () => {
     expect(inlineParams.map((value) => value.key)).toEqual(["h1"]);
     expect(moreParams.map((value) => value.key)).toEqual([
       "h2",
+      "emotion",
       "h3",
       "h4",
-      "emotion",
     ]);
+  });
+
+  test("estimates extra dock width for long model and provider names", () => {
+    const target = footerFixture();
+    expect(
+      footerDesiredWidth(target, target.modes[0]!),
+    ).toBeGreaterThanOrEqual(556);
+
+    target.label = "manual-model-with-a-long-readable-name";
+    target.provider_name = "跨区域低延迟文本服务商长名称";
+    expect(
+      footerDesiredWidth(target, target.modes[0]!),
+    ).toBeGreaterThan(556);
   });
 });

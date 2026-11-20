@@ -82,6 +82,7 @@ import {
 } from "./mediaAssets";
 import {
   assessReferenceAddition,
+  footerDesiredWidth,
   partitionFooterParameters,
   referencesDiffer,
   switchInputMode,
@@ -101,6 +102,9 @@ const nodeTypes = [
 const configurationGap = 12;
 const configurationMargin = 16;
 const configurationMinimumHeight = 220;
+const configurationMinimumWidth = 556;
+const configurationMaximumWidth = 760;
+const configurationDockChromeWidth = 34;
 const quotaKinds = ["image", "video", "audio"] as const;
 type QuotaKind = (typeof quotaKinds)[number];
 
@@ -134,7 +138,6 @@ export function NodeConfiguration({
   close: () => void;
 }) {
   const dock = useRef<HTMLElement>(null);
-  const footer = useRef<HTMLDivElement>(null);
   const current = useRef<NodeDraft | undefined>(undefined);
   const history = useRef<{ draft: NodeDraft; referencesEdited: boolean }[]>([]);
   const [controllerState, setControllerState] = useState(
@@ -193,9 +196,7 @@ export function NodeConfiguration({
   const [notice, setNotice] = useState("");
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
-  const [footerWidth, setFooterWidth] = useState(508);
   const resumedFromSuspension = useRef(false);
-  const layout = configurationLayout(anchor);
 
   const setDraft = useCallback((value: NodeDraft | undefined) => {
     current.current = value;
@@ -209,18 +210,6 @@ export function NodeConfiguration({
       }),
     [controller],
   );
-
-  useLayoutEffect(() => {
-    const element = footer.current;
-    if (!element) return;
-    const updateWidth = () => {
-      setFooterWidth(element.getBoundingClientRect().width);
-    };
-    updateWidth();
-    const observer = new ResizeObserver(updateWidth);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
 
   const load = useCallback(async () => {
     const [nodeRecord, draftValue] = await Promise.all([
@@ -499,25 +488,27 @@ export function NodeConfiguration({
       value.id === draft?.model_id,
   );
   const mode = model?.modes.find((value) => value.id === draft?.input_mode);
+  const footerMaximumWidth = Math.min(
+    configurationMaximumWidth,
+    Math.max(
+      1,
+      window.innerWidth - configurationMargin * 2,
+    ),
+  );
+  const layout = configurationLayout(
+    anchor,
+    model && mode
+      ? footerDesiredWidth(model, mode)
+      : configurationMinimumWidth,
+  );
   const footerParameters =
     model && mode
-      ? partitionFooterParameters(model, mode, footerWidth)
+      ? partitionFooterParameters(
+          model,
+          mode,
+          Math.max(1, footerMaximumWidth - configurationDockChromeWidth),
+        )
       : { inlineParams: [], moreParams: [] };
-  const groupedModels = useMemo(() => {
-    const groups = new Map<
-      string,
-      { providerName: string; models: ModelCapabilities[] }
-    >();
-    for (const value of models) {
-      const group = groups.get(value.provider_id) ?? {
-        providerName: value.provider_name,
-        models: [],
-      };
-      group.models.push(value);
-      groups.set(value.provider_id, group);
-    }
-    return [...groups.entries()];
-  }, [models]);
   const modelDisplay = (() => {
     if (!draft || (!draft.model_id && !draft.provider_id)) {
       return { name: "选择模型", provider: "" };
@@ -1217,7 +1208,7 @@ export function NodeConfiguration({
         </div>
       ) : null}
 
-      <div ref={footer} className="configuration-footer">
+        <div className="configuration-footer">
         {(() => {
           const nodeTypeItems = node?.type_locked
             ? nodeTypes.filter((item) => item.value === node.type)
@@ -1302,40 +1293,39 @@ export function NodeConfiguration({
                 管理服务商
               </button>
             </header>
-            {groupedModels.length ? (
-              groupedModels.map(([providerID, group]) => (
-                <section
-                  key={providerID}
-                  className="configuration-model-group"
-                >
-                  <span>{group.providerName}</span>
-                  {group.models.map((candidate) => (
-                    <button
-                      key={modelKey(candidate)}
-                      className={
-                        candidate.provider_id === draft?.provider_id &&
-                        candidate.id === draft?.model_id
-                          ? "is-active"
-                          : ""
-                      }
-                      type="button"
-                      role="option"
-                      data-provider-id={candidate.provider_id}
-                      data-model-id={candidate.id}
-                      aria-selected={
-                        candidate.provider_id === draft?.provider_id &&
-                        candidate.id === draft?.model_id
-                      }
-                      onClick={() => {
-                        changeModel(candidate.provider_id, candidate.id);
-                        setModelPopoverOpen(false);
-                      }}
-                    >
+            {models.length ? (
+              <div className="configuration-model-options">
+                {models.map((candidate) => (
+                  <button
+                    key={modelKey(candidate)}
+                    className={`configuration-model-option${
+                      candidate.provider_id === draft?.provider_id &&
+                      candidate.id === draft?.model_id
+                        ? " is-active"
+                        : ""
+                    }`}
+                    type="button"
+                    role="option"
+                    data-provider-id={candidate.provider_id}
+                    data-model-id={candidate.id}
+                    aria-selected={
+                      candidate.provider_id === draft?.provider_id &&
+                      candidate.id === draft?.model_id
+                    }
+                    onClick={() => {
+                      changeModel(candidate.provider_id, candidate.id);
+                      setModelPopoverOpen(false);
+                    }}
+                  >
+                    <span className="configuration-model-option-name">
                       {candidate.label}
-                    </button>
-                  ))}
-                </section>
-              ))
+                    </span>
+                    <span className="configuration-model-option-provider">
+                      · {candidate.provider_name}
+                    </span>
+                  </button>
+                ))}
+              </div>
             ) : (
               <p className="configuration-model-empty">
                 还没有可用的模型
@@ -1382,22 +1372,30 @@ export function NodeConfiguration({
               </header>
               <div className="configuration-more-list">
                 {footerParameters.moreParams.map((parameter) => (
-                  <ParameterControl
+                  <div
                     key={parameter.key}
-                    parameter={parameter}
-                    value={
-                      draft?.params[parameter.key] ?? parameter.default
-                    }
-                    constraints={model?.constraints ?? []}
-                    params={draft?.params ?? {}}
-                    providerID={draft?.provider_id ?? ""}
-                    modelID={draft?.model_id ?? ""}
-                    suspended={suspended}
-                    compact
-                    onChange={(value) =>
-                      changeParameter(parameter.key, value)
-                    }
-                  />
+                    className="configuration-more-row"
+                    data-parameter-key={parameter.key}
+                  >
+                    <span className="configuration-more-label">
+                      {parameter.label}
+                    </span>
+                    <ParameterControl
+                      parameter={parameter}
+                      value={
+                        draft?.params[parameter.key] ?? parameter.default
+                      }
+                      constraints={model?.constraints ?? []}
+                      params={draft?.params ?? {}}
+                      providerID={draft?.provider_id ?? ""}
+                      modelID={draft?.model_id ?? ""}
+                      suspended={suspended}
+                      compact
+                      onChange={(value) =>
+                        changeParameter(parameter.key, value)
+                      }
+                    />
+                  </div>
                 ))}
               </div>
             </PopoverContent>
@@ -1508,7 +1506,11 @@ function ParameterControl({
           if (next) onChange(next.value);
         }}
       >
-        <span>{selected?.label ?? value}</span>
+        <span>
+          {compact
+            ? selected?.label ?? value
+            : `${parameter.label} · ${selected?.label ?? value}`}
+        </span>
         {constraint ? <CircleAlert size={11} /> : null}
       </button>
     );
@@ -1881,7 +1883,10 @@ function summary(value?: string) {
   return text.length > 24 ? `${text.slice(0, 24)}…` : text;
 }
 
-function configurationLayout(anchor: SelectedNodeAnchor): {
+function configurationLayout(
+  anchor: SelectedNodeAnchor,
+  minDesiredWidth = configurationMinimumWidth,
+): {
   left: number;
   top?: number;
   bottom?: number;
@@ -1892,8 +1897,11 @@ function configurationLayout(anchor: SelectedNodeAnchor): {
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
   const width = Math.min(
-    556,
     Math.max(1, viewportWidth - configurationMargin * 2),
+    Math.min(
+      configurationMaximumWidth,
+      Math.max(configurationMinimumWidth, minDesiredWidth),
+    ),
   );
   const halfWidth = width / 2;
   const maximumLeft = Math.max(
