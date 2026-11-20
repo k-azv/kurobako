@@ -63,6 +63,7 @@ import {
   Generation,
   Nodes,
   type Asset,
+  type AssetItem,
   type ModelCapabilities,
   type Node,
   type NodeDraft,
@@ -421,8 +422,37 @@ export function NodeConfiguration({
   const undo = () => {
     const previous = history.current.pop();
     if (!previous) return;
-    setDraft(previous.draft);
-    controller.editDraft(previous.draft, previous.referencesEdited);
+    if (previous.referencesEdited) {
+      setDraft(previous.draft);
+      controller.editDraft(previous.draft, true);
+      return;
+    }
+    const live = current.current;
+    const liveNodeReferences = (live?.references ?? []).filter(
+      (slot) => slot.kind === "node_reference",
+    );
+    const liveBySource = new Map(
+      liveNodeReferences.map((slot) => [slot.source_node_id, slot]),
+    );
+    const retainedSources = new Set<string>();
+    const references = previous.draft.references.flatMap((slot) => {
+      if (slot.kind !== "node_reference") return [slot];
+      const liveSlot = liveBySource.get(slot.source_node_id);
+      if (!liveSlot) return [];
+      retainedSources.add(slot.source_node_id);
+      return [liveSlot];
+    });
+    for (const slot of liveNodeReferences) {
+      if (retainedSources.has(slot.source_node_id)) continue;
+      references.push(slot);
+    }
+    const next = { ...previous.draft, references };
+    setDraft(next);
+    controller.editDraft(
+      next,
+      previous.referencesEdited ||
+        referencesDiffer(previous.draft.references, references),
+    );
   };
 
   const showNotice = (value: string) => {
@@ -620,6 +650,45 @@ export function NodeConfiguration({
     const rejection = referenceError(asset.kind);
     if (rejection) throw new Error(rejection);
     appendAsset(asset);
+  };
+
+  const addLibraryItem = async (item: AssetItem) => {
+    if (!isMediaKind(item.kind) || !item.blob_id) {
+      throw new Error("该资源库条目不能作为参考素材");
+    }
+    const rejection = referenceError(item.kind);
+    if (rejection) throw new Error(rejection);
+    await controller.applyServerDraft(
+      async (expectedRevision, baseDraft) => {
+        const currentModel = modelsRef.current.find(
+          (candidate) =>
+            candidate.provider_id === baseDraft.provider_id &&
+            candidate.id === baseDraft.model_id,
+        );
+        const currentMode = currentModel?.modes.find(
+          (candidate) => candidate.id === baseDraft.input_mode,
+        );
+        if (!currentModel || !currentMode) {
+          throw new Error("节点草稿尚未加载");
+        }
+        const assessment = assessReferenceAddition(
+          baseDraft,
+          currentMode,
+          item.kind,
+          slotKind,
+          controller.reservedKinds(),
+        );
+        if (!assessment.allowed) throw new Error(assessment.reason);
+        return Nodes.addDraftBlobReference(
+          nodeID,
+          expectedRevision,
+          item.blob_id!,
+          item.name,
+          assessment.role,
+        );
+      },
+    );
+    setError("");
   };
 
   const finishUpload = async (
@@ -1418,6 +1487,7 @@ export function NodeConfiguration({
         kindError={referenceError}
         onOpenChange={setPickerOpen}
         onChoose={addAsset}
+        onChooseLibraryItem={addLibraryItem}
         onChoosePath={addLocalPath}
       />
     </aside>

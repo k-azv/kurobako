@@ -33,6 +33,11 @@ import {
 import { CanvasToolbar } from "./components/canvas/CanvasToolbar";
 import { LibraryModal } from "./components/canvas/LibraryModal";
 import {
+  SavePromptDialog,
+  SaveToLibraryDialog,
+  type SaveToLibrarySource,
+} from "./components/canvas/SaveLibraryDialogs";
+import {
   TextEditor,
   type TextEditorSourceRect,
 } from "./components/canvas/TextEditor";
@@ -50,7 +55,9 @@ import {
   Projects,
   events,
   type Asset,
+  type AssetItem,
   type CanvasNode,
+  type SavedPrompt,
 } from "./mygo";
 import { NodeDraftController } from "./nodeDraftController";
 import {
@@ -140,6 +147,13 @@ export function Canvas({
   const [configurationAnchorPending, setConfigurationAnchorPending] =
     useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [saveLibrarySource, setSaveLibrarySource] =
+    useState<SaveToLibrarySource | null>(null);
+  const [savePromptSource, setSavePromptSource] = useState<{
+    nodeID: string;
+    assetID: string;
+    nodeKind: string;
+  } | null>(null);
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
   const [playingNodeID, setPlayingNodeID] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -318,12 +332,18 @@ export function Canvas({
     }
   };
 
-  const flushText = useCallback((id: string) => {
+  const flushTextAndWait = useCallback(async (id: string) => {
     clearTextTimer(id);
     const body = dirtyText.current.get(id);
     if (body === undefined) return;
-    void run(() => saveText(id, body));
+    await run(() => saveText(id, body), false);
   }, []);
+
+  const flushText = useCallback((id: string) => {
+    void flushTextAndWait(id).catch((cause) => {
+      setError(errorMessage(cause));
+    });
+  }, [flushTextAndWait]);
 
   const stageText = useCallback((id: string, body: string) => {
     dirtyText.current.set(id, body);
@@ -748,6 +768,129 @@ export function Canvas({
     });
   };
 
+  const dropLibraryItem = async (
+    item: AssetItem,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => {
+    if (!isNodeKind(item.kind)) {
+      throw new Error("该条目不能放入画布");
+    }
+    if (nodeID) {
+      const record = records.current.find(
+        (candidate) => candidate.node.id === nodeID,
+      );
+      if (!record || record.node.type !== item.kind) {
+        throw new Error("请拖入兼容类型的节点");
+      }
+      await run(async () => {
+        if (item.kind === "text") {
+          await Nodes.fillEmptyTextNode(nodeID, item.text_body ?? "");
+        } else {
+          if (!item.blob_id) throw new Error("媒体条目缺少可用文件");
+          await Nodes.setNodeContentFromBlob(
+            nodeID,
+            item.blob_id,
+            item.name,
+            true,
+          );
+        }
+        await load(nodeID);
+      });
+      return;
+    }
+
+    await run(async () => {
+      const position = flow.current!.screenToFlowPosition(point);
+      const created =
+        item.kind === "text"
+          ? await Projects.createCanvasNodeWithText(
+              projectID,
+              item.text_body ?? "",
+              position.x + mediaNodeOffset.x,
+              position.y + mediaNodeOffset.y,
+            )
+          : await Projects.createCanvasNodeFromBlob(
+              projectID,
+              item.blob_id!,
+              item.name,
+              position.x + mediaNodeOffset.x,
+              position.y + mediaNodeOffset.y,
+            );
+      history.current.push(async () => {
+        await Projects.deleteCanvasNodes(projectID, [created.node.id]);
+        await load();
+      });
+      await load(created.node.id);
+    });
+  };
+
+  const applyPromptToNode = async (
+    nodeID: string,
+    promptID: string,
+  ) => {
+    await draftControllerFor(nodeID).applyServerDraft(
+      (expectedRevision) =>
+        Nodes.applySavedPrompt(nodeID, expectedRevision, promptID),
+    );
+    await load(nodeID);
+  };
+
+  const dropSavedPrompt = async (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => {
+    if (nodeID) {
+      const record = records.current.find(
+        (candidate) => candidate.node.id === nodeID,
+      );
+      if (!record || record.node.type !== prompt.node_kind) {
+        throw new Error("请拖入兼容类型的节点");
+      }
+      await run(() => applyPromptToNode(nodeID, prompt.id));
+      return;
+    }
+    await run(async () => {
+      const position = flow.current!.screenToFlowPosition(point);
+      const created = await Projects.createCanvasNode(
+        projectID,
+        prompt.node_kind,
+        position.x + mediaNodeOffset.x,
+        position.y + mediaNodeOffset.y,
+      );
+      const createdID = created.node.id;
+      try {
+        await applyPromptToNode(createdID, prompt.id);
+      } catch (cause) {
+        draftControllers.current.get(createdID)?.dispose();
+        draftControllers.current.delete(createdID);
+        await Projects.deleteCanvasNodes(projectID, [createdID]).catch(
+          () => {},
+        );
+        await load().catch(() => {});
+        throw cause;
+      }
+      history.current.push(async () => {
+        await Projects.deleteCanvasNodes(projectID, [createdID]);
+        await load();
+      });
+      await load(createdID);
+    });
+  };
+
+  const applyLibraryPrompt = async (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+  ) => {
+    if (nodeID) {
+      await run(() => applyPromptToNode(nodeID, prompt.id));
+      return;
+    }
+    const center = visibleCanvasCenter(canvas.current);
+    await dropSavedPrompt(prompt, undefined, center);
+  };
+
   const importBrowserFile = (file: File) =>
     uploadBrowserMedia(projectID, file);
 
@@ -791,6 +934,21 @@ export function Canvas({
     });
   };
 
+  const exportViewerMedia = (value: ViewerMedia) => {
+    void run(async () => {
+      const target = await MediaFiles.chooseExportPath(
+        value.media.name || "media.bin",
+      );
+      if (!target) return;
+      if (value.source === "library-item" && value.blobID) {
+        await Assets.exportBlobToFile(value.blobID, target);
+        return;
+      }
+      if (!value.assetID) throw new Error("媒体内容尚未就绪");
+      await Assets.exportAssetToFile(value.assetID, target);
+    });
+  };
+
   const openViewer = (nodeID: string, metadataOpen = false) => {
     cancelConfigurationClick();
     const record = records.current.find((value) => value.node.id === nodeID)?.node;
@@ -806,6 +964,7 @@ export function Canvas({
     setEditing(null);
     setViewer({
       nodeID,
+      source: "project-asset",
       assetID: record.current_asset_id,
       kind: record.type,
       media: record.media,
@@ -819,9 +978,85 @@ export function Canvas({
     setConfigurationNode(null);
     setEditing(null);
     setViewer({
+      source: "project-asset",
       assetID: asset.id,
       kind: asset.kind,
       media: assetPreview(asset),
+    });
+  };
+
+  const openLibraryItemViewer = (item: AssetItem) => {
+    if (
+      !isMediaKind(item.kind) ||
+      !item.blob_id ||
+      !item.media
+    ) {
+      return;
+    }
+    cancelConfigurationClick();
+    setConfigurationNode(null);
+    setEditing(null);
+    setViewer({
+      source: "library-item",
+      blobID: item.blob_id,
+      kind: item.kind,
+      media: item.media,
+    });
+  };
+
+  const openSaveLibrary = (nodeID: string) => {
+    void (async () => {
+      try {
+        const record = records.current.find(
+          (candidate) => candidate.node.id === nodeID,
+        )?.node;
+        if (!record) throw new Error("节点已删除");
+        if (record.type === "text") {
+          await flushTextAndWait(nodeID);
+          const latest = await Nodes.getNode(nodeID);
+          setSaveLibrarySource({
+            kind: "text",
+            nodeID,
+            name:
+              latest.text_body.trim().slice(0, 24) || "剧本文本",
+            body: latest.text_body,
+          });
+          return;
+        }
+        if (!record.current_asset_id || !record.media) {
+          throw new Error("媒体内容尚未就绪");
+        }
+        setSaveLibrarySource({
+          kind: "asset",
+          assetID: record.current_asset_id,
+          name: record.media.name || `${record.type} 素材`,
+        });
+      } catch (cause) {
+        setError(errorMessage(cause));
+      }
+    })();
+  };
+
+  const openSaveAsset = (asset: Asset) => {
+    setSaveLibrarySource({
+      kind: "asset",
+      assetID: asset.id,
+      name: asset.name,
+    });
+  };
+
+  const openSavePrompt = (nodeID: string) => {
+    const record = records.current.find(
+      (candidate) => candidate.node.id === nodeID,
+    )?.node;
+    if (!record?.current_asset_id || !record.media?.has_metadata) {
+      setError("该节点没有可保存的生成信息");
+      return;
+    }
+    setSavePromptSource({
+      nodeID,
+      assetID: record.current_asset_id,
+      nodeKind: record.type,
     });
   };
 
@@ -1441,6 +1676,8 @@ export function Canvas({
                           }}
                           onPreview={openViewer}
                           onMetadata={(nodeID) => openViewer(nodeID, true)}
+                          onSaveLibrary={openSaveLibrary}
+                          onSavePrompt={openSavePrompt}
                           onReplace={chooseMedia}
                           onExport={exportMedia}
                           onEditText={openTextEditor}
@@ -1455,14 +1692,7 @@ export function Canvas({
                         <MediaViewer
                           value={viewer}
                           close={() => setViewer(null)}
-                          exportMedia={() => {
-                            void run(async () => {
-                              await exportAsset(
-                                viewer.assetID,
-                                viewer.media.name,
-                              );
-                            });
-                          }}
+                          exportMedia={() => exportViewerMedia(viewer)}
                         />
                       ) : null}
                       {configurationNode &&
@@ -1482,9 +1712,40 @@ export function Canvas({
                       <LibraryModal
                         open={libraryOpen}
                         projectID={projectID}
+                        selectedNode={
+                          selectedNodeID && selectedType.current
+                            ? {
+                                nodeID: selectedNodeID,
+                                type: selectedType.current,
+                              }
+                            : undefined
+                        }
                         onOpenChange={setLibraryOpen}
                         onDropAsset={dropLibraryAsset}
+                        onDropLibraryItem={dropLibraryItem}
+                        onDropPrompt={dropSavedPrompt}
+                        onApplyPrompt={applyLibraryPrompt}
                         onPreview={openLibraryViewer}
+                        onPreviewLibraryItem={openLibraryItemViewer}
+                        onSaveAsset={openSaveAsset}
+                      />
+                      <SaveToLibraryDialog
+                        open={Boolean(saveLibrarySource)}
+                        projectID={projectID}
+                        source={saveLibrarySource}
+                        onOpenChange={(next) => {
+                          if (!next) setSaveLibrarySource(null);
+                        }}
+                      />
+                      <SavePromptDialog
+                        open={Boolean(savePromptSource)}
+                        projectID={projectID}
+                        sourceNodeID={savePromptSource?.nodeID ?? ""}
+                        sourceAssetID={savePromptSource?.assetID ?? ""}
+                        nodeKind={savePromptSource?.nodeKind ?? ""}
+                        onOpenChange={(next) => {
+                          if (!next) setSavePromptSource(null);
+                        }}
                       />
                       <AnimatePresence>
                         {editing ? (
