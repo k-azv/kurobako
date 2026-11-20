@@ -1,7 +1,12 @@
 package library_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"image"
+	"image/png"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -31,7 +36,7 @@ func TestLibraryBlobHoldersAndProjectDeletion(test *testing.T) {
 	}); err != nil {
 		test.Fatal(err)
 	}
-	service := library.New(store)
+	service := library.New(store, nil, nil)
 	holders, err := service.BlobHolders(ctx, "blob")
 	if err != nil {
 		test.Fatal(err)
@@ -55,5 +60,900 @@ func TestLibraryBlobHoldersAndProjectDeletion(test *testing.T) {
 	}
 	if len(rows.Values) != 1 || rows.Values[0][0] != "global" || rows.Values[0][1] != "global" {
 		test.Fatalf("global folder was not preserved: %#v", rows.Values)
+	}
+}
+
+type projectCheckerFunc func(context.Context, string) (bool, error)
+
+func (checker projectCheckerFunc) ProjectExists(ctx context.Context, projectID string) (bool, error) {
+	return checker(ctx, projectID)
+}
+
+type libraryFixture struct {
+	ctx     context.Context
+	store   *platform.Store
+	media   *platform.MediaServer
+	changes *platform.Changes
+	assets  *asset.Service
+	service *library.Service
+}
+
+func openLibraryFixture(test *testing.T) *libraryFixture {
+	test.Helper()
+	ctx := context.Background()
+	root := test.TempDir()
+	store, err := platform.OpenStore(ctx, filepath.Join(root, "library.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := store.Migrate(ctx, append(asset.Migrations(), library.Migrations()...)...); err != nil {
+		_ = store.Close()
+		test.Fatal(err)
+	}
+	media, err := platform.NewMediaServer(filepath.Join(root, "media"))
+	if err != nil {
+		_ = store.Close()
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, media)
+	assets.RegisterProjectChecker(projectCheckerFunc(func(_ context.Context, projectID string) (bool, error) {
+		return projectID == "project" || projectID == "other-project", nil
+	}))
+	service := library.New(store, assets, changes)
+	assets.RegisterBlobHolderChecker(service)
+	fixture := &libraryFixture{
+		ctx: ctx, store: store, media: media, changes: changes,
+		assets: assets, service: service,
+	}
+	test.Cleanup(func() {
+		_ = store.Close()
+		_ = media.Close()
+	})
+	return fixture
+}
+
+func pngBytes(test *testing.T, width, height int) []byte {
+	test.Helper()
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+		test.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func writePNGFile(test *testing.T, name string, width, height int) string {
+	test.Helper()
+	target := filepath.Join(test.TempDir(), name)
+	if err := os.WriteFile(target, pngBytes(test, width, height), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	return target
+}
+
+func (fixture *libraryFixture) projectImage(test *testing.T, projectID, name string) asset.Asset {
+	test.Helper()
+	record, err := fixture.assets.ImportImageFile(fixture.ctx, projectID, writePNGFile(test, name, 4, 3))
+	if err != nil {
+		test.Fatal(err)
+	}
+	return record
+}
+
+func (fixture *libraryFixture) recordMetadata(test *testing.T, output asset.Asset, inputs []asset.AssetMetadataInput) {
+	test.Helper()
+	if err := fixture.assets.RecordAssetMetadata(fixture.ctx, asset.AssetMetadata{
+		AssetID: output.ID, ProjectID: output.ProjectID, ProviderID: "provider",
+		ModelID: "model", InputMode: "reference", Prompt: "生成提示词",
+		ParamsJSON: `{"duration":"5"}`, Inputs: inputs,
+	}); err != nil {
+		test.Fatal(err)
+	}
+}
+
+func TestFolderTreeCRUDAndCycleRejection(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	parent, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "project", Name: "父目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	child, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "project", ParentID: parent.ID, Name: "子目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if child.ParentID != parent.ID {
+		test.Fatalf("child = %#v", child)
+	}
+	renamed, err := fixture.service.RenameFolder(ctx, parent.ID, "  重命名目录  ")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if renamed.Name != "重命名目录" {
+		test.Fatalf("renamed folder = %#v", renamed)
+	}
+	if _, err := fixture.service.RenameFolder(ctx, parent.ID, "   "); err == nil {
+		test.Fatal("empty folder name was accepted")
+	}
+	if _, err := fixture.service.RenameFolder(ctx, "missing", "名称"); !errors.Is(err, library.ErrFolderNotFound) {
+		test.Fatalf("rename missing folder = %v", err)
+	}
+
+	global, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeGlobal, Name: "全局目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	other, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "other-project", Name: "其他项目目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.MoveFolder(ctx, child.ID, child.ID); !errors.Is(err, library.ErrFolderCycle) {
+		test.Fatalf("self move = %v", err)
+	}
+	if _, err := fixture.service.MoveFolder(ctx, parent.ID, child.ID); !errors.Is(err, library.ErrFolderCycle) {
+		test.Fatalf("ancestor move = %v", err)
+	}
+	if _, err := fixture.service.MoveFolder(ctx, child.ID, global.ID); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("cross-scope move = %v", err)
+	}
+	if _, err := fixture.service.MoveFolder(ctx, child.ID, other.ID); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("cross-project move = %v", err)
+	}
+	moved, err := fixture.service.MoveFolder(ctx, child.ID, "")
+	if err != nil || moved.ParentID != "" {
+		test.Fatalf("move to root = %#v, %v", moved, err)
+	}
+	moved, err = fixture.service.MoveFolder(ctx, child.ID, parent.ID)
+	if err != nil || moved.ParentID != parent.ID {
+		test.Fatalf("move under parent = %#v, %v", moved, err)
+	}
+
+	if _, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "missing", Name: "无效",
+	}); err == nil {
+		test.Fatal("missing project was accepted")
+	}
+	if _, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "project", ParentID: global.ID, Name: "跨范围",
+	}); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("cross-scope parent = %v", err)
+	}
+	if _, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "project", ParentID: "missing", Name: "缺失父目录",
+	}); !errors.Is(err, library.ErrFolderNotFound) {
+		test.Fatalf("missing parent = %v", err)
+	}
+	if _, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeGlobal, ProjectID: "project", Name: "带项目全局",
+	}); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("global folder with project = %v", err)
+	}
+	snapshot, err := fixture.service.ListLibrary(ctx, library.ScopeProject, "project")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(snapshot.Folders) != 2 {
+		test.Fatalf("project folders = %#v", snapshot.Folders)
+	}
+}
+
+func TestDeleteFolderRejectsChildrenItemsAndPrompts(test *testing.T) {
+	test.Run("child folder", func(test *testing.T) {
+		fixture := openLibraryFixture(test)
+		root, err := fixture.service.CreateFolder(fixture.ctx, library.CreateFolderInput{
+			Scope: library.ScopeProject, ProjectID: "project", Name: "根目录",
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		child, err := fixture.service.CreateFolder(fixture.ctx, library.CreateFolderInput{
+			Scope: library.ScopeProject, ProjectID: "project", ParentID: root.ID, Name: "子目录",
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		if err := fixture.service.DeleteFolder(fixture.ctx, root.ID); !errors.Is(err, library.ErrFolderNotEmpty) {
+			test.Fatalf("delete non-empty folder = %v", err)
+		}
+		if err := fixture.service.DeleteFolder(fixture.ctx, child.ID); err != nil {
+			test.Fatal(err)
+		}
+		if err := fixture.service.DeleteFolder(fixture.ctx, root.ID); err != nil {
+			test.Fatal(err)
+		}
+		snapshot, err := fixture.service.ListLibrary(fixture.ctx, library.ScopeProject, "project")
+		if err != nil || len(snapshot.Folders) != 0 {
+			test.Fatalf("folders after deletion = %#v, %v", snapshot.Folders, err)
+		}
+	})
+
+	test.Run("asset item", func(test *testing.T) {
+		fixture := openLibraryFixture(test)
+		folder, err := fixture.service.CreateFolder(fixture.ctx, library.CreateFolderInput{
+			Scope: library.ScopeProject, ProjectID: "project", Name: "素材目录",
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		item, err := fixture.service.ImportMediaFile(fixture.ctx, library.ImportLibraryMediaInput{
+			Scope: library.ScopeProject, ProjectID: "project", FolderID: folder.ID,
+			SourcePath: writePNGFile(test, "folder-item.png", 3, 2), Name: "素材",
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		if err := fixture.service.DeleteFolder(fixture.ctx, folder.ID); !errors.Is(err, library.ErrFolderNotEmpty) {
+			test.Fatalf("delete folder with item = %v", err)
+		}
+		if err := fixture.service.DeleteAssetItem(fixture.ctx, item.ID); err != nil {
+			test.Fatal(err)
+		}
+		if err := fixture.service.DeleteFolder(fixture.ctx, folder.ID); err != nil {
+			test.Fatal(err)
+		}
+	})
+
+	test.Run("saved prompt", func(test *testing.T) {
+		fixture := openLibraryFixture(test)
+		folder, err := fixture.service.CreateFolder(fixture.ctx, library.CreateFolderInput{
+			Scope: library.ScopeProject, ProjectID: "project", Name: "提示词目录",
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		output := fixture.projectImage(test, "project", "prompt-output.png")
+		input := fixture.projectImage(test, "project", "prompt-input.png")
+		fixture.recordMetadata(test, output, []asset.AssetMetadataInput{{
+			SlotIndex: 0, Role: "reference", Kind: "image", Name: "prompt-input.png",
+			InputAssetID: input.ID, InputBlobID: input.BlobID,
+		}})
+		prompt, err := fixture.service.SavePromptFromAsset(fixture.ctx, library.SavePromptFromAssetInput{
+			Scope: library.ScopeProject, ProjectID: "project", FolderID: folder.ID,
+			SourceAssetID: output.ID, Name: "提示词", SelectedSlotIndices: []int{0},
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		if err := fixture.service.DeleteFolder(fixture.ctx, folder.ID); !errors.Is(err, library.ErrFolderNotEmpty) {
+			test.Fatalf("delete folder with prompt = %v", err)
+		}
+		if err := fixture.service.DeleteSavedPrompt(fixture.ctx, prompt.ID); err != nil {
+			test.Fatal(err)
+		}
+		if err := fixture.service.DeleteFolder(fixture.ctx, folder.ID); err != nil {
+			test.Fatal(err)
+		}
+	})
+}
+
+func TestImportMediaFileRejectsInvalidTargetWithoutOrphans(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	source := writePNGFile(test, "orphan.png", 3, 2)
+	cases := []struct {
+		name  string
+		input library.ImportLibraryMediaInput
+	}{
+		{"missing folder", library.ImportLibraryMediaInput{
+			Scope: library.ScopeProject, ProjectID: "project", FolderID: "missing", SourcePath: source,
+		}},
+		{"missing project", library.ImportLibraryMediaInput{
+			Scope: library.ScopeProject, ProjectID: "missing", SourcePath: source,
+		}},
+		{"global with project", library.ImportLibraryMediaInput{
+			Scope: library.ScopeGlobal, ProjectID: "project", SourcePath: source,
+		}},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			if _, err := fixture.service.ImportMediaFile(fixture.ctx, testCase.input); err == nil {
+				test.Fatal("invalid import succeeded")
+			}
+			rows, err := fixture.store.Query(fixture.ctx, "SELECT COUNT(*) FROM blobs")
+			if err != nil {
+				test.Fatal(err)
+			}
+			if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 0 {
+				test.Fatalf("blob rows = %#v", rows.Values)
+			}
+			rows, err = fixture.store.Query(fixture.ctx, "SELECT COUNT(*) FROM library_asset_items")
+			if err != nil {
+				test.Fatal(err)
+			}
+			if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 0 {
+				test.Fatalf("library item rows = %#v", rows.Values)
+			}
+			entries, err := os.ReadDir(fixture.media.Root())
+			if err != nil {
+				test.Fatal(err)
+			}
+			if len(entries) != 0 {
+				test.Fatalf("managed media entries = %d", len(entries))
+			}
+		})
+	}
+}
+
+func TestImportMediaFileCreatesMediaItem(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	item, err := fixture.service.ImportMediaFile(fixture.ctx, library.ImportLibraryMediaInput{
+		Scope: library.ScopeProject, ProjectID: "project",
+		SourcePath: writePNGFile(test, "imported.png", 5, 4), Name: "导入素材",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if item.Kind != "image" || item.BlobID == "" || item.Media == nil ||
+		item.Media.Width != 5 || item.Media.Height != 4 || item.Media.MediaURL == "" {
+		test.Fatalf("imported item = %#v", item)
+	}
+	holders, err := fixture.service.BlobHolders(fixture.ctx, item.BlobID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(holders) != 1 || holders[0].Scope != "library_asset_item" || holders[0].ProjectID != "project" {
+		test.Fatalf("holders = %#v", holders)
+	}
+}
+
+func TestSaveAssetsAndListLibrary(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	projectFolder, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "project", Name: "项目目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	globalFolder, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeGlobal, Name: "全局目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	textAsset, err := fixture.assets.CreateText(ctx, "project", "剧本正文")
+	if err != nil {
+		test.Fatal(err)
+	}
+	textItem, err := fixture.service.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", FolderID: projectFolder.ID,
+		AssetID: textAsset.ID, Name: "剧本",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if textItem.Kind != "text" || textItem.TextBody != "剧本正文" || textItem.BlobID != "" || textItem.Media != nil {
+		test.Fatalf("text item = %#v", textItem)
+	}
+
+	projectMedia := fixture.projectImage(test, "project", "project-media.png")
+	projectItem, err := fixture.service.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", FolderID: projectFolder.ID,
+		AssetID: projectMedia.ID, Name: "项目图片",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if projectItem.Kind != "image" || projectItem.BlobID != projectMedia.BlobID ||
+		projectItem.TextBody != "" || projectItem.Media == nil ||
+		projectItem.Media.Width != 4 || projectItem.Media.Height != 3 {
+		test.Fatalf("project media item = %#v", projectItem)
+	}
+
+	otherMedia := fixture.projectImage(test, "other-project", "global-media.png")
+	globalItem, err := fixture.service.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeGlobal, FolderID: globalFolder.ID,
+		AssetID: otherMedia.ID, Name: "全局图片",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if globalItem.Scope != library.ScopeGlobal || globalItem.ProjectID != "" || globalItem.Media == nil {
+		test.Fatalf("global media item = %#v", globalItem)
+	}
+
+	globalText, err := fixture.service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeGlobal, FolderID: globalFolder.ID,
+		Name: "全局剧本", TextBody: "全局正文",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if globalText.Kind != "text" || globalText.TextBody != "全局正文" || globalText.BlobID != "" {
+		test.Fatalf("global text item = %#v", globalText)
+	}
+
+	holders, err := fixture.service.BlobHolders(ctx, projectMedia.BlobID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(holders) != 1 || holders[0].Scope != "library_asset_item" {
+		test.Fatalf("shared blob holders = %#v", holders)
+	}
+
+	snapshot, err := fixture.service.ListLibrary(ctx, library.ScopeProject, "project")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(snapshot.Folders) != 1 || len(snapshot.AssetItems) != 2 || len(snapshot.Prompts) != 0 {
+		test.Fatalf("project snapshot = %#v", snapshot)
+	}
+	for _, item := range snapshot.AssetItems {
+		switch item.ID {
+		case textItem.ID:
+			if item.Media != nil || item.TextBody != "剧本正文" {
+				test.Fatalf("hydrated text item = %#v", item)
+			}
+		case projectItem.ID:
+			if item.Media == nil || item.Media.Name != "项目图片" || item.Media.MIMEType != "image/png" ||
+				item.Media.MediaURL == "" || item.Media.SizeBytes == 0 {
+				test.Fatalf("hydrated media item = %#v", item)
+			}
+		default:
+			test.Fatalf("unexpected project item %#v", item)
+		}
+	}
+	globalSnapshot, err := fixture.service.ListLibrary(ctx, library.ScopeGlobal, "")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(globalSnapshot.Folders) != 1 || len(globalSnapshot.AssetItems) != 2 {
+		test.Fatalf("global snapshot = %#v", globalSnapshot)
+	}
+	mediaItems, err := fixture.service.ListMediaItems(ctx, "project")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(mediaItems) != 2 {
+		test.Fatalf("media items = %#v", mediaItems)
+	}
+	seen := map[string]bool{}
+	for _, item := range mediaItems {
+		if item.Kind == "text" || item.Media == nil {
+			test.Fatalf("media item = %#v", item)
+		}
+		seen[item.ID] = true
+	}
+	if !seen[projectItem.ID] || !seen[globalItem.ID] {
+		test.Fatalf("media item ids = %#v", seen)
+	}
+}
+
+func TestSaveAssetsRejectsInvalidTargets(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	projectFolder, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "project", Name: "项目目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	globalFolder, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeGlobal, Name: "全局目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	textAsset, err := fixture.assets.CreateText(ctx, "project", "正文")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", FolderID: globalFolder.ID, AssetID: textAsset.ID,
+	}); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("cross-scope folder = %v", err)
+	}
+	if _, err := fixture.service.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", FolderID: "missing", AssetID: textAsset.ID,
+	}); !errors.Is(err, library.ErrFolderNotFound) {
+		test.Fatalf("missing folder = %v", err)
+	}
+	if _, err := fixture.service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "missing", FolderID: projectFolder.ID, Name: "无效", TextBody: "正文",
+	}); err == nil {
+		test.Fatal("missing project accepted")
+	}
+	if _, err := fixture.service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeGlobal, Name: "   ", TextBody: "无名称正文",
+	}); err == nil {
+		test.Fatal("empty text item name accepted")
+	}
+	if _, err := fixture.service.ListLibrary(ctx, library.ScopeProject, ""); err == nil {
+		test.Fatal("project scope without project id accepted")
+	}
+	if _, err := fixture.service.ListLibrary(ctx, library.ScopeGlobal, "project"); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("global scope with project = %v", err)
+	}
+	if _, err := fixture.service.ListMediaItems(ctx, "missing"); err == nil {
+		test.Fatal("missing project media list accepted")
+	}
+
+	item, err := fixture.service.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", FolderID: projectFolder.ID,
+		AssetID: textAsset.ID, Name: "剧本",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.RenameAssetItem(ctx, item.ID, "   "); err == nil {
+		test.Fatal("empty item name accepted")
+	}
+	if _, err := fixture.service.MoveAssetItem(ctx, item.ID, globalFolder.ID); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("cross-scope item move = %v", err)
+	}
+	renamed, err := fixture.service.RenameAssetItem(ctx, item.ID, "重命名剧本")
+	if err != nil || renamed.Name != "重命名剧本" {
+		test.Fatalf("renamed item = %#v, %v", renamed, err)
+	}
+	moved, err := fixture.service.MoveAssetItem(ctx, item.ID, "")
+	if err != nil || moved.FolderID != "" {
+		test.Fatalf("moved item = %#v, %v", moved, err)
+	}
+}
+
+func TestSavePromptFromAssetValidation(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	plain := fixture.projectImage(test, "project", "plain.png")
+	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: plain.ID, Name: "无元数据",
+	}); !errors.Is(err, library.ErrNoAssetMetadata) {
+		test.Fatalf("missing metadata = %v", err)
+	}
+
+	output := fixture.projectImage(test, "project", "output.png")
+	live := fixture.projectImage(test, "project", "live.png")
+	removed := fixture.projectImage(test, "project", "removed.png")
+	fixture.recordMetadata(test, output, []asset.AssetMetadataInput{
+		{
+			SlotIndex: 0, Role: "reference", Kind: "image", Name: "live.png",
+			InputAssetID: live.ID, InputBlobID: live.BlobID,
+		},
+		{
+			SlotIndex: 1, Role: "reference", Kind: "image", Name: "removed.png",
+			InputAssetID: removed.ID, InputBlobID: removed.BlobID, Removed: true,
+		},
+	})
+	prompt, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
+		Name: "提示词", SelectedSlotIndices: []int{0, 0},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if prompt.NodeKind != output.Kind || prompt.ProviderID != "provider" || prompt.ModelID != "model" ||
+		prompt.InputMode != "reference" || prompt.Prompt != "生成提示词" ||
+		prompt.ParamsJSON != `{"duration":"5"}` {
+		test.Fatalf("prompt fields = %#v", prompt)
+	}
+	if len(prompt.Attachments) != 1 {
+		test.Fatalf("attachments = %#v", prompt.Attachments)
+	}
+	attachment := prompt.Attachments[0]
+	if attachment.SlotIndex != 0 || attachment.BlobID != live.BlobID || attachment.Media == nil ||
+		attachment.Media.MediaURL == "" || attachment.Name != "live.png" {
+		test.Fatalf("attachment = %#v", attachment)
+	}
+	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
+		Name: "选中已移除", SelectedSlotIndices: []int{1},
+	}); !errors.Is(err, library.ErrAttachmentRemoved) {
+		test.Fatalf("removed attachment = %v", err)
+	}
+	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
+		Name: "不存在的槽位", SelectedSlotIndices: []int{99},
+	}); !errors.Is(err, library.ErrAttachmentRemoved) {
+		test.Fatalf("missing slot = %v", err)
+	}
+	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
+		Name: "类型不匹配", NodeKind: "text", SelectedSlotIndices: []int{0},
+	}); err == nil {
+		test.Fatal("node kind mismatch accepted")
+	}
+	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
+		Name: "  ", SelectedSlotIndices: []int{0},
+	}); err == nil {
+		test.Fatal("empty prompt name accepted")
+	}
+	if _, err := fixture.store.Transaction(ctx, []sqlite.Statement{{
+		SQL: "UPDATE asset_metadata SET params_json='[]' WHERE asset_id=?", Args: []any{output.ID},
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
+		Name: "非法参数", SelectedSlotIndices: []int{0},
+	}); err == nil {
+		test.Fatal("non-object params accepted")
+	}
+
+	deletedOutput := fixture.projectImage(test, "project", "deleted-output.png")
+	deletedInput := fixture.projectImage(test, "project", "deleted-input.png")
+	fixture.recordMetadata(test, deletedOutput, []asset.AssetMetadataInput{{
+		SlotIndex: 0, Role: "reference", Kind: "image", Name: "deleted-input.png",
+		InputAssetID: deletedInput.ID, InputBlobID: deletedInput.BlobID,
+	}})
+	result, err := fixture.assets.DeleteProjectAsset(ctx, deletedInput.ID, nil, true)
+	if err != nil || !result.ScopeExpanded {
+		test.Fatalf("first detach = %#v, %v", result, err)
+	}
+	result, err = fixture.assets.DeleteProjectAsset(ctx, deletedInput.ID, []string{deletedOutput.ID}, true)
+	if err != nil || !result.Deleted {
+		test.Fatalf("confirmed detach = %#v, %v", result, err)
+	}
+	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: deletedOutput.ID,
+		Name: "已删除参考图", SelectedSlotIndices: []int{0},
+	}); !errors.Is(err, library.ErrAttachmentRemoved) {
+		test.Fatalf("deleted input = %v", err)
+	}
+}
+
+func TestSavedPromptCRUDAndBlobLifecycle(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	folder, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "project", Name: "提示词目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	output := fixture.projectImage(test, "project", "output.png")
+	input := fixture.projectImage(test, "project", "input.png")
+	fixture.recordMetadata(test, output, []asset.AssetMetadataInput{{
+		SlotIndex: 0, Role: "reference", Kind: "image", Name: "input.png",
+		InputAssetID: input.ID, InputBlobID: input.BlobID,
+	}})
+	prompt, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
+		Name: "提示词", SelectedSlotIndices: []int{0},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	renamed, err := fixture.service.RenameSavedPrompt(ctx, prompt.ID, "  新名称  ")
+	if err != nil || renamed.Name != "新名称" {
+		test.Fatalf("renamed prompt = %#v, %v", renamed, err)
+	}
+	if _, err := fixture.service.RenameSavedPrompt(ctx, prompt.ID, "   "); err == nil {
+		test.Fatal("empty prompt name accepted")
+	}
+	moved, err := fixture.service.MoveSavedPrompt(ctx, prompt.ID, folder.ID)
+	if err != nil || moved.FolderID != folder.ID {
+		test.Fatalf("moved prompt = %#v, %v", moved, err)
+	}
+	globalFolder, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeGlobal, Name: "全局目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.MoveSavedPrompt(ctx, prompt.ID, globalFolder.ID); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("cross-scope prompt move = %v", err)
+	}
+	if _, err := fixture.service.MoveSavedPrompt(ctx, prompt.ID, "missing"); !errors.Is(err, library.ErrFolderNotFound) {
+		test.Fatalf("missing prompt folder = %v", err)
+	}
+	got, err := fixture.service.GetSavedPrompt(ctx, prompt.ID)
+	if err != nil || len(got.Attachments) != 1 || got.Attachments[0].Media == nil {
+		test.Fatalf("got prompt = %#v, %v", got, err)
+	}
+	snapshot, err := fixture.service.ListLibrary(ctx, library.ScopeProject, "project")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(snapshot.Prompts) != 1 || len(snapshot.Prompts[0].Attachments) != 1 ||
+		snapshot.Prompts[0].Attachments[0].Media == nil ||
+		snapshot.Prompts[0].Attachments[0].Media.MediaURL == "" {
+		test.Fatalf("prompt snapshot = %#v", snapshot.Prompts)
+	}
+	if _, err := fixture.service.RenameSavedPrompt(ctx, "missing", "名称"); !errors.Is(err, library.ErrPromptNotFound) {
+		test.Fatalf("rename missing prompt = %v", err)
+	}
+
+	result, err := fixture.assets.DeleteProjectAsset(ctx, input.ID, nil, true)
+	if err != nil || !result.ScopeExpanded {
+		test.Fatalf("first prompt detach = %#v, %v", result, err)
+	}
+	result, err = fixture.assets.DeleteProjectAsset(ctx, input.ID, []string{output.ID}, true)
+	if err != nil || !result.Deleted {
+		test.Fatalf("confirmed prompt detach = %#v, %v", result, err)
+	}
+	if _, err := fixture.assets.GetBlob(ctx, input.BlobID); err != nil {
+		test.Fatalf("deleting the source asset removed the prompt attachment: %v", err)
+	}
+	managedPath := filepath.Join(fixture.media.Root(), filepath.FromSlash(input.RelativePath))
+	if err := fixture.service.DeleteSavedPrompt(ctx, prompt.ID); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.assets.GetBlob(ctx, input.BlobID); err == nil {
+		test.Fatal("prompt blob remains after its last holder was deleted")
+	}
+	if _, err := os.Stat(managedPath); !os.IsNotExist(err) {
+		test.Fatalf("prompt blob file remains: %v", err)
+	}
+	if _, err := fixture.service.GetSavedPrompt(ctx, prompt.ID); !errors.Is(err, library.ErrPromptNotFound) {
+		test.Fatalf("deleted prompt lookup = %v", err)
+	}
+	if err := fixture.service.DeleteSavedPrompt(ctx, prompt.ID); !errors.Is(err, library.ErrPromptNotFound) {
+		test.Fatalf("second prompt deletion = %v", err)
+	}
+}
+
+func TestDeleteAssetItemBlobLifecycle(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	item, err := fixture.service.ImportMediaFile(ctx, library.ImportLibraryMediaInput{
+		Scope: library.ScopeGlobal, SourcePath: writePNGFile(test, "shared.png", 3, 2), Name: "共享素材",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	shared, err := fixture.assets.ReuseBlobInProject(ctx, "project", item.BlobID, "shared-project.png")
+	if err != nil {
+		test.Fatal(err)
+	}
+	blob, err := fixture.assets.GetBlob(ctx, item.BlobID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	managedPath := filepath.Join(fixture.media.Root(), filepath.FromSlash(blob.RelativePath))
+	if err := fixture.service.DeleteAssetItem(ctx, item.ID); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.assets.GetBlob(ctx, item.BlobID); err != nil {
+		test.Fatalf("shared project asset lost its blob: %v", err)
+	}
+	if _, err := os.Stat(managedPath); err != nil {
+		test.Fatalf("shared blob file was removed: %v", err)
+	}
+	if err := fixture.assets.DeleteAsset(ctx, shared.ID); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.assets.GetBlob(ctx, item.BlobID); err == nil {
+		test.Fatal("blob remains after its last holder was deleted")
+	}
+	if _, err := os.Stat(managedPath); !os.IsNotExist(err) {
+		test.Fatalf("shared blob file remains: %v", err)
+	}
+
+	sole, err := fixture.service.ImportMediaFile(ctx, library.ImportLibraryMediaInput{
+		Scope: library.ScopeGlobal, SourcePath: writePNGFile(test, "sole.png", 2, 2), Name: "独占素材",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	soleBlob, err := fixture.assets.GetBlob(ctx, sole.BlobID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	solePath := filepath.Join(fixture.media.Root(), filepath.FromSlash(soleBlob.RelativePath))
+	if err := fixture.service.DeleteAssetItem(ctx, sole.ID); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.assets.GetBlob(ctx, sole.BlobID); err == nil {
+		test.Fatal("sole-holder blob row remains")
+	}
+	if _, err := os.Stat(solePath); !os.IsNotExist(err) {
+		test.Fatalf("sole-holder blob file remains: %v", err)
+	}
+	if err := fixture.service.DeleteAssetItem(ctx, sole.ID); !errors.Is(err, library.ErrItemNotFound) {
+		test.Fatalf("second item deletion = %v", err)
+	}
+}
+
+func TestLibraryMutationsPublishChanges(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	changes := []platform.Change{}
+	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
+		if change.Resource == platform.LibraryResource {
+			changes = append(changes, change)
+		}
+	})
+	defer unsubscribe()
+
+	folder, err := fixture.service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeProject, ProjectID: "project", Name: "目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.RenameFolder(ctx, folder.ID, "新目录"); err != nil {
+		test.Fatal(err)
+	}
+	item, err := fixture.service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", FolderID: folder.ID, Name: "剧本", TextBody: "正文",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.RenameAssetItem(ctx, item.ID, "新剧本"); err != nil {
+		test.Fatal(err)
+	}
+	if err := fixture.service.DeleteAssetItem(ctx, item.ID); err != nil {
+		test.Fatal(err)
+	}
+	if err := fixture.service.DeleteFolder(ctx, folder.ID); err != nil {
+		test.Fatal(err)
+	}
+
+	output := fixture.projectImage(test, "project", "change-output.png")
+	input := fixture.projectImage(test, "project", "change-input.png")
+	fixture.recordMetadata(test, output, []asset.AssetMetadataInput{{
+		SlotIndex: 0, Role: "reference", Kind: "image", Name: "change-input.png",
+		InputAssetID: input.ID, InputBlobID: input.BlobID,
+	}})
+	prompt, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
+		Name: "提示词", SelectedSlotIndices: []int{0},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.RenameSavedPrompt(ctx, prompt.ID, "新提示词"); err != nil {
+		test.Fatal(err)
+	}
+	if err := fixture.service.DeleteSavedPrompt(ctx, prompt.ID); err != nil {
+		test.Fatal(err)
+	}
+
+	wantKinds := []string{
+		"created", "updated", "created", "updated", "deleted", "deleted",
+		"created", "updated", "deleted",
+	}
+	if len(changes) != len(wantKinds) {
+		test.Fatalf("changes = %#v", changes)
+	}
+	for index, kind := range wantKinds {
+		if changes[index].Kind != kind || changes[index].ID == "" {
+			test.Fatalf("change %d = %#v, want %q", index, changes[index], kind)
+		}
+	}
+}
+
+func TestNilAssetAndChangeServicesAreNonPanicking(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "nil-deps.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx, append(asset.Migrations(), library.Migrations()...)...); err != nil {
+		test.Fatal(err)
+	}
+	service := library.New(store, nil, nil)
+	folder, err := service.CreateFolder(ctx, library.CreateFolderInput{
+		Scope: library.ScopeGlobal, Name: "全局目录",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := service.ListLibrary(ctx, library.ScopeGlobal, ""); err == nil {
+		test.Fatal("ListLibrary succeeded without an asset service")
+	}
+	if _, err := service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", Name: "项目文本", TextBody: "正文",
+	}); err == nil {
+		test.Fatal("project text save succeeded without an asset service")
+	}
+	if _, err := service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeGlobal, Name: "全局文本", TextBody: "正文",
+	}); err != nil {
+		test.Fatal(err)
+	}
+	if err := service.DeleteFolder(ctx, folder.ID); err != nil {
+		test.Fatal(err)
 	}
 }
