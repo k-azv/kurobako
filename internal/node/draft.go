@@ -223,6 +223,10 @@ func (service *Service) GetNodeDraft(ctx context.Context, id string) (NodeDraft,
 }
 
 func (service *Service) completeDraftView(ctx context.Context, record Node, config draftConfig, revision int, exists bool) (NodeDraft, error) {
+	return service.completeDraftViewWithAssets(ctx, record, config, revision, exists, nil)
+}
+
+func (service *Service) completeDraftViewWithAssets(ctx context.Context, record Node, config draftConfig, revision int, exists bool, pendingAssets map[string]asset.Asset) (NodeDraft, error) {
 	var draft NodeDraft
 	if exists {
 		draft = draftFromConfig(config)
@@ -257,6 +261,7 @@ func (service *Service) completeDraftView(ctx context.Context, record Node, conf
 		linked[reference.SourceNodeID] = reference
 	}
 	slots := []ReferenceSlot{}
+	assetsByID := map[string]asset.Asset{}
 	for _, slot := range draft.References {
 		switch slot.Kind {
 		case "node_reference":
@@ -272,10 +277,15 @@ func (service *Service) completeDraftView(ctx context.Context, record Node, conf
 			delete(linked, slot.SourceNodeID)
 			slots = append(slots, slot)
 		case "independent_asset":
-			assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
-			if err != nil {
-				continue
+			assetRecord, ok := pendingAssets[slot.AssetID]
+			if !ok {
+				var err error
+				assetRecord, err = service.assets.GetAsset(ctx, slot.AssetID)
+				if err != nil {
+					continue
+				}
 			}
+			assetsByID[slot.AssetID] = assetRecord
 			slot.Media = service.assets.Preview(assetRecord)
 			slots = append(slots, slot)
 		}
@@ -299,8 +309,7 @@ func (service *Service) completeDraftView(ctx context.Context, record Node, conf
 		kind := ""
 		empty := false
 		if slot.Kind == "independent_asset" {
-			assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
-			if err == nil {
+			if assetRecord, ok := assetsByID[slot.AssetID]; ok {
 				kind = assetRecord.Kind
 			}
 		} else {
@@ -444,4 +453,101 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 		return NodeDraft{}, err
 	}
 	return saved, nil
+}
+
+// AddDraftBlobReference materializes a shared blob in the node's project and
+// appends it to the draft in one write scope.
+func (service *Service) AddDraftBlobReference(ctx context.Context, nodeID string, expectedRevision int, blobID, name, role string) (saved NodeDraft, err error) {
+	createdAssetID := ""
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		record, err := service.GetNode(ctx, nodeID)
+		if err != nil {
+			return err
+		}
+		config, revision, exists, err := service.loadDraftConfig(ctx, nodeID)
+		if err != nil {
+			return err
+		}
+		if expectedRevision != revision {
+			return ErrDraftRevisionConflict
+		}
+		if !exists {
+			config = configFromDraft(service.defaultDraft(ctx, record.Type))
+		}
+		if role == "" {
+			role = "reference"
+		}
+		assetRecord, reuseStatements, created, err := service.assets.ReuseBlobInProjectStatements(ctx, record.ProjectID, blobID, name)
+		if err != nil {
+			return err
+		}
+		if assetRecord.Kind == "text" {
+			return fmt.Errorf("node: 文本素材不能作为草稿参考")
+		}
+		config.References = append(config.References, ReferenceSlot{
+			Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
+		})
+		encoded, err := encodeDraftConfig(config)
+		if err != nil {
+			return err
+		}
+		preparedRecord := record
+		preparedRecord.DraftAssets = draftAssetsFromConfig(config.References)
+		pendingAssets := map[string]asset.Asset{}
+		if created {
+			pendingAssets[assetRecord.ID] = assetRecord
+		}
+		prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, config, revision+1, true, pendingAssets)
+		if err != nil {
+			return err
+		}
+		statements := append([]sqlite.Statement{}, reuseStatements...)
+		statements = append(statements, sqlite.Statement{
+			SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{nodeID},
+		})
+		statements = append(statements, draftAssetStatements(nodeID, config.References)...)
+		statements = append(statements, draftConfigStatement(nodeID, encoded, revision+1))
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
+			return err
+		}
+		saved = prepared
+		if created {
+			createdAssetID = assetRecord.ID
+		}
+		return nil
+	})
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	if createdAssetID != "" {
+		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: createdAssetID, Kind: "created"})
+	}
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+	return saved, nil
+}
+
+func draftAssetsFromConfig(references []ReferenceSlot) []DraftAsset {
+	assets := []DraftAsset{}
+	for index, slot := range references {
+		if slot.Kind != "independent_asset" {
+			continue
+		}
+		assets = append(assets, DraftAsset{
+			Slot:    fmt.Sprintf("reference:%d:%s", index, slot.Role),
+			AssetID: slot.AssetID,
+		})
+	}
+	return assets
+}
+
+func draftAssetStatements(nodeID string, references []ReferenceSlot) []sqlite.Statement {
+	assets := draftAssetsFromConfig(references)
+	statements := make([]sqlite.Statement, 0, len(assets))
+	for _, assetRecord := range assets {
+		statements = append(statements, sqlite.Statement{
+			SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
+			Args: []any{nodeID, assetRecord.Slot, assetRecord.AssetID},
+		})
+	}
+	return statements
 }
