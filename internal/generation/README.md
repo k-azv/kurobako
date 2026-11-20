@@ -22,6 +22,8 @@
 
 媒体轨道使用 `presets.go` 中的 MiniMax 静态型号矩阵，覆盖 H3 V2 视频、Hailuo V1 视频、H3 与 image-01 系列图片、TTS 与音乐型号。V2 视频声明 `text-to-video`、`first-frame`、`first-last-frame` 与 `omni-reference`，`SupportsCancel` 为真；V1 视频不支持取消。`MiniMax-H3` 与 `MiniMax-H3-Max` 支持 `480P`、`768P`、`1080P` 与 `2K`，默认 `768P`。图片与音频型号覆盖各自输入模式，TTS `voice_id` 为动态选项。MiniMax 官方预设同时为 `text` 节点提供 `MiniMax-M3.1-Flash` 与 `MiniMax-M3`
 
+`Parameter.Advanced` 标记前端固定收纳到「更多参数」的进阶参数。V2 视频、V1 视频、H3 图片与 image-01 图片的 `prompt_optimizer` 默认值均为 `false` 且 `Advanced` 为真；`fast_pretreatment` 与 `aigc_watermark` 同样为进阶参数
+
 文本轨道的模型列表由预设内置型号、`ManualModels` 与 `DiscoveredModels` 非破坏性合并去重。所有文本模型使用 `script` 输入模式，图片参考上限为 5。`InputMode.Limits` 始终序列化为空对象而非 `null`；`Roles`、`RoleRules` 与 `ParameterOverrides` 同样保持非空
 
 `DefaultParams(model, modeID)` 返回节点草稿初始化使用的可编辑参数默认值；模式内 `Disabled` 参数不写入该字典，跨参数规则通过 `effectiveParamValue` 使用其强制默认值

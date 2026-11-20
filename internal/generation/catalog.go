@@ -45,7 +45,7 @@ type Parameter struct {
 	Kind           string            `json:"kind"`
 	Options        []ParameterOption `json:"options"`
 	Default        string            `json:"default"`
-	LowFrequency   bool              `json:"low_frequency"`
+	Advanced       bool              `json:"advanced"`
 	DynamicOptions bool              `json:"dynamic_options"`
 }
 

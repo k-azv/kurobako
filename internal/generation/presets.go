@@ -97,7 +97,7 @@ func videoV2Model(id string) presetModel {
 			selectParameter("duration", "时长", []string{"5", "8", "10", "15"}, "5", false),
 			selectParameter("resolution", "分辨率", resolutions, "768P", false),
 			aspectRatioParameter("宽高比", []string{"adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, "16:9"),
-			toggleParameter("prompt_optimizer", "提示词优化", "true", true),
+			toggleParameter("prompt_optimizer", "提示词优化", "false", true),
 			toggleParameter("fast_pretreatment", "快速预处理", "false", true),
 		},
 		Constraints: constraints,
@@ -117,7 +117,7 @@ func videoV1Model(id string, resolutions []string, firstLastFrame bool) presetMo
 		Parameters: []Parameter{
 			selectParameter("duration", "时长", []string{"6", "10"}, "6", false),
 			selectParameter("resolution", "分辨率", resolutions, "768P", false),
-			toggleParameter("prompt_optimizer", "提示词优化", "true", true),
+			toggleParameter("prompt_optimizer", "提示词优化", "false", true),
 			toggleParameter("fast_pretreatment", "快速预处理", "false", true),
 		},
 		Constraints: []ParameterConstraint{
@@ -147,7 +147,7 @@ func imageH3Model() presetModel {
 		Parameters: []Parameter{
 			aspectRatioParameter("宽高比", []string{"auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, "16:9"),
 			selectParameter("resolution", "分辨率", []string{"1K", "2K", "4K"}, "2K", false),
-			toggleParameter("prompt_optimizer", "提示词优化", "false", false),
+			toggleParameter("prompt_optimizer", "提示词优化", "false", true),
 			toggleParameter("aigc_watermark", "AIGC 水印", "false", true),
 		},
 	}
@@ -165,7 +165,7 @@ func image01Model(id string) presetModel {
 		},
 		Parameters: []Parameter{
 			aspectRatioParameter("宽高比", []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "3:2", "2:3"}, "16:9"),
-			toggleParameter("prompt_optimizer", "提示词优化", "false", false),
+			toggleParameter("prompt_optimizer", "提示词优化", "false", true),
 			toggleParameter("aigc_watermark", "AIGC 水印", "false", true),
 		},
 	}
@@ -326,14 +326,14 @@ func omniRoles() map[string][]string {
 	return map[string][]string{"reference": {"text", "image", "video", "audio"}}
 }
 
-func selectParameter(key, label string, values []string, defaultValue string, lowFrequency bool) Parameter {
+func selectParameter(key, label string, values []string, defaultValue string, advanced bool) Parameter {
 	return Parameter{
-		Key:          key,
-		Label:        label,
-		Kind:         "select",
-		Options:      valueOptions(values),
-		Default:      defaultValue,
-		LowFrequency: lowFrequency,
+		Key:      key,
+		Label:    label,
+		Kind:     "select",
+		Options:  valueOptions(values),
+		Default:  defaultValue,
+		Advanced: advanced,
 	}
 }
 
@@ -347,14 +347,14 @@ func aspectRatioParameter(label string, values []string, defaultValue string) Pa
 	}
 }
 
-func toggleParameter(key, label, defaultValue string, lowFrequency bool) Parameter {
+func toggleParameter(key, label, defaultValue string, advanced bool) Parameter {
 	return Parameter{
-		Key:          key,
-		Label:        label,
-		Kind:         "toggle",
-		Options:      []ParameterOption{{Value: "true", Label: "开启"}, {Value: "false", Label: "关闭"}},
-		Default:      defaultValue,
-		LowFrequency: lowFrequency,
+		Key:      key,
+		Label:    label,
+		Kind:     "toggle",
+		Options:  []ParameterOption{{Value: "true", Label: "开启"}, {Value: "false", Label: "关闭"}},
+		Default:  defaultValue,
+		Advanced: advanced,
 	}
 }
 
