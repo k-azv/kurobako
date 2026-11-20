@@ -139,6 +139,12 @@ func (service *Service) ensureProjectExists(ctx context.Context, projectID strin
 	return nil
 }
 
+// EnsureProjectExists lets other modules validate a project before creating
+// records that reference it in the same write scope.
+func (service *Service) EnsureProjectExists(ctx context.Context, projectID string) error {
+	return service.ensureProjectExists(ctx, projectID)
+}
+
 func Migrations() []platform.Migration {
 	return []platform.Migration{{
 		Version: 2,
@@ -241,18 +247,16 @@ func MediaUploadHandler(service *Service) http.Handler {
 	})
 }
 
-func (service *Service) importMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (assetRecord Asset, err error) {
-	if err = service.ensureProjectExists(ctx, projectID); err != nil {
-		return Asset{}, err
-	}
+// archiveBlob streams source into the managed directory, validates the media,
+// and atomically renames the temporary file to its blob path. The caller owns
+// the returned path and must remove it when the database write fails.
+func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind string) (blob Blob, managedPath string, err error) {
 	blobID := rand.Text()
-	assetID := rand.Text()
 	temporary, err := os.CreateTemp(service.media.Root(), "import-*.tmp")
 	if err != nil {
-		return Asset{}, fmt.Errorf("asset: create temporary image: %w", err)
+		return Blob{}, "", fmt.Errorf("asset: create temporary image: %w", err)
 	}
 	temporaryPath := temporary.Name()
-	managedPath := ""
 	defer func() {
 		_ = temporary.Close()
 		if err != nil {
@@ -265,13 +269,13 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 
 	size, err := io.Copy(temporary, source)
 	if err != nil {
-		return Asset{}, fmt.Errorf("asset: write image: %w", err)
+		return Blob{}, "", fmt.Errorf("asset: write image: %w", err)
 	}
 	if size == 0 {
-		return Asset{}, fmt.Errorf("asset: image is empty")
+		return Blob{}, "", fmt.Errorf("asset: image is empty")
 	}
 	if _, err = temporary.Seek(0, io.SeekStart); err != nil {
-		return Asset{}, fmt.Errorf("asset: inspect image: %w", err)
+		return Blob{}, "", fmt.Errorf("asset: inspect image: %w", err)
 	}
 	kind, detectedMIME, extension := "image", "", ""
 	width, height := 0, 0
@@ -280,18 +284,18 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 	config, format, configErr := image.DecodeConfig(temporary)
 	if configErr == nil {
 		if err = validateImageDimensions(config.Width, config.Height); err != nil {
-			return Asset{}, err
+			return Blob{}, "", err
 		}
 		var supported bool
 		detectedMIME, extension, supported = imageFormat(format)
 		if !supported {
-			return Asset{}, fmt.Errorf("asset: invalid image")
+			return Blob{}, "", fmt.Errorf("asset: invalid image")
 		}
 		if _, err = temporary.Seek(0, io.SeekStart); err != nil {
-			return Asset{}, fmt.Errorf("asset: rewind image: %w", err)
+			return Blob{}, "", fmt.Errorf("asset: rewind image: %w", err)
 		}
 		if _, _, decodeErr := image.Decode(temporary); decodeErr != nil {
-			return Asset{}, fmt.Errorf("asset: decode image: %w", decodeErr)
+			return Blob{}, "", fmt.Errorf("asset: decode image: %w", decodeErr)
 		}
 		width, height = config.Width, config.Height
 	} else {
@@ -301,41 +305,72 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 		width, height, duration = probed.width, probed.height, probed.duration
 		fps = probed.fps
 		if err != nil {
-			return Asset{}, err
+			return Blob{}, "", err
 		}
 	}
 	if requiredKind != "" && kind != requiredKind {
-		return Asset{}, fmt.Errorf("asset: expected %s", requiredKind)
+		return Blob{}, "", fmt.Errorf("asset: expected %s", requiredKind)
 	}
 	if declared := normalizeMediaMIME(declaredMIME); declared != "" && declared != detectedMIME {
-		return Asset{}, fmt.Errorf("asset: declared MIME type %q does not match %q", declaredMIME, detectedMIME)
+		return Blob{}, "", fmt.Errorf("asset: declared MIME type %q does not match %q", declaredMIME, detectedMIME)
 	}
 	if err = temporary.Sync(); err != nil {
-		return Asset{}, fmt.Errorf("asset: sync image: %w", err)
+		return Blob{}, "", fmt.Errorf("asset: sync image: %w", err)
 	}
 	if err = temporary.Close(); err != nil {
-		return Asset{}, fmt.Errorf("asset: close image: %w", err)
+		return Blob{}, "", fmt.Errorf("asset: close image: %w", err)
 	}
 
 	relativePath := blobID + extension
-	managedPath = filepath.Join(service.media.Root(), relativePath)
-	if err = os.Rename(temporaryPath, managedPath); err != nil {
-		return Asset{}, fmt.Errorf("asset: archive image: %w", err)
+	targetPath := filepath.Join(service.media.Root(), relativePath)
+	if err = os.Rename(temporaryPath, targetPath); err != nil {
+		return Blob{}, "", fmt.Errorf("asset: archive image: %w", err)
 	}
-	assetRecord = Asset{
-		ID:           assetID,
-		ProjectID:    projectID,
+	managedPath = targetPath
+	return Blob{
+		ID:           blobID,
 		Kind:         kind,
-		BlobID:       blobID,
-		DurationMS:   duration,
-		FPS:          fps,
-		Name:         cleanMediaName(fileName, extension),
 		MIMEType:     detectedMIME,
 		RelativePath: relativePath,
 		SizeBytes:    size,
 		Width:        width,
 		Height:       height,
+		DurationMS:   duration,
+		FPS:          fps,
+		CreatedAt:    time.Now().UnixMilli(),
 		MediaURL:     service.media.URL(relativePath),
+	}, managedPath, nil
+}
+
+func (service *Service) importMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (assetRecord Asset, err error) {
+	if err = service.ensureProjectExists(ctx, projectID); err != nil {
+		return Asset{}, err
+	}
+	blob, managedPath, err := service.archiveBlob(ctx, fileName, declaredMIME, source, requiredKind)
+	if err != nil {
+		return Asset{}, err
+	}
+	removeManaged := true
+	defer func() {
+		if removeManaged {
+			_ = os.Remove(managedPath)
+		}
+	}()
+	assetID := rand.Text()
+	assetRecord = Asset{
+		ID:           assetID,
+		ProjectID:    projectID,
+		Kind:         blob.Kind,
+		BlobID:       blob.ID,
+		DurationMS:   blob.DurationMS,
+		FPS:          blob.FPS,
+		Name:         cleanMediaName(fileName, filepath.Ext(blob.RelativePath)),
+		MIMEType:     blob.MIMEType,
+		RelativePath: blob.RelativePath,
+		SizeBytes:    blob.SizeBytes,
+		Width:        blob.Width,
+		Height:       blob.Height,
+		MediaURL:     blob.MediaURL,
 	}
 	now := time.Now().UnixMilli()
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -343,21 +378,13 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 			return err
 		}
 		_, err := service.store.Transaction(ctx, []sqlite.Statement{
-			{
-				SQL: `INSERT INTO blobs(
-					id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
-				) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-				Args: []any{
-					blobID, kind, detectedMIME, relativePath, size,
-					width, height, duration, fps, now,
-				},
-			},
+			insertBlobStatement(blob),
 			{
 				SQL: `INSERT INTO project_assets(
 					id,project_id,kind,blob_id,text_body,name,created_at
 				) VALUES(?,?,?,?,?,?,?)`,
 				Args: []any{
-					assetID, projectID, kind, blobID, "", assetRecord.Name, now,
+					assetID, projectID, blob.Kind, blob.ID, "", assetRecord.Name, now,
 				},
 			},
 		})
@@ -366,7 +393,7 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 	if err != nil {
 		return Asset{}, fmt.Errorf("asset: record image: %w", err)
 	}
-	managedPath = ""
+	removeManaged = false
 	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
 	return assetRecord, nil
 }
@@ -483,8 +510,20 @@ func (service *Service) ExportAssetToFile(ctx context.Context, assetID, targetPa
 	if err != nil {
 		return err
 	}
-	if assetRecord.RelativePath == "" {
-		return fmt.Errorf("asset: asset has no managed file")
+	return service.exportRelativePathToFile(ctx, assetRecord.RelativePath, targetPath)
+}
+
+func (service *Service) ExportBlobToFile(ctx context.Context, blobID, targetPath string) error {
+	blob, err := service.GetBlob(ctx, blobID)
+	if err != nil {
+		return err
+	}
+	return service.exportRelativePathToFile(ctx, blob.RelativePath, targetPath)
+}
+
+func (service *Service) exportRelativePathToFile(ctx context.Context, relativePath, targetPath string) error {
+	if relativePath == "" {
+		return fmt.Errorf("asset: source has no managed file")
 	}
 	if targetPath == "" {
 		return fmt.Errorf("asset: export path is required")
@@ -492,7 +531,7 @@ func (service *Service) ExportAssetToFile(ctx context.Context, assetID, targetPa
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	managedPath := filepath.Join(service.media.Root(), filepath.FromSlash(assetRecord.RelativePath))
+	managedPath := filepath.Join(service.media.Root(), filepath.FromSlash(relativePath))
 	source, err := os.Open(managedPath)
 	if err != nil {
 		return fmt.Errorf("asset: open managed file: %w", err)

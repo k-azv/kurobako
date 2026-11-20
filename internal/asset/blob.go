@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -90,6 +91,39 @@ func (service *Service) GetBlob(ctx context.Context, blobID string) (Blob, error
 	return service.blobFromRow(rows.Values[0])
 }
 
+// GetBlobs returns the stored blobs for the requested IDs. Missing IDs are
+// omitted from the result.
+func (service *Service) GetBlobs(ctx context.Context, blobIDs []string) (map[string]Blob, error) {
+	out := make(map[string]Blob, len(blobIDs))
+	unique := make([]any, 0, len(blobIDs))
+	seen := make(map[string]bool, len(blobIDs))
+	for _, blobID := range blobIDs {
+		if blobID == "" || seen[blobID] {
+			continue
+		}
+		seen[blobID] = true
+		unique = append(unique, blobID)
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(unique)), ",")
+	rows, err := service.store.Query(ctx, `SELECT
+		id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+		FROM blobs WHERE id IN (`+placeholders+`) ORDER BY id`, unique...)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows.Values {
+		blob, err := service.blobFromRow(row)
+		if err != nil {
+			return nil, err
+		}
+		out[blob.ID] = blob
+	}
+	return out, nil
+}
+
 func (service *Service) blobFromRow(row []any) (Blob, error) {
 	if len(row) != 10 {
 		return Blob{}, fmt.Errorf("asset: expected 10 blob columns, got %d", len(row))
@@ -122,60 +156,74 @@ func (service *Service) blobFromRow(row []any) (Blob, error) {
 	}, nil
 }
 
+func insertBlobStatement(blob Blob) sqlite.Statement {
+	return sqlite.Statement{
+		SQL: `INSERT INTO blobs(
+			id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+		) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		Args: []any{
+			blob.ID, blob.Kind, blob.MIMEType, blob.RelativePath, blob.SizeBytes,
+			blob.Width, blob.Height, blob.DurationMS, blob.FPS, blob.CreatedAt,
+		},
+	}
+}
+
+// PreparedBlob is an archived managed file whose blob row has not committed.
+// Statements contain the blob insert for a caller-owned transaction.
+type PreparedBlob struct {
+	Blob       Blob
+	Statements []sqlite.Statement
+
+	managedPath string
+}
+
+// PrepareBlobFromFile archives a source file without writing project or
+// library rows. The caller inserts Statements in its own transaction and
+// calls Cleanup when that transaction or later validation fails.
+func (service *Service) PrepareBlobFromFile(ctx context.Context, sourcePath string) (PreparedBlob, error) {
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return PreparedBlob{}, fmt.Errorf("asset: open media: %w", err)
+	}
+	defer source.Close()
+	blob, managedPath, err := service.archiveBlob(ctx, filepath.Base(sourcePath), "", source, "")
+	if err != nil {
+		return PreparedBlob{}, err
+	}
+	return PreparedBlob{
+		Blob:        blob,
+		Statements:  []sqlite.Statement{insertBlobStatement(blob)},
+		managedPath: managedPath,
+	}, nil
+}
+
+// Cleanup removes the archived file after its database transaction fails.
+func (prepared *PreparedBlob) Cleanup() {
+	if prepared == nil || prepared.managedPath == "" {
+		return
+	}
+	if err := os.Remove(prepared.managedPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("asset: remove prepared blob %s: %v", prepared.managedPath, err)
+	}
+	prepared.managedPath = ""
+}
+
 // ReuseBlobInProject returns an existing project asset for the blob or
 // creates a new logical asset that shares the same managed file.
 func (service *Service) ReuseBlobInProject(ctx context.Context, projectID, blobID, name string) (assetRecord Asset, err error) {
 	created := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if err := service.ensureProjectExists(ctx, projectID); err != nil {
-			return err
+		var statements []sqlite.Statement
+		var createErr error
+		assetRecord, statements, created, createErr = service.ReuseBlobInProjectStatements(ctx, projectID, blobID, name)
+		if createErr != nil {
+			return createErr
 		}
-		if _, err := service.GetBlob(ctx, blobID); err != nil {
-			return err
+		if len(statements) == 0 {
+			return nil
 		}
-		rows, err := service.store.Query(ctx, `SELECT id FROM project_assets
-			WHERE project_id=? AND blob_id=? ORDER BY created_at,id LIMIT 1`, projectID, blobID)
-		if err != nil {
-			return err
-		}
-		if len(rows.Values) > 0 {
-			id, ok := rows.Values[0][0].(string)
-			if !ok {
-				return fmt.Errorf("asset: stored asset id has unexpected type")
-			}
-			assetRecord, err = service.GetAsset(ctx, id)
-			return err
-		}
-		blob, err := service.GetBlob(ctx, blobID)
-		if err != nil {
-			return err
-		}
-		assetRecord = Asset{
-			ID:           rand.Text(),
-			ProjectID:    projectID,
-			Kind:         blob.Kind,
-			BlobID:       blob.ID,
-			Name:         name,
-			MIMEType:     blob.MIMEType,
-			RelativePath: blob.RelativePath,
-			SizeBytes:    blob.SizeBytes,
-			Width:        blob.Width,
-			Height:       blob.Height,
-			DurationMS:   blob.DurationMS,
-			FPS:          blob.FPS,
-			MediaURL:     blob.MediaURL,
-		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
-			SQL: `INSERT INTO project_assets(
-				id,project_id,kind,blob_id,text_body,name,created_at
-			) VALUES(?,?,?,?,'',?,?)`,
-			Args: []any{
-				assetRecord.ID, projectID, blob.Kind, blob.ID, name,
-				time.Now().UnixMilli(),
-			},
-		}})
-		created = err == nil
-		return err
+		_, createErr = service.store.Transaction(ctx, statements)
+		return createErr
 	})
 	if err == nil && created {
 		service.changes.Publish(platform.Change{
@@ -183,6 +231,59 @@ func (service *Service) ReuseBlobInProject(ctx context.Context, projectID, blobI
 		})
 	}
 	return
+}
+
+// ReuseBlobInProjectStatements must run inside Store.WithWrite. It returns
+// nil statements when the project already has an asset for the blob.
+func (service *Service) ReuseBlobInProjectStatements(ctx context.Context, projectID, blobID, name string) (assetRecord Asset, statements []sqlite.Statement, created bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return Asset{}, nil, false, err
+	}
+	if err := service.ensureProjectExists(ctx, projectID); err != nil {
+		return Asset{}, nil, false, err
+	}
+	blob, err := service.GetBlob(ctx, blobID)
+	if err != nil {
+		return Asset{}, nil, false, err
+	}
+	rows, err := service.store.Query(ctx, `SELECT id FROM project_assets
+		WHERE project_id=? AND blob_id=? ORDER BY created_at,id LIMIT 1`, projectID, blobID)
+	if err != nil {
+		return Asset{}, nil, false, err
+	}
+	if len(rows.Values) > 0 {
+		id, ok := rows.Values[0][0].(string)
+		if !ok {
+			return Asset{}, nil, false, fmt.Errorf("asset: stored asset id has unexpected type")
+		}
+		assetRecord, err = service.GetAsset(ctx, id)
+		return assetRecord, nil, false, err
+	}
+	assetRecord = Asset{
+		ID:           rand.Text(),
+		ProjectID:    projectID,
+		Kind:         blob.Kind,
+		BlobID:       blob.ID,
+		Name:         name,
+		MIMEType:     blob.MIMEType,
+		RelativePath: blob.RelativePath,
+		SizeBytes:    blob.SizeBytes,
+		Width:        blob.Width,
+		Height:       blob.Height,
+		DurationMS:   blob.DurationMS,
+		FPS:          blob.FPS,
+		MediaURL:     blob.MediaURL,
+	}
+	statements = []sqlite.Statement{{
+		SQL: `INSERT INTO project_assets(
+			id,project_id,kind,blob_id,text_body,name,created_at
+		) VALUES(?,?,?,?,'',?,?)`,
+		Args: []any{
+			assetRecord.ID, projectID, blob.Kind, blob.ID, name,
+			time.Now().UnixMilli(),
+		},
+	}}
+	return assetRecord, statements, true, nil
 }
 
 // ReclaimUnreferencedBlobs deletes blobs whose explicit holders have all
