@@ -30,7 +30,7 @@ Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固�
 
 ## 资源变化
 
-`Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`，节点使用 `NodeResource`，素材使用 `AssetResource`
+`Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`，节点使用 `NodeResource`，素材使用 `AssetResource`，资源库使用 `LibraryResource`
 
 ## 退出协调
 
