@@ -523,34 +523,17 @@ export function ProviderManagerDialog({
                 </div>
 
                 {form.presetID === "minimax" ? (
-                  <div className="provider-field">
-                    <span>服务站点</span>
-                    <div
-                      className="provider-site-switch"
-                      role="group"
-                      aria-label="服务站点"
-                    >
-                      {(["cn", "intl"] as const).map((site) => (
-                        <button
-                          key={site}
-                          data-testid={`provider-site-${site}`}
-                          className={form.siteID === site ? "is-active" : ""}
-                          type="button"
-                          aria-pressed={form.siteID === site}
-                          disabled={locked}
-                          onClick={() =>
-                            setForm({
-                              ...form,
-                              siteID: site,
-                              presetID: "minimax",
-                            })
-                          }
-                        >
-                          {site === "cn" ? "中国大陆" : "国际站"}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <ProviderSiteSwitch
+                    value={form.siteID}
+                    disabled={locked}
+                    onChange={(siteID) =>
+                      setForm({
+                        ...form,
+                        siteID,
+                        presetID: "minimax",
+                      })
+                    }
+                  />
                 ) : null}
 
                 <div className="provider-field">
@@ -577,34 +560,17 @@ export function ProviderManagerDialog({
             ) : null}
 
             {form.track === "media" ? (
-              <div className="provider-field">
-                <span>服务站点</span>
-                <div
-                  className="provider-site-switch"
-                  role="group"
-                  aria-label="服务站点"
-                >
-                  {(["cn", "intl"] as const).map((site) => (
-                    <button
-                      key={site}
-                      data-testid={`provider-site-${site}`}
-                      className={form.siteID === site ? "is-active" : ""}
-                      type="button"
-                      aria-pressed={form.siteID === site}
-                      disabled={locked}
-                      onClick={() =>
-                        setForm({
-                          ...form,
-                          siteID: site,
-                          presetID: "minimax",
-                        })
-                      }
-                    >
-                      {site === "cn" ? "中国大陆" : "国际站"}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <ProviderSiteSwitch
+                value={form.siteID}
+                disabled={locked}
+                onChange={(siteID) =>
+                  setForm({
+                    ...form,
+                    siteID,
+                    presetID: "minimax",
+                  })
+                }
+              />
             ) : null}
 
             <details className="provider-advanced">
@@ -806,6 +772,41 @@ export function ProviderManagerDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ProviderSiteSwitch({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: ProviderForm["siteID"];
+  disabled: boolean;
+  onChange: (site: ProviderForm["siteID"]) => void;
+}) {
+  return (
+    <div className="provider-field">
+      <span>服务站点</span>
+      <div
+        className="provider-site-switch"
+        role="group"
+        aria-label="服务站点"
+      >
+        {(["cn", "intl"] as const).map((site) => (
+          <button
+            key={site}
+            data-testid={`provider-site-${site}`}
+            className={value === site ? "is-active" : ""}
+            type="button"
+            aria-pressed={value === site}
+            disabled={disabled}
+            onClick={() => onChange(site)}
+          >
+            {site === "cn" ? "中国大陆" : "国际站"}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

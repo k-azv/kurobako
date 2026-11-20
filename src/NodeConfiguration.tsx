@@ -83,7 +83,9 @@ import {
 import {
   assessReferenceAddition,
   footerDesiredWidth,
-  partitionFooterParameters,
+  footerMaxWidth,
+  footerMinimumWidth,
+  partitionFooterParametersForViewport,
   referencesDiffer,
   switchInputMode,
   switchModelOrProvider,
@@ -102,9 +104,6 @@ const nodeTypes = [
 const configurationGap = 12;
 const configurationMargin = 16;
 const configurationMinimumHeight = 220;
-const configurationMinimumWidth = 556;
-const configurationMaximumWidth = 760;
-const configurationDockChromeWidth = 34;
 const quotaKinds = ["image", "video", "audio"] as const;
 type QuotaKind = (typeof quotaKinds)[number];
 
@@ -488,25 +487,19 @@ export function NodeConfiguration({
       value.id === draft?.model_id,
   );
   const mode = model?.modes.find((value) => value.id === draft?.input_mode);
-  const footerMaximumWidth = Math.min(
-    configurationMaximumWidth,
-    Math.max(
-      1,
-      window.innerWidth - configurationMargin * 2,
-    ),
-  );
   const layout = configurationLayout(
     anchor,
     model && mode
       ? footerDesiredWidth(model, mode)
-      : configurationMinimumWidth,
+      : footerMinimumWidth,
   );
   const footerParameters =
     model && mode
-      ? partitionFooterParameters(
+      ? partitionFooterParametersForViewport(
           model,
           mode,
-          Math.max(1, footerMaximumWidth - configurationDockChromeWidth),
+          window.innerWidth,
+          configurationMargin,
         )
       : { inlineParams: [], moreParams: [] };
   const modelDisplay = (() => {
@@ -1885,7 +1878,7 @@ function summary(value?: string) {
 
 function configurationLayout(
   anchor: SelectedNodeAnchor,
-  minDesiredWidth = configurationMinimumWidth,
+  minDesiredWidth = footerMinimumWidth,
 ): {
   left: number;
   top?: number;
@@ -1897,11 +1890,8 @@ function configurationLayout(
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
   const width = Math.min(
-    Math.max(1, viewportWidth - configurationMargin * 2),
-    Math.min(
-      configurationMaximumWidth,
-      Math.max(configurationMinimumWidth, minDesiredWidth),
-    ),
+    footerMaxWidth(viewportWidth, configurationMargin),
+    Math.max(footerMinimumWidth, minDesiredWidth),
   );
   const halfWidth = width / 2;
   const maximumLeft = Math.max(

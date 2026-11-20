@@ -207,7 +207,7 @@
 
 .provider-delete-button.ui-button.is-confirming {
   border-color: rgba(255, 190, 190, 0.72);
-  background: var(--danger);
+  background: var(--danger-strong);
   box-shadow: 0 0 0 1px rgba(217, 108, 108, 0.28);
   color: #fff;
   font-weight: 650;
@@ -215,7 +215,7 @@
 
 .provider-delete-button.ui-button.is-confirming:hover:not(:disabled) {
   border-color: #fff;
-  background: #ef8484;
+  background: var(--danger-strong-hover);
   color: #fff;
 }
 
@@ -596,6 +596,13 @@
 }
 
 @media (max-width: 780px) {
+  .ui-dialog.provider-manager-dialog {
+    width: calc(100vw - 48px);
+    max-height: calc(100vh - 48px);
+    min-height: min(640px, calc(100vh - 48px));
+    align-self: start;
+  }
+
   .provider-manager-layout {
     min-height: 0;
     grid-template-columns: 1fr;

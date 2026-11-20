@@ -10,14 +10,16 @@ export type ReferenceKindResolver = (
   slot: ReferenceSlot,
 ) => string | undefined;
 
-const footerMinimumWidth = 556;
+export const footerMinimumWidth = 556;
 const footerDockChromeWidth = 34;
+const footerCompactDockChromeWidth = 26;
 const footerNodeTypeChromeWidth = 34;
 const footerModelMinimumWidth = 140;
-const footerModelMaximumWidth = 520;
 const footerModelChromeWidth = 37;
 const footerSubmitWidth = 34;
 const footerGap = 5;
+const footerCompactGap = 4;
+const footerCompactMaxViewportWidth = 760;
 const footerMoreWidth = 35;
 
 export function paramStashKey(providerID: string, modelID: string) {
@@ -131,29 +133,35 @@ export function assessReferenceAddition(
 export function partitionFooterParameters(
   model: ModelCapabilities,
   mode: InputMode,
-  maxInlineWidthPx = 760,
+  maxInlineWidthPx: number,
+) {
+  return partitionFooterParametersWithGap(
+    model,
+    mode,
+    maxInlineWidthPx,
+    footerGap,
+  );
+}
+
+function partitionFooterParametersWithGap(
+  model: ModelCapabilities,
+  mode: InputMode,
+  maxInlineWidthPx: number,
+  gap: number,
 ) {
   const { regular, advanced, effective } = footerParameterGroups(
     model,
     mode,
   );
-  const widths = regular.map(parameterCapsuleWidth);
-  const fixedWidth =
-    nodeTypeCapsuleWidth(model.node_kind) +
-    modelCapsuleWidth(model) +
-    footerSubmitWidth;
   const fits = (count: number) => {
     const withMore = advanced.length > 0 || count < regular.length;
-    const itemCount = 2 + count + (withMore ? 1 : 0) + 1;
-    const contentWidth = widths
-      .slice(0, count)
-      .reduce((total, width) => total + width, 0);
     return (
-      fixedWidth +
-        footerGap * (itemCount - 1) +
-        (withMore ? footerMoreWidth : 0) +
-        contentWidth <=
-      maxInlineWidthPx
+      footerRowWidth(
+        model,
+        regular.slice(0, count),
+        withMore,
+        gap,
+      ) <= maxInlineWidthPx
     );
   };
 
@@ -177,6 +185,37 @@ export function partitionFooterParameters(
   };
 }
 
+/** Returns the dock width available inside the viewport margins. */
+export function footerMaxWidth(viewportWidth: number, margin = 16) {
+  return Math.max(1, viewportWidth - margin * 2);
+}
+
+/**
+ * Partitions footer parameters for a viewport using `footerMaxWidth` minus the
+ * responsive dock chrome (`26px` and `4px` gap at `<= 760px`, else `34px` and
+ * `5px`), clamped to at least `1px`.
+ */
+export function partitionFooterParametersForViewport(
+  model: ModelCapabilities,
+  mode: InputMode,
+  viewportWidth: number,
+  margin = 16,
+) {
+  const compact = viewportWidth <= footerCompactMaxViewportWidth;
+  return partitionFooterParametersWithGap(
+    model,
+    mode,
+    Math.max(
+      1,
+      footerMaxWidth(viewportWidth, margin) -
+        (compact
+          ? footerCompactDockChromeWidth
+          : footerDockChromeWidth),
+    ),
+    compact ? footerCompactGap : footerGap,
+  );
+}
+
 /**
  * Estimates the dock width needed to keep every regular parameter on one
  * line. Advanced parameters only contribute the "more" trigger.
@@ -186,21 +225,30 @@ export function footerDesiredWidth(
   mode: InputMode,
 ) {
   const { regular, advanced } = footerParameterGroups(model, mode);
-  const withMore = advanced.length > 0;
-  const itemCount = 2 + regular.length + (withMore ? 1 : 0) + 1;
-  const contentWidth =
+  return Math.max(
+    footerMinimumWidth,
+    footerRowWidth(model, regular, advanced.length > 0) +
+      footerDockChromeWidth,
+  );
+}
+
+function footerRowWidth(
+  model: ModelCapabilities,
+  parameters: Parameter[],
+  withMore: boolean,
+  gap = footerGap,
+) {
+  const itemCount = 2 + parameters.length + (withMore ? 1 : 0) + 1;
+  return (
     nodeTypeCapsuleWidth(model.node_kind) +
     modelCapsuleWidth(model) +
-    regular.reduce(
+    parameters.reduce(
       (total, parameter) => total + parameterCapsuleWidth(parameter),
       0,
     ) +
     (withMore ? footerMoreWidth : 0) +
-    footerGap * (itemCount - 1) +
-    footerSubmitWidth;
-  return Math.max(
-    footerMinimumWidth,
-    contentWidth + footerDockChromeWidth,
+    gap * (itemCount - 1) +
+    footerSubmitWidth
   );
 }
 
@@ -511,21 +559,20 @@ function nodeTypeCapsuleWidth(nodeKind: string) {
 }
 
 function modelCapsuleWidth(model: ModelCapabilities) {
-  return Math.min(
-    footerModelMaximumWidth,
-    Math.max(
-      footerModelMinimumWidth,
-      textWidth(
-        `${model.label} · ${model.provider_name}`,
-      ) + footerModelChromeWidth,
-    ),
+  return Math.max(
+    footerModelMinimumWidth,
+    textWidth(
+      `${model.label} · ${model.provider_name}`,
+    ) + footerModelChromeWidth,
   );
 }
 
 function textWidth(value: string) {
-  return Array.from(value).reduce(
-    (width, character) =>
-      width + (/^[\u0000-\u00ff]$/.test(character) ? 7 : 12),
-    0,
-  );
+  const narrowLatin = "iIlftr1 .-:";
+  const wideLatin = "MWmw";
+  return Array.from(value).reduce((width, character) => {
+    if (wideLatin.includes(character)) return width + 9;
+    if (narrowLatin.includes(character)) return width + 4;
+    return width + (/^[\u0000-\u00ff]$/.test(character) ? 8 : 12);
+  }, 0);
 }
