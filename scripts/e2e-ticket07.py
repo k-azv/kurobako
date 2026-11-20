@@ -1470,10 +1470,7 @@ def flow(automation, window, _pid, screenshot):
         }}
         """
     )
-    assert 556 <= geometry["width"] <= min(
-        760,
-        geometry["viewportWidth"] - 32,
-    ), geometry
+    configuration.assert_dock_bounds(geometry)
     assert (
         abs(geometry["topGap"] - 12) < 1.5
         or abs(geometry["bottomGap"] - 12) < 1.5

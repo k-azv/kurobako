@@ -25,9 +25,66 @@ spec = importlib.util.spec_from_file_location(
 references = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(references)
 
+LONG_MEDIA_PROVIDER_NAME = (
+    "跨区域低延迟官方媒体服务商完整可读超长名称验收账号"
+)
+
 
 def click(automation, selector):
     previous.click(automation, selector)
+
+
+def delete_button_style(automation):
+    return automation.eval(
+        """
+        const button=document.querySelector(
+          '[data-testid=provider-delete-button]'
+        );
+        const style=getComputedStyle(button);
+        return {
+          className:button.className,
+          color:style.color,
+          background:style.backgroundColor,
+          border:style.borderTopColor,
+        }
+        """
+    )
+
+
+def rgb_channels(value):
+    match = re.fullmatch(
+        r"rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*[\d.]+)?\)",
+        value,
+    )
+    assert match, value
+    return tuple(int(channel) for channel in match.groups())
+
+
+def contrast_ratio(foreground, background):
+    def luminance(value):
+        channels = [channel / 255 for channel in rgb_channels(value)]
+        linear = [
+            channel / 12.92
+            if channel <= 0.04045
+            else ((channel + 0.055) / 1.055) ** 2.4
+            for channel in channels
+        ]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    lighter, darker = sorted(
+        (luminance(foreground), luminance(background)),
+        reverse=True,
+    )
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def assert_dock_bounds(geometry, allow_subpixel=False):
+    width = geometry.get("dockWidth", geometry.get("width"))
+    assert width is not None, geometry
+    tolerance = 1 if allow_subpixel else 0
+    minimum = min(556, geometry["viewportWidth"] - 32) - tolerance
+    maximum = geometry["viewportWidth"] - 32 + tolerance
+    assert minimum <= width <= maximum, geometry
 
 
 def node_ids(automation):
@@ -224,6 +281,79 @@ def verify_provider_form_layout(automation):
         "return !!document.querySelector('[data-testid=provider-site-cn]')",
         "MiniMax text provider site",
     )
+
+
+def provider_type_geometry(automation):
+    return automation.eval(
+        """
+        const group=document.querySelector('.provider-preset-switch');
+        const preset=document.querySelector(
+          '[data-testid=provider-preset-minimax]'
+        );
+        const custom=document.querySelector('[data-testid=provider-custom]');
+        const list=document.querySelector('.provider-list');
+        const editor=document.querySelector('.provider-editor');
+        const rect=element=>element.getBoundingClientRect();
+        return {
+          viewportWidth:innerWidth,
+          groupTop:rect(group).top,
+          presetTop:rect(preset).top,
+          customTop:rect(custom).top,
+          listBottom:rect(list).bottom,
+          editorTop:rect(editor).top,
+        }
+        """
+    )
+
+
+def assert_provider_type_top_stable(before, after):
+    for key in ("groupTop", "presetTop", "customTop"):
+        assert abs(before[key] - after[key]) < 1, (before, after)
+
+
+def verify_narrow_provider_form_layout(automation):
+    # Four zoom steps shrink the 1280px content viewport below 780px.
+    for _ in range(4):
+        automation.menu("View", "Zoom In")
+    harness.wait_for(
+        automation,
+        "return innerWidth < 780",
+        "narrow provider viewport",
+    )
+    try:
+        before = provider_type_geometry(automation)
+        assert before["viewportWidth"] < 780, before
+        assert before["listBottom"] <= before["editorTop"] + 1, before
+
+        click(automation, "[data-testid=provider-custom]")
+        harness.wait_for(
+            automation,
+            "return document.querySelector("
+            "'[data-testid=provider-custom]').getAttribute("
+            "'aria-pressed')==='true'",
+            "narrow custom text provider type",
+        )
+        custom = provider_type_geometry(automation)
+        assert_provider_type_top_stable(before, custom)
+
+        click(automation, "[data-testid=provider-preset-minimax]")
+        harness.wait_for(
+            automation,
+            "return document.querySelector("
+            "'[data-testid=provider-preset-minimax]').getAttribute("
+            "'aria-pressed')==='true' && "
+            "!!document.querySelector('[data-testid=provider-site-cn]')",
+            "narrow MiniMax text provider type",
+        )
+        restored = provider_type_geometry(automation)
+        assert_provider_type_top_stable(before, restored)
+    finally:
+        automation.menu("View", "Actual Size")
+        harness.wait_for(
+            automation,
+            "return innerWidth === 1280 && innerHeight === 860",
+            "provider viewport restore",
+        )
 
 
 def set_select(automation, test_id, value):
@@ -764,6 +894,7 @@ def independent_assets(draft):
 
 def verify_provider_manager_and_discovery(automation, stub):
     verify_provider_form_layout(automation)
+    verify_narrow_provider_form_layout(automation)
     long_name = "跨区域低延迟文本服务商长名称验收节点"
     manual_model = (
         "manual-e2e-model-with-a-deliberately-long-identifier-for-footer"
@@ -878,20 +1009,7 @@ def verify_provider_manager_and_discovery(automation, stub):
         manual_models=["temporary-model"],
     )
     click(automation, f"[data-testid=provider-item-{temporary['id']}]")
-    delete_default = automation.eval(
-        """
-        const button=document.querySelector(
-          '[data-testid=provider-delete-button]'
-        );
-        const style=getComputedStyle(button);
-        return {
-          className:button.className,
-          color:style.color,
-          background:style.backgroundColor,
-          border:style.borderTopColor,
-        }
-        """
-    )
+    delete_default = delete_button_style(automation)
     assert "is-confirming" not in delete_default["className"]
     click(automation, "[data-testid=provider-delete-button]")
     harness.wait_for(
@@ -901,28 +1019,55 @@ def verify_provider_manager_and_discovery(automation, stub):
         ".includes('确认删除')",
         "provider delete confirmation",
     )
-    delete_confirm = automation.eval(
-        """
-        const button=document.querySelector(
-          '[data-testid=provider-delete-button]'
-        );
-        const style=getComputedStyle(button);
-        return {
-          className:button.className,
-          color:style.color,
-          background:style.backgroundColor,
-          border:style.borderTopColor,
-        }
-        """
+    harness.wait_for(
+        automation,
+        "return document.querySelector("
+        "'[data-testid=provider-delete-button]')"
+        ".classList.contains('is-confirming')",
+        "provider delete confirmation state",
     )
+    harness.wait_for(
+        automation,
+        "const button=document.querySelector("
+        "'[data-testid=provider-delete-button]');"
+        "if(!button)return false;"
+        "const style=getComputedStyle(button);"
+        "const channels=value=>"
+        "value.match(/\\d+(?:\\.\\d+)?/g).slice(0,3).map(Number);"
+        "const luminance=value=>{"
+        "const linear=channels(value).map(channel=>{"
+        "const normalized=channel/255;"
+        "return normalized<=0.04045"
+        "?normalized/12.92"
+        ":((normalized+0.055)/1.055)**2.4;"
+        "});"
+        "return 0.2126*linear[0]+0.7152*linear[1]+0.0722*linear[2];"
+        "};"
+        "const background=style.backgroundColor;"
+        "const foreground=style.color;"
+        "const [red,green,blue]=channels(background);"
+        "const lighter=Math.max("
+        "luminance(foreground),luminance(background));"
+        "const darker=Math.min("
+        "luminance(foreground),luminance(background));"
+        "return red>green*2&&red>blue*2&&"
+        "(lighter+0.05)/(darker+0.05)>=4.5",
+        "provider delete confirmation colors",
+    )
+    delete_confirm = delete_button_style(automation)
     assert "is-confirming" in delete_confirm["className"], delete_confirm
-    assert delete_confirm["color"] != delete_default["color"], (
-        delete_default,
-        delete_confirm,
-    )
     assert (
         delete_confirm["background"] != delete_default["background"]
     ), (delete_default, delete_confirm)
+    red, green, blue = rgb_channels(delete_confirm["background"])
+    assert red > green * 2 and red > blue * 2, delete_confirm
+    assert (
+        contrast_ratio(
+            delete_confirm["color"],
+            delete_confirm["background"],
+        )
+        >= 4.5
+    ), delete_confirm
     click(automation, "[data-testid=provider-delete-button]")
     harness.wait_for(
         automation,
@@ -931,12 +1076,20 @@ def verify_provider_manager_and_discovery(automation, stub):
         "provider delete",
     )
     close_provider_manager(automation)
+    long_media_provider = create_provider_ui(
+        automation,
+        LONG_MEDIA_PROVIDER_NAME,
+        track="media",
+        api_key="long-media-name-key",
+    )
+    close_provider_manager(automation)
     return {
         "provider": automation.eval(
             "return await window.mygo.call("
             f"'Generation.GetProviderSummary',{json.dumps(provider['id'])})"
         ),
         "manual_model": manual_model,
+        "long_media_provider_id": long_media_provider["id"],
     }
 
 
@@ -1558,24 +1711,42 @@ def verify_provider_task_lock(automation, pid, project, provider_id, node_id):
     close_provider_manager(automation)
 
 
+def assert_more_parameter_rows(automation, expected, label):
+    expected_js = json.dumps(list(expected.items()), ensure_ascii=False)
+    harness.wait_for(
+        automation,
+        "const popover=document.querySelector("
+        "'[data-testid=configuration-more-popover]');"
+        "if(!popover)return false;"
+        "const rows=[...popover.querySelectorAll("
+        "'.configuration-more-row')];"
+        f"const expected=new Map({expected_js});"
+        "return rows.length===expected.size && rows.every(row=>{"
+        "const key=row.dataset.parameterKey;"
+        "const label=row.querySelector('.configuration-more-label');"
+        "const control=row.querySelector("
+        "'.configuration-toggle,.configuration-parameter,"
+        ".configuration-dynamic-trigger');"
+        "return expected.get(key)===label?.textContent.trim() && !!control;"
+        "})",
+        label,
+    )
+
+
 def assert_footer_layout(metrics, expect_more):
     assert metrics["modelNameWidth"] >= 40, metrics
     assert metrics["providerWidth"] >= 40, metrics
     assert metrics["footerScrollHeight"] <= metrics["footerClientHeight"] + 1, metrics
     assert metrics["footerScrollWidth"] <= metrics["footerClientWidth"] + 1, metrics
     assert metrics["modelTriggerWidth"] <= metrics["dockWidth"], metrics
-    assert metrics["dockWidth"] >= 556, metrics
-    assert metrics["dockWidth"] <= min(
-        760,
-        metrics["viewportWidth"] - 32,
-    ) + 1, metrics
+    assert_dock_bounds(metrics, allow_subpixel=True)
     assert metrics["nodeTypeFullyVisible"], metrics
     assert metrics["singleLine"], metrics
     assert metrics["controlsWithinFooter"], metrics
     assert metrics["moreVisible"] == expect_more, metrics
 
 
-def verify_media_footer(automation, provider_id):
+def verify_media_footer(automation, provider_id, expected_provider_name=None):
     video = add_node(automation, "video")
     open_config(automation, video)
     choose_model(automation, provider_id, "MiniMax-H3")
@@ -1586,8 +1757,11 @@ def verify_media_footer(automation, provider_id):
     metrics = measure_footer_width(automation)
     assert_footer_layout(metrics, True)
     assert metrics["inlineParameterCount"] == 3, metrics
+    assert metrics["modelNameText"] == "MiniMax-H3", metrics
     assert metrics["modelNameFullyVisible"], metrics
     assert metrics["providerFullyVisible"], metrics
+    if expected_provider_name is not None:
+        assert metrics["providerText"] == expected_provider_name, metrics
     click(automation, "[data-testid=configuration-model-trigger]")
     harness.wait_for(
         automation,
@@ -1616,25 +1790,12 @@ def verify_media_footer(automation, provider_id):
         "model options popover close",
     )
     click(automation, "[data-testid=configuration-more-trigger]")
-    harness.wait_for(
+    assert_more_parameter_rows(
         automation,
-        "const popover=document.querySelector("
-        "'[data-testid=configuration-more-popover]');"
-        "if(!popover)return false;"
-        "const rows=[...popover.querySelectorAll("
-        "'.configuration-more-row')];"
-        "const expected=new Map(["
-        "['prompt_optimizer','提示词优化'],"
-        "['fast_pretreatment','快速预处理']"
-        "]);"
-        "return rows.length===expected.size && rows.every(row=>{"
-        "const key=row.dataset.parameterKey;"
-        "const label=row.querySelector('.configuration-more-label');"
-        "const control=row.querySelector("
-        "'.configuration-toggle,.configuration-parameter,"
-        ".configuration-dynamic-trigger');"
-        "return expected.get(key)===label?.textContent.trim() && !!control;"
-        "})",
+        {
+            "prompt_optimizer": "提示词优化",
+            "fast_pretreatment": "快速预处理",
+        },
         "media footer more parameters",
     )
     press_escape(
@@ -1669,25 +1830,12 @@ def verify_image_advanced_parameters(automation, provider_id):
     assert_footer_layout(metrics, True)
     assert metrics["inlineParameterCount"] == 2, metrics
     click(automation, "[data-testid=configuration-more-trigger]")
-    harness.wait_for(
+    assert_more_parameter_rows(
         automation,
-        "const popover=document.querySelector("
-        "'[data-testid=configuration-more-popover]');"
-        "if(!popover)return false;"
-        "const rows=[...popover.querySelectorAll("
-        "'.configuration-more-row')];"
-        "const expected=new Map(["
-        "['prompt_optimizer','提示词优化'],"
-        "['aigc_watermark','AIGC 水印']"
-        "]);"
-        "return rows.length===expected.size && rows.every(row=>{"
-        "const key=row.dataset.parameterKey;"
-        "const label=row.querySelector('.configuration-more-label');"
-        "const control=row.querySelector("
-        "'.configuration-toggle,.configuration-parameter,"
-        ".configuration-dynamic-trigger');"
-        "return expected.get(key)===label?.textContent.trim() && !!control;"
-        "})",
+        {
+            "prompt_optimizer": "提示词优化",
+            "aigc_watermark": "AIGC 水印",
+        },
         "image footer advanced parameters",
     )
     press_escape(
@@ -1700,6 +1848,18 @@ def verify_image_advanced_parameters(automation, provider_id):
         automation,
         f"return !document.querySelector('[data-id=\"{image}\"]')",
         "image footer node cleanup",
+    )
+
+
+def regular_parameter_count(automation, provider_id, model_id, node_kind):
+    return automation.eval(
+        f"const models=await window.mygo.call("
+        f"'Generation.ListModels',{json.dumps(node_kind)});"
+        "const model=models.find(value=>"
+        f"value.provider_id==={json.dumps(provider_id)}&&"
+        f"value.id==={json.dumps(model_id)});"
+        "if(!model)throw new Error('missing footer model capabilities');"
+        "return model.parameters.filter(parameter=>!parameter.advanced).length"
     )
 
 
@@ -1737,10 +1897,22 @@ def verify_footer_width(automation, provider, model_id, media_provider_id):
     )
     metrics = measure_footer_width(automation)
     assert_footer_layout(metrics, True)
-    assert metrics["inlineParameterCount"] == 0, metrics
-    assert metrics["dockWidth"] > 556, metrics
+    assert metrics["inlineParameterCount"] == regular_parameter_count(
+        automation,
+        provider["id"],
+        model_id,
+        "text",
+    ), metrics
+    assert metrics["dockWidth"] > 760, metrics
+    assert metrics["modelNameFullyVisible"], metrics
+    assert metrics["providerFullyVisible"], metrics
     close_config(automation)
-    result = verify_media_footer(automation, media_provider_id)
+    result = verify_media_footer(
+        automation,
+        media_provider_id,
+        LONG_MEDIA_PROVIDER_NAME,
+    )
+    assert result["dockWidth"] > 760, result
     verify_image_advanced_parameters(automation, media_provider_id)
     return result
 
@@ -1782,7 +1954,9 @@ def measure_footer_width(automation):
           dockScrollHeight:dock.scrollHeight,
           modelTriggerWidth:rect(trigger).width,
           modelNameWidth:rect(name).width,
+          modelNameText:name.textContent.trim(),
           providerWidth:provider ? rect(provider).width : 0,
+          providerText:provider?.textContent.trim()??'',
           nodeTypeText:nodeType?.textContent.trim()??'',
           nodeTypeFullyVisible:Boolean(
             nodeTypeLabel &&
@@ -1807,6 +1981,43 @@ def measure_footer_width(automation):
         }
         """
     )
+
+
+def verify_narrow_footer_layout(automation):
+    try:
+        for _ in range(6):
+            automation.menu("View", "Zoom In")
+        harness.wait_for(
+            automation,
+            "return innerWidth < 588",
+            "narrow footer viewport",
+        )
+        harness.wait_for(
+            automation,
+            "const dock=document.querySelector("
+            "'[data-testid=node-configuration-dock]');"
+            "return dock && Math.abs(dock.getBoundingClientRect().width"
+            "-Math.min(556,innerWidth-32))<=1",
+            "narrow footer dock contraction",
+        )
+        metrics = measure_footer_width(automation)
+        assert metrics["viewportWidth"] < 588, metrics
+        assert_dock_bounds(metrics)
+        assert abs(
+            metrics["dockWidth"] - min(556, metrics["viewportWidth"] - 32)
+        ) <= 1, metrics
+        assert metrics["singleLine"], metrics
+        assert (
+            metrics["footerScrollWidth"]
+            <= metrics["footerClientWidth"] + 1
+        ), metrics
+    finally:
+        automation.menu("View", "Actual Size")
+        harness.wait_for(
+            automation,
+            "return innerWidth === 1280 && innerHeight === 860",
+            "narrow footer viewport restore",
+        )
 
 
 def flow(automation, window, _pid, screenshot):
@@ -1858,15 +2069,17 @@ def flow(automation, window, _pid, screenshot):
           bottomGap:node.top-dock.bottom,
           centerGap:Math.abs((dock.left+dock.width/2)-(node.left+node.width/2)),
           canvasWidth:canvas.width,
+          viewportWidth:innerWidth,
         }}
         """
     )
-    assert 556 <= geometry["width"] <= 760, geometry
+    assert_dock_bounds(geometry)
     assert (
         abs(geometry["topGap"] - 12) < 1.5
         or abs(geometry["bottomGap"] - 12) < 1.5
     ), geometry
     assert geometry["centerGap"] < 1.5, geometry
+    verify_narrow_footer_layout(automation)
     assert_configuration_shell(automation)
     assert automation.eval(
         "return document.querySelectorAll("
@@ -2647,7 +2860,7 @@ def flow(automation, window, _pid, screenshot):
             automation,
             discovery["provider"],
             discovery["manual_model"],
-            media_provider_id,
+            discovery["long_media_provider_id"],
         )
         verify_voice_options(automation, stub)
     finally:
