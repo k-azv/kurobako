@@ -2,18 +2,20 @@ package project_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 )
 
-func TestCreateCanvasNodeFromBlobSharesBlobAndMaterializesOneProjectAsset(test *testing.T) {
+func TestCreateCanvasNodeFromLibraryItemSharesBlobAndEnforcesScope(test *testing.T) {
 	ctx := context.Background()
 	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "canvas-blob.db"))
 	if err != nil {
@@ -28,6 +30,7 @@ func TestCreateCanvasNodeFromBlobSharesBlobAndMaterializesOneProjectAsset(test *
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
+	libraries := library.New(store, assets, changes)
 	assets.RegisterProjectChecker(projects)
 
 	sourceProject, err := projects.CreateProject(ctx, "来源项目")
@@ -46,18 +49,72 @@ func TestCreateCanvasNodeFromBlobSharesBlobAndMaterializesOneProjectAsset(test *
 	if err != nil {
 		test.Fatal(err)
 	}
-	first, err := projects.CreateCanvasNodeFromBlob(ctx, targetProject.ID, source.BlobID, "共享图片", 12, 34)
+	globalItem, err := libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeGlobal, AssetID: source.ID, Name: "共享图片",
+	})
 	if err != nil {
 		test.Fatal(err)
 	}
-	second, err := projects.CreateCanvasNodeFromBlob(ctx, targetProject.ID, source.BlobID, "共享图片", 56, 78)
+	projectItem, err := libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: sourceProject.ID, AssetID: source.ID, Name: "来源项目图片",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	textItem, err := libraries.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeGlobal, Name: "全局文本", TextBody: "不能作为媒体节点创建",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	// Fail-closed when LibraryItemReader is not attached.
+	if _, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, globalItem.ID, 12, 34); err == nil {
+		test.Fatal("expected CreateCanvasNodeFromLibraryItem to fail when LibraryItemReader is not attached")
+	}
+
+	nodes.AttachLibraryItems(testLibraryItemReader{library: libraries})
+
+	// Reject cross-project project-scoped library items.
+	if _, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, projectItem.ID, 12, 34); !errors.Is(err, library.ErrScopeMismatch) {
+		test.Fatalf("cross-project library item error = %v, want %v", err, library.ErrScopeMismatch)
+	}
+	// Reject non-library IDs (including raw blob IDs and missing IDs).
+	if _, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, source.BlobID, 12, 34); !errors.Is(err, library.ErrItemNotFound) {
+		test.Fatalf("raw blob ID error = %v, want %v", err, library.ErrItemNotFound)
+	}
+	if _, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, "missing-item", 12, 34); !errors.Is(err, library.ErrItemNotFound) {
+		test.Fatalf("missing item error = %v, want %v", err, library.ErrItemNotFound)
+	}
+	// Reject text library items.
+	if _, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, textItem.ID, 12, 34); err == nil {
+		test.Fatal("expected text library item to be rejected")
+	}
+
+	// Allow project-scoped library items within the owning project.
+	ownedNode, err := projects.CreateCanvasNodeFromLibraryItem(ctx, sourceProject.ID, projectItem.ID, 10, 20)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if ownedNode.Node.ProjectID != sourceProject.ID || ownedNode.Node.Type != "image" ||
+		ownedNode.Node.CurrentAssetID != source.ID || !ownedNode.Node.TypeLocked ||
+		ownedNode.Node.Media == nil || ownedNode.Node.Media.Width != 11 || ownedNode.Node.Media.Height != 6 {
+		test.Fatalf("created owned project library node = %#v", ownedNode)
+	}
+
+	// Share blob across projects for global library items.
+	first, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, globalItem.ID, 12, 34)
+	if err != nil {
+		test.Fatal(err)
+	}
+	second, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, globalItem.ID, 56, 78)
 	if err != nil {
 		test.Fatal(err)
 	}
 	if first.Node.ProjectID != targetProject.ID || first.Node.Type != "image" ||
 		first.Node.CurrentAssetID == "" || !first.Node.TypeLocked ||
 		first.Node.Media == nil || first.Node.Media.Width != 11 || first.Node.Media.Height != 6 {
-		test.Fatalf("created blob node = %#v", first)
+		test.Fatalf("created library node = %#v", first)
 	}
 	if first.X != 12 || first.Y != 34 || second.X != 56 || second.Y != 78 || second.ZIndex != first.ZIndex+1 {
 		test.Fatalf("canvas geometry = %#v %#v", first, second)

@@ -3,6 +3,7 @@ package project_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +15,32 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 )
+
+type testLibraryItemReader struct {
+	library *library.Service
+}
+
+func (reader testLibraryItemReader) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
+	item, err := reader.library.GetAssetItem(ctx, id)
+	if err != nil {
+		return node.LibraryItemMedia{}, err
+	}
+	if item.Scope != library.ScopeGlobal &&
+		(item.Scope != library.ScopeProject || item.ProjectID != targetProjectID) {
+		return node.LibraryItemMedia{}, library.ErrScopeMismatch
+	}
+	if item.Kind == "text" || item.BlobID == "" {
+		return node.LibraryItemMedia{}, fmt.Errorf("library: item %s is not a media item", id)
+	}
+	return node.LibraryItemMedia{
+		ID:        item.ID,
+		Scope:     item.Scope,
+		ProjectID: item.ProjectID,
+		Kind:      item.Kind,
+		Name:      item.Name,
+		BlobID:    item.BlobID,
+	}, nil
+}
 
 type testSavedPromptReader struct {
 	library *library.Service
@@ -62,6 +89,7 @@ func TestLibraryPromptReuseSurvivesSourceDeletionUntilLastHolder(test *testing.T
 	libraries := library.New(store, assets, changes)
 	libraries.AttachNodeContent(nodes)
 	nodes.AttachSavedPrompts(testSavedPromptReader{library: libraries})
+	nodes.AttachLibraryItems(testLibraryItemReader{library: libraries})
 	assets.RegisterUsageChecker(nodes)
 	assets.RegisterBlobHolderChecker(libraries)
 	assets.RegisterProjectChecker(projects)
@@ -209,7 +237,67 @@ func TestLibraryPromptReuseSurvivesSourceDeletionUntilLastHolder(test *testing.T
 	}
 	managedPath := filepath.Join(media.Root(), filepath.FromSlash(blob.RelativePath))
 
-	if err := projects.DeleteCanvasNodes(ctx, targetProject.ID, []string{target.Node.ID}); err != nil {
+	placedNode, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, globalItem.ID, 300, 100)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if placedNode.Node.ProjectID != targetProject.ID || placedNode.Node.Type != "image" ||
+		placedNode.Node.CurrentAssetID == "" || placedNode.Node.Media == nil ||
+		placedNode.Node.Media.Width != 10 || placedNode.Node.Media.Height != 6 {
+		test.Fatalf("post-deletion placed library node = %#v", placedNode)
+	}
+	placedAsset, err := assets.GetAsset(ctx, placedNode.Node.CurrentAssetID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if placedAsset.ProjectID != targetProject.ID || placedAsset.BlobID != sourceAsset.BlobID {
+		test.Fatalf("post-deletion placed asset = %#v", placedAsset)
+	}
+
+	emptyNode, err := projects.CreateCanvasNode(ctx, targetProject.ID, "image", 400, 100)
+	if err != nil {
+		test.Fatal(err)
+	}
+	filledNode, err := nodes.FillEmptyNodeFromLibraryItem(ctx, emptyNode.Node.ID, globalItem.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if filledNode.CurrentAssetID == "" || filledNode.Media == nil ||
+		filledNode.Media.Width != 10 || filledNode.Media.Height != 6 {
+		test.Fatalf("post-deletion filled node = %#v", filledNode)
+	}
+	filledAsset, err := assets.GetAsset(ctx, filledNode.CurrentAssetID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if filledAsset.ProjectID != targetProject.ID || filledAsset.BlobID != sourceAsset.BlobID {
+		test.Fatalf("post-deletion filled asset = %#v", filledAsset)
+	}
+
+	freshTarget, err := projects.CreateCanvasNode(ctx, targetProject.ID, "image", 500, 100)
+	if err != nil {
+		test.Fatal(err)
+	}
+	freshApplied, err := nodes.ApplySavedPrompt(ctx, freshTarget.Node.ID, 0, savedPrompt.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if freshApplied.Prompt != "保留完整配方" || freshApplied.Params["seed"] != "42" ||
+		len(freshApplied.References) != 1 || freshApplied.References[0].Media == nil ||
+		freshApplied.References[0].Media.Width != 10 || freshApplied.References[0].Media.Height != 6 {
+		test.Fatalf("post-deletion applied saved prompt = %#v", freshApplied)
+	}
+	freshAppliedAsset, err := assets.GetAsset(ctx, freshApplied.References[0].AssetID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if freshAppliedAsset.ProjectID != targetProject.ID || freshAppliedAsset.BlobID != sourceAsset.BlobID {
+		test.Fatalf("post-deletion applied prompt asset = %#v", freshAppliedAsset)
+	}
+
+	if err := projects.DeleteCanvasNodes(ctx, targetProject.ID, []string{
+		target.Node.ID, placedNode.Node.ID, emptyNode.Node.ID, freshTarget.Node.ID,
+	}); err != nil {
 		test.Fatal(err)
 	}
 	if detail, err := assets.DeleteProjectAsset(ctx, targetAssetID, nil, true); err != nil || !detail.Deleted {

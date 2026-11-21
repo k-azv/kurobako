@@ -291,8 +291,12 @@ func TestDeleteProjectReclaimsLibraryBlobsThroughPublicOperations(test *testing.
 	changes := platform.NewChanges()
 	media := testMediaServer(test)
 	assets := asset.New(store, changes, media)
+	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
 	projects := project.New(store, changes)
+	projects.AttachNodes(nodes)
 	libraries := library.New(store, assets, changes)
+	libraries.AttachNodeContent(nodes)
+	assets.RegisterUsageChecker(nodes)
 	assets.RegisterProjectChecker(projects)
 	assets.RegisterBlobHolderChecker(libraries)
 	projects.RegisterCleanupHook(testLibraryHook{library: libraries, assets: assets})
@@ -365,9 +369,17 @@ func TestDeleteProjectReclaimsLibraryBlobsThroughPublicOperations(test *testing.
 	}); err != nil {
 		test.Fatal(err)
 	}
+	outputNode, err := projects.CreateCanvasNode(ctx, sourceProject.ID, "image", 0, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := nodes.SetNodeContent(ctx, outputNode.Node.ID, outputAsset.ID); err != nil {
+		test.Fatal(err)
+	}
 	prompt, err := libraries.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
 		Scope: library.ScopeProject, ProjectID: sourceProject.ID,
-		SourceAssetID: outputAsset.ID, Name: "项目提示词", SelectedSlotIndices: []int{0},
+		SourceNodeID: outputNode.Node.ID, SourceAssetID: outputAsset.ID,
+		Name: "项目提示词", SelectedSlotIndices: []int{0},
 	})
 	if err != nil {
 		test.Fatal(err)

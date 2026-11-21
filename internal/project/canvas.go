@@ -138,9 +138,10 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 	return
 }
 
-// CreateCanvasNodeFromBlob creates a media node from an existing immutable
-// blob and places it on the canvas in one transaction.
-func (service *Service) CreateCanvasNodeFromBlob(ctx context.Context, projectID, blobID, name string, positionX, positionY float64) (value CanvasNode, err error) {
+// CreateCanvasNodeFromLibraryItem authorizes a library media item for
+// projectID, reuses its immutable blob as a project asset, and places the node
+// on the canvas in one transaction.
+func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
 	assetCreated := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
@@ -152,7 +153,7 @@ func (service *Service) CreateCanvasNodeFromBlob(ctx context.Context, projectID,
 		}
 		var statements []sqlite.Statement
 		var nodeRecord node.Node
-		nodeRecord, statements, _, assetCreated, operationErr = service.nodes.PrepareNodeFromBlobStatements(ctx, projectID, blobID, name)
+		nodeRecord, statements, _, assetCreated, operationErr = service.nodes.PrepareNodeFromLibraryItemStatements(ctx, projectID, itemID)
 		if operationErr != nil {
 			return operationErr
 		}
