@@ -10,7 +10,9 @@
 
 `Store.StopWrites` 等待进行中的写事务结束，并让后续 `Store.Transaction` 返回 `ErrWritesStopped`。`Store.Close` 停止写入并关闭连接
 
-`ResetLegacyDatabase` 在打开 Slice 2 数据库前检查已有文件。存在 Slice 1 的 `assets` 表，或存在 `schema_migrations` 但缺少 `blobs` 表时，关闭检查连接并删除数据库及 `-wal`、`-shm`、`-journal` 配套文件
+`RebuildDatabaseOnSchemaMismatch(ctx, dbPath, migrations)` 在启动入口取得单实例锁后，用同一迁移清单在临时 `:memory:` 数据库构建当前 Schema 基准，并按排序后的应用对象定义与有序 `schema_migrations` 版本集合比较正式库。对象查询只排除名称匹配 `sqlite_*` 的 SQLite 内部对象，其他额外应用对象同样计入失配。表、列、索引、约束或版本集合任一失配时，关闭连接后删除数据库及 `-wal`、`-shm`、`-journal` 配套文件，再按同一清单重建
+
+基准构建、打开、查询、结果解码或关闭失败直接返回启动错误并保留旧库。缺少 `schema_migrations` 表由成功的 Schema 对象查询确认后按结构失配处理
 
 ## 单实例所有权
 
@@ -30,11 +32,11 @@ Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固�
 
 ## 资源变化
 
-`Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`，节点使用 `NodeResource`，素材使用 `AssetResource`
+`Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`，节点使用 `NodeResource`，素材使用 `AssetResource`，生成任务使用 `TaskResource`；任务更新的 `ID` 为任务 ID，状态变化使用 `created` 或 `updated`
 
 ## 退出协调
 
-`QuitCoordinator.Shutdown` 按顺序先执行待落盘状态保存；若保存失败则立即返回错误并保持数据库、订阅与资源可用以便重试，仅当保存成功后才停止新写入、释放变化订阅、关闭新增的 `io.Closer` 并关闭数据库。桌面装配将媒体服务作为 `io.Closer` 交由退出协调器释放，并在 `QuitCoordinator.Shutdown` 关闭数据库之后释放 `SingleInstance`
+`QuitCoordinator.Shutdown` 按顺序先执行待落盘状态保存；若保存失败则立即返回错误并保持数据库、订阅与资源可用以便重试，仅当保存成功后才停止新写入、释放变化订阅、关闭 `io.Closer` 并关闭数据库。桌面装配先关闭 generation 任务引擎以取消 worker context，再关闭媒体服务与数据库；单实例锁在协调器完成之后释放
 
 ## 回环媒体服务
 
