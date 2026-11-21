@@ -55,7 +55,7 @@ func (hook testAssetHook) DeleteProjectStatements(ctx context.Context, projectID
 	return project.ProjectCleanup{Statements: statements, PostCommit: postCommit}, nil
 }
 
-func TestFreshSliceTwoSchemaHasSixteenBusinessTables(test *testing.T) {
+func TestFreshSliceTwoSchemaHasSeventeenBusinessTables(test *testing.T) {
 	ctx := context.Background()
 	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "schema.db"))
 	if err != nil {
@@ -74,7 +74,8 @@ func TestFreshSliceTwoSchemaHasSixteenBusinessTables(test *testing.T) {
 	expected := map[string]bool{
 		"asset_metadata": true, "asset_metadata_inputs": true,
 		"blobs": true, "canvas_nodes": true, "generation_tasks": true,
-		"generation_versions": true, "library_asset_items": true,
+		"generation_task_inputs": true,
+		"generation_versions":    true, "library_asset_items": true,
 		"library_folders": true, "node_config": true, "node_drafts": true,
 		"node_references": true, "nodes": true, "project_assets": true,
 		"projects": true, "saved_prompt_attachments": true, "saved_prompts": true,
