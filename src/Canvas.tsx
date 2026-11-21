@@ -37,6 +37,7 @@ import {
   SaveToLibraryDialog,
   type SaveToLibrarySource,
 } from "./components/canvas/SaveLibraryDialogs";
+import { translateLibraryError } from "./components/canvas/libraryErrors";
 import {
   TextEditor,
   type TextEditorSourceRect,
@@ -140,6 +141,7 @@ export function Canvas({
   const [edges, setEdges] = useState<Edge[]>([]);
   const [menu, setMenu] = useState<CanvasMenu | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [selectedAnchor, setSelectedAnchor] =
@@ -185,8 +187,52 @@ export function Canvas({
   const editorSession = useRef(0);
   const editingID = useRef<string | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
+  const noticeTimer = useRef<number | undefined>(undefined);
   editingID.current = editing?.id ?? null;
   anchorCallback.current = onSelectionAnchorChange;
+
+  const showNotice = useCallback((text: string) => {
+    setNotice(text);
+    if (noticeTimer.current !== undefined) {
+      window.clearTimeout(noticeTimer.current);
+    }
+    noticeTimer.current = window.setTimeout(() => {
+      setNotice("");
+      noticeTimer.current = undefined;
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimer.current !== undefined) {
+        window.clearTimeout(noticeTimer.current);
+      }
+    };
+  }, []);
+
+  const selectedLibraryNode = useMemo(() => {
+    if (!selectedNodeID) return undefined;
+    const match = nodes.find((candidate) => candidate.id === selectedNodeID);
+    if (!match) return undefined;
+    return {
+      nodeID: match.id,
+      type: match.type ?? "image",
+      taskLocked: Boolean(match.data.taskLocked),
+    };
+  }, [nodes, selectedNodeID]);
+
+  const libraryCanvasNodes = useMemo(
+    () =>
+      nodes.map((candidate) => ({
+        id: candidate.id,
+        type: candidate.type ?? "image",
+        hasContent: Boolean(
+          candidate.data.currentAssetID || candidate.data.media,
+        ),
+        taskLocked: Boolean(candidate.data.taskLocked),
+      })),
+    [nodes],
+  );
 
   const replaceNodes = useCallback((update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => {
     setNodes((current) => {
@@ -783,17 +829,15 @@ export function Canvas({
       if (!record || record.node.type !== item.kind) {
         throw new Error("请拖入兼容类型的节点");
       }
+      if (record.node.current_asset_id) {
+        throw new Error("目标节点已有内容，请拖入空节点或空白画布");
+      }
       await run(async () => {
         if (item.kind === "text") {
           await Nodes.fillEmptyTextNode(nodeID, item.text_body ?? "");
         } else {
           if (!item.blob_id) throw new Error("媒体条目缺少可用文件");
-          await Nodes.setNodeContentFromBlob(
-            nodeID,
-            item.blob_id,
-            item.name,
-            true,
-          );
+          await Nodes.fillEmptyNodeFromLibraryItem(nodeID, item.id);
         }
         await load(nodeID);
       });
@@ -810,10 +854,9 @@ export function Canvas({
               position.x + mediaNodeOffset.x,
               position.y + mediaNodeOffset.y,
             )
-          : await Projects.createCanvasNodeFromBlob(
+          : await Projects.createCanvasNodeFromLibraryItem(
               projectID,
-              item.blob_id!,
-              item.name,
+              item.id,
               position.x + mediaNodeOffset.x,
               position.y + mediaNodeOffset.y,
             );
@@ -823,6 +866,11 @@ export function Canvas({
       });
       await load(created.node.id);
     });
+  };
+
+  const addLibraryItemToCanvas = async (item: AssetItem) => {
+    const center = visibleCanvasCenter(canvas.current);
+    await dropLibraryItem(item, undefined, center);
   };
 
   const applyPromptToNode = async (
@@ -1712,18 +1760,13 @@ export function Canvas({
                       <LibraryModal
                         open={libraryOpen}
                         projectID={projectID}
-                        selectedNode={
-                          selectedNodeID && selectedType.current
-                            ? {
-                                nodeID: selectedNodeID,
-                                type: selectedType.current,
-                              }
-                            : undefined
-                        }
+                        selectedNode={selectedLibraryNode}
+                        canvasNodes={libraryCanvasNodes}
                         onOpenChange={setLibraryOpen}
                         onDropAsset={dropLibraryAsset}
                         onDropLibraryItem={dropLibraryItem}
                         onDropPrompt={dropSavedPrompt}
+                        onAddLibraryItem={addLibraryItemToCanvas}
                         onApplyPrompt={applyLibraryPrompt}
                         onPreview={openLibraryViewer}
                         onPreviewLibraryItem={openLibraryItemViewer}
@@ -1736,6 +1779,13 @@ export function Canvas({
                         onOpenChange={(next) => {
                           if (!next) setSaveLibrarySource(null);
                         }}
+                        onSaved={(item, destination) =>
+                          showNotice(
+                            destination
+                              ? `已保存「${item.name}」到${destination}`
+                              : `已保存「${item.name}」到资源库`,
+                          )
+                        }
                       />
                       <SavePromptDialog
                         open={Boolean(savePromptSource)}
@@ -1746,6 +1796,13 @@ export function Canvas({
                         onOpenChange={(next) => {
                           if (!next) setSavePromptSource(null);
                         }}
+                        onSaved={(prompt, destination) =>
+                          showNotice(
+                            destination
+                              ? `已保存提示词「${prompt.name}」到${destination}`
+                              : `已保存提示词「${prompt.name}」到资源库`,
+                          )
+                        }
                       />
                       <AnimatePresence>
                         {editing ? (
@@ -1765,6 +1822,15 @@ export function Canvas({
                           />
                         ) : null}
                       </AnimatePresence>
+                      {notice && !error && !failedDraftControllers.length ? (
+                        <div
+                          className="canvas-notice"
+                          role="status"
+                          data-testid="canvas-notice"
+                        >
+                          {notice}
+                        </div>
+                      ) : null}
                       {error || failedDraftControllers.length ? (
                         <div
                           className="canvas-error"
@@ -1913,7 +1979,7 @@ function isNodeKind(value: string): value is NodeKind {
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "媒体操作失败，请重试";
+  return translateLibraryError(error, "媒体操作失败，请重试");
 }
 
 const blockingLayerSelector =

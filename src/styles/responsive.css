@@ -56,7 +56,7 @@
 
   .configuration-footer .configuration-select.ui-select-trigger {
     padding: 0 7px;
-    font-size: 10px;
+    font-size: 11px;
   }
 
   .configuration-generate {
@@ -64,8 +64,14 @@
     height: 34px;
   }
 
+  .library-folders-grid,
+  .library-items-grid,
   .library-assets-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .library-pathbar {
+    flex-wrap: wrap;
   }
 
   .library-tree {

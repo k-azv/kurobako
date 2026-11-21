@@ -173,9 +173,102 @@
 
 .ui-select-popup {
   min-width: var(--anchor-width);
+  max-height: 280px;
   padding: 5px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: rgba(18, 21, 28, 0.98);
+  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  backdrop-filter: blur(20px);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.ui-menu-positioner {
+  z-index: 105;
+}
+
+.ui-menu-popup {
+  display: grid;
+  min-width: 184px;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: rgba(20, 23, 30, 0.97);
+  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  color: var(--ink);
+  backdrop-filter: blur(22px);
+  outline: none;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 160ms var(--ease-optical),
+    transform 180ms var(--ease-optical);
+}
+
+.ui-menu-popup[data-starting-style],
+.ui-menu-popup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+
+.ui-menu-item {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  outline: none;
+  user-select: none;
+  transition:
+    background 140ms var(--ease-optical),
+    color 140ms var(--ease-optical);
+}
+
+.ui-menu-item[data-highlighted]:not([data-disabled]) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
+.ui-menu-item[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.ui-menu-item.is-danger {
+  color: var(--danger);
+}
+
+.ui-menu-item.is-danger[data-highlighted]:not([data-disabled]) {
+  background: rgba(229, 148, 148, 0.12);
+  color: #f3aaaa;
+}
+
+.ui-menu-item.is-confirming,
+.ui-menu-item.is-confirming[data-highlighted]:not([data-disabled]) {
+  background: var(--danger-strong);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ui-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+.ui-menu-shortcut {
+  margin-left: auto;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .ui-select-list {

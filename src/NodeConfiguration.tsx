@@ -679,11 +679,10 @@ export function NodeConfiguration({
           controller.reservedKinds(),
         );
         if (!assessment.allowed) throw new Error(assessment.reason);
-        return Nodes.addDraftBlobReference(
+        return Nodes.addDraftLibraryReference(
           nodeID,
           expectedRevision,
-          item.blob_id!,
-          item.name,
+          item.id,
           assessment.role,
         );
       },

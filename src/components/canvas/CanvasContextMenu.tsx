@@ -6,7 +6,6 @@ import {
   Library,
   Pencil,
   Scan,
-  Save,
   Trash2,
   Unplug,
   Upload,
@@ -173,7 +172,7 @@ export function CanvasContextMenu({
         </MenuItem>
         <MenuItem
           testID="node-context-save-library"
-          icon={<Save size={15} />}
+          icon={<Library size={15} />}
           onClick={() => {
             onSaveLibrary(node.id);
             onClose();
