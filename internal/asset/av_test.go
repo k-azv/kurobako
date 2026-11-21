@@ -3,6 +3,7 @@ package asset_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/k-azv/kurobako/internal/asset"
 	"io"
@@ -188,12 +189,202 @@ func TestRejectDamagedMP4(test *testing.T) {
 			if err := os.WriteFile(path, data, 0600); err != nil {
 				test.Fatal(err)
 			}
-			if _, err := fixture.service.ImportMediaFile(fixture.ctx, "project", path); err == nil {
+			_, err := fixture.service.ImportMediaFile(fixture.ctx, "project", path)
+			if err == nil {
 				test.Fatal("accepted damaged MP4")
+			}
+			if !errors.Is(err, asset.ErrInvalidMedia) {
+				test.Fatalf("damaged MP4 error = %v, want ErrInvalidMedia", err)
 			}
 			records, err := fixture.service.ListProjectAssets(fixture.ctx, "project")
 			if err != nil || len(records) != 0 {
 				test.Fatalf("assets: %#v %v", records, err)
+			}
+		})
+	}
+}
+
+func TestMediaToolFailuresKeepOriginalClassification(test *testing.T) {
+	fixture := openMediaFixture(test)
+	path := filepath.Join(test.TempDir(), "unknown.bin")
+	if err := os.WriteFile(path, []byte("not a media container"), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	test.Setenv("PATH", test.TempDir())
+	_, err := fixture.service.ImportMediaFile(fixture.ctx, "project", path)
+	if err == nil {
+		test.Fatal("accepted media without probing tools")
+	}
+	if errors.Is(err, asset.ErrInvalidMedia) {
+		test.Fatalf("missing tool was classified as invalid media: %v", err)
+	}
+
+	toolDir := test.TempDir()
+	if err := os.WriteFile(filepath.Join(toolDir, "ffprobe"), []byte("#!/bin/sh\necho 'permission denied' >&2\nexit 1\n"), 0o700); err != nil {
+		test.Fatal(err)
+	}
+	test.Setenv("PATH", toolDir)
+	_, err = fixture.service.ImportMediaFile(fixture.ctx, "project", path)
+	if err == nil {
+		test.Fatal("accepted media after a tool IO failure")
+	}
+	if errors.Is(err, asset.ErrInvalidMedia) {
+		test.Fatalf("tool IO failure was classified as invalid media: %v", err)
+	}
+}
+
+func TestMediaToolExitAndProgressClassification(test *testing.T) {
+	fixture := openMediaFixture(test)
+	path := filepath.Join(test.TempDir(), "probe.mp4")
+	if err := os.WriteFile(path, []byte("probe input"), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	validProbe := `#!/bin/sh
+printf '%s\n' '{"streams":[{"index":0,"codec_type":"video","codec_name":"mpeg4","avg_frame_rate":"10/1","width":16,"height":16}],"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"1.0","tags":{"major_brand":"isom"}}}'
+`
+	testCases := []struct {
+		name          string
+		ffprobe       string
+		ffmpeg        string
+		wantInvalid   bool
+		wantExitError bool
+		wantSignaled  bool
+		wantSuccess   bool
+	}{
+		{
+			name: "ffprobe signal with corruption diagnostic",
+			ffprobe: `#!/bin/sh
+echo 'moov atom not found' >&2
+kill -TERM $$
+`,
+			wantExitError: true,
+			wantSignaled:  true,
+		},
+		{
+			name: "ffprobe generic decode diagnostic",
+			ffprobe: `#!/bin/sh
+echo 'error while decoding stream' >&2
+exit 1
+`,
+			wantExitError: true,
+		},
+		{
+			name: "ffprobe mixed io and corruption diagnostic",
+			ffprobe: `#!/bin/sh
+printf '%s\n' 'input/output error' 'moov atom not found' >&2
+exit 1
+`,
+			wantExitError: true,
+		},
+		{
+			name:    "ffmpeg signal with corruption diagnostic",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+echo 'invalid nal unit' >&2
+kill -TERM $$
+`,
+			wantExitError: true,
+			wantSignaled:  true,
+		},
+		{
+			name:    "ffmpeg generic decode diagnostic",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+echo 'error while decoding stream' >&2
+exit 1
+`,
+			wantExitError: true,
+		},
+		{
+			name:    "ffmpeg N/A progress only",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+printf '%s\n' 'out_time_us=N/A'
+`,
+		},
+		{
+			name:    "ffmpeg N/A before positive progress",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+printf '%s\n' 'out_time_us=N/A' 'out_time_us=100000' 'progress=end'
+`,
+			wantSuccess: true,
+		},
+		{
+			name:    "ffmpeg malformed progress",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+printf '%s\n' 'out_time_us=garbage'
+`,
+		},
+		{
+			name:    "ffmpeg negative progress",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+printf '%s\n' 'out_time_us=-1'
+`,
+		},
+		{
+			name:    "ffmpeg missing progress",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+printf '%s\n' 'progress=end'
+`,
+		},
+		{
+			name:    "ffmpeg zero progress complete",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+printf '%s\n' 'out_time_us=0' 'progress=end'
+`,
+			wantInvalid: true,
+		},
+		{
+			name:    "ffmpeg positive progress",
+			ffprobe: validProbe,
+			ffmpeg: `#!/bin/sh
+printf '%s\n' 'out_time_us=100000' 'progress=end'
+`,
+			wantSuccess: true,
+		},
+	}
+	for _, scenario := range testCases {
+		test.Run(scenario.name, func(test *testing.T) {
+			toolDir := test.TempDir()
+			writeTool := func(name, contents string) {
+				test.Helper()
+				if contents == "" {
+					return
+				}
+				if err := os.WriteFile(filepath.Join(toolDir, name), []byte(contents), 0o700); err != nil {
+					test.Fatal(err)
+				}
+			}
+			writeTool("ffprobe", scenario.ffprobe)
+			writeTool("ffmpeg", scenario.ffmpeg)
+			test.Setenv("PATH", toolDir)
+			_, err := fixture.service.ImportMediaFile(fixture.ctx, "project", path)
+			if scenario.wantSuccess {
+				if err != nil {
+					test.Fatalf("valid progress rejected: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				test.Fatal("tool failure was accepted")
+			}
+			if errors.Is(err, asset.ErrInvalidMedia) != scenario.wantInvalid {
+				test.Fatalf("error = %v, ErrInvalidMedia = %v", err, scenario.wantInvalid)
+			}
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) != scenario.wantExitError {
+				test.Fatalf("error = %v, ExitError = %v", err, scenario.wantExitError)
+			}
+			if scenario.wantSignaled && exitErr.Exited() {
+				test.Fatalf("signal exit was reported as a normal exit: %v", exitErr.ProcessState)
+			}
+			if scenario.wantExitError && !scenario.wantSignaled && !exitErr.Exited() {
+				test.Fatalf("normal exit was reported as a signal: %v", exitErr.ProcessState)
 			}
 		})
 	}

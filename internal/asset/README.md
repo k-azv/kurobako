@@ -22,6 +22,12 @@
 
 受管文件名使用随机 `blob_id` 加扩展名。`blobs` 与 `project_assets` 在同一事务内插入；归档或数据库写入失败时删除临时文件和已重命名文件，不发布素材变化。数据库记录成功后才发布 `platform.AssetResource` 的 `created` 变化
 
+`PrepareMedia` 从上传流程提取同一套临时文件、格式探测、尺寸/容器校验、`Sync`、关闭与原子重命名逻辑，返回尚未提交的 `PreparedMedia`、插入语句和受管文件所有权入口。调用方可以将其插入语句与 metadata、节点和任务语句放入同一事务。`PreparedMedia.Release` 幂等删除本次尚未提交的受管文件；事务提交成功后由 `PreparedMedia.Commit` 转移所有权，使文件继续由受管目录持有且不再由本次释放回收。`OpenBlob` 为生成驱动提供受管文件读取流，不暴露访问 token
+
+完整复制后的空文件、图片头或像素解码失败、图片尺寸或格式不支持、声明 MIME 与实际类型不符，以及 `ffprobe`/`ffmpeg` 正常退出且诊断明确指向输入损坏时使用 `ErrInvalidMedia` 分类。信号终止、工具不存在、子进程启动或运行中的权限/IO 失败、上下文取消、探测 JSON 异常、泛化解码诊断、非法或缺失 ffmpeg 进度输出及不明非零退出保留工具故障分类
+
+`ffmpeg` 成功退出后只接受可解析且非负的 `out_time_us`：正进度确认已解码，完整结束且明确为零进度判为空输出，`N/A`、乱码、负值或缺少有效进度按工具协议错误处理。generation 任务引擎依据 `errors.Is(err, asset.ErrInvalidMedia)` 把确定损坏产出收敛为 `failed`，其他有远端标识的下载、读流、工具或归档异常保留为 `uncertain`
+
 `GetAsset` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 计算当前进程的 `media_url`，不持久化访问 token。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`
 
 `RegisterMediaOrigin` 将当前前端 origin 交给 `platform.MediaServer` 登记，使已授权来源可以跨源读取受管媒体并为共用查看器中的 Wavesurfer 提供 CORS 响应头
@@ -30,13 +36,13 @@
 
 ## 生成元数据
 
-`RecordAssetMetadataStatements` 校验产出素材存在、直接输入与产出属于同一项目，并校验文本输入无 `blob_id`、媒体输入 `blob_id` 与素材记录一致。返回的 `asset_metadata` 与 `asset_metadata_inputs` 插入语句可由调用方放入同一事务
+`RecordAssetMetadataStatements` 校验产出素材存在、直接输入与产出属于同一项目，并校验文本输入无 `blob_id`、媒体输入 `blob_id` 与素材记录一致。`PreparedAssetMetadataStatements` 接受尚未插入的 `Asset`，用于成果归档事务。返回的 `asset_metadata` 与 `asset_metadata_inputs` 插入语句由调用方放入同一事务
 
 `RecordAssetMetadata` 在写锁内提交上述语句并发布素材更新。`GetAssetMetadata` 对存在但无元数据的素材返回 `(nil, nil)`，对不存在的素材返回错误；直接输入按 `slot_index` 升序返回
 
 ## 两级删除
 
-`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用。节点模块返回 `node_content` 与 `node_draft`，`asset` 自身返回 `metadata_input` 并把槽位与角色编码在 `location`，同时提供产出素材标识与名称
+`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用。节点模块返回 `node_content` 与 `node_draft`，生成模块返回未终结任务的 `generation_task_input` 与现存版本的 `generation_version_output`，`asset` 自身返回 `metadata_input` 并把槽位与角色编码在 `location`，同时提供产出素材标识与名称
 
 `DeleteProjectAsset` 在 `Store.WithWrite` 内重新汇总占用。存在一级占用时返回 `blocked_tier = 1`。仅存在二级占用时，未确认返回 `blocked_tier = 2`；确认后若出现未包含在预期产出标识中的新成果，返回 `scope_expanded = true` 与最新清单
 

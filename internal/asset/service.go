@@ -3,11 +3,9 @@ package asset
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -20,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -75,6 +72,18 @@ const (
 	UsageTierBlocking   = 1
 	UsageTierDetachable = 2
 )
+
+// ErrInvalidMedia classifies a fully copied media payload whose bytes cannot
+// be decoded or whose detected type does not satisfy the requested contract.
+var ErrInvalidMedia = errors.New("asset: invalid media")
+
+func invalidMediaf(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalidMedia, fmt.Sprintf(format, args...))
+}
+
+func invalidMediaWrap(operation string, err error) error {
+	return fmt.Errorf("%w: %s: %w", ErrInvalidMedia, operation, err)
+}
 
 type AssetUsage struct {
 	Tier          int    `json:"tier"`
@@ -242,131 +251,23 @@ func MediaUploadHandler(service *Service) http.Handler {
 }
 
 func (service *Service) importMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (assetRecord Asset, err error) {
-	if err = service.ensureProjectExists(ctx, projectID); err != nil {
+	prepared, err := service.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, requiredKind)
+	if err != nil {
 		return Asset{}, err
 	}
-	blobID := rand.Text()
-	assetID := rand.Text()
-	temporary, err := os.CreateTemp(service.media.Root(), "import-*.tmp")
-	if err != nil {
-		return Asset{}, fmt.Errorf("asset: create temporary image: %w", err)
-	}
-	temporaryPath := temporary.Name()
-	managedPath := ""
-	defer func() {
-		_ = temporary.Close()
-		if err != nil {
-			_ = os.Remove(temporaryPath)
-			if managedPath != "" {
-				_ = os.Remove(managedPath)
-			}
-		}
-	}()
-
-	size, err := io.Copy(temporary, source)
-	if err != nil {
-		return Asset{}, fmt.Errorf("asset: write image: %w", err)
-	}
-	if size == 0 {
-		return Asset{}, fmt.Errorf("asset: image is empty")
-	}
-	if _, err = temporary.Seek(0, io.SeekStart); err != nil {
-		return Asset{}, fmt.Errorf("asset: inspect image: %w", err)
-	}
-	kind, detectedMIME, extension := "image", "", ""
-	width, height := 0, 0
-	duration := int64(0)
-	fps := float64(0)
-	config, format, configErr := image.DecodeConfig(temporary)
-	if configErr == nil {
-		if err = validateImageDimensions(config.Width, config.Height); err != nil {
-			return Asset{}, err
-		}
-		var supported bool
-		detectedMIME, extension, supported = imageFormat(format)
-		if !supported {
-			return Asset{}, fmt.Errorf("asset: invalid image")
-		}
-		if _, err = temporary.Seek(0, io.SeekStart); err != nil {
-			return Asset{}, fmt.Errorf("asset: rewind image: %w", err)
-		}
-		if _, _, decodeErr := image.Decode(temporary); decodeErr != nil {
-			return Asset{}, fmt.Errorf("asset: decode image: %w", decodeErr)
-		}
-		width, height = config.Width, config.Height
-	} else {
-		var probed probedMedia
-		probed, err = probeMedia(ctx, temporaryPath, fileName)
-		kind, detectedMIME, extension = probed.kind, probed.mimeType, probed.extension
-		width, height, duration = probed.width, probed.height, probed.duration
-		fps = probed.fps
-		if err != nil {
-			return Asset{}, err
-		}
-	}
-	if requiredKind != "" && kind != requiredKind {
-		return Asset{}, fmt.Errorf("asset: expected %s", requiredKind)
-	}
-	if declared := normalizeMediaMIME(declaredMIME); declared != "" && declared != detectedMIME {
-		return Asset{}, fmt.Errorf("asset: declared MIME type %q does not match %q", declaredMIME, detectedMIME)
-	}
-	if err = temporary.Sync(); err != nil {
-		return Asset{}, fmt.Errorf("asset: sync image: %w", err)
-	}
-	if err = temporary.Close(); err != nil {
-		return Asset{}, fmt.Errorf("asset: close image: %w", err)
-	}
-
-	relativePath := blobID + extension
-	managedPath = filepath.Join(service.media.Root(), relativePath)
-	if err = os.Rename(temporaryPath, managedPath); err != nil {
-		return Asset{}, fmt.Errorf("asset: archive image: %w", err)
-	}
-	assetRecord = Asset{
-		ID:           assetID,
-		ProjectID:    projectID,
-		Kind:         kind,
-		BlobID:       blobID,
-		DurationMS:   duration,
-		FPS:          fps,
-		Name:         cleanMediaName(fileName, extension),
-		MIMEType:     detectedMIME,
-		RelativePath: relativePath,
-		SizeBytes:    size,
-		Width:        width,
-		Height:       height,
-		MediaURL:     service.media.URL(relativePath),
-	}
-	now := time.Now().UnixMilli()
+	defer prepared.Release()
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if err := service.ensureProjectExists(ctx, projectID); err != nil {
 			return err
 		}
-		_, err := service.store.Transaction(ctx, []sqlite.Statement{
-			{
-				SQL: `INSERT INTO blobs(
-					id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
-				) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-				Args: []any{
-					blobID, kind, detectedMIME, relativePath, size,
-					width, height, duration, fps, now,
-				},
-			},
-			{
-				SQL: `INSERT INTO project_assets(
-					id,project_id,kind,blob_id,text_body,name,created_at
-				) VALUES(?,?,?,?,?,?,?)`,
-				Args: []any{
-					assetID, projectID, kind, blobID, "", assetRecord.Name, now,
-				},
-			},
-		})
+		_, err := service.store.Transaction(ctx, prepared.Statements)
 		return err
 	})
 	if err != nil {
-		return Asset{}, fmt.Errorf("asset: record image: %w", err)
+		return Asset{}, fmt.Errorf("asset: record media: %w", err)
 	}
-	managedPath = ""
+	prepared.Commit()
+	assetRecord = prepared.Asset
 	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
 	return assetRecord, nil
 }
@@ -378,13 +279,13 @@ const (
 
 func validateImageDimensions(width, height int) error {
 	if width <= 0 || height <= 0 {
-		return fmt.Errorf("asset: invalid image dimensions %dx%d", width, height)
+		return invalidMediaf("invalid image dimensions %dx%d", width, height)
 	}
 	if width > maxImageDimension || height > maxImageDimension {
-		return fmt.Errorf("asset: image dimensions exceed %d pixels per side", maxImageDimension)
+		return invalidMediaf("image dimensions exceed %d pixels per side", maxImageDimension)
 	}
 	if int64(width) > maxImagePixels/int64(height) {
-		return fmt.Errorf("asset: image dimensions exceed %d total pixels", maxImagePixels)
+		return invalidMediaf("image dimensions exceed %d total pixels", maxImagePixels)
 	}
 	return nil
 }
@@ -640,9 +541,15 @@ type probedMedia struct {
 
 // probeMedia checks metadata and decodes the first media segment before archiving.
 func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, err error) {
-	output, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
+	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path)
+	var probeDiagnostics bytes.Buffer
+	probe.Stderr = &probeDiagnostics
+	output, err := probe.Output()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return media, ctxErr
+	}
 	if err != nil {
-		return media, fmt.Errorf("asset: probe media: %w", err)
+		return media, classifyMediaToolFailure(ctx, "probe media", err, probeDiagnostics.String())
 	}
 	var result struct {
 		Streams []struct {
@@ -672,11 +579,11 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 		}
 	}
 	if err = json.Unmarshal(output, &result); err != nil {
-		return
+		return media, fmt.Errorf("asset: parse probe output: %w", err)
 	}
 	seconds, parseErr := strconv.ParseFloat(result.Format.Duration, 64)
 	if parseErr != nil || seconds <= 0 {
-		return media, fmt.Errorf("asset: invalid duration")
+		return media, invalidMediaf("invalid duration")
 	}
 	media.duration = int64(seconds * 1000)
 	streamIndex := -1
@@ -701,8 +608,13 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 			break
 		}
 		if stream.CodecType == "audio" {
-			media.kind, streamIndex = "audio", stream.Index
+			if media.kind == "" {
+				media.kind, streamIndex = "audio", stream.Index
+			}
 		}
+	}
+	if streamIndex < 0 || media.kind == "" {
+		return media, invalidMediaf("container has no playable audio or video stream")
 	}
 	webmCompatible := func() bool {
 		found := false
@@ -729,12 +641,16 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 	switch {
 	case media.kind == "video" && strings.Contains(result.Format.FormatName, "mp4"):
 		if !isMP4MajorBrand(result.Format.Tags.MajorBrand) {
-			return media, fmt.Errorf("asset: unsupported MP4 brand %q", result.Format.Tags.MajorBrand)
+			return media, invalidMediaf("unsupported MP4 brand %q", result.Format.Tags.MajorBrand)
 		}
 		media.mimeType, media.extension = "video/mp4", ".mp4"
 	case media.kind == "video" && strings.Contains(result.Format.FormatName, "webm"):
-		if !strings.EqualFold(filepath.Ext(fileName), ".webm") || !webmCompatible() || !hasWebMDocType(path) {
-			return media, fmt.Errorf("asset: incompatible WebM container")
+		hasDocType, docTypeErr := hasWebMDocType(path)
+		if docTypeErr != nil {
+			return media, docTypeErr
+		}
+		if !strings.EqualFold(filepath.Ext(fileName), ".webm") || !webmCompatible() || !hasDocType {
+			return media, invalidMediaf("incompatible WebM container")
 		}
 		media.mimeType, media.extension = "video/webm", ".webm"
 	case media.kind == "audio" && result.Format.FormatName == "wav":
@@ -744,25 +660,97 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 	case media.kind == "audio" && result.Format.FormatName == "ogg":
 		media.mimeType, media.extension = "audio/ogg", ".ogg"
 	default:
-		return media, fmt.Errorf("asset: unsupported media container")
+		return media, invalidMediaf("unsupported media container")
 	}
 	// A valid container can describe streams whose payload is missing or corrupt.
 	command := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-xerror", "-err_detect", "explode", "-i", path, "-map", "0:"+strconv.Itoa(streamIndex), "-t", "0.1", "-progress", "pipe:1", "-f", "null", "-")
 	var diagnostics bytes.Buffer
 	command.Stderr = &diagnostics
 	output, err = command.Output()
-	if err != nil {
-		return media, fmt.Errorf("asset: decode media: %w: %s", err, diagnostics.String())
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return media, ctxErr
 	}
+	if err != nil {
+		return media, classifyMediaToolFailure(ctx, "decode media", err, diagnostics.String())
+	}
+	sawNumeric := false
+	sawPositive := false
+	sawInvalid := false
+	sawEnd := false
 	for _, line := range strings.Split(string(output), "\n") {
 		if value, ok := strings.CutPrefix(line, "out_time_us="); ok {
-			elapsed, _ := strconv.ParseInt(value, 10, 64)
-			if elapsed > 0 {
-				return media, nil
+			value = strings.TrimSpace(value)
+			if value == "N/A" {
+				continue
 			}
+			elapsed, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil || elapsed < 0 {
+				sawInvalid = true
+				continue
+			}
+			if elapsed > 0 {
+				sawPositive = true
+				continue
+			}
+			sawNumeric = true
+		}
+		if strings.TrimSpace(line) == "progress=end" {
+			sawEnd = true
 		}
 	}
-	return media, fmt.Errorf("asset: media contains no decodable frames")
+	if sawPositive {
+		return media, nil
+	}
+	if sawInvalid {
+		return media, fmt.Errorf("asset: ffmpeg progress output is invalid")
+	}
+	if sawNumeric && sawEnd {
+		return media, invalidMediaf("media contains no decodable frames")
+	}
+	return media, fmt.Errorf("asset: ffmpeg progress output is incomplete")
+}
+
+func classifyMediaToolFailure(ctx context.Context, operation string, err error, diagnostics string) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && !exitErr.Exited() {
+		return fmt.Errorf("asset: %s: %w", operation, err)
+	}
+	if errors.As(err, &exitErr) && isInvalidMediaDiagnostic(diagnostics) {
+		return invalidMediaWrap(operation, errors.Join(err, errors.New(strings.TrimSpace(diagnostics))))
+	}
+	return fmt.Errorf("asset: %s: %w: %s", operation, err, strings.TrimSpace(diagnostics))
+}
+
+func isInvalidMediaDiagnostic(diagnostics string) bool {
+	diagnostics = strings.ToLower(strings.TrimSpace(diagnostics))
+	if diagnostics == "" {
+		return false
+	}
+	for _, preserved := range []string{
+		"input/output error",
+		"permission denied",
+		"no such file or directory",
+		"operation not permitted",
+		"resource temporarily unavailable",
+	} {
+		if strings.Contains(diagnostics, preserved) {
+			return false
+		}
+	}
+	for _, marker := range []string{
+		"invalid data found when processing input",
+		"moov atom not found",
+		"could not find codec parameters",
+		"invalid nal unit",
+	} {
+		if strings.Contains(diagnostics, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseFrameRate(value string) float64 {
@@ -795,28 +783,28 @@ func isMP4MajorBrand(brand string) bool {
 	return true
 }
 
-func hasWebMDocType(path string) bool {
+func hasWebMDocType(path string) (bool, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("asset: inspect WebM header: %w", err)
 	}
 	defer file.Close()
 	header := make([]byte, 128)
 	size, err := io.ReadFull(file, header)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return false
+		return false, fmt.Errorf("asset: read WebM header: %w", err)
 	}
 	header = header[:size]
 	offset := bytes.Index(header, []byte{0x42, 0x82})
 	if offset < 0 || offset+2 >= len(header) {
-		return false
+		return false, nil
 	}
 	documentSize, sizeLength, ok := readEBMLVint(header[offset+2:])
 	if !ok || sizeLength >= len(header)-offset-2 || documentSize > uint64(len(header)-offset-2-sizeLength) {
-		return false
+		return false, nil
 	}
 	start := offset + 2 + sizeLength
-	return string(header[start:start+int(documentSize)]) == "webm"
+	return string(header[start:start+int(documentSize)]) == "webm", nil
 }
 
 func readEBMLVint(value []byte) (uint64, int, bool) {

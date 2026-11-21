@@ -5,10 +5,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -88,6 +90,36 @@ func (service *Service) GetBlob(ctx context.Context, blobID string) (Blob, error
 		return Blob{}, fmt.Errorf("asset: blob not found: %s", blobID)
 	}
 	return service.blobFromRow(rows.Values[0])
+}
+
+// OpenBlob opens one managed media stream for an execution driver.
+func (service *Service) OpenBlob(ctx context.Context, blobID string) (io.ReadCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	blob, err := service.GetBlob(ctx, blobID)
+	if err != nil {
+		return nil, err
+	}
+	relativePath := filepath.ToSlash(blob.RelativePath)
+	if relativePath == "" || filepath.IsAbs(relativePath) ||
+		relativePath != filepath.ToSlash(filepath.Clean(relativePath)) ||
+		strings.HasPrefix(relativePath, "../") {
+		return nil, fmt.Errorf("asset: invalid managed blob path")
+	}
+	file, err := os.Open(filepath.Join(service.media.Root(), filepath.FromSlash(relativePath)))
+	if err != nil {
+		return nil, fmt.Errorf("asset: open blob: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = file.Close()
+		if err != nil {
+			return nil, fmt.Errorf("asset: inspect blob: %w", err)
+		}
+		return nil, fmt.Errorf("asset: blob is not a regular file")
+	}
+	return file, nil
 }
 
 func (service *Service) blobFromRow(row []any) (Blob, error) {
