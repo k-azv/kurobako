@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -279,6 +280,31 @@ func TestImportImageRejectsOversizedDimensions(test *testing.T) {
 	}
 	if len(list) != 0 {
 		test.Fatalf("assets after oversized imports = %#v", list)
+	}
+}
+
+func TestImageFailuresClassifyAsInvalidWithoutProbingTools(test *testing.T) {
+	fixture := openMediaFixture(test)
+	toolDir := test.TempDir()
+	test.Setenv("PATH", toolDir)
+	valid := imageBytes(test, 12, 12, "png")
+	for _, scenario := range []struct {
+		name string
+		data []byte
+	}{
+		{name: "header", data: []byte("\x89PNG\r\n\x1a\nbroken")},
+		{name: "pixels", data: valid[:len(valid)-12]},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			path := filepath.Join(test.TempDir(), scenario.name+".png")
+			if err := os.WriteFile(path, scenario.data, 0o600); err != nil {
+				test.Fatal(err)
+			}
+			_, err := fixture.service.ImportImageFile(fixture.ctx, "project", path)
+			if !errors.Is(err, asset.ErrInvalidMedia) {
+				test.Fatalf("error = %v, want ErrInvalidMedia", err)
+			}
+		})
 	}
 }
 

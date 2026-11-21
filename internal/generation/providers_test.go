@@ -152,6 +152,59 @@ func TestProviderRejectsInvalidConfiguration(test *testing.T) {
 	}
 }
 
+func TestProviderRejectsBaseURLUserInfoAndKeepsStoredConfig(test *testing.T) {
+	ctx := context.Background()
+	dataDir := test.TempDir()
+	service := newTestService(test, nil, dataDir)
+	created := textProvider(test, service, "安全地址", "", generation.ProtocolOpenAIChat, "http://127.0.0.1:8080")
+	unsafePassword := strings.Join([]string{"not", "a", "credential"}, "-")
+	for _, baseURL := range []string{
+		"http://only-user@example.com",
+		"http://user:" + unsafePassword + "@example.com",
+		"http://@example.com",
+		"http://user:" + unsafePassword + "@example.com/%zz",
+	} {
+		_, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{
+			ID: created.ID, Name: created.Name, Track: generation.TrackText,
+			Protocol: generation.ProtocolOpenAIChat, BaseURL: baseURL,
+		})
+		if !errors.Is(err, generation.ErrInvalidProviderConfig) {
+			test.Fatalf("Base URL %q error = %v", baseURL, err)
+		}
+		if strings.Contains(err.Error(), unsafePassword) {
+			test.Fatalf("Base URL error exposed credentials: %v", err)
+		}
+	}
+	current, err := service.GetProviderSummary(ctx, created.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if current.BaseURL != "http://127.0.0.1:8080" {
+		test.Fatalf("stored Base URL changed after rejection: %#v", current)
+	}
+}
+
+func TestProviderLoadRejectsBaseURLUserInfo(test *testing.T) {
+	dataDir := test.TempDir()
+	loadPassword := strings.Join([]string{"not", "a", "credential"}, "-")
+	payload := `{"providers":[{
+		"id":"unsafe","name":"不安全地址","track":"text","protocol":"openai_chat",
+		"base_url":"http://user:` + loadPassword + `@example.com","api_key":"",
+		"manual_models":[],"discovered_models":[],"created_at":1,"updated_at":1
+	}]}`
+	if err := os.WriteFile(filepath.Join(dataDir, "providers.json"), []byte(payload), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	service := newTestService(test, nil, dataDir)
+	_, err := service.ListProviders(context.Background())
+	if !errors.Is(err, generation.ErrInvalidProviderConfig) {
+		test.Fatalf("loaded provider error = %v", err)
+	}
+	if strings.Contains(err.Error(), loadPassword) {
+		test.Fatalf("load error exposed credentials: %v", err)
+	}
+}
+
 func TestProviderTaskProtection(test *testing.T) {
 	ctx := context.Background()
 	store := newTaskStore(test)

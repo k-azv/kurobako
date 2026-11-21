@@ -41,7 +41,11 @@ Ticket 01–07 各自维护验收流程，通过 `main(script_name, run_flow, ve
 go test -run TestSingleInstanceDesktopProcesses -count=1 .
 ```
 
-测试通过 `mygo build -debug` 生成真实桌面二进制，并在 `scripts/e2e-single-instance.py` 的独立 headless mutter 会话中验证：同一数据目录的第二个进程激活既有窗口后退出、锁文件不可写时启动失败且不建库、不同数据目录的两个实例并发运行并各自建立数据库
+测试通过 `mygo build -debug` 生成真实桌面二进制，并在 `scripts/e2e-single-instance.py` 的独立 headless mutter 会话中验证：同一数据目录的第二个进程激活既有窗口后退出、锁文件不可写时启动失败且不建库、不同数据目录的两个实例并发运行并各自建立数据库。首次实例通过真实 `window.mygo.call` 创建项目与文本节点，读取节点、画布与空任务列表，确认前后端绑定的 `resourceChanged` 通知，并核对缺失任务查询和未配置 Provider 的提交被后端拒绝
+
+脚本在 Workspace 挂载后验证退出保存失败时窗口恢复且进程继续、拒绝后 IPC 仍可写；随后通过画布平移触发待保存视口，暂扣该次自动保存，在退出保存屏障中读取 SQLite 确认旧视口未落盘，放行后核对新视口持久化。同数据目录重启后同时断言画布挂载视口与 `Projects.GetProject` 经真实 IPC 返回的项目视口。桌面构建与应用子进程各用独立外部期限，Linux 测试通过独立进程组回收应用、会话总线、mutter 与脚本后代，`WaitDelay` 限制输出管道尾部等待。子进程设置 `KUROBAKO_LOOPBACK_ONLY=1`
+
+单实例脚本通过 `--temp-root` 在 `/tmp` 下的短根目录运行，D-Bus、PipeWire、PulseAudio、Wayland 与 automation Unix socket 使用沙盒内短路径并检查 `sockaddr_un` 长度预算；单实例激活通过数据目录锁文件记录的回环 TCP（`127.0.0.1`）端点完成，长 `TMPDIR` 不影响实际 socket 路径。退出保存屏障使用单个小于 3 秒的绝对期限传递到 automation 读写、窗口可见性、SQLite 读取与 gate 放行，失败恢复使用独立有界期限重连，先放行 gate 再恢复页面 wrapper
 
 ## mygo dev 冷启动冒烟
 

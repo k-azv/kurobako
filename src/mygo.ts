@@ -180,15 +180,6 @@ export interface Node {
 }
 
 /**
- * NodeDeletionPlan carries one cascade deletion batch and the surviving
- * downstream nodes whose drafts changed.
- */
-export interface NodeDeletionPlan {
-  statements: Statement[];
-  affected_node_ids: string[];
-}
-
-/**
  * NodeDraft is the editable generation configuration of one node. Only the
  * configuration facts are persisted; revision and availability fields are
  * read views.
@@ -336,12 +327,26 @@ export interface RoleRule {
   exclusive_with: string[];
 }
 
-export interface Service {}
+/** TaskStatus is the persisted lifecycle state of one generation task. */
+export type TaskStatus = "local_queued" | "submitting" | "queued" | "running" | "downloading_archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
 
-/** Statement is one parameterized statement in a transaction. */
-export interface Statement {
-  SQL: string;
-  Args: unknown[];
+/** TaskSummary is the public persisted view of one generation task. */
+export interface TaskSummary {
+  id: string;
+  project_id: string;
+  node_id: string;
+  node_kind: string;
+  provider_id: string;
+  model_id: string;
+  status: TaskStatus;
+  remote_task_id: string;
+  supports_cancel: boolean;
+  progress: number;
+  error_message: string;
+  output_asset_id: string;
+  created_at: number;
+  updated_at: number;
+  finished_at: number;
 }
 
 /**
@@ -404,281 +409,305 @@ export interface Viewport {
 // ---- Services ----
 
 export const Nodes = {
-  /**
-   * AddNodeReference inserts one canvas wire and records the matching reference
-   * slot on the target draft inside the same transaction.
-   */
+  /** AddNodeReference 建立从 sourceID 到 targetID 的节点引用，并给目标草稿追加对应有序槽位 */
   addNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddNodeReference", sourceID, targetID);
   },
-  assetUsages(id: string): Promise<AssetUsage[]> {
-    return call("Nodes.AssetUsages", id);
-  },
+  /**
+   * ChangeNodeType 修改尚未锁定类型的节点，并用新类型的默认配置替换草稿
+   * 节点存在未终结生成任务时拒绝写入
+   */
   changeNodeType(id: string, kind: string): Promise<Node> {
     return call("Nodes.ChangeNodeType", id, kind);
   },
+  /** CreateNode 在指定项目中创建空节点，插入提交后发布 created 通知 */
   createNode(projectID: string, kind: string): Promise<Node> {
     return call("Nodes.CreateNode", projectID, kind);
   },
-  /** CreateNodeStatements builds a node insert for a caller-owned atomic batch */
-  createNodeStatements(created: Node): Promise<Statement[]> {
-    return call("Nodes.CreateNodeStatements", created);
-  },
+  /**
+   * DeleteNode 删除单个节点及其生成版本，保留产出素材和 metadata
+   * 节点存在未终结生成任务时拒绝删除
+   */
   deleteNode(id: string): Promise<void> {
     return call("Nodes.DeleteNode", id);
   },
-  /**
-   * DeleteNodesStatements deletes nodes and repairs surviving downstream node
-   * configurations that referenced them. AffectedNodeIDs lets the caller
-   * publish NodeResource updates after commit.
-   */
-  deleteNodesStatements(ids: string[]): Promise<NodeDeletionPlan> {
-    return call("Nodes.DeleteNodesStatements", ids);
-  },
-  deleteProjectStatements(projectID: string): Promise<Statement[]> {
-    return call("Nodes.DeleteProjectStatements", projectID);
-  },
+  /** GetNode 读取节点、草稿、引用关系与当前媒体展示信息 */
   getNode(id: string): Promise<Node> {
     return call("Nodes.GetNode", id);
   },
+  /** GetNodeDraft 读取可编辑草稿及当前 revision，不修改节点内容 */
   getNodeDraft(id: string): Promise<NodeDraft> {
     return call("Nodes.GetNodeDraft", id);
   },
-  /** ListProjectNodeSummaries reads identity and references without asset bodies */
+  /** ListProjectNodeSummaries 按存储顺序读取项目全部节点摘要、引用与媒体预览 */
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
   },
-  /** ProjectSummaries returns summaries for the requested projects. Missing projects map to zero values. */
+  /** ProjectSummaries 读取指定项目的节点数、素材数与封面，空或不存在项目返回零值摘要 */
   projectSummaries(projectIDs: string[]): Promise<Record<string, ProjectSummary>> {
     return call("Nodes.ProjectSummaries", projectIDs);
   },
-  /**
-   * ProjectSummariesWithNodeOrder returns summaries using the supplied node order
-   * for cover selection. Nodes absent from a project's order retain storage order.
-   */
+  /** ProjectSummariesWithNodeOrder 按调用方节点顺序选择各项目封面 */
   projectSummariesWithNodeOrder(projectIDs: string[], nodeOrder: Record<string, string[]>): Promise<Record<string, ProjectSummary>> {
     return call("Nodes.ProjectSummariesWithNodeOrder", projectIDs, nodeOrder);
   },
-  /** ProjectSummary returns the summary for one project. */
+  /** ProjectSummary 读取单个项目的节点数、素材数与封面 */
   projectSummary(projectID: string): Promise<ProjectSummary> {
     return call("Nodes.ProjectSummary", projectID);
   },
-  /**
-   * RemoveNodeReference deletes one canvas wire and the matching target draft
-   * slot. Removing an absent wire is a successful no-op.
-   */
+  /** RemoveNodeReference 删除引用关系与对应草稿槽位，关系不存在时幂等成功且不发布通知 */
   removeNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.RemoveNodeReference", sourceID, targetID);
   },
+  /** RestoreNode 恢复节点快照，选用版本不存在时清空，保留当前素材与下一版本号 */
   restoreNode(nodeRecord: Node): Promise<void> {
     return call("Nodes.RestoreNode", nodeRecord);
   },
-  /** RestoreNode restores identity and content for a canvas deletion undo. */
-  restoreNodeStatements(nodeRecord: Node): Promise<Statement[]> {
-    return call("Nodes.RestoreNodeStatements", nodeRecord);
-  },
+  /**
+   * SaveNodeDraft 仅在 expected_revision 与已存 revision 一致时替换草稿，非法引用不写入
+   * 节点存在未终结生成任务时拒绝保存
+   */
   saveNodeDraft(id: string, draft: NodeDraft): Promise<NodeDraft> {
     return call("Nodes.SaveNodeDraft", id, draft);
   },
-  setDraftAsset(id: string, slot: string, aid: string): Promise<void> {
-    return call("Nodes.SetDraftAsset", id, slot, aid);
+  /**
+   * SetDraftAsset 在节点可写时校验素材存在且属于同一项目，写入或替换指定槽位
+   * 同一事务 upsert node_drafts 的 (node_id,slot)，并把独立引用追加到去重后的草稿 References，推进 revision
+   */
+  setDraftAsset(id: string, slot: string, assetID: string): Promise<void> {
+    return call("Nodes.SetDraftAsset", id, slot, assetID);
   },
-  setNodeContent(id: string, aid: string): Promise<Node> {
-    return call("Nodes.SetNodeContent", id, aid);
+  /**
+   * SetNodeContent 替换当前节点内容，清空选用生成版本并固定节点类型
+   * 素材须匹配节点类型与项目，节点存在未终结生成任务时拒绝写入
+   */
+  setNodeContent(id: string, assetID: string): Promise<Node> {
+    return call("Nodes.SetNodeContent", id, assetID);
   },
+  /**
+   * SubmitNodeTask 按当前引用校验已保存草稿，只冻结实际使用的直接输入
+   * 成功时以生效参数创建 local_queued 任务并异步受理
+   * 草稿无效、服务商或驱动不可用、节点已有未终结任务时拒绝，且不创建任务或发出请求
+   */
+  submitNodeTask(id: string): Promise<TaskSummary> {
+    return call("Nodes.SubmitNodeTask", id);
+  },
+  /**
+   * UpdateTextNodeBody 原子替换文本节点正文，共享正文仍有其他持有者时复制新素材
+   * 节点存在未终结生成任务时拒绝写入
+   */
   updateTextNodeBody(id: string, body: string): Promise<Node> {
     return call("Nodes.UpdateTextNodeBody", id, body);
   },
 } as const;
 
-/**
- * Service owns provider configuration, the capability catalog, validation and
- * dynamic option caching. Provider data lives in the application user data
- * directory, never in the project database.
- */
 export const Generation = {
-  /** CreateProvider validates and persists a new provider. */
+  /** AbandonTask 先持久化 abandoned 终态并释放冻结输入与节点锁，再取消本地 worker 且不等待远端取消 */
+  abandonTask(taskID: string): Promise<TaskSummary> {
+    return call("Generation.AbandonTask", taskID);
+  },
+  /**
+   * CancelTask 要求任务为 queued、具备远端标识且支持取消，并在单一引擎期限内核验远端结果
+   * caller context 结束只终止调用方等待，任务 worker 继续确认并持久化结果
+   */
+  cancelTask(taskID: string): Promise<TaskSummary> {
+    return call("Generation.CancelTask", taskID);
+  },
+  /** CreateProvider 校验并持久化服务商配置，返回摘要中的凭据已脱敏并包含任务锁状态 */
   createProvider(input: CreateProviderInput): Promise<ProviderSummary> {
     return call("Generation.CreateProvider", input);
   },
-  /** DeleteProvider removes a provider unless a task still depends on it. */
+  /** DeleteProvider 仅在服务商没有未终结任务时删除 */
   deleteProvider(id: string): Promise<void> {
     return call("Generation.DeleteProvider", id);
   },
-  /**
-   * DiscoverProviderModels fetches the remote model list for a text provider and
-   * merges it non-destructively with manual model identifiers.
-   */
+  /** DiscoverProviderModels 查询服务商模型端点，成功时将发现结果合并到已存模型列表 */
   discoverProviderModels(id: string): Promise<DiscoverModelsResult> {
     return call("Generation.DiscoverProviderModels", id);
   },
-  /** GetProviderSummary returns one provider with task locks resolved. */
+  /** GetProviderSummary 读取单个服务商，凭据脱敏并解析任务锁状态 */
   getProviderSummary(id: string): Promise<ProviderSummary> {
     return call("Generation.GetProviderSummary", id);
   },
-  /** HasNonTerminalProviderTasks reports whether any task still owns the provider. */
+  /** GetTask 读取已持久化任务摘要，包括远端标识、进度、产出素材与安全错误消息 */
+  getTask(taskID: string): Promise<TaskSummary> {
+    return call("Generation.GetTask", taskID);
+  },
+  /** HasNonTerminalProviderTasks 报告当前是否禁止删除服务商或修改连接字段 */
   hasNonTerminalProviderTasks(providerID: string): Promise<boolean> {
     return call("Generation.HasNonTerminalProviderTasks", providerID);
   },
-  /** HasProvider reports whether the identifier is configured. */
+  /** HasProvider 报告服务商标识当前是否已配置 */
   hasProvider(id: string): Promise<boolean> {
     return call("Generation.HasProvider", id);
   },
-  /**
-   * ListModels returns every model available for one node kind across the
-   * configured providers, in provider creation order.
-   */
+  /** ListModels 读取指定节点类型可用的模型能力、输入模式、角色与参数 */
   listModels(nodeKind: string): Promise<ModelCapabilities[]> {
     return call("Generation.ListModels", nodeKind);
   },
-  /**
-   * ListOptions returns dynamic options for one provider parameter. For
-   * voice_id it uses the local cache, refreshes from the MiniMax get_voice
-   * endpoint, and falls back to built-in voices when no cache exists.
-   */
+  /** ListOptions 读取缓存或内置动态选项，可按需从服务商刷新 */
   listOptions(providerID: string, paramKey: string, refresh: boolean): Promise<DynamicOptionsResult> {
     return call("Generation.ListOptions", providerID, paramKey, refresh);
   },
-  /** ListProviders returns every configured provider with task locks resolved. */
+  /** ListProjectTasks 按创建时间和 ID 稳定倒序读取项目任务 */
+  listProjectTasks(projectID: string): Promise<TaskSummary[]> {
+    return call("Generation.ListProjectTasks", projectID);
+  },
+  /** ListProviders 返回全部服务商，凭据已脱敏并包含任务锁状态 */
   listProviders(): Promise<ProviderSummary[]> {
     return call("Generation.ListProviders");
   },
-  /** PingProvider verifies connectivity for a stored provider. */
+  /** PingProvider 使用已保存凭据测试服务商连接 */
   pingProvider(id: string): Promise<PingResult> {
     return call("Generation.PingProvider", id);
   },
-  /**
-   * PingProviderInput verifies an unsaved provider draft. With ReuseStoredAPIKey
-   * it reads only the stored credential of ProviderID when APIKey is empty;
-   * otherwise every field comes from the input.
-   */
+  /** PingProviderInput 测试未保存的服务商草稿，可按需仅复用已存凭据 */
   pingProviderInput(input: PingProviderInput): Promise<PingResult> {
     return call("Generation.PingProviderInput", input);
   },
   /**
-   * ResolveProviderModel resolves one model by provider and model identity.
-   * A non-empty nodeKind rejects models of another node kind with
-   * ErrModelNodeKind.
+   * RefreshTask 尝试立即获取并发槽位并同步等待一次远端查询的持久化摘要，后续处理由 worker 接续
+   * 任务已有 worker 或没有服务商/全局并发槽位时返回 ErrTaskBusy
    */
+  refreshTask(taskID: string): Promise<TaskSummary> {
+    return call("Generation.RefreshTask", taskID);
+  },
+  /** ResolveProviderModel 解析服务商模型，非空节点类型不匹配时拒绝 */
   resolveProviderModel(providerID: string, modelID: string, nodeKind: string): Promise<ModelCapabilities> {
     return call("Generation.ResolveProviderModel", providerID, modelID, nodeKind);
   },
-  /** UpdateProvider validates and persists provider changes. */
+  /**
+   * UpdateProvider 替换服务商字段，存在未终结任务时拒绝连接变更
+   * 此时更换 API key 需要同账号确认
+   */
   updateProvider(input: UpdateProviderInput): Promise<ProviderSummary> {
     return call("Generation.UpdateProvider", input);
   },
-  /** ValidateDraft grades a draft against the resolved model capabilities. */
+  /** ValidateDraft 返回草稿阻断错误与警告，不写入任务状态 */
   validateDraft(request: ValidationRequest): Promise<ValidationResult> {
     return call("Generation.ValidateDraft", request);
+  },
+  /** WithdrawTask 仅在任务为 local_queued 时撤回，已进入 submitting 时返回 ErrTaskStateConflict */
+  withdrawTask(taskID: string): Promise<TaskSummary> {
+    return call("Generation.WithdrawTask", taskID);
   },
 } as const;
 
 export const Assets = {
+  /** AssetUsages 报告单个项目素材的全部一级与二级占用 */
   assetUsages(id: string): Promise<AssetUsage[]> {
     return call("Assets.AssetUsages", id);
   },
+  /** DeleteAsset 删除无占用素材，存在一级占用时拒绝 */
   deleteAsset(id: string): Promise<void> {
     return call("Assets.DeleteAsset", id);
   },
+  /** DeleteProjectAsset 拒绝一级占用，二级 metadata 引用需确认并复核影响范围 */
   deleteProjectAsset(id: string, expectedAffectedOutputIDs: string[], confirmDetach: boolean): Promise<DeleteAssetResult> {
     return call("Assets.DeleteProjectAsset", id, expectedAffectedOutputIDs, confirmDetach);
   },
+  /** ExportAssetToFile 通过临时文件 Sync 与原子换名导出一个受管素材 */
   exportAssetToFile(assetID: string, targetPath: string): Promise<void> {
     return call("Assets.ExportAssetToFile", assetID, targetPath);
   },
+  /** GetAsset 读取单个项目素材及当前 media URL */
   getAsset(id: string): Promise<Asset> {
     return call("Assets.GetAsset", id);
   },
+  /** GetAssetMetadata 读取单个素材的单跳生成 metadata */
   getAssetMetadata(assetID: string): Promise<AssetMetadata | null> {
     return call("Assets.GetAssetMetadata", assetID);
   },
+  /** GetMediaPreviews 批量读取媒体素材的轻量预览 */
   getMediaPreviews(assetIDs: string[]): Promise<Record<string, MediaPreview>> {
     return call("Assets.GetMediaPreviews", assetIDs);
   },
+  /** ImageUploadURL 返回指定 origin 可用的回环上传地址 */
   imageUploadURL(origin: string): Promise<string> {
     return call("Assets.ImageUploadURL", origin);
   },
+  /** ImportImageFile 归档单个图片文件，拒绝非图片或无效媒体 */
   importImageFile(projectID: string, sourcePath: string): Promise<Asset> {
     return call("Assets.ImportImageFile", projectID, sourcePath);
   },
+  /** ImportMediaFile 在媒体探测通过后归档图片、视频或音频文件 */
   importMediaFile(projectID: string, sourcePath: string): Promise<Asset> {
     return call("Assets.ImportMediaFile", projectID, sourcePath);
   },
+  /** ListProjectAssets 读取项目媒体素材，不返回文本正文 */
   listProjectAssets(projectID: string): Promise<Asset[]> {
     return call("Assets.ListProjectAssets", projectID);
   },
+  /** RecordAssetMetadata 在占用与归属校验后为既存素材写入单跳生成 metadata */
   recordAssetMetadata(metadata: AssetMetadata): Promise<void> {
     return call("Assets.RecordAssetMetadata", metadata);
   },
+  /** RegisterMediaOrigin 授权一个前端 origin 跨源读取受管媒体 */
   registerMediaOrigin(origin: string): Promise<void> {
     return call("Assets.RegisterMediaOrigin", origin);
   },
 } as const;
 
 export const MediaFiles = {
+  /** ChooseExportPath 打开保存对话框并返回目标路径 */
   chooseExportPath(suggestedName: string): Promise<string> {
     return call("MediaFiles.ChooseExportPath", suggestedName);
   },
+  /** ChooseImage 打开图片选择对话框并返回用户选择的路径 */
   chooseImage(): Promise<string> {
     return call("MediaFiles.ChooseImage");
   },
+  /** ChooseMedia 打开媒体选择对话框并返回用户选择的路径 */
   chooseMedia(): Promise<string> {
     return call("MediaFiles.ChooseMedia");
   },
 } as const;
 
-/** Service owns project records and their canvas viewport state. */
 export const Projects = {
-  attachNodes(nodeRecord: Service | null): Promise<void> {
-    return call("Projects.AttachNodes", nodeRecord);
-  },
+  /** CreateCanvasNode 在同一事务中创建节点与画布布局 */
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
-  /** CreateProject initializes a project with default viewport {X: 0, Y: 0, Zoom: 1}. */
+  /** CreateProject 创建项目，提交后发布 created 通知 */
   createProject(name: string): Promise<Project> {
     return call("Projects.CreateProject", name);
   },
+  /** DeleteCanvasNodes 整批删除请求节点，任一节点存在未终结任务时整批拒绝 */
   deleteCanvasNodes(projectID: string, ids: string[]): Promise<void> {
     return call("Projects.DeleteCanvasNodes", projectID, ids);
   },
   /**
-   * DeleteProject rejects deletion while any registered task checker reports
-   * non-terminal work. Otherwise it removes canvas layout, nodes, registered
-   * module records, and the project in one transaction, then runs post-commit
-   * blob reclamation while still holding the write scope.
+   * DeleteProject 在同一事务中删除项目、节点、版本、任务、素材与资源库条目
+   * 存在任一未终结任务时拒绝删除
    */
   deleteProject(id: string): Promise<void> {
     return call("Projects.DeleteProject", id);
   },
+  /** GetCanvas 读取项目画布布局与节点摘要 */
   getCanvas(id: string): Promise<Canvas> {
     return call("Projects.GetCanvas", id);
   },
+  /** GetProject 读取单个项目及当前视口 */
   getProject(id: string): Promise<Project> {
     return call("Projects.GetProject", id);
   },
-  /** ListProjects orders results by updated_at descending, then id ascending. */
+  /** ListProjects 按持久化展示顺序返回项目 */
   listProjects(): Promise<Project[]> {
     return call("Projects.ListProjects");
   },
-  projectExists(id: string): Promise<boolean> {
-    return call("Projects.ProjectExists", id);
-  },
-  registerCleanupHook(hook: unknown): Promise<void> {
-    return call("Projects.RegisterCleanupHook", hook);
-  },
-  registerTaskChecker(checker: unknown): Promise<void> {
-    return call("Projects.RegisterTaskChecker", checker);
-  },
+  /** RenameProject 去除首尾空白并校验后更新项目显示名称 */
   renameProject(id: string, name: string): Promise<Project> {
     return call("Projects.RenameProject", id, name);
   },
+  /** RestoreCanvasNodes 在同一事务中恢复布局快照，并清空已不存在的选用版本 */
   restoreCanvasNodes(projectID: string, layouts: CanvasNode[]): Promise<void> {
     return call("Projects.RestoreCanvasNodes", projectID, layouts);
   },
+  /** UpdateNodePositions 在同一事务中更新画布坐标与层级顺序 */
   updateNodePositions(projectID: string, positions: Position[]): Promise<void> {
     return call("Projects.UpdateNodePositions", projectID, positions);
   },
+  /** UpdateViewport 持久化画布视口供后续恢复 */
   updateViewport(id: string, viewport: Viewport): Promise<Project> {
     return call("Projects.UpdateViewport", id, viewport);
   },

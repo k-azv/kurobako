@@ -1,6 +1,6 @@
 # generation
 
-维护双轨服务商配置、模型能力目录、动态选项缓存与生成草稿的分级校验，公开契约见 [service 与 providers](providers.go)、[能力目录](catalog.go)、[动态选项](options_cache.go) 与 [校验](validation.go)
+维护双轨服务商配置、模型能力目录、动态选项缓存、生成草稿分级校验及进程内生成任务引擎，公开契约见 [providers](providers.go)、[能力目录](catalog.go)、[动态选项](options_cache.go)、[校验](validation.go) 与 [任务引擎](engine.go)
 
 ## 服务商配置
 
@@ -52,8 +52,40 @@
 
 模式级 `ParameterOverride.Disabled` 为真时该参数不参与取值校验；若同时声明非空 `Default`，该值优先作为跨参数规则读取到的生效值，忽略草稿残留。`toggle` 只接受 `true` 与 `false`；`dynamic_option` 接受任意非空已选值。`ForSubmit` 为假时跳过必填角色与提示词检查
 
+## 任务引擎
+
+`Driver` 是媒体官方预设模型与文本协议的内部执行扩展点，包含 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText`。`Submit` 按 `SubmitResult.Mode` 区分同步媒体直出、异步媒体提交与文本流；`GetTask` 与 `Cancel` 共用 `queued`、`running`、`completed`、`failed`、`cancelled`、`not_found` 与 `unknown` 分类。驱动只负责协议、流和文件传输，不写 SQLite、任务状态或节点状态
+
+`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表并启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面当前未注册官方驱动，未注册型号提交时返回 `ErrDriverUnavailable`
+
+每次 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText` 前都按 `provider_id` 重新读取 Provider 副本，并使用当前 API key、`effectiveBaseURL(provider)`、原 `model_id` 与平台受守卫 HTTP client 构造连接。已发出的请求持有自己的连接快照，因此未终结任务期间确认的同账号密钥轮换只影响后续请求
+
+`TaskSummary` 暴露任务 ID、项目与节点、节点类型、服务商与模型、十态 `TaskStatus`、远端标识、取消能力、进度、脱敏错误、产出素材、创建/更新/完成时间。`GetTask` 读取单任务，`ListProjectTasks` 按创建时间和 ID 倒序返回项目任务，`WithdrawTask` 只撤回 `local_queued`，`CancelTask` 只处理 `queued` 且 `supports_cancel` 为真的任务，`RefreshTask` 同步等待一次远端查询的持久化摘要：正在轮询的 `queued`/`running` 任务唤醒现有 worker 立即重查，其他可重查状态尝试立即获取并发槽位，后续处理由 worker 接续，`AbandonTask` 先落本地终态再取消局部 worker
+
+持久化未终结状态为 `local_queued`、`submitting`、`queued`、`running`、`downloading_archiving` 与 `uncertain`，终态为 `succeeded`、`failed`、`cancelled` 与 `abandoned`。提交只从 `local_queued` 进入 `submitting`；异步接受保存远端标识后进入 `queued` 或 `running`；远端完成先落 `downloading_archiving`；结果不确定落 `uncertain`。任何终态在同一事务中删除 `generation_task_inputs` 冻结行，任务摘要、配置字段与项目关联继续保留
+
+每个任务在同一时刻只允许一个拥有并发槽位的 worker 执行，调度器按全局并发上限和 `provider_id` 上限派发，跨节点并行、同节点串行。`RefreshTask` 对正在轮询的 `queued`/`running` 任务立即唤醒现有 worker 执行一次远端查询并同步等待该次查询的持久化摘要；对正在下载归档、已有排队控制命令或无空闲并发槽位时返回 `ErrTaskBusy`。`WithdrawTask` 与派发在 `Store.WithWrite` 中竞争，先提交的一方决定状态
+
+`CancelTask` 只接受 `queued`、具备非空远端标识且 `supports_cancel` 的任务。命令入队、回包等待、Provider 连接准备、远端 `Cancel` 与确认 `GetTask` 共用 `time.Now().Add(CancelTimeout)` 形成的单一绝对期限；caller context 结束只停止调用方等待，worker 继续确认并以任务 context 落盘。Provider 连接准备跨越期限后跳过本次远端 Cancel，并继续普通轮询。确认查询中明确的 `running` 或终态保持结果优先，查询错误与未确认状态统一等待；确认期限到达且已有回包时返回回包摘要，否则立即返回零值摘要和 `context.DeadlineExceeded`；worker 最终落盘带原远端标识的 `uncertain` 或已确认状态
+
+明确非重试的提交错误、驱动或连接构建失败直接进入 `failed`。空状态与 `unknown`、任意未知状态共用同一失败判定：非空且不可重试的错误先关闭未接收媒体，再落 `failed` 并保留原错误与远端标识；只有空状态携带远端标识时进入 `queued` 继续查询，其余未确认值落 `uncertain`。传输中断、超时或没有分类结果进入 `uncertain`，已经解析出的远端标识与进度随状态保留。远端查询统一映射 `queued`、`running`、`completed`、`failed`、`not_found`、`cancelled` 与未知状态，未知状态写 `uncertain`；`completed` 先落 `downloading_archiving`，再把查询得到的 `RemoteOutput` 原样交给 `Download`
+
+任务状态、远端标识、进度、错误与产出均未变化的重复更新返回原摘要并保留 `UpdatedAt`，不发布 `task/updated` 或节点派生通知；任一字段实际变化时，事务提交成功后才发布一次通知，订阅回调读到的已是提交后的摘要
+
+`Nodes.SubmitNodeTask` 在节点写作用域内读取当前草稿与连线，展开直接输入，先执行 `ValidateDraft(ForSubmit: true)`，再合并模式默认参数与合法覆盖，写入任务和 `generation_task_inputs`。`SubmitTask` 在成功时返回提交后回调，节点外层写作用域退出后同步执行该回调；回调依次发布 `task/created`、`node/updated`，然后唤醒调度器。失败不发布通知也不入队。冻结输入只保存实际使用的素材身份、Blob 身份、类型、角色、名称与有序槽位；空输入和缺失内容继续参与提交校验但不会写入冻结行
+
+## 成果归档
+
+`OutcomeStatementBuilder` 由应用装配注册，节点实现只在 `Store.WithWrite` 内构造自身表语句并返回 `OutcomePlan`。媒体结果先在写锁外写入受管临时文件、完成格式探测与 `Sync`，再在写锁内通过一个 `db.Transaction` 提交 `blobs`、`project_assets`、`asset_metadata`、`generation_versions`、节点当前内容和选用版本、任务成功状态及冻结行删除；事务失败时整批回滚并删除本次未接入文件。文本结果在完整流结束后只提交一次正文写入，复用文本写时分离规则，不产生生成版本或 metadata
+
+归档事务前重新读取任务，任务已终结或不再处于 `downloading_archiving` 时丢弃本次文件。`asset.ErrInvalidMedia` 与不可重试 `TaskError` 进入 `failed`；其他有远端标识的下载、读流或归档错误进入 `uncertain`，没有远端标识的归档失败进入 `failed`。成功提交后发布 `task`、`node` 与 `asset` 资源变化，失败或待确认不发布成功成果
+
+`AssetUsages` 把未终结任务的冻结输入与现存 `generation_versions` 产出报告为一级硬拦截，供 [asset](../asset/README.md#两级删除) 在删除和文本写时分离时统一查询
+
 ## 任务表与项目删除
 
-`Migrations()` 版本 3 创建 `generation_tasks` 与 `generation_versions`。`NewProjectTaskChecker` 把项目未终结任务查询适配给 [project](../project/README.md#项目删除)。`DeleteProjectStatements` 返回先删除版本再删除任务的语句
+`Migrations()` 版本 3 创建 `generation_tasks`、`generation_versions` 与 `generation_task_inputs`。任务记录由 `generation_tasks` 保存，执行期冻结输入由 `generation_task_inputs` 保存，并以 `(task_id,slot_index)` 为主键在任务删除时级联删除。版本 3 同时创建任务索引、冻结输入素材索引、节点未终结任务唯一索引与 `generation_versions.task_id` 唯一索引。`NewProjectTaskChecker` 把项目未终结任务查询适配给 [project](../project/README.md#项目删除)。`DeleteProjectStatements` 返回先删除版本再删除任务的语句
+
+`Start` 启动调度器。调用方通过 `GetTask` 或 `ListProjectTasks` 读取持久化摘要，在打开项目或手动发起恢复时可通过 `RefreshTask(taskID)` 接续单个有远端标识的任务。重查使用已有远端 ID。本模块不在启动时扫描任务表，也不自动重提远端请求
 
 验证：`go test ./internal/generation`

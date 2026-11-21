@@ -38,25 +38,50 @@ type AssetMetadataInput struct {
 // RecordAssetMetadataStatements validates a metadata graph and returns its
 // insert statements for a caller-owned transaction.
 func (service *Service) RecordAssetMetadataStatements(ctx context.Context, metadata AssetMetadata) ([]sqlite.Statement, error) {
+	return service.recordAssetMetadataStatements(ctx, metadata, nil)
+}
+
+// PreparedAssetMetadataStatements validates metadata for an asset whose blob
+// and project-asset inserts are already part of the caller's transaction.
+func (service *Service) PreparedAssetMetadataStatements(ctx context.Context, output Asset, metadata AssetMetadata) ([]sqlite.Statement, error) {
+	return service.recordAssetMetadataStatements(ctx, metadata, &output)
+}
+
+func (service *Service) recordAssetMetadataStatements(ctx context.Context, metadata AssetMetadata, output *Asset) ([]sqlite.Statement, error) {
 	if metadata.AssetID == "" {
-		return nil, fmt.Errorf("asset: metadata asset id is required")
+		if output == nil {
+			return nil, fmt.Errorf("asset: metadata asset id is required")
+		}
+		metadata.AssetID = output.ID
 	}
-	rows, err := service.store.Query(ctx, "SELECT project_id FROM project_assets WHERE id=?", metadata.AssetID)
-	if err != nil {
-		return nil, err
-	}
-	if len(rows.Values) == 0 {
-		return nil, fmt.Errorf("asset: not found: %s", metadata.AssetID)
-	}
-	projectID, ok := rows.Values[0][0].(string)
-	if !ok {
-		return nil, fmt.Errorf("asset: stored project id has unexpected type")
-	}
-	if metadata.ProjectID == "" {
-		metadata.ProjectID = projectID
-	}
-	if metadata.ProjectID != projectID {
-		return nil, fmt.Errorf("asset: metadata project does not match output asset")
+	if output == nil {
+		rows, err := service.store.Query(ctx, "SELECT project_id FROM project_assets WHERE id=?", metadata.AssetID)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows.Values) == 0 {
+			return nil, fmt.Errorf("asset: not found: %s", metadata.AssetID)
+		}
+		projectID, ok := rows.Values[0][0].(string)
+		if !ok {
+			return nil, fmt.Errorf("asset: stored project id has unexpected type")
+		}
+		if metadata.ProjectID == "" {
+			metadata.ProjectID = projectID
+		}
+		if metadata.ProjectID != projectID {
+			return nil, fmt.Errorf("asset: metadata project does not match output asset")
+		}
+	} else {
+		if output.ID != metadata.AssetID {
+			return nil, fmt.Errorf("asset: prepared output does not match metadata asset")
+		}
+		if metadata.ProjectID == "" {
+			metadata.ProjectID = output.ProjectID
+		}
+		if metadata.ProjectID != output.ProjectID {
+			return nil, fmt.Errorf("asset: metadata project does not match output asset")
+		}
 	}
 	if metadata.ModelID == "" || metadata.InputMode == "" {
 		return nil, fmt.Errorf("asset: model id and input mode are required")

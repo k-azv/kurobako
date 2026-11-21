@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -38,50 +39,133 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-// ResetLegacyDatabase removes a Slice 1 database before the Slice 2 schema is
-// opened. It recognizes the old assets table and a migration table without
-// blobs, then removes the database and its SQLite sidecar files.
-func ResetLegacyDatabase(ctx context.Context, dbPath string) error {
+type schemaObject struct {
+	kind, name, table, definition string
+}
+
+type schemaSnapshot struct {
+	objects  []schemaObject
+	versions []int64
+}
+
+type schemaDatabase interface {
+	Migrate(context.Context, ...Migration) error
+	Query(context.Context, string, ...any) (sqlite.Rows, error)
+	Close() error
+}
+
+var openSchemaDatabase = func(ctx context.Context, path string) (schemaDatabase, error) {
+	return OpenStore(ctx, path)
+}
+
+// RebuildDatabaseOnSchemaMismatch rebuilds a database unless its application
+// schema and version set exactly match the supplied migrations. Comparison
+// uses a fresh in-memory database as the current DDL baseline.
+func RebuildDatabaseOnSchemaMismatch(ctx context.Context, dbPath string, migrations []Migration) error {
 	if _, err := os.Stat(dbPath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		return fmt.Errorf("platform: inspect database: %w", err)
 	}
-	db, err := sqlite.Open(ctx, dbPath, sqlite.OpenOptions{})
+	baselineDB, err := openSchemaDatabase(ctx, ":memory:")
 	if err != nil {
-		return fmt.Errorf("platform: open database for legacy check: %w", err)
+		return fmt.Errorf("platform: open schema baseline: %w", err)
 	}
-	rows, queryErr := db.Query(ctx, `SELECT name FROM sqlite_master
-		WHERE type='table' AND name IN ('assets','schema_migrations','blobs')`)
-	closeErr := db.Close()
-	if queryErr != nil {
-		return fmt.Errorf("platform: inspect legacy tables: %w", queryErr)
+	if err := baselineDB.Migrate(ctx, migrations...); err != nil {
+		_ = baselineDB.Close()
+		return fmt.Errorf("platform: build schema baseline: %w", err)
 	}
-	if closeErr != nil {
-		return fmt.Errorf("platform: close database after legacy check: %w", closeErr)
+	expected, err := readSchemaSnapshot(ctx, baselineDB)
+	if err != nil {
+		_ = baselineDB.Close()
+		return fmt.Errorf("platform: read schema baseline: %w", err)
 	}
-	tables := make(map[string]bool, len(rows.Values))
-	for _, row := range rows.Values {
-		if len(row) != 1 {
-			return fmt.Errorf("platform: legacy table row has %d columns", len(row))
-		}
-		name, ok := row[0].(string)
-		if !ok {
-			return fmt.Errorf("platform: legacy table name has type %T", row[0])
-		}
-		tables[name] = true
+	if err := baselineDB.Close(); err != nil {
+		return fmt.Errorf("platform: close schema baseline: %w", err)
 	}
-	legacy := tables["assets"] || (tables["schema_migrations"] && !tables["blobs"])
-	if !legacy {
+	currentDB, err := openSchemaDatabase(ctx, dbPath)
+	if err != nil {
+		return fmt.Errorf("platform: open database for schema check: %w", err)
+	}
+	current, err := readSchemaSnapshot(ctx, currentDB)
+	if err != nil {
+		_ = currentDB.Close()
+		return fmt.Errorf("platform: read current schema: %w", err)
+	}
+	if err := currentDB.Close(); err != nil {
+		return fmt.Errorf("platform: close database after schema check: %w", err)
+	}
+	if slices.Equal(expected.objects, current.objects) &&
+		slices.Equal(expected.versions, current.versions) {
 		return nil
 	}
 	for _, path := range []string{dbPath, dbPath + "-wal", dbPath + "-shm", dbPath + "-journal"} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("platform: remove legacy database file %s: %w", path, err)
+			return fmt.Errorf("platform: remove mismatched database file %s: %w", path, err)
 		}
 	}
+	rebuilt, err := openSchemaDatabase(ctx, dbPath)
+	if err != nil {
+		return fmt.Errorf("platform: recreate database: %w", err)
+	}
+	if err := rebuilt.Migrate(ctx, migrations...); err != nil {
+		_ = rebuilt.Close()
+		return fmt.Errorf("platform: rebuild database schema: %w", err)
+	}
+	if err := rebuilt.Close(); err != nil {
+		return fmt.Errorf("platform: close rebuilt database: %w", err)
+	}
 	return nil
+}
+
+func readSchemaSnapshot(ctx context.Context, db schemaDatabase) (schemaSnapshot, error) {
+	rows, err := db.Query(ctx, `SELECT type,name,tbl_name,COALESCE(sql,'')
+		FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name`)
+	if err != nil {
+		return schemaSnapshot{}, err
+	}
+	snapshot := schemaSnapshot{objects: make([]schemaObject, 0, len(rows.Values))}
+	hasMigrations := false
+	for _, row := range rows.Values {
+		if len(row) != 4 {
+			return schemaSnapshot{}, fmt.Errorf("schema object row has %d columns", len(row))
+		}
+		values := [4]string{}
+		for index := range values {
+			value, ok := row[index].(string)
+			if !ok {
+				return schemaSnapshot{}, fmt.Errorf("schema object column %d has type %T", index, row[index])
+			}
+			values[index] = value
+		}
+		object := schemaObject{
+			kind: values[0], name: values[1], table: values[2], definition: values[3],
+		}
+		snapshot.objects = append(snapshot.objects, object)
+		if object.kind == "table" && object.name == "schema_migrations" {
+			hasMigrations = true
+		}
+	}
+	if !hasMigrations {
+		return snapshot, nil
+	}
+	versionRows, err := db.Query(ctx, "SELECT version FROM schema_migrations ORDER BY version")
+	if err != nil {
+		return schemaSnapshot{}, err
+	}
+	snapshot.versions = make([]int64, 0, len(versionRows.Values))
+	for _, row := range versionRows.Values {
+		if len(row) != 1 {
+			return schemaSnapshot{}, fmt.Errorf("schema version row has %d columns", len(row))
+		}
+		version, ok := row[0].(int64)
+		if !ok {
+			return schemaSnapshot{}, fmt.Errorf("schema version has type %T", row[0])
+		}
+		snapshot.versions = append(snapshot.versions, version)
+	}
+	return snapshot, nil
 }
 
 func (store *Store) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {

@@ -70,71 +70,19 @@ func main() {
 	}
 	app.singleInstance = singleInstance
 	dbPath := filepath.Join(dataDir, "kurobako.db")
-	if err := platform.ResetLegacyDatabase(context.Background(), dbPath); err != nil {
+	if err := platform.RebuildDatabaseOnSchemaMismatch(context.Background(), dbPath, appMigrations()); err != nil {
 		_ = singleInstance.Close()
 		log.Fatal(err)
 	}
-	store, err := platform.OpenStore(context.Background(), dbPath)
+	services, err := assembleAppServices(context.Background(), appServiceOptions{
+		DataDir: dataDir,
+		DBPath:  dbPath,
+	})
 	if err != nil {
 		_ = singleInstance.Close()
 		log.Fatal(err)
 	}
-	migrations := append(project.Migrations(), asset.Migrations()...)
-	migrations = append(migrations, generation.Migrations()...)
-	migrations = append(migrations, node.Migrations()...)
-	migrations = append(migrations, library.Migrations()...)
-	migrations = append(migrations, project.CanvasMigrations()...)
-	if err := store.Migrate(context.Background(), migrations...); err != nil {
-		_ = store.Close()
-		_ = singleInstance.Close()
-		log.Fatal(err)
-	}
-	media, err := platform.NewMediaServer(filepath.Join(dataDir, "media"))
-	if err != nil {
-		_ = store.Close()
-		_ = singleInstance.Close()
-		log.Fatal(err)
-	}
-
-	changes := platform.NewChanges()
-	assets := asset.New(store, changes, media)
-	media.SetUploadHandler(asset.MediaUploadHandler(assets))
-	catalog := generation.New(store, changes, dataDir)
-	nodes := node.New(store, assets, changes, catalog)
-	assets.RegisterUsageChecker(nodes)
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
-	assets.RegisterProjectChecker(projects)
-	libraries := library.New(store)
-	assets.RegisterBlobHolderChecker(libraries)
-	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
-	projects.RegisterCleanupHook(generationCleanupHook{})
-	projects.RegisterCleanupHook(libraryCleanupHook{library: libraries, assets: assets})
-	projects.RegisterCleanupHook(assetCleanupHook{assets: assets})
-	if err := assets.CleanupIncompleteArchives(context.Background()); err != nil {
-		_ = media.Close()
-		_ = store.Close()
-		_ = singleInstance.Close()
-		log.Fatal(err)
-	}
-	files := &desktopFiles{}
-	bindServices(nodes, catalog, assets, files, projects)
-	app.coordinator = platform.NewQuitCoordinator(store, changes, nil, media)
-	app.files = files
-
-	mygo.App.OnWindowAllClosed(func() {})
-	mygo.App.OnBeforeQuit(app.beforeQuit)
-	mygo.App.OnQuitCanceled(app.quitCanceled)
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
-		if app.tray != nil {
-			app.tray.Destroy()
-		}
-	})
-	mygo.App.OnQuit(func() {
-		_ = app.shutdown(context.Background())
-	})
-	mygo.App.OnActivate(func(bool) { app.show() })
-	mygo.App.WhenReady(app.ready)
+	app.configure(services)
 
 	if err := mygo.App.Run(); err != nil {
 		_ = app.shutdown(context.Background())
@@ -143,65 +91,104 @@ func main() {
 }
 
 func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service) {
-	mygo.BindAs("Nodes", nodes)
-	mygo.BindAs("Generation", catalog)
+	mygo.BindAs("Nodes", nodesAPI{service: nodes})
+	mygo.BindAs("Generation", generationAPI{service: catalog})
 	mygo.BindAs("Assets", assetsAPI{service: assets})
 	mygo.BindAs("MediaFiles", files)
-	mygo.BindAs("Projects", projects)
+	mygo.BindAs("Projects", projectsAPI{service: projects})
+}
+
+func (a *desktop) configure(services *appServices) {
+	files := &desktopFiles{}
+	bindServices(services.nodes, services.catalog, services.assets, files, services.projects)
+	a.coordinator = platform.NewQuitCoordinator(
+		services.store,
+		services.changes,
+		nil,
+		services.catalog,
+		services.media,
+	)
+	a.files = files
+	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.OnBeforeQuit(a.beforeQuit)
+	mygo.App.OnQuitCanceled(a.quitCanceled)
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if a.tray != nil {
+			a.tray.Destroy()
+		}
+	})
+	mygo.App.OnQuit(func() {
+		_ = a.shutdown(context.Background())
+	})
+	mygo.App.OnActivate(func(bool) { a.show() })
+	mygo.App.WhenReady(a.ready)
 }
 
 type assetsAPI struct {
 	service *asset.Service
 }
 
+// AssetUsages 报告单个项目素材的全部一级与二级占用
 func (api assetsAPI) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
 	return api.service.AssetUsages(ctx, id)
 }
 
+// DeleteAsset 删除无占用素材，存在一级占用时拒绝
 func (api assetsAPI) DeleteAsset(ctx context.Context, id string) error {
 	return api.service.DeleteAsset(ctx, id)
 }
 
+// DeleteProjectAsset 拒绝一级占用，二级 metadata 引用需确认并复核影响范围
 func (api assetsAPI) DeleteProjectAsset(ctx context.Context, id string, expectedAffectedOutputIDs []string, confirmDetach bool) (asset.DeleteAssetResult, error) {
 	return api.service.DeleteProjectAsset(ctx, id, expectedAffectedOutputIDs, confirmDetach)
 }
 
+// ExportAssetToFile 通过临时文件 Sync 与原子换名导出一个受管素材
 func (api assetsAPI) ExportAssetToFile(ctx context.Context, assetID, targetPath string) error {
 	return api.service.ExportAssetToFile(ctx, assetID, targetPath)
 }
 
+// GetAsset 读取单个项目素材及当前 media URL
 func (api assetsAPI) GetAsset(ctx context.Context, id string) (asset.Asset, error) {
 	return api.service.GetAsset(ctx, id)
 }
 
+// GetAssetMetadata 读取单个素材的单跳生成 metadata
 func (api assetsAPI) GetAssetMetadata(ctx context.Context, assetID string) (*asset.AssetMetadata, error) {
 	return api.service.GetAssetMetadata(ctx, assetID)
 }
 
+// GetMediaPreviews 批量读取媒体素材的轻量预览
 func (api assetsAPI) GetMediaPreviews(ctx context.Context, assetIDs []string) (map[string]asset.MediaPreview, error) {
 	return api.service.GetMediaPreviews(ctx, assetIDs)
 }
 
+// ImageUploadURL 返回指定 origin 可用的回环上传地址
 func (api assetsAPI) ImageUploadURL(origin string) string {
 	return api.service.ImageUploadURL(origin)
 }
 
+// ImportImageFile 归档单个图片文件，拒绝非图片或无效媒体
 func (api assetsAPI) ImportImageFile(ctx context.Context, projectID, sourcePath string) (asset.Asset, error) {
 	return api.service.ImportImageFile(ctx, projectID, sourcePath)
 }
 
+// ImportMediaFile 在媒体探测通过后归档图片、视频或音频文件
 func (api assetsAPI) ImportMediaFile(ctx context.Context, projectID, sourcePath string) (asset.Asset, error) {
 	return api.service.ImportMediaFile(ctx, projectID, sourcePath)
 }
 
+// ListProjectAssets 读取项目媒体素材，不返回文本正文
 func (api assetsAPI) ListProjectAssets(ctx context.Context, projectID string) ([]asset.Asset, error) {
 	return api.service.ListProjectAssets(ctx, projectID)
 }
 
+// RegisterMediaOrigin 授权一个前端 origin 跨源读取受管媒体
 func (api assetsAPI) RegisterMediaOrigin(origin string) error {
 	return api.service.RegisterMediaOrigin(origin)
 }
 
+// RecordAssetMetadata 在占用与归属校验后为既存素材写入单跳生成 metadata
 func (api assetsAPI) RecordAssetMetadata(ctx context.Context, metadata asset.AssetMetadata) error {
 	return api.service.RecordAssetMetadata(ctx, metadata)
 }
@@ -292,7 +279,10 @@ func (a *desktop) activate() {
 }
 
 func (a *desktop) shutdown(ctx context.Context) error {
-	err := a.coordinator.Shutdown(ctx)
+	var err error
+	if a.coordinator != nil {
+		err = a.coordinator.Shutdown(ctx)
+	}
 	if a.singleInstance != nil {
 		err = errors.Join(err, a.singleInstance.Close())
 	}
@@ -370,10 +360,12 @@ type desktopFiles struct {
 	window *mygo.Window
 }
 
+// ChooseImage 打开图片选择对话框并返回用户选择的路径
 func (files *desktopFiles) ChooseImage(ctx context.Context) (string, error) {
 	return files.chooseMedia(ctx, "image")
 }
 
+// ChooseMedia 打开媒体选择对话框并返回用户选择的路径
 func (files *desktopFiles) ChooseMedia(ctx context.Context) (string, error) {
 	return files.chooseMedia(ctx, "")
 }
@@ -396,6 +388,7 @@ func (files *desktopFiles) chooseMedia(ctx context.Context, kind string) (string
 	return paths[0], nil
 }
 
+// ChooseExportPath 打开保存对话框并返回目标路径
 func (files *desktopFiles) ChooseExportPath(ctx context.Context, suggestedName string) (string, error) {
 	suggestedName = filepath.Base(strings.TrimSpace(suggestedName))
 	if suggestedName == "" || suggestedName == "." {

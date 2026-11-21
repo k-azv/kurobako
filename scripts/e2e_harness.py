@@ -17,34 +17,108 @@ from pathlib import Path
 
 
 class Automation:
-    def __init__(self, socket_path: str, window: int):
+    def __init__(self, socket_path: str, window: int, deadline=None):
         self.window = window
         self.next_id = 0
+        self.recv_buffer = bytearray()
         self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(15.0)
-        self.sock.connect(socket_path)
-        self.stream = self.sock.makefile("rwb", buffering=0)
+        try:
+            self._apply_deadline(deadline)
+            self.sock.connect(socket_path)
+        except BaseException:
+            self.close()
+            raise
 
-    def call(self, method: str, params=None):
+    def call(self, method: str, params=None, deadline=None):
         self.next_id += 1
         request = {"id": self.next_id, "method": method}
         if params is not None:
             request["params"] = params
-        self.stream.write((json.dumps(request) + "\n").encode())
-        answer = json.loads(self.stream.readline())
+        payload = (json.dumps(request) + "\n").encode()
+        phase = "send"
+        try:
+            self._send_all(payload, deadline)
+            phase = "receive"
+            answer = json.loads(self._receive_line(deadline))
+            phase = "deadline"
+            self._apply_deadline(deadline)
+        except TimeoutError as cause:
+            self.close()
+            raise TimeoutError(f"{method} {phase} timeout: {cause}") from cause
+        except OSError:
+            self.close()
+            raise
+        except BaseException:
+            self.close()
+            raise
         if "error" in answer:
             raise RuntimeError(f"{method}: {answer['error']}")
         return answer["result"]
 
-    def eval(self, script: str):
-        return self.call("eval", {"window": self.window, "script": script})["value"]
+    def _send_all(self, payload, deadline):
+        view = memoryview(payload)
+        sent = 0
+        while sent < len(view):
+            self._apply_deadline(deadline)
+            count = self.sock.send(view[sent:])
+            if count == 0:
+                raise ConnectionError("automation connection closed during send")
+            sent += count
 
-    def menu(self, *path: str):
-        return self.call("menu", {"window": self.window, "path": list(path)})
+    def _receive_line(self, deadline):
+        while True:
+            newline = self.recv_buffer.find(b"\n")
+            if newline >= 0:
+                line = bytes(self.recv_buffer[:newline])
+                del self.recv_buffer[: newline + 1]
+                return line
+            self._apply_deadline(deadline)
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ConnectionError(
+                    "automation connection closed before a complete response"
+                )
+            self.recv_buffer.extend(chunk)
+
+    def _apply_deadline(self, deadline):
+        if self.sock is None:
+            raise OSError("automation connection is closed")
+        if deadline is None:
+            self.sock.settimeout(15.0)
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("automation deadline exceeded")
+        self.sock.settimeout(remaining)
+
+    def eval(self, script: str, deadline=None):
+        return self.call(
+            "eval", {"window": self.window, "script": script}, deadline=deadline
+        )["value"]
+
+    def menu(self, *path: str, deadline=None):
+        return self.call(
+            "menu", {"window": self.window, "path": list(path)}, deadline=deadline
+        )
 
     def close(self):
-        self.stream.close()
-        self.sock.close()
+        self.recv_buffer.clear()
+        sock = self.sock
+        self.sock = None
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+
+UNIX_SOCKET_PATH_MAX = 108
+
+
+def require_short_unix_socket(path):
+    if len(os.fsencode(str(path))) + 1 > UNIX_SOCKET_PATH_MAX:
+        raise RuntimeError(f"Unix socket path is too long: {path}")
+    return path
 
 
 def default_screenshot(script_name: str) -> Path:
@@ -242,6 +316,7 @@ def main(script_name: str, run_flow, verify_restart, after_run=None) -> int:
             arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
             app = output / f"linux-{arch}" / "kurobako"
         socket_path = str(temp_path / "automation.sock")
+        require_short_unix_socket(socket_path)
         config_home = temp_path / "config"
         config_home.mkdir()
         data_home = temp_path / "data"
@@ -296,9 +371,16 @@ def isolated_session_bus(temp_path: Path, env: dict):
     if not daemon:
         raise RuntimeError("desktop E2E requires dbus-daemon")
 
+    bus_path = require_short_unix_socket(temp_path / "bus")
     log = (temp_path / "dbus.log").open("w")
     process = subprocess.Popen(
-        [daemon, "--session", "--nofork", "--print-address=1"],
+        [
+            daemon,
+            "--session",
+            "--nofork",
+            "--print-address=1",
+            f"--address=unix:path={bus_path}",
+        ],
         env=env,
         stdout=subprocess.PIPE,
         stderr=log,
@@ -452,6 +534,8 @@ def isolated_audio(temp_path: Path, env: dict, runtime_dir: Path):
         raise RuntimeError(f"headless E2E requires {', '.join(missing)}")
 
     pulse_dir = runtime_dir / "pulse"
+    require_short_unix_socket(runtime_dir / "pipewire-0")
+    require_short_unix_socket(pulse_dir / "native")
     pulse_dir.mkdir(mode=0o700)
     os.chmod(pulse_dir, 0o700)
     cookie = pulse_dir / "cookie"
@@ -647,7 +731,7 @@ def isolated_display(temp_path: Path, env: dict, headed: bool):
     env["KUROBAKO_E2E_CONTENT_SIZE"] = "1280x860"
 
     display_name = f"kurobako-e2e-{os.getpid()}"
-    wayland_sock = runtime_dir / display_name
+    wayland_sock = require_short_unix_socket(runtime_dir / display_name)
     with isolated_audio(temp_path, env, runtime_dir):
         with (temp_path / "mutter.log").open("w") as mutter_log:
             compositor = subprocess.Popen(
@@ -718,9 +802,9 @@ def launch_and_run(app: Path, env, socket_path: str, log_path: Path, run):
             stop_process(process)
 
 
-def wait_for_exit(process: subprocess.Popen):
-    deadline = time.time() + 10
-    while process.poll() is None and time.time() < deadline:
+def wait_for_exit(process: subprocess.Popen, timeout: float = 10):
+    deadline = time.monotonic() + timeout
+    while process.poll() is None and time.monotonic() < deadline:
         time.sleep(0.05)
     if process.poll() is None:
         raise AssertionError("application did not exit after the quit action")
@@ -887,7 +971,7 @@ def wait_for_saved(automation: Automation):
     )
 
 
-def read_viewport(automation: Automation):
+def read_viewport(automation: Automation, deadline=None):
     value = automation.eval(
         """
         const workspace = document.querySelector('[data-testid="workspace"]');
@@ -896,7 +980,8 @@ def read_viewport(automation: Automation):
           y: Number(workspace.dataset.viewportY),
           zoom: Number(workspace.dataset.viewportZoom),
         };
-        """
+        """,
+        deadline=deadline,
     )
     return (value["x"], value["y"], value["zoom"])
 
@@ -909,25 +994,31 @@ def assert_viewport(got, want, label: str):
             raise AssertionError(f"{label} = {got}, want {want}")
 
 
-def window_visible(automation: Automation):
-    windows = automation.call("windows")["windows"]
+def window_visible(automation: Automation, deadline=None):
+    windows = automation.call("windows", deadline=deadline)["windows"]
     for window in windows:
         if window["id"] == automation.window:
             return window["visible"]
     return None
 
 
-def wait_for(automation: Automation, script: str, label: str, condition=None):
-    deadline = time.time() + 10
+def wait_for(automation: Automation, script: str, label: str, condition=None, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + 10
     last_error = None
-    while time.time() < deadline:
+    while time.monotonic() < deadline:
         try:
-            value = condition() if condition else automation.eval(script)
+            value = condition() if condition else automation.eval(
+                script, deadline=deadline
+            )
             if value:
                 return
         except Exception as cause:
             last_error = cause
-        time.sleep(0.1)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.1, remaining))
     detail = f": {last_error}" if last_error else ""
     raise AssertionError(f"timed out waiting for {label}{detail}")
 

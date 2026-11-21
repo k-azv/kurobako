@@ -59,7 +59,7 @@ go test ./internal/project
 
 创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。位置与叠放层级保存成功后发布 `canvas-updated` 项目通知
 
-`DeleteCanvasNodes` 删除节点与布局并保留素材，同时通过 [node](../node/README.md#节点引用) 的 `DeleteNodesStatements` 清理存活的被引用节点草稿槽位并递增其 `revision`，提交后发布被删节点与受影响下游节点的 `NodeResource` 通知。`RestoreCanvasNodes` 恢复撤销记录中的身份、布局、原 `z_index` 与原素材关联
+`DeleteCanvasNodes` 在整批删除前通过 [node](../node/README.md#生成任务与锁) 的 `DeleteNodesStatements` 复用 generation 未终结任务 batch guard，任一目标节点有任务时整批失败并保持节点与布局。通过后删除节点与布局、清理存活下游草稿槽位并递增其 `revision`，同时通过 generation SQL builder 删除节点版本记录，保留产出素材与 metadata；提交后发布被删节点与受影响下游节点的 `NodeResource` 通知。`RestoreCanvasNodes` 恢复撤销记录中的身份、布局、原 `z_index` 与原素材关联，快照中的 `selected_version_id` 已不存在时置空并保留当前素材与下一版本号
 
 公开契约见 [canvas.go](canvas.go)，集成验证见 [canvas_test.go](canvas_test.go)
 

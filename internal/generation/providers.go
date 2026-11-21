@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -145,6 +146,11 @@ type Service struct {
 
 	providers []*Provider
 	options   map[string]map[string]optionCacheEntry
+	assets    *asset.Service
+	tasks     *taskEngine
+
+	outcomeMu      sync.RWMutex
+	outcomeBuilder OutcomeStatementBuilder
 
 	loadErr    error
 	optionsErr error
@@ -160,6 +166,7 @@ func New(store *platform.Store, changes *platform.Changes, dataDir string) *Serv
 		httpClient: platform.NewHTTPClient(20 * time.Second),
 		options:    map[string]map[string]optionCacheEntry{},
 	}
+	service.tasks = newTaskEngine(service)
 	if err := service.loadProviders(); err != nil {
 		service.loadErr = err
 	}
@@ -473,7 +480,10 @@ func normalizeBaseURL(value string) (string, error) {
 	}
 	parsed, err := url.Parse(value)
 	if err != nil {
-		return "", fmt.Errorf("%w: Base URL 无效: %v", ErrInvalidProviderConfig, err)
+		return "", fmt.Errorf("%w: Base URL 无效", ErrInvalidProviderConfig)
+	}
+	if parsed.User != nil {
+		return "", fmt.Errorf("%w: Base URL 不能包含用户信息", ErrInvalidProviderConfig)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return "", fmt.Errorf("%w: Base URL 只允许 http 或 https", ErrInvalidProviderConfig)
@@ -641,6 +651,19 @@ func (service *Service) loadProviders() error {
 		names[provider.Name] = true
 		provider.ManualModels = append([]string{}, provider.ManualModels...)
 		provider.DiscoveredModels = append([]string{}, provider.DiscoveredModels...)
+		if err := service.applyProviderFields(
+			&provider,
+			provider.Name,
+			provider.Track,
+			provider.PresetID,
+			provider.SiteID,
+			provider.Protocol,
+			provider.BaseURL,
+			provider.APIKey,
+			provider.ManualModels,
+		); err != nil {
+			return fmt.Errorf("invalid provider configuration in %s: %w", path, err)
+		}
 		providers = append(providers, &provider)
 	}
 	service.providers = providers

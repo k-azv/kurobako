@@ -1628,9 +1628,9 @@ def verify_provider_task_lock(automation, pid, project, provider_id, node_id):
             """
             INSERT INTO generation_tasks(
               id,project_id,node_id,node_kind,status,provider_id,model_id,
-              input_mode,prompt,params_json,frozen_inputs_json,remote_task_id,
+              input_mode,prompt,params_json,remote_task_id,
               supports_cancel,progress,error_message,created_at,updated_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 task_id,
@@ -1643,7 +1643,6 @@ def verify_provider_task_lock(automation, pid, project, provider_id, node_id):
                 "text-to-video",
                 "",
                 "{}",
-                "[]",
                 "",
                 1,
                 0,

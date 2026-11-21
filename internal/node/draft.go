@@ -341,11 +341,7 @@ func (service *Service) completeDraftView(ctx context.Context, record Node, conf
 func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft NodeDraft) (NodeDraft, error) {
 	var saved NodeDraft
 	committed := false
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		record, err := service.GetNode(ctx, id)
-		if err != nil {
-			return err
-		}
+	err := service.withWritableNode(ctx, id, func(ctx context.Context, record Node) error {
 		_, currentRevision, _, err := service.loadDraftConfig(ctx, id)
 		if err != nil {
 			return err
