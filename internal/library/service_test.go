@@ -69,6 +69,21 @@ func (checker projectCheckerFunc) ProjectExists(ctx context.Context, projectID s
 	return checker(ctx, projectID)
 }
 
+type nodeContentCheckerFunc func(ctx context.Context, nodeID, assetID, nodeKind string) error
+
+func (checker nodeContentCheckerFunc) VerifyCurrentNodeContent(ctx context.Context, nodeID, assetID, nodeKind string) error {
+	return checker(ctx, nodeID, assetID, nodeKind)
+}
+
+func (fixture *libraryFixture) attachNodeContents(current map[string]string) {
+	fixture.service.AttachNodeContent(nodeContentCheckerFunc(func(_ context.Context, nodeID, assetID, _ string) error {
+		if current[nodeID] != assetID {
+			return errors.New("stale node content")
+		}
+		return nil
+	}))
+}
+
 type libraryFixture struct {
 	ctx     context.Context
 	store   *platform.Store
@@ -315,9 +330,10 @@ func TestDeleteFolderRejectsChildrenItemsAndPrompts(test *testing.T) {
 			SlotIndex: 0, Role: "reference", Kind: "image", Name: "prompt-input.png",
 			InputAssetID: input.ID, InputBlobID: input.BlobID,
 		}})
+		fixture.attachNodeContents(map[string]string{"node-folder-prompt": output.ID})
 		prompt, err := fixture.service.SavePromptFromAsset(fixture.ctx, library.SavePromptFromAssetInput{
 			Scope: library.ScopeProject, ProjectID: "project", FolderID: folder.ID,
-			SourceAssetID: output.ID, Name: "提示词", SelectedSlotIndices: []int{0},
+			SourceNodeID: "node-folder-prompt", SourceAssetID: output.ID, Name: "提示词", SelectedSlotIndices: []int{0},
 		})
 		if err != nil {
 			test.Fatal(err)
@@ -603,15 +619,23 @@ func TestSavePromptFromAssetValidation(test *testing.T) {
 	fixture := openLibraryFixture(test)
 	ctx := fixture.ctx
 	plain := fixture.projectImage(test, "project", "plain.png")
+	output := fixture.projectImage(test, "project", "output.png")
+	live := fixture.projectImage(test, "project", "live.png")
+	removed := fixture.projectImage(test, "project", "removed.png")
+	deletedOutput := fixture.projectImage(test, "project", "deleted-output.png")
+	deletedInput := fixture.projectImage(test, "project", "deleted-input.png")
+	fixture.attachNodeContents(map[string]string{
+		"node-plain":   plain.ID,
+		"node-output":  output.ID,
+		"node-deleted": deletedOutput.ID,
+	})
 	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: plain.ID, Name: "无元数据",
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-plain",
+		SourceAssetID: plain.ID, Name: "无元数据",
 	}); !errors.Is(err, library.ErrNoAssetMetadata) {
 		test.Fatalf("missing metadata = %v", err)
 	}
 
-	output := fixture.projectImage(test, "project", "output.png")
-	live := fixture.projectImage(test, "project", "live.png")
-	removed := fixture.projectImage(test, "project", "removed.png")
 	fixture.recordMetadata(test, output, []asset.AssetMetadataInput{
 		{
 			SlotIndex: 0, Role: "reference", Kind: "image", Name: "live.png",
@@ -623,8 +647,8 @@ func TestSavePromptFromAssetValidation(test *testing.T) {
 		},
 	})
 	prompt, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
-		Name: "提示词", SelectedSlotIndices: []int{0, 0},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-output",
+		SourceAssetID: output.ID, Name: "提示词", SelectedSlotIndices: []int{0, 0},
 	})
 	if err != nil {
 		test.Fatal(err)
@@ -643,26 +667,26 @@ func TestSavePromptFromAssetValidation(test *testing.T) {
 		test.Fatalf("attachment = %#v", attachment)
 	}
 	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
-		Name: "选中已移除", SelectedSlotIndices: []int{1},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-output",
+		SourceAssetID: output.ID, Name: "选中已移除", SelectedSlotIndices: []int{1},
 	}); !errors.Is(err, library.ErrAttachmentRemoved) {
 		test.Fatalf("removed attachment = %v", err)
 	}
 	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
-		Name: "不存在的槽位", SelectedSlotIndices: []int{99},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-output",
+		SourceAssetID: output.ID, Name: "不存在的槽位", SelectedSlotIndices: []int{99},
 	}); !errors.Is(err, library.ErrAttachmentRemoved) {
 		test.Fatalf("missing slot = %v", err)
 	}
 	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
-		Name: "类型不匹配", NodeKind: "text", SelectedSlotIndices: []int{0},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-output",
+		SourceAssetID: output.ID, Name: "类型不匹配", NodeKind: "text", SelectedSlotIndices: []int{0},
 	}); err == nil {
 		test.Fatal("node kind mismatch accepted")
 	}
 	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
-		Name: "  ", SelectedSlotIndices: []int{0},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-output",
+		SourceAssetID: output.ID, Name: "  ", SelectedSlotIndices: []int{0},
 	}); err == nil {
 		test.Fatal("empty prompt name accepted")
 	}
@@ -672,14 +696,12 @@ func TestSavePromptFromAssetValidation(test *testing.T) {
 		test.Fatal(err)
 	}
 	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
-		Name: "非法参数", SelectedSlotIndices: []int{0},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-output",
+		SourceAssetID: output.ID, Name: "非法参数", SelectedSlotIndices: []int{0},
 	}); err == nil {
 		test.Fatal("non-object params accepted")
 	}
 
-	deletedOutput := fixture.projectImage(test, "project", "deleted-output.png")
-	deletedInput := fixture.projectImage(test, "project", "deleted-input.png")
 	fixture.recordMetadata(test, deletedOutput, []asset.AssetMetadataInput{{
 		SlotIndex: 0, Role: "reference", Kind: "image", Name: "deleted-input.png",
 		InputAssetID: deletedInput.ID, InputBlobID: deletedInput.BlobID,
@@ -693,10 +715,117 @@ func TestSavePromptFromAssetValidation(test *testing.T) {
 		test.Fatalf("confirmed detach = %#v, %v", result, err)
 	}
 	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: deletedOutput.ID,
-		Name: "已删除参考图", SelectedSlotIndices: []int{0},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-deleted",
+		SourceAssetID: deletedOutput.ID, Name: "已删除参考图", SelectedSlotIndices: []int{0},
 	}); !errors.Is(err, library.ErrAttachmentRemoved) {
 		test.Fatalf("deleted input = %v", err)
+	}
+}
+
+func TestSavePromptFromAssetRequiresCurrentNodeContent(test *testing.T) {
+	test.Run("fails closed without node content verifier", func(test *testing.T) {
+		fixture := openLibraryFixture(test)
+		ctx := fixture.ctx
+		output := fixture.projectImage(test, "project", "unverified-output.png")
+		fixture.recordMetadata(test, output, nil)
+
+		if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+			Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-1",
+			SourceAssetID: output.ID, Name: "未挂载校验器",
+		}); err == nil {
+			test.Fatal("SavePromptFromAsset succeeded without AttachNodeContent")
+		}
+		snapshot, err := fixture.service.ListLibrary(ctx, library.ScopeProject, "project")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if len(snapshot.Prompts) != 0 {
+			test.Fatalf("unexpected saved prompts = %#v", snapshot.Prompts)
+		}
+	})
+
+	test.Run("rejects empty source node id and non-current node content", func(test *testing.T) {
+		fixture := openLibraryFixture(test)
+		ctx := fixture.ctx
+		current := fixture.projectImage(test, "project", "current-output.png")
+		stale := fixture.projectImage(test, "project", "stale-output.png")
+		fixture.recordMetadata(test, current, nil)
+		fixture.recordMetadata(test, stale, nil)
+		fixture.attachNodeContents(map[string]string{"node-current": current.ID})
+
+		for _, sourceNodeID := range []string{"", "   "} {
+			if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+				Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: sourceNodeID,
+				SourceAssetID: current.ID, Name: "空节点ID",
+			}); err == nil {
+				test.Fatalf("empty source node id %q accepted", sourceNodeID)
+			}
+		}
+		if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+			Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-current",
+			SourceAssetID: stale.ID, Name: "过期内容",
+		}); err == nil {
+			test.Fatal("non-current asset on node accepted")
+		}
+		if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+			Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-missing",
+			SourceAssetID: current.ID, Name: "未知节点",
+		}); err == nil {
+			test.Fatal("unknown node content accepted")
+		}
+		prompt, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+			Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-current",
+			SourceAssetID: current.ID, Name: "当前内容",
+		})
+		if err != nil {
+			test.Fatalf("current node content failed: %v", err)
+		}
+		if prompt.Name != "当前内容" {
+			test.Fatalf("saved prompt = %#v", prompt)
+		}
+	})
+}
+
+func TestGetAssetItem(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+
+	mediaItem, err := fixture.service.ImportMediaFile(ctx, library.ImportLibraryMediaInput{
+		Scope: library.ScopeProject, ProjectID: "project",
+		SourcePath: writePNGFile(test, "get-item.png", 6, 4), Name: "图片素材",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	gotMedia, err := fixture.service.GetAssetItem(ctx, mediaItem.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if gotMedia.ID != mediaItem.ID || gotMedia.Kind != "image" || gotMedia.BlobID != mediaItem.BlobID ||
+		gotMedia.Name != "图片素材" || gotMedia.Media == nil ||
+		gotMedia.Media.Name != "图片素材" || gotMedia.Media.MIMEType != "image/png" ||
+		gotMedia.Media.Width != 6 || gotMedia.Media.Height != 4 ||
+		gotMedia.Media.SizeBytes == 0 || gotMedia.Media.MediaURL == "" {
+		test.Fatalf("got media item = %#v", gotMedia)
+	}
+
+	textItem, err := fixture.service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeGlobal, Name: "文本素材", TextBody: "剧本内容",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	gotText, err := fixture.service.GetAssetItem(ctx, textItem.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if gotText.ID != textItem.ID || gotText.Kind != "text" || gotText.Name != "文本素材" ||
+		gotText.TextBody != "剧本内容" || gotText.BlobID != "" || gotText.Media != nil {
+		test.Fatalf("got text item = %#v", gotText)
+	}
+
+	if _, err := fixture.service.GetAssetItem(ctx, "missing"); !errors.Is(err, library.ErrItemNotFound) {
+		test.Fatalf("missing asset item = %v", err)
 	}
 }
 
@@ -715,9 +844,10 @@ func TestSavedPromptCRUDAndBlobLifecycle(test *testing.T) {
 		SlotIndex: 0, Role: "reference", Kind: "image", Name: "input.png",
 		InputAssetID: input.ID, InputBlobID: input.BlobID,
 	}})
+	fixture.attachNodeContents(map[string]string{"node-crud": output.ID})
 	prompt, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
-		Name: "提示词", SelectedSlotIndices: []int{0},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-crud",
+		SourceAssetID: output.ID, Name: "提示词", SelectedSlotIndices: []int{0},
 	})
 	if err != nil {
 		test.Fatal(err)
@@ -895,9 +1025,10 @@ func TestLibraryMutationsPublishChanges(test *testing.T) {
 		SlotIndex: 0, Role: "reference", Kind: "image", Name: "change-input.png",
 		InputAssetID: input.ID, InputBlobID: input.BlobID,
 	}})
+	fixture.attachNodeContents(map[string]string{"node-change": output.ID})
 	prompt, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: "project", SourceAssetID: output.ID,
-		Name: "提示词", SelectedSlotIndices: []int{0},
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-change",
+		SourceAssetID: output.ID, Name: "提示词", SelectedSlotIndices: []int{0},
 	})
 	if err != nil {
 		test.Fatal(err)

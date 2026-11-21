@@ -17,15 +17,16 @@ const (
 )
 
 var (
-	ErrFolderNotEmpty    = errors.New("library: folder is not empty")
-	ErrFolderNotFound    = errors.New("library: folder not found")
-	ErrFolderCycle       = errors.New("library: folder cycle")
-	ErrItemNotFound      = errors.New("library: item not found")
-	ErrPromptNotFound    = errors.New("library: saved prompt not found")
-	ErrNoAssetMetadata   = errors.New("library: asset has no metadata")
-	ErrAttachmentRemoved = errors.New("library: attachment was removed")
-	ErrScopeMismatch     = errors.New("library: scope mismatch")
-	errAssetsUnavailable = errors.New("library: asset service is unavailable")
+	ErrFolderNotEmpty         = errors.New("library: folder is not empty")
+	ErrFolderNotFound         = errors.New("library: folder not found")
+	ErrFolderCycle            = errors.New("library: folder cycle")
+	ErrItemNotFound           = errors.New("library: item not found")
+	ErrPromptNotFound         = errors.New("library: saved prompt not found")
+	ErrNoAssetMetadata        = errors.New("library: asset has no metadata")
+	ErrAttachmentRemoved      = errors.New("library: attachment was removed")
+	ErrScopeMismatch          = errors.New("library: scope mismatch")
+	errAssetsUnavailable      = errors.New("library: asset service is unavailable")
+	errNodeContentUnavailable = errors.New("library: node content verifier is unavailable")
 )
 
 type Folder struct {

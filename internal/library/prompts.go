@@ -131,10 +131,15 @@ func (service *Service) SavePromptFromAsset(ctx context.Context, input SavePromp
 		if err != nil {
 			return err
 		}
-		if service.nodeContent != nil {
-			if err := service.nodeContent.VerifyCurrentNodeContent(ctx, input.SourceNodeID, input.SourceAssetID, input.NodeKind); err != nil {
-				return err
-			}
+		if service.nodeContent == nil {
+			return errNodeContentUnavailable
+		}
+		sourceNodeID := strings.TrimSpace(input.SourceNodeID)
+		if sourceNodeID == "" {
+			return fmt.Errorf("library: source node id is required")
+		}
+		if err := service.nodeContent.VerifyCurrentNodeContent(ctx, sourceNodeID, input.SourceAssetID, input.NodeKind); err != nil {
+			return err
 		}
 		source, err := service.assets.GetAsset(ctx, input.SourceAssetID)
 		if err != nil {

@@ -77,6 +77,17 @@ func (service *Service) hydrateItem(ctx context.Context, item AssetItem) (AssetI
 	return item, nil
 }
 
+func (service *Service) GetAssetItem(ctx context.Context, id string) (AssetItem, error) {
+	if err := service.requireAssets(); err != nil {
+		return AssetItem{}, err
+	}
+	item, err := service.assetItemByID(ctx, id)
+	if err != nil {
+		return AssetItem{}, err
+	}
+	return service.hydrateItem(ctx, item)
+}
+
 func (service *Service) ListLibrary(ctx context.Context, scope, projectID string) (LibrarySnapshot, error) {
 	if err := service.validateScope(ctx, scope, projectID); err != nil {
 		return LibrarySnapshot{}, err
