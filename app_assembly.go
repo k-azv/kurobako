@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/library"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/project"
+)
+
+type appServiceOptions struct {
+	DataDir         string
+	DBPath          string
+	MediaRoot       string
+	Engine          generation.TaskEngineOptions
+	RegisterDrivers func(*generation.Service) error
+}
+
+type appServices struct {
+	store     *platform.Store
+	media     *platform.MediaServer
+	changes   *platform.Changes
+	assets    *asset.Service
+	catalog   *generation.Service
+	nodes     *node.Service
+	projects  *project.Service
+	libraries *library.Service
+}
+
+func appMigrations() []platform.Migration {
+	migrations := append(project.Migrations(), asset.Migrations()...)
+	migrations = append(migrations, generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	migrations = append(migrations, library.Migrations()...)
+	return append(migrations, project.CanvasMigrations()...)
+}
+
+func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *appServices, err error) {
+	if options.DataDir == "" || options.DBPath == "" {
+		return nil, fmt.Errorf("app: data directory and database path are required")
+	}
+	if options.MediaRoot == "" {
+		options.MediaRoot = filepath.Join(options.DataDir, "media")
+	}
+	store, err := platform.OpenStore(ctx, options.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	media, err := platform.NewMediaServer(options.MediaRoot)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	cleanup := func() {
+		_ = media.Close()
+		_ = store.Close()
+	}
+	if err := store.Migrate(ctx, appMigrations()...); err != nil {
+		cleanup()
+		return nil, err
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, media)
+	catalog := generation.New(store, changes, options.DataDir)
+	nodes := node.New(store, assets, changes, catalog)
+	projects := project.New(store, changes)
+	projects.AttachNodes(nodes)
+	libraries := library.New(store)
+	catalog.AttachAssets(assets)
+	catalog.AttachOutcomeStatementBuilder(node.NewOutcomeStatementBuilder(nodes))
+	assets.RegisterUsageChecker(nodes)
+	assets.RegisterUsageChecker(catalog)
+	assets.RegisterProjectChecker(projects)
+	assets.RegisterBlobHolderChecker(libraries)
+	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
+	projects.RegisterCleanupHook(generationCleanupHook{})
+	projects.RegisterCleanupHook(libraryCleanupHook{library: libraries, assets: assets})
+	projects.RegisterCleanupHook(assetCleanupHook{assets: assets})
+	if err := assets.CleanupIncompleteArchives(ctx); err != nil {
+		cleanup()
+		return nil, err
+	}
+	media.SetUploadHandler(asset.MediaUploadHandler(assets))
+	if options.RegisterDrivers != nil {
+		if err := options.RegisterDrivers(catalog); err != nil {
+			cleanup()
+			return nil, err
+		}
+	}
+	if err := catalog.Start(ctx, options.Engine); err != nil {
+		cleanup()
+		return nil, err
+	}
+	return &appServices{
+		store: store, media: media, changes: changes, assets: assets,
+		catalog: catalog, nodes: nodes, projects: projects, libraries: libraries,
+	}, nil
+}
