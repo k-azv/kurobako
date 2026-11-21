@@ -2,20 +2,150 @@ package library
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// Service owns project and global library records.
-type Service struct {
-	store *platform.Store
+const (
+	ScopeProject = "project"
+	ScopeGlobal  = "global"
+)
+
+var (
+	ErrFolderNotEmpty         = errors.New("library: folder is not empty")
+	ErrFolderNotFound         = errors.New("library: folder not found")
+	ErrFolderCycle            = errors.New("library: folder cycle")
+	ErrItemNotFound           = errors.New("library: item not found")
+	ErrPromptNotFound         = errors.New("library: saved prompt not found")
+	ErrNoAssetMetadata        = errors.New("library: asset has no metadata")
+	ErrAttachmentRemoved      = errors.New("library: attachment was removed")
+	ErrScopeMismatch          = errors.New("library: scope mismatch")
+	errAssetsUnavailable      = errors.New("library: asset service is unavailable")
+	errNodeContentUnavailable = errors.New("library: node content verifier is unavailable")
+)
+
+type Folder struct {
+	ID        string `json:"id"`
+	Scope     string `json:"scope"`
+	ProjectID string `json:"project_id,omitempty"`
+	ParentID  string `json:"parent_id,omitempty"`
+	Name      string `json:"name"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
 }
 
-func New(store *platform.Store) *Service {
-	return &Service{store: store}
+type AssetItem struct {
+	ID        string              `json:"id"`
+	Scope     string              `json:"scope"`
+	ProjectID string              `json:"project_id,omitempty"`
+	FolderID  string              `json:"folder_id,omitempty"`
+	Kind      string              `json:"kind"`
+	Name      string              `json:"name"`
+	BlobID    string              `json:"blob_id,omitempty"`
+	TextBody  string              `json:"text_body,omitempty"`
+	Media     *asset.MediaPreview `json:"media,omitempty"`
+	CreatedAt int64               `json:"created_at"`
+	UpdatedAt int64               `json:"updated_at"`
+}
+
+type SavedPromptAttachment struct {
+	ID        string              `json:"id"`
+	SlotIndex int                 `json:"slot_index"`
+	Role      string              `json:"role"`
+	Kind      string              `json:"kind"`
+	Name      string              `json:"name"`
+	BlobID    string              `json:"blob_id"`
+	Media     *asset.MediaPreview `json:"media,omitempty"`
+}
+
+type SavedPrompt struct {
+	ID          string                  `json:"id"`
+	Scope       string                  `json:"scope"`
+	ProjectID   string                  `json:"project_id,omitempty"`
+	FolderID    string                  `json:"folder_id,omitempty"`
+	Name        string                  `json:"name"`
+	NodeKind    string                  `json:"node_kind"`
+	ProviderID  string                  `json:"provider_id"`
+	ModelID     string                  `json:"model_id"`
+	InputMode   string                  `json:"input_mode"`
+	Prompt      string                  `json:"prompt"`
+	ParamsJSON  string                  `json:"params_json"`
+	Attachments []SavedPromptAttachment `json:"attachments"`
+	CreatedAt   int64                   `json:"created_at"`
+	UpdatedAt   int64                   `json:"updated_at"`
+}
+
+type LibrarySnapshot struct {
+	Folders    []Folder      `json:"folders"`
+	AssetItems []AssetItem   `json:"asset_items"`
+	Prompts    []SavedPrompt `json:"prompts"`
+}
+
+type CreateFolderInput struct {
+	Scope     string `json:"scope"`
+	ProjectID string `json:"project_id"`
+	ParentID  string `json:"parent_id"`
+	Name      string `json:"name"`
+}
+
+type SaveAssetToLibraryInput struct {
+	Scope     string `json:"scope"`
+	ProjectID string `json:"project_id"`
+	FolderID  string `json:"folder_id"`
+	AssetID   string `json:"asset_id"`
+	Name      string `json:"name"`
+}
+
+type SaveTextToLibraryInput struct {
+	Scope     string `json:"scope"`
+	ProjectID string `json:"project_id"`
+	FolderID  string `json:"folder_id"`
+	Name      string `json:"name"`
+	TextBody  string `json:"text_body"`
+}
+
+type ImportLibraryMediaInput struct {
+	Scope      string `json:"scope"`
+	ProjectID  string `json:"project_id"`
+	FolderID   string `json:"folder_id"`
+	Name       string `json:"name"`
+	SourcePath string `json:"source_path"`
+}
+
+type NodeContentChecker interface {
+	VerifyCurrentNodeContent(ctx context.Context, nodeID, assetID, nodeKind string) error
+}
+
+type SavePromptFromAssetInput struct {
+	Scope               string `json:"scope"`
+	ProjectID           string `json:"project_id"`
+	FolderID            string `json:"folder_id"`
+	SourceNodeID        string `json:"source_node_id"`
+	SourceAssetID       string `json:"source_asset_id"`
+	Name                string `json:"name"`
+	NodeKind            string `json:"node_kind"`
+	SelectedSlotIndices []int  `json:"selected_slot_indices"`
+}
+
+// Service owns project and global library records.
+type Service struct {
+	store       *platform.Store
+	assets      *asset.Service
+	changes     *platform.Changes
+	nodeContent NodeContentChecker
+}
+
+func New(store *platform.Store, assets *asset.Service, changes *platform.Changes) *Service {
+	return &Service{store: store, assets: assets, changes: changes}
+}
+
+func (service *Service) AttachNodeContent(checker NodeContentChecker) {
+	service.nodeContent = checker
 }
 
 // Migrations creates the library tables.
@@ -150,4 +280,102 @@ func (service *Service) DeleteProjectStatements(ctx context.Context, projectID s
 		{SQL: "DELETE FROM library_folders WHERE scope='project' AND project_id=?", Args: []any{projectID}},
 	}
 	return statements, blobIDs, nil
+}
+
+func (service *Service) requireAssets() error {
+	if service.assets == nil {
+		return errAssetsUnavailable
+	}
+	return nil
+}
+
+func (service *Service) publish(id, kind string) {
+	if service.changes == nil {
+		return
+	}
+	service.changes.Publish(platform.Change{
+		Resource: platform.LibraryResource, ID: id, Kind: kind,
+	})
+}
+
+func (service *Service) validateScope(ctx context.Context, scope, projectID string) error {
+	switch scope {
+	case ScopeProject:
+		if projectID == "" {
+			return fmt.Errorf("library: project id is required")
+		}
+		if err := service.requireAssets(); err != nil {
+			return err
+		}
+		return service.assets.EnsureProjectExists(ctx, projectID)
+	case ScopeGlobal:
+		if projectID != "" {
+			return fmt.Errorf("%w: global scope requires an empty project id", ErrScopeMismatch)
+		}
+		return nil
+	default:
+		return fmt.Errorf("library: invalid scope %q", scope)
+	}
+}
+
+func cleanName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("library: name is required")
+	}
+	return name, nil
+}
+
+func nullIfEmpty(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+const folderColumns = `id,scope,COALESCE(project_id,''),COALESCE(parent_id,''),name,created_at,updated_at`
+
+func folderFromRow(row []any) (Folder, error) {
+	if len(row) != 7 {
+		return Folder{}, fmt.Errorf("library: expected 7 folder columns")
+	}
+	id, idOK := row[0].(string)
+	scope, scopeOK := row[1].(string)
+	projectID, projectOK := row[2].(string)
+	parentID, parentOK := row[3].(string)
+	name, nameOK := row[4].(string)
+	createdAt, createdOK := row[5].(int64)
+	updatedAt, updatedOK := row[6].(int64)
+	if !idOK || !scopeOK || !projectOK || !parentOK || !nameOK || !createdOK || !updatedOK {
+		return Folder{}, fmt.Errorf("library: stored folder has unexpected column types")
+	}
+	return Folder{
+		ID: id, Scope: scope, ProjectID: projectID, ParentID: parentID,
+		Name: name, CreatedAt: createdAt, UpdatedAt: updatedAt,
+	}, nil
+}
+
+func (service *Service) folderByID(ctx context.Context, id string) (Folder, error) {
+	rows, err := service.store.Query(ctx, `SELECT `+folderColumns+` FROM library_folders WHERE id=?`, id)
+	if err != nil {
+		return Folder{}, err
+	}
+	if len(rows.Values) == 0 {
+		return Folder{}, fmt.Errorf("%w: %s", ErrFolderNotFound, id)
+	}
+	return folderFromRow(rows.Values[0])
+}
+
+func (service *Service) targetFolder(ctx context.Context, folderID, scope, projectID string) error {
+	if folderID == "" {
+		return nil
+	}
+	folder, err := service.folderByID(ctx, folderID)
+	if err != nil {
+		return err
+	}
+	if folder.Scope != scope || folder.ProjectID != projectID {
+		return fmt.Errorf("%w: folder %s", ErrScopeMismatch, folderID)
+	}
+	return nil
 }

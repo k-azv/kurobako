@@ -2,6 +2,7 @@ export * from "./button";
 export * from "./collapsible";
 export * from "./dialog";
 export * from "./icons";
+export * from "./menu";
 export * from "./popover";
 export * from "./select";
 export * from "./tabs";

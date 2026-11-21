@@ -1,6 +1,7 @@
 package asset_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -330,5 +331,141 @@ func TestProjectCheckerRejectsMissingProjectWithoutOrphans(test *testing.T) {
 	}
 	if len(blobRows.Values) != 1 || blobRows.Values[0][0].(int64) != 1 {
 		test.Fatalf("blob rows = %#v, want 1", blobRows.Values)
+	}
+}
+
+func TestGetBlobsDeduplicatesAndHydratesMediaURLs(test *testing.T) {
+	fixture := openMediaFixture(test)
+	record, err := uploadImage(fixture.service, fixture.ctx, "project", "batch.png", "image/png", imageBytes(test, 3, 2, "png"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	blobs, err := fixture.service.GetBlobs(fixture.ctx, []string{
+		record.BlobID, record.BlobID, "", "missing",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	blob, ok := blobs[record.BlobID]
+	if len(blobs) != 1 || !ok {
+		test.Fatalf("blobs = %#v", blobs)
+	}
+	if blob.RelativePath != record.RelativePath || blob.MediaURL == "" {
+		test.Fatalf("hydrated blob = %#v", blob)
+	}
+}
+
+func TestExportBlobToFileCopiesManagedFile(test *testing.T) {
+	fixture := openMediaFixture(test)
+	data := imageBytes(test, 3, 2, "png")
+	record, err := uploadImage(fixture.service, fixture.ctx, "project", "export-blob.png", "image/png", data)
+	if err != nil {
+		test.Fatal(err)
+	}
+	target := filepath.Join(test.TempDir(), "blob-export.png")
+	if err := fixture.service.ExportBlobToFile(fixture.ctx, record.BlobID, target); err != nil {
+		test.Fatal(err)
+	}
+	exported, err := os.ReadFile(target)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !bytes.Equal(exported, data) {
+		test.Fatal("exported bytes differ from the managed blob")
+	}
+}
+
+func TestPrepareBlobFromFileArchivesAndCleansUp(test *testing.T) {
+	fixture := openMediaFixture(test)
+	sourcePath := filepath.Join(test.TempDir(), "prepared.png")
+	if err := os.WriteFile(sourcePath, imageBytes(test, 4, 3, "png"), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	prepared, err := fixture.service.PrepareBlobFromFile(fixture.ctx, sourcePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if prepared.Blob.ID == "" || prepared.Blob.MediaURL == "" || len(prepared.Statements) != 1 {
+		test.Fatalf("prepared blob = %#v", prepared)
+	}
+	managedPath := filepath.Join(fixture.media.Root(), filepath.FromSlash(prepared.Blob.RelativePath))
+	if _, err := os.Stat(managedPath); err != nil {
+		test.Fatalf("managed file was not archived: %v", err)
+	}
+	if _, err := fixture.service.GetBlob(fixture.ctx, prepared.Blob.ID); err == nil {
+		test.Fatal("prepared blob was committed before its insert statement ran")
+	}
+	prepared.Cleanup()
+	prepared.Cleanup()
+	if _, err := os.Stat(managedPath); !os.IsNotExist(err) {
+		test.Fatalf("prepared cleanup left the managed file: %v", err)
+	}
+}
+
+func TestPreparedBlobStatementCommitsBlobRecord(test *testing.T) {
+	fixture := openMediaFixture(test)
+	sourcePath := filepath.Join(test.TempDir(), "committed.png")
+	if err := os.WriteFile(sourcePath, imageBytes(test, 3, 3, "png"), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	prepared, err := fixture.service.PrepareBlobFromFile(fixture.ctx, sourcePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.store.Transaction(fixture.ctx, prepared.Statements); err != nil {
+		test.Fatal(err)
+	}
+	blob, err := fixture.service.GetBlob(fixture.ctx, prepared.Blob.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if blob.Kind != "image" || blob.Width != 3 || blob.Height != 3 || blob.MediaURL == "" {
+		test.Fatalf("committed blob = %#v", blob)
+	}
+}
+
+func TestReuseBlobInProjectStatementsUsesOneWriteScope(test *testing.T) {
+	fixture := openMediaFixture(test)
+	first, err := uploadImage(fixture.service, fixture.ctx, "other-project", "source.png", "image/png", imageBytes(test, 5, 4, "png"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	var created asset.Asset
+	err = fixture.store.WithWrite(fixture.ctx, func(ctx context.Context) error {
+		record, statements, wasCreated, err := fixture.service.ReuseBlobInProjectStatements(ctx, "project", first.BlobID, "library.png")
+		if err != nil {
+			return err
+		}
+		if !wasCreated || len(statements) != 1 {
+			test.Fatalf("created = %v, statements = %#v", wasCreated, statements)
+		}
+		created = record
+		_, err = fixture.store.Transaction(ctx, statements)
+		return err
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if created.ID == first.ID || created.ProjectID != "project" || created.Name != "library.png" || created.BlobID != first.BlobID {
+		test.Fatalf("created asset = %#v", created)
+	}
+	var reused asset.Asset
+	err = fixture.store.WithWrite(fixture.ctx, func(ctx context.Context) error {
+		var statements []sqlite.Statement
+		var wasCreated bool
+		reused, statements, wasCreated, err = fixture.service.ReuseBlobInProjectStatements(ctx, "project", first.BlobID, "again.png")
+		if err != nil {
+			return err
+		}
+		if wasCreated || statements != nil {
+			test.Fatalf("second reuse created = %v, statements = %#v", wasCreated, statements)
+		}
+		return nil
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if reused.ID != created.ID {
+		test.Fatalf("reused asset = %#v, want %#v", reused, created)
 	}
 }

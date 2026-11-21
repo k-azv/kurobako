@@ -49,7 +49,7 @@ func main() {
 	mygo.App.SetVersion("0.1.0")
 
 	if os.Getenv("MYGO_GENERATE") != "" {
-		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{})
+		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{})
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal(err)
 		}
@@ -90,17 +90,18 @@ func main() {
 	}
 }
 
-func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service) {
+func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service) {
 	mygo.BindAs("Nodes", nodesAPI{service: nodes})
 	mygo.BindAs("Generation", generationAPI{service: catalog})
 	mygo.BindAs("Assets", assetsAPI{service: assets})
 	mygo.BindAs("MediaFiles", files)
 	mygo.BindAs("Projects", projectsAPI{service: projects})
+	mygo.BindAs("Library", libraryAPI{service: libraries})
 }
 
 func (a *desktop) configure(services *appServices) {
 	files := &desktopFiles{}
-	bindServices(services.nodes, services.catalog, services.assets, files, services.projects)
+	bindServices(services.nodes, services.catalog, services.assets, files, services.projects, services.libraries)
 	a.coordinator = platform.NewQuitCoordinator(
 		services.store,
 		services.changes,
@@ -146,6 +147,11 @@ func (api assetsAPI) DeleteProjectAsset(ctx context.Context, id string, expected
 // ExportAssetToFile 通过临时文件 Sync 与原子换名导出一个受管素材
 func (api assetsAPI) ExportAssetToFile(ctx context.Context, assetID, targetPath string) error {
 	return api.service.ExportAssetToFile(ctx, assetID, targetPath)
+}
+
+// ExportBlobToFile 通过底层 Blob 的受管路径导出受管媒体文件
+func (api assetsAPI) ExportBlobToFile(ctx context.Context, blobID, targetPath string) error {
+	return api.service.ExportBlobToFile(ctx, blobID, targetPath)
 }
 
 // GetAsset 读取单个项目素材及当前 media URL

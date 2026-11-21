@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
 import {
   Download,
+  FileText,
   Info,
+  Library,
   Pencil,
   Scan,
   Trash2,
@@ -34,6 +36,8 @@ export function CanvasContextMenu({
   onMetadata,
   onReplace,
   onExport,
+  onSaveLibrary,
+  onSavePrompt,
   onEditText,
   onDeleteNodes,
   onDisconnect,
@@ -48,6 +52,8 @@ export function CanvasContextMenu({
   onMetadata: (nodeID: string) => void;
   onReplace: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
+  onSaveLibrary: (nodeID: string) => void;
+  onSavePrompt: (nodeID: string) => void;
   onEditText: (nodeID: string) => void;
   onDeleteNodes: (nodeIDs: string[]) => void;
   onDisconnect: (source: string, target: string) => void;
@@ -153,16 +159,28 @@ export function CanvasContextMenu({
   let nodeItems: React.ReactNode;
   if (node.type === "text") {
     nodeItems = (
-      <MenuItem
-        testID="node-context-edit"
-        icon={<Pencil size={15} />}
-        onClick={() => {
-          onEditText(node.id);
-          onClose();
-        }}
-      >
-        编辑正文
-      </MenuItem>
+      <>
+        <MenuItem
+          testID="node-context-edit"
+          icon={<Pencil size={15} />}
+          onClick={() => {
+            onEditText(node.id);
+            onClose();
+          }}
+        >
+          编辑正文
+        </MenuItem>
+        <MenuItem
+          testID="node-context-save-library"
+          icon={<Library size={15} />}
+          onClick={() => {
+            onSaveLibrary(node.id);
+            onClose();
+          }}
+        >
+          保存到资源库
+        </MenuItem>
+      </>
     );
   } else if (node.media) {
     nodeItems = (
@@ -178,16 +196,18 @@ export function CanvasContextMenu({
           预览
         </MenuItem>
         {node.media.has_metadata ? (
-          <MenuItem
-            testID="node-context-metadata"
-            icon={<Info size={15} />}
-            onClick={() => {
-              onMetadata(node.id);
-              onClose();
-            }}
-          >
-            生成信息
-          </MenuItem>
+          <>
+            <MenuItem
+              testID="node-context-metadata"
+              icon={<Info size={15} />}
+              onClick={() => {
+                onMetadata(node.id);
+                onClose();
+              }}
+            >
+              生成信息
+            </MenuItem>
+          </>
         ) : null}
         <MenuItem
           testID="node-context-replace"
@@ -199,6 +219,28 @@ export function CanvasContextMenu({
           }}
         >
           替换本地媒体
+        </MenuItem>
+        {node.media.has_metadata ? (
+          <MenuItem
+            testID="node-context-save-prompt"
+            icon={<FileText size={15} />}
+            onClick={() => {
+              onSavePrompt(node.id);
+              onClose();
+            }}
+          >
+            保存提示词
+          </MenuItem>
+        ) : null}
+        <MenuItem
+          testID="node-context-save-library"
+          icon={<Library size={15} />}
+          onClick={() => {
+            onSaveLibrary(node.id);
+            onClose();
+          }}
+        >
+          保存到资源库
         </MenuItem>
         <MenuItem
           testID="node-context-export"

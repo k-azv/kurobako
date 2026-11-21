@@ -45,7 +45,9 @@ import {
 
 export interface ViewerMedia {
   nodeID?: string;
-  assetID: string;
+  source?: "project-asset" | "library-item";
+  assetID?: string;
+  blobID?: string;
   kind: "image" | "video" | "audio";
   media: MediaPreview;
   metadataOpen?: boolean;
@@ -96,9 +98,10 @@ export function MediaViewer({
     setMetadata(null);
     setMetadataPreviews({});
     setMetadataError("");
+    if (value.source === "library-item" || !value.assetID) return;
     void (async () => {
       try {
-        const next = await Assets.getAssetMetadata(value.assetID);
+        const next = await Assets.getAssetMetadata(value.assetID!);
         if (request !== metadataRequest.current) return;
         setMetadata(next);
         if (!next) return;
@@ -121,7 +124,7 @@ export function MediaViewer({
         }
       }
     })();
-  }, [value.assetID, value.metadataOpen]);
+  }, [value.assetID, value.metadataOpen, value.source]);
 
   useEffect(() => {
     if (value.kind !== "audio") return;

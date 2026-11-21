@@ -118,7 +118,7 @@ func TestDeleteProjectBlocksTasksAndPreservesGlobalLibrary(test *testing.T) {
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
 	projects := project.New(store, changes)
 	projects.AttachNodes(nodes)
-	libraries := library.New(store)
+	libraries := library.New(store, assets, changes)
 	assets.RegisterUsageChecker(nodes)
 	assets.RegisterBlobHolderChecker(libraries)
 	assets.RegisterProjectChecker(projects)
@@ -276,6 +276,171 @@ func TestDeleteProjectBlocksTasksAndPreservesGlobalLibrary(test *testing.T) {
 	}
 	if len(entries) != 0 {
 		test.Fatalf("managed media entries after rejected deleted-project writes = %d", len(entries))
+	}
+}
+
+func TestDeleteProjectReclaimsLibraryBlobsThroughPublicOperations(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "delete-project-library.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx, allMigrations()...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	media := testMediaServer(test)
+	assets := asset.New(store, changes, media)
+	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
+	projects := project.New(store, changes)
+	projects.AttachNodes(nodes)
+	libraries := library.New(store, assets, changes)
+	libraries.AttachNodeContent(nodes)
+	assets.RegisterUsageChecker(nodes)
+	assets.RegisterProjectChecker(projects)
+	assets.RegisterBlobHolderChecker(libraries)
+	projects.RegisterCleanupHook(testLibraryHook{library: libraries, assets: assets})
+	projects.RegisterCleanupHook(testAssetHook{assets: assets})
+
+	sourceProject, err := projects.CreateProject(ctx, "源项目")
+	if err != nil {
+		test.Fatal(err)
+	}
+	sourcePath := filepath.Join(test.TempDir(), "shared.png")
+	if err := os.WriteFile(sourcePath, projectPNG(test, 4, 3), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	sourceAsset, err := assets.ImportImageFile(ctx, sourceProject.ID, sourcePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: sourceProject.ID,
+		AssetID: sourceAsset.ID, Name: "项目共享素材",
+	}); err != nil {
+		test.Fatal(err)
+	}
+	globalItem, err := libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeGlobal, AssetID: sourceAsset.ID, Name: "全局共享素材",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	exclusivePath := filepath.Join(test.TempDir(), "exclusive.png")
+	if err := os.WriteFile(exclusivePath, projectPNG(test, 3, 2), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	exclusiveItem, err := libraries.ImportMediaFile(ctx, library.ImportLibraryMediaInput{
+		Scope: library.ScopeProject, ProjectID: sourceProject.ID,
+		SourcePath: exclusivePath, Name: "项目独占素材",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	exclusiveBlob, err := assets.GetBlob(ctx, exclusiveItem.BlobID)
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	outputPath := filepath.Join(test.TempDir(), "output.png")
+	if err := os.WriteFile(outputPath, projectPNG(test, 5, 4), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	outputAsset, err := assets.ImportImageFile(ctx, sourceProject.ID, outputPath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	inputPath := filepath.Join(test.TempDir(), "input.png")
+	if err := os.WriteFile(inputPath, projectPNG(test, 4, 4), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	inputAsset, err := assets.ImportImageFile(ctx, sourceProject.ID, inputPath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
+		AssetID: outputAsset.ID, ProjectID: sourceProject.ID,
+		ProviderID: "provider", ModelID: "model", InputMode: "reference",
+		Prompt: "提示词", ParamsJSON: `{"duration":"5"}`,
+		Inputs: []asset.AssetMetadataInput{{
+			SlotIndex: 0, Role: "reference", Kind: "image", Name: "input.png",
+			InputAssetID: inputAsset.ID, InputBlobID: inputAsset.BlobID,
+		}},
+	}); err != nil {
+		test.Fatal(err)
+	}
+	outputNode, err := projects.CreateCanvasNode(ctx, sourceProject.ID, "image", 0, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := nodes.SetNodeContent(ctx, outputNode.Node.ID, outputAsset.ID); err != nil {
+		test.Fatal(err)
+	}
+	prompt, err := libraries.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: sourceProject.ID,
+		SourceNodeID: outputNode.Node.ID, SourceAssetID: outputAsset.ID,
+		Name: "项目提示词", SelectedSlotIndices: []int{0},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	sourceManaged := filepath.Join(media.Root(), filepath.FromSlash(sourceAsset.RelativePath))
+	exclusiveManaged := filepath.Join(media.Root(), filepath.FromSlash(exclusiveBlob.RelativePath))
+	inputManaged := filepath.Join(media.Root(), filepath.FromSlash(inputAsset.RelativePath))
+	if err := projects.DeleteProject(ctx, sourceProject.ID); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := projects.GetProject(ctx, sourceProject.ID); !errors.Is(err, project.ErrProjectNotFound) {
+		test.Fatalf("deleted project lookup = %v", err)
+	}
+	for _, table := range []string{"library_folders", "library_asset_items", "saved_prompts"} {
+		rows, err := store.Query(ctx, "SELECT COUNT(*) FROM "+table+" WHERE scope='project' AND project_id=?", sourceProject.ID)
+		if err != nil {
+			test.Fatal(err)
+		}
+		if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 0 {
+			test.Fatalf("%s project rows remain: %#v", table, rows.Values)
+		}
+	}
+	if _, err := assets.GetBlob(ctx, sourceAsset.BlobID); err != nil {
+		test.Fatalf("global library lost the shared blob: %v", err)
+	}
+	if _, err := os.Stat(sourceManaged); err != nil {
+		test.Fatalf("global library lost the shared file: %v", err)
+	}
+	if _, err := assets.GetBlob(ctx, exclusiveItem.BlobID); err == nil {
+		test.Fatal("project-only library blob remains after project deletion")
+	}
+	if _, err := os.Stat(exclusiveManaged); !os.IsNotExist(err) {
+		test.Fatalf("project-only library file remains: %v", err)
+	}
+	if _, err := assets.GetBlob(ctx, inputAsset.BlobID); err == nil {
+		test.Fatal("project prompt attachment blob remains after project deletion")
+	}
+	if _, err := os.Stat(inputManaged); !os.IsNotExist(err) {
+		test.Fatalf("project prompt attachment file remains: %v", err)
+	}
+	if _, err := libraries.GetSavedPrompt(ctx, prompt.ID); !errors.Is(err, library.ErrPromptNotFound) {
+		test.Fatalf("deleted project prompt lookup = %v", err)
+	}
+	global, err := libraries.ListLibrary(ctx, library.ScopeGlobal, "")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(global.AssetItems) != 1 || global.AssetItems[0].ID != globalItem.ID ||
+		global.AssetItems[0].Media == nil {
+		test.Fatalf("global library after project deletion = %#v", global)
+	}
+	if err := libraries.DeleteAssetItem(ctx, globalItem.ID); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := assets.GetBlob(ctx, sourceAsset.BlobID); err == nil {
+		test.Fatal("shared blob remains after the global holder is deleted")
+	}
+	if _, err := os.Stat(sourceManaged); !os.IsNotExist(err) {
+		test.Fatalf("shared blob file remains after the global holder is deleted: %v", err)
 	}
 }
 

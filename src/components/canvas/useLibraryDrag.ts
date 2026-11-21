@@ -1,0 +1,203 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import type { Asset, AssetItem, Folder, SavedPrompt } from "../../mygo";
+import { descendantFolderIDs, type DragPayload, type DragState } from "./LibraryParts";
+
+export type LibraryDragCanvasNode = { id: string; type: string; hasContent: boolean; taskLocked: boolean };
+
+export type UseLibraryDragOptions = {
+  open: boolean;
+  folders: Folder[];
+  canvasNodes: LibraryDragCanvasNode[];
+  onDropProjectAsset: (asset: Asset, nodeID: string | undefined, point: { x: number; y: number }) => Promise<void>;
+  onDropLibraryItem: (item: AssetItem, nodeID: string | undefined, point: { x: number; y: number }) => Promise<void>;
+  onDropPrompt: (prompt: SavedPrompt, nodeID: string | undefined, point: { x: number; y: number }) => Promise<void>;
+  onOrganizeFolder: (folder: Folder, targetFolderID: string) => Promise<void>;
+  onOrganizeItem: (kind: "asset" | "prompt", id: string, targetFolderID: string) => Promise<void>;
+  onCanvasSuccess: () => void;
+  onError: (cause: unknown) => void;
+  onOutsideDropWithoutPane: () => void;
+};
+
+const DRAG_THRESHOLD_PX = 5;
+const INTERACTIVE_DRAG_IGNORE = "button,input,select,textarea,a";
+
+function topmostElement(clientX: number, clientY: number, selector: string): HTMLElement | null {
+  for (const element of document.elementsFromPoint(clientX, clientY)) {
+    const matched = element.closest<HTMLElement>(selector);
+    if (matched) return matched;
+  }
+  return null;
+}
+
+function isInsideLibraryModal(clientX: number, clientY: number): boolean {
+  const rect = document.querySelector<HTMLElement>(".library-modal")?.getBoundingClientRect();
+  if (!rect) return false;
+  return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+}
+
+function resolveDragMode(
+  kind: DragPayload["kind"],
+  currentMode: DragState["mode"],
+  clientX: number,
+  clientY: number,
+): "organize" | "canvas-drop" {
+  if (kind === "project-asset") return "canvas-drop";
+  if (kind === "folder") return "organize";
+  if (currentMode === "canvas-drop") return "canvas-drop";
+  return isInsideLibraryModal(clientX, clientY) ? "organize" : "canvas-drop";
+}
+
+function resolveDropFolderID(payload: DragPayload, clientX: number, clientY: number, folders: Folder[]): string | null {
+  const targetFolderID = topmostElement(clientX, clientY, "[data-drop-folder-id]")?.getAttribute("data-drop-folder-id") ?? null;
+  if (targetFolderID === null) return null;
+  if (payload.kind === "folder") {
+    if (targetFolderID === payload.folder.id || targetFolderID === (payload.folder.parent_id ?? "")) return null;
+    return descendantFolderIDs(folders, payload.folder.id).has(targetFolderID) ? null : targetFolderID;
+  }
+  if (payload.kind === "library-item") {
+    return targetFolderID === (payload.item.folder_id ?? "") ? null : targetFolderID;
+  }
+  if (payload.kind === "prompt") {
+    return targetFolderID === (payload.prompt.folder_id ?? "") ? null : targetFolderID;
+  }
+  return null;
+}
+
+function isCanvasDropValid(payload: DragPayload, node: LibraryDragCanvasNode | undefined): boolean {
+  if (!node || node.taskLocked) return false;
+  if (payload.kind === "project-asset") return node.type === payload.asset.kind && !node.hasContent;
+  if (payload.kind === "library-item") return node.type === payload.item.kind && !node.hasContent;
+  if (payload.kind === "prompt") return node.type === payload.prompt.node_kind;
+  return false;
+}
+
+/** Manages pointer drag lifecycle for library organization and canvas drops */
+export function useLibraryDrag(options: UseLibraryDragOptions) {
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [dropTargetFolderID, setDropTargetFolderID] = useState<string | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const hoveredNodeRef = useRef<HTMLElement | null>(null);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const clearHoveredNode = useCallback(() => {
+    if (!hoveredNodeRef.current) return;
+    hoveredNodeRef.current.classList.remove("is-library-drop-valid", "is-library-drop-invalid");
+    hoveredNodeRef.current = null;
+  }, []);
+
+  const cancelDrag = useCallback(() => {
+    dragRef.current = null;
+    setDrag(null);
+    setDropTargetFolderID(null);
+    clearHoveredNode();
+    document.body.classList.remove("library-dragging");
+  }, [clearHoveredNode]);
+
+  useEffect(() => {
+    if (!options.open) {
+      cancelDrag();
+      return;
+    }
+
+    const move = (event: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current) return;
+      const active = current.active || Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > DRAG_THRESHOLD_PX;
+      if (!active) {
+        dragRef.current = { ...current, x: event.clientX, y: event.clientY };
+        return;
+      }
+
+      const mode = resolveDragMode(current.payload.kind, current.mode, event.clientX, event.clientY);
+      const next: DragState = { ...current, x: event.clientX, y: event.clientY, active: true, mode };
+      dragRef.current = next;
+      setDrag(next);
+
+      const latest = optionsRef.current;
+      if (mode === "organize") {
+        clearHoveredNode();
+        const nextFolderID = resolveDropFolderID(next.payload, event.clientX, event.clientY, latest.folders);
+        setDropTargetFolderID((previous) => (previous === nextFolderID ? previous : nextFolderID));
+        return;
+      }
+
+      // Lock modal pointer pass-through once dragging onto the canvas
+      document.body.classList.add("library-dragging");
+      setDropTargetFolderID(null);
+      const targetNode = topmostElement(event.clientX, event.clientY, ".react-flow__node[data-id]");
+      if (hoveredNodeRef.current !== targetNode) clearHoveredNode();
+      if (!targetNode) return;
+      const matched = latest.canvasNodes.find((candidate) => candidate.id === targetNode.dataset.id);
+      const valid = isCanvasDropValid(next.payload, matched);
+      hoveredNodeRef.current = targetNode;
+      targetNode.classList.toggle("is-library-drop-valid", valid);
+      targetNode.classList.toggle("is-library-drop-invalid", !valid);
+    };
+
+    const up = (event: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current?.active) {
+        cancelDrag();
+        return;
+      }
+
+      const latest = optionsRef.current;
+      const finalMode = resolveDragMode(current.payload.kind, current.mode, event.clientX, event.clientY);
+      if (finalMode === "organize") {
+        const targetFolderID = resolveDropFolderID(current.payload, event.clientX, event.clientY, latest.folders);
+        cancelDrag();
+        if (targetFolderID === null) return;
+        let operation: Promise<void>;
+        if (current.payload.kind === "folder") operation = latest.onOrganizeFolder(current.payload.folder, targetFolderID);
+        else if (current.payload.kind === "library-item") operation = latest.onOrganizeItem("asset", current.payload.item.id, targetFolderID);
+        else if (current.payload.kind === "prompt") operation = latest.onOrganizeItem("prompt", current.payload.prompt.id, targetFolderID);
+        else return;
+        void operation.catch((cause) => latest.onError(cause));
+        return;
+      }
+
+      const pane = document.querySelector<HTMLElement>(".react-flow__pane")?.getBoundingClientRect();
+      if (!pane || event.clientX < pane.left || event.clientX > pane.right || event.clientY < pane.top || event.clientY > pane.bottom) {
+        cancelDrag();
+        latest.onOutsideDropWithoutPane();
+        return;
+      }
+
+      const targetNode = topmostElement(event.clientX, event.clientY, ".react-flow__node[data-id]");
+      cancelDrag();
+      const point = { x: event.clientX, y: event.clientY };
+      const nodeID = targetNode?.dataset.id;
+      let operation: Promise<void>;
+      if (current.payload.kind === "project-asset") operation = latest.onDropProjectAsset(current.payload.asset, nodeID, point);
+      else if (current.payload.kind === "library-item") operation = latest.onDropLibraryItem(current.payload.item, nodeID, point);
+      else if (current.payload.kind === "prompt") operation = latest.onDropPrompt(current.payload.prompt, nodeID, point);
+      else return;
+      void operation.then(() => latest.onCanvasSuccess()).catch((cause) => latest.onError(cause));
+    };
+
+    const cancel = () => cancelDrag();
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", cancel);
+      cancelDrag();
+    };
+  }, [cancelDrag, clearHoveredNode, options.open]);
+
+  const beginDrag = useCallback((payload: DragPayload, event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || (event.target instanceof Element && event.target.closest(INTERACTIVE_DRAG_IGNORE))) {
+      return;
+    }
+    const initialState: DragState = { payload, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, active: false };
+    dragRef.current = initialState;
+    setDrag(initialState);
+  }, []);
+
+  return { drag, dropTargetFolderID, beginDrag, cancelDrag };
+}

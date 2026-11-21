@@ -14,13 +14,19 @@
 
 `ReuseBlobInProject` 在写锁内查找同项目已有的 `blob_id` 逻辑素材；不存在时新建 `ProjectAsset` 并复用同一受管文件。`GetBlob` 读取底层媒体记录
 
+`GetBlobs` 对传入的 `blob_id` 去重后批量读取底层记录，返回以 `blob_id` 为键、包含当前 `media_url` 的映射；不存在的标识不出现在结果中。`EnsureProjectExists` 向资源库等模块暴露项目存在性校验
+
+`ReuseBlobInProjectStatements` 供跨模块单事务调用，必须在 `Store.WithWrite` 内执行；已有同项目 `blob_id` 逻辑素材时返回该素材与 `nil` 语句，否则返回新素材与 `project_assets` 插入语句。`ReuseBlobInProject` 复用该实现
+
 ## 媒体归档
 
 `ImportImageFile` 仅接受图片，从本地路径流式读取；`MediaUploadHandler` 回环 HTTP 上传端点流式接收剪贴板和拖拽文件。两者共用同一归档流程：先写入受管目录内的 `*.tmp` 文件，使用 `image.DecodeConfig` 读取 PNG、JPEG、GIF 的尺寸；单边超过 16384 像素或总像素超过 100000000 时直接拒绝。通过尺寸检查后回到文件开头执行完整 `image.Decode`，再核对声明的 MIME 类型，随后 `Sync`、关闭并原子重命名为 `<blob_id><ext>`，最后提交 SQLite 记录
 
 `ImportMediaFile` 支持图片及 MP4、WebM 视频和 WAV、MP3、OGG 音频，共用回环流式上传的归档流程。音视频在临时文件写完后通过系统 `ffprobe` 探测容器、流类型、视频宽高及正数时长，忽略 `attached_pic` 封面流，并按 90°/270° 旋转信息交换显示宽高。视频帧率优先读取 `avg_frame_rate`，缺失或无效时回退 `r_frame_rate`，支持整数及 `30000/1001` 形式的分数帧率；无法得到正数帧率时保留未知值。MP4 要求 `major_brand` 不是 QuickTime、3GP 或 M4A/M4B/M4P；WebM 要求源文件名扩展名为 `.webm`、EBML `DocType` 为 `webm`，且全部音视频流使用 VP8、VP9、AV1、Opus 或 Vorbis。随后使用 `ffmpeg` 实际解码首 0.1 秒，要求产生有效媒体帧，探测、容器校验或解码失败时拒绝归档；运行环境需要提供 `ffprobe` 和 `ffmpeg`。`duration_ms` 与 `fps` 保存于 `blobs`，素材与预览查询返回时长和帧率，未知帧率的值为 `0`
 
-受管文件名使用随机 `blob_id` 加扩展名。`blobs` 与 `project_assets` 在同一事务内插入；归档或数据库写入失败时删除临时文件和已重命名文件，不发布素材变化。数据库记录成功后才发布 `platform.AssetResource` 的 `created` 变化
+`PrepareBlobFromFile` 复用同一临时文件、探测、`Sync` 与原子重命名流程，只把物理文件落盘为 `<blob_id><ext>` 并返回 `Blob` 与 `INSERT INTO blobs` 语句，不写 `project_assets`。调用方在后续校验或事务失败时调用 `PreparedBlob.Cleanup` 删除物理文件
+
+受管文件名使用随机 `blob_id` 加扩展名。`ImportImageFile`、`ImportMediaFile` 与 `MediaUploadHandler` 在同一事务内插入 `blobs` 与 `project_assets`；`PrepareBlobFromFile` 仅返回 `blobs` 插入语句，由 `library` 等调用方在同一事务内连同自身持有者记录一并提交。归档或数据库写入失败时删除临时文件和已重命名文件，不发布素材变化。数据库记录成功后才发布 `platform.AssetResource` 的 `created` 变化
 
 `PrepareMedia` 从上传流程提取同一套临时文件、格式探测、尺寸/容器校验、`Sync`、关闭与原子重命名逻辑，返回尚未提交的 `PreparedMedia`、插入语句和受管文件所有权入口。调用方可以将其插入语句与 metadata、节点和任务语句放入同一事务。`PreparedMedia.Release` 幂等删除本次尚未提交的受管文件；事务提交成功后由 `PreparedMedia.Commit` 转移所有权，使文件继续由受管目录持有且不再由本次释放回收。`OpenBlob` 为生成驱动提供受管文件读取流，不暴露访问 token
 
@@ -62,7 +68,9 @@
 
 `ExportAssetToFile` 在目标目录创建临时文件，从受管文件复制后执行 `Sync`、关闭并核对大小，全部成功后再通过 `os.Rename` 替换目标路径；复制或写入失败时保留已有目标文件，目标不得指向受管文件自身
 
-验证：`go test ./internal/asset`
+`ExportBlobToFile` 与 `ExportAssetToFile` 共用 `exportRelativePathToFile`，从底层 `Blob` 的受管相对路径导出，不要求存在项目素材记录
+
+验证：`CGO_ENABLED=0 go test ./internal/asset`
 
 测试覆盖媒体归档、共享 Blob 回收、启动清理、元数据读写、跨项目拒绝、两级删除、写锁内范围扩大与文本写时分离
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,9 +20,50 @@ type Rule struct {
 
 var rules = map[string]Rule{"text": {"text"}, "image": {"image"}, "video": {"video"}, "audio": {"audio"}}
 
+// ErrNodeNotEmpty rejects conditional content placement on a non-empty node.
+var ErrNodeNotEmpty = errors.New("node: target node already has content")
+
 type DraftAsset struct {
 	Slot    string `json:"slot"`
 	AssetID string `json:"asset_id"`
+}
+
+type SavedPromptAttachmentRecipe struct {
+	SlotIndex int
+	Role      string
+	Kind      string
+	Name      string
+	BlobID    string
+}
+
+type SavedPromptRecipe struct {
+	ID          string
+	Scope       string
+	ProjectID   string
+	NodeKind    string
+	ProviderID  string
+	ModelID     string
+	InputMode   string
+	Prompt      string
+	ParamsJSON  string
+	Attachments []SavedPromptAttachmentRecipe
+}
+
+type SavedPromptReader interface {
+	GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (SavedPromptRecipe, error)
+}
+
+type LibraryItemMedia struct {
+	ID        string
+	Scope     string
+	ProjectID string
+	Kind      string
+	Name      string
+	BlobID    string
+}
+
+type LibraryItemReader interface {
+	GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (LibraryItemMedia, error)
 }
 
 type NodeReference struct {
@@ -50,6 +92,9 @@ type Service struct {
 	store   *platform.Store
 	assets  *asset.Service
 	catalog *generation.Service
+
+	savedPrompts SavedPromptReader
+	libraryItems LibraryItemReader
 }
 
 func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes, catalog *generation.Service) *Service {
@@ -69,6 +114,13 @@ func (service *Service) withWritableNode(ctx context.Context, id string, fn func
 	})
 }
 
+func (service *Service) AttachSavedPrompts(reader SavedPromptReader) {
+	service.savedPrompts = reader
+}
+
+func (service *Service) AttachLibraryItems(reader LibraryItemReader) {
+	service.libraryItems = reader
+}
 func Migrations() []platform.Migration {
 	return []platform.Migration{{
 		Version: 4,

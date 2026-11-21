@@ -22,6 +22,20 @@ export interface Asset {
   has_metadata: boolean;
 }
 
+export interface AssetItem {
+  id: string;
+  scope: string;
+  project_id?: string;
+  folder_id?: string;
+  kind: string;
+  name: string;
+  blob_id?: string;
+  text_body?: string;
+  media?: MediaPreview;
+  created_at: number;
+  updated_at: number;
+}
+
 /** AssetMetadata records the single-hop generation inputs of an asset. */
 export interface AssetMetadata {
   asset_id: string;
@@ -76,6 +90,13 @@ export interface Change {
   kind: string;
 }
 
+export interface CreateFolderInput {
+  scope: string;
+  project_id: string;
+  parent_id: string;
+  name: string;
+}
+
 /** CreateProviderInput configures a new provider instance. */
 export interface CreateProviderInput {
   name: string;
@@ -120,6 +141,24 @@ export interface DynamicOptionsResult {
   refresh_error?: string;
 }
 
+export interface Folder {
+  id: string;
+  scope: string;
+  project_id?: string;
+  parent_id?: string;
+  name: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ImportLibraryMediaInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  name: string;
+  source_path: string;
+}
+
 /** Input is one reference slot description used by validation. */
 export interface Input {
   kind: string;
@@ -135,6 +174,12 @@ export interface InputMode {
   role_rules: Record<string, RoleRule>;
   limits: Record<string, number>;
   parameter_overrides: Record<string, ParameterOverride>;
+}
+
+export interface LibrarySnapshot {
+  folders: Folder[];
+  asset_items: AssetItem[];
+  prompts: SavedPrompt[];
 }
 
 export interface MediaPreview {
@@ -327,6 +372,60 @@ export interface RoleRule {
   exclusive_with: string[];
 }
 
+export interface SaveAssetToLibraryInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  asset_id: string;
+  name: string;
+}
+
+export interface SavePromptFromAssetInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  source_node_id: string;
+  source_asset_id: string;
+  name: string;
+  node_kind: string;
+  selected_slot_indices: number[];
+}
+
+export interface SaveTextToLibraryInput {
+  scope: string;
+  project_id: string;
+  folder_id: string;
+  name: string;
+  text_body: string;
+}
+
+export interface SavedPrompt {
+  id: string;
+  scope: string;
+  project_id?: string;
+  folder_id?: string;
+  name: string;
+  node_kind: string;
+  provider_id: string;
+  model_id: string;
+  input_mode: string;
+  prompt: string;
+  params_json: string;
+  attachments: SavedPromptAttachment[];
+  created_at: number;
+  updated_at: number;
+}
+
+export interface SavedPromptAttachment {
+  id: string;
+  slot_index: number;
+  role: string;
+  kind: string;
+  name: string;
+  blob_id: string;
+  media?: MediaPreview;
+}
+
 /** TaskStatus is the persisted lifecycle state of one generation task. */
 export type TaskStatus = "local_queued" | "submitting" | "queued" | "running" | "downloading_archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
 
@@ -409,9 +508,17 @@ export interface Viewport {
 // ---- Services ----
 
 export const Nodes = {
+  /** AddDraftLibraryReference 在同一写作用域内校验节点可写、项目范围授权与模型配额后，将资源库媒体加入草稿 */
+  addDraftLibraryReference(nodeID: string, expectedRevision: number, itemID: string, role: string): Promise<NodeDraft> {
+    return call("Nodes.AddDraftLibraryReference", nodeID, expectedRevision, itemID, role);
+  },
   /** AddNodeReference 建立从 sourceID 到 targetID 的节点引用，并给目标草稿追加对应有序槽位 */
   addNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddNodeReference", sourceID, targetID);
+  },
+  /** ApplySavedPrompt 在保留现存画布连线的前提下恢复已保存提示词配方 */
+  applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeDraft> {
+    return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);
   },
   /**
    * ChangeNodeType 修改尚未锁定类型的节点，并用新类型的默认配置替换草稿
@@ -430,6 +537,14 @@ export const Nodes = {
    */
   deleteNode(id: string): Promise<void> {
     return call("Nodes.DeleteNode", id);
+  },
+  /** FillEmptyNodeFromLibraryItem 授权资源库媒体条目并仅在目标节点内容为空时写入节点内容 */
+  fillEmptyNodeFromLibraryItem(nodeID: string, itemID: string): Promise<Node> {
+    return call("Nodes.FillEmptyNodeFromLibraryItem", nodeID, itemID);
+  },
+  /** FillEmptyTextNode 仅在文本节点尚无当前素材时创建并设置正文内容 */
+  fillEmptyTextNode(nodeID: string, body: string): Promise<Node> {
+    return call("Nodes.FillEmptyTextNode", nodeID, body);
   },
   /** GetNode 读取节点、草稿、引用关系与当前媒体展示信息 */
   getNode(id: string): Promise<Node> {
@@ -610,6 +725,10 @@ export const Assets = {
   exportAssetToFile(assetID: string, targetPath: string): Promise<void> {
     return call("Assets.ExportAssetToFile", assetID, targetPath);
   },
+  /** ExportBlobToFile 通过底层 Blob 的受管路径导出受管媒体文件 */
+  exportBlobToFile(blobID: string, targetPath: string): Promise<void> {
+    return call("Assets.ExportBlobToFile", blobID, targetPath);
+  },
   /** GetAsset 读取单个项目素材及当前 media URL */
   getAsset(id: string): Promise<Asset> {
     return call("Assets.GetAsset", id);
@@ -668,6 +787,14 @@ export const Projects = {
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
+  /** CreateCanvasNodeFromLibraryItem 在同一事务中校验资源库媒体条目、复用共享 Blob 并创建画布节点 */
+  createCanvasNodeFromLibraryItem(projectID: string, itemID: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeFromLibraryItem", projectID, itemID, positionX, positionY);
+  },
+  /** CreateCanvasNodeWithText 在同一事务中创建带正文素材的文本节点并放入画布 */
+  createCanvasNodeWithText(projectID: string, textBody: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeWithText", projectID, textBody, positionX, positionY);
+  },
   /** CreateProject 创建项目，提交后发布 created 通知 */
   createProject(name: string): Promise<Project> {
     return call("Projects.CreateProject", name);
@@ -710,6 +837,60 @@ export const Projects = {
   /** UpdateViewport 持久化画布视口供后续恢复 */
   updateViewport(id: string, viewport: Viewport): Promise<Project> {
     return call("Projects.UpdateViewport", id, viewport);
+  },
+} as const;
+
+export const Library = {
+  createFolder(input: CreateFolderInput): Promise<Folder> {
+    return call("Library.CreateFolder", input);
+  },
+  deleteAssetItem(id: string): Promise<void> {
+    return call("Library.DeleteAssetItem", id);
+  },
+  deleteFolder(id: string): Promise<void> {
+    return call("Library.DeleteFolder", id);
+  },
+  deleteSavedPrompt(id: string): Promise<void> {
+    return call("Library.DeleteSavedPrompt", id);
+  },
+  getSavedPrompt(id: string): Promise<SavedPrompt> {
+    return call("Library.GetSavedPrompt", id);
+  },
+  importMediaFile(input: ImportLibraryMediaInput): Promise<AssetItem> {
+    return call("Library.ImportMediaFile", input);
+  },
+  listLibrary(scope: string, projectID: string): Promise<LibrarySnapshot> {
+    return call("Library.ListLibrary", scope, projectID);
+  },
+  listMediaItems(projectID: string): Promise<AssetItem[]> {
+    return call("Library.ListMediaItems", projectID);
+  },
+  moveAssetItem(id: string, folderID: string): Promise<AssetItem> {
+    return call("Library.MoveAssetItem", id, folderID);
+  },
+  moveFolder(id: string, parentID: string): Promise<Folder> {
+    return call("Library.MoveFolder", id, parentID);
+  },
+  moveSavedPrompt(id: string, folderID: string): Promise<SavedPrompt> {
+    return call("Library.MoveSavedPrompt", id, folderID);
+  },
+  renameAssetItem(id: string, name: string): Promise<AssetItem> {
+    return call("Library.RenameAssetItem", id, name);
+  },
+  renameFolder(id: string, name: string): Promise<Folder> {
+    return call("Library.RenameFolder", id, name);
+  },
+  renameSavedPrompt(id: string, name: string): Promise<SavedPrompt> {
+    return call("Library.RenameSavedPrompt", id, name);
+  },
+  saveProjectAssetToLibrary(input: SaveAssetToLibraryInput): Promise<AssetItem> {
+    return call("Library.SaveProjectAssetToLibrary", input);
+  },
+  savePromptFromAsset(input: SavePromptFromAssetInput): Promise<SavedPrompt> {
+    return call("Library.SavePromptFromAsset", input);
+  },
+  saveTextToLibrary(input: SaveTextToLibraryInput): Promise<AssetItem> {
+    return call("Library.SaveTextToLibrary", input);
   },
 } as const;
 

@@ -118,14 +118,7 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
 			return operationErr
 		}
-		rows, operationErr := service.store.Query(ctx, "SELECT COALESCE(MAX(z_index), 0) + 1 FROM canvas_nodes WHERE project_id=?", projectID)
-		if operationErr != nil {
-			return operationErr
-		}
-		if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
-			return fmt.Errorf("project: expected one next canvas z_index row")
-		}
-		zIndex, operationErr := canvasZIndex(rows.Values[0][0])
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -144,6 +137,80 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 	}
 	return
 }
+
+// CreateCanvasNodeFromLibraryItem authorizes a library media item for
+// projectID, reuses its immutable blob as a project asset, and places the node
+// on the canvas in one transaction.
+func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
+	assetCreated := false
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		var statements []sqlite.Statement
+		var nodeRecord node.Node
+		nodeRecord, statements, _, assetCreated, operationErr = service.nodes.PrepareNodeFromLibraryItemStatements(ctx, projectID, itemID)
+		if operationErr != nil {
+			return operationErr
+		}
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 224, Height: 126, ZIndex: zIndex}
+		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
+		return operationErr
+	})
+	if err == nil {
+		if assetCreated {
+			service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: value.Node.CurrentAssetID, Kind: "created"})
+		}
+		service.publishCanvas(projectID)
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
+	}
+	return
+}
+
+// CreateCanvasNodeWithText creates a text node with its content and places it
+// on the canvas in one transaction.
+func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (value CanvasNode, err error) {
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		var statements []sqlite.Statement
+		var nodeRecord node.Node
+		nodeRecord, statements, _, operationErr = service.nodes.PrepareNodeWithTextStatements(ctx, projectID, textBody)
+		if operationErr != nil {
+			return operationErr
+		}
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 224, Height: 126, ZIndex: zIndex}
+		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
+		return operationErr
+	})
+	if err == nil {
+		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: value.Node.CurrentAssetID, Kind: "created"})
+		service.publishCanvas(projectID)
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
+	}
+	return
+}
+
+func (service *Service) nextCanvasZIndex(ctx context.Context, projectID string) (int, error) {
+	rows, err := service.store.Query(ctx, "SELECT COALESCE(MAX(z_index), 0) + 1 FROM canvas_nodes WHERE project_id=?", projectID)
+	if err != nil {
+		return 0, err
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
+		return 0, fmt.Errorf("project: expected one next canvas z_index row")
+	}
+	return canvasZIndex(rows.Values[0][0])
+}
+
 func (service *Service) layoutStatement(projectID string, layout CanvasNode) sqlite.Statement {
 	return sqlite.Statement{SQL: "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height,z_index) VALUES(?,?,?,?,?,?,?)", Args: []any{layout.Node.ID, projectID, layout.X, layout.Y, layout.Width, layout.Height, layout.ZIndex}}
 }

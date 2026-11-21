@@ -11,6 +11,7 @@ const ProjectResource = "project"
 const NodeResource = "node"
 const AssetResource = "asset"
 const TaskResource = "task"
+const LibraryResource = "library"
 
 // ProviderResource names provider configuration records stored outside the project database.
 const ProviderResource = "provider"

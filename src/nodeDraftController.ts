@@ -51,6 +51,8 @@ export class NodeDraftController {
   private version = 0;
   private disposed = false;
   private activeDrain: Promise<void> | null = null;
+  private serverApply: Promise<void> = Promise.resolve();
+  private serverMutation = false;
   private readonly listeners = new Set<() => void>();
   private readonly inFlightUploads = new Map<string, { kind: string }>();
   private readonly pendingUploads = new Map<string, number>();
@@ -208,6 +210,30 @@ export class NodeDraftController {
     }
   }
 
+  applyServerDraft(
+    execute: (
+      expectedRevision: number,
+      baseDraft: NodeDraft,
+    ) => Promise<NodeDraft>,
+  ): Promise<NodeDraft> {
+    let resolveResult!: (draft: NodeDraft) => void;
+    let rejectResult!: (cause: unknown) => void;
+    const result = new Promise<NodeDraft>((resolve, reject) => {
+      resolveResult = resolve;
+      rejectResult = reject;
+    });
+    this.serverApply = this.serverApply
+      .catch(() => {})
+      .then(async () => {
+        try {
+          resolveResult(await this.performServerDraft(execute));
+        } catch (cause) {
+          rejectResult(cause);
+        }
+      });
+    return result;
+  }
+
   beginUpload(kind: string) {
     const token = `${this.nodeID}:upload:${++this.nextUpload}`;
     this.inFlightUploads.set(token, { kind });
@@ -274,6 +300,9 @@ export class NodeDraftController {
   }
 
   private startDrain() {
+    if (this.serverMutation) {
+      return this.activeDrain ?? Promise.resolve();
+    }
     if (this.activeDrain || this.disposed) return this.activeDrain ?? Promise.resolve();
     this.activeDrain = this.drain().finally(() => {
       this.activeDrain = null;
@@ -286,6 +315,89 @@ export class NodeDraftController {
       }
     });
     return this.activeDrain;
+  }
+
+  private async performServerDraft(
+    execute: (
+      expectedRevision: number,
+      baseDraft: NodeDraft,
+    ) => Promise<NodeDraft>,
+  ): Promise<NodeDraft> {
+    if (this.disposed) throw new Error("节点草稿已释放");
+    await this.flush();
+    if (this.disposed) throw new Error("节点草稿已释放");
+    if (!this.confirmedDraft) {
+      const loaded = await this.dependencies.load(this.nodeID);
+      if (this.disposed) throw new Error("节点草稿已释放");
+      this.confirmedDraft = cloneDraft(loaded);
+      this.pendingDraft = cloneDraft(loaded);
+      this.pendingCount = 0;
+      this.pendingReferencesEdited = false;
+      this.failedSave = undefined;
+      this.lastExpectedRevision = loaded.revision;
+      this.notify();
+    }
+    const baseDraft = this.pendingDraft ?? this.confirmedDraft;
+    if (!baseDraft) throw new Error("节点草稿尚未加载");
+    const editSeqBefore = this.localEditSeq;
+    const refsEditedBefore = this.pendingReferencesEdited;
+    this.serverMutation = true;
+    this.saving = true;
+    this.notify();
+    let saved: NodeDraft;
+    try {
+      this.lastExpectedRevision = baseDraft.revision;
+      this.saveAttempts += 1;
+      this.notify();
+      saved = await execute(
+        baseDraft.revision,
+        cloneDraft(baseDraft),
+      );
+    } catch (cause) {
+      const error = errorMessage(cause);
+      this.serverMutation = false;
+      this.saving = false;
+      if (isRevisionConflict(error)) {
+        await this.handleConflict(error);
+        this.notify();
+        throw new Error(
+          this.conflictNotice ||
+            "检测到草稿版本冲突，已刷新为最新保存版本",
+        );
+      }
+      this.notify();
+      if (!this.disposed && !this.failedSave && this.pendingCount > 0) {
+        this.startDrain();
+      }
+      throw cause;
+    } finally {
+      this.serverMutation = false;
+      this.saving = false;
+    }
+    if (this.disposed) throw new Error("节点草稿已释放");
+    this.confirmedDraft = cloneDraft(saved);
+    this.failedSave = undefined;
+    this.conflictNotice = "";
+    this.releaseUploadedReferences(saved);
+    if (this.localEditSeq === editSeqBefore) {
+      this.pendingDraft = cloneDraft(saved);
+      this.pendingCount = 0;
+      this.pendingReferencesEdited = false;
+    } else if (this.pendingDraft) {
+      this.pendingDraft = {
+        ...cloneDraft(this.pendingDraft),
+        revision: saved.revision,
+        expected_revision: saved.revision,
+        references:
+          this.pendingReferencesEdited && !refsEditedBefore
+            ? cloneDraft(this.pendingDraft).references
+            : cloneDraft(saved).references,
+      };
+      this.pendingCount = Math.max(1, this.pendingCount);
+      this.startDrain();
+    }
+    this.notify();
+    return saved;
   }
 
   private async drain() {

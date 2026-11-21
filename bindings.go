@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/project"
 )
@@ -12,9 +14,19 @@ type nodesAPI struct {
 	service *node.Service
 }
 
+// AddDraftLibraryReference 在同一写作用域内校验节点可写、项目范围授权与模型配额后，将资源库媒体加入草稿
+func (api nodesAPI) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeDraft, error) {
+	return api.service.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
+}
+
 // AddNodeReference 建立从 sourceID 到 targetID 的节点引用，并给目标草稿追加对应有序槽位
 func (api nodesAPI) AddNodeReference(ctx context.Context, sourceID, targetID string) error {
 	return api.service.AddNodeReference(ctx, sourceID, targetID)
+}
+
+// ApplySavedPrompt 在保留现存画布连线的前提下恢复已保存提示词配方
+func (api nodesAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeDraft, error) {
+	return api.service.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
 }
 
 // ChangeNodeType 修改尚未锁定类型的节点，并用新类型的默认配置替换草稿
@@ -32,6 +44,16 @@ func (api nodesAPI) CreateNode(ctx context.Context, projectID, kind string) (nod
 // 节点存在未终结生成任务时拒绝删除
 func (api nodesAPI) DeleteNode(ctx context.Context, id string) error {
 	return api.service.DeleteNode(ctx, id)
+}
+
+// FillEmptyNodeFromLibraryItem 授权资源库媒体条目并仅在目标节点内容为空时写入节点内容
+func (api nodesAPI) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
+	return api.service.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID)
+}
+
+// FillEmptyTextNode 仅在文本节点尚无当前素材时创建并设置正文内容
+func (api nodesAPI) FillEmptyTextNode(ctx context.Context, nodeID, body string) (node.Node, error) {
+	return api.service.FillEmptyTextNode(ctx, nodeID, body)
 }
 
 // GetNode 读取节点、草稿、引用关系与当前媒体展示信息
@@ -148,6 +170,16 @@ func (api projectsAPI) GetCanvas(ctx context.Context, id string) (project.Canvas
 // CreateCanvasNode 在同一事务中创建节点与画布布局
 func (api projectsAPI) CreateCanvasNode(ctx context.Context, projectID, kind string, positionX, positionY float64) (project.CanvasNode, error) {
 	return api.service.CreateCanvasNode(ctx, projectID, kind, positionX, positionY)
+}
+
+// CreateCanvasNodeFromLibraryItem 在同一事务中校验资源库媒体条目、复用共享 Blob 并创建画布节点
+func (api projectsAPI) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (project.CanvasNode, error) {
+	return api.service.CreateCanvasNodeFromLibraryItem(ctx, projectID, itemID, positionX, positionY)
+}
+
+// CreateCanvasNodeWithText 在同一事务中创建带正文素材的文本节点并放入画布
+func (api projectsAPI) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (project.CanvasNode, error) {
+	return api.service.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY)
 }
 
 // UpdateNodePositions 在同一事务中更新画布坐标与层级顺序
@@ -270,4 +302,131 @@ func (api generationAPI) RefreshTask(ctx context.Context, taskID string) (genera
 // AbandonTask 先持久化 abandoned 终态并释放冻结输入与节点锁，再取消本地 worker 且不等待远端取消
 func (api generationAPI) AbandonTask(ctx context.Context, taskID string) (generation.TaskSummary, error) {
 	return api.service.AbandonTask(ctx, taskID)
+}
+
+type savedPromptAdapter struct {
+	library *library.Service
+}
+
+func (adapter savedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (node.SavedPromptRecipe, error) {
+	prompt, err := adapter.library.GetSavedPrompt(ctx, id)
+	if err != nil {
+		return node.SavedPromptRecipe{}, err
+	}
+	if prompt.Scope != library.ScopeGlobal &&
+		(prompt.Scope != library.ScopeProject || prompt.ProjectID != targetProjectID) {
+		return node.SavedPromptRecipe{}, library.ErrScopeMismatch
+	}
+	recipe := node.SavedPromptRecipe{
+		ID: prompt.ID, Scope: prompt.Scope, ProjectID: prompt.ProjectID,
+		NodeKind: prompt.NodeKind, ProviderID: prompt.ProviderID,
+		ModelID: prompt.ModelID, InputMode: prompt.InputMode,
+		Prompt: prompt.Prompt, ParamsJSON: prompt.ParamsJSON,
+		Attachments: make([]node.SavedPromptAttachmentRecipe, 0, len(prompt.Attachments)),
+	}
+	for _, attachment := range prompt.Attachments {
+		recipe.Attachments = append(recipe.Attachments, node.SavedPromptAttachmentRecipe{
+			SlotIndex: attachment.SlotIndex, Role: attachment.Role,
+			Kind: attachment.Kind, Name: attachment.Name, BlobID: attachment.BlobID,
+		})
+	}
+	return recipe, nil
+}
+
+type libraryItemAdapter struct {
+	library *library.Service
+}
+
+func (adapter libraryItemAdapter) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
+	item, err := adapter.library.GetAssetItem(ctx, id)
+	if err != nil {
+		return node.LibraryItemMedia{}, err
+	}
+	if item.Scope != library.ScopeGlobal &&
+		(item.Scope != library.ScopeProject || item.ProjectID != targetProjectID) {
+		return node.LibraryItemMedia{}, library.ErrScopeMismatch
+	}
+	if item.Kind == "text" || item.BlobID == "" {
+		return node.LibraryItemMedia{}, errors.New("library: 非媒体条目不能复用")
+	}
+	return node.LibraryItemMedia{
+		ID:        item.ID,
+		Scope:     item.Scope,
+		ProjectID: item.ProjectID,
+		Kind:      item.Kind,
+		Name:      item.Name,
+		BlobID:    item.BlobID,
+	}, nil
+}
+
+type libraryAPI struct {
+	service *library.Service
+}
+
+func (api libraryAPI) ListLibrary(ctx context.Context, scope, projectID string) (library.LibrarySnapshot, error) {
+	return api.service.ListLibrary(ctx, scope, projectID)
+}
+
+func (api libraryAPI) ListMediaItems(ctx context.Context, projectID string) ([]library.AssetItem, error) {
+	return api.service.ListMediaItems(ctx, projectID)
+}
+
+func (api libraryAPI) SaveProjectAssetToLibrary(ctx context.Context, input library.SaveAssetToLibraryInput) (library.AssetItem, error) {
+	return api.service.SaveProjectAssetToLibrary(ctx, input)
+}
+
+func (api libraryAPI) SaveTextToLibrary(ctx context.Context, input library.SaveTextToLibraryInput) (library.AssetItem, error) {
+	return api.service.SaveTextToLibrary(ctx, input)
+}
+
+func (api libraryAPI) ImportMediaFile(ctx context.Context, input library.ImportLibraryMediaInput) (library.AssetItem, error) {
+	return api.service.ImportMediaFile(ctx, input)
+}
+
+func (api libraryAPI) RenameAssetItem(ctx context.Context, id, name string) (library.AssetItem, error) {
+	return api.service.RenameAssetItem(ctx, id, name)
+}
+
+func (api libraryAPI) MoveAssetItem(ctx context.Context, id, folderID string) (library.AssetItem, error) {
+	return api.service.MoveAssetItem(ctx, id, folderID)
+}
+
+func (api libraryAPI) DeleteAssetItem(ctx context.Context, id string) error {
+	return api.service.DeleteAssetItem(ctx, id)
+}
+
+func (api libraryAPI) CreateFolder(ctx context.Context, input library.CreateFolderInput) (library.Folder, error) {
+	return api.service.CreateFolder(ctx, input)
+}
+
+func (api libraryAPI) RenameFolder(ctx context.Context, id, name string) (library.Folder, error) {
+	return api.service.RenameFolder(ctx, id, name)
+}
+
+func (api libraryAPI) MoveFolder(ctx context.Context, id, parentID string) (library.Folder, error) {
+	return api.service.MoveFolder(ctx, id, parentID)
+}
+
+func (api libraryAPI) DeleteFolder(ctx context.Context, id string) error {
+	return api.service.DeleteFolder(ctx, id)
+}
+
+func (api libraryAPI) SavePromptFromAsset(ctx context.Context, input library.SavePromptFromAssetInput) (library.SavedPrompt, error) {
+	return api.service.SavePromptFromAsset(ctx, input)
+}
+
+func (api libraryAPI) GetSavedPrompt(ctx context.Context, id string) (library.SavedPrompt, error) {
+	return api.service.GetSavedPrompt(ctx, id)
+}
+
+func (api libraryAPI) RenameSavedPrompt(ctx context.Context, id, name string) (library.SavedPrompt, error) {
+	return api.service.RenameSavedPrompt(ctx, id, name)
+}
+
+func (api libraryAPI) MoveSavedPrompt(ctx context.Context, id, folderID string) (library.SavedPrompt, error) {
+	return api.service.MoveSavedPrompt(ctx, id, folderID)
+}
+
+func (api libraryAPI) DeleteSavedPrompt(ctx context.Context, id string) error {
+	return api.service.DeleteSavedPrompt(ctx, id)
 }

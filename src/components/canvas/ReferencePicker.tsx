@@ -9,9 +9,12 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "../ui/tabs";
 import { Library, LoaderCircle, Upload, XIcon } from "../ui/icons";
 import {
   Assets,
+  Library as LibraryService,
   MediaFiles,
   Projects,
+  events,
   type Asset,
+  type AssetItem,
 } from "../../mygo";
 import {
   assetPreview,
@@ -19,8 +22,10 @@ import {
   mediaKindLabel,
 } from "../../mediaAssets";
 import { MediaAssetVisual } from "./MediaAssetVisual";
+import { translateLibraryError } from "./libraryErrors";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";
+type LibraryScopeFilter = "all" | "project" | "global";
 
 export function ReferencePicker({
   open,
@@ -30,6 +35,7 @@ export function ReferencePicker({
   kindError,
   onOpenChange,
   onChoose,
+  onChooseLibraryItem,
   onChoosePath,
 }: {
   open: boolean;
@@ -39,19 +45,32 @@ export function ReferencePicker({
   kindError: (kind: string) => string;
   onOpenChange: (open: boolean) => void;
   onChoose: (asset: Asset) => Promise<void>;
+  onChooseLibraryItem: (item: AssetItem) => Promise<void>;
   onChoosePath: (path: string) => Promise<void>;
 }) {
   const [source, setSource] = useState<ReferenceSource>("canvas");
+  const [libraryScope, setLibraryScope] = useState<LibraryScopeFilter>("all");
   const [assets, setAssets] = useState<Asset[]>([]);
+  const [libraryItems, setLibraryItems] = useState<AssetItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
     setSource("canvas");
+    setLibraryScope("all");
     setError("");
   }, [open]);
+
+  useEffect(() => {
+    if (!open || source !== "library") return;
+    return events.resourceChanged.on((change) => {
+      if (change.resource !== "library") return;
+      setRefreshTick((current) => current + 1);
+    });
+  }, [open, source]);
 
   useEffect(() => {
     if (suspended && open) onOpenChange(false);
@@ -67,9 +86,12 @@ export function ReferencePicker({
     if (
       !open ||
       !acceptedKindKey ||
-      (source !== "canvas" && source !== "project")
+      (source !== "canvas" &&
+        source !== "project" &&
+        source !== "library")
     ) {
       setAssets([]);
+      setLibraryItems([]);
       setLoading(false);
       return;
     }
@@ -77,9 +99,10 @@ export function ReferencePicker({
     setLoading(true);
     void (async () => {
       let values: Asset[] = [];
+      let libraryValues: AssetItem[] = [];
       if (source === "project") {
         values = await Assets.listProjectAssets(projectID);
-      } else {
+      } else if (source === "canvas") {
         const canvas = await Projects.getCanvas(projectID);
         values = await Promise.all(
           canvas.nodes
@@ -89,12 +112,20 @@ export function ReferencePicker({
             )
             .map(({ node }) => Assets.getAsset(node.current_asset_id)),
         );
+      } else {
+        libraryValues = await LibraryService.listMediaItems(projectID);
       }
       if (active) {
         setAssets(
           values.filter(
             (asset) =>
               isMediaKind(asset.kind) && acceptedKinds.has(asset.kind),
+          ),
+        );
+        setLibraryItems(
+          libraryValues.filter(
+            (item) =>
+              isMediaKind(item.kind) && acceptedKinds.has(item.kind),
           ),
         );
       }
@@ -108,7 +139,7 @@ export function ReferencePicker({
     return () => {
       active = false;
     };
-  }, [acceptedKindKey, open, projectID, source]);
+  }, [acceptedKindKey, open, projectID, refreshTick, source]);
 
   const sources = useMemo(
     () =>
@@ -136,6 +167,19 @@ export function ReferencePicker({
     }
   };
 
+  const chooseLibraryItem = async (item: AssetItem) => {
+    setChoosing(true);
+    try {
+      await onChooseLibraryItem(item);
+      setError("");
+      onOpenChange(false);
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setChoosing(false);
+    }
+  };
+
   const upload = async () => {
     setChoosing(true);
     try {
@@ -150,6 +194,34 @@ export function ReferencePicker({
       setChoosing(false);
     }
   };
+
+  let localUploadContent: React.ReactNode;
+  if (acceptedKinds.size) {
+    localUploadContent = (
+      <button
+        className="reference-local-upload"
+        type="button"
+        disabled={choosing}
+        onClick={() => void upload()}
+      >
+        {choosing ? (
+          <LoaderCircle className="spin" size={22} />
+        ) : (
+          <Upload size={22} />
+        )}
+        <span>选择本地媒体文件</span>
+        <small>{acceptedSupportText}</small>
+      </button>
+    );
+  } else {
+    localUploadContent = (
+      <PickerEmpty
+        icon={<Upload size={22} />}
+        title="当前输入模式不支持媒体参考"
+        detail="请切换输入模式后重试"
+      />
+    );
+  }
 
   return (
     <Dialog
@@ -186,7 +258,10 @@ export function ReferencePicker({
           </button>
         </header>
 
-        <Tabs value={source} onValueChange={(value) => setSource(value as ReferenceSource)}>
+        <Tabs
+          value={source}
+          onValueChange={(value) => setSource(value as ReferenceSource)}
+        >
           <TabsList className="reference-picker-tabs" aria-label="参考素材来源">
             {sources.map((item) => (
               <TabsTab
@@ -222,43 +297,19 @@ export function ReferencePicker({
             />
           </TabsPanel>
           <TabsPanel value="library" className="reference-picker-panel">
-            {acceptedKinds.size ? (
-              <PickerEmpty
-                icon={<Library size={24} />}
-                title="资源库暂无内容"
-                detail="资源库内容将在下一阶段接入"
-              />
-            ) : (
-              <PickerEmpty
-                icon={<Library size={24} />}
-                title="当前输入模式不支持媒体参考"
-                detail="请切换输入模式后重试"
-              />
-            )}
+            <LibraryChoices
+              items={libraryItems}
+              scopeFilter={libraryScope}
+              onScopeFilterChange={setLibraryScope}
+              loading={loading}
+              acceptedKinds={acceptedKinds}
+              kindError={kindError}
+              choosing={choosing}
+              onChoose={chooseLibraryItem}
+            />
           </TabsPanel>
           <TabsPanel value="local" className="reference-picker-panel">
-            {acceptedKinds.size ? (
-              <button
-                className="reference-local-upload"
-                type="button"
-                disabled={choosing}
-                onClick={() => void upload()}
-              >
-                {choosing ? (
-                  <LoaderCircle className="spin" size={22} />
-                ) : (
-                  <Upload size={22} />
-                )}
-                <span>选择本地媒体文件</span>
-                <small>{acceptedSupportText}</small>
-              </button>
-            ) : (
-              <PickerEmpty
-                icon={<Upload size={22} />}
-                title="当前输入模式不支持媒体参考"
-                detail="请切换输入模式后重试"
-              />
-            )}
+            {localUploadContent}
           </TabsPanel>
         </Tabs>
         {error ? (
@@ -268,6 +319,149 @@ export function ReferencePicker({
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function LibraryChoices({
+  items,
+  scopeFilter,
+  onScopeFilterChange,
+  loading,
+  acceptedKinds,
+  kindError,
+  choosing,
+  onChoose,
+}: {
+  items: AssetItem[];
+  scopeFilter: LibraryScopeFilter;
+  onScopeFilterChange: (scope: LibraryScopeFilter) => void;
+  loading: boolean;
+  acceptedKinds: Set<string>;
+  kindError: (kind: string) => string;
+  choosing: boolean;
+  onChoose: (item: AssetItem) => Promise<void>;
+}) {
+  const filteredItems = useMemo(
+    () =>
+      scopeFilter === "all"
+        ? items
+        : items.filter((item) => item.scope === scopeFilter),
+    [items, scopeFilter],
+  );
+
+  if (!acceptedKinds.size) {
+    return (
+      <PickerEmpty
+        icon={<Library size={24} />}
+        title="当前输入模式不支持媒体参考"
+        detail="请切换输入模式后重试"
+      />
+    );
+  }
+  if (loading) {
+    return (
+      <PickerEmpty
+        icon={<LoaderCircle className="spin" size={22} />}
+        title="正在读取资源库"
+        detail=""
+      />
+    );
+  }
+  if (!items.length) {
+    return (
+      <PickerEmpty
+        icon={<Library size={24} />}
+        title="资源库暂无兼容当前输入模式的媒体"
+        detail=""
+      />
+    );
+  }
+
+  let body: React.ReactNode;
+  if (filteredItems.length) {
+    body = (
+      <div className="reference-picker-grid">
+        {filteredItems.map((item) => {
+          const rejection = kindError(item.kind);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="reference-picker-item"
+              data-testid={`reference-library-item-${item.id}`}
+              data-blocked={rejection ? "true" : undefined}
+              title={rejection || undefined}
+              disabled={choosing}
+              onClick={() => void onChoose(item)}
+            >
+              <span className="reference-picker-visual">
+                <MediaAssetVisual
+                  kind={item.kind}
+                  media={item.media}
+                  name={item.name}
+                />
+              </span>
+              <span className="reference-picker-copy">
+                <strong>{item.name}</strong>
+                <span className="reference-picker-meta">
+                  <small className="reference-picker-scope">
+                    {item.scope === "global" ? "全局" : "项目"}
+                  </small>
+                  <small className="reference-picker-kind">
+                    {rejection || mediaKindLabel(item.kind)}
+                  </small>
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  } else {
+    body = (
+      <PickerEmpty
+        icon={<Library size={24} />}
+        title={
+          scopeFilter === "global"
+            ? "全局资源库暂无兼容当前输入模式的媒体"
+            : "项目资源库暂无兼容当前输入模式的媒体"
+        }
+        detail="可切换上方范围或从资源库导入"
+      />
+    );
+  }
+
+  return (
+    <div className="reference-library-view">
+      <div className="reference-library-toolbar">
+        <div
+          className="reference-library-scopes"
+          role="group"
+          aria-label="资源库范围"
+        >
+          {(
+            [
+              ["all", "全部", "reference-library-scope-all"],
+              ["project", "项目资源库", "reference-library-scope-project"],
+              ["global", "全局资源库", "reference-library-scope-global"],
+            ] as const
+          ).map(([value, label, testID]) => (
+            <button
+              key={value}
+              type="button"
+              className={scopeFilter === value ? "is-active" : ""}
+              aria-pressed={scopeFilter === value}
+              data-testid={testID}
+              onClick={() => onScopeFilterChange(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="reference-library-count">{filteredItems.length} 项</span>
+      </div>
+      {body}
+    </div>
   );
 }
 
@@ -336,7 +530,9 @@ function AssetChoices({
             </span>
             <span className="reference-picker-copy">
               <strong>{asset.name || asset.id}</strong>
-              <small>{rejection || mediaKindLabel(asset.kind)}</small>
+              <small className="reference-picker-kind">
+                {rejection || mediaKindLabel(asset.kind)}
+              </small>
             </span>
           </button>
         );
@@ -364,7 +560,7 @@ function PickerEmpty({
 }
 
 function message(error: unknown) {
-  return error instanceof Error ? error.message : "读取参考素材失败";
+  return translateLibraryError(error, "读取参考素材失败");
 }
 
 function supportedMediaText(kinds: Set<string>, available: Set<string>) {

@@ -36,6 +36,28 @@
 
 空媒体节点首次设置内容时，`replaceMedia` 直接绑定内容，不清空画布撤销栈，也不推入替换撤销条目；仅当设置前 `current_asset_id` 非空时才记录可撤销的替换
 
+## 跨项目 Blob 复用与资源库授权
+
+`AttachLibraryItems` 注入 `LibraryItemReader`。桌面入口通过该接口按 `targetProjectID` 校验并读取资源库媒体条目，在跨项目访问时返回 `library.ErrScopeMismatch`；`FillEmptyNodeFromLibraryItem`、`PrepareNodeFromLibraryItemStatements` 与 `AddDraftLibraryReference` 在未注入 `LibraryItemReader` 时拒绝执行
+
+`FillEmptyNodeFromLibraryItem` 在 `Store.WithWrite` 内读取节点，始终拒绝已有内容的节点并返回 `ErrNodeNotEmpty`，随后通过 `LibraryItemReader.GetLibraryMediaItem` 校验授权、拒绝 `text` 并通过 [asset](../asset/README.md) 的 `ReuseBlobInProjectStatements` 为目标项目登记或复用共享同一 `blob_id` 的 `ProjectAsset`。项目归属、节点类型与素材种类校验完成后，素材语句与 `nodes.current_asset_id` 更新在同一 `store.Transaction` 提交；提交成功后只在新建素材时发布 `AssetResource` 的 `created`，并发布 `NodeResource` 的 `updated`
+
+`FillEmptyTextNode` 只接受当前内容为空的文本节点。它通过 `CreateTextStatements` 生成正文素材，并在同一事务中写入素材与节点关联，提交后发布 `AssetResource` 的 `created` 与 `NodeResource` 的 `updated`
+
+`PrepareNodeFromLibraryItemStatements` 与 `PrepareNodeWithTextStatements` 供 [project](../project/README.md#画布节点) 组合节点、素材与画布布局的单事务批次。前者通过 `LibraryItemReader` 校验项目授权、拒绝文本素材并固定媒体节点类型与当前内容，后者创建正文素材并固定文本节点与正文；两者都返回已准备好的节点视图、完整 SQL 批次与素材标识，自身不提交事务或发布通知
+
+## 已保存提示词应用
+
+`AttachSavedPrompts` 注入 `SavedPromptReader`。桌面入口通过该接口读取资源库中的已保存提示词，并在目标项目不等于提示词的项目范围时返回 `library.ErrScopeMismatch`；node 模块不导入 library 包
+
+`AddDraftLibraryReference` 在写作用域内校验 `expected_revision`，通过 `LibraryItemReader.GetLibraryMediaItem` 校验资源库条目范围并拒绝 `text`；当草稿已绑定服务商与模型时，先解析 `ResolveProviderModel` 与输入模式，校验用途受支持、媒体类型兼容且新增后不违反 `RoleRules`（`Max` 与 `ExclusiveWith`）及 `Limits`（同时计入已有 `node_reference` 连线与 `independent_asset` 槽位），任一校验失败即返回错误且不创建 `ProjectAsset` 或递增 `revision`。校验通过后把共享 Blob 登记到节点所在项目，并以 `reference:<index>:<role>` 槽位重建全部 `node_drafts` 行，提交前使用待提交素材完成返回视图
+
+`ApplySavedPrompt` 读取提示词配方并校验节点类型，解析 `params_json` 为 `map[string]string`，保留现有画布连线及其顺序与角色。附件按 `slot_index` 升序处理：同一 `(blob_id, role)` 已由保留连线提供时消耗一次匹配，其余附件按 `blob_id` 在本次批次内只登记一个 `ProjectAsset`，多个附件槽位共享该素材标识。旧的 `independent_asset` 由配方附件替换，`param_stash` 保持不变；素材、草稿槽位、过期独立槽位删除与配置 revision 在同一事务提交。返回视图通过待提交素材水合附件媒体与校验输入，服务商已删除时仍保留提示词、参数与附件，并给出重新选型错误
+
+`VerifyCurrentNodeContent` 供 `library.NodeContentChecker` 在同一写作用域内校验来源节点仍存在、类型匹配且当前 `Node Content` 仍为指定成果，防止保存已被替换或非当前节点选用的历史版本
+
+MyGo 以 `nodeAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐藏多返回值的 `PrepareNodeFromLibraryItemStatements`、`PrepareNodeWithTextStatements` 与内部校验方法 `VerifyCurrentNodeContent`
+
 ## 音视频预览生命周期
 
 画布视频和音频播放器通过受控回环 URL 加载，视频按探测宽高比展示，节点操作支持选择媒体与另存为。拖入或粘贴媒体到画布时通过流式 HTTP 上传并调用 `SetNodeContent`；兼容类型且当前无内容的空节点接受填充，已有内容的节点保留原内容并提示拖入兼容空节点，画布空白处创建对应类型节点。工具栏与节点右键菜单的本地导入同样先完成素材归档，再创建对应类型节点并设置内容
@@ -62,6 +84,6 @@
 
 提交成功后 generation 返回提交后回调，节点外层写作用域退出后同步调用一次。回调依次发布 `task/created`、`node/updated`，然后唤醒调度器，通知与调度器都不会在写锁内执行。提交失败不发布节点或任务通知，也不入队
 
-`SaveNodeDraft`、`SetDraftAsset`、`ChangeNodeType`、`SetNodeContent`、`UpdateTextNodeBody`、`SubmitNodeTask` 与单节点删除共用未终结任务锁。`AddNodeReference` 与 `RemoveNodeReference` 不受该锁限制，任务期间仍可修改画布连线与草稿修订号。`DeleteCanvasNodes` 在整批节点删除前复用同一 batch guard，任一目标节点有任务时整批保持原状。节点锁错误为 `generation.ErrNodeLocked`
+`SaveNodeDraft`、`SetDraftAsset`、`AddDraftLibraryReference`、`ApplySavedPrompt`、`ChangeNodeType`、`SetNodeContent`、`FillEmptyNodeFromLibraryItem`、`FillEmptyTextNode`、`UpdateTextNodeBody`、`SubmitNodeTask` 与单节点删除共用未终结任务锁。`AddNodeReference` 与 `RemoveNodeReference` 不受该锁限制，任务期间仍可修改画布连线与草稿修订号。`DeleteCanvasNodes` 在整批节点删除前复用同一 batch guard，任一目标节点有任务时整批保持原状。节点锁错误为 `generation.ErrNodeLocked`
 
-任务成功、失败、取消或放弃后 generation 清理冻结行，上述节点写入口和再次提交恢复可用。`SaveNodeDraft`、`SetDraftAsset`、`ChangeNodeType`、`SetNodeContent`、`UpdateTextNodeBody` 与 `SubmitNodeTask` 共用 `withWritableNode` 的先读节点再校验写锁边界，提交成功后才发布节点变化
+任务成功、失败、取消或放弃后 generation 清理冻结行，上述节点写入口和再次提交恢复可用。`SaveNodeDraft`、`SetDraftAsset`、`AddDraftLibraryReference`、`ApplySavedPrompt`、`ChangeNodeType`、`SetNodeContent`、`FillEmptyNodeFromLibraryItem`、`FillEmptyTextNode`、`UpdateTextNodeBody` 与 `SubmitNodeTask` 共用 `withWritableNode` 的先读节点再校验写锁边界，提交成功后才发布节点变化
