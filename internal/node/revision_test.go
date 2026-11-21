@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -301,35 +302,88 @@ func TestChangeNodeTypeBumpsRevisionAndKeepsEdges(test *testing.T) {
 
 func TestSetDraftAssetBumpsRevisionAndAppearsInDraft(test *testing.T) {
 	ctx := context.Background()
-	_, assets, _, nodes, _ := newTestNodeStore(test)
+	store, assets, _, nodes, _ := newTestNodeStore(test)
 	target, err := nodes.CreateNode(ctx, "project", "image")
 	if err != nil {
 		test.Fatal(err)
 	}
-	path := filepath.Join(test.TempDir(), "slot.png")
-	if err := os.WriteFile(path, testPNG(test, 6, 2), 0o600); err != nil {
+	importAsset := func(name string) string {
+		test.Helper()
+		path := filepath.Join(test.TempDir(), name)
+		if err := os.WriteFile(path, testPNG(test, 6, 2), 0o600); err != nil {
+			test.Fatal(err)
+		}
+		record, err := assets.ImportImageFile(ctx, "project", path)
+		if err != nil {
+			test.Fatal(err)
+		}
+		return record.ID
+	}
+	assetA := importAsset("slot-a.png")
+	assetB := importAsset("slot-b.png")
+	assertDraft := func(revision int, want []string) {
+		test.Helper()
+		draft, err := nodes.GetNodeDraft(ctx, target.ID)
+		if err != nil {
+			test.Fatal(err)
+		}
+		if draft.Revision != revision || draft.ExpectedRevision != revision {
+			test.Fatalf("revision = %d/%d, want %d", draft.Revision, draft.ExpectedRevision, revision)
+		}
+		got := make([]string, 0, len(draft.References))
+		for _, reference := range draft.References {
+			if reference.Kind != "independent_asset" || reference.Media == nil {
+				test.Fatalf("draft reference = %#v", reference)
+			}
+			got = append(got, reference.AssetID)
+		}
+		if !slices.Equal(got, want) {
+			test.Fatalf("draft references = %v, want %v", got, want)
+		}
+		rows, err := store.Query(ctx, "SELECT config FROM node_config WHERE node_id=?", target.ID)
+		if err != nil || len(rows.Values) != 1 {
+			test.Fatalf("stored draft config = %#v, %v", rows.Values, err)
+		}
+		raw, ok := rows.Values[0][0].(string)
+		if !ok {
+			test.Fatalf("stored config has type %T", rows.Values[0][0])
+		}
+		var config struct {
+			References []node.ReferenceSlot `json:"references"`
+		}
+		if err := json.Unmarshal([]byte(raw), &config); err != nil {
+			test.Fatal(err)
+		}
+		persisted := make([]string, 0, len(config.References))
+		for _, reference := range config.References {
+			persisted = append(persisted, reference.AssetID)
+		}
+		if !slices.Equal(persisted, want) {
+			test.Fatalf("persisted references = %v, want %v", persisted, want)
+		}
+		slotRows, err := store.Query(ctx, "SELECT slot,asset_id FROM node_drafts WHERE node_id=?", target.ID)
+		if err != nil || len(slotRows.Values) != 1 ||
+			slotRows.Values[0][0] != "reference" || slotRows.Values[0][1] != want[len(want)-1] {
+			test.Fatalf("draft slot rows = %#v, %v", slotRows.Values, err)
+		}
+	}
+
+	if err := nodes.SetDraftAsset(ctx, target.ID, "reference", assetA); err != nil {
 		test.Fatal(err)
 	}
-	assetRecord, err := assets.ImportImageFile(ctx, "project", path)
-	if err != nil {
+	assertDraft(1, []string{assetA})
+	if err := nodes.SetDraftAsset(ctx, target.ID, "reference", assetB); err != nil {
 		test.Fatal(err)
 	}
-	if err := nodes.SetDraftAsset(ctx, target.ID, "reference", assetRecord.ID); err != nil {
+	assertDraft(2, []string{assetA, assetB})
+	if err := nodes.SetDraftAsset(ctx, target.ID, "reference", assetB); err != nil {
 		test.Fatal(err)
 	}
-	draft, err := nodes.GetNodeDraft(ctx, target.ID)
-	if err != nil {
-		test.Fatal(err)
+	assertDraft(3, []string{assetA, assetB})
+	if err := nodes.SetDraftAsset(ctx, target.ID, "reference", ""); err == nil {
+		test.Fatal("empty slot asset was accepted")
 	}
-	if draft.Revision != 1 || len(draft.References) != 1 || draft.References[0].Kind != "independent_asset" ||
-		draft.References[0].AssetID != assetRecord.ID || draft.References[0].Media == nil {
-		test.Fatalf("draft after slot asset = %#v", draft)
-	}
-	draft.Prompt = "槽位素材"
-	saved, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
-	if err != nil || saved.Revision != 2 || len(saved.References) != 1 {
-		test.Fatalf("save after slot asset = %#v, err = %v", saved, err)
-	}
+	assertDraft(3, []string{assetA, assetB})
 }
 
 func TestDeleteNodeCascadesDownstreamRevisionAndNotifies(test *testing.T) {

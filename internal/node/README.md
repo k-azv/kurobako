@@ -12,13 +12,15 @@
 
 图片等媒体素材设置为节点内容后，`GetNode` 与 `ListProjectNodeSummaries` 的 `media` 字段携带 `name`、`mime_type`、`media_url`、`size_bytes`、`width`、`height`、`duration_ms` 和 `fps`。节点模块先查询自身节点表与节点引用表，收集非空 `asset_id` 后调用 [asset](../asset/README.md) 的 `GetMediaPreviews` 批量组装展示信息，不读取媒体字节，也不在 SQL 中连接素材表
 
-删除节点解除草稿与画布布局引用，底层素材继续保留。`DeleteNodesStatements` 在删除前查找引用被删节点的存活下游节点，从下游 `node_config` 移除对应 `node_reference` 槽位并递增其 `revision`，返回 `NodeDeletionPlan` 供调用方在同一事务执行并在提交后发布下游节点通知。`RestoreNode` 供画布撤销恢复节点身份与内容关联
+删除节点解除草稿与画布布局引用，底层素材继续保留。`DeleteNodesStatements` 在删除前通过 generation 的未终结任务谓词校验整批节点，再查找引用被删节点的存活下游节点，从下游 `node_config` 移除对应 `node_reference` 槽位并递增其 `revision`。删除批次还通过 generation 返回的 SQL builder 删除节点版本记录，保留产出素材与 metadata；返回的 `NodeDeletionPlan` 供调用方在同一事务执行并在提交后发布下游节点通知。`RestoreNode` 与 `RestoreCanvasNodes` 在恢复节点时重新校验快照中的 `selected_version_id`，版本已不存在时置为 `NULL`，保留可用当前素材与 `next_version_number`
 
 验证：`go test ./internal/node`
 
 `New(store, assets, changes, catalog)` 接入启动装配注入的 generation 服务与应用共享通知器，成功持久化后发布 `platform.NodeResource` 通知
 
 `CreateNodeStatements`、`RestoreNodeStatements`、`DeleteNodesStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
+
+`BuildOutcomeStatements` 由 `NewOutcomeStatementBuilder` 暴露给 generation 的非绑定装配面。媒体成果在调用方已准备的输出素材之后插入生成版本，更新节点当前内容、选用版本、类型固定状态与下一版本号；文本成果调用素材模块的文本语句构造器，复用写时分离，不创建生成版本或 metadata。该构造器只在 generation 已持写作用域时调用
 
 `ListProjectNodeSummaries` 批量读取节点身份、类型、固定状态、当前媒体展示信息及素材引用；`GetNode` 按需补充完整文本正文、媒体信息和草稿详情
 
@@ -53,3 +55,13 @@
 配置浮舱中的编辑操作自动保存，焦点位于浮舱内时 Ctrl+Z 按修改顺序恢复草稿，使用独立于画布的撤销栈。节点级保存控制器串行提交最新待确认草稿；普通失败后暂停该节点的后台保存，后续提示词、参数与参考编辑合并到失败草稿，重试只发送一笔携带当前确认 `revision` 的请求。修订冲突会清空该节点撤销栈、刷新服务端草稿并取消失效上传，放弃则恢复确认草稿并删除未落盘的独占素材。错误条跨浮舱关闭保留，项目返回、生成与原生退出共用保存门禁。参考素材槽位保存横向顺序与用途。添加参考素材窗口提供画布节点、本项目素材、资源库与本地上传四个来源；打开或切换标签时，“画布节点”与“本项目素材”读取当前素材并按目标输入类型筛选媒体。本地上传的文件完成归档后同样以 `independent_asset` 保存具体 `asset_id`
 
 浮舱订阅节点、素材与服务商变化，仅在本地编辑队列排空且无失败保存时刷新参考槽位、模型目录及画布素材来源；被门禁延后的刷新在保存恢复后补跑。文本节点引用在提示词井中显示为可断开的文本胶囊，断开时随草稿保存同步移除画布连线，并可通过浮舱的 Ctrl+Z 一次恢复
+
+## 生成任务与锁
+
+`SubmitNodeTask` 通过统一的私有节点写边界重新读取节点、草稿与当前连线，先执行 generation 的统一节点任务谓词，再按草稿引用顺序解析源节点当前内容与独立素材。解析结果使用素材实际的 kind、name、asset id 与正文，保留空或缺失参考参与分级校验，只把实际可用的直接输入交给 generation 冻结。先使用原始草稿参数执行 `ForSubmit` 校验，错误时不写入任务或冻结行，警告允许提交；随后 generation 合并模式默认参数、确认 Provider 与驱动，并在同一写作用域创建 `local_queued` 任务
+
+提交成功后 generation 返回提交后回调，节点外层写作用域退出后同步调用一次。回调依次发布 `task/created`、`node/updated`，然后唤醒调度器，通知与调度器都不会在写锁内执行。提交失败不发布节点或任务通知，也不入队
+
+`SaveNodeDraft`、`SetDraftAsset`、`ChangeNodeType`、`SetNodeContent`、`UpdateTextNodeBody`、`SubmitNodeTask` 与单节点删除共用未终结任务锁。`AddNodeReference` 与 `RemoveNodeReference` 不受该锁限制，任务期间仍可修改画布连线与草稿修订号。`DeleteCanvasNodes` 在整批节点删除前复用同一 batch guard，任一目标节点有任务时整批保持原状。节点锁错误为 `generation.ErrNodeLocked`
+
+任务成功、失败、取消或放弃后 generation 清理冻结行，上述节点写入口和再次提交恢复可用。`SaveNodeDraft`、`SetDraftAsset`、`ChangeNodeType`、`SetNodeContent`、`UpdateTextNodeBody` 与 `SubmitNodeTask` 共用 `withWritableNode` 的先读节点再校验写锁边界，提交成功后才发布节点变化

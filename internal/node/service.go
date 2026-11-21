@@ -55,6 +55,20 @@ type Service struct {
 func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes, catalog *generation.Service) *Service {
 	return &Service{changes: changes, store: store, assets: assetRecord, catalog: catalog}
 }
+
+func (service *Service) withWritableNode(ctx context.Context, id string, fn func(context.Context, Node) error) error {
+	return service.store.WithWrite(ctx, func(ctx context.Context) error {
+		record, err := service.GetNode(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := generation.EnsureNodeWritable(ctx, service.store, id); err != nil {
+			return err
+		}
+		return fn(ctx, record)
+	})
+}
+
 func Migrations() []platform.Migration {
 	return []platform.Migration{{
 		Version: 4,
@@ -241,12 +255,8 @@ func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (nod
 			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 		}
 	}()
-	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		var operationErr error
-		nodeRecord, operationErr = service.GetNode(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
+	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
+		nodeRecord = current
 		assetRecord, operationErr := service.assets.GetAsset(ctx, aid)
 		if operationErr != nil {
 			return operationErr
@@ -317,12 +327,9 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 		}
 	}()
-	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
+		nodeRecord = current
 		var operationErr error
-		nodeRecord, operationErr = service.GetNode(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
 		if nodeRecord.TypeLocked {
 			return fmt.Errorf("node: type locked")
 		}
@@ -357,12 +364,9 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string) (nodeRecord Node, err error) {
 	var assetRecord asset.Asset
 	var assetChangeKind string
-	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
+		nodeRecord = current
 		var operationErr error
-		nodeRecord, operationErr = service.GetNode(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
 		if nodeRecord.Type != "text" {
 			return fmt.Errorf("node: expected text")
 		}
@@ -456,10 +460,15 @@ func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statemen
 	statements := []sqlite.Statement{{
 		SQL: `INSERT INTO nodes(
 			id,project_id,type,type_locked,current_asset_id,selected_version_id,next_version_number
-		) VALUES(?,?,?,?,NULLIF(?,''),NULLIF(?,''),?)`,
+		) VALUES(?,?,?,?,NULLIF(?,''),
+			CASE WHEN ?='' THEN NULL
+				WHEN EXISTS(SELECT 1 FROM generation_versions WHERE id=? AND node_id=?)
+				THEN ? ELSE NULL END,?)`,
 		Args: []any{
 			nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.TypeLocked,
-			nodeRecord.CurrentAssetID, nodeRecord.SelectedVersionID, nextVersion,
+			nodeRecord.CurrentAssetID, nodeRecord.SelectedVersionID,
+			nodeRecord.SelectedVersionID, nodeRecord.SelectedVersionID,
+			nodeRecord.SelectedVersionID, nextVersion,
 		},
 	}}
 	if nodeRecord.Draft != nil {
@@ -482,7 +491,10 @@ func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statemen
 	return statements
 }
 func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error {
-	_, err := service.store.Transaction(ctx, service.RestoreNodeStatements(nodeRecord))
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		_, err := service.store.Transaction(ctx, service.RestoreNodeStatements(nodeRecord))
+		return err
+	})
 	if err == nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeRecord.ID, Kind: "restored"})
 	}
@@ -511,6 +523,9 @@ func (service *Service) DeleteNodesStatements(ctx context.Context, ids []string)
 	}
 	if len(unique) == 0 {
 		return NodeDeletionPlan{}, nil
+	}
+	if err := generation.EnsureNodesWritable(ctx, service.store, unique); err != nil {
+		return NodeDeletionPlan{}, err
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(unique)), ",")
 	args := make([]any, len(unique))
@@ -555,6 +570,11 @@ func (service *Service) DeleteNodesStatements(ctx context.Context, ids []string)
 		affected = append(affected, targetID)
 	}
 	for _, id := range unique {
+		versionStatements, err := generation.DeleteNodeVersionStatements(ctx, []string{id})
+		if err != nil {
+			return NodeDeletionPlan{}, err
+		}
+		statements = append(statements, versionStatements...)
 		statements = append(statements, sqlite.Statement{SQL: "DELETE FROM nodes WHERE id=?", Args: []any{id}})
 	}
 	return NodeDeletionPlan{Statements: statements, AffectedNodeIDs: affected}, nil
@@ -564,17 +584,17 @@ func (service *Service) DeleteProjectStatements(projectID string) []sqlite.State
 	return []sqlite.Statement{{SQL: "DELETE FROM nodes WHERE project_id=?", Args: []any{projectID}}}
 }
 
+// SetDraftAsset requires a writable node and an asset from the same project.
+// It upserts node_drafts for (node_id, slot) and appends the independent
+// reference to node_config after removing any existing entry with the same
+// asset_id, advancing the draft revision in the same transaction.
 func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string) (err error) {
 	defer func() {
 		if err == nil {
 			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 		}
 	}()
-	return service.store.WithWrite(ctx, func(ctx context.Context) error {
-		nodeRecord, operationErr := service.GetNode(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
+	return service.withWritableNode(ctx, id, func(ctx context.Context, nodeRecord Node) error {
 		assetRecord, operationErr := service.assets.GetAsset(ctx, aid)
 		if operationErr != nil {
 			return operationErr
