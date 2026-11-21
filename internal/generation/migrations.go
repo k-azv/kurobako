@@ -9,7 +9,7 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// Migrations creates the generation task and version tables.
+// Migrations creates the generation task, version, and frozen-input tables.
 func Migrations() []platform.Migration {
 	return []platform.Migration{{
 		Version: 3,
@@ -25,7 +25,6 @@ func Migrations() []platform.Migration {
 				input_mode TEXT NOT NULL,
 				prompt TEXT NOT NULL DEFAULT '',
 				params_json TEXT NOT NULL DEFAULT '{}',
-				frozen_inputs_json TEXT NOT NULL DEFAULT '[]',
 				remote_task_id TEXT NOT NULL DEFAULT '',
 				supports_cancel INTEGER NOT NULL DEFAULT 0 CHECK(supports_cancel IN (0,1)),
 				progress REAL NOT NULL DEFAULT 0,
@@ -53,6 +52,23 @@ func Migrations() []platform.Migration {
 			{SQL: `CREATE INDEX generation_versions_node_number ON generation_versions(node_id,version_number ASC)`},
 			{SQL: `CREATE INDEX generation_versions_output_asset ON generation_versions(output_asset_id)`},
 			{SQL: `CREATE INDEX generation_versions_project ON generation_versions(project_id)`},
+			{SQL: `CREATE TABLE generation_task_inputs(
+				task_id TEXT NOT NULL REFERENCES generation_tasks(id) ON DELETE CASCADE,
+				slot_index INTEGER NOT NULL CHECK(slot_index >= 0),
+				role TEXT NOT NULL CHECK(length(trim(role)) > 0),
+				kind TEXT NOT NULL CHECK(kind IN ('text','image','video','audio')),
+				name TEXT NOT NULL DEFAULT '',
+				input_asset_id TEXT NOT NULL REFERENCES project_assets(id) ON DELETE RESTRICT,
+				input_blob_id TEXT REFERENCES blobs(id) ON DELETE RESTRICT,
+				PRIMARY KEY(task_id,slot_index),
+				CHECK((kind='text' AND input_blob_id IS NULL) OR (kind<>'text' AND input_blob_id IS NOT NULL))
+			)`},
+			{SQL: `CREATE INDEX generation_task_inputs_input_asset
+				ON generation_task_inputs(input_asset_id)`},
+			{SQL: `CREATE UNIQUE INDEX generation_tasks_node_nonterminal
+				ON generation_tasks(node_id) WHERE status IN (` + nonTerminalStatusList() + `)`},
+			{SQL: `CREATE UNIQUE INDEX generation_versions_task
+				ON generation_versions(task_id) WHERE task_id IS NOT NULL`},
 		},
 	}}
 }
@@ -131,4 +147,46 @@ func DeleteProjectStatements(projectID string) []sqlite.Statement {
 		{SQL: "DELETE FROM generation_versions WHERE project_id=?", Args: []any{projectID}},
 		{SQL: "DELETE FROM generation_tasks WHERE project_id=?", Args: []any{projectID}},
 	}
+}
+
+// DeleteNodeVersionStatements removes versions owned by deleted nodes while
+// retaining their output assets and metadata.
+func DeleteNodeVersionStatements(ctx context.Context, nodeIDs []string) ([]sqlite.Statement, error) {
+	unique := make([]string, 0, len(nodeIDs))
+	seen := make(map[string]bool, len(nodeIDs))
+	for _, nodeID := range nodeIDs {
+		if nodeID == "" || seen[nodeID] {
+			continue
+		}
+		seen[nodeID] = true
+		unique = append(unique, nodeID)
+	}
+	if len(unique) == 0 {
+		return nil, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(unique)), ",")
+	args := make([]any, len(unique))
+	for index, nodeID := range unique {
+		args[index] = nodeID
+	}
+	return []sqlite.Statement{{
+		SQL:  "DELETE FROM generation_versions WHERE node_id IN (" + placeholders + ")",
+		Args: args,
+	}}, nil
+}
+
+// GenerationVersionStatements builds one version row for a node-owned archive.
+func GenerationVersionStatements(versionID, taskID, projectID, nodeID, outputAssetID string, versionNumber int, createdAt int64) []sqlite.Statement {
+	return []sqlite.Statement{{
+		SQL: `INSERT INTO generation_versions(
+			id,project_id,node_id,task_id,version_number,output_asset_id,created_at
+		) VALUES(?,?,?,?,?,?,?)`,
+		Args: []any{
+			versionID, projectID, nodeID, taskID, versionNumber,
+			outputAssetID, createdAt,
+		},
+	}}
 }
