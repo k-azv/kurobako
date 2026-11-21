@@ -17,6 +17,7 @@ const errorMatchers: readonly [RegExp, string][] = [
   ],
   [/already exists/i, "目标位置已存在同名内容"],
   [/asset service is unavailable/i, "素材服务暂不可用，请稍后重试"],
+  [/node has non-terminal tasks/i, "该节点正在执行生成任务，请等待完成后再操作"],
 ];
 
 /**
@@ -32,7 +33,7 @@ export function translateLibraryError(
   for (const [pattern, localized] of errorMatchers) {
     if (pattern.test(raw)) return localized;
   }
-  return raw.replace(/^(library|node|asset|project):\s*/i, "");
+  return raw.replace(/^(library|node|asset|project|generation):\s*/i, "");
 }
 
 const inputModes: Record<string, string> = {

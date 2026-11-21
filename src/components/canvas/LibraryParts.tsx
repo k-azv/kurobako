@@ -524,9 +524,8 @@ export function usageKindLabel(kind: string) {
   switch (kind) {
     case "node_content": return "当前节点内容";
     case "node_draft": return "节点草稿参考素材";
-    case "task_input": return "生成任务输入";
-    case "generation_version": return "生成版本成果";
-    case "edit_clip": return "剪辑引用";
+    case "generation_task_input": return "生成任务输入";
+    case "generation_version_output": return "生成版本成果";
     default: return "素材引用";
   }
 }
