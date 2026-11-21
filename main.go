@@ -108,6 +108,7 @@ func main() {
 	assets.RegisterProjectChecker(projects)
 	libraries := library.New(store, assets, changes)
 	nodes.AttachSavedPrompts(savedPromptAdapter{library: libraries})
+	nodes.AttachLibraryItems(libraryItemAdapter{library: libraries})
 	libraries.AttachNodeContent(nodes)
 	assets.RegisterBlobHolderChecker(libraries)
 	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
@@ -162,10 +163,10 @@ type nodeAPI struct {
 	service *node.Service
 }
 
-// AddDraftBlobReference materializes a shared blob in the node's project and
-// appends it to the draft in one write scope.
-func (api nodeAPI) AddDraftBlobReference(ctx context.Context, nodeID string, expectedRevision int, blobID, name, role string) (node.NodeDraft, error) {
-	return api.service.AddDraftBlobReference(ctx, nodeID, expectedRevision, blobID, name, role)
+// AddDraftLibraryReference authorizes a library media item for the node's
+// project and appends it to the draft in one write scope.
+func (api nodeAPI) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeDraft, error) {
+	return api.service.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
 }
 
 // AddNodeReference inserts one canvas wire and records the matching reference
@@ -209,6 +210,12 @@ func (api nodeAPI) DeleteNodesStatements(ctx context.Context, ids []string) (nod
 
 func (api nodeAPI) DeleteProjectStatements(projectID string) []sqlite.Statement {
 	return api.service.DeleteProjectStatements(projectID)
+}
+
+// FillEmptyNodeFromLibraryItem authorizes a library media item for the
+// target node's project and sets it as the node content only when empty.
+func (api nodeAPI) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
+	return api.service.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID)
 }
 
 // FillEmptyTextNode creates text content only when the text node has no
@@ -273,12 +280,6 @@ func (api nodeAPI) SetNodeContent(ctx context.Context, id, aid string) (node.Nod
 	return api.service.SetNodeContent(ctx, id, aid)
 }
 
-// SetNodeContentFromBlob reuses a project asset for an existing immutable blob
-// and makes it the node content.
-func (api nodeAPI) SetNodeContentFromBlob(ctx context.Context, nodeID, blobID, name string, onlyIfEmpty bool) (node.Node, error) {
-	return api.service.SetNodeContentFromBlob(ctx, nodeID, blobID, name, onlyIfEmpty)
-}
-
 func (api nodeAPI) UpdateTextNodeBody(ctx context.Context, id, body string) (node.Node, error) {
 	return api.service.UpdateTextNodeBody(ctx, id, body)
 }
@@ -310,6 +311,32 @@ func (adapter savedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, 
 		})
 	}
 	return recipe, nil
+}
+
+type libraryItemAdapter struct {
+	library *library.Service
+}
+
+func (adapter libraryItemAdapter) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
+	item, err := adapter.library.GetAssetItem(ctx, id)
+	if err != nil {
+		return node.LibraryItemMedia{}, err
+	}
+	if item.Scope != library.ScopeGlobal &&
+		(item.Scope != library.ScopeProject || item.ProjectID != targetProjectID) {
+		return node.LibraryItemMedia{}, library.ErrScopeMismatch
+	}
+	if item.Kind == "text" || item.BlobID == "" {
+		return node.LibraryItemMedia{}, errors.New("library: 非媒体条目不能复用")
+	}
+	return node.LibraryItemMedia{
+		ID:        item.ID,
+		Scope:     item.Scope,
+		ProjectID: item.ProjectID,
+		Kind:      item.Kind,
+		Name:      item.Name,
+		BlobID:    item.BlobID,
+	}, nil
 }
 
 type libraryAPI struct {

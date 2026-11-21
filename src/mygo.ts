@@ -504,11 +504,11 @@ export interface Viewport {
 
 export const Nodes = {
   /**
-   * AddDraftBlobReference materializes a shared blob in the node's project and
-   * appends it to the draft in one write scope.
+   * AddDraftLibraryReference authorizes a library media item for the node's
+   * project and appends it to the draft in one write scope.
    */
-  addDraftBlobReference(nodeID: string, expectedRevision: number, blobID: string, name: string, role: string): Promise<NodeDraft> {
-    return call("Nodes.AddDraftBlobReference", nodeID, expectedRevision, blobID, name, role);
+  addDraftLibraryReference(nodeID: string, expectedRevision: number, itemID: string, role: string): Promise<NodeDraft> {
+    return call("Nodes.AddDraftLibraryReference", nodeID, expectedRevision, itemID, role);
   },
   /**
    * AddNodeReference inserts one canvas wire and records the matching reference
@@ -549,6 +549,13 @@ export const Nodes = {
   },
   deleteProjectStatements(projectID: string): Promise<Statement[]> {
     return call("Nodes.DeleteProjectStatements", projectID);
+  },
+  /**
+   * FillEmptyNodeFromLibraryItem authorizes a library media item for the
+   * target node's project and sets it as the node content only when empty.
+   */
+  fillEmptyNodeFromLibraryItem(nodeID: string, itemID: string): Promise<Node> {
+    return call("Nodes.FillEmptyNodeFromLibraryItem", nodeID, itemID);
   },
   /**
    * FillEmptyTextNode creates text content only when the text node has no
@@ -604,13 +611,6 @@ export const Nodes = {
   },
   setNodeContent(id: string, aid: string): Promise<Node> {
     return call("Nodes.SetNodeContent", id, aid);
-  },
-  /**
-   * SetNodeContentFromBlob reuses a project asset for an existing immutable blob
-   * and makes it the node content.
-   */
-  setNodeContentFromBlob(nodeID: string, blobID: string, name: string, onlyIfEmpty: boolean): Promise<Node> {
-    return call("Nodes.SetNodeContentFromBlob", nodeID, blobID, name, onlyIfEmpty);
   },
   updateTextNodeBody(id: string, body: string): Promise<Node> {
     return call("Nodes.UpdateTextNodeBody", id, body);
@@ -765,11 +765,12 @@ export const Projects = {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
   /**
-   * CreateCanvasNodeFromBlob creates a media node from an existing immutable
-   * blob and places it on the canvas in one transaction.
+   * CreateCanvasNodeFromLibraryItem authorizes a library media item for
+   * projectID, reuses its immutable blob as a project asset, and places the node
+   * on the canvas in one transaction.
    */
-  createCanvasNodeFromBlob(projectID: string, blobID: string, name: string, positionX: number, positionY: number): Promise<CanvasNode> {
-    return call("Projects.CreateCanvasNodeFromBlob", projectID, blobID, name, positionX, positionY);
+  createCanvasNodeFromLibraryItem(projectID: string, itemID: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeFromLibraryItem", projectID, itemID, positionX, positionY);
   },
   /**
    * CreateCanvasNodeWithText creates a text node with its content and places it
