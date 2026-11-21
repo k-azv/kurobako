@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -455,9 +456,13 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 	return saved, nil
 }
 
-// AddDraftBlobReference materializes a shared blob in the node's project and
-// appends it to the draft in one write scope.
-func (service *Service) AddDraftBlobReference(ctx context.Context, nodeID string, expectedRevision int, blobID, name, role string) (saved NodeDraft, err error) {
+// AddDraftLibraryReference authorizes a library media item for the node's
+// project, checks model input role/kind/quota rules before materializing any
+// asset, and appends the slot to the draft in one write scope.
+func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (saved NodeDraft, err error) {
+	if service.libraryItems == nil {
+		return NodeDraft{}, fmt.Errorf("node: 资源库服务不可用")
+	}
 	createdAssetID := ""
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		record, err := service.GetNode(ctx, nodeID)
@@ -477,7 +482,17 @@ func (service *Service) AddDraftBlobReference(ctx context.Context, nodeID string
 		if role == "" {
 			role = "reference"
 		}
-		assetRecord, reuseStatements, created, err := service.assets.ReuseBlobInProjectStatements(ctx, record.ProjectID, blobID, name)
+		item, err := service.libraryItems.GetLibraryMediaItem(ctx, itemID, record.ProjectID)
+		if err != nil {
+			return err
+		}
+		if item.Kind == "text" {
+			return fmt.Errorf("node: 文本素材不能作为草稿参考")
+		}
+		if err := service.validateDraftLibraryReference(ctx, record, config, item, role); err != nil {
+			return err
+		}
+		assetRecord, reuseStatements, created, err := service.assets.ReuseBlobInProjectStatements(ctx, record.ProjectID, item.BlobID, item.Name)
 		if err != nil {
 			return err
 		}
@@ -524,6 +539,126 @@ func (service *Service) AddDraftBlobReference(ctx context.Context, nodeID string
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	return saved, nil
+}
+
+func (service *Service) validateDraftLibraryReference(ctx context.Context, record Node, config draftConfig, item LibraryItemMedia, role string) error {
+	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
+		return nil
+	}
+	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, record.Type)
+	if err != nil {
+		switch {
+		case errors.Is(err, generation.ErrProviderNotFound):
+			return fmt.Errorf("node: 原服务商已被删除或不可用，请重新选型")
+		case errors.Is(err, generation.ErrModelNotFound):
+			return fmt.Errorf("node: 所选模型不可用，请重新选型")
+		case errors.Is(err, generation.ErrModelNodeKind):
+			return fmt.Errorf("node: 所选模型与节点类型不匹配")
+		default:
+			return err
+		}
+	}
+	mode, ok := referenceInputMode(model, config.InputMode)
+	if !ok {
+		return fmt.Errorf("node: 所选模型不支持当前输入模式")
+	}
+	allowedKinds, roleKnown := mode.Roles[role]
+	if !roleKnown {
+		return fmt.Errorf("node: 当前输入模式不支持用途 %s", referenceRoleLabel(role))
+	}
+	if !slices.Contains(allowedKinds, item.Kind) {
+		return fmt.Errorf("node: %s素材不能作为%s参考", referenceKindLabel(item.Kind), referenceRoleLabel(role))
+	}
+	roleCounts, kindCounts := service.countDraftReferences(ctx, record, config)
+	rule := mode.RoleRules[role]
+	if rule.Max > 0 && roleCounts[role]+1 > rule.Max {
+		return fmt.Errorf("node: %s参考数量已达上限 %d", referenceRoleLabel(role), rule.Max)
+	}
+	if referenceRoleExclusive(role, roleCounts, mode.RoleRules) {
+		return fmt.Errorf("node: %s参考与已有参考用途互斥", referenceRoleLabel(role))
+	}
+	if limit, hasLimit := mode.Limits[item.Kind]; hasLimit && kindCounts[item.Kind]+1 > limit {
+		return fmt.Errorf("node: %s参考数量已达上限 %d", referenceKindLabel(item.Kind), limit)
+	}
+	return nil
+}
+
+func (service *Service) countDraftReferences(ctx context.Context, record Node, config draftConfig) (map[string]int, map[string]int) {
+	roleCounts := map[string]int{}
+	kindCounts := map[string]int{}
+	linked := make(map[string]NodeReference, len(record.NodeReferences))
+	for _, reference := range record.NodeReferences {
+		linked[reference.SourceNodeID] = reference
+	}
+	for _, slot := range config.References {
+		switch slot.Kind {
+		case "node_reference":
+			reference, ok := linked[slot.SourceNodeID]
+			if !ok {
+				continue
+			}
+			delete(linked, slot.SourceNodeID)
+			slotRole := slot.Role
+			if slotRole == "" {
+				slotRole = "reference"
+			}
+			roleCounts[slotRole]++
+			if reference.SourceType != "" {
+				kindCounts[reference.SourceType]++
+			}
+		case "independent_asset":
+			assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
+			if err != nil {
+				continue
+			}
+			slotRole := slot.Role
+			if slotRole == "" {
+				slotRole = "reference"
+			}
+			roleCounts[slotRole]++
+			if assetRecord.Kind != "" {
+				kindCounts[assetRecord.Kind]++
+			}
+		}
+	}
+	for _, reference := range record.NodeReferences {
+		if _, ok := linked[reference.SourceNodeID]; !ok {
+			continue
+		}
+		roleCounts["reference"]++
+		if reference.SourceType != "" {
+			kindCounts[reference.SourceType]++
+		}
+	}
+	return roleCounts, kindCounts
+}
+
+func referenceKindLabel(kind string) string {
+	switch kind {
+	case "image":
+		return "图片"
+	case "video":
+		return "视频"
+	case "audio":
+		return "音频"
+	case "text":
+		return "文本"
+	default:
+		return kind
+	}
+}
+
+func referenceRoleLabel(role string) string {
+	switch role {
+	case "first_frame":
+		return "首帧"
+	case "last_frame":
+		return "尾帧"
+	case "reference":
+		return "参考"
+	default:
+		return role
+	}
 }
 
 func draftAssetsFromConfig(references []ReferenceSlot) []DraftAsset {

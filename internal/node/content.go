@@ -9,10 +9,15 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// SetNodeContentFromBlob reuses a project asset for an existing immutable blob
-// and makes it the node content. The emptiness check and materialization share
-// one write scope, so concurrent conditional placements accept only one.
-func (service *Service) SetNodeContentFromBlob(ctx context.Context, nodeID, blobID, name string, onlyIfEmpty bool) (nodeRecord Node, err error) {
+// FillEmptyNodeFromLibraryItem authorizes one library media item for the
+// target node's project, reuses its immutable blob as a project asset, and
+// sets it as the node content only when the node is currently empty. The
+// emptiness check and materialization share one write scope, so concurrent
+// placements accept only one.
+func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (nodeRecord Node, err error) {
+	if service.libraryItems == nil {
+		return Node{}, fmt.Errorf("node: 资源库服务不可用")
+	}
 	var assetRecord asset.Asset
 	assetCreated := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -21,16 +26,23 @@ func (service *Service) SetNodeContentFromBlob(ctx context.Context, nodeID, blob
 		if operationErr != nil {
 			return operationErr
 		}
-		if onlyIfEmpty && nodeRecord.CurrentAssetID != "" {
+		if nodeRecord.CurrentAssetID != "" {
 			return ErrNodeNotEmpty
 		}
-		var reuseStatements []sqlite.Statement
-		assetRecord, reuseStatements, assetCreated, operationErr = service.assets.ReuseBlobInProjectStatements(ctx, nodeRecord.ProjectID, blobID, name)
+		item, operationErr := service.libraryItems.GetLibraryMediaItem(ctx, itemID, nodeRecord.ProjectID)
 		if operationErr != nil {
 			return operationErr
 		}
 		rule, known := rules[nodeRecord.Type]
-		if !known || rule.ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
+		if item.Kind == "text" || !known || rule.ContentKind != item.Kind {
+			return fmt.Errorf("node: 内容类型与节点不兼容")
+		}
+		var reuseStatements []sqlite.Statement
+		assetRecord, reuseStatements, assetCreated, operationErr = service.assets.ReuseBlobInProjectStatements(ctx, nodeRecord.ProjectID, item.BlobID, item.Name)
+		if operationErr != nil {
+			return operationErr
+		}
+		if assetRecord.Kind == "text" || rule.ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
 			return fmt.Errorf("node: 内容类型与节点不兼容")
 		}
 		statements := append([]sqlite.Statement{}, reuseStatements...)
@@ -102,11 +114,23 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 	return nodeRecord, nil
 }
 
-// PrepareNodeFromBlobStatements builds a media node and its project asset
-// insert for a caller-owned transaction.
-func (service *Service) PrepareNodeFromBlobStatements(ctx context.Context, projectID, blobID, name string) (nodeRecord Node, statements []sqlite.Statement, assetID string, assetCreated bool, err error) {
+// PrepareNodeFromLibraryItemStatements authorizes one library media item for
+// projectID and builds a media node plus its project asset insert for a
+// caller-owned transaction.
+func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context, projectID, itemID string) (nodeRecord Node, statements []sqlite.Statement, assetID string, assetCreated bool, err error) {
+	if service.libraryItems == nil {
+		return Node{}, nil, "", false, fmt.Errorf("node: 资源库服务不可用")
+	}
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		assetRecord, reuseStatements, created, operationErr := service.assets.ReuseBlobInProjectStatements(ctx, projectID, blobID, name)
+		item, operationErr := service.libraryItems.GetLibraryMediaItem(ctx, itemID, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		itemRule, itemKnown := rules[item.Kind]
+		if item.Kind == "text" || !itemKnown || itemRule.ContentKind != item.Kind {
+			return fmt.Errorf("node: 素材类型与节点不兼容")
+		}
+		assetRecord, reuseStatements, created, operationErr := service.assets.ReuseBlobInProjectStatements(ctx, projectID, item.BlobID, item.Name)
 		if operationErr != nil {
 			return operationErr
 		}

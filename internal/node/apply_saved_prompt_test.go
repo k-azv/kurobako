@@ -19,6 +19,12 @@ func (read savedPromptReaderFunc) GetSavedPromptRecipe(ctx context.Context, id, 
 	return read(ctx, id, targetProjectID)
 }
 
+type libraryItemReaderFunc func(context.Context, string, string) (node.LibraryItemMedia, error)
+
+func (read libraryItemReaderFunc) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
+	return read(ctx, id, targetProjectID)
+}
+
 func importTestBlob(test *testing.T, assets *asset.Service, name string, width, height int) asset.Asset {
 	test.Helper()
 	path := filepath.Join(test.TempDir(), name)
@@ -125,7 +131,22 @@ func TestApplySavedPromptPreservesWiresAndDeduplicatesByBlobAndRole(test *testin
 	if err != nil {
 		test.Fatal(err)
 	}
-	if _, err := nodes.SetNodeContentFromBlob(ctx, sourceNode.ID, source.BlobID, "源图", false); err != nil {
+	items := map[string]node.LibraryItemMedia{
+		"wire-source-item": {
+			ID: "wire-source-item", Scope: "global", Kind: "image", Name: "源图", BlobID: source.BlobID,
+		},
+		"old-independent-item": {
+			ID: "old-independent-item", Scope: "global", Kind: "image", Name: "旧独立素材", BlobID: oldIndependent.BlobID,
+		},
+	}
+	nodes.AttachLibraryItems(libraryItemReaderFunc(func(_ context.Context, id, _ string) (node.LibraryItemMedia, error) {
+		item, ok := items[id]
+		if !ok {
+			return node.LibraryItemMedia{}, errors.New("missing item")
+		}
+		return item, nil
+	}))
+	if _, err := nodes.FillEmptyNodeFromLibraryItem(ctx, sourceNode.ID, "wire-source-item"); err != nil {
 		test.Fatal(err)
 	}
 	if err := nodes.AddNodeReference(ctx, sourceNode.ID, target.ID); err != nil {
@@ -135,11 +156,12 @@ func TestApplySavedPromptPreservesWiresAndDeduplicatesByBlobAndRole(test *testin
 	if err != nil {
 		test.Fatal(err)
 	}
+	draft.InputMode = "first-last-frame"
 	draft.References[0].Role = "first_frame"
 	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
 		test.Fatal(err)
 	}
-	withOld, err := nodes.AddDraftBlobReference(ctx, target.ID, draft.Revision+1, oldIndependent.BlobID, "旧独立素材", "reference")
+	withOld, err := nodes.AddDraftLibraryReference(ctx, target.ID, draft.Revision+1, "old-independent-item", "last_frame")
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -191,7 +213,15 @@ func TestApplySavedPromptRejectsStaleRevisionWithoutCreatingAsset(test *testing.
 	if err != nil {
 		test.Fatal(err)
 	}
-	if _, err := nodes.AddDraftBlobReference(ctx, target.ID, 0, existing.BlobID, "现有", "reference"); err != nil {
+	nodes.AttachLibraryItems(libraryItemReaderFunc(func(_ context.Context, id, _ string) (node.LibraryItemMedia, error) {
+		if id != "existing-item" {
+			return node.LibraryItemMedia{}, errors.New("missing item")
+		}
+		return node.LibraryItemMedia{
+			ID: "existing-item", Scope: "global", Kind: "image", Name: "现有", BlobID: existing.BlobID,
+		}, nil
+	}))
+	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, 0, "existing-item", "reference"); err != nil {
 		test.Fatal(err)
 	}
 	reader := savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {

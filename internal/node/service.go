@@ -53,6 +53,19 @@ type SavedPromptReader interface {
 	GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (SavedPromptRecipe, error)
 }
 
+type LibraryItemMedia struct {
+	ID        string
+	Scope     string
+	ProjectID string
+	Kind      string
+	Name      string
+	BlobID    string
+}
+
+type LibraryItemReader interface {
+	GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (LibraryItemMedia, error)
+}
+
 type NodeReference struct {
 	SourceNodeID   string              `json:"source_node_id"`
 	SourceType     string              `json:"source_type"`
@@ -81,6 +94,7 @@ type Service struct {
 	catalog *generation.Service
 
 	savedPrompts SavedPromptReader
+	libraryItems LibraryItemReader
 }
 
 func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes, catalog *generation.Service) *Service {
@@ -89,6 +103,10 @@ func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Ch
 
 func (service *Service) AttachSavedPrompts(reader SavedPromptReader) {
 	service.savedPrompts = reader
+}
+
+func (service *Service) AttachLibraryItems(reader LibraryItemReader) {
+	service.libraryItems = reader
 }
 func Migrations() []platform.Migration {
 	return []platform.Migration{{
