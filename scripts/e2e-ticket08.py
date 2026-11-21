@@ -106,9 +106,10 @@ def open_project(automation, project_id):
 
 
 def open_library(automation, scope=None):
-    if not automation.eval(
+    was_open = automation.eval(
         "return !!document.querySelector('[data-testid=library-modal]')"
-    ):
+    )
+    if not was_open:
         click(automation, "[data-testid=toolbar-library]")
         wait_until(
             automation,
@@ -124,14 +125,26 @@ def open_library(automation, scope=None):
         "global": "library-tab-global",
         "assets": "library-tab-assets",
     }[scope]
-    click(automation, f"[data-testid={test_id}]")
-    wait_until(
-        automation,
-        lambda: automation.eval(
-            f"return document.querySelector('[data-testid={test_id}]')?.hasAttribute('data-active')"
-        ),
-        f"library tab {scope}",
+    was_active = automation.eval(
+        f"return !!document.querySelector('[data-testid={test_id}]')?.hasAttribute('data-active')"
     )
+    if not was_active:
+        click(automation, f"[data-testid={test_id}]")
+        wait_until(
+            automation,
+            lambda: automation.eval(
+                f"return document.querySelector('[data-testid={test_id}]')?.hasAttribute('data-active')"
+            ),
+            f"library tab {scope}",
+        )
+    if scope in ("project", "global") and (not was_open or not was_active):
+        wait_until(
+            automation,
+            lambda: automation.eval(
+                "return !!document.querySelector('[data-testid=library-folder-root].is-active')"
+            ),
+            f"library root active {scope}",
+        )
 
 
 def close_library(automation):
@@ -162,26 +175,205 @@ def press_enter(automation, selector):
     )
 
 
-def set_select(automation, selector, value):
+def open_menu(automation, trigger_selector):
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector({json.dumps(trigger_selector)})"
+        ),
+        f"menu trigger {trigger_selector}",
+    )
     automation.eval(
         f"""
-        const select=document.querySelector({json.dumps(selector)});
-        if(!select)throw new Error('missing '+{json.dumps(selector)});
-        Object.getOwnPropertyDescriptor(
-          HTMLSelectElement.prototype,'value'
-        ).set.call(select,{json.dumps(value)});
-        select.dispatchEvent(new Event('change',{{bubbles:true}}));
+        const trigger=document.querySelector({json.dumps(trigger_selector)});
+        if(!trigger)throw new Error('missing '+{json.dumps(trigger_selector)});
+        trigger.click();
         return true
         """
     )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !!document.querySelector('.ui-menu-popup [role=menuitem]')"
+        ),
+        f"menu popup {trigger_selector}",
+    )
+
+
+def click_menu_item(automation, label):
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"""
+            return [...document.querySelectorAll('.ui-menu-popup [role=menuitem]')]
+              .some(item=>item.textContent.trim()==={json.dumps(label)})
+            """
+        ),
+        f"menu item {label}",
+    )
+    automation.eval(
+        f"""
+        const item=[...document.querySelectorAll('.ui-menu-popup [role=menuitem]')]
+          .find(candidate=>candidate.textContent.trim()==={json.dumps(label)});
+        if(!item)throw new Error('missing menu item '+{json.dumps(label)});
+        item.click();
+        return true
+        """
+    )
+
+
+def wait_menu_closed(automation):
+    wait_until(
+        automation,
+        lambda: not automation.eval(
+            "return !!document.querySelector('.ui-menu-popup')"
+        ),
+        "menu close",
+    )
+
+
+def select_folder_option(automation, trigger_test_id, folder_id):
+    click(automation, f"[data-testid={trigger_test_id}]")
+    option_test_id = (
+        f"{trigger_test_id}-option-{folder_id}"
+        if folder_id
+        else f"{trigger_test_id}-option-root"
+    )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('.ui-select-popup[data-open] [data-testid={option_test_id}]')"
+        ),
+        f"folder option {option_test_id}",
+    )
+    automation.eval(
+        f"""
+        const option=document.querySelector('.ui-select-popup[data-open] [data-testid={option_test_id}]');
+        if(!option)throw new Error('missing option {option_test_id}');
+        option.scrollIntoView({{block:'nearest'}});
+        const bounds=option.getBoundingClientRect();
+        const x=bounds.left+bounds.width/2,y=bounds.top+bounds.height/2;
+        const base={{bubbles:true,cancelable:true,view:window,button:0,clientX:x,clientY:y,detail:1}};
+        option.dispatchEvent(new PointerEvent('pointerdown',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1}}));
+        option.dispatchEvent(new MouseEvent('mousedown',{{...base,buttons:1}}));
+        option.dispatchEvent(new PointerEvent('pointerup',{{...base,pointerId:1,pointerType:'mouse',isPrimary:true}}));
+        option.dispatchEvent(new MouseEvent('mouseup',base));
+        option.dispatchEvent(new MouseEvent('click',base));
+        return true
+        """
+    )
+    wait_until(
+        automation,
+        lambda: not automation.eval(
+            "return !!document.querySelector('.ui-select-popup[data-open]')"
+        ),
+        f"folder select close {option_test_id}",
+    )
+
+
+def create_folder_inline_in_dialog(automation, trigger_test_id, name):
+    click(automation, f"[data-testid={trigger_test_id}-create-toggle]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('[data-testid={trigger_test_id}-create-input]')"
+        ),
+        f"inline folder input {trigger_test_id}",
+    )
+    set_input(automation, f"{trigger_test_id}-create-input", name)
+    click(automation, f"[data-testid={trigger_test_id}-create-submit]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !document.querySelector('[data-testid={trigger_test_id}-create-input]')"
+            f" && (document.querySelector('[data-testid={trigger_test_id}]')?.textContent??'')"
+            f".includes({json.dumps(name)})"
+        ),
+        f"inline folder created {name}",
+    )
+
+
+def current_library_target(automation):
+    is_global = automation.eval(
+        "return !!document.querySelector('[data-testid=library-tab-global]')?.hasAttribute('data-active')"
+    )
+    if is_global:
+        return "global", ""
+    project_id = automation.eval(
+        "return document.querySelector('[data-testid=workspace]')?.dataset.projectId??''"
+    )
+    return "project", project_id
+
+
+def move_via_menu(automation, menu_test_id, target_folder_id):
+    open_menu(automation, f"[data-testid={menu_test_id}]")
+    click_menu_item(automation, "移动到…")
+    wait_menu_closed(automation)
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !!document.querySelector('[data-testid=library-move-dialog]')"
+        ),
+        "library move dialog",
+    )
+    option_test_id = (
+        f"library-move-option-{target_folder_id}"
+        if target_folder_id
+        else "library-move-option-root"
+    )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('[data-testid={option_test_id}]')"
+        ),
+        f"move option {option_test_id}",
+    )
+    click(automation, f"[data-testid={option_test_id}]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "const button=document.querySelector('[data-testid=library-move-confirm]');"
+            "return !!button && !button.disabled"
+        ),
+        "move confirm enabled",
+    )
+    click(automation, "[data-testid=library-move-confirm]")
+    wait_until(
+        automation,
+        lambda: not automation.eval(
+            "return !!document.querySelector('[data-testid=library-move-dialog]')"
+        ),
+        "library move dialog close",
+    )
+
+
+def delete_via_menu(automation, menu_test_id, first_label):
+    open_menu(automation, f"[data-testid={menu_test_id}]")
+    click_menu_item(automation, first_label)
+    click_menu_item(automation, "确认删除")
+    wait_menu_closed(automation)
 
 
 def create_folder(automation, project_id, scope, name, parent_id=""):
     open_library(automation, scope)
     if parent_id:
         click(automation, f"[data-testid=library-folder-{parent_id}]")
+        wait_until(
+            automation,
+            lambda: automation.eval(
+                f"return !!document.querySelector('[data-testid=library-folder-{parent_id}].is-active')"
+            ),
+            f"select parent folder {parent_id}",
+        )
     else:
         click(automation, "[data-testid=library-folder-root]")
+        wait_until(
+            automation,
+            lambda: automation.eval(
+                "return !!document.querySelector('[data-testid=library-folder-root].is-active')"
+            ),
+            "select root folder",
+        )
     click(automation, "[data-testid=library-create-folder]")
     wait_until(
         automation,
@@ -210,19 +402,51 @@ def create_folder(automation, project_id, scope, name, parent_id=""):
         "global" if scope == "global" else "project",
         "" if scope == "global" else project_id,
     )
-    return find_folder(snapshot, name, parent_id)["id"]
-
-
-def rename_folder(automation, folder_id, name):
-    click(automation, f"[data-testid=library-folder-{folder_id}]")
-    click(automation, f"[data-testid=library-folder-edit-{folder_id}]")
+    new_id = find_folder(snapshot, name, parent_id)["id"]
+    expected_active = (
+        f"[data-testid=library-folder-{parent_id}].is-active"
+        if parent_id
+        else "[data-testid=library-folder-root].is-active"
+    )
     wait_until(
         automation,
         lambda: automation.eval(
-            f"return !!document.querySelector('[data-testid=library-folder-rename-{folder_id}]')"
+            f"return !!document.querySelector('[data-testid=library-folder-card-{new_id}]')"
+            f" && !!document.querySelector({json.dumps(expected_active)})"
+            f" && !document.querySelector('[data-testid=library-folder-{new_id}].is-active')"
         ),
-        "folder rename input",
+        f"stay in current folder after creating {name}",
     )
+    return new_id
+
+
+def rename_folder(
+    automation, folder_id, name, trigger_prefix="library-folder-menu"
+):
+    def open_rename_input(label):
+        open_menu(automation, f"[data-testid={trigger_prefix}-{folder_id}]")
+        click_menu_item(automation, "重命名")
+        wait_menu_closed(automation)
+        wait_until(
+            automation,
+            lambda: automation.eval(
+                f"return !!document.querySelector('[data-testid=library-folder-rename-{folder_id}]')"
+            ),
+            label,
+        )
+        assert automation.eval(
+            f"""
+            await new Promise(resolve=>
+              requestAnimationFrame(()=>requestAnimationFrame(resolve))
+            );
+            const inputs=[...document.querySelectorAll(
+              '[data-testid=library-folder-rename-{folder_id}]'
+            )];
+            return inputs.length===1 && document.activeElement===inputs[0]
+            """
+        ), f"{label} single focused input"
+
+    open_rename_input("folder rename input")
     automation.eval(
         f"""
         document.querySelector(
@@ -241,57 +465,37 @@ def rename_folder(automation, folder_id, name):
         ),
         "folder rename escape",
     )
-    click(automation, f"[data-testid=library-folder-edit-{folder_id}]")
-    wait_until(
-        automation,
-        lambda: automation.eval(
-            f"return !!document.querySelector('[data-testid=library-folder-rename-{folder_id}]')"
-        ),
-        "folder rename resume",
-    )
+    open_rename_input("folder rename resume")
     set_input(automation, f"library-folder-rename-{folder_id}", name)
     press_enter(automation, f"[data-testid=library-folder-rename-{folder_id}]")
     wait_until(
         automation,
         lambda: automation.eval(
-            f"return !!document.querySelector('[data-testid=library-folder-{folder_id}]')"
-            f" && document.querySelector('[data-testid=library-folder-{folder_id}]')"
-            f".textContent.includes({json.dumps(name)})"
+            f"""
+            const treeNode=document.querySelector('[data-testid=library-folder-{folder_id}]');
+            const cardNode=document.querySelector('[data-testid=library-folder-card-{folder_id}]');
+            const expected={json.dumps(name)};
+            return !document.querySelector('[data-testid=library-folder-rename-{folder_id}]')
+              && !!(treeNode || cardNode)
+              && (!treeNode || treeNode.textContent.includes(expected))
+              && (!cardNode || cardNode.textContent.includes(expected))
+            """
         ),
         f"folder rename {name}",
     )
 
 
 def move_folder(automation, folder_id, parent_id):
-    click(automation, f"[data-testid=library-folder-{folder_id}]")
-    set_select(
-        automation,
-        f"[data-testid=library-folder-move-{folder_id}]",
-        parent_id,
-    )
+    move_via_menu(automation, f"library-folder-menu-{folder_id}", parent_id)
+    scope, project_id = current_library_target(automation)
     wait_until(
         automation,
         lambda: next(
             (
                 value
-                for value in library_snapshot(
-                    automation,
-                    "global"
-                    if automation.eval(
-                        "return document.querySelector('[data-testid=library-tab-global]')"
-                        ".hasAttribute('data-active')"
-                    )
-                    else "project",
-                    ""
-                    if automation.eval(
-                        "return document.querySelector('[data-testid=library-tab-global]')"
-                        ".hasAttribute('data-active')"
-                    )
-                    else automation.eval(
-                        "return document.querySelector('[data-testid=workspace]')"
-                        ".dataset.projectId"
-                    ),
-                )["folders"]
+                for value in library_snapshot(automation, scope, project_id)[
+                    "folders"
+                ]
                 if value["id"] == folder_id
             ),
             {},
@@ -302,8 +506,7 @@ def move_folder(automation, folder_id, parent_id):
 
 
 def delete_folder(automation, folder_id):
-    click(automation, f"[data-testid=library-folder-{folder_id}]")
-    click(automation, f"[data-testid=library-folder-delete-{folder_id}]")
+    delete_via_menu(automation, f"library-folder-menu-{folder_id}", "删除空目录")
 
 
 def save_asset_to_library(
@@ -334,20 +537,12 @@ def save_asset_to_library(
         "save library dialog",
     )
     set_input(automation, "save-library-name", name)
-    click(automation, f"[data-testid=save-library-scope-{'global' if scope == 'global' else 'project'}]")
+    click(
+        automation,
+        f"[data-testid=save-library-scope-{'global' if scope == 'global' else 'project'}]",
+    )
     if folder_id:
-        wait_until(
-            automation,
-            lambda: automation.eval(
-                f"return !!document.querySelector('[data-testid=save-library-folder] option[value=\"{folder_id}\"]')"
-            ),
-            "save library folder",
-        )
-        set_select(
-            automation,
-            "[data-testid=save-library-folder]",
-            folder_id,
-        )
+        select_folder_option(automation, "save-library-folder", folder_id)
     click(automation, "[data-testid=save-library-submit]")
     wait_until(
         automation,
@@ -377,6 +572,8 @@ def save_text_to_library(
     name,
     scope,
     folder_id="",
+    inline_folder_name="",
+    switch_check_folder_id="",
 ):
     open_library(automation, "project")
     close_library(automation)
@@ -389,24 +586,43 @@ def save_text_to_library(
         "save text library dialog",
     )
     set_input(automation, "save-library-name", name)
+    if switch_check_folder_id:
+        select_folder_option(
+            automation, "save-library-folder", switch_check_folder_id
+        )
+        wait_until(
+            automation,
+            lambda: automation.eval(
+                "return (document.querySelector('[data-testid=save-library-folder]')?.textContent??'').trim()!=='根目录'"
+            ),
+            "save library non-root folder before scope switch",
+        )
     click(
         automation,
         f"[data-testid=save-library-scope-{'global' if scope == 'global' else 'project'}]",
     )
-    if folder_id:
+    if switch_check_folder_id:
         wait_until(
             automation,
             lambda: automation.eval(
-                f"return !!document.querySelector('[data-testid=save-library-folder] option[value=\"{folder_id}\"]')"
+                "return (document.querySelector('[data-testid=save-library-folder]')?.textContent??'').trim()==='根目录'"
             ),
-            "text save folder",
+            "save library scope switch resets folder to root",
         )
-        set_select(
-            automation,
-            "[data-testid=save-library-folder]",
-            folder_id,
+    if folder_id:
+        select_folder_option(automation, "save-library-folder", folder_id)
+    if inline_folder_name:
+        create_folder_inline_in_dialog(
+            automation, "save-library-folder", inline_folder_name
         )
     click(automation, "[data-testid=save-library-submit]")
+    wait_until(
+        automation,
+        lambda: not automation.eval(
+            "return !!document.querySelector('[data-testid=save-library-dialog]')"
+        ),
+        "save text library dialog close",
+    )
     wait_until(
         automation,
         lambda: any(
@@ -506,7 +722,9 @@ def remove_asset_tier_two(automation, asset_id):
     )
 
 
-def drag_library_item(automation, item_id, point):
+def drag_library_item(
+    automation, item_id, point, expect_node_id=None, expect_valid=None
+):
     selector = f"[data-testid=library-item-{item_id}]"
     wait_until(
         automation,
@@ -518,28 +736,60 @@ def drag_library_item(automation, item_id, point):
     automation.eval(
         f"""
         const card=document.querySelector({json.dumps(selector)});
+        card.scrollIntoView({{block:'center',inline:'center'}});
         const bounds=card.getBoundingClientRect();
+        const modal=document.querySelector('.library-modal').getBoundingClientRect();
         const sx=bounds.left+bounds.width/2,sy=bounds.top+bounds.height/2;
         const [tx,ty]={json.dumps(point)};
+        let ox=sx,oy=sy;
+        if(modal.left>24){{ox=Math.max(8,modal.left-24);}}
+        else if(window.innerWidth-modal.right>24){{ox=Math.min(window.innerWidth-8,modal.right+24);}}
+        else if(modal.top>24){{oy=Math.max(8,modal.top-24);}}
+        else{{oy=Math.min(window.innerHeight-8,modal.bottom+24);}}
         const base={{bubbles:true,cancelable:true,pointerId:41,pointerType:'mouse',isPrimary:true}};
         card.dispatchEvent(new PointerEvent('pointerdown',{{...base,button:0,buttons:1,clientX:sx,clientY:sy}}));
-        for(let step=1;step<=5;step++){{
+        for(let step=1;step<=4;step++){{
           window.dispatchEvent(new PointerEvent('pointermove',{{
             ...base,buttons:1,
-            clientX:sx+(tx-sx)*step/5,
-            clientY:sy+(ty-sy)*step/5,
+            clientX:sx+(ox-sx)*step/4,
+            clientY:sy+(oy-sy)*step/4,
           }}));
           await new Promise(resolve=>requestAnimationFrame(resolve));
         }}
+        for(let step=1;step<=4;step++){{
+          window.dispatchEvent(new PointerEvent('pointermove',{{
+            ...base,buttons:1,
+            clientX:ox+(tx-ox)*step/4,
+            clientY:oy+(ty-oy)*step/4,
+          }}));
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }}
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const targetNode={json.dumps(expect_node_id)}
+          ? document.querySelector('[data-id="{expect_node_id or ""}"]')
+          : null;
         window.__ticket08Drag={{
           body:document.body.classList.contains('library-dragging'),
           ghost:!!document.querySelector('.library-drag-ghost'),
+          backdrop:!!document.querySelector('.ui-dialog-backdrop.is-dragging-out'),
+          validHighlight:targetNode?targetNode.classList.contains('is-library-drop-valid'):null,
+          invalidHighlight:targetNode?targetNode.classList.contains('is-library-drop-invalid'):null,
         }};
         return true
         """
     )
     state = automation.eval("return window.__ticket08Drag")
-    assert state["body"] and state["ghost"], state
+    assert state["body"] and state["ghost"] and state["backdrop"], state
+    if expect_valid is True:
+        assert (
+            state["validHighlight"] is True
+            and state["invalidHighlight"] is False
+        ), state
+    elif expect_valid is False:
+        assert (
+            state["invalidHighlight"] is True
+            and state["validHighlight"] is False
+        ), state
     automation.eval(
         f"""
         const [x,y]={json.dumps(point)};
@@ -549,6 +799,129 @@ def drag_library_item(automation, item_id, point):
         }}));
         return true
         """
+    )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"""
+            const targetNode={json.dumps(expect_node_id)}
+              ? document.querySelector('[data-id="{expect_node_id or ""}"]')
+              : null;
+            return !document.body.classList.contains('library-dragging')
+              && !document.querySelector('.library-drag-ghost')
+              && !document.querySelector('.ui-dialog-backdrop.is-dragging-out')
+              && (!targetNode || (!targetNode.classList.contains('is-library-drop-valid')
+                && !targetNode.classList.contains('is-library-drop-invalid')));
+            """
+        ),
+        "drag cleanup after drop",
+    )
+
+
+def drag_inside_modal(
+    automation,
+    source_selector,
+    target_selector,
+    expect_drop_folder_id=None,
+    target_x_fraction=0.5,
+    target_y_fraction=0.5,
+):
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector({json.dumps(source_selector)})"
+            f" && !!document.querySelector({json.dumps(target_selector)})"
+        ),
+        f"inside drag {source_selector} -> {target_selector}",
+    )
+    automation.eval(
+        f"""
+        const source=document.querySelector({json.dumps(source_selector)});
+        const target=document.querySelector({json.dumps(target_selector)});
+        source.scrollIntoView({{block:'center',inline:'center'}});
+        target.scrollIntoView({{block:'center',inline:'center'}});
+        const sb=source.getBoundingClientRect();
+        const tb=target.getBoundingClientRect();
+        const modal=document.querySelector('.library-modal').getBoundingClientRect();
+        const sx=sb.left+sb.width/2,sy=sb.top+sb.height/2;
+        const tx=tb.left+tb.width*{target_x_fraction},ty=tb.top+tb.height*{target_y_fraction};
+        if(tx<modal.left||tx>modal.right||ty<modal.top||ty>modal.bottom){{
+          throw new Error('target outside modal');
+        }}
+        const base={{bubbles:true,cancelable:true,pointerId:42,pointerType:'mouse',isPrimary:true}};
+        source.dispatchEvent(new PointerEvent('pointerdown',{{...base,button:0,buttons:1,clientX:sx,clientY:sy}}));
+        for(let step=1;step<=5;step++){{
+          window.dispatchEvent(new PointerEvent('pointermove',{{
+            ...base,buttons:1,
+            clientX:sx+(tx-sx)*step/5,
+            clientY:sy+(ty-sy)*step/5,
+          }}));
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }}
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const expectedDrop={json.dumps(expect_drop_folder_id)};
+        window.__ticket08InsideDrag={{
+          tx,ty,
+          body:document.body.classList.contains('library-dragging'),
+          ghost:!!document.querySelector('.library-drag-ghost'),
+          backdrop:!!document.querySelector('.ui-dialog-backdrop.is-dragging-out'),
+          dropActive:expectedDrop!==null
+            ? !!document.querySelector(`[data-drop-folder-id="${{expectedDrop}}"][data-drop-active="true"]`)
+            : null,
+          overDropZone:[...document.elementsFromPoint(tx,ty)].some(el=>!!el.closest('[data-drop-folder-id]')),
+        }};
+        return true
+        """
+    )
+    state = automation.eval("return window.__ticket08InsideDrag")
+    assert not state["body"] and state["ghost"] and not state["backdrop"], state
+    if expect_drop_folder_id is not None:
+        assert state["dropActive"] is True, state
+    else:
+        assert state["overDropZone"] is False, state
+    automation.eval(
+        """
+        const {tx,ty}=window.__ticket08InsideDrag;
+        window.dispatchEvent(new PointerEvent('pointerup',{
+          bubbles:true,cancelable:true,pointerId:42,pointerType:'mouse',
+          isPrimary:true,button:0,buttons:0,clientX:tx,clientY:ty,
+        }));
+        return true
+        """
+    )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !document.querySelector('.library-drag-ghost')"
+            " && !document.body.classList.contains('library-dragging')"
+            " && !document.querySelector('[data-drop-active=true]')"
+        ),
+        "inside drag cleanup",
+    )
+
+
+def clear_canvas_selection(automation):
+    automation.eval(
+        """
+        const pane=document.querySelector('.react-flow__pane');
+        const bounds=pane.getBoundingClientRect();
+        pane.setPointerCapture=()=>{};
+        pane.releasePointerCapture=()=>{};
+        const base={bubbles:true,cancelable:true,view:window,button:0,
+          pointerId:1,pointerType:'mouse',isPrimary:true};
+        const clientX=bounds.left+12,clientY=bounds.top+12;
+        pane.dispatchEvent(new PointerEvent('pointerdown',{...base,buttons:1,clientX,clientY}));
+        pane.dispatchEvent(new PointerEvent('pointerup',{...base,buttons:0,clientX,clientY}));
+        pane.dispatchEvent(new MouseEvent('click',{...base,clientX,clientY}));
+        return true
+        """
+    )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return document.querySelectorAll('.react-flow__node.selected').length===0"
+        ),
+        "canvas selection clear",
     )
 
 
@@ -641,8 +1014,45 @@ def flow(automation, window, pid, screenshot):
         "子目录",
         parent_id=project_folder,
     )
-    rename_folder(automation, child_folder, "子目录改名")
+    rename_folder(
+        automation,
+        child_folder,
+        "子目录树改名",
+        "library-folder-menu",
+    )
+    rename_folder(
+        automation,
+        child_folder,
+        "子目录改名",
+        "library-folder-card-menu",
+    )
     move_folder(automation, child_folder, "")
+    click(automation, "[data-testid=library-folder-root]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('[data-testid=library-folder-card-{child_folder}]')"
+        ),
+        "child folder moved to root card",
+    )
+    drag_inside_modal(
+        automation,
+        f"[data-testid=library-folder-card-{child_folder}]",
+        f"[data-testid=library-folder-{project_folder}]",
+        expect_drop_folder_id=project_folder,
+    )
+    wait_until(
+        automation,
+        lambda: next(
+            folder
+            for folder in library_snapshot(
+                automation, "project", project_a
+            )["folders"]
+            if folder["id"] == child_folder
+        ).get("parent_id", "")
+        == project_folder,
+        "folder drag into folder",
+    )
     empty_folder = create_folder(
         automation, project_a, "project", "空目录"
     )
@@ -672,7 +1082,7 @@ def flow(automation, window, pid, screenshot):
     delete_folder(automation, project_folder)
     wait_until(
         automation,
-        lambda: "not empty"
+        lambda: "该文件夹不为空"
         in automation.eval(
             "return document.querySelector('.library-error')?.textContent??''"
         ),
@@ -691,6 +1101,14 @@ def flow(automation, window, pid, screenshot):
     prompt_folder = create_folder(
         automation, project_a, "global", "全局提示词"
     )
+    click(automation, "[data-testid=library-tab-project]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !!document.querySelector('[data-testid=library-folder-root].is-active')"
+        ),
+        "scope switch back to project resets to root",
+    )
     global_item = import_global_media(
         automation, project_a, global_folder, alive_path
     )
@@ -698,14 +1116,14 @@ def flow(automation, window, pid, screenshot):
     wait_until(
         automation,
         lambda: automation.eval(
-            f"return !!document.querySelector('[data-testid=library-item-{global_item['id']}]')"
+            "return !!document.querySelector('[data-testid=library-folder-all].is-active')"
+            f" && !!document.querySelector('[data-testid=library-item-{global_item['id']}]')"
         ),
-        "global item card",
+        "global item card in all view",
     )
-    click(
-        automation,
-        f"[data-testid=library-item-{global_item['id']}] button[title=重命名]",
-    )
+    open_menu(automation, f"[data-testid=library-item-menu-{global_item['id']}]")
+    click_menu_item(automation, "重命名")
+    wait_menu_closed(automation)
     wait_until(
         automation,
         lambda: automation.eval(
@@ -731,11 +1149,7 @@ def flow(automation, window, pid, screenshot):
         == global_item["id"],
         "item rename",
     )
-    set_select(
-        automation,
-        f"[data-testid=library-item-move-{global_item['id']}]",
-        "",
-    )
+    move_via_menu(automation, f"library-item-menu-{global_item['id']}", "")
     wait_until(
         automation,
         lambda: next(
@@ -748,10 +1162,8 @@ def flow(automation, window, pid, screenshot):
         == "",
         "item move to root",
     )
-    set_select(
-        automation,
-        f"[data-testid=library-item-move-{global_item['id']}]",
-        global_folder,
+    move_via_menu(
+        automation, f"library-item-menu-{global_item['id']}", global_folder
     )
     wait_until(
         automation,
@@ -764,6 +1176,27 @@ def flow(automation, window, pid, screenshot):
         ).get("folder_id", "")
         == global_folder,
         "item move to folder",
+    )
+    drag_inside_modal(
+        automation,
+        f"[data-testid=library-item-{global_item['id']}]",
+        ".library-subbar",
+        expect_drop_folder_id=None,
+        target_x_fraction=0.9,
+        target_y_fraction=0.5,
+    )
+    assert not automation.eval(
+        "return document.querySelector('.library-error')?.textContent??''"
+    )
+    assert (
+        next(
+            item
+            for item in library_snapshot(
+                automation, "global", ""
+            )["asset_items"]
+            if item["id"] == global_item["id"]
+        ).get("folder_id", "")
+        == global_folder
     )
     close_library(automation)
 
@@ -792,7 +1225,35 @@ def flow(automation, window, pid, screenshot):
         text_node,
         "项目剧本片段",
         "project",
+        inline_folder_name="文本内联目录",
     )
+    project_text_item = find_named(
+        library_snapshot(automation, "project", project_a)["asset_items"],
+        "项目剧本片段",
+    )
+    open_library(automation, "project")
+    click(automation, "[data-testid=library-folder-all]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('[data-testid=library-item-{project_text_item['id']}]')"
+        ),
+        "project text item card",
+    )
+    delete_via_menu(
+        automation, f"library-item-menu-{project_text_item['id']}", "删除"
+    )
+    wait_until(
+        automation,
+        lambda: all(
+            item["id"] != project_text_item["id"]
+            for item in library_snapshot(
+                automation, "project", project_a
+            )["asset_items"]
+        ),
+        "project text item two-step delete",
+    )
+    close_library(automation)
     save_text_to_library(
         automation,
         project_a,
@@ -800,6 +1261,7 @@ def flow(automation, window, pid, screenshot):
         "全局剧本片段",
         "global",
         global_folder,
+        switch_check_folder_id=project_folder,
     )
 
     remove_asset_tier_two(automation, removed_asset["id"])
@@ -842,20 +1304,34 @@ def flow(automation, window, pid, screenshot):
         automation, window, "kurobako-ticket08-save-prompt.png"
     )
     set_input(automation, "save-prompt-name", "全局复用提示词")
+    select_folder_option(automation, "save-prompt-folder", project_folder)
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return (document.querySelector('[data-testid=save-prompt-folder]')?.textContent??'').trim()!=='根目录'"
+        ),
+        "save prompt project folder before scope switch",
+    )
     click(automation, "[data-testid=save-prompt-scope-global]")
     wait_until(
         automation,
         lambda: automation.eval(
-            f"return !!document.querySelector('[data-testid=save-prompt-folder] option[value=\"{prompt_folder}\"]')"
+            "return (document.querySelector('[data-testid=save-prompt-folder]')?.textContent??'').trim()==='根目录'"
         ),
-        "prompt folder option",
+        "save prompt scope switch resets folder to root",
     )
-    set_select(
-        automation,
-        "[data-testid=save-prompt-folder]",
-        prompt_folder,
+    select_folder_option(automation, "save-prompt-folder", prompt_folder)
+    create_folder_inline_in_dialog(
+        automation, "save-prompt-folder", "提示词子目录"
     )
     click(automation, "[data-testid=save-prompt-submit]")
+    wait_until(
+        automation,
+        lambda: not automation.eval(
+            "return !!document.querySelector('[data-testid=save-prompt-dialog]')"
+        ),
+        "save prompt dialog close",
+    )
     wait_until(
         automation,
         lambda: any(
@@ -871,7 +1347,14 @@ def flow(automation, window, pid, screenshot):
         "全局复用提示词",
     )
     assert len(saved_prompt["attachments"]) == 1, saved_prompt
+    prompt_subfolder = find_folder(
+        library_snapshot(automation, "global", ""),
+        "提示词子目录",
+        parent_id=prompt_folder,
+    )
+    assert saved_prompt["folder_id"] == prompt_subfolder["id"], saved_prompt
     open_library(automation, "global")
+    click(automation, "[data-testid=library-folder-all]")
     wait_until(
         automation,
         lambda: automation.eval(
@@ -984,7 +1467,13 @@ def flow(automation, window, pid, screenshot):
         isinstance(value, (int, float)) and 0 <= value <= limit
         for value, limit in zip(empty_point, (1280, 860))
     ), empty_point
-    drag_library_item(automation, global_item["id"], empty_point)
+    drag_library_item(
+        automation,
+        global_item["id"],
+        empty_point,
+        expect_node_id=empty_node,
+        expect_valid=True,
+    )
     wait_until(
         automation,
         lambda: bool(
@@ -1006,7 +1495,11 @@ def flow(automation, window, pid, screenshot):
         f"[data-testid=library-folder-{global_folder}]",
     )
     drag_library_item(
-        automation, global_item["id"], node_point(automation, empty_node)
+        automation,
+        global_item["id"],
+        node_point(automation, empty_node),
+        expect_node_id=empty_node,
+        expect_valid=False,
     )
     wait_until(
         automation,
@@ -1131,9 +1624,58 @@ def flow(automation, window, pid, screenshot):
     )
     ticket07.close_config(automation)
 
+    clear_canvas_selection(automation)
+    before_auto_prompt_nodes = set(ticket04.node_ids(automation))
+    open_library(automation, "global")
+    click(automation, "[data-testid=library-folder-all]")
+    click(automation, "[data-testid=library-item-filter-prompts]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('[data-testid=library-prompt-{saved_prompt['id']}]')"
+        ),
+        "global prompt card without selection",
+    )
+    assert (
+        automation.eval(
+            f"return document.querySelector('[data-testid=library-prompt-apply-{saved_prompt['id']}]')?.textContent?.trim()??''"
+        )
+        == "新建图片节点"
+    )
+    click(
+        automation,
+        f"[data-testid=library-prompt-apply-{saved_prompt['id']}]",
+    )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !document.querySelector('[data-testid=library-modal]') && document.querySelectorAll('.react-flow__node').length==={len(before_auto_prompt_nodes) + 1}"
+        ),
+        "saved prompt auto-create node",
+    )
+    auto_prompt_node = next(
+        value
+        for value in ticket04.node_ids(automation)
+        if value not in before_auto_prompt_nodes
+    )
+    wait_until(
+        automation,
+        lambda: ticket07.get_draft(automation, auto_prompt_node)["prompt"]
+        == "跨项目复用镜头提示词",
+        "auto-created prompt draft",
+    )
+
     prompt_target = ticket07.add_node(automation, "image")
     ticket07.open_config(automation, prompt_target)
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('[data-id=\"{prompt_target}\"].selected')"
+        ),
+        "prompt target selected",
+    )
     open_library(automation, "global")
+    click(automation, "[data-testid=library-folder-all]")
     click(automation, "[data-testid=library-item-filter-prompts]")
     wait_until(
         automation,
@@ -1141,6 +1683,12 @@ def flow(automation, window, pid, screenshot):
             f"return !!document.querySelector('[data-testid=library-prompt-{saved_prompt['id']}]')"
         ),
         "global prompt card",
+    )
+    assert (
+        automation.eval(
+            f"return document.querySelector('[data-testid=library-prompt-apply-{saved_prompt['id']}]')?.textContent?.trim()??''"
+        )
+        == "应用到选中节点"
     )
     ticket07.double_click_selector(
         automation, f"[data-testid=library-prompt-{saved_prompt['id']}]"
@@ -1151,6 +1699,12 @@ def flow(automation, window, pid, screenshot):
             "return !!document.querySelector('[data-testid=saved-prompt-detail-dialog]')"
         ),
         "saved prompt detail",
+    )
+    assert (
+        automation.eval(
+            "return document.querySelector('[data-testid=saved-prompt-detail-apply]')?.textContent?.trim()??''"
+        )
+        == "应用到选中节点"
     )
     click(automation, "[aria-label=关闭提示词详情]")
     click(
@@ -1331,9 +1885,8 @@ def verify_restart(automation, project_b, _name, state):
         "cleanup item after restart",
     )
     assert Path(state["cleanup_media_path"]).is_file()
-    click(
-        automation,
-        f"[data-testid=library-item-delete-{state['cleanup_item_id']}]",
+    delete_via_menu(
+        automation, f"library-item-menu-{state['cleanup_item_id']}", "删除"
     )
     wait_until(
         automation,
@@ -1347,6 +1900,7 @@ def verify_restart(automation, project_b, _name, state):
         lambda: not Path(state["cleanup_media_path"]).exists(),
         "cleanup blob file removal",
     )
+    click(automation, "[data-testid=library-folder-all]")
     click(automation, "[data-testid=library-item-filter-prompts]")
     wait_until(
         automation,
