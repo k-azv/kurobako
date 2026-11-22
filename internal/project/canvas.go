@@ -18,6 +18,21 @@ type CanvasNode struct {
 	Height float64   `json:"height"`
 	ZIndex int       `json:"z_index"`
 }
+
+// RestoreCanvasNode combines a canvas layout with the deleted node's
+// generation history for undo.
+type RestoreCanvasNode struct {
+	CanvasNode
+	Versions []node.NodeVersion `json:"versions"`
+}
+
+// RestoreCanvasSnapshot is the complete deletion record needed to rebuild a
+// selection and its wires.
+type RestoreCanvasSnapshot struct {
+	Nodes      []RestoreCanvasNode             `json:"nodes"`
+	References []node.DeletedReferenceSnapshot `json:"references"`
+}
+
 type Position struct {
 	ID     string  `json:"id"`
 	X      float64 `json:"x"`
@@ -228,37 +243,123 @@ func (service *Service) UpdateNodePositions(ctx context.Context, projectID strin
 	}
 	return operationErr
 }
-func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) (err error) {
-	affected := []string{}
-	defer func() {
-		if err == nil {
-			service.publishCanvas(projectID)
-			for _, id := range ids {
-				service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
-			}
-			for _, id := range affected {
-				service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
-			}
-		}
-	}()
-	return service.store.WithWrite(ctx, func(ctx context.Context) error {
-		for _, id := range ids {
-			nodeRecord, operationErr := service.nodes.GetNode(ctx, id)
+
+// DeleteCanvasSelection deletes nodes and selected wires in one transaction
+// and returns the complete snapshot needed to restore them.
+func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID string, ids []string, edges []node.DeletedReferenceSnapshot) (snapshot RestoreCanvasSnapshot, err error) {
+	snapshot = RestoreCanvasSnapshot{
+		Nodes:      []RestoreCanvasNode{},
+		References: []node.DeletedReferenceSnapshot{},
+	}
+	uniqueIDs := uniqueCanvasIDs(ids)
+	var affected []string
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		for _, id := range uniqueIDs {
+			record, operationErr := service.nodes.GetNode(ctx, id)
 			if operationErr != nil {
 				return operationErr
 			}
-			if nodeRecord.ProjectID != projectID {
+			if record.ProjectID != projectID {
 				return fmt.Errorf("project: node belongs to another project")
 			}
 		}
-		plan, operationErr := service.nodes.DeleteNodesStatements(ctx, ids)
+		layouts := map[string]CanvasNode{}
+		var layoutErr error
+		if len(uniqueIDs) > 0 {
+			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(uniqueIDs)), ",")
+			args := make([]any, 0, len(uniqueIDs)+1)
+			args = append(args, projectID)
+			for _, id := range uniqueIDs {
+				args = append(args, id)
+			}
+			rows, operationErr := service.store.Query(ctx, `SELECT node_id,x,y,width,height,z_index
+				FROM canvas_nodes WHERE project_id=? AND node_id IN (`+placeholders+`)`, args...)
+			if operationErr != nil {
+				return operationErr
+			}
+			for _, row := range rows.Values {
+				nodeID, ok := row[0].(string)
+				if !ok {
+					return fmt.Errorf("project: stored canvas node id has unexpected type")
+				}
+				layout := CanvasNode{X: row[1].(float64), Y: row[2].(float64), Width: row[3].(float64), Height: row[4].(float64)}
+				layout.ZIndex, operationErr = canvasZIndex(row[5])
+				if operationErr != nil {
+					return operationErr
+				}
+				layouts[nodeID] = layout
+			}
+			if len(layouts) != len(uniqueIDs) {
+				layoutErr = fmt.Errorf("project: node is not on the canvas")
+			}
+		}
+		for _, edge := range edges {
+			source, operationErr := service.nodes.GetNode(ctx, edge.SourceNodeID)
+			if operationErr != nil {
+				return operationErr
+			}
+			target, operationErr := service.nodes.GetNode(ctx, edge.TargetNodeID)
+			if operationErr != nil {
+				return operationErr
+			}
+			if source.ProjectID != projectID || target.ProjectID != projectID {
+				return fmt.Errorf("project: node belongs to another project")
+			}
+		}
+		plan, operationErr := service.nodes.DeleteSelectionStatements(ctx, uniqueIDs, edges)
 		if operationErr != nil {
 			return operationErr
 		}
+		if layoutErr != nil {
+			return layoutErr
+		}
 		affected = plan.AffectedNodeIDs
-		_, operationErr = service.store.Transaction(ctx, plan.Statements)
-		return operationErr
+		statements := make([]sqlite.Statement, 0, len(uniqueIDs)+len(plan.Statements))
+		for _, id := range uniqueIDs {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "DELETE FROM canvas_nodes WHERE project_id=? AND node_id=?",
+				Args: []any{projectID, id},
+			})
+		}
+		statements = append(statements, plan.Statements...)
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		snapshot.References = plan.References
+		deletedByID := make(map[string]node.DeletedNodeSnapshot, len(plan.DeletedNodes))
+		for _, deleted := range plan.DeletedNodes {
+			deletedByID[deleted.Node.ID] = deleted
+		}
+		for _, id := range uniqueIDs {
+			deleted, ok := deletedByID[id]
+			if !ok {
+				return fmt.Errorf("project: deleted node snapshot is missing")
+			}
+			layout := layouts[id]
+			layout.Node = deleted.Node
+			snapshot.Nodes = append(snapshot.Nodes, RestoreCanvasNode{
+				CanvasNode: layout,
+				Versions:   deleted.Versions,
+			})
+		}
+		return nil
 	})
+	if err != nil {
+		return RestoreCanvasSnapshot{}, err
+	}
+	service.publishCanvas(projectID)
+	for _, id := range uniqueIDs {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
+	}
+	for _, id := range affected {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+	}
+	return snapshot, nil
+}
+
+func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) error {
+	_, err := service.DeleteCanvasSelection(ctx, projectID, ids, nil)
+	return err
 }
 func canvasZIndex(value any) (int, error) {
 	zIndex, ok := value.(int64)
@@ -271,25 +372,59 @@ func canvasZIndex(value any) (int, error) {
 	}
 	return converted, nil
 }
-func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string, layouts []CanvasNode) (err error) {
-	defer func() {
-		if err == nil {
-			service.publishCanvas(projectID)
-			for _, layout := range layouts {
-				service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: layout.Node.ID, Kind: "restored"})
-			}
+
+// RestoreCanvasNodes restores only the nodes whose media or drafts still
+// allow undo, then rebuilds their layouts and wires in one transaction.
+func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot) (result node.RestoreNodesResult, err error) {
+	var layouts map[string]CanvasNode
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		snapshots := make([]node.DeletedNodeSnapshot, 0, len(snapshot.Nodes))
+		layouts = make(map[string]CanvasNode, len(snapshot.Nodes))
+		for _, entry := range snapshot.Nodes {
+			snapshots = append(snapshots, node.DeletedNodeSnapshot{
+				Node: entry.Node, Versions: entry.Versions,
+			})
+			layouts[entry.Node.ID] = entry.CanvasNode
 		}
-	}()
-	return service.store.WithWrite(ctx, func(ctx context.Context) error {
-		statements := []sqlite.Statement{}
-		for _, value := range layouts {
-			if value.Node.ProjectID != projectID {
-				return fmt.Errorf("project: node belongs to another project")
-			}
-			statements = append(statements, service.nodes.RestoreNodeStatements(value.Node)...)
-			statements = append(statements, service.layoutStatement(projectID, value))
+		statements, restoreResult, operationErr := service.nodes.RestoreNodesStatements(
+			ctx, projectID, snapshots, snapshot.References,
+		)
+		result = restoreResult
+		if operationErr != nil {
+			return operationErr
 		}
-		_, err := service.store.Transaction(ctx, statements)
-		return err
+		for _, id := range result.RestoredNodeIDs {
+			layout, ok := layouts[id]
+			if !ok {
+				return fmt.Errorf("project: restored node is missing its canvas layout")
+			}
+			statements = append(statements, service.layoutStatement(projectID, layout))
+		}
+		_, operationErr = service.store.Transaction(ctx, statements)
+		return operationErr
 	})
+	if err != nil {
+		return result, err
+	}
+	service.publishCanvas(projectID)
+	for _, id := range result.RestoredNodeIDs {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "restored"})
+	}
+	for _, id := range result.UpdatedNodeIDs {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+	}
+	return result, nil
+}
+
+func uniqueCanvasIDs(values []string) []string {
+	unique := make([]string, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		unique = append(unique, value)
+	}
+	return unique
 }

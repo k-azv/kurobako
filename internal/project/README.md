@@ -61,8 +61,10 @@ go test ./internal/project
 
 创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。位置与叠放层级保存成功后发布 `canvas-updated` 项目通知
 
-`DeleteCanvasNodes` 在整批删除前通过 [node](../node/README.md#生成任务与锁) 的 `DeleteNodesStatements` 复用 generation 未终结任务 batch guard，任一目标节点有任务时整批失败并保持节点与布局。通过后删除节点与布局、清理存活下游草稿槽位并递增其 `revision`，同时通过 generation SQL builder 删除节点版本记录，保留产出素材与 metadata；提交后发布被删节点与受影响下游节点的 `NodeResource` 通知。`RestoreCanvasNodes` 恢复撤销记录中的身份、布局、原 `z_index` 与原素材关联，快照中的 `selected_version_id` 已不存在时置空并保留当前素材与下一版本号
+`DeleteCanvasSelection` 在同一写作用域内校验并读取待删节点的 `canvas_nodes` 几何布局，调用 [node](../node/README.md#生成任务与锁) 的 `DeleteSelectionStatements` 复用 generation 未终结任务 batch guard，任一目标节点有任务时整批失败并保持节点与布局。通过后它把布局删除、节点与版本删除、下游 `node_config` 修复以及选中连线删除合并到单次事务，成功后发布 `canvas-updated`、被删节点的 `deleted` 与受影响下游的 `updated` 通知，并返回包含布局、节点、版本与连线的 `RestoreCanvasSnapshot`。`DeleteCanvasNodes` 委托该入口并丢弃快照
+
+`RestoreCanvasNodes` 在写作用域内调用 node 的 `RestoreNodesStatements`，只把 `restored_node_ids` 中的节点写回布局；纯媒体全删等被拒绝的节点保持跳过。成功后仅对实际恢复节点发布 `restored`、对实际更新的存活下游发布 `updated`，并发布 `canvas-updated`
 
 公开契约见 [canvas.go](canvas.go)，集成验证见 [canvas_test.go](canvas_test.go)
 
-画布连线从节点摘要的 `node_references` 派生，引用事实与操作由 [node](../node/README.md#节点引用) 维护。`DeleteCanvasNodes` 在删除节点的事务中同时清理关联引用；界面撤销记录保存被删除节点和受影响引用，先恢复节点，再恢复引用
+画布连线从节点摘要的 `node_references` 派生，引用事实与操作由 [node](../node/README.md#节点引用) 维护。`DeleteCanvasSelection` 在删除节点的事务中同时清理关联引用并返回引用快照；`RestoreCanvasNodes` 只恢复两端均存活的连线，并把缺失槽位合入存活下游草稿

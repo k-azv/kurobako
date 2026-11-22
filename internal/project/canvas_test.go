@@ -327,7 +327,7 @@ func TestCanvasRestore(test *testing.T) {
 	if _, operationErr = assetRecord.GetAsset(ctx, value.Node.CurrentAssetID); operationErr != nil {
 		test.Fatal(operationErr)
 	}
-	if operationErr = projects.RestoreCanvasNodes(ctx, pr.ID, []project.CanvasNode{value}); operationErr != nil {
+	if _, operationErr = projects.RestoreCanvasNodes(ctx, pr.ID, canvasSnapshot(value)); operationErr != nil {
 		test.Fatal(operationErr)
 	}
 	canvas, operationErr = projects.GetCanvas(ctx, pr.ID)
@@ -402,7 +402,7 @@ func TestCanvasBatchRollback(test *testing.T) {
 		test.Fatal(err)
 	}
 	notifications = 0
-	if err := projects.RestoreCanvasNodes(ctx, record.ID, []project.CanvasNode{first, second, first}); err == nil {
+	if _, err := projects.RestoreCanvasNodes(ctx, record.ID, canvasSnapshot(first, second, first)); err == nil {
 		test.Fatal("expected duplicate restore failure")
 	}
 	canvas, err = projects.GetCanvas(ctx, record.ID)
@@ -477,7 +477,7 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 	if err != nil || len(detail.NodeReferences) != 0 {
 		test.Fatal(detail, err)
 	}
-	if err = projects.RestoreCanvasNodes(ctx, record.ID, canvas.Nodes[:1]); err != nil {
+	if _, err = projects.RestoreCanvasNodes(ctx, record.ID, canvasSnapshot(canvas.Nodes[:1]...)); err != nil {
 		test.Fatal(err)
 	}
 	if err = nodes.AddNodeReference(ctx, source.Node.ID, middle.Node.ID); err != nil {
@@ -640,11 +640,11 @@ func TestCanvasZIndexRestoredAfterDeletion(test *testing.T) {
 	if err = projects.DeleteCanvasNodes(ctx, record.ID, []string{created[0].Node.ID, created[1].Node.ID, created[2].Node.ID}); err != nil {
 		test.Fatal(err)
 	}
-	if err = projects.RestoreCanvasNodes(ctx, record.ID, []project.CanvasNode{
+	if _, err = projects.RestoreCanvasNodes(ctx, record.ID, canvasSnapshot(
 		snapshot.Nodes[2],
 		snapshot.Nodes[1],
 		snapshot.Nodes[0],
-	}); err != nil {
+	)); err != nil {
 		test.Fatal(err)
 	}
 	canvas, err := projects.GetCanvas(ctx, record.ID)
@@ -664,6 +664,14 @@ func assertCanvasOrder(test *testing.T, canvas project.Canvas, ids []string, zIn
 			test.Fatalf("node %d = (id %q, z_index %d), want (id %q, z_index %d)", index, value.Node.ID, value.ZIndex, ids[index], zIndexes[index])
 		}
 	}
+}
+
+func canvasSnapshot(layouts ...project.CanvasNode) project.RestoreCanvasSnapshot {
+	nodes := make([]project.RestoreCanvasNode, 0, len(layouts))
+	for _, layout := range layouts {
+		nodes = append(nodes, project.RestoreCanvasNode{CanvasNode: layout})
+	}
+	return project.RestoreCanvasSnapshot{Nodes: nodes}
 }
 
 func testMediaServer(test *testing.T) *platform.MediaServer {
