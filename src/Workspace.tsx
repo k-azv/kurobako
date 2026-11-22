@@ -641,7 +641,7 @@ function TaskListPopover({
               type="button"
               onClick={onClearFinished}
             >
-              清除全部已结束
+              清除已结束任务
             </button>
           ) : null}
         </header>
