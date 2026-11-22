@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -26,11 +28,15 @@ import (
 var appIcon []byte
 
 type desktop struct {
-	window         *mygo.Window
-	tray           *mygo.Tray
-	coordinator    *platform.QuitCoordinator
-	files          *desktopFiles
-	singleInstance *platform.SingleInstance
+	window              *mygo.Window
+	tray                *mygo.Tray
+	coordinator         *platform.QuitCoordinator
+	files               *desktopFiles
+	singleInstance      *platform.SingleInstance
+	services            *appServices
+	catalog             *generation.Service
+	confirmQuit         func(activeCount int) (bool, error)
+	quitFinalizeTimeout time.Duration
 
 	quitPending     bool
 	allowQuit       bool
@@ -74,10 +80,14 @@ func main() {
 		_ = singleInstance.Close()
 		log.Fatal(err)
 	}
-	services, err := assembleAppServices(context.Background(), appServiceOptions{
+	serviceOptions := appServiceOptions{
 		DataDir: dataDir,
 		DBPath:  dbPath,
-	})
+	}
+	if os.Getenv(e2eDriverEnv) == "loopback" {
+		serviceOptions.RegisterDrivers = registerE2ELoopbackDrivers
+	}
+	services, err := assembleAppServices(context.Background(), serviceOptions)
 	if err != nil {
 		_ = singleInstance.Close()
 		log.Fatal(err)
@@ -102,17 +112,18 @@ func bindServices(nodes *node.Service, catalog *generation.Service, assets *asse
 func (a *desktop) configure(services *appServices) {
 	files := &desktopFiles{}
 	bindServices(services.nodes, services.catalog, services.assets, files, services.projects, services.libraries)
+	a.services = services
+	a.catalog = services.catalog
 	a.coordinator = platform.NewQuitCoordinator(
 		services.store,
 		services.changes,
-		nil,
+		a.flushFrontend,
 		services.catalog,
 		services.media,
 	)
 	a.files = files
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(a.beforeQuit)
-	mygo.App.OnQuitCanceled(a.quitCanceled)
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		if a.tray != nil {
 			a.tray.Destroy()
@@ -288,6 +299,9 @@ func (a *desktop) shutdown(ctx context.Context) error {
 	var err error
 	if a.coordinator != nil {
 		err = a.coordinator.Shutdown(ctx)
+		if errors.Is(err, platform.ErrQuitSaveFailed) {
+			return err
+		}
 	}
 	if a.singleInstance != nil {
 		err = errors.Join(err, a.singleInstance.Close())
@@ -301,16 +315,11 @@ func (a *desktop) beforeQuit(event *mygo.QuitEvent) {
 	}
 	if event.SessionEnding {
 		a.allowQuit = true
-		flushCtx, cancelFlush := context.WithTimeout(context.Background(), time.Second)
-		if err := a.flushFrontend(flushCtx); err != nil {
-			log.Printf("flush pending before session end: %v", err)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := a.attemptQuit(ctx, true); err != nil {
+			log.Printf("quit during session end: %v", err)
 		}
-		cancelFlush()
-		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), time.Second)
-		if err := a.shutdown(shutdownCtx); err != nil {
-			log.Printf("shutdown after session end: %v", err)
-		}
-		cancelShutdown()
 		return
 	}
 	if a.quitPending {
@@ -323,30 +332,198 @@ func (a *desktop) beforeQuit(event *mygo.QuitEvent) {
 }
 
 func (a *desktop) finishQuit() {
-	flushCtx, cancelFlush := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancelFlush()
+	if _, err := a.attemptQuit(context.Background(), false); err != nil && !errors.Is(err, platform.ErrQuitSaveFailed) {
+		log.Printf("quit: %v", err)
+	}
+}
 
-	if err := a.flushFrontend(flushCtx); err != nil {
-		log.Printf("flush pending before quit: %v", err)
-		mygo.RunOnMain(func() {
-			a.quitPending = false
-			a.allowQuit = false
-			a.show()
-		})
-		return
+func (a *desktop) quitFinalizeBudget() time.Duration {
+	if a.quitFinalizeTimeout > 0 {
+		return a.quitFinalizeTimeout
 	}
-	cancelFlush()
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancelShutdown()
-	// Cleanup errors cannot restore writes or closed resources; complete quit after reporting them.
-	if err := a.coordinator.Shutdown(shutdownCtx); err != nil {
-		log.Printf("shutdown cleanup: %v", err)
+	return 10 * time.Second
+}
+
+// attemptQuit runs the quit sequence. A non-session quit asks for confirmation
+// before pausing the task engine so a canceled confirmation never blocks work.
+func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting bool, err error) {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	mygo.RunOnMain(func() {
+	if sessionEnding {
+		return a.finishSessionEndQuit(ctx)
+	}
+	if a.catalog == nil {
+		a.resetQuitState()
+		return false, errors.New("quit: generation catalog is unavailable")
+	}
+	countCtx, cancelCount := context.WithTimeout(ctx, 3*time.Second)
+	activeCount, err := a.catalog.ActiveLocalTaskCount(countCtx)
+	cancelCount()
+	if err != nil {
+		a.resetQuitState()
+		a.show()
+		return false, err
+	}
+	if activeCount > 0 {
+		confirmed, confirmErr := a.confirmQuitPrompt(activeCount)
+		if confirmErr != nil {
+			a.resetQuitState()
+			return false, confirmErr
+		}
+		if !confirmed {
+			a.resetQuitState()
+			return false, nil
+		}
+	}
+	finalizeCtx, cancelFinalize := context.WithTimeout(ctx, a.quitFinalizeBudget())
+	defer cancelFinalize()
+	const graceTimeout = 1500 * time.Millisecond
+	graceCtx, cancelGrace := context.WithCancel(finalizeCtx)
+	pauseErr := a.catalog.PauseForQuit(graceCtx, graceTimeout)
+	cancelGrace()
+	if pauseErr != nil {
+		a.catalog.ResumeFromQuit()
+		a.resetQuitState()
+		a.show()
+		return false, pauseErr
+	}
+	shutdownCtx, cancelShutdown := context.WithTimeout(finalizeCtx, 5*time.Second)
+	shutdownErr := a.shutdown(shutdownCtx)
+	cancelShutdown()
+	if errors.Is(shutdownErr, platform.ErrQuitSaveFailed) {
+		log.Printf("flush pending before quit: %v", shutdownErr)
+		a.catalog.ResumeFromQuit()
+		a.resetQuitState()
+		a.show()
+		return false, shutdownErr
+	}
+	if shutdownErr != nil {
+		// Writes are already stopped and resources are closed, so the quit
+		// cannot be rolled back. Report the cleanup error and complete it.
+		log.Printf("shutdown cleanup: %v", shutdownErr)
+	}
+	a.runOnMain(func() {
 		a.quitPending = false
 		a.allowQuit = true
 		mygo.App.Quit()
 	})
+	return true, nil
+}
+
+func (a *desktop) finishSessionEndQuit(ctx context.Context) (bool, error) {
+	const graceTimeout = 300 * time.Millisecond
+	graceCtx, cancelGrace := context.WithCancel(ctx)
+	if a.catalog != nil {
+		_ = a.catalog.PauseForQuit(graceCtx, graceTimeout)
+	}
+	cancelGrace()
+	shutdownCtx, cancelShutdown := context.WithTimeout(ctx, 5*time.Second)
+	err := a.shutdown(shutdownCtx)
+	cancelShutdown()
+	if errors.Is(err, platform.ErrQuitSaveFailed) {
+		log.Printf("save before session end: %v", err)
+		a.forceShutdownResources()
+	}
+	a.quitPending = false
+	a.allowQuit = true
+	return true, err
+}
+
+func (a *desktop) forceShutdownResources() {
+	if a.services == nil {
+		return
+	}
+	a.services.store.StopWrites()
+	a.services.changes.Close()
+	if err := a.services.catalog.Close(); err != nil {
+		log.Printf("close generation during session end: %v", err)
+	}
+	if err := a.services.media.Close(); err != nil {
+		log.Printf("close media during session end: %v", err)
+	}
+	if err := a.services.store.Close(); err != nil {
+		log.Printf("close database during session end: %v", err)
+	}
+}
+
+func (a *desktop) resetQuitState() {
+	a.runOnMain(func() {
+		a.quitPending = false
+		a.allowQuit = false
+	})
+}
+
+func (a *desktop) runOnMain(fn func()) {
+	if mygo.App.IsReady() {
+		mygo.RunOnMain(fn)
+		return
+	}
+	fn()
+}
+
+func (a *desktop) confirmQuitPrompt(activeCount int) (bool, error) {
+	if a.confirmQuit != nil {
+		return a.confirmQuit(activeCount)
+	}
+	return a.defaultConfirmQuit(activeCount)
+}
+
+func quitConfirmationText(activeCount int) (title string, message string) {
+	return "确认退出 Kurobako", fmt.Sprintf(
+		"当前仍有 %d 个进行中的任务，退出后将中断本地未发出的排队任务，已发往远端的任务会在下次启动时继续接回",
+		activeCount,
+	)
+}
+
+func (a *desktop) defaultConfirmQuit(activeCount int) (bool, error) {
+	title, message := quitConfirmationText(activeCount)
+	if os.Getenv("MYGO_AUTOMATION") != "" && a.window != nil && !a.window.IsDestroyed() {
+		if confirmed, ok := a.automationConfirmQuit(title, message, activeCount); ok {
+			return confirmed, nil
+		}
+	}
+	var parent *mygo.Window
+	if a.window != nil && !a.window.IsDestroyed() && a.window.IsVisible() {
+		parent = a.window
+	}
+	result, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:             parent,
+		Type:               mygo.MessageQuestion,
+		Title:              title,
+		Message:            title,
+		Detail:             message,
+		Buttons:            []string{"取消", "确认退出"},
+		DefaultButton:      0,
+		CancelButton:       0,
+		DestructiveButtons: []int{1},
+	})
+	if err != nil {
+		return false, err
+	}
+	return result.Button == 1, nil
+}
+
+func (a *desktop) automationConfirmQuit(title, message string, activeCount int) (bool, bool) {
+	payload, err := json.Marshal(map[string]any{
+		"title": title, "message": message,
+		"buttons": []string{"取消", "确认退出"}, "count": activeCount,
+	})
+	if err != nil {
+		return false, false
+	}
+	script := fmt.Sprintf(
+		`(() => { const hook = window.__kurobakoE2EConfirmQuit; if (typeof hook !== "function") return null; return hook(%s); })()`,
+		payload,
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	value, err := a.window.Page().EvalContext(ctx, script)
+	if err != nil {
+		return false, false
+	}
+	confirmed, ok := value.(bool)
+	return confirmed, ok
 }
 
 func (a *desktop) flushFrontend(ctx context.Context) error {
@@ -355,11 +532,6 @@ func (a *desktop) flushFrontend(ctx context.Context) error {
 	}
 	_, err := a.window.Page().EvalContext(ctx, "window.kurobakoFlushPending?.()")
 	return err
-}
-
-func (a *desktop) quitCanceled() {
-	a.quitPending = false
-	a.allowQuit = false
 }
 
 type desktopFiles struct {
