@@ -459,3 +459,58 @@ func TestRotatedVideoDimensions(test *testing.T) {
 		})
 	}
 }
+
+func TestFLACImportAndAlias(test *testing.T) {
+	fixture := openMediaFixture(test)
+	fixture.media.SetUploadHandler(asset.MediaUploadHandler(fixture.service))
+	path := filepath.Join(test.TempDir(), "sample.flac")
+	runFFmpeg(test, "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", "-c:a", "flac", path)
+
+	record, err := fixture.service.ImportMediaFile(fixture.ctx, "project", path)
+	if err != nil {
+		test.Fatalf("import flac: %v", err)
+	}
+	if record.Kind != "audio" || record.MIMEType != "audio/flac" || filepath.Ext(record.RelativePath) != ".flac" || record.DurationMS < 900 || record.FPS != 0 {
+		test.Fatalf("flac record = %#v", record)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	endpoint := fixture.service.ImageUploadURL("http://localhost") + "&project_id=project&name=alias.flac"
+	request, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(data))
+	if err != nil {
+		test.Fatal(err)
+	}
+	request.Header.Set("Origin", "http://localhost")
+	request.Header.Set("Content-Type", "audio/x-flac")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		test.Fatal(err)
+	}
+	var uploaded asset.Asset
+	decodeErr := json.NewDecoder(response.Body).Decode(&uploaded)
+	_ = response.Body.Close()
+	if decodeErr != nil || response.StatusCode != http.StatusOK {
+		test.Fatalf("x-flac upload status=%d err=%v", response.StatusCode, decodeErr)
+	}
+	if uploaded.Kind != "audio" || uploaded.MIMEType != "audio/flac" || filepath.Ext(uploaded.RelativePath) != ".flac" {
+		test.Fatalf("x-flac uploaded = %#v", uploaded)
+	}
+
+	mismatchReq, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(data))
+	if err != nil {
+		test.Fatal(err)
+	}
+	mismatchReq.Header.Set("Origin", "http://localhost")
+	mismatchReq.Header.Set("Content-Type", "audio/wav")
+	mismatchResp, err := http.DefaultClient.Do(mismatchReq)
+	if err != nil {
+		test.Fatal(err)
+	}
+	_ = mismatchResp.Body.Close()
+	if mismatchResp.StatusCode != http.StatusBadRequest {
+		test.Fatalf("mismatched mime status = %d, want 400", mismatchResp.StatusCode)
+	}
+}

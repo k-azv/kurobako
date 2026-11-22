@@ -138,11 +138,12 @@ type providerFile struct {
 // dynamic option caching. Provider data lives in the application user data
 // directory, never in the project database.
 type Service struct {
-	mu         sync.RWMutex
-	store      *platform.Store
-	changes    *platform.Changes
-	dataDir    string
-	httpClient *http.Client
+	mu               sync.RWMutex
+	store            *platform.Store
+	changes          *platform.Changes
+	dataDir          string
+	httpClient       *http.Client
+	driverHTTPClient *http.Client
 
 	providers []*Provider
 	options   map[string]map[string]optionCacheEntry
@@ -160,11 +161,12 @@ type Service struct {
 // state in memory and touches no files.
 func New(store *platform.Store, changes *platform.Changes, dataDir string) *Service {
 	service := &Service{
-		store:      store,
-		changes:    changes,
-		dataDir:    dataDir,
-		httpClient: platform.NewHTTPClient(20 * time.Second),
-		options:    map[string]map[string]optionCacheEntry{},
+		store:            store,
+		changes:          changes,
+		dataDir:          dataDir,
+		httpClient:       platform.NewHTTPClient(20 * time.Second),
+		driverHTTPClient: platform.NewHTTPClient(0),
+		options:          map[string]map[string]optionCacheEntry{},
 	}
 	service.tasks = newTaskEngine(service)
 	if err := service.loadProviders(); err != nil {

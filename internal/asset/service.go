@@ -654,6 +654,8 @@ func normalizeMediaMIME(value string) string {
 		return "audio/wav"
 	case "audio/mp3":
 		return "audio/mpeg"
+	case "audio/x-flac":
+		return "audio/flac"
 	}
 	return mediaType
 }
@@ -793,6 +795,8 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 		media.mimeType, media.extension = "audio/mpeg", ".mp3"
 	case media.kind == "audio" && result.Format.FormatName == "ogg":
 		media.mimeType, media.extension = "audio/ogg", ".ogg"
+	case media.kind == "audio" && result.Format.FormatName == "flac":
+		media.mimeType, media.extension = "audio/flac", ".flac"
 	default:
 		return media, invalidMediaf("unsupported media container")
 	}

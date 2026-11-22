@@ -56,13 +56,22 @@
 
 `Driver` 是媒体官方预设模型与文本协议的内部执行扩展点，包含 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText`。`Submit` 按 `SubmitResult.Mode` 区分同步媒体直出、异步媒体提交与文本流；`GetTask` 与 `Cancel` 共用 `queued`、`running`、`completed`、`failed`、`cancelled`、`not_found` 与 `unknown` 分类。驱动只负责协议、流和文件传输，不写 SQLite、任务状态或节点状态
 
-`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表，先将重启前中断且无远端标识的文本 `local_queued`/`running` 任务收敛为 `failed` 并清理冻结输入，再启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面通过 `RegisterTextDrivers` 注册 `openai_chat`、`openai_responses`、`anthropic_messages` 与 `google_gemini`，媒体官方驱动仍未注册；未注册型号提交时返回 `ErrDriverUnavailable`
+`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表，先将重启前中断且无远端标识的文本 `local_queued`/`running` 任务收敛为 `failed` 并清理冻结输入，再启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面主程序在 [main.go](../../main.go) 中注册 `RegisterTextDrivers`（`openai_chat`、`openai_responses`、`anthropic_messages` 与 `google_gemini`）与 `RegisterMiniMaxMediaDrivers`（全部 20 个 MiniMax 官方媒体预设型号：V2 H3 视频、V1 Hailuo 视频、H3/image-01 图片、TTS 语音合成与音乐生成）；未注册型号提交时返回 `ErrDriverUnavailable`
 
 文本驱动的 `Submit` 只返回 `text` 模式，`StreamText` 负责请求组装、SSE 解析与错误分类。四协议共用 `protocolEndpointBase` 与 `protocolAuthHeaders`：MiniMax 预设追加 `/v1`，`openai_chat` 与 `openai_responses` 分别请求 `/chat/completions` 与 `/responses`，`anthropic_messages` 请求 `/v1/messages`，`google_gemini` 请求 `v1beta` 下的 `:streamGenerateContent?alt=sse`。输入按冻结顺序拼接非空文本与提示词，图片通过 `ExecutionInput.Open` 读取，限制 32 MiB，只接受 PNG、JPEG、GIF 与 WebP，并以 base64 data URL 或协议对应字段发送；不传本地素材 URL。`temperature` 从 `params` 解析，非法值在发请求前失败
 
 四协议都要求收到完成信号，EOF 早于完成信号时返回不可重试的 `stream_truncated` 错误，已流出的正文不会归档。HTTP 非 `2xx` 与 `2xx application/json` 错误响应读取受限正文，提取 `error.message` 或 `base_resp.status_msg`，脱敏 `APIKey` 后返回 `TaskError`；`429` 与 `5xx` 可重试。流内错误事件直接终止。请求使用 `Connection.Client`，空值回退到 `platform.NewHTTPClient(20*time.Second)`，因此保留回环零外网与重定向守卫
 
-每次 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText` 前都按 `provider_id` 重新读取 Provider 副本，并使用当前 API key、`effectiveBaseURL(provider)`、原 `model_id` 与平台受守卫 HTTP client 构造连接。已发出的请求持有自己的连接快照，因此未终结任务期间确认的同账号密钥轮换只影响后续请求
+每次 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText` 前都按 `provider_id` 重新读取 Provider 副本，并使用当前 API key、`effectiveBaseURL(provider)`、原 `model_id` 与 `Service.driverHTTPClient`（`platform.NewHTTPClient(0)`，由每次调用的 `ctx` 控制请求与流式下载超时，区别于 `PingProvider`/`DiscoverProviderModels`/`ListOptions` 使用的 20 秒 `httpClient`）构造连接。已发出的请求持有自己的连接快照，因此未终结任务期间确认的同账号密钥轮换只影响后续请求
+
+## MiniMax 媒体驱动
+
+`minimax_register.go` 注册全部 20 个 MiniMax 官方媒体预设型号，公共传输、文件上传、多态解码与分阶段错误分类由 [minimax_common.go](minimax_common.go) 提供，按媒体类型拆分在 [minimax_image.go](minimax_image.go)、[minimax_audio.go](minimax_audio.go) 与 [minimax_video.go](minimax_video.go)：
+
+- **端点与鉴权**：`miniMaxV1Base` 与 `miniMaxV2Base` 从有效 `BaseURL` 规范化 `/v1` 与 `/v2` 基地址；全部请求经过 `platform.NewHTTPClient` 守卫。仅同源 API 与文件接口附带 `Authorization: Bearer <APIKey>`，跨源下载与跨源重定向不携带认证头；任何错误消息均对 `APIKey` 做脱敏替换。同步内联媒体 JSON 响应上限为 64 MiB（`miniMaxInlineMediaResponseLimit`），文件检索、视频提交/查询/取消等控制与查询响应上限为 4 MiB（`maxResponseBytes`），超出上限返回 `response_too_large`
+- **本地 Blob 预处理**：驱动绝不发送本地回环媒体 URL。图片与 V1 Hailuo 视频首尾帧通过 `encodeInputDataURI` 编码为 `data:<mime>;base64,...`（V1 图片上限 10 MiB，H3-Image 上限 64 MiB）；V2 H3 视频参考图片（≤ 30 MiB）、视频（≤ 50 MiB）与音频（≤ 15 MiB）通过 `uploadMiniMaxFile` 调用 `POST /v1/files/upload`（`purpose=video_generation_input`）获取 `mm_file://{file_id}`，并以 `json.Decoder.UseNumber()` 保留大整数 `file_id` 精度。媒体 MIME 优先按文件头魔数嗅探
+- **模型协议与前置校验**：V1 `image-01`/`image-01-live` 与 H3 `MiniMax-H3-Image`（无图走 `/v1/images/generations`，有图走 `/v1/images/edits`；无图文生图关闭增强时禁止 `auto` 比例，有图编辑接口允许）、TTS（`POST /v1/t2a_v2`）与音乐（`POST /v1/music_generation`，区分 `music-2.0`/`2.5` 与 `2.6`/`3.0` 纯音乐及自动歌词能力）走同步 `SubmitModeSyncMedia`；V1 Hailuo（`POST /v1/video_generation`，拦截 `first-last-frame` + `512P` 与非 `MiniMax-Hailuo-02` 型号，不支持取消）与 V2 H3（`POST /v2/video_generation`，上传前校验文生视频/纯文本参考与 `MiniMax-H3-Lite` 全能参考禁止 `adaptive` 比例及全能参考 9 图 / 3 视 / 3 音 / 12 总量上限）走异步 `SubmitModeAsyncMedia`
+- **分阶段错误与生命周期**：兼容 V1 `base_resp` 与 V2 `OaiError`；`loopback_blocked`、上传前/提交前拦截与明确 4xx/业务拒收返回 `Retryable: false`，主提交后网络/超时/5xx/暂态错误返回 `Retryable: true` 进入 `uncertain`。`GetTask` 将 HTTP 404 或 `invalid task_id`（含 7 天保留期过期）映射为 `RemoteStatusNotFound`；`Download` 在缺少定位符时先调 `GetTask` 重查刷新，再通过 `/v1/files/retrieve`（空链接回退 `/v1/files/retrieve_content`）或 V2 `content.url` 流式返回 `MediaOutput.Body`。V2 `Cancel` 先查 `GetTask` 确认远端仍为 `queued` 才发 `DELETE /v2/video_generation/{task_id}`，避免误删已进入 `running`、`succeeded` 或 `failed` 的任务
 
 `TaskSummary` 暴露任务 ID、项目与节点、节点类型、服务商与模型、十态 `TaskStatus`、远端标识、取消能力、进度、脱敏错误、产出素材、创建/更新/完成时间。`GetTask` 读取单任务，`ListProjectTasks` 按创建时间和 ID 倒序返回项目任务，`WithdrawTask` 只撤回 `local_queued`，`CancelTask` 只处理 `queued` 且 `supports_cancel` 为真的任务，`RefreshTask` 同步等待一次远端查询的持久化摘要：正在轮询的 `queued`/`running` 任务唤醒现有 worker 立即重查，其他可重查状态尝试立即获取并发槽位，后续处理由 worker 接续，`AbandonTask` 先落本地终态再取消局部 worker
 
@@ -92,4 +101,4 @@
 
 `Start` 启动调度器并完成无远端标识文本任务的重启收敛：`node_kind='text'`、`remote_task_id=''` 且状态为 `local_queued` 或 `running` 的任务在 `Store.WithWrite` 内读取，再以单次事务置为 `failed`、写入 `文本生成因应用重启中断，已保留原正文`、保留 `output_asset_id` 并删除 `generation_task_inputs`；写锁退出后发布 `task/updated` 与 `node/updated`。其他媒体任务、`submitting` 任务与已有远端标识的任务不在启动时处理。调用方通过 `GetTask` 或 `ListProjectTasks` 读取持久化摘要，在打开项目或手动发起恢复时可通过 `RefreshTask(taskID)` 接续单个有远端标识的任务。重查使用已有远端 ID。本模块不在启动时扫描其他任务，也不自动重提远端请求
 
-验证：`go test ./internal/generation`
+验证：`CGO_ENABLED=0 go test ./internal/generation` 与 `CGO_ENABLED=1 go test -race ./internal/generation`
