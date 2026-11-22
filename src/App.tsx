@@ -74,6 +74,30 @@ export function App() {
     void ensureMediaOrigin().catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const preventNavigation = (event: DragEvent) => {
+      const types = Array.from(event.dataTransfer?.types ?? []);
+      if (
+        types.some(
+          (type) =>
+            type === "Files" ||
+            type === "text/uri-list" ||
+            type === "application/x-moz-file",
+        )
+      ) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("dragenter", preventNavigation, true);
+    window.addEventListener("dragover", preventNavigation, true);
+    window.addEventListener("drop", preventNavigation, true);
+    return () => {
+      window.removeEventListener("dragenter", preventNavigation, true);
+      window.removeEventListener("dragover", preventNavigation, true);
+      window.removeEventListener("drop", preventNavigation, true);
+    };
+  }, []);
+
   const createProject = async (event: FormEvent) => {
     event.preventDefault();
     const projectName = name.trim();

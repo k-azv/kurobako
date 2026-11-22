@@ -20,6 +20,7 @@ import {
   type ReactFlowInstance,
   type Viewport,
 } from "@xyflow/react";
+import { onFileDrop, type FileDrop } from "mygo-runtime";
 import { MediaViewer, type ViewerMedia } from "./MediaViewer";
 import { NodeConfiguration } from "./NodeConfiguration";
 import {
@@ -71,14 +72,21 @@ import {
   isMediaKind,
   mediaFileFrom,
   mediaKindFromFile,
+  mediaKindFromPath,
   uploadBrowserMedia,
 } from "./mediaAssets";
+import {
+  claimDesktopFileDrop,
+  claimDomFileDrop,
+  firstMediaPath,
+} from "./fileDrop";
 import { isMissingNode } from "./nodeErrors";
 import {
   hasTaskLockedNode,
   type ProjectTaskView,
   type TaskAction,
 } from "./taskState";
+import { hasBlockingOverlay, isTextEntryTarget } from "./uiTargets";
 
 type Undo = () => Promise<void>;
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
@@ -226,6 +234,7 @@ export function Canvas({
   const loadRef = useRef<((changedNodeID?: string) => Promise<void>) | null>(
     null,
   );
+  const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
   taskViewRef.current = taskView;
   editingID.current = editing?.id ?? null;
@@ -1567,68 +1576,128 @@ export function Canvas({
     });
   };
 
-  const drop = (event: ReactDragEvent<HTMLDivElement>) => {
-    const file = mediaFileFrom(event.dataTransfer);
-    if (!file) return;
-    const kind = mediaKindFromFile(file);
-    if (!kind) {
-      setError("无法识别媒体类型");
-      return;
-    }
-    event.preventDefault();
-    const nodeElement = (event.target as Element).closest<HTMLElement>(
-      ".react-flow__node",
-    );
+  const keyboardActions = useRef({ removeSelection, undo });
+  keyboardActions.current = { removeSelection, undo };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || hasBlockingOverlay()) return;
+      const target = event.target;
+      if (isTextEntryTarget(target)) return;
+      const insideDock =
+        target instanceof Element &&
+        Boolean(target.closest(".node-configuration"));
+      const undoing =
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "z";
+      if (undoing) {
+        if (insideDock) return;
+        event.preventDefault();
+        keyboardActions.current.undo();
+        return;
+      }
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      if (insideDock) return;
+      const hasSelection =
+        nodesRef.current.some((node) => node.selected) ||
+        edges.some((edge) => edge.selected);
+      if (!hasSelection) return;
+      event.preventDefault();
+      keyboardActions.current.removeSelection();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [edges]);
+
+  const resolveMediaDropTarget = (target: Element, kind: NodeKind) => {
+    const nodeElement = target.closest<HTMLElement>(".react-flow__node");
     const targetID = nodeElement?.dataset.id;
-    if (targetID) {
-      if (isTaskLocked(targetID)) {
-        setError(taskLockedContentMessage);
-        return;
-      }
-      const targetRecord = records.current.find(
-        (value) => value.node.id === targetID,
-      );
-      if (!targetRecord || targetRecord.node.type !== kind) {
-        setError("请拖入兼容类型的节点");
-        return;
-      }
-      if (targetRecord.node.current_asset_id) {
-        setError("请拖入兼容类型的空节点");
-        return;
-      }
-      void run(async () => {
-        await importMediaAndBind(
-          () => importBrowserFile(file),
-          async (assetID) => {
-            await Nodes.setNodeContent(targetID, assetID);
-          },
-        );
-        await load(targetID);
+    if (!targetID) return { nodeID: undefined, blocked: false };
+    if (isTaskLocked(targetID)) {
+      setError(taskLockedContentMessage);
+      return { nodeID: undefined, blocked: true };
+    }
+    const targetRecord = records.current.find(
+      (value) => value.node.id === targetID,
+    );
+    if (!targetRecord || targetRecord.node.type !== kind) {
+      setError("请拖入兼容类型的节点");
+      return { nodeID: undefined, blocked: true };
+    }
+    if (targetRecord.node.current_asset_id) {
+      setError("请拖入兼容类型的空节点");
+      return { nodeID: undefined, blocked: true };
+    }
+    return { nodeID: targetID, blocked: false };
+  };
+
+  const applyDroppedAssetToCanvasNode = (
+    nodeID: string,
+    importSource: () => Promise<Asset>,
+  ) => {
+    void run(async () => {
+      await importMediaAndBind(importSource, async (assetID) => {
+        await Nodes.setNodeContent(nodeID, assetID);
       });
+      await load(nodeID);
+    });
+  };
+
+  const bindMediaDropTarget = (
+    target: Element,
+    kind: NodeKind,
+    importSource: () => Promise<Asset>,
+    createPoint: { x: number; y: number } | undefined,
+  ) => {
+    const { nodeID, blocked } = resolveMediaDropTarget(target, kind);
+    if (blocked) return;
+    if (nodeID) {
+      applyDroppedAssetToCanvasNode(nodeID, importSource);
       return;
     }
+    if (!createPoint) return;
     void run(() =>
-      createMedia(
-        {
-          x: event.clientX,
-          y: event.clientY,
-        },
-        () => importBrowserFile(file),
-        mediaNodeOffset,
-      ),
+      createMedia(createPoint, importSource, mediaNodeOffset),
     );
   };
 
-  const paste = (event: React.ClipboardEvent<HTMLDivElement>) => {
-    if (isTextEntryTarget(event.target)) return;
-    const file = mediaFileFrom(event.clipboardData);
-    if (!file) return;
+  const drop = (event: ReactDragEvent<HTMLDivElement>) => {
+    const file = mediaFileFrom(event.dataTransfer);
+    if (!file) {
+      if (
+        Array.from(event.dataTransfer.types).some((type) =>
+          type === "Files" || type === "text/uri-list",
+        )
+      ) {
+        event.preventDefault();
+      }
+      return;
+    }
     const kind = mediaKindFromFile(file);
     if (!kind) {
       setError("无法识别媒体类型");
       return;
     }
     event.preventDefault();
+    if (
+      hasBlockingOverlay() ||
+      !claimDomFileDrop(event.nativeEvent, [file.name])
+    ) {
+      return;
+    }
+    if (!(event.target instanceof Element)) return;
+    bindMediaDropTarget(
+      event.target,
+      kind,
+      () => importBrowserFile(file),
+      { x: event.clientX, y: event.clientY },
+    );
+  };
+
+  const pasteMedia = async (
+    kind: NodeKind,
+    importSource: () => Promise<Asset>,
+  ) => {
     const selectedMedia = records.current.find(
       (record) =>
         record.node.type === kind &&
@@ -1638,25 +1707,78 @@ export function Canvas({
     );
     if (selectedMedia) {
       if (isTaskLocked(selectedMedia.node.id)) {
-        setError(taskLockedContentMessage);
-        return;
+        throw new Error(taskLockedContentMessage);
       }
-      void run(() =>
-        replaceMedia(selectedMedia.node.id, () => importBrowserFile(file)),
-      );
+      await replaceMedia(selectedMedia.node.id, importSource);
       return;
     }
-    const bounds = event.currentTarget.getBoundingClientRect();
+    await createMedia(visibleCanvasCenter(canvas.current), importSource);
+  };
+
+  const paste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    if (isTextEntryTarget(event.target)) return;
+    const file = mediaFileFrom(event.clipboardData);
+    if (!file) {
+      if (hasBlockingOverlay()) return;
+      void run(async () => {
+        const path = firstMediaPath(await MediaFiles.readClipboardMedia());
+        if (!path) return;
+        const kind = mediaKindFromPath(path);
+        if (!kind) throw new Error("无法识别媒体类型");
+        await pasteMedia(kind, () =>
+          Assets.importMediaFile(projectID, path),
+        );
+      });
+      return;
+    }
+    const kind = mediaKindFromFile(file);
+    if (!kind) {
+      setError("无法识别媒体类型");
+      return;
+    }
+    event.preventDefault();
+    if (
+      hasBlockingOverlay() ||
+      !claimDomFileDrop(undefined, [file.name])
+    ) {
+      return;
+    }
     void run(() =>
-      createMedia(
-        {
-          x: bounds.left + bounds.width / 2,
-          y: bounds.top + bounds.height / 2,
-        },
-        () => importBrowserFile(file),
-      ),
+      pasteMedia(kind, () => importBrowserFile(file)),
     );
   };
+
+  desktopDropRef.current = (event) => {
+    if (hasBlockingOverlay()) return;
+    const target = document.elementFromPoint(event.x, event.y);
+    if (
+      !(target instanceof Element) ||
+      !canvas.current?.contains(target) ||
+      target.closest(".node-configuration")
+    ) {
+      return;
+    }
+    const path = firstMediaPath(event.paths);
+    if (!path) return;
+    const kind = mediaKindFromPath(path);
+    if (!kind) {
+      setError("无法识别媒体类型");
+      return;
+    }
+    if (!claimDesktopFileDrop(event)) return;
+    bindMediaDropTarget(
+      target,
+      kind,
+      () => Assets.importMediaFile(projectID, path),
+      target.closest(".react-flow__pane")
+        ? { x: event.x, y: event.y }
+        : undefined,
+    );
+  };
+
+  useEffect(() => {
+    return onFileDrop((drop) => desktopDropRef.current(drop));
+  }, []);
 
   const promoteDraggedNodes = (nodeID: string) => {
     const current = nodesRef.current;
@@ -1812,26 +1934,8 @@ export function Canvas({
                       className="ticket-canvas"
                       tabIndex={0}
                       onKeyDown={(event) => {
-                        if (
-                          isTextEntryTarget(event.target) ||
-                          isShortcutLayerTarget(event.target)
-                        ) {
-                          return;
-                        }
-                        if (openContextMenuFromKeyboard(event)) return;
-                        if (
-                          (event.ctrlKey || event.metaKey) &&
-                          event.key.toLowerCase() === "z"
-                        ) {
-                          event.preventDefault();
-                          undo();
-                        } else if (
-                          event.key === "Delete" ||
-                          event.key === "Backspace"
-                        ) {
-                          event.preventDefault();
-                          removeSelection();
-                        }
+                        if (isTextEntryTarget(event.target)) return;
+                        openContextMenuFromKeyboard(event);
                       }}
                       onPaste={paste}
                       onDragOver={(event) => {
@@ -2295,17 +2399,6 @@ function isInteractiveNodeControl(target: EventTarget | null) {
   );
 }
 
-function isTextEntryTarget(target: EventTarget | null) {
-  return (
-    target instanceof Element &&
-    Boolean(
-      target.closest(
-        "input,textarea,select,[contenteditable='true'],.text-editor-window",
-      ),
-    )
-  );
-}
-
 function visibleCanvasCenter(canvas: HTMLElement | null) {
   const bounds = canvas?.getBoundingClientRect();
   if (!bounds) {
@@ -2426,15 +2519,6 @@ function errorMessage(error: unknown) {
 
 const blockingLayerSelector =
   ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window";
-const shortcutLayerSelector =
-  ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window, .node-configuration, [role='dialog'], [role='menu']";
-
-function isShortcutLayerTarget(target: EventTarget | null) {
-  return (
-    target instanceof Element &&
-    Boolean(target.closest(shortcutLayerSelector))
-  );
-}
 
 function hasOpenLayer(target?: EventTarget | null) {
   if (

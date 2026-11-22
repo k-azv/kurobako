@@ -281,6 +281,14 @@ export function remapReferencesForMode(
   mode: InputMode,
   slotKind?: ReferenceKindResolver,
 ): ReferenceSlot[] {
+  if (orderedImageRoles(mode).length) {
+    return normalizeOrderedImageReferences(
+      references,
+      mode,
+      slotKind,
+    );
+  }
+
   const assigned: (string | undefined)[] = Array.from(
     { length: references.length },
     () => undefined,
@@ -339,6 +347,41 @@ export function remapReferencesForMode(
     ...cloneReference(slot),
     role: assigned[index] ?? slot.role,
   }));
+}
+
+export function orderedImageRoles(mode: InputMode) {
+  if (mode.roles.reference?.includes("image")) return [];
+  const roles = Object.keys(mode.roles).filter(
+    (role) => role !== "reference" && mode.roles[role]?.includes("image"),
+  );
+  const preferred = ["first_frame", "last_frame"].filter((role) =>
+    roles.includes(role),
+  );
+  return [
+    ...preferred,
+    ...roles.filter((role) => !preferred.includes(role)).sort(),
+  ];
+}
+
+export function normalizeOrderedImageReferences(
+  references: ReferenceSlot[],
+  mode: InputMode,
+  slotKind?: ReferenceKindResolver,
+) {
+  const roles = orderedImageRoles(mode);
+  const capacity = Math.min(
+    roles.length,
+    mode.limits.image ?? roles.length,
+  );
+  let imageIndex = 0;
+  return references.map((slot) => {
+    const kind = slotKind?.(slot) ?? inferReferenceKind(slot);
+    if (kind !== "image") return cloneReference(slot);
+    const role =
+      imageIndex < capacity ? roles[imageIndex] : "reference";
+    imageIndex += 1;
+    return { ...cloneReference(slot), role: role ?? "reference" };
+  });
 }
 
 function canAssignRole(

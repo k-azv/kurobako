@@ -27,7 +27,10 @@ function mediaKindFromName(name: string, mimeType = "") {
   if (mimeType.startsWith("video/") || /\.(mp4|webm)$/i.test(name)) {
     return "video";
   }
-  if (mimeType.startsWith("audio/") || /\.(wav|mp3|ogg)$/i.test(name)) {
+  if (
+    mimeType.startsWith("audio/") ||
+    /\.(wav|mp3|ogg|flac)$/i.test(name)
+  ) {
     return "audio";
   }
   if (mimeType.startsWith("image/") || /\.(png|jpe?g|gif)$/i.test(name)) {

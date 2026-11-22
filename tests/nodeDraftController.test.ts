@@ -264,6 +264,109 @@ describe("NodeDraftController.applyServerDraft", () => {
 });
 
 describe("NodeDraftController draft undo", () => {
+  test("undoing a reorder keeps node references added after the edit", async () => {
+    const first = independentReference("first", "first_frame");
+    const second = independentReference("second", "first_frame");
+    const initial = {
+      ...draft(1, "初始提示词"),
+      references: [nodeReference("source-a", "old-a"), first, second],
+    };
+    let current = initial;
+    const value = controller(
+      async () => current,
+      async (_nodeID, request) => {
+        current = {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+        return structuredClone(current);
+      },
+    );
+    value.initialize(initial);
+
+    value.recordLocalEdit(
+      initial,
+      {
+        ...initial,
+        references: [nodeReference("source-a", "old-a"), second, first],
+      },
+      true,
+      false,
+    );
+    value.editDraft(
+      {
+        ...initial,
+        references: [
+          nodeReference("source-a", "live-a"),
+          nodeReference("source-b", "live-b"),
+          second,
+          first,
+        ],
+      },
+      true,
+    );
+
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    expect(value.snapshot.pendingDraft?.references).toEqual([
+      nodeReference("source-a", "live-a"),
+      first,
+      second,
+      nodeReference("source-b", "live-b"),
+    ]);
+  });
+
+  test("undoing an independent slot change keeps later node references", async () => {
+    const first = independentReference("first", "first_frame");
+    const added = independentReference("added", "last_frame");
+    const initial = {
+      ...draft(1, "初始提示词"),
+      references: [nodeReference("source-a", "old-a"), first],
+    };
+    let current = initial;
+    const value = controller(
+      async () => current,
+      async (_nodeID, request) => {
+        current = {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+        return structuredClone(current);
+      },
+    );
+    value.initialize(initial);
+
+    value.recordLocalEdit(
+      initial,
+      {
+        ...initial,
+        references: [nodeReference("source-a", "old-a"), first, added],
+      },
+      true,
+      false,
+    );
+    value.editDraft(
+      {
+        ...initial,
+        references: [
+          nodeReference("source-a", "live-a"),
+          nodeReference("source-b", "live-b"),
+          first,
+          added,
+        ],
+      },
+      true,
+    );
+
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    expect(value.snapshot.pendingDraft?.references).toEqual([
+      nodeReference("source-a", "live-a"),
+      first,
+      nodeReference("source-b", "live-b"),
+    ]);
+  });
+
   test("applies a version configuration as one undoable edit", async () => {
     const initial = {
       ...draft(1, "草稿原提示词"),

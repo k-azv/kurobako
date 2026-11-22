@@ -27,7 +27,9 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import type { SelectRootProps } from "@base-ui/react/select";
+import { onFileDrop } from "mygo-runtime";
 import {
   ArrowUp,
   AudioLines,
@@ -62,6 +64,7 @@ import {
   Assets,
   events,
   Generation,
+  MediaFiles,
   Nodes,
   type Asset,
   type AssetItem,
@@ -88,14 +91,23 @@ import {
   footerDesiredWidth,
   footerMaxWidth,
   footerMinimumWidth,
+  normalizeOrderedImageReferences,
+  orderedImageRoles,
   partitionFooterParametersForViewport,
   referencesDiffer,
   switchInputMode,
   switchModelOrProvider,
 } from "./draftHelpers";
+import {
+  claimDesktopFileDrop,
+  claimDomFileDrop,
+  firstMediaPath,
+  isReferenceDropPoint,
+} from "./fileDrop";
 import type { SelectedNodeAnchor } from "./Canvas";
 import { isMissingNode } from "./nodeErrors";
 import type { NodeDraftController } from "./nodeDraftController";
+import { hasBlockingOverlay, isTextEntryTarget } from "./uiTargets";
 import {
   TASK_ACTION_LABELS,
   taskAllowedActions,
@@ -443,7 +455,11 @@ export function NodeConfiguration({
     void loadSources(ids);
   }, [loadSources, referenceKey]);
 
-  const edit = (value: NodeDraft, referencesEdited = false) => {
+  const edit = (
+    value: NodeDraft,
+    referencesEdited = false,
+    restoreNodeReferences = false,
+  ) => {
     if (
       !active.current ||
       nodeDeleted.current ||
@@ -460,7 +476,7 @@ export function NodeConfiguration({
         previous,
         value,
         referencesEdited,
-        referencesEdited,
+        restoreNodeReferences,
       );
     } else {
       controller.editDraft(value, referencesEdited);
@@ -596,6 +612,8 @@ export function NodeConfiguration({
   })();
   const roleKinds = mode?.roles ?? {};
   const roles = Object.keys(roleKinds);
+  const orderedRoles = mode ? orderedImageRoles(mode) : [];
+  const orderedImageMode = orderedRoles.length > 0;
   const acceptedKinds = useMemo(
     () => new Set<string>(
       Object.values(mode?.roles ?? {}).flat().filter(isMediaKind),
@@ -631,6 +649,11 @@ export function NodeConfiguration({
     if (mime.startsWith("audio/")) return "audio";
     return sourceType(slot) ?? "image";
   };
+
+  const normalizeReferences = (references: ReferenceSlot[]) =>
+    orderedImageMode && mode
+      ? normalizeOrderedImageReferences(references, mode, slotKind)
+      : references;
 
   const countStoredReferences = (kind: string) =>
     (draft?.references ?? []).filter((slot) => slotKind(slot) === kind).length;
@@ -684,7 +707,13 @@ export function NodeConfiguration({
       role: assessment.role,
     };
     setError("");
-    edit({ ...value, references: [...value.references, slot] }, true);
+    edit(
+      {
+        ...value,
+        references: normalizeReferences([...value.references, slot]),
+      },
+      true,
+    );
   };
 
   const addAsset = async (asset: Asset) => {
@@ -757,17 +786,24 @@ export function NodeConfiguration({
         controller.reservedKinds(),
       );
       if (!assessment.allowed) throw new Error(assessment.reason);
+      const references = [
+        ...base.references,
+        {
+          kind: "independent_asset",
+          source_node_id: "",
+          asset_id: uploaded.id,
+          role: assessment.role,
+        },
+      ];
       return {
         ...base,
-        references: [
-          ...base.references,
-          {
-            kind: "independent_asset",
-            source_node_id: "",
-            asset_id: uploaded.id,
-            role: assessment.role,
-          },
-        ],
+        references: orderedImageRoles(currentMode).length
+          ? normalizeOrderedImageReferences(
+              references,
+              currentMode,
+              slotKind,
+            )
+          : references,
       };
     });
   };
@@ -820,6 +856,29 @@ export function NodeConfiguration({
     }
   };
 
+  const addLocalPathRef = useRef(addLocalPath);
+  addLocalPathRef.current = addLocalPath;
+
+  useEffect(() => {
+    return onFileDrop((drop) => {
+      if (hasBlockingOverlay()) return;
+      if (
+        readOnlyRef.current ||
+        suspendedRef.current ||
+        !isReferenceDropPoint(drop.x, drop.y, dock.current)
+      ) {
+        return;
+      }
+      const path = firstMediaPath(drop.paths);
+      if (!path || !claimDesktopFileDrop(drop)) return;
+      void addLocalPathRef.current(path).catch((cause) => {
+        if (active.current && !nodeDeleted.current) {
+          setError(message(cause));
+        }
+      });
+    });
+  }, []);
+
   const removeTextReference = (sourceNodeID: string) => {
     const value = current.current;
     if (!value) return;
@@ -832,6 +891,7 @@ export function NodeConfiguration({
             slot.source_node_id !== sourceNodeID,
         ),
       },
+      true,
       true,
     );
   };
@@ -857,7 +917,11 @@ export function NodeConfiguration({
     positions.forEach((position, index) => {
       references[position] = value.references[order[index]!]!;
     });
-    edit({ ...value, references }, true);
+    edit(
+      { ...value, references: normalizeReferences(references) },
+      true,
+      false,
+    );
   };
 
   const sensors = useSensors(
@@ -1075,39 +1139,73 @@ export function NodeConfiguration({
           event.stopPropagation();
           return;
         }
-        const file = mediaFileFrom(event.clipboardData);
-        if (!file) return;
+        if (
+          isTextEntryTarget(event.target) ||
+          hasBlockingOverlay(event.target)
+        ) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
-        void addBrowserFile(file);
+        const file = mediaFileFrom(event.clipboardData);
+        if (file) {
+          if (!claimDomFileDrop(undefined, [file.name])) {
+            return;
+          }
+          void addBrowserFile(file);
+          return;
+        }
+        void (async () => {
+          const path = firstMediaPath(
+            await MediaFiles.readClipboardMedia(),
+          );
+          if (path) await addLocalPath(path);
+        })().catch((cause) => {
+          if (active.current && !nodeDeleted.current) {
+            setError(message(cause));
+          }
+        });
       }}
       onKeyDown={(event) => {
+        if (
+          hasBlockingOverlay(event.target) ||
+          !(
+            event.target instanceof Element &&
+            dock.current?.contains(event.target)
+          )
+        ) {
+          return;
+        }
         if (suspended) {
           event.preventDefault();
           event.stopPropagation();
           return;
         }
+        const textEntry = isTextEntryTarget(event.target);
         const undoing =
           (event.ctrlKey || event.metaKey) &&
           event.key.toLowerCase() === "z";
-        if (
-          undoing ||
-          event.key === "Delete" ||
-          event.key === "Backspace" ||
-          event.key === "Escape"
-        ) {
-          event.stopPropagation();
-        }
         if (undoing) {
+          if (textEntry) return;
           event.preventDefault();
+          event.stopPropagation();
           if (!readOnly) void undo();
+          return;
         }
         if (event.key === "Escape") {
           event.preventDefault();
+          event.stopPropagation();
           if (pickerOpen) setPickerOpen(false);
           else if (modelPopoverOpen) setModelPopoverOpen(false);
           else if (providersOpen) setProvidersOpen(false);
           else closeCanvasLayerRef.current();
+          return;
+        }
+        if (
+          !textEntry &&
+          (event.key === "Delete" || event.key === "Backspace")
+        ) {
+          event.stopPropagation();
         }
       }}
     >
@@ -1237,10 +1335,23 @@ export function NodeConfiguration({
             return;
           }
           const file = mediaFileFrom(event.dataTransfer);
-          if (!file) return;
+          if (!file) {
+            if (
+              Array.from(event.dataTransfer.types).some((type) =>
+                type === "Files" || type === "text/uri-list",
+              )
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+            return;
+          }
           event.preventDefault();
           event.stopPropagation();
           setDropHover(false);
+          if (!claimDomFileDrop(event.nativeEvent, [file.name])) {
+            return;
+          }
           void addBrowserFile(file);
         }}
       >
@@ -1292,6 +1403,7 @@ export function NodeConfiguration({
                 imageSlotCount={imageSlots.length}
                 roles={roles}
                 roleKinds={roleKinds}
+                orderedImageMode={orderedImageMode}
                 onRoleChange={(role) => {
                   const value = current.current;
                   if (!value) return;
@@ -1311,12 +1423,13 @@ export function NodeConfiguration({
                 onRemove={() => {
                   const value = current.current;
                   if (!value) return;
+                  const references = value.references.filter(
+                    (unusedReference, slotIndex) => slotIndex !== index,
+                  );
                   edit(
                     {
                       ...value,
-                      references: value.references.filter(
-                        (unusedReference, slotIndex) => slotIndex !== index,
-                      ),
+                      references: normalizeReferences(references),
                     },
                     true,
                   );
@@ -1324,22 +1437,25 @@ export function NodeConfiguration({
               />
             ))}
           </SortableContext>
-          <DragOverlay>
-            {activeSlotValue ? (
-              <div className="reference-slot-drag-overlay">
-                <MediaAssetVisual
-                  kind={slotKind(activeSlotValue)}
-                  media={activeSlotValue.media}
-                  name={activeSlotValue.media?.name}
-                  mode={
-                    slotKind(activeSlotValue) === "image"
-                      ? "thumbnail"
-                      : "icon"
-                  }
-                />
-              </div>
-            ) : null}
-          </DragOverlay>
+          {createPortal(
+            <DragOverlay style={{ zIndex: 95 }}>
+              {activeSlotValue ? (
+                <div className="reference-slot-drag-overlay">
+                  <MediaAssetVisual
+                    kind={slotKind(activeSlotValue)}
+                    media={activeSlotValue.media}
+                    name={activeSlotValue.media?.name}
+                    mode={
+                      slotKind(activeSlotValue) === "image"
+                        ? "thumbnail"
+                        : "icon"
+                    }
+                  />
+                </div>
+              ) : null}
+            </DragOverlay>,
+            document.body,
+          )}
         </DndContext>
       </div>
 
@@ -2041,6 +2157,7 @@ function SortableReferenceSlot({
   imageSlotCount,
   roles,
   roleKinds,
+  orderedImageMode,
   onRoleChange,
   onRemove,
 }: {
@@ -2054,6 +2171,7 @@ function SortableReferenceSlot({
   imageSlotCount: number;
   roles: string[];
   roleKinds: Record<string, string[]>;
+  orderedImageMode: boolean;
   onRoleChange: (role: string) => void;
   onRemove: () => void;
 }) {
@@ -2061,9 +2179,13 @@ function SortableReferenceSlot({
   const compatibleRoles = roles.filter(
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
   );
-  const chooseRole = compatibleRoles.length > 1;
+  const chooseRole = !orderedImageMode && compatibleRoles.length > 1;
   const showImageOrdinal =
     !chooseRole && kind === "image" && imageSlotCount > 1;
+  const dedicatedImageRole =
+    orderedImageMode &&
+    kind === "image" &&
+    (slot.role === "first_frame" || slot.role === "last_frame");
   return (
     <article
       ref={sortable.setNodeRef}
@@ -2122,8 +2244,10 @@ function SortableReferenceSlot({
           </SelectContent>
         </ConfigurationSelect>
       ) : null}
-      {showImageOrdinal ? (
-        <span className="reference-slot-role-label">图{imageOrdinal}</span>
+      {dedicatedImageRole || showImageOrdinal ? (
+        <span className="reference-slot-role-label">
+          {dedicatedImageRole ? roleLabel(slot.role) : `图${imageOrdinal}`}
+        </span>
       ) : null}
       <button
         className="reference-slot-remove"

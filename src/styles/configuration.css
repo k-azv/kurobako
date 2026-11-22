@@ -329,6 +329,7 @@
 }
 
 .reference-slot-drag-overlay {
+  z-index: 95;
   overflow: hidden;
   border-radius: var(--radius-md);
   box-shadow:

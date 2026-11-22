@@ -1,7 +1,7 @@
 import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { motion } from "motion/react";
+import { motion, useIsPresent } from "motion/react";
 import {
   useEffect,
   useRef,
@@ -16,6 +16,61 @@ export interface TextEditorSourceRect {
   top: number;
   width: number;
   height: number;
+}
+
+type EditorPhase = "idle" | "active" | "releasing";
+
+const activeEditorSessions = new Set<symbol>();
+let editorPhase: EditorPhase = "idle";
+let editorFocusReturn: HTMLElement | null = null;
+let editorReleaseFrame: number | null = null;
+let rootInertBeforeEditors = false;
+
+function activateEditorSession(token: symbol) {
+  if (editorReleaseFrame !== null) {
+    cancelAnimationFrame(editorReleaseFrame);
+    editorReleaseFrame = null;
+  }
+  if (editorPhase === "idle") {
+    const root = document.getElementById("root");
+    rootInertBeforeEditors = root?.inert ?? false;
+    editorFocusReturn =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+  }
+  editorPhase = "active";
+  activeEditorSessions.add(token);
+  const root = document.getElementById("root");
+  if (root) root.inert = true;
+}
+
+function releaseEditorSession(token: symbol) {
+  activeEditorSessions.delete(token);
+  if (activeEditorSessions.size > 0) return;
+  const root = document.getElementById("root");
+  if (root) root.inert = rootInertBeforeEditors;
+  editorPhase = "releasing";
+  if (editorReleaseFrame !== null) {
+    cancelAnimationFrame(editorReleaseFrame);
+  }
+  editorReleaseFrame = requestAnimationFrame(() => {
+    editorReleaseFrame = null;
+    if (activeEditorSessions.size > 0) {
+      editorPhase = "active";
+      return;
+    }
+    const previousFocus = editorFocusReturn;
+    editorFocusReturn = null;
+    editorPhase = "idle";
+    if (
+      previousFocus?.isConnected &&
+      (document.activeElement === null ||
+        document.activeElement === document.body)
+    ) {
+      previousFocus.focus({ preventScroll: true });
+    }
+  });
 }
 
 export function TextEditor({
@@ -37,6 +92,8 @@ export function TextEditor({
 }) {
   const handlers = useRef({ onChange, onFlush, onClose, nodeID });
   const windowRef = useRef<HTMLElement | null>(null);
+  const sessionToken = useRef(Symbol("text-editor"));
+  const isPresent = useIsPresent();
   const initialFrame = editorInitialFrame(sourceRect);
   handlers.current = { onChange, onFlush, onClose, nodeID };
   const editor = useEditor({
@@ -78,13 +135,22 @@ export function TextEditor({
   }, [editor, readOnly]);
 
   useEffect(() => {
-    const root = document.getElementById("root");
-    const previousFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const rootWasInert = root?.inert ?? false;
-    if (root) root.inert = true;
+    const token = sessionToken.current;
+    if (isPresent) {
+      activateEditorSession(token);
+      return () => releaseEditorSession(token);
+    }
+    if (
+      document.activeElement instanceof HTMLElement &&
+      windowRef.current?.contains(document.activeElement)
+    ) {
+      document.activeElement.blur();
+    }
+    releaseEditorSession(token);
+  }, [isPresent]);
+
+  useEffect(() => {
+    if (!isPresent) return;
     const redirectFocus = (event: FocusEvent) => {
       const container = windowRef.current;
       if (!container) return;
@@ -96,12 +162,8 @@ export function TextEditor({
     document.addEventListener("focusin", redirectFocus);
     return () => {
       document.removeEventListener("focusin", redirectFocus);
-      if (root) root.inert = rootWasInert;
-      if (previousFocus?.isConnected) {
-        previousFocus.focus({ preventScroll: true });
-      }
     };
-  }, []);
+  }, [isPresent]);
 
   useEffect(() => {
     if (!editor) return;
@@ -120,6 +182,7 @@ export function TextEditor({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.22 }}
+      style={{ pointerEvents: isPresent ? "auto" : "none" }}
       onPointerDown={onClose}
     >
       <motion.section
@@ -127,7 +190,9 @@ export function TextEditor({
         className="text-editor-window"
         initial={initialFrame}
         animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
-        transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+        exit={initialFrame}
+        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        style={{ pointerEvents: isPresent ? "auto" : "none" }}
         role="dialog"
         aria-modal="true"
         aria-label="编辑文本正文"

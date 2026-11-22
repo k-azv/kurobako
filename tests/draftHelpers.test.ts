@@ -387,12 +387,19 @@ describe("draftHelpers reference remapping", () => {
         asset_id: "text-asset",
         role: "reference",
       },
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "image-3",
+        role: "last_frame",
+      },
     ];
 
     expect(remapReferencesForMode(references, firstLast)).toEqual([
       references[0],
       { ...references[1], role: "last_frame" },
       references[2],
+      { ...references[3], role: "reference" },
     ]);
     expect(remapReferencesForMode(references, firstLast)).toEqual(
       remapReferencesForMode(references, firstLast),
