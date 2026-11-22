@@ -530,7 +530,7 @@ func (service *Service) connectionFor(provider Provider, task taskRecord) Connec
 		BaseURL:    effectiveBaseURL(provider),
 		APIKey:     provider.APIKey,
 		ModelID:    task.ModelID,
-		Client:     service.httpClient,
+		Client:     service.driverHTTPClient,
 	}
 }
 
