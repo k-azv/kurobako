@@ -75,8 +75,9 @@ func main() {
 		log.Fatal(err)
 	}
 	services, err := assembleAppServices(context.Background(), appServiceOptions{
-		DataDir: dataDir,
-		DBPath:  dbPath,
+		DataDir:         dataDir,
+		DBPath:          dbPath,
+		RegisterDrivers: generation.RegisterMiniMaxMediaDrivers,
 	})
 	if err != nil {
 		_ = singleInstance.Close()
