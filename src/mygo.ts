@@ -4,6 +4,18 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
+/**
+ * ApplyVersionConfigResult reports the saved draft and inputs skipped while
+ * restoring a historical version configuration.
+ */
+export interface ApplyVersionConfigResult {
+  draft: NodeDraft;
+  skipped_removed_count: number;
+  skipped_removed_names: string[];
+  skipped_unwired_text_count: number;
+  skipped_unwired_text_names: string[];
+}
+
 export interface Asset {
   id: string;
   project_id: string;
@@ -120,6 +132,17 @@ export interface DeleteAssetResult {
   usages: AssetUsage[];
 }
 
+/**
+ * DeletedReferenceSnapshot records one deleted canvas wire and the target
+ * draft slot that represented it.
+ */
+export interface DeletedReferenceSnapshot {
+  source_node_id: string;
+  target_node_id: string;
+  role: string;
+  slot_index: number;
+}
+
 /** DiscoverModelsResult reports remote model discovery state. */
 export interface DiscoverModelsResult {
   models: string[];
@@ -220,6 +243,7 @@ export interface Node {
   current_asset_id: string;
   selected_version_id: string;
   next_version_number: number;
+  version_count: number;
   text_body: string;
   media?: MediaPreview;
 }
@@ -250,6 +274,19 @@ export interface NodeReference {
   source_node_id: string;
   source_type: string;
   current_asset_id: string;
+  media?: MediaPreview;
+}
+
+/** NodeVersion is one selectable generation result of a node. */
+export interface NodeVersion {
+  id: string;
+  project_id: string;
+  node_id: string;
+  task_id: string;
+  version_number: number;
+  output_asset_id: string;
+  created_at: number;
+  selected: boolean;
   media?: MediaPreview;
 }
 
@@ -362,6 +399,42 @@ export interface ReferenceSlot {
   asset_id: string;
   role: string;
   media?: MediaPreview;
+}
+
+/**
+ * RestoreCanvasNode combines a canvas layout with the deleted node's
+ * generation history for undo.
+ */
+export interface RestoreCanvasNode {
+  node: Node;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  z_index: number;
+  versions: NodeVersion[];
+}
+
+/**
+ * RestoreCanvasSnapshot is the complete deletion record needed to rebuild a
+ * selection and its wires.
+ */
+export interface RestoreCanvasSnapshot {
+  nodes: RestoreCanvasNode[];
+  references: DeletedReferenceSnapshot[];
+}
+
+/**
+ * RestoreNodesResult reports which nodes were restored or updated and how
+ * many saved facts were skipped because their media no longer exists.
+ */
+export interface RestoreNodesResult {
+  restored_node_ids: string[];
+  updated_node_ids: string[];
+  skipped_asset_count: number;
+  skipped_version_count: number;
+  skipped_reference_count: number;
+  skipped_node_count: number;
 }
 
 /** RoleRule constrains how many references a role accepts. */
@@ -520,6 +593,10 @@ export const Nodes = {
   applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeDraft> {
     return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);
   },
+  /** ApplyVersionConfigToDraft 按指定生成版本的 Asset Metadata 恢复草稿配置，保留当前节点全部既有连线 */
+  applyVersionConfigToDraft(nodeID: string, versionID: string, expectedRevision: number): Promise<ApplyVersionConfigResult> {
+    return call("Nodes.ApplyVersionConfigToDraft", nodeID, versionID, expectedRevision);
+  },
   /**
    * ChangeNodeType 修改尚未锁定类型的节点，并用新类型的默认配置替换草稿
    * 节点存在未终结生成任务时拒绝写入
@@ -530,6 +607,10 @@ export const Nodes = {
   /** CreateNode 在指定项目中创建空节点，插入提交后发布 created 通知 */
   createNode(projectID: string, kind: string): Promise<Node> {
     return call("Nodes.CreateNode", projectID, kind);
+  },
+  /** DeleteGenerationVersion 删除非当前选用的生成版本，保留成果素材、metadata 与版本计数器 */
+  deleteGenerationVersion(nodeID: string, versionID: string): Promise<NodeVersion[]> {
+    return call("Nodes.DeleteGenerationVersion", nodeID, versionID);
   },
   /**
    * DeleteNode 删除单个节点及其生成版本，保留产出素材和 metadata
@@ -553,6 +634,10 @@ export const Nodes = {
   /** GetNodeDraft 读取可编辑草稿及当前 revision，不修改节点内容 */
   getNodeDraft(id: string): Promise<NodeDraft> {
     return call("Nodes.GetNodeDraft", id);
+  },
+  /** ListNodeVersions 按版本号升序读取节点的生成历史及媒体预览，任务锁期间仍可浏览 */
+  listNodeVersions(nodeID: string): Promise<NodeVersion[]> {
+    return call("Nodes.ListNodeVersions", nodeID);
   },
   /** ListProjectNodeSummaries 按存储顺序读取项目全部节点摘要、引用与媒体预览 */
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
@@ -584,6 +669,10 @@ export const Nodes = {
    */
   saveNodeDraft(id: string, draft: NodeDraft): Promise<NodeDraft> {
     return call("Nodes.SaveNodeDraft", id, draft);
+  },
+  /** SelectNodeVersion 切换节点当前选用版本，不改写草稿与下一版本号 */
+  selectNodeVersion(nodeID: string, versionID: string): Promise<Node> {
+    return call("Nodes.SelectNodeVersion", nodeID, versionID);
   },
   /**
    * SetDraftAsset 在节点可写时校验素材存在且属于同一项目，写入或替换指定槽位
@@ -803,6 +892,10 @@ export const Projects = {
   deleteCanvasNodes(projectID: string, ids: string[]): Promise<void> {
     return call("Projects.DeleteCanvasNodes", projectID, ids);
   },
+  /** DeleteCanvasSelection 在同一事务中删除节点与选中连线，并返回完整恢复快照 */
+  deleteCanvasSelection(projectID: string, ids: string[], edges: DeletedReferenceSnapshot[]): Promise<RestoreCanvasSnapshot> {
+    return call("Projects.DeleteCanvasSelection", projectID, ids, edges);
+  },
   /**
    * DeleteProject 在同一事务中删除项目、节点、版本、任务、素材与资源库条目
    * 存在任一未终结任务时拒绝删除
@@ -826,9 +919,9 @@ export const Projects = {
   renameProject(id: string, name: string): Promise<Project> {
     return call("Projects.RenameProject", id, name);
   },
-  /** RestoreCanvasNodes 在同一事务中恢复布局快照，并清空已不存在的选用版本 */
-  restoreCanvasNodes(projectID: string, layouts: CanvasNode[]): Promise<void> {
-    return call("Projects.RestoreCanvasNodes", projectID, layouts);
+  /** RestoreCanvasNodes 在同一事务中恢复可恢复节点、存活版本、布局与两端均存活的连线 */
+  restoreCanvasNodes(projectID: string, snapshot: RestoreCanvasSnapshot): Promise<RestoreNodesResult> {
+    return call("Projects.RestoreCanvasNodes", projectID, snapshot);
   },
   /** UpdateNodePositions 在同一事务中更新画布坐标与层级顺序 */
   updateNodePositions(projectID: string, positions: Position[]): Promise<void> {

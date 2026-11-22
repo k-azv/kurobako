@@ -24,6 +24,11 @@ func (api nodesAPI) AddNodeReference(ctx context.Context, sourceID, targetID str
 	return api.service.AddNodeReference(ctx, sourceID, targetID)
 }
 
+// ApplyVersionConfigToDraft 按指定生成版本的 Asset Metadata 恢复草稿配置，保留当前节点全部既有连线
+func (api nodesAPI) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (node.ApplyVersionConfigResult, error) {
+	return api.service.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision)
+}
+
 // ApplySavedPrompt 在保留现存画布连线的前提下恢复已保存提示词配方
 func (api nodesAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeDraft, error) {
 	return api.service.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
@@ -44,6 +49,11 @@ func (api nodesAPI) CreateNode(ctx context.Context, projectID, kind string) (nod
 // 节点存在未终结生成任务时拒绝删除
 func (api nodesAPI) DeleteNode(ctx context.Context, id string) error {
 	return api.service.DeleteNode(ctx, id)
+}
+
+// DeleteGenerationVersion 删除非当前选用的生成版本，保留成果素材、metadata 与版本计数器
+func (api nodesAPI) DeleteGenerationVersion(ctx context.Context, nodeID, versionID string) ([]node.NodeVersion, error) {
+	return api.service.DeleteGenerationVersion(ctx, nodeID, versionID)
 }
 
 // FillEmptyNodeFromLibraryItem 授权资源库媒体条目并仅在目标节点内容为空时写入节点内容
@@ -69,6 +79,11 @@ func (api nodesAPI) GetNodeDraft(ctx context.Context, id string) (node.NodeDraft
 // ListProjectNodeSummaries 按存储顺序读取项目全部节点摘要、引用与媒体预览
 func (api nodesAPI) ListProjectNodeSummaries(ctx context.Context, projectID string) ([]node.Node, error) {
 	return api.service.ListProjectNodeSummaries(ctx, projectID)
+}
+
+// ListNodeVersions 按版本号升序读取节点的生成历史及媒体预览，任务锁期间仍可浏览
+func (api nodesAPI) ListNodeVersions(ctx context.Context, nodeID string) ([]node.NodeVersion, error) {
+	return api.service.ListNodeVersions(ctx, nodeID)
 }
 
 // ProjectSummaries 读取指定项目的节点数、素材数与封面，空或不存在项目返回零值摘要
@@ -112,6 +127,11 @@ func (api nodesAPI) SetDraftAsset(ctx context.Context, id, slot, assetID string)
 // 素材须匹配节点类型与项目，节点存在未终结生成任务时拒绝写入
 func (api nodesAPI) SetNodeContent(ctx context.Context, id, assetID string) (node.Node, error) {
 	return api.service.SetNodeContent(ctx, id, assetID)
+}
+
+// SelectNodeVersion 切换节点当前选用版本，不改写草稿与下一版本号
+func (api nodesAPI) SelectNodeVersion(ctx context.Context, nodeID, versionID string) (node.Node, error) {
+	return api.service.SelectNodeVersion(ctx, nodeID, versionID)
 }
 
 // SubmitNodeTask 按当前引用校验已保存草稿，只冻结实际使用的直接输入
@@ -192,9 +212,14 @@ func (api projectsAPI) DeleteCanvasNodes(ctx context.Context, projectID string, 
 	return api.service.DeleteCanvasNodes(ctx, projectID, ids)
 }
 
-// RestoreCanvasNodes 在同一事务中恢复布局快照，并清空已不存在的选用版本
-func (api projectsAPI) RestoreCanvasNodes(ctx context.Context, projectID string, layouts []project.CanvasNode) error {
-	return api.service.RestoreCanvasNodes(ctx, projectID, layouts)
+// DeleteCanvasSelection 在同一事务中删除节点与选中连线，并返回完整恢复快照
+func (api projectsAPI) DeleteCanvasSelection(ctx context.Context, projectID string, ids []string, edges []node.DeletedReferenceSnapshot) (project.RestoreCanvasSnapshot, error) {
+	return api.service.DeleteCanvasSelection(ctx, projectID, ids, edges)
+}
+
+// RestoreCanvasNodes 在同一事务中恢复可恢复节点、存活版本、布局与两端均存活的连线
+func (api projectsAPI) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot project.RestoreCanvasSnapshot) (node.RestoreNodesResult, error) {
+	return api.service.RestoreCanvasNodes(ctx, projectID, snapshot)
 }
 
 type generationAPI struct {
