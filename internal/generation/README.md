@@ -56,7 +56,11 @@
 
 `Driver` 是媒体官方预设模型与文本协议的内部执行扩展点，包含 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText`。`Submit` 按 `SubmitResult.Mode` 区分同步媒体直出、异步媒体提交与文本流；`GetTask` 与 `Cancel` 共用 `queued`、`running`、`completed`、`failed`、`cancelled`、`not_found` 与 `unknown` 分类。驱动只负责协议、流和文件传输，不写 SQLite、任务状态或节点状态
 
-`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表并启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面当前未注册官方驱动，未注册型号提交时返回 `ErrDriverUnavailable`
+`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表，先将重启前中断且无远端标识的文本 `local_queued`/`running` 任务收敛为 `failed` 并清理冻结输入，再启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面通过 `RegisterTextDrivers` 注册 `openai_chat`、`openai_responses`、`anthropic_messages` 与 `google_gemini`，媒体官方驱动仍未注册；未注册型号提交时返回 `ErrDriverUnavailable`
+
+文本驱动的 `Submit` 只返回 `text` 模式，`StreamText` 负责请求组装、SSE 解析与错误分类。四协议共用 `protocolEndpointBase` 与 `protocolAuthHeaders`：MiniMax 预设追加 `/v1`，`openai_chat` 与 `openai_responses` 分别请求 `/chat/completions` 与 `/responses`，`anthropic_messages` 请求 `/v1/messages`，`google_gemini` 请求 `v1beta` 下的 `:streamGenerateContent?alt=sse`。输入按冻结顺序拼接非空文本与提示词，图片通过 `ExecutionInput.Open` 读取，限制 32 MiB，只接受 PNG、JPEG、GIF 与 WebP，并以 base64 data URL 或协议对应字段发送；不传本地素材 URL。`temperature` 从 `params` 解析，非法值在发请求前失败
+
+四协议都要求收到完成信号，EOF 早于完成信号时返回不可重试的 `stream_truncated` 错误，已流出的正文不会归档。HTTP 非 `2xx` 与 `2xx application/json` 错误响应读取受限正文，提取 `error.message` 或 `base_resp.status_msg`，脱敏 `APIKey` 后返回 `TaskError`；`429` 与 `5xx` 可重试。流内错误事件直接终止。请求使用 `Connection.Client`，空值回退到 `platform.NewHTTPClient(20*time.Second)`，因此保留回环零外网与重定向守卫
 
 每次 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText` 前都按 `provider_id` 重新读取 Provider 副本，并使用当前 API key、`effectiveBaseURL(provider)`、原 `model_id` 与平台受守卫 HTTP client 构造连接。已发出的请求持有自己的连接快照，因此未终结任务期间确认的同账号密钥轮换只影响后续请求
 
@@ -78,7 +82,7 @@
 
 `OutcomeStatementBuilder` 由应用装配注册，节点实现只在 `Store.WithWrite` 内构造自身表语句并返回 `OutcomePlan`。媒体结果先在写锁外写入受管临时文件、完成格式探测与 `Sync`，再在写锁内通过一个 `db.Transaction` 提交 `blobs`、`project_assets`、`asset_metadata`、`generation_versions`、节点当前内容和选用版本、任务成功状态及冻结行删除；事务失败时整批回滚并删除本次未接入文件。文本结果在完整流结束后只提交一次正文写入，复用文本写时分离规则，不产生生成版本或 metadata
 
-归档事务前重新读取任务，任务已终结或不再处于 `downloading_archiving` 时丢弃本次文件。`asset.ErrInvalidMedia` 与不可重试 `TaskError` 进入 `failed`；其他有远端标识的下载、读流或归档错误进入 `uncertain`，没有远端标识的归档失败进入 `failed`。成功提交后发布 `task`、`node` 与 `asset` 资源变化，失败或待确认不发布成功成果
+归档事务前重新读取任务，任务已终结或不再处于 `downloading_archiving` 时丢弃本次文件。`asset.ErrInvalidMedia` 与不可重试 `TaskError` 进入 `failed`；其他有远端标识的下载、读流或归档错误进入 `uncertain`，没有远端标识的归档失败进入 `failed`。文本流完整结束后若正文经 `TrimSpace` 为空，任务以 `empty_output` 进入 `failed` 且不调用文本归档，已有正文保持不变。成功提交后发布 `task`、`node` 与 `asset` 资源变化，失败或待确认不发布成功成果
 
 `AssetUsages` 把未终结任务的冻结输入与现存 `generation_versions` 产出报告为一级硬拦截，供 [asset](../asset/README.md#两级删除) 在删除和文本写时分离时统一查询
 
@@ -86,6 +90,6 @@
 
 `Migrations()` 版本 3 创建 `generation_tasks`、`generation_versions` 与 `generation_task_inputs`。任务记录由 `generation_tasks` 保存，执行期冻结输入由 `generation_task_inputs` 保存，并以 `(task_id,slot_index)` 为主键在任务删除时级联删除。版本 3 同时创建任务索引、冻结输入素材索引、节点未终结任务唯一索引与 `generation_versions.task_id` 唯一索引。`NewProjectTaskChecker` 把项目未终结任务查询适配给 [project](../project/README.md#项目删除)。`DeleteProjectStatements` 返回先删除版本再删除任务的语句
 
-`Start` 启动调度器。调用方通过 `GetTask` 或 `ListProjectTasks` 读取持久化摘要，在打开项目或手动发起恢复时可通过 `RefreshTask(taskID)` 接续单个有远端标识的任务。重查使用已有远端 ID。本模块不在启动时扫描任务表，也不自动重提远端请求
+`Start` 启动调度器并完成无远端标识文本任务的重启收敛：`node_kind='text'`、`remote_task_id=''` 且状态为 `local_queued` 或 `running` 的任务在 `Store.WithWrite` 内读取，再以单次事务置为 `failed`、写入 `文本生成因应用重启中断，已保留原正文`、保留 `output_asset_id` 并删除 `generation_task_inputs`；写锁退出后发布 `task/updated` 与 `node/updated`。其他媒体任务、`submitting` 任务与已有远端标识的任务不在启动时处理。调用方通过 `GetTask` 或 `ListProjectTasks` 读取持久化摘要，在打开项目或手动发起恢复时可通过 `RefreshTask(taskID)` 接续单个有远端标识的任务。重查使用已有远端 ID。本模块不在启动时扫描其他任务，也不自动重提远端请求
 
 验证：`go test ./internal/generation`

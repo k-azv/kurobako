@@ -738,9 +738,12 @@ func versionedBase(base, version string) string {
 }
 
 func protocolBase(provider Provider) string {
-	base := effectiveBaseURL(provider)
-	if provider.PresetID == presetMiniMax {
-		return versionedBase(base, "v1")
+	return protocolEndpointBase(provider.PresetID, effectiveBaseURL(provider))
+}
+
+func protocolEndpointBase(presetID, baseURL string) string {
+	if presetID == presetMiniMax {
+		return versionedBase(baseURL, "v1")
 	}
-	return base
+	return strings.TrimRight(strings.TrimSpace(baseURL), "/")
 }

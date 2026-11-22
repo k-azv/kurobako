@@ -404,7 +404,7 @@ MyGo 主线程负责原生窗口、菜单、托盘与系统事件循环；绑定
 
 ### 云端任务恢复
 
-生成模块持久化任务记录（含所属节点关联）、执行期冻结输入与已取得的远端任务标识；节点模块维护节点当前内容、选用版本与单调版本序号。`catalog.Start()` 启动内存队列 dispatch loop，启动路径不扫描持久化任务表逐条调用 `RefreshTask`。恢复由调用方按任务 ID 请求：先通过 `GetTask` 或 `ListProjectTasks` 读取持久化摘要，再对单个有远端标识的任务调用 `RefreshTask(taskID)` 接续，重查使用已有远端 ID，不重提远端请求。状态集合、重查、取消、放弃与 worker 语义见 [generation](../internal/generation/README.md#任务引擎)，任务与节点关联见 [node](../internal/node/README.md#生成任务与锁)
+生成模块持久化任务记录（含所属节点关联）、执行期冻结输入与已取得的远端任务标识；节点模块维护节点当前内容、选用版本与单调版本序号。`catalog.Start()` 启动内存队列 dispatch loop，并在启动时收敛无远端标识的文本 `local_queued`/`running` 任务；启动路径不扫描其他持久化任务逐条调用 `RefreshTask`。其他恢复由调用方按任务 ID 请求：先通过 `GetTask` 或 `ListProjectTasks` 读取持久化摘要，再对单个有远端标识的任务调用 `RefreshTask(taskID)` 接续，重查使用已有远端 ID，不重提远端请求。状态集合、重启文本收敛、重查、取消、放弃与 worker 语义见 [generation](../internal/generation/README.md#任务引擎)，任务与节点关联见 [node](../internal/node/README.md#生成任务与锁)
 
 取回成果时沿用原任务及冻结输入，通过素材管理模块归档并保存对应 metadata，再由节点模块按成果接入流程更新原节点；新的生成始终通过独立提交操作发起，不自动重提远端请求
 

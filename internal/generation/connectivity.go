@@ -296,20 +296,24 @@ func protocolModelsURL(provider Provider) (string, error) {
 }
 
 func authHeaders(provider Provider) map[string]string {
+	return protocolAuthHeaders(provider.Protocol, provider.APIKey)
+}
+
+func protocolAuthHeaders(protocol, apiKey string) map[string]string {
 	headers := map[string]string{}
-	switch provider.Protocol {
+	switch protocol {
 	case ProtocolAnthropicMessages:
-		if provider.APIKey != "" {
-			headers["x-api-key"] = provider.APIKey
+		if apiKey != "" {
+			headers["x-api-key"] = apiKey
 		}
 		headers["anthropic-version"] = "2023-06-01"
 	case ProtocolGoogleGemini:
-		if provider.APIKey != "" {
-			headers["x-goog-api-key"] = provider.APIKey
+		if apiKey != "" {
+			headers["x-goog-api-key"] = apiKey
 		}
 	default:
-		if provider.APIKey != "" {
-			headers["Authorization"] = "Bearer " + provider.APIKey
+		if apiKey != "" {
+			headers["Authorization"] = "Bearer " + apiKey
 		}
 	}
 	return headers
