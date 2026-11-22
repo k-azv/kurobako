@@ -1,5 +1,5 @@
 import { Pause, Play } from "../ui/icons";
-import type { MediaPreview } from "../../mygo";
+import type { MediaPreview, TaskSummary } from "../../mygo";
 import { MediaScrubber, formatPlaybackTime } from "./MediaScrubber";
 import { NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "./usePlaybackLifecycle";
@@ -12,11 +12,21 @@ export function AudioNode({
   data,
 }: {
   id: string;
-  data: { media?: MediaPreview | null; revision?: number };
+  data: {
+    media?: MediaPreview | null;
+    revision?: number;
+    taskLocked?: boolean;
+    displayTask?: TaskSummary | null;
+  };
 }) {
   if (!data.media) {
     return (
-      <NodeFrame nodeID={id} variant="audio">
+      <NodeFrame
+        nodeID={id}
+        variant="audio"
+        taskLocked={data.taskLocked}
+        displayTask={data.displayTask}
+      >
         <EmptyMediaNode kind="音频" />
       </NodeFrame>
     );
@@ -29,7 +39,12 @@ function AudioPlayer({
   data,
 }: {
   id: string;
-  data: { media: MediaPreview; revision?: number };
+  data: {
+    media: MediaPreview;
+    revision?: number;
+    taskLocked?: boolean;
+    displayTask?: TaskSummary | null;
+  };
 }) {
   const { media } = data;
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
@@ -43,6 +58,8 @@ function AudioPlayer({
       nodeID={id}
       variant="audio"
       mainCardClassName={playback.paused ? "" : "is-expanded"}
+      taskLocked={data.taskLocked}
+      displayTask={data.displayTask}
     >
       <div ref={playback.surface} className="audio-node-shell">
         <audio

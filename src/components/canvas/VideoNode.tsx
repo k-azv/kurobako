@@ -1,5 +1,5 @@
 import { Pause, Play } from "../ui/icons";
-import type { MediaPreview } from "../../mygo";
+import type { MediaPreview, TaskSummary } from "../../mygo";
 import { MediaScrubber } from "./MediaScrubber";
 import { NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "./usePlaybackLifecycle";
@@ -10,11 +10,21 @@ export function VideoNode({
   data,
 }: {
   id: string;
-  data: { media?: MediaPreview | null; revision?: number };
+  data: {
+    media?: MediaPreview | null;
+    revision?: number;
+    taskLocked?: boolean;
+    displayTask?: TaskSummary | null;
+  };
 }) {
   if (!data.media) {
     return (
-      <NodeFrame nodeID={id} variant="video">
+      <NodeFrame
+        nodeID={id}
+        variant="video"
+        taskLocked={data.taskLocked}
+        displayTask={data.displayTask}
+      >
         <EmptyMediaNode kind="视频" />
       </NodeFrame>
     );
@@ -27,7 +37,12 @@ function VideoPlayer({
   data,
 }: {
   id: string;
-  data: { media: MediaPreview; revision?: number };
+  data: {
+    media: MediaPreview;
+    revision?: number;
+    taskLocked?: boolean;
+    displayTask?: TaskSummary | null;
+  };
 }) {
   const { media } = data;
   const playback = usePlaybackLifecycle<HTMLVideoElement>({
@@ -38,7 +53,12 @@ function VideoPlayer({
   const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 16 / 9;
 
   return (
-    <NodeFrame nodeID={id} variant="video">
+    <NodeFrame
+      nodeID={id}
+      variant="video"
+      taskLocked={data.taskLocked}
+      displayTask={data.displayTask}
+    >
       <div ref={playback.surface} className="video-surface">
         <video
           ref={playback.mediaRef}

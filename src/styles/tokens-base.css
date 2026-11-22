@@ -6,6 +6,7 @@
   --color-status-done: #93c4ae;
   --color-status-running: #f4f6fa;
   --color-status-failed: #e59494;
+  --color-status-uncertain: #d8b07a;
   --color-danger-strong: #b91c1c;
   --color-danger-strong-hover: #991b1b;
   --color-ink-primary: #f4f6fa;
@@ -48,6 +49,7 @@
   --accent-soft: rgba(255, 255, 255, 0.08);
   --success: var(--color-status-done);
   --danger: var(--color-status-failed);
+  --warning: var(--color-status-uncertain);
   --danger-strong: var(--color-danger-strong);
   --danger-strong-hover: var(--color-danger-strong-hover);
   --focus: rgba(255, 255, 255, 0.32);

@@ -7,6 +7,7 @@ import (
 )
 
 func (service *Service) handleAsyncSubmit(job *taskJob, task taskRecord, result SubmitResult, submitCtx context.Context) {
+	engine := service.tasks
 	remoteTaskID := result.RemoteTaskID
 	if remoteTaskID == "" {
 		remoteTaskID = task.RemoteTaskID
@@ -15,17 +16,21 @@ func (service *Service) handleAsyncSubmit(job *taskJob, task taskRecord, result 
 	case RemoteStatusFailed, RemoteStatusNotFound:
 		closeMediaOutput(result.Output)
 		service.settleTaskFailure(job, task, TaskStatusFailed, remoteTaskID, result.Progress, result.Error)
+		engine.finishSubmittingPhase(job)
 		return
 	case RemoteStatusCancelled:
 		closeMediaOutput(result.Output)
 		service.settleTaskFailure(job, task, TaskStatusCancelled, remoteTaskID, result.Progress, result.Error)
+		engine.finishSubmittingPhase(job)
 		return
 	case RemoteStatusCompleted:
 		if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
 			TaskStatusDownloadingArchiving, remoteTaskID, "", "", result.Progress); err != nil {
 			closeMediaOutput(result.Output)
+			engine.finishSubmittingPhase(job)
 			return
 		}
+		engine.finishSubmittingPhase(job)
 		downloadTask := task
 		downloadTask.RemoteTaskID = remoteTaskID
 		downloadTask.Progress = result.Progress
@@ -43,6 +48,7 @@ func (service *Service) handleAsyncSubmit(job *taskJob, task taskRecord, result 
 		if remoteTaskID == "" {
 			service.settleTaskFailure(job, task, TaskStatusUncertain, "", result.Progress,
 				&TaskError{Code: "remote_id", Message: "远端受理结果缺少任务标识"})
+			engine.finishSubmittingPhase(job)
 			return
 		}
 		next := TaskStatusQueued
@@ -52,27 +58,33 @@ func (service *Service) handleAsyncSubmit(job *taskJob, task taskRecord, result 
 		accepted, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
 			next, remoteTaskID, "", "", result.Progress)
 		if err != nil {
+			engine.finishSubmittingPhase(job)
 			return
 		}
+		engine.finishSubmittingPhase(job)
 		service.pollTask(job, summaryRecord(accepted, task), result.Progress)
 		return
 	default:
 		closeMediaOutput(result.Output)
 		if result.Error != nil && !result.Error.Retryable {
 			service.settleTaskFailure(job, task, TaskStatusFailed, remoteTaskID, result.Progress, result.Error)
+			engine.finishSubmittingPhase(job)
 			return
 		}
 		if result.Status == "" && remoteTaskID != "" {
 			accepted, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
 				TaskStatusQueued, remoteTaskID, "", "", result.Progress)
 			if err != nil {
+				engine.finishSubmittingPhase(job)
 				return
 			}
+			engine.finishSubmittingPhase(job)
 			service.pollTask(job, summaryRecord(accepted, task), result.Progress)
 			return
 		}
 		service.settleTaskFailure(job, task, TaskStatusUncertain, remoteTaskID, result.Progress,
 			&TaskError{Code: "unknown", Message: "远端提交结果未确认"})
+		engine.finishSubmittingPhase(job)
 	}
 }
 
@@ -92,9 +104,18 @@ func (service *Service) applyRemoteStatus(ctx context.Context, current taskRecor
 		next = TaskStatusRunning
 	case RemoteStatusCompleted:
 		next = TaskStatusDownloadingArchiving
-	case RemoteStatusFailed, RemoteStatusNotFound:
+	case RemoteStatusFailed:
 		next = TaskStatusFailed
 		message = safeTaskMessage(remote.Error)
+		if message == "" {
+			message = "远端生成任务失败"
+		}
+	case RemoteStatusNotFound:
+		next = TaskStatusFailed
+		message = safeTaskMessage(remote.Error)
+		if message == "" {
+			message = "远端任务已过期或不存在"
+		}
 	case RemoteStatusCancelled:
 		next = TaskStatusCancelled
 		message = safeTaskMessage(remote.Error)

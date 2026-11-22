@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { Nodes } from "../../mygo";
+import { Nodes, type TaskSummary } from "../../mygo";
 import { isMissingNode } from "../../nodeErrors";
 import { NodeFrame } from "./NodeFrame";
 import { MarkdownPreview } from "./MarkdownPreview";
@@ -13,6 +13,8 @@ export function TextNode({
   data: {
     revision?: number;
     textBody?: string;
+    taskLocked?: boolean;
+    displayTask?: TaskSummary | null;
   };
 }) {
   const documents = useContext(TextDocumentContext);
@@ -58,6 +60,8 @@ export function TextNode({
       nodeID={id}
       variant="text"
       hidden={editing === id}
+      taskLocked={data.taskLocked}
+      displayTask={data.displayTask}
     >
       <div ref={holder} className="text-node-content">
         <MarkdownPreview source={body} />

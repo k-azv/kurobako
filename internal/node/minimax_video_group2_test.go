@@ -1247,12 +1247,6 @@ func TestMiniMaxV2SevenDayExpiryAndRecovery(test *testing.T) {
 	v2QueryMode.Store("completed")
 
 	restarted := newMiniMaxGroup1Fixture(test, dbPath, mediaRoot, dataDir)
-	if _, err := restarted.catalog.RefreshTask(restarted.ctx, v1Task.ID); err != nil {
-		test.Fatalf("RefreshTask v1 after restart: %v", err)
-	}
-	if _, err := restarted.catalog.RefreshTask(restarted.ctx, v2Task.ID); err != nil {
-		test.Fatalf("RefreshTask v2 after restart: %v", err)
-	}
 	v1Recovered := waitForTask(test, restarted.catalog, v1Task.ID, func(s generation.TaskSummary) bool {
 		return s.Status == generation.TaskStatusSucceeded
 	})

@@ -56,7 +56,7 @@
 
 `Driver` 是媒体官方预设模型与文本协议的内部执行扩展点，包含 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText`。`Submit` 按 `SubmitResult.Mode` 区分同步媒体直出、异步媒体提交与文本流；`GetTask` 与 `Cancel` 共用 `queued`、`running`、`completed`、`failed`、`cancelled`、`not_found` 与 `unknown` 分类。驱动只负责协议、流和文件传输，不写 SQLite、任务状态或节点状态
 
-`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表，先将重启前中断且无远端标识的文本 `local_queued`/`running` 任务收敛为 `failed` 并清理冻结输入，再启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面主程序在 [main.go](../../main.go) 中注册 `RegisterTextDrivers`（`openai_chat`、`openai_responses`、`anthropic_messages` 与 `google_gemini`）与 `RegisterMiniMaxMediaDrivers`（全部 20 个 MiniMax 官方媒体预设型号：V2 H3 视频、V1 Hailuo 视频、H3/image-01 图片、TTS 语音合成与音乐生成）；未注册型号提交时返回 `ErrDriverUnavailable`
+`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表，先通过 `reconcileInterruptedTextTasks` 与 `scanInterruptedTasks` 完成重启前中断任务的收敛与恢复入队，再启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面主程序在 [main.go](../../main.go) 中注册 `RegisterTextDrivers`（`openai_chat`、`openai_responses`、`anthropic_messages` 与 `google_gemini`）与 `RegisterMiniMaxMediaDrivers`（全部 20 个 MiniMax 官方媒体预设型号：V2 H3 视频、V1 Hailuo 视频、H3/image-01 图片、TTS 语音合成与音乐生成）；未注册型号提交时返回 `ErrDriverUnavailable`
 
 文本驱动的 `Submit` 只返回 `text` 模式，`StreamText` 负责请求组装、SSE 解析与错误分类。四协议共用 `protocolEndpointBase` 与 `protocolAuthHeaders`：MiniMax 预设追加 `/v1`，`openai_chat` 与 `openai_responses` 分别请求 `/chat/completions` 与 `/responses`，`anthropic_messages` 请求 `/v1/messages`，`google_gemini` 请求 `v1beta` 下的 `:streamGenerateContent?alt=sse`。输入按冻结顺序拼接非空文本与提示词，图片通过 `ExecutionInput.Open` 读取，限制 32 MiB，只接受 PNG、JPEG、GIF 与 WebP，并以 base64 data URL 或协议对应字段发送；不传本地素材 URL。`temperature` 从 `params` 解析，非法值在发请求前失败
 
@@ -87,6 +87,24 @@
 
 `Nodes.SubmitNodeTask` 在节点写作用域内读取当前草稿与连线，展开直接输入，先执行 `ValidateDraft(ForSubmit: true)`，再合并模式默认参数与合法覆盖，写入任务和 `generation_task_inputs`。`SubmitTask` 在成功时返回提交后回调，节点外层写作用域退出后同步执行该回调；回调依次发布 `task/created`、`node/updated`，然后唤醒调度器。失败不发布通知也不入队。冻结输入只保存实际使用的素材身份、Blob 身份、类型、角色、名称与有序槽位；空输入和缺失内容继续参与提交校验但不会写入冻结行
 
+## 启动恢复与退出协作
+
+应用在数据库迁移与孤立归档清理完成后调用 `Start`。`Start` 固定注册表，先调用 `reconcileInterruptedTextTasks` 将重启前中断且无远端标识的文本 `local_queued`/`running` 任务置为 `failed`、写入 `文本生成因应用重启中断，已保留原正文`、保留原 `output_asset_id` 与正文并清理 `generation_task_inputs`，发布 `task/updated` 与 `node/updated`；随后 `scanInterruptedTasks` 在调度循环启动前读取全部其余未终结任务，在一个写事务内收敛无远端标识的中断状态并发布状态变化，然后把带远端标识的任务作为恢复任务排入队列。恢复任务只复用已持久化的 `remote_task_id` 调用 `GetTask`，不会重新调用 `Submit`；恢复队列先于后续普通派发执行
+
+| 重启前状态 | 有无 `remote_task_id` | 启动处理 |
+| --- | --- | --- |
+| `submitting` | 有 | 先转 `queued`，再进入远端查询恢复 |
+| `local_queued`、`running`、`downloading_archiving` | 有 | 排入恢复任务，重新查询远端状态 |
+| 文本 `local_queued`、`running`（无标识） | 无 | 由 `reconcileInterruptedTextTasks` 落 `failed`（`文本生成因应用重启中断，已保留原正文`），保留原正文与 `output_asset_id`，清理冻结输入并解锁 |
+| 其余 `local_queued`、`running`（无标识） | 无 | 落 `failed`，错误说明为中断原因，清理冻结输入、解锁并保留草稿 |
+| `downloading_archiving`（无标识） | 无 | 落 `failed`，错误说明为同步媒体归档未完成，清理冻结输入、解锁并保留草稿 |
+| `submitting`（无标识） | 无 | 保持 `uncertain` 锁定，等待用户「放弃跟踪」 |
+| `uncertain`（无标识） | 无 | 保持 `uncertain` 锁定 |
+
+`runRecoveryJob` 对恢复任务先重新构建驱动连接并调用一次 `GetTask`。连接构建失败落 `failed`，查询错误、超时或状态落盘失败落 `uncertain` 并保留原远端标识，`failed` 与 `not_found` 落 `failed` 并写入安全错误消息，`completed` 转 `downloading_archiving` 后用最新输出定位下载并原子归档，`queued` 与 `running` 接续现有轮询。重启前已处于 `downloading_archiving` 的任务同样先查询一次，避免使用过期的输出定位
+
+`ActiveLocalTaskCount` 只统计 `local_queued`、`submitting`、`queued`、`running` 与 `downloading_archiving`，`uncertain` 与终态不计入退出确认。`PauseForQuit(ctx, graceTimeout)` 设置 engine 暂停，拒绝新的 `SubmitTask` 与派发，并在 `submittingIdle` 可用时最多等待 `graceTimeout` 让在途提交落盘远端标识。`ResumeFromQuit` 在保存阶段失败后清除暂停并唤醒 dispatcher；清理成功后的 `Close` 不会恢复调度。桌面退出顺序与 `ErrQuitSaveFailed` 语义由 [platform](../platform/README.md#退出协调) 维护
+
 ## 成果归档
 
 `OutcomeStatementBuilder` 由应用装配注册，节点实现只在 `Store.WithWrite` 内构造自身表语句并返回 `OutcomePlan`。媒体结果先在写锁外写入受管临时文件、完成格式探测与 `Sync`，再在写锁内通过一个 `db.Transaction` 提交 `blobs`、`project_assets`、`asset_metadata`、`generation_versions`、节点当前内容和选用版本、任务成功状态及冻结行删除；事务失败时整批回滚并删除本次未接入文件。文本结果在完整流结束后只提交一次正文写入，复用文本写时分离规则，不产生生成版本或 metadata
@@ -99,6 +117,6 @@
 
 `Migrations()` 版本 3 创建 `generation_tasks`、`generation_versions` 与 `generation_task_inputs`。任务记录由 `generation_tasks` 保存，执行期冻结输入由 `generation_task_inputs` 保存，并以 `(task_id,slot_index)` 为主键在任务删除时级联删除。版本 3 同时创建任务索引、冻结输入素材索引、节点未终结任务唯一索引与 `generation_versions.task_id` 唯一索引。`NewProjectTaskChecker` 把项目未终结任务查询适配给 [project](../project/README.md#项目删除)。`DeleteProjectStatements` 返回先删除版本再删除任务的语句
 
-`Start` 启动调度器并完成无远端标识文本任务的重启收敛：`node_kind='text'`、`remote_task_id=''` 且状态为 `local_queued` 或 `running` 的任务在 `Store.WithWrite` 内读取，再以单次事务置为 `failed`、写入 `文本生成因应用重启中断，已保留原正文`、保留 `output_asset_id` 并删除 `generation_task_inputs`；写锁退出后发布 `task/updated` 与 `node/updated`。其他媒体任务、`submitting` 任务与已有远端标识的任务不在启动时处理。调用方通过 `GetTask` 或 `ListProjectTasks` 读取持久化摘要，在打开项目或手动发起恢复时可通过 `RefreshTask(taskID)` 接续单个有远端标识的任务。重查使用已有远端 ID。本模块不在启动时扫描其他任务，也不自动重提远端请求
+`Start` 的启动收敛、恢复矩阵与退出暂停语义见 [启动恢复与退出协作](#启动恢复与退出协作)。`GetTask` 与 `ListProjectTasks` 用于读取持久化摘要，`RefreshTask(taskID)` 用于对单个有远端标识任务发起显式重查，两者都不重提远端提交请求
 
 验证：`CGO_ENABLED=0 go test ./internal/generation` 与 `CGO_ENABLED=1 go test -race ./internal/generation`

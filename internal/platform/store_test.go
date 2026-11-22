@@ -108,8 +108,8 @@ func TestQuitCoordinatorSavesThenStopsWritesAndWatch(test *testing.T) {
 		return err
 	})
 
-	if err := coordinator.Shutdown(ctx); err == nil {
-		test.Fatal("shutdown succeeded when save failed")
+	if err := coordinator.Shutdown(ctx); !errors.Is(err, platform.ErrQuitSaveFailed) {
+		test.Fatalf("shutdown error = %v, want ErrQuitSaveFailed", err)
 	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{
 		{SQL: "INSERT INTO notes(title) VALUES (?)", Args: []any{"still writable after failed quit"}},

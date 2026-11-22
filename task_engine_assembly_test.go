@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/png"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,6 +22,582 @@ import (
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 )
+
+func TestQuitConfirmationTextStatesActiveCountAndConsequence(test *testing.T) {
+	title, message := quitConfirmationText(3)
+	if title != "确认退出 Kurobako" {
+		test.Fatalf("title = %q", title)
+	}
+	want := "当前仍有 3 个进行中的任务，退出后将中断本地未发出的排队任务，已发往远端的任务会在下次启动时继续接回"
+	if message != want {
+		test.Fatalf("message = %q, want %q", message, want)
+	}
+}
+
+type quitBlockingDriver struct {
+	started   chan string
+	release   chan struct{}
+	submitCnt atomic.Int64
+}
+
+func (driver *quitBlockingDriver) Submit(ctx context.Context, _ generation.Connection, request generation.ExecutionRequest) (generation.SubmitResult, error) {
+	driver.submitCnt.Add(1)
+	select {
+	case driver.started <- request.TaskID:
+	default:
+	}
+	select {
+	case <-driver.release:
+	case <-ctx.Done():
+		return generation.SubmitResult{}, ctx.Err()
+	}
+	return generation.SubmitResult{
+		Mode:         generation.SubmitModeAsyncMedia,
+		RemoteTaskID: "remote-" + request.TaskID,
+		Status:       generation.RemoteStatusQueued,
+	}, nil
+}
+
+func (driver *quitBlockingDriver) GetTask(context.Context, generation.Connection, string) (generation.RemoteTask, error) {
+	return generation.RemoteTask{}, nil
+}
+
+func (driver *quitBlockingDriver) Download(context.Context, generation.Connection, string, *generation.RemoteOutput) (*generation.MediaOutput, error) {
+	return nil, nil
+}
+
+func (driver *quitBlockingDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
+	return generation.CancelResult{}, nil
+}
+
+func (driver *quitBlockingDriver) StreamText(context.Context, generation.Connection, generation.ExecutionRequest, func(string) error) error {
+	return nil
+}
+
+func TestQuitCancelDoesNotPauseScheduler(test *testing.T) {
+	if runAssemblyChild(test, "TestQuitCancelDoesNotPauseScheduler") {
+		return
+	}
+	dataDir := test.TempDir()
+	driver := &quitBlockingDriver{started: make(chan string, 4), release: make(chan struct{})}
+	services, err := assembleAppServices(context.Background(), appServiceOptions{
+		DataDir: dataDir, DBPath: filepath.Join(dataDir, "kurobako.db"),
+		Engine: generation.TaskEngineOptions{MaxProviderTasks: 4, MaxGlobalTasks: 4, PollInterval: 20 * time.Millisecond},
+		RegisterDrivers: func(catalog *generation.Service) error {
+			return catalog.RegisterMediaDriver("minimax", "image-01", driver)
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	app := &desktop{}
+	app.configure(services)
+	test.Cleanup(func() { _ = app.shutdown(context.Background()) })
+	projectRecord, err := services.projects.CreateProject(context.Background(), "退出取消")
+	if err != nil {
+		test.Fatal(err)
+	}
+	provider, err := services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name: "退出取消账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	firstNode := createAssemblyImageNode(test, services, projectRecord.ID)
+	firstTask := submitAssemblyImageTask(test, services, firstNode, provider.ID, "取消确认期间的任务")
+	waitAssemblyDriverStart(test, driver.started, firstTask.ID)
+
+	confirmedCount := -1
+	app.confirmQuit = func(activeCount int) (bool, error) {
+		confirmedCount = activeCount
+		return false, nil
+	}
+	quitting, err := app.attemptQuit(context.Background(), false)
+	if quitting || err != nil {
+		test.Fatalf("canceled quit = %v, %v", quitting, err)
+	}
+	if confirmedCount != 1 {
+		test.Fatalf("confirmation active count = %d, want 1", confirmedCount)
+	}
+	if app.quitPending || app.allowQuit {
+		test.Fatalf("quit state after cancel = pending %v, allowed %v", app.quitPending, app.allowQuit)
+	}
+
+	secondNode := createAssemblyImageNode(test, services, projectRecord.ID)
+	secondTask := submitAssemblyImageTask(test, services, secondNode, provider.ID, "取消确认后仍需派发")
+	waitAssemblyDriverStart(test, driver.started, secondTask.ID)
+}
+
+func TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget(test *testing.T) {
+	if runAssemblyChild(test, "TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget") {
+		return
+	}
+	dataDir := test.TempDir()
+	release := make(chan struct{})
+	driver := &quitSaveFailureDriver{
+		started: make(chan string, 4),
+		release: release,
+	}
+	services, err := assembleAppServices(context.Background(), appServiceOptions{
+		DataDir: dataDir, DBPath: filepath.Join(dataDir, "kurobako.db"),
+		Engine: generation.TaskEngineOptions{
+			MaxProviderTasks: 4, MaxGlobalTasks: 4, PollInterval: 20 * time.Millisecond,
+		},
+		RegisterDrivers: func(catalog *generation.Service) error {
+			return catalog.RegisterMediaDriver("minimax", "image-01", driver)
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	app := &desktop{quitFinalizeTimeout: 2 * time.Second}
+	app.configure(services)
+	closed := false
+	test.Cleanup(func() {
+		if !closed {
+			_ = app.shutdown(context.Background())
+		}
+	})
+	projectRecord, err := services.projects.CreateProject(context.Background(), "确认耗时")
+	if err != nil {
+		test.Fatal(err)
+	}
+	provider, err := services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name: "确认耗时账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	nodeID := createAssemblyImageNode(test, services, projectRecord.ID)
+	task := submitAssemblyImageTask(test, services, nodeID, provider.ID, "确认耗时任务")
+	waitAssemblyDriverStart(test, driver.started, task.ID)
+	go func() {
+		time.Sleep(2300 * time.Millisecond)
+		close(release)
+	}()
+
+	app.confirmQuit = func(int) (bool, error) {
+		time.Sleep(2200 * time.Millisecond)
+		return true, nil
+	}
+	app.finishQuit()
+	if !app.allowQuit {
+		test.Fatal("quit did not finish after confirmation exceeded the finalize budget")
+	}
+	closed = true
+}
+
+func TestQuitDoesNotConfirmForOnlyUncertainTasks(test *testing.T) {
+	if runAssemblyChild(test, "TestQuitDoesNotConfirmForOnlyUncertainTasks") {
+		return
+	}
+	dataDir := test.TempDir()
+	driver := &assemblyUncertainDriver{}
+	services, err := assembleAppServices(context.Background(), appServiceOptions{
+		DataDir: dataDir, DBPath: filepath.Join(dataDir, "kurobako.db"),
+		Engine: generation.TaskEngineOptions{PollInterval: 20 * time.Millisecond},
+		RegisterDrivers: func(catalog *generation.Service) error {
+			return catalog.RegisterMediaDriver("minimax", "image-01", driver)
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	app := &desktop{}
+	app.configure(services)
+	closed := false
+	test.Cleanup(func() {
+		if !closed {
+			_ = services.catalog.Close()
+			_ = services.media.Close()
+			_ = services.store.Close()
+		}
+	})
+	projectRecord, err := services.projects.CreateProject(context.Background(), "待确认退出")
+	if err != nil {
+		test.Fatal(err)
+	}
+	provider, err := services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name: "待确认账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	canvasNode := createAssemblyImageNode(test, services, projectRecord.ID)
+	task := submitAssemblyImageTask(test, services, canvasNode, provider.ID, "待确认任务")
+	finished := waitAssemblyTask(test, generationAPI{service: services.catalog}, task.ID, func(current generation.TaskSummary) bool {
+		return current.Status == generation.TaskStatusUncertain
+	})
+	if finished.RemoteTaskID != "" {
+		test.Fatalf("uncertain task has remote id %q", finished.RemoteTaskID)
+	}
+	count, err := services.catalog.ActiveLocalTaskCount(context.Background())
+	if err != nil {
+		test.Fatal(err)
+	}
+	if count != 0 {
+		test.Fatalf("active local task count = %d, want 0", count)
+	}
+	confirmCalls := 0
+	app.confirmQuit = func(int) (bool, error) {
+		confirmCalls++
+		return false, nil
+	}
+	quitting, err := app.attemptQuit(context.Background(), false)
+	if err != nil || !quitting {
+		test.Fatalf("quit with only uncertain tasks = %v, %v", quitting, err)
+	}
+	closed = true
+	if confirmCalls != 0 {
+		test.Fatalf("confirmation called %d times for uncertain-only tasks", confirmCalls)
+	}
+	if app.quitPending || !app.allowQuit {
+		test.Fatalf("quit state after success = pending %v, allowed %v", app.quitPending, app.allowQuit)
+	}
+}
+
+type quitSaveFailureDriver struct {
+	started chan string
+	release chan struct{}
+}
+
+func (driver *quitSaveFailureDriver) Submit(ctx context.Context, _ generation.Connection, request generation.ExecutionRequest) (generation.SubmitResult, error) {
+	select {
+	case driver.started <- request.TaskID:
+	default:
+	}
+	select {
+	case <-driver.release:
+	case <-ctx.Done():
+		return generation.SubmitResult{}, ctx.Err()
+	}
+	return generation.SubmitResult{
+		Mode:         generation.SubmitModeAsyncMedia,
+		RemoteTaskID: "remote-" + request.TaskID,
+		Status:       generation.RemoteStatusQueued,
+	}, nil
+}
+
+func (driver *quitSaveFailureDriver) GetTask(_ context.Context, _ generation.Connection, remoteID string) (generation.RemoteTask, error) {
+	return generation.RemoteTask{RemoteTaskID: remoteID, Status: generation.RemoteStatusRunning}, nil
+}
+
+func (driver *quitSaveFailureDriver) Download(context.Context, generation.Connection, string, *generation.RemoteOutput) (*generation.MediaOutput, error) {
+	return nil, errors.New("unexpected download")
+}
+
+func (driver *quitSaveFailureDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
+	return generation.CancelResult{}, errors.New("unexpected cancel")
+}
+
+func (driver *quitSaveFailureDriver) StreamText(context.Context, generation.Connection, generation.ExecutionRequest, func(string) error) error {
+	return errors.New("unexpected text stream")
+}
+
+type restartRecoveryDriver struct {
+	png     []byte
+	mu      sync.Mutex
+	getIDs  []string
+	getCall int
+}
+
+func (driver *restartRecoveryDriver) Submit(context.Context, generation.Connection, generation.ExecutionRequest) (generation.SubmitResult, error) {
+	return generation.SubmitResult{}, errors.New("unexpected submit after restart")
+}
+
+func (driver *restartRecoveryDriver) GetTask(_ context.Context, _ generation.Connection, remoteID string) (generation.RemoteTask, error) {
+	driver.mu.Lock()
+	driver.getIDs = append(driver.getIDs, remoteID)
+	driver.getCall++
+	driver.mu.Unlock()
+	return generation.RemoteTask{
+		RemoteTaskID: remoteID,
+		Status:       generation.RemoteStatusCompleted,
+		Output: &generation.RemoteOutput{
+			ID: "out-" + remoteID, Name: "recovered.png", MIMEType: "image/png",
+		},
+	}, nil
+}
+
+func (driver *restartRecoveryDriver) Download(_ context.Context, _ generation.Connection, _ string, output *generation.RemoteOutput) (*generation.MediaOutput, error) {
+	name := "recovered.png"
+	if output != nil && output.Name != "" {
+		name = output.Name
+	}
+	return &generation.MediaOutput{
+		Body: io.NopCloser(bytes.NewReader(driver.png)), Name: name, MIMEType: "image/png",
+	}, nil
+}
+
+func (driver *restartRecoveryDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
+	return generation.CancelResult{}, errors.New("unexpected cancel after restart")
+}
+
+func (driver *restartRecoveryDriver) StreamText(context.Context, generation.Connection, generation.ExecutionRequest, func(string) error) error {
+	return errors.New("unexpected text stream after restart")
+}
+
+func TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask(test *testing.T) {
+	if runAssemblyChild(test, "TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask") {
+		return
+	}
+	dataDir := test.TempDir()
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	release := make(chan struct{})
+	driver := &quitSaveFailureDriver{started: make(chan string, 8), release: release}
+	services, err := assembleAppServices(context.Background(), appServiceOptions{
+		DataDir: dataDir, DBPath: dbPath,
+		Engine: generation.TaskEngineOptions{
+			MaxProviderTasks: 4, MaxGlobalTasks: 4, PollInterval: 20 * time.Millisecond,
+		},
+		RegisterDrivers: func(catalog *generation.Service) error {
+			return catalog.RegisterMediaDriver("minimax", "image-01", driver)
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	app := &desktop{}
+	app.configure(services)
+	closed := false
+	test.Cleanup(func() {
+		if !closed {
+			_ = services.catalog.Close()
+			_ = services.media.Close()
+			_ = services.store.Close()
+		}
+	})
+	projectRecord, err := services.projects.CreateProject(context.Background(), "保存失败恢复")
+	if err != nil {
+		test.Fatal(err)
+	}
+	provider, err := services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name: "保存失败账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	firstNode := createAssemblyImageNode(test, services, projectRecord.ID)
+	firstTask := submitAssemblyImageTask(test, services, firstNode, provider.ID, "退出恢复任务")
+	waitAssemblyDriverStart(test, driver.started, firstTask.ID)
+
+	confirmCalls := 0
+	app.confirmQuit = func(activeCount int) (bool, error) {
+		confirmCalls++
+		return true, nil
+	}
+	saveErr := errors.New("flush pending failed")
+	var saveState struct {
+		paused   bool
+		remoteID string
+		status   generation.TaskStatus
+	}
+	app.coordinator = platform.NewQuitCoordinator(
+		services.store,
+		services.changes,
+		func(ctx context.Context) error {
+			_, refreshErr := services.catalog.RefreshTask(ctx, firstTask.ID)
+			saveState.paused = errors.Is(refreshErr, generation.ErrTaskEnginePaused)
+			summary, summaryErr := services.catalog.GetTask(context.Background(), firstTask.ID)
+			if summaryErr == nil {
+				saveState.remoteID = summary.RemoteTaskID
+				saveState.status = summary.Status
+			}
+			return saveErr
+		},
+		services.catalog,
+		services.media,
+	)
+	quitCtx, cancelQuit := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelQuit()
+	type quitResult struct {
+		quitting bool
+		err      error
+	}
+	resultCh := make(chan quitResult, 1)
+	go func() {
+		quitting, quitErr := app.attemptQuit(quitCtx, false)
+		resultCh <- quitResult{quitting: quitting, err: quitErr}
+	}()
+	waitGenerationPaused(test, services, firstTask.ID)
+	close(release)
+	result := <-resultCh
+	if result.quitting || !errors.Is(result.err, platform.ErrQuitSaveFailed) {
+		test.Fatalf("quit after save failure = %v, %v", result.quitting, result.err)
+	}
+	if !saveState.paused {
+		test.Fatal("save ran before the task engine paused")
+	}
+	if saveState.remoteID != "remote-"+firstTask.ID || saveState.status != generation.TaskStatusQueued {
+		test.Fatalf("persisted task before save = %q %s", saveState.remoteID, saveState.status)
+	}
+	if confirmCalls != 1 {
+		test.Fatalf("confirmation calls = %d, want 1", confirmCalls)
+	}
+	if app.quitPending || app.allowQuit {
+		test.Fatalf("quit state after save failure = pending %v, allowed %v", app.quitPending, app.allowQuit)
+	}
+	if _, err := services.projects.CreateProject(context.Background(), "恢复后写入"); err != nil {
+		test.Fatalf("database is not writable after save failure: %v", err)
+	}
+	secondNode := createAssemblyImageNode(test, services, projectRecord.ID)
+	secondTask := submitAssemblyImageTask(test, services, secondNode, provider.ID, "恢复后继续派发")
+	waitAssemblyDriverStart(test, driver.started, secondTask.ID)
+
+	app.coordinator = platform.NewQuitCoordinator(
+		services.store, services.changes, nil, services.catalog, services.media,
+	)
+	quitting, err := app.attemptQuit(quitCtx, false)
+	if err != nil || !quitting {
+		test.Fatalf("second quit = %v, %v", quitting, err)
+	}
+	closed = true
+	if err := services.store.WithWrite(context.Background(), func(context.Context) error { return nil }); !errors.Is(err, platform.ErrWritesStopped) {
+		test.Fatalf("writes after successful quit = %v, want ErrWritesStopped", err)
+	}
+
+	recoveryDriver := &restartRecoveryDriver{png: assemblyPNG(test)}
+	restarted, err := assembleAppServices(context.Background(), appServiceOptions{
+		DataDir: dataDir, DBPath: dbPath,
+		Engine: generation.TaskEngineOptions{
+			MaxProviderTasks: 4, MaxGlobalTasks: 4, PollInterval: 20 * time.Millisecond,
+		},
+		RegisterDrivers: func(catalog *generation.Service) error {
+			return catalog.RegisterMediaDriver("minimax", "image-01", recoveryDriver)
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() {
+		_ = restarted.catalog.Close()
+		_ = restarted.media.Close()
+		_ = restarted.store.Close()
+	}()
+	api := generationAPI{service: restarted.catalog}
+	recoveredFirst := waitAssemblyTask(test, api, firstTask.ID, func(current generation.TaskSummary) bool {
+		return current.Status == generation.TaskStatusSucceeded
+	})
+	recoveredSecond := waitAssemblyTask(test, api, secondTask.ID, func(current generation.TaskSummary) bool {
+		return current.Status == generation.TaskStatusSucceeded
+	})
+	if recoveredFirst.RemoteTaskID != "remote-"+firstTask.ID || recoveredFirst.OutputAssetID == "" {
+		test.Fatalf("recovered first task = %#v", recoveredFirst)
+	}
+	if recoveredSecond.RemoteTaskID != "remote-"+secondTask.ID || recoveredSecond.OutputAssetID == "" {
+		test.Fatalf("recovered second task = %#v", recoveredSecond)
+	}
+	nodeRecord, err := restarted.nodes.GetNode(context.Background(), firstNode)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if nodeRecord.CurrentAssetID != recoveredFirst.OutputAssetID {
+		test.Fatalf("node content after recovery = %q, want %q", nodeRecord.CurrentAssetID, recoveredFirst.OutputAssetID)
+	}
+	recoveryDriver.mu.Lock()
+	seenIDs := append([]string(nil), recoveryDriver.getIDs...)
+	recoveryDriver.mu.Unlock()
+	if !slices.Contains(seenIDs, "remote-"+firstTask.ID) || !slices.Contains(seenIDs, "remote-"+secondTask.ID) {
+		test.Fatalf("recovered remote ids = %v", seenIDs)
+	}
+	model, err := restarted.catalog.ResolveProviderModel(context.Background(), provider.ID, "image-01", generation.NodeKindImage)
+	if err != nil {
+		test.Fatal(err)
+	}
+	currentDraft, err := restarted.nodes.GetNodeDraft(context.Background(), firstNode)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := restarted.nodes.SaveNodeDraft(context.Background(), firstNode, node.NodeDraft{
+		ExpectedRevision: currentDraft.Revision,
+		ProviderID:       provider.ID, ModelID: "image-01", InputMode: "text-to-image",
+		Prompt: "恢复后已解锁", Params: generation.DefaultParams(model, "text-to-image"),
+	}); err != nil {
+		test.Fatalf("node remained locked after recovery: %v", err)
+	}
+}
+
+func waitGenerationPaused(test *testing.T, services *appServices, taskID string) {
+	test.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, err := services.catalog.RefreshTask(context.Background(), taskID)
+		if errors.Is(err, generation.ErrTaskEnginePaused) {
+			return
+		}
+		if time.Now().After(deadline) {
+			test.Fatalf("timed out waiting for task engine pause, last error = %v", err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+type assemblyUncertainDriver struct{}
+
+func (driver *assemblyUncertainDriver) Submit(context.Context, generation.Connection, generation.ExecutionRequest) (generation.SubmitResult, error) {
+	return generation.SubmitResult{}, &generation.TaskError{
+		Code: "timeout", Message: "远端提交结果未确认", Retryable: true,
+	}
+}
+
+func (driver *assemblyUncertainDriver) GetTask(context.Context, generation.Connection, string) (generation.RemoteTask, error) {
+	return generation.RemoteTask{}, errors.New("unexpected status query")
+}
+
+func (driver *assemblyUncertainDriver) Download(context.Context, generation.Connection, string, *generation.RemoteOutput) (*generation.MediaOutput, error) {
+	return nil, errors.New("unexpected download")
+}
+
+func (driver *assemblyUncertainDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
+	return generation.CancelResult{}, errors.New("unexpected cancel")
+}
+
+func (driver *assemblyUncertainDriver) StreamText(context.Context, generation.Connection, generation.ExecutionRequest, func(string) error) error {
+	return errors.New("unexpected text stream")
+}
+
+func createAssemblyImageNode(test *testing.T, services *appServices, projectID string) string {
+	test.Helper()
+	canvasNode, err := services.projects.CreateCanvasNode(context.Background(), projectID, "image", 0, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	return canvasNode.Node.ID
+}
+
+func submitAssemblyImageTask(test *testing.T, services *appServices, nodeID, providerID, prompt string) generation.TaskSummary {
+	test.Helper()
+	model, err := services.catalog.ResolveProviderModel(context.Background(), providerID, "image-01", generation.NodeKindImage)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := services.nodes.SaveNodeDraft(context.Background(), nodeID, node.NodeDraft{
+		ProviderID: providerID, ModelID: "image-01", InputMode: "text-to-image",
+		Prompt: prompt, Params: generation.DefaultParams(model, "text-to-image"),
+	}); err != nil {
+		test.Fatal(err)
+	}
+	task, err := services.nodes.SubmitNodeTask(context.Background(), nodeID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	return task
+}
+
+func waitAssemblyDriverStart(test *testing.T, started <-chan string, taskID string) {
+	test.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case id := <-started:
+			if id == taskID {
+				return
+			}
+		case <-deadline:
+			test.Fatalf("timed out waiting for driver to start task %s", taskID)
+		}
+	}
+}
 
 type assemblyImageDriver struct {
 	output []byte

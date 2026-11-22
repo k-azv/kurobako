@@ -53,6 +53,12 @@ func (service *Service) RefreshTask(ctx context.Context, taskID string) (TaskSum
 	if service == nil || service.tasks == nil || service.store == nil {
 		return TaskSummary{}, ErrTaskNotFound
 	}
+	service.tasks.mu.Lock()
+	paused := service.tasks.paused
+	service.tasks.mu.Unlock()
+	if paused {
+		return TaskSummary{}, ErrTaskEnginePaused
+	}
 	task, err := service.loadTaskRecord(ctx, taskID)
 	if err != nil {
 		return TaskSummary{}, err

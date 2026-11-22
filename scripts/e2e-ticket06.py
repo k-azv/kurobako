@@ -1262,9 +1262,9 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
     click(automation, "[aria-label=生成]")
     harness.wait_for(
         automation,
-        "return !!document.querySelector('.configuration-notice') && "
-        "document.querySelector('.configuration-notice').textContent"
-        ".includes('生成任务执行将在下一阶段接入')",
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('所选模型的执行服务不可用') && "
+        "!document.querySelector('.configuration-notice')",
         "generation after save retry",
     )
     assert save_attempts(automation) == attempts_before_gate + 3
@@ -2650,16 +2650,10 @@ def flow(automation, window, _pid, screenshot):
     click(automation, "[aria-label=生成]")
     harness.wait_for(
         automation,
-        "return document.querySelector('.configuration-notice')"
-        "?.textContent.includes('生成任务执行将在下一阶段接入') && "
-        "!document.querySelector('.configuration-feedback')"
-        "?.textContent.includes('生成任务执行将在下一阶段接入')",
-        "generation placeholder",
-    )
-    harness.wait_for(
-        automation,
-        "return !document.querySelector('.configuration-notice')",
-        "generation placeholder cleared",
+        "return document.querySelector('.configuration-feedback')"
+        ".textContent.includes('所选模型的执行服务不可用') && "
+        "!document.querySelector('.configuration-notice')",
+        "generation submission without local driver",
     )
     select_option(automation, "[aria-label=时长]", "15 秒")
     wait_draft(

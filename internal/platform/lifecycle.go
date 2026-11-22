@@ -8,6 +8,10 @@ import (
 	"sync"
 )
 
+// ErrQuitSaveFailed identifies a quit aborted during the save phase. The
+// application remains running and may retry Shutdown.
+var ErrQuitSaveFailed = errors.New("platform: save before quit")
+
 // QuitCoordinator flushes pending state first; only after save succeeds does
 // it stop new writes, release resource subscriptions, and close the database.
 type QuitCoordinator struct {
@@ -35,7 +39,7 @@ func (coordinator *QuitCoordinator) Shutdown(ctx context.Context) error {
 	}
 	if coordinator.save != nil {
 		if err := coordinator.save(ctx); err != nil {
-			return fmt.Errorf("platform: save before quit: %w", err)
+			return fmt.Errorf("%w: %w", ErrQuitSaveFailed, err)
 		}
 	}
 	coordinator.done = true

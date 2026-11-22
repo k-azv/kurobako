@@ -195,7 +195,7 @@ func TestStartReconcilesLocalQueuedTextTaskWithoutRemoteID(test *testing.T) {
 	}
 }
 
-func TestStartLeavesSubmittingMediaAndRemoteTasksUntouched(test *testing.T) {
+func TestStartReconcilesInterruptedMediaSubmittingAndRemoteTasks(test *testing.T) {
 	ctx := context.Background()
 	store := newRestartStore(test)
 	seedImageTask(test, store, "image-running", "node-image-running", "running", "")
@@ -204,7 +204,23 @@ func TestStartLeavesSubmittingMediaAndRemoteTasksUntouched(test *testing.T) {
 	seedTextTask(test, store, "text-submitting", "node-text-submitting", "submitting", "", "body-text-submitting")
 
 	service := New(store, platform.NewChanges(), "")
-	if err := service.Start(ctx, TaskEngineOptions{}); err != nil {
+	provider, err := service.CreateProvider(ctx, CreateProviderInput{
+		Name: "恢复文本账号", Track: TrackText, Protocol: ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:1/v1",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
+		SQL:  "UPDATE generation_tasks SET provider_id=? WHERE id='text-remote'",
+		Args: []any{provider.ID},
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	remoteDriver := &emptyTextStreamDriver{}
+	if err := service.RegisterTextDriver(ProtocolOpenAIChat, remoteDriver); err != nil {
+		test.Fatal(err)
+	}
+	if err := service.Start(ctx, TaskEngineOptions{PollInterval: time.Hour}); err != nil {
 		test.Fatal(err)
 	}
 	test.Cleanup(func() { _ = service.Close() })
@@ -213,25 +229,63 @@ func TestStartLeavesSubmittingMediaAndRemoteTasksUntouched(test *testing.T) {
 		taskID string
 		nodeID string
 		status TaskStatus
+		inputs int64
+		locked bool
+		msg    string
 	}{
-		{taskID: "image-running", nodeID: "node-image-running", status: TaskStatusRunning},
-		{taskID: "image-submitting", nodeID: "node-image-submitting", status: TaskStatusSubmitting},
-		{taskID: "text-remote", nodeID: "node-text-remote", status: TaskStatusRunning},
-		{taskID: "text-submitting", nodeID: "node-text-submitting", status: TaskStatusSubmitting},
+		{
+			taskID: "image-running", nodeID: "node-image-running", status: TaskStatusFailed,
+			inputs: 0, locked: false, msg: "应用重启，文本生成流已中断",
+		},
+		{
+			taskID: "image-submitting", nodeID: "node-image-submitting", status: TaskStatusUncertain,
+			inputs: 1, locked: true, msg: "提交期间应用中断，远端状态待确认",
+		},
+		{
+			taskID: "text-submitting", nodeID: "node-text-submitting", status: TaskStatusUncertain,
+			inputs: 1, locked: true, msg: "提交期间应用中断，远端状态待确认",
+		},
 	} {
 		task, err := service.GetTask(ctx, expected.taskID)
 		if err != nil {
 			test.Fatal(err)
 		}
-		if task.Status != expected.status || task.ErrorMessage != "" || task.FinishedAt != 0 {
-			test.Fatalf("task %s changed: %#v", expected.taskID, task)
+		if task.Status != expected.status || task.ErrorMessage != expected.msg {
+			test.Fatalf("task %s = %#v, want status %s message %q",
+				expected.taskID, task, expected.status, expected.msg)
 		}
-		if countFrozenInputs(test, store, expected.taskID) != 1 {
-			test.Fatalf("task %s lost frozen inputs", expected.taskID)
+		if countFrozenInputs(test, store, expected.taskID) != expected.inputs {
+			test.Fatalf("task %s frozen inputs = %d, want %d",
+				expected.taskID, countFrozenInputs(test, store, expected.taskID), expected.inputs)
 		}
-		if err := EnsureNodeWritable(ctx, store, expected.nodeID); !errors.Is(err, ErrNodeLocked) {
-			test.Fatalf("task %s no longer locks its node: %v", expected.taskID, err)
+		lockErr := EnsureNodeWritable(ctx, store, expected.nodeID)
+		if expected.locked && !errors.Is(lockErr, ErrNodeLocked) {
+			test.Fatalf("task %s lock = %v, want ErrNodeLocked", expected.taskID, lockErr)
 		}
+		if !expected.locked && lockErr != nil {
+			test.Fatalf("task %s stayed locked: %v", expected.taskID, lockErr)
+		}
+	}
+
+	// text-remote has a remote_task_id, so reconcileInterruptedTextTasks leaves it
+	// for scanInterruptedTasks; recovery calls GetTask (which fails on
+	// emptyTextStreamDriver's empty RemoteStatus -> failed, not interruptedTextMessage).
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		remoteTask, err := service.GetTask(ctx, "text-remote")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if remoteTask.Status != TaskStatusRunning {
+			if remoteTask.ErrorMessage == interruptedTextMessage {
+				test.Fatalf("text-remote was prematurely reconciled by text-only startup pass: %#v", remoteTask)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			test.Fatalf("timed out waiting for text-remote recovery: %#v", remoteTask)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

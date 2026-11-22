@@ -61,6 +61,10 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		engine.mu.Unlock()
 		return TaskSummary{}, nil, ErrTaskEngineNotStarted
 	}
+	if engine.paused {
+		engine.mu.Unlock()
+		return TaskSummary{}, nil, ErrTaskEnginePaused
+	}
 	engine.mu.Unlock()
 
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -68,6 +72,10 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		if !engine.started || engine.closed {
 			engine.mu.Unlock()
 			return ErrTaskEngineNotStarted
+		}
+		if engine.paused {
+			engine.mu.Unlock()
+			return ErrTaskEnginePaused
 		}
 		engine.mu.Unlock()
 		provider, ok := service.providerCopy(submission.ProviderID)
@@ -420,6 +428,10 @@ func (engine *taskEngine) executeJob(job *taskJob) {
 		engine.runCancelOnlyJob(job)
 		return
 	}
+	if job.recover {
+		engine.runRecoveryJob(job)
+		return
+	}
 	service := engine.service
 	task, err := service.loadTaskRecord(job.ctx, job.id)
 	if err != nil {
@@ -430,23 +442,28 @@ func (engine *taskEngine) executeJob(job *taskJob) {
 	}
 	if _, _, err := service.driverConnection(task); err != nil {
 		service.settleTaskFailure(job, task, TaskStatusFailed, task.RemoteTaskID, task.Progress, err)
+		engine.finishSubmittingPhase(job)
 		return
 	}
 	if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusLocalQueued}, TaskStatusSubmitting, "", "", "", 0); err != nil {
+		engine.finishSubmittingPhase(job)
 		return
 	}
 	task.Status = TaskStatusSubmitting
 	request, err := service.executionRequest(job.ctx, task)
 	if err != nil {
 		if job.ctx.Err() != nil {
+			engine.finishSubmittingPhase(job)
 			return
 		}
 		service.settleTaskFailure(job, task, TaskStatusFailed, task.RemoteTaskID, task.Progress, err)
+		engine.finishSubmittingPhase(job)
 		return
 	}
 	driver, connection, err := service.driverConnection(task)
 	if err != nil {
 		service.settleTaskFailure(job, task, TaskStatusFailed, task.RemoteTaskID, task.Progress, err)
+		engine.finishSubmittingPhase(job)
 		return
 	}
 	callCtx, cancel := context.WithTimeout(job.ctx, engine.options.RequestTimeout)
@@ -466,6 +483,7 @@ func (engine *taskEngine) executeJob(job *taskJob) {
 		}
 		cancel()
 		service.settleTaskFailure(job, task, status, result.RemoteTaskID, result.Progress, err)
+		engine.finishSubmittingPhase(job)
 		return
 	}
 	switch result.Mode {
@@ -474,13 +492,16 @@ func (engine *taskEngine) executeJob(job *taskJob) {
 			cancel()
 			service.settleTaskFailure(job, task, TaskStatusFailed, result.RemoteTaskID, result.Progress,
 				&TaskError{Code: "empty_output", Message: "服务商未返回媒体内容"})
+			engine.finishSubmittingPhase(job)
 			return
 		}
 		if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting}, TaskStatusDownloadingArchiving, result.RemoteTaskID, "", "", 0); err != nil {
 			closeMediaOutput(result.Output)
 			cancel()
+			engine.finishSubmittingPhase(job)
 			return
 		}
+		engine.finishSubmittingPhase(job)
 		downloadTask := task
 		downloadTask.RemoteTaskID = result.RemoteTaskID
 		err := service.archiveMedia(job, downloadTask, result.Output, result.RemoteTaskID, callCtx)
@@ -506,6 +527,7 @@ func (engine *taskEngine) executeJob(job *taskJob) {
 		cancel()
 		service.settleTaskFailure(job, task, TaskStatusFailed, result.RemoteTaskID, result.Progress,
 			&TaskError{Code: "submit_mode", Message: "服务商返回未知提交模式"})
+		engine.finishSubmittingPhase(job)
 	}
 }
 

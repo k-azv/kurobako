@@ -58,6 +58,7 @@ import {
   type Asset,
   type AssetItem,
   type CanvasNode,
+  type Position,
   type SavedPrompt,
 } from "./mygo";
 import { NodeDraftController } from "./nodeDraftController";
@@ -69,6 +70,11 @@ import {
   uploadBrowserMedia,
 } from "./mediaAssets";
 import { isMissingNode } from "./nodeErrors";
+import {
+  hasTaskLockedNode,
+  type ProjectTaskView,
+  type TaskAction,
+} from "./taskState";
 
 type Undo = () => Promise<void>;
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
@@ -81,6 +87,10 @@ type DragSnapshot = {
 type DragSession = {
   before: DragSnapshot[];
   promoted: Map<string, number>;
+};
+type PendingPositionSave = {
+  position: Position;
+  revision: number;
 };
 
 const mediaNodeOffset = { x: -112, y: -63 };
@@ -105,6 +115,10 @@ const narrowPlacementOffsets = [
   { x: 0, y: 450 },
   { x: 0, y: -450 },
 ] as const;
+const taskLockedDeleteMessage =
+  "节点存在未结束的生成任务，暂时无法删除";
+const taskLockedContentMessage =
+  "节点存在未结束的生成任务，暂时无法修改内容";
 
 export interface SelectedNodeAnchor {
   nodeID: string;
@@ -122,15 +136,23 @@ export interface SelectedNodeAnchor {
 export function Canvas({
   projectID,
   viewport,
+  taskView,
+  pendingTaskActions,
+  onTaskAction,
   onMove,
   registerFlush,
+  registerTaskNodeFocus,
   onSelectionAnchorChange,
   children,
 }: {
   projectID: string;
   viewport: Viewport;
+  taskView: ProjectTaskView;
+  pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
   registerFlush: (fn: () => Promise<void>) => void;
+  registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
   onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
   children: React.ReactNode;
 }) {
@@ -178,6 +200,10 @@ export function Canvas({
   const loadGeneration = useRef(0);
   const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dragSessions = useRef(new Map<string, DragSession>());
+  const pendingPositionSaves = useRef(
+    new Map<string, PendingPositionSave>(),
+  );
+  const positionSaveRevision = useRef(0);
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
   const selectedType = useRef<NodeKind | null>(null);
@@ -188,6 +214,8 @@ export function Canvas({
   const editingID = useRef<string | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
   const noticeTimer = useRef<number | undefined>(undefined);
+  const taskViewRef = useRef(taskView);
+  taskViewRef.current = taskView;
   editingID.current = editing?.id ?? null;
   anchorCallback.current = onSelectionAnchorChange;
 
@@ -243,6 +271,45 @@ export function Canvas({
     });
   }, []);
 
+  const isTaskLocked = useCallback(
+    (nodeID: string) => taskViewRef.current.lockedNodeIDs.has(nodeID),
+    [],
+  );
+
+  const rejectTaskLockedContentChange = useCallback(
+    (nodeID: string) => {
+      if (!isTaskLocked(nodeID)) {
+        return false;
+      }
+      setError(taskLockedContentMessage);
+      return true;
+    },
+    [isTaskLocked],
+  );
+
+  useEffect(() => {
+    replaceNodes((current) => {
+      const { lockedNodeIDs, nodeDisplayTaskByNode } = taskView;
+      let changed = false;
+      const next = current.map((node) => {
+        const taskLocked = lockedNodeIDs.has(node.id);
+        const displayTask = nodeDisplayTaskByNode.get(node.id) ?? null;
+        if (
+          Boolean(node.data.taskLocked) === taskLocked &&
+          (node.data.displayTask ?? null) === displayTask
+        ) {
+          return node;
+        }
+        changed = true;
+        return {
+          ...node,
+          data: { ...node.data, taskLocked, displayTask },
+        };
+      });
+      return changed ? next : current;
+    });
+  }, [replaceNodes, taskView]);
+
   const draftControllerFor = useCallback((nodeID: string) => {
     const existing = draftControllers.current.get(nodeID);
     if (existing) return existing;
@@ -285,6 +352,15 @@ export function Canvas({
     configurationClick.current = undefined;
   }, []);
 
+  useEffect(() => {
+    registerTaskNodeFocus((nodeID) => {
+      cancelConfigurationClick();
+      setConfigurationNode((current) =>
+        current === nodeID ? current : null,
+      );
+    });
+  }, [cancelConfigurationClick, registerTaskNodeFocus]);
+
   const load = async (changedNodeID?: string) => {
     const generation = ++loadGeneration.current;
     const canvasValue = await Projects.getCanvas(projectID);
@@ -326,6 +402,7 @@ export function Canvas({
         if (currentNode) activeDragNodes.set(nodeID, currentNode);
       }
     }
+    const currentTaskView = taskViewRef.current;
     replaceNodes((currentNodes) =>
       canvasValue.nodes.map((value) => {
         const existing = currentNodes.find((candidate) => candidate.id === value.node.id);
@@ -342,7 +419,10 @@ export function Canvas({
             revision:
               ((existing?.data.revision as number | undefined) ?? 0) +
               (changedNodeID === value.node.id ? 1 : 0),
-            taskLocked: Boolean(existing?.data.taskLocked),
+            taskLocked: currentTaskView.lockedNodeIDs.has(value.node.id),
+            displayTask:
+              currentTaskView.nodeDisplayTaskByNode.get(value.node.id) ??
+              null,
           },
           selected: existing?.selected ?? false,
         };
@@ -393,6 +473,9 @@ export function Canvas({
   }, [flushTextAndWait]);
 
   const stageText = useCallback((id: string, body: string) => {
+    if (isTaskLocked(id)) {
+      return;
+    }
     dirtyText.current.set(id, body);
     textBodies.current.set(id, body);
     bumpTextRevision(id);
@@ -407,7 +490,7 @@ export function Canvas({
         }
       }, 260),
     );
-  }, [bumpTextRevision]);
+  }, [bumpTextRevision, isTaskLocked]);
 
   const flushPending = async () => {
     for (const timer of textSaveTimers.current.values()) clearTimeout(timer);
@@ -432,6 +515,29 @@ export function Canvas({
       await retry;
       if (failed) {
         const cause = failure ?? new Error("文本内容仍有未保存的变更");
+        setError(errorMessage(cause));
+        throw cause;
+      }
+    }
+    await queue.current;
+    if (pendingPositionSaves.current.size > 0) {
+      const pending = [...pendingPositionSaves.current.entries()].map(
+        ([id, save]) => ({ id, ...save }),
+      );
+      try {
+        await Projects.updateNodePositions(
+          projectID,
+          pending.map((save) => save.position),
+        );
+        for (const save of pending) {
+          if (
+            pendingPositionSaves.current.get(save.id)?.revision ===
+            save.revision
+          ) {
+            pendingPositionSaves.current.delete(save.id);
+          }
+        }
+      } catch (cause) {
         setError(errorMessage(cause));
         throw cause;
       }
@@ -708,6 +814,9 @@ export function Canvas({
   };
 
   const replaceMedia = async (nodeID: string, importSource: () => Promise<Asset>) => {
+    if (isTaskLocked(nodeID)) {
+      throw new Error(taskLockedContentMessage);
+    }
     const before = await Nodes.getNode(nodeID);
     if (before.type === "text") {
       throw new Error("请选择对应类型的媒体");
@@ -770,6 +879,10 @@ export function Canvas({
     nodeID: string | undefined,
     point: { x: number; y: number },
   ) => {
+    if (nodeID && isTaskLocked(nodeID)) {
+      setError(taskLockedContentMessage);
+      throw new Error(taskLockedContentMessage);
+    }
     if (!isNodeKind(asset.kind)) {
       throw new Error("该素材不能放入画布");
     }
@@ -820,6 +933,10 @@ export function Canvas({
     nodeID: string | undefined,
     point: { x: number; y: number },
   ) => {
+    if (nodeID && isTaskLocked(nodeID)) {
+      setError(taskLockedContentMessage);
+      throw new Error(taskLockedContentMessage);
+    }
     if (!isNodeKind(item.kind)) {
       throw new Error("该条目不能放入画布");
     }
@@ -878,6 +995,9 @@ export function Canvas({
     nodeID: string,
     promptID: string,
   ) => {
+    if (isTaskLocked(nodeID)) {
+      throw new Error(taskLockedContentMessage);
+    }
     await draftControllerFor(nodeID).applyServerDraft(
       (expectedRevision) =>
         Nodes.applySavedPrompt(nodeID, expectedRevision, promptID),
@@ -891,6 +1011,10 @@ export function Canvas({
     point: { x: number; y: number },
   ) => {
     if (nodeID) {
+      if (isTaskLocked(nodeID)) {
+        setError(taskLockedContentMessage);
+        throw new Error(taskLockedContentMessage);
+      }
       const record = records.current.find(
         (candidate) => candidate.node.id === nodeID,
       );
@@ -944,6 +1068,9 @@ export function Canvas({
     uploadBrowserMedia(projectID, file);
 
   const chooseMedia = (nodeID: string) => {
+    if (rejectTaskLockedContentChange(nodeID)) {
+      return;
+    }
     void run(async () => {
       const record = records.current.find((value) => value.node.id === nodeID);
       const path =
@@ -1164,6 +1291,12 @@ export function Canvas({
 
   const deleteNodes = (ids: string[], selectedEdges: Edge[] = []) => {
     if (!ids.length && !selectedEdges.length) return;
+    if (
+      hasTaskLockedNode(ids, taskViewRef.current.lockedNodeIDs)
+    ) {
+      setError(taskLockedDeleteMessage);
+      return;
+    }
     cancelConfigurationClick();
     setConfigurationNode((current) =>
       current && ids.includes(current) ? null : current,
@@ -1259,6 +1392,10 @@ export function Canvas({
     );
     const targetID = nodeElement?.dataset.id;
     if (targetID) {
+      if (isTaskLocked(targetID)) {
+        setError(taskLockedContentMessage);
+        return;
+      }
       const targetRecord = records.current.find(
         (value) => value.node.id === targetID,
       );
@@ -1311,6 +1448,10 @@ export function Canvas({
         ),
     );
     if (selectedMedia) {
+      if (isTaskLocked(selectedMedia.node.id)) {
+        setError(taskLockedContentMessage);
+        return;
+      }
       void run(() =>
         replaceMedia(selectedMedia.node.id, () => importBrowserFile(file)),
       );
@@ -1421,6 +1562,19 @@ export function Canvas({
   const configurationController = configurationNode
     ? draftControllerFor(configurationNode)
     : null;
+  const configurationActiveTask = configurationNode
+    ? taskView.activeTaskByNode.get(configurationNode)
+    : undefined;
+  const configurationDisplayTask = configurationNode
+    ? taskView.nodeDisplayTaskByNode.get(configurationNode)
+    : undefined;
+  const configurationFailureTask =
+    configurationDisplayTask?.status === "failed"
+      ? configurationDisplayTask
+      : null;
+  const configurationPendingTaskAction = configurationActiveTask
+    ? pendingTaskActions[configurationActiveTask.id]
+    : undefined;
 
   const retryFailedDrafts = async () => {
     const results = await Promise.allSettled(
@@ -1635,11 +1789,31 @@ export function Canvas({
                           const before = session?.before.filter((value) =>
                             ids.has(value.id),
                           ) ?? [];
+                          const savedRevisions = new Map<string, number>();
+                          for (const position of positions) {
+                            const revision = ++positionSaveRevision.current;
+                            pendingPositionSaves.current.set(position.id, {
+                              position,
+                              revision,
+                            });
+                            savedRevisions.set(position.id, revision);
+                          }
                           void run(async () => {
                             await Projects.updateNodePositions(
                               projectID,
                               positions,
                             );
+                            for (const position of positions) {
+                              if (
+                                pendingPositionSaves.current.get(position.id)
+                                  ?.revision ===
+                                savedRevisions.get(position.id)
+                              ) {
+                                pendingPositionSaves.current.delete(
+                                  position.id,
+                                );
+                              }
+                            }
                             history.current.push(async () => {
                               await Projects.updateNodePositions(
                                 projectID,
@@ -1754,6 +1928,10 @@ export function Canvas({
                           anchor={selectedAnchor}
                           controller={configurationController}
                           suspended={dragging || configurationAnchorPending}
+                          activeTask={configurationActiveTask}
+                          failureTask={configurationFailureTask}
+                          pendingTaskAction={configurationPendingTaskAction}
+                          onTaskAction={onTaskAction}
                           enqueue={(work) => run(work, false)}
                           close={() => setConfigurationNode(null)}
                         />
