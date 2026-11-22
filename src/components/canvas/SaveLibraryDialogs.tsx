@@ -275,8 +275,10 @@ export function SavePromptDialog({
   const folderRequest = useRef(0);
   const metadataRequest = useRef(0);
 
-  const loadMetadata = async (keepSelection = false) => {
-    const request = ++metadataRequest.current;
+  const loadMetadata = async (
+    keepSelection = false,
+    request = ++metadataRequest.current,
+  ) => {
     const value = await Assets.getAssetMetadata(sourceAssetID);
     if (request !== metadataRequest.current) return;
     if (!value) throw new Error("该成果没有可保存的生成信息");
@@ -314,9 +316,21 @@ export function SavePromptDialog({
     setPreviews({});
     setSelected(new Set());
     setLoading(true);
-    void loadMetadata()
-      .catch((cause) => setError(translateLibraryError(cause)))
-      .finally(() => setLoading(false));
+    const request = ++metadataRequest.current;
+    void loadMetadata(false, request)
+      .catch((cause) => {
+        if (request === metadataRequest.current) {
+          setError(translateLibraryError(cause));
+        }
+      })
+      .finally(() => {
+        if (request === metadataRequest.current) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      metadataRequest.current++;
+    };
   }, [open, sourceAssetID]);
 
   useEffect(() => {

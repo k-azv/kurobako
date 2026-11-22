@@ -125,6 +125,10 @@ export function useLibraryDrag(options: UseLibraryDragOptions) {
       // Lock modal pointer pass-through once dragging onto the canvas
       document.body.classList.add("library-dragging");
       setDropTargetFolderID(null);
+      if (next.payload.kind === "project-asset" && isInsideLibraryModal(event.clientX, event.clientY)) {
+        clearHoveredNode();
+        return;
+      }
       const targetNode = topmostElement(event.clientX, event.clientY, ".react-flow__node[data-id]");
       if (hoveredNodeRef.current !== targetNode) clearHoveredNode();
       if (!targetNode) return;
