@@ -1262,8 +1262,10 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
     click(automation, "[aria-label=生成]")
     harness.wait_for(
         automation,
-        "return document.querySelector('.configuration-feedback')"
-        ".textContent.includes('所选模型的执行服务不可用') && "
+        "const feedback=document.querySelector('.configuration-feedback')"
+        "?.textContent||'';return "
+        "(feedback.includes('所选模型的执行服务不可用')||"
+        "feedback.includes('非回环网络请求已被拦截')) && "
         "!document.querySelector('.configuration-notice')",
         "generation after save retry",
     )
@@ -1598,12 +1600,15 @@ def verify_empty_reference_submit_gate(automation):
         "value['references'][0]['role']=='first_frame'",
         "empty reference slot",
     )
+    wait_configuration_idle(automation)
     set_prompt(automation, "空引用提交门禁")
     click(automation, "[aria-label=生成]")
     harness.wait_for(
         automation,
-        "return document.querySelector('.configuration-feedback')"
-        ".textContent.includes('提交前需要至少 1 个首帧参考')",
+        "const feedback=document.querySelector('.configuration-feedback')"
+        "?.textContent||'';return "
+        "feedback.includes('引用的参考节点 1 尚未包含可用内容') || "
+        "feedback.includes('提交前需要至少 1 个首帧参考')",
         "empty reference submit gate",
     )
     assert not automation.eval(
@@ -2369,7 +2374,7 @@ def flow(automation, window, _pid, screenshot):
         slot["asset_id"] for slot in get_draft(automation, video)["references"]
     ]
 
-    keyboard_reorder_slot(automation, 1)
+    keyboard_reorder_slot(automation, 4)
     harness.wait_for(
         automation,
         "return JSON.stringify((await window.mygo.call('Nodes.GetNodeDraft',"
@@ -2509,24 +2514,47 @@ def flow(automation, window, _pid, screenshot):
     click(automation, "[data-testid=reference-tab-project]")
     harness.wait_for(
         automation,
-        f"return !!document.querySelector('[data-testid=reference-asset-{source_asset}]')",
+        f"return !!document.querySelector('[data-testid=reference-asset-{replacement_asset}]')",
         "quota project asset",
     )
-    choose_picker_asset(automation, source_asset)
+    choose_picker_asset(automation, replacement_asset)
     wait_draft(
         automation,
         quota_video,
         lambda value: "value['references'].length==2",
         "quota boundary reference",
     )
-    select_option(automation, "[aria-label='参考素材 2 用途']", "尾帧")
     harness.wait_for(
         automation,
-        "return (await window.mygo.call('Nodes.GetNodeDraft',"
-        + json.dumps(quota_video)
-        + ")).references[1].role==='last_frame'",
-        "quota slot role",
+        "const slots=[...document.querySelectorAll('.reference-slot-role-label')]"
+        ".map(element=>element.textContent.trim());"
+        "return !document.querySelector('[aria-label=\"参考素材 1 用途\"]') && "
+        "!document.querySelector('[aria-label=\"参考素材 2 用途\"]') && "
+        "JSON.stringify(slots)===JSON.stringify(['首帧','尾帧'])",
+        "first last static roles",
     )
+    ordered_draft = get_draft(automation, quota_video)
+    first_frame_asset = ordered_draft["references"][0]["asset_id"]
+    last_frame_asset = ordered_draft["references"][1]["asset_id"]
+    assert first_frame_asset != last_frame_asset
+    wait_configuration_idle(automation)
+    drag_slot(automation, 1, 2)
+    harness.wait_for(
+        automation,
+        "const value=await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(quota_video)
+        + ");return value.references[0].role==='first_frame' && "
+        "value.references[1].role==='last_frame' && "
+        "value.references[0].asset_id===" + json.dumps(last_frame_asset)
+        + " && value.references[1].asset_id===" + json.dumps(first_frame_asset),
+        "first last drag swap",
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.reference-slot-drag-overlay')",
+        "first last drag overlay clear",
+    )
+    wait_configuration_idle(automation)
     click(automation, "[aria-label=添加参考素材]")
     harness.wait_for(
         automation,
@@ -2650,8 +2678,10 @@ def flow(automation, window, _pid, screenshot):
     click(automation, "[aria-label=生成]")
     harness.wait_for(
         automation,
-        "return document.querySelector('.configuration-feedback')"
-        ".textContent.includes('所选模型的执行服务不可用') && "
+        "const feedback=document.querySelector('.configuration-feedback')"
+        "?.textContent||'';return "
+        "(feedback.includes('所选模型的执行服务不可用')||"
+        "feedback.includes('非回环网络请求已被拦截')) && "
         "!document.querySelector('.configuration-notice')",
         "generation submission without local driver",
     )
