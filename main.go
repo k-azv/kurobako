@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -256,6 +257,12 @@ func (a *desktop) ready() {
 	a.window = mygo.NewWindow(windowOptions)
 	a.files.window = a.window
 	a.window.OnReadyToShow(a.window.Show)
+	a.window.Page().OnWillNavigate(func(event *mygo.NavigateEvent) {
+		if isInternalAppURL(event.URL, a.window.Page().URL()) {
+			return
+		}
+		event.PreventDefault()
+	})
 	if a.pendingActivate.Swap(false) {
 		a.show()
 	}
@@ -542,6 +549,74 @@ func (a *desktop) flushFrontend(ctx context.Context) error {
 
 type desktopFiles struct {
 	window *mygo.Window
+}
+
+// ReadClipboardMedia 返回剪贴板中可导入的本地媒体路径，无媒体时返回空列表
+func (files *desktopFiles) ReadClipboardMedia(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	paths, err := mygo.Clipboard.ReadFiles()
+	if err == nil && len(paths) > 0 {
+		media := make([]string, 0, len(paths))
+		for _, path := range paths {
+			info, statErr := os.Stat(path)
+			if statErr == nil && info.Mode().IsRegular() && isClipboardMediaPath(path) {
+				media = append(media, path)
+			}
+		}
+		return media, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	image := mygo.Clipboard.ReadImage()
+	if len(image) == 0 {
+		return []string{}, nil
+	}
+	file, err := os.CreateTemp("", "kurobako-clipboard-*.png")
+	if err != nil {
+		return nil, err
+	}
+	path := file.Name()
+	if _, err := file.Write(image); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return nil, err
+	}
+	return []string{path}, nil
+}
+
+func isInternalAppURL(targetRaw, currentRaw string) bool {
+	target, err := url.Parse(targetRaw)
+	if err != nil || target.Scheme == "" {
+		return false
+	}
+	if strings.EqualFold(target.Scheme, "mygo") &&
+		strings.EqualFold(target.Hostname(), "localhost") {
+		return true
+	}
+	current, err := url.Parse(currentRaw)
+	if err != nil || current.Scheme == "" {
+		return false
+	}
+	return strings.EqualFold(target.Scheme, current.Scheme) &&
+		strings.EqualFold(target.Host, current.Host)
+}
+
+func isClipboardMediaPath(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".avif", ".bmp", ".flac", ".gif", ".jpeg", ".jpg", ".m4a",
+		".mkv", ".mov", ".mp3", ".mp4", ".ogg", ".opus", ".png",
+		".wav", ".webm", ".webp":
+		return true
+	default:
+		return false
+	}
 }
 
 // ChooseImage 打开图片选择对话框并返回用户选择的路径

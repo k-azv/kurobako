@@ -76,6 +76,46 @@ func TestGenerateClientWithoutPackagedResources(t *testing.T) {
 	}
 }
 
+func TestInternalAppNavigationOnlyAllowsFrontendOrigins(t *testing.T) {
+	tests := []struct {
+		name    string
+		current string
+		target  string
+		want    bool
+	}{
+		{"packaged root", "mygo://localhost/", "mygo://localhost/projects", true},
+		{"dev same origin", "http://127.0.0.1:5173/", "http://127.0.0.1:5173/canvas", true},
+		{"file drop", "mygo://localhost/", "file:///home/user/image.png", false},
+		{"external page", "mygo://localhost/", "https://example.com/", false},
+		{"different dev origin", "http://127.0.0.1:5173/", "http://127.0.0.1:9000/", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isInternalAppURL(test.target, test.current); got != test.want {
+				t.Fatalf("isInternalAppURL(%q, %q) = %v, want %v", test.target, test.current, got, test.want)
+			}
+		})
+	}
+}
+
+func TestClipboardMediaPathAcceptsMediaExtensions(t *testing.T) {
+	for _, path := range []string{
+		"frame.PNG",
+		"/tmp/clip.mp4",
+		"track.wav",
+		"voice.flac",
+	} {
+		if !isClipboardMediaPath(path) {
+			t.Errorf("isClipboardMediaPath(%q) = false", path)
+		}
+	}
+	for _, path := range []string{"notes.txt", "archive.zip", "README"} {
+		if isClipboardMediaPath(path) {
+			t.Errorf("isClipboardMediaPath(%q) = true", path)
+		}
+	}
+}
+
 func entryNames(entries []os.DirEntry) string {
 	names := make([]string, len(entries))
 	for index, entry := range entries {

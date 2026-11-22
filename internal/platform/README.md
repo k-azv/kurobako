@@ -60,6 +60,8 @@ Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固�
 
 图片选择、媒体导入与替换、参考素材导入和导出保存统一通过应用装配层的 `desktopFiles` 调用 MyGo `Dialog.Open` / `Dialog.Save`，共用上述选择机制
 
+`desktopFiles.ReadClipboardMedia(ctx)` 先读取剪贴板文件列表并筛选常见媒体扩展名；没有文件列表时读取 PNG 图片流并导出临时文件。无可用媒体时返回空列表。桌面窗口的 `OnWillNavigate` 仅放行当前前端 origin 与内部 `mygo://localhost` 地址，其余导航由宿主阻止
+
 ## Linux WebKitGTK
 
 `ConfigureWebKitGPU` 在 Linux 调用 `mygo.App.SetDMABUFRenderer(mygo.DMABUFRendererAuto)`。MyGo 只在已知能使用 DMA-BUF renderer 的主机启用，用户设置的 `WEBKIT_DISABLE_DMABUF_RENDERER` 保持优先

@@ -869,6 +869,10 @@ export const MediaFiles = {
   chooseMedia(): Promise<string> {
     return call("MediaFiles.ChooseMedia");
   },
+  /** ReadClipboardMedia 返回剪贴板中可导入的本地媒体路径，无媒体时返回空列表 */
+  readClipboardMedia(): Promise<string[]> {
+    return call("MediaFiles.ReadClipboardMedia");
+  },
 } as const;
 
 export const Projects = {
