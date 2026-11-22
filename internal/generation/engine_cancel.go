@@ -15,6 +15,12 @@ func (service *Service) CancelTask(ctx context.Context, taskID string) (TaskSumm
 	if service == nil || service.tasks == nil || service.store == nil {
 		return TaskSummary{}, ErrTaskNotFound
 	}
+	service.tasks.mu.Lock()
+	paused := service.tasks.paused
+	service.tasks.mu.Unlock()
+	if paused {
+		return TaskSummary{}, ErrTaskEnginePaused
+	}
 	if err := ctx.Err(); err != nil {
 		return TaskSummary{}, err
 	}

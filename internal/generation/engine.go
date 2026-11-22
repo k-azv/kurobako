@@ -13,6 +13,7 @@ type taskQueueEntry struct {
 	id         string
 	nodeID     string
 	providerID string
+	recover    bool
 }
 
 type taskJob struct {
@@ -26,6 +27,8 @@ type taskJob struct {
 	refreshCh  chan taskCommand
 	refresh    bool
 	cancelOnly bool
+	recover    bool
+	submitting bool
 	reply      chan taskCommandReply
 }
 
@@ -42,24 +45,28 @@ type taskCommandReply struct {
 type taskEngine struct {
 	service *Service
 
-	mu             sync.Mutex
-	started        bool
-	closed         bool
-	ctx            context.Context
-	cancel         context.CancelFunc
-	options        TaskEngineOptions
-	queue          []taskQueueEntry
-	queued         map[string]bool
-	jobs           map[string]*taskJob
-	providerActive map[string]int
-	nodeActive     map[string]int
-	globalActive   int
-	notify         chan struct{}
-	mediaDrivers   map[string]Driver
-	textDrivers    map[string]Driver
-	driversSealed  bool
-	dispatcherDone chan struct{}
-	wg             sync.WaitGroup
+	mu               sync.Mutex
+	starting         bool
+	started          bool
+	closed           bool
+	paused           bool
+	ctx              context.Context
+	cancel           context.CancelFunc
+	options          TaskEngineOptions
+	queue            []taskQueueEntry
+	queued           map[string]bool
+	jobs             map[string]*taskJob
+	providerActive   map[string]int
+	nodeActive       map[string]int
+	globalActive     int
+	notify           chan struct{}
+	mediaDrivers     map[string]Driver
+	textDrivers      map[string]Driver
+	driversSealed    bool
+	dispatcherDone   chan struct{}
+	submittingActive int
+	submittingIdle   chan struct{}
+	wg               sync.WaitGroup
 }
 
 func newTaskEngine(service *Service) *taskEngine {
@@ -165,8 +172,9 @@ func (engine *taskEngine) driverFor(provider Provider, nodeKind, modelID string)
 	return driver, ok
 }
 
-// Start launches the dispatch loop, seals driver registration, and derives
-// worker contexts from ctx. The engine runs until Close.
+// Start reconciles interrupted tasks, launches the dispatch loop, seals driver
+// registration, and derives worker contexts from ctx. Recovery queries run
+// before any queued task is dispatched. The engine runs until Close.
 func (service *Service) Start(ctx context.Context, options TaskEngineOptions) error {
 	if service == nil || service.tasks == nil {
 		return fmt.Errorf("generation: task engine is unavailable")
@@ -176,7 +184,7 @@ func (service *Service) Start(ctx context.Context, options TaskEngineOptions) er
 	}
 	engine := service.tasks
 	engine.mu.Lock()
-	if engine.started {
+	if engine.started || engine.starting {
 		engine.mu.Unlock()
 		return fmt.Errorf("generation: task engine already started")
 	}
@@ -188,11 +196,43 @@ func (service *Service) Start(ctx context.Context, options TaskEngineOptions) er
 		ctx = context.Background()
 	}
 	engine.options = normalizeTaskEngineOptions(options)
+	engine.starting = true
+	engine.driversSealed = true
+	engine.mu.Unlock()
+
+	changed, recoveries, err := service.scanInterruptedTasks(ctx)
+	if err != nil {
+		engine.mu.Lock()
+		engine.starting = false
+		engine.mu.Unlock()
+		return err
+	}
+	for _, change := range changed {
+		service.publishTask(change.summary, "updated", change.terminal)
+	}
+
+	engine.mu.Lock()
+	if engine.closed {
+		engine.starting = false
+		engine.mu.Unlock()
+		return fmt.Errorf("generation: task engine is closed")
+	}
 	engine.ctx, engine.cancel = context.WithCancel(ctx)
 	engine.started = true
-	engine.driversSealed = true
+	engine.starting = false
 	engine.dispatcherDone = make(chan struct{})
+	for _, entry := range recoveries {
+		if engine.queued[entry.id] {
+			continue
+		}
+		engine.queued[entry.id] = true
+		engine.queue = append(engine.queue, entry)
+	}
 	engine.mu.Unlock()
+	select {
+	case engine.notify <- struct{}{}:
+	default:
+	}
 
 	engine.wg.Add(1)
 	go func() {
@@ -261,6 +301,9 @@ func (engine *taskEngine) dispatchLoop() {
 func (engine *taskEngine) tryStartNext() *taskJob {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
+	if engine.paused || engine.closed {
+		return nil
+	}
 	for index := 0; index < len(engine.queue); {
 		entry := engine.queue[index]
 		if _, running := engine.jobs[entry.id]; running {
@@ -279,6 +322,14 @@ func (engine *taskEngine) tryStartNext() *taskJob {
 			id: entry.id, nodeID: entry.nodeID, providerID: entry.providerID,
 			ctx: jobCtx, cancel: cancel, done: make(chan struct{}),
 			commands: make(chan taskCommand, 1), refreshCh: make(chan taskCommand, 1),
+			recover: entry.recover,
+		}
+		if !entry.recover {
+			job.submitting = true
+			if engine.submittingActive == 0 {
+				engine.submittingIdle = make(chan struct{})
+			}
+			engine.submittingActive++
 		}
 		engine.jobs[entry.id] = job
 		engine.queued[entry.id] = false
@@ -297,6 +348,9 @@ func (engine *taskEngine) tryStartManual(task taskRecord, refresh, cancelOnly bo
 	defer engine.mu.Unlock()
 	if !engine.started || engine.closed {
 		return nil, ErrTaskEngineNotStarted
+	}
+	if engine.paused {
+		return nil, ErrTaskEnginePaused
 	}
 	if _, exists := engine.jobs[task.ID]; exists {
 		return nil, ErrTaskBusy
@@ -349,9 +403,24 @@ func (engine *taskEngine) finishJob(job *taskJob) {
 	}
 }
 
+func (engine *taskEngine) finishSubmittingPhase(job *taskJob) {
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if !job.submitting {
+		return
+	}
+	job.submitting = false
+	engine.submittingActive--
+	if engine.submittingActive == 0 && engine.submittingIdle != nil {
+		close(engine.submittingIdle)
+		engine.submittingIdle = nil
+	}
+}
+
 func (engine *taskEngine) runJob(job *taskJob) {
 	defer engine.wg.Done()
 	defer engine.finishJob(job)
+	defer engine.finishSubmittingPhase(job)
 	engine.executeJob(job)
 }
 

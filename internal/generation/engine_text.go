@@ -13,8 +13,10 @@ import (
 func (service *Service) runText(job *taskJob, task taskRecord, request ExecutionRequest) {
 	if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
 		TaskStatusRunning, task.RemoteTaskID, "", "", 0); err != nil {
+		service.tasks.finishSubmittingPhase(job)
 		return
 	}
+	service.tasks.finishSubmittingPhase(job)
 	driver, connection, err := service.driverConnection(task)
 	if err != nil {
 		service.settleTaskFailure(job, task, TaskStatusFailed, task.RemoteTaskID, task.Progress, err)

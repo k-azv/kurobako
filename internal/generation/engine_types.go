@@ -252,6 +252,8 @@ var (
 	ErrTaskBusy = errors.New("generation: task is busy")
 	// ErrTaskEngineNotStarted reports a submission before the worker loop starts.
 	ErrTaskEngineNotStarted = errors.New("generation: task engine is not started")
+	// ErrTaskEnginePaused rejects new work while quit is being prepared.
+	ErrTaskEnginePaused = errors.New("generation: task engine paused for quit")
 	// ErrTaskCannotCancel reports a task whose current state cannot be cancelled.
 	ErrTaskCannotCancel = errors.New("generation: task cannot be cancelled")
 	// ErrOutcomeBuilderUnavailable reports missing node outcome integration.
