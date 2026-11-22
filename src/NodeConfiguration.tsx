@@ -36,6 +36,7 @@ import {
   Ellipsis,
   Film,
   ImageIcon,
+  LoaderCircle,
   Plus,
   RefreshCw,
   Search,
@@ -71,6 +72,7 @@ import {
   type ParameterConstraint,
   type ParameterOption,
   type ReferenceSlot,
+  type TaskSummary,
 } from "./mygo";
 import {
   isMediaKind,
@@ -94,6 +96,14 @@ import {
 import type { SelectedNodeAnchor } from "./Canvas";
 import { isMissingNode } from "./nodeErrors";
 import type { NodeDraftController } from "./nodeDraftController";
+import {
+  TASK_ACTION_LABELS,
+  taskAllowedActions,
+  taskFailureMessage,
+  taskStatusLabel,
+  translateSubmitError,
+  type TaskAction,
+} from "./taskState";
 
 const nodeTypes = [
   { value: "text", label: "文本" },
@@ -126,6 +136,10 @@ export function NodeConfiguration({
   anchor,
   controller,
   suspended,
+  activeTask,
+  failureTask,
+  pendingTaskAction,
+  onTaskAction,
   enqueue,
   close,
 }: {
@@ -134,6 +148,10 @@ export function NodeConfiguration({
   anchor: SelectedNodeAnchor;
   controller: NodeDraftController;
   suspended: boolean;
+  activeTask?: TaskSummary;
+  failureTask: TaskSummary | null;
+  pendingTaskAction?: TaskAction;
+  onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
 }) {
@@ -196,7 +214,12 @@ export function NodeConfiguration({
   const [notice, setNotice] = useState("");
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const resumedFromSuspension = useRef(false);
+  const readOnly = Boolean(activeTask) || submitting;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly || submittingRef.current;
 
   const setDraft = useCallback((value: NodeDraft | undefined) => {
     current.current = value;
@@ -303,6 +326,14 @@ export function NodeConfiguration({
     return () => cancelAnimationFrame(frame);
   }, [suspended]);
 
+  useEffect(() => {
+    if (!readOnly) return;
+    setPickerOpen(false);
+    setModelPopoverOpen(false);
+    setActiveSlot(null);
+    setDropHover(false);
+  }, [readOnly]);
+
   const refreshFromServer = useCallback(async () => {
     if (!controller.canRefresh()) {
       controller.deferRefresh();
@@ -405,7 +436,13 @@ export function NodeConfiguration({
   }, [loadSources, referenceKey]);
 
   const edit = (value: NodeDraft, referencesEdited = false) => {
-    if (!active.current || nodeDeleted.current) return;
+    if (
+      !active.current ||
+      nodeDeleted.current ||
+      readOnlyRef.current
+    ) {
+      return;
+    }
     const previous = current.current;
     if (previous) {
       history.current.push({
@@ -420,6 +457,7 @@ export function NodeConfiguration({
   };
 
   const undo = () => {
+    if (readOnlyRef.current) return;
     const previous = history.current.pop();
     if (!previous) return;
     if (previous.referencesEdited) {
@@ -648,12 +686,14 @@ export function NodeConfiguration({
   };
 
   const addAsset = async (asset: Asset) => {
+    if (readOnlyRef.current) return;
     const rejection = referenceError(asset.kind);
     if (rejection) throw new Error(rejection);
     appendAsset(asset);
   };
 
   const addLibraryItem = async (item: AssetItem) => {
+    if (readOnlyRef.current) return;
     if (!isMediaKind(item.kind) || !item.blob_id) {
       throw new Error("该资源库条目不能作为参考素材");
     }
@@ -731,6 +771,7 @@ export function NodeConfiguration({
   };
 
   const addLocalPath = async (path: string) => {
+    if (readOnlyRef.current) return;
     const guessedKind = mediaKindFromPath(path);
     const rejection = guessedKind ? referenceError(guessedKind) : "";
     if (rejection) throw new Error(rejection);
@@ -750,6 +791,7 @@ export function NodeConfiguration({
   };
 
   const addBrowserFile = async (file: File) => {
+    if (readOnlyRef.current) return;
     const kind = mediaKindFromFile(file);
     if (!kind) {
       setError("无法识别媒体类型");
@@ -824,6 +866,7 @@ export function NodeConfiguration({
   );
 
   const changeNodeType = (kind: string) => {
+    if (readOnlyRef.current) return;
     if (!node || node.type_locked || node.type === kind) return;
     void enqueue(async () => {
       try {
@@ -890,27 +933,31 @@ export function NodeConfiguration({
   };
 
   const generate = async () => {
+    if (submittingRef.current || activeTask) return;
+    submittingRef.current = true;
+    readOnlyRef.current = true;
+    setSubmitting(true);
     setError("");
     setValidationIssues({ errors: [], warnings: [] });
     try {
-      await controller.flush();
-    } catch (cause) {
-      setError(
-        controller.snapshot.failedSave
-          ? "草稿保存失败，无法生成"
-          : message(cause),
-      );
-      return;
-    }
-    const value = controller.effectiveDraft() ?? current.current;
-    if (!value || !model || !mode) {
-      setValidationIssues({
-        errors: ["请选择可用的服务商与模型"],
-        warnings: [],
-      });
-      return;
-    }
-    try {
+      try {
+        await controller.flush();
+      } catch (cause) {
+        setError(
+          controller.snapshot.failedSave
+            ? "草稿保存失败，无法生成"
+            : message(cause),
+        );
+        return;
+      }
+      const value = controller.effectiveDraft() ?? current.current;
+      if (!value || !model || !mode) {
+        setValidationIssues({
+          errors: ["请选择可用的服务商与模型"],
+          warnings: [],
+        });
+        return;
+      }
       const effectiveAssetID = (slot: ReferenceSlot) => {
         if (slot.kind === "independent_asset") return slot.asset_id;
         const reference = node?.node_references.find(
@@ -941,19 +988,26 @@ export function NodeConfiguration({
         errors: result.errors.map((issue) => issue.message),
         warnings: result.warnings.map((issue) => issue.message),
       });
-      if (result.valid) {
-        showNotice("生成任务执行将在下一阶段接入");
-      }
+      if (!result.valid) return;
+      await Nodes.submitNodeTask(nodeID);
     } catch (cause) {
-      setError(message(cause));
+      if (closeIfMissingNode(cause)) return;
+      setError(translateSubmitError(cause));
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
-  const dragStart = (event: DragStartEvent) =>
+  const dragStart = (event: DragStartEvent) => {
+    if (readOnly) return;
     setActiveSlot(String(event.active.id));
+  };
   const dragEnd = (event: DragEndEvent) => {
     setActiveSlot(null);
-    if (event.over) reorder(Number(event.active.id), Number(event.over.id));
+    if (!readOnly && event.over) {
+      reorder(Number(event.active.id), Number(event.over.id));
+    }
   };
 
   const activeSlotValue =
@@ -967,6 +1021,10 @@ export function NodeConfiguration({
     const used = countReferences(kind);
     return [{ kind, used, maximum }];
   });
+  const taskActions = activeTask ? taskAllowedActions(activeTask) : [];
+  const failureMessage = activeTask
+    ? ""
+    : taskFailureMessage(failureTask);
 
   return (
     <aside
@@ -985,6 +1043,7 @@ export function NodeConfiguration({
       data-last-expected-revision={
         controllerState.lastExpectedRevision
       }
+      data-read-only={readOnly ? "true" : "false"}
       data-placement={layout.placement}
       data-suspended={suspended}
       tabIndex={-1}
@@ -997,7 +1056,22 @@ export function NodeConfiguration({
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
+      onDragOver={(event) => {
+        if (!readOnly) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onDrop={(event) => {
+        if (!readOnly) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onPaste={(event: ReactClipboardEvent<HTMLElement>) => {
+        if (readOnly) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         const file = mediaFileFrom(event.clipboardData);
         if (!file) return;
         event.preventDefault();
@@ -1023,7 +1097,7 @@ export function NodeConfiguration({
         }
         if (undoing) {
           event.preventDefault();
-          undo();
+          if (!readOnly) undo();
         }
         if (event.key === "Escape") {
           event.preventDefault();
@@ -1032,6 +1106,58 @@ export function NodeConfiguration({
         }
       }}
     >
+      {activeTask ? (
+        <div
+          className="configuration-task-bar"
+          data-testid="configuration-task-bar"
+          data-task-status={activeTask.status}
+          aria-live="polite"
+        >
+          <span className="configuration-task-status">
+            {activeTask.status === "uncertain" ? (
+              <CircleAlert size={13} />
+            ) : (
+              <LoaderCircle className="spin" size={13} />
+            )}
+            <span>{taskStatusLabel(activeTask)}</span>
+            {activeTask.status === "uncertain" &&
+            activeTask.error_message ? (
+              <span
+                className="configuration-task-reason"
+                title={activeTask.error_message}
+              >
+                {activeTask.error_message}
+              </span>
+            ) : null}
+          </span>
+          {taskActions.length ? (
+            <span className="configuration-task-actions">
+              {taskActions.map((action) => {
+                const pending = pendingTaskAction === action;
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    data-testid={`dock-task-action-${action}`}
+                    disabled={
+                      pendingTaskAction !== undefined || !onTaskAction
+                    }
+                    onClick={() => {
+                      void onTaskAction?.(action, activeTask.id);
+                    }}
+                  >
+                    {pending ? (
+                      <LoaderCircle className="spin" size={11} />
+                    ) : null}
+                    <span>{TASK_ACTION_LABELS[action]}</span>
+                  </button>
+                );
+              })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="configuration-mode-row">
         <div
           className="configuration-mode-tabs"
@@ -1044,6 +1170,7 @@ export function NodeConfiguration({
               className={value.id === draft?.input_mode ? "is-active" : ""}
               type="button"
               aria-pressed={value.id === draft?.input_mode}
+              disabled={readOnly}
               onClick={() => {
                 if (!draft) return;
                 changeInputMode(value.id);
@@ -1077,6 +1204,11 @@ export function NodeConfiguration({
       <div
         className={`configuration-slots${dropHover ? " is-drop-hover" : ""}`}
         onDragOver={(event) => {
+          if (readOnly) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
           if (!Array.from(event.dataTransfer.types).includes("Files")) return;
           event.preventDefault();
           event.stopPropagation();
@@ -1094,6 +1226,11 @@ export function NodeConfiguration({
           setDropHover(false);
         }}
         onDrop={(event: ReactDragEvent<HTMLDivElement>) => {
+          if (readOnly) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
           const file = mediaFileFrom(event.dataTransfer);
           if (!file) return;
           event.preventDefault();
@@ -1107,6 +1244,7 @@ export function NodeConfiguration({
           type="button"
           aria-label="添加参考素材"
           title="添加参考素材"
+          disabled={readOnly}
           onClick={() => {
             if (acceptedKinds.size > 0 && remainingAcceptedKinds.length === 0) {
               const blockedKind = [...acceptedKinds][0];
@@ -1140,6 +1278,7 @@ export function NodeConfiguration({
                 slot={slot}
                 kind={slotKind(slot)}
                 suspended={suspended}
+                readOnly={readOnly}
                 imageOrdinal={
                   imageSlots.findIndex(
                     ({ index: candidateIndex }) => candidateIndex === index,
@@ -1213,6 +1352,7 @@ export function NodeConfiguration({
                   type="button"
                   aria-label="断开文本引用"
                   title="断开文本引用"
+                  disabled={readOnly}
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={() => removeTextReference(slot.source_node_id)}
                 >
@@ -1227,6 +1367,7 @@ export function NodeConfiguration({
           placeholder="描述希望生成的内容"
           value={draft?.prompt ?? ""}
           disabled={!draft}
+          readOnly={readOnly}
           onChange={(event) => {
             if (!draft) return;
             edit({ ...draft, prompt: event.target.value });
@@ -1239,13 +1380,22 @@ export function NodeConfiguration({
       validationIssues.errors.length ||
       validationIssues.warnings.length ||
       error ||
+      failureMessage ||
       controllerState.failedSave ? (
         <div
           className="configuration-feedback"
+          data-testid="configuration-feedback"
           role={
-            error || controllerState.failedSave ? "alert" : "status"
+            error || failureMessage || controllerState.failedSave
+              ? "alert"
+              : "status"
           }
         >
+          {failureMessage ? (
+            <p data-testid="configuration-task-failure">
+              {failureMessage}
+            </p>
+          ) : null}
           {error ? <p>{error}</p> : null}
           {controllerState.failedSave ? (
             <p>{controllerState.failedSave.error}</p>
@@ -1280,7 +1430,7 @@ export function NodeConfiguration({
           suspended={suspended}
           items={nodeTypeItems}
           value={node?.type ?? ""}
-          disabled={!node}
+          disabled={!node || readOnly}
           onValueChange={(value) => {
             if (typeof value === "string") changeNodeType(value);
           }}
@@ -1312,6 +1462,7 @@ export function NodeConfiguration({
             data-testid="configuration-model-trigger"
             aria-label="模型"
             type="button"
+            disabled={readOnly}
           >
             <span className="configuration-model-name">
               {modelDisplay.name}
@@ -1408,6 +1559,7 @@ export function NodeConfiguration({
             providerID={draft?.provider_id ?? ""}
             modelID={draft?.model_id ?? ""}
             suspended={suspended}
+            readOnly={readOnly}
             onChange={(value) => changeParameter(parameter.key, value)}
           />
         ))}
@@ -1420,6 +1572,7 @@ export function NodeConfiguration({
               type="button"
               aria-label="更多参数"
               title="更多参数"
+              disabled={readOnly}
             >
               <Ellipsis size={15} />
             </PopoverTrigger>
@@ -1452,6 +1605,7 @@ export function NodeConfiguration({
                       providerID={draft?.provider_id ?? ""}
                       modelID={draft?.model_id ?? ""}
                       suspended={suspended}
+                      readOnly={readOnly}
                       compact
                       onChange={(value) =>
                         changeParameter(parameter.key, value)
@@ -1469,9 +1623,14 @@ export function NodeConfiguration({
           type="button"
           aria-label="生成"
           title="生成"
+          disabled={readOnly || !draft}
           onClick={() => void generate()}
         >
-          <ArrowUp size={16} aria-hidden="true" />
+          {submitting ? (
+            <LoaderCircle className="spin" size={15} aria-hidden="true" />
+          ) : (
+            <ArrowUp size={16} aria-hidden="true" />
+          )}
         </button>
       </div>
 
@@ -1502,6 +1661,7 @@ function ParameterControl({
   providerID,
   modelID,
   suspended,
+  readOnly,
   compact = false,
   onChange,
 }: {
@@ -1512,6 +1672,7 @@ function ParameterControl({
   providerID: string;
   modelID: string;
   suspended: boolean;
+  readOnly: boolean;
   compact?: boolean;
   onChange: (value: string) => void;
 }) {
@@ -1532,7 +1693,7 @@ function ParameterControl({
     ...option,
     label: parameterOptionLabel(parameter, option),
   }));
-  const disabled = Boolean(constraint?.disabled);
+  const disabled = Boolean(constraint?.disabled) || readOnly;
 
   if (parameter.kind === "dynamic_option") {
     return (
@@ -1542,6 +1703,7 @@ function ParameterControl({
         providerID={providerID}
         modelID={modelID}
         suspended={suspended}
+        readOnly={readOnly}
         compact={compact}
         onChange={onChange}
       />
@@ -1656,6 +1818,7 @@ function DynamicOptionControl({
   providerID,
   modelID,
   suspended,
+  readOnly,
   compact,
   onChange,
 }: {
@@ -1664,6 +1827,7 @@ function DynamicOptionControl({
   providerID: string;
   modelID: string;
   suspended: boolean;
+  readOnly: boolean;
   compact: boolean;
   onChange: (value: string) => void;
 }) {
@@ -1716,8 +1880,8 @@ function DynamicOptionControl({
   }, [load, modelID, parameter.options]);
 
   useLayoutEffect(() => {
-    if (suspended) setOpen(false);
-  }, [suspended]);
+    if (suspended || readOnly) setOpen(false);
+  }, [readOnly, suspended]);
 
   const selected = options.find((option) => option.value === value);
   const filtered = options.filter((option) =>
@@ -1736,6 +1900,7 @@ function DynamicOptionControl({
         type="button"
         aria-label={parameter.label}
         title={parameter.label}
+        disabled={readOnly}
       >
         <span data-dynamic-value={value}>
           {selected?.label ?? value ?? parameter.label}
@@ -1758,6 +1923,7 @@ function DynamicOptionControl({
             }
             value={search}
             placeholder="搜索"
+            disabled={readOnly}
             onChange={(event) => setSearch(event.target.value)}
           />
           <button
@@ -1765,7 +1931,7 @@ function DynamicOptionControl({
             type="button"
             aria-label={`刷新${parameter.label}`}
             title="刷新"
-            disabled={loading}
+            disabled={loading || readOnly}
             onClick={() => void load(true)}
           >
             <RefreshCw
@@ -1782,6 +1948,7 @@ function DynamicOptionControl({
               role="option"
               aria-selected={option.value === value}
               className={option.value === value ? "is-active" : ""}
+              disabled={readOnly}
               onClick={() => {
                 onChange(option.value);
                 setOpen(false);
@@ -1843,6 +2010,7 @@ function SortableReferenceSlot({
   slot,
   kind,
   suspended,
+  readOnly,
   imageOrdinal,
   imageSlotCount,
   roles,
@@ -1855,6 +2023,7 @@ function SortableReferenceSlot({
   slot: ReferenceSlot;
   kind: string;
   suspended: boolean;
+  readOnly: boolean;
   imageOrdinal: number;
   imageSlotCount: number;
   roles: string[];
@@ -1862,7 +2031,7 @@ function SortableReferenceSlot({
   onRoleChange: (role: string) => void;
   onRemove: () => void;
 }) {
-  const sortable = useSortable({ id });
+  const sortable = useSortable({ id, disabled: readOnly });
   const compatibleRoles = roles.filter(
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
   );
@@ -1872,13 +2041,16 @@ function SortableReferenceSlot({
   return (
     <article
       ref={sortable.setNodeRef}
-      className={`reference-slot${sortable.isDragging ? " is-dragging" : ""}`}
+      className={`reference-slot${sortable.isDragging ? " is-dragging" : ""}${
+        readOnly ? " is-readonly" : ""
+      }`}
       data-testid={`reference-slot-${number}`}
       data-slot-asset={slot.asset_id}
       aria-label={`参考素材 ${number}`}
       {...sortable.attributes}
       {...sortable.listeners}
-      tabIndex={0}
+      tabIndex={readOnly ? -1 : 0}
+      aria-disabled={readOnly || undefined}
       style={{
         transform: CSS.Transform.toString(sortable.transform),
         transition: sortable.transition,
@@ -1900,6 +2072,7 @@ function SortableReferenceSlot({
             label: roleLabel(role),
           }))}
           value={slot.role}
+          disabled={readOnly}
           onValueChange={(value) => {
             if (typeof value === "string") onRoleChange(value);
           }}
@@ -1931,6 +2104,7 @@ function SortableReferenceSlot({
         type="button"
         aria-label={`移除参考素材 ${number}`}
         title="移除参考素材"
+        disabled={readOnly}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={onRemove}
       >

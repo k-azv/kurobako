@@ -32,6 +32,88 @@
   box-shadow: var(--shadow-aperture-focused);
 }
 
+.node-task-overlay {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.node-task-progress {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+  background: rgba(244, 246, 250, 0.1);
+}
+
+.node-task-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-status-running);
+  transition: width 260ms var(--ease-optical);
+}
+
+.node-task-progress[data-indeterminate="true"] .node-task-progress-fill {
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    rgba(244, 246, 250, 0) 0%,
+    rgba(244, 246, 250, 0.96) 52%,
+    rgba(244, 246, 250, 0) 100%
+  );
+  animation: nodeTaskSweep 1.55s var(--ease-optical) infinite;
+}
+
+@keyframes nodeTaskSweep {
+  from {
+    transform: translateX(-120%);
+  }
+
+  to {
+    transform: translateX(270%);
+  }
+}
+
+.node-task-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  min-height: 18px;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(8, 10, 14, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--color-status-running);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.node-task-badge > svg {
+  flex: none;
+}
+
+.node-task-overlay[data-task-tone="uncertain"] .node-task-badge {
+  color: var(--color-status-uncertain);
+  box-shadow: inset 0 0 0 1px rgba(216, 176, 122, 0.2);
+}
+
+.node-task-overlay[data-task-tone="failed"] .node-task-badge {
+  color: var(--color-status-failed);
+  box-shadow: inset 0 0 0 1px rgba(229, 148, 148, 0.2);
+}
+
 .canvas-node-handle {
   z-index: 20 !important;
   width: 9px !important;

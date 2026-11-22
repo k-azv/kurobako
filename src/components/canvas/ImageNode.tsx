@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { MediaPreview } from "../../mygo";
+import type { MediaPreview, TaskSummary } from "../../mygo";
 import { NodeFrame } from "./NodeFrame";
 import { EmptyMediaNode } from "./EmptyMediaNode";
 
@@ -8,11 +8,21 @@ export function ImageNode({
   data,
 }: {
   id: string;
-  data: { media?: MediaPreview | null; revision?: number };
+  data: {
+    media?: MediaPreview | null;
+    revision?: number;
+    taskLocked?: boolean;
+    displayTask?: TaskSummary | null;
+  };
 }) {
   const media = data.media;
   return (
-    <NodeFrame nodeID={id} variant="image">
+    <NodeFrame
+      nodeID={id}
+      variant="image"
+      taskLocked={data.taskLocked}
+      displayTask={data.displayTask}
+    >
       {media ? <LazyImagePreview media={media} /> : <EmptyMediaNode kind="图片" />}
     </NodeFrame>
   );

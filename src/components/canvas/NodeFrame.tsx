@@ -1,5 +1,8 @@
 import { Handle, Position } from "@xyflow/react";
 import { useRef, type ReactNode } from "react";
+import type { TaskSummary } from "../../mygo";
+import { taskNodeOverlayState } from "../../taskState";
+import { CircleAlert, LoaderCircle } from "../ui/icons";
 import { useNodeInternals } from "./useNodeInternals";
 
 export function NodeFrame({
@@ -7,21 +10,28 @@ export function NodeFrame({
   variant,
   mainCardClassName = "",
   hidden = false,
+  taskLocked = false,
+  displayTask = null,
   children,
 }: {
   nodeID: string;
   variant: "text" | "image" | "video" | "audio";
   mainCardClassName?: string;
   hidden?: boolean;
+  taskLocked?: boolean;
+  displayTask?: TaskSummary | null;
   children: ReactNode;
 }) {
   const root = useRef<HTMLElement>(null);
   useNodeInternals(nodeID, root);
+  const taskOverlay = taskNodeOverlayState(displayTask);
 
   return (
     <article
       ref={root}
       className={`canvas-node ${variant}-node${hidden ? " is-editor-source" : ""}`}
+      data-task-locked={taskLocked ? "true" : undefined}
+      aria-busy={taskLocked ? "true" : undefined}
     >
       <div className="node-main-anchor">
         <Handle
@@ -40,6 +50,50 @@ export function NodeFrame({
           className={`node-main-card ${variant}-node-card ${mainCardClassName}`.trim()}
         >
           {children}
+          {taskOverlay && displayTask ? (
+            <div
+              className="node-task-overlay"
+              data-task-tone={taskOverlay.tone}
+            >
+              {taskOverlay.showProgress ? (
+                <div
+                  className="node-task-progress"
+                  data-testid={`node-task-progress-${nodeID}`}
+                  data-indeterminate={
+                    taskOverlay.progress === undefined ? "true" : "false"
+                  }
+                  aria-hidden="true"
+                >
+                  <span
+                    className="node-task-progress-fill"
+                    style={
+                      taskOverlay.progress === undefined
+                        ? undefined
+                        : { width: `${taskOverlay.progress}%` }
+                    }
+                  />
+                </div>
+              ) : null}
+              <span
+                className="node-task-badge"
+                data-testid={`node-task-badge-${nodeID}`}
+                data-task-status={displayTask.status}
+                title={
+                  displayTask.status === "failed" &&
+                  displayTask.error_message
+                    ? displayTask.error_message
+                    : undefined
+                }
+              >
+                {taskOverlay.tone === "active" ? (
+                  <LoaderCircle className="spin" size={11} />
+                ) : (
+                  <CircleAlert size={11} />
+                )}
+                <span>{taskOverlay.badgeLabel}</span>
+              </span>
+            </div>
+          ) : null}
         </div>
       </div>
     </article>

@@ -1,5 +1,5 @@
 import type { Node as FlowNode, NodeProps } from "@xyflow/react";
-import type { MediaPreview } from "../../mygo";
+import type { MediaPreview, TaskSummary } from "../../mygo";
 import { AudioNode } from "./AudioNode";
 import { ImageNode } from "./ImageNode";
 import { TextNode } from "./TextNode";
@@ -11,6 +11,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   media: MediaPreview | null;
   revision: number;
   taskLocked?: boolean;
+  displayTask?: TaskSummary | null;
 }
 
 export type CanvasFlowNode = FlowNode<CanvasNodeData, NodeKind>;
