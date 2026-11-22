@@ -17,6 +17,8 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
+var ErrBlobNotFound = errors.New("asset: blob not found")
+
 // BlobHolder identifies one explicit logical holder of a blob.
 type BlobHolder struct {
 	Scope     string `json:"scope"`
@@ -87,7 +89,7 @@ func (service *Service) GetBlob(ctx context.Context, blobID string) (Blob, error
 		return Blob{}, err
 	}
 	if len(rows.Values) == 0 {
-		return Blob{}, fmt.Errorf("asset: blob not found: %s", blobID)
+		return Blob{}, fmt.Errorf("%w: %s", ErrBlobNotFound, blobID)
 	}
 	return service.blobFromRow(rows.Values[0])
 }
@@ -206,11 +208,12 @@ type PreparedBlob struct {
 	Statements []sqlite.Statement
 
 	managedPath string
+	released    bool
 }
 
 // PrepareBlobFromFile archives a source file without writing project or
-// library rows. The caller inserts Statements in its own transaction and
-// calls Cleanup when that transaction or later validation fails.
+// library rows. The caller defers Cleanup, inserts Statements in its own
+// transaction, and calls Commit after the transaction succeeds.
 func (service *Service) PrepareBlobFromFile(ctx context.Context, sourcePath string) (PreparedBlob, error) {
 	source, err := os.Open(sourcePath)
 	if err != nil {
@@ -228,15 +231,20 @@ func (service *Service) PrepareBlobFromFile(ctx context.Context, sourcePath stri
 	}, nil
 }
 
-// Cleanup removes the archived file after its database transaction fails.
+// Cleanup removes the archived file while it is owned by the caller.
 func (prepared *PreparedBlob) Cleanup() {
-	if prepared == nil || prepared.managedPath == "" {
+	if prepared == nil || prepared.released || prepared.managedPath == "" {
 		return
 	}
+	prepared.released = true
 	if err := os.Remove(prepared.managedPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("asset: remove prepared blob %s: %v", prepared.managedPath, err)
 	}
-	prepared.managedPath = ""
+}
+
+// Commit transfers ownership of the archived file to the committed blob row.
+func (prepared *PreparedBlob) Commit() {
+	prepared.released = true
 }
 
 // ReuseBlobInProject returns an existing project asset for the blob or

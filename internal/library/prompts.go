@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -185,12 +186,18 @@ func (service *Service) SavePromptFromAsset(ctx context.Context, input SavePromp
 				return fmt.Errorf("%w: slot %d", ErrAttachmentRemoved, slotIndex)
 			}
 			inputAsset, err := service.assets.GetAsset(ctx, metadataInput.InputAssetID)
+			if err != nil && !errors.Is(err, asset.ErrAssetNotFound) {
+				return err
+			}
 			if err != nil || inputAsset.BlobID != metadataInput.InputBlobID {
 				return fmt.Errorf("%w: slot %d", ErrAttachmentRemoved, slotIndex)
 			}
 			blob, err := service.assets.GetBlob(ctx, metadataInput.InputBlobID)
-			if err != nil {
+			if errors.Is(err, asset.ErrBlobNotFound) {
 				return fmt.Errorf("%w: slot %d", ErrAttachmentRemoved, slotIndex)
+			}
+			if err != nil {
+				return err
 			}
 			attachmentBlobs[metadataInput.InputBlobID] = blob
 			selected = append(selected, metadataInput)

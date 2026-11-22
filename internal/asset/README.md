@@ -24,7 +24,7 @@
 
 `ImportMediaFile` 支持图片及 MP4、WebM 视频和 WAV、MP3、OGG 音频，共用回环流式上传的归档流程。音视频在临时文件写完后通过系统 `ffprobe` 探测容器、流类型、视频宽高及正数时长，忽略 `attached_pic` 封面流，并按 90°/270° 旋转信息交换显示宽高。视频帧率优先读取 `avg_frame_rate`，缺失或无效时回退 `r_frame_rate`，支持整数及 `30000/1001` 形式的分数帧率；无法得到正数帧率时保留未知值。MP4 要求 `major_brand` 不是 QuickTime、3GP 或 M4A/M4B/M4P；WebM 要求源文件名扩展名为 `.webm`、EBML `DocType` 为 `webm`，且全部音视频流使用 VP8、VP9、AV1、Opus 或 Vorbis。随后使用 `ffmpeg` 实际解码首 0.1 秒，要求产生有效媒体帧，探测、容器校验或解码失败时拒绝归档；运行环境需要提供 `ffprobe` 和 `ffmpeg`。`duration_ms` 与 `fps` 保存于 `blobs`，素材与预览查询返回时长和帧率，未知帧率的值为 `0`
 
-`PrepareBlobFromFile` 复用同一临时文件、探测、`Sync` 与原子重命名流程，只把物理文件落盘为 `<blob_id><ext>` 并返回 `Blob` 与 `INSERT INTO blobs` 语句，不写 `project_assets`。调用方在后续校验或事务失败时调用 `PreparedBlob.Cleanup` 删除物理文件
+`PrepareBlobFromFile` 复用同一临时文件、探测、`Sync` 与原子重命名流程，只把物理文件落盘为 `<blob_id><ext>` 并返回 `Blob` 与 `INSERT INTO blobs` 语句，不写 `project_assets`。调用方通过 `defer PreparedBlob.Cleanup` 登记清理，在事务成功后调用 `PreparedBlob.Commit` 将文件所有权转移给已提交的 Blob，此后的 `Cleanup` 保留文件
 
 受管文件名使用随机 `blob_id` 加扩展名。`ImportImageFile`、`ImportMediaFile` 与 `MediaUploadHandler` 在同一事务内插入 `blobs` 与 `project_assets`；`PrepareBlobFromFile` 仅返回 `blobs` 插入语句，由 `library` 等调用方在同一事务内连同自身持有者记录一并提交。归档或数据库写入失败时删除临时文件和已重命名文件，不发布素材变化。数据库记录成功后才发布 `platform.AssetResource` 的 `created` 变化
 

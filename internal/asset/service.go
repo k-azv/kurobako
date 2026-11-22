@@ -26,6 +26,8 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
+var ErrAssetNotFound = errors.New("asset: not found")
+
 type Asset struct {
 	ID           string  `json:"id"`
 	ProjectID    string  `json:"project_id"`
@@ -417,7 +419,7 @@ func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) 
 		return Asset{}, operationErr
 	}
 	if len(rows.Values) == 0 {
-		return Asset{}, fmt.Errorf("asset: not found: %s", id)
+		return Asset{}, fmt.Errorf("%w: %s", ErrAssetNotFound, id)
 	}
 	return service.fromRow(rows.Values[0])
 }

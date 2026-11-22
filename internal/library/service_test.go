@@ -417,6 +417,13 @@ func TestImportMediaFileCreatesMediaItem(test *testing.T) {
 	if len(holders) != 1 || holders[0].Scope != "library_asset_item" || holders[0].ProjectID != "project" {
 		test.Fatalf("holders = %#v", holders)
 	}
+	renamed, err := fixture.service.RenameAssetItem(fixture.ctx, item.ID, " 重命名素材 ")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if renamed.Media == nil || renamed.Media.Name != "重命名素材" {
+		test.Fatalf("renamed media = %#v", renamed.Media)
+	}
 }
 
 func TestSaveAssetsAndListLibrary(test *testing.T) {
@@ -689,6 +696,21 @@ func TestSavePromptFromAssetValidation(test *testing.T) {
 		SourceAssetID: output.ID, Name: "  ", SelectedSlotIndices: []int{0},
 	}); err == nil {
 		test.Fatal("empty prompt name accepted")
+	}
+	if _, err := fixture.store.Transaction(ctx, []sqlite.Statement{{
+		SQL: "UPDATE project_assets SET name=X'00' WHERE id=?", Args: []any{live.ID},
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	_, lookupErr := fixture.assets.GetAsset(ctx, live.ID)
+	if lookupErr == nil {
+		test.Fatal("malformed asset row was accepted")
+	}
+	if _, err := fixture.service.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "node-output",
+		SourceAssetID: output.ID, Name: "读取异常", SelectedSlotIndices: []int{0},
+	}); err == nil || err.Error() != lookupErr.Error() {
+		test.Fatalf("attachment lookup error = %v, want %v", err, lookupErr)
 	}
 	if _, err := fixture.store.Transaction(ctx, []sqlite.Statement{{
 		SQL: "UPDATE asset_metadata SET params_json='[]' WHERE asset_id=?", Args: []any{output.ID},

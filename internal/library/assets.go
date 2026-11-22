@@ -333,12 +333,7 @@ func (service *Service) ImportMediaFile(ctx context.Context, input ImportLibrary
 	if err != nil {
 		return AssetItem{}, err
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			prepared.Cleanup()
-		}
-	}()
+	defer prepared.Cleanup()
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
 		name = filepath.Base(input.SourcePath)
@@ -379,7 +374,7 @@ func (service *Service) ImportMediaFile(ctx context.Context, input ImportLibrary
 	if err != nil {
 		return AssetItem{}, err
 	}
-	committed = true
+	prepared.Commit()
 	item.Media = mediaPreview(prepared.Blob, item.Name)
 	service.publish(item.ID, "created")
 	return item, nil
@@ -411,6 +406,9 @@ func (service *Service) RenameAssetItem(ctx context.Context, id, name string) (A
 			return err
 		}
 		current.Name = cleaned
+		if current.Media != nil {
+			current.Media.Name = cleaned
+		}
 		current.UpdatedAt = now
 		item = current
 		return nil

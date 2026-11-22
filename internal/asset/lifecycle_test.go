@@ -415,6 +415,12 @@ func TestPreparedBlobStatementCommitsBlobRecord(test *testing.T) {
 	if _, err := fixture.store.Transaction(fixture.ctx, prepared.Statements); err != nil {
 		test.Fatal(err)
 	}
+	prepared.Commit()
+	prepared.Cleanup()
+	managedPath := filepath.Join(fixture.media.Root(), filepath.FromSlash(prepared.Blob.RelativePath))
+	if _, err := os.Stat(managedPath); err != nil {
+		test.Fatalf("committed file was removed by cleanup: %v", err)
+	}
 	blob, err := fixture.service.GetBlob(fixture.ctx, prepared.Blob.ID)
 	if err != nil {
 		test.Fatal(err)

@@ -12,7 +12,7 @@
 
 ## 素材条目
 
-`SaveProjectAssetToLibrary` 从 `asset.GetAsset` 读取来源素材，剧本保存 `text_body` 且不持有 `blob_id`，媒体条目保存来源 `blob_id` 且不复制上游项目输入或 metadata。`SaveTextToLibrary` 独立保存剧本正文，名称去除首尾空白后不能为空。`ImportMediaFile` 先在写锁外调用 `asset.PrepareBlobFromFile` 归档文件，再在同一写作用域内校验目标目录与项目并在同一事务提交 `blobs` 与 `library_asset_items`；任意校验或事务失败调用 `PreparedBlob.Cleanup` 删除物理文件
+`SaveProjectAssetToLibrary` 从 `asset.GetAsset` 读取来源素材，剧本保存 `text_body` 且不持有 `blob_id`，媒体条目保存来源 `blob_id` 且不复制上游项目输入或 metadata。`SaveTextToLibrary` 独立保存剧本正文，名称去除首尾空白后不能为空。`ImportMediaFile` 先在写锁外调用 `asset.PrepareBlobFromFile` 归档文件，再在同一写作用域内校验目标目录与项目并在同一事务提交 `blobs` 与 `library_asset_items`；物理文件的所有权转移与失败清理遵循 [PreparedBlob 契约](../asset/README.md#媒体归档)
 
 `ListLibrary` 返回指定范围的文件夹、素材条目与已保存提示词，按 `created_at, id` 排序，并通过 `asset.GetBlobs` 批量水合素材条目与提示词附件的 `MediaPreview`。`ListMediaItems` 合并当前项目的项目资源库与全局资源库媒体条目，排除 `text` 并同样水合 `MediaPreview`。`GetAssetItem` 按 `id` 读取单个素材条目，不存在时返回 `ErrItemNotFound`，`blob_id` 非空时水合 `MediaPreview`
 
@@ -20,7 +20,7 @@
 
 ## 已保存提示词
 
-`SavePromptFromAsset` 在 `Store.WithWrite` 内强制校验节点内容（fail-closed）：未通过 `AttachNodeContent` 挂载 `NodeContentChecker` 或 `source_node_id` 去除首尾空白后为空时直接返回错误，随后调用 `VerifyCurrentNodeContent` 确认 `source_asset_id` 仍为来源节点当前的 `Node Content`，再读取来源素材与 `asset.GetAssetMetadata`，无 metadata 时返回 `ErrNoAssetMetadata`。`params_json` 必须是可解码为 `map[string]string` 的 JSON 对象；选中槽位按 `asset.AssetMetadataInput.SlotIndex` 去重，只接受 `Kind='image'` 且未标记 `Removed` 的直接参考图片，并再次确认输入素材与 `blob_id` 仍存在；任一失效返回 `ErrAttachmentRemoved`。提示词与附件在同一事务写入，附件 `slot_index` 按选中顺序从 `0` 连续分配
+`SavePromptFromAsset` 在 `Store.WithWrite` 内强制校验节点内容（fail-closed）：未通过 `AttachNodeContent` 挂载 `NodeContentChecker` 或 `source_node_id` 去除首尾空白后为空时直接返回错误，随后调用 `VerifyCurrentNodeContent` 确认 `source_asset_id` 仍为来源节点当前的 `Node Content`，再读取来源素材与 `asset.GetAssetMetadata`，无 metadata 时返回 `ErrNoAssetMetadata`。`params_json` 必须是可解码为 `map[string]string` 的 JSON 对象；选中槽位按 `asset.AssetMetadataInput.SlotIndex` 去重，只接受 `Kind='image'` 且未标记 `Removed` 的直接参考图片，并再次确认输入素材与 `blob_id` 仍存在；失效槽位、缺失的素材或 Blob，以及 Blob 不匹配返回 `ErrAttachmentRemoved`；查询失败原样返回。提示词与附件在同一事务写入，附件 `slot_index` 按选中顺序从 `0` 连续分配
 
 `GetSavedPrompt` 返回提示词及其水合后的附件。`RenameSavedPrompt` 与 `MoveSavedPrompt` 校验名称与目标目录归属；`DeleteSavedPrompt` 先收集附件 `blob_id`，删除提示词并依赖外键级联删除附件，发布 `deleted` 后回收归零 `Blob`
 
