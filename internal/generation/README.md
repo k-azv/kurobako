@@ -117,6 +117,8 @@
 
 `Migrations()` 版本 3 创建 `generation_tasks`、`generation_versions` 与 `generation_task_inputs`。任务记录由 `generation_tasks` 保存，执行期冻结输入由 `generation_task_inputs` 保存，并以 `(task_id,slot_index)` 为主键在任务删除时级联删除。版本 3 同时创建任务索引、冻结输入素材索引、节点未终结任务唯一索引与 `generation_versions.task_id` 唯一索引。`NewProjectTaskChecker` 把项目未终结任务查询适配给 [project](../project/README.md#项目删除)。`DeleteProjectStatements` 返回先删除版本再删除任务的语句
 
+生成模块通过 [versions.go](versions.go) 向节点模块暴露版本行读取、计数、删除与恢复 SQL。`ListNodeVersionRows` 按 `version_number ASC, created_at ASC` 返回节点版本，`GetNodeVersionRow` 同时限定 `id` 与 `node_id`，`CountNodeVersions` 统计单节点版本数，`CountProjectNodeVersions` 批量返回项目内各节点版本数，`DeleteGenerationVersionStatement` 只删除指定节点拥有的单行。`RestoreVersionStatements` 在写作用域内恢复版本行，仅当 `task_id` 对应的任务仍存在、项目与节点一致且未被现有或其他本批版本占用时保留任务关联，否则写入 `NULL`。版本选取、当前内容切换与 metadata 恢复由 [node](../node/README.md#生成版本历史与配置恢复) 的业务写入口维护
+
 `Start` 的启动收敛、恢复矩阵与退出暂停语义见 [启动恢复与退出协作](#启动恢复与退出协作)。`GetTask` 与 `ListProjectTasks` 用于读取持久化摘要，`RefreshTask(taskID)` 用于对单个有远端标识任务发起显式重查，两者都不重提远端提交请求
 
 验证：`CGO_ENABLED=0 go test ./internal/generation` 与 `CGO_ENABLED=1 go test -race ./internal/generation`
