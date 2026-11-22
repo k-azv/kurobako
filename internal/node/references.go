@@ -69,6 +69,7 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 				Role:         role,
 			})
 		}
+		service.normalizeDedicatedImageRoleOrder(ctx, target, &config)
 		encoded, err := encodeDraftConfig(config)
 		if err != nil {
 			return err
@@ -180,6 +181,11 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 				filtered = append(filtered, slot)
 			}
 			config.References = filtered
+			target, err := service.GetNode(ctx, targetID)
+			if err != nil {
+				return err
+			}
+			service.normalizeDedicatedImageRoleOrder(ctx, target, &config)
 			encoded, err := encodeDraftConfig(config)
 			if err != nil {
 				return err
@@ -193,4 +199,80 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
 	}
 	return err
+}
+
+func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *draftConfig) {
+	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
+		return
+	}
+	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, record.Type)
+	if err != nil {
+		return
+	}
+	mode, ok := referenceInputMode(model, config.InputMode)
+	if !ok {
+		return
+	}
+	roles := dedicatedImageRoleOrder(mode)
+	if len(roles) == 0 {
+		return
+	}
+	capacity := len(roles)
+	if limit, hasLimit := mode.Limits["image"]; hasLimit && limit < capacity {
+		capacity = limit
+	}
+	sourceKinds := make(map[string]string, len(record.NodeReferences))
+	for _, reference := range record.NodeReferences {
+		sourceKinds[reference.SourceNodeID] = reference.SourceType
+	}
+	imageIndex := 0
+	for index := range config.References {
+		slot := &config.References[index]
+		kind := ""
+		switch slot.Kind {
+		case "node_reference":
+			kind = sourceKinds[slot.SourceNodeID]
+		case "independent_asset":
+			assetRecord, lookupErr := service.assets.GetAsset(ctx, slot.AssetID)
+			if lookupErr != nil {
+				continue
+			}
+			kind = assetRecord.Kind
+		}
+		if kind != "image" {
+			continue
+		}
+		slot.Role = "reference"
+		if imageIndex < capacity {
+			slot.Role = roles[imageIndex]
+		}
+		imageIndex++
+	}
+}
+
+func dedicatedImageRoleOrder(mode generation.InputMode) []string {
+	if slices.Contains(mode.Roles["reference"], "image") {
+		return nil
+	}
+	roles := make([]string, 0, len(mode.Roles))
+	for role, kinds := range mode.Roles {
+		if role != "reference" && slices.Contains(kinds, "image") {
+			roles = append(roles, role)
+		}
+	}
+	preferred := []string{"first_frame", "last_frame"}
+	ordered := make([]string, 0, len(roles))
+	for _, role := range preferred {
+		if slices.Contains(roles, role) {
+			ordered = append(ordered, role)
+		}
+	}
+	extras := make([]string, 0, len(roles))
+	for _, role := range roles {
+		if !slices.Contains(preferred, role) {
+			extras = append(extras, role)
+		}
+	}
+	sort.Strings(extras)
+	return append(ordered, extras...)
 }

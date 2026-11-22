@@ -135,10 +135,38 @@ func TestAddNodeReferenceSelectsCompatibleVideoRole(test *testing.T) {
 	if err = nodes.RemoveNodeReference(ctx, first.ID, target.ID); err != nil {
 		test.Fatal(err)
 	}
-	assertReferenceRole(second.ID, "last_frame")
+	assertReferenceRole(second.ID, "first_frame")
 	if err = nodes.AddNodeReference(ctx, first.ID, target.ID); err != nil {
 		test.Fatal(err)
 	}
-	assertReferenceRole(first.ID, "first_frame")
-	assertReferenceRole(second.ID, "last_frame")
+	assertReferenceRole(first.ID, "last_frame")
+	assertReferenceRole(second.ID, "first_frame")
+
+	third, err := nodes.CreateNode(ctx, "project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err = nodes.AddNodeReference(ctx, third.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	assertReferenceRole(second.ID, "first_frame")
+	assertReferenceRole(first.ID, "last_frame")
+	assertReferenceRole(third.ID, "reference")
+
+	draft, err = nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for index := range draft.References {
+		draft.References[index].Role = "last_frame"
+	}
+	saved, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if saved.References[0].Role != "first_frame" ||
+		saved.References[1].Role != "last_frame" ||
+		saved.References[2].Role != "reference" {
+		test.Fatalf("saved roles = %#v", saved.References)
+	}
 }

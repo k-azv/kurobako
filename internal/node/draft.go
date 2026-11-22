@@ -399,10 +399,6 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 					Slot:    fmt.Sprintf("reference:%d:%s", index, slot.Role),
 					AssetID: slot.AssetID,
 				})
-				statements = append(statements, sqlite.Statement{
-					SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
-					Args: []any{id, fmt.Sprintf("reference:%d:%s", index, slot.Role), slot.AssetID},
-				})
 			case "node_reference":
 				source, lookupErr := service.GetNode(ctx, slot.SourceNodeID)
 				if lookupErr != nil {
@@ -427,10 +423,15 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 			}
 			config.References = append(config.References, slot)
 		}
+		normalizingRecord := record
+		normalizingRecord.NodeReferences = preparedRecord.NodeReferences
+		service.normalizeDedicatedImageRoleOrder(ctx, normalizingRecord, &config)
+		preparedRecord.DraftAssets = draftAssetsFromConfig(config.References)
 		encoded, err := encodeDraftConfig(config)
 		if err != nil {
 			return err
 		}
+		statements = append(statements, draftAssetStatements(id, config.References)...)
 		statements = append(statements, draftConfigStatement(id, encoded, currentRevision+1))
 		prepared, err := service.completeDraftView(ctx, preparedRecord, config, currentRevision+1, true)
 		if err != nil {
@@ -494,6 +495,7 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 		config.References = append(config.References, ReferenceSlot{
 			Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
 		})
+		service.normalizeDedicatedImageRoleOrder(ctx, record, &config)
 		encoded, err := encodeDraftConfig(config)
 		if err != nil {
 			return err
