@@ -476,13 +476,14 @@ export function NodeConfiguration({
       lastConflictNotice.current = controllerState.conflictNotice;
       showNotice(controllerState.conflictNotice);
     }
-    if (handledRefreshEpoch.current !== controllerState.refreshEpoch) {
+    if (
+      handledRefreshEpoch.current !== controllerState.refreshEpoch &&
+      controller.canRefresh()
+    ) {
       handledRefreshEpoch.current = controllerState.refreshEpoch;
-      if (controller.canRefresh()) {
-        void enqueueRef
-          .current(refreshFromServer)
-          .catch(() => {});
-      }
+      void enqueueRef
+        .current(refreshFromServer)
+        .catch(() => {});
     }
   }, [
     controller,

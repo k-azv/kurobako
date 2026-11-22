@@ -184,6 +184,11 @@ export class NodeDraftController {
 
   async flush(): Promise<void> {
     const conflictBefore = this.conflictEpoch;
+    await this.serverApply;
+    await this.flushLocal(conflictBefore);
+  }
+
+  private async flushLocal(conflictBefore = this.conflictEpoch): Promise<void> {
     const throwIfConflicted = () => {
       if (this.conflictEpoch === conflictBefore) return;
       throw new Error(
@@ -201,7 +206,7 @@ export class NodeDraftController {
       if (!this.failedSave && this.pendingCount === 0 && !this.saving) {
         return;
       }
-      this.startDrain();
+      await this.startDrain();
     }
     throwIfConflicted();
     if (this.failedSave) throw new Error(this.failedSave.error);
@@ -301,7 +306,7 @@ export class NodeDraftController {
 
   private startDrain() {
     if (this.serverMutation) {
-      return this.activeDrain ?? Promise.resolve();
+      return this.serverApply;
     }
     if (this.activeDrain || this.disposed) return this.activeDrain ?? Promise.resolve();
     this.activeDrain = this.drain().finally(() => {
@@ -324,7 +329,7 @@ export class NodeDraftController {
     ) => Promise<NodeDraft>,
   ): Promise<NodeDraft> {
     if (this.disposed) throw new Error("节点草稿已释放");
-    await this.flush();
+    await this.flushLocal();
     if (this.disposed) throw new Error("节点草稿已释放");
     if (!this.confirmedDraft) {
       const loaded = await this.dependencies.load(this.nodeID);
@@ -365,19 +370,26 @@ export class NodeDraftController {
             "检测到草稿版本冲突，已刷新为最新保存版本",
         );
       }
+      if (this.skippedRefresh && this.pendingCount === 0) {
+        this.skippedRefresh = false;
+        this.refreshEpoch += 1;
+      }
       this.notify();
       if (!this.disposed && !this.failedSave && this.pendingCount > 0) {
         this.startDrain();
       }
       throw cause;
-    } finally {
-      this.serverMutation = false;
-      this.saving = false;
     }
+    this.serverMutation = false;
+    this.saving = false;
     if (this.disposed) throw new Error("节点草稿已释放");
     this.confirmedDraft = cloneDraft(saved);
     this.failedSave = undefined;
     this.conflictNotice = "";
+    if (this.skippedRefresh) {
+      this.skippedRefresh = false;
+      this.refreshEpoch += 1;
+    }
     this.releaseUploadedReferences(saved);
     if (this.localEditSeq === editSeqBefore) {
       this.pendingDraft = cloneDraft(saved);

@@ -148,6 +148,15 @@ describe("NodeDraftController.applyServerDraft", () => {
     );
     value.initialize(initial);
 
+    const refreshBefore = value.snapshot.refreshEpoch;
+    const refreshableRevisions: (number | undefined)[] = [];
+    const unsubscribe = value.subscribe(() => {
+      const { refreshEpoch, confirmedDraft } = value.snapshot;
+      if (refreshEpoch !== refreshBefore && value.canRefresh()) {
+        refreshableRevisions.push(confirmedDraft?.revision);
+      }
+    });
+
     let finishServer!: (result: NodeDraft) => void;
     let markEntered!: () => void;
     const enteredServer = new Promise<void>((resolve) => {
@@ -160,9 +169,13 @@ describe("NodeDraftController.applyServerDraft", () => {
           markEntered();
         }),
     );
+    const flushedRevision = value.flush().then(
+      () => value.snapshot.confirmedDraft?.revision,
+    );
 
     await enteredServer;
     value.editDraft({ ...initial, prompt: "typed during server apply" });
+    value.deferRefresh();
 
     finishServer({
       ...initial,
@@ -171,7 +184,8 @@ describe("NodeDraftController.applyServerDraft", () => {
       prompt: "applied recipe",
     });
     await applying;
-    await value.flush();
+    expect(await flushedRevision).toBe(3);
+    unsubscribe();
 
     expect(savedPrompts).toEqual([
       { revision: 2, prompt: "typed during server apply" },
@@ -180,5 +194,47 @@ describe("NodeDraftController.applyServerDraft", () => {
       "typed during server apply",
     );
     expect(value.snapshot.confirmedDraft?.revision).toBe(3);
+    expect(value.snapshot.refreshEpoch).toBe(refreshBefore + 1);
+    expect(refreshableRevisions).toEqual([3]);
+  });
+
+  test("resumes a deferred refresh after a failed server apply with no local edits", async () => {
+    const initial = draft(1, "initial");
+    const value = controller(async () => initial, async () => initial);
+    value.initialize(initial);
+    const refreshBefore = value.snapshot.refreshEpoch;
+
+    await expect(
+      value.applyServerDraft(async () => {
+        value.deferRefresh();
+        throw new Error("server apply failed");
+      }),
+    ).rejects.toThrow("server apply failed");
+
+    expect(value.canRefresh()).toBe(true);
+    expect(value.snapshot.refreshEpoch).toBe(refreshBefore + 1);
+  });
+
+  test("keeps saving while a failed server apply hands off a local edit", async () => {
+    const initial = draft(1, "initial");
+    const localSave = Promise.withResolvers<NodeDraft>();
+    const serverSave = Promise.withResolvers<NodeDraft>();
+    const enteredServer = Promise.withResolvers<void>();
+    const value = controller(async () => initial, () => localSave.promise);
+    value.initialize(initial);
+
+    const applying = value.applyServerDraft(() => {
+      enteredServer.resolve();
+      return serverSave.promise;
+    });
+    await enteredServer.promise;
+    value.editDraft({ ...initial, prompt: "local edit" });
+    serverSave.reject(new Error("server apply failed"));
+    await expect(applying).rejects.toThrow("server apply failed");
+    expect(value.snapshot.saving).toBe(true);
+
+    localSave.resolve(draft(2, "local edit"));
+    await value.flush();
+    expect(value.snapshot.confirmedDraft?.prompt).toBe("local edit");
   });
 });
