@@ -84,6 +84,7 @@ type Node struct {
 	CurrentAssetID    string              `json:"current_asset_id"`
 	SelectedVersionID string              `json:"selected_version_id"`
 	NextVersionNumber int                 `json:"next_version_number"`
+	VersionCount      int                 `json:"version_count"`
 	TextBody          string              `json:"text_body"`
 	Media             *asset.MediaPreview `json:"media,omitempty"`
 }
@@ -208,6 +209,13 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 			NextVersionNumber: int(row[6].(int64)),
 		})
 	}
+	versionCounts, err := generation.CountProjectNodeVersions(ctx, service.store, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for index := range summaries {
+		summaries[index].VersionCount = versionCounts[summaries[index].ID]
+	}
 	references, err := service.store.Query(ctx, "SELECT node_drafts.node_id,slot,asset_id FROM node_drafts JOIN nodes ON nodes.id=node_drafts.node_id WHERE nodes.project_id=? ORDER BY slot", projectID)
 	if err != nil {
 		return nil, err
@@ -261,6 +269,10 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 		Type: value[2].(string), TypeLocked: value[3].(int64) != 0,
 		CurrentAssetID: value[4].(string), SelectedVersionID: value[5].(string),
 		NextVersionNumber: int(value[6].(int64)),
+	}
+	nodeRecord.VersionCount, operationErr = generation.CountNodeVersions(ctx, service.store, id)
+	if operationErr != nil {
+		return Node{}, operationErr
 	}
 	if nodeRecord.CurrentAssetID != "" && nodeRecord.Type == "text" {
 		assetRecord, operationErr := service.assets.GetAsset(ctx, nodeRecord.CurrentAssetID)
@@ -543,11 +555,19 @@ func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statemen
 	return statements
 }
 func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error {
+	var result RestoreNodesResult
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		_, err := service.store.Transaction(ctx, service.RestoreNodeStatements(nodeRecord))
+		statements, restoreResult, err := service.RestoreNodesStatements(ctx, nodeRecord.ProjectID, []DeletedNodeSnapshot{{
+			Node: nodeRecord,
+		}}, nil)
+		result = restoreResult
+		if err != nil {
+			return err
+		}
+		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})
-	if err == nil {
+	if err == nil && len(result.RestoredNodeIDs) > 0 {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeRecord.ID, Kind: "restored"})
 	}
 	return err
@@ -564,72 +584,13 @@ type NodeDeletionPlan struct {
 // configurations that referenced them. AffectedNodeIDs lets the caller
 // publish NodeResource updates after commit.
 func (service *Service) DeleteNodesStatements(ctx context.Context, ids []string) (NodeDeletionPlan, error) {
-	unique := make([]string, 0, len(ids))
-	deleted := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		if id == "" || deleted[id] {
-			continue
-		}
-		deleted[id] = true
-		unique = append(unique, id)
-	}
-	if len(unique) == 0 {
-		return NodeDeletionPlan{}, nil
-	}
-	if err := generation.EnsureNodesWritable(ctx, service.store, unique); err != nil {
-		return NodeDeletionPlan{}, err
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(unique)), ",")
-	args := make([]any, len(unique))
-	for index, id := range unique {
-		args[index] = id
-	}
-	rows, err := service.store.Query(ctx, `SELECT DISTINCT target_node_id FROM node_references
-		WHERE source_node_id IN (`+placeholders+`) ORDER BY target_node_id`, args...)
+	result, err := service.DeleteSelectionStatements(ctx, ids, nil)
 	if err != nil {
 		return NodeDeletionPlan{}, err
 	}
-	statements := []sqlite.Statement{}
-	affected := []string{}
-	for _, row := range rows.Values {
-		targetID, ok := row[0].(string)
-		if !ok {
-			return NodeDeletionPlan{}, fmt.Errorf("node: stored reference target has type %T", row[0])
-		}
-		if deleted[targetID] {
-			continue
-		}
-		config, revision, exists, err := service.loadDraftConfig(ctx, targetID)
-		if err != nil {
-			return NodeDeletionPlan{}, err
-		}
-		if !exists {
-			continue
-		}
-		filtered := make([]ReferenceSlot, 0, len(config.References))
-		for _, slot := range config.References {
-			if slot.Kind == "node_reference" && deleted[slot.SourceNodeID] {
-				continue
-			}
-			filtered = append(filtered, slot)
-		}
-		config.References = filtered
-		encoded, err := encodeDraftConfig(config)
-		if err != nil {
-			return NodeDeletionPlan{}, err
-		}
-		statements = append(statements, draftConfigStatement(targetID, encoded, revision+1))
-		affected = append(affected, targetID)
-	}
-	for _, id := range unique {
-		versionStatements, err := generation.DeleteNodeVersionStatements(ctx, []string{id})
-		if err != nil {
-			return NodeDeletionPlan{}, err
-		}
-		statements = append(statements, versionStatements...)
-		statements = append(statements, sqlite.Statement{SQL: "DELETE FROM nodes WHERE id=?", Args: []any{id}})
-	}
-	return NodeDeletionPlan{Statements: statements, AffectedNodeIDs: affected}, nil
+	return NodeDeletionPlan{
+		Statements: result.Statements, AffectedNodeIDs: result.AffectedNodeIDs,
+	}, nil
 }
 
 func (service *Service) DeleteProjectStatements(projectID string) []sqlite.Statement {

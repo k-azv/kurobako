@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/project"
 )
 
 func TestDeleteRestoreClearsMissingSelectedVersion(test *testing.T) {
@@ -59,7 +60,11 @@ func TestDeleteRestoreClearsMissingSelectedVersion(test *testing.T) {
 	if _, err := fixture.assets.GetAsset(fixture.ctx, output.ID); err != nil {
 		test.Fatalf("node deletion removed the output asset: %v", err)
 	}
-	if err := fixture.projects.RestoreCanvasNodes(fixture.ctx, created.ID, canvas.Nodes); err != nil {
+	snapshot := project.RestoreCanvasSnapshot{Nodes: make([]project.RestoreCanvasNode, 0, len(canvas.Nodes))}
+	for _, layout := range canvas.Nodes {
+		snapshot.Nodes = append(snapshot.Nodes, project.RestoreCanvasNode{CanvasNode: layout})
+	}
+	if _, err := fixture.projects.RestoreCanvasNodes(fixture.ctx, created.ID, snapshot); err != nil {
 		test.Fatal(err)
 	}
 	restored, err := fixture.nodes.GetNode(fixture.ctx, value.Node.ID)

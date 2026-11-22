@@ -8,17 +8,33 @@
 
 `SetNodeContent` 将 `selected_version_id` 置空，保留既有生成版本。`GetNode` 与 `ListProjectNodeSummaries` 返回 `selected_version_id` 与 `next_version_number`
 
+## 生成版本历史与配置恢复
+
+`GetNode` 与 `ListProjectNodeSummaries` 返回 `version_count`。`GetNode` 调用 [generation](../generation/README.md#任务表与项目删除) 的 `CountNodeVersions`，`ListProjectNodeSummaries` 调用 `CountProjectNodeVersions` 批量统计，节点模块不直接查询 `generation_versions`
+
+`ListNodeVersions` 在 `store.WithWrite` 内读取节点选中版本并保证快照一致，按 `version_number` 升序返回版本行，并批量通过 [asset](../asset/README.md) 的 `GetMediaPreviews` 水合 `media` 与 `selected`。该读取不检查未终结任务锁，任务运行期间仍可浏览历史
+
+`SelectNodeVersion` 在统一节点写锁内校验版本属于当前节点与项目，成果素材存在、属于同项目且种类匹配节点类型，只更新 `nodes.current_asset_id`、`nodes.selected_version_id` 与 `type_locked`。草稿 `node_config`、`node_drafts` 与 `next_version_number` 保持不变
+
+`DeleteGenerationVersion` 拒绝删除 `selected_version_id` 指向的版本，并返回 `ErrCannotDeleteSelectedVersion`。允许删除时只删除 `generation_versions` 单行，保留 `next_version_number`、其他版本编号、产出素材与 `Asset Metadata`
+
+`ApplyVersionConfigToDraft` 在节点写锁内以 `expected_revision` 执行乐观锁，读取版本成果的单跳 `Asset Metadata`，把提示词、服务商、模型、输入模式与参数恢复到草稿，并保留 `param_stash`。当前节点全部既有 `node_references` 连线按原顺序与角色保留；历史文本输入仅在已有连线仍指向同一素材时视为去重，其他断线文本跳过、计入 `skipped_unwired_text_count` 并追加名称到 `skipped_unwired_text_names`，不创建文本独立素材。历史媒体输入按当前连线的 `asset_id` 与 `blob_id` 去重，仍存活的非重复输入以 `independent_asset` 替换旧的独立素材槽位，同一素材的多个角色分别保留；`removed` 或已删除输入计入 `skipped_removed_count` 并追加名称到 `skipped_removed_names`。同 Blob 多角色去重只针对已保留连线，保留单跳 metadata 本身的多槽位角色。合入结果与递增后的 `revision` 在同一事务写入 `node_drafts` 与 `node_config`，分级校验错误或警告随返回草稿反馈，不阻止保存但会阻止 `SubmitNodeTask`
+
 `UpdateTextNodeBody` 通过 [asset](../asset/README.md) 的 `CreateTextStatements` 或 `EditTextStatements` 生成文本写入语句，与 `UPDATE nodes` 合并进同一次 `store.Transaction`，提交成功后才发布素材与节点通知。`AssetUsages` 返回 `Tier = 1` 的 `node_content` 与 `node_draft` 占用
 
 图片等媒体素材设置为节点内容后，`GetNode` 与 `ListProjectNodeSummaries` 的 `media` 字段携带 `name`、`mime_type`、`media_url`、`size_bytes`、`width`、`height`、`duration_ms` 和 `fps`。节点模块先查询自身节点表与节点引用表，收集非空 `asset_id` 后调用 [asset](../asset/README.md) 的 `GetMediaPreviews` 批量组装展示信息，不读取媒体字节，也不在 SQL 中连接素材表
 
-删除节点解除草稿与画布布局引用，底层素材继续保留。`DeleteNodesStatements` 在删除前通过 generation 的未终结任务谓词校验整批节点，再查找引用被删节点的存活下游节点，从下游 `node_config` 移除对应 `node_reference` 槽位并递增其 `revision`。删除批次还通过 generation 返回的 SQL builder 删除节点版本记录，保留产出素材与 metadata；返回的 `NodeDeletionPlan` 供调用方在同一事务执行并在提交后发布下游节点通知。`RestoreNode` 与 `RestoreCanvasNodes` 在恢复节点时重新校验快照中的 `selected_version_id`，版本已不存在时置为 `NULL`，保留可用当前素材与 `next_version_number`
+删除节点解除草稿与画布布局引用，底层素材继续保留。`DeleteSelectionStatements` 位于 [delete_snapshot.go](delete_snapshot.go)，在删除前通过 generation 的未终结任务谓词校验整批节点，在同一写作用域内捕获每个待删节点的身份、草稿、独立素材槽位、当前素材、选用版本、下一版本号与全部版本行，并记录源端或目标端被删的 `node_references` 边以及调用方选中的额外边。记录边时从目标 `node_config` 读取原始角色与槽位序号；删除批次同时删除这些边，从存活下游节点移除对应 `node_reference` 槽位并递增 `revision`，再通过 generation SQL builder 删除节点版本记录和节点。返回的 `DeleteNodesResult` 携带节点与连线快照、受影响节点 ID 和待执行语句；`DeleteNodesStatements` 委托同一实现并只返回语句与受影响节点，供单节点删除复用
+
+`RestoreNodesStatements` 位于 [restore.go](restore.go)，拒绝重复 ID、跨项目节点和数据库中已存在的 ID。它按节点类型通过 [asset](../asset/README.md) 的 `GetAssetSummaries` 核查当前素材与版本产出，过滤已删除的独立素材槽位并累计 `SkippedAssetCount`、`SkippedVersionCount`。文本节点、从未持有媒体的空媒体节点、仍有存活媒体或存活独立素材的媒体节点可恢复；曾持有媒体但当前素材、全部版本产出与独立素材都已删除的媒体节点，仅在草稿保留非空提示词、参数暂存、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`。整批无一节点可恢复时返回 `ErrRestoreMediaDeleted`
+
+恢复语句按外键依赖排序：先插入节点且 `selected_version_id` 暂为空、当前素材仅在其存活时写入、`next_version_number` 保持原值；再通过 generation 的 `RestoreVersionStatements` 恢复存活版本，仅当原选用版本已恢复且其产出仍是恢复后的当前素材时回填 `selected_version_id`；随后恢复两端均存活的连线，写入过滤后的草稿与 `node_drafts`，最后为接收恢复入边的既有下游节点补入缺失槽位并递增 `revision`。补入既有下游草稿的缺失连线按捕获的 `SlotIndex` 升序插回原槽位，超出当前长度时追加。现有下游节点的新编辑与槽位角色保持不变。`RestoreNode` 委托同一恢复语义；`RestoreNodeStatements` 只用于创建节点时的基础插入
 
 验证：`go test ./internal/node`
 
 `New(store, assets, changes, catalog)` 接入启动装配注入的 generation 服务与应用共享通知器，成功持久化后发布 `platform.NodeResource` 通知
 
-`CreateNodeStatements`、`RestoreNodeStatements`、`DeleteNodesStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
+`CreateNodeStatements`、`RestoreNodeStatements`、`DeleteSelectionStatements`、`RestoreNodesStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
 
 `BuildOutcomeStatements` 由 `NewOutcomeStatementBuilder` 暴露给 generation 的非绑定装配面。媒体成果在调用方已准备的输出素材之后插入生成版本，更新节点当前内容、选用版本、类型固定状态与下一版本号；文本成果调用素材模块的文本语句构造器，复用写时分离，不创建生成版本或 metadata。该构造器只在 generation 已持写作用域时调用
 
