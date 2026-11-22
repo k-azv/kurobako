@@ -298,6 +298,11 @@ def verify_task_popover(automation: Automation):
     assert layout["paddingTop"] == "6px", layout
     assert layout["paddingLeft"] == "14px", layout
 
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=\"task-summary-idle\"]');",
+        "task summary idle",
+    )
     automation.eval(
         "document.querySelector('[data-testid=\"task-list-trigger\"]').click(); return true;"
     )
@@ -305,7 +310,7 @@ def verify_task_popover(automation: Automation):
         automation,
         "const popover = document.querySelector('[data-testid=\"task-list-popover\"]'); "
         "return !!popover && popover.textContent.includes('暂无任务记录') && "
-        "popover.textContent.includes('生成任务列表将在下一阶段接入') && "
+        "!popover.textContent.includes('生成任务列表将在下一阶段接入') && "
         "popover.getBoundingClientRect().width > 0;",
         "task list empty popover",
     )

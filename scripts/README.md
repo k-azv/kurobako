@@ -33,7 +33,7 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 
 [e2e_harness.py](e2e_harness.py) 负责 D-Bus 会话、托盘 watcher、无头 mutter、隔离 PipeWire、`MYGO_AUTOMATION` socket 客户端、应用启动与退出、截图、项目创建、保存与视口断言，以及配置浮舱的 Escape 收起
 
-Ticket 01–07 各自维护验收流程，通过 `main(script_name, run_flow, verify_restart, after_run=None)` 显式传入首次运行与重启回调；各入口继续接受可选二进制路径、`--screenshot` 和 `--headed`
+各 Ticket 脚本维护自己的验收流程，通过 `main(script_name, run_flow, verify_restart, after_run=None)` 显式传入首次运行与重启回调；入口继续接受可选二进制路径、`--screenshot` 和 `--headed`，Ticket 09 使用独立的多进程编排入口
 
 ## Slice 2 单实例验证
 
@@ -113,7 +113,7 @@ python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-stage1b-05.png
 python3 scripts/e2e-ticket06.py --screenshot /tmp/kurobako-stage1c-06.png
 ```
 
-通过真实界面创建图片、视频与文本节点，验证文本节点配置、未锁定与锁定节点的类型胶囊、居中配置浮舱的尺寸与锚定、输入模式胶囊与随模型能力变化的纯图标配额、`first-frame` 与 `first-last-frame` 参考数量上限拦截、并发上传争抢最后配额、参考窗口选入与本地拖入超限时不新增或上传、模型与参数选择、提示词保存、参考槽位角色切换、整张槽位卡片的 `@dnd-kit` 指针与键盘排序、`54×54px` 拖拽预览、本地文件直接拖入槽位、四来源参考窗口、独立素材具体 `asset_id` 保存、源节点内容替换或删除后的独立素材保持、编辑区 `Ctrl+Z`、中性生成占位提示，以及项目重开和应用重启后的草稿恢复。配置场景使用经真实界面导入并暂停的已加载视频。配置浮舱不渲染 HUD 式「已保存 / 正在保存」文字与关闭按钮；错误与兼容警告使用 `.configuration-feedback`，生成占位使用 `.configuration-notice`；删除正在配置或被下游引用的节点后浮舱立即关闭且不残留 `.canvas-error`
+通过真实界面创建图片、视频与文本节点，验证文本节点配置、未锁定与锁定节点的类型胶囊、居中配置浮舱的尺寸与锚定、输入模式胶囊与随模型能力变化的纯图标配额、`first-frame` 与 `first-last-frame` 参考数量上限拦截、并发上传争抢最后配额、参考窗口选入与本地拖入超限时不新增或上传、模型与参数选择、提示词保存、参考槽位角色切换、整张槽位卡片的 `@dnd-kit` 指针与键盘排序、`54×54px` 拖拽预览、本地文件直接拖入槽位、四来源参考窗口、独立素材具体 `asset_id` 保存、源节点内容替换或删除后的独立素材保持、编辑区 `Ctrl+Z`，以及项目重开和应用重启后的草稿恢复。生成按钮通过真实 `Nodes.SubmitNodeTask` 提交；该脚本未启用回环执行驱动时，验证提交被后端以「所选模型的执行服务不可用」显式拒绝且不留下占位提示。配置场景使用经真实界面导入并暂停的已加载视频。配置浮舱不渲染 HUD 式「已保存 / 正在保存」文字与关闭按钮；错误与兼容警告使用 `.configuration-feedback`，草稿冲突使用 `.configuration-notice`；删除正在配置或被下游引用的节点后浮舱立即关闭且不残留 `.canvas-error`
 
 服务商专项通过真实管理界面创建、编辑、Ping、删除官方媒体与文本服务商，使用 `127.0.0.1` HTTP 替身验证文本模型发现与手填合并、音色搜索、刷新及断网缓存回退。隔离 SQLite 触发器制造真实 `Nodes.SaveNodeDraft` 失败，结合页面保存尝试计数验证失败期间不再派发保存、重试只发送一笔当前修订请求、生成被失败保存阻断、冲突刷新清空撤销栈、关闭浮舱后错误条保持、返回项目与原生退出被阻断，以及放弃时清理未落盘上传素材。`generation_tasks` 临时行验证 `locked_by_tasks` 对连接字段、删除与同账号密钥轮换的约束；`1280x860` 与 `860x560` 视口使用长模型名和服务商名验证底栏单行与两段可见宽度，并验证 `780px` 以下服务商表单的单列切换与长名称媒体服务商底栏
 
@@ -134,6 +134,25 @@ python3 scripts/e2e-ticket08.py --screenshot /tmp/kurobako-stage2-08.png
 ```
 
 在真实桌面应用中验证项目与全局资源库默认打开与切换范围定位到根目录并保留 `全部内容` 入口、目录创建保持当前目录、行内重命名 `Escape` 取消、`FolderMoveDialog` 移动、菜单两步确认删除与非空删除拒绝（「该文件夹不为空」），媒体与剧本文本通过 darkroom `Select` 与内联建目录保存到两个范围并验证切换范围重置为根目录；历史参考图片二级断链后「保存提示词」显示存活附件默认勾选与已移除附件禁用占位并保存到全局库。项目 B 中验证全局媒体双击预览不查询项目素材 metadata、逐字节另存、目录内整理拖拽与非目录静默取消、跨弹窗边界进入画布模式并释放节点高亮且拒绝覆盖非空节点而不新增物理 `Blob` 文件；参考窗口合并项目与全局媒体，按输入类型过滤选入草稿，配置浮舱 `Ctrl+Z` 保留现有 `node_reference` 连线。删除原服务商后验证未选中兼容节点时点击复用按钮自动新建节点，再选中兼容未锁定节点应用全局 `SavedPrompt`，核对提示词、参数与附件恢复及重新选型提示并切换到可用服务商。删除原画布节点、二级断链删除原 `ProjectAsset`、删除 Project A 并重启后，全局资源库、已保存提示词与 Project B 持续可用；在确认删除最后一个持有条目后核对受管媒体文件立即清理
+
+## Ticket 09（Ticket 05）画布任务与退出恢复
+
+```sh
+python3 scripts/e2e-ticket09.py
+```
+
+脚本文件名沿既有 `e2e-ticket01.py` 到 `e2e-ticket08.py` 的下一序号，验证范围是 Ticket 05「画布任务交互、顶栏任务列表、退出二次确认与重启恢复」。流程在同一临时 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 与隔离 mutter 会话中启动两次真实桌面进程，并启动一个跨进程存活的本地 HTTP Fake Provider；测试子进程设置 `KUROBAKO_E2E_DRIVER=loopback` 与 `KUROBAKO_E2E_PROVIDER_URL`，该驱动只用于测试，不是正式服务商实现
+
+首次进程验证配置浮舱提交前草稿落盘、任务非终态时节点 `data-task-locked`、224×126 节点几何与 Handle 零位移、2px 进度条与微胶囊角标、浮舱只读状态条、锁定节点删除拒绝且平移缩放/拖动/其他节点操作/引用连线保持可用；顶栏摘要胶囊、置顶与最近完成分区、四种阶段动作、任务卡片定位和终态清除；任务列表清除失败记录后节点失败角标与浮舱原因保留；只读浮舱拦截粘贴与拖放；单节点位置保存失败后由退出冲刷补齐；失败原因回显、草稿与参考保留及原地重试；取消退出不暂停调度；退出保存失败中止退出、恢复窗口与调度器。随后提交两个异步任务并在确认退出后由 Fake Provider 分别推进到完成与过期，第二次进程验证 `AC-13a` 复用原 `remote_task_id` 取回归档且不重复提交、`AC-13b` 过期任务转失败解锁并允许草稿重提，最后验证仅剩 `uncertain` 时退出不触发确认
+
+`scripts/e2e-ticket09.py` 接受可选二进制路径与 `--headed`。验收截图固定写入 `/tmp/kurobako-ticket05-e2e-screenshots/`，脚本结束打印全部绝对路径且不删除该目录：
+
+| 文件 | 场景 |
+| --- | --- |
+| `01-node-locked-and-dock-readonly.png` | 节点锁定、进度覆盖层、浮舱状态条与只读表单 |
+| `02-top-hud-task-list-popover.png` | 顶栏任务列表置顶区、最近完成、阶段动作与摘要胶囊 |
+| `03-failure-feedback-and-retry.png` | 失败角标、原配置保留与浮舱错误原因 |
+| `04-restart-recovery-completed.png` | 重启接回远端成果、过期任务解锁与草稿重提后的画布 |
 
 ## 验收截图回归
 
