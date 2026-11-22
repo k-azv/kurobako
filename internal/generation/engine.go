@@ -184,8 +184,21 @@ func (service *Service) Start(ctx context.Context, options TaskEngineOptions) er
 		engine.mu.Unlock()
 		return fmt.Errorf("generation: task engine is closed")
 	}
+	engine.mu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if err := service.reconcileInterruptedTextTasks(ctx); err != nil {
+		return err
+	}
+	engine.mu.Lock()
+	if engine.started {
+		engine.mu.Unlock()
+		return fmt.Errorf("generation: task engine already started")
+	}
+	if engine.closed {
+		engine.mu.Unlock()
+		return fmt.Errorf("generation: task engine is closed")
 	}
 	engine.options = normalizeTaskEngineOptions(options)
 	engine.ctx, engine.cancel = context.WithCancel(ctx)
