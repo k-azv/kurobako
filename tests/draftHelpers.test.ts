@@ -4,6 +4,7 @@ import {
   cloneDraft,
   footerDesiredWidth,
   footerMaxWidth,
+  mergeUndoReferences,
   paramStashKey,
   partitionFooterParameters,
   partitionFooterParametersForViewport,
@@ -217,37 +218,130 @@ describe("draftHelpers draft copies", () => {
     expect(original.references[0]!.media!.name).toBe("frame.png");
   });
 
-  test("compares reference identity and role but ignores media details", () => {
+  test("compares persistent reference fields and ignores node media views", () => {
     const references: ReferenceSlot[] = [
       {
         kind: "node_reference",
         source_node_id: "source-1",
         asset_id: "asset-1",
         role: "reference",
+        media: {
+          duration_ms: 0,
+          fps: 0,
+          name: "frame.png",
+          mime_type: "image/png",
+          media_url: "kurobako://media/frame",
+          size_bytes: 3,
+          width: 1,
+          height: 1,
+          has_metadata: true,
+        },
       },
     ];
     const copy = references.map((slot) => ({ ...slot }));
+    expect(referencesDiffer(references, copy)).toBe(false);
+
+    copy[0]!.asset_id = "asset-2";
+    copy[0]!.media = {
+      ...copy[0]!.media!,
+      name: "newer-frame.png",
+      media_url: "kurobako://media/newer-frame",
+    };
     expect(referencesDiffer(references, copy)).toBe(false);
 
     copy[0]!.role = "first_frame";
     expect(referencesDiffer(references, copy)).toBe(true);
 
     copy[0]!.role = "reference";
-    copy[0]!.asset_id = "asset-2";
+    copy[0]!.source_node_id = "source-2";
     expect(referencesDiffer(references, copy)).toBe(true);
 
-    copy[0]!.asset_id = "asset-1";
-    copy.push({
+    const independent: ReferenceSlot[] = [
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "asset-2",
+        role: "reference",
+      },
+    ];
+    const independentCopy = structuredClone(independent);
+    independentCopy[0]!.source_node_id = "ignored";
+    expect(referencesDiffer(independent, independentCopy)).toBe(false);
+
+    independentCopy[0]!.asset_id = "asset-3";
+    expect(referencesDiffer(independent, independentCopy)).toBe(true);
+
+    independentCopy[0]!.asset_id = "asset-2";
+    independentCopy[0]!.role = "first_frame";
+    expect(referencesDiffer(independent, independentCopy)).toBe(true);
+
+    independentCopy[0]!.role = "reference";
+    independentCopy.push({
       kind: "independent_asset",
       source_node_id: "",
-      asset_id: "asset-2",
+      asset_id: "asset-3",
       role: "reference",
     });
-    expect(referencesDiffer(references, copy)).toBe(true);
+    expect(referencesDiffer(independent, independentCopy)).toBe(true);
   });
 });
 
 describe("draftHelpers reference remapping", () => {
+  test("restores independent references without breaking live node wires", () => {
+    const previous: ReferenceSlot[] = [
+      {
+        kind: "node_reference",
+        source_node_id: "source-a",
+        asset_id: "old-a",
+        role: "reference",
+      },
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "independent-old",
+        role: "first_frame",
+      },
+      {
+        kind: "node_reference",
+        source_node_id: "source-b",
+        asset_id: "old-b",
+        role: "reference",
+      },
+    ];
+    const live: ReferenceSlot[] = [
+      {
+        kind: "node_reference",
+        source_node_id: "source-a",
+        asset_id: "live-a",
+        role: "reference",
+      },
+      {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: "independent-live",
+        role: "first_frame",
+      },
+      {
+        kind: "node_reference",
+        source_node_id: "source-c",
+        asset_id: "live-c",
+        role: "reference",
+      },
+    ];
+
+    const merged = mergeUndoReferences(previous, live, false);
+
+    expect(merged).toEqual([
+      live[0]!,
+      previous[1]!,
+      live[2]!,
+    ]);
+    expect(merged).not.toBe(previous);
+    expect(merged[1]).not.toBe(previous[1]);
+    expect(mergeUndoReferences(previous, live, true)).toEqual(previous);
+    expect(mergeUndoReferences(previous, live, true)).not.toBe(previous);
+  });
+
   test("fills first and last frame slots within their role limits", () => {
     const firstLast: InputMode = {
       id: "first-last-frame",

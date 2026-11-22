@@ -4,6 +4,7 @@ import { MediaScrubber, formatPlaybackTime } from "./MediaScrubber";
 import { NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "./usePlaybackLifecycle";
 import { EmptyMediaNode } from "./EmptyMediaNode";
+import { VersionSelector } from "./VersionSelector";
 
 const audioWaveHeights = [7, 14, 18, 11, 15] as const;
 
@@ -15,6 +16,8 @@ export function AudioNode({
   data: {
     media?: MediaPreview | null;
     revision?: number;
+    versionCount: number;
+    selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -26,6 +29,16 @@ export function AudioNode({
         variant="audio"
         taskLocked={data.taskLocked}
         displayTask={data.displayTask}
+        afterCard={
+          <VersionSelector
+            nodeID={id}
+            kind="audio"
+            versionCount={data.versionCount}
+            selectedVersionID={data.selectedVersionID}
+            taskLocked={Boolean(data.taskLocked)}
+            placement="audio"
+          />
+        }
       >
         <EmptyMediaNode kind="音频" />
       </NodeFrame>
@@ -42,6 +55,8 @@ function AudioPlayer({
   data: {
     media: MediaPreview;
     revision?: number;
+    versionCount: number;
+    selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -60,6 +75,16 @@ function AudioPlayer({
       mainCardClassName={playback.paused ? "" : "is-expanded"}
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
+      afterCard={
+        <VersionSelector
+          nodeID={id}
+          kind="audio"
+          versionCount={data.versionCount}
+          selectedVersionID={data.selectedVersionID}
+          taskLocked={Boolean(data.taskLocked)}
+          placement="audio"
+        />
+      }
     >
       <div ref={playback.surface} className="audio-node-shell">
         <audio

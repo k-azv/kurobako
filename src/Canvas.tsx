@@ -47,6 +47,7 @@ import {
   NodeResizeContext,
   PlaybackSuspensionContext,
   TextDocumentContext,
+  VersionSelectorContext,
 } from "./components/canvas/contexts";
 import type { NodeKind } from "./components/canvas/nodeKinds";
 import {
@@ -55,10 +56,13 @@ import {
   Nodes,
   Projects,
   events,
+  type ApplyVersionConfigResult,
   type Asset,
   type AssetItem,
   type CanvasNode,
+  type NodeVersion,
   type Position,
+  type RestoreNodesResult,
   type SavedPrompt,
 } from "./mygo";
 import { NodeDraftController } from "./nodeDraftController";
@@ -131,6 +135,7 @@ export interface SelectedNodeAnchor {
   bottom: number;
   centerX: number;
   centerY: number;
+  drawerBottom?: number;
 }
 
 export function Canvas({
@@ -165,6 +170,9 @@ export function Canvas({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
+  const [expandedVersionNodeID, setExpandedVersionNodeID] = useState<
+    string | null
+  >(null);
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [selectedAnchor, setSelectedAnchor] =
     useState<SelectedNodeAnchor | null>(null);
@@ -214,6 +222,10 @@ export function Canvas({
   const editingID = useRef<string | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
   const noticeTimer = useRef<number | undefined>(undefined);
+  const audioDrawerBottoms = useRef(new Map<string, number>());
+  const loadRef = useRef<((changedNodeID?: string) => Promise<void>) | null>(
+    null,
+  );
   const taskViewRef = useRef(taskView);
   taskViewRef.current = taskView;
   editingID.current = editing?.id ?? null;
@@ -325,6 +337,136 @@ export function Canvas({
     return controller;
   }, []);
 
+  const applyVersionDraft = useCallback(
+    (
+      nodeID: string,
+      versionID: string,
+      options: { coupledToken?: string } = {},
+    ) =>
+      draftControllerFor(nodeID).applyVersionConfig(
+        async (expectedRevision) => {
+          const result = await Nodes.applyVersionConfigToDraft(
+            nodeID,
+            versionID,
+            expectedRevision,
+          );
+          return {
+            draft: result.draft,
+            notice: versionApplyNotice(result),
+          };
+        },
+        options,
+      ),
+    [draftControllerFor],
+  );
+
+  const applyVersionConfig = useCallback(
+    async (nodeID: string, versionID: string) => {
+      if (isTaskLocked(nodeID)) {
+        throw new Error(taskLockedContentMessage);
+      }
+      try {
+        const applied = await applyVersionDraft(nodeID, versionID);
+        await loadRef.current?.(nodeID);
+        const notice = applied.notice
+          ? `已应用到草稿；${applied.notice}`
+          : "已应用到草稿";
+        showNotice(notice);
+        return notice;
+      } catch (cause) {
+        throw new Error(errorMessage(cause));
+      }
+    },
+    [applyVersionDraft, isTaskLocked, showNotice],
+  );
+
+  const requestSwitchVersion = useCallback(
+    async (
+      nodeID: string,
+      version: NodeVersion,
+      applyConfig: boolean,
+    ) => {
+      if (isTaskLocked(nodeID)) {
+        throw new Error(taskLockedContentMessage);
+      }
+      const before = await Nodes.getNode(nodeID);
+      if (before.selected_version_id === version.id) return;
+      const controller = draftControllerFor(nodeID);
+      const coupledToken = `${nodeID}:switch:${version.id}:${Date.now()}`;
+      try {
+        await Nodes.selectNodeVersion(nodeID, version.id);
+      } catch (cause) {
+        throw new Error(errorMessage(cause));
+      }
+      let coupled = false;
+      let applyError = "";
+      if (applyConfig) {
+        try {
+          const applied = await applyVersionDraft(nodeID, version.id, {
+            coupledToken,
+          });
+          coupled = applied.coupledTracked;
+          if (applied.notice) showNotice(applied.notice);
+        } catch (cause) {
+          applyError = errorMessage(cause);
+        }
+      }
+      history.current.push(async () => {
+        const current = await Nodes.getNode(nodeID);
+        if (current.selected_version_id !== version.id) return;
+        if (before.selected_version_id) {
+          try {
+            await Nodes.selectNodeVersion(
+              nodeID,
+              before.selected_version_id,
+            );
+          } catch (cause) {
+            if (!before.current_asset_id) throw cause;
+            await Nodes.setNodeContent(nodeID, before.current_asset_id);
+          }
+        } else if (before.current_asset_id) {
+          await Nodes.setNodeContent(nodeID, before.current_asset_id);
+        }
+        if (coupled) {
+          const result = await controller.tryUndoCoupledApply(coupledToken);
+          if (result.skippedDueToIndependentEdit) {
+            showNotice("已恢复选用版本，保留后续草稿修改");
+          }
+          if (result.error) setError(result.error);
+        }
+        await loadRef.current?.(nodeID);
+      });
+      await loadRef.current?.(nodeID);
+      if (applyError) setError(applyError);
+    },
+    [applyVersionDraft, draftControllerFor, isTaskLocked, showNotice],
+  );
+
+  const deleteGenerationVersion = useCallback(
+    async (nodeID: string, versionID: string) => {
+      if (isTaskLocked(nodeID)) {
+        setError(taskLockedContentMessage);
+        return;
+      }
+      try {
+        const remaining = await Nodes.deleteGenerationVersion(
+          nodeID,
+          versionID,
+        );
+        if (remaining.length < 2) {
+          setExpandedVersionNodeID((current) =>
+            current === nodeID ? null : current,
+          );
+          audioDrawerBottoms.current.delete(nodeID);
+        }
+        await loadRef.current?.(nodeID);
+      } catch (cause) {
+        setError(errorMessage(cause));
+      }
+    },
+    [isTaskLocked],
+  );
+
   const bumpTextRevision = useCallback((nodeID: string) => {
     setTextRevisions((current) => ({
       ...current,
@@ -416,6 +558,8 @@ export function Canvas({
           data: {
             currentAssetID: value.node.current_asset_id,
             media: value.node.media ?? null,
+            versionCount: value.node.version_count,
+            selectedVersionID: value.node.selected_version_id,
             revision:
               ((existing?.data.revision as number | undefined) ?? 0) +
               (changedNodeID === value.node.id ? 1 : 0),
@@ -431,6 +575,9 @@ export function Canvas({
     setConfigurationNode((current) =>
       current && liveNodeIDs.has(current) ? current : null,
     );
+    setExpandedVersionNodeID((current) =>
+      current && liveNodeIDs.has(current) ? current : null,
+    );
     setEditing((current) =>
       current && liveNodeIDs.has(current.id) ? current : null,
     );
@@ -439,6 +586,7 @@ export function Canvas({
       return liveNodeIDs.has(current.nodeID) ? current : null;
     });
   };
+  loadRef.current = load;
 
   const run = (work: () => Promise<void>, reportError = true) => {
     const next = queue.current.then(work);
@@ -591,6 +739,10 @@ export function Canvas({
         setConfigurationNode((current) =>
           current === deletedID ? null : current,
         );
+        setExpandedVersionNodeID((current) =>
+          current === deletedID ? null : current,
+        );
+        audioDrawerBottoms.current.delete(deletedID);
         if (editingID.current === deletedID) {
           editorRequest.current += 1;
         }
@@ -652,6 +804,13 @@ export function Canvas({
         return;
       }
       const rect = element.getBoundingClientRect();
+      const drawer = canvas.current.querySelector<HTMLElement>(
+        `[data-testid="audio-version-drawer-${nodeID}"]`,
+      );
+      const drawerBottom = drawer?.getBoundingClientRect().bottom;
+      if (drawerBottom !== undefined) {
+        audioDrawerBottoms.current.set(nodeID, drawerBottom);
+      }
       const next = {
         nodeID,
         type,
@@ -663,10 +822,29 @@ export function Canvas({
         bottom: rect.bottom,
         centerX: rect.left + rect.width / 2,
         centerY: rect.top + rect.height / 2,
+        ...(drawerBottom !== undefined ? { drawerBottom } : {}),
       };
       setSelectedAnchor(next);
       callback?.(next);
     });
+  }, []);
+
+  const resizeAudioDrawer = useCallback(
+    (nodeID: string, bottom: number | null) => {
+      if (bottom === null) audioDrawerBottoms.current.delete(nodeID);
+      else audioDrawerBottoms.current.set(nodeID, bottom);
+      scheduleAnchor();
+    },
+    [scheduleAnchor],
+  );
+
+  const setExpandedVersion = useCallback((nodeID: string | null) => {
+    setExpandedVersionNodeID(nodeID);
+  }, []);
+
+  const closeCanvasLayer = useCallback(() => {
+    setExpandedVersionNodeID(null);
+    setConfigurationNode(null);
   }, []);
 
   useEffect(() => {
@@ -700,6 +878,12 @@ export function Canvas({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (hasOpenLayer(event.target)) return;
       if (hasOpenLayer()) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".node-configuration")
+      ) {
+        return;
+      }
       if (menu) {
         event.preventDefault();
         event.stopPropagation();
@@ -708,15 +892,21 @@ export function Canvas({
         return;
       }
       cancelConfigurationClick();
-      if (configurationNode) {
+      if (configurationNode || expandedVersionNodeID) {
         event.preventDefault();
         event.stopPropagation();
+        setExpandedVersionNodeID(null);
         setConfigurationNode(null);
       }
     };
     window.addEventListener("keydown", close, true);
     return () => window.removeEventListener("keydown", close, true);
-  }, [cancelConfigurationClick, configurationNode, menu]);
+  }, [
+    cancelConfigurationClick,
+    configurationNode,
+    expandedVersionNodeID,
+    menu,
+  ]);
 
   const notifyNodeResize = useCallback(
     (nodeID: string) => {
@@ -1145,6 +1335,8 @@ export function Canvas({
       kind: record.type,
       media: record.media,
       metadataOpen,
+      versionID: record.selected_version_id || undefined,
+      taskLocked: isTaskLocked(nodeID),
     });
   };
 
@@ -1301,6 +1493,10 @@ export function Canvas({
     setConfigurationNode((current) =>
       current && ids.includes(current) ? null : current,
     );
+    setExpandedVersionNodeID((current) =>
+      current && ids.includes(current) ? null : current,
+    );
+    for (const id of ids) audioDrawerBottoms.current.delete(id);
     setEditing((current) =>
       current && ids.includes(current.id) ? null : current,
     );
@@ -1310,45 +1506,21 @@ export function Canvas({
     });
     for (const id of ids) discardTextState(id);
     void run(async () => {
-      const latest = await Projects.getCanvas(projectID);
-      const saved = await Promise.all(
-        latest.nodes
-          .filter((value) => ids.includes(value.node.id))
-          .map(async (layout) => ({
-            ...layout,
-            node: await Nodes.getNode(layout.node.id),
-          })),
+      const snapshot = await Projects.deleteCanvasSelection(
+        projectID,
+        ids,
+        selectedEdges.map((edge) => ({
+          source_node_id: edge.source,
+          target_node_id: edge.target,
+          role: "",
+          slot_index: -1,
+        })),
       );
-      const deletedNodeIDs = new Set(ids);
-      const selectedReferences = new Set(
-        selectedEdges.map((edge) => `${edge.source}->${edge.target}`),
-      );
-      const referencesToRestore = new Map<string, { source: string; target: string }>();
-      for (const { node } of latest.nodes) {
-        for (const reference of node.node_references ?? []) {
-          if (
-            deletedNodeIDs.has(node.id) ||
-            deletedNodeIDs.has(reference.source_node_id) ||
-            selectedReferences.has(`${reference.source_node_id}->${node.id}`)
-          ) {
-            const key = `${reference.source_node_id}->${node.id}`;
-            referencesToRestore.set(key, {
-              source: reference.source_node_id,
-              target: node.id,
-            });
-          }
-        }
-      }
-      await Projects.deleteCanvasNodes(projectID, ids);
-      for (const edge of selectedEdges) {
-        await Nodes.removeNodeReference(edge.source, edge.target);
-      }
       history.current.push(async () => {
-        await Projects.restoreCanvasNodes(projectID, saved);
-        for (const reference of referencesToRestore.values()) {
-          await Nodes.addNodeReference(reference.source, reference.target);
-        }
+        const result = await Projects.restoreCanvasNodes(projectID, snapshot);
         await load();
+        const skipped = restoreSkipNotice(result);
+        if (skipped) showNotice(skipped);
       });
       await load();
     });
@@ -1374,7 +1546,24 @@ export function Canvas({
 
   const undo = () => {
     void run(async () => {
-      await history.current.pop()?.();
+      const entry = history.current[history.current.length - 1];
+      if (!entry) return;
+      try {
+        await entry();
+      } catch (cause) {
+        const message = errorMessage(cause);
+        if (message.includes("素材已删除，无法撤销")) {
+          if (history.current[history.current.length - 1] === entry) {
+            history.current.pop();
+          }
+          showNotice("素材已删除，无法撤销");
+          return;
+        }
+        throw cause;
+      }
+      if (history.current[history.current.length - 1] === entry) {
+        history.current.pop();
+      }
     });
   };
 
@@ -1575,6 +1764,24 @@ export function Canvas({
   const configurationPendingTaskAction = configurationActiveTask
     ? pendingTaskActions[configurationActiveTask.id]
     : undefined;
+  const versionSelectorContext = useMemo(
+    () => ({
+      expandedNodeID: expandedVersionNodeID,
+      setExpandedNodeID: setExpandedVersion,
+      onRequestSwitchVersion: requestSwitchVersion,
+      onApplyVersionConfig: applyVersionConfig,
+      onDeleteVersion: deleteGenerationVersion,
+      onAudioDrawerResize: resizeAudioDrawer,
+    }),
+    [
+      applyVersionConfig,
+      deleteGenerationVersion,
+      expandedVersionNodeID,
+      requestSwitchVersion,
+      resizeAudioDrawer,
+      setExpandedVersion,
+    ],
+  );
 
   const retryFailedDrafts = async () => {
     const results = await Promise.allSettled(
@@ -1595,7 +1802,8 @@ export function Canvas({
   };
 
   return (
-    <TextDocumentContext value={textDocuments}>
+    <VersionSelectorContext value={versionSelectorContext}>
+      <TextDocumentContext value={textDocuments}>
       <EditingTextContext value={editing?.id ?? null}>
         <PlaybackSuspensionContext value={playbackSuspension}>
           <NodeResizeContext value={notifyNodeResize}>
@@ -1665,6 +1873,9 @@ export function Canvas({
                         onNodeClick={(event, node) => {
                           cancelConfigurationClick();
                           if (isInteractiveNodeControl(event.target)) return;
+                          if (expandedVersionNodeID) {
+                            setExpandedVersionNodeID(null);
+                          }
                           if (event.detail >= 2) {
                             if (node.type === "text") openTextEditor(node.id);
                             else openViewer(node.id);
@@ -1740,6 +1951,7 @@ export function Canvas({
                         onPaneClick={() => {
                           setMenu(null);
                           setConfigurationNode(null);
+                          setExpandedVersionNodeID(null);
                         }}
                         onMove={(event, value) => {
                           onMove(event, value);
@@ -1916,6 +2128,15 @@ export function Canvas({
                           value={viewer}
                           close={() => setViewer(null)}
                           exportMedia={() => exportViewerMedia(viewer)}
+                          onApplyConfigToDraft={
+                            viewer.nodeID && viewer.versionID
+                              ? (versionID) =>
+                                  applyVersionConfig(
+                                    viewer.nodeID!,
+                                    versionID,
+                                  )
+                              : undefined
+                          }
                         />
                       ) : null}
                       {configurationNode &&
@@ -1934,6 +2155,7 @@ export function Canvas({
                           onTaskAction={onTaskAction}
                           enqueue={(work) => run(work, false)}
                           close={() => setConfigurationNode(null)}
+                          closeCanvasLayer={closeCanvasLayer}
                         />
                       ) : null}
                       <LibraryModal
@@ -2057,7 +2279,8 @@ export function Canvas({
           </NodeResizeContext>
         </PlaybackSuspensionContext>
       </EditingTextContext>
-    </TextDocumentContext>
+      </TextDocumentContext>
+    </VersionSelectorContext>
   );
 }
 
@@ -2066,7 +2289,7 @@ function isInteractiveNodeControl(target: EventTarget | null) {
     target instanceof Element &&
     Boolean(
       target.closest(
-        "button,input,textarea,select,[role='slider'],[contenteditable='true'],.react-flow__handle,.react-flow__node .nodrag",
+        "button,input,textarea,select,[role='slider'],[contenteditable='true'],.react-flow__handle,.react-flow__node .nodrag,.version-selector,.version-switch-dialog",
       ),
     )
   );
@@ -2155,6 +2378,46 @@ function defaultNodePosition(count: number) {
 
 function isNodeKind(value: string): value is NodeKind {
   return value === "text" || value === "image" || value === "video" || value === "audio";
+}
+
+function versionApplyNotice(result: ApplyVersionConfigResult) {
+  const skipped: string[] = [];
+  if (result.skipped_removed_count > 0) {
+    skipped.push(
+      `${result.skipped_removed_count} 项已删除参考${versionSkipNames(
+        result.skipped_removed_names,
+      )}`,
+    );
+  }
+  if (result.skipped_unwired_text_count > 0) {
+    skipped.push(
+      `${result.skipped_unwired_text_count} 项未连线文本输入${versionSkipNames(
+        result.skipped_unwired_text_names,
+      )}`,
+    );
+  }
+  return skipped.length ? `已跳过 ${skipped.join("、")}` : "";
+}
+
+function versionSkipNames(names: string[]) {
+  return names.length ? `（${names.join("、")}）` : "";
+}
+
+function restoreSkipNotice(result: RestoreNodesResult) {
+  const skipped: string[] = [];
+  if (result.skipped_node_count > 0) {
+    skipped.push(`${result.skipped_node_count} 个节点`);
+  }
+  if (result.skipped_asset_count > 0) {
+    skipped.push(`${result.skipped_asset_count} 个素材`);
+  }
+  if (result.skipped_version_count > 0) {
+    skipped.push(`${result.skipped_version_count} 个版本`);
+  }
+  if (result.skipped_reference_count > 0) {
+    skipped.push(`${result.skipped_reference_count} 条失效连线`);
+  }
+  return skipped.length ? `已恢复，跳过 ${skipped.join("、")}` : "";
 }
 
 function errorMessage(error: unknown) {

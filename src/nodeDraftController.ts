@@ -1,5 +1,9 @@
 import type { Asset, NodeDraft } from "./mygo";
-import { cloneDraft } from "./draftHelpers";
+import {
+  cloneDraft,
+  mergeUndoReferences,
+  referencesDiffer,
+} from "./draftHelpers";
 
 export interface DraftSaveFailure {
   draft: NodeDraft;
@@ -17,8 +21,25 @@ export interface DraftControllerSnapshot {
   undoEpoch: number;
   refreshEpoch: number;
   conflictNotice: string;
+  applyNotice: string;
+  canUndo: boolean;
   saveAttempts: number;
   lastExpectedRevision: number;
+}
+
+export interface DraftUndoEntry {
+  id: string;
+  draft: NodeDraft;
+  restoreNodeReferences: boolean;
+  fromServerApply?: boolean;
+  coupledToken?: string;
+  appliedRevision?: number;
+  editSeqAtApply?: number;
+}
+
+interface ApplyServerDraftOptions {
+  preserveCoupledUndo?: boolean;
+  skipLocalFlush?: boolean;
 }
 
 interface DraftControllerDependencies {
@@ -46,6 +67,10 @@ export class NodeDraftController {
   private refreshEpoch = 0;
   private conflictEpoch = 0;
   private conflictNotice = "";
+  private undoStack: DraftUndoEntry[] = [];
+  private lastAppliedEntryID?: string;
+  private applyNotice = "";
+  private nextUndoEntry = 0;
   private saveAttempts = 0;
   private lastExpectedRevision = 0;
   private version = 0;
@@ -75,6 +100,8 @@ export class NodeDraftController {
       undoEpoch: this.undoEpoch,
       refreshEpoch: this.refreshEpoch,
       conflictNotice: this.conflictNotice,
+      applyNotice: this.applyNotice,
+      canUndo: this.undoStack.length > 0,
       saveAttempts: this.saveAttempts,
       lastExpectedRevision: this.lastExpectedRevision,
     };
@@ -137,6 +164,7 @@ export class NodeDraftController {
 
   editDraft(draft: NodeDraft, referencesEdited = false) {
     if (this.disposed) return;
+    this.lastAppliedEntryID = undefined;
     this.localEditSeq += 1;
     this.pendingCount += 1;
     this.pendingDraft = cloneDraft(draft);
@@ -173,6 +201,7 @@ export class NodeDraftController {
     this.failedSave = undefined;
     this.pendingReferencesEdited = false;
     this.undoEpoch += 1;
+    this.clearUndoHistory();
     this.pendingDraft = this.confirmedDraft
       ? cloneDraft(this.confirmedDraft)
       : undefined;
@@ -219,8 +248,13 @@ export class NodeDraftController {
     execute: (
       expectedRevision: number,
       baseDraft: NodeDraft,
+      editSeqBefore: number,
     ) => Promise<NodeDraft>,
+    options: ApplyServerDraftOptions = {},
   ): Promise<NodeDraft> {
+    if (!options.preserveCoupledUndo) {
+      this.lastAppliedEntryID = undefined;
+    }
     let resolveResult!: (draft: NodeDraft) => void;
     let rejectResult!: (cause: unknown) => void;
     const result = new Promise<NodeDraft>((resolve, reject) => {
@@ -231,12 +265,218 @@ export class NodeDraftController {
       .catch(() => {})
       .then(async () => {
         try {
-          resolveResult(await this.performServerDraft(execute));
+          resolveResult(await this.performServerDraft(execute, options));
         } catch (cause) {
           rejectResult(cause);
         }
       });
     return result;
+  }
+
+  recordLocalEdit(
+    previous: NodeDraft,
+    next: NodeDraft,
+    referencesEdited = false,
+    restoreNodeReferences = referencesEdited,
+  ) {
+    if (this.disposed) return;
+    this.undoStack.push({
+      id: this.nextUndoEntryID(),
+      draft: cloneDraft(previous),
+      restoreNodeReferences,
+    });
+    this.editDraft(next, referencesEdited);
+  }
+
+  async applyVersionConfig(
+    execute: (
+      expectedRevision: number,
+      baseDraft: NodeDraft,
+    ) => Promise<{ draft: NodeDraft; notice: string }>,
+    options: { coupledToken?: string } = {},
+  ): Promise<{
+    draft: NodeDraft;
+    appliedRevision: number;
+    notice: string;
+    coupledTracked: boolean;
+  }> {
+    let baseDraft: NodeDraft | undefined;
+    let editSeqBefore = 0;
+    let result:
+      | { draft: NodeDraft; notice: string }
+      | undefined;
+    await this.applyServerDraft(
+      async (expectedRevision, base, sequence) => {
+        baseDraft = cloneDraft(base);
+        editSeqBefore = sequence;
+        result = await execute(expectedRevision, base);
+        return result.draft;
+      },
+    );
+    if (!result || !baseDraft) {
+      throw new Error("版本配置未返回草稿");
+    }
+    const entryID = this.nextUndoEntryID();
+    let coupledTracked = false;
+    if (this.localEditSeq === editSeqBefore) {
+      this.undoStack.push({
+        id: entryID,
+        draft: baseDraft,
+        restoreNodeReferences: false,
+        fromServerApply: true,
+        coupledToken: options.coupledToken,
+        appliedRevision: result.draft.revision,
+        editSeqAtApply: editSeqBefore,
+      });
+      this.lastAppliedEntryID = entryID;
+      coupledTracked = true;
+    }
+    this.applyNotice = result.notice;
+    this.notify();
+    return {
+      draft: cloneDraft(result.draft),
+      appliedRevision: result.draft.revision,
+      notice: result.notice,
+      coupledTracked,
+    };
+  }
+
+  async undoDockEdit(): Promise<{ undone: boolean; error?: string }> {
+    const entry = this.undoStack[this.undoStack.length - 1];
+    if (!entry) return { undone: false };
+    if (entry.fromServerApply) {
+      try {
+        await this.applyServerDraft(
+          async (expectedRevision, baseDraft) => {
+            const references = mergeUndoReferences(
+              entry.draft.references,
+              baseDraft.references,
+              entry.restoreNodeReferences,
+            );
+            return this.dependencies.save(this.nodeID, {
+              ...cloneDraft(entry.draft),
+              expected_revision: expectedRevision,
+              references,
+            });
+          },
+          { preserveCoupledUndo: true },
+        );
+      } catch (cause) {
+        return { undone: false, error: errorMessage(cause) };
+      }
+      if (this.undoStack[this.undoStack.length - 1]?.id === entry.id) {
+        this.undoStack.pop();
+      }
+      if (this.lastAppliedEntryID === entry.id) {
+        this.lastAppliedEntryID = undefined;
+      }
+      this.applyNotice = "";
+      this.notify();
+      return { undone: true };
+    }
+
+    this.undoStack.pop();
+    const liveReferences =
+      this.effectiveDraft()?.references ?? [];
+    const nextDraft = {
+      ...cloneDraft(entry.draft),
+      references: mergeUndoReferences(
+        entry.draft.references,
+        liveReferences,
+        entry.restoreNodeReferences,
+      ),
+    };
+    this.editDraft(
+      nextDraft,
+      entry.restoreNodeReferences ||
+        referencesDiffer(liveReferences, nextDraft.references),
+    );
+    return { undone: true };
+  }
+
+  async tryUndoCoupledApply(coupledToken: string): Promise<{
+    reverted: boolean;
+    skippedDueToIndependentEdit: boolean;
+    error?: string;
+  }> {
+    if (!this.coupledUndoEntry(coupledToken)) {
+      return {
+        reverted: false,
+        skippedDueToIndependentEdit: true,
+      };
+    }
+    let undoneEntry: DraftUndoEntry | undefined;
+    let savedDraft: NodeDraft | undefined;
+    try {
+      savedDraft = await this.applyServerDraft(
+        async (expectedRevision, baseDraft) => {
+          const entry = this.coupledUndoEntry(coupledToken);
+          if (!entry) throw coupledUndoSkip;
+          undoneEntry = entry;
+          const references = mergeUndoReferences(
+            entry.draft.references,
+            baseDraft.references,
+            false,
+          );
+          return this.dependencies.save(this.nodeID, {
+            ...cloneDraft(entry.draft),
+            expected_revision: expectedRevision,
+            references,
+          });
+        },
+        {
+          preserveCoupledUndo: true,
+          skipLocalFlush: true,
+        },
+      );
+    } catch (cause) {
+      if (cause === coupledUndoSkip) {
+        return {
+          reverted: false,
+          skippedDueToIndependentEdit: true,
+        };
+      }
+      return {
+        reverted: false,
+        skippedDueToIndependentEdit: false,
+        error: errorMessage(cause),
+      };
+    }
+    if (
+      undoneEntry &&
+      this.undoStack[this.undoStack.length - 1]?.id === undoneEntry.id
+    ) {
+      this.undoStack.pop();
+    }
+    const previousEntry = this.undoStack[this.undoStack.length - 1];
+    if (
+      savedDraft &&
+      previousEntry?.coupledToken &&
+      previousEntry.editSeqAtApply === this.localEditSeq
+    ) {
+      previousEntry.appliedRevision = savedDraft.revision;
+      this.lastAppliedEntryID = previousEntry.id;
+    } else {
+      this.lastAppliedEntryID = undefined;
+    }
+    this.applyNotice = "";
+    this.notify();
+    return {
+      reverted: true,
+      skippedDueToIndependentEdit: false,
+    };
+  }
+
+  setApplyNotice(notice: string) {
+    if (this.applyNotice === notice) return;
+    this.applyNotice = notice;
+    this.notify();
+  }
+
+  clearApplyNotice() {
+    if (!this.applyNotice) return;
+    this.applyNotice = "";
+    this.notify();
   }
 
   beginUpload(kind: string) {
@@ -293,6 +533,7 @@ export class NodeDraftController {
     this.pendingReferencesEdited = false;
     this.skippedRefresh = false;
     this.undoEpoch += 1;
+    this.clearUndoHistory();
     this.refreshEpoch += 1;
     void this.cleanupPendingUploads(draft);
     this.notify();
@@ -326,10 +567,12 @@ export class NodeDraftController {
     execute: (
       expectedRevision: number,
       baseDraft: NodeDraft,
+      editSeqBefore: number,
     ) => Promise<NodeDraft>,
+    options: ApplyServerDraftOptions,
   ): Promise<NodeDraft> {
     if (this.disposed) throw new Error("节点草稿已释放");
-    await this.flushLocal();
+    if (!options.skipLocalFlush) await this.flushLocal();
     if (this.disposed) throw new Error("节点草稿已释放");
     if (!this.confirmedDraft) {
       const loaded = await this.dependencies.load(this.nodeID);
@@ -357,11 +600,16 @@ export class NodeDraftController {
       saved = await execute(
         baseDraft.revision,
         cloneDraft(baseDraft),
+        editSeqBefore,
       );
     } catch (cause) {
       const error = errorMessage(cause);
       this.serverMutation = false;
       this.saving = false;
+      if (cause === coupledUndoSkip) {
+        this.notify();
+        throw cause;
+      }
       if (isRevisionConflict(error)) {
         await this.handleConflict(error);
         this.notify();
@@ -484,6 +732,7 @@ export class NodeDraftController {
     this.failedSave = undefined;
     this.pendingReferencesEdited = false;
     this.undoEpoch += 1;
+    this.clearUndoHistory();
     try {
       const latest = await this.dependencies.load(this.nodeID);
       this.confirmedDraft = cloneDraft(latest);
@@ -538,7 +787,35 @@ export class NodeDraftController {
     this.dependencies.onChange();
     for (const listener of this.listeners) listener();
   }
+
+  private nextUndoEntryID() {
+    return `${this.nodeID}:undo:${++this.nextUndoEntry}`;
+  }
+
+  private coupledUndoEntry(coupledToken: string) {
+    const entry = this.undoStack[this.undoStack.length - 1];
+    if (
+      !entry ||
+      entry.coupledToken !== coupledToken ||
+      entry.id !== this.lastAppliedEntryID ||
+      this.localEditSeq !== entry.editSeqAtApply ||
+      this.confirmedDraft?.revision !== entry.appliedRevision ||
+      this.failedSave ||
+      this.pendingCount !== 0
+    ) {
+      return undefined;
+    }
+    return entry;
+  }
+
+  private clearUndoHistory() {
+    this.undoStack = [];
+    this.lastAppliedEntryID = undefined;
+    this.applyNotice = "";
+  }
 }
+
+const coupledUndoSkip = Symbol("coupledUndoSkip");
 
 function isRevisionConflict(message: string) {
   return /draft revision conflict|revision conflict/i.test(message);

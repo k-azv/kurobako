@@ -4,6 +4,7 @@ import { MediaScrubber } from "./MediaScrubber";
 import { NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "./usePlaybackLifecycle";
 import { EmptyMediaNode } from "./EmptyMediaNode";
+import { VersionSelector } from "./VersionSelector";
 
 export function VideoNode({
   id,
@@ -13,6 +14,8 @@ export function VideoNode({
   data: {
     media?: MediaPreview | null;
     revision?: number;
+    versionCount: number;
+    selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -26,6 +29,13 @@ export function VideoNode({
         displayTask={data.displayTask}
       >
         <EmptyMediaNode kind="视频" />
+        <VersionSelector
+          nodeID={id}
+          kind="video"
+          versionCount={data.versionCount}
+          selectedVersionID={data.selectedVersionID}
+          taskLocked={Boolean(data.taskLocked)}
+        />
       </NodeFrame>
     );
   }
@@ -40,6 +50,8 @@ function VideoPlayer({
   data: {
     media: MediaPreview;
     revision?: number;
+    versionCount: number;
+    selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -108,6 +120,13 @@ function VideoPlayer({
           </span>
         ) : null}
       </div>
+      <VersionSelector
+        nodeID={id}
+        kind="video"
+        versionCount={data.versionCount}
+        selectedVersionID={data.selectedVersionID}
+        taskLocked={Boolean(data.taskLocked)}
+      />
     </NodeFrame>
   );
 }

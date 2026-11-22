@@ -294,6 +294,51 @@
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
+.viewer-metadata-apply {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.viewer-metadata-apply > button {
+  display: inline-flex;
+  min-height: 28px;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: #f8fafc;
+  color: #08090c;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.viewer-metadata-apply > button:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.viewer-metadata-apply > button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.viewer-apply-feedback {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 10px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+}
+
+.viewer-apply-feedback.is-error {
+  color: var(--color-status-failed);
+}
+
 .viewer-metadata-facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -18,6 +18,11 @@ const errorMatchers: readonly [RegExp, string][] = [
   [/already exists/i, "目标位置已存在同名内容"],
   [/asset service is unavailable/i, "素材服务暂不可用，请稍后重试"],
   [/node has non-terminal tasks/i, "该节点正在执行生成任务，请等待完成后再操作"],
+  [/generation version not found/i, "所选版本已不存在"],
+  [
+    /generation version output is incompatible/i,
+    "该版本内容与节点类型不兼容",
+  ],
 ];
 
 /**

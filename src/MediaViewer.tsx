@@ -16,6 +16,7 @@ import {
   Download,
   FileText,
   Info,
+  LoaderCircle,
   Pause,
   Play,
   XIcon,
@@ -51,16 +52,20 @@ export interface ViewerMedia {
   kind: "image" | "video" | "audio";
   media: MediaPreview;
   metadataOpen?: boolean;
+  versionID?: string;
+  taskLocked?: boolean;
 }
 
 export function MediaViewer({
   value,
   close,
   exportMedia,
+  onApplyConfigToDraft,
 }: {
   value: ViewerMedia;
   close: () => void;
   exportMedia: () => void;
+  onApplyConfigToDraft?: (versionID: string) => Promise<string>;
 }) {
   const { media } = value;
   const [element, setElement] = useState<HTMLMediaElement | null>(null);
@@ -80,6 +85,9 @@ export function MediaViewer({
     Record<string, MediaPreview>
   >({});
   const [metadataError, setMetadataError] = useState("");
+  const [applyingConfig, setApplyingConfig] = useState(false);
+  const [applyFeedback, setApplyFeedback] = useState("");
+  const [applyFailed, setApplyFailed] = useState(false);
   const metadataRequest = useRef(0);
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
@@ -95,6 +103,9 @@ export function MediaViewer({
   useEffect(() => {
     const request = ++metadataRequest.current;
     setMetadataOpen(Boolean(value.metadataOpen));
+    setApplyingConfig(false);
+    setApplyFeedback("");
+    setApplyFailed(false);
     setMetadata(null);
     setMetadataPreviews({});
     setMetadataError("");
@@ -124,7 +135,25 @@ export function MediaViewer({
         }
       }
     })();
-  }, [value.assetID, value.metadataOpen, value.source]);
+  }, [value.assetID, value.metadataOpen, value.source, value.versionID]);
+
+  const applyConfig = async () => {
+    if (!value.versionID || !onApplyConfigToDraft || applyingConfig) return;
+    setApplyingConfig(true);
+    setApplyFeedback("");
+    setApplyFailed(false);
+    try {
+      const feedback = await onApplyConfigToDraft(value.versionID);
+      setApplyFeedback(feedback || "已应用到草稿");
+    } catch (cause) {
+      setApplyFailed(true);
+      setApplyFeedback(
+        cause instanceof Error ? cause.message : "应用配置失败",
+      );
+    } finally {
+      setApplyingConfig(false);
+    }
+  };
 
   useEffect(() => {
     if (value.kind !== "audio") return;
@@ -193,7 +222,12 @@ export function MediaViewer({
     },
   };
 
-  const showMetadataPanel = Boolean(metadataOpen && (metadata || metadataError));
+  const canApplyConfig = Boolean(
+    value.nodeID && value.versionID && onApplyConfigToDraft,
+  );
+  const showMetadataPanel = Boolean(
+    metadataOpen && (metadata || metadataError || canApplyConfig),
+  );
 
   return (
     <Dialog
@@ -362,6 +396,12 @@ export function MediaViewer({
             metadata={metadata}
             previews={metadataPreviews}
             error={metadataError}
+            canApplyConfig={canApplyConfig}
+            applyingConfig={applyingConfig}
+            applyDisabled={Boolean(value.taskLocked)}
+            applyFeedback={applyFeedback}
+            applyFailed={applyFailed}
+            onApplyConfig={() => void applyConfig()}
           />
         ) : null}
 
@@ -412,10 +452,22 @@ function MetadataPanel({
   metadata,
   previews,
   error,
+  canApplyConfig,
+  applyingConfig,
+  applyDisabled,
+  applyFeedback,
+  applyFailed,
+  onApplyConfig,
 }: {
   metadata: AssetMetadata | null;
   previews: Record<string, MediaPreview>;
   error: string;
+  canApplyConfig: boolean;
+  applyingConfig: boolean;
+  applyDisabled: boolean;
+  applyFeedback: string;
+  applyFailed: boolean;
+  onApplyConfig: () => void;
 }) {
   return (
     <section
@@ -423,6 +475,32 @@ function MetadataPanel({
       data-testid="viewer-metadata-panel"
       aria-label="生成信息"
     >
+      {canApplyConfig ? (
+        <div className="viewer-metadata-apply">
+          <button
+            type="button"
+            data-testid="viewer-apply-config"
+            disabled={applyDisabled || applyingConfig}
+            onClick={onApplyConfig}
+          >
+            {applyingConfig ? (
+              <LoaderCircle className="spin" size={12} />
+            ) : null}
+            <span>应用配置到草稿</span>
+          </button>
+          {applyFeedback ? (
+            <p
+              className={`viewer-apply-feedback${
+                applyFailed ? " is-error" : ""
+              }`}
+              role={applyFailed ? "alert" : "status"}
+              data-testid="viewer-apply-feedback"
+            >
+              {applyFeedback}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {metadata ? (
         <>
           <div className="viewer-metadata-facts">

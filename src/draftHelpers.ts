@@ -502,6 +502,39 @@ export function cloneDraft(draft: NodeDraft): NodeDraft {
   };
 }
 
+export function mergeUndoReferences(
+  previousReferences: ReferenceSlot[],
+  liveReferences: ReferenceSlot[],
+  restoreNodeReferences: boolean,
+) {
+  if (restoreNodeReferences) return cloneReferences(previousReferences);
+
+  const liveNodeReferences = liveReferences.filter(
+    (slot) => slot.kind === "node_reference",
+  );
+  const liveBySource = new Map(
+    liveNodeReferences.map((slot) => [slot.source_node_id, slot]),
+  );
+  const retainedSources = new Set<string>();
+  const references: ReferenceSlot[] = [];
+  for (const slot of previousReferences) {
+    if (slot.kind !== "node_reference") {
+      references.push(cloneReference(slot));
+      continue;
+    }
+    const live = liveBySource.get(slot.source_node_id);
+    if (!live || retainedSources.has(slot.source_node_id)) continue;
+    retainedSources.add(slot.source_node_id);
+    references.push(cloneReference(live));
+  }
+  for (const slot of liveNodeReferences) {
+    if (retainedSources.has(slot.source_node_id)) continue;
+    retainedSources.add(slot.source_node_id);
+    references.push(cloneReference(slot));
+  }
+  return references;
+}
+
 export function referencesDiffer(
   left: ReferenceSlot[],
   right: ReferenceSlot[],
@@ -510,14 +543,22 @@ export function referencesDiffer(
     left.length !== right.length ||
     left.some((slot, index) => {
       const other = right[index];
-      return (
-        !other ||
-        slot.kind !== other.kind ||
-        slot.source_node_id !== other.source_node_id ||
-        slot.asset_id !== other.asset_id ||
-        slot.role !== other.role
-      );
+      return !other || referenceFieldsDiffer(slot, other);
     })
+  );
+}
+
+function referenceFieldsDiffer(left: ReferenceSlot, right: ReferenceSlot) {
+  if (left.kind !== right.kind || left.role !== right.role) return true;
+  if (left.kind === "node_reference") {
+    return left.source_node_id !== right.source_node_id;
+  }
+  if (left.kind === "independent_asset") {
+    return left.asset_id !== right.asset_id;
+  }
+  return (
+    left.source_node_id !== right.source_node_id ||
+    left.asset_id !== right.asset_id
   );
 }
 

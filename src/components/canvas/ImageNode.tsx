@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MediaPreview, TaskSummary } from "../../mygo";
 import { NodeFrame } from "./NodeFrame";
 import { EmptyMediaNode } from "./EmptyMediaNode";
+import { VersionSelector } from "./VersionSelector";
 
 export function ImageNode({
   id,
@@ -11,6 +12,8 @@ export function ImageNode({
   data: {
     media?: MediaPreview | null;
     revision?: number;
+    versionCount: number;
+    selectedVersionID: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -24,6 +27,13 @@ export function ImageNode({
       displayTask={data.displayTask}
     >
       {media ? <LazyImagePreview media={media} /> : <EmptyMediaNode kind="图片" />}
+      <VersionSelector
+        nodeID={id}
+        kind="image"
+        versionCount={data.versionCount}
+        selectedVersionID={data.selectedVersionID}
+        taskLocked={Boolean(data.taskLocked)}
+      />
     </NodeFrame>
   );
 }

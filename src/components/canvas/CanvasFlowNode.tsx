@@ -10,6 +10,8 @@ export interface CanvasNodeData extends Record<string, unknown> {
   currentAssetID: string;
   media: MediaPreview | null;
   revision: number;
+  versionCount: number;
+  selectedVersionID: string;
   taskLocked?: boolean;
   displayTask?: TaskSummary | null;
 }

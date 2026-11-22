@@ -25,6 +25,12 @@
   pointer-events: none;
 }
 
+.node-configuration[data-drawer-transition="true"] {
+  transition:
+    top 320ms var(--ease-optical),
+    bottom 320ms var(--ease-optical);
+}
+
 @keyframes composer-in {
   from {
     opacity: 0;
@@ -555,6 +561,9 @@
 }
 
 .configuration-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 7px 10px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
@@ -562,6 +571,30 @@
   font-size: 13px;
   line-height: 1.45;
   user-select: text;
+}
+
+.configuration-notice > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.configuration-notice-close {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+
+.configuration-notice-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
 }
 
 .configuration-footer {

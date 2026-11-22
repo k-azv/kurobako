@@ -12,6 +12,7 @@ export function NodeFrame({
   hidden = false,
   taskLocked = false,
   displayTask = null,
+  afterCard,
   children,
 }: {
   nodeID: string;
@@ -20,6 +21,7 @@ export function NodeFrame({
   hidden?: boolean;
   taskLocked?: boolean;
   displayTask?: TaskSummary | null;
+  afterCard?: ReactNode;
   children: ReactNode;
 }) {
   const root = useRef<HTMLElement>(null);
@@ -95,6 +97,7 @@ export function NodeFrame({
             </div>
           ) : null}
         </div>
+        {afterCard}
       </div>
     </article>
   );

@@ -142,6 +142,7 @@ export function NodeConfiguration({
   onTaskAction,
   enqueue,
   close,
+  closeCanvasLayer,
 }: {
   nodeID: string;
   projectID: string;
@@ -154,14 +155,13 @@ export function NodeConfiguration({
   onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
+  closeCanvasLayer: () => void;
 }) {
   const dock = useRef<HTMLElement>(null);
   const current = useRef<NodeDraft | undefined>(undefined);
-  const history = useRef<{ draft: NodeDraft; referencesEdited: boolean }[]>([]);
   const [controllerState, setControllerState] = useState(
     controller.snapshot,
   );
-  const handledUndoEpoch = useRef(controllerState.undoEpoch);
   const handledRefreshEpoch = useRef(controllerState.refreshEpoch);
   const lastConflictNotice = useRef("");
   const providersWereOpen = useRef(false);
@@ -174,9 +174,11 @@ export function NodeConfiguration({
   const deletedSources = useRef(new Set<string>());
   const enqueueRef = useRef(enqueue);
   const closeRef = useRef(close);
+  const closeCanvasLayerRef = useRef(closeCanvasLayer);
   const suspendedRef = useRef(suspended);
   enqueueRef.current = enqueue;
   closeRef.current = close;
+  closeCanvasLayerRef.current = closeCanvasLayer;
   suspendedRef.current = suspended;
 
   const closeDeletedNode = useCallback(() => {
@@ -212,6 +214,11 @@ export function NodeConfiguration({
     warnings: string[];
   }>({ errors: [], warnings: [] });
   const [notice, setNotice] = useState("");
+  const [drawerTransition, setDrawerTransition] = useState(false);
+  const previousAnchorBounds = useRef({
+    bottom: anchor.bottom,
+    drawerBottom: anchor.drawerBottom,
+  });
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -354,6 +361,7 @@ export function NodeConfiguration({
     setModels(available);
     const value = controller.effectiveDraft() ?? latest;
     setDraft(value);
+    setValidationIssues({ errors: [], warnings: [] });
     await loadSources(
       value.references
         .filter((slot) => slot.kind === "node_reference")
@@ -444,53 +452,33 @@ export function NodeConfiguration({
       return;
     }
     const previous = current.current;
-    if (previous) {
-      history.current.push({
-        draft: structuredClone(previous),
-        referencesEdited,
-      });
-    }
     setError("");
     setValidationIssues({ errors: [], warnings: [] });
     setDraft(value);
-    controller.editDraft(value, referencesEdited);
+    if (previous) {
+      controller.recordLocalEdit(
+        previous,
+        value,
+        referencesEdited,
+        referencesEdited,
+      );
+    } else {
+      controller.editDraft(value, referencesEdited);
+    }
   };
 
-  const undo = () => {
+  const undo = async () => {
     if (readOnlyRef.current) return;
-    const previous = history.current.pop();
-    if (!previous) return;
-    if (previous.referencesEdited) {
-      setDraft(previous.draft);
-      controller.editDraft(previous.draft, true);
-      return;
+    setError("");
+    try {
+      const result = await controller.undoDockEdit();
+      if (result.error) setError(result.error);
+      else if (result.undone) {
+        setValidationIssues({ errors: [], warnings: [] });
+      }
+    } catch (cause) {
+      setError(message(cause));
     }
-    const live = current.current;
-    const liveNodeReferences = (live?.references ?? []).filter(
-      (slot) => slot.kind === "node_reference",
-    );
-    const liveBySource = new Map(
-      liveNodeReferences.map((slot) => [slot.source_node_id, slot]),
-    );
-    const retainedSources = new Set<string>();
-    const references = previous.draft.references.flatMap((slot) => {
-      if (slot.kind !== "node_reference") return [slot];
-      const liveSlot = liveBySource.get(slot.source_node_id);
-      if (!liveSlot) return [];
-      retainedSources.add(slot.source_node_id);
-      return [liveSlot];
-    });
-    for (const slot of liveNodeReferences) {
-      if (retainedSources.has(slot.source_node_id)) continue;
-      references.push(slot);
-    }
-    const next = { ...previous.draft, references };
-    setDraft(next);
-    controller.editDraft(
-      next,
-      previous.referencesEdited ||
-        referencesDiffer(previous.draft.references, references),
-    );
   };
 
   const showNotice = (value: string) => {
@@ -500,10 +488,6 @@ export function NodeConfiguration({
   };
 
   useEffect(() => {
-    if (handledUndoEpoch.current !== controllerState.undoEpoch) {
-      handledUndoEpoch.current = controllerState.undoEpoch;
-      history.current = [];
-    }
     const next =
       controllerState.pendingDraft ?? controllerState.confirmedDraft;
     if (next) setDraft(next);
@@ -519,6 +503,7 @@ export function NodeConfiguration({
       controller.canRefresh()
     ) {
       handledRefreshEpoch.current = controllerState.refreshEpoch;
+      setValidationIssues({ errors: [], warnings: [] });
       void enqueueRef
         .current(refreshFromServer)
         .catch(() => {});
@@ -562,6 +547,23 @@ export function NodeConfiguration({
       ? footerDesiredWidth(model, mode)
       : footerMinimumWidth,
   );
+  useLayoutEffect(() => {
+    const previous = previousAnchorBounds.current;
+    previousAnchorBounds.current = {
+      bottom: anchor.bottom,
+      drawerBottom: anchor.drawerBottom,
+    };
+    const presenceChanged =
+      (previous.drawerBottom !== undefined) !==
+      (anchor.drawerBottom !== undefined);
+    const drawerHeightChanged =
+      previous.bottom === anchor.bottom &&
+      previous.drawerBottom !== anchor.drawerBottom;
+    if (!presenceChanged && !drawerHeightChanged) return;
+    setDrawerTransition(true);
+    const timer = setTimeout(() => setDrawerTransition(false), 340);
+    return () => clearTimeout(timer);
+  }, [anchor.bottom, anchor.drawerBottom]);
   const footerParameters =
     model && mode
       ? partitionFooterParametersForViewport(
@@ -873,7 +875,6 @@ export function NodeConfiguration({
         await controller.flush();
         const changed = await Nodes.changeNodeType(nodeID, kind);
         if (!active.current || nodeDeleted.current) return;
-        history.current = [];
         setNode(changed);
         setModels([]);
         setDraft(undefined);
@@ -1025,6 +1026,7 @@ export function NodeConfiguration({
   const failureMessage = activeTask
     ? ""
     : taskFailureMessage(failureTask);
+  const noticeText = notice || controllerState.applyNotice;
 
   return (
     <aside
@@ -1046,6 +1048,7 @@ export function NodeConfiguration({
       data-read-only={readOnly ? "true" : "false"}
       data-placement={layout.placement}
       data-suspended={suspended}
+      data-drawer-transition={drawerTransition ? "true" : "false"}
       tabIndex={-1}
       style={{
         left: layout.left,
@@ -1097,12 +1100,14 @@ export function NodeConfiguration({
         }
         if (undoing) {
           event.preventDefault();
-          if (!readOnly) undo();
+          if (!readOnly) void undo();
         }
         if (event.key === "Escape") {
           event.preventDefault();
           if (pickerOpen) setPickerOpen(false);
-          else close();
+          else if (modelPopoverOpen) setModelPopoverOpen(false);
+          else if (providersOpen) setProvidersOpen(false);
+          else closeCanvasLayerRef.current();
         }
       }}
     >
@@ -1375,6 +1380,32 @@ export function NodeConfiguration({
         />
       </div>
 
+      {noticeText ? (
+        <div
+          className="configuration-notice"
+          role="status"
+          data-testid="configuration-notice"
+        >
+          <span>{noticeText}</span>
+          <button
+            className="configuration-notice-close"
+            type="button"
+            data-testid="configuration-notice-close"
+            aria-label="关闭提示"
+            onClick={() => {
+              if (noticeTimer.current) {
+                clearTimeout(noticeTimer.current);
+                noticeTimer.current = undefined;
+              }
+              setNotice("");
+              controller.clearApplyNotice();
+            }}
+          >
+            <XIcon size={10} />
+          </button>
+        </div>
+      ) : null}
+
       {draft?.warnings?.length ||
       draft?.errors?.length ||
       validationIssues.errors.length ||
@@ -1412,11 +1443,6 @@ export function NodeConfiguration({
           {validationIssues.warnings.map((warning) => (
             <p key={warning}>{warning}</p>
           ))}
-        </div>
-      ) : null}
-      {notice ? (
-        <div className="configuration-notice" role="status">
-          {notice}
         </div>
       ) : null}
 
@@ -2146,8 +2172,15 @@ function configurationLayout(
     Math.max(anchor.centerX, configurationMargin + halfWidth),
     maximumLeft,
   );
+  const effectiveBottom = Math.max(
+    anchor.bottom,
+    anchor.drawerBottom ?? anchor.bottom,
+  );
   const availableBelow =
-    viewportHeight - anchor.bottom - configurationGap - configurationMargin;
+    viewportHeight -
+    effectiveBottom -
+    configurationGap -
+    configurationMargin;
   const availableAbove =
     anchor.y - configurationGap - configurationMargin;
   let placement: "above" | "below" | "viewport" = "below";
@@ -2188,7 +2221,7 @@ function configurationLayout(
     viewportHeight - configurationMargin - 1,
   );
   const top = Math.min(
-    Math.max(configurationMargin, anchor.bottom + configurationGap),
+    Math.max(configurationMargin, effectiveBottom + configurationGap),
     maximumTop,
   );
   return {
