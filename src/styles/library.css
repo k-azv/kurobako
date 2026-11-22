@@ -9,7 +9,7 @@
   border-radius: var(--radius-xl);
 }
 
-.library-modal .ui-tabs {
+.library-modal .library-scope-tabs {
   display: flex;
   min-height: 0;
   flex: 1;
@@ -286,6 +286,7 @@ button.library-tree-chevron:hover {
 .library-breadcrumb-segment {
   display: inline-flex;
   min-width: 0;
+  flex: none;
   align-items: center;
   gap: 2px;
 }
@@ -297,10 +298,10 @@ button.library-tree-chevron:hover {
 }
 
 .library-breadcrumb {
-  display: inline-flex;
+  display: block;
   max-width: 150px;
   height: 26px;
-  align-items: center;
+  flex: none;
   padding: 0 7px;
   overflow: hidden;
   border: 0;
@@ -309,6 +310,7 @@ button.library-tree-chevron:hover {
   color: var(--ink-soft);
   font-size: 12px;
   font-weight: 500;
+  line-height: 26px;
   text-overflow: ellipsis;
   white-space: nowrap;
   transition:
@@ -569,11 +571,15 @@ button.library-breadcrumb:hover {
 }
 
 .library-folder-card.is-selected,
-.library-item-card.is-selected,
 .library-prompt-card.is-selected {
   box-shadow:
     inset 0 0 0 1.5px rgba(248, 250, 252, 0.56),
     0 8px 22px rgba(0, 0, 0, 0.48);
+}
+
+.library-item-card.is-selected {
+  border: 1.5px solid rgba(248, 250, 252, 0.56);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
 }
 
 .library-folder-card.is-cut,
@@ -1682,14 +1688,14 @@ button.library-breadcrumb:hover {
   object-fit: cover;
 }
 
-.saved-prompt-attachment > span {
+.saved-prompt-attachment > span:not(.media-asset-icon) {
   display: grid;
   min-width: 0;
   gap: 1px;
 }
 
 .saved-prompt-attachment strong,
-.saved-prompt-attachment small {
+.saved-prompt-attachment > span:not(.media-asset-icon) > small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1700,7 +1706,7 @@ button.library-breadcrumb:hover {
   font-weight: 600;
 }
 
-.saved-prompt-attachment small {
+.saved-prompt-attachment > span:not(.media-asset-icon) > small {
   color: var(--ink-faint);
   font-size: 11px;
 }

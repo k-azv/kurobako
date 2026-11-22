@@ -192,6 +192,7 @@ export function Canvas({
   anchorCallback.current = onSelectionAnchorChange;
 
   const showNotice = useCallback((text: string) => {
+    setError("");
     setNotice(text);
     if (noticeTimer.current !== undefined) {
       window.clearTimeout(noticeTimer.current);

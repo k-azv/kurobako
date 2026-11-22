@@ -373,8 +373,7 @@ export function LibraryModal({
   };
 
   const pasteClipboard = async () => {
-    if (!clipboard) return;
-    if (folderFilter !== "all" && clipboard.folderID === selectedFolderID) return;
+    if (!clipboard || folderFilter === "all" || clipboard.folderID === selectedFolderID) return;
     setPasting(true);
     try {
       await moveItem(clipboard.kind, clipboard.id, selectedFolderID);
@@ -755,7 +754,7 @@ export function LibraryModal({
                 type="button"
                 className="library-pathbar-btn library-paste-btn"
                 data-testid="library-paste"
-                disabled={pasting || (folderFilter !== "all" && clipboard.folderID === selectedFolderID)}
+                disabled={pasting || folderFilter === "all" || clipboard.folderID === selectedFolderID}
                 onClick={() => void pasteClipboard()}
               >
                 <ClipboardPaste size={13} />
@@ -773,7 +772,11 @@ export function LibraryModal({
                 className={itemFilter === value ? "is-active" : ""}
                 aria-pressed={itemFilter === value}
                 data-testid={testID}
-                onClick={() => setItemFilter(value)}
+                onClick={() => {
+                  if (itemFilter === value) return;
+                  setItemFilter(value);
+                  setSelection(null);
+                }}
               >
                 {label}
               </button>
@@ -905,7 +908,7 @@ export function LibraryModal({
               导入媒体
             </MenuItem>
             <MenuItem
-              disabled={!clipboard || (folderFilter !== "all" && clipboard.folderID === selectedFolderID)}
+              disabled={!clipboard || folderFilter === "all" || clipboard.folderID === selectedFolderID}
               onClick={() => void pasteClipboard()}
             >
               <ClipboardPaste size={14} />

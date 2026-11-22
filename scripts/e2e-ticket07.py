@@ -2186,6 +2186,36 @@ def flow(automation, window, _pid, screenshot):
     empty_point = node_point(automation, empty_image, 0.5, 0.5)
     open_library(automation)
     library_assets(automation)
+    assert automation.eval(
+        f"""
+        const [x,y]={json.dumps(empty_point)};
+        const containsPoint=element=>{{
+          const r=element.getBoundingClientRect();
+          return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+        }};
+        return containsPoint(document.querySelector('.library-modal')) &&
+          containsPoint(document.querySelector('[data-id="{empty_image}"]'));
+        """
+    ), empty_point
+    drag_library_asset(automation, replacement_asset, empty_point)
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.library-drag-ghost')",
+        "library drag cleanup inside modal",
+    )
+    assert not node_record(automation, empty_image).get("current_asset_id")
+    assert automation.eval("return !!document.querySelector('.library-modal')")
+    press_escape(automation, "[data-testid=library-modal]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.library-modal')",
+        "library close before moving the empty node",
+    )
+    outside_y = automation.eval("return innerHeight - 80")
+    canvas.drag_node(automation, empty_image, 0, outside_y - empty_point[1])
+    empty_point = node_point(automation, empty_image, 0.5, 0.5)
+    open_library(automation)
+    library_assets(automation)
     drag_library_asset(automation, replacement_asset, empty_point)
     harness.wait_for(
         automation,
@@ -2202,6 +2232,8 @@ def flow(automation, window, _pid, screenshot):
     overlap_top = add_node(automation, "video")
     click(automation, "[data-testid=zoom-fit]")
     time.sleep(0.35)
+    bottom_point = node_point(automation, overlap_bottom, 0.5, 0.5)
+    canvas.drag_node(automation, overlap_bottom, 0, outside_y - bottom_point[1])
     bottom_point = node_point(automation, overlap_bottom, 0.5, 0.5)
     top_point = node_point(automation, overlap_top, 0.5, 0.5)
     canvas.drag_node(

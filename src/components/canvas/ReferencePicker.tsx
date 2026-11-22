@@ -259,6 +259,7 @@ export function ReferencePicker({
         </header>
 
         <Tabs
+          className="reference-picker-sources"
           value={source}
           onValueChange={(value) => setSource(value as ReferenceSource)}
         >

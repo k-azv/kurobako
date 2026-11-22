@@ -19,7 +19,7 @@ export type UseLibraryDragOptions = {
 };
 
 const DRAG_THRESHOLD_PX = 5;
-const INTERACTIVE_DRAG_IGNORE = "button,input,select,textarea,a";
+const INTERACTIVE_DRAG_IGNORE = "button:not(.library-tree-item),input,select,textarea,a";
 
 function topmostElement(clientX: number, clientY: number, selector: string): HTMLElement | null {
   for (const element of document.elementsFromPoint(clientX, clientY)) {
@@ -154,6 +154,11 @@ export function useLibraryDrag(options: UseLibraryDragOptions) {
         else if (current.payload.kind === "prompt") operation = latest.onOrganizeItem("prompt", current.payload.prompt.id, targetFolderID);
         else return;
         void operation.catch((cause) => latest.onError(cause));
+        return;
+      }
+
+      if (current.payload.kind === "project-asset" && isInsideLibraryModal(event.clientX, event.clientY)) {
+        cancelDrag();
         return;
       }
 

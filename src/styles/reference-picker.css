@@ -51,7 +51,7 @@
   color: var(--ink);
 }
 
-.reference-picker-dialog .ui-tabs {
+.reference-picker-dialog .reference-picker-sources {
   display: flex;
   min-height: 0;
   flex: 1;

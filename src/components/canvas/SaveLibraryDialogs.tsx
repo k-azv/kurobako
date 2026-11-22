@@ -310,6 +310,9 @@ export function SavePromptDialog({
     setNameEdited(false);
     setFolderID("");
     setError("");
+    setMetadata(null);
+    setPreviews({});
+    setSelected(new Set());
     setLoading(true);
     void loadMetadata()
       .catch((cause) => setError(translateLibraryError(cause)))

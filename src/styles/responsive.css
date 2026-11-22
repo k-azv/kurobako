@@ -74,6 +74,11 @@
     flex-wrap: wrap;
   }
 
+  .library-pathbar-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
   .library-tree {
     width: 144px;
   }
