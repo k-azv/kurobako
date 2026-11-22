@@ -154,6 +154,29 @@ python3 scripts/e2e-ticket09.py
 | `03-failure-feedback-and-retry.png` | 失败角标、原配置保留与浮舱错误原因 |
 | `04-restart-recovery-completed.png` | 重启接回远端成果、过期任务解锁与草稿重提后的画布 |
 
+## Ticket 10（Ticket 06）多版本选择器、元数据应用与分域撤销
+
+```sh
+python3 scripts/e2e-ticket10.py --screenshot /tmp/kurobako-ticket10-e2e.png
+```
+
+脚本在同一临时 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 与隔离 mutter 会话中启动两次真实桌面进程，并启动本地 HTTP Fake Provider；测试子进程设置 `KUROBAKO_E2E_DRIVER=loopback` 与 `KUROBAKO_E2E_PROVIDER_URL`。Fake Provider 通过 `sync_media` 按 `node_kind` 与 `prompt` 返回不同的 320×180 PNG 或可解码 WAV，使生成版本具有可区分的媒体字节
+
+图片流程从带文本连线与独立参考图的 `image-01` 节点生成 V1，修改提示词与参数后生成 V2，验证版本计数、触发器显隐、浏览历史不改变当前内容、轻量锚定确认弹窗、默认不应用配置的版本切换、配置浮舱内 `Ctrl+Z` 只撤销本地草稿、画布焦点 `Ctrl+Z` 连续撤销两次耦合切换、连线保留和独立素材去重、应用配置后的单次撤销、后续草稿编辑后的降级撤销与提示、删除非当前版本后递增到 V3。随后生成到 V5，验证四个版本时横向滚动并自动定位到最右最新版本；删除到仅剩一个版本时版本条自动收起、触发器隐藏且配置浮舱保持打开
+
+元数据与删除流程验证从版本条单独应用配置、在共用查看器的单跳 `Asset Metadata` 面板跳过已删除参考并应用剩余配置、二级断链删除、删除历史版本后产出素材继续保留在本项目素材，以及批量节点删除与 `Ctrl+Z` 恢复节点、连线和草稿。删除节点后清除纯媒体素材再撤销时验证「素材已删除，无法撤销」；删除草稿独立参考素材后撤销时验证节点尽力恢复并展示跳过提示
+
+音频流程生成两个可试听的 WAV 版本，验证折叠态两层叠片压在主卡下缘且层叠序低于主卡、展开态离散悬浮音轨卡片没有统一外框、独立试听按钮与波形轨道、抽屉不改变主卡几何，以及抽屉展开时配置浮舱顶部位于抽屉底部以下。第二次进程重新打开项目，核对图片版本列表、选用版本、节点内容、两版本音频以及撤销恢复的节点与连线
+
+关键截图固定写入 `/tmp/kurobako-ticket10-e2e-screenshots/`，`--screenshot` 指定重启后的最终验证总览图：
+
+| 文件 | 场景 |
+| --- | --- |
+| `01-image-version-strip.png` | 图片版本条展开与版本缩略图 |
+| `02-audio-version-drawer-and-dock.png` | 音频版本抽屉、独立试听/波形轨道与下移后的配置浮舱 |
+| `03-viewer-metadata-apply.png` | 共用查看器的 `Asset Metadata` 面板、已移除输入与应用配置反馈 |
+| `04-before-restart.png` | 重启前的多版本画布与撤销恢复结果 |
+
 ## 验收截图回归
 
 设置 `KUROBAKO_SCENE_DIR` 后，相关 Ticket 会在真实无头窗口完成对应操作时写出固定文件名截图；未设置时只保留各脚本默认的 `--screenshot` 输出：
@@ -179,4 +202,4 @@ KUROBAKO_SCENE_DIR=/tmp python3 scripts/e2e-ticket08.py
 
 ## 界面操作与只读断言
 
-Ticket 02–08 的用户状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、资源库与键盘快捷键完成。Ticket 06 与 Ticket 07 不通过 `window.mygo.call` 模拟创建、导入、引用增删或删除；`window.mygo.call` 用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft`、`Assets.GetAsset`、`Assets.ListProjectAssets` 等只读断言。Ticket 06 的冲突专项通过原始 `Nodes.SaveNodeDraft` 推进一次外部修订，隔离 SQLite 只用于制造保存失败和临时任务锁定；Ticket 07 额外调用 `Assets.RecordAssetMetadata` 写入测试用单跳元数据，因为生成任务界面属于后续 Ticket。Ticket 08 通过真实界面完成目录树、条目保存、预览与另存、拖放、参考选入、提示词应用和删除，并通过 `window.mygo.call` 准备第二个服务商、测试元数据、项目 B 素材条目和删除生命周期前置状态。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行
+Ticket 02–10 的用户状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、版本选择器、资源库与键盘快捷键完成。Ticket 06、Ticket 07 与 Ticket 10 不通过 `window.mygo.call` 模拟创建、导入、引用增删或删除；`window.mygo.call` 用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft`、`Nodes.ListNodeVersions`、`Assets.GetAsset`、`Assets.ListProjectAssets` 等只读断言。Ticket 06 的冲突专项通过原始 `Nodes.SaveNodeDraft` 推进一次外部修订，隔离 SQLite 只用于制造保存失败和临时任务锁定；Ticket 07 额外调用 `Assets.RecordAssetMetadata` 写入测试用单跳元数据，因为生成任务界面属于后续 Ticket。Ticket 08 通过真实界面完成目录树、条目保存、预览与另存、拖放、参考选入、提示词应用和删除，并通过 `window.mygo.call` 准备第二个服务商、测试元数据、项目 B 素材条目和删除生命周期前置状态。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行

@@ -348,15 +348,18 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `NodeFrame` | 224px 节点主卡、左右居中 Handle、单节点 ResizeObserver 与不改变几何尺寸的任务状态覆盖层 |
 | `TextNode` | 限高 Markdown 预览与按需正文读取 |
 | `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、播放态视频进度条、音频纯白动态指示器与底部进度条、资源生命周期 |
+| `VersionSelector` | 图片/视频右下角条形版本历史列表、音频主卡下方抽屉、版本切换弹窗、独立试听与「应用配置到草稿」入口 |
 | `usePlaybackLifecycle` | 视频与音频共享的可见性、播放状态、焦点暂停与媒体事件处理 |
 | `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、格式化工具栏与基于源节点 `getBoundingClientRect()` 测量结果的放大过渡 |
 | `MediaScrubber` | 视频与音频进度条的统一点击、拖拽与键盘 Seek |
 | `NodeConfiguration` | 目标最小 `556px`、视口内自适应居中毛玻璃配置浮舱、模式标签、能力配额、参考槽位排序、提示词井、参数底栏、任务状态条与只读锁定态 |
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入，资源库合并项目与全局范围 |
 | `LibraryModal` | 三标签资源库、资源管理器式目录树与路径栏、剪切粘贴/移动、智能应用提示词、双模式拖拽（目录整理与入画布）、预览与占用保护删除 |
-| `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、受管媒体生命周期与另存 |
+| `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、受管媒体生命周期与另存 |
 
 文本编辑期间，Canvas 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
+
+`VersionSelector` 仅在节点拥有至少 2 个生成版本时显示入口。图片与视频展开节点右下角限宽横向历史条，音频展开主卡下方独立抽屉；抽屉实测底部通过 `SelectedNodeAnchor.drawerBottom` 参与配置浮舱锚定，使已打开浮舱保持在抽屉下方并受视口边界约束。切换版本先打开确认弹窗，默认只切换节点内容，勾选后才应用历史配置到草稿。配置浮舱内的 `Ctrl+Z` 只回退草稿编辑历史，画布焦点的 `Ctrl+Z` 撤销版本切换；切换后未发生独立草稿编辑时，画布撤销同时恢复当时耦合应用的草稿
 
 [TextEditor](../src/components/canvas/TextEditor.tsx) 打开前由 Canvas 对源文本节点调用 `getBoundingClientRect()`，将实测矩形传给 portal 中的编辑器作为入场起点。编辑器遮罩位于 React Flow 节点层之上，按源节点实测矩形执行入场过渡
 
