@@ -46,6 +46,14 @@ type Asset struct {
 	HasMetadata  bool    `json:"has_metadata"`
 }
 
+// AssetSummary carries the identity fields other modules need to validate
+// asset ownership without reading asset bodies.
+type AssetSummary struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Kind      string `json:"kind"`
+}
+
 // Blob is the immutable managed media file shared by logical records.
 type Blob struct {
 	ID           string  `json:"id"`
@@ -422,6 +430,44 @@ func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) 
 		return Asset{}, fmt.Errorf("%w: %s", ErrAssetNotFound, id)
 	}
 	return service.fromRow(rows.Values[0])
+}
+
+// GetAssetSummaries batch-reads identity fields, omitting missing assets.
+func (service *Service) GetAssetSummaries(ctx context.Context, assetIDs []string) (map[string]AssetSummary, error) {
+	summaries := map[string]AssetSummary{}
+	ids := make([]any, 0, len(assetIDs))
+	seen := make(map[string]struct{}, len(assetIDs))
+	for _, id := range assetIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return summaries, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	rows, err := service.store.Query(ctx,
+		`SELECT id,project_id,kind FROM project_assets WHERE id IN (`+placeholders+`)`,
+		ids...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows.Values {
+		id, idOK := row[0].(string)
+		projectID, projectOK := row[1].(string)
+		kind, kindOK := row[2].(string)
+		if !idOK || !projectOK || !kindOK {
+			return nil, fmt.Errorf("asset: stored summary has unexpected column types")
+		}
+		summaries[id] = AssetSummary{ID: id, ProjectID: projectID, Kind: kind}
+	}
+	return summaries, nil
 }
 
 func (service *Service) ListProjectAssets(ctx context.Context, projectID string) ([]Asset, error) {

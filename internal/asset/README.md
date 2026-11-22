@@ -34,7 +34,7 @@
 
 `ffmpeg` 成功退出后只接受可解析且非负的 `out_time_us`：正进度确认已解码，完整结束且明确为零进度判为空输出，`N/A`、乱码、负值或缺少有效进度按工具协议错误处理。generation 任务引擎依据 `errors.Is(err, asset.ErrInvalidMedia)` 把确定损坏产出收敛为 `failed`，其他有远端标识的下载、读流、工具或归档异常保留为 `uncertain`
 
-`GetAsset` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 计算当前进程的 `media_url`，不持久化访问 token。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`
+`GetAsset` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 计算当前进程的 `media_url`，不持久化访问 token。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`。`GetAssetSummaries` 批量返回 `id`、`project_id` 与 `kind`，供节点恢复校验存活素材，缺失标识不出现在结果中
 
 `RegisterMediaOrigin` 将当前前端 origin 交给 `platform.MediaServer` 登记，使已授权来源可以跨源读取受管媒体并为共用查看器中的 Wavesurfer 提供 CORS 响应头
 
