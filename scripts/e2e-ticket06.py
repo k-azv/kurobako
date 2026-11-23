@@ -718,10 +718,75 @@ close_config = harness.close_config
 def set_prompt(automation, value):
     automation.eval(
         f"""
-        const input=document.querySelector('.node-configuration textarea[aria-label=提示词]');
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,{json.dumps(value)});
-        input.dispatchEvent(new Event('input',{{bubbles:true}}));
+        const input=document.querySelector(
+          '.node-configuration .configuration-prompt-input'
+        );
+        if(!input)throw new Error('missing prompt editor');
+        const editor=input.editor;
+        if(!editor)throw new Error('missing prompt editor instance');
+        if(!editor.isEditable)throw new Error('prompt editor is read only');
+        const lines={json.dumps(value)}.split('\\n');
+        const nextDocument={{type:'doc',content:lines.map(line=>
+          line?{{type:'paragraph',content:[{{type:'text',text:line}}]}}:{{type:'paragraph'}}
+        )}};
+        editor.commands.setContent(nextDocument,{{emitUpdate:true}});
+        editor.commands.focus('end');
         return true
+        """
+    )
+
+
+def prompt_text(automation):
+    return automation.eval(
+        """
+        const input=document.querySelector(
+          '.node-configuration .configuration-prompt-input'
+        );
+        const editor=input?.editor;
+        if(!editor)return '';
+        const nodeText=node=>
+          node.type==='text'?(node.text??''):
+          node.type==='hardBreak'?'\\n':
+          (node.content??[]).map(nodeText).join('');
+        return (editor.getJSON().content??[]).map(nodeText).join('\\n');
+        """
+    )
+
+
+def press_prompt_key(automation, key, shift=False):
+    code = "KeyZ" if key.lower() == "z" else "KeyY"
+    key_code = 90 if key.lower() == "z" else 89
+    return automation.eval(
+        f"""
+        const input=document.querySelector(
+          '.node-configuration .configuration-prompt-input'
+        );
+        if(!input)throw new Error('missing prompt editor');
+        input.focus();
+        const event=new KeyboardEvent('keydown',{{
+          key:{json.dumps(key)},code:{json.dumps(code)},
+          keyCode:{key_code},which:{key_code},
+          ctrlKey:true,shiftKey:{str(shift).lower()},
+          metaKey:false,bubbles:true,cancelable:true,
+        }});
+        input.dispatchEvent(event);
+        const selector='.ui-dialog,.ui-popover,.ui-select-popup,'
+          +'.text-editor-window,.version-switch-dialog,'
+          +"[role='dialog']:not(.node-configuration),[role='menu'],"
+          +'.library-backdrop,.media-viewer';
+        return {{
+          prevented:event.defaultPrevented,
+          sameDom:input.editor?.view.dom===input,
+          overlays:[...document.querySelectorAll(selector)]
+            .filter(element=>{{
+              if(element.hidden)return false;
+              if(element.getClientRects().length===0)return false;
+              const style=getComputedStyle(element);
+              return style.display!=='none'&&style.visibility!=='hidden'&&
+                style.opacity!=='0';
+            }})
+            .map(element=>element.className),
+        }}
         """
     )
 
@@ -2213,6 +2278,179 @@ def flow(automation, window, _pid, screenshot):
         lambda value: "value['prompt']=='视频提示词'",
         "prompt save",
     )
+    wait_configuration_idle(automation)
+    overlay_prompt_before = get_draft(automation, video)
+    open_reference_picker(automation)
+    automation.eval(
+        """
+        const target=document.querySelector(
+          '[data-testid=reference-picker-dialog] [aria-label=关闭参考素材窗口]'
+        );
+        if(!target)throw new Error('missing reference picker close button');
+        target.focus();
+        target.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'z',ctrlKey:true,bubbles:true,cancelable:true,
+        }));
+        target.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'y',ctrlKey:true,bubbles:true,cancelable:true,
+        }));
+        return true
+        """
+    )
+    time.sleep(0.3)
+    assert get_draft(automation, video) == overlay_prompt_before, (
+        "reference picker let an undo shortcut reach the background draft"
+    )
+    press_escape(automation, "[data-testid=reference-picker-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]')",
+        "reference picker overlay undo close",
+    )
+
+    original_mode = automation.eval(
+        """
+        const button=document.querySelector(
+          '.configuration-mode-tabs button.is-active'
+        );
+        if(!button)throw new Error('missing active input mode');
+        return button.textContent.trim()
+        """
+    )
+    other_mode = automation.eval(
+        """
+        const button=[...document.querySelectorAll(
+          '.configuration-mode-tabs button'
+        )].find(value=>!value.classList.contains('is-active'));
+        if(!button)throw new Error('missing alternate input mode');
+        button.click();
+        return button.textContent.trim()
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector("
+        "'.configuration-mode-tabs button.is-active')"
+        f"?.textContent.trim()==={json.dumps(other_mode)}",
+        "prompt history mode switch",
+    )
+    set_prompt(automation, "模式历史基准")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='模式历史基准'",
+        "prompt history baseline",
+    )
+    time.sleep(0.65)
+    automation.eval(
+        """
+        const editor=document.querySelector(
+          '.node-configuration .configuration-prompt-input'
+        )?.editor;
+        if(!editor)throw new Error('missing prompt editor');
+        editor.commands.focus('end');
+        const {from,to}=editor.state.selection;
+        editor.view.dispatch(
+          editor.state.tr.insertText('追加一',from,to).scrollIntoView()
+        );
+        return true
+        """
+    )
+    time.sleep(0.65)
+    automation.eval(
+        """
+        const editor=document.querySelector(
+          '.node-configuration .configuration-prompt-input'
+        )?.editor;
+        if(!editor)throw new Error('missing prompt editor');
+        editor.commands.focus('end');
+        const {from,to}=editor.state.selection;
+        editor.view.dispatch(
+          editor.state.tr.insertText('追加二',from,to).scrollIntoView()
+        );
+        return true
+        """
+    )
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='模式历史基准追加一追加二'",
+        "prompt history typed",
+    )
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='模式历史基准追加一'",
+        "prompt history first undo",
+    )
+    assert automation.eval(
+        """
+        return document.querySelector(
+          '.configuration-mode-tabs button.is-active'
+        )?.textContent.trim()
+        """
+    ) == other_mode
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='模式历史基准'",
+        "prompt history second undo",
+    )
+    assert automation.eval(
+        """
+        return document.querySelector(
+          '.configuration-mode-tabs button.is-active'
+        )?.textContent.trim()
+        """
+    ) == other_mode, "prompt undo changed the input mode"
+    press_prompt_key(automation, "y")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='模式历史基准追加一'",
+        "prompt history ctrl y",
+    )
+    press_prompt_key(automation, "z", shift=True)
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='模式历史基准追加一追加二'",
+        "prompt history shift ctrl z",
+    )
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='模式历史基准追加一'",
+        "prompt history cleanup first",
+    )
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='模式历史基准'",
+        "prompt history cleanup second",
+    )
+    automation.eval(
+        f"""
+        const button=[...document.querySelectorAll(
+          '.configuration-mode-tabs button'
+        )].find(value=>value.textContent.trim()==={json.dumps(original_mode)});
+        if(!button)throw new Error('missing original input mode');
+        button.click();
+        return true
+        """
+    )
+    wait_configuration_idle(automation)
+    set_prompt(automation, "视频提示词")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='视频提示词'",
+        "prompt restored after history check",
+    )
     automation.eval(
         "window.__sameDock=document.querySelector('[data-testid=node-configuration-dock]');return true"
     )
@@ -2391,6 +2629,65 @@ def flow(automation, window, _pid, screenshot):
         keyboard_order,
         pointer_order,
     )
+    uri_path = Path(replacement).resolve()
+    uri_value = uri_path.as_uri()
+    wait_configuration_idle(automation)
+    references_before_uri = len(get_draft(automation, video)["references"])
+    root_uri_drop = automation.eval(
+        f"""
+        const target=document.querySelector('.configuration-prompt-well');
+        if(!target)throw new Error('missing prompt well');
+        const data={{
+          types:['text/uri-list'],files:[],items:[],
+          getData:type=>type==='text/uri-list'?{json.dumps(uri_value)}:'',
+        }};
+        const event=new Event('drop',{{bubbles:true,cancelable:true}});
+        Object.defineProperty(event,'dataTransfer',{{value:data}});
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+        """
+    )
+    assert root_uri_drop is True
+    time.sleep(0.25)
+    assert (
+        len(get_draft(automation, video)["references"])
+        == references_before_uri
+    ), "URI-list drop escaped the configuration dock to the canvas"
+    automation.eval(
+        f"""
+        const target=document.querySelector('.configuration-slots');
+        if(!target)throw new Error('missing reference slots');
+        const data={{
+          types:['text/uri-list'],files:[],items:[],
+          dropEffect:'copy',
+          getData:type=>type==='text/uri-list'?{json.dumps(uri_value)}:'',
+        }};
+        const bounds=target.getBoundingClientRect();
+        const event=new Event('drop',{{bubbles:true,cancelable:true}});
+        Object.defineProperties(event,{{
+          clientX:{{value:bounds.left+bounds.width/2}},
+          clientY:{{value:bounds.top+bounds.height/2}},
+          dataTransfer:{{value:data}},
+        }});
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+        """
+    )
+    wait_draft(
+        automation,
+        video,
+        lambda value: (
+            f"value['references'].length=={references_before_uri + 1}"
+        ),
+        "URI-list reference import",
+    )
+    uri_asset = automation.eval(
+        "const value=await window.mygo.call('Nodes.GetNodeDraft',"
+        + json.dumps(video)
+        + ");return await window.mygo.call('Assets.GetAsset',"
+        "value.references[value.references.length-1].asset_id)"
+    )
+    assert uri_asset["name"] == uri_path.name, uri_asset
     close_config(automation)
 
     quota_video = add_node_at(automation, "video", 300, 520)
@@ -2665,6 +2962,13 @@ def flow(automation, window, _pid, screenshot):
         lambda value: "value['params']['duration']=='10'",
         "parameter save",
     )
+    set_prompt(automation, "参数撤销后保留的提示词")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['prompt']=='参数撤销后保留的提示词'",
+        "prompt after parameter edit",
+    )
     automation.eval(
         "document.querySelector('[data-testid=node-configuration-dock]').dispatchEvent("
         "new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true"
@@ -2672,8 +2976,9 @@ def flow(automation, window, _pid, screenshot):
     wait_draft(
         automation,
         video,
-        lambda value: "value['params']['duration']=='5'",
-        "draft undo",
+        lambda value: "value['params']['duration']=='5' && "
+        "value['prompt']=='参数撤销后保留的提示词'",
+        "draft undo keeps prompt",
     )
     click(automation, "[aria-label=生成]")
     harness.wait_for(

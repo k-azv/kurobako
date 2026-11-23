@@ -592,10 +592,17 @@ def verify_mixed_reference_quota(
     assert len(get_draft(automation, quota_video)["references"]) == 11
     assert project_asset_count(automation, project) == assets_before_events
 
-    text_paste_prevented = automation.eval(
+    set_prompt(automation, "")
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['prompt']==''",
+        "prompt plain text paste baseline",
+    )
+    text_paste_handled = automation.eval(
         """
         const target=document.querySelector(
-          '.node-configuration textarea[aria-label=提示词]'
+          '.node-configuration .configuration-prompt-input'
         );
         const event=new Event('paste',{bubbles:true,cancelable:true});
         Object.defineProperty(event,'clipboardData',{
@@ -603,14 +610,57 @@ def verify_mixed_reference_quota(
             types:['text/plain'],
             files:[],
             items:[],
-            getData:()=> '普通文字',
+            getData:()=> '普通文字\\n\\n第二段\\n',
+          },
+        });
+        target.focus();
+        target.editor.commands.focus('end');
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+        """
+    )
+    assert text_paste_handled is True
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['prompt']=='普通文字\\n\\n第二段\\n'",
+        "prompt plain text paste",
+    )
+
+    set_prompt(automation, "前后")
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['prompt']=='前后'",
+        "prompt mid-paragraph paste baseline",
+    )
+    mid_paste_handled = automation.eval(
+        """
+        const target=document.querySelector(
+          '.node-configuration .configuration-prompt-input'
+        );
+        target.focus();
+        target.editor.commands.setTextSelection(2);
+        const event=new Event('paste',{bubbles:true,cancelable:true});
+        Object.defineProperty(event,'clipboardData',{
+          value:{
+            types:['text/plain'],
+            files:[],
+            items:[],
+            getData:()=> '一\\n二',
           },
         });
         target.dispatchEvent(event);
         return event.defaultPrevented;
         """
     )
-    assert text_paste_prevented is False
+    assert mid_paste_handled is True
+    wait_draft(
+        automation,
+        quota_video,
+        lambda value: "value['prompt']=='前一\\n二后'",
+        "prompt mid-paragraph multi-line paste",
+    )
 
     assert automation.eval(
         media_file_event_script(video_path, ".configuration-slots")
@@ -1508,11 +1558,9 @@ def flow(automation, window, _pid, screenshot):
         "configuration anchor follows canvas",
     )
 
-    prompt_before = automation.eval(
-        f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)})).prompt"
-    )
     automation.eval(
-        "const input=document.querySelector('.node-configuration textarea[aria-label=提示词]');"
+        "const input=document.querySelector("
+        "'.node-configuration .configuration-prompt-input');"
         "input.focus();return document.activeElement===input"
     )
     set_prompt(automation, "拖动前提示词")
@@ -1568,11 +1616,10 @@ def flow(automation, window, _pid, screenshot):
         "new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));"
         "return true"
     )
-    harness.wait_for(
-        automation,
-        f"return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)})).prompt==={json.dumps(prompt_before)}",
-        "configuration undo after drag",
-    )
+    time.sleep(0.3)
+    assert (
+        get_draft(automation, video)["prompt"] == "拖动前提示词"
+    ), "configuration drag lost the local prompt history"
     assert automation.eval(
         "return document.querySelector('[data-testid=node-configuration-dock]')===window.__configDragDock"
     )

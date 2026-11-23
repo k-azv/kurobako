@@ -1031,12 +1031,11 @@ def first_flow(automation, window_id, pid, fake):
         "temporary local draft edit",
     )
     dock_key(automation, "z", control=True)
-    ui.wait_draft(
-        automation,
-        image_id,
-        lambda value: "value['prompt']=='版本二提示词'",
-        "dock undo local edit",
-    )
+    time.sleep(0.25)
+    assert (
+        node_draft(automation, image_id)["prompt"]
+        == "版本二提示词临时编辑"
+    ), "dock undo consumed a prompt edit outside its own history"
     assert node_record(automation, image_id)["selected_version_id"] == image_v1["id"]
     canvas_key(automation, "z", control=True)
     wait_node(
@@ -1045,7 +1044,10 @@ def first_flow(automation, window_id, pid, fake):
         lambda value: value["selected_version_id"] == image_v2["id"],
         "canvas undo version switch",
     )
-    assert node_draft(automation, image_id)["prompt"] == "版本二提示词"
+    assert (
+        node_draft(automation, image_id)["prompt"]
+        == "版本二提示词临时编辑"
+    )
     v1_requests = fake.requests_for("版本一提示词")
     assert len(v1_requests) == 1, v1_requests
     v1_inputs = v1_requests[0].get("inputs", [])
@@ -1104,7 +1106,9 @@ def first_flow(automation, window_id, pid, fake):
         "canvas coupled undo restore v2",
     )
     restored_draft = node_draft(automation, image_id)
-    assert restored_draft["prompt"] == "版本二提示词", restored_draft
+    assert (
+        restored_draft["prompt"] == "版本二提示词临时编辑"
+    ), restored_draft
     assert all(
         slot["kind"] != "independent_asset"
         for slot in restored_draft["references"]
@@ -1159,6 +1163,7 @@ def first_flow(automation, window_id, pid, fake):
         "reference['kind']!=='independent_asset')",
         "reset draft to v2 config",
     )
+    assert ui.prompt_text(automation) == "版本二提示词"
     ensure_version_strip(automation, image_id)
     apply_version_to_draft(automation, image_v1["id"])
     ui.wait_draft(
@@ -1170,6 +1175,7 @@ def first_flow(automation, window_id, pid, fake):
         f"reference['asset_id']==={json.dumps(reference_asset)})",
         "apply v1 config from strip",
     )
+    assert ui.prompt_text(automation) == "版本一提示词"
     assert node_record(automation, image_id)["selected_version_id"] == image_v2["id"]
     dock_key(automation, "z", control=True)
     ui.wait_draft(

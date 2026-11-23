@@ -753,7 +753,10 @@ def first_flow(automation, window_id, pid, fake):
         "return dock&&dock.dataset.readOnly==='true'&&"
         "dock.querySelector('[data-testid=configuration-task-bar]')"
         ".textContent.includes('生成中')&&"
-        "dock.querySelector('textarea[aria-label=提示词]').readOnly&&"
+        "dock.querySelector('.configuration-prompt-input')"
+        ".getAttribute('contenteditable')==='false'&&"
+        "dock.querySelector('.configuration-prompt-input')"
+        ".getAttribute('aria-readonly')==='true'&&"
         "[...dock.querySelectorAll('.configuration-mode-tabs button')]"
         ".every(button=>button.disabled)&&"
         "dock.querySelector('.configuration-generate').disabled&&"
@@ -762,6 +765,25 @@ def first_flow(automation, window_id, pid, fake):
         "read only configuration dock",
     )
     screenshot(automation, window_id, "01-node-locked-and-dock-readonly.png")
+    copied = automation.eval(
+        """
+        const input=document.querySelector('.configuration-prompt-input');
+        if(!input)throw new Error('missing read only prompt');
+        const range=document.createRange();
+        range.selectNodeContents(input);
+        const selection=window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        let copyEvent=false;
+        const listener=()=>{copyEvent=true};
+        document.addEventListener('copy',listener,true);
+        const command=document.execCommand('copy');
+        document.removeEventListener('copy',listener,true);
+        return {text:selection.toString(),copyEvent,command};
+        """
+    )
+    assert "锁定测试" in copied["text"], copied
+    assert copied["copyEvent"], copied
 
     leaked_events = automation.eval(
         """
@@ -1492,8 +1514,9 @@ def second_flow(automation, window_id, pid, state, fake):
         "expired task feedback",
     )
     assert automation.eval(
-        "return document.querySelector("
-        "'textarea[aria-label=提示词]').value"
+        "const input=document.querySelector("
+        "'.configuration-prompt-input');"
+        "return input?.editor?.getText()??''"
     ) == "重启过期"
     ui.click(automation, "[aria-label=生成]")
     retried = wait_task(

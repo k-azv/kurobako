@@ -781,11 +781,13 @@ def flow(automation, window, _pid, screenshot):
     click(automation, f'[data-id="{video_id}"]')
     harness.wait_for(
         automation,
-        "return !!document.querySelector('.node-configuration textarea[aria-label=提示词]')",
+        "return !!document.querySelector("
+        "'.node-configuration .configuration-prompt-input')",
         "configuration prompt field",
     )
     automation.eval(
-        "const field=document.querySelector('.node-configuration textarea[aria-label=提示词]');"
+        "const field=document.querySelector("
+        "'.node-configuration .configuration-prompt-input');"
         "field.focus();return true"
     )
     harness.wait_for(

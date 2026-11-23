@@ -293,7 +293,7 @@ def flow(automation, window, _pid, screenshot):
     media = samples()
     primary_path, primary_width, primary_height = media["primary"]
     replacement_path, replacement_width, replacement_height = media["replacement"]
-    _, drag_width, drag_height = media["dragged"]
+    drag_path, drag_width, drag_height = media["dragged"]
     _, paste_width, paste_height = media["pasted"]
 
     project = harness.create_project(automation, "Ticket 04")
@@ -393,6 +393,79 @@ def flow(automation, window, _pid, screenshot):
         "empty drop node undo",
     )
     wait_image(automation, image_node, primary_width, primary_height)
+
+    add_image_node(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 2",
+        "empty image node for uri-list drop",
+    )
+    uri_empty_node = next(iter(set(node_ids(automation)) - {image_node}))
+    automation.eval(
+        f"""
+        const target = document.querySelector('[data-id="{uri_empty_node}"]');
+        if (!target) throw new Error("missing uri empty target");
+        const bounds = target.getBoundingClientRect();
+        const data = {{
+          types: ["text/uri-list"],
+          files: [],
+          items: [],
+          dropEffect: "copy",
+          getData: (type) => (type === "text/uri-list" ? {json.dumps(drag_path.resolve().as_uri())} : ""),
+        }};
+        const event = new Event("drop", {{ bubbles: true, cancelable: true }});
+        Object.defineProperties(event, {{
+          clientX: {{ value: bounds.left + bounds.width / 2 }},
+          clientY: {{ value: bounds.top + bounds.height / 2 }},
+          dataTransfer: {{ value: data }},
+        }});
+        target.dispatchEvent(event);
+        return true;
+        """
+    )
+    wait_image(automation, uri_empty_node, drag_width, drag_height)
+    undo_canvas(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 1",
+        "uri-list empty node undo",
+    )
+
+    automation.eval(
+        f"""
+        const target = document.querySelector(".react-flow__pane");
+        if (!target) throw new Error("missing pane target");
+        const bounds = target.getBoundingClientRect();
+        const data = {{
+          types: ["text/uri-list"],
+          files: [],
+          items: [],
+          dropEffect: "copy",
+          getData: (type) => (type === "text/uri-list" ? {json.dumps(drag_path.resolve().as_uri())} : ""),
+        }};
+        const event = new Event("drop", {{ bubbles: true, cancelable: true }});
+        Object.defineProperties(event, {{
+          clientX: {{ value: bounds.left + bounds.width / 2 }},
+          clientY: {{ value: bounds.top + bounds.height / 2 }},
+          dataTransfer: {{ value: data }},
+        }});
+        target.dispatchEvent(event);
+        return true;
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 2",
+        "uri-list pane drop create node",
+    )
+    uri_created_node = next(iter(set(node_ids(automation)) - {image_node}))
+    wait_image(automation, uri_created_node, drag_width, drag_height)
+    undo_canvas(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length === 1",
+        "uri-list pane drop undo",
+    )
 
     click(automation, "[data-testid=zoom-level]")
     harness.wait_for(
