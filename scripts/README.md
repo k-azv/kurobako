@@ -19,6 +19,7 @@
 | [e2e-ticket08.py](e2e-ticket08.py) | Slice 1.5 / Ticket 08 | 项目与全局资源库目录树、剧本文本与 `SavedPrompt` 跨项目复用、Blob 引用计数清理 |
 | [e2e-ticket09.py](e2e-ticket09.py) | Slice 2 / Ticket 05 | 画布任务提交与节点锁定覆盖层、顶栏任务列表与阶段动作、失败原位重试、退出二次确认与跨重启远端任务恢复（`AC-13a` / `AC-13b`） |
 | [e2e-ticket10.py](e2e-ticket10.py) | Slice 2 / Ticket 06 | 节点多版本横向版本条与音频版本抽屉、版本切换与历史配置应用、查看器 `Asset Metadata` 配置复用、画布与浮舱分域 `Ctrl+Z` 撤销 |
+| [e2e-ticket11.py](e2e-ticket11.py) | Slice 2 / Ticket 09 阶段 2 | 生产注册驱动下的官方 MiniMax 预设与四种文本协议全链路、图片/音频/视频真实生成、文本流式改写与写时复制、远端取消及跨重启恢复 |
 
 ## 桌面端到端验证
 
@@ -197,6 +198,35 @@ python3 scripts/e2e-ticket10.py --screenshot /tmp/kurobako-ticket10-e2e.png
 | `03-viewer-metadata-apply.png` | 共用查看器的 `Asset Metadata` 面板、已移除输入与应用配置反馈 |
 | `04-before-restart.png` | 重启前的多版本画布与撤销恢复结果 |
 
+## Ticket 11 生产驱动全链路验收
+
+```sh
+python3 scripts/e2e-ticket11.py
+```
+
+脚本在同一临时 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 与隔离 mutter 会话中启动两次真实桌面进程，并启动跨进程存活的本地 HTTP Fake Provider。测试子进程只设置 `KUROBAKO_LOOPBACK_ONLY=1`，不设置 `KUROBAKO_E2E_DRIVER`，因此服务商请求走 `main.go` 的生产注册路径：`generation.RegisterTextDrivers` 与 `generation.RegisterMiniMaxMediaDrivers`
+
+Fake Provider 实现 MiniMax V1/V2 媒体端点、文件上传与下载、音色列表、四类文本协议 SSE、模型发现、V2 查询与删除，并返回可解码的 PNG、MP4 与 WAV 字节。首轮进程通过真实界面验证 MiniMax CN、MiniMax Intl、四种文本协议的服务商保存与连通性反馈，以及图片 `V1`/`V2`/`V3`、TTS 音色刷新与缓存回退、音乐双版本与权限错误回退、视频 V1/V2 文生视频、首帧/首尾帧/全能参考、文本四协议流式改写、写时复制和中断回滚，随后提交远端排队取消与两条首帧图生视频待重启任务。第二次进程验证 `AC-13a` 取回归档及其首帧输入 metadata、`AC-13b` 过期失败解锁、原草稿提示词和文本正文持久化
+
+脚本默认把验收截图写入 `/tmp/kurobako-ticket11-e2e-screenshots/`，`--screenshot-dir` 可替换目录，`--screenshot` 指定重启后的最终总览图
+
+| 文件 | 场景 |
+| --- | --- |
+| `01-provider-configuration.png` | 双站点官方媒体预设、四种文本协议与连通性成功反馈 |
+| `02-image-versions.png` | `image-01` 文生图/参考生图与 H3 图片的三版本胶片条 |
+| `03-image-metadata-panel.png` | 图片成果的单跳 `Asset Metadata` 与配置应用入口 |
+| `04-image-filmstrip.png` | 图片版本切换和导出后的画布 |
+| `05-tts-viewer-waveform.png` | TTS 查看器波形与另存为入口 |
+| `06-music-version-drawer.png` | 音乐生成版本抽屉、独立试听与波形 |
+| `07-music-permission-feedback.png` | `status_code: 2013` 音乐权限错误反馈与草稿保留 |
+| `08-video-version-strip.png` | V1/V2 文生视频版本条 |
+| `09-video-omni-reference.png` | 首尾帧与全能参考连线、V3 成果和版本条 |
+| `10-text-streaming-cow.png` | 文本流式改写、下游引用跟随与写时复制结果 |
+| `11-text-failure-rollback.png` | SSE 中断后的原正文保留与失败反馈 |
+| `12-remote-cancel.png` | V2 远端 `queued` 取消后的任务列表 |
+| `13-restart-queued-tasks.png` | 退出前的两条 V2 排队任务 |
+| `14-restart-recovery.png` | `AC-13a` 取回、`AC-13b` 过期解锁与文本正文恢复 |
+
 ## 验收截图回归
 
 设置 `KUROBAKO_SCENE_DIR` 后，相关 Ticket 会在真实无头窗口完成对应操作时写出固定文件名截图；未设置时只保留各脚本默认的 `--screenshot` 输出：
@@ -222,4 +252,4 @@ KUROBAKO_SCENE_DIR=/tmp python3 scripts/e2e-ticket08.py
 
 ## 界面操作与只读断言
 
-Ticket 02–10 的用户状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、版本选择器、资源库与键盘快捷键完成。Ticket 06、Ticket 07 与 Ticket 10 不通过 `window.mygo.call` 模拟创建、导入、引用增删或删除；`window.mygo.call` 用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft`、`Nodes.ListNodeVersions`、`Assets.GetAsset`、`Assets.ListProjectAssets` 等只读断言。Ticket 06 的冲突专项通过原始 `Nodes.SaveNodeDraft` 推进一次外部修订，隔离 SQLite 只用于制造保存失败和临时任务锁定；Ticket 07 额外调用 `Assets.RecordAssetMetadata` 写入测试用单跳元数据，因为生成任务界面属于后续 Ticket。Ticket 08 通过真实界面完成目录树、条目保存、预览与另存、拖放、参考选入、提示词应用和删除，并通过 `window.mygo.call` 准备第二个服务商、测试元数据、项目 B 素材条目和删除生命周期前置状态。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行
+Ticket 02–11 的用户状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、版本选择器、服务商管理、任务列表、资源库与键盘快捷键完成。Ticket 06、Ticket 07、Ticket 10 与 Ticket 11 不通过 `window.mygo.call` 模拟创建、导入、引用增删、提交或删除；`window.mygo.call` 用于 `Projects.GetCanvas`、`Projects.GetProject`、`Nodes.GetNode`、`Nodes.GetNodeDraft`、`Nodes.ListNodeVersions`、`Assets.GetAsset`、`Assets.GetAssetMetadata`、`Assets.ListProjectAssets`、`Generation.GetTask`、`Generation.ListProjectTasks` 与 `Library.ListLibrary` 等只读断言。Ticket 06 的冲突专项通过原始 `Nodes.SaveNodeDraft` 推进一次外部修订，隔离 SQLite 只用于制造保存失败和临时任务锁定；Ticket 07 额外调用 `Assets.RecordAssetMetadata` 写入测试用单跳元数据，因为生成任务界面属于后续 Ticket。Ticket 08 通过真实界面完成目录树、条目保存、预览与另存、拖放、参考选入、提示词应用和删除，并通过 `window.mygo.call` 准备第二个服务商、测试元数据、项目 B 素材条目和删除生命周期前置状态。Ticket 11 的全部生成、版本切换、配置应用和导出通过真实界面触发，Fake Provider 只记录请求并返回测试媒体。`Nodes.UpdateTextNodeBody` 仅在 Ticket 02 与 Ticket 06 的 `resourceChanged` 实时刷新专项中调用，用于触发来源节点变更通知。类型锁定、多引用写时分离等服务契约由 `internal/node/service_test.go` 覆盖，Ticket 02 E2E 不直接调用节点写接口验证这些契约。原生文件选择与保存对话框通过页面运行时层返回预设路径，实际导入、归档与导出仍由应用后端执行

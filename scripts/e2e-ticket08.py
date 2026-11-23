@@ -1546,27 +1546,6 @@ def flow(automation, window, pid, screenshot):
         == "reference",
         "reference input mode",
     )
-    automation.eval(
-        """
-        const textarea=document.querySelector(
-          '[data-testid=node-configuration-dock] textarea'
-        );
-        const setter=Object.getOwnPropertyDescriptor(
-          HTMLTextAreaElement.prototype,'value'
-        ).set;
-        setter.call(textarea,'本地编辑待撤销');
-        textarea.dispatchEvent(new Event('input',{bubbles:true}));
-        return true
-        """
-    )
-    wait_until(
-        automation,
-        lambda: ticket07.get_draft(
-            automation, reference_target
-        )["prompt"]
-        == "本地编辑待撤销",
-        "local prompt edit",
-    )
     ticket07.open_reference_picker(automation)
     click(automation, "[data-testid=reference-tab-library]")
     wait_until(
@@ -1599,25 +1578,29 @@ def flow(automation, window, pid, screenshot):
         ),
         "library item draft reference",
     )
-    automation.eval(
-        """
-        document.querySelector('[data-testid=node-configuration-dock]')
-          .dispatchEvent(new KeyboardEvent('keydown',{
-            key:'z',ctrlKey:true,bubbles:true,cancelable:true,
-          }));
-        return true
-        """
+    ticket07.set_prompt(automation, "本地编辑待撤销")
+    wait_until(
+        automation,
+        lambda: ticket07.get_draft(
+            automation, reference_target
+        )["prompt"]
+        == "本地编辑待撤销",
+        "local prompt edit",
     )
+    ticket07.configuration.press_prompt_key(automation, "z")
     wait_until(
         automation,
         lambda: (
             ticket07.get_draft(automation, reference_target)["prompt"]
             != "本地编辑待撤销"
-            and any(
-                slot["kind"] == "node_reference"
-                for slot in ticket07.get_draft(
-                    automation, reference_target
-                )["references"]
+            and all(
+                any(
+                    slot["kind"] == kind
+                    for slot in ticket07.get_draft(
+                        automation, reference_target
+                    )["references"]
+                )
+                for kind in ("node_reference", "independent_asset")
             )
         ),
         "dock undo preserves node reference",
