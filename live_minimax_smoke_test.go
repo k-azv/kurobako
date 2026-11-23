@@ -298,9 +298,13 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 
 	report := liveMiniMaxSmokeReport{ExpiredTaskID: expiredTaskID}
 	expiredTask := liveSmokeAwaitStatus(test, services.catalog, expiredTaskID, cfg.TaskTimeout,
-		generation.TaskStatusFailed)
+		generation.TaskStatusFailed, generation.TaskStatusUncertain)
 	report.ExpiredTaskStatus = expiredTask.Status
 	report.ExpiredErrorMessage = expiredTask.ErrorMessage
+	if expiredTask.Status == generation.TaskStatusUncertain {
+		test.Fatalf("AC-13b 过期任务查询停留在待确认态: 状态 = %s，任务错误 = %q",
+			expiredTask.Status, expiredTask.ErrorMessage)
+	}
 	if !strings.Contains(expiredTask.ErrorMessage, "过期") && !strings.Contains(expiredTask.ErrorMessage, "不存在") {
 		test.Fatalf("AC-13b 未映射到过期/不存在错误码: %q", expiredTask.ErrorMessage)
 	}
@@ -310,6 +314,7 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 		test.Fatal(err)
 	}
 	report.ExpiredDraftPrompt = expiredSavedDraft.Prompt
+	test.Logf("AC-13b：任务 %s，状态 %s，原因 %q", expiredTask.RemoteTaskID, expiredTask.Status, expiredTask.ErrorMessage)
 
 	voiceResult, err := services.catalog.ListOptions(ctx, mediaProvider.ID, "voice_id", true)
 	if err != nil {
@@ -342,6 +347,7 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 	ttsVersion := liveSmokeSingleVersion(test, ctx, services, audioNode.ID, 1)
 	report.TTSVersionNumber = ttsVersion.VersionNumber
 	liveSmokeAssertExportNonEmpty(test, ctx, services, report.TTSAssetID, "tts.mp3")
+	test.Logf("AC-09：刷新 %d 个音色，TTS 归档并导出成功", report.VoiceOptionCount)
 
 	referenceAsset := importLiveSmokePNG(test, ctx, services, projectRecord.ID)
 	imageNode := createLiveSmokeCanvasNode(test, ctx, services, projectRecord.ID, "image")
@@ -404,6 +410,7 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 		test.Fatalf("图片单跳 metadata = %#v", imageMetadata)
 	}
 	liveSmokeAssertExportNonEmpty(test, ctx, services, imageTask.OutputAssetID, "image.png")
+	test.Logf("AC-08 / AC-14：前置拒收 %q，修正后参考生图归档并导出成功", report.FailedValidationReason)
 
 	lyricsNode, err := services.projects.CreateCanvasNodeWithText(
 		ctx, projectRecord.ID, "[verse]\n星光落在海面", 0, 0)
@@ -450,6 +457,7 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 		}
 		liveSmokeAssertExportNonEmpty(test, ctx, services, report.TTSAssetID, "tts-v1.mp3")
 	}
+	test.Logf("AC-15：music-2.0 状态 %s，原因 %q", report.MusicStatus, report.MusicError)
 
 	textNode, err := services.projects.CreateCanvasNodeWithText(
 		ctx, projectRecord.ID, "初稿正文", 0, 0)
@@ -503,11 +511,12 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 		downstreamDetail.NodeReferences[0].CurrentAssetID != textDetail.CurrentAssetID {
 		test.Fatalf("下游引用未跟随新正文: %#v", downstreamDetail.NodeReferences)
 	}
+	test.Log("AC-16：文本原位修订成功，下游引用跟随，版本数为 0")
 
 	hailuoNode := createLiveSmokeCanvasNode(test, ctx, services, projectRecord.ID, "video")
 	hailuoParams := liveSmokeDefaultParams(test, ctx, services, mediaProvider.ID,
 		"MiniMax-Hailuo-02", generation.NodeKindVideo, "text-to-video")
-	hailuoParams["resolution"] = "512P"
+	hailuoParams["resolution"] = "768P"
 	hailuoParams["duration"] = "6"
 	liveSmokeSaveDraft(test, ctx, services, hailuoNode.ID,
 		mediaProvider.ID, "MiniMax-Hailuo-02", "text-to-video",
@@ -530,6 +539,7 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 		test.Fatalf("V1 视频 metadata = %#v", hailuoMetadata)
 	}
 	liveSmokeAssertExportNonEmpty(test, ctx, services, hailuoTask.OutputAssetID, "hailuo.mp4")
+	test.Logf("AC-05：V1 文生视频任务 %s 已归档并导出", hailuoTask.RemoteTaskID)
 
 	cancelNode := createLiveSmokeCanvasNode(test, ctx, services, projectRecord.ID, "video")
 	cancelParams := liveSmokeDefaultParams(test, ctx, services, mediaProvider.ID,
@@ -563,6 +573,7 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 	if report.CancelStatus == generation.TaskStatusCancelled {
 		liveSmokeEnsureUnlocked(test, ctx, services, cancelNode.ID)
 	}
+	test.Logf("远端排队取消：任务 %s，状态 %s，原因 %q", cancelTask.RemoteTaskID, report.CancelStatus, report.CancelError)
 
 	if cfg.V2CreateCount != nil {
 		report.V2CreatesBeforeRestart = cfg.V2CreateCount()
@@ -648,6 +659,7 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 				report.V2CreatesBeforeRestart, report.V2CreatesAfterRestart)
 		}
 	}
+	test.Logf("AC-06 / AC-13a：重建服务后取回原远端任务 %s，首帧视频已归档并导出", report.RestartRemoteTaskID)
 	return report
 }
 
@@ -926,7 +938,7 @@ func importLiveSmokePNG(
 	}
 	imported, err := services.assets.ImportImageFile(ctx, projectID, path)
 	if err != nil {
-		test.Fatalf("导入 1x1 PNG: %v", err)
+		test.Fatalf("导入参考图 PNG: %v", err)
 	}
 	return imported
 }
@@ -934,7 +946,7 @@ func importLiveSmokePNG(
 func liveSmokePNG(test *testing.T) []byte {
 	test.Helper()
 	var buffer bytes.Buffer
-	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 256, 256))); err != nil {
 		test.Fatal(err)
 	}
 	return buffer.Bytes()
@@ -1104,7 +1116,7 @@ func (fake *liveFakeMiniMaxServer) handle(response http.ResponseWriter, request 
 		fileID := fmt.Sprintf("v1-file-%d", fake.v1VideoCreates)
 		fake.files[fileID] = "v1"
 		fake.mu.Unlock()
-		if payload["model"] != "MiniMax-Hailuo-02" || payload["resolution"] != "512P" ||
+		if payload["model"] != "MiniMax-Hailuo-02" || payload["resolution"] != "768P" ||
 			payload["duration"] != float64(6) || payload["prompt"] != "一只小鹿穿过晨雾" {
 			fake.test.Errorf("V1 视频请求不符合最小参数: %#v", payload)
 		}
@@ -1204,9 +1216,9 @@ func (fake *liveFakeMiniMaxServer) handle(response http.ResponseWriter, request 
 			fake.expiredQueries++
 			fake.mu.Unlock()
 			response.Header().Set("Content-Type", "application/json")
-			response.WriteHeader(http.StatusNotFound)
+			response.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(response,
-				`{"error":{"code":"invalid_task_id","message":"task does not exist"}}`)
+				`{"error":{"code":"invalid params","message":"This task_id does not exist (2013)"}}`)
 			return
 		}
 		fake.mu.Lock()

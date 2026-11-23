@@ -771,6 +771,7 @@ func containsMiniMaxNotFoundHint(text string) bool {
 	return strings.Contains(lower, "invalid task_id") ||
 		strings.Contains(lower, "invalid_task_id") ||
 		strings.Contains(lower, "task_id not found") ||
+		strings.Contains(lower, "task_id does not exist") ||
 		strings.Contains(lower, "task not found") ||
 		strings.Contains(lower, "task does not exist")
 }
