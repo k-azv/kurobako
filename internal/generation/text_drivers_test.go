@@ -219,6 +219,208 @@ func TestOpenAIChatMiniMaxPresetUsesVersionedEndpoint(test *testing.T) {
 	}
 }
 
+func TestOpenAIChatLiveMiniMaxStreamTextCapsMaxTokens(test *testing.T) {
+	test.Setenv("KUROBAKO_LIVE_MINIMAX", "1")
+	ctx := context.Background()
+	service := New(nil, nil, test.TempDir())
+	provider, err := service.CreateProvider(ctx, CreateProviderInput{
+		Name:     "MiniMax Live 文本",
+		Track:    TrackText,
+		PresetID: presetMiniMax,
+		SiteID:   "cn",
+		Protocol: ProtocolOpenAIChat,
+		APIKey:   "live-smoke-key",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	model, err := service.ResolveProviderModel(ctx, provider.ID, "MiniMax-M3.1-Flash", NodeKindText)
+	if err != nil {
+		test.Fatal(err)
+	}
+	params := EffectiveParams(model, "script", map[string]string{"temperature": "0.7", "max_tokens": "512"})
+	if _, leaked := params["max_tokens"]; leaked {
+		test.Fatalf("EffectiveParams 不应接纳未声明的 max_tokens: %#v", params)
+	}
+	validation, err := service.ValidateDraft(ctx, ValidationRequest{
+		ProviderID: provider.ID,
+		ModelID:    model.ID,
+		NodeKind:   NodeKindText,
+		InputMode:  "script",
+		Prompt:     "请直接输出：修订完成",
+		Params:     params,
+		ForSubmit:  true,
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(validation.Errors) != 0 {
+		test.Fatalf("ValidateDraft errors = %#v", validation.Errors)
+	}
+	invalidParams := EffectiveParams(model, "script", nil)
+	invalidParams["max_tokens"] = "512"
+	validation, err = service.ValidateDraft(ctx, ValidationRequest{
+		ProviderID: provider.ID,
+		ModelID:    model.ID,
+		NodeKind:   NodeKindText,
+		InputMode:  "script",
+		Prompt:     "请直接输出：修订完成",
+		Params:     invalidParams,
+		ForSubmit:  true,
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if validation.Valid {
+		test.Fatalf("未声明的 max_tokens 不应通过校验: %#v", validation)
+	}
+	hasUnknownParameter := false
+	for _, issue := range validation.Errors {
+		if issue.Code == "parameter_unknown" {
+			hasUnknownParameter = true
+			break
+		}
+	}
+	if !hasUnknownParameter {
+		test.Fatalf("未声明的 max_tokens 错误码 = %#v", validation.Errors)
+	}
+
+	requests := make(chan capturedTextRequest, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		body, _ := io.ReadAll(request.Body)
+		requests <- capturedTextRequest{
+			Method: request.Method,
+			Path:   request.URL.Path,
+			Header: request.Header.Clone(),
+			Body:   body,
+		}
+		response.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"修订完成\"},\"finish_reason\":\"stop\"}]}\n\n")
+	}))
+	test.Cleanup(server.Close)
+
+	var output strings.Builder
+	err = textDriverForProtocol(test, ProtocolOpenAIChat).StreamText(
+		context.Background(),
+		Connection{
+			Protocol: ProtocolOpenAIChat,
+			BaseURL:  server.URL,
+			APIKey:   "live-smoke-key",
+			ModelID:  model.ID,
+			Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
+		},
+		ExecutionRequest{ModelID: model.ID, Prompt: "请直接输出：修订完成", Params: params},
+		func(delta string) error {
+			output.WriteString(delta)
+			return nil
+		},
+	)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if output.String() != "修订完成" {
+		test.Fatalf("output = %q", output.String())
+	}
+	captured := <-requests
+	if captured.Method != http.MethodPost || captured.Path != "/chat/completions" {
+		test.Fatalf("request = %s %s", captured.Method, captured.Path)
+	}
+	var payload struct {
+		MaxTokens int `json:"max_tokens"`
+	}
+	if err := json.Unmarshal(captured.Body, &payload); err != nil {
+		test.Fatal(err)
+	}
+	if payload.MaxTokens != 64 {
+		test.Fatalf("request max_tokens = %d, body = %s", payload.MaxTokens, captured.Body)
+	}
+
+	var nonMiniMaxOutput strings.Builder
+	err = textDriverForProtocol(test, ProtocolOpenAIChat).StreamText(
+		context.Background(),
+		Connection{
+			Protocol: ProtocolOpenAIChat,
+			BaseURL:  server.URL,
+			APIKey:   "live-smoke-key",
+			ModelID:  "gpt-4o-mini",
+			Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
+		},
+		ExecutionRequest{ModelID: "gpt-4o-mini", Prompt: "请直接输出：修订完成"},
+		func(delta string) error {
+			nonMiniMaxOutput.WriteString(delta)
+			return nil
+		},
+	)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if nonMiniMaxOutput.String() != "修订完成" {
+		test.Fatalf("non-MiniMax output = %q", nonMiniMaxOutput.String())
+	}
+	captured = <-requests
+	var nonMiniMaxPayload struct {
+		MaxTokens *int `json:"max_tokens"`
+	}
+	if err := json.Unmarshal(captured.Body, &nonMiniMaxPayload); err != nil {
+		test.Fatal(err)
+	}
+	if nonMiniMaxPayload.MaxTokens != nil {
+		test.Fatalf("非 MiniMax 请求不应注入 max_tokens: %s", captured.Body)
+	}
+}
+
+func TestTextLiveMaxTokensRequiresOptInAndMiniMaxModel(test *testing.T) {
+	test.Setenv("KUROBAKO_LIVE_MINIMAX", "")
+	for _, modelID := range []string{"MiniMax-M3", "MiniMax-M3.1-Flash", "gpt-4o-mini"} {
+		if got := textLiveMaxTokens(modelID); got != nil {
+			test.Fatalf("textLiveMaxTokens(%q) = %d, want nil", modelID, *got)
+		}
+	}
+	test.Setenv("KUROBAKO_LIVE_MINIMAX", "1")
+	for _, modelID := range []string{"MiniMax-M3", "MiniMax-M3.1-Flash"} {
+		got := textLiveMaxTokens(modelID)
+		if got == nil || *got != 64 {
+			test.Fatalf("textLiveMaxTokens(%q) = %v, want 64", modelID, got)
+		}
+	}
+	if got := textLiveMaxTokens("gpt-4o-mini"); got != nil {
+		test.Fatalf("textLiveMaxTokens(gpt-4o-mini) = %d, want nil", *got)
+	}
+}
+
+func TestTextRequestPayloadWritesMaxTokensForEveryProtocol(test *testing.T) {
+	maxTokens := 48
+	for _, protocol := range []string{
+		ProtocolOpenAIChat,
+		ProtocolOpenAIResponses,
+		ProtocolAnthropicMessages,
+		ProtocolGoogleGemini,
+	} {
+		protocol := protocol
+		test.Run(protocol, func(test *testing.T) {
+			payload, err := textRequestPayload(protocol, "test-model", "hi", nil, nil, &maxTokens)
+			if err != nil {
+				test.Fatal(err)
+			}
+			switch protocol {
+			case ProtocolOpenAIChat, ProtocolAnthropicMessages:
+				if payload["max_tokens"] != maxTokens {
+					test.Fatalf("%s max_tokens = %#v", protocol, payload["max_tokens"])
+				}
+			case ProtocolOpenAIResponses:
+				if payload["max_output_tokens"] != maxTokens {
+					test.Fatalf("%s max_output_tokens = %#v", protocol, payload["max_output_tokens"])
+				}
+			case ProtocolGoogleGemini:
+				config, ok := payload["generationConfig"].(map[string]any)
+				if !ok || config["maxOutputTokens"] != maxTokens {
+					test.Fatalf("%s generationConfig = %#v", protocol, payload["generationConfig"])
+				}
+			}
+		})
+	}
+}
+
 func TestOpenAIChatContentFilterFailsAfterPartialOutput(test *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Content-Type", "text/event-stream")

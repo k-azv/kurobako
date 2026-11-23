@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,11 @@ import (
 )
 
 const maxTextImageBytes = 32 << 20
+
+const (
+	liveMiniMaxEnv       = "KUROBAKO_LIVE_MINIMAX"
+	liveMiniMaxMaxTokens = 64
+)
 
 var errTextStreamComplete = errors.New("generation: text stream complete")
 
@@ -84,11 +90,12 @@ func (textHTTPDriver) StreamText(ctx context.Context, connection Connection, req
 	if err != nil {
 		return err
 	}
+	maxTokens := textLiveMaxTokens(request.ModelID)
 	endpoint, err := textStreamEndpoint(connection)
 	if err != nil {
 		return err
 	}
-	payload, err := textRequestPayload(connection.Protocol, request.ModelID, text, images, temperature)
+	payload, err := textRequestPayload(connection.Protocol, request.ModelID, text, images, temperature, maxTokens)
 	if err != nil {
 		return err
 	}
@@ -218,6 +225,23 @@ func textTemperature(params map[string]string) (*float64, error) {
 	return &value, nil
 }
 
+// textLiveMaxTokens caps the MiniMax text models used by the Live smoke
+// matrix at the outbound request boundary. Applying the cap here limits real
+// request cost while leaving the model parameter whitelist and ValidateDraft
+// contract unchanged.
+func textLiveMaxTokens(modelID string) *int {
+	if os.Getenv(liveMiniMaxEnv) != "1" {
+		return nil
+	}
+	switch strings.TrimSpace(modelID) {
+	case "MiniMax-M3", "MiniMax-M3.1-Flash":
+		limit := liveMiniMaxMaxTokens
+		return &limit
+	default:
+		return nil
+	}
+}
+
 func textStreamEndpoint(connection Connection) (string, error) {
 	base := protocolEndpointBase(connection.PresetID, connection.BaseURL)
 	if base == "" {
@@ -245,7 +269,8 @@ func textStreamEndpoint(connection Connection) (string, error) {
 	}
 }
 
-func textRequestPayload(protocol, modelID, text string, images []textImageInput, temperature *float64) (map[string]any, error) {
+func textRequestPayload(protocol, modelID, text string, images []textImageInput, temperature *float64, maxTokens *int) (map[string]any, error) {
+	var payload map[string]any
 	switch protocol {
 	case ProtocolOpenAIChat:
 		var content any = text
@@ -264,7 +289,7 @@ func textRequestPayload(protocol, modelID, text string, images []textImageInput,
 			}
 			content = parts
 		}
-		payload := map[string]any{
+		payload = map[string]any{
 			"model":  modelID,
 			"stream": true,
 			"messages": []any{
@@ -274,7 +299,6 @@ func textRequestPayload(protocol, modelID, text string, images []textImageInput,
 		if temperature != nil {
 			payload["temperature"] = *temperature
 		}
-		return payload, nil
 	case ProtocolOpenAIResponses:
 		content := []any{}
 		if text != "" {
@@ -286,7 +310,7 @@ func textRequestPayload(protocol, modelID, text string, images []textImageInput,
 				"image_url": "data:" + image.MIMEType + ";base64," + image.Data,
 			})
 		}
-		payload := map[string]any{
+		payload = map[string]any{
 			"model":  modelID,
 			"stream": true,
 			"input": []any{
@@ -296,7 +320,6 @@ func textRequestPayload(protocol, modelID, text string, images []textImageInput,
 		if temperature != nil {
 			payload["temperature"] = *temperature
 		}
-		return payload, nil
 	case ProtocolAnthropicMessages:
 		content := []any{}
 		if text != "" {
@@ -312,7 +335,7 @@ func textRequestPayload(protocol, modelID, text string, images []textImageInput,
 				},
 			})
 		}
-		payload := map[string]any{
+		payload = map[string]any{
 			"model":      modelID,
 			"stream":     true,
 			"max_tokens": 4096,
@@ -323,7 +346,6 @@ func textRequestPayload(protocol, modelID, text string, images []textImageInput,
 		if temperature != nil {
 			payload["temperature"] = *temperature
 		}
-		return payload, nil
 	case ProtocolGoogleGemini:
 		parts := []any{}
 		if text != "" {
@@ -337,17 +359,41 @@ func textRequestPayload(protocol, modelID, text string, images []textImageInput,
 				},
 			})
 		}
-		payload := map[string]any{
+		payload = map[string]any{
 			"contents": []any{
 				map[string]any{"role": "user", "parts": parts},
 			},
 		}
+		generationConfig := map[string]any{}
 		if temperature != nil {
-			payload["generationConfig"] = map[string]any{"temperature": *temperature}
+			generationConfig["temperature"] = *temperature
 		}
-		return payload, nil
+		if len(generationConfig) > 0 {
+			payload["generationConfig"] = generationConfig
+		}
 	default:
 		return nil, &TaskError{Code: "unsupported", Message: "未知文本协议"}
+	}
+	applyTextMaxTokens(payload, protocol, maxTokens)
+	return payload, nil
+}
+
+func applyTextMaxTokens(payload map[string]any, protocol string, maxTokens *int) {
+	if maxTokens == nil {
+		return
+	}
+	switch protocol {
+	case ProtocolOpenAIChat, ProtocolAnthropicMessages:
+		payload["max_tokens"] = *maxTokens
+	case ProtocolOpenAIResponses:
+		payload["max_output_tokens"] = *maxTokens
+	case ProtocolGoogleGemini:
+		generationConfig, _ := payload["generationConfig"].(map[string]any)
+		if generationConfig == nil {
+			generationConfig = map[string]any{}
+		}
+		generationConfig["maxOutputTokens"] = *maxTokens
+		payload["generationConfig"] = generationConfig
 	}
 }
 

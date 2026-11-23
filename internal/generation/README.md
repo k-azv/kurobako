@@ -60,6 +60,8 @@
 
 文本驱动的 `Submit` 只返回 `text` 模式，`StreamText` 负责请求组装、SSE 解析与错误分类。四协议共用 `protocolEndpointBase` 与 `protocolAuthHeaders`：MiniMax 预设追加 `/v1`，`openai_chat` 与 `openai_responses` 分别请求 `/chat/completions` 与 `/responses`，`anthropic_messages` 请求 `/v1/messages`，`google_gemini` 请求 `v1beta` 下的 `:streamGenerateContent?alt=sse`。输入按冻结顺序拼接非空文本与提示词，图片通过 `ExecutionInput.Open` 读取，限制 32 MiB，只接受 PNG、JPEG、GIF 与 WebP，并以 base64 data URL 或协议对应字段发送；不传本地素材 URL。`temperature` 从 `params` 解析，非法值在发请求前失败
 
+`StreamText` 在未启用 `KUROBAKO_LIVE_MINIMAX=1` 时不向请求体注入未在模型能力中声明的 `max_tokens`（仅 Anthropic 使用默认 `4096`）；仅在显式设置 `KUROBAKO_LIVE_MINIMAX=1` 且请求模型为 `MiniMax-M3` 或 `MiniMax-M3.1-Flash` 时，由 `StreamText` 在出站请求按协议写入 `64` 上限（`max_tokens`、`max_output_tokens` 或 `generationConfig.maxOutputTokens`），其他文本模型不受影响，且不改动 `EffectiveParams` 与 `ValidateDraft` 的参数契约
+
 四协议都要求收到完成信号，EOF 早于完成信号时返回不可重试的 `stream_truncated` 错误，已流出的正文不会归档。HTTP 非 `2xx` 与 `2xx application/json` 错误响应读取受限正文，提取 `error.message` 或 `base_resp.status_msg`，脱敏 `APIKey` 后返回 `TaskError`；`429` 与 `5xx` 可重试。流内错误事件直接终止。请求使用 `Connection.Client`，空值回退到 `platform.NewHTTPClient(20*time.Second)`，因此保留回环零外网与重定向守卫
 
 每次 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText` 前都按 `provider_id` 重新读取 Provider 副本，并使用当前 API key、`effectiveBaseURL(provider)`、原 `model_id` 与 `Service.driverHTTPClient`（`platform.NewHTTPClient(0)`，由每次调用的 `ctx` 控制请求与流式下载超时，区别于 `PingProvider`/`DiscoverProviderModels`/`ListOptions` 使用的 20 秒 `httpClient`）构造连接。已发出的请求持有自己的连接快照，因此未终结任务期间确认的同账号密钥轮换只影响后续请求
