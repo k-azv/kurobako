@@ -18,6 +18,7 @@
 | [e2e-ticket07.py](e2e-ticket07.py) | Slice 1 / Ticket 07 | 媒体查看器与生成信息、项目资源库过滤与删除保护、混合媒体配额及 Slice 1 串联回归 |
 | [e2e-ticket08.py](e2e-ticket08.py) | Slice 1.5 / Ticket 08 | 项目与全局资源库目录树、剧本文本与 `SavedPrompt` 跨项目复用、Blob 引用计数清理 |
 | [e2e-ticket09.py](e2e-ticket09.py) | Slice 2 / Ticket 05 | 画布任务提交与节点锁定覆盖层、顶栏任务列表与阶段动作、失败原位重试、退出二次确认与跨重启远端任务恢复（`AC-13a` / `AC-13b`） |
+| [e2e-ticket10.py](e2e-ticket10.py) | Slice 2 / Ticket 06 | 节点多版本横向版本条与音频版本抽屉、版本切换与历史配置应用、查看器 `Asset Metadata` 配置复用、画布与浮舱分域 `Ctrl+Z` 撤销 |
 
 ## 桌面端到端验证
 
