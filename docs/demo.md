@@ -8,11 +8,11 @@ Kurobako 的完整产品方向见 [项目介绍](../README.md)，系统整体结
 
 | 项目 | 当前记录 |
 |---|---|
-| 阶段状态 | 开发准备 |
+| 阶段状态 | 本地全量验证与无头桌面 E2E 通过，真实 MiniMax Live 冒烟待凭据与二次确认执行 |
 | 交付目标 | 画布组织素材、四类节点真实生成（视频、图片、语音 TTS 与音乐及文本 LLM）、历史迭代和本地文件取出 |
 | 功能依据 | 前期交接材料记录的已确认方向，结合当前项目讨论整理 |
-| 验收条件 | 拟定，待在约定环境下执行 |
-| 验收结果 | 待记录 |
+| 验收条件 | 按本地单元/无头桌面回归及单轮最小成本 Live 矩阵执行 |
+| 验收结果 | `2026-11-23` 本地单元/集成与 `AC-01`–`AC-17` 无头桌面 E2E 全部通过（无头验收截图由各脚本写入 `/tmp` 临时输出目录，仓库不固化临时截图）；真实云端 Live 冒烟待外部凭据与二次放行后执行 |
 
 本阶段用户在无限画布组织素材，通过真实云端 API 执行文本、图片、视频及音频（语音 TTS 与音乐）生成，在媒体节点迭代并保留历史、在文本节点原位修订正文，重新打开项目继续工作，并将单个媒体文件取出用于外部后期制作
 
@@ -118,20 +118,20 @@ Kurobako 的完整产品方向见 [项目介绍](../README.md)，系统整体结
 | AC-16 | 在文本节点（含空节点或已有正文，且连线至下游节点）选择通用文本协议模型并提交生成 | 在原文本节点原位修订正文，不新增节点也不产生生成版本或 `Asset Metadata`；下游保持连线的节点草稿引用自动跟随新正文，重启项目后修订后的正文持久化可用 |
 | AC-17 | 将生成成果或本地媒体分别保存到「项目资源库」与「全局资源库」目录树，并对带生成来源 `Asset Metadata` 的内容「保存提示词」（勾选存活参考图片附件，存在已移除历史参考图时验证其不可用不可勾选）；随后删除原画布节点、删除对应「本项目素材」（含触发二级软拦截断链删除）或删除原来源项目并重启应用 | 项目资源库（随项目保留）与全局资源库（跨项目保留）媒体条目、目录树及已保存提示词均持续可用，可拖入画布创建节点或复用提示词/参数/附件（不带原产出成果），且资源库不阻塞本项目素材或来源项目删除；当所有显式持有者均被删除后，底层 `Blob` 物理文件被清理 |
 
-验收条件尚待实测。最终交付需在约定环境下完成全部适用条目，并落实影响交付的待确认事项
+本地单元、集成与无头桌面 E2E 已按阶段结果记录执行；真实 API 条目的 Live 冒烟仍待凭据、额度与单轮人工授权，不能以本地替身结果替代云端实测
 
-## 待确认事项
+## 事项状态
 
-| 编号 | 事项 | 需要落实的时间 |
+| 编号 | 事项 | 当前状态 |
 |---|---|---|
-| OPEN-01 | 音乐生成已确认归入 `audio` 节点并随首批厂商模型接入，音效后续按同节点模型能力扩展（架构已定案，待实现） | 开始对应模型测试与验收前 |
-| OPEN-02 | 首批基线选定为 MiniMax 全家桶（视频、图片、TTS 与音乐）及 4 种通用文本 LLM 协议，后续按官方预设扩展火山方舟、可灵等；具体测试账号凭据与额度配置待落实 | 开始对应真实适配与实测前 |
-| OPEN-03 | 首发操作系统、演示设备、运行及安装包交付方式 | 开始目标平台打包与正式演示前 |
-| OPEN-04 | 首批模型对应的输入模式、模式级参数覆写、跨参数联动与音色动态拉取细节，遵循 [ADR 0004](adr/0004-dual-track-provider-and-generation-model.md)（架构已定案，待规格细化与实现） | 开发对应模型适配与配置界面时 |
-| OPEN-06 | 按 [ADR 0005](adr/0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md) 与 [素材保留与删除](architecture.md#素材保留与删除) 落实 `Blob`/逻辑条目分离、两级删除拦截、物理清理与中断恢复协议（模型已定案，待重构实现） | 实现正式删除行为前 |
-| OPEN-07 | 按 [云端任务恢复](architecture.md#云端任务恢复) 落实服务商任务查询、结果读取、超时待确认与重启恢复接入（边界已定案，待实现） | 实现真实异步任务与恢复前 |
+| OPEN-01 | 音乐生成归入 `audio` 节点并随首批厂商模型接入，音效后续按同节点模型能力扩展 | Slice 2 已实现 |
+| OPEN-02 | 首批基线为 MiniMax 全家桶（视频、图片、TTS 与音乐）及 4 种通用文本 LLM 协议，后续按官方预设扩展火山方舟、可灵等 | 适配已实现；真实测试账号凭据与额度待落实 |
+| OPEN-03 | 首发操作系统、演示设备、运行及安装包交付方式 | 待确认 |
+| OPEN-04 | 首批模型对应的输入模式、模式级参数覆写、跨参数联动与音色动态拉取细节 | Slice 2 已实现，见 [ADR 0004](adr/0004-dual-track-provider-and-generation-model.md) |
+| OPEN-06 | `Blob`/逻辑条目分离、两级删除拦截、物理清理与中断恢复协议 | Slice 2 已实现，见 [ADR 0005](adr/0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md) 与 [素材保留与删除](architecture.md#素材保留与删除) |
+| OPEN-07 | 服务商任务查询、结果读取、超时待确认与重启恢复接入 | Slice 2 已实现，见 [云端任务恢复](architecture.md#云端任务恢复) |
 
-原 OPEN-05 已由 [输入与版本约定](architecture.md#已确认的创作与生成约定) 解决，不再列为待确认事项
+原 OPEN-05 已由 [输入与版本约定](architecture.md#已确认的创作与生成约定) 解决，不再单列为待办事项
 
 ## 运行与验收条件
 
@@ -177,6 +177,59 @@ Ticket 07 脚本在隔离配置目录和 `mutter --headless` 下启动真实 MyG
 验证环境：Linux x86_64、mutter 51.1、MyGo 0.9.0、系统 WebKitGTK。Ticket 01 与 Ticket 07 的截图由脚本输出路径定位；隔离运行机制与冷启动冒烟说明见 [验证脚本](../scripts/README.md)
 
 Ticket 06 与 Ticket 07 的节点创建、媒体导入、引用增删、槽位排序、资源库拖放与删除均通过真实界面完成。Ticket 06 仅在来源节点 `resourceChanged` 通知专项调用 `Nodes.UpdateTextNodeBody` 写入来源文本，其余节点与草稿操作均经真实界面执行；Ticket 07 的 `window.mygo.call` 只读取状态。节点播放、暂停与 Seek 通过 `elementFromPoint` 校验坐标命中后派发指针及点击事件，检查媒体元素的播放时间与暂停状态；配置区出现后在原节点坐标派发第二次点击，验证查看器打开。媒体加载与释放直接检查 `src`、`readyState` 和 `paused`
+
+### Slice 2 桌面端到端与模块验证
+
+验收日期：`2026-11-23`。运行环境：Linux x86_64、mutter 51.1、MyGo 0.9.0、系统 WebKitGTK、PipeWire null sink（`kurobako-e2e-null`）与 `KUROBAKO_LOOPBACK_ONLY=1` 回环零外网守卫
+
+```sh
+CGO_ENABLED=0 go test -count=1 ./...
+CGO_ENABLED=0 go test -run TestSingleInstanceDesktopProcesses -count=1 .
+python3 scripts/e2e-ticket08.py
+python3 scripts/e2e-ticket09.py
+python3 scripts/e2e-ticket10.py
+python3 scripts/e2e-ticket11.py
+```
+
+脚本职责、驱动替身机制、步骤详情与截图文件表由 [scripts/README.md](../scripts/README.md#ticket-11-生产驱动全链路验收) 的 Ticket 11 生产驱动全链路验收小节及同文档的 [Ticket 09](../scripts/README.md#ticket-09ticket-05画布任务与退出恢复)、[Ticket 10](../scripts/README.md#ticket-10ticket-06多版本选择器元数据应用与分域撤销) 小节维护
+
+表中的「本地验证入口」区分无头桌面 UI E2E 与 Go 服务装配自检（`TestLiveMiniMaxSmokeHarnessLoopback`）；本地替身与装配自检结果不记为云端通过
+
+| 验收范围 | 实测结果（`2026-11-23`） | 本地验证入口 | 云端 Live 状态 |
+| --- | --- | --- | --- |
+| AC-01 – AC-03、AC-10、AC-11 | 通过 | `e2e-ticket01.py`、`e2e-ticket07.py`、`e2e-single-instance.py` | 本地闭环条目 |
+| AC-04 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-05 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-06 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-07 | 通过 | `e2e-ticket10.py`、`e2e-ticket11.py` | 本地闭环条目 |
+| AC-08 | 通过 | `e2e-ticket06.py`、`e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-09 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-12 | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-13a | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-13b | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-14 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-15 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-16 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 待凭据执行 `TestLiveMiniMaxSmoke` |
+| AC-17 | 通过 | `e2e-ticket08.py` | 本地闭环条目 |
+
+### Slice 2 Live MiniMax 冒烟入口
+
+`TestLiveMiniMaxSmoke` 默认跳过，不读取凭据也不发起外网请求。真实单轮冒烟使用以下命令，执行前需具备对应站点的有效账号与额度
+
+```sh
+KUROBAKO_LIVE_MINIMAX=1 KUROBAKO_MINIMAX_API_KEY="..." \
+  CGO_ENABLED=0 go test -run '^TestLiveMiniMaxSmoke$' -count=1 .
+```
+
+凭据为空时回退读取 `MINIMAX_API_KEY`。可选 `KUROBAKO_MINIMAX_SITE=cn|intl`（默认 `cn`）、`KUROBAKO_MINIMAX_BASE_URL` 与 `KUROBAKO_MINIMAX_TEXT_MODEL`（默认 `MiniMax-M3.1-Flash`，仅接受 `MiniMax-M3.1-Flash` 或 `MiniMax-M3`，其他值直接拒绝执行）。`TestLiveMiniMaxSmoke` 覆盖 9 个最小单次步骤：`AC-13b` 已知过期 ID 只读查询；`AC-08` `MiniMax-H3-Image` `auto` 比例 0 费用前置拒收与草稿保留；`AC-09` `get_voice` + `speech-2.8-turbo` 合成；`AC-14` `image-01` 单张参考生图重试；`AC-15` `music-2.0` 最多 1 次与权限受限不重试；`AC-16` `MiniMax-M3` / `MiniMax-M3.1-Flash` OpenAI Chat `max_tokens = 64` 修订；`AC-05` `MiniMax-Hailuo-02` `512P` `6s` 文生视频；`MiniMax-H3-Max` `480P` `5s` 排队取消；`AC-06` + `AC-13a` 单次 `MiniMax-H3-Max` 首帧图生视频经 `PauseForQuit` 关闭与重建服务按原 `remote_task_id` 恢复。所有计费创建步骤单轮只执行一次且禁用自动重试，按 [spec 预算表](../.scratch/demo-slice-2/spec.md#3-真实-minimax-api-分级证据矩阵与成本预算控制) 锁定单轮最小参数，理论最坏估算 `< $1.00`（代码侧未接入云端账单接口）。`omni_reference`、多版本图片、四协议流式全覆盖及桌面多进程 UI 退出交互由 [e2e-ticket11.py](../scripts/e2e-ticket11.py) 与 [e2e-ticket09.py](../scripts/e2e-ticket09.py) 在本地替身环境验证
+
+离线自检使用同一矩阵和本地 `httptest.Server`
+
+```sh
+CGO_ENABLED=0 go test -run '^TestLiveMiniMaxSmokeHarnessLoopback$' -count=1 .
+```
+
+本地自检覆盖完整成功矩阵和 `music-2.0` 权限受限零重试场景。当前已执行离线自检；真实 MiniMax 冒烟需要外部凭据，尚未执行
 
 ## 材料依据
 
