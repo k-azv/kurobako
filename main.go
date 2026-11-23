@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -218,7 +219,7 @@ func (api assetsAPI) RecordAssetMetadata(ctx context.Context, metadata asset.Ass
 }
 
 func (a *desktop) ready() {
-	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+	items := []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: "文件", Submenu: []*mygo.MenuItem{
 			{Label: "显示窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
@@ -227,10 +228,16 @@ func (a *desktop) ready() {
 				mygo.App.Quit()
 			}},
 		}},
-		{Role: mygo.RoleEditMenu},
-		{Role: mygo.RoleViewMenu},
-		{Role: mygo.RoleWindowMenu},
-	}))
+	}
+	// Linux GTK 的 RoleUndo 会在按键进入 WebView 前拦截 CmdOrCtrl+Z
+	if runtime.GOOS != "linux" {
+		items = append(items, &mygo.MenuItem{Role: mygo.RoleEditMenu})
+	}
+	items = append(items,
+		&mygo.MenuItem{Role: mygo.RoleViewMenu},
+		&mygo.MenuItem{Role: mygo.RoleWindowMenu},
+	)
+	mygo.App.SetMenu(mygo.NewMenu(items))
 
 	windowOptions := mygo.WindowOptions{
 		Title:           "Kurobako",
