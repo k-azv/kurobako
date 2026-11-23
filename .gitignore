@@ -4,3 +4,4 @@ __pycache__/
 /build/
 /.mygo/
 mygo_windows_*.syso
+.env
