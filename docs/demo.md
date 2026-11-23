@@ -8,7 +8,7 @@ Kurobako 的完整产品方向见 [项目介绍](../README.md)，系统整体结
 
 | 项目 | 当前记录 |
 |---|---|
-| 阶段状态 | 本地全量验证与无头桌面 E2E 通过，MiniMax 国内站 Live 冒烟止于音乐接口 HTTP 410 |
+| 阶段状态 | 本地全量验证与无头桌面 E2E 通过，MiniMax 国内站 Live 冒烟完成。音乐接口返回 HTTP 410，取消时任务已进入 `running` |
 | 交付目标 | 画布组织素材、四类节点真实生成（视频、图片、语音 TTS 与音乐及文本 LLM）、历史迭代和本地文件取出 |
 | 功能依据 | 前期交接材料记录的已确认方向，结合当前项目讨论整理 |
 | 验收条件 | 按本地单元/无头桌面回归及单轮最小成本 Live 矩阵执行 |
@@ -198,20 +198,20 @@ python3 scripts/e2e-ticket11.py
 | 验收范围 | 实测结果（`2026-11-23`） | 本地验证入口 | 云端 Live 状态 |
 | --- | --- | --- | --- |
 | AC-01 – AC-03、AC-10、AC-11 | 通过 | `e2e-ticket01.py`、`e2e-ticket07.py`、`e2e-single-instance.py` | 本地闭环条目 |
-| AC-04 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 首帧提交随 AC-06 验证，本轮未执行 |
-| AC-05 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 本轮未执行文生视频 |
-| AC-06 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 本轮未执行首帧图生视频 |
+| AC-04 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 首帧提交随 AC-06 通过，连线交互由本地验证 |
+| AC-05 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，V1 文生视频归档为 V1 并导出 |
+| AC-06 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，V2 首帧图生视频归档、单跳 metadata 和导出已验证 |
 | AC-07 | 通过 | `e2e-ticket10.py`、`e2e-ticket11.py` | 本地闭环条目 |
 | AC-08 | 通过 | `e2e-ticket06.py`、`e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 前置拒收后保留草稿并解锁，修正后完成云端参考生图 |
 | AC-09 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，在线刷新 327 个音色，TTS 归档并导出成功 |
 | AC-12 | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py` | 本地闭环条目 |
-| AC-13a | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 本轮未执行原云端任务取回，桌面退出与进程重启由本地验证 |
-| AC-13b | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，已过期或不存在的远端任务映射为 `failed` 并解锁节点 |
+| AC-13a | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，重建服务后按原 `task_id` 取回、归档并解锁，桌面退出与进程重启由本地验证 |
+| AC-13b | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，远端任务不存在映射为 `failed`，节点解锁且草稿保留 |
 | AC-14 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，单张参考生图归档、单跳 metadata 和导出已验证 |
-| AC-15 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 音乐接口返回 HTTP 410，生成未完成，测试在此中止 |
-| AC-16 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 本轮未执行文本流式修订 |
+| AC-15 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | `music-2.0` 返回 HTTP 410，音乐生成未通过。音频节点解锁、保留一份 TTS V1，流程继续 |
+| AC-16 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，文本原位更新为「修订完成」，下游引用跟随，生成版本数为 0 |
 | AC-17 | 通过 | `e2e-ticket08.py` | 本地闭环条目 |
-| 远端排队取消 | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 本轮未执行 |
+| 远端排队取消 | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 已尝试。任务进入 `running`，取消调用返回状态冲突，未实测到 `cancelled` |
 
 本次 Ticket 11 最终截图写入 `/tmp/kurobako-ticket11-e2e-1861333.png`，覆盖重启后过期任务解锁及草稿保留
 
@@ -221,7 +221,9 @@ python3 scripts/e2e-ticket11.py
 
 同日 `20:52:19`（UTC+8）在 Linux x86_64 上用修复提交 `725ad67` 和 `CGO_ENABLED=0` 执行单轮国内站复验。`TestLiveMiniMaxSmoke` 耗时 `29.86s`，进程退出码为 `1`。三个生成请求阶段中，TTS 和参考生图成功，`music-2.0` 返回 HTTP 410。服务商说明该音乐接口已停止向新用户提供服务，现有付费客户可继续使用。当前驱动将响应归为通用远端拒绝，冒烟未将其识别为可继续执行的权限受限分支，因此在音乐阶段结束
 
-本轮逐项结果见上表，原始日志位于执行机 `/tmp/kurobako-minimax-cn-live.uhD0i5.log`。实际扣费以 MiniMax 账号账单为准，本轮日志仅记录请求结果
+同日 `21:12:43`（UTC+8）在 Linux x86_64 上用 `CGO_ENABLED=0` 执行含 `10a26f2` 冒烟调整的国内站单轮测试。`TestLiveMiniMaxSmoke` 耗时 `97.68s`，进程退出码为 `0`。音乐任务记录 HTTP 410 后继续，文本与视频主链路完成。文生视频远端任务为 `466480056537630`，取消目标为 `466480445563468`，重建服务取回的原首帧视频远端任务为 `466480112525947`
+
+上表记录最新一轮逐项结果。两轮日志分别位于执行机 `/tmp/kurobako-minimax-cn-live.uhD0i5.log` 与 `/tmp/kurobako-minimax-cn-live.LA194J.log`。实际扣费以 MiniMax 账号账单为准，测试记录的是请求和任务结果
 
 ### Slice 2 Live MiniMax 冒烟入口
 
@@ -234,7 +236,7 @@ KUROBAKO_LIVE_MINIMAX=1 KUROBAKO_MINIMAX_API_KEY="..." \
 
 凭据为空时回退读取 `MINIMAX_API_KEY`。可选 `KUROBAKO_MINIMAX_SITE=cn|intl`（默认 `cn`）、`KUROBAKO_MINIMAX_BASE_URL` 与 `KUROBAKO_MINIMAX_TEXT_MODEL`（默认 `MiniMax-M3.1-Flash`，允许 `MiniMax-M3.1-Flash` 或 `MiniMax-M3`）
 
-计费调用前先执行 `AC-13b` 的只读查询和 `get_voice` 音色刷新。随后验证 `speech-2.8-turbo` 短句 TTS、`AC-08` 的 `MiniMax-H3-Image` `auto` 比例前置拒收及修正后的 `image-01` 单张参考生图、`music-2.0` 生成或账号权限反馈，以及 OpenAI Chat `max_tokens = 64` 的文本修订
+计费调用前先执行 `AC-13b` 的只读查询和 `get_voice` 音色刷新。随后验证 `speech-2.8-turbo` 短句 TTS、`AC-08` 的 `MiniMax-H3-Image` `auto` 比例前置拒收及修正后的 `image-01` 单张参考生图、`music-2.0` 生成，以及 OpenAI Chat `max_tokens = 64` 的文本修订。音乐步骤只提交一次，提交或执行出现错误时记录任务状态与原因，继续执行其余步骤
 
 `AC-05` 使用 `MiniMax-Hailuo-02`，按 MiniMax V1 文生视频接口的最低规格提交 `768P`、`6s`。排队取消与 `AC-06` + `AC-13a` 分别提交一次 `MiniMax-H3-Max` `480P`、`5s` 任务。后者使用 `256 × 256` PNG 首帧，并通过 `PauseForQuit` 关闭与重建服务，按原 `remote_task_id` 取回。[V1 文生视频参数](https://platform.minimax.cn/docs/api-reference/video-generation-t2v) · [V2 视频参数](https://platform.minimax.cn/docs/api-reference/video-generation-v2-create)
 
@@ -248,7 +250,7 @@ KUROBAKO_LIVE_MINIMAX=1 KUROBAKO_MINIMAX_API_KEY="..." \
 CGO_ENABLED=0 go test -run '^TestLiveMiniMaxSmokeHarnessLoopback$' -count=1 .
 ```
 
-本地自检覆盖完整成功矩阵和 `music-2.0` 权限受限零重试场景
+本地自检覆盖完整成功矩阵，以及 `music-2.0` 返回 HTTP 410 后继续文本和视频步骤的场景
 
 ## 材料依据
 
