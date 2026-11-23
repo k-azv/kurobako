@@ -264,6 +264,70 @@ describe("NodeDraftController.applyServerDraft", () => {
 });
 
 describe("NodeDraftController draft undo", () => {
+  test("undoing a configuration edit keeps a later prompt edit", async () => {
+    const initial = {
+      ...draft(1, "旧提示词"),
+      params: { duration: "5" },
+    };
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+    );
+    value.initialize(initial);
+
+    const changed = {
+      ...initial,
+      params: { duration: "10" },
+    };
+    value.recordLocalEdit(initial, changed);
+    value.editDraft({
+      ...value.effectiveDraft()!,
+      prompt: "后来编辑的提示词",
+    });
+
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    expect(value.snapshot.pendingDraft?.prompt).toBe(
+      "后来编辑的提示词",
+    );
+    expect(value.snapshot.pendingDraft?.params).toEqual({
+      duration: "5",
+    });
+
+    const epochBeforeServer = value.snapshot.promptEpoch;
+    await value.applyServerDraft(async (expectedRevision, baseDraft) => ({
+      ...baseDraft,
+      revision: expectedRevision + 1,
+      expected_revision: expectedRevision + 1,
+      prompt: "后来编辑的提示词",
+    }));
+    expect(value.snapshot.promptEpoch).toBeGreaterThan(epochBeforeServer);
+
+    const epochBeforeSync = value.snapshot.promptEpoch;
+    expect(
+      value.syncFromServer({
+        ...value.snapshot.confirmedDraft!,
+        revision: 12,
+        expected_revision: 12,
+        prompt: "后来编辑的提示词",
+      }),
+    ).toBe(true);
+    expect(value.snapshot.promptEpoch).toBe(epochBeforeSync);
+
+    expect(
+      value.syncFromServer({
+        ...value.snapshot.confirmedDraft!,
+        revision: 13,
+        expected_revision: 13,
+        prompt: "外部刷新提示词",
+      }),
+    ).toBe(true);
+    expect(value.snapshot.promptEpoch).toBeGreaterThan(epochBeforeSync);
+  });
+
   test("undoing a reorder keeps node references added after the edit", async () => {
     const first = independentReference("first", "first_frame");
     const second = independentReference("second", "first_frame");

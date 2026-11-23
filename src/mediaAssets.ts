@@ -2,6 +2,23 @@ import { Assets, type Asset, type MediaPreview } from "./mygo";
 
 export type MediaKind = "image" | "video" | "audio";
 
+const imageExtensions = new Set([
+  "avif",
+  "bmp",
+  "gif",
+  "jpeg",
+  "jpg",
+  "png",
+  "webp",
+]);
+const videoExtensions = new Set(["mkv", "mov", "mp4", "webm"]);
+const audioExtensions = new Set(["flac", "m4a", "mp3", "ogg", "opus", "wav"]);
+const draggedFileTypes = new Set([
+  "Files",
+  "text/uri-list",
+  "application/x-moz-file",
+]);
+
 export function isMediaKind(value: string): value is MediaKind {
   return value === "image" || value === "video" || value === "audio";
 }
@@ -16,35 +33,97 @@ export function mediaFileFrom(data: DataTransfer | null): File | undefined {
       if (file) files.push(file);
     }
   }
-  return files.find(
-    (file) =>
-      isMediaKind(file.type.split("/")[0] ?? "") ||
-      /\.(png|jpe?g|gif|mp4|webm|wav|mp3|ogg)$/i.test(file.name),
-  );
+  return files.find((file) => Boolean(mediaKindFromFile(file)));
 }
 
-function mediaKindFromName(name: string, mimeType = "") {
-  if (mimeType.startsWith("video/") || /\.(mp4|webm)$/i.test(name)) {
+export function hasDraggedFiles(data: DataTransfer | null) {
+  if (!data) return false;
+  if ((data.files?.length ?? 0) > 0) return true;
+  return Array.from(data.types).some((type) => draggedFileTypes.has(type));
+}
+
+function mediaKindFromName(
+  name: string,
+  mimeType = "",
+): MediaKind | undefined {
+  const extension = name.split(".").pop()?.toLowerCase() ?? "";
+  if (mimeType.startsWith("video/") || videoExtensions.has(extension)) {
     return "video";
   }
   if (
     mimeType.startsWith("audio/") ||
-    /\.(wav|mp3|ogg|flac)$/i.test(name)
+    audioExtensions.has(extension)
   ) {
     return "audio";
   }
-  if (mimeType.startsWith("image/") || /\.(png|jpe?g|gif)$/i.test(name)) {
+  if (mimeType.startsWith("image/") || imageExtensions.has(extension)) {
     return "image";
   }
   return undefined;
 }
 
-export function mediaKindFromFile(file: File) {
+export function mediaKindFromFile(file: File): MediaKind | undefined {
   return mediaKindFromName(file.name, file.type);
 }
 
-export function mediaKindFromPath(path: string) {
+export function mediaKindFromPath(path: string): MediaKind | undefined {
   return mediaKindFromName(path);
+}
+
+export function parseFileUriList(raw: string) {
+  const paths: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const value = line.trim();
+    if (!value || value.startsWith("#")) continue;
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      continue;
+    }
+    if (
+      parsed.protocol !== "file:" ||
+      (parsed.hostname && parsed.hostname.toLowerCase() !== "localhost")
+    ) {
+      continue;
+    }
+    let path = decodeFileURIPath(parsed.pathname);
+    if (/^\/[A-Za-z]:[\\/]/.test(path)) path = path.slice(1);
+    if (path) paths.push(path);
+  }
+  return paths;
+}
+
+export function droppedMediaFromDataTransfer(data: DataTransfer | null) {
+  const file = mediaFileFrom(data);
+  if (file) {
+    return { kind: "file" as const, file, name: file.name };
+  }
+  const raw = data?.getData("text/uri-list") ?? "";
+  for (const path of parseFileUriList(raw)) {
+    const mediaKind = mediaKindFromPath(path);
+    if (!mediaKind) continue;
+    return {
+      kind: "path" as const,
+      path,
+      mediaKind,
+      name: fileNameFromPath(path),
+    };
+  }
+  return undefined;
+}
+
+export function fileNameFromPath(path: string) {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  return trimmed.split(/[\\/]/).pop() ?? trimmed;
+}
+
+function decodeFileURIPath(path: string) {
+  try {
+    return decodeURIComponent(path.replace(/%(?![0-9A-Fa-f]{2})/g, "%25"));
+  } catch {
+    return path;
+  }
 }
 
 export function assetPreview(asset: Asset): MediaPreview {

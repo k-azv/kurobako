@@ -53,6 +53,7 @@ import {
   SelectValue,
 } from "./components/ui/select";
 import { MediaAssetVisual } from "./components/canvas/MediaAssetVisual";
+import { PromptEditor } from "./components/canvas/PromptEditor";
 import { ReferencePicker } from "./components/canvas/ReferencePicker";
 import {
   Popover,
@@ -78,6 +79,8 @@ import {
   type TaskSummary,
 } from "./mygo";
 import {
+  droppedMediaFromDataTransfer,
+  hasDraggedFiles,
   isMediaKind,
   mediaFileFrom,
   mediaKindFromFile,
@@ -107,7 +110,12 @@ import {
 import type { SelectedNodeAnchor } from "./Canvas";
 import { isMissingNode } from "./nodeErrors";
 import type { NodeDraftController } from "./nodeDraftController";
-import { hasBlockingOverlay, isTextEntryTarget } from "./uiTargets";
+import {
+  hasBlockingOverlay,
+  isTextEntryTarget,
+  isUndoShortcut,
+  shouldIsolateOverlayUndo,
+} from "./uiTargets";
 import {
   TASK_ACTION_LABELS,
   taskAllowedActions,
@@ -129,6 +137,7 @@ const configurationMargin = 16;
 const configurationMinimumHeight = 220;
 const quotaKinds = ["image", "video", "audio"] as const;
 type QuotaKind = (typeof quotaKinds)[number];
+type SlotKeyEntry = { id: string; identity: string };
 
 const quotaIcons = {
   image: ImageIcon,
@@ -233,6 +242,15 @@ export function NodeConfiguration({
   });
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
+  const slotKeys = useRef<{
+    next: number;
+    entries: SlotKeyEntry[];
+    bySlot: WeakMap<ReferenceSlot, string>;
+  }>({
+    next: 0,
+    entries: [],
+    bySlot: new WeakMap(),
+  });
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const resumedFromSuspension = useRef(false);
@@ -483,6 +501,24 @@ export function NodeConfiguration({
     }
   };
 
+  const editPrompt = (nextPrompt: string) => {
+    const value = current.current;
+    if (
+      !value ||
+      value.prompt === nextPrompt ||
+      !active.current ||
+      nodeDeleted.current ||
+      readOnlyRef.current
+    ) {
+      return;
+    }
+    const next = { ...value, prompt: nextPrompt };
+    setError("");
+    setValidationIssues({ errors: [], warnings: [] });
+    setDraft(next);
+    controller.editDraft(next, false);
+  };
+
   const undo = async () => {
     if (readOnlyRef.current) return;
     setError("");
@@ -627,20 +663,46 @@ export function NodeConfiguration({
       (reference) => reference.source_node_id === slot.source_node_id,
     )?.source_type;
 
-  const textSlots = (draft?.references ?? [])
-    .map((slot, index) => ({ slot, index }))
-    .filter(
-      ({ slot }) =>
-        slot.kind === "node_reference" && sourceType(slot) === "text",
-    );
-  const mediaSlots = (draft?.references ?? [])
-    .map((slot, index) => ({ slot, index }))
-    .filter(
-      ({ slot }) =>
-        !(
-          slot.kind === "node_reference" && sourceType(slot) === "text"
-        ),
-    );
+  const isTextReference = (slot: ReferenceSlot) =>
+    slot.kind === "node_reference" && sourceType(slot) === "text";
+
+  const resolveSlotKeys = (references: ReferenceSlot[]) => {
+    const claimed = new Set<string>();
+    const directIDs = references.map((slot) => {
+      const existing = slotKeys.current.bySlot.get(slot);
+      if (existing) claimed.add(existing);
+      return existing;
+    });
+    const pending = new Map<string, string[]>();
+    for (const entry of slotKeys.current.entries) {
+      if (claimed.has(entry.id)) continue;
+      const ids = pending.get(entry.identity) ?? [];
+      ids.push(entry.id);
+      pending.set(entry.identity, ids);
+    }
+    const entries = references.map((slot, index) => {
+      const identity = referenceSlotIdentity(slot);
+      const id =
+        directIDs[index] ??
+        pending.get(identity)?.shift() ??
+        `reference-slot-${++slotKeys.current.next}`;
+      slotKeys.current.bySlot.set(slot, id);
+      return { id, identity, slot, index };
+    });
+    slotKeys.current.entries = entries.map(({ id, identity }) => ({
+      id,
+      identity,
+    }));
+    return entries;
+  };
+
+  const keyedDraftReferences = resolveSlotKeys(draft?.references ?? []);
+  const textSlots = keyedDraftReferences.filter(({ slot }) =>
+    isTextReference(slot),
+  );
+  const mediaSlots = keyedDraftReferences.filter(
+    ({ slot }) => !isTextReference(slot),
+  );
 
   const slotKind = (slot: ReferenceSlot) => {
     const mime = slot.media?.mime_type ?? "";
@@ -896,32 +958,32 @@ export function NodeConfiguration({
     );
   };
 
-  const reorder = (from: number, to: number) => {
+  const reorder = (fromID: string, toID: string) => {
     const value = current.current;
-    if (!value || from === to) return;
-    const positions = value.references
-      .map((slot, index) => ({ slot, index }))
-      .filter(
-        ({ slot }) =>
-          !(
-            slot.kind === "node_reference" &&
-            sourceType(slot) === "text"
-          ),
-      )
-      .map(({ index }) => index);
-    const fromPosition = positions.indexOf(from);
-    const toPosition = positions.indexOf(to);
+    if (!value || fromID === toID) return;
+    const entries = resolveSlotKeys(value.references).filter(
+      ({ slot }) => !isTextReference(slot),
+    );
+    const fromPosition = entries.findIndex(({ id }) => id === fromID);
+    const toPosition = entries.findIndex(({ id }) => id === toID);
     if (fromPosition < 0 || toPosition < 0) return;
+    const positions = entries.map(({ index }) => index);
     const order = arrayMove(positions, fromPosition, toPosition);
     const references = [...value.references];
     positions.forEach((position, index) => {
       references[position] = value.references[order[index]!]!;
     });
-    edit(
-      { ...value, references: normalizeReferences(references) },
-      true,
-      false,
-    );
+    const normalized = normalizeReferences(references);
+    normalized.forEach((nextSlot, index) => {
+      const sourceSlot = references[index];
+      const existingID = sourceSlot
+        ? slotKeys.current.bySlot.get(sourceSlot)
+        : undefined;
+      if (existingID && sourceSlot !== nextSlot) {
+        slotKeys.current.bySlot.set(nextSlot, existingID);
+      }
+    });
+    edit({ ...value, references: normalized }, true, false);
   };
 
   const sensors = useSensors(
@@ -1071,14 +1133,14 @@ export function NodeConfiguration({
   const dragEnd = (event: DragEndEvent) => {
     setActiveSlot(null);
     if (!readOnly && event.over) {
-      reorder(Number(event.active.id), Number(event.over.id));
+      reorder(String(event.active.id), String(event.over.id));
     }
   };
 
   const activeSlotValue =
     activeSlot === null
       ? undefined
-      : draft?.references[Number(activeSlot)];
+      : keyedDraftReferences.find(({ id }) => id === activeSlot)?.slot;
   const imageSlots = mediaSlots.filter(({ slot }) => slotKind(slot) === "image");
   const quotaEntries = quotaKinds.flatMap((kind) => {
     const maximum = mode?.limits[kind] ?? 0;
@@ -1124,11 +1186,22 @@ export function NodeConfiguration({
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
       onDragOver={(event) => {
+        if (hasDraggedFiles(event.dataTransfer)) {
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = readOnly ? "none" : "copy";
+          return;
+        }
         if (!readOnly) return;
         event.preventDefault();
         event.stopPropagation();
       }}
       onDrop={(event) => {
+        if (hasDraggedFiles(event.dataTransfer)) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (!readOnly) return;
         event.preventDefault();
         event.stopPropagation();
@@ -1167,6 +1240,11 @@ export function NodeConfiguration({
         });
       }}
       onKeyDown={(event) => {
+        if (shouldIsolateOverlayUndo(event.nativeEvent)) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (
           hasBlockingOverlay(event.target) ||
           !(
@@ -1182,10 +1260,7 @@ export function NodeConfiguration({
           return;
         }
         const textEntry = isTextEntryTarget(event.target);
-        const undoing =
-          (event.ctrlKey || event.metaKey) &&
-          event.key.toLowerCase() === "z";
-        if (undoing) {
+        if (isUndoShortcut(event.nativeEvent)) {
           if (textEntry) return;
           event.preventDefault();
           event.stopPropagation();
@@ -1193,6 +1268,7 @@ export function NodeConfiguration({
           return;
         }
         if (event.key === "Escape") {
+          if (event.nativeEvent.isComposing) return;
           event.preventDefault();
           event.stopPropagation();
           if (pickerOpen) setPickerOpen(false);
@@ -1307,16 +1383,16 @@ export function NodeConfiguration({
       <div
         className={`configuration-slots${dropHover ? " is-drop-hover" : ""}`}
         onDragOver={(event) => {
-          if (readOnly) {
+          if (hasDraggedFiles(event.dataTransfer)) {
             event.preventDefault();
             event.stopPropagation();
+            event.dataTransfer.dropEffect = readOnly ? "none" : "copy";
+            if (!readOnly) setDropHover(true);
             return;
           }
-          if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+          if (!readOnly) return;
           event.preventDefault();
           event.stopPropagation();
-          event.dataTransfer.dropEffect = "copy";
-          setDropHover(true);
         }}
         onDragLeave={(event) => {
           if (
@@ -1334,25 +1410,30 @@ export function NodeConfiguration({
             event.stopPropagation();
             return;
           }
-          const file = mediaFileFrom(event.dataTransfer);
-          if (!file) {
-            if (
-              Array.from(event.dataTransfer.types).some((type) =>
-                type === "Files" || type === "text/uri-list",
-              )
-            ) {
+          const dropped = droppedMediaFromDataTransfer(event.dataTransfer);
+          if (!dropped) {
+            if (hasDraggedFiles(event.dataTransfer)) {
               event.preventDefault();
               event.stopPropagation();
+              setDropHover(false);
             }
             return;
           }
           event.preventDefault();
           event.stopPropagation();
           setDropHover(false);
-          if (!claimDomFileDrop(event.nativeEvent, [file.name])) {
+          if (!claimDomFileDrop(event.nativeEvent, [dropped.name])) {
             return;
           }
-          void addBrowserFile(file);
+          if (dropped.kind === "file") {
+            void addBrowserFile(dropped.file);
+            return;
+          }
+          void addLocalPath(dropped.path).catch((cause) => {
+            if (active.current && !nodeDeleted.current) {
+              setError(message(cause));
+            }
+          });
         }}
       >
         <button
@@ -1383,13 +1464,13 @@ export function NodeConfiguration({
           onDragCancel={() => setActiveSlot(null)}
         >
           <SortableContext
-            items={mediaSlots.map(({ index }) => String(index))}
+            items={mediaSlots.map(({ id }) => id)}
             strategy={horizontalListSortingStrategy}
           >
-            {mediaSlots.map(({ slot, index }, position) => (
+            {mediaSlots.map(({ slot, id }, position) => (
               <SortableReferenceSlot
-                key={index}
-                id={String(index)}
+                key={id}
+                id={id}
                 number={position + 1}
                 slot={slot}
                 kind={slotKind(slot)}
@@ -1397,7 +1478,7 @@ export function NodeConfiguration({
                 readOnly={readOnly}
                 imageOrdinal={
                   imageSlots.findIndex(
-                    ({ index: candidateIndex }) => candidateIndex === index,
+                    ({ id: candidateID }) => candidateID === id,
                   ) + 1
                 }
                 imageSlotCount={imageSlots.length}
@@ -1407,12 +1488,16 @@ export function NodeConfiguration({
                 onRoleChange={(role) => {
                   const value = current.current;
                   if (!value) return;
+                  const currentIndex = resolveSlotKeys(
+                    value.references,
+                  ).findIndex((entry) => entry.id === id);
+                  if (currentIndex < 0) return;
                   edit(
                     {
                       ...value,
                       references: value.references.map(
                         (candidate, slotIndex) =>
-                          slotIndex === index
+                          slotIndex === currentIndex
                             ? { ...candidate, role }
                             : candidate,
                       ),
@@ -1423,8 +1508,13 @@ export function NodeConfiguration({
                 onRemove={() => {
                   const value = current.current;
                   if (!value) return;
+                  const currentIndex = resolveSlotKeys(
+                    value.references,
+                  ).findIndex((entry) => entry.id === id);
+                  if (currentIndex < 0) return;
                   const references = value.references.filter(
-                    (unusedReference, slotIndex) => slotIndex !== index,
+                    (unusedReference, slotIndex) =>
+                      slotIndex !== currentIndex,
                   );
                   edit(
                     {
@@ -1438,7 +1528,7 @@ export function NodeConfiguration({
             ))}
           </SortableContext>
           {createPortal(
-            <DragOverlay style={{ zIndex: 95 }}>
+            <DragOverlay style={{ zIndex: 95 }} dropAnimation={null}>
               {activeSlotValue ? (
                 <div className="reference-slot-drag-overlay">
                   <MediaAssetVisual
@@ -1462,9 +1552,9 @@ export function NodeConfiguration({
       <div className="configuration-prompt-well">
         {textSlots.length ? (
           <div className="configuration-text-references">
-            {textSlots.map(({ slot }) => (
+            {textSlots.map(({ slot, id }) => (
               <span
-                key={slot.source_node_id}
+                key={id}
                 className="configuration-text-pill"
               >
                 <b aria-hidden="true">T</b>
@@ -1483,16 +1573,13 @@ export function NodeConfiguration({
             ))}
           </div>
         ) : null}
-        <textarea
-          aria-label="提示词"
-          placeholder="描述希望生成的内容"
+        <PromptEditor
+          nodeID={nodeID}
+          resetKey={`${nodeID}:${controllerState.undoEpoch}:${controllerState.promptEpoch}`}
           value={draft?.prompt ?? ""}
-          disabled={!draft}
           readOnly={readOnly}
-          onChange={(event) => {
-            if (!draft) return;
-            edit({ ...draft, prompt: event.target.value });
-          }}
+          disabled={!draft}
+          onChange={editPrompt}
         />
       </div>
 
@@ -2268,6 +2355,14 @@ function summary(value?: string) {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
   if (!text) return "文本节点";
   return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+}
+
+function referenceSlotIdentity(slot: ReferenceSlot) {
+  return JSON.stringify([
+    slot.kind,
+    slot.source_node_id,
+    slot.asset_id,
+  ]);
 }
 
 function configurationLayout(

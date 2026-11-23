@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "./components/ui/dialog";
 import { ensureMediaOrigin } from "./mediaOrigin";
+import { hasDraggedFiles } from "./mediaAssets";
 import { events, Projects, type Project } from "./mygo";
 import { Workspace } from "./Workspace";
 import { ProviderManagerDialog } from "./components/providers/ProviderManagerDialog";
@@ -76,15 +77,7 @@ export function App() {
 
   useEffect(() => {
     const preventNavigation = (event: DragEvent) => {
-      const types = Array.from(event.dataTransfer?.types ?? []);
-      if (
-        types.some(
-          (type) =>
-            type === "Files" ||
-            type === "text/uri-list" ||
-            type === "application/x-moz-file",
-        )
-      ) {
+      if (hasDraggedFiles(event.dataTransfer)) {
         event.preventDefault();
       }
     };

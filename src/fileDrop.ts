@@ -1,4 +1,4 @@
-import { mediaKindFromPath } from "./mediaAssets";
+import { fileNameFromPath, mediaKindFromPath } from "./mediaAssets";
 
 const dedupeWindowMs = 900;
 const dedupeDistancePx = 64;
@@ -39,7 +39,7 @@ export function claimDesktopFileDrop({
     "desktop",
     clientX,
     clientY,
-    paths.map((path) => path.split(/[\\/]/).pop() ?? ""),
+    paths.map(fileNameFromPath),
   );
 }
 
@@ -84,11 +84,12 @@ function duplicateDrop(
   names: string[],
 ) {
   if (previous.source === source) return false;
+  const nearPoint =
+    Math.hypot(previous.x - clientX, previous.y - clientY) <=
+    dedupeDistancePx;
+  if (!nearPoint) return false;
   if (names.length && previous.names.length) {
     return names.some((name) => previous.names.includes(name));
   }
-  return (
-    Math.hypot(previous.x - clientX, previous.y - clientY) <=
-    dedupeDistancePx
-  );
+  return true;
 }

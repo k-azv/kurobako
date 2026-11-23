@@ -525,22 +525,45 @@
   cursor: not-allowed;
 }
 
-.configuration-prompt-well textarea {
+.configuration-prompt-well .configuration-prompt-input {
   width: 100%;
   min-height: 48px;
   padding: 0;
   border: 0;
-  resize: none;
+  outline: none;
   background: transparent;
   color: var(--ink);
   font: inherit;
   font-size: 13px;
   line-height: 1.55;
-  outline: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
-.configuration-prompt-well textarea::placeholder {
+.configuration-prompt-well .configuration-prompt-input p {
+  min-height: 1.55em;
+  margin: 0;
+}
+
+.configuration-prompt-well
+  .configuration-prompt-input
+  p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
   color: var(--ink-faint);
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+
+.configuration-prompt-well
+  .configuration-prompt-input[contenteditable="false"] {
+  cursor: text;
+  user-select: text;
+}
+
+.configuration-prompt-well
+  .configuration-prompt-input[aria-disabled="true"] {
+  cursor: not-allowed;
 }
 
 .configuration-feedback {

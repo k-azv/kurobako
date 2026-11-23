@@ -35,4 +35,24 @@ describe("file drop coordination", () => {
       claimDomFileDrop({ clientX: 324, clientY: 448 }, ["REPEAT.PNG"]),
     ).toBe(true);
   });
+
+  test("deduplicates URI-list basenames against desktop paths", () => {
+    expect(
+      claimDomFileDrop({ clientX: 524, clientY: 248 }, ["参考 +%.png"]),
+    ).toBe(true);
+    expect(
+      claimDesktopFileDrop({
+        x: 525,
+        y: 249,
+        paths: ["/tmp/参考 +%.png"],
+      }),
+    ).toBe(false);
+    expect(
+      claimDesktopFileDrop({
+        x: 740,
+        y: 249,
+        paths: ["/tmp/参考 +%.png"],
+      }),
+    ).toBe(true);
+  });
 });

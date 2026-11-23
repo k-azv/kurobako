@@ -69,6 +69,8 @@ import {
 import { NodeDraftController } from "./nodeDraftController";
 import {
   assetPreview,
+  droppedMediaFromDataTransfer,
+  hasDraggedFiles,
   isMediaKind,
   mediaFileFrom,
   mediaKindFromFile,
@@ -86,7 +88,12 @@ import {
   type ProjectTaskView,
   type TaskAction,
 } from "./taskState";
-import { hasBlockingOverlay, isTextEntryTarget } from "./uiTargets";
+import {
+  hasBlockingOverlay,
+  isTextEntryTarget,
+  isUndoShortcut,
+  shouldIsolateOverlayUndo,
+} from "./uiTargets";
 
 type Undo = () => Promise<void>;
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
@@ -1580,17 +1587,30 @@ export function Canvas({
   keyboardActions.current = { removeSelection, undo };
 
   useEffect(() => {
+    const isolateOverlayUndo = (event: KeyboardEvent) => {
+      if (!shouldIsolateOverlayUndo(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener("keydown", isolateOverlayUndo, true);
+    return () =>
+      window.removeEventListener("keydown", isolateOverlayUndo, true);
+  }, []);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (shouldIsolateOverlayUndo(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (event.defaultPrevented || hasBlockingOverlay()) return;
       const target = event.target;
       if (isTextEntryTarget(target)) return;
       const insideDock =
         target instanceof Element &&
         Boolean(target.closest(".node-configuration"));
-      const undoing =
-        (event.ctrlKey || event.metaKey) &&
-        event.key.toLowerCase() === "z";
-      if (undoing) {
+      if (isUndoShortcut(event)) {
         if (insideDock) return;
         event.preventDefault();
         keyboardActions.current.undo();
@@ -1662,35 +1682,39 @@ export function Canvas({
   };
 
   const drop = (event: ReactDragEvent<HTMLDivElement>) => {
-    const file = mediaFileFrom(event.dataTransfer);
-    if (!file) {
-      if (
-        Array.from(event.dataTransfer.types).some((type) =>
-          type === "Files" || type === "text/uri-list",
-        )
-      ) {
-        event.preventDefault();
-      }
-      return;
-    }
-    const kind = mediaKindFromFile(file);
-    if (!kind) {
-      setError("无法识别媒体类型");
+    const dropped = droppedMediaFromDataTransfer(event.dataTransfer);
+    if (!dropped) {
+      if (hasDraggedFiles(event.dataTransfer)) event.preventDefault();
       return;
     }
     event.preventDefault();
     if (
       hasBlockingOverlay() ||
-      !claimDomFileDrop(event.nativeEvent, [file.name])
+      !claimDomFileDrop(event.nativeEvent, [dropped.name])
     ) {
       return;
     }
     if (!(event.target instanceof Element)) return;
+    const point = { x: event.clientX, y: event.clientY };
+    if (dropped.kind === "file") {
+      const kind = mediaKindFromFile(dropped.file);
+      if (!kind) {
+        setError("无法识别媒体类型");
+        return;
+      }
+      bindMediaDropTarget(
+        event.target,
+        kind,
+        () => importBrowserFile(dropped.file),
+        point,
+      );
+      return;
+    }
     bindMediaDropTarget(
       event.target,
-      kind,
-      () => importBrowserFile(file),
-      { x: event.clientX, y: event.clientY },
+      dropped.mediaKind,
+      () => Assets.importMediaFile(projectID, dropped.path),
+      point,
     );
   };
 
@@ -1939,7 +1963,7 @@ export function Canvas({
                       }}
                       onPaste={paste}
                       onDragOver={(event) => {
-                        if (Array.from(event.dataTransfer.types).includes("Files")) {
+                        if (hasDraggedFiles(event.dataTransfer)) {
                           event.preventDefault();
                           event.dataTransfer.dropEffect = "copy";
                         }

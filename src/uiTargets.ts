@@ -20,6 +20,37 @@ export function isTextEntryTarget(target: EventTarget | null) {
   );
 }
 
+export function isUndoShortcut(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
+) {
+  return Boolean(
+    (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "z",
+  );
+}
+
+export function isUndoRedoShortcut(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">,
+) {
+  const key = event.key.toLowerCase();
+  return Boolean((event.ctrlKey || event.metaKey) && (key === "z" || key === "y"));
+}
+
+export function shouldIsolateOverlayUndo(
+  event: Pick<
+    KeyboardEvent,
+    "target" | "key" | "ctrlKey" | "metaKey"
+  >,
+) {
+  if (!isUndoRedoShortcut(event) || !hasBlockingOverlay()) return false;
+  return !(
+    isTextEntryTarget(event.target) &&
+    hasBlockingOverlay(event.target)
+  );
+}
+
 export function hasBlockingOverlay(target?: EventTarget | null) {
   if (target !== undefined) {
     const overlay =

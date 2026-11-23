@@ -23,6 +23,7 @@ import {
 } from "../../mediaAssets";
 import { MediaAssetVisual } from "./MediaAssetVisual";
 import { translateLibraryError } from "./libraryErrors";
+import { shouldIsolateOverlayUndo } from "../../uiTargets";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";
 type LibraryScopeFilter = "all" | "project" | "global";
@@ -234,6 +235,11 @@ export function ReferencePicker({
         className="reference-picker-dialog"
         finalFocus={!suspended}
         data-testid="reference-picker-dialog"
+        onKeyDownCapture={(event) => {
+          if (!shouldIsolateOverlayUndo(event.nativeEvent)) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();

@@ -20,6 +20,7 @@ export interface DraftControllerSnapshot {
   localEditSeq: number;
   undoEpoch: number;
   refreshEpoch: number;
+  promptEpoch: number;
   conflictNotice: string;
   applyNotice: string;
   canUndo: boolean;
@@ -65,6 +66,7 @@ export class NodeDraftController {
   private skippedRefresh = false;
   private undoEpoch = 0;
   private refreshEpoch = 0;
+  private promptEpoch = 0;
   private conflictEpoch = 0;
   private conflictNotice = "";
   private undoStack: DraftUndoEntry[] = [];
@@ -99,6 +101,7 @@ export class NodeDraftController {
       localEditSeq: this.localEditSeq,
       undoEpoch: this.undoEpoch,
       refreshEpoch: this.refreshEpoch,
+      promptEpoch: this.promptEpoch,
       conflictNotice: this.conflictNotice,
       applyNotice: this.applyNotice,
       canUndo: this.undoStack.length > 0,
@@ -153,11 +156,13 @@ export class NodeDraftController {
 
   syncFromServer(draft: NodeDraft) {
     if (!this.canRefresh()) return false;
+    const promptChanged = draft.prompt !== this.confirmedDraft?.prompt;
     this.confirmedDraft = cloneDraft(draft);
     this.pendingDraft = cloneDraft(draft);
     this.failedSave = undefined;
     this.pendingReferencesEdited = false;
     this.skippedRefresh = false;
+    if (promptChanged) this.promptEpoch += 1;
     this.notify();
     return true;
   }
@@ -376,10 +381,11 @@ export class NodeDraftController {
     }
 
     this.undoStack.pop();
-    const liveReferences =
-      this.effectiveDraft()?.references ?? [];
+    const live = this.effectiveDraft();
+    const liveReferences = live?.references ?? [];
     const nextDraft = {
       ...cloneDraft(entry.draft),
+      prompt: live?.prompt ?? entry.draft.prompt,
       references: mergeUndoReferences(
         entry.draft.references,
         liveReferences,
@@ -634,6 +640,7 @@ export class NodeDraftController {
     this.confirmedDraft = cloneDraft(saved);
     this.failedSave = undefined;
     this.conflictNotice = "";
+    this.promptEpoch += 1;
     if (this.skippedRefresh) {
       this.skippedRefresh = false;
       this.refreshEpoch += 1;
@@ -813,6 +820,7 @@ export class NodeDraftController {
     this.lastAppliedEntryID = undefined;
     this.applyNotice = "";
   }
+
 }
 
 const coupledUndoSkip = Symbol("coupledUndoSkip");
