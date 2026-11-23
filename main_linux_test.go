@@ -244,7 +244,7 @@ func waitProcessStopped(test *testing.T, pid int) {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		state, err := processState(pid)
-		if errors.Is(err, os.ErrNotExist) || state == 'Z' {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) || state == 'Z' {
 			return
 		}
 		if err != nil {
