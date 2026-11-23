@@ -1,5 +1,24 @@
 # scripts
 
+## E2E 脚本与职责对照
+
+> TODO: 后续对 E2E 脚本进行整体治理，按领域能力与功能流重组测试套件，解耦对历史开发阶段 Ticket 编号及实现中途任务状态的绑定
+
+| 脚本文件 | 所属阶段与原始编号 | 当前核心验证职责 |
+| --- | --- | --- |
+| [e2e_harness.py](e2e_harness.py) | 共享基座 | 隔离 D-Bus、托盘 Watcher、无头 mutter、PipeWire 虚拟音频、`MYGO_AUTOMATION` 客户端与窗口生命周期 |
+| [smoke-mygo-dev.py](smoke-mygo-dev.py) | 开发入口冒烟 | `mygo dev` 冷启动、绑定重新生成、Vite 页面加载与开发子进程完整回收 |
+| [e2e-single-instance.py](e2e-single-instance.py) | Slice 2 / Ticket 01 | 单实例文件锁、二次启动激活既有窗口、退出落盘屏障与同数据目录视口重启恢复 |
+| [e2e-ticket01.py](e2e-ticket01.py) | Slice 1 / Ticket 01 | 项目列表网格、项目创建与内联重命名、顶栏 HUD 保存状态、任务列表空态、缩放控件与托盘恢复 |
+| [e2e-ticket02.py](e2e-ticket02.py) | Slice 1 / Ticket 02 | 画布左栏工具栏、四类节点创建与拖拽置顶、Tiptap 文本编辑、批量删除与撤销、`z_index` 持久化 |
+| [e2e-ticket03.py](e2e-ticket03.py) | Slice 1 / Ticket 03 | 节点 Handle 引用连线、配置浮舱文本引用胶囊同步、断开连线与源节点删除恢复 |
+| [e2e-ticket04.py](e2e-ticket04.py) | Slice 1 / Ticket 04 | 图片节点本地导入、替换、拖放/粘贴创建、宽高比渲染、媒体查看器与逐字节导出 |
+| [e2e-ticket05.py](e2e-ticket05.py) | Slice 1 / Ticket 05 | 视频与音频节点导入播放、Wavesurfer 波形、播放进度 Seek、自动暂停策略与全局音量同步 |
+| [e2e-ticket06.py](e2e-ticket06.py) | Slice 1 / Ticket 06 | 节点配置浮舱、服务商管理、参考素材配额与拖拽排序、草稿自动保存冲突与失败门禁 |
+| [e2e-ticket07.py](e2e-ticket07.py) | Slice 1 / Ticket 07 | 媒体查看器与生成信息、项目资源库过滤与删除保护、混合媒体配额及 Slice 1 串联回归 |
+| [e2e-ticket08.py](e2e-ticket08.py) | Slice 1.5 / Ticket 08 | 项目与全局资源库目录树、剧本文本与 `SavedPrompt` 跨项目复用、Blob 引用计数清理 |
+| [e2e-ticket09.py](e2e-ticket09.py) | Slice 2 / Ticket 05 | 画布任务提交与节点锁定覆盖层、顶栏任务列表与阶段动作、失败原位重试、退出二次确认与跨重启远端任务恢复（`AC-13a` / `AC-13b`） |
+
 ## 桌面端到端验证
 
 默认自动构建保留 inspector 且嵌入前端资源的 Linux 应用，在独立的 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 中运行，临时构建目录随测试结束清理。无头测试通过 `KUROBAKO_E2E_CONTENT_SIZE=1280x860` 将窗口页面区固定为验收视口，虚拟显示器预留窗口装饰所需空间：
