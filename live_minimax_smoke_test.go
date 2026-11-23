@@ -59,6 +59,8 @@ type liveMiniMaxSmokeReport struct {
 	MusicStatus            generation.TaskStatus
 	MusicError             string
 	MusicVersionCount      int
+	MusicUnlocked          bool
+	TTSAssetRetained       bool
 	TextAssetID            string
 	TextBody               string
 	TextVersionCount       int
@@ -189,6 +191,12 @@ func TestLiveMiniMaxSmokeHarnessLoopback(test *testing.T) {
 		if report.MusicStatus != generation.TaskStatusSucceeded || report.MusicVersionCount != 2 {
 			test.Fatalf("音乐结果 = %s，版本数 = %d，期望 succeeded/2", report.MusicStatus, report.MusicVersionCount)
 		}
+		if report.MusicError != "" {
+			test.Fatalf("音乐成功结果记录了验证错误: %q", report.MusicError)
+		}
+		if !report.MusicUnlocked || !report.TTSAssetRetained {
+			test.Fatalf("音乐结束后节点解锁/TTS 保留 = %v/%v", report.MusicUnlocked, report.TTSAssetRetained)
+		}
 		if report.TextBody != "修订完成" || report.TextVersionCount != 0 {
 			test.Fatalf("文本修订结果 = %q，版本数 = %d，期望 修订完成/0", report.TextBody, report.TextVersionCount)
 		}
@@ -197,7 +205,7 @@ func TestLiveMiniMaxSmokeHarnessLoopback(test *testing.T) {
 		}
 	})
 
-	test.Run("music_permission_denied_no_retry", func(test *testing.T) {
+	test.Run("music_http_410_no_retry", func(test *testing.T) {
 		test.Setenv("KUROBAKO_LOOPBACK_ONLY", "1")
 		test.Setenv("KUROBAKO_LIVE_MINIMAX", "1")
 		server := newLiveMiniMaxFakeServer(test, true)
@@ -216,17 +224,42 @@ func TestLiveMiniMaxSmokeHarnessLoopback(test *testing.T) {
 		})
 		counts := server.Counts()
 		if counts.MusicCreates != 1 {
-			test.Fatalf("音乐权限受限时创建次数 = %d，期望严格等于 1", counts.MusicCreates)
+			test.Fatalf("音乐接口不可用时创建次数 = %d，期望严格等于 1", counts.MusicCreates)
 		}
 		if report.MusicStatus != generation.TaskStatusFailed {
-			test.Fatalf("音乐权限受限状态 = %s，期望 failed", report.MusicStatus)
+			test.Fatalf("音乐接口不可用状态 = %s，期望 failed", report.MusicStatus)
 		}
-		if !strings.Contains(report.MusicError, "2026-08-20") &&
-			!strings.Contains(report.MusicError, "无该音乐模型使用权限") {
-			test.Fatalf("音乐权限受限原因 = %q", report.MusicError)
+		if !strings.Contains(report.MusicError, "HTTP 410") ||
+			!strings.Contains(report.MusicError, "This Music API is no longer available to new users.") {
+			test.Fatalf("音乐接口不可用原因 = %q", report.MusicError)
 		}
-		if report.TTSAssetID == "" {
+		if report.TTSAssetID == "" || !report.TTSAssetRetained {
 			test.Fatal("TTS V1 成果缺失")
+		}
+		if !report.MusicUnlocked {
+			test.Fatal("音乐失败后音频节点仍被锁定")
+		}
+		if report.MusicVersionCount != 1 {
+			test.Fatalf("音乐失败后音频版本数 = %d，期望仅保留 TTS V1", report.MusicVersionCount)
+		}
+		if report.TextAssetID == "" || report.TextBody != "修订完成" || report.TextVersionCount != 0 {
+			test.Fatalf("音乐失败后文本修订结果 = %q，资产 %q，版本数 %d",
+				report.TextBody, report.TextAssetID, report.TextVersionCount)
+		}
+		if report.HailuoVideoAssetID == "" || report.HailuoVideoVersion != 1 {
+			test.Fatalf("音乐失败后 V1 视频结果 = %q / V%d",
+				report.HailuoVideoAssetID, report.HailuoVideoVersion)
+		}
+		if report.CancelStatus != generation.TaskStatusCancelled {
+			test.Fatalf("音乐失败后远端取消结果 = %s，期望 cancelled", report.CancelStatus)
+		}
+		if report.RestartRemoteTaskID == "" || report.RestartVideoAssetID == "" {
+			test.Fatalf("音乐失败后重启取回结果 = %q / %q",
+				report.RestartRemoteTaskID, report.RestartVideoAssetID)
+		}
+		if counts.V1VideoCreates != 1 || counts.V2VideoCreates != 2 || counts.TextCreates != 1 {
+			test.Fatalf("音乐失败后 V1/V2/文本创建次数 = %d/%d/%d，期望 1/2/1",
+				counts.V1VideoCreates, counts.V2VideoCreates, counts.TextCreates)
 		}
 	})
 }
@@ -425,37 +458,45 @@ func runLiveMiniMaxSmokeMatrix(test *testing.T, cfg liveMiniMaxSmokeConfig) live
 	liveSmokeSaveDraft(test, ctx, services, audioNode.ID,
 		mediaProvider.ID, "music-2.0", "music",
 		"温暖流行短歌", musicParams, nil)
-	musicTask, err := services.nodes.SubmitNodeTask(ctx, audioNode.ID)
-	if err != nil {
-		test.Fatalf("提交 music-2.0: %v", err)
-	}
-	musicTask = liveSmokeAwaitTerminal(test, services.catalog, musicTask.ID, cfg.TaskTimeout)
-	report.MusicStatus = musicTask.Status
-	report.MusicError = musicTask.ErrorMessage
-	musicVersions, err := services.nodes.ListNodeVersions(ctx, audioNode.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	report.MusicVersionCount = len(musicVersions)
-	if musicTask.Status == generation.TaskStatusSucceeded {
-		if len(musicVersions) != 2 || musicVersions[1].VersionNumber != 2 {
-			test.Fatalf("音乐成功后音频版本 = %#v", musicVersions)
+	musicTask, submitErr := services.nodes.SubmitNodeTask(ctx, audioNode.ID)
+	if submitErr != nil {
+		report.MusicStatus = musicTask.Status
+		if report.MusicStatus == "" {
+			report.MusicStatus = generation.TaskStatusFailed
 		}
-		liveSmokeAssertExportNonEmpty(test, ctx, services,
-			musicVersions[1].OutputAssetID, "music.mp3")
+		report.MusicError = fmt.Sprintf("提交 music-2.0: %v", submitErr)
 	} else {
-		if musicTask.Status != generation.TaskStatusFailed || musicTask.ErrorMessage == "" {
-			test.Fatalf("音乐任务未收敛为可读失败: %#v", musicTask)
+		var terminalErr error
+		musicTask, terminalErr = liveSmokeAwaitTerminal(test, services.catalog, musicTask, cfg.TaskTimeout)
+		report.MusicStatus = musicTask.Status
+		report.MusicError = joinLiveSmokeError(musicTask.ErrorMessage, terminalErr)
+	}
+	musicVersions, versionErr := services.nodes.ListNodeVersions(ctx, audioNode.ID)
+	if versionErr != nil {
+		report.MusicError = joinLiveSmokeError(report.MusicError, versionErr)
+	} else {
+		report.MusicVersionCount = len(musicVersions)
+	}
+	if submitErr == nil && musicTask.Status == generation.TaskStatusSucceeded && versionErr == nil {
+		if len(musicVersions) != 2 || musicVersions[1].VersionNumber != 2 {
+			report.MusicError = joinLiveSmokeError(report.MusicError,
+				fmt.Errorf("音乐成功后音频版本 = %#v", musicVersions))
+		} else if err := liveSmokeExportAsset(test, ctx, services,
+			musicVersions[1].OutputAssetID, "music.mp3"); err != nil {
+			report.MusicError = joinLiveSmokeError(report.MusicError, err)
 		}
-		if !strings.Contains(musicTask.ErrorMessage, "权限") &&
-			!strings.Contains(musicTask.ErrorMessage, "2026-08-20") {
-			test.Fatalf("音乐失败非权限受限错误: %q", musicTask.ErrorMessage)
-		}
-		liveSmokeEnsureUnlocked(test, ctx, services, audioNode.ID)
-		if _, err := services.assets.GetAsset(ctx, report.TTSAssetID); err != nil {
-			test.Fatalf("音乐失败后 TTS V1 不可读取: %v", err)
-		}
-		liveSmokeAssertExportNonEmpty(test, ctx, services, report.TTSAssetID, "tts-v1.mp3")
+	}
+	if err := liveSmokeExportAsset(test, ctx, services, report.TTSAssetID, "tts-v1.mp3"); err != nil {
+		report.TTSAssetRetained = false
+		report.MusicError = joinLiveSmokeError(report.MusicError,
+			fmt.Errorf("音乐结束后 TTS V1 验证: %w", err))
+	} else {
+		report.TTSAssetRetained = true
+	}
+	unlockErr := generation.EnsureNodeWritable(ctx, services.store, audioNode.ID)
+	report.MusicUnlocked = unlockErr == nil
+	if unlockErr != nil {
+		report.MusicError = joinLiveSmokeError(report.MusicError, fmt.Errorf("音乐节点写入状态: %w", unlockErr))
 	}
 	test.Logf("AC-15：music-2.0 状态 %s，原因 %q", report.MusicStatus, report.MusicError)
 
@@ -828,21 +869,29 @@ func liveSmokeAwaitStatus(
 func liveSmokeAwaitTerminal(
 	test *testing.T,
 	catalog *generation.Service,
-	taskID string,
+	last generation.TaskSummary,
 	timeout time.Duration,
-) generation.TaskSummary {
+) (generation.TaskSummary, error) {
 	test.Helper()
 	deadline := time.Now().Add(timeout)
+	taskID := last.ID
 	for {
 		task, err := catalog.GetTask(context.Background(), taskID)
 		if err != nil {
-			test.Fatal(err)
+			return last, fmt.Errorf("查询任务 %s: %w", taskID, err)
+		}
+		last = task
+		if task.Status == generation.TaskStatusUncertain {
+			if message := strings.TrimSpace(task.ErrorMessage); message != "" {
+				return task, errors.New(message)
+			}
+			return task, fmt.Errorf("任务 %s 状态 uncertain", taskID)
 		}
 		if liveSmokeTerminal(task.Status) {
-			return task
+			return task, nil
 		}
 		if time.Now().After(deadline) {
-			test.Fatalf("等待任务终结超时: %#v", task)
+			return last, fmt.Errorf("等待任务 %s 终结超时，最后状态 %s", taskID, last.Status)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -899,20 +948,47 @@ func liveSmokeAssertExportNonEmpty(
 	assetID, name string,
 ) {
 	test.Helper()
+	if err := liveSmokeExportAsset(test, ctx, services, assetID, name); err != nil {
+		test.Fatal(err)
+	}
+}
+
+func liveSmokeExportAsset(
+	test *testing.T,
+	ctx context.Context,
+	services *appServices,
+	assetID, name string,
+) error {
+	test.Helper()
 	if assetID == "" {
-		test.Fatal("导出素材缺少 asset id")
+		return errors.New("导出素材缺少 asset id")
 	}
 	target := filepath.Join(test.TempDir(), name)
 	if err := services.assets.ExportAssetToFile(ctx, assetID, target); err != nil {
-		test.Fatalf("导出素材 %s: %v", assetID, err)
+		return fmt.Errorf("导出素材 %s: %w", assetID, err)
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		test.Fatal(err)
+		return err
 	}
 	if info.Size() == 0 {
-		test.Fatalf("导出素材 %s 为空", assetID)
+		return fmt.Errorf("导出素材 %s 为空", assetID)
 	}
+	return nil
+}
+
+func joinLiveSmokeError(current string, err error) string {
+	if err == nil {
+		return current
+	}
+	message := err.Error()
+	if strings.TrimSpace(current) == "" {
+		return message
+	}
+	if strings.Contains(current, message) {
+		return current
+	}
+	return current + "; " + message
 }
 
 func liveSmokeTerminal(status generation.TaskStatus) bool {
@@ -992,12 +1068,12 @@ type liveFakeMiniMaxCounts struct {
 }
 
 type liveFakeMiniMaxServer struct {
-	test            *testing.T
-	server          *httptest.Server
-	musicPermission bool
-	pngBytes        []byte
-	audioBytes      []byte
-	videoBytes      []byte
+	test             *testing.T
+	server           *httptest.Server
+	musicUnavailable bool
+	pngBytes         []byte
+	audioBytes       []byte
+	videoBytes       []byte
 
 	mu                     sync.Mutex
 	v1VideoCreates         int
@@ -1016,17 +1092,17 @@ type liveFakeMiniMaxServer struct {
 	expiredQueries         int
 }
 
-func newLiveMiniMaxFakeServer(test *testing.T, musicPermission bool) *liveFakeMiniMaxServer {
+func newLiveMiniMaxFakeServer(test *testing.T, musicUnavailable bool) *liveFakeMiniMaxServer {
 	test.Helper()
 	fake := &liveFakeMiniMaxServer{
-		test:            test,
-		musicPermission: musicPermission,
-		pngBytes:        liveSmokePNG(test),
-		audioBytes:      liveSmokeAudioSample(test),
-		videoBytes:      liveSmokeVideoSample(test),
-		files:           map[string]string{},
-		v2Tasks:         map[string]string{},
-		v2Queries:       map[string]int{},
+		test:             test,
+		musicUnavailable: musicUnavailable,
+		pngBytes:         liveSmokePNG(test),
+		audioBytes:       liveSmokeAudioSample(test),
+		videoBytes:       liveSmokeVideoSample(test),
+		files:            map[string]string{},
+		v2Tasks:          map[string]string{},
+		v2Queries:        map[string]int{},
 	}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.handle))
 	test.Cleanup(fake.server.Close)
@@ -1097,11 +1173,13 @@ func (fake *liveFakeMiniMaxServer) handle(response http.ResponseWriter, request 
 			!strings.Contains(lyrics, "星光落在海面") {
 			fake.test.Errorf("音乐请求不符合最小参数: %#v", payload)
 		}
-		if fake.musicPermission {
-			response.Header().Set("Content-Type", "application/json")
-			response.WriteHeader(http.StatusForbidden)
-			_, _ = io.WriteString(response,
-				`{"base_resp":{"status_code":2069,"status_msg":"music unavailable after 2026-08-20"}}`)
+		if fake.musicUnavailable {
+			response.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			response.WriteHeader(http.StatusGone)
+			_, _ = io.WriteString(response, "This Music API is no longer available to new users. "+
+				"Existing paying customers can continue to use the service. For new access, "+
+				"please try MiniMax Audio (https://www.minimax.io/audio) or the open-source model at "+
+				"https://huggingface.co/MiniMaxAI/MiniMax-Music3")
 			return
 		}
 		writeLiveSmokeJSON(response, http.StatusOK, map[string]any{
