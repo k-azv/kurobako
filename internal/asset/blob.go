@@ -81,6 +81,41 @@ func (service *Service) blobHolders(ctx context.Context, blobID string) ([]BlobH
 	return holders, nil
 }
 
+func (service *Service) hasOtherBlobHolders(ctx context.Context, blobID string, excluded *BlobHolder) (bool, error) {
+	holders, err := service.blobHolders(ctx, blobID)
+	if err != nil {
+		return false, err
+	}
+	if excluded == nil {
+		return len(holders) > 0, nil
+	}
+	for _, holder := range holders {
+		if holder.Scope == excluded.Scope && holder.HolderID == excluded.HolderID {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func deleteBlobStatement(blobID string) sqlite.Statement {
+	return sqlite.Statement{SQL: "DELETE FROM blobs WHERE id=?", Args: []any{blobID}}
+}
+
+func (service *Service) managedFilePath(relativePath string) string {
+	return filepath.Join(service.media.Root(), filepath.FromSlash(relativePath))
+}
+
+func (service *Service) removeManagedBlobBestEffort(relativePath, contextLabel string) {
+	if relativePath == "" {
+		return
+	}
+	managedPath := service.managedFilePath(relativePath)
+	if removeErr := os.Remove(managedPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+		log.Printf("asset: remove %s %s: %v", contextLabel, managedPath, removeErr)
+	}
+}
+
 func (service *Service) GetBlob(ctx context.Context, blobID string) (Blob, error) {
 	rows, err := service.store.Query(ctx, `SELECT
 		id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
@@ -355,16 +390,14 @@ func (service *Service) ReclaimUnreferencedBlobs(ctx context.Context, blobIDs []
 			if !ok {
 				return fmt.Errorf("asset: stored relative path has unexpected type")
 			}
-			holders, err := service.blobHolders(ctx, blobID)
+			hasOtherHolders, err := service.hasOtherBlobHolders(ctx, blobID, nil)
 			if err != nil {
 				return err
 			}
-			if len(holders) != 0 {
+			if hasOtherHolders {
 				continue
 			}
-			statements = append(statements, sqlite.Statement{
-				SQL: "DELETE FROM blobs WHERE id=?", Args: []any{blobID},
-			})
+			statements = append(statements, deleteBlobStatement(blobID))
 			removedPaths = append(removedPaths, relativePath)
 		}
 		if len(statements) == 0 {
@@ -377,10 +410,7 @@ func (service *Service) ReclaimUnreferencedBlobs(ctx context.Context, blobIDs []
 		return err
 	}
 	for _, relativePath := range removedPaths {
-		managedPath := filepath.Join(service.media.Root(), filepath.FromSlash(relativePath))
-		if removeErr := os.Remove(managedPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-			log.Printf("asset: remove reclaimed blob %s: %v", managedPath, removeErr)
-		}
+		service.removeManagedBlobBestEffort(relativePath, "reclaimed blob")
 	}
 	return nil
 }
@@ -402,14 +432,12 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 			if !idOK {
 				return fmt.Errorf("asset: stored blob id has unexpected type")
 			}
-			holders, err := service.blobHolders(ctx, blobID)
+			hasOtherHolders, err := service.hasOtherBlobHolders(ctx, blobID, nil)
 			if err != nil {
 				return err
 			}
-			if len(holders) == 0 {
-				statements = append(statements, sqlite.Statement{
-					SQL: "DELETE FROM blobs WHERE id=?", Args: []any{blobID},
-				})
+			if !hasOtherHolders {
+				statements = append(statements, deleteBlobStatement(blobID))
 			}
 		}
 		if len(statements) == 0 {

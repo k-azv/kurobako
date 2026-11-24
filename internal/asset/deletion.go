@@ -2,12 +2,7 @@ package asset
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"log"
-	"os"
-	"path/filepath"
 	"sort"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -167,22 +162,14 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 			if err != nil {
 				return err
 			}
-			holders, err := service.blobHolders(ctx, assetRecord.BlobID)
+			hasOtherHolders, err := service.hasOtherBlobHolders(ctx, assetRecord.BlobID, &BlobHolder{
+				Scope: "project_asset", HolderID: id,
+			})
 			if err != nil {
 				return err
 			}
-			hasOtherHolder := false
-			for _, holder := range holders {
-				if holder.Scope == "project_asset" && holder.HolderID == id {
-					continue
-				}
-				hasOtherHolder = true
-				break
-			}
-			if !hasOtherHolder {
-				statements = append(statements, sqlite.Statement{
-					SQL: "DELETE FROM blobs WHERE id=?", Args: []any{assetRecord.BlobID},
-				})
+			if !hasOtherHolders {
+				statements = append(statements, deleteBlobStatement(assetRecord.BlobID))
 				removedBlobPath = blob.RelativePath
 			}
 		}
@@ -194,12 +181,7 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 		result.ScopeExpanded = false
 		result.Usages = []AssetUsage{}
 		publishedDeleted = true
-		if removedBlobPath != "" {
-			managedPath := filepath.Join(service.media.Root(), filepath.FromSlash(removedBlobPath))
-			if removeErr := os.Remove(managedPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-				log.Printf("asset: remove deleted blob %s: %v", managedPath, removeErr)
-			}
-		}
+		service.removeManagedBlobBestEffort(removedBlobPath, "deleted blob")
 		return nil
 	})
 	if publishedDeleted {
