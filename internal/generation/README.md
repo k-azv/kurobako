@@ -109,7 +109,7 @@
 
 ## 成果归档
 
-`OutcomeStatementBuilder` 由应用装配注册，当前节点实现由 `NewOutcomeStatementBuilder` 提供，包含 `BuildMediaOutcomeStatements(context.Context, MediaOutcome)` 与 `BuildTextOutcomeStatements(context.Context, TextOutcome)` 两个方法。generation 只在已持 `Store.WithWrite` 时调用构造器；实现只构造节点表语句，不开启事务，也不发布通知。`MediaOutcome` 携带目标节点身份、generation 预分配的 `VersionID` 与输出素材的项目、类型和标识，`MediaOutcomePlan` 返回 `Statements`、本次 `VersionNumber` 与资源变化；`TextOutcome` 携带目标节点身份与完整正文，`TextOutcomePlan` 返回 `Statements`、`OutputAssetID` 与资源变化
+`OutcomeStatementBuilder` 由应用装配注册，当前节点实现由 `NewOutcomeStatementBuilder` 提供，包含 `BuildMediaOutcomeStatements(context.Context, MediaOutcome)` 与 `BuildTextOutcomeStatements(context.Context, TextOutcome)` 两个方法。generation 只在已持 `Store.WithWrite` 时调用构造器；实现只构造接入所需的数据库语句，媒体路径只构造 `nodes` 更新语句，文本路径构造正文素材与 `nodes` 更新语句，不开启事务，也不发布通知。`MediaOutcome` 携带目标节点身份、generation 预分配的 `VersionID` 与输出素材的项目、类型和标识，`MediaOutcomePlan` 返回 `Statements`、本次 `VersionNumber` 与资源变化；`TextOutcome` 携带目标节点身份与完整正文，`TextOutcomePlan` 返回 `Statements`、`OutputAssetID` 与资源变化
 
 媒体归档先用 `asset.PrepareMedia` 在写锁外写入受管文件、完成格式探测与 `Sync`。generation 在写锁内重新读取仍为 `downloading_archiving` 的任务并构造 metadata，预分配 `VersionID`，调用 `BuildMediaOutcomeStatements` 取得 `VersionNumber` 与节点 SQL，再通过一次 `store.Transaction` 依次提交 `blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`generation_versions`、`nodes`、任务成功状态及冻结输入删除。版本行插入由 generation 内部完成，不向节点公开版本插入入口；节点只更新当前素材、选用版本、类型固定状态与 `next_version_number`。事务失败时整批回滚并由 `PreparedMedia.Release` 删除未接入文件；成功后退出写锁调用 `PreparedMedia.Commit()` 转移媒体文件所有权，再依次发布 `node/updated`、媒体 `asset/created` 与 `task/updated`
 
