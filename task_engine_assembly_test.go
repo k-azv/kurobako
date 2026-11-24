@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -295,13 +296,17 @@ func (driver *quitSaveFailureDriver) StreamText(context.Context, generation.Conn
 }
 
 type restartRecoveryDriver struct {
-	png     []byte
-	mu      sync.Mutex
-	getIDs  []string
-	getCall int
+	png         []byte
+	mu          sync.Mutex
+	getIDs      []string
+	getCall     int
+	submitCalls int
 }
 
 func (driver *restartRecoveryDriver) Submit(context.Context, generation.Connection, generation.ExecutionRequest) (generation.SubmitResult, error) {
+	driver.mu.Lock()
+	driver.submitCalls++
+	driver.mu.Unlock()
 	return generation.SubmitResult{}, errors.New("unexpected submit after restart")
 }
 
@@ -514,6 +519,256 @@ func TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask(test *testi
 		Prompt: "恢复后已解锁", Params: generation.DefaultParams(model, "text-to-image"),
 	}); err != nil {
 		test.Fatalf("node remained locked after recovery: %v", err)
+	}
+}
+
+func TestAssembledStartupFailureKeepsTextPhaseAndRollsBackGeneralPhase(test *testing.T) {
+	ctx := context.Background()
+	dataDir := test.TempDir()
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	engine := generation.TaskEngineOptions{
+		MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: 10 * time.Millisecond,
+		RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+	}
+	driver := &restartRecoveryDriver{png: assemblyPNG(test)}
+	registerDriver := func(catalog *generation.Service) error {
+		return catalog.RegisterMediaDriver("minimax", "image-01", driver)
+	}
+
+	initial, err := assembleAppServices(ctx, appServiceOptions{
+		DataDir: dataDir, DBPath: dbPath, Engine: engine, RegisterDrivers: registerDriver,
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = closeAssembledServices(initial) })
+	projectRecord, err := initial.projects.CreateProject(ctx, "两阶段启动恢复")
+	if err != nil {
+		test.Fatal(err)
+	}
+	provider, err := initial.catalog.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "两阶段恢复账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	phase1Node, err := initial.nodes.CreateNode(ctx, projectRecord.ID, "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	phase2LocalNode, err := initial.nodes.CreateNode(ctx, projectRecord.ID, "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	phase2RemoteNode, err := initial.nodes.CreateNode(ctx, projectRecord.ID, "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := closeAssembledServices(initial); err != nil {
+		test.Fatal(err)
+	}
+	initial = nil
+
+	const (
+		phase1TaskID       = "phase1-text"
+		phase2LocalTaskID  = "phase2-local"
+		phase2RemoteTaskID = "phase2-remote"
+		phase1BodyID       = "phase1-body"
+		phase1InputID      = "phase1-input"
+		phase2BlobID       = "phase2-input-blob"
+		phase2InputID      = "phase2-input"
+		phase2OutputID     = "phase2-output"
+		phase1Body         = "第一阶段原正文"
+	)
+	store, err := platform.OpenStore(ctx, dbPath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := store.Transaction(ctx, []sqlite.Statement{
+		{SQL: `INSERT INTO project_assets(id,project_id,kind,text_body,name,created_at)
+			VALUES(?,?,'text',?,?,1)`,
+			Args: []any{phase1BodyID, projectRecord.ID, phase1Body, phase1BodyID}},
+		{SQL: `INSERT INTO project_assets(id,project_id,kind,text_body,name,created_at)
+			VALUES(?,?,'text',?,?,1)`,
+			Args: []any{phase1InputID, projectRecord.ID, "第一阶段冻结输入", phase1InputID}},
+		{SQL: `INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,created_at)
+			VALUES(?,'image','image/png','phase2-input.png',1,1)`, Args: []any{phase2BlobID}},
+		{SQL: `INSERT INTO project_assets(id,project_id,kind,blob_id,name,created_at)
+			VALUES(?,?,'image',?,?,1)`,
+			Args: []any{phase2InputID, projectRecord.ID, phase2BlobID, phase2InputID}},
+		{SQL: `INSERT INTO project_assets(id,project_id,kind,blob_id,name,created_at)
+			VALUES(?,?,'image',?,?,1)`,
+			Args: []any{phase2OutputID, projectRecord.ID, phase2BlobID, phase2OutputID}},
+		{SQL: "UPDATE nodes SET current_asset_id=? WHERE id=?",
+			Args: []any{phase1BodyID, phase1Node.ID}},
+		{SQL: `INSERT INTO generation_tasks(
+			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
+			progress,error_message,output_asset_id,created_at,updated_at,finished_at
+		) VALUES(?,?,?,'text','running','text-provider','text-model','script',0.4,'',?,100,100,0)`,
+			Args: []any{phase1TaskID, projectRecord.ID, phase1Node.ID, phase1BodyID}},
+		{SQL: `INSERT INTO generation_task_inputs(
+			task_id,slot_index,role,kind,name,input_asset_id,input_blob_id
+		) VALUES(?,0,'reference','text','冻结输入',?,NULL)`,
+			Args: []any{phase1TaskID, phase1InputID}},
+		{SQL: `INSERT INTO generation_tasks(
+			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
+			progress,error_message,output_asset_id,created_at,updated_at,finished_at
+		) VALUES(?,?,?,'image','local_queued',?,'image-01','reference',0.3,'',?,200,200,0)`,
+			Args: []any{phase2LocalTaskID, projectRecord.ID, phase2LocalNode.ID, provider.ID, phase2OutputID}},
+		{SQL: `INSERT INTO generation_task_inputs(
+			task_id,slot_index,role,kind,name,input_asset_id,input_blob_id
+		) VALUES(?,0,'reference','image','冻结输入',?,?)`,
+			Args: []any{phase2LocalTaskID, phase2InputID, phase2BlobID}},
+		{SQL: `INSERT INTO generation_tasks(
+			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
+			remote_task_id,progress,error_message,output_asset_id,created_at,updated_at,finished_at
+		) VALUES(?,?,?,'image','submitting',?,'image-01','reference','remote-phase2',0.7,'',?,210,210,0)`,
+			Args: []any{phase2RemoteTaskID, projectRecord.ID, phase2RemoteNode.ID, provider.ID, phase2OutputID}},
+		{SQL: `INSERT INTO generation_task_inputs(
+			task_id,slot_index,role,kind,name,input_asset_id,input_blob_id
+		) VALUES(?,0,'reference','image','冻结输入',?,?)`,
+			Args: []any{phase2RemoteTaskID, phase2InputID, phase2BlobID}},
+		{SQL: `CREATE TRIGGER reject_phase2_general_recovery
+			BEFORE UPDATE OF status ON generation_tasks
+			WHEN NEW.id='phase2-remote'
+			BEGIN SELECT RAISE(ABORT,'reject phase two recovery'); END`},
+	}); err != nil {
+		test.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		test.Fatal(err)
+	}
+
+	failed, err := assembleAppServices(ctx, appServiceOptions{
+		DataDir: dataDir, DBPath: dbPath, Engine: engine, RegisterDrivers: registerDriver,
+	})
+	if err == nil {
+		_ = closeAssembledServices(failed)
+		test.Fatal("startup succeeded despite the phase two rollback trigger")
+	}
+
+	checkStore, err := platform.OpenStore(ctx, dbPath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	readTask := func(store *platform.Store, taskID string) generation.TaskSummary {
+		task, err := generation.New(store, nil, dataDir).GetTask(ctx, taskID)
+		if err != nil {
+			test.Fatal(err)
+		}
+		return task
+	}
+	frozenInputs := func(store *platform.Store, taskID string) int64 {
+		rows, err := store.Query(ctx,
+			"SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", taskID)
+		if err != nil {
+			test.Fatal(err)
+		}
+		if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
+			test.Fatalf("%s frozen input count = %#v", taskID, rows.Values)
+		}
+		count, ok := rows.Values[0][0].(int64)
+		if !ok {
+			test.Fatalf("%s frozen input count has type %T", taskID, rows.Values[0][0])
+		}
+		return count
+	}
+
+	phase1 := readTask(checkStore, phase1TaskID)
+	if phase1.Status != generation.TaskStatusFailed ||
+		phase1.ErrorMessage != "文本生成因应用重启中断，已保留原正文" ||
+		phase1.OutputAssetID != phase1BodyID || phase1.FinishedAt == 0 ||
+		phase1.UpdatedAt != phase1.FinishedAt {
+		test.Fatalf("phase one task after failed startup = %#v", phase1)
+	}
+	if frozenInputs(checkStore, phase1TaskID) != 0 {
+		test.Fatal("phase one task retained frozen inputs")
+	}
+	rows, err := checkStore.Query(ctx, `SELECT text_body FROM nodes
+		JOIN project_assets ON project_assets.id=nodes.current_asset_id WHERE nodes.id=?`,
+		phase1Node.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 || rows.Values[0][0] != phase1Body {
+		test.Fatalf("phase one original body = %#v", rows.Values)
+	}
+
+	local := readTask(checkStore, phase2LocalTaskID)
+	if local.Status != generation.TaskStatusLocalQueued || local.RemoteTaskID != "" ||
+		local.ErrorMessage != "" || local.OutputAssetID != phase2OutputID ||
+		local.Progress != 0.3 || local.CreatedAt != 200 || local.UpdatedAt != 200 ||
+		local.FinishedAt != 0 {
+		test.Fatalf("phase two local task was not rolled back: %#v", local)
+	}
+	remote := readTask(checkStore, phase2RemoteTaskID)
+	if remote.Status != generation.TaskStatusSubmitting || remote.RemoteTaskID != "remote-phase2" ||
+		remote.OutputAssetID != phase2OutputID || remote.Progress != 0.7 ||
+		remote.CreatedAt != 210 || remote.UpdatedAt != 210 || remote.FinishedAt != 0 {
+		test.Fatalf("phase two remote task was not rolled back: %#v", remote)
+	}
+	if frozenInputs(checkStore, phase2LocalTaskID) != 1 ||
+		frozenInputs(checkStore, phase2RemoteTaskID) != 1 {
+		test.Fatal("phase two frozen inputs were not rolled back")
+	}
+	driver.mu.Lock()
+	startupGetIDs := append([]string(nil), driver.getIDs...)
+	startupSubmits := driver.submitCalls
+	driver.mu.Unlock()
+	if len(startupGetIDs) != 0 || startupSubmits != 0 {
+		test.Fatalf("failed startup queried remote tasks = %v, submitted %d",
+			startupGetIDs, startupSubmits)
+	}
+	if _, err := checkStore.Transaction(ctx, []sqlite.Statement{{
+		SQL: "DROP TRIGGER reject_phase2_general_recovery",
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	if err := checkStore.Close(); err != nil {
+		test.Fatal(err)
+	}
+
+	restarted, err := assembleAppServices(ctx, appServiceOptions{
+		DataDir: dataDir, DBPath: dbPath, Engine: engine, RegisterDrivers: registerDriver,
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = closeAssembledServices(restarted) })
+	recovered := waitAssemblyTask(test, generationAPI{service: restarted.catalog},
+		phase2RemoteTaskID, func(current generation.TaskSummary) bool {
+			return current.Status == generation.TaskStatusSucceeded
+		})
+	if recovered.RemoteTaskID != "remote-phase2" || recovered.OutputAssetID == "" {
+		test.Fatalf("recovered remote task = %#v", recovered)
+	}
+	local = readTask(restarted.store, phase2LocalTaskID)
+	if local.Status != generation.TaskStatusFailed ||
+		local.ErrorMessage != "应用退出或重启，本地排队任务已中断" ||
+		local.OutputAssetID != phase2OutputID || local.Progress != 0.3 {
+		test.Fatalf("phase two local task after recovery = %#v", local)
+	}
+	if frozenInputs(restarted.store, phase2LocalTaskID) != 0 ||
+		frozenInputs(restarted.store, phase2RemoteTaskID) != 0 {
+		test.Fatal("recovered phase two tasks retained frozen inputs")
+	}
+	nodeRecord, err := restarted.nodes.GetNode(ctx, phase2RemoteNode.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if nodeRecord.CurrentAssetID != recovered.OutputAssetID {
+		test.Fatalf("recovered node content = %q, want %q",
+			nodeRecord.CurrentAssetID, recovered.OutputAssetID)
+	}
+	driver.mu.Lock()
+	recoveryGetIDs := append([]string(nil), driver.getIDs...)
+	recoverySubmits := driver.submitCalls
+	driver.mu.Unlock()
+	if !slices.Contains(recoveryGetIDs, "remote-phase2") {
+		test.Fatalf("recovery queried remote ids = %v", recoveryGetIDs)
+	}
+	if recoverySubmits != 0 {
+		test.Fatalf("startup recovery submitted remote work %d times", recoverySubmits)
 	}
 }
 

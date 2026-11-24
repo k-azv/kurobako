@@ -40,22 +40,12 @@ func (service *Service) reconcileInterruptedTextTasks(ctx context.Context) error
 		statements := make([]sqlite.Statement, 0, len(records)*2)
 		summaries = make([]TaskSummary, 0, len(records))
 		for _, record := range records {
-			statements = append(statements,
-				sqlite.Statement{
-					SQL: `UPDATE generation_tasks SET status='failed',error_message=?,
-						updated_at=?,finished_at=? WHERE id=?`,
-					Args: []any{interruptedTextMessage, finishedAt, finishedAt, record.ID},
-				},
-				sqlite.Statement{
-					SQL:  "DELETE FROM generation_task_inputs WHERE task_id=?",
-					Args: []any{record.ID},
-				},
-			)
-			summary := record.TaskSummary
-			summary.Status = TaskStatusFailed
-			summary.ErrorMessage = interruptedTextMessage
-			summary.UpdatedAt = finishedAt
-			summary.FinishedAt = finishedAt
+			status := TaskStatusFailed
+			message := interruptedTextMessage
+			batch, summary := buildTaskStateBatch(record.TaskSummary, taskStateUpdate{
+				Status: &status, ErrorMessage: &message, FinishedAt: &finishedAt,
+			}, finishedAt)
+			statements = append(statements, batch...)
 			summaries = append(summaries, summary)
 		}
 		_, err = service.store.Transaction(ctx, statements)

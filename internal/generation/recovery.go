@@ -58,46 +58,22 @@ func (service *Service) scanInterruptedTasks(ctx context.Context) ([]startupTask
 				if next == "" {
 					continue
 				}
-				if isTerminalStatus(next) {
-					statements = append(statements,
-						sqlite.Statement{
-							SQL: `UPDATE generation_tasks SET
-								status=?,error_message=?,updated_at=?,finished_at=?
-								WHERE id=?`,
-							Args: []any{string(next), message, now, now, task.ID},
-						},
-						sqlite.Statement{
-							SQL:  "DELETE FROM generation_task_inputs WHERE task_id=?",
-							Args: []any{task.ID},
-						},
-					)
-				} else {
-					statements = append(statements, sqlite.Statement{
-						SQL: `UPDATE generation_tasks SET
-							status=?,error_message=?,updated_at=?
-							WHERE id=?`,
-						Args: []any{string(next), message, now, task.ID},
-					})
-				}
-				task.Status = next
-				task.ErrorMessage = message
-				task.UpdatedAt = now
-				if isTerminalStatus(next) {
-					task.FinishedAt = now
-				}
+				batch, summary := buildTaskStateBatch(task.TaskSummary, taskStateUpdate{
+					Status: &next, ErrorMessage: &message,
+				}, now)
+				statements = append(statements, batch...)
 				changes = append(changes, startupTaskChange{
-					summary: task.TaskSummary, terminal: isTerminalStatus(next),
+					summary: summary, terminal: isTerminalStatus(next),
 				})
 				continue
 			}
 			if task.Status == TaskStatusSubmitting {
-				statements = append(statements, sqlite.Statement{
-					SQL:  "UPDATE generation_tasks SET status='queued',updated_at=? WHERE id=?",
-					Args: []any{now, task.ID},
-				})
-				task.Status = TaskStatusQueued
-				task.UpdatedAt = now
-				changes = append(changes, startupTaskChange{summary: task.TaskSummary})
+				status := TaskStatusQueued
+				batch, summary := buildTaskStateBatch(task.TaskSummary, taskStateUpdate{
+					Status: &status,
+				}, now)
+				statements = append(statements, batch...)
+				changes = append(changes, startupTaskChange{summary: summary})
 			}
 			recoveries = append(recoveries, taskQueueEntry{
 				id: task.ID, nodeID: task.NodeID, providerID: task.ProviderID, recover: true,

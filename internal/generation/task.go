@@ -329,24 +329,77 @@ func (service *Service) publishTask(task TaskSummary, kind string, nodeChanged b
 	}
 }
 
-// buildTaskStateBatch builds the task row update and, for a terminal status,
-// the frozen-input cleanup that must commit with it. Non-terminal writes keep
-// FinishedAt from next; terminal writes always stamp it with updatedAt.
-func buildTaskStateBatch(next TaskSummary, updatedAt int64) ([]sqlite.Statement, TaskSummary) {
+// taskStateUpdate names the task columns one state write assigns. Nil fields
+// keep their stored values. A non-nil FinishedAt writes that value for a
+// non-terminal target; terminal targets always overwrite it with updatedAt.
+type taskStateUpdate struct {
+	Status        *TaskStatus
+	RemoteTaskID  *string
+	Progress      *float64
+	ErrorMessage  *string
+	OutputAssetID *string
+	FinishedAt    *int64
+}
+
+// buildTaskStateBatch builds the assigned task columns and, for a terminal
+// target status, the frozen-input cleanup that must commit with them.
+func buildTaskStateBatch(current TaskSummary, update taskStateUpdate, updatedAt int64) ([]sqlite.Statement, TaskSummary) {
+	next := current
+	if update.Status != nil {
+		next.Status = *update.Status
+	}
+	if update.RemoteTaskID != nil {
+		next.RemoteTaskID = *update.RemoteTaskID
+	}
+	if update.Progress != nil {
+		next.Progress = *update.Progress
+	}
+	if update.ErrorMessage != nil {
+		next.ErrorMessage = *update.ErrorMessage
+	}
+	if update.OutputAssetID != nil {
+		next.OutputAssetID = *update.OutputAssetID
+	}
 	next.UpdatedAt = updatedAt
-	terminal := isTerminalStatus(next.Status)
+	terminal := update.Status != nil && isTerminalStatus(*update.Status)
 	if terminal {
 		next.FinishedAt = updatedAt
+	} else if update.FinishedAt != nil {
+		next.FinishedAt = *update.FinishedAt
 	}
+
+	sets := make([]string, 0, 7)
+	args := make([]any, 0, 8)
+	if update.Status != nil {
+		sets = append(sets, "status=?")
+		args = append(args, string(next.Status))
+	}
+	if update.RemoteTaskID != nil {
+		sets = append(sets, "remote_task_id=?")
+		args = append(args, next.RemoteTaskID)
+	}
+	if update.Progress != nil {
+		sets = append(sets, "progress=?")
+		args = append(args, next.Progress)
+	}
+	if update.ErrorMessage != nil {
+		sets = append(sets, "error_message=?")
+		args = append(args, next.ErrorMessage)
+	}
+	if update.OutputAssetID != nil {
+		sets = append(sets, "output_asset_id=NULLIF(?,'')")
+		args = append(args, next.OutputAssetID)
+	}
+	sets = append(sets, "updated_at=?")
+	args = append(args, updatedAt)
+	if terminal || update.FinishedAt != nil {
+		sets = append(sets, "finished_at=?")
+		args = append(args, next.FinishedAt)
+	}
+	args = append(args, next.ID)
 	statements := []sqlite.Statement{{
-		SQL: `UPDATE generation_tasks SET
-			status=?,remote_task_id=?,progress=?,error_message=?,
-			output_asset_id=NULLIF(?,''),updated_at=?,finished_at=?
-			WHERE id=?`,
-		Args: []any{
-			string(next.Status), next.RemoteTaskID, next.Progress, next.ErrorMessage,
-			next.OutputAssetID, next.UpdatedAt, next.FinishedAt, next.ID,
-		},
+		SQL:  "UPDATE generation_tasks SET " + strings.Join(sets, ",") + " WHERE id=?",
+		Args: args,
 	}}
 	if terminal {
 		statements = append(statements, sqlite.Statement{
@@ -357,12 +410,14 @@ func buildTaskStateBatch(next TaskSummary, updatedAt int64) ([]sqlite.Statement,
 }
 
 func succeedTaskBatch(current TaskSummary, outputAssetID string, finishedAt int64) ([]sqlite.Statement, TaskSummary) {
-	next := current
-	next.Status = TaskStatusSucceeded
-	next.Progress = 1
-	next.ErrorMessage = ""
-	next.OutputAssetID = outputAssetID
-	return buildTaskStateBatch(next, finishedAt)
+	status := TaskStatusSucceeded
+	remoteTaskID := current.RemoteTaskID
+	progress := 1.0
+	errorMessage := ""
+	return buildTaskStateBatch(current, taskStateUpdate{
+		Status: &status, RemoteTaskID: &remoteTaskID, Progress: &progress,
+		ErrorMessage: &errorMessage, OutputAssetID: &outputAssetID,
+	}, finishedAt)
 }
 
 func (service *Service) setTaskStatus(ctx context.Context, taskID string, expected []TaskStatus, next TaskStatus, remoteTaskID, errorMessage, outputAssetID string, progress float64) (TaskSummary, error) {
@@ -398,14 +453,12 @@ func (service *Service) setTaskStatus(ctx context.Context, taskID string, expect
 			summary = current.TaskSummary
 			return nil
 		}
-		nextSummary := current.TaskSummary
-		nextSummary.Status = next
-		nextSummary.RemoteTaskID = remoteTaskID
-		nextSummary.Progress = progress
-		nextSummary.ErrorMessage = errorMessage
-		nextSummary.OutputAssetID = outputAssetID
-		nextSummary.FinishedAt = 0
-		statements, committed := buildTaskStateBatch(nextSummary, now)
+		finishedAt := int64(0)
+		statements, committed := buildTaskStateBatch(current.TaskSummary, taskStateUpdate{
+			Status: &next, RemoteTaskID: &remoteTaskID, Progress: &progress,
+			ErrorMessage: &errorMessage, OutputAssetID: &outputAssetID,
+			FinishedAt: &finishedAt,
+		}, now)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
