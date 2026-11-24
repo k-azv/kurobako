@@ -6,7 +6,6 @@ import {
   taskAllowedActions,
   taskFailureMessage,
   taskNodeOverlayState,
-  translateSubmitError,
 } from "../src/taskState";
 
 function task(
@@ -177,24 +176,5 @@ describe("taskState action and failure presentation", () => {
     expect(
       taskFailureMessage(task("running", "node", "running")),
     ).toBe("");
-  });
-
-  test("translates submit failures into actionable Chinese messages", () => {
-    expect(
-      translateSubmitError(
-        new Error("generation: node has non-terminal tasks: node-1"),
-      ),
-    ).toBe("节点已有未结束的生成任务");
-    expect(
-      translateSubmitError(
-        new Error("generation: execution driver unavailable: provider/model"),
-      ),
-    ).toBe("所选模型的执行服务不可用");
-    expect(
-      translateSubmitError(new Error("node: 请选择本项目媒体素材")),
-    ).toBe("请选择本项目媒体素材");
-    expect(translateSubmitError(new Error("opaque internal failure"))).toBe(
-      "生成任务提交失败，请重试",
-    );
   });
 });

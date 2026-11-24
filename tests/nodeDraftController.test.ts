@@ -153,6 +153,31 @@ describe("NodeDraftController.applyServerDraft", () => {
     expect(success.snapshot.undoEpoch).toBe(undoBeforeSuccess);
   });
 
+  test("recognizes standalone revision conflicts case-insensitively", async () => {
+    for (const message of ["revision conflict", "REVISION CONFLICT"]) {
+      const initial = draft(1, "initial");
+      const refreshed = draft(9, "refreshed");
+      let loads = 0;
+      const value = controller(
+        async () => {
+          loads += 1;
+          return refreshed;
+        },
+        async () => initial,
+      );
+      value.initialize(initial);
+
+      await expect(
+        value.applyServerDraft(async () => {
+          throw new Error(message);
+        }),
+      ).rejects.toThrow("已刷新为最新保存版本");
+
+      expect(loads).toBe(1);
+      expect(value.snapshot.confirmedDraft?.revision).toBe(9);
+    }
+  });
+
   test("preserves local edits made while applyServerDraft is in flight", async () => {
     const initial = draft(1, "initial");
     const savedPrompts: Array<{ revision: number; prompt: string }> = [];
