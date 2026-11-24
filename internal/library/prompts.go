@@ -264,6 +264,17 @@ func (service *Service) GetSavedPrompt(ctx context.Context, id string) (SavedPro
 	return service.loadSavedPromptAttachments(ctx, prompt)
 }
 
+func (service *Service) GetAuthorizedSavedPrompt(ctx context.Context, id, targetProjectID string) (SavedPrompt, error) {
+	prompt, err := service.GetSavedPrompt(ctx, id)
+	if err != nil {
+		return SavedPrompt{}, err
+	}
+	if err := authorizeScope(prompt.Scope, prompt.ProjectID, targetProjectID); err != nil {
+		return SavedPrompt{}, err
+	}
+	return prompt, nil
+}
+
 func (service *Service) RenameSavedPrompt(ctx context.Context, id, name string) (SavedPrompt, error) {
 	if err := service.requireAssets(); err != nil {
 		return SavedPrompt{}, err

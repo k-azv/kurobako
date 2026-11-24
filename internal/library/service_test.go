@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -1109,4 +1110,240 @@ func TestNilAssetAndChangeServicesAreNonPanicking(test *testing.T) {
 	if err := service.DeleteFolder(ctx, folder.ID); err != nil {
 		test.Fatal(err)
 	}
+}
+
+type authorizedPromptAttachment struct {
+	slot   int
+	role   string
+	blobID string
+}
+
+func insertAuthorizedPrompt(
+	test *testing.T,
+	fixture *libraryFixture,
+	id, scope, projectID, prompt string,
+	attachments []authorizedPromptAttachment,
+) {
+	test.Helper()
+	var storedProjectID any
+	if projectID != "" {
+		storedProjectID = projectID
+	}
+	statements := []sqlite.Statement{{
+		SQL: `INSERT INTO saved_prompts(
+			id,scope,project_id,name,node_kind,provider_id,model_id,input_mode,
+			prompt,params_json,created_at,updated_at
+		) VALUES(?,?,?,?,'image','provider','model','reference',?,'{"seed":"1"}',1,1)`,
+		Args: []any{id, scope, storedProjectID, id, prompt},
+	}}
+	for _, attachment := range attachments {
+		statements = append(statements, sqlite.Statement{
+			SQL: `INSERT INTO saved_prompt_attachments(
+				id,saved_prompt_id,slot_index,role,kind,name,blob_id
+			) VALUES(?,?,?,?,'image',?,?)`,
+			Args: []any{
+				fmt.Sprintf("%s-attachment-%d", id, attachment.slot),
+				id, attachment.slot, attachment.role,
+				attachment.role + " 参考图", attachment.blobID,
+			},
+		})
+	}
+	if _, err := fixture.store.Transaction(fixture.ctx, statements); err != nil {
+		test.Fatal(err)
+	}
+}
+
+func TestAuthorizedMediaItemReads(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	projectMedia := fixture.projectImage(test, "project", "authorized-project.png")
+	globalMedia := fixture.projectImage(test, "other-project", "authorized-global.png")
+	projectItem, err := fixture.service.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", AssetID: projectMedia.ID, Name: "项目媒体",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	globalItem, err := fixture.service.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeGlobal, AssetID: globalMedia.ID, Name: "全局媒体",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	projectText, err := fixture.service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeProject, ProjectID: "project", Name: "项目文本", TextBody: "正文",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	globalText, err := fixture.service.SaveTextToLibrary(ctx, library.SaveTextToLibraryInput{
+		Scope: library.ScopeGlobal, Name: "全局文本", TextBody: "正文",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	test.Run("same project and global scope allow", func(test *testing.T) {
+		sameProject, err := fixture.service.GetAuthorizedMediaItem(ctx, projectItem.ID, "project")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if sameProject.ID != projectItem.ID || sameProject.Media == nil ||
+			sameProject.Media.Width != 4 || sameProject.Media.Height != 3 {
+			test.Fatalf("same-project media = %#v", sameProject)
+		}
+		global, err := fixture.service.GetAuthorizedMediaItem(ctx, globalItem.ID, "project")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if global.ID != globalItem.ID || global.Scope != library.ScopeGlobal || global.Media == nil {
+			test.Fatalf("global media = %#v", global)
+		}
+		globalWithoutTarget, err := fixture.service.GetAuthorizedMediaItem(ctx, globalItem.ID, "")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if globalWithoutTarget.ID != globalItem.ID {
+			test.Fatalf("global media without target project = %#v", globalWithoutTarget)
+		}
+	})
+
+	test.Run("cross-project scope mismatch", func(test *testing.T) {
+		if _, err := fixture.service.GetAuthorizedMediaItem(ctx, projectItem.ID, "other-project"); !errors.Is(err, library.ErrScopeMismatch) {
+			test.Fatalf("cross-project media = %v", err)
+		}
+		if _, err := fixture.service.GetAuthorizedMediaItem(ctx, projectItem.ID, ""); !errors.Is(err, library.ErrScopeMismatch) {
+			test.Fatalf("media with empty target project = %v", err)
+		}
+	})
+
+	test.Run("text items reject after scope", func(test *testing.T) {
+		if _, err := fixture.service.GetAuthorizedMediaItem(ctx, projectText.ID, "project"); err == nil ||
+			err.Error() != "library: 非媒体条目不能复用" {
+			test.Fatalf("project text media = %v", err)
+		}
+		if _, err := fixture.service.GetAuthorizedMediaItem(ctx, globalText.ID, "other-project"); err == nil ||
+			err.Error() != "library: 非媒体条目不能复用" {
+			test.Fatalf("global text media = %v", err)
+		}
+		if _, err := fixture.service.GetAuthorizedMediaItem(ctx, projectText.ID, "other-project"); !errors.Is(err, library.ErrScopeMismatch) {
+			test.Fatalf("cross-project text media = %v", err)
+		}
+		if _, err := fixture.service.GetAuthorizedMediaItem(ctx, projectText.ID, ""); !errors.Is(err, library.ErrScopeMismatch) {
+			test.Fatalf("text media with empty target project = %v", err)
+		}
+	})
+
+	test.Run("missing id uses item not found", func(test *testing.T) {
+		if _, err := fixture.service.GetAuthorizedMediaItem(ctx, "missing-item", "project"); !errors.Is(err, library.ErrItemNotFound) {
+			test.Fatalf("missing media = %v", err)
+		}
+	})
+
+	test.Run("asset service and hydration errors pass through", func(test *testing.T) {
+		withoutAssets := library.New(fixture.store, nil, fixture.changes)
+		_, err := withoutAssets.GetAuthorizedMediaItem(ctx, projectItem.ID, "project")
+		if err == nil || err.Error() != "library: asset service is unavailable" {
+			test.Fatalf("media without assets = %v", err)
+		}
+		if _, err := fixture.store.Transaction(ctx, []sqlite.Statement{
+			{SQL: `INSERT INTO blobs(
+				id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+			) VALUES('malformed-blob','image','image/png','malformed.png',1,'bad',1,0,0,1)`},
+			{SQL: `INSERT INTO library_asset_items(
+				id,scope,project_id,kind,name,blob_id,created_at,updated_at
+			) VALUES('malformed-item','project','project','image','损坏素材','malformed-blob',1,1)`},
+		}); err != nil {
+			test.Fatal(err)
+		}
+		_, err = fixture.service.GetAuthorizedMediaItem(ctx, "malformed-item", "project")
+		if err == nil || err.Error() != "asset: stored blob has unexpected column types" {
+			test.Fatalf("malformed media hydration = %v", err)
+		}
+	})
+}
+
+func TestAuthorizedSavedPromptReads(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	first := fixture.projectImage(test, "project", "authorized-prompt-first.png")
+	second := fixture.projectImage(test, "project", "authorized-prompt-second.png")
+	insertAuthorizedPrompt(test, fixture, "project-prompt", library.ScopeProject, "project", "项目提示词",
+		[]authorizedPromptAttachment{
+			{slot: 1, role: "last_frame", blobID: second.BlobID},
+			{slot: 0, role: "first_frame", blobID: first.BlobID},
+		})
+	insertAuthorizedPrompt(test, fixture, "global-prompt", library.ScopeGlobal, "", "全局提示词",
+		[]authorizedPromptAttachment{{slot: 0, role: "reference", blobID: first.BlobID}})
+
+	test.Run("same project and global scope allow", func(test *testing.T) {
+		prompt, err := fixture.service.GetAuthorizedSavedPrompt(ctx, "project-prompt", "project")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if prompt.ID != "project-prompt" || prompt.Prompt != "项目提示词" ||
+			prompt.ProviderID != "provider" || prompt.ModelID != "model" ||
+			prompt.InputMode != "reference" || prompt.ParamsJSON != `{"seed":"1"}` {
+			test.Fatalf("same-project prompt = %#v", prompt)
+		}
+		if len(prompt.Attachments) != 2 {
+			test.Fatalf("same-project attachments = %#v", prompt.Attachments)
+		}
+		if prompt.Attachments[0].SlotIndex != 0 || prompt.Attachments[0].Role != "first_frame" ||
+			prompt.Attachments[1].SlotIndex != 1 || prompt.Attachments[1].Role != "last_frame" {
+			test.Fatalf("attachment order = %#v", prompt.Attachments)
+		}
+		for _, attachment := range prompt.Attachments {
+			if attachment.Media == nil || attachment.Media.Name != attachment.Name {
+				test.Fatalf("unhydrated attachment = %#v", attachment)
+			}
+		}
+		global, err := fixture.service.GetAuthorizedSavedPrompt(ctx, "global-prompt", "other-project")
+		if err != nil {
+			test.Fatal(err)
+		}
+		if global.ID != "global-prompt" || global.Scope != library.ScopeGlobal || len(global.Attachments) != 1 {
+			test.Fatalf("global prompt = %#v", global)
+		}
+	})
+
+	test.Run("cross-project scope mismatch", func(test *testing.T) {
+		if _, err := fixture.service.GetAuthorizedSavedPrompt(ctx, "project-prompt", "other-project"); !errors.Is(err, library.ErrScopeMismatch) {
+			test.Fatalf("cross-project prompt = %v", err)
+		}
+		if _, err := fixture.service.GetAuthorizedSavedPrompt(ctx, "project-prompt", ""); !errors.Is(err, library.ErrScopeMismatch) {
+			test.Fatalf("prompt with empty target project = %v", err)
+		}
+	})
+
+	test.Run("missing id uses prompt not found", func(test *testing.T) {
+		if _, err := fixture.service.GetAuthorizedSavedPrompt(ctx, "missing-prompt", "project"); !errors.Is(err, library.ErrPromptNotFound) {
+			test.Fatalf("missing prompt = %v", err)
+		}
+	})
+
+	test.Run("asset service and attachment hydration errors pass through", func(test *testing.T) {
+		withoutAssets := library.New(fixture.store, nil, fixture.changes)
+		_, err := withoutAssets.GetAuthorizedSavedPrompt(ctx, "project-prompt", "project")
+		if err == nil || err.Error() != "library: asset service is unavailable" {
+			test.Fatalf("prompt without assets = %v", err)
+		}
+		if _, err := fixture.store.Transaction(ctx, []sqlite.Statement{
+			{SQL: `INSERT INTO blobs(
+				id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+			) VALUES('malformed-prompt-blob','image','image/png','malformed-prompt.png',1,'bad',1,0,0,1)`},
+			{SQL: `INSERT INTO saved_prompts(
+				id,scope,project_id,name,node_kind,created_at,updated_at
+			) VALUES('malformed-prompt','project','project','损坏提示词','image',1,1)`},
+			{SQL: `INSERT INTO saved_prompt_attachments(
+				id,saved_prompt_id,slot_index,role,kind,name,blob_id
+			) VALUES('malformed-attachment','malformed-prompt',0,'reference','image','损坏参考','malformed-prompt-blob')`},
+		}); err != nil {
+			test.Fatal(err)
+		}
+		_, err = fixture.service.GetAuthorizedSavedPrompt(ctx, "malformed-prompt", "project")
+		if err == nil || err.Error() != "asset: stored blob has unexpected column types" {
+			test.Fatalf("malformed prompt hydration = %v", err)
+		}
+	})
 }

@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -86,6 +87,20 @@ func (service *Service) GetAssetItem(ctx context.Context, id string) (AssetItem,
 		return AssetItem{}, err
 	}
 	return service.hydrateItem(ctx, item)
+}
+
+func (service *Service) GetAuthorizedMediaItem(ctx context.Context, id, targetProjectID string) (AssetItem, error) {
+	item, err := service.GetAssetItem(ctx, id)
+	if err != nil {
+		return AssetItem{}, err
+	}
+	if err := authorizeScope(item.Scope, item.ProjectID, targetProjectID); err != nil {
+		return AssetItem{}, err
+	}
+	if item.Kind == "text" || item.BlobID == "" {
+		return AssetItem{}, errors.New("library: 非媒体条目不能复用")
+	}
+	return item, nil
 }
 
 func (service *Service) ListLibrary(ctx context.Context, scope, projectID string) (LibrarySnapshot, error) {

@@ -318,6 +318,16 @@ func (service *Service) validateScope(ctx context.Context, scope, projectID stri
 	}
 }
 
+func authorizeScope(scope, itemProjectID, targetProjectID string) error {
+	if scope == ScopeGlobal {
+		return nil
+	}
+	if scope == ScopeProject && targetProjectID != "" && itemProjectID == targetProjectID {
+		return nil
+	}
+	return ErrScopeMismatch
+}
+
 func cleanName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {

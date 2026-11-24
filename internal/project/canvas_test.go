@@ -3,7 +3,6 @@ package project_test
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -24,16 +23,9 @@ type testLibraryItemReader struct {
 }
 
 func (reader testLibraryItemReader) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
-	item, err := reader.library.GetAssetItem(ctx, id)
+	item, err := reader.library.GetAuthorizedMediaItem(ctx, id, targetProjectID)
 	if err != nil {
 		return node.LibraryItemMedia{}, err
-	}
-	if item.Scope != library.ScopeGlobal &&
-		(item.Scope != library.ScopeProject || item.ProjectID != targetProjectID) {
-		return node.LibraryItemMedia{}, library.ErrScopeMismatch
-	}
-	if item.Kind == "text" || item.BlobID == "" {
-		return node.LibraryItemMedia{}, fmt.Errorf("library: item %s is not a media item", id)
 	}
 	return node.LibraryItemMedia{
 		ID:        item.ID,

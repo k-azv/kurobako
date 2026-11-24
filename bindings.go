@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
@@ -334,13 +333,9 @@ type savedPromptAdapter struct {
 }
 
 func (adapter savedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (node.SavedPromptRecipe, error) {
-	prompt, err := adapter.library.GetSavedPrompt(ctx, id)
+	prompt, err := adapter.library.GetAuthorizedSavedPrompt(ctx, id, targetProjectID)
 	if err != nil {
 		return node.SavedPromptRecipe{}, err
-	}
-	if prompt.Scope != library.ScopeGlobal &&
-		(prompt.Scope != library.ScopeProject || prompt.ProjectID != targetProjectID) {
-		return node.SavedPromptRecipe{}, library.ErrScopeMismatch
 	}
 	recipe := node.SavedPromptRecipe{
 		ID: prompt.ID, Scope: prompt.Scope, ProjectID: prompt.ProjectID,
@@ -363,16 +358,9 @@ type libraryItemAdapter struct {
 }
 
 func (adapter libraryItemAdapter) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
-	item, err := adapter.library.GetAssetItem(ctx, id)
+	item, err := adapter.library.GetAuthorizedMediaItem(ctx, id, targetProjectID)
 	if err != nil {
 		return node.LibraryItemMedia{}, err
-	}
-	if item.Scope != library.ScopeGlobal &&
-		(item.Scope != library.ScopeProject || item.ProjectID != targetProjectID) {
-		return node.LibraryItemMedia{}, library.ErrScopeMismatch
-	}
-	if item.Kind == "text" || item.BlobID == "" {
-		return node.LibraryItemMedia{}, errors.New("library: 非媒体条目不能复用")
 	}
 	return node.LibraryItemMedia{
 		ID:        item.ID,
