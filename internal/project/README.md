@@ -51,7 +51,7 @@ CGO_ENABLED=0 go test ./internal/project
 
 执行 `CanvasMigrations()` 后通过 `AttachNodes` 接入 [node](../node/README.md) 模块。迁移版本 6 创建 `canvas_nodes` 与 `(project_id, z_index)` 索引
 
-`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列
+`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列。画布节点参考候选直接由该读模型提供：按返回顺序筛选非文本且具备 `current_asset_id` 的节点，直接消费 `type`、`current_asset_id` 与 `media`，无需逐节点读取素材
 
 `CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index`，使新节点位于当前项目已有节点之上。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`
 
