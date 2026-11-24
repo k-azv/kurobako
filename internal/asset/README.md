@@ -32,7 +32,7 @@
 
 完整复制后的空文件、图片头或像素解码失败、图片尺寸或格式不支持、声明 MIME 与实际类型不符，以及 `ffprobe`/`ffmpeg` 正常退出且诊断明确指向输入损坏时使用 `ErrInvalidMedia` 分类。信号终止、工具不存在、子进程启动或运行中的权限/IO 失败、上下文取消、探测 JSON 异常、泛化解码诊断、非法或缺失 ffmpeg 进度输出及不明非零退出保留工具故障分类
 
-`ffmpeg` 成功退出后只接受可解析且非负的 `out_time_us`：正进度确认已解码，完整结束且明确为零进度判为空输出，`N/A`、乱码、负值或缺少有效进度按工具协议错误处理。generation 任务引擎依据 `errors.Is(err, asset.ErrInvalidMedia)` 把确定损坏产出收敛为 `failed`，其他有远端标识的下载、读流、工具或归档异常保留为 `uncertain`
+`ffmpeg` 成功退出后只接受可解析且非负的 `out_time_us`：正进度确认已解码，完整结束且明确为零进度判为空输出，`N/A`、乱码、负值或缺少有效进度按工具协议错误处理。generation 任务引擎依据 `errors.Is(err, asset.ErrInvalidMedia)` 将确定损坏产出归入 `failed`；其余错误是否进入 `failed` 或 `uncertain` 由 [generation](../generation/README.md#成果归档) 的任务状态契约维护
 
 `GetAsset` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 计算当前进程的 `media_url`，不持久化访问 token。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`。`GetAssetSummaries` 批量返回 `id`、`project_id` 与 `kind`，供节点恢复校验存活素材，缺失标识不出现在结果中
 

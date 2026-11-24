@@ -56,7 +56,7 @@
 
 `Driver` 是媒体官方预设模型与文本协议的内部执行扩展点，包含 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText`。`Submit` 按 `SubmitResult.Mode` 区分同步媒体直出、异步媒体提交与文本流；`GetTask` 与 `Cancel` 共用 `queued`、`running`、`completed`、`failed`、`cancelled`、`not_found` 与 `unknown` 分类。驱动只负责协议、流和文件传输，不写 SQLite、任务状态或节点状态
 
-`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表，先通过 `reconcileInterruptedTextTasks` 与 `scanInterruptedTasks` 完成重启前中断任务的收敛与恢复入队，再启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面主程序在 [main.go](../../main.go) 中注册 `RegisterTextDrivers`（`openai_chat`、`openai_responses`、`anthropic_messages` 与 `google_gemini`）与 `RegisterMiniMaxMediaDrivers`（全部 20 个 MiniMax 官方媒体预设型号：V2 H3 视频、V1 Hailuo 视频、H3/image-01 图片、TTS 语音合成与音乐生成）；未注册型号提交时返回 `ErrDriverUnavailable`
+`RegisterMediaDriver(presetID, modelID, driver)` 与 `RegisterTextDriver(protocol, driver)` 在 `Start` 前注册，拒绝空实现、重复键和启动后的注册。媒体节点按任务冻结的 `provider_id` 读取当前 Provider，再用 `preset_id` 与 `model_id` 选择驱动；文本节点使用同一 Provider 的有效协议，媒体轨道上的文本任务使用 `openai_chat`。`Start` 固定注册表，在调度循环启动前依次完成文本重启专项恢复与通用启动恢复扫描，再启动单一调度循环，`Close` 停止派发、取消应用级 worker context 并等待 worker 退出。桌面主程序在 [main.go](../../main.go) 中注册 `RegisterTextDrivers`（`openai_chat`、`openai_responses`、`anthropic_messages` 与 `google_gemini`）与 `RegisterMiniMaxMediaDrivers`（全部 20 个 MiniMax 官方媒体预设型号：V2 H3 视频、V1 Hailuo 视频、H3/image-01 图片、TTS 语音合成与音乐生成）；未注册型号提交时返回 `ErrDriverUnavailable`
 
 文本驱动的 `Submit` 只返回 `text` 模式，`StreamText` 负责请求组装、SSE 解析与错误分类。四协议共用 `protocolEndpointBase` 与 `protocolAuthHeaders`：MiniMax 预设追加 `/v1`，`openai_chat` 与 `openai_responses` 分别请求 `/chat/completions` 与 `/responses`，`anthropic_messages` 请求 `/v1/messages`，`google_gemini` 请求 `v1beta` 下的 `:streamGenerateContent?alt=sse`。输入按冻结顺序拼接非空文本与提示词，图片通过 `ExecutionInput.Open` 读取，限制 32 MiB，只接受 PNG、JPEG、GIF 与 WebP，并以 base64 data URL 或协议对应字段发送；不传本地素材 URL。`temperature` 从 `params` 解析，非法值在发请求前失败
 
@@ -93,19 +93,23 @@
 
 ## 启动恢复与退出协作
 
-应用在数据库迁移与孤立归档清理完成后调用 `Start`。`Start` 固定注册表，先调用 `reconcileInterruptedTextTasks` 将重启前中断且无远端标识的文本 `local_queued`/`running` 任务置为 `failed`、写入 `文本生成因应用重启中断，已保留原正文`、保留原 `output_asset_id` 与正文并清理 `generation_task_inputs`，发布 `task/updated` 与 `node/updated`；随后 `scanInterruptedTasks` 在调度循环启动前读取全部其余未终结任务，在一个写事务内收敛无远端标识的中断状态并发布状态变化，然后把带远端标识的任务作为恢复任务排入队列。恢复任务只复用已持久化的 `remote_task_id` 调用 `GetTask`，不会重新调用 `Submit`；恢复队列先于后续普通派发执行
+应用在数据库迁移与孤立归档清理完成后调用 `Start`。`Start` 固定注册表，在调度循环启动前依次执行文本重启专项恢复与通用启动恢复扫描。两个阶段各自有独立的写事务提交边界，只在存在待写语句时开启事务；无匹配记录或无可写语句时保持记录原状且不发布通知。第一阶段失败时不进入第二阶段且不发布该批变化；第二阶段回滚不会撤销第一阶段已提交的任务状态、冻结输入清理或已发布通知。任一阶段失败都会中止启动
+
+文本重启专项恢复按 `created_at, id` 扫描 `node_kind='text'`、状态为 `local_queued` 或 `running` 且 `remote_task_id` 为空的任务。存在记录时，在写作用域内读取完整批次后取得该阶段统一时间戳，以单事务将全部匹配任务写为 `failed`、写入 `文本生成因应用重启中断，已保留原正文`、将 `updated_at` 与 `finished_at` 置为该时间戳，并在同一事务清理冻结输入。节点原有正文、`output_asset_id`、进度及未赋值字段保持不变；提交后按扫描顺序逐任务依次发布 `task/updated` 与 `node/updated`
+
+通用启动恢复扫描在进入写作用域前取得该阶段统一时间戳，再按 `created_at, id` 扫描第一阶段后剩余的全部未终结任务。无待写语句时不开启事务且不发布变化，但仍会将已有远端标识的任务加入恢复队列。无远端标识的 `local_queued`、`running`、`downloading_archiving` 以各自原有中断说明写 `failed`，同一事务清理冻结输入、将 `updated_at` 与 `finished_at` 置为该时间戳并保留进度、`output_asset_id` 等未赋值字段；无远端标识的 `submitting` 写 `uncertain`，保留冻结输入、`finished_at`、进度与产出素材；其他无远端标识的 `queued` 与已有 `uncertain` 保持原记录。有远端标识的 `submitting` 仅将状态改为 `queued` 并更新 `updated_at`，随后与其余全部带远端标识的未终结任务按扫描顺序进入恢复队列。事务提交后按扫描顺序发布变化，终态先 `task/updated` 后 `node/updated`，非终态只发布 `task/updated`；随后入队并启动调度循环
 
 | 重启前状态 | 有无 `remote_task_id` | 启动处理 |
 | --- | --- | --- |
-| `submitting` | 有 | 先转 `queued`，再进入远端查询恢复 |
-| `local_queued`、`running`、`downloading_archiving` | 有 | 排入恢复任务，重新查询远端状态 |
-| 文本 `local_queued`、`running`（无标识） | 无 | 由 `reconcileInterruptedTextTasks` 落 `failed`（`文本生成因应用重启中断，已保留原正文`），保留原正文与 `output_asset_id`，清理冻结输入并解锁 |
-| 其余 `local_queued`、`running`（无标识） | 无 | 落 `failed`，错误说明为中断原因，清理冻结输入、解锁并保留草稿 |
-| `downloading_archiving`（无标识） | 无 | 落 `failed`，错误说明为同步媒体归档未完成，清理冻结输入、解锁并保留草稿 |
-| `submitting`（无标识） | 无 | 保持 `uncertain` 锁定，等待用户「放弃跟踪」 |
-| `uncertain`（无标识） | 无 | 保持 `uncertain` 锁定 |
+| 文本 `local_queued`、`running` | 无 | 第一阶段落 `failed`（`文本生成因应用重启中断，已保留原正文`），保留节点正文、`output_asset_id` 与进度，清理冻结输入并解锁 |
+| 其余 `local_queued`、`running` | 无 | 第二阶段落 `failed`，错误说明为中断原因，清理冻结输入、解锁并保留草稿 |
+| `downloading_archiving` | 无 | 第二阶段落 `failed`，错误说明为同步媒体归档未完成，清理冻结输入、解锁并保留草稿 |
+| `submitting` | 无 | 第二阶段落 `uncertain`（`提交期间应用中断，远端状态待确认`），保留冻结输入、`finished_at`、进度与产出素材并保持锁定 |
+| `queued`、`uncertain` | 无 | 保持原记录与未终结锁定 |
+| `submitting` | 有 | 先转 `queued`，再进入恢复队列 |
+| `local_queued`、`queued`、`running`、`downloading_archiving`、`uncertain` | 有 | 保持原记录并进入恢复队列 |
 
-`runRecoveryJob` 对恢复任务先重新构建驱动连接并调用一次 `GetTask`。连接构建失败落 `failed`，查询错误、超时或状态落盘失败落 `uncertain` 并保留原远端标识，`failed` 与 `not_found` 落 `failed` 并写入安全错误消息，`completed` 转 `downloading_archiving` 后用最新输出定位下载并原子归档，`queued` 与 `running` 接续现有轮询。重启前已处于 `downloading_archiving` 的任务同样先查询一次，避免使用过期的输出定位
+恢复任务只复用已持久化的 `remote_task_id` 调用 `GetTask`，不会重新调用 `Submit`；恢复队列先于后续普通派发执行。恢复 worker 对每个恢复任务先重新构建驱动连接并调用一次 `GetTask`。连接构建失败落 `failed`，查询错误、超时或状态落盘失败落 `uncertain` 并保留原远端标识，`failed` 与 `not_found` 落 `failed` 并写入安全错误消息，`completed` 转 `downloading_archiving` 后用最新输出定位下载并原子归档，`queued` 与 `running` 接续现有轮询。重启前已处于 `downloading_archiving` 的任务同样先查询一次，避免使用过期的输出定位
 
 `ActiveLocalTaskCount` 只统计 `local_queued`、`submitting`、`queued`、`running` 与 `downloading_archiving`，`uncertain` 与终态不计入退出确认。`PauseForQuit(ctx, graceTimeout)` 设置 engine 暂停，拒绝新的 `SubmitTask` 与派发，并在 `submittingIdle` 可用时最多等待 `graceTimeout` 让在途提交落盘远端标识。`ResumeFromQuit` 在保存阶段失败后清除暂停并唤醒 dispatcher；清理成功后的 `Close` 不会恢复调度。桌面退出顺序与 `ErrQuitSaveFailed` 语义由 [platform](../platform/README.md#退出协调) 维护
 
