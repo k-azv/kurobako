@@ -2549,7 +2549,61 @@ def flow(automation, window, _pid, screenshot):
         """
     )
     try:
+        automation.eval(
+            """
+            const handler=window.webkit.messageHandlers.mygo;
+            window.__kurobakoCountingPostMessage=handler.postMessage;
+            window.__kurobakoHeldCanvasMessages=[];
+            handler.postMessage=(message)=>{
+              try {
+                const payload=JSON.parse(message.slice(message.indexOf('{')));
+                if(payload?.t==='call'&&payload.m==='Projects.GetCanvas'){
+                  window.__kurobakoHeldCanvasMessages.push(message);
+                  return;
+                }
+              } catch {}
+              return window.__kurobakoCountingPostMessage(message);
+            };
+            return true
+            """
+        )
         open_reference_picker(automation)
+        harness.wait_for(
+            automation,
+            "return window.__kurobakoHeldCanvasMessages.length===1",
+            "held canvas read",
+        )
+        click(automation, "[data-testid=reference-tab-local]")
+        harness.wait_for(
+            automation,
+            "return document.querySelector('[data-testid=reference-tab-local]')"
+            ".getAttribute('aria-selected')==='true' && "
+            "!!document.querySelector('.reference-local-upload')",
+            "local reference view",
+        )
+        automation.eval(
+            """
+            const handler=window.webkit.messageHandlers.mygo;
+            const held=window.__kurobakoHeldCanvasMessages;
+            handler.postMessage=window.__kurobakoCountingPostMessage;
+            delete window.__kurobakoCountingPostMessage;
+            delete window.__kurobakoHeldCanvasMessages;
+            for(const message of held) handler.postMessage(message);
+            return held.length
+            """
+        )
+        automation.eval(
+            f"await window.mygo.call('Projects.GetProject',{json.dumps(project)});"
+            "await new Promise(resolve=>setTimeout(resolve,100));"
+            "return true"
+        )
+        assert automation.eval(
+            "return document.querySelector('[data-testid=reference-tab-local]')"
+            ".getAttribute('aria-selected')==='true' && "
+            "!!document.querySelector('.reference-local-upload') && "
+            "!document.querySelector('[data-testid^=reference-asset-]')"
+        ), "late canvas response replaced the local reference view"
+        automation.eval("window.__kurobakoReferenceCounts={};return true")
         click(automation, "[data-testid=reference-tab-canvas]")
         harness.wait_for(
             automation,
@@ -2570,6 +2624,8 @@ def flow(automation, window, _pid, screenshot):
             "handler.postMessage=window.__kurobakoPreviousPostMessage;"
             "delete window.__kurobakoPreviousPostMessage;"
             "delete window.__kurobakoReferenceCounts;"
+            "delete window.__kurobakoCountingPostMessage;"
+            "delete window.__kurobakoHeldCanvasMessages;"
             "return true"
         )
     choose_picker_asset(automation, source_asset)
