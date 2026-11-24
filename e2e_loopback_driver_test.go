@@ -51,10 +51,10 @@ func TestRegisterE2ELoopbackDriversCoversMiniMaxMediaModelsAndTextProtocols(test
 		test.Fatalf("MiniMaxMediaModelIDs() = %v, want %v", exportedMedia, wantMedia)
 	}
 	wantProtocols := []string{
-		generation.ProtocolOpenAIChat,
-		generation.ProtocolOpenAIResponses,
-		generation.ProtocolAnthropicMessages,
-		generation.ProtocolGoogleGemini,
+		"openai_chat",
+		"openai_responses",
+		"anthropic_messages",
+		"google_gemini",
 	}
 	if exportedProtocols := generation.TextProtocols(); !slices.Equal(exportedProtocols, wantProtocols) {
 		test.Fatalf("TextProtocols() = %v, want %v", exportedProtocols, wantProtocols)

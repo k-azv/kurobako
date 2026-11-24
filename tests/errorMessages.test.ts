@@ -8,6 +8,85 @@ import {
   translateTaskActionError,
 } from "../src/errorMessages";
 
+function callError(method: string, message: string): Error {
+  return Object.assign(new Error(message), {
+    name: "CallError",
+    method,
+  });
+}
+
+describe("CallError contracts", () => {
+  test("translateLibraryError keeps matching and prefix stripping", () => {
+    expect(
+      translateLibraryError(
+        callError("Library.DeleteItem", "library: item not found"),
+      ),
+    ).toBe("该资源库条目不存在或已被删除");
+    expect(
+      translateLibraryError(
+        callError("Assets.GetAsset", "asset: disk is full"),
+      ),
+    ).toBe("disk is full");
+  });
+
+  test("translateTaskActionError keeps matching and fallback", () => {
+    expect(
+      translateTaskActionError(
+        callError("Generation.RefreshTask", "generation: task not found"),
+      ),
+    ).toBe("任务记录不存在或已被删除");
+    expect(
+      translateTaskActionError(
+        callError(
+          "Generation.RefreshTask",
+          "generation: opaque internal failure",
+        ),
+      ),
+    ).toBe("任务操作失败，请重试");
+  });
+
+  test("translateSubmitError keeps matching and fallback", () => {
+    expect(
+      translateSubmitError(
+        callError(
+          "Nodes.SubmitNodeTask",
+          "generation: provider not found",
+        ),
+      ),
+    ).toBe("所选服务商不可用");
+    expect(
+      translateSubmitError(
+        callError(
+          "Nodes.SubmitNodeTask",
+          "generation: opaque internal failure",
+        ),
+      ),
+    ).toBe("生成任务提交失败，请重试");
+  });
+
+  test("isMissingNode keeps exact prefix matching", () => {
+    expect(
+      isMissingNode(callError("Nodes.GetNode", "node: not found: node-1")),
+    ).toBe(true);
+    expect(
+      isMissingNode(callError("Nodes.GetNode", "Node: not found")),
+    ).toBe(false);
+  });
+
+  test("isRemovedAttachmentError keeps message matching", () => {
+    expect(
+      isRemovedAttachmentError(
+        callError("Library.ListLibrary", "attachment was removed"),
+      ),
+    ).toBe(true);
+    expect(
+      isRemovedAttachmentError(
+        callError("Library.ListLibrary", "attachment missing"),
+      ),
+    ).toBe(false);
+  });
+});
+
 const libraryCases: readonly [string, string][] = [
   ["folder is not empty", "该文件夹不为空，请先移出或删除其中的内容"],
   ["folder cycle", "不能将文件夹移动到自身或其子目录下"],

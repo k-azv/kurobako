@@ -1,6 +1,6 @@
 import rawCatalog from "../internal/generation/preset_catalog.json";
 
-export type SiteID = "cn" | "intl";
+export type SiteID = string;
 
 export type PresetSite = {
   id: SiteID;
@@ -8,20 +8,17 @@ export type PresetSite = {
   baseURL: string;
 };
 
-function isSiteID(value: string): value is SiteID {
-  return value === "cn" || value === "intl";
-}
-
 const catalog = rawCatalog.preset;
 const libraryLabels: Record<string, string> =
   catalog.input_modes.library_labels;
 
 const knownSites: PresetSite[] = catalog.sites.map((site) => {
-  if (!isSiteID(site.id)) {
-    throw new Error(`未知预设站点 ${site.id}`);
+  const id = site.id.trim();
+  if (!id) {
+    throw new Error("预设目录包含空站点标识");
   }
   return {
-    id: site.id,
+    id,
     label: site.label,
     baseURL: site.base_url,
   };

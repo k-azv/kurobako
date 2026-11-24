@@ -18,11 +18,11 @@
 
 ## 官方预设静态目录
 
-[preset_catalog.json](preset_catalog.json) 是官方预设公开标识与展示事实的单一来源，包含 MiniMax 预设 ID 与名称、按 `cn`、`intl` 排列的站点及默认站点、按 `openai_chat`、`openai_responses`、`anthropic_messages`、`google_gemini` 排列的文本协议及默认协议，以及区分能力目录与资源库的输入模式标签。能力规则、参数、约束与驱动逻辑不进入该文件
+[preset_catalog.json](preset_catalog.json) 是官方预设公开标识与展示事实的单一来源，维护预设 ID 与名称、站点及默认站点、文本协议及默认协议，以及区分能力目录与资源库的输入模式标签。能力规则、参数、约束与驱动逻辑不进入该文件
 
-[presets.go](presets.go) 通过 `//go:embed` 在 `init` 中解析并校验该文件：预设 ID 必须等于 `PresetMiniMax`，协议顺序必须与 `Protocol*` 常量一致，默认站点与默认协议必须存在，`catalog_labels` 必须与 `minimaxPresetModels()` 中全部输入模式一一对应。校验失败会阻止进程启动
+[presets.go](presets.go) 通过 `//go:embed` 在 `init` 中解析并校验该文件：预设 ID 必须等于 `PresetMiniMax`，协议顺序必须与 `Protocol*` 常量一致，默认站点与默认协议必须存在，能力目录标签必须覆盖全部官方预设输入模式。校验失败会阻止进程启动
 
-`PresetMiniMax`、`MiniMaxMediaModelIDs()` 与 `TextProtocols()` 是跨包注册与展示的公开键。媒体模型列表从 `minimaxPresetModels()` 过滤文本模型并按首次出现顺序去重；文本协议列表返回目录顺序的克隆切片。`validTextProtocol` 与 `RegisterTextDrivers` 使用同一协议目录
+`PresetMiniMax`、`MiniMaxMediaModelIDs()` 与 `TextProtocols()` 是跨包注册与展示的公开键。媒体模型列表按首次出现顺序去重；`TextProtocols()` 返回目录顺序的克隆切片，`RegisterTextDrivers(service)` 为其中每个协议注册内置文本驱动。`ListModels(ctx, nodeKind)` 返回已配置服务商在指定节点类型下的可用模型
 
 桌面前端 [presetCatalog.ts](../../src/presetCatalog.ts) 构建期静态导入该 JSON，提供站点、协议、默认值与 `inputModeLabel`，不经过 IPC。资源库沿用 `reference` → `参考生成` 与 `script` 原样透传，能力目录使用同一文件中的 `reference` → `参考生图` 与 `script` → `剧本生成`
 

@@ -17,10 +17,10 @@ var (
 	}
 	wantMiniMaxTextModelIDs = []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}
 	wantTextProtocolIDs     = []string{
-		ProtocolOpenAIChat,
-		ProtocolOpenAIResponses,
-		ProtocolAnthropicMessages,
-		ProtocolGoogleGemini,
+		"openai_chat",
+		"openai_responses",
+		"anthropic_messages",
+		"google_gemini",
 	}
 )
 
@@ -88,7 +88,7 @@ func TestPresetCatalogSiteAndProtocolOrder(test *testing.T) {
 func TestTextProtocolsReturnsAClone(test *testing.T) {
 	first := TextProtocols()
 	first[0] = "mutated"
-	if got := TextProtocols(); got[0] != ProtocolOpenAIChat {
+	if got := TextProtocols(); got[0] != "openai_chat" {
 		test.Fatalf("TextProtocols() retained caller mutation: %v", got)
 	}
 }

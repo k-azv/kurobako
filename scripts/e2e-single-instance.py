@@ -233,12 +233,51 @@ def _create_persisted_workspace(automation: Automation, config: Path):
           try {
             await window.mygo.call('Generation.GetTask', 'missing-task');
           } catch (error) {
+            if (!(error instanceof Error && error.name === 'CallError')) {
+              throw new Error(
+                'Generation.GetTask did not reject with CallError'
+              );
+            }
+            if (error.method !== 'Generation.GetTask') {
+              throw new Error(
+                `Generation.GetTask CallError method = ${error.method}`
+              );
+            }
+            if (
+              typeof error.message !== 'string' ||
+              error.message.trim() === ''
+            ) {
+              throw new Error('Generation.GetTask CallError message is empty');
+            }
+            if (!error.message.includes('task not found')) {
+              throw new Error(
+                `Generation.GetTask CallError message = ${error.message}`
+              );
+            }
             missingTaskRejected = true;
           }
           let submitRejected = false;
           try {
             await window.mygo.call('Nodes.SubmitNodeTask', canvasNode.node.id);
           } catch (error) {
+            if (!(error instanceof Error && error.name === 'CallError')) {
+              throw new Error(
+                'Nodes.SubmitNodeTask did not reject with CallError'
+              );
+            }
+            if (error.method !== 'Nodes.SubmitNodeTask') {
+              throw new Error(
+                `Nodes.SubmitNodeTask CallError method = ${error.method}`
+              );
+            }
+            if (
+              typeof error.message !== 'string' ||
+              error.message.trim() === ''
+            ) {
+              throw new Error(
+                'Nodes.SubmitNodeTask CallError message is empty'
+              );
+            }
             submitRejected = true;
           }
           return {

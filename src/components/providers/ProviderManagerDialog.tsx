@@ -60,10 +60,6 @@ const emptyForm: ProviderForm = {
   manualModels: [],
 };
 
-const internationalSiteID = sites.find(
-  (site) => site.id !== defaultSite,
-)?.id;
-
 export function ProviderManagerDialog({
   open,
   onOpenChange,
@@ -172,16 +168,7 @@ export function ProviderManagerDialog({
 
   const editProvider = (provider: ProviderSummary) => {
     setEditing(provider);
-    setForm({
-      name: provider.name,
-      track: provider.track === "text" ? "text" : "media",
-      presetID:
-        provider.preset_id === presetID ? presetID : "",
-      siteID: normalizeSiteID(provider.site_id),
-      protocol: provider.protocol || defaultTextProtocol,
-      baseURL: provider.base_url,
-      manualModels: [...provider.manual_models],
-    });
+    setForm(formFromProvider(provider));
     setApiKey("");
     setClearAPIKey(false);
     setManualModel("");
@@ -604,7 +591,7 @@ export function ProviderManagerDialog({
               </label>
             </details>
 
-            {form.siteID === internationalSiteID &&
+            {form.siteID !== defaultSite &&
             form.presetID === presetID ? (
               <p className="provider-target-hint">
                 站点 {effectiveBaseURL}
