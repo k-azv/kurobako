@@ -3,6 +3,7 @@ package project_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -17,6 +18,32 @@ import (
 	"path/filepath"
 	"testing"
 )
+
+type testLibraryItemReader struct {
+	library *library.Service
+}
+
+func (reader testLibraryItemReader) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
+	item, err := reader.library.GetAssetItem(ctx, id)
+	if err != nil {
+		return node.LibraryItemMedia{}, err
+	}
+	if item.Scope != library.ScopeGlobal &&
+		(item.Scope != library.ScopeProject || item.ProjectID != targetProjectID) {
+		return node.LibraryItemMedia{}, library.ErrScopeMismatch
+	}
+	if item.Kind == "text" || item.BlobID == "" {
+		return node.LibraryItemMedia{}, fmt.Errorf("library: item %s is not a media item", id)
+	}
+	return node.LibraryItemMedia{
+		ID:        item.ID,
+		Scope:     item.Scope,
+		ProjectID: item.ProjectID,
+		Kind:      item.Kind,
+		Name:      item.Name,
+		BlobID:    item.BlobID,
+	}, nil
+}
 
 func TestProjectSummariesIncludeMediaCountsAndCovers(test *testing.T) {
 	ctx := context.Background()

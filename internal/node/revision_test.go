@@ -389,17 +389,6 @@ func TestSetDraftAssetBumpsRevisionAndAppearsInDraft(test *testing.T) {
 func TestDeleteNodeCascadesDownstreamRevisionAndNotifies(test *testing.T) {
 	ctx := context.Background()
 	_, _, changes, nodes, _ := newTestNodeStore(test)
-	source, err := nodes.CreateNode(ctx, "project", "text")
-	if err != nil {
-		test.Fatal(err)
-	}
-	target, err := nodes.CreateNode(ctx, "project", "image")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
-		test.Fatal(err)
-	}
 	type event struct {
 		resource string
 		id       string
@@ -414,6 +403,17 @@ func TestDeleteNodeCascadesDownstreamRevisionAndNotifies(test *testing.T) {
 	})
 	defer unsubscribe()
 
+	source, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	target, err := nodes.CreateNode(ctx, "project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
 	if err := nodes.DeleteNode(ctx, source.ID); err != nil {
 		test.Fatal(err)
 	}
@@ -427,10 +427,14 @@ func TestDeleteNodeCascadesDownstreamRevisionAndNotifies(test *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Contains(events, event{resource: platform.NodeResource, id: source.ID, kind: "deleted"}) {
-		test.Fatalf("missing deleted notification: %#v", events)
+	want := []event{
+		{resource: platform.NodeResource, id: source.ID, kind: "created"},
+		{resource: platform.NodeResource, id: target.ID, kind: "created"},
+		{resource: platform.NodeResource, id: target.ID, kind: "updated"},
+		{resource: platform.NodeResource, id: source.ID, kind: "deleted"},
+		{resource: platform.NodeResource, id: target.ID, kind: "updated"},
 	}
-	if !slices.Contains(events, event{resource: platform.NodeResource, id: target.ID, kind: "updated"}) {
-		test.Fatalf("missing downstream update notification: %#v", events)
+	if !slices.Equal(events, want) {
+		test.Fatalf("node notifications = %#v, want %#v", events, want)
 	}
 }

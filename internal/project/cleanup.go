@@ -31,6 +31,13 @@ type ProjectCleanupHook interface {
 	DeleteProjectStatements(ctx context.Context, projectID string) (ProjectCleanup, error)
 }
 
+// ProjectCleanupFunc adapts a function to ProjectCleanupHook.
+type ProjectCleanupFunc func(ctx context.Context, projectID string) (ProjectCleanup, error)
+
+func (fn ProjectCleanupFunc) DeleteProjectStatements(ctx context.Context, projectID string) (ProjectCleanup, error) {
+	return fn(ctx, projectID)
+}
+
 func (service *Service) RegisterTaskChecker(checker NonTerminalTaskChecker) {
 	service.cleanupMu.Lock()
 	defer service.cleanupMu.Unlock()
@@ -76,10 +83,13 @@ func (service *Service) DeleteProject(ctx context.Context, id string) (err error
 			}
 		}
 
+		if service.nodes == nil {
+			return errors.New("project: nodes service is not attached")
+		}
 		statements := []sqlite.Statement{
 			{SQL: "DELETE FROM canvas_nodes WHERE project_id=?", Args: []any{id}},
-			{SQL: "DELETE FROM nodes WHERE project_id=?", Args: []any{id}},
 		}
+		statements = append(statements, service.nodes.DeleteProjectStatements(id)...)
 		postCommits := make([]func(context.Context) error, 0, len(hooks))
 		for _, hook := range hooks {
 			cleanup, operationErr := hook.DeleteProjectStatements(ctx, id)

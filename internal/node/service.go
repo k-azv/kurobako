@@ -481,7 +481,7 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]asset.Ass
 func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
 	affected := []string{}
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		plan, operationErr := service.DeleteNodesStatements(ctx, []string{id})
+		plan, operationErr := service.DeleteSelectionStatements(ctx, []string{id}, nil)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -555,26 +555,6 @@ func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error 
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeRecord.ID, Kind: "restored"})
 	}
 	return err
-}
-
-// NodeDeletionPlan carries one cascade deletion batch and the surviving
-// downstream nodes whose drafts changed.
-type NodeDeletionPlan struct {
-	Statements      []sqlite.Statement `json:"statements"`
-	AffectedNodeIDs []string           `json:"affected_node_ids"`
-}
-
-// DeleteNodesStatements deletes nodes and repairs surviving downstream node
-// configurations that referenced them. AffectedNodeIDs lets the caller
-// publish NodeResource updates after commit.
-func (service *Service) DeleteNodesStatements(ctx context.Context, ids []string) (NodeDeletionPlan, error) {
-	result, err := service.DeleteSelectionStatements(ctx, ids, nil)
-	if err != nil {
-		return NodeDeletionPlan{}, err
-	}
-	return NodeDeletionPlan{
-		Statements: result.Statements, AffectedNodeIDs: result.AffectedNodeIDs,
-	}, nil
 }
 
 func (service *Service) DeleteProjectStatements(projectID string) []sqlite.Statement {

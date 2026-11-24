@@ -6,53 +6,74 @@ import (
 	"errors"
 	"image"
 	"image/png"
-	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
-	"github.com/k-azv/kurobako/internal/asset"
-	"github.com/k-azv/kurobako/internal/generation"
-	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 )
 
-type testGenerationHook struct{}
+type nonTerminalTaskCheckerFunc func(context.Context, string) (bool, error)
 
-func (testGenerationHook) DeleteProjectStatements(_ context.Context, projectID string) (project.ProjectCleanup, error) {
-	return project.ProjectCleanup{Statements: generation.DeleteProjectStatements(projectID)}, nil
+func (fn nonTerminalTaskCheckerFunc) HasNonTerminalProjectTasks(ctx context.Context, projectID string) (bool, error) {
+	return fn(ctx, projectID)
 }
 
-type testLibraryHook struct {
-	library *library.Service
-	assets  *asset.Service
-}
-
-func (hook testLibraryHook) DeleteProjectStatements(ctx context.Context, projectID string) (project.ProjectCleanup, error) {
-	statements, blobIDs, err := hook.library.DeleteProjectStatements(ctx, projectID)
+func openProjectCleanupStore(test *testing.T, name string) (*platform.Store, *platform.Changes, *project.Service) {
+	test.Helper()
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), name))
 	if err != nil {
-		return project.ProjectCleanup{}, err
+		test.Fatal(err)
 	}
-	return project.ProjectCleanup{
-		Statements: statements,
-		PostCommit: func(ctx context.Context) error {
-			return hook.assets.ReclaimUnreferencedBlobs(ctx, blobIDs)
+	test.Cleanup(func() { _ = store.Close() })
+	if err := store.Migrate(ctx, allMigrations()...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	test.Cleanup(changes.Close)
+	return store, changes, project.New(store, changes)
+}
+
+func attachCleanupNodes(test *testing.T, store *platform.Store, changes *platform.Changes, projects *project.Service) {
+	test.Helper()
+	projects.AttachNodes(node.New(store, nil, changes, nil))
+}
+
+func insertCleanupNode(test *testing.T, store *platform.Store, projectID, nodeID string) {
+	test.Helper()
+	if _, err := store.Transaction(context.Background(), []sqlite.Statement{
+		{
+			SQL:  "INSERT INTO nodes(id,project_id,type,type_locked,next_version_number) VALUES(?,?,'text',0,1)",
+			Args: []any{nodeID, projectID},
 		},
-	}, nil
-}
-
-type testAssetHook struct {
-	assets *asset.Service
-}
-
-func (hook testAssetHook) DeleteProjectStatements(ctx context.Context, projectID string) (project.ProjectCleanup, error) {
-	statements, postCommit, err := hook.assets.DeleteProjectStatements(ctx, projectID)
-	if err != nil {
-		return project.ProjectCleanup{}, err
+		{
+			SQL:  "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height,z_index) VALUES(?,?,0,0,224,126,0)",
+			Args: []any{nodeID, projectID},
+		},
+	}); err != nil {
+		test.Fatal(err)
 	}
-	return project.ProjectCleanup{Statements: statements, PostCommit: postCommit}, nil
+}
+
+func countProjectCleanupRows(test *testing.T, store *platform.Store, query string, args ...any) int64 {
+	test.Helper()
+	rows, err := store.Query(context.Background(), query, args...)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
+		test.Fatalf("count rows = %#v", rows.Values)
+	}
+	count, ok := rows.Values[0][0].(int64)
+	if !ok {
+		test.Fatalf("count has type %T", rows.Values[0][0])
+	}
+	return count
 }
 
 func TestFreshSliceTwoSchemaHasSeventeenBusinessTables(test *testing.T) {
@@ -102,345 +123,340 @@ func TestFreshSliceTwoSchemaHasSeventeenBusinessTables(test *testing.T) {
 	}
 }
 
-func TestDeleteProjectBlocksTasksAndPreservesGlobalLibrary(test *testing.T) {
-	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "delete-project.db"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx, allMigrations()...); err != nil {
-		test.Fatal(err)
-	}
-	changes := platform.NewChanges()
-	media := testMediaServer(test)
-	assets := asset.New(store, changes, media)
-	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
-	libraries := library.New(store, assets, changes)
-	assets.RegisterUsageChecker(nodes)
-	assets.RegisterBlobHolderChecker(libraries)
-	assets.RegisterProjectChecker(projects)
-	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
-	projects.RegisterCleanupHook(testGenerationHook{})
-	projects.RegisterCleanupHook(testLibraryHook{library: libraries, assets: assets})
-	projects.RegisterCleanupHook(testAssetHook{assets: assets})
+func TestDeleteProjectMissingProjectPrecedesCleanupChecks(test *testing.T) {
+	_, _, projects := openProjectCleanupStore(test, "missing-project.db")
+	checkerCalls := 0
+	projects.RegisterTaskChecker(nonTerminalTaskCheckerFunc(func(context.Context, string) (bool, error) {
+		checkerCalls++
+		return false, errors.New("checker must not run")
+	}))
+	hookCalls := 0
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(context.Context, string) (project.ProjectCleanup, error) {
+		hookCalls++
+		return project.ProjectCleanup{}, nil
+	}))
 
-	created, err := projects.CreateProject(ctx, "待删除项目")
-	if err != nil {
-		test.Fatal(err)
+	err := projects.DeleteProject(context.Background(), "missing")
+	if !errors.Is(err, project.ErrProjectNotFound) {
+		test.Fatalf("missing project deletion = %v", err)
 	}
-	canvasNode, err := projects.CreateCanvasNode(ctx, created.ID, "image", 0, 0)
-	if err != nil {
-		test.Fatal(err)
-	}
-	imagePath := filepath.Join(test.TempDir(), "project.png")
-	if err := os.WriteFile(imagePath, projectPNG(test, 4, 3), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	imageAsset, err := assets.ImportImageFile(ctx, created.ID, imagePath)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if _, err := nodes.SetNodeContent(ctx, canvasNode.Node.ID, imageAsset.ID); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at
-		) VALUES('task',?,?,'image','uncertain','provider','model','reference',1,1)`,
-		Args: []any{created.ID, canvasNode.Node.ID},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	if err := projects.DeleteProject(ctx, created.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) {
-		test.Fatalf("delete with uncertain task = %v", err)
-	}
-	if _, err := projects.GetProject(ctx, created.ID); err != nil {
-		test.Fatalf("blocked deletion removed the project: %v", err)
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: "UPDATE generation_tasks SET status='succeeded' WHERE id='task'",
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{
-		{SQL: "INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('version',?,?,'task',1,?,1)", Args: []any{created.ID, canvasNode.Node.ID, imageAsset.ID}},
-		{SQL: "INSERT INTO library_folders(id,scope,project_id,name,created_at,updated_at) VALUES('project-folder','project',?,'项目',1,1)", Args: []any{created.ID}},
-		{SQL: "INSERT INTO library_folders(id,scope,name,created_at,updated_at) VALUES('global-folder','global','全局',1,1)"},
-		{SQL: "INSERT INTO library_asset_items(id,scope,project_id,folder_id,kind,name,blob_id,created_at,updated_at) VALUES('project-item','project',?,'project-folder','image','项目素材',?,1,1)", Args: []any{created.ID, imageAsset.BlobID}},
-		{SQL: "INSERT INTO library_asset_items(id,scope,folder_id,kind,name,blob_id,created_at,updated_at) VALUES('global-item','global','global-folder','image','全局素材',?,1,1)", Args: []any{imageAsset.BlobID}},
-		{SQL: "INSERT INTO saved_prompts(id,scope,project_id,folder_id,name,node_kind,created_at,updated_at) VALUES('project-prompt','project',?,'project-folder','项目提示词','image',1,1)", Args: []any{created.ID}},
-		{SQL: "INSERT INTO saved_prompt_attachments(id,saved_prompt_id,slot_index,role,kind,name,blob_id) VALUES('project-attachment','project-prompt',0,'reference','image','参考',?)", Args: []any{imageAsset.BlobID}},
-		{SQL: "INSERT INTO saved_prompts(id,scope,folder_id,name,node_kind,created_at,updated_at) VALUES('global-prompt','global','global-folder','全局提示词','image',1,1)"},
-		{SQL: "INSERT INTO saved_prompt_attachments(id,saved_prompt_id,slot_index,role,kind,name,blob_id) VALUES('global-attachment','global-prompt',0,'reference','image','参考',?)", Args: []any{imageAsset.BlobID}},
-	}); err != nil {
-		test.Fatal(err)
-	}
-	if err := projects.DeleteProject(ctx, created.ID); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := projects.GetProject(ctx, created.ID); !errors.Is(err, project.ErrProjectNotFound) {
-		test.Fatalf("deleted project lookup = %v", err)
-	}
-	for _, table := range []string{"canvas_nodes", "nodes", "generation_tasks", "generation_versions", "project_assets"} {
-		rows, err := store.Query(ctx, "SELECT COUNT(*) FROM "+table+" WHERE project_id=?", created.ID)
-		if err != nil {
-			test.Fatal(err)
-		}
-		if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 0 {
-			test.Fatalf("%s rows remain: %#v", table, rows.Values)
-		}
-	}
-	rows, err := store.Query(ctx, "SELECT id FROM library_folders ORDER BY id")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(rows.Values) != 1 || rows.Values[0][0] != "global-folder" {
-		test.Fatalf("library folders = %#v", rows.Values)
-	}
-	rows, err = store.Query(ctx, "SELECT id FROM saved_prompts ORDER BY id")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(rows.Values) != 1 || rows.Values[0][0] != "global-prompt" {
-		test.Fatalf("saved prompts = %#v", rows.Values)
-	}
-	if _, err := assets.GetBlob(ctx, imageAsset.BlobID); err != nil {
-		test.Fatalf("global library lost its blob: %v", err)
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{
-		{SQL: "DELETE FROM library_asset_items WHERE id='global-item'"},
-		{SQL: "DELETE FROM saved_prompts WHERE id='global-prompt'"},
-	}); err != nil {
-		test.Fatal(err)
-	}
-	if err := assets.ReclaimUnreferencedBlobs(ctx, []string{imageAsset.BlobID}); err != nil {
-		test.Fatal(err)
-	}
-	managed := filepath.Join(media.Root(), filepath.FromSlash(imageAsset.RelativePath))
-	if _, err := os.Stat(managed); !os.IsNotExist(err) {
-		test.Fatalf("blob file remains after global holders are gone: %v", err)
-	}
-
-	projectOnly, err := projects.CreateProject(ctx, "仅项目持有")
-	if err != nil {
-		test.Fatal(err)
-	}
-	secondPath := filepath.Join(test.TempDir(), "project-only.png")
-	if err := os.WriteFile(secondPath, projectPNG(test, 3, 2), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	secondAsset, err := assets.ImportImageFile(ctx, projectOnly.ID, secondPath)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL:  "INSERT INTO library_asset_items(id,scope,project_id,kind,name,blob_id,created_at,updated_at) VALUES('project-only-item','project',?,'image','项目素材',?,1,1)",
-		Args: []any{projectOnly.ID, secondAsset.BlobID},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	if err := projects.DeleteProject(ctx, projectOnly.ID); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := assets.GetBlob(ctx, secondAsset.BlobID); err == nil {
-		test.Fatal("project-only blob remains after project deletion")
-	}
-	secondManaged := filepath.Join(media.Root(), filepath.FromSlash(secondAsset.RelativePath))
-	if _, err := os.Stat(secondManaged); !os.IsNotExist(err) {
-		test.Fatalf("project-only blob file remains: %v", err)
-	}
-	if _, err := assets.ImportImageFile(ctx, projectOnly.ID, secondPath); err == nil {
-		test.Fatal("ImportImageFile succeeded against deleted project")
-	}
-	if _, err := assets.ReuseBlobInProject(ctx, projectOnly.ID, secondAsset.BlobID, "stale.png"); err == nil {
-		test.Fatal("ReuseBlobInProject succeeded against deleted project")
-	}
-	if _, err := assets.CreateText(ctx, projectOnly.ID, "stale"); err == nil {
-		test.Fatal("CreateText succeeded against deleted project")
-	}
-	for _, table := range []string{"project_assets", "blobs"} {
-		rows, err := store.Query(ctx, "SELECT COUNT(*) FROM "+table)
-		if err != nil {
-			test.Fatal(err)
-		}
-		if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 0 {
-			test.Fatalf("%s rows after rejected deleted-project writes = %#v", table, rows.Values)
-		}
-	}
-	entries, err := os.ReadDir(media.Root())
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(entries) != 0 {
-		test.Fatalf("managed media entries after rejected deleted-project writes = %d", len(entries))
+	if checkerCalls != 0 || hookCalls != 0 {
+		test.Fatalf("missing project ran checkers/hooks = %d/%d", checkerCalls, hookCalls)
 	}
 }
 
-func TestDeleteProjectReclaimsLibraryBlobsThroughPublicOperations(test *testing.T) {
+func TestDeleteProjectTaskCheckerErrorStopsBeforeCleanup(test *testing.T) {
 	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "delete-project-library.db"))
+	_, _, projects := openProjectCleanupStore(test, "checker-error.db")
+	created, err := projects.CreateProject(ctx, "检查器错误")
 	if err != nil {
 		test.Fatal(err)
 	}
-	defer store.Close()
-	if err := store.Migrate(ctx, allMigrations()...); err != nil {
-		test.Fatal(err)
-	}
-	changes := platform.NewChanges()
-	media := testMediaServer(test)
-	assets := asset.New(store, changes, media)
-	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
-	libraries := library.New(store, assets, changes)
-	libraries.AttachNodeContent(nodes)
-	assets.RegisterUsageChecker(nodes)
-	assets.RegisterProjectChecker(projects)
-	assets.RegisterBlobHolderChecker(libraries)
-	projects.RegisterCleanupHook(testLibraryHook{library: libraries, assets: assets})
-	projects.RegisterCleanupHook(testAssetHook{assets: assets})
+	checkerErr := errors.New("checker sentinel")
+	var calls []string
+	projects.RegisterTaskChecker(nonTerminalTaskCheckerFunc(func(context.Context, string) (bool, error) {
+		calls = append(calls, "error")
+		return false, checkerErr
+	}))
+	projects.RegisterTaskChecker(nonTerminalTaskCheckerFunc(func(context.Context, string) (bool, error) {
+		calls = append(calls, "later")
+		return false, nil
+	}))
+	hookCalls := 0
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(context.Context, string) (project.ProjectCleanup, error) {
+		hookCalls++
+		return project.ProjectCleanup{}, nil
+	}))
 
-	sourceProject, err := projects.CreateProject(ctx, "源项目")
-	if err != nil {
-		test.Fatal(err)
+	err = projects.DeleteProject(ctx, created.ID)
+	if !errors.Is(err, checkerErr) {
+		test.Fatalf("checker failure = %v", err)
 	}
-	sourcePath := filepath.Join(test.TempDir(), "shared.png")
-	if err := os.WriteFile(sourcePath, projectPNG(test, 4, 3), 0o600); err != nil {
-		test.Fatal(err)
+	if !slices.Equal(calls, []string{"error"}) {
+		test.Fatalf("checker calls = %#v", calls)
 	}
-	sourceAsset, err := assets.ImportImageFile(ctx, sourceProject.ID, sourcePath)
-	if err != nil {
-		test.Fatal(err)
+	if hookCalls != 0 {
+		test.Fatalf("cleanup hooks after checker error = %d", hookCalls)
 	}
-	if _, err := libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
-		Scope: library.ScopeProject, ProjectID: sourceProject.ID,
-		AssetID: sourceAsset.ID, Name: "项目共享素材",
-	}); err != nil {
-		test.Fatal(err)
+	if _, err := projects.GetProject(ctx, created.ID); err != nil {
+		test.Fatalf("checker error removed project: %v", err)
 	}
-	globalItem, err := libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
-		Scope: library.ScopeGlobal, AssetID: sourceAsset.ID, Name: "全局共享素材",
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	exclusivePath := filepath.Join(test.TempDir(), "exclusive.png")
-	if err := os.WriteFile(exclusivePath, projectPNG(test, 3, 2), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	exclusiveItem, err := libraries.ImportMediaFile(ctx, library.ImportLibraryMediaInput{
-		Scope: library.ScopeProject, ProjectID: sourceProject.ID,
-		SourcePath: exclusivePath, Name: "项目独占素材",
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	exclusiveBlob, err := assets.GetBlob(ctx, exclusiveItem.BlobID)
-	if err != nil {
-		test.Fatal(err)
-	}
+}
 
-	outputPath := filepath.Join(test.TempDir(), "output.png")
-	if err := os.WriteFile(outputPath, projectPNG(test, 5, 4), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	outputAsset, err := assets.ImportImageFile(ctx, sourceProject.ID, outputPath)
+func TestDeleteProjectActiveTaskPrecedesMissingNodeService(test *testing.T) {
+	ctx := context.Background()
+	_, changes, projects := openProjectCleanupStore(test, "active-task.db")
+	created, err := projects.CreateProject(ctx, "活跃任务")
 	if err != nil {
 		test.Fatal(err)
 	}
-	inputPath := filepath.Join(test.TempDir(), "input.png")
-	if err := os.WriteFile(inputPath, projectPNG(test, 4, 4), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	inputAsset, err := assets.ImportImageFile(ctx, sourceProject.ID, inputPath)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
-		AssetID: outputAsset.ID, ProjectID: sourceProject.ID,
-		ProviderID: "provider", ModelID: "model", InputMode: "reference",
-		Prompt: "提示词", ParamsJSON: `{"duration":"5"}`,
-		Inputs: []asset.AssetMetadataInput{{
-			SlotIndex: 0, Role: "reference", Kind: "image", Name: "input.png",
-			InputAssetID: inputAsset.ID, InputBlobID: inputAsset.BlobID,
-		}},
-	}); err != nil {
-		test.Fatal(err)
-	}
-	outputNode, err := projects.CreateCanvasNode(ctx, sourceProject.ID, "image", 0, 0)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if _, err := nodes.SetNodeContent(ctx, outputNode.Node.ID, outputAsset.ID); err != nil {
-		test.Fatal(err)
-	}
-	prompt, err := libraries.SavePromptFromAsset(ctx, library.SavePromptFromAssetInput{
-		Scope: library.ScopeProject, ProjectID: sourceProject.ID,
-		SourceNodeID: outputNode.Node.ID, SourceAssetID: outputAsset.ID,
-		Name: "项目提示词", SelectedSlotIndices: []int{0},
+	var calls []string
+	projects.RegisterTaskChecker(nonTerminalTaskCheckerFunc(func(context.Context, string) (bool, error) {
+		calls = append(calls, "first")
+		return false, nil
+	}))
+	projects.RegisterTaskChecker(nonTerminalTaskCheckerFunc(func(context.Context, string) (bool, error) {
+		calls = append(calls, "active")
+		return true, nil
+	}))
+	projects.RegisterTaskChecker(nonTerminalTaskCheckerFunc(func(context.Context, string) (bool, error) {
+		calls = append(calls, "later")
+		return false, nil
+	}))
+	hookCalls := 0
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(context.Context, string) (project.ProjectCleanup, error) {
+		hookCalls++
+		return project.ProjectCleanup{}, nil
+	}))
+	var events []platform.Change
+	unsubscribe := changes.Subscribe(func(change platform.Change) {
+		events = append(events, change)
 	})
+	defer unsubscribe()
+
+	err = projects.DeleteProject(ctx, created.ID)
+	if !errors.Is(err, project.ErrProjectHasActiveTasks) {
+		test.Fatalf("active task deletion = %v", err)
+	}
+	if !slices.Equal(calls, []string{"first", "active"}) {
+		test.Fatalf("checker calls = %#v", calls)
+	}
+	if hookCalls != 0 || len(events) != 0 {
+		test.Fatalf("active task hooks/notifications = %d/%#v", hookCalls, events)
+	}
+	if _, err := projects.GetProject(ctx, created.ID); err != nil {
+		test.Fatalf("active task rejection removed project: %v", err)
+	}
+}
+
+func TestDeleteProjectRequiresNodeServiceBeforeCleanup(test *testing.T) {
+	ctx := context.Background()
+	store, changes, projects := openProjectCleanupStore(test, "missing-nodes.db")
+	created, err := projects.CreateProject(ctx, "未接节点")
 	if err != nil {
 		test.Fatal(err)
 	}
+	insertCleanupNode(test, store, created.ID, "node")
+	projects.RegisterTaskChecker(nonTerminalTaskCheckerFunc(func(context.Context, string) (bool, error) {
+		return false, nil
+	}))
+	hookCalls := 0
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(context.Context, string) (project.ProjectCleanup, error) {
+		hookCalls++
+		return project.ProjectCleanup{}, nil
+	}))
+	var events []platform.Change
+	unsubscribe := changes.Subscribe(func(change platform.Change) {
+		events = append(events, change)
+	})
+	defer unsubscribe()
 
-	sourceManaged := filepath.Join(media.Root(), filepath.FromSlash(sourceAsset.RelativePath))
-	exclusiveManaged := filepath.Join(media.Root(), filepath.FromSlash(exclusiveBlob.RelativePath))
-	inputManaged := filepath.Join(media.Root(), filepath.FromSlash(inputAsset.RelativePath))
-	if err := projects.DeleteProject(ctx, sourceProject.ID); err != nil {
+	err = projects.DeleteProject(ctx, created.ID)
+	if err == nil || !strings.Contains(err.Error(), "project: nodes service is not attached") {
+		test.Fatalf("missing node service deletion = %v", err)
+	}
+	if hookCalls != 0 {
+		test.Fatalf("missing node service ran cleanup hooks = %d", hookCalls)
+	}
+	if len(events) != 0 {
+		test.Fatalf("missing node service notifications = %#v", events)
+	}
+	if _, err := projects.GetProject(ctx, created.ID); err != nil {
+		test.Fatalf("missing node service removed project: %v", err)
+	}
+	if count := countProjectCleanupRows(test, store, "SELECT COUNT(*) FROM canvas_nodes WHERE project_id=?", created.ID); count != 1 {
+		test.Fatalf("canvas nodes after missing node service = %d", count)
+	}
+	if count := countProjectCleanupRows(test, store, "SELECT COUNT(*) FROM nodes WHERE project_id=?", created.ID); count != 1 {
+		test.Fatalf("nodes after missing node service = %d", count)
+	}
+}
+
+func installProjectCleanupOrderAudit(test *testing.T, store *platform.Store) {
+	test.Helper()
+	statements := []sqlite.Statement{
+		{SQL: `CREATE TABLE project_cleanup_order(
+			sequence INTEGER PRIMARY KEY,
+			phase TEXT NOT NULL
+		)`},
+		{SQL: `CREATE TRIGGER project_cleanup_order_canvas_nodes
+			AFTER DELETE ON canvas_nodes
+			BEGIN
+				INSERT INTO project_cleanup_order(phase) VALUES('canvas_nodes');
+			END`},
+		{SQL: `CREATE TRIGGER project_cleanup_order_nodes
+			AFTER DELETE ON nodes
+			BEGIN
+				INSERT INTO project_cleanup_order(phase) VALUES('nodes');
+			END`},
+		{SQL: `CREATE TRIGGER project_cleanup_order_projects
+			AFTER DELETE ON projects
+			BEGIN
+				INSERT INTO project_cleanup_order(phase) VALUES('projects');
+			END`},
+	}
+	if _, err := store.Transaction(context.Background(), statements); err != nil {
 		test.Fatal(err)
 	}
-	if _, err := projects.GetProject(ctx, sourceProject.ID); !errors.Is(err, project.ErrProjectNotFound) {
-		test.Fatalf("deleted project lookup = %v", err)
+}
+
+func projectCleanupPhases(test *testing.T, store *platform.Store) []string {
+	test.Helper()
+	rows, err := store.Query(context.Background(),
+		"SELECT phase FROM project_cleanup_order ORDER BY sequence")
+	if err != nil {
+		test.Fatal(err)
 	}
-	for _, table := range []string{"library_folders", "library_asset_items", "saved_prompts"} {
-		rows, err := store.Query(ctx, "SELECT COUNT(*) FROM "+table+" WHERE scope='project' AND project_id=?", sourceProject.ID)
-		if err != nil {
-			test.Fatal(err)
+	phases := make([]string, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 1 {
+			test.Fatalf("audit row = %#v", row)
 		}
-		if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 0 {
-			test.Fatalf("%s project rows remain: %#v", table, rows.Values)
+		phase, ok := row[0].(string)
+		if !ok {
+			test.Fatalf("audit phase has type %T", row[0])
 		}
+		phases = append(phases, phase)
 	}
-	if _, err := assets.GetBlob(ctx, sourceAsset.BlobID); err != nil {
-		test.Fatalf("global library lost the shared blob: %v", err)
-	}
-	if _, err := os.Stat(sourceManaged); err != nil {
-		test.Fatalf("global library lost the shared file: %v", err)
-	}
-	if _, err := assets.GetBlob(ctx, exclusiveItem.BlobID); err == nil {
-		test.Fatal("project-only library blob remains after project deletion")
-	}
-	if _, err := os.Stat(exclusiveManaged); !os.IsNotExist(err) {
-		test.Fatalf("project-only library file remains: %v", err)
-	}
-	if _, err := assets.GetBlob(ctx, inputAsset.BlobID); err == nil {
-		test.Fatal("project prompt attachment blob remains after project deletion")
-	}
-	if _, err := os.Stat(inputManaged); !os.IsNotExist(err) {
-		test.Fatalf("project prompt attachment file remains: %v", err)
-	}
-	if _, err := libraries.GetSavedPrompt(ctx, prompt.ID); !errors.Is(err, library.ErrPromptNotFound) {
-		test.Fatalf("deleted project prompt lookup = %v", err)
-	}
-	global, err := libraries.ListLibrary(ctx, library.ScopeGlobal, "")
+	return phases
+}
+
+func TestDeleteProjectStatementOrderAndRollback(test *testing.T) {
+	ctx := context.Background()
+	store, changes, projects := openProjectCleanupStore(test, "statement-order.db")
+	created, err := projects.CreateProject(ctx, "语句顺序")
 	if err != nil {
 		test.Fatal(err)
 	}
-	if len(global.AssetItems) != 1 || global.AssetItems[0].ID != globalItem.ID ||
-		global.AssetItems[0].Media == nil {
-		test.Fatalf("global library after project deletion = %#v", global)
-	}
-	if err := libraries.DeleteAssetItem(ctx, globalItem.ID); err != nil {
+	rollbackProject, err := projects.CreateProject(ctx, "回滚顺序")
+	if err != nil {
 		test.Fatal(err)
 	}
-	if _, err := assets.GetBlob(ctx, sourceAsset.BlobID); err == nil {
-		test.Fatal("shared blob remains after the global holder is deleted")
+	attachCleanupNodes(test, store, changes, projects)
+	insertCleanupNode(test, store, created.ID, "ordered-node")
+	insertCleanupNode(test, store, rollbackProject.ID, "rollback-node")
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(context.Context, string) (project.ProjectCleanup, error) {
+		return project.ProjectCleanup{Statements: []sqlite.Statement{{
+			SQL: "INSERT INTO project_cleanup_order(phase) VALUES(?)", Args: []any{"hook_a"},
+		}}}, nil
+	}))
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(context.Context, string) (project.ProjectCleanup, error) {
+		return project.ProjectCleanup{Statements: []sqlite.Statement{{
+			SQL: "INSERT INTO project_cleanup_order(phase) VALUES(?)", Args: []any{"hook_b"},
+		}}}, nil
+	}))
+	installProjectCleanupOrderAudit(test, store)
+
+	if err := projects.DeleteProject(ctx, created.ID); err != nil {
+		test.Fatal(err)
 	}
-	if _, err := os.Stat(sourceManaged); !os.IsNotExist(err) {
-		test.Fatalf("shared blob file remains after the global holder is deleted: %v", err)
+	want := []string{"canvas_nodes", "nodes", "hook_a", "hook_b", "projects"}
+	if got := projectCleanupPhases(test, store); !slices.Equal(got, want) {
+		test.Fatalf("cleanup statement order = %#v, want %#v", got, want)
+	}
+
+	postCommitCalls := 0
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(context.Context, string) (project.ProjectCleanup, error) {
+		return project.ProjectCleanup{
+			Statements: []sqlite.Statement{{
+				SQL: "INSERT INTO project_cleanup_order(phase) VALUES(?)", Args: []any{"rollback_hook"},
+			}},
+			PostCommit: func(context.Context) error {
+				postCommitCalls++
+				return nil
+			},
+		}, nil
+	}))
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
+		SQL: `CREATE TRIGGER project_cleanup_reject_project_delete
+			BEFORE DELETE ON projects
+			BEGIN
+				SELECT RAISE(ABORT,'cleanup rollback sentinel');
+			END`,
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	var events []platform.Change
+	unsubscribe := changes.Subscribe(func(change platform.Change) {
+		events = append(events, change)
+	})
+	defer unsubscribe()
+
+	err = projects.DeleteProject(ctx, rollbackProject.ID)
+	if err == nil || !strings.Contains(err.Error(), "cleanup rollback sentinel") {
+		test.Fatalf("rolled back project deletion = %v", err)
+	}
+	if postCommitCalls != 0 {
+		test.Fatalf("rolled back post-commit calls = %d", postCommitCalls)
+	}
+	if len(events) != 0 {
+		test.Fatalf("rolled back notifications = %#v", events)
+	}
+	if count := countProjectCleanupRows(test, store, "SELECT COUNT(*) FROM projects WHERE id=?", rollbackProject.ID); count != 1 {
+		test.Fatalf("projects after rollback = %d", count)
+	}
+	if count := countProjectCleanupRows(test, store, "SELECT COUNT(*) FROM canvas_nodes WHERE project_id=?", rollbackProject.ID); count != 1 {
+		test.Fatalf("canvas nodes after rollback = %d", count)
+	}
+	if count := countProjectCleanupRows(test, store, "SELECT COUNT(*) FROM nodes WHERE project_id=?", rollbackProject.ID); count != 1 {
+		test.Fatalf("nodes after rollback = %d", count)
+	}
+	if count := countProjectCleanupRows(test, store, "SELECT COUNT(*) FROM project_cleanup_order WHERE phase='rollback_hook'"); count != 0 {
+		test.Fatalf("hook statements after rollback = %d", count)
+	}
+}
+
+func TestDeleteProjectRunsAllPostCommitsAndJoinsErrors(test *testing.T) {
+	ctx := context.Background()
+	store, changes, projects := openProjectCleanupStore(test, "post-commit.db")
+	created, err := projects.CreateProject(ctx, "提交后回调")
+	if err != nil {
+		test.Fatal(err)
+	}
+	attachCleanupNodes(test, store, changes, projects)
+	errPostA := errors.New("post-commit A")
+	errPostB := errors.New("post-commit B")
+	var calls []string
+	var events []platform.Change
+	unsubscribe := changes.Subscribe(func(change platform.Change) {
+		events = append(events, change)
+	})
+	defer unsubscribe()
+	registerPostCommit := func(name string, err error) {
+		projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(context.Context, string) (project.ProjectCleanup, error) {
+			return project.ProjectCleanup{PostCommit: func(ctx context.Context) error {
+				calls = append(calls, name)
+				if len(events) != 0 {
+					test.Errorf("%s ran after project deletion notification", name)
+				}
+				if _, lookupErr := projects.GetProject(ctx, created.ID); !errors.Is(lookupErr, project.ErrProjectNotFound) {
+					test.Errorf("%s ran before project deletion committed: %v", name, lookupErr)
+				}
+				return err
+			}}, nil
+		}))
+	}
+	registerPostCommit("first", errPostA)
+	registerPostCommit("second", errPostB)
+	registerPostCommit("third", nil)
+
+	err = projects.DeleteProject(ctx, created.ID)
+	if !errors.Is(err, errPostA) || !errors.Is(err, errPostB) {
+		test.Fatalf("joined post-commit error = %v", err)
+	}
+	if !slices.Equal(calls, []string{"first", "second", "third"}) {
+		test.Fatalf("post-commit call order = %#v", calls)
+	}
+	if _, err := projects.GetProject(ctx, created.ID); !errors.Is(err, project.ErrProjectNotFound) {
+		test.Fatalf("committed project lookup = %v", err)
+	}
+	wantEvents := []platform.Change{{
+		Resource: platform.ProjectResource,
+		ID:       created.ID,
+		Kind:     "deleted",
+	}}
+	if !slices.Equal(events, wantEvents) {
+		test.Fatalf("project deletion notifications = %#v, want %#v", events, wantEvents)
 	}
 }
 

@@ -40,6 +40,37 @@ func appMigrations() []platform.Migration {
 	return append(migrations, project.CanvasMigrations()...)
 }
 
+func registerProjectCleanup(projects *project.Service, store *platform.Store, libraries *library.Service, assets *asset.Service) {
+	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(_ context.Context, projectID string) (project.ProjectCleanup, error) {
+		return project.ProjectCleanup{
+			Statements: generation.DeleteProjectStatements(projectID),
+		}, nil
+	}))
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(ctx context.Context, projectID string) (project.ProjectCleanup, error) {
+		statements, blobIDs, err := libraries.DeleteProjectStatements(ctx, projectID)
+		if err != nil {
+			return project.ProjectCleanup{}, err
+		}
+		return project.ProjectCleanup{
+			Statements: statements,
+			PostCommit: func(ctx context.Context) error {
+				return assets.ReclaimUnreferencedBlobs(ctx, blobIDs)
+			},
+		}, nil
+	}))
+	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(ctx context.Context, projectID string) (project.ProjectCleanup, error) {
+		statements, postCommit, err := assets.DeleteProjectStatements(ctx, projectID)
+		if err != nil {
+			return project.ProjectCleanup{}, err
+		}
+		return project.ProjectCleanup{
+			Statements: statements,
+			PostCommit: postCommit,
+		}, nil
+	}))
+}
+
 func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *appServices, err error) {
 	if options.DataDir == "" || options.DBPath == "" {
 		return nil, fmt.Errorf("app: data directory and database path are required")
@@ -80,10 +111,7 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	assets.RegisterUsageChecker(catalog)
 	assets.RegisterProjectChecker(projects)
 	assets.RegisterBlobHolderChecker(libraries)
-	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
-	projects.RegisterCleanupHook(generationCleanupHook{})
-	projects.RegisterCleanupHook(libraryCleanupHook{library: libraries, assets: assets})
-	projects.RegisterCleanupHook(assetCleanupHook{assets: assets})
+	registerProjectCleanup(projects, store, libraries, assets)
 	if err := assets.CleanupIncompleteArchives(ctx); err != nil {
 		cleanup()
 		return nil, err
