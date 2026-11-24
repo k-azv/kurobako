@@ -530,6 +530,15 @@ func TestAssembledProjectDeletionLifecycle(test *testing.T) {
 		writeProjectCleanupPNG(test, dataDir, "global-prompt-output.png", 7, 7),
 		"全局提示词", "全局提示词配方",
 	)
+	globalSharedItem, err := services.libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{
+		Scope: library.ScopeGlobal, AssetID: globalPrompt.input.ID, Name: "共享全局素材",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if globalSharedItem.BlobID != globalPrompt.input.BlobID {
+		test.Fatalf("shared global item blob = %q, want %q", globalSharedItem.BlobID, globalPrompt.input.BlobID)
+	}
 
 	assertProjectCleanupBlobHolders(test, services, projectOnlyAsset.BlobID, projectCleanupHolderCounts{
 		projectAssets: 1,
@@ -542,6 +551,11 @@ func TestAssembledProjectDeletionLifecycle(test *testing.T) {
 	})
 	assertProjectCleanupBlobHolders(test, services, globalItem.BlobID, projectCleanupHolderCounts{
 		libraryItems: 1,
+	})
+	assertProjectCleanupBlobHolders(test, services, globalPrompt.input.BlobID, projectCleanupHolderCounts{
+		projectAssets:     1,
+		libraryItems:      1,
+		promptAttachments: 1,
 	})
 
 	targetNode, err := services.projects.CreateCanvasNode(ctx, targetProject.ID, "image", 200, 100)
@@ -713,10 +727,14 @@ func TestAssembledProjectDeletionLifecycle(test *testing.T) {
 
 	globalItemBlob := mustProjectCleanupBlob(test, services, globalItem.BlobID)
 	globalPromptBlob := mustProjectCleanupBlob(test, services, globalPrompt.input.BlobID)
+	globalPromptPath := projectCleanupManagedPath(services, globalPromptBlob.RelativePath)
+	globalPromptBytes, err := os.ReadFile(globalPromptPath)
+	if err != nil {
+		test.Fatal(err)
+	}
 	assertProjectCleanupFileExists(test,
 		projectCleanupManagedPath(services, globalItemBlob.RelativePath), true)
-	assertProjectCleanupFileExists(test,
-		projectCleanupManagedPath(services, globalPromptBlob.RelativePath), true)
+	assertProjectCleanupFileExists(test, globalPromptPath, true)
 	assertProjectCleanupBlobHolders(test, services, globalItem.BlobID, projectCleanupHolderCounts{
 		libraryItems: 1,
 	})
@@ -724,8 +742,12 @@ func TestAssembledProjectDeletionLifecycle(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if len(globalLibrary.AssetItems) != 1 || globalLibrary.AssetItems[0].ID != globalItem.ID ||
-		globalLibrary.AssetItems[0].Media == nil {
+	globalItemsByID := make(map[string]library.AssetItem, len(globalLibrary.AssetItems))
+	for _, item := range globalLibrary.AssetItems {
+		globalItemsByID[item.ID] = item
+	}
+	if len(globalItemsByID) != 2 || globalItemsByID[globalItem.ID].Media == nil ||
+		globalItemsByID[globalSharedItem.ID].Media == nil {
 		test.Fatalf("global library after source deletion = %#v", globalLibrary)
 	}
 	restoredPrompt, err := services.libraries.GetSavedPrompt(ctx, globalPrompt.prompt.ID)
@@ -856,6 +878,27 @@ func TestAssembledProjectDeletionLifecycle(test *testing.T) {
 		test.Fatalf("global prompt blob removed before its last holder: %v", err)
 	}
 
+	assertProjectCleanupBlobHolders(test, services, globalPrompt.input.BlobID, projectCleanupHolderCounts{
+		libraryItems:      1,
+		promptAttachments: 1,
+	})
+	if err := services.libraries.DeleteAssetItem(ctx, globalSharedItem.ID); err != nil {
+		test.Fatal(err)
+	}
+	assertProjectCleanupBlobHolders(test, services, globalPrompt.input.BlobID, projectCleanupHolderCounts{
+		promptAttachments: 1,
+	})
+	if _, err := services.assets.GetBlob(ctx, globalPrompt.input.BlobID); err != nil {
+		test.Fatalf("shared global blob removed while the prompt still holds it: %v", err)
+	}
+	retainedBytes, err := os.ReadFile(globalPromptPath)
+	if err != nil {
+		test.Fatalf("shared global file was removed while the prompt still holds it: %v", err)
+	}
+	if !bytes.Equal(retainedBytes, globalPromptBytes) {
+		test.Fatal("shared global file changed after deleting one global holder")
+	}
+
 	if err := services.libraries.DeleteAssetItem(ctx, globalItem.ID); err != nil {
 		test.Fatal(err)
 	}
@@ -866,8 +909,7 @@ func TestAssembledProjectDeletionLifecycle(test *testing.T) {
 		test.Fatal(err)
 	}
 	assertProjectCleanupBlobMissing(test, services, globalPrompt.input.BlobID)
-	assertProjectCleanupFileExists(test,
-		projectCleanupManagedPath(services, globalPromptBlob.RelativePath), false)
+	assertProjectCleanupFileExists(test, globalPromptPath, false)
 }
 
 func installProjectCleanupOrderAudit(t *testing.T, services *appServices) {
@@ -1110,6 +1152,15 @@ func TestAssembledRestartCleanupIncompleteArchives(test *testing.T) {
 	dataDir := test.TempDir()
 	dbPath := filepath.Join(dataDir, "kurobako.db")
 	services := assembleProjectCleanupServices(test, dataDir, dbPath)
+	var closeServicesOnce sync.Once
+	var closeServicesErr error
+	closeServices := func() error {
+		closeServicesOnce.Do(func() {
+			closeServicesErr = closeAssembledServices(services)
+		})
+		return closeServicesErr
+	}
+	test.Cleanup(func() { _ = closeServices() })
 
 	globalItem, err := services.libraries.ImportMediaFile(ctx, library.ImportLibraryMediaInput{
 		Scope: library.ScopeGlobal, Name: "重启保留素材",
@@ -1166,7 +1217,7 @@ func TestAssembledRestartCleanupIncompleteArchives(test *testing.T) {
 		}
 	}
 
-	if err := closeAssembledServices(services); err != nil {
+	if err := closeServices(); err != nil {
 		test.Fatal(err)
 	}
 	restarted := assembleProjectCleanupServices(test, dataDir, dbPath)

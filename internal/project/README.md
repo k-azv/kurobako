@@ -29,13 +29,7 @@
 
 ## 装配
 
-先执行 `Migrations()`，再通过 `New(store, changes)` 构造服务。MyGo 入口以 `Projects` 名称绑定服务：
-
-```go
-mygo.BindAs("Projects", project.New(store, changes))
-```
-
-应用装配在 [app_assembly.go](../../app_assembly.go) 的 `registerProjectCleanup` 中集中注册 `generation.NewProjectTaskChecker` 与 generation、library、asset 三个清理钩子；`assembleAppServices` 在 `AttachNodes` 后调用该辅助函数
+执行 `Migrations()` 与 `CanvasMigrations()` 后，通过 `New(store, changes)` 构造服务，并通过 `AttachNodes(nodes)` 注入 [node](../node/README.md) 服务。应用装配入口注册 generation 任务检查器与 generation、library、asset 清理钩子，再以 `Projects` 名称绑定服务；当前初始化、装配与绑定顺序见 [app_assembly.go](../../app_assembly.go) 与 [main.go](../../main.go)
 
 ## 持久化与退出
 
@@ -47,12 +41,11 @@ mygo.BindAs("Projects", project.New(store, changes))
 
 ```sh
 CGO_ENABLED=0 go test ./internal/project
-CGO_ENABLED=0 go test . -run 'TestAssembled(ProjectDeletion|RestartCleanupIncompleteArchives|ProjectsAPIDeleteCanvasNodes)'
 ```
 
 模块测试使用真实临时 SQLite 数据库，覆盖创建、重命名、列表、视口更新、关闭重开、退出拒绝写入，以及 `DeleteProject` 的缺失项目、任务检查顺序、缺失 `AttachNodes`、语句与 `PostCommit` 顺序、`errors.Join` 和 `deleted` 通知
 
-跨模块删除与资源库复用生命周期由根包 [project_cleanup_assembly_test.go](../../project_cleanup_assembly_test.go) 通过 `assembleAppServices` 验证，覆盖完整删除、SQL 顺序、事务回滚、`PostCommit` 隔离、重启清理与 `projectsAPI.DeleteCanvasNodes`
+跨模块删除与资源库复用生命周期由应用装配级测试验证，覆盖完整删除、SQL 顺序、事务回滚、`PostCommit` 隔离、重启清理与画布节点批量删除入口
 
 ## 画布节点
 
