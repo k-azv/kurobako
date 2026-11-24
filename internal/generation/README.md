@@ -79,13 +79,15 @@
 
 持久化未终结状态为 `local_queued`、`submitting`、`queued`、`running`、`downloading_archiving` 与 `uncertain`，终态为 `succeeded`、`failed`、`cancelled` 与 `abandoned`。提交只从 `local_queued` 进入 `submitting`；异步接受保存远端标识后进入 `queued` 或 `running`；远端完成先落 `downloading_archiving`；结果不确定落 `uncertain`。任何终态在同一事务中删除 `generation_task_inputs` 冻结行，任务摘要、配置字段与项目关联继续保留
 
+运行时普通任务状态更新写入非终态时将 `finished_at` 置为 `0`；运行时任意终态写入（含普通终态与媒体、文本成功归档）均将 `finished_at` 与 `updated_at` 统一为同一时间戳
+
 每个任务在同一时刻只允许一个拥有并发槽位的 worker 执行，调度器按全局并发上限和 `provider_id` 上限派发，跨节点并行、同节点串行。`RefreshTask` 对正在轮询的 `queued`/`running` 任务立即唤醒现有 worker 执行一次远端查询并同步等待该次查询的持久化摘要；对正在下载归档、已有排队控制命令或无空闲并发槽位时返回 `ErrTaskBusy`。`WithdrawTask` 与派发在 `Store.WithWrite` 中竞争，先提交的一方决定状态
 
 `CancelTask` 只接受 `queued`、具备非空远端标识且 `supports_cancel` 的任务。命令入队、回包等待、Provider 连接准备、远端 `Cancel` 与确认 `GetTask` 共用 `time.Now().Add(CancelTimeout)` 形成的单一绝对期限；caller context 结束只停止调用方等待，worker 继续确认并以任务 context 落盘。Provider 连接准备跨越期限后跳过本次远端 Cancel，并继续普通轮询。确认查询中明确的 `running` 或终态保持结果优先，查询错误与未确认状态统一等待；确认期限到达且已有回包时返回回包摘要，否则立即返回零值摘要和 `context.DeadlineExceeded`；worker 最终落盘带原远端标识的 `uncertain` 或已确认状态
 
 明确非重试的提交错误、驱动或连接构建失败直接进入 `failed`。空状态与 `unknown`、任意未知状态共用同一失败判定：非空且不可重试的错误先关闭未接收媒体，再落 `failed` 并保留原错误与远端标识；只有空状态携带远端标识时进入 `queued` 继续查询，其余未确认值落 `uncertain`。传输中断、超时或没有分类结果进入 `uncertain`，已经解析出的远端标识与进度随状态保留。远端查询统一映射 `queued`、`running`、`completed`、`failed`、`not_found`、`cancelled` 与未知状态，未知状态写 `uncertain`；`completed` 先落 `downloading_archiving`，再把查询得到的 `RemoteOutput` 原样交给 `Download`
 
-任务状态、远端标识、进度、错误与产出均未变化的重复更新返回原摘要并保留 `UpdatedAt`，不发布 `task/updated` 或节点派生通知；任一字段实际变化时，事务提交成功后才发布一次通知，订阅回调读到的已是提交后的摘要
+运行时普通任务状态更新中，任务状态、远端标识、进度、错误与产出均未变化的重复更新返回原摘要并保留 `UpdatedAt`，不发布 `task/updated` 或节点通知；任一字段实际变化时，事务提交成功后才发布 `task/updated`，且仅当本次实际写入的目标状态为终态时发布 `node/updated`，订阅回调读到的已是提交后的摘要
 
 `Nodes.SubmitNodeTask` 在节点写作用域内读取当前草稿与连线，展开直接输入，先执行 `ValidateDraft(ForSubmit: true)`，再合并模式默认参数与合法覆盖，写入任务和 `generation_task_inputs`。`SubmitTask` 在成功时返回提交后回调，节点外层写作用域退出后同步执行该回调；回调依次发布 `task/created`、`node/updated`，然后唤醒调度器。失败不发布通知也不入队。冻结输入只保存实际使用的素材身份、Blob 身份、类型、角色、名称与有序槽位；空输入和缺失内容继续参与提交校验但不会写入冻结行
 
