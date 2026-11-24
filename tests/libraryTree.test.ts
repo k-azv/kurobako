@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   buildFolderChildrenMap,
   collectAncestorFolderIDs,
+  compareFoldersByName,
   descendantFolderIDs,
   directFolderCount,
   flattenFolders,
@@ -58,6 +59,24 @@ function ids(folders: Folder[] | undefined): string[] {
 function sorted(values: Set<string>): string[] {
   return [...values].sort();
 }
+
+describe("compareFoldersByName", () => {
+  test("orders folder names with the zh-CN locale and keeps equal names stable", () => {
+    const folders = [
+      folder("bo", "波"),
+      folder("a", "阿"),
+      folder("same-1", "同名"),
+      folder("same-2", "同名"),
+    ];
+
+    expect([...folders].sort(compareFoldersByName).map((entry) => entry.id)).toEqual([
+      "a",
+      "bo",
+      "same-1",
+      "same-2",
+    ]);
+  });
+});
 
 describe("buildFolderChildrenMap", () => {
   test("sorts each sibling group by zh-CN and keeps equal names in input order", () => {
@@ -285,6 +304,7 @@ test("pure tree calculations leave the input folders unchanged", () => {
   ];
   const snapshot = structuredClone(folders);
 
+  [...folders].sort(compareFoldersByName);
   buildFolderChildrenMap(folders);
   flattenFolders(folders);
   folderBreadcrumbChain(folders, "a-child");

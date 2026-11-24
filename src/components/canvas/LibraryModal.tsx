@@ -15,7 +15,7 @@ import { FolderMoveDialog, LibraryTextPreviewDialog, SavedPromptDetailDialog } f
 import { LibraryTreeSidebar } from "./LibraryTreeSidebar";
 import { useLibraryDrag, type LibraryDragCanvasNode } from "./useLibraryDrag";
 import {
-  buildFolderChildrenMap,
+  compareFoldersByName,
   descendantFolderIDs,
   directFolderCount,
   folderBreadcrumbChain,
@@ -250,11 +250,9 @@ export function LibraryModal({
   const selectedFolderID = folderByID.has(folderFilter) ? folderFilter : "";
   const childFolders = useMemo(() => {
     if (folderFilter === "all") return [];
-    return (
-      buildFolderChildrenMap(snapshot.folders, {
-        normalizeOrphansToRoot: false,
-      }).get(selectedFolderID) ?? []
-    );
+    return snapshot.folders
+      .filter((folder) => (folder.parent_id ?? "") === selectedFolderID)
+      .sort(compareFoldersByName);
   }, [folderFilter, selectedFolderID, snapshot.folders]);
   const breadcrumbs = useMemo(
     () => (folderFilter === "all" ? [] : folderBreadcrumbChain(snapshot.folders, selectedFolderID)),

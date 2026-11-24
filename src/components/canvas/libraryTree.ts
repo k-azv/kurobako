@@ -2,6 +2,10 @@ import type { AssetItem, Folder, SavedPrompt } from "../../mygo";
 
 const ROOT_FOLDER_ID = "";
 
+export function compareFoldersByName(left: Folder, right: Folder): number {
+  return left.name.localeCompare(right.name, "zh-CN");
+}
+
 export function buildFolderChildrenMap(
   folders: readonly Folder[],
   options: { normalizeOrphansToRoot?: boolean } = {},
@@ -20,7 +24,7 @@ export function buildFolderChildrenMap(
     else children.set(parentID, [folder]);
   }
   for (const siblings of children.values()) {
-    siblings.sort((left, right) => left.name.localeCompare(right.name, "zh-CN"));
+    siblings.sort(compareFoldersByName);
   }
   return children;
 }
@@ -75,13 +79,8 @@ export function collectAncestorFolderIDs(
 ): Set<string> {
   const ancestors = new Set<string>();
   if (!folderID || folderID === "all") return ancestors;
-  const byID = new Map(folders.map((folder) => [folder.id, folder]));
-  const visited = new Set<string>([folderID]);
-  let current = byID.get(folderID)?.parent_id ?? "";
-  while (current && byID.has(current) && !visited.has(current)) {
-    visited.add(current);
-    ancestors.add(current);
-    current = byID.get(current)?.parent_id ?? "";
+  for (const folder of folderBreadcrumbChain(folders, folderID)) {
+    if (folder.id !== folderID) ancestors.add(folder.id);
   }
   return ancestors;
 }
