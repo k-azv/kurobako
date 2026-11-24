@@ -38,8 +38,6 @@
 
 `RegisterMediaOrigin` 将当前前端 origin 交给 `platform.MediaServer` 登记，使已授权来源可以跨源读取受管媒体并为共用查看器中的 Wavesurfer 提供 CORS 响应头
 
-`CleanupIncompleteArchives` 在写锁内删除全部显式持有者归零的 `blobs` 行，再按剩余 `blobs.relative_path` 递归删除受管目录内未登记文件与中断留下的 `*.tmp`。应用在注册资源库 `BlobHolderChecker` 后、开放绑定前调用它
-
 ## 生成元数据
 
 `RecordAssetMetadataStatements` 校验产出素材存在、直接输入与产出属于同一项目，并校验文本输入无 `blob_id`、媒体输入 `blob_id` 与素材记录一致。`PreparedAssetMetadataStatements` 接受尚未插入的 `Asset`，用于成果归档事务。返回的 `asset_metadata` 与 `asset_metadata_inputs` 插入语句由调用方放入同一事务
@@ -52,13 +50,23 @@
 
 `DeleteProjectAsset` 在 `Store.WithWrite` 内重新汇总占用。存在一级占用时返回 `blocked_tier = 1`。仅存在二级占用时，未确认返回 `blocked_tier = 2`；确认后若出现未包含在预期产出标识中的新成果，返回 `scope_expanded = true` 与最新清单
 
-确认删除后，同一事务先标记 `asset_metadata_inputs` 的 `removed`、清空输入标识，再删除 `project_assets`。若当前素材的 `Blob` 没有其他项目素材或注册的外部持有者，同一事务删除 `blobs` 行；提交后删除受管文件，文件已缺失时忽略
-
 `DeleteAsset` 封装未确认删除，被阻止时返回 `InUseError`
 
-`DeleteProjectStatements` 返回项目素材删除语句与提交后的 Blob 回收函数。`ReclaimUnreferencedBlobs` 在写锁内复核全部显式持有者，只删除归零记录
+`DeleteProjectStatements` 返回项目素材删除语句与提交后的 Blob 回收函数
 
 `RegisterBlobHolderChecker` 接入资源库等外部持有者。`RegisterUsageChecker` 接入节点等一级占用来源。`RegisterProjectChecker` 接入项目存在性校验并在写锁作用域内拒绝写入已删除或不存在的项目
+
+## Blob 回收
+
+三条回收路径共用包内显式持有者判定：`blobHolders` 先查询 `project_assets`，再按注册顺序调用 `BlobHolderChecker`，按 `(scope, holder_id, project_id)` 去重；`hasOtherBlobHolders` 按需排除正在同事务删除的持有者。归零路径统一通过 `deleteBlobStatement` 构造参数化 `DELETE FROM blobs WHERE id=?`。`DeleteProjectAsset` 与 `ReclaimUnreferencedBlobs` 还共用 `managedFilePath` 解析受管路径，并通过 `removeManagedBlobBestEffort` 在事务已提交后尽力删除文件：忽略 `fs.ErrNotExist`，其他错误只调用 `log.Printf`。`CleanupIncompleteArchives` 使用独立的递归目录扫描，并在文件删除失败时向上返回错误
+
+`DeleteProjectAsset` 在同一个 `Store.WithWrite` 与单次 `store.Transaction` 内完成确认删除：更新 `asset_metadata_inputs` 的 `removed`、`input_asset_id` 与 `input_blob_id`，删除 `project_assets`，并在 `blob_id` 非空时调用 `GetBlob`，按 `(scope, holder_id)` 排除 `{Scope: "project_asset", HolderID: id}` 后仍无其他显式持有者时追加 `blobs` 删除语句。`GetBlob` 找不到对应行时返回 `ErrBlobNotFound`，阻止事务提交。事务提交后仍在同一写作用域内尽力删除受管文件；退出写作用域后先发布该素材的 `deleted`，再按受影响产出 ID 升序发布 `updated`
+
+`ReclaimUnreferencedBlobs` 先跳过空串并按首次出现顺序去重。它在独立 `Store.WithWrite` 内逐项查询 `relative_path`，跳过已缺失的 `blobs` 行；对仍存在且无其他显式持有者的标识收集删除语句，并在有候选时以单次 `store.Transaction` 全部提交。查询、相对路径类型或持有者检查错误会中止整批，事务失败也不会进入文件清理。退出本次写作用域后，它仅对已提交删除的 `relative_path` 调用尽力式文件清理。项目删除的 `PostCommit` 在项目外层写作用域内调用该入口；`library` 单项删除则在发布 `library/deleted` 后调用，并将回收错误向上返回
+
+`CleanupIncompleteArchives` 第一阶段在 `Store.WithWrite` 内按 `id` 升序扫描全部 `blobs`，判定显式持有者归零后收集删除语句，并在有候选时以单次事务提交。退出写作用域后，第二阶段无条件重新查询存活 `blobs.relative_path`，再递归遍历 `media.Root()` 删除所有未登记文件与中断留下的 `*.tmp`。文件删除仅忽略 `fs.ErrNotExist`；其他错误返回 `asset: remove orphaned media file ...` 包装并立即停止遍历，已提交的第一阶段删行及此前已删除的文件保持生效
+
+应用装配在注册资源库 `BlobHolderChecker` 后、设置上传处理器与绑定前调用 `CleanupIncompleteArchives`；清理错误中止启动
 
 ## 文本写时分离
 
@@ -72,6 +80,10 @@
 
 验证：`CGO_ENABLED=0 go test ./internal/asset`
 
-测试覆盖媒体归档、共享 Blob 回收、启动清理、元数据读写、跨项目拒绝、两级删除、写锁内范围扩大与文本写时分离
+测试覆盖媒体归档、共享 Blob 生命周期、启动清理、元数据读写、跨项目拒绝、两级删除、写锁内范围扩大与文本写时分离，并锁定三条回收路径的差异契约：
+
+- `TestReclaimUnreferencedBlobsSkipsEmptyDuplicateAndMissingIDs`、`TestReclaimUnreferencedBlobsAbortsBatchOnErrors` 与 `TestReclaimUnreferencedBlobsIgnoresManagedFileRemovalErrors` 覆盖空串、重复与缺失标识，持有者检查、相对路径类型或事务错误中止整批且不清理文件，以及文件删除错误仅记录日志
+- `TestDeleteProjectAssetRequiresExistingBlobRow`、`TestDeleteProjectAssetRollsBackOnBlobDeleteFailure`、`TestDeleteProjectAssetCommitsWhenManagedFileCannotBeRemoved` 与 `TestDeleteProjectAssetPropagatesBlobHolderCheckerErrors` 覆盖缺失 `blobs` 行阻止提交、事务回滚、文件缺失或不可删除时提交，以及删除与受影响产出的通知顺序
+- `TestCleanupRemovesZeroHolderBlobsAndOrphans`、`TestCleanupHonorsExternalBlobHolders`、`TestCleanupIncompleteArchivesAlwaysWalksManagedFiles` 与 `TestCleanupIncompleteArchivesStopsAtUndeletableOrphan` 覆盖空表或仅存活持有者时仍扫描受管目录、外部持有者保留、不可删除文件返回包装错误并停止遍历，以及第一阶段已提交删行保持生效
 
 `New(store, changes, media)` 接入应用共享通知器与回环媒体服务，素材创建、编辑、元数据和删除持久化成功后发布 `platform.AssetResource` 通知
