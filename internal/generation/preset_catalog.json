@@ -1,0 +1,65 @@
+{
+  "preset": {
+    "id": "minimax",
+    "name": "MiniMax",
+    "default_site": "cn",
+    "sites": [
+      {
+        "id": "cn",
+        "label": "中国大陆",
+        "base_url": "https://api.minimaxi.com"
+      },
+      {
+        "id": "intl",
+        "label": "国际站",
+        "base_url": "https://api.minimax.io"
+      }
+    ],
+    "default_text_protocol": "openai_chat",
+    "text_protocols": [
+      {
+        "id": "openai_chat",
+        "label": "OpenAI Chat Completions"
+      },
+      {
+        "id": "openai_responses",
+        "label": "OpenAI Responses"
+      },
+      {
+        "id": "anthropic_messages",
+        "label": "Anthropic Messages"
+      },
+      {
+        "id": "google_gemini",
+        "label": "Google Gemini"
+      }
+    ],
+    "input_modes": {
+      "catalog_labels": {
+        "text-to-image": "文生图",
+        "reference": "参考生图",
+        "text-to-video": "文生视频",
+        "first-frame": "首帧图生视频",
+        "first-last-frame": "首尾帧图生视频",
+        "omni-reference": "全能参考",
+        "tts": "语音合成",
+        "music": "音乐生成",
+        "script": "剧本生成"
+      },
+      "library_labels": {
+        "text-to-image": "文生图",
+        "image-reference": "图片参考",
+        "text-to-video": "文生视频",
+        "first-frame": "首帧图生视频",
+        "first-last-frame": "首尾帧图生视频",
+        "omni-reference": "全能参考",
+        "tts": "语音合成",
+        "text-to-speech": "语音合成",
+        "music": "音乐生成",
+        "text": "文本生成",
+        "reference": "参考生成"
+      },
+      "default_library_label": "默认模式"
+    }
+  }
+}

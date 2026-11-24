@@ -38,9 +38,10 @@ import {
   mediaKindLabel,
   roleLabel,
 } from "../../mediaAssets";
+import { inputModeLabel } from "../../presetCatalog";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { MediaAssetVisual } from "./MediaAssetVisual";
-import { inputModeLabel, translateLibraryError } from "./libraryErrors";
+import { translateLibraryError } from "./libraryErrors";
 
 type LibraryScope = "project" | "global";
 

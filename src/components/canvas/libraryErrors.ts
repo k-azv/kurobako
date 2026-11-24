@@ -40,26 +40,3 @@ export function translateLibraryError(
   }
   return raw.replace(/^(library|node|asset|project|generation):\s*/i, "");
 }
-
-const inputModes: Record<string, string> = {
-  "text-to-image": "文生图",
-  "image-reference": "图片参考",
-  "text-to-video": "文生视频",
-  "first-frame": "首帧图生视频",
-  "first-last-frame": "首尾帧图生视频",
-  "omni-reference": "全能参考",
-  tts: "语音合成",
-  "text-to-speech": "语音合成",
-  music: "音乐生成",
-  text: "文本生成",
-  reference: "参考生成",
-};
-
-/**
- * Formats an input mode identifier into its user-facing Chinese label.
- */
-export function inputModeLabel(mode: string): string {
-  const normalized = mode.trim();
-  if (!normalized) return "默认模式";
-  return inputModes[normalized] ?? normalized;
-}

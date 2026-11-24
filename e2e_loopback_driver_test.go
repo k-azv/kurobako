@@ -26,6 +26,9 @@ func TestRegisterE2ELoopbackDriversCoversMiniMaxMediaModelsAndTextProtocols(test
 	if err := registerE2ELoopbackDrivers(catalog); err != nil {
 		test.Fatal(err)
 	}
+	if generation.PresetMiniMax != "minimax" {
+		test.Fatalf("PresetMiniMax = %q", generation.PresetMiniMax)
+	}
 	mediaModels := []string{
 		"MiniMax-H3", "MiniMax-H3-Max", "MiniMax-H3-Lite", "MiniMax-H3-Highspeed",
 		"MiniMax-Hailuo-02", "MiniMax-Hailuo-2.3", "MiniMax-Hailuo-2.3-Fast",
@@ -40,12 +43,23 @@ func TestRegisterE2ELoopbackDriversCoversMiniMaxMediaModelsAndTextProtocols(test
 			test.Errorf("media driver %s = %v, want ErrDriverConflict", modelID, err)
 		}
 	}
-	for _, protocol := range []string{
+	exportedMedia := generation.MiniMaxMediaModelIDs()
+	slices.Sort(exportedMedia)
+	wantMedia := slices.Clone(mediaModels)
+	slices.Sort(wantMedia)
+	if !slices.Equal(exportedMedia, wantMedia) {
+		test.Fatalf("MiniMaxMediaModelIDs() = %v, want %v", exportedMedia, wantMedia)
+	}
+	wantProtocols := []string{
 		generation.ProtocolOpenAIChat,
 		generation.ProtocolOpenAIResponses,
 		generation.ProtocolAnthropicMessages,
 		generation.ProtocolGoogleGemini,
-	} {
+	}
+	if exportedProtocols := generation.TextProtocols(); !slices.Equal(exportedProtocols, wantProtocols) {
+		test.Fatalf("TextProtocols() = %v, want %v", exportedProtocols, wantProtocols)
+	}
+	for _, protocol := range wantProtocols {
 		err := catalog.RegisterTextDriver(protocol, &e2eLoopbackDriver{})
 		if !errors.Is(err, generation.ErrDriverConflict) {
 			test.Errorf("text driver %s = %v, want ErrDriverConflict", protocol, err)

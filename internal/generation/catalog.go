@@ -177,7 +177,7 @@ func (service *Service) ResolveProviderModel(ctx context.Context, providerID, mo
 
 func (service *Service) capabilitiesFor(provider Provider, nodeKind string) []ModelCapabilities {
 	if provider.Track == TrackMedia {
-		if provider.PresetID != presetMiniMax {
+		if provider.PresetID != PresetMiniMax {
 			return nil
 		}
 		if nodeKind == NodeKindText {
@@ -236,7 +236,7 @@ func newCapabilities(provider Provider, preset presetModel, protocol string) Mod
 // discovered text model identifiers.
 func textModelIDs(provider Provider) []string {
 	ids := []string{}
-	if provider.PresetID == presetMiniMax {
+	if provider.PresetID == PresetMiniMax {
 		ids = append(ids, minimaxTextModelIDs...)
 	}
 	ids = append(ids, provider.ManualModels...)

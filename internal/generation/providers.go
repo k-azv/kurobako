@@ -420,7 +420,7 @@ func (service *Service) applyProviderFields(provider *Provider, name, track, pre
 	baseURL = strings.TrimSpace(baseURL)
 	switch track {
 	case TrackMedia:
-		if presetID != presetMiniMax {
+		if presetID != PresetMiniMax {
 			return fmt.Errorf("%w: 媒体服务商只能使用官方预设", ErrInvalidProviderConfig)
 		}
 		if protocol != "" {
@@ -436,10 +436,10 @@ func (service *Service) applyProviderFields(provider *Provider, name, track, pre
 		}
 		manualModels = nil
 	case TrackText:
-		if presetID != "" && presetID != presetMiniMax {
+		if presetID != "" && presetID != PresetMiniMax {
 			return fmt.Errorf("%w: 未知官方预设 %q", ErrInvalidProviderConfig, presetID)
 		}
-		if presetID == presetMiniMax {
+		if presetID == PresetMiniMax {
 			if _, ok := minimaxSite(siteID); !ok {
 				return fmt.Errorf("%w: 未知服务站点 %q", ErrInvalidProviderConfig, siteID)
 			}
@@ -571,7 +571,7 @@ func effectiveBaseURL(provider Provider) string {
 	if provider.BaseURL != "" {
 		return provider.BaseURL
 	}
-	if provider.PresetID == presetMiniMax {
+	if provider.PresetID == PresetMiniMax {
 		if site, ok := minimaxSite(provider.SiteID); ok {
 			return site.BaseURL
 		}
@@ -744,7 +744,7 @@ func protocolBase(provider Provider) string {
 }
 
 func protocolEndpointBase(presetID, baseURL string) string {
-	if presetID == presetMiniMax {
+	if presetID == PresetMiniMax {
 		return versionedBase(baseURL, "v1")
 	}
 	return strings.TrimRight(strings.TrimSpace(baseURL), "/")

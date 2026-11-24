@@ -16,6 +16,16 @@
 
 `NonTerminalTaskStatuses` 是 `local_queued`、`submitting`、`queued`、`running`、`downloading_archiving` 与 `uncertain`；`HasNonTerminalProjectTasks` 与 `HasNonTerminalProviderTasks` 共用该集合。服务商存在未终结任务时，`DeleteProvider` 返回 `ErrProviderLocked`；`UpdateProvider` 拒绝修改 `track`、`preset_id`、`site_id`、`protocol` 或有效 `BaseURL`，修改凭据时必须传入 `ConfirmSameAccount`
 
+## 官方预设静态目录
+
+[preset_catalog.json](preset_catalog.json) 是官方预设公开标识与展示事实的单一来源，包含 MiniMax 预设 ID 与名称、按 `cn`、`intl` 排列的站点及默认站点、按 `openai_chat`、`openai_responses`、`anthropic_messages`、`google_gemini` 排列的文本协议及默认协议，以及区分能力目录与资源库的输入模式标签。能力规则、参数、约束与驱动逻辑不进入该文件
+
+[presets.go](presets.go) 通过 `//go:embed` 在 `init` 中解析并校验该文件：预设 ID 必须等于 `PresetMiniMax`，协议顺序必须与 `Protocol*` 常量一致，默认站点与默认协议必须存在，`catalog_labels` 必须与 `minimaxPresetModels()` 中全部输入模式一一对应。校验失败会阻止进程启动
+
+`PresetMiniMax`、`MiniMaxMediaModelIDs()` 与 `TextProtocols()` 是跨包注册与展示的公开键。媒体模型列表从 `minimaxPresetModels()` 过滤文本模型并按首次出现顺序去重；文本协议列表返回目录顺序的克隆切片。`validTextProtocol` 与 `RegisterTextDrivers` 使用同一协议目录
+
+桌面前端 [presetCatalog.ts](../../src/presetCatalog.ts) 构建期静态导入该 JSON，提供站点、协议、默认值与 `inputModeLabel`，不经过 IPC。资源库沿用 `reference` → `参考生成` 与 `script` 原样透传，能力目录使用同一文件中的 `reference` → `参考生图` 与 `script` → `剧本生成`
+
 ## 双轨能力目录
 
 能力按 `(provider_id, model_id)` 解析。`ListModels(ctx, nodeKind)` 返回全部可用服务商的模型，`ResolveProviderModel` 解析单个模型并在指定非空 `nodeKind` 不匹配时返回 `ErrModelNodeKind`。`ModelCapabilities` 携带 `ProviderID`、`ProviderName`、`Protocol`、`SupportsCancel`、输入模式、参数与约束
@@ -70,6 +80,7 @@
 
 `minimax_register.go` 注册全部 20 个 MiniMax 官方媒体预设型号，公共传输、文件上传、多态解码与分阶段错误分类由 [minimax_common.go](minimax_common.go) 提供，按媒体类型拆分在 [minimax_image.go](minimax_image.go)、[minimax_audio.go](minimax_audio.go) 与 [minimax_video.go](minimax_video.go)：
 
+- **注册清单一致性**：`RegisterMiniMaxMediaDrivers` 在写入前将驱动清单与 `MiniMaxMediaModelIDs()` 做精确 1:1 校验；缺项、多余项或重复项返回显式错误且不注册任何驱动。校验通过后按既有驱动清单顺序注册，预置冲突返回首个 `ErrDriverConflict`，冲突前已注册的前缀保留。根包 [e2e_loopback_driver.go](../../e2e_loopback_driver.go) 复用同一导出的媒体模型与文本协议集合，测试保留独立静态清单交叉断言
 - **端点与鉴权**：`miniMaxV1Base` 与 `miniMaxV2Base` 从有效 `BaseURL` 规范化 `/v1` 与 `/v2` 基地址；全部请求经过 `platform.NewHTTPClient` 守卫。仅同源 API 与文件接口附带 `Authorization: Bearer <APIKey>`，跨源下载与跨源重定向不携带认证头；任何错误消息均对 `APIKey` 做脱敏替换。同步内联媒体 JSON 响应上限为 64 MiB（`miniMaxInlineMediaResponseLimit`），文件检索、视频提交/查询/取消等控制与查询响应上限为 4 MiB（`maxResponseBytes`），超出上限返回 `response_too_large`
 - **本地 Blob 预处理**：驱动绝不发送本地回环媒体 URL。图片与 V1 Hailuo 视频首尾帧通过 `encodeInputDataURI` 编码为 `data:<mime>;base64,...`（V1 图片上限 10 MiB，H3-Image 上限 64 MiB）；V2 H3 视频参考图片（≤ 30 MiB）、视频（≤ 50 MiB）与音频（≤ 15 MiB）通过 `uploadMiniMaxFile` 调用 `POST /v1/files/upload`（`purpose=video_generation_input`）获取 `mm_file://{file_id}`，并以 `json.Decoder.UseNumber()` 保留大整数 `file_id` 精度。媒体 MIME 优先按文件头魔数嗅探
 - **模型协议与前置校验**：V1 `image-01`/`image-01-live` 与 H3 `MiniMax-H3-Image`（无图走 `/v1/images/generations`，有图走 `/v1/images/edits`；无图文生图关闭增强时禁止 `auto` 比例，有图编辑接口允许）、TTS（`POST /v1/t2a_v2`）与音乐（`POST /v1/music_generation`，区分 `music-2.0`/`2.5` 与 `2.6`/`3.0` 纯音乐及自动歌词能力）走同步 `SubmitModeSyncMedia`；V1 Hailuo（`POST /v1/video_generation`，拦截 `first-last-frame` + `512P` 与非 `MiniMax-Hailuo-02` 型号，不支持取消）与 V2 H3（`POST /v2/video_generation`，上传前校验文生视频/纯文本参考与 `MiniMax-H3-Lite` 全能参考禁止 `adaptive` 比例及全能参考 9 图 / 3 视 / 3 音 / 12 总量上限）走异步 `SubmitModeAsyncMedia`

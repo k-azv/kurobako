@@ -226,7 +226,7 @@ func TestOpenAIChatLiveMiniMaxStreamTextCapsMaxTokens(test *testing.T) {
 	provider, err := service.CreateProvider(ctx, CreateProviderInput{
 		Name:     "MiniMax Live 文本",
 		Track:    TrackText,
-		PresetID: presetMiniMax,
+		PresetID: PresetMiniMax,
 		SiteID:   "cn",
 		Protocol: ProtocolOpenAIChat,
 		APIKey:   "live-smoke-key",

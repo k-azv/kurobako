@@ -7,10 +7,25 @@ func RegisterMiniMaxMediaDrivers(service *Service) error {
 	if service == nil {
 		return fmt.Errorf("generation: service is required")
 	}
-	drivers := []struct {
-		modelID string
-		driver  Driver
-	}{
+	drivers := miniMaxMediaDriverRegistrations()
+	if err := validateMiniMaxMediaDriverRegistrations(drivers); err != nil {
+		return err
+	}
+	for _, entry := range drivers {
+		if err := service.RegisterMediaDriver(PresetMiniMax, entry.modelID, entry.driver); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type mediaDriverRegistration struct {
+	modelID string
+	driver  Driver
+}
+
+func miniMaxMediaDriverRegistrations() []mediaDriverRegistration {
+	return []mediaDriverRegistration{
 		{"image-01", miniMaxV1ImageDriver{}},
 		{"image-01-live", miniMaxV1ImageDriver{}},
 		{"MiniMax-H3-Image", miniMaxH3ImageDriver{}},
@@ -32,10 +47,38 @@ func RegisterMiniMaxMediaDrivers(service *Service) error {
 		{"MiniMax-H3-Lite", miniMaxH3VideoDriver{}},
 		{"MiniMax-H3-Highspeed", miniMaxH3VideoDriver{}},
 	}
+}
+
+func validateMiniMaxMediaDriverRegistrations(drivers []mediaDriverRegistration) error {
+	want := MiniMaxMediaModelIDs()
+	registered := make(map[string]struct{}, len(drivers))
 	for _, entry := range drivers {
-		if err := service.RegisterMediaDriver(presetMiniMax, entry.modelID, entry.driver); err != nil {
-			return err
+		if _, exists := registered[entry.modelID]; exists {
+			return fmt.Errorf("generation: duplicate MiniMax media driver %q", entry.modelID)
 		}
+		registered[entry.modelID] = struct{}{}
+	}
+	wantSet := make(map[string]struct{}, len(want))
+	for _, modelID := range want {
+		wantSet[modelID] = struct{}{}
+	}
+	missing := []string{}
+	for _, modelID := range want {
+		if _, exists := registered[modelID]; !exists {
+			missing = append(missing, modelID)
+		}
+	}
+	extra := []string{}
+	for _, entry := range drivers {
+		if _, exists := wantSet[entry.modelID]; !exists {
+			extra = append(extra, entry.modelID)
+		}
+	}
+	if len(drivers) != len(want) || len(missing) != 0 || len(extra) != 0 {
+		return fmt.Errorf(
+			"generation: MiniMax media driver manifest mismatch: %d drivers for %d preset models (missing=%v extra=%v)",
+			len(drivers), len(want), missing, extra,
+		)
 	}
 	return nil
 }

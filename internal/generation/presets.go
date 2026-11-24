@@ -1,28 +1,76 @@
 package generation
 
-// Official MiniMax preset. Media generation only supports vendor presets, so
-// the model matrix below is the single source of media capabilities.
-const presetMiniMax = "minimax"
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// PresetMiniMax is the official MiniMax preset registration key.
+const PresetMiniMax = "minimax"
 
 type presetSite struct {
-	ID      string
-	Label   string
-	BaseURL string
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	BaseURL string `json:"base_url"`
 }
 
-var minimaxSites = map[string]presetSite{
-	"cn":   {ID: "cn", Label: "中国大陆", BaseURL: "https://api.minimaxi.com"},
-	"intl": {ID: "intl", Label: "国际站", BaseURL: "https://api.minimax.io"},
+type presetTextProtocol struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+type presetInputModes struct {
+	CatalogLabels      map[string]string `json:"catalog_labels"`
+	LibraryLabels      map[string]string `json:"library_labels"`
+	DefaultLibraryText string            `json:"default_library_label"`
+}
+
+type presetDefinition struct {
+	ID                  string               `json:"id"`
+	Name                string               `json:"name"`
+	DefaultSite         string               `json:"default_site"`
+	Sites               []presetSite         `json:"sites"`
+	DefaultTextProtocol string               `json:"default_text_protocol"`
+	TextProtocols       []presetTextProtocol `json:"text_protocols"`
+	InputModes          presetInputModes     `json:"input_modes"`
+}
+
+type presetCatalog struct {
+	Preset presetDefinition `json:"preset"`
+}
+
+//go:embed preset_catalog.json
+var presetCatalogData []byte
+
+var (
+	presetCatalogValue presetCatalog
+	minimaxSites       []presetSite
+	textProtocolIDs    []string
+)
+
+func init() {
+	catalog, err := parsePresetCatalog(presetCatalogData)
+	if err != nil {
+		panic(fmt.Sprintf("generation: preset_catalog.json: %v", err))
+	}
+	if err := validatePresetCatalog(catalog); err != nil {
+		panic(fmt.Sprintf("generation: preset_catalog.json: %v", err))
+	}
+	presetCatalogValue = catalog
+	minimaxSites = append([]presetSite(nil), catalog.Preset.Sites...)
+	textProtocolIDs = make([]string, 0, len(catalog.Preset.TextProtocols))
+	for _, protocol := range catalog.Preset.TextProtocols {
+		textProtocolIDs = append(textProtocolIDs, protocol.ID)
+	}
 }
 
 var minimaxTextModelIDs = []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}
-
-var textProtocols = []string{
-	ProtocolOpenAIChat,
-	ProtocolOpenAIResponses,
-	ProtocolAnthropicMessages,
-	ProtocolGoogleGemini,
-}
 
 type presetModel struct {
 	ID             string
@@ -34,17 +82,21 @@ type presetModel struct {
 }
 
 func minimaxSite(siteID string) (presetSite, bool) {
-	site, ok := minimaxSites[siteID]
-	return site, ok
+	for _, site := range minimaxSites {
+		if site.ID == siteID {
+			return site, true
+		}
+	}
+	return presetSite{}, false
 }
 
 func validTextProtocol(protocol string) bool {
-	for _, candidate := range textProtocols {
-		if candidate == protocol {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(textProtocolIDs, protocol)
+}
+
+// TextProtocols returns the ordered supported text protocol identifiers.
+func TextProtocols() []string {
+	return append([]string(nil), textProtocolIDs...)
 }
 
 func minimaxPresetModels() []presetModel {
@@ -66,6 +118,122 @@ func minimaxPresetModels() []presetModel {
 		models = append(models, textPresetModel(id))
 	}
 	return models
+}
+
+// MiniMaxMediaModelIDs returns the ordered, deduplicated official MiniMax
+// media model identifiers. Text models are excluded.
+func MiniMaxMediaModelIDs() []string {
+	ids := []string{}
+	seen := map[string]struct{}{}
+	for _, model := range minimaxPresetModels() {
+		if model.Kind == NodeKindText {
+			continue
+		}
+		if _, exists := seen[model.ID]; exists {
+			continue
+		}
+		seen[model.ID] = struct{}{}
+		ids = append(ids, model.ID)
+	}
+	return ids
+}
+
+func parsePresetCatalog(data []byte) (presetCatalog, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var catalog presetCatalog
+	if err := decoder.Decode(&catalog); err != nil {
+		return presetCatalog{}, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return presetCatalog{}, fmt.Errorf("unexpected trailing JSON value")
+		}
+		return presetCatalog{}, err
+	}
+	return catalog, nil
+}
+
+func validatePresetCatalog(catalog presetCatalog) error {
+	preset := catalog.Preset
+	if preset.ID != PresetMiniMax {
+		return fmt.Errorf("preset id %q does not match %q", preset.ID, PresetMiniMax)
+	}
+	if strings.TrimSpace(preset.Name) == "" {
+		return fmt.Errorf("preset name is required")
+	}
+	siteIDs := map[string]bool{}
+	for _, site := range preset.Sites {
+		if strings.TrimSpace(site.ID) == "" || strings.TrimSpace(site.Label) == "" {
+			return fmt.Errorf("site id and label are required")
+		}
+		if siteIDs[site.ID] {
+			return fmt.Errorf("duplicate site %q", site.ID)
+		}
+		siteIDs[site.ID] = true
+		parsed, err := url.Parse(site.BaseURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return fmt.Errorf("site %q has invalid base URL %q", site.ID, site.BaseURL)
+		}
+	}
+	if !siteIDs[preset.DefaultSite] {
+		return fmt.Errorf("default site %q is not listed", preset.DefaultSite)
+	}
+	protocolIDs := make([]string, 0, len(preset.TextProtocols))
+	for _, protocol := range preset.TextProtocols {
+		if strings.TrimSpace(protocol.ID) == "" || strings.TrimSpace(protocol.Label) == "" {
+			return fmt.Errorf("text protocol id and label are required")
+		}
+		protocolIDs = append(protocolIDs, protocol.ID)
+	}
+	wantProtocols := []string{
+		ProtocolOpenAIChat,
+		ProtocolOpenAIResponses,
+		ProtocolAnthropicMessages,
+		ProtocolGoogleGemini,
+	}
+	if !slices.Equal(protocolIDs, wantProtocols) {
+		return fmt.Errorf("text protocols %v do not match %v", protocolIDs, wantProtocols)
+	}
+	if preset.DefaultTextProtocol != ProtocolOpenAIChat {
+		return fmt.Errorf("default text protocol %q does not match %q", preset.DefaultTextProtocol, ProtocolOpenAIChat)
+	}
+
+	catalogLabels := preset.InputModes.CatalogLabels
+	coveredModes := map[string]bool{}
+	for _, model := range minimaxPresetModels() {
+		for _, mode := range model.Modes {
+			coveredModes[mode.ID] = true
+			if strings.TrimSpace(catalogLabels[mode.ID]) == "" {
+				return fmt.Errorf("catalog label for mode %q is required", mode.ID)
+			}
+		}
+	}
+	for modeID, label := range catalogLabels {
+		if !coveredModes[modeID] {
+			return fmt.Errorf("catalog label %q does not match a preset mode", modeID)
+		}
+		if strings.TrimSpace(label) == "" {
+			return fmt.Errorf("catalog label for mode %q is empty", modeID)
+		}
+	}
+	if strings.TrimSpace(preset.InputModes.DefaultLibraryText) == "" {
+		return fmt.Errorf("default library input mode label is required")
+	}
+	if _, exists := preset.InputModes.LibraryLabels["script"]; exists {
+		return fmt.Errorf("library labels must not define script")
+	}
+	for modeID, label := range preset.InputModes.LibraryLabels {
+		if strings.TrimSpace(modeID) == "" || strings.TrimSpace(label) == "" {
+			return fmt.Errorf("library input mode labels require non-empty keys and values")
+		}
+	}
+	return nil
+}
+
+func catalogInputModeLabel(modeID string) string {
+	return presetCatalogValue.Preset.InputModes.CatalogLabels[modeID]
 }
 
 func videoV2Model(id string) presetModel {
@@ -139,8 +307,8 @@ func imageH3Model() presetModel {
 		ID:   "MiniMax-H3-Image",
 		Kind: NodeKindImage,
 		Modes: []InputMode{
-			inputMode("text-to-image", "文生图", textRoles(), nil, map[string]int{}, nil),
-			inputMode("reference", "参考生图", textImageRoles(), map[string]RoleRule{
+			inputMode("text-to-image", textRoles(), nil, map[string]int{}, nil),
+			inputMode("reference", textImageRoles(), map[string]RoleRule{
 				"reference": {Kinds: []string{"text", "image"}, Min: 1},
 			}, map[string]int{"image": 16}, nil),
 		},
@@ -158,8 +326,8 @@ func image01Model(id string) presetModel {
 		ID:   id,
 		Kind: NodeKindImage,
 		Modes: []InputMode{
-			inputMode("text-to-image", "文生图", textRoles(), nil, map[string]int{}, nil),
-			inputMode("reference", "参考生图", textImageRoles(), map[string]RoleRule{
+			inputMode("text-to-image", textRoles(), nil, map[string]int{}, nil),
+			inputMode("reference", textImageRoles(), map[string]RoleRule{
 				"reference": {Kinds: []string{"text", "image"}, Min: 1},
 			}, map[string]int{"image": 1}, nil),
 		},
@@ -176,7 +344,7 @@ func ttsModel(id string) presetModel {
 		ID:   id,
 		Kind: NodeKindAudio,
 		Modes: []InputMode{
-			inputMode("tts", "语音合成", textRoles(), nil, map[string]int{}, nil),
+			inputMode("tts", textRoles(), nil, map[string]int{}, nil),
 		},
 		Parameters: []Parameter{
 			dynamicParameter("voice_id", "音色", "male-qn-qingse"),
@@ -193,7 +361,7 @@ func musicModel(id string) presetModel {
 		ID:   id,
 		Kind: NodeKindAudio,
 		Modes: []InputMode{
-			inputMode("music", "音乐生成", textRoles(), nil, map[string]int{}, nil),
+			inputMode("music", textRoles(), nil, map[string]int{}, nil),
 		},
 		Parameters: []Parameter{
 			toggleParameter("instrumental", "纯音乐", "false", false),
@@ -209,7 +377,7 @@ func textPresetModel(id string) presetModel {
 		ID:   id,
 		Kind: NodeKindText,
 		Modes: []InputMode{
-			inputMode("script", "剧本生成", textImageRoles(), nil, map[string]int{"image": 5}, nil),
+			inputMode("script", textImageRoles(), nil, map[string]int{"image": 5}, nil),
 		},
 		Parameters: []Parameter{
 			selectParameter("temperature", "温度", []string{"0.3", "0.7", "1.0"}, "0.7", true),
@@ -227,31 +395,31 @@ func videoV2Modes() []InputMode {
 	}
 	return []InputMode{
 		videoTextToVideoMode(),
-		inputMode("first-frame", "首帧图生视频", firstFrameRoles(), map[string]RoleRule{
+		inputMode("first-frame", firstFrameRoles(), map[string]RoleRule{
 			"first_frame": {Kinds: []string{"image"}, Min: 1, Max: 1},
 		}, map[string]int{"image": 1}, cloneOverrides(aspectOverride)),
-		inputMode("first-last-frame", "首尾帧图生视频", firstLastFrameRoles(), map[string]RoleRule{
+		inputMode("first-last-frame", firstLastFrameRoles(), map[string]RoleRule{
 			"first_frame": {Kinds: []string{"image"}, Min: 1, Max: 1},
 			"last_frame":  {Kinds: []string{"image"}, Min: 1, Max: 1},
 		}, map[string]int{"image": 2}, cloneOverrides(aspectOverride)),
-		inputMode("omni-reference", "全能参考", omniRoles(), map[string]RoleRule{
+		inputMode("omni-reference", omniRoles(), map[string]RoleRule{
 			"reference": {Kinds: []string{"text", "image", "video", "audio"}, Min: 1},
 		}, map[string]int{"image": 10, "video": 5, "audio": 5}, nil),
 	}
 }
 
 func videoTextToVideoMode() InputMode {
-	return inputMode("text-to-video", "文生视频", textRoles(), nil, map[string]int{}, nil)
+	return inputMode("text-to-video", textRoles(), nil, map[string]int{}, nil)
 }
 
 func firstFrameMode() InputMode {
-	return inputMode("first-frame", "首帧图生视频", firstFrameRoles(), map[string]RoleRule{
+	return inputMode("first-frame", firstFrameRoles(), map[string]RoleRule{
 		"first_frame": {Kinds: []string{"image"}, Min: 1, Max: 1},
 	}, map[string]int{"image": 1}, nil)
 }
 
 func firstLastFrameMode() InputMode {
-	return inputMode("first-last-frame", "首尾帧图生视频", firstLastFrameRoles(), map[string]RoleRule{
+	return inputMode("first-last-frame", firstLastFrameRoles(), map[string]RoleRule{
 		"first_frame": {Kinds: []string{"image"}, Min: 1, Max: 1},
 		"last_frame":  {Kinds: []string{"image"}, Min: 1, Max: 1},
 	}, map[string]int{"image": 2}, nil)
@@ -283,7 +451,7 @@ func cloneOverrides(overrides map[string]ParameterOverride) map[string]Parameter
 	return clone
 }
 
-func inputMode(id, label string, roles map[string][]string, rules map[string]RoleRule, limits map[string]int, overrides map[string]ParameterOverride) InputMode {
+func inputMode(id string, roles map[string][]string, rules map[string]RoleRule, limits map[string]int, overrides map[string]ParameterOverride) InputMode {
 	if roles == nil {
 		roles = map[string][]string{}
 	}
@@ -298,7 +466,7 @@ func inputMode(id, label string, roles map[string][]string, rules map[string]Rol
 	}
 	return InputMode{
 		ID:                 id,
-		Label:              label,
+		Label:              catalogInputModeLabel(id),
 		Roles:              roles,
 		RoleRules:          rules,
 		Limits:             limits,

@@ -62,7 +62,7 @@ func (service *Service) ListOptions(ctx context.Context, providerID, paramKey st
 	if paramKey != voiceParameterKey {
 		return DynamicOptionsResult{}, fmt.Errorf("%w: %s", ErrUnsupportedOptions, paramKey)
 	}
-	if provider.PresetID != presetMiniMax {
+	if provider.PresetID != PresetMiniMax {
 		return DynamicOptionsResult{}, fmt.Errorf("%w: %s", ErrUnsupportedOptions, paramKey)
 	}
 	fingerprint := providerFingerprint(provider)

@@ -41,12 +41,7 @@ type textImageInput struct {
 // supported text protocol. Registration must happen before the task engine
 // starts.
 func RegisterTextDrivers(service *Service) error {
-	for _, protocol := range []string{
-		ProtocolOpenAIChat,
-		ProtocolOpenAIResponses,
-		ProtocolAnthropicMessages,
-		ProtocolGoogleGemini,
-	} {
+	for _, protocol := range TextProtocols() {
 		if err := service.RegisterTextDriver(protocol, textHTTPDriver{}); err != nil {
 			return err
 		}

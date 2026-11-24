@@ -27,24 +27,24 @@ import {
   Generation,
   type ProviderSummary,
 } from "../../mygo";
-
-const siteBaseURLs: Record<string, string> = {
-  cn: "https://api.minimaxi.com",
-  intl: "https://api.minimax.io",
-};
-
-const protocols = [
-  { value: "openai_chat", label: "OpenAI Chat Completions" },
-  { value: "openai_responses", label: "OpenAI Responses" },
-  { value: "anthropic_messages", label: "Anthropic Messages" },
-  { value: "google_gemini", label: "Google Gemini" },
-] as const;
+import {
+  defaultSite,
+  defaultTextProtocol,
+  normalizeSiteID,
+  presetID,
+  presetName,
+  protocols,
+  protocolLabel,
+  sites,
+  siteBaseURL,
+  type SiteID,
+} from "../../presetCatalog";
 
 type ProviderForm = {
   name: string;
   track: "media" | "text";
-  presetID: "minimax" | "";
-  siteID: "cn" | "intl";
+  presetID: string;
+  siteID: SiteID;
   protocol: string;
   baseURL: string;
   manualModels: string[];
@@ -53,12 +53,16 @@ type ProviderForm = {
 const emptyForm: ProviderForm = {
   name: "",
   track: "media",
-  presetID: "minimax",
-  siteID: "cn",
-  protocol: "openai_chat",
+  presetID,
+  siteID: defaultSite,
+  protocol: defaultTextProtocol,
   baseURL: "",
   manualModels: [],
 };
+
+const internationalSiteID = sites.find(
+  (site) => site.id !== defaultSite,
+)?.id;
 
 export function ProviderManagerDialog({
   open,
@@ -138,7 +142,7 @@ export function ProviderManagerDialog({
     !editing ||
     form.track !== editing.track ||
     form.presetID !== editing.preset_id ||
-    form.siteID !== (editing.site_id || "cn") ||
+    form.siteID !== normalizeSiteID(editing.site_id) ||
     form.protocol !== editing.protocol ||
     normalizeBaseURL(form.baseURL) !==
       normalizeBaseURL(editing.base_url);
@@ -172,9 +176,9 @@ export function ProviderManagerDialog({
       name: provider.name,
       track: provider.track === "text" ? "text" : "media",
       presetID:
-        provider.preset_id === "minimax" ? "minimax" : "",
-      siteID: provider.site_id === "intl" ? "intl" : "cn",
-      protocol: provider.protocol || "openai_chat",
+        provider.preset_id === presetID ? presetID : "",
+      siteID: normalizeSiteID(provider.site_id),
+      protocol: provider.protocol || defaultTextProtocol,
       baseURL: provider.base_url,
       manualModels: [...provider.manual_models],
     });
@@ -192,7 +196,7 @@ export function ProviderManagerDialog({
     track: form.track,
     preset_id: form.presetID,
     site_id:
-      form.presetID === "minimax" ? form.siteID : "",
+      form.presetID === presetID ? form.siteID : "",
     protocol:
       form.track === "text" ? form.protocol : "",
     base_url: form.baseURL.trim(),
@@ -218,7 +222,7 @@ export function ProviderManagerDialog({
         track: form.track,
         preset_id: form.presetID,
         site_id:
-          form.presetID === "minimax" ? form.siteID : "",
+          form.presetID === presetID ? form.siteID : "",
         protocol:
           form.track === "text" ? form.protocol : "",
         base_url: form.baseURL.trim(),
@@ -444,7 +448,7 @@ export function ProviderManagerDialog({
                   setForm({
                     ...form,
                     track: "media",
-                    presetID: "minimax",
+                    presetID,
                     protocol: "",
                   })
                 }
@@ -461,8 +465,9 @@ export function ProviderManagerDialog({
                   setForm({
                     ...form,
                     track: "text",
-                    presetID: editing?.preset_id === "minimax" ? "minimax" : "",
-                    protocol: form.protocol || "openai_chat",
+                    presetID:
+                      editing?.preset_id === presetID ? presetID : "",
+                    protocol: form.protocol || defaultTextProtocol,
                   })
                 }
               >
@@ -475,7 +480,7 @@ export function ProviderManagerDialog({
                 <div className="provider-field">
                   <span>MiniMax 官方预设</span>
                   <div className="provider-preset-row">
-                    <strong>MiniMax</strong>
+                    <strong>{presetName}</strong>
                     <span>官方模型清单</span>
                   </div>
                 </div>
@@ -493,15 +498,15 @@ export function ProviderManagerDialog({
                   >
                     <button
                       data-testid="provider-preset-minimax"
-                      className={form.presetID === "minimax" ? "is-active" : ""}
+                      className={form.presetID === presetID ? "is-active" : ""}
                       type="button"
-                      aria-pressed={form.presetID === "minimax"}
+                      aria-pressed={form.presetID === presetID}
                       disabled={locked}
                       onClick={() =>
                         setForm({
                           ...form,
-                          presetID: "minimax",
-                          siteID: form.siteID || "cn",
+                          presetID,
+                          siteID: form.siteID || defaultSite,
                         })
                       }
                     >
@@ -522,7 +527,7 @@ export function ProviderManagerDialog({
                   </div>
                 </div>
 
-                {form.presetID === "minimax" ? (
+                {form.presetID === presetID ? (
                   <ProviderSiteSwitch
                     value={form.siteID}
                     disabled={locked}
@@ -530,7 +535,7 @@ export function ProviderManagerDialog({
                       setForm({
                         ...form,
                         siteID,
-                        presetID: "minimax",
+                        presetID,
                       })
                     }
                   />
@@ -567,7 +572,7 @@ export function ProviderManagerDialog({
                   setForm({
                     ...form,
                     siteID,
-                    presetID: "minimax",
+                    presetID,
                   })
                 }
               />
@@ -584,8 +589,8 @@ export function ProviderManagerDialog({
                   data-testid="provider-base-url-input"
                   value={form.baseURL}
                   placeholder={
-                    form.presetID === "minimax"
-                      ? siteBaseURLs[form.siteID]
+                    form.presetID === presetID
+                      ? siteBaseURL(form.siteID)
                       : "https://example.com/v1"
                   }
                   disabled={locked}
@@ -599,7 +604,8 @@ export function ProviderManagerDialog({
               </label>
             </details>
 
-            {form.siteID === "intl" && form.presetID === "minimax" ? (
+            {form.siteID === internationalSiteID &&
+            form.presetID === presetID ? (
               <p className="provider-target-hint">
                 站点 {effectiveBaseURL}
               </p>
@@ -792,17 +798,17 @@ function ProviderSiteSwitch({
         role="group"
         aria-label="服务站点"
       >
-        {(["cn", "intl"] as const).map((site) => (
+        {sites.map((site) => (
           <button
-            key={site}
-            data-testid={`provider-site-${site}`}
-            className={value === site ? "is-active" : ""}
+            key={site.id}
+            data-testid={`provider-site-${site.id}`}
+            className={value === site.id ? "is-active" : ""}
             type="button"
-            aria-pressed={value === site}
+            aria-pressed={value === site.id}
             disabled={disabled}
-            onClick={() => onChange(site)}
+            onClick={() => onChange(site.id)}
           >
-            {site === "cn" ? "中国大陆" : "国际站"}
+            {site.label}
           </button>
         ))}
       </div>
@@ -851,9 +857,9 @@ function formFromProvider(provider: ProviderSummary): ProviderForm {
   return {
     name: provider.name,
     track: provider.track === "text" ? "text" : "media",
-    presetID: provider.preset_id === "minimax" ? "minimax" : "",
-    siteID: provider.site_id === "intl" ? "intl" : "cn",
-    protocol: provider.protocol || "openai_chat",
+    presetID: provider.preset_id === presetID ? presetID : "",
+    siteID: normalizeSiteID(provider.site_id),
+    protocol: provider.protocol || defaultTextProtocol,
     baseURL: provider.base_url,
     manualModels: [...provider.manual_models],
   };
@@ -862,9 +868,7 @@ function formFromProvider(provider: ProviderSummary): ProviderForm {
 function providerEffectiveBaseURL(form: ProviderForm) {
   const explicit = form.baseURL.trim();
   if (explicit) return normalizeBaseURL(explicit);
-  return form.presetID === "minimax"
-    ? siteBaseURLs[form.siteID] ?? ""
-    : "";
+  return form.presetID === presetID ? siteBaseURL(form.siteID) : "";
 }
 
 function normalizeBaseURL(value: string) {
@@ -877,10 +881,6 @@ function normalizeBaseURL(value: string) {
   } catch {
     return trimmed;
   }
-}
-
-function protocolLabel(value: string) {
-  return protocols.find((protocol) => protocol.value === value)?.label ?? value;
 }
 
 function message(error: unknown) {

@@ -25,30 +25,14 @@ const (
 	e2eDriverEnv      = "KUROBAKO_E2E_DRIVER"
 )
 
-var e2eLoopbackMediaModels = []string{
-	"MiniMax-H3", "MiniMax-H3-Max", "MiniMax-H3-Lite", "MiniMax-H3-Highspeed",
-	"MiniMax-Hailuo-02", "MiniMax-Hailuo-2.3", "MiniMax-Hailuo-2.3-Fast",
-	"image-01", "image-01-live", "MiniMax-H3-Image",
-	"speech-2.8-turbo", "speech-2.8-hd", "speech-2.6-turbo", "speech-2.6-hd",
-	"speech-02-turbo", "speech-02-hd",
-	"music-2.0", "music-2.5", "music-2.6", "music-3.0",
-}
-
-var e2eLoopbackTextProtocols = []string{
-	generation.ProtocolOpenAIChat,
-	generation.ProtocolOpenAIResponses,
-	generation.ProtocolAnthropicMessages,
-	generation.ProtocolGoogleGemini,
-}
-
 func registerE2ELoopbackDrivers(catalog *generation.Service) error {
 	driver := &e2eLoopbackDriver{}
-	for _, modelID := range e2eLoopbackMediaModels {
-		if err := catalog.RegisterMediaDriver("minimax", modelID, driver); err != nil {
+	for _, modelID := range generation.MiniMaxMediaModelIDs() {
+		if err := catalog.RegisterMediaDriver(generation.PresetMiniMax, modelID, driver); err != nil {
 			return err
 		}
 	}
-	for _, protocol := range e2eLoopbackTextProtocols {
+	for _, protocol := range generation.TextProtocols() {
 		if err := catalog.RegisterTextDriver(protocol, driver); err != nil {
 			return err
 		}
