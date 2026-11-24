@@ -45,6 +45,7 @@ import {
 import { inputModeLabel } from "../../presetCatalog";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { MediaAssetVisual } from "./MediaAssetVisual";
+import { flattenFolders, folderBreadcrumbPath } from "./libraryTree";
 
 type LibraryScope = "project" | "global";
 
@@ -1234,50 +1235,6 @@ export function FolderSelect({
       ) : null}
     </div>
   );
-}
-
-export function flattenFolders(folders: Folder[]) {
-  const children = new Map<string, Folder[]>();
-  const ids = new Set(folders.map((folder) => folder.id));
-  for (const folder of folders) {
-    const parent = ids.has(folder.parent_id ?? "")
-      ? (folder.parent_id ?? "")
-      : "";
-    const values = children.get(parent) ?? [];
-    values.push(folder);
-    children.set(parent, values);
-  }
-  for (const values of children.values()) {
-    values.sort((left, right) =>
-      left.name.localeCompare(right.name, "zh-CN"),
-    );
-  }
-  const options: { folder: Folder; depth: number }[] = [];
-  const visit = (parentID: string, depth: number) => {
-    for (const folder of children.get(parentID) ?? []) {
-      options.push({ folder, depth });
-      visit(folder.id, depth + 1);
-    }
-  };
-  visit("", 0);
-  return options;
-}
-
-export function folderBreadcrumbPath(
-  folders: Folder[],
-  folderID: string,
-): string {
-  if (!folderID) return "根目录";
-  const byID = new Map(folders.map((folder) => [folder.id, folder]));
-  const chain: string[] = [];
-  const visited = new Set<string>();
-  let cursor = byID.get(folderID);
-  while (cursor && !visited.has(cursor.id)) {
-    visited.add(cursor.id);
-    chain.unshift(cursor.name);
-    cursor = cursor.parent_id ? byID.get(cursor.parent_id) : undefined;
-  }
-  return chain.length ? chain.join(" / ") : "根目录";
 }
 
 function formatSaveDestination(

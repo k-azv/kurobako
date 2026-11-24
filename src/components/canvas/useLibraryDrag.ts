@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Asset, AssetItem, Folder, SavedPrompt } from "../../mygo";
-import { descendantFolderIDs, type DragPayload, type DragState } from "./LibraryParts";
+import { descendantFolderIDs } from "./libraryTree";
+import type { DragPayload, DragState } from "./LibraryParts";
 
 export type LibraryDragCanvasNode = { id: string; type: string; hasContent: boolean; taskLocked: boolean };
 

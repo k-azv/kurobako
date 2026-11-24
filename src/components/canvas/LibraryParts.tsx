@@ -473,22 +473,6 @@ export function AssetUsageDialog({
   );
 }
 
-/** Returns all descendant folder IDs under the given folder */
-export function descendantFolderIDs(folders: Folder[], folderID: string) {
-  const descendants = new Set<string>();
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const folder of folders) {
-      if (!descendants.has(folder.id) && (folder.parent_id === folderID || descendants.has(folder.parent_id ?? ""))) {
-        descendants.add(folder.id);
-        changed = true;
-      }
-    }
-  }
-  return descendants;
-}
-
 /** Returns a single-line excerpt truncated to 92 characters */
 export function excerpt(value: string) {
   const compact = value.trim().replace(/\s+/g, " ");
@@ -543,12 +527,4 @@ export function usageDetail(entry: AssetUsage, node?: CanvasNode) {
   if (node) return `${label} · 画布位置 ${Math.round(node.x)}, ${Math.round(node.y)}`;
   if (entry.node_id) return `${label} · 画布位置不可用`;
   return label;
-}
-
-/** Counts direct asset items and saved prompts inside a folder */
-export function directFolderCount(folderID: string, assetItems: AssetItem[], prompts: SavedPrompt[]) {
-  let count = 0;
-  for (const item of assetItems) { if ((item.folder_id ?? "") === folderID) count += 1; }
-  for (const prompt of prompts) { if ((prompt.folder_id ?? "") === folderID) count += 1; }
-  return count;
 }

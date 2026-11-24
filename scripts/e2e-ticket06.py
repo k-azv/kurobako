@@ -2528,16 +2528,50 @@ def flow(automation, window, _pid, screenshot):
         "omni input mode",
     )
 
-    open_reference_picker(automation)
-    click(automation, "[data-testid=reference-tab-canvas]")
-    harness.wait_for(
-        automation,
-        f"return !!document.querySelector('[data-testid=reference-asset-{source_asset}]')",
-        "canvas source assets",
+    automation.eval(
+        """
+        (() => {
+          const handler=window.webkit.messageHandlers.mygo;
+          window.__kurobakoPreviousPostMessage=handler.postMessage.bind(handler);
+          window.__kurobakoReferenceCounts={};
+          handler.postMessage=(message)=>{
+            try {
+              const payload=JSON.parse(message.slice(message.indexOf('{')));
+              if(payload?.t==='call'&&payload.m){
+                window.__kurobakoReferenceCounts[payload.m]=
+                  (window.__kurobakoReferenceCounts[payload.m]??0)+1;
+              }
+            } catch {}
+            return window.__kurobakoPreviousPostMessage(message);
+          };
+          return true;
+        })()
+        """
     )
-    assert not automation.eval(
-        "return document.querySelector('[data-testid=reference-picker-dialog]').textContent.includes('文本节点')"
-    )
+    try:
+        open_reference_picker(automation)
+        click(automation, "[data-testid=reference-tab-canvas]")
+        harness.wait_for(
+            automation,
+            f"return !!document.querySelector('[data-testid=reference-asset-{source_asset}]')",
+            "canvas source assets",
+        )
+        reference_counts = automation.eval(
+            "return window.__kurobakoReferenceCounts"
+        )
+        assert reference_counts.get("Projects.GetCanvas", 0) == 1, reference_counts
+        assert reference_counts.get("Assets.GetAsset", 0) == 0, reference_counts
+        assert not automation.eval(
+            "return document.querySelector('[data-testid=reference-picker-dialog]').textContent.includes('文本节点')"
+        )
+    finally:
+        automation.eval(
+            "const handler=window.webkit.messageHandlers.mygo;"
+            "handler.postMessage=window.__kurobakoPreviousPostMessage;"
+            "delete window.__kurobakoPreviousPostMessage;"
+            "delete window.__kurobakoReferenceCounts;"
+            "return true"
+        )
     choose_picker_asset(automation, source_asset)
     wait_draft(
         automation,

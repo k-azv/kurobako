@@ -13,7 +13,6 @@ import {
   MediaFiles,
   Projects,
   events,
-  type Asset,
   type AssetItem,
 } from "../../mygo";
 import {
@@ -24,6 +23,10 @@ import {
 import { translateLibraryError } from "../../errorMessages";
 import { MediaAssetVisual } from "./MediaAssetVisual";
 import { shouldIsolateOverlayUndo } from "../../uiTargets";
+import {
+  canvasNodeReferenceChoices,
+  type ReferenceAssetChoice,
+} from "./referenceChoices";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";
 type LibraryScopeFilter = "all" | "project" | "global";
@@ -45,13 +48,13 @@ export function ReferencePicker({
   acceptedKinds: Set<string>;
   kindError: (kind: string) => string;
   onOpenChange: (open: boolean) => void;
-  onChoose: (asset: Asset) => Promise<void>;
+  onChoose: (asset: { id: string; kind: string }) => Promise<void>;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
   onChoosePath: (path: string) => Promise<void>;
 }) {
   const [source, setSource] = useState<ReferenceSource>("canvas");
   const [libraryScope, setLibraryScope] = useState<LibraryScopeFilter>("all");
-  const [assets, setAssets] = useState<Asset[]>([]);
+  const [choices, setChoices] = useState<ReferenceAssetChoice[]>([]);
   const [libraryItems, setLibraryItems] = useState<AssetItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -91,7 +94,7 @@ export function ReferencePicker({
         source !== "project" &&
         source !== "library")
     ) {
-      setAssets([]);
+      setChoices([]);
       setLibraryItems([]);
       setLoading(false);
       return;
@@ -99,29 +102,27 @@ export function ReferencePicker({
     let active = true;
     setLoading(true);
     void (async () => {
-      let values: Asset[] = [];
+      let nextChoices: ReferenceAssetChoice[] = [];
       let libraryValues: AssetItem[] = [];
       if (source === "project") {
-        values = await Assets.listProjectAssets(projectID);
+        const values = await Assets.listProjectAssets(projectID);
+        nextChoices = values
+          .filter((asset) => isMediaKind(asset.kind))
+          .map((asset) => ({
+            id: asset.id,
+            kind: asset.kind,
+            name: asset.name,
+            media: assetPreview(asset),
+          }));
       } else if (source === "canvas") {
         const canvas = await Projects.getCanvas(projectID);
-        values = await Promise.all(
-          canvas.nodes
-            .filter(
-              ({ node }) =>
-                node.type !== "text" && Boolean(node.current_asset_id),
-            )
-            .map(({ node }) => Assets.getAsset(node.current_asset_id)),
-        );
+        nextChoices = canvasNodeReferenceChoices(canvas.nodes);
       } else {
         libraryValues = await LibraryService.listMediaItems(projectID);
       }
       if (active) {
-        setAssets(
-          values.filter(
-            (asset) =>
-              isMediaKind(asset.kind) && acceptedKinds.has(asset.kind),
-          ),
+        setChoices(
+          nextChoices.filter((choice) => acceptedKinds.has(choice.kind)),
         );
         setLibraryItems(
           libraryValues.filter(
@@ -153,7 +154,7 @@ export function ReferencePicker({
     [],
   );
 
-  const choose = async (asset: Asset) => {
+  const choose = async (asset: { id: string; kind: string }) => {
     setChoosing(true);
     try {
       await onChoose(asset);
@@ -283,7 +284,7 @@ export function ReferencePicker({
 
           <TabsPanel value="canvas" className="reference-picker-panel">
             <AssetChoices
-              assets={assets}
+              choices={choices}
               loading={loading}
               acceptedKinds={acceptedKinds}
               kindError={kindError}
@@ -294,7 +295,7 @@ export function ReferencePicker({
           </TabsPanel>
           <TabsPanel value="project" className="reference-picker-panel">
             <AssetChoices
-              assets={assets}
+              choices={choices}
               loading={loading}
               acceptedKinds={acceptedKinds}
               kindError={kindError}
@@ -473,7 +474,7 @@ function LibraryChoices({
 }
 
 function AssetChoices({
-  assets,
+  choices,
   loading,
   acceptedKinds,
   kindError,
@@ -481,13 +482,13 @@ function AssetChoices({
   empty,
   onChoose,
 }: {
-  assets: Asset[];
+  choices: ReferenceAssetChoice[];
   loading: boolean;
   acceptedKinds: Set<string>;
   kindError: (kind: string) => string;
   choosing: boolean;
   empty: string;
-  onChoose: (asset: Asset) => Promise<boolean>;
+  onChoose: (choice: ReferenceAssetChoice) => Promise<boolean>;
 }) {
   if (!acceptedKinds.size) {
     return (
@@ -507,38 +508,38 @@ function AssetChoices({
       />
     );
   }
-  const compatibleAssets = assets.filter((asset) =>
-    acceptedKinds.has(asset.kind),
+  const compatibleChoices = choices.filter((choice) =>
+    acceptedKinds.has(choice.kind),
   );
-  if (!compatibleAssets.length) {
+  if (!compatibleChoices.length) {
     return <PickerEmpty icon={<Library size={24} />} title={empty} detail="" />;
   }
   return (
     <div className="reference-picker-grid">
-      {compatibleAssets.map((asset) => {
-        const rejection = kindError(asset.kind);
+      {compatibleChoices.map((choice, index) => {
+        const rejection = kindError(choice.kind);
         return (
           <button
-            key={asset.id}
+            key={`${choice.id}-${index}`}
             type="button"
             className="reference-picker-item"
-            data-testid={`reference-asset-${asset.id}`}
+            data-testid={`reference-asset-${choice.id}`}
             data-blocked={rejection ? "true" : undefined}
             title={rejection || undefined}
             disabled={choosing}
-            onClick={() => void onChoose(asset)}
+            onClick={() => void onChoose(choice)}
           >
             <span className="reference-picker-visual">
               <MediaAssetVisual
-                kind={asset.kind}
-                media={assetPreview(asset)}
-                name={asset.name}
+                kind={choice.kind}
+                media={choice.media}
+                name={choice.name}
               />
             </span>
             <span className="reference-picker-copy">
-              <strong>{asset.name || asset.id}</strong>
+              <strong>{choice.name || choice.id}</strong>
               <small className="reference-picker-kind">
-                {rejection || mediaKindLabel(asset.kind)}
+                {rejection || mediaKindLabel(choice.kind)}
               </small>
             </span>
           </button>

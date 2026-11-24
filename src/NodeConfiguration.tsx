@@ -750,7 +750,7 @@ export function NodeConfiguration({
     (kind) => !referenceError(kind),
   );
 
-  const appendAsset = (asset: Asset) => {
+  const appendAsset = (asset: { id: string; kind: string }) => {
     const value = current.current;
     if (!value || !model || !mode) return;
     const assessment = assessReferenceAddition(
@@ -777,7 +777,7 @@ export function NodeConfiguration({
     );
   };
 
-  const addAsset = async (asset: Asset) => {
+  const addAsset = async (asset: { id: string; kind: string }) => {
     if (readOnlyRef.current) return;
     const rejection = referenceError(asset.kind);
     if (rejection) throw new Error(rejection);

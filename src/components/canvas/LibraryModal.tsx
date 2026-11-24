@@ -15,8 +15,14 @@ import { FolderMoveDialog, LibraryTextPreviewDialog, SavedPromptDetailDialog } f
 import { LibraryTreeSidebar } from "./LibraryTreeSidebar";
 import { useLibraryDrag, type LibraryDragCanvasNode } from "./useLibraryDrag";
 import {
+  buildFolderChildrenMap,
+  descendantFolderIDs,
+  directFolderCount,
+  folderBreadcrumbChain,
+} from "./libraryTree";
+import {
   AssetUsageDialog, DragGhost, InlineNameInput, LibraryAssetItemCard, LibraryFolderCard, SavedPromptCard,
-  descendantFolderIDs, directFolderCount, uniqueOutputIDs,
+  uniqueOutputIDs,
   type AssetFilter, type ClipboardItem, type FolderFilter, type InlineEditState, type ItemFilter, type LibraryScope, type PendingDelete, type UsageReport,
 } from "./LibraryParts";
 
@@ -26,20 +32,6 @@ type MoveTarget = { kind: "folder" | "asset" | "prompt"; id: string; name: strin
 type BlankMenuPoint = { left: number; top: number };
 
 const EMPTY_SNAPSHOT: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
-
-function folderBreadcrumbChain(folders: Folder[], folderID: string): Folder[] {
-  if (!folderID) return [];
-  const byID = new Map(folders.map((folder) => [folder.id, folder]));
-  const chain: Folder[] = [];
-  const visited = new Set<string>();
-  let cursor = byID.get(folderID);
-  while (cursor && !visited.has(cursor.id)) {
-    visited.add(cursor.id);
-    chain.unshift(cursor);
-    cursor = cursor.parent_id ? byID.get(cursor.parent_id) : undefined;
-  }
-  return chain;
-}
 
 function canApplyPromptToSelected(prompt: SavedPrompt, selectedNode?: SelectedNodeInfo): boolean {
   return Boolean(selectedNode && selectedNode.type === prompt.node_kind && !selectedNode.taskLocked);
@@ -258,9 +250,11 @@ export function LibraryModal({
   const selectedFolderID = folderByID.has(folderFilter) ? folderFilter : "";
   const childFolders = useMemo(() => {
     if (folderFilter === "all") return [];
-    return snapshot.folders
-      .filter((folder) => (folder.parent_id ?? "") === selectedFolderID)
-      .sort((left, right) => left.name.localeCompare(right.name, "zh-CN"));
+    return (
+      buildFolderChildrenMap(snapshot.folders, {
+        normalizeOrphansToRoot: false,
+      }).get(selectedFolderID) ?? []
+    );
   }, [folderFilter, selectedFolderID, snapshot.folders]);
   const breadcrumbs = useMemo(
     () => (folderFilter === "all" ? [] : folderBreadcrumbChain(snapshot.folders, selectedFolderID)),

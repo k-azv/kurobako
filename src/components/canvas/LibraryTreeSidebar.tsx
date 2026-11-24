@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEven
 import { ChevronDown, ChevronRight, Ellipsis, Folder as FolderIcon, FolderInput, FolderOpen, FolderPlus, Library, Pencil, Trash2 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/menu";
 import type { AssetItem, Folder, SavedPrompt } from "../../mygo";
-import { InlineNameInput, directFolderCount, type FolderFilter, type InlineEditState, type LibraryScope } from "./LibraryParts";
+import { InlineNameInput, type FolderFilter, type InlineEditState, type LibraryScope } from "./LibraryParts";
+import { buildFolderChildrenMap, collectAncestorFolderIDs, directFolderCount } from "./libraryTree";
 
 export type LibraryTreeSidebarProps = {
   scope: LibraryScope;
@@ -36,35 +37,6 @@ type TreeSharedProps = Pick<
   onToggleExpand: (folderID: string) => void;
   onExpandFolder: (folderID: string) => void;
 };
-
-function buildChildrenMap(folders: Folder[]) {
-  const children = new Map<string, Folder[]>();
-  const ids = new Set(folders.map((folder) => folder.id));
-  for (const folder of folders) {
-    const parentID = ids.has(folder.parent_id ?? "") ? (folder.parent_id ?? "") : "";
-    const siblings = children.get(parentID) ?? [];
-    siblings.push(folder);
-    children.set(parentID, siblings);
-  }
-  for (const siblings of children.values()) {
-    siblings.sort((left, right) => left.name.localeCompare(right.name, "zh-CN"));
-  }
-  return children;
-}
-
-function collectAncestorIDs(folders: Folder[], folderID: FolderFilter) {
-  if (!folderID || folderID === "all") return [];
-  const byID = new Map(folders.map((folder) => [folder.id, folder]));
-  const ancestors: string[] = [];
-  const visited = new Set<string>();
-  let current = byID.get(folderID)?.parent_id ?? "";
-  while (current && byID.has(current) && !visited.has(current)) {
-    visited.add(current);
-    ancestors.push(current);
-    current = byID.get(current)?.parent_id ?? "";
-  }
-  return ancestors;
-}
 
 function LibraryTreeRow({ folder, depth, shared }: { folder: Folder; depth: number; shared: TreeSharedProps }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -194,7 +166,7 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const seenFolderIDsRef = useRef<Set<string>>(new Set());
   const prevFilterRef = useRef<FolderFilter | null>(null);
-  const childrenMap = useMemo(() => buildChildrenMap(folders), [folders]);
+  const childrenMap = useMemo(() => buildFolderChildrenMap(folders), [folders]);
 
   useEffect(() => {
     const toExpand: string[] = [];
@@ -202,7 +174,7 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps) {
     if (prevFilterRef.current !== folderFilter) {
       prevFilterRef.current = folderFilter;
       if (folderFilter && folderFilter !== "all") {
-        toExpand.push(folderFilter, ...collectAncestorIDs(folders, folderFilter));
+        toExpand.push(folderFilter, ...collectAncestorFolderIDs(folders, folderFilter));
       }
     }
 
@@ -211,7 +183,7 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps) {
     for (const folder of folders) {
       nextSeen.add(folder.id);
       if (!seen.has(folder.id) && folder.parent_id) {
-        toExpand.push(folder.parent_id, ...collectAncestorIDs(folders, folder.id));
+        toExpand.push(folder.parent_id, ...collectAncestorFolderIDs(folders, folder.id));
       }
     }
     seenFolderIDsRef.current = nextSeen;
