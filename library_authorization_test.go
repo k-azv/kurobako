@@ -526,6 +526,26 @@ func TestLibraryAuthorizationFillEmptyNodeFromLibraryItem(test *testing.T) {
 		assertNoLibraryAuthorizationSuccessChanges(test, changes)
 	})
 
+	test.Run("空视频节点与跨项目图片条目作用域优先", func(test *testing.T) {
+		videoNode, err := fixture.nodes.CreateNode(fixture.ctx, target.ID, "video")
+		if err != nil {
+			test.Fatal(err)
+		}
+		before := fixture.captureState(test, videoNode.ID, target.ID, sourceImage.BlobID)
+		var operationErr error
+		changes := collectLibraryAuthorizationChanges(fixture, func() {
+			_, operationErr = fixture.nodes.FillEmptyNodeFromLibraryItem(
+				fixture.ctx, videoNode.ID, projectItem.ID,
+			)
+		})
+		if !errors.Is(operationErr, library.ErrScopeMismatch) {
+			test.Fatalf("cross-project image on empty video error = %v, want %v", operationErr, library.ErrScopeMismatch)
+		}
+		after := fixture.captureState(test, videoNode.ID, target.ID, sourceImage.BlobID)
+		assertLibraryAuthorizationStateUnchanged(test, before, after)
+		assertNoLibraryAuthorizationSuccessChanges(test, changes)
+	})
+
 	test.Run("非空优先于授权", func(test *testing.T) {
 		filled, err := fixture.nodes.FillEmptyNodeFromLibraryItem(fixture.ctx, targetNode.ID, globalItem.ID)
 		if err != nil {
@@ -620,6 +640,7 @@ func TestLibraryAuthorizationAddDraftLibraryReference(test *testing.T) {
 	globalItem := fixture.saveMediaItem(test, library.ScopeGlobal, "", sourceImage.ID, "草稿全局条目")
 	projectText := fixture.saveTextItem(test, library.ScopeProject, source.ID, "草稿项目文本")
 	globalText := fixture.saveTextItem(test, library.ScopeGlobal, "", "草稿全局文本")
+	targetItem := fixture.saveMediaItem(test, library.ScopeProject, target.ID, wireImage.ID, "草稿目标条目")
 
 	wireSource, err := fixture.nodes.CreateNode(fixture.ctx, target.ID, "image")
 	if err != nil {
@@ -676,6 +697,59 @@ func TestLibraryAuthorizationAddDraftLibraryReference(test *testing.T) {
 			test.Fatalf("blob draft item error = %v, want %v", blobErr, library.ErrItemNotFound)
 		}
 		after := fixture.captureState(test, targetNode.ID, target.ID, sourceImage.BlobID)
+		assertLibraryAuthorizationStateUnchanged(test, before, after)
+		assertNoLibraryAuthorizationSuccessChanges(test, changes)
+	})
+
+	test.Run("配额已满时跨项目条目仍先返回作用域错误", func(test *testing.T) {
+		provider, err := fixture.services.catalog.CreateProvider(fixture.ctx, generation.CreateProviderInput{
+			Name: "草稿授权账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		test.Cleanup(func() {
+			if err := fixture.services.catalog.DeleteProvider(fixture.ctx, provider.ID); err != nil {
+				test.Errorf("delete authorization provider: %v", err)
+			}
+		})
+		quotaNode, err := fixture.nodes.CreateNode(fixture.ctx, target.ID, "image")
+		if err != nil {
+			test.Fatal(err)
+		}
+		saved, err := fixture.nodes.SaveNodeDraft(fixture.ctx, quotaNode.ID, node.NodeDraft{
+			ProviderID:       provider.ID,
+			ModelID:          "image-01",
+			InputMode:        "reference",
+			ExpectedRevision: 0,
+			References: []node.ReferenceSlot{{
+				Kind: "independent_asset", AssetID: wireImage.ID, Role: "reference",
+			}},
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+		if len(saved.References) != 1 {
+			test.Fatalf("full quota draft references = %#v", saved.References)
+		}
+
+		before := fixture.captureState(test, quotaNode.ID, target.ID, sourceImage.BlobID)
+		var quotaErr, crossErr error
+		changes := collectLibraryAuthorizationChanges(fixture, func() {
+			_, quotaErr = fixture.nodes.AddDraftLibraryReference(
+				fixture.ctx, quotaNode.ID, saved.Revision, targetItem.ID, "reference",
+			)
+			_, crossErr = fixture.nodes.AddDraftLibraryReference(
+				fixture.ctx, quotaNode.ID, saved.Revision, projectItem.ID, "reference",
+			)
+		})
+		if quotaErr == nil || quotaErr.Error() != "node: 图片参考数量已达上限 1" {
+			test.Fatalf("full quota draft item error = %v", quotaErr)
+		}
+		if !errors.Is(crossErr, library.ErrScopeMismatch) {
+			test.Fatalf("cross-project item at full quota error = %v, want %v", crossErr, library.ErrScopeMismatch)
+		}
+		after := fixture.captureState(test, quotaNode.ID, target.ID, sourceImage.BlobID)
 		assertLibraryAuthorizationStateUnchanged(test, before, after)
 		assertNoLibraryAuthorizationSuccessChanges(test, changes)
 	})
