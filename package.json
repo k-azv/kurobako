@@ -10,7 +10,8 @@
     "build:web": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src",
-    "check": "bun run typecheck && bun run lint && CGO_ENABLED=0 go vet ./... && test -z \"$(gofmt -l .)\""
+    "vet:mygo": "mygo vet .",
+    "check": "bun run typecheck && bun run lint && CGO_ENABLED=0 go vet ./... && bun run vet:mygo && test -z \"$(gofmt -l .)\""
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
