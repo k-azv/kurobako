@@ -22,7 +22,7 @@
 
 `ImportImageFile` 仅接受图片，从本地路径流式读取；`MediaUploadHandler` 回环 HTTP 上传端点流式接收剪贴板和拖拽文件。两者共用同一归档流程：先写入受管目录内的 `*.tmp` 文件，使用 `image.DecodeConfig` 读取 PNG、JPEG、GIF 的尺寸；单边超过 16384 像素或总像素超过 100000000 时直接拒绝。通过尺寸检查后回到文件开头执行完整 `image.Decode`，再核对声明的 MIME 类型，随后 `Sync`、关闭并原子重命名为 `<blob_id><ext>`，最后提交 SQLite 记录
 
-`ImportMediaFile` 支持图片及 MP4、WebM 视频和 WAV、MP3、OGG、FLAC 音频（`normalizeMediaMIME` 将 `audio/x-flac` 归并为 `audio/flac`），共用回环流式上传的归档流程。音视频在临时文件写完后通过系统 `ffprobe` 探测容器、流类型、视频宽高及正数时长，忽略 `attached_pic` 封面流，并按 90°/270° 旋转信息交换显示宽高。视频帧率优先读取 `avg_frame_rate`，缺失或无效时回退 `r_frame_rate`，支持整数及 `30000/1001` 形式的分数帧率；无法得到正数帧率时保留未知值。MP4 要求 `major_brand` 不是 QuickTime、3GP 或 M4A/M4B/M4P；WebM 要求源文件名扩展名为 `.webm`、EBML `DocType` 为 `webm`，且全部音视频流使用 VP8、VP9、AV1、Opus 或 Vorbis。随后使用 `ffmpeg` 实际解码首 0.1 秒，要求产生有效媒体帧，探测、容器校验或解码失败时拒绝归档；运行环境需要提供 `ffprobe` 和 `ffmpeg`。`duration_ms` 与 `fps` 保存于 `blobs`，素材与预览查询返回时长和帧率，未知帧率的值为 `0`
+`ImportMediaFile` 支持图片及 MP4、WebM 视频和 WAV、MP3、OGG、FLAC 音频（`audio/x-flac` 归并为 `audio/flac`），共用回环流式上传的归档流程。音视频在临时文件写完后通过系统 `ffprobe` 探测容器、流类型、视频宽高及正数时长，忽略 `attached_pic` 封面流，并按 90°/270° 旋转信息交换显示宽高。视频帧率优先读取 `avg_frame_rate`，缺失或无效时回退 `r_frame_rate`，支持整数及 `30000/1001` 形式的分数帧率；无法得到正数帧率时保留未知值。MP4 要求 `major_brand` 不是 QuickTime、3GP 或 M4A/M4B/M4P；WebM 要求源文件名扩展名为 `.webm`、EBML `DocType` 为 `webm`，且全部音视频流使用 VP8、VP9、AV1、Opus 或 Vorbis。随后使用 `ffmpeg` 实际解码首 0.1 秒，要求产生有效媒体帧，探测、容器校验或解码失败时拒绝归档；运行环境需要提供 `ffprobe` 和 `ffmpeg`。`duration_ms` 与 `fps` 保存于 `blobs`，素材与预览查询返回时长和帧率，未知帧率的值为 `0`
 
 `PrepareBlobFromFile` 复用同一临时文件、探测、`Sync` 与原子重命名流程，只把物理文件落盘为 `<blob_id><ext>` 并返回 `Blob` 与 `INSERT INTO blobs` 语句，不写 `project_assets`。调用方通过 `defer PreparedBlob.Cleanup` 登记清理，在事务成功后调用 `PreparedBlob.Commit` 将文件所有权转移给已提交的 Blob，此后的 `Cleanup` 保留文件
 
@@ -58,11 +58,13 @@
 
 ## Blob 回收
 
-三条回收路径共用包内显式持有者判定：`blobHolders` 先查询 `project_assets`，再按注册顺序调用 `BlobHolderChecker`，按 `(scope, holder_id, project_id)` 去重；`hasOtherBlobHolders` 按需排除正在同事务删除的持有者。归零路径统一通过 `deleteBlobStatement` 构造参数化 `DELETE FROM blobs WHERE id=?`。`DeleteProjectAsset` 与 `ReclaimUnreferencedBlobs` 还共用 `managedFilePath` 解析受管路径，并通过 `removeManagedBlobBestEffort` 在事务已提交后尽力删除文件：忽略 `fs.ErrNotExist`，其他错误只调用 `log.Printf`。`CleanupIncompleteArchives` 使用独立的递归目录扫描，并在文件删除失败时向上返回错误
+`DeleteProjectAsset`、`ReclaimUnreferencedBlobs` 与 `CleanupIncompleteArchives` 统一按显式持有者判定回收条件：先查询 `project_assets` 中指向该 `Blob` 的素材记录，再按注册顺序调用 `RegisterBlobHolderChecker` 注册的检查器，按 `(scope, holder_id, project_id)` 去重；`DeleteProjectAsset` 在判定时排除当前正在删除的素材自身。归零删除通过参数化 `DELETE FROM blobs WHERE id=?` 完成
 
-`DeleteProjectAsset` 在同一个 `Store.WithWrite` 与单次 `store.Transaction` 内完成确认删除：更新 `asset_metadata_inputs` 的 `removed`、`input_asset_id` 与 `input_blob_id`，删除 `project_assets`，并在 `blob_id` 非空时调用 `GetBlob`，按 `(scope, holder_id)` 排除 `{Scope: "project_asset", HolderID: id}` 后仍无其他显式持有者时追加 `blobs` 删除语句。`GetBlob` 找不到对应行时返回 `ErrBlobNotFound`，阻止事务提交。事务提交后仍在同一写作用域内尽力删除受管文件；退出写作用域后先发布该素材的 `deleted`，再按受影响产出 ID 升序发布 `updated`
+`DeleteProjectAsset` 与 `ReclaimUnreferencedBlobs` 在事务已提交后尽力删除受管文件，忽略 `fs.ErrNotExist`，其他错误只通过 `log.Printf` 记录。`DeleteProjectAsset` 仅在 `relative_path` 非空时尝试删除文件；`ReclaimUnreferencedBlobs` 对空 `relative_path` 也按受管根目录执行删除尝试。`CleanupIncompleteArchives` 使用独立的递归目录扫描，并在文件删除失败时向上返回错误
 
-`ReclaimUnreferencedBlobs` 先跳过空串并按首次出现顺序去重。它在独立 `Store.WithWrite` 内逐项查询 `relative_path`，跳过已缺失的 `blobs` 行；对仍存在且无其他显式持有者的标识收集删除语句，并在有候选时以单次 `store.Transaction` 全部提交。查询、相对路径类型或持有者检查错误会中止整批，事务失败也不会进入文件清理。退出本次写作用域后，它仅对已提交删除的 `relative_path` 调用尽力式文件清理。项目删除的 `PostCommit` 在项目外层写作用域内调用该入口；`library` 单项删除则在发布 `library/deleted` 后调用，并将回收错误向上返回
+`DeleteProjectAsset` 在同一个 `Store.WithWrite` 与单次 `store.Transaction` 内完成确认删除：更新 `asset_metadata_inputs` 的 `removed`、`input_asset_id` 与 `input_blob_id`，删除 `project_assets`，并在 `blob_id` 非空时调用 `GetBlob`，排除当前素材自身的持有记录后仍无其他显式持有者时追加 `blobs` 删除语句。`GetBlob` 找不到对应行时返回 `ErrBlobNotFound`，阻止事务提交。事务提交后仍在同一写作用域内尽力删除受管文件；退出写作用域后先发布该素材的 `deleted`，再按受影响产出 ID 升序发布 `updated`
+
+`ReclaimUnreferencedBlobs` 先跳过空串并按首次出现顺序去重。它在独立 `Store.WithWrite` 内逐项查询 `relative_path`，跳过已缺失的 `blobs` 行；对仍存在且无其他显式持有者的标识收集删除语句，并在有候选时以单次 `store.Transaction` 全部提交。查询、相对路径类型或持有者检查错误会中止整批，事务失败也不会进入文件清理。退出本次写作用域后，它仅对已提交删除的 `relative_path` 执行尽力式文件清理。项目删除的 `PostCommit` 在项目外层写作用域内调用该入口；`library` 单项删除则在发布 `library/deleted` 后调用，并将回收错误向上返回
 
 `CleanupIncompleteArchives` 第一阶段在 `Store.WithWrite` 内按 `id` 升序扫描全部 `blobs`，判定显式持有者归零后收集删除语句，并在有候选时以单次事务提交。退出写作用域后，第二阶段无条件重新查询存活 `blobs.relative_path`，再递归遍历 `media.Root()` 删除所有未登记文件与中断留下的 `*.tmp`。文件删除仅忽略 `fs.ErrNotExist`；其他错误返回 `asset: remove orphaned media file ...` 包装并立即停止遍历，已提交的第一阶段删行及此前已删除的文件保持生效
 
@@ -76,14 +78,10 @@
 
 `ExportAssetToFile` 在目标目录创建临时文件，从受管文件复制后执行 `Sync`、关闭并核对大小，全部成功后再通过 `os.Rename` 替换目标路径；复制或写入失败时保留已有目标文件，目标不得指向受管文件自身
 
-`ExportBlobToFile` 与 `ExportAssetToFile` 共用 `exportRelativePathToFile`，从底层 `Blob` 的受管相对路径导出，不要求存在项目素材记录
+`ExportBlobToFile` 与 `ExportAssetToFile` 共用同一受管路径导出流程，从底层 `Blob` 的受管相对路径导出，不要求存在项目素材记录
 
 验证：`CGO_ENABLED=0 go test ./internal/asset`
 
-测试覆盖媒体归档、共享 Blob 生命周期、启动清理、元数据读写、跨项目拒绝、两级删除、写锁内范围扩大与文本写时分离，并锁定三条回收路径的差异契约：
-
-- `TestReclaimUnreferencedBlobsSkipsEmptyDuplicateAndMissingIDs`、`TestReclaimUnreferencedBlobsAbortsBatchOnErrors` 与 `TestReclaimUnreferencedBlobsIgnoresManagedFileRemovalErrors` 覆盖空串、重复与缺失标识，持有者检查、相对路径类型或事务错误中止整批且不清理文件，以及文件删除错误仅记录日志
-- `TestDeleteProjectAssetRequiresExistingBlobRow`、`TestDeleteProjectAssetRollsBackOnBlobDeleteFailure`、`TestDeleteProjectAssetCommitsWhenManagedFileCannotBeRemoved` 与 `TestDeleteProjectAssetPropagatesBlobHolderCheckerErrors` 覆盖缺失 `blobs` 行阻止提交、事务回滚、文件缺失或不可删除时提交，以及删除与受影响产出的通知顺序
-- `TestCleanupRemovesZeroHolderBlobsAndOrphans`、`TestCleanupHonorsExternalBlobHolders`、`TestCleanupIncompleteArchivesAlwaysWalksManagedFiles` 与 `TestCleanupIncompleteArchivesStopsAtUndeletableOrphan` 覆盖空表或仅存活持有者时仍扫描受管目录、外部持有者保留、不可删除文件返回包装错误并停止遍历，以及第一阶段已提交删行保持生效
+测试覆盖媒体归档、共享 Blob 生命周期、启动清理、元数据读写、跨项目拒绝、两级删除、写锁内范围扩大、文本写时分离，以及三条回收路径的持有者判定、事务原子回滚、缺失 Blob 行、空或不可删除受管路径与日志记录
 
 `New(store, changes, media)` 接入应用共享通知器与回环媒体服务，素材创建、编辑、元数据和删除持久化成功后发布 `platform.AssetResource` 通知

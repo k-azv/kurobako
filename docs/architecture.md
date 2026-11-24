@@ -281,7 +281,7 @@ flowchart TD
 | 服务商（Provider）实例配置与认证凭据 | 生成与历史 | 保存于用户数据目录 `providers.json`，与项目数据库隔离；草稿、任务冻结输入与 metadata 仅存 `provider_id` |
 | 任务执行期冻结输入、任务与成功生成版本关联（`generation_tasks`、`generation_versions`、`generation_task_inputs`） | 生成与历史 | 未完成任务冻结提交时输入；成功生成版本仅关联节点与成果素材，生成配方以成果 `Asset Metadata` 为单一权威来源 |
 | 编辑文档、片段、轨道与输出配置 | 编辑与输出 | 片段引用明确的媒体，编辑不修改原始媒体文件 |
-| 主动保存的资源库素材条目、已保存提示词（含勾选参考图附件）与范围归属（`library_folders`、`library_asset_items`、`saved_prompts`、`saved_prompt_attachments`） | [资源库管理](../internal/library/README.md) | 独立持有底层 `Blob` 引用，不跟随原节点变化，也不阻塞本项目素材或来源项目删除；条目或提示词删除先提交记录删除并发布通知，再触发 `asset.ReclaimUnreferencedBlobs` 并向上返回回收错误 |
+| 主动保存的资源库素材条目、已保存提示词（含勾选参考图附件）与范围归属（`library_folders`、`library_asset_items`、`saved_prompts`、`saved_prompt_attachments`） | [资源库管理](../internal/library/README.md) | 独立持有底层 `Blob` 引用，不跟随原节点变化，也不阻塞本项目素材或来源项目删除 |
 | 搜索请求与汇总结果 | 搜索 | 原始业务数据仍归所属模块所有，查询协作见 [搜索范围](#搜索范围)；索引形式尚未确定 |
 | 选择、悬停、展开状态与未提交交互 | 所属工作区界面 | 保留在交互侧，不以数据库往返驱动每次界面变化 |
 
@@ -295,9 +295,7 @@ flowchart TD
 
 各模块的持久化实现运行在 Go 后端，使用 MyGo 官方 `sqlite` 插件（`github.com/egoist/mygo/plugins/sqlite`）访问数据库；跨模块需要原子提交的写操作（如提交生成时创建任务与记录节点任务关联、成果归档后记录成功版本与更新节点当前内容）在统一写锁保护下由各模块提供各自的 `[]sqlite.Statement` 片段，组装进同一次 `db.Transaction` 批次原子完成，不跨多次前端调用保留开放事务。各模块只编写自身表的 SQL，不直接拼接其他模块的表结构
 
-删除项目时，`project.DeleteProject` 在 `Store.WithWrite` 内拒绝未终结任务，再按 `canvas_nodes`、节点模块 `nodes`、generation、library、asset 与 `projects` 的顺序，把各所有者构造的语句放入单次事务。`generation`、`library` 与 `asset` 的清理钩子以及 generation 任务检查器由 [app_assembly.go](../app_assembly.go) 的 `registerProjectCleanup` 按固定顺序注册。任一钩子构造失败时不提交事务，也不执行 `PostCommit`；事务失败时不发布 `project/deleted`
-
-主事务提交后，`DeleteProject` 仍在外层写作用域内按注册顺序执行全部 `PostCommit`，由 `library` 与 `asset` 分别触发归零 `Blob` 回收，并通过 `errors.Join` 汇总错误；退出写作用域后发布一次项目 `deleted` 通知。详细契约见 [project 项目删除](../internal/project/README.md#项目删除)
+删除项目时，`project` 负责校验活跃任务并组织单次事务，`node`、`generation`、`library` 与 `asset` 各自提供自身表的删除语句与清理职责；提交后由 `library` 与 `asset` 处理显式持有者归零的 `Blob` 回收。任务检查、清理钩子与事务边界见 [project 项目删除](../internal/project/README.md#项目删除)，回收条件与失败处理见 [asset Blob 回收](../internal/asset/README.md#blob-回收)，资源库范围与删除后置行为见 [library](../internal/library/README.md)
 
 渲染侧保留即时交互状态，并合并适合合并的编辑变更提交。保存反馈区分待保存、已保存和保存失败，失败时保留可重试的编辑内容；只有持久化成功才能反馈已保存
 
@@ -401,7 +399,7 @@ MyGo 主线程负责原生窗口、菜单、托盘与系统事件循环；绑定
 
 ### 启动、关闭与外部入口
 
-桌面入口启动时按用户数据目录先执行 fail-closed 单实例所有权获取与激活端点绑定，再依次执行旧库重置检查、SQLite 打开与 Schema 迁移、未完成媒体归档清理。`main.go` 完成数据库检查并调用 `assembleAppServices`，[`app_assembly.go`](../app_assembly.go) 装配业务服务。`assembleAppServices` 在注册 `library.BlobHolders` 为 `BlobHolderChecker` 后调用 `asset.CleanupIncompleteArchives`：先以单次事务删除显式持有者归零的 `blobs` 行，再递归删除受管目录内未登记文件与 `*.tmp`，资源库持有的 `Blob` 保留。清理成功后才设置回环上传处理器，继续注册驱动并调用 `catalog.Start()`；装配返回后 `main.go` 才绑定业务操作，避免启动清理与准备中的归档文件并行。清理错误中止启动；同一数据目录已有实例时向其发送激活请求并立即退出，不打开数据库或媒体服务；所有权检查或端点校验失败时直接中止启动。不同用户数据目录各自持有独立锁与数据库，具体所有权契约见 [`internal/platform`](../internal/platform/README.md#单实例所有权)。界面按当前工作区加载内容，不以全量项目、全部历史或全部媒体扫描作为可交互前提
+桌面入口启动时按用户数据目录先执行 fail-closed 单实例所有权获取与激活端点绑定，再依次执行旧库重置检查、SQLite 打开与 Schema 迁移、未完成媒体归档清理。`main.go` 完成数据库检查并交由应用装配入口初始化业务服务；[`app_assembly.go`](../app_assembly.go) 装配业务服务，在媒体归档清理成功后设置回环上传处理器、注册驱动并启动调度器，装配返回后才绑定业务操作。启动清理的持有者判定、事务与文件错误边界见 [asset Blob 回收](../internal/asset/README.md#blob-回收)。清理错误中止启动；同一数据目录已有实例时向其发送激活请求并立即退出，不打开数据库或媒体服务；所有权检查或端点校验失败时直接中止启动。不同用户数据目录各自持有独立锁与数据库，具体所有权契约见 [`internal/platform`](../internal/platform/README.md#单实例所有权)。界面按当前工作区加载内容，不以全量项目、全部历史或全部媒体扫描作为可交互前提
 
 已确认桌面应用区分关闭窗口与退出应用：关闭窗口后保留托盘入口，后台继续执行任务；从托盘可重新打开窗口，重复启动同目录桌面实例时在主线程创建或拉起并聚焦窗口。桌面应用在托盘中继续保持运行，直到用户明确退出
 
@@ -575,7 +573,7 @@ MyGo 主线程负责原生窗口、菜单、托盘与系统事件循环；绑定
 | 模块依赖检查集成 | 依赖范围及自动检查要求遵循 [模块入口与基础能力](#模块入口与基础能力)；具体检查工具随工程结构确定 |
 | 节点类型扩展 | 职责和注册方式遵循上文 [节点类型与职责](#节点类型与职责)；具体类型接口、专有状态及各项操作契约仍待设计 |
 | 存储执行集成 | 执行位置与插件选型遵循 [运行结构与生命周期](#运行结构与生命周期)；验证跨模块事务批次提交、数据库迁移和跨平台打包 |
-| 文件管理集成 | 图片、视频与音频导入、引用查询、受管文件删除与孤立文件清理的当前协议见 [asset](../internal/asset/README.md) 与 [generation 成果归档](../internal/generation/README.md#成果归档)；跨平台媒体工具打包与真实设备上的文件系统故障恢复仍需扩展验证 |
+| 文件管理集成 | 图片导入、引用查询、受管文件删除与孤立文件清理的当前协议见 [asset](../internal/asset/README.md)；视频与音频导入、生成成果归档及完整删除策略仍需扩展验证 |
 | 编辑与持久化细化 | 输入来源、连线关系及生成归属已由上文确定；撤销与自动保存关系、编辑工作区数据模型仍需设计，不重新开放已确认约定 |
 | 媒体与输出引擎 | 选择能支持预期编辑语义的成熟方案，通过真实格式、预览和输出核对，不以框架名称推断性能或正确性 |
 | 性能预算验证 | 参考设备范围及负载遵循 [性能与资源管理](#性能与资源管理)；以 60 Hz 交互为初始评估方向，具体设备配置、样本、指标阈值及测量结果随原型验证落实 |

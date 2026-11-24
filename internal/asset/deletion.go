@@ -181,7 +181,9 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 		result.ScopeExpanded = false
 		result.Usages = []AssetUsage{}
 		publishedDeleted = true
-		service.removeManagedBlobBestEffort(removedBlobPath, "deleted blob")
+		if removedBlobPath != "" {
+			service.removeManagedBlobBestEffort(removedBlobPath, "deleted blob")
+		}
 		return nil
 	})
 	if publishedDeleted {

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -694,12 +696,14 @@ func TestReclaimUnreferencedBlobsAbortsBatchOnErrors(test *testing.T) {
 		fixture := openMediaFixture(test)
 		first := uploadUnreferencedImage(test, fixture, "first.png")
 		second := uploadUnreferencedImage(test, fixture, "second.png")
+		triggerSQL := fmt.Sprintf(`CREATE TRIGGER reject_reclaim_blob_delete
+			BEFORE DELETE ON blobs
+			WHEN OLD.id = '%s'
+			BEGIN
+				SELECT RAISE(ABORT,'reclaim rollback sentinel');
+			END`, second.BlobID)
 		if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-			SQL: `CREATE TRIGGER reject_reclaim_blob_delete
-				BEFORE DELETE ON blobs
-				BEGIN
-					SELECT RAISE(ABORT,'reclaim rollback sentinel');
-				END`,
+			SQL: triggerSQL,
 		}}); err != nil {
 			test.Fatal(err)
 		}
@@ -735,6 +739,10 @@ func TestReclaimUnreferencedBlobsIgnoresManagedFileRemovalErrors(test *testing.T
 	if err := os.WriteFile(childPath, []byte("retained"), 0o600); err != nil {
 		test.Fatal(err)
 	}
+	previousLogWriter := log.Writer()
+	var logOutput bytes.Buffer
+	log.SetOutput(&logOutput)
+	defer log.SetOutput(previousLogWriter)
 
 	if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{blocked.BlobID, healthy.BlobID}); err != nil {
 		test.Fatal(err)
@@ -755,6 +763,45 @@ func TestReclaimUnreferencedBlobsIgnoresManagedFileRemovalErrors(test *testing.T
 		test.Fatalf("blocked managed path child was removed: %v", err)
 	}
 	requirePathMissing(test, healthyPath)
+	if !strings.Contains(logOutput.String(), "asset: remove reclaimed blob "+blockedPath+":") {
+		test.Fatalf("managed file removal error was not logged: %q", logOutput.String())
+	}
+}
+
+func TestReclaimUnreferencedBlobsEmptyRelativePathLogsRootRemovalError(test *testing.T) {
+	fixture := openMediaFixture(test)
+	held, err := uploadImage(fixture.service, fixture.ctx, "project", "held.png", "image/png", imageBytes(test, 3, 2, "png"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	emptyPathID := "empty-relative-path-blob"
+	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
+		SQL: `INSERT INTO blobs(
+			id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+		) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		Args: []any{
+			emptyPathID, "image", "image/png", "", int64(0), 0, 0, 0, 0.0, 1,
+		},
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	previousLogWriter := log.Writer()
+	var logOutput bytes.Buffer
+	log.SetOutput(&logOutput)
+	defer log.SetOutput(previousLogWriter)
+
+	if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{emptyPathID}); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.service.GetBlob(fixture.ctx, emptyPathID); !errors.Is(err, asset.ErrBlobNotFound) {
+		test.Fatalf("empty-path blob lookup = %v", err)
+	}
+	if _, err := os.Stat(managedMediaPath(fixture, held.RelativePath)); err != nil {
+		test.Fatalf("held managed file was removed: %v", err)
+	}
+	if !strings.Contains(logOutput.String(), "asset: remove reclaimed blob "+fixture.media.Root()+":") {
+		test.Fatalf("empty relative path removal error was not logged: %q", logOutput.String())
+	}
 }
 
 func TestDeleteProjectAssetRequiresExistingBlobRow(test *testing.T) {
@@ -978,6 +1025,10 @@ func TestDeleteProjectAssetCommitsWhenManagedFileCannotBeRemoved(test *testing.T
 		if err := os.WriteFile(childPath, []byte("retained"), 0o600); err != nil {
 			test.Fatal(err)
 		}
+		previousLogWriter := log.Writer()
+		var logOutput bytes.Buffer
+		log.SetOutput(&logOutput)
+		defer log.SetOutput(previousLogWriter)
 		var events []platform.Change
 		unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
 			events = append(events, change)
@@ -1012,6 +1063,9 @@ func TestDeleteProjectAssetCommitsWhenManagedFileCannotBeRemoved(test *testing.T
 		}
 		if _, err := os.Stat(childPath); err != nil {
 			test.Fatalf("blocked managed path child was removed: %v", err)
+		}
+		if !strings.Contains(logOutput.String(), "asset: remove deleted blob "+inputPath+":") {
+			test.Fatalf("managed file removal error was not logged: %q", logOutput.String())
 		}
 	})
 }

@@ -107,9 +107,6 @@ func (service *Service) managedFilePath(relativePath string) string {
 }
 
 func (service *Service) removeManagedBlobBestEffort(relativePath, contextLabel string) {
-	if relativePath == "" {
-		return
-	}
 	managedPath := service.managedFilePath(relativePath)
 	if removeErr := os.Remove(managedPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
 		log.Printf("asset: remove %s %s: %v", contextLabel, managedPath, removeErr)
