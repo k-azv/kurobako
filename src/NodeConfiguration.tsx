@@ -108,7 +108,7 @@ import {
   isReferenceDropPoint,
 } from "./fileDrop";
 import type { SelectedNodeAnchor } from "./Canvas";
-import { isMissingNode } from "./nodeErrors";
+import { isMissingNode, translateSubmitError } from "./errorMessages";
 import type { NodeDraftController } from "./nodeDraftController";
 import {
   hasBlockingOverlay,
@@ -121,7 +121,6 @@ import {
   taskAllowedActions,
   taskFailureMessage,
   taskStatusLabel,
-  translateSubmitError,
   type TaskAction,
 } from "./taskState";
 

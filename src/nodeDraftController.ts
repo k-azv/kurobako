@@ -4,6 +4,7 @@ import {
   mergeUndoReferences,
   referencesDiffer,
 } from "./draftHelpers";
+import { isRevisionConflict } from "./errorMessages";
 
 export interface DraftSaveFailure {
   draft: NodeDraft;
@@ -824,10 +825,6 @@ export class NodeDraftController {
 }
 
 const coupledUndoSkip = Symbol("coupledUndoSkip");
-
-function isRevisionConflict(message: string) {
-  return /draft revision conflict|revision conflict/i.test(message);
-}
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "节点草稿保存失败";

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { Nodes, type TaskSummary } from "../../mygo";
-import { isMissingNode } from "../../nodeErrors";
+import { isMissingNode } from "../../errorMessages";
 import { NodeFrame } from "./NodeFrame";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { EditingTextContext, TextDocumentContext } from "./contexts";

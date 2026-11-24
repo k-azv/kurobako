@@ -46,6 +46,7 @@ import {
 } from "./mygo";
 import { ensureMediaOrigin } from "./mediaOrigin";
 import { ProviderManagerDialog } from "./components/providers/ProviderManagerDialog";
+import { translateTaskActionError } from "./errorMessages";
 import {
   TASK_ACTION_LABELS,
   deriveProjectTaskView,
@@ -56,7 +57,6 @@ import {
   taskAllowedActions,
   taskProgressPercent,
   taskStatusLabel,
-  translateTaskActionError,
   type ProjectTaskView,
   type TaskAction,
 } from "./taskState";

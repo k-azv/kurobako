@@ -9,8 +9,8 @@ import {
   type Asset, type AssetItem, type AssetUsage, type CanvasNode, type Folder, type LibrarySnapshot, type SavedPrompt,
 } from "../../mygo";
 import { formatBytes, formatDuration, isMediaKind, mediaKindLabel } from "../../mediaAssets";
+import { translateLibraryError } from "../../errorMessages";
 import { MediaAssetVisual } from "./MediaAssetVisual";
-import { translateLibraryError } from "./libraryErrors";
 import { FolderMoveDialog, LibraryTextPreviewDialog, SavedPromptDetailDialog } from "./SaveLibraryDialogs";
 import { LibraryTreeSidebar } from "./LibraryTreeSidebar";
 import { useLibraryDrag, type LibraryDragCanvasNode } from "./useLibraryDrag";

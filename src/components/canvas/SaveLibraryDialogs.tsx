@@ -38,10 +38,13 @@ import {
   mediaKindLabel,
   roleLabel,
 } from "../../mediaAssets";
+import {
+  isRemovedAttachmentError,
+  translateLibraryError,
+} from "../../errorMessages";
 import { inputModeLabel } from "../../presetCatalog";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { MediaAssetVisual } from "./MediaAssetVisual";
-import { translateLibraryError } from "./libraryErrors";
 
 type LibraryScope = "project" | "global";
 
@@ -415,7 +418,7 @@ export function SavePromptDialog({
       onOpenChange(false);
     } catch (cause) {
       setError(translateLibraryError(cause));
-      if (attachmentFailure(cause)) {
+      if (isRemovedAttachmentError(cause)) {
         await loadMetadata(true).catch(() => {});
       }
     } finally {
@@ -1321,12 +1324,6 @@ function isAvailableAttachment(input: {
 }) {
   return Boolean(
     !input.removed && input.input_asset_id && input.input_blob_id,
-  );
-}
-
-function attachmentFailure(error: unknown) {
-  return /attachment was removed|已移除|不可用/i.test(
-    error instanceof Error ? error.message : "",
   );
 }
 

@@ -21,8 +21,8 @@ import {
   isMediaKind,
   mediaKindLabel,
 } from "../../mediaAssets";
+import { translateLibraryError } from "../../errorMessages";
 import { MediaAssetVisual } from "./MediaAssetVisual";
-import { translateLibraryError } from "./libraryErrors";
 import { shouldIsolateOverlayUndo } from "../../uiTargets";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";

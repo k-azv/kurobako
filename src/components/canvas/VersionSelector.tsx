@@ -23,7 +23,7 @@ import {
 import { VersionSelectorContext } from "./contexts";
 import { MediaAssetVisual } from "./MediaAssetVisual";
 import { formatPlaybackTime } from "./MediaScrubber";
-import { translateLibraryError } from "./libraryErrors";
+import { translateLibraryError } from "../../errorMessages";
 import type { NodeKind } from "./nodeKinds";
 import { usePlaybackLifecycle } from "./usePlaybackLifecycle";
 

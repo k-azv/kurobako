@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { translateLibraryError } from "../src/components/canvas/libraryErrors";
-import { isMissingNode } from "../src/nodeErrors";
 import {
+  isMissingNode,
+  isRemovedAttachmentError,
+  isRevisionConflict,
+  translateLibraryError,
   translateSubmitError,
   translateTaskActionError,
-} from "../src/taskState";
+} from "../src/errorMessages";
 
 const libraryCases: readonly [string, string][] = [
   ["folder is not empty", "该文件夹不为空，请先移出或删除其中的内容"],
@@ -252,5 +254,37 @@ describe("isMissingNode", () => {
     expect(isMissingNode(new Error("node: missing"))).toBe(false);
     expect(isMissingNode("node: not found")).toBe(false);
     expect(isMissingNode(null)).toBe(false);
+  });
+});
+
+describe("isRevisionConflict", () => {
+  test("matches standalone and draft revision conflicts case-insensitively", () => {
+    expect(isRevisionConflict("draft revision conflict")).toBe(true);
+    expect(isRevisionConflict("REVISION CONFLICT")).toBe(true);
+    expect(isRevisionConflict("node: revision conflict: revision 4")).toBe(
+      true,
+    );
+    expect(isRevisionConflict("Draft Revision Conflict")).toBe(true);
+    expect(isRevisionConflict("draft conflict")).toBe(false);
+    expect(isRevisionConflict("")).toBe(false);
+  });
+});
+
+describe("isRemovedAttachmentError", () => {
+  test("matches removed or unavailable attachment errors by message", () => {
+    expect(
+      isRemovedAttachmentError(new Error("attachment was removed")),
+    ).toBe(true);
+    expect(
+      isRemovedAttachmentError(new Error("ATTACHMENT WAS REMOVED")),
+    ).toBe(true);
+    expect(isRemovedAttachmentError(new Error("部分附件已移除"))).toBe(true);
+    expect(isRemovedAttachmentError(new Error("参考素材不可用"))).toBe(true);
+    expect(isRemovedAttachmentError(new Error("attachment missing"))).toBe(
+      false,
+    );
+    expect(isRemovedAttachmentError(new Error("已 移 除"))).toBe(false);
+    expect(isRemovedAttachmentError("attachment was removed")).toBe(false);
+    expect(isRemovedAttachmentError(null)).toBe(false);
   });
 });

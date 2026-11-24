@@ -38,7 +38,10 @@ import {
   SaveToLibraryDialog,
   type SaveToLibrarySource,
 } from "./components/canvas/SaveLibraryDialogs";
-import { translateLibraryError } from "./components/canvas/libraryErrors";
+import {
+  isMissingNode,
+  translateLibraryError,
+} from "./errorMessages";
 import {
   TextEditor,
   type TextEditorSourceRect,
@@ -82,7 +85,6 @@ import {
   claimDomFileDrop,
   firstMediaPath,
 } from "./fileDrop";
-import { isMissingNode } from "./nodeErrors";
 import {
   hasTaskLockedNode,
   type ProjectTaskView,
