@@ -24,7 +24,9 @@
 
 图片等媒体素材设置为节点内容后，`GetNode` 与 `ListProjectNodeSummaries` 的 `media` 字段携带 `name`、`mime_type`、`media_url`、`size_bytes`、`width`、`height`、`duration_ms` 和 `fps`。节点模块先查询自身节点表与节点引用表，收集非空 `asset_id` 后调用 [asset](../asset/README.md) 的 `GetMediaPreviews` 批量组装展示信息，不读取媒体字节，也不在 SQL 中连接素材表
 
-删除节点解除草稿与画布布局引用，底层素材继续保留。`DeleteSelectionStatements` 位于 [delete_snapshot.go](delete_snapshot.go)，在删除前通过 generation 的未终结任务谓词校验整批节点，在同一写作用域内捕获每个待删节点的身份、草稿、独立素材槽位、当前素材、选用版本、下一版本号与全部版本行，并记录源端或目标端被删的 `node_references` 边以及调用方选中的额外边。记录边时从目标 `node_config` 读取原始角色与槽位序号；删除批次同时删除这些边，从存活下游节点移除对应 `node_reference` 槽位并递增 `revision`，再通过 generation SQL builder 删除节点版本记录和节点。返回的 `DeleteNodesResult` 携带节点与连线快照、受影响节点 ID 和待执行语句；`DeleteNodesStatements` 委托同一实现并只返回语句与受影响节点，供单节点删除复用
+删除节点解除草稿与画布布局引用，底层素材继续保留。`DeleteSelectionStatements` 位于 [delete_snapshot.go](delete_snapshot.go)，在删除前通过 generation 的未终结任务谓词校验整批节点，在同一写作用域内捕获每个待删节点的身份、草稿、独立素材槽位、当前素材、选用版本、下一版本号与全部版本行，并记录源端或目标端被删的 `node_references` 边以及调用方选中的额外边。记录边时从目标 `node_config` 读取原始角色与槽位序号；删除批次同时删除这些边，从存活下游节点移除对应 `node_reference` 槽位并递增 `revision`，再通过 generation SQL builder 删除节点版本记录和节点。返回的 `DeleteNodesResult` 携带节点与连线快照、受影响节点 ID 和待执行语句
+
+`DeleteNode` 在 `store.WithWrite` 内直接调用 `DeleteSelectionStatements(ctx, []string{id}, nil)`，把 `DeleteNodesResult.Statements` 交给同一事务提交。提交成功后先发布 `platform.NodeResource` 中该节点的 `deleted`，再按 `AffectedNodeIDs` 发布受影响下游的 `updated`
 
 `RestoreNodesStatements` 位于 [restore.go](restore.go)，拒绝重复 ID、跨项目节点和数据库中已存在的 ID。它按节点类型通过 [asset](../asset/README.md) 的 `GetAssetSummaries` 核查当前素材与版本产出，过滤已删除的独立素材槽位并累计 `SkippedAssetCount`、`SkippedVersionCount`。文本节点、从未持有媒体的空媒体节点、仍有存活媒体或存活独立素材的媒体节点可恢复；曾持有媒体但当前素材、全部版本产出与独立素材都已删除的媒体节点，仅在草稿保留非空提示词、参数暂存、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`。整批无一节点可恢复时返回 `ErrRestoreMediaDeleted`
 
@@ -34,7 +36,7 @@
 
 `New(store, assets, changes, catalog)` 接入启动装配注入的 generation 服务与应用共享通知器，成功持久化后发布 `platform.NodeResource` 通知
 
-`CreateNodeStatements`、`RestoreNodeStatements`、`DeleteSelectionStatements`、`RestoreNodesStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
+`CreateNodeStatements`、`RestoreNodeStatements`、`DeleteSelectionStatements`、`RestoreNodesStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知。`DeleteProjectStatements(projectID)` 返回 `DELETE FROM nodes WHERE project_id=?`，供 [project](../project/README.md#项目删除) 在项目删除事务中执行；`node_config`、`node_drafts` 与 `node_references` 随节点删除级联清理
 
 `BuildMediaOutcomeStatements` 与 `BuildTextOutcomeStatements` 由 `NewOutcomeStatementBuilder` 返回的 `OutcomeBuilder` 实现，供 generation 在已持写作用域内调用。媒体成果输入携带 generation 预分配的 `VersionID`；构造器校验目标节点与输出素材的项目、类型和标识后，返回推进 `next_version_number` 的 `nodes` 更新语句、本次版本号与 `node/updated`，不写 `generation_versions`，也不发布媒体 `asset/created`。文本成果经共享正文接入准备流程返回正文素材语句、`OutputAssetID`、素材通知与 `node/updated`，不创建生成版本或 metadata。构造器只构造语句，不开启事务，也不发布通知
 

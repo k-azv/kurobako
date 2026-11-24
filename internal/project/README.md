@@ -21,11 +21,11 @@
 
 ## 项目删除
 
-`RegisterTaskChecker` 注册实现 `NonTerminalTaskChecker` 的模块。`DeleteProject` 在 `Store.WithWrite` 内先确认项目存在，再拒绝任何检查器报告的未终结任务并返回 `ErrProjectHasActiveTasks`
+`RegisterTaskChecker` 注册实现 `NonTerminalTaskChecker` 的模块。`DeleteProject` 在 `Store.WithWrite` 内先确认项目存在，再按注册顺序调用任务检查器；任一检查器返回错误时原样返回，发现未终结任务时返回 `ErrProjectHasActiveTasks`
 
-`RegisterCleanupHook` 注册实现 `ProjectCleanupHook` 的模块。检查通过后，删除批次按 `canvas_nodes`、`nodes`、各注册钩子、`projects` 顺序组装，并在单次事务内提交。钩子可返回提交后回调，用于复核并回收显式持有者归零的 `Blob`。`ProjectExists` 供素材模块通过 `RegisterProjectChecker` 在写锁作用域内校验项目是否存在
+`RegisterCleanupHook` 注册实现 `ProjectCleanupHook` 的模块；`ProjectCleanupFunc` 把 `func(context.Context, string) (ProjectCleanup, error)` 适配为该接口。任务检查通过后，`DeleteProject` 校验 `AttachNodes` 已注入 `nodes` 服务；缺失时在构造任何清理语句或写入之前返回 `project: nodes service is not attached`。随后它通过 [node](../node/README.md) 的 `DeleteProjectStatements` 取得 `DELETE FROM nodes WHERE project_id=?`，按 `canvas_nodes`、`nodes`、各注册钩子、`projects` 顺序组装并在单次事务内提交。任一钩子构造失败时整批不提交，也不执行 `PostCommit`。`ProjectExists` 供素材模块通过 `RegisterProjectChecker` 在写锁作用域内校验项目是否存在
 
-删除成功后发布 `platform.ProjectResource` 的 `deleted` 变化。钩子提交后错误仍会随项目删除结果返回
+钩子可返回提交后回调，用于复核并回收显式持有者归零的 `Blob`。提交成功后，`DeleteProject` 仍在外层写作用域内按注册顺序执行全部 `PostCommit`，并用 `errors.Join` 汇总错误；之后发布一次 `platform.ProjectResource` 的 `deleted` 变化并返回汇总错误。`PostCommit` 错误不会回滚已提交删除或阻止该通知
 
 ## 装配
 
@@ -34,6 +34,8 @@
 ```go
 mygo.BindAs("Projects", project.New(store, changes))
 ```
+
+应用装配在 [app_assembly.go](../../app_assembly.go) 的 `registerProjectCleanup` 中集中注册 `generation.NewProjectTaskChecker` 与 generation、library、asset 三个清理钩子；`assembleAppServices` 在 `AttachNodes` 后调用该辅助函数
 
 ## 持久化与退出
 
@@ -44,10 +46,13 @@ mygo.BindAs("Projects", project.New(store, changes))
 ## 验证
 
 ```sh
-go test ./internal/project
+CGO_ENABLED=0 go test ./internal/project
+CGO_ENABLED=0 go test . -run 'TestAssembled(ProjectDeletion|RestartCleanupIncompleteArchives|ProjectsAPIDeleteCanvasNodes)'
 ```
 
-集成测试使用真实临时 SQLite 数据库，覆盖创建、重命名、列表、视口更新、关闭重开以及退出拒绝写入
+模块测试使用真实临时 SQLite 数据库，覆盖创建、重命名、列表、视口更新、关闭重开、退出拒绝写入，以及 `DeleteProject` 的缺失项目、任务检查顺序、缺失 `AttachNodes`、语句与 `PostCommit` 顺序、`errors.Join` 和 `deleted` 通知
+
+跨模块删除与资源库复用生命周期由根包 [project_cleanup_assembly_test.go](../../project_cleanup_assembly_test.go) 通过 `assembleAppServices` 验证，覆盖完整删除、SQL 顺序、事务回滚、`PostCommit` 隔离、重启清理与 `projectsAPI.DeleteCanvasNodes`
 
 ## 画布节点
 
