@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -43,9 +44,7 @@ func TestTextBodyWritersKeepDistinctErrorPriorityAndResult(test *testing.T) {
 	}
 	assertZeroNode := func(label string, value node.Node) {
 		test.Helper()
-		if value.ID != "" || value.ProjectID != "" || value.Type != "" ||
-			value.CurrentAssetID != "" || value.TextBody != "" ||
-			value.SelectedVersionID != "" || value.TypeLocked {
+		if !reflect.DeepEqual(value, node.Node{}) {
 			test.Fatalf("%s returned %#v", label, value)
 		}
 	}

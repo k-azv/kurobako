@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,9 +36,12 @@ var archiveOwnedTables = []string{
 }
 
 type archiveChangeLog struct {
-	mu      sync.Mutex
-	changes []platform.Change
-	wake    chan struct{}
+	mu        sync.Mutex
+	changes   []platform.Change
+	wake      chan struct{}
+	watchRes  string
+	watchKind string
+	watched   chan struct{}
 }
 
 func newArchiveChangeLog() *archiveChangeLog {
@@ -46,11 +51,28 @@ func newArchiveChangeLog() *archiveChangeLog {
 func (log *archiveChangeLog) record(change platform.Change) {
 	log.mu.Lock()
 	log.changes = append(log.changes, change)
+	if log.watched != nil && change.Resource == log.watchRes && change.Kind == log.watchKind {
+		select {
+		case log.watched <- struct{}{}:
+		default:
+		}
+		log.watched = nil
+	}
 	log.mu.Unlock()
 	select {
 	case log.wake <- struct{}{}:
 	default:
 	}
+}
+
+func (log *archiveChangeLog) watchNext(resource, kind string) <-chan struct{} {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	watched := make(chan struct{}, 1)
+	log.watchRes = resource
+	log.watchKind = kind
+	log.watched = watched
+	return watched
 }
 
 func (log *archiveChangeLog) snapshot() []platform.Change {
@@ -547,6 +569,7 @@ func TestAssembledMediaArchiveFailureRollsBackAndRefreshRecovers(t *testing.T) {
 	}
 
 	successMark := len(eventLog.snapshot())
+	outcomeNotification := eventLog.watchNext(platform.NodeResource, "updated")
 	archiveDropTrigger(t, services.store, "reject_media_archive_success")
 	refreshDeadline := time.Now().Add(5 * time.Second)
 	for {
@@ -562,24 +585,36 @@ func TestAssembledMediaArchiveFailureRollsBackAndRefreshRecovers(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	select {
+	case <-outcomeNotification:
+		committed, err := services.catalog.GetTask(ctx, task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if committed.Status != generation.TaskStatusSucceeded {
+			t.Fatalf("outcome notification preceded commit: task=%#v", committed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("media outcome notification did not arrive")
+	}
 	finished := archiveWaitTaskStatus(t, services.catalog, task.ID,
 		generation.TaskStatusSucceeded)
 	if finished.OutputAssetID == "" {
 		t.Fatalf("succeeded task has no output: %#v", finished)
 	}
+	wantSuccessNotifications := []platform.Change{
+		{Resource: platform.TaskResource, ID: task.ID, Kind: "updated"},
+		{Resource: platform.NodeResource, ID: canvasNode.Node.ID, Kind: "updated"},
+		{Resource: platform.AssetResource, ID: finished.OutputAssetID, Kind: "created"},
+		{Resource: platform.TaskResource, ID: task.ID, Kind: "updated"},
+	}
 	successNotifications := eventLog.waitFrom(t, successMark,
 		"successful archive notifications", func(changes []platform.Change) bool {
-			if len(changes) < 3 {
-				return false
-			}
-			return slices.Equal(changes[len(changes)-3:], []platform.Change{
-				{Resource: platform.NodeResource, ID: canvasNode.Node.ID, Kind: "updated"},
-				{Resource: platform.AssetResource, ID: finished.OutputAssetID, Kind: "created"},
-				{Resource: platform.TaskResource, ID: task.ID, Kind: "updated"},
-			})
+			return slices.Equal(changes, wantSuccessNotifications)
 		})
-	if len(successNotifications) < 3 {
-		t.Fatalf("successful archive notifications = %#v", successNotifications)
+	if !slices.Equal(successNotifications, wantSuccessNotifications) {
+		t.Fatalf("successful archive notifications = %#v, want %#v",
+			successNotifications, wantSuccessNotifications)
 	}
 	if driver.submits.Load() != 1 {
 		t.Fatalf("remote submit count = %d, want 1", driver.submits.Load())
@@ -671,10 +706,19 @@ func TestAssembledMediaArchiveFailureRollsBackAndRefreshRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if metadata == nil || metadata.AssetID != finished.OutputAssetID ||
+	if metadata == nil {
+		t.Fatal("successful archive has no metadata")
+	}
+	var storedParams map[string]string
+	if err := json.Unmarshal([]byte(metadata.ParamsJSON), &storedParams); err != nil {
+		t.Fatalf("successful archive params = %q: %v", metadata.ParamsJSON, err)
+	}
+	wantParams := generation.DefaultParams(model, "reference")
+	if metadata.AssetID != finished.OutputAssetID ||
 		metadata.ProjectID != projectRecord.ID || metadata.ProviderID != provider.ID ||
 		metadata.ModelID != "image-01" || metadata.InputMode != "reference" ||
 		metadata.Prompt != "媒体归档失败基线" ||
+		!maps.Equal(storedParams, wantParams) ||
 		len(metadata.Inputs) != 1 ||
 		metadata.Inputs[0].SlotIndex != wantInput.SlotIndex ||
 		metadata.Inputs[0].Role != wantInput.Role ||
@@ -930,6 +974,7 @@ func TestAssembledTextArchiveFailureRollsBackAndResubmitUsesCOW(t *testing.T) {
 	}
 
 	successMark := len(eventLog.snapshot())
+	outcomeNotification := eventLog.watchNext(platform.AssetResource, "created")
 	archiveDropTrigger(t, services.store, "reject_text_archive_success")
 	newTask, err := services.nodes.SubmitNodeTask(ctx, targetCanvas.Node.ID)
 	if err != nil {
@@ -938,25 +983,40 @@ func TestAssembledTextArchiveFailureRollsBackAndResubmitUsesCOW(t *testing.T) {
 	if newTask.ID == failedTask.ID {
 		t.Fatalf("resubmit reused task id %s", newTask.ID)
 	}
+	select {
+	case <-outcomeNotification:
+		committed, err := services.catalog.GetTask(ctx, newTask.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if committed.Status != generation.TaskStatusSucceeded {
+			t.Fatalf("outcome notification preceded commit: task=%#v", committed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("text outcome notification did not arrive")
+	}
 	succeeded := archiveWaitTaskStatus(t, services.catalog, newTask.ID,
 		generation.TaskStatusSucceeded)
 	if succeeded.OutputAssetID == "" || succeeded.OutputAssetID == oldAssetID {
 		t.Fatalf("resubmitted text task = %#v, old asset=%s",
 			succeeded, oldAssetID)
 	}
+	wantSuccessNotifications := []platform.Change{
+		{Resource: platform.TaskResource, ID: newTask.ID, Kind: "created"},
+		{Resource: platform.NodeResource, ID: targetCanvas.Node.ID, Kind: "updated"},
+		{Resource: platform.TaskResource, ID: newTask.ID, Kind: "updated"},
+		{Resource: platform.TaskResource, ID: newTask.ID, Kind: "updated"},
+		{Resource: platform.AssetResource, ID: succeeded.OutputAssetID, Kind: "created"},
+		{Resource: platform.NodeResource, ID: targetCanvas.Node.ID, Kind: "updated"},
+		{Resource: platform.TaskResource, ID: newTask.ID, Kind: "updated"},
+	}
 	successNotifications := eventLog.waitFrom(t, successMark,
 		"successful text archive notifications", func(changes []platform.Change) bool {
-			if len(changes) < 3 {
-				return false
-			}
-			return slices.Equal(changes[len(changes)-3:], []platform.Change{
-				{Resource: platform.AssetResource, ID: succeeded.OutputAssetID, Kind: "created"},
-				{Resource: platform.NodeResource, ID: targetCanvas.Node.ID, Kind: "updated"},
-				{Resource: platform.TaskResource, ID: newTask.ID, Kind: "updated"},
-			})
+			return slices.Equal(changes, wantSuccessNotifications)
 		})
-	if len(successNotifications) < 3 {
-		t.Fatalf("successful text notifications = %#v", successNotifications)
+	if !slices.Equal(successNotifications, wantSuccessNotifications) {
+		t.Fatalf("successful text notifications = %#v, want %#v",
+			successNotifications, wantSuccessNotifications)
 	}
 	if attempts.Load() != 2 {
 		t.Fatalf("text stream attempts = %d, want 2", attempts.Load())
