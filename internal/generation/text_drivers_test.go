@@ -851,9 +851,14 @@ type recordingTextOutcomeBuilder struct {
 	calls int
 }
 
-func (builder *recordingTextOutcomeBuilder) BuildOutcomeStatements(_ context.Context, _ Outcome) (OutcomePlan, error) {
+func (builder *recordingTextOutcomeBuilder) BuildMediaOutcomeStatements(context.Context, MediaOutcome) (MediaOutcomePlan, error) {
 	builder.calls++
-	return OutcomePlan{OutputAssetID: "unexpected-text-output"}, nil
+	return MediaOutcomePlan{}, errors.New("unexpected media outcome")
+}
+
+func (builder *recordingTextOutcomeBuilder) BuildTextOutcomeStatements(context.Context, TextOutcome) (TextOutcomePlan, error) {
+	builder.calls++
+	return TextOutcomePlan{OutputAssetID: "unexpected-text-output"}, nil
 }
 
 func TestTextRunRejectsWhitespaceOnlyOutputWithoutArchiving(test *testing.T) {
@@ -909,6 +914,102 @@ func TestTextRunRejectsWhitespaceOnlyOutputWithoutArchiving(test *testing.T) {
 	}
 	if builder.calls != 0 {
 		test.Fatalf("text outcome builder called %d times", builder.calls)
+	}
+}
+
+type nonEmptyTextStreamDriver struct {
+	textHTTPDriver
+}
+
+func (nonEmptyTextStreamDriver) StreamText(_ context.Context, _ Connection, _ ExecutionRequest, emit func(string) error) error {
+	return emit("有效正文")
+}
+
+type emptyOutputTextOutcomeBuilder struct {
+	calls int
+}
+
+func (builder *emptyOutputTextOutcomeBuilder) BuildMediaOutcomeStatements(context.Context, MediaOutcome) (MediaOutcomePlan, error) {
+	return MediaOutcomePlan{}, errors.New("unexpected media outcome")
+}
+
+func (builder *emptyOutputTextOutcomeBuilder) BuildTextOutcomeStatements(_ context.Context, outcome TextOutcome) (TextOutcomePlan, error) {
+	builder.calls++
+	if outcome.Body == "" {
+		return TextOutcomePlan{}, errors.New("unexpected empty text body")
+	}
+	return TextOutcomePlan{
+		Statements: []sqlite.Statement{{
+			SQL: "INSERT INTO archive_rejection_sentinel(marker) VALUES('unexpected-text-statements')",
+		}},
+	}, nil
+}
+
+func TestTextArchiveRejectsEmptyOutputAssetWithoutPersistingStatements(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, ":memory:")
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = store.Close() })
+	migrations := append(asset.Migrations(), Migrations()...)
+	if err := store.Migrate(ctx, migrations...); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
+		SQL: "CREATE TABLE archive_rejection_sentinel(marker TEXT NOT NULL)",
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	service := New(store, nil, "")
+	service.tasks.options = normalizeTaskEngineOptions(TaskEngineOptions{RequestTimeout: time.Second})
+	builder := &emptyOutputTextOutcomeBuilder{}
+	service.AttachOutcomeStatementBuilder(builder)
+	provider, err := service.CreateProvider(ctx, CreateProviderInput{
+		Name: "空产物账号", Track: TrackText, Protocol: ProtocolOpenAIChat,
+		BaseURL: "http://127.0.0.1:1", APIKey: "empty-output-key",
+		ManualModels: []string{"empty-output-model"},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := service.RegisterTextDriver(ProtocolOpenAIChat, nonEmptyTextStreamDriver{}); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
+		SQL: `INSERT INTO generation_tasks(
+			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
+			prompt,params_json,supports_cancel,progress,error_message,created_at,updated_at
+		) VALUES('empty-asset-task','project','node','text','submitting',?,'empty-output-model',
+			'script','','{}',0,0,'',1,1)`,
+		Args: []any{provider.ID},
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	task, err := service.loadTaskRecord(ctx, "empty-asset-task")
+	if err != nil {
+		test.Fatal(err)
+	}
+	service.runText(&taskJob{id: task.ID, ctx: ctx}, task, ExecutionRequest{})
+	finished, err := service.GetTask(ctx, task.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if finished.Status != TaskStatusFailed {
+		test.Fatalf("task = %#v", finished)
+	}
+	if finished.ErrorMessage != "生成服务请求失败" {
+		test.Fatalf("error message = %q", finished.ErrorMessage)
+	}
+	if builder.calls != 1 {
+		test.Fatalf("text outcome builder called %d times", builder.calls)
+	}
+	rows, err := store.Query(ctx, "SELECT COUNT(*) FROM archive_rejection_sentinel")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 || rows.Values[0][0].(int64) != 0 {
+		test.Fatalf("rejected outcome statements were persisted: %#v", rows.Values)
 	}
 }
 

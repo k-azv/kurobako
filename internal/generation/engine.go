@@ -93,8 +93,10 @@ func (service *Service) AttachAssets(assetRecord *asset.Service) {
 	service.assets = assetRecord
 }
 
-// AttachOutcomeStatementBuilder appends node-owned outcome statements to the
-// archive transaction.
+// AttachOutcomeStatementBuilder registers the node-side builder that appends
+// node-domain statements to generation's archive transactions. The builder is
+// invoked only while generation already holds Store.WithWrite; it builds
+// statements for that transaction and publishes nothing itself.
 func (service *Service) AttachOutcomeStatementBuilder(builder OutcomeStatementBuilder) {
 	if service == nil {
 		return

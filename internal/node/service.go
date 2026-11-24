@@ -426,8 +426,8 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 	return
 }
 func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string) (nodeRecord Node, err error) {
-	var assetRecord asset.Asset
-	var assetChangeKind string
+	var assetID string
+	var changes []platform.Change
 	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
 		nodeRecord = current
 		var operationErr error
@@ -435,40 +435,24 @@ func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string)
 			return fmt.Errorf("node: expected text")
 		}
 		var statements []sqlite.Statement
-		if nodeRecord.CurrentAssetID == "" {
-			assetRecord, statements, operationErr = service.assets.CreateTextStatements(ctx, nodeRecord.ProjectID, body)
-			assetChangeKind = "created"
-		} else {
-			originalID := nodeRecord.CurrentAssetID
-			assetRecord, statements, operationErr = service.assets.EditTextStatements(ctx, originalID, id, body)
-			assetChangeKind = "updated"
-			if assetRecord.ID != originalID {
-				assetChangeKind = "created"
-			}
-		}
+		assetID, statements, changes, operationErr = service.prepareTextBodyPlan(
+			ctx, nodeRecord.ProjectID, id, nodeRecord.CurrentAssetID, body)
 		if operationErr != nil {
 			return operationErr
 		}
-		statements = append(statements, sqlite.Statement{
-			SQL:  `UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?`,
-			Args: []any{assetRecord.ID, id},
-		})
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
-		nodeRecord.CurrentAssetID = assetRecord.ID
+		nodeRecord.CurrentAssetID = assetID
 		nodeRecord.SelectedVersionID = ""
 		nodeRecord.TypeLocked = true
 		nodeRecord.TextBody = body
 		return nil
 	})
 	if err == nil {
-		service.changes.Publish(platform.Change{
-			Resource: platform.AssetResource, ID: assetRecord.ID, Kind: assetChangeKind,
-		})
-		service.changes.Publish(platform.Change{
-			Resource: platform.NodeResource, ID: id, Kind: "updated",
-		})
+		for _, change := range changes {
+			service.changes.Publish(change)
+		}
 	}
 	return
 }

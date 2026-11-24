@@ -177,16 +177,3 @@ func DeleteNodeVersionStatements(ctx context.Context, nodeIDs []string) ([]sqlit
 		Args: args,
 	}}, nil
 }
-
-// GenerationVersionStatements builds one version row for a node-owned archive.
-func GenerationVersionStatements(versionID, taskID, projectID, nodeID, outputAssetID string, versionNumber int, createdAt int64) []sqlite.Statement {
-	return []sqlite.Statement{{
-		SQL: `INSERT INTO generation_versions(
-			id,project_id,node_id,task_id,version_number,output_asset_id,created_at
-		) VALUES(?,?,?,?,?,?,?)`,
-		Args: []any{
-			versionID, projectID, nodeID, taskID, versionNumber,
-			outputAssetID, createdAt,
-		},
-	}}
-}

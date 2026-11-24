@@ -113,6 +113,20 @@ func DeleteGenerationVersionStatement(nodeID, versionID string) sqlite.Statement
 	}
 }
 
+// insertGenerationVersionStatement builds the version row for one successful
+// media archive.
+func insertGenerationVersionStatement(versionID, taskID, projectID, nodeID, outputAssetID string, versionNumber int, createdAt int64) sqlite.Statement {
+	return sqlite.Statement{
+		SQL: `INSERT INTO generation_versions(
+			id,project_id,node_id,task_id,version_number,output_asset_id,created_at
+		) VALUES(?,?,?,?,?,?,?)`,
+		Args: []any{
+			versionID, projectID, nodeID, taskID, versionNumber,
+			outputAssetID, createdAt,
+		},
+	}
+}
+
 // RestoreVersionStatements rebuilds version rows while keeping a task
 // association only when the task belongs to the same project and node and no
 // other restored or persisted version owns it.

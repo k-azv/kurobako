@@ -67,6 +67,37 @@ func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID
 	return nodeRecord, nil
 }
 
+// prepareTextBodyPlan builds the text asset statements and the node content
+// update for a caller-owned write scope. It consumes the already validated
+// project and node identity, never reads the node row, and never opens a
+// transaction itself.
+func (service *Service) prepareTextBodyPlan(ctx context.Context, projectID, nodeID, currentAssetID, body string) (string, []sqlite.Statement, []platform.Change, error) {
+	var assetRecord asset.Asset
+	var statements []sqlite.Statement
+	changeKind := "created"
+	var err error
+	if currentAssetID == "" {
+		assetRecord, statements, err = service.assets.CreateTextStatements(ctx, projectID, body)
+	} else {
+		assetRecord, statements, err = service.assets.EditTextStatements(ctx, currentAssetID, nodeID, body)
+		changeKind = "updated"
+		if assetRecord.ID != currentAssetID {
+			changeKind = "created"
+		}
+	}
+	if err != nil {
+		return "", nil, nil, err
+	}
+	statements = append(statements, sqlite.Statement{
+		SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?",
+		Args: []any{assetRecord.ID, nodeID},
+	})
+	return assetRecord.ID, statements, []platform.Change{
+		{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: changeKind},
+		{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"},
+	}, nil
+}
+
 // FillEmptyTextNode creates text content only when the text node has no
 // current asset. The check and insert are serialized by the write scope.
 func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body string) (nodeRecord Node, err error) {

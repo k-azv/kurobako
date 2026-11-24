@@ -130,9 +130,8 @@ func (service *Service) archiveText(job *taskJob, task taskRecord, body string) 
 			return errTaskStale
 		}
 		finishedAt := time.Now().UnixMilli()
-		plan, err := builder.BuildOutcomeStatements(ctx, Outcome{
-			Task: current.TaskSummary, ProjectID: task.ProjectID, NodeID: task.NodeID,
-			FinishedAt: finishedAt, Text: &TextOutcome{Body: body},
+		plan, err := builder.BuildTextOutcomeStatements(ctx, TextOutcome{
+			ProjectID: current.ProjectID, NodeID: current.NodeID, Body: body,
 		})
 		if err != nil {
 			return err

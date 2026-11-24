@@ -696,21 +696,24 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 			return err
 		}
 		finishedAt := time.Now().UnixMilli()
-		plan, err := builder.BuildOutcomeStatements(ctx, Outcome{
-			Task: current.TaskSummary, ProjectID: task.ProjectID, NodeID: task.NodeID,
-			FinishedAt: finishedAt, Media: prepared,
+		versionID := rand.Text()
+		plan, err := builder.BuildMediaOutcomeStatements(ctx, MediaOutcome{
+			ProjectID: current.ProjectID, NodeID: current.NodeID, NodeKind: current.NodeKind,
+			VersionID: versionID, OutputAssetID: prepared.Asset.ID,
+			OutputProjectID: prepared.Asset.ProjectID, OutputKind: prepared.Asset.Kind,
 		})
 		if err != nil {
 			return err
 		}
-		if plan.OutputAssetID == "" {
-			plan.OutputAssetID = prepared.Asset.ID
-		}
 		statements := append([]sqlite.Statement{}, prepared.Statements...)
 		statements = append(statements, metadataStatements...)
+		statements = append(statements, insertGenerationVersionStatement(
+			versionID, current.ID, current.ProjectID, current.NodeID,
+			prepared.Asset.ID, plan.VersionNumber, finishedAt,
+		))
 		statements = append(statements, plan.Statements...)
 		succeededStatement, succeededSummary := succeedTask(
-			current.TaskSummary, plan.OutputAssetID, finishedAt)
+			current.TaskSummary, prepared.Asset.ID, finishedAt)
 		statements = append(statements, succeededStatement,
 			sqlite.Statement{SQL: "DELETE FROM generation_task_inputs WHERE task_id=?", Args: []any{task.ID}})
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
@@ -728,6 +731,11 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 		if service.changes != nil {
 			service.changes.Publish(change)
 		}
+	}
+	if service.changes != nil {
+		service.changes.Publish(platform.Change{
+			Resource: platform.AssetResource, ID: prepared.Asset.ID, Kind: "created",
+		})
 	}
 	service.publishTask(summary, "updated", false)
 	return nil

@@ -115,19 +115,13 @@ type t6OutcomeBuilder struct {
 	calls atomic.Int64
 }
 
-func (builder *t6OutcomeBuilder) BuildOutcomeStatements(_ context.Context, outcome Outcome) (OutcomePlan, error) {
+func (builder *t6OutcomeBuilder) BuildMediaOutcomeStatements(_ context.Context, _ MediaOutcome) (MediaOutcomePlan, error) {
 	builder.calls.Add(1)
-	if outcome.Media == nil {
-		return OutcomePlan{}, errors.New("missing media outcome")
-	}
-	versionID := "t6-version"
-	return OutcomePlan{
-		Statements: GenerationVersionStatements(
-			versionID, outcome.Task.ID, outcome.ProjectID, outcome.NodeID,
-			outcome.Media.Asset.ID, 1, outcome.FinishedAt,
-		),
-		OutputAssetID: outcome.Media.Asset.ID,
-	}, nil
+	return MediaOutcomePlan{VersionNumber: 1}, nil
+}
+
+func (builder *t6OutcomeBuilder) BuildTextOutcomeStatements(context.Context, TextOutcome) (TextOutcomePlan, error) {
+	return TextOutcomePlan{}, errors.New("unexpected text outcome")
 }
 
 func TestCancelDuringOrdinaryQueryReturnsRunningAndContinuesPolling(t *testing.T) {

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
-	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -209,32 +208,45 @@ type TaskSubmission struct {
 	SupportsCancel bool
 }
 
-// TextOutcome is the complete text stream ready for one atomic content update.
+// MediaOutcome is the node-owned view of one archived media artifact.
+type MediaOutcome struct {
+	ProjectID       string
+	NodeID          string
+	NodeKind        string
+	VersionID       string
+	OutputAssetID   string
+	OutputProjectID string
+	OutputKind      string
+}
+
+// MediaOutcomePlan is the node-owned portion of a media archive transaction.
+type MediaOutcomePlan struct {
+	Statements    []sqlite.Statement
+	VersionNumber int
+	Changes       []platform.Change
+}
+
+// TextOutcome carries the complete streamed body for one atomic text update.
 type TextOutcome struct {
-	Body string
+	ProjectID string
+	NodeID    string
+	Body      string
 }
 
-// Outcome contains everything a node builder needs after slow I/O succeeded.
-type Outcome struct {
-	Task       TaskSummary
-	ProjectID  string
-	NodeID     string
-	FinishedAt int64
-	Media      *asset.PreparedMedia
-	Text       *TextOutcome
-}
-
-// OutcomePlan is the node-owned portion of an archive transaction.
-type OutcomePlan struct {
+// TextOutcomePlan is the node-owned portion of a text archive transaction.
+type TextOutcomePlan struct {
 	Statements    []sqlite.Statement
 	OutputAssetID string
 	Changes       []platform.Change
 }
 
-// OutcomeStatementBuilder writes node-domain rows inside generation's
-// caller-owned archive transaction.
+// OutcomeStatementBuilder builds node-domain statements for one generation
+// archive. Implementations are called only while the caller already holds
+// Store.WithWrite: they build statements for that caller-owned transaction,
+// never open their own transaction, and never publish notifications.
 type OutcomeStatementBuilder interface {
-	BuildOutcomeStatements(context.Context, Outcome) (OutcomePlan, error)
+	BuildMediaOutcomeStatements(context.Context, MediaOutcome) (MediaOutcomePlan, error)
+	BuildTextOutcomeStatements(context.Context, TextOutcome) (TextOutcomePlan, error)
 }
 
 var (

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 )
 
@@ -22,6 +24,96 @@ func attachTestLibraryItems(nodes *node.Service, items map[string]node.LibraryIt
 		}
 		return item, nil
 	}))
+}
+
+func TestTextBodyWritersKeepDistinctErrorPriorityAndResult(test *testing.T) {
+	ctx := context.Background()
+	store, assets, _, nodes, _ := newTestNodeStore(test)
+	insertLockingTask := func(taskID, nodeID, kind string) {
+		test.Helper()
+		if _, err := store.Transaction(ctx, []sqlite.Statement{{
+			SQL: `INSERT INTO generation_tasks(
+				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
+				created_at,updated_at
+			) VALUES(?,?,?,?,'queued','provider','model','mode',1,1)`,
+			Args: []any{taskID, "project", nodeID, kind},
+		}}); err != nil {
+			test.Fatal(err)
+		}
+	}
+	assertZeroNode := func(label string, value node.Node) {
+		test.Helper()
+		if value.ID != "" || value.ProjectID != "" || value.Type != "" ||
+			value.CurrentAssetID != "" || value.TextBody != "" ||
+			value.SelectedVersionID != "" || value.TypeLocked {
+			test.Fatalf("%s returned %#v", label, value)
+		}
+	}
+
+	lockedText, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	insertLockingTask("locked-text-task", lockedText.ID, "text")
+	rejected, err := nodes.UpdateTextNodeBody(ctx, lockedText.ID, "不应写入")
+	if !errors.Is(err, generation.ErrNodeLocked) {
+		test.Fatalf("locked text update = %v, want ErrNodeLocked", err)
+	}
+	assertZeroNode("locked text update", rejected)
+
+	imagePath := filepath.Join(test.TempDir(), "content.png")
+	if err := os.WriteFile(imagePath, testPNG(test, 2, 2), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	imageAsset, err := assets.ImportImageFile(ctx, "project", imagePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	imageNode, err := nodes.CreateNode(ctx, "project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := nodes.SetNodeContent(ctx, imageNode.ID, imageAsset.ID); err != nil {
+		test.Fatal(err)
+	}
+	view, err := nodes.UpdateTextNodeBody(ctx, imageNode.ID, "正文")
+	if err == nil || err.Error() != "node: expected text" {
+		test.Fatalf("non-text update = %v, want %q", err, "node: expected text")
+	}
+	if view.ID != imageNode.ID || view.ProjectID != "project" ||
+		view.Type != "image" || view.CurrentAssetID != imageAsset.ID {
+		test.Fatalf("non-text update view = %#v", view)
+	}
+
+	lockedImage, err := nodes.CreateNode(ctx, "project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	insertLockingTask("locked-image-task", lockedImage.ID, "image")
+	filled, err := nodes.FillEmptyTextNode(ctx, lockedImage.ID, "正文")
+	if !errors.Is(err, generation.ErrNodeLocked) {
+		test.Fatalf("locked image fill = %v, want ErrNodeLocked", err)
+	}
+	assertZeroNode("locked image fill", filled)
+
+	filled, err = nodes.FillEmptyTextNode(ctx, imageNode.ID, "正文")
+	if err == nil || err.Error() != "node: 只能填充文本节点" {
+		test.Fatalf("non-text fill = %v, want %q", err, "node: 只能填充文本节点")
+	}
+	assertZeroNode("non-text fill", filled)
+
+	textNode, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := nodes.FillEmptyTextNode(ctx, textNode.ID, "既有正文"); err != nil {
+		test.Fatal(err)
+	}
+	filled, err = nodes.FillEmptyTextNode(ctx, textNode.ID, "不应覆盖")
+	if !errors.Is(err, node.ErrNodeNotEmpty) {
+		test.Fatalf("non-empty fill = %v, want ErrNodeNotEmpty", err)
+	}
+	assertZeroNode("non-empty fill", filled)
 }
 
 func TestFillEmptyNodeFromLibraryItemReusesBlobAndRejectsNonEmpty(test *testing.T) {
