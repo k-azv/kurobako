@@ -16,13 +16,15 @@
 
 `ListLibrary` 返回指定范围的文件夹、素材条目与已保存提示词，按 `created_at, id` 排序，并通过 `asset.GetBlobs` 批量水合素材条目与提示词附件的 `MediaPreview`。`ListMediaItems` 合并当前项目的项目资源库与全局资源库媒体条目，排除 `text` 并同样水合 `MediaPreview`。`GetAssetItem` 按 `id` 读取单个素材条目，不存在时返回 `ErrItemNotFound`，`blob_id` 非空时水合 `MediaPreview`
 
+`GetAuthorizedMediaItem` 供 Go 后端取用链路按目标项目授权读取媒体条目。它先复用 `GetAssetItem` 的服务可用性检查、记录查询与水合顺序，再执行共享作用域规则：`ScopeGlobal` 放行任意目标项目，`ScopeProject` 仅当 `targetProjectID` 非空且等于条目 `project_id` 时放行，其余返回 `ErrScopeMismatch`；最后拒绝 `kind='text'` 或空 `blob_id` 并返回 `library: 非媒体条目不能复用`
+
 `RenameAssetItem` 与 `MoveAssetItem` 校验目标目录同 `scope` 与 `project_id`。`DeleteAssetItem` 先在 `Store.WithWrite` 内提交条目删除，提交后发布 `platform.LibraryResource` 的 `deleted` 变化，再调用 `asset.ReclaimUnreferencedBlobs` 回收归零 `Blob`，并向上返回回收错误；回收的事务阶段、缺行容忍与文件错误边界见 [asset Blob 回收](../asset/README.md#blob-回收)
 
 ## 已保存提示词
 
 `SavePromptFromAsset` 在 `Store.WithWrite` 内强制校验节点内容（fail-closed）：未通过 `AttachNodeContent` 挂载 `NodeContentChecker` 或 `source_node_id` 去除首尾空白后为空时直接返回错误，随后调用 `VerifyCurrentNodeContent` 确认 `source_asset_id` 仍为来源节点当前的 `Node Content`，再读取来源素材与 `asset.GetAssetMetadata`，无 metadata 时返回 `ErrNoAssetMetadata`。`params_json` 必须是可解码为 `map[string]string` 的 JSON 对象；选中槽位按 `asset.AssetMetadataInput.SlotIndex` 去重，只接受 `Kind='image'` 且未标记 `Removed` 的直接参考图片，并再次确认输入素材与 `blob_id` 仍存在；失效槽位、缺失的素材或 Blob，以及 Blob 不匹配返回 `ErrAttachmentRemoved`；查询失败原样返回。提示词与附件在同一事务写入，附件 `slot_index` 按选中顺序从 `0` 连续分配
 
-`GetSavedPrompt` 返回提示词及其水合后的附件。`RenameSavedPrompt` 与 `MoveSavedPrompt` 校验名称与目标目录归属。`DeleteSavedPrompt` 先在 `Store.WithWrite` 内收集附件 `blob_id`，删除提示词并依赖外键级联删除附件；提交后发布 `deleted`，再调用 `asset.ReclaimUnreferencedBlobs` 回收归零 `Blob`，并向上返回回收错误。回收的权威契约见 [asset Blob 回收](../asset/README.md#blob-回收)
+`GetSavedPrompt` 返回提示词及其水合后的附件。`GetAuthorizedSavedPrompt` 供 Go 后端取用链路按目标项目授权读取提示词，先复用 `GetSavedPrompt` 的服务可用性检查、提示词与附件查询及水合顺序，再执行与媒体条目相同的共享作用域规则，跨项目项目提示词返回 `ErrScopeMismatch`。`RenameSavedPrompt` 与 `MoveSavedPrompt` 校验名称与目标目录归属。`DeleteSavedPrompt` 先在 `Store.WithWrite` 内收集附件 `blob_id`，删除提示词并依赖外键级联删除附件；提交后发布 `deleted`，再调用 `asset.ReclaimUnreferencedBlobs` 回收归零 `Blob`，并向上返回回收错误。回收的权威契约见 [asset Blob 回收](../asset/README.md#blob-回收)
 
 ## Blob 持有者
 
@@ -38,7 +40,7 @@
 
 ## MyGo 绑定
 
-桌面入口以 `Library` 名称绑定 `libraryAPI`，仅暴露文件夹、素材条目与已保存提示词的公开业务方法，不暴露 `BlobHolders` 与 `DeleteProjectStatements`。输入类型使用 snake_case JSON 字段，生成的 TypeScript 契约位于 [src/mygo.ts](../../src/mygo.ts)
+桌面入口以 `Library` 名称绑定 `libraryAPI`，仅暴露文件夹、素材条目与已保存提示词的公开业务方法，不暴露 `GetAuthorizedMediaItem`、`GetAuthorizedSavedPrompt`、`BlobHolders` 与 `DeleteProjectStatements`。输入类型使用 snake_case JSON 字段，生成的 TypeScript 契约位于 [src/mygo.ts](../../src/mygo.ts)
 
 ## 验证
 
