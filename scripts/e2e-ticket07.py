@@ -2378,7 +2378,7 @@ def restart(automation, project, _name, snapshot):
 
 
 def verify_short_viewer_long_audio(app, headed):
-    with tempfile.TemporaryDirectory(prefix="kurobako-short-e2e-") as temp:
+    with harness.short_temp_dir("kb-short-") as temp:
         temp_path = Path(temp)
         long_name = (
             "long-audio-recording-2026-session-master-track-01-stereo-"

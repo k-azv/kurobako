@@ -1666,7 +1666,7 @@ def main():
         else harness.default_screenshot("ticket10")
     )
 
-    with tempfile.TemporaryDirectory(prefix="kurobako-ticket10-e2e-") as temp:
+    with harness.short_temp_dir("kb-t10-") as temp:
         temp_path = Path(temp)
         if args.app:
             app = Path(args.app).resolve()

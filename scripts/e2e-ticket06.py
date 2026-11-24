@@ -3244,7 +3244,7 @@ def short_footer_flow(automation, _window, _pid):
 
 
 def run_short_footer(app, headed):
-    with tempfile.TemporaryDirectory(prefix="kurobako-footer-e2e-") as temp:
+    with harness.short_temp_dir("kb-footer-") as temp:
         root = Path(temp)
         socket_path = str(root / "automation.sock")
         config_home = root / "config"

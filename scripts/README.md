@@ -52,7 +52,7 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 
 ## 共享 E2E 基座
 
-[e2e_harness.py](e2e_harness.py) 负责 D-Bus 会话、托盘 watcher、无头 mutter、隔离 PipeWire、`MYGO_AUTOMATION` socket 客户端、应用启动与退出、截图、项目创建、保存与视口断言，以及配置浮舱的 Escape 收起
+[e2e_harness.py](e2e_harness.py) 负责 D-Bus 会话、托盘 watcher、无头 mutter、隔离 PipeWire、`MYGO_AUTOMATION` socket 客户端、应用启动与退出、截图、项目创建、保存与视口断言，以及配置浮舱的 Escape 收起；沙盒临时目录默认通过 `short_temp_dir` 建在 `/tmp` 短路径下，不受宿主长 `TMPDIR` 触发 `sockaddr_un` 长度上限影响
 
 各 Ticket 脚本维护自己的验收流程，通过 `main(script_name, run_flow, verify_restart, after_run=None)` 显式传入首次运行与重启回调；入口继续接受可选二进制路径、`--screenshot` 和 `--headed`，Ticket 09 使用独立的多进程编排入口
 

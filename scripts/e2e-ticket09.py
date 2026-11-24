@@ -1606,7 +1606,7 @@ def main():
     args = parser.parse_args()
     SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="kurobako-ticket05-e2e-") as temp:
+    with harness.short_temp_dir("kb-t05-") as temp:
         temp_path = Path(temp)
         if args.app:
             app = Path(args.app).resolve()

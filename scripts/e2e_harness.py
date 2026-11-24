@@ -121,6 +121,13 @@ def require_short_unix_socket(path):
     return path
 
 
+def short_temp_dir(prefix: str = "kb-e2e-"):
+    # Keep Unix domain socket paths under the 108-byte sockaddr_un budget even
+    # when the caller inherits a long TMPDIR.
+    base = "/tmp" if Path("/tmp").is_dir() else None
+    return tempfile.TemporaryDirectory(dir=base, prefix=prefix)
+
+
 def default_screenshot(script_name: str) -> Path:
     return Path(tempfile.gettempdir()) / f"kurobako-{script_name}-e2e-{os.getpid()}.png"
 
@@ -297,7 +304,7 @@ def main(script_name: str, run_flow, verify_restart, after_run=None) -> int:
     args = parser.parse_args()
     screenshot = Path(args.screenshot) if args.screenshot else default_screenshot(script_name)
 
-    with tempfile.TemporaryDirectory(prefix="kurobako-e2e-") as temp:
+    with short_temp_dir("kb-e2e-") as temp:
         temp_path = Path(temp)
         if args.app:
             app = Path(args.app).resolve()

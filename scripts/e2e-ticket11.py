@@ -2736,9 +2736,7 @@ def main():
         else harness.default_screenshot("ticket11")
     )
 
-    with tempfile.TemporaryDirectory(
-        prefix="kurobako-ticket11-e2e-"
-    ) as temp:
+    with harness.short_temp_dir("kb-t11-") as temp:
         temp_path = Path(temp)
         artifact_dir = temp_path / "artifacts"
         artifact_dir.mkdir()
