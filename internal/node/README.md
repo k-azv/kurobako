@@ -20,7 +20,7 @@
 
 `ApplyVersionConfigToDraft` 在节点写锁内以 `expected_revision` 执行乐观锁，读取版本成果的单跳 `Asset Metadata`，把提示词、服务商、模型、输入模式与参数恢复到草稿，并保留 `param_stash`。当前节点全部既有 `node_references` 连线按原顺序与角色保留；历史文本输入仅在已有连线仍指向同一素材时视为去重，其他断线文本跳过、计入 `skipped_unwired_text_count` 并追加名称到 `skipped_unwired_text_names`，不创建文本独立素材。历史媒体输入按当前连线的 `asset_id` 与 `blob_id` 去重，仍存活的非重复输入以 `independent_asset` 替换旧的独立素材槽位，同一素材的多个角色分别保留；`removed` 或已删除输入计入 `skipped_removed_count` 并追加名称到 `skipped_removed_names`。同 Blob 多角色去重只针对已保留连线，保留单跳 metadata 本身的多槽位角色。合入结果与递增后的 `revision` 在同一事务写入 `node_drafts` 与 `node_config`，分级校验错误或警告随返回草稿反馈，不阻止保存但会阻止 `SubmitNodeTask`
 
-`UpdateTextNodeBody` 通过 [asset](../asset/README.md) 的 `CreateTextStatements` 或 `EditTextStatements` 生成文本写入语句，与 `UPDATE nodes` 合并进同一次 `store.Transaction`，提交成功后才发布素材与节点通知。`AssetUsages` 返回 `Tier = 1` 的 `node_content` 与 `node_draft` 占用
+`UpdateTextNodeBody` 在 `withWritableNode` 的节点写锁与未终结任务锁内先校验目标为 `text`，再通过 `prepareTextBodyPlan` 调用 [asset](../asset/README.md) 的 `CreateTextStatements` 或 `EditTextStatements`。目标当前素材标识为空时创建正文素材；非空时按写时分离原地更新或创建新素材。正文语句与 `UPDATE nodes` 合并进该入口自己的 `store.Transaction`，提交成功后依次发布素材 `created|updated` 与 `node/updated`，返回更新后的节点视图。`BuildTextOutcomeStatements` 复用同一准备流程，但只向 generation 的归档事务返回语句，不自行提交或发布通知。`AssetUsages` 返回 `Tier = 1` 的 `node_content` 与 `node_draft` 占用
 
 图片等媒体素材设置为节点内容后，`GetNode` 与 `ListProjectNodeSummaries` 的 `media` 字段携带 `name`、`mime_type`、`media_url`、`size_bytes`、`width`、`height`、`duration_ms` 和 `fps`。节点模块先查询自身节点表与节点引用表，收集非空 `asset_id` 后调用 [asset](../asset/README.md) 的 `GetMediaPreviews` 批量组装展示信息，不读取媒体字节，也不在 SQL 中连接素材表
 
@@ -36,7 +36,7 @@
 
 `CreateNodeStatements`、`RestoreNodeStatements`、`DeleteSelectionStatements`、`RestoreNodesStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知
 
-`BuildOutcomeStatements` 由 `NewOutcomeStatementBuilder` 暴露给 generation 的非绑定装配面。媒体成果在调用方已准备的输出素材之后插入生成版本，更新节点当前内容、选用版本、类型固定状态与下一版本号；文本成果调用素材模块的文本语句构造器，复用写时分离，不创建生成版本或 metadata。该构造器只在 generation 已持写作用域时调用
+`BuildMediaOutcomeStatements` 与 `BuildTextOutcomeStatements` 由 `NewOutcomeStatementBuilder` 返回的 `OutcomeBuilder` 实现，供 generation 在已持写作用域内调用。媒体成果输入携带 generation 预分配的 `VersionID`；构造器校验目标节点与输出素材的项目、类型和标识后，返回推进 `next_version_number` 的 `nodes` 更新语句、本次版本号与 `node/updated`，不写 `generation_versions`，也不发布媒体 `asset/created`。文本成果经共享正文接入准备流程返回正文素材语句、`OutputAssetID`、素材通知与 `node/updated`，不创建生成版本或 metadata。构造器只构造语句，不开启事务，也不发布通知
 
 `ListProjectNodeSummaries` 批量读取节点身份、类型、固定状态、当前媒体展示信息及素材引用；`GetNode` 按需补充完整文本正文、媒体信息和草稿详情
 
@@ -58,7 +58,7 @@
 
 `FillEmptyNodeFromLibraryItem` 在 `Store.WithWrite` 内读取节点，始终拒绝已有内容的节点并返回 `ErrNodeNotEmpty`，随后通过 `LibraryItemReader.GetLibraryMediaItem` 校验授权、拒绝 `text` 并通过 [asset](../asset/README.md) 的 `ReuseBlobInProjectStatements` 为目标项目登记或复用共享同一 `blob_id` 的 `ProjectAsset`。项目归属、节点类型与素材种类校验完成后，素材语句与 `nodes.current_asset_id` 更新在同一 `store.Transaction` 提交；提交成功后只在新建素材时发布 `AssetResource` 的 `created`，并发布 `NodeResource` 的 `updated`
 
-`FillEmptyTextNode` 只接受当前内容为空的文本节点。它通过 `CreateTextStatements` 生成正文素材，并在同一事务中写入素材与节点关联，提交后发布 `AssetResource` 的 `created` 与 `NodeResource` 的 `updated`
+`FillEmptyTextNode` 只接受当前内容为空的文本节点，并在自身的 `withWritableNode` 写锁与未终结任务锁内先校验 `text` 类型，再以 `ErrNodeNotEmpty` 拒绝已有内容。它不经过 `prepareTextBodyPlan`，只通过 `CreateTextStatements` 生成正文素材，并在自己的独立事务中写入素材与节点关联，提交后依次发布 `AssetResource` 的 `created` 与 `NodeResource` 的 `updated`，返回更新后的节点视图
 
 `PrepareNodeFromLibraryItemStatements` 与 `PrepareNodeWithTextStatements` 供 [project](../project/README.md#画布节点) 组合节点、素材与画布布局的单事务批次。前者通过 `LibraryItemReader` 校验项目授权、拒绝文本素材并固定媒体节点类型与当前内容，后者创建正文素材并固定文本节点与正文；两者都返回已准备好的节点视图、完整 SQL 批次与素材标识，自身不提交事务或发布通知
 

@@ -109,9 +109,13 @@
 
 ## 成果归档
 
-`OutcomeStatementBuilder` 由应用装配注册，节点实现只在 `Store.WithWrite` 内构造自身表语句并返回 `OutcomePlan`。媒体结果先在写锁外写入受管临时文件、完成格式探测与 `Sync`，再在写锁内通过一个 `db.Transaction` 提交 `blobs`、`project_assets`、`asset_metadata`、`generation_versions`、节点当前内容和选用版本、任务成功状态及冻结行删除；事务失败时整批回滚并删除本次未接入文件。文本结果在完整流结束后只提交一次正文写入，复用文本写时分离规则，不产生生成版本或 metadata
+`OutcomeStatementBuilder` 由应用装配注册，当前节点实现由 `NewOutcomeStatementBuilder` 提供，包含 `BuildMediaOutcomeStatements(context.Context, MediaOutcome)` 与 `BuildTextOutcomeStatements(context.Context, TextOutcome)` 两个方法。generation 只在已持 `Store.WithWrite` 时调用构造器；实现只构造节点表语句，不开启事务，也不发布通知。`MediaOutcome` 携带目标节点身份、generation 预分配的 `VersionID` 与输出素材的项目、类型和标识，`MediaOutcomePlan` 返回 `Statements`、本次 `VersionNumber` 与资源变化；`TextOutcome` 携带目标节点身份与完整正文，`TextOutcomePlan` 返回 `Statements`、`OutputAssetID` 与资源变化
 
-归档事务前重新读取任务，任务已终结或不再处于 `downloading_archiving` 时丢弃本次文件。`asset.ErrInvalidMedia` 与不可重试 `TaskError` 进入 `failed`；其他有远端标识的下载、读流或归档错误进入 `uncertain`，没有远端标识的归档失败进入 `failed`。文本流完整结束后若正文经 `TrimSpace` 为空，任务以 `empty_output` 进入 `failed` 且不调用文本归档，已有正文保持不变。成功提交后发布 `task`、`node` 与 `asset` 资源变化，失败或待确认不发布成功成果
+媒体归档先用 `asset.PrepareMedia` 在写锁外写入受管文件、完成格式探测与 `Sync`。generation 在写锁内重新读取仍为 `downloading_archiving` 的任务并构造 metadata，预分配 `VersionID`，调用 `BuildMediaOutcomeStatements` 取得 `VersionNumber` 与节点 SQL，再通过一次 `store.Transaction` 依次提交 `blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`、`generation_versions`、`nodes`、任务成功状态及冻结输入删除。版本行插入由 generation 内部完成，不向节点公开版本插入入口；节点只更新当前素材、选用版本、类型固定状态与 `next_version_number`。事务失败时整批回滚并由 `PreparedMedia.Release` 删除未接入文件；成功后退出写锁调用 `PreparedMedia.Commit()` 转移媒体文件所有权，再依次发布 `node/updated`、媒体 `asset/created` 与 `task/updated`
+
+文本归档在完整流结束后重新读取仍为 `running` 的任务，经 `BuildTextOutcomeStatements` 在同一写作用域内准备正文素材与 `nodes` 更新。目标当前素材标识为空时使用 `CreateTextStatements`；非空时使用 `EditTextStatements` 并复用写时分离，可能原地更新或创建新素材。`TextOutcomePlan.OutputAssetID` 作为任务成功结果，正文素材语句、节点更新、任务成功状态与冻结输入删除在同一事务提交，不写 `generation_versions` 或 metadata。事务提交并退出写锁后依次发布 `asset/created` 或 `asset/updated`、`node/updated`、`task/updated`
+
+归档事务前重新读取任务，任务已终结或不再处于 `downloading_archiving` 时丢弃本次文件。`asset.ErrInvalidMedia` 与不可重试 `TaskError` 进入 `failed`；其他有远端标识的下载、读流或归档错误进入 `uncertain`，没有远端标识的归档失败进入 `failed`。文本流完整结束后若正文经 `TrimSpace` 为空，任务以 `empty_output` 进入 `failed` 且不调用文本归档，已有正文保持不变。成功提交后按成果类型发布素材、节点与任务变化，失败或待确认不发布成功成果
 
 `AssetUsages` 把未终结任务的冻结输入与现存 `generation_versions` 产出报告为一级硬拦截，供 [asset](../asset/README.md#两级删除) 在删除和文本写时分离时统一查询
 
