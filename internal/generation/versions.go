@@ -113,9 +113,9 @@ func DeleteGenerationVersionStatement(nodeID, versionID string) sqlite.Statement
 	}
 }
 
-// insertGenerationVersionStatement builds the version row for one successful
-// media archive.
-func insertGenerationVersionStatement(versionID, taskID, projectID, nodeID, outputAssetID string, versionNumber int, createdAt int64) sqlite.Statement {
+// insertGenerationVersionStatement builds one version row insert. taskID may
+// be nil when the restored task association cannot be retained.
+func insertGenerationVersionStatement(versionID string, taskID any, projectID, nodeID, outputAssetID string, versionNumber int, createdAt int64) sqlite.Statement {
 	return sqlite.Statement{
 		SQL: `INSERT INTO generation_versions(
 			id,project_id,node_id,task_id,version_number,output_asset_id,created_at
@@ -153,15 +153,10 @@ func RestoreVersionStatements(ctx context.Context, store *platform.Store, versio
 					usedTasks[version.TaskID] = true
 				}
 			}
-			statements = append(statements, sqlite.Statement{
-				SQL: `INSERT INTO generation_versions(
-					id,project_id,node_id,task_id,version_number,output_asset_id,created_at
-				) VALUES(?,?,?,?,?,?,?)`,
-				Args: []any{
-					version.ID, version.ProjectID, version.NodeID, taskID,
-					version.VersionNumber, version.OutputAssetID, version.CreatedAt,
-				},
-			})
+			statements = append(statements, insertGenerationVersionStatement(
+				version.ID, taskID, version.ProjectID, version.NodeID,
+				version.OutputAssetID, version.VersionNumber, version.CreatedAt,
+			))
 		}
 		return nil
 	})
