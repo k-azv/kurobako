@@ -43,6 +43,34 @@ func TestMiniMaxVideoAll20PresetModelsRegistered(test *testing.T) {
 	}
 }
 
+func TestRegisterMiniMaxMediaDriversStopsAtFirstConflictAndKeepsPrefix(test *testing.T) {
+	service := New(nil, nil, "")
+	conflicts := []string{"speech-2.8-turbo", "music-3.0"}
+	for _, modelID := range conflicts {
+		if err := service.RegisterMediaDriver(presetMiniMax, modelID, miniMaxTTSDriver{}); err != nil {
+			test.Fatal(err)
+		}
+	}
+
+	err := RegisterMiniMaxMediaDrivers(service)
+	if !errors.Is(err, ErrDriverConflict) {
+		test.Fatalf("registration error = %v, want ErrDriverConflict", err)
+	}
+	if !strings.Contains(err.Error(), conflicts[0]) || strings.Contains(err.Error(), conflicts[1]) {
+		test.Fatalf("first conflict error = %q, want only %q", err, conflicts[0])
+	}
+
+	provider := Provider{ID: "p1", Track: TrackMedia, PresetID: presetMiniMax, SiteID: "cn"}
+	for _, modelID := range []string{"image-01", "image-01-live", "MiniMax-H3-Image"} {
+		if _, ok := service.tasks.driverFor(provider, NodeKindImage, modelID); !ok {
+			test.Fatalf("registered prefix model %q was not preserved", modelID)
+		}
+	}
+	if _, ok := service.tasks.driverFor(provider, NodeKindAudio, "speech-2.8-hd"); ok {
+		test.Fatal("registration continued past the first conflict")
+	}
+}
+
 func TestMiniMaxV1AndV2VideoDownloadRecoveryWithNilOutput(test *testing.T) {
 	var v1State atomic.Value
 	v1State.Store("completed")

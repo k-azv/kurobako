@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +51,81 @@ func TestRegisterE2ELoopbackDriversCoversMiniMaxMediaModelsAndTextProtocols(test
 			test.Errorf("text driver %s = %v, want ErrDriverConflict", protocol, err)
 		}
 	}
+
+	service := generation.New(nil, nil, "")
+	if _, err := service.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name: "MiniMax 回环目录", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		APIKey: "e2e-catalog-key-0184",
+	}); err != nil {
+		test.Fatal(err)
+	}
+	textModels, err := service.ListModels(context.Background(), generation.NodeKindText)
+	if err != nil {
+		test.Fatal(err)
+	}
+	textIDs := []string{}
+	for _, model := range textModels {
+		textIDs = append(textIDs, model.ID)
+	}
+	if want := []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}; !slices.Equal(textIDs, want) {
+		test.Fatalf("text models = %v, want %v", textIDs, want)
+	}
+}
+
+func TestRegisterE2ELoopbackDriversStopsAtFirstConflictAndKeepsPrefix(test *testing.T) {
+	test.Run("media", func(test *testing.T) {
+		catalog := generation.New(nil, nil, "")
+		conflicts := []string{"speech-2.8-turbo", "music-3.0"}
+		for _, modelID := range conflicts {
+			if err := catalog.RegisterMediaDriver("minimax", modelID, &e2eLoopbackDriver{}); err != nil {
+				test.Fatal(err)
+			}
+		}
+
+		err := registerE2ELoopbackDrivers(catalog)
+		if !errors.Is(err, generation.ErrDriverConflict) {
+			test.Fatalf("registration error = %v, want ErrDriverConflict", err)
+		}
+		if !strings.Contains(err.Error(), conflicts[0]) || strings.Contains(err.Error(), conflicts[1]) {
+			test.Fatalf("first conflict error = %q, want only %q", err, conflicts[0])
+		}
+		for _, modelID := range []string{"MiniMax-H3", "MiniMax-Hailuo-02", "image-01", "image-01-live"} {
+			if err := catalog.RegisterMediaDriver("minimax", modelID, &e2eLoopbackDriver{}); !errors.Is(err, generation.ErrDriverConflict) {
+				test.Fatalf("registered prefix model %q = %v, want ErrDriverConflict", modelID, err)
+			}
+		}
+		if err := catalog.RegisterMediaDriver("minimax", "speech-2.8-hd", &e2eLoopbackDriver{}); err != nil {
+			test.Fatalf("registration continued past the first conflict: %v", err)
+		}
+	})
+
+	test.Run("text", func(test *testing.T) {
+		catalog := generation.New(nil, nil, "")
+		protocols := []string{
+			generation.ProtocolOpenAIChat,
+			generation.ProtocolOpenAIResponses,
+			generation.ProtocolAnthropicMessages,
+			generation.ProtocolGoogleGemini,
+		}
+		for _, protocol := range protocols[2:] {
+			if err := catalog.RegisterTextDriver(protocol, &e2eLoopbackDriver{}); err != nil {
+				test.Fatal(err)
+			}
+		}
+
+		err := registerE2ELoopbackDrivers(catalog)
+		if !errors.Is(err, generation.ErrDriverConflict) {
+			test.Fatalf("registration error = %v, want ErrDriverConflict", err)
+		}
+		if !strings.Contains(err.Error(), protocols[2]) || strings.Contains(err.Error(), protocols[3]) {
+			test.Fatalf("first conflict error = %q, want only %q", err, protocols[2])
+		}
+		for _, protocol := range protocols[:2] {
+			if err := catalog.RegisterTextDriver(protocol, &e2eLoopbackDriver{}); !errors.Is(err, generation.ErrDriverConflict) {
+				test.Fatalf("registered prefix protocol %q = %v, want ErrDriverConflict", protocol, err)
+			}
+		}
+	})
 }
 
 type loopbackDriverProbe struct {

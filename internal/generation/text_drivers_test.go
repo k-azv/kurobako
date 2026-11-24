@@ -1437,6 +1437,35 @@ func TestRegisterTextDriversRegistersAllProtocols(test *testing.T) {
 	}
 }
 
+func TestRegisterTextDriversStopsAtFirstConflictAndKeepsPrefix(test *testing.T) {
+	service := New(nil, nil, "")
+	protocols := []string{
+		ProtocolOpenAIChat,
+		ProtocolOpenAIResponses,
+		ProtocolAnthropicMessages,
+		ProtocolGoogleGemini,
+	}
+	for _, protocol := range protocols[2:] {
+		if err := service.RegisterTextDriver(protocol, textHTTPDriver{}); err != nil {
+			test.Fatal(err)
+		}
+	}
+
+	err := RegisterTextDrivers(service)
+	if !errors.Is(err, ErrDriverConflict) {
+		test.Fatalf("registration error = %v, want ErrDriverConflict", err)
+	}
+	if !strings.Contains(err.Error(), protocols[2]) || strings.Contains(err.Error(), protocols[3]) {
+		test.Fatalf("first conflict error = %q, want only %q", err, protocols[2])
+	}
+	for _, protocol := range protocols[:2] {
+		driver, ok := service.tasks.driverFor(Provider{Track: TrackText, Protocol: protocol}, NodeKindText, "model")
+		if !ok || driver == nil {
+			test.Fatalf("registered prefix protocol %q was not preserved", protocol)
+		}
+	}
+}
+
 func isUnsupportedTextError(err error) bool {
 	var taskErr *TaskError
 	return errors.As(err, &taskErr) && taskErr.Code == "unsupported" && !taskErr.Retryable
