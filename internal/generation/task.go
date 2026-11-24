@@ -329,20 +329,40 @@ func (service *Service) publishTask(task TaskSummary, kind string, nodeChanged b
 	}
 }
 
-func succeedTask(current TaskSummary, outputAssetID string, finishedAt int64) (sqlite.Statement, TaskSummary) {
-	summary := current
-	summary.Status = TaskStatusSucceeded
-	summary.Progress = 1
-	summary.ErrorMessage = ""
-	summary.OutputAssetID = outputAssetID
-	summary.UpdatedAt = finishedAt
-	summary.FinishedAt = finishedAt
-	return sqlite.Statement{
-		SQL: `UPDATE generation_tasks SET status='succeeded',progress=1,
-			error_message='',output_asset_id=?,updated_at=?,finished_at=?
+// buildTaskStateBatch builds the task row update and, for a terminal status,
+// the frozen-input cleanup that must commit with it. Non-terminal writes keep
+// FinishedAt from next; terminal writes always stamp it with updatedAt.
+func buildTaskStateBatch(next TaskSummary, updatedAt int64) ([]sqlite.Statement, TaskSummary) {
+	next.UpdatedAt = updatedAt
+	terminal := isTerminalStatus(next.Status)
+	if terminal {
+		next.FinishedAt = updatedAt
+	}
+	statements := []sqlite.Statement{{
+		SQL: `UPDATE generation_tasks SET
+			status=?,remote_task_id=?,progress=?,error_message=?,
+			output_asset_id=NULLIF(?,''),updated_at=?,finished_at=?
 			WHERE id=?`,
-		Args: []any{outputAssetID, finishedAt, finishedAt, current.ID},
-	}, summary
+		Args: []any{
+			string(next.Status), next.RemoteTaskID, next.Progress, next.ErrorMessage,
+			next.OutputAssetID, next.UpdatedAt, next.FinishedAt, next.ID,
+		},
+	}}
+	if terminal {
+		statements = append(statements, sqlite.Statement{
+			SQL: "DELETE FROM generation_task_inputs WHERE task_id=?", Args: []any{next.ID},
+		})
+	}
+	return statements, next
+}
+
+func succeedTaskBatch(current TaskSummary, outputAssetID string, finishedAt int64) ([]sqlite.Statement, TaskSummary) {
+	next := current
+	next.Status = TaskStatusSucceeded
+	next.Progress = 1
+	next.ErrorMessage = ""
+	next.OutputAssetID = outputAssetID
+	return buildTaskStateBatch(next, finishedAt)
 }
 
 func (service *Service) setTaskStatus(ctx context.Context, taskID string, expected []TaskStatus, next TaskStatus, remoteTaskID, errorMessage, outputAssetID string, progress float64) (TaskSummary, error) {
@@ -378,35 +398,18 @@ func (service *Service) setTaskStatus(ctx context.Context, taskID string, expect
 			summary = current.TaskSummary
 			return nil
 		}
-		finished := int64(0)
-		statements := []sqlite.Statement{{
-			SQL: `UPDATE generation_tasks SET
-				status=?,remote_task_id=?,progress=?,error_message=?,
-				output_asset_id=NULLIF(?,''),updated_at=?,finished_at=?
-				WHERE id=?`,
-			Args: []any{
-				string(next), remoteTaskID, progress, errorMessage, outputAssetID,
-				now, finished, taskID,
-			},
-		}}
-		if isTerminalStatus(next) {
-			finished = now
-			statements[0].Args[6] = finished
-			statements = append(statements, sqlite.Statement{
-				SQL: "DELETE FROM generation_task_inputs WHERE task_id=?", Args: []any{taskID},
-			})
-		}
+		nextSummary := current.TaskSummary
+		nextSummary.Status = next
+		nextSummary.RemoteTaskID = remoteTaskID
+		nextSummary.Progress = progress
+		nextSummary.ErrorMessage = errorMessage
+		nextSummary.OutputAssetID = outputAssetID
+		nextSummary.FinishedAt = 0
+		statements, committed := buildTaskStateBatch(nextSummary, now)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
-		current.Status = next
-		current.RemoteTaskID = remoteTaskID
-		current.Progress = progress
-		current.ErrorMessage = errorMessage
-		current.OutputAssetID = outputAssetID
-		current.UpdatedAt = now
-		current.FinishedAt = finished
-		summary = current.TaskSummary
+		summary = committed
 		changed = true
 		return nil
 	})
@@ -712,10 +715,9 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 			prepared.Asset.ID, plan.VersionNumber, finishedAt,
 		))
 		statements = append(statements, plan.Statements...)
-		succeededStatement, succeededSummary := succeedTask(
+		succeededStatements, succeededSummary := succeedTaskBatch(
 			current.TaskSummary, prepared.Asset.ID, finishedAt)
-		statements = append(statements, succeededStatement,
-			sqlite.Statement{SQL: "DELETE FROM generation_task_inputs WHERE task_id=?", Args: []any{task.ID}})
+		statements = append(statements, succeededStatements...)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}

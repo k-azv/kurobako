@@ -22,7 +22,7 @@ func TestSubmitTimeoutWithoutRemoteIDStaysUncertainUntilAbandon(test *testing.T)
 	uncertain := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
 		return current.Status == generation.TaskStatusUncertain
 	})
-	if uncertain.RemoteTaskID != "" {
+	if uncertain.RemoteTaskID != "" || uncertain.FinishedAt != 0 {
 		test.Fatalf("timeout without an id persisted %q", uncertain.RemoteTaskID)
 	}
 	if _, err := fixture.catalog.RefreshTask(fixture.ctx, task.ID); !errors.Is(err, generation.ErrTaskStateConflict) {
@@ -32,7 +32,8 @@ func TestSubmitTimeoutWithoutRemoteIDStaysUncertainUntilAbandon(test *testing.T)
 	if err != nil {
 		test.Fatal(err)
 	}
-	if abandoned.Status != generation.TaskStatusAbandoned || abandoned.FinishedAt == 0 {
+	if abandoned.Status != generation.TaskStatusAbandoned || abandoned.FinishedAt == 0 ||
+		abandoned.UpdatedAt != abandoned.FinishedAt {
 		test.Fatalf("abandoned task = %#v", abandoned)
 	}
 	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, task.NodeID)
@@ -41,6 +42,34 @@ func TestSubmitTimeoutWithoutRemoteIDStaysUncertainUntilAbandon(test *testing.T)
 	}
 	if _, err := fixture.nodes.SaveNodeDraft(fixture.ctx, task.NodeID, draft); err != nil {
 		test.Fatalf("abandon did not release the node: %v", err)
+	}
+}
+
+func TestAbandonClearsFrozenInputsAndStampsFinishedAt(test *testing.T) {
+	driver := &asyncMediaDriver{submitBlock: true, output: testPNG(test, 2, 2)}
+	fixture := newTaskEngineFixtureOptions(test, generation.TaskEngineOptions{
+		MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 5 * time.Millisecond,
+		RequestTimeout: 40 * time.Millisecond, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+	}, func(catalog *generation.Service) error {
+		return catalog.RegisterMediaDriver("minimax", "image-01", driver)
+	})
+	task, _ := submitReferencedMediaTask(test, fixture, "image")
+	waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
+		return current.Status == generation.TaskStatusUncertain
+	})
+	if inputs := countRows(test, fixture, "generation_task_inputs"); inputs != 1 {
+		test.Fatalf("frozen inputs before abandon = %d", inputs)
+	}
+	abandoned, err := fixture.catalog.AbandonTask(fixture.ctx, task.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if abandoned.Status != generation.TaskStatusAbandoned || abandoned.FinishedAt == 0 ||
+		abandoned.UpdatedAt != abandoned.FinishedAt {
+		test.Fatalf("abandoned task = %#v", abandoned)
+	}
+	if inputs := countRows(test, fixture, "generation_task_inputs"); inputs != 0 {
+		test.Fatalf("abandon retained %d frozen inputs", inputs)
 	}
 }
 

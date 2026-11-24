@@ -468,7 +468,7 @@ func TestRepeatedRemoteStatusDoesNotNotifyOrAdvanceUpdatedAt(test *testing.T) {
 	}
 	if repeated.UpdatedAt != first.UpdatedAt || repeated.RemoteTaskID != first.RemoteTaskID ||
 		repeated.Progress != first.Progress || repeated.ErrorMessage != first.ErrorMessage ||
-		repeated.OutputAssetID != first.OutputAssetID {
+		repeated.OutputAssetID != first.OutputAssetID || repeated.FinishedAt != 0 {
 		test.Fatalf("duplicate status changed summary: before=%#v after=%#v", first, repeated)
 	}
 
@@ -484,7 +484,7 @@ func TestRepeatedRemoteStatusDoesNotNotifyOrAdvanceUpdatedAt(test *testing.T) {
 		eventsMu.Unlock()
 		if count == baselineCount+1 {
 			if latest.Status != generation.TaskStatusRunning || latest.ID != task.ID ||
-				latest.UpdatedAt <= first.UpdatedAt {
+				latest.UpdatedAt <= first.UpdatedAt || latest.FinishedAt != 0 {
 				test.Fatalf("single-field update notification = %#v", latest)
 			}
 			break
@@ -679,7 +679,8 @@ func TestWithdrawRacesDispatchAndPrevailsOnlyBeforeSubmit(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if withdrawn.Status != generation.TaskStatusCancelled || withdrawn.FinishedAt == 0 {
+	if withdrawn.Status != generation.TaskStatusCancelled || withdrawn.FinishedAt == 0 ||
+		withdrawn.UpdatedAt != withdrawn.FinishedAt {
 		test.Fatalf("withdrawn task = %#v", withdrawn)
 	}
 	if countRows(test, fixture, "generation_task_inputs") != 0 {
@@ -1096,7 +1097,8 @@ func TestInvalidMediaArchiveFailsAndReleasesTheNode(test *testing.T) {
 		return current.Status == generation.TaskStatusFailed
 	})
 	if failed.RemoteTaskID == "" || failed.OutputAssetID != "" ||
-		!strings.Contains(failed.ErrorMessage, "invalid media") {
+		!strings.Contains(failed.ErrorMessage, "invalid media") ||
+		failed.FinishedAt == 0 || failed.UpdatedAt != failed.FinishedAt {
 		test.Fatalf("invalid media task = %#v", failed)
 	}
 	if countRows(test, fixture, "generation_task_inputs") != 0 ||

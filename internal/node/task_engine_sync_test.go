@@ -249,7 +249,9 @@ func TestSubmitSyncImageArchivesVersionAndTaskAtomically(test *testing.T) {
 	finished := waitForTask(test, fixture.catalog, summary.ID, func(task generation.TaskSummary) bool {
 		return task.Status == generation.TaskStatusSucceeded
 	})
-	if finished.OutputAssetID == "" || finished.FinishedAt == 0 {
+	if finished.OutputAssetID == "" || finished.FinishedAt == 0 ||
+		finished.UpdatedAt != finished.FinishedAt || finished.Progress != 1 ||
+		finished.ErrorMessage != "" {
 		test.Fatalf("finished task = %#v", finished)
 	}
 	detail, err := fixture.nodes.GetNode(fixture.ctx, created.ID)

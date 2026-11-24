@@ -599,8 +599,10 @@ func TestAssembledMediaArchiveFailureRollsBackAndRefreshRecovers(t *testing.T) {
 	}
 	finished := archiveWaitTaskStatus(t, services.catalog, task.ID,
 		generation.TaskStatusSucceeded)
-	if finished.OutputAssetID == "" {
-		t.Fatalf("succeeded task has no output: %#v", finished)
+	if finished.OutputAssetID == "" || finished.Progress != 1 ||
+		finished.ErrorMessage != "" || finished.RemoteTaskID != driver.remoteID ||
+		finished.UpdatedAt != finished.FinishedAt {
+		t.Fatalf("succeeded task = %#v, remote id %q", finished, driver.remoteID)
 	}
 	wantSuccessNotifications := []platform.Change{
 		{Resource: platform.TaskResource, ID: task.ID, Kind: "updated"},
@@ -997,7 +999,9 @@ func TestAssembledTextArchiveFailureRollsBackAndResubmitUsesCOW(t *testing.T) {
 	}
 	succeeded := archiveWaitTaskStatus(t, services.catalog, newTask.ID,
 		generation.TaskStatusSucceeded)
-	if succeeded.OutputAssetID == "" || succeeded.OutputAssetID == oldAssetID {
+	if succeeded.OutputAssetID == "" || succeeded.OutputAssetID == oldAssetID ||
+		succeeded.Progress != 1 || succeeded.ErrorMessage != "" ||
+		succeeded.UpdatedAt != succeeded.FinishedAt {
 		t.Fatalf("resubmitted text task = %#v, old asset=%s",
 			succeeded, oldAssetID)
 	}

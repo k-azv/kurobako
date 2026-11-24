@@ -140,10 +140,9 @@ func (service *Service) archiveText(job *taskJob, task taskRecord, body string) 
 			return errors.New("generation: text outcome has no output asset")
 		}
 		statements := append([]sqlite.Statement{}, plan.Statements...)
-		succeededStatement, succeededSummary := succeedTask(
+		succeededStatements, succeededSummary := succeedTaskBatch(
 			current.TaskSummary, plan.OutputAssetID, finishedAt)
-		statements = append(statements, succeededStatement,
-			sqlite.Statement{SQL: "DELETE FROM generation_task_inputs WHERE task_id=?", Args: []any{task.ID}})
+		statements = append(statements, succeededStatements...)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
