@@ -346,6 +346,24 @@ export function Canvas({
     const controller = new NodeDraftController(nodeID, {
       load: (id) => Nodes.getNodeDraft(id),
       save: (id, draft) => Nodes.saveNodeDraft(id, draft),
+      refreshView: (id, draft) => {
+        const sourceTypes: Record<string, string> = {};
+        for (const reference of draft.references) {
+          if (reference.kind !== "node_reference") continue;
+          const source = records.current.find(
+            (record) =>
+              record.node.id === reference.source_node_id,
+          );
+          if (source) {
+            sourceTypes[reference.source_node_id] = source.node.type;
+          }
+        }
+        return Nodes.planNodeDraftEdit(id, {
+          operation: "refresh_view",
+          draft,
+          source_types: sourceTypes,
+        });
+      },
       deleteAsset: (assetID) => Assets.deleteAsset(assetID),
       onChange: () => setDraftVersion((value) => value + 1),
       isLive: () =>

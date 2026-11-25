@@ -53,11 +53,13 @@ export interface DraftEditOptions {
 interface ApplyServerDraftOptions {
   preserveCoupledUndo?: boolean;
   skipLocalFlush?: boolean;
+  activeUndo?: Promise<unknown>;
 }
 
 interface DraftControllerDependencies {
   load: (nodeID: string) => Promise<NodeDraft>;
   save: (nodeID: string, draft: NodeDraft) => Promise<NodeDraft>;
+  refreshView: (nodeID: string, draft: NodeDraft) => Promise<NodeDraft>;
   deleteAsset: (assetID: string) => Promise<void>;
   onChange: () => void;
   isLive: () => boolean;
@@ -94,10 +96,12 @@ export class NodeDraftController {
   private editQueue: Promise<void> = Promise.resolve();
   private pendingEditCount = 0;
   private readonly pendingEdits = new Set<Promise<unknown>>();
+  private readonly activeUndos = new Set<Promise<unknown>>();
   private activeServerMutation: Promise<void> | null = null;
   private serverApplySeq = 0;
   private activeConflict: Promise<void> | null = null;
   private serverMutation = false;
+  private undoQueue: Promise<void> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
   private readonly inFlightUploads = new Map<string, { kind: string }>();
   private readonly pendingUploads = new Map<string, number>();
@@ -316,12 +320,9 @@ export class NodeDraftController {
     await this.flushLocal(conflictBefore);
   }
 
-  private async waitForDraftEdits(): Promise<void> {
+  private async waitForQueuedEdits(): Promise<void> {
     let firstRejection: PromiseRejectedResult | undefined;
-    while (
-      this.pendingEdits.size > 0 ||
-      this.pendingEditCount > 0
-    ) {
+    while (this.pendingEdits.size > 0) {
       const results = await Promise.allSettled([...this.pendingEdits]);
       for (const result of results) {
         if (result.status === "rejected" && !firstRejection) {
@@ -332,10 +333,46 @@ export class NodeDraftController {
     if (firstRejection) throw firstRejection.reason;
   }
 
+  private async waitForDraftEdits(
+    excludeUndo?: Promise<unknown>,
+  ): Promise<void> {
+    let firstRejection: PromiseRejectedResult | undefined;
+    while (true) {
+      const pending = [...this.pendingEdits];
+      for (const undo of this.activeUndos) {
+        if (undo !== excludeUndo) pending.push(undo);
+      }
+      if (pending.length === 0) break;
+      const results = await Promise.allSettled(pending);
+      for (const result of results) {
+        if (result.status === "rejected" && !firstRejection) {
+          firstRejection = result;
+        }
+      }
+    }
+    if (firstRejection) throw firstRejection.reason;
+  }
+
+  private hasPendingDraftWork(excludeUndo?: Promise<unknown>) {
+    if (this.pendingEdits.size > 0) return true;
+    for (const undo of this.activeUndos) {
+      if (undo !== excludeUndo) return true;
+    }
+    return false;
+  }
+
+  private async awaitServerBarriers(isStale: () => boolean) {
+    if (this.activeConflict) await this.activeConflict;
+    if (this.activeServerMutation) {
+      await this.activeServerMutation;
+    }
+    return !isStale();
+  }
+
   private runQueuedDraftWork<Value>(
     work: (epoch: number, isStale: () => boolean) => Promise<Value>,
+    epoch = this.queueEpoch,
   ): Promise<Value> {
-    const epoch = this.queueEpoch;
     this.pendingEditCount += 1;
     this.notify();
     let result!: Promise<Value>;
@@ -352,7 +389,8 @@ export class NodeDraftController {
             () => this.disposed || epoch !== this.queueEpoch,
           );
         } finally {
-          this.settleDraftEdit(result);
+          this.pendingEdits.delete(result);
+          this.finishDraftWork();
         }
       });
     this.pendingEdits.add(result);
@@ -363,8 +401,7 @@ export class NodeDraftController {
     return result;
   }
 
-  private settleDraftEdit(result: Promise<unknown>) {
-    this.pendingEdits.delete(result);
+  private finishDraftWork() {
     this.pendingEditCount = Math.max(0, this.pendingEditCount - 1);
     if (
       this.pendingEditCount === 0 &&
@@ -377,7 +414,10 @@ export class NodeDraftController {
     this.notify();
   }
 
-  private async flushLocal(conflictBefore = this.conflictEpoch): Promise<void> {
+  private async flushLocal(
+    conflictBefore = this.conflictEpoch,
+    excludeUndo?: Promise<unknown>,
+  ): Promise<void> {
     const throwIfConflicted = () => {
       if (this.conflictEpoch === conflictBefore) return;
       throw new Error(
@@ -386,7 +426,7 @@ export class NodeDraftController {
       );
     };
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      await this.waitForDraftEdits();
+      await this.waitForDraftEdits(excludeUndo);
       throwIfConflicted();
       await this.activeDrain;
       throwIfConflicted();
@@ -397,7 +437,7 @@ export class NodeDraftController {
       if (
         !this.failedSave &&
         this.pendingCount === 0 &&
-        this.pendingEditCount === 0 &&
+        !this.hasPendingDraftWork(excludeUndo) &&
         !this.saving
       ) {
         return;
@@ -408,7 +448,7 @@ export class NodeDraftController {
     if (this.failedSave) throw new Error(this.failedSave.error);
     if (
       this.pendingCount > 0 ||
-      this.pendingEditCount > 0 ||
+      this.hasPendingDraftWork(excludeUndo) ||
       this.saving
     ) {
       throw new Error("节点草稿仍有未保存的变更");
@@ -512,9 +552,45 @@ export class NodeDraftController {
     };
   }
 
-  async undoDockEdit(): Promise<{ undone: boolean; error?: string }> {
-    await this.waitForDraftEdits();
-    if (this.disposed) return { undone: false };
+  undoDockEdit(): Promise<{ undone: boolean; error?: string }> {
+    if (this.disposed) return Promise.resolve({ undone: false });
+    const epoch = this.queueEpoch;
+    this.pendingEditCount += 1;
+    this.notify();
+    let result!: Promise<{ undone: boolean; error?: string }>;
+    result = this.undoQueue
+      .catch(() => {})
+      .then(async () => {
+        try {
+          return await this.performUndoDockEdit(epoch, result);
+        } finally {
+          this.activeUndos.delete(result);
+          this.finishDraftWork();
+        }
+      });
+    this.activeUndos.add(result);
+    this.undoQueue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  private async performUndoDockEdit(
+    epoch: number,
+    activeUndo: Promise<unknown>,
+  ): Promise<{
+    undone: boolean;
+    error?: string;
+  }> {
+    await this.waitForQueuedEdits();
+    if (
+      !(await this.awaitServerBarriers(
+        () => this.disposed || epoch !== this.queueEpoch,
+      ))
+    ) {
+      return { undone: false };
+    }
     const entry = this.undoStack[this.undoStack.length - 1];
     if (!entry) return { undone: false };
     if (entry.fromServerApply) {
@@ -532,7 +608,7 @@ export class NodeDraftController {
               references,
             });
           },
-          { preserveCoupledUndo: true },
+          { preserveCoupledUndo: true, activeUndo },
         );
       } catch (cause) {
         return { undone: false, error: errorMessage(cause) };
@@ -548,24 +624,70 @@ export class NodeDraftController {
       return { undone: true };
     }
 
-    this.undoStack.pop();
-    const live = this.effectiveDraft();
-    const liveReferences = live?.references ?? [];
-    const nextDraft = {
-      ...cloneDraft(entry.draft),
-      prompt: live?.prompt ?? entry.draft.prompt,
-      references: mergeUndoReferences(
-        entry.draft.references,
-        liveReferences,
-        entry.restoreNodeReferences,
-      ),
-    };
-    this.editDraft(
-      nextDraft,
-      entry.restoreNodeReferences ||
-        referencesDiffer(liveReferences, nextDraft.references),
-    );
-    return { undone: true };
+    return this.runQueuedDraftWork(async (_qEpoch, isStale) => {
+      while (true) {
+        if (!(await this.awaitServerBarriers(isStale))) {
+          return { undone: false };
+        }
+        const currentEntry = this.undoStack[this.undoStack.length - 1];
+        if (currentEntry?.id !== entry.id) {
+          return { undone: false };
+        }
+        const seqBefore = this.serverApplySeq;
+        const live = this.effectiveDraft();
+        if (!live) return { undone: false };
+        const mergedDraft = {
+          ...cloneDraft(currentEntry.draft),
+          prompt: live.prompt,
+          references: mergeUndoReferences(
+            currentEntry.draft.references,
+            live.references,
+            currentEntry.restoreNodeReferences,
+          ),
+        };
+        let refreshed: NodeDraft;
+        try {
+          refreshed = await this.dependencies.refreshView(
+            this.nodeID,
+            cloneDraft(mergedDraft),
+          );
+        } catch (cause) {
+          if (!(await this.awaitServerBarriers(isStale))) {
+            return { undone: false };
+          }
+          return {
+            undone: false,
+            error: errorMessage(cause),
+          };
+        }
+        if (!(await this.awaitServerBarriers(isStale))) {
+          return { undone: false };
+        }
+        if (this.serverApplySeq !== seqBefore) continue;
+        if (
+          this.undoStack[this.undoStack.length - 1]?.id !==
+          currentEntry.id
+        ) {
+          return { undone: false };
+        }
+        this.undoStack.pop();
+        const latest = this.effectiveDraft();
+        if (!latest) return { undone: false };
+        const latestReferences = latest.references;
+        const nextDraft = {
+          ...cloneDraft(refreshed),
+          revision: latest.revision,
+          expected_revision: latest.expected_revision,
+          prompt: latest.prompt,
+        };
+        this.editDraft(
+          nextDraft,
+          currentEntry.restoreNodeReferences ||
+            referencesDiffer(latestReferences, nextDraft.references),
+        );
+        return { undone: true };
+      }
+    }, epoch);
   }
 
   async tryUndoCoupledApply(coupledToken: string): Promise<{
@@ -763,9 +885,9 @@ export class NodeDraftController {
   ): Promise<NodeDraft> {
     if (this.disposed) throw new Error("节点草稿已释放");
     if (!options.skipLocalFlush) {
-      await this.flushLocal();
+      await this.flushLocal(this.conflictEpoch, options.activeUndo);
     } else {
-      await this.waitForDraftEdits();
+      await this.waitForDraftEdits(options.activeUndo);
     }
     if (this.disposed) throw new Error("节点草稿已释放");
     if (!this.confirmedDraft) {

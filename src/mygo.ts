@@ -250,8 +250,8 @@ export interface Node {
 
 /**
  * NodeDraft is the editable generation configuration of one node. Only the
- * configuration facts are persisted; revision and availability fields are
- * read views.
+ * configuration facts are persisted; revision, availability, ordered_image_mode,
+ * and diagnostic fields are read views.
  */
 export interface NodeDraft {
   revision: number;
@@ -261,6 +261,7 @@ export interface NodeDraft {
   provider_available: boolean;
   model_id: string;
   model_available: boolean;
+  ordered_image_mode?: boolean;
   input_mode: string;
   prompt: string;
   params: Record<string, string>;
@@ -354,6 +355,10 @@ export interface PlanNodeDraftEditRequest {
   target_mode_id?: string;
   provider_id?: string;
   model_id?: string;
+  slot_index?: number;
+  from_slot_index?: number;
+  to_slot_index?: number;
+  role?: string;
 }
 
 export interface Position {
@@ -652,7 +657,7 @@ export const Nodes = {
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
   },
-  /** PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果，不修改存储或递增 revision */
+  /** PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果（输入模式/模型切换、槽位重排/改用途/移除及视图刷新），不修改存储或递增 revision */
   planNodeDraftEdit(nodeID: string, req: PlanNodeDraftEditRequest): Promise<NodeDraft> {
     return call("Nodes.PlanNodeDraftEdit", nodeID, req);
   },

@@ -26,8 +26,8 @@ type ReferenceSlot struct {
 }
 
 // NodeDraft is the editable generation configuration of one node. Only the
-// configuration facts are persisted; revision and availability fields are
-// read views.
+// configuration facts are persisted; revision, availability, ordered_image_mode,
+// and diagnostic fields are read views.
 type NodeDraft struct {
 	Revision          int                          `json:"revision"`
 	ExpectedRevision  int                          `json:"expected_revision"`
@@ -36,6 +36,7 @@ type NodeDraft struct {
 	ProviderAvailable bool                         `json:"provider_available"`
 	ModelID           string                       `json:"model_id"`
 	ModelAvailable    bool                         `json:"model_available"`
+	OrderedImageMode  bool                         `json:"ordered_image_mode,omitempty"`
 	InputMode         string                       `json:"input_mode"`
 	Prompt            string                       `json:"prompt"`
 	Params            map[string]string            `json:"params"`
@@ -170,17 +171,25 @@ func normalizeDraft(draft *NodeDraft) {
 }
 
 const (
-	DraftEditSwitchInputMode = "switch_input_mode"
-	DraftEditSwitchModel     = "switch_model"
+	DraftEditSwitchInputMode   = "switch_input_mode"
+	DraftEditSwitchModel       = "switch_model"
+	DraftEditReorderReferences = "reorder_references"
+	DraftEditSetReferenceRole  = "set_reference_role"
+	DraftEditRemoveReference   = "remove_reference"
+	DraftEditRefreshView       = "refresh_view"
 )
 
 type PlanNodeDraftEditRequest struct {
-	Operation    string            `json:"operation"`
-	Draft        NodeDraft         `json:"draft"`
-	SourceTypes  map[string]string `json:"source_types,omitempty"`
-	TargetModeID string            `json:"target_mode_id,omitempty"`
-	ProviderID   string            `json:"provider_id,omitempty"`
-	ModelID      string            `json:"model_id,omitempty"`
+	Operation     string            `json:"operation"`
+	Draft         NodeDraft         `json:"draft"`
+	SourceTypes   map[string]string `json:"source_types,omitempty"`
+	TargetModeID  string            `json:"target_mode_id,omitempty"`
+	ProviderID    string            `json:"provider_id,omitempty"`
+	ModelID       string            `json:"model_id,omitempty"`
+	SlotIndex     *int              `json:"slot_index,omitempty"`
+	FromSlotIndex *int              `json:"from_slot_index,omitempty"`
+	ToSlotIndex   *int              `json:"to_slot_index,omitempty"`
+	Role          string            `json:"role,omitempty"`
 }
 
 func (service *Service) loadNodeTypeAndReferences(ctx context.Context, id string) (string, []NodeReference, error) {
@@ -264,6 +273,7 @@ func mediaPreviewKind(media *asset.MediaPreview) string {
 }
 
 func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType string, draft *NodeDraft, inputs []generation.Input) error {
+	draft.OrderedImageMode = false
 	if service.catalog == nil {
 		return nil
 	}
@@ -277,8 +287,13 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 			draft.ProviderAvailable = true
 			draft.ProviderName = summary.Name
 			if draft.ModelID != "" {
-				if _, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, ""); resolveErr == nil {
+				if model, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, ""); resolveErr == nil {
 					draft.ModelAvailable = true
+					if model.NodeKind == nodeType {
+						if mode, ok := referenceInputMode(model, draft.InputMode); ok {
+							draft.OrderedImageMode = len(dedicatedImageRoleOrder(mode)) > 0
+						}
+					}
 				}
 			}
 		case errors.Is(err, generation.ErrProviderNotFound):
@@ -315,9 +330,28 @@ func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, re
 		return service.planDraftSwitchInputMode(ctx, nodeID, req)
 	case DraftEditSwitchModel:
 		return service.planDraftSwitchModel(ctx, nodeID, req)
+	case DraftEditReorderReferences:
+		return service.planDraftReorderReferences(ctx, nodeID, req)
+	case DraftEditSetReferenceRole:
+		return service.planDraftSetReferenceRole(ctx, nodeID, req)
+	case DraftEditRemoveReference:
+		return service.planDraftRemoveReference(ctx, nodeID, req)
+	case DraftEditRefreshView:
+		return service.planDraftRefreshView(ctx, nodeID, req)
 	default:
 		return NodeDraft{}, fmt.Errorf("node: unsupported draft edit operation %q", req.Operation)
 	}
+}
+
+func preparePlannedDraft(req PlanNodeDraftEditRequest) NodeDraft {
+	draft := cloneNodeDraft(req.Draft)
+	draft.ProviderAvailable = false
+	draft.ProviderName = ""
+	draft.ModelAvailable = false
+	draft.OrderedImageMode = false
+	draft.Errors = []string{}
+	draft.Warnings = []string{}
+	return draft
 }
 
 func (service *Service) planDraftSwitchInputMode(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
@@ -325,42 +359,35 @@ func (service *Service) planDraftSwitchInputMode(ctx context.Context, nodeID str
 	if err != nil {
 		return NodeDraft{}, err
 	}
-	draft := cloneNodeDraft(req.Draft)
+	draft := preparePlannedDraft(req)
 	draft.InputMode = req.TargetModeID
-	draft.Errors = []string{}
-	draft.Warnings = []string{}
 	var kinds []string
 	kindsResolved := false
-	if service.catalog != nil && draft.ProviderID != "" && draft.ModelID != "" {
-		model, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, nodeType)
-		switch {
-		case resolveErr == nil:
-			if mode, ok := referenceInputMode(model, req.TargetModeID); ok {
-				kinds, err = service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
-				if err != nil {
-					return NodeDraft{}, err
-				}
-				kindsResolved = true
-				draft.References = remapReferencesForMode(draft.References, kinds, mode)
-			}
-		case errors.Is(resolveErr, generation.ErrProviderNotFound),
-			errors.Is(resolveErr, generation.ErrModelNotFound),
-			errors.Is(resolveErr, generation.ErrModelNodeKind):
-		default:
-			return NodeDraft{}, resolveErr
-		}
+	model, modelResolved, err := service.resolveDraftModel(ctx, nodeType, draft)
+	if err != nil {
+		return NodeDraft{}, err
 	}
-
-	if service.catalog != nil {
-		if !kindsResolved {
+	if modelResolved {
+		if mode, ok := referenceInputMode(model, req.TargetModeID); ok {
 			kinds, err = service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
 			if err != nil {
 				return NodeDraft{}, err
 			}
+			kindsResolved = true
+			draft.References = remapReferencesForMode(draft.References, kinds, mode)
 		}
-		return service.finishDraftEditPlan(ctx, nodeType, draft, kinds)
 	}
-	return draft, nil
+
+	if service.catalog == nil {
+		return draft, nil
+	}
+	if !kindsResolved {
+		kinds, err = service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+		if err != nil {
+			return NodeDraft{}, err
+		}
+	}
+	return service.finishDraftEditPlan(ctx, nodeType, draft, kinds)
 }
 
 func (service *Service) planDraftSwitchModel(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
@@ -375,9 +402,7 @@ func (service *Service) planDraftSwitchModel(ctx context.Context, nodeID string,
 	if err != nil {
 		return NodeDraft{}, switchModelResolveError(err)
 	}
-	draft := cloneNodeDraft(req.Draft)
-	draft.Errors = []string{}
-	draft.Warnings = []string{}
+	draft := preparePlannedDraft(req)
 	inputMode := selectSwitchModelInputMode(model, draft, req.TargetModeID)
 	mode, modeFound := referenceInputMode(model, inputMode)
 	draft.ParamStash[ParamStashKey(draft.ProviderID, draft.ModelID)] = cloneStringMap(draft.Params)
@@ -399,6 +424,177 @@ func (service *Service) planDraftSwitchModel(ctx context.Context, nodeID string,
 		draft.References = remapReferencesForMode(draft.References, kinds, mode)
 	}
 	return service.finishDraftEditPlan(ctx, nodeType, draft, kinds)
+}
+
+func (service *Service) planDraftReorderReferences(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
+	nodeType, linkedReferences, err := service.loadNodeTypeAndReferences(ctx, nodeID)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	draft := preparePlannedDraft(req)
+	if req.FromSlotIndex == nil {
+		return NodeDraft{}, fmt.Errorf("node: 缺少 from_slot_index")
+	}
+	if req.ToSlotIndex == nil {
+		return NodeDraft{}, fmt.Errorf("node: 缺少 to_slot_index")
+	}
+	if err := validateDraftSlotIndex("from_slot_index", *req.FromSlotIndex, len(draft.References)); err != nil {
+		return NodeDraft{}, err
+	}
+	if err := validateDraftSlotIndex("to_slot_index", *req.ToSlotIndex, len(draft.References)); err != nil {
+		return NodeDraft{}, err
+	}
+	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	for _, index := range []int{*req.FromSlotIndex, *req.ToSlotIndex} {
+		if isDraftTextReference(draft.References[index], kinds[index]) {
+			return NodeDraft{}, fmt.Errorf("node: 参考槽位 %d 是文本引用，不能参与重排", index)
+		}
+	}
+	mediaPositions := make([]int, 0, len(draft.References))
+	for index, slot := range draft.References {
+		if !isDraftTextReference(slot, kinds[index]) {
+			mediaPositions = append(mediaPositions, index)
+		}
+	}
+	fromPosition := slices.Index(mediaPositions, *req.FromSlotIndex)
+	toPosition := slices.Index(mediaPositions, *req.ToSlotIndex)
+	if fromPosition < 0 || toPosition < 0 {
+		return NodeDraft{}, fmt.Errorf("node: 参考槽位不能参与重排")
+	}
+	reorderDraftReferences(draft.References, kinds, mediaPositions, fromPosition, toPosition)
+	if err := service.applyDedicatedImageRoleOrderForDraft(ctx, nodeType, &draft, kinds); err != nil {
+		return NodeDraft{}, err
+	}
+	return service.finishPlannedDraft(ctx, nodeType, draft, kinds, linkedReferences, req.SourceTypes)
+}
+
+func (service *Service) planDraftSetReferenceRole(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
+	nodeType, linkedReferences, err := service.loadNodeTypeAndReferences(ctx, nodeID)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	draft := preparePlannedDraft(req)
+	if req.SlotIndex == nil {
+		return NodeDraft{}, fmt.Errorf("node: 缺少 slot_index")
+	}
+	if err := validateDraftSlotIndex("slot_index", *req.SlotIndex, len(draft.References)); err != nil {
+		return NodeDraft{}, err
+	}
+	if strings.TrimSpace(req.Role) == "" {
+		return NodeDraft{}, fmt.Errorf("node: role 不能为空")
+	}
+	draft.References[*req.SlotIndex].Role = req.Role
+	return service.finishPlannedDraft(ctx, nodeType, draft, nil, linkedReferences, req.SourceTypes)
+}
+
+func (service *Service) planDraftRemoveReference(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
+	nodeType, linkedReferences, err := service.loadNodeTypeAndReferences(ctx, nodeID)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	draft := preparePlannedDraft(req)
+	if req.SlotIndex == nil {
+		return NodeDraft{}, fmt.Errorf("node: 缺少 slot_index")
+	}
+	if err := validateDraftSlotIndex("slot_index", *req.SlotIndex, len(draft.References)); err != nil {
+		return NodeDraft{}, err
+	}
+	draft.References = slices.Delete(draft.References, *req.SlotIndex, *req.SlotIndex+1)
+	if service.catalog == nil {
+		return draft, nil
+	}
+	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	if err := service.applyDedicatedImageRoleOrderForDraft(ctx, nodeType, &draft, kinds); err != nil {
+		return NodeDraft{}, err
+	}
+	return service.finishDraftEditPlan(ctx, nodeType, draft, kinds)
+}
+
+func (service *Service) planDraftRefreshView(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
+	nodeType, linkedReferences, err := service.loadNodeTypeAndReferences(ctx, nodeID)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	draft := preparePlannedDraft(req)
+	return service.finishPlannedDraft(ctx, nodeType, draft, nil, linkedReferences, req.SourceTypes)
+}
+
+func (service *Service) finishPlannedDraft(ctx context.Context, nodeType string, draft NodeDraft, kinds []string, linked []NodeReference, sourceTypes map[string]string) (NodeDraft, error) {
+	if service.catalog == nil {
+		return draft, nil
+	}
+	if kinds == nil {
+		var err error
+		kinds, err = service.resolveDraftReferenceKinds(ctx, draft.References, sourceTypes, linked)
+		if err != nil {
+			return NodeDraft{}, err
+		}
+	}
+	return service.finishDraftEditPlan(ctx, nodeType, draft, kinds)
+}
+
+func validateDraftSlotIndex(field string, index, length int) error {
+	if index < 0 || index >= length {
+		return fmt.Errorf("node: %s 超出参考槽位范围", field)
+	}
+	return nil
+}
+
+func isDraftTextReference(slot ReferenceSlot, kind string) bool {
+	return slot.Kind == "node_reference" && kind == "text"
+}
+
+func reorderDraftReferences(references []ReferenceSlot, kinds []string, positions []int, from, to int) {
+	order := arrayMove(positions, from, to)
+	originalReferences := cloneReferenceSlots(references)
+	originalKinds := slices.Clone(kinds)
+	for index, position := range positions {
+		references[position] = originalReferences[order[index]]
+		kinds[position] = originalKinds[order[index]]
+	}
+}
+
+func arrayMove(values []int, from, to int) []int {
+	moved := slices.Clone(values)
+	value := moved[from]
+	moved = slices.Delete(moved, from, from+1)
+	return slices.Insert(moved, to, value)
+}
+
+func (service *Service) resolveDraftModel(ctx context.Context, nodeType string, draft NodeDraft) (generation.ModelCapabilities, bool, error) {
+	if service.catalog == nil || draft.ProviderID == "" || draft.ModelID == "" {
+		return generation.ModelCapabilities{}, false, nil
+	}
+	model, err := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, nodeType)
+	switch {
+	case err == nil:
+		return model, true, nil
+	case errors.Is(err, generation.ErrProviderNotFound),
+		errors.Is(err, generation.ErrModelNotFound),
+		errors.Is(err, generation.ErrModelNodeKind):
+		return generation.ModelCapabilities{}, false, nil
+	default:
+		return generation.ModelCapabilities{}, false, err
+	}
+}
+
+func (service *Service) applyDedicatedImageRoleOrderForDraft(ctx context.Context, nodeType string, draft *NodeDraft, kinds []string) error {
+	model, resolved, err := service.resolveDraftModel(ctx, nodeType, *draft)
+	if err != nil || !resolved {
+		return err
+	}
+	mode, ok := referenceInputMode(model, draft.InputMode)
+	if !ok || len(dedicatedImageRoleOrder(mode)) == 0 {
+		return nil
+	}
+	draft.References = applyDedicatedImageRoleOrder(draft.References, kinds, mode)
+	return nil
 }
 
 func selectSwitchModelInputMode(model generation.ModelCapabilities, draft NodeDraft, requested string) string {

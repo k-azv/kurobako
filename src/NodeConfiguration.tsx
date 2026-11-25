@@ -665,8 +665,7 @@ export function NodeConfiguration({
   })();
   const roleKinds = mode?.roles ?? {};
   const roles = Object.keys(roleKinds);
-  const orderedRoles = mode ? orderedImageRoles(mode) : [];
-  const orderedImageMode = orderedRoles.length > 0;
+  const orderedImageMode = Boolean(draft?.ordered_image_mode);
   const acceptedKinds = useMemo(
     () => new Set<string>(
       Object.values(mode?.roles ?? {}).flat().filter(isMediaKind),
@@ -711,6 +710,25 @@ export function NodeConfiguration({
       identity,
     }));
     return entries;
+  };
+
+  const syncSlotKeys = (
+    applied: NodeDraft,
+    entries: SlotKeyEntry[],
+  ) => {
+    if (applied.references.length !== entries.length) return;
+    slotKeys.current.entries = entries.map((entry) => ({
+      ...entry,
+    }));
+    const bind = (references: ReferenceSlot[]) => {
+      if (references.length !== entries.length) return;
+      references.forEach((reference, index) => {
+        slotKeys.current.bySlot.set(reference, entries[index]!.id);
+      });
+    };
+    bind(applied.references);
+    const live = controller.effectiveDraft();
+    if (live) bind(live.references);
   };
 
   const keyedDraftReferences = resolveSlotKeys(draft?.references ?? []);
@@ -982,65 +1000,164 @@ export function NodeConfiguration({
     });
   }, []);
 
-  const removeTextReference = (sourceNodeID: string) => {
+  const queueSlotEdit = ({
+    accepts,
+    restoreNodeReferences,
+    build,
+  }: {
+    accepts: (base: NodeDraft) => boolean;
+    restoreNodeReferences: boolean;
+    build: (
+      base: NodeDraft,
+      baseEntries: ReturnType<typeof resolveSlotKeys>,
+      sourceTypes: Record<string, string>,
+    ) => { nextEntries: SlotKeyEntry[]; plan: Promise<NodeDraft> } | undefined;
+  }) => {
     const value = controller.effectiveDraft() ?? current.current;
-    if (!value) return;
+    if (!value || !accepts(value)) return;
+    const sourceTypes = snapshotSourceTypes();
+    let nextEntries: SlotKeyEntry[] | undefined;
     queueDraftEdit(
-      (base) => ({
-        ...base,
-        references: base.references.filter(
-          (slot) =>
-            slot.kind !== "node_reference" ||
-            slot.source_node_id !== sourceNodeID,
-        ),
-      }),
+      (base) => {
+        const baseEntries = resolveSlotKeys(base.references);
+        const prepared = build(base, baseEntries, sourceTypes);
+        if (!prepared) return base;
+        nextEntries = prepared.nextEntries;
+        return prepared.plan;
+      },
       {
+        accepts,
         referencesEdited: true,
-        restoreNodeReferences: true,
+        restoreNodeReferences,
+        onApplied: (applied) => {
+          if (nextEntries) syncSlotKeys(applied, nextEntries);
+        },
       },
     );
   };
 
+  const changeReferenceRole = (id: string, role: string) =>
+    queueSlotEdit({
+      accepts: (base) =>
+        resolveSlotKeys(base.references).some((entry) => entry.id === id),
+      restoreNodeReferences: false,
+      build: (base, baseEntries, sourceTypes) => {
+        const baseIndex = baseEntries.findIndex((entry) => entry.id === id);
+        if (baseIndex < 0) return undefined;
+        return {
+          nextEntries: baseEntries.map(({ id: entryID, identity }) => ({
+            id: entryID,
+            identity,
+          })),
+          plan: Nodes.planNodeDraftEdit(nodeID, {
+            operation: "set_reference_role",
+            draft: base,
+            source_types: sourceTypes,
+            slot_index: baseIndex,
+            role,
+          }),
+        };
+      },
+    });
+
+  const removeReferenceSlot = (id: string) =>
+    queueSlotEdit({
+      accepts: (base) =>
+        resolveSlotKeys(base.references).some((entry) => entry.id === id),
+      restoreNodeReferences: false,
+      build: (base, baseEntries, sourceTypes) => {
+        const baseIndex = baseEntries.findIndex((entry) => entry.id === id);
+        if (baseIndex < 0) return undefined;
+        return {
+          nextEntries: baseEntries
+            .filter((_entry, index) => index !== baseIndex)
+            .map(({ id: entryID, identity }) => ({
+              id: entryID,
+              identity,
+            })),
+          plan: Nodes.planNodeDraftEdit(nodeID, {
+            operation: "remove_reference",
+            draft: base,
+            source_types: sourceTypes,
+            slot_index: baseIndex,
+          }),
+        };
+      },
+    });
+
+  const removeTextReference = (sourceNodeID: string) =>
+    queueSlotEdit({
+      accepts: (base) =>
+        base.references.some(
+          (slot) =>
+            slot.kind === "node_reference" &&
+            slot.source_node_id === sourceNodeID,
+        ),
+      restoreNodeReferences: true,
+      build: (base, baseEntries, sourceTypes) => {
+        const baseIndex = baseEntries.findIndex(
+          ({ slot }) =>
+            slot.kind === "node_reference" &&
+            slot.source_node_id === sourceNodeID,
+        );
+        if (baseIndex < 0) return undefined;
+        return {
+          nextEntries: baseEntries
+            .filter((_entry, index) => index !== baseIndex)
+            .map(({ id, identity }) => ({ id, identity })),
+          plan: Nodes.planNodeDraftEdit(nodeID, {
+            operation: "remove_reference",
+            draft: base,
+            source_types: sourceTypes,
+            slot_index: baseIndex,
+          }),
+        };
+      },
+    });
+
   const reorder = (fromID: string, toID: string) => {
-    const value = controller.effectiveDraft() ?? current.current;
-    if (!value || fromID === toID) return;
-    const entries = resolveSlotKeys(value.references).filter(
-      ({ slot }) => !isTextReference(slot),
-    );
-    const fromPosition = entries.findIndex(({ id }) => id === fromID);
-    const toPosition = entries.findIndex(({ id }) => id === toID);
-    if (fromPosition < 0 || toPosition < 0) return;
-    queueDraftEdit(
-      (base) => {
-        const baseEntries = resolveSlotKeys(base.references).filter(
+    if (fromID === toID) return;
+    queueSlotEdit({
+      accepts: (base) => {
+        const entries = resolveSlotKeys(base.references).filter(
           ({ slot }) => !isTextReference(slot),
         );
-        const baseFrom = baseEntries.findIndex(({ id }) => id === fromID);
-        const baseTo = baseEntries.findIndex(({ id }) => id === toID);
-        if (baseFrom < 0 || baseTo < 0) return base;
-        const positions = baseEntries.map(({ index }) => index);
+        return (
+          entries.some(({ id }) => id === fromID) &&
+          entries.some(({ id }) => id === toID)
+        );
+      },
+      restoreNodeReferences: false,
+      build: (base, baseEntries, sourceTypes) => {
+        const baseMediaEntries = baseEntries.filter(
+          ({ slot }) => !isTextReference(slot),
+        );
+        const baseFrom = baseMediaEntries.findIndex(
+          ({ id }) => id === fromID,
+        );
+        const baseTo = baseMediaEntries.findIndex(({ id }) => id === toID);
+        if (baseFrom < 0 || baseTo < 0) return undefined;
+        const positions = baseMediaEntries.map(({ index }) => index);
         const order = arrayMove(positions, baseFrom, baseTo);
-        const references = [...base.references];
+        const reorderedEntries = [...baseEntries];
         positions.forEach((position, index) => {
-          references[position] = base.references[order[index]!]!;
+          reorderedEntries[position] = baseEntries[order[index]!]!;
         });
-        const normalized = normalizeDraftReferences(base, references);
-        normalized.forEach((nextSlot, index) => {
-          const sourceSlot = references[index];
-          const existingID = sourceSlot
-            ? slotKeys.current.bySlot.get(sourceSlot)
-            : undefined;
-          if (existingID && sourceSlot !== nextSlot) {
-            slotKeys.current.bySlot.set(nextSlot, existingID);
-          }
-        });
-        return { ...base, references: normalized };
+        return {
+          nextEntries: reorderedEntries.map(({ id, identity }) => ({
+            id,
+            identity,
+          })),
+          plan: Nodes.planNodeDraftEdit(nodeID, {
+            operation: "reorder_references",
+            draft: base,
+            source_types: sourceTypes,
+            from_slot_index: baseMediaEntries[baseFrom]!.index,
+            to_slot_index: baseMediaEntries[baseTo]!.index,
+          }),
+        };
       },
-      {
-        referencesEdited: true,
-        restoreNodeReferences: false,
-      },
-    );
+    });
   };
 
   const sensors = useSensors(
@@ -1136,11 +1253,22 @@ export function NodeConfiguration({
       {
         accepts: (base) =>
           matchesDraftModel(base, expectedProviderID, expectedModelID),
-        rebase: (planned, latest) => ({
-          ...latest,
-          input_mode: planned.input_mode,
-          references: cloneDraft(planned).references,
-        }),
+        rebase: (planned, latest) => {
+          const cloned = cloneDraft(planned);
+          return {
+            ...cloneDraft(latest),
+            provider_name: cloned.provider_name,
+            provider_available: cloned.provider_available,
+            model_available: cloned.model_available,
+            ordered_image_mode: Boolean(
+              cloned.ordered_image_mode,
+            ),
+            input_mode: cloned.input_mode,
+            references: cloned.references,
+            errors: cloned.errors,
+            warnings: cloned.warnings,
+          };
+        },
         referencesEdited: (previous, next) =>
           referencesDiffer(previous.references, next.references),
         restoreNodeReferences: false,
@@ -1598,68 +1726,10 @@ export function NodeConfiguration({
                 roles={roles}
                 roleKinds={roleKinds}
                 orderedImageMode={orderedImageMode}
-                onRoleChange={(role) => {
-                  const value =
-                    controller.effectiveDraft() ?? current.current;
-                  if (!value) return;
-                  const currentIndex = resolveSlotKeys(
-                    value.references,
-                  ).findIndex((entry) => entry.id === id);
-                  if (currentIndex < 0) return;
-                  queueDraftEdit(
-                    (base) => {
-                      const baseIndex = resolveSlotKeys(
-                        base.references,
-                      ).findIndex((entry) => entry.id === id);
-                      if (baseIndex < 0) return base;
-                      return {
-                        ...base,
-                        references: base.references.map(
-                          (candidate, slotIndex) =>
-                            slotIndex === baseIndex
-                              ? { ...candidate, role }
-                              : candidate,
-                        ),
-                      };
-                    },
-                    {
-                      referencesEdited: true,
-                      restoreNodeReferences: false,
-                    },
-                  );
-                }}
-                onRemove={() => {
-                  const value =
-                    controller.effectiveDraft() ?? current.current;
-                  if (!value) return;
-                  const currentIndex = resolveSlotKeys(
-                    value.references,
-                  ).findIndex((entry) => entry.id === id);
-                  if (currentIndex < 0) return;
-                  queueDraftEdit(
-                    (base) => {
-                      const baseIndex = resolveSlotKeys(
-                        base.references,
-                      ).findIndex((entry) => entry.id === id);
-                      if (baseIndex < 0) return base;
-                      const references = base.references.filter(
-                        (unusedReference, slotIndex) =>
-                          slotIndex !== baseIndex,
-                      );
-                      return {
-                        ...base,
-                        references: normalizeDraftReferences(
-                          base,
-                          references,
-                        ),
-                      };
-                    },
-                    {
-                      referencesEdited: true,
-                      restoreNodeReferences: false,
-                    },
-                  );
-                }}
+                onRoleChange={(role) =>
+                  changeReferenceRole(id, role)
+                }
+                onRemove={() => removeReferenceSlot(id)}
               />
             ))}
           </SortableContext>

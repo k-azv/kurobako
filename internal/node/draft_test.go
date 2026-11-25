@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -13,6 +14,126 @@ import (
 	"testing"
 	"time"
 )
+
+func TestNodeDraftOrderedImageModeReadViewsAndPersistence(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	ctx := fixture.ctx
+	target := fixture.createNode(test, "video")
+	imageAsset := fixture.importImage(test, "ordered-read-view.png")
+	draft, err := fixture.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if draft.OrderedImageMode {
+		test.Fatalf("default draft ordered image mode = %#v", draft)
+	}
+	draft.InputMode = "first-last-frame"
+	draft.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference",
+	}}
+	saved, err := fixture.nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !saved.OrderedImageMode {
+		test.Fatalf("saved ordered image mode = %#v", saved)
+	}
+
+	rows, err := fixture.store.Query(ctx, "SELECT config FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
+		test.Fatalf("stored config rows = %#v", rows.Values)
+	}
+	raw, ok := rows.Values[0][0].(string)
+	if !ok {
+		test.Fatalf("stored config type = %T", rows.Values[0][0])
+	}
+	if strings.Contains(raw, "ordered_image_mode") {
+		test.Fatalf("persisted config contains ordered_image_mode: %s", raw)
+	}
+	persisted := map[string]json.RawMessage{}
+	if err := json.Unmarshal([]byte(raw), &persisted); err != nil {
+		test.Fatal(err)
+	}
+	if _, ok := persisted["ordered_image_mode"]; ok {
+		test.Fatalf("persisted config key exists: %s", raw)
+	}
+	reloaded, err := fixture.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reloaded.OrderedImageMode {
+		test.Fatalf("reloaded ordered image mode = %#v", reloaded)
+	}
+	draft = reloaded
+	draft.InputMode = "omni-reference"
+	notOrdered, err := fixture.nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if notOrdered.OrderedImageMode {
+		test.Fatalf("omni-reference saved ordered image mode = %#v", notOrdered)
+	}
+	reloaded, err = fixture.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if reloaded.OrderedImageMode {
+		test.Fatalf("omni-reference reloaded ordered image mode = %#v", reloaded)
+	}
+
+	model, err := fixture.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, generation.NodeKindVideo)
+	if err != nil {
+		test.Fatal(err)
+	}
+	paramsJSON, err := json.Marshal(generation.DefaultParams(model, "first-last-frame"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	blobAsset := importTestBlob(test, fixture.assets, "ordered-saved-prompt.png", 6, 4)
+	fixture.nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
+		return node.SavedPromptRecipe{
+			ID: "ordered-prompt", Scope: "global", NodeKind: "video",
+			ProviderID: draft.ProviderID, ModelID: draft.ModelID,
+			InputMode: "first-last-frame", Prompt: "已保存首尾帧",
+			ParamsJSON: string(paramsJSON),
+			Attachments: []node.SavedPromptAttachmentRecipe{{
+				SlotIndex: 0, Role: "first_frame", Kind: "image",
+				Name: "首帧", BlobID: blobAsset.BlobID,
+			}},
+		}, nil
+	}))
+	promptTarget := fixture.createNode(test, "video")
+	appliedPrompt, err := fixture.nodes.ApplySavedPrompt(ctx, promptTarget.ID, 0, "ordered-prompt")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !appliedPrompt.OrderedImageMode {
+		test.Fatalf("saved prompt ordered image mode = %#v", appliedPrompt)
+	}
+
+	versionTarget := fixture.createNode(test, "video")
+	outputID := importVersionVideo(test, fixture.assets, "project")
+	if err := fixture.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
+		AssetID: outputID, ProjectID: "project",
+		ProviderID: draft.ProviderID, ModelID: draft.ModelID,
+		InputMode: "first-last-frame", Prompt: "版本首尾帧",
+		ParamsJSON: string(paramsJSON),
+		Inputs:     []asset.AssetMetadataInput{},
+	}); err != nil {
+		test.Fatal(err)
+	}
+	insertVersion(test, fixture.store, versionTarget.ID, "version-1", 1, outputID, 100)
+	appliedVersion, err := fixture.nodes.ApplyVersionConfigToDraft(ctx, versionTarget.ID, "version-1", 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !appliedVersion.Draft.OrderedImageMode {
+		test.Fatalf("version ordered image mode = %#v", appliedVersion.Draft)
+	}
+}
 
 func TestGetNodeDraftWaitsForWriteScope(test *testing.T) {
 	ctx := context.Background()

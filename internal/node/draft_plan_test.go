@@ -143,6 +143,10 @@ func assertPlannedIdentities(test *testing.T, references []node.ReferenceSlot, w
 	}
 }
 
+func intPointer(value int) *int {
+	return &value
+}
+
 func TestPlanNodeDraftEditSwitchInputModeUsesEffectiveDraftWithoutPersistence(test *testing.T) {
 	fixture := newDraftPlanFixture(test)
 	target := fixture.createNode(test, "video")
@@ -1002,5 +1006,849 @@ func TestPlanNodeDraftEditSwitchModelDoesNotPersistOrMutateRequest(test *testing
 	planned.Warnings = append(planned.Warnings, "新增警告")
 	if !reflect.DeepEqual(req, expected) {
 		test.Fatalf("planned result aliases request:\n got = %#v\nwant = %#v", req, expected)
+	}
+}
+
+func TestPlanNodeDraftEditReorderReferencesMovesMediaAndPreservesText(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	textHead := fixture.createNode(test, "text")
+	textMiddle := fixture.createNode(test, "text")
+	textTail := fixture.createNode(test, "text")
+	videoSource := fixture.createNode(test, "video")
+	audioSource := fixture.createNode(test, "audio")
+	imageAsset := fixture.importImage(test, "reorder-shared.png")
+
+	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "omni-reference"
+	draft.References = []node.ReferenceSlot{
+		{Kind: "node_reference", SourceNodeID: textHead.ID, Role: "reference"},
+		{Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference"},
+		{Kind: "node_reference", SourceNodeID: videoSource.ID, Role: "reference"},
+		{Kind: "node_reference", SourceNodeID: textMiddle.ID, Role: "reference"},
+		{Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference"},
+		{Kind: "node_reference", SourceNodeID: audioSource.ID, Role: "reference"},
+		{Kind: "node_reference", SourceNodeID: textTail.ID, Role: "reference"},
+	}
+	saved, err := fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	effective := saved
+	effective.References = append([]node.ReferenceSlot(nil), saved.References...)
+	for index, role := range []string{
+		"text_head", "image_first", "video_reference", "text_middle",
+		"image_second", "audio_reference", "text_tail",
+	} {
+		effective.References[index].Role = role
+	}
+	newRequest := func() node.PlanNodeDraftEditRequest {
+		requestDraft := effective
+		requestDraft.References = append([]node.ReferenceSlot(nil), effective.References...)
+		return node.PlanNodeDraftEditRequest{
+			Operation:     node.DraftEditReorderReferences,
+			Draft:         requestDraft,
+			FromSlotIndex: intPointer(1),
+			ToSlotIndex:   intPointer(5),
+		}
+	}
+	req := newRequest()
+	expectedRequest := newRequest()
+	rowsBefore, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	var changesMu sync.Mutex
+	observedChanges := []platform.Change{}
+	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
+		changesMu.Lock()
+		defer changesMu.Unlock()
+		observedChanges = append(observedChanges, change)
+	})
+	defer unsubscribe()
+
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(req, expectedRequest) {
+		test.Fatalf("plan mutated request:\n got = %#v\nwant = %#v", req, expectedRequest)
+	}
+	assertPlannedRoles(test, planned.References, []string{
+		"text_head", "video_reference", "image_second", "text_middle",
+		"audio_reference", "image_first", "text_tail",
+	})
+	assertPlannedIdentities(test, planned.References, []string{
+		textHead.ID, videoSource.ID, imageAsset.ID, textMiddle.ID,
+		audioSource.ID, imageAsset.ID, textTail.ID,
+	})
+	sharedImages := 0
+	for _, slot := range planned.References {
+		if slot.AssetID == imageAsset.ID {
+			sharedImages++
+		}
+	}
+	if sharedImages != 2 {
+		test.Fatalf("shared image slots = %d, references = %#v", sharedImages, planned.References)
+	}
+	if planned.OrderedImageMode {
+		test.Fatal("omni-reference reported ordered image mode")
+	}
+	if planned.Revision != saved.Revision || planned.ExpectedRevision != saved.ExpectedRevision {
+		test.Fatalf("planned revisions = %d/%d, want %d/%d", planned.Revision, planned.ExpectedRevision, saved.Revision, saved.ExpectedRevision)
+	}
+
+	rowsAfter, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(rowsAfter, rowsBefore) {
+		test.Fatalf("reorder wrote node_config:\n before = %#v\n after = %#v", rowsBefore, rowsAfter)
+	}
+	current, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(current, saved) {
+		test.Fatalf("stored draft changed:\n before = %#v\n after = %#v", saved, current)
+	}
+	changesMu.Lock()
+	changes := append([]platform.Change(nil), observedChanges...)
+	changesMu.Unlock()
+	if len(changes) != 0 {
+		test.Fatalf("reorder published changes: %#v", changes)
+	}
+
+	planned.References[0].Role = "rewritten"
+	planned.References[1].Media = nil
+	if !reflect.DeepEqual(req, expectedRequest) {
+		test.Fatalf("planned result aliases request:\n got = %#v\nwant = %#v", req, expectedRequest)
+	}
+}
+
+func TestPlanNodeDraftEditReorderReferencesRenormalizesOrderedImageRoles(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	textSource := fixture.createNode(test, "text")
+	firstImage := fixture.importImage(test, "ordered-reorder-first.png")
+	secondImage := fixture.importImage(test, "ordered-reorder-second.png")
+	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-last-frame"
+	draft.References = []node.ReferenceSlot{
+		{Kind: "independent_asset", AssetID: firstImage.ID, Role: "last_frame"},
+		{Kind: "node_reference", SourceNodeID: textSource.ID, Role: "reference"},
+		{Kind: "independent_asset", AssetID: secondImage.ID, Role: "first_frame"},
+	}
+	base, err := fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !base.OrderedImageMode {
+		test.Fatalf("saved ordered image mode = %#v", base)
+	}
+	assertPlannedRoles(test, base.References, []string{"first_frame", "reference", "last_frame"})
+
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation:     node.DraftEditReorderReferences,
+		Draft:         base,
+		FromSlotIndex: intPointer(2),
+		ToSlotIndex:   intPointer(0),
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, planned.References, []string{secondImage.ID, textSource.ID, firstImage.ID})
+	assertPlannedRoles(test, planned.References, []string{"first_frame", "reference", "last_frame"})
+	if !planned.OrderedImageMode {
+		test.Fatal("first-last-frame did not report ordered image mode")
+	}
+
+	sameIndex, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation:     node.DraftEditReorderReferences,
+		Draft:         base,
+		FromSlotIndex: intPointer(0),
+		ToSlotIndex:   intPointer(0),
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, sameIndex.References, []string{firstImage.ID, textSource.ID, secondImage.ID})
+	assertPlannedRoles(test, sameIndex.References, []string{"first_frame", "reference", "last_frame"})
+}
+
+func TestPlanNodeDraftEditReorderReferencesKeepsKindsAligned(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	textSource := fixture.createNode(test, "text")
+	videoSource := fixture.createNode(test, "video")
+	firstImage := fixture.importImage(test, "kinds-first.png")
+	secondImage := fixture.importImage(test, "kinds-second.png")
+	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-last-frame"
+	draft.References = []node.ReferenceSlot{
+		{Kind: "independent_asset", AssetID: firstImage.ID, Role: "first_frame"},
+		{Kind: "node_reference", SourceNodeID: videoSource.ID, Role: "reference"},
+		{Kind: "independent_asset", AssetID: secondImage.ID, Role: "last_frame"},
+		{Kind: "node_reference", SourceNodeID: textSource.ID, Role: "reference"},
+	}
+	base, err := fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation:     node.DraftEditReorderReferences,
+		Draft:         base,
+		FromSlotIndex: intPointer(0),
+		ToSlotIndex:   intPointer(1),
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, planned.References, []string{
+		videoSource.ID, firstImage.ID, secondImage.ID, textSource.ID,
+	})
+	assertPlannedRoles(test, planned.References, []string{
+		"reference", "first_frame", "last_frame", "reference",
+	})
+	errors := strings.Join(planned.Errors, "\n")
+	if !strings.Contains(errors, "参考素材 1 的类型 video 与用途 reference 不兼容") {
+		test.Fatalf("video diagnostic = %#v", planned.Errors)
+	}
+	if strings.Contains(errors, "类型 video 与用途 first_frame 不兼容") ||
+		strings.Contains(errors, "类型 image 与用途 reference 不兼容") {
+		test.Fatalf("kinds did not follow references: %#v", planned.Errors)
+	}
+}
+
+func TestPlanNodeDraftEditReorderReferencesValidatesIndices(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	textSource := fixture.createNode(test, "text")
+	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "omni-reference"
+	draft.References = []node.ReferenceSlot{
+		{Kind: "node_reference", SourceNodeID: textSource.ID, Role: "reference"},
+		{
+			Kind: "independent_asset", AssetID: "planned-image", Role: "reference",
+			Media: &asset.MediaPreview{MIMEType: "image/png"},
+		},
+	}
+	valid := func() node.PlanNodeDraftEditRequest {
+		return node.PlanNodeDraftEditRequest{
+			Operation:     node.DraftEditReorderReferences,
+			Draft:         draft,
+			FromSlotIndex: intPointer(0),
+			ToSlotIndex:   intPointer(1),
+		}
+	}
+	tests := []struct {
+		name string
+		edit func(*node.PlanNodeDraftEditRequest)
+		want string
+	}{
+		{
+			name: "missing from",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.FromSlotIndex = nil },
+			want: "缺少 from_slot_index",
+		},
+		{
+			name: "missing to",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.ToSlotIndex = nil },
+			want: "缺少 to_slot_index",
+		},
+		{
+			name: "negative from",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.FromSlotIndex = intPointer(-1) },
+			want: "from_slot_index 超出参考槽位范围",
+		},
+		{
+			name: "to past end",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.ToSlotIndex = intPointer(2) },
+			want: "to_slot_index 超出参考槽位范围",
+		},
+		{
+			name: "from text reference",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.FromSlotIndex = intPointer(0) },
+			want: "参考槽位 0 是文本引用",
+		},
+		{
+			name: "to text reference",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.ToSlotIndex = intPointer(0) },
+			want: "参考槽位 0 是文本引用",
+		},
+	}
+	for _, testCase := range tests {
+		test.Run(testCase.name, func(test *testing.T) {
+			req := valid()
+			testCase.edit(&req)
+			_, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req)
+			if err == nil || !strings.Contains(err.Error(), testCase.want) {
+				test.Fatalf("reorder error = %v, want %q", err, testCase.want)
+			}
+		})
+	}
+
+	withImageFirst := draft
+	withImageFirst.References = []node.ReferenceSlot{
+		{
+			Kind: "independent_asset", AssetID: "planned-image", Role: "reference",
+			Media: &asset.MediaPreview{MIMEType: "image/png"},
+		},
+		{Kind: "node_reference", SourceNodeID: textSource.ID, Role: "reference"},
+	}
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation:     node.DraftEditReorderReferences,
+		Draft:         withImageFirst,
+		FromSlotIndex: intPointer(0),
+		ToSlotIndex:   intPointer(0),
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, planned.References, []string{"planned-image", textSource.ID})
+
+	_, err = fixture.nodes.PlanNodeDraftEdit(fixture.ctx, "missing", valid())
+	if err == nil || err.Error() != "node: not found: missing" {
+		test.Fatalf("missing node error = %v", err)
+	}
+}
+
+func TestPlanNodeDraftEditSetReferenceRole(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	textSource := fixture.createNode(test, "text")
+	videoSource := fixture.createNode(test, "video")
+	imageAsset := fixture.importImage(test, "role-change.png")
+	base, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	base.InputMode = "omni-reference"
+	newDraft := func(roles ...string) node.NodeDraft {
+		draft := base
+		draft.References = []node.ReferenceSlot{
+			{
+				Kind: "independent_asset", AssetID: imageAsset.ID, Role: roles[0],
+				Media: &asset.MediaPreview{MIMEType: "image/png"},
+			},
+			{
+				Kind: "node_reference", SourceNodeID: videoSource.ID, Role: roles[1],
+				Media: &asset.MediaPreview{MIMEType: "video/mp4"},
+			},
+			{
+				Kind: "node_reference", SourceNodeID: textSource.ID, Role: roles[2],
+				Media: &asset.MediaPreview{MIMEType: "text/plain"},
+			},
+		}
+		return draft
+	}
+
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditSetReferenceRole,
+		Draft:     newDraft("last_frame", "reference", "reference"),
+		SlotIndex: intPointer(0),
+		Role:      "reference",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedRoles(test, planned.References, []string{"reference", "reference", "reference"})
+	if len(planned.Errors) != 0 {
+		test.Fatalf("index 0 role errors = %#v", planned.Errors)
+	}
+
+	planned, err = fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditSetReferenceRole,
+		Draft:     newDraft("reference", "reference", "last_frame"),
+		SlotIndex: intPointer(2),
+		Role:      "reference",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedRoles(test, planned.References, []string{"reference", "reference", "reference"})
+	if len(planned.Errors) != 0 {
+		test.Fatalf("index 2 role errors = %#v", planned.Errors)
+	}
+
+	planned, err = fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditSetReferenceRole,
+		Draft:     newDraft("reference", "reference", "reference"),
+		SlotIndex: intPointer(1),
+		Role:      "first_frame",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedRoles(test, planned.References, []string{"reference", "first_frame", "reference"})
+	if !strings.Contains(strings.Join(planned.Errors, "\n"), "用途 first_frame 不受当前输入模式支持") {
+		test.Fatalf("incompatible role errors = %#v", planned.Errors)
+	}
+
+	boundaryTests := []struct {
+		name string
+		edit func(*node.PlanNodeDraftEditRequest)
+		want string
+	}{
+		{
+			name: "missing index",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.SlotIndex = nil },
+			want: "缺少 slot_index",
+		},
+		{
+			name: "negative index",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.SlotIndex = intPointer(-1) },
+			want: "slot_index 超出参考槽位范围",
+		},
+		{
+			name: "index past end",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.SlotIndex = intPointer(3) },
+			want: "slot_index 超出参考槽位范围",
+		},
+		{
+			name: "blank role",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.Role = "   " },
+			want: "role 不能为空",
+		},
+	}
+	for _, testCase := range boundaryTests {
+		test.Run(testCase.name, func(test *testing.T) {
+			req := node.PlanNodeDraftEditRequest{
+				Operation: node.DraftEditSetReferenceRole,
+				Draft:     newDraft("reference", "reference", "reference"),
+				SlotIndex: intPointer(0),
+				Role:      "reference",
+			}
+			testCase.edit(&req)
+			_, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req)
+			if err == nil || !strings.Contains(err.Error(), testCase.want) {
+				test.Fatalf("set role error = %v, want %q", err, testCase.want)
+			}
+		})
+	}
+
+	staleFixture := newDraftPlanFixture(test)
+	staleTarget := staleFixture.createNode(test, "video")
+	staleBase, err := staleFixture.nodes.GetNodeDraft(staleFixture.ctx, staleTarget.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	staleImage := staleFixture.importImage(test, "role-removed-provider.png")
+	staleDraft := staleBase
+	staleDraft.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: staleImage.ID, Role: "reference",
+		Media: &asset.MediaPreview{MIMEType: "image/png"},
+	}}
+	if err := staleFixture.catalog.DeleteProvider(staleFixture.ctx, staleBase.ProviderID); err != nil {
+		test.Fatal(err)
+	}
+	planned, err = staleFixture.nodes.PlanNodeDraftEdit(staleFixture.ctx, staleTarget.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditSetReferenceRole,
+		Draft:     staleDraft,
+		SlotIndex: intPointer(0),
+		Role:      "reference",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if planned.ProviderAvailable || planned.ModelAvailable || planned.OrderedImageMode {
+		test.Fatalf("removed provider view = %#v", planned)
+	}
+	if !strings.Contains(strings.Join(planned.Errors, "\n"), "原服务商已被删除或不可用") {
+		test.Fatalf("removed provider errors = %#v", planned.Errors)
+	}
+	assertPlannedRoles(test, planned.References, []string{"reference"})
+
+	_, err = fixture.nodes.PlanNodeDraftEdit(fixture.ctx, "missing", node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditSetReferenceRole,
+		Draft:     newDraft("reference", "reference", "reference"),
+		SlotIndex: intPointer(0),
+		Role:      "reference",
+	})
+	if err == nil || err.Error() != "node: not found: missing" {
+		test.Fatalf("missing node error = %v", err)
+	}
+}
+
+func TestPlanNodeDraftEditRemoveReference(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	textSource := fixture.createNode(test, "text")
+	firstImage := fixture.importImage(test, "remove-first.png")
+	secondImage := fixture.importImage(test, "remove-second.png")
+	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-last-frame"
+	draft.References = []node.ReferenceSlot{
+		{Kind: "independent_asset", AssetID: firstImage.ID, Role: "first_frame"},
+		{Kind: "independent_asset", AssetID: firstImage.ID, Role: "last_frame"},
+		{Kind: "node_reference", SourceNodeID: textSource.ID, Role: "reference"},
+		{Kind: "independent_asset", AssetID: secondImage.ID, Role: "reference"},
+	}
+	base, err := fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedRoles(test, base.References, []string{
+		"first_frame", "last_frame", "reference", "reference",
+	})
+
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditRemoveReference,
+		Draft:     base,
+		SlotIndex: intPointer(0),
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, planned.References, []string{firstImage.ID, textSource.ID, secondImage.ID})
+	assertPlannedRoles(test, planned.References, []string{"first_frame", "reference", "last_frame"})
+	sharedImages := 0
+	for _, slot := range planned.References {
+		if slot.AssetID == firstImage.ID {
+			sharedImages++
+		}
+	}
+	if sharedImages != 1 {
+		test.Fatalf("remaining shared image slots = %d, references = %#v", sharedImages, planned.References)
+	}
+	if !planned.OrderedImageMode {
+		test.Fatal("first-last-frame did not report ordered image mode")
+	}
+
+	withoutText, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditRemoveReference,
+		Draft:     planned,
+		SlotIndex: intPointer(1),
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, withoutText.References, []string{firstImage.ID, secondImage.ID})
+	assertPlannedRoles(test, withoutText.References, []string{"first_frame", "last_frame"})
+	if !withoutText.OrderedImageMode {
+		test.Fatal("removing text left ordered image mode disabled")
+	}
+
+	boundaryTests := []struct {
+		name string
+		edit func(*node.PlanNodeDraftEditRequest)
+		want string
+	}{
+		{
+			name: "missing index",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.SlotIndex = nil },
+			want: "缺少 slot_index",
+		},
+		{
+			name: "negative index",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.SlotIndex = intPointer(-1) },
+			want: "slot_index 超出参考槽位范围",
+		},
+		{
+			name: "index past end",
+			edit: func(req *node.PlanNodeDraftEditRequest) { req.SlotIndex = intPointer(len(base.References)) },
+			want: "slot_index 超出参考槽位范围",
+		},
+	}
+	for _, testCase := range boundaryTests {
+		test.Run(testCase.name, func(test *testing.T) {
+			req := node.PlanNodeDraftEditRequest{
+				Operation: node.DraftEditRemoveReference,
+				Draft:     base,
+				SlotIndex: intPointer(0),
+			}
+			testCase.edit(&req)
+			_, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req)
+			if err == nil || !strings.Contains(err.Error(), testCase.want) {
+				test.Fatalf("remove error = %v, want %q", err, testCase.want)
+			}
+		})
+	}
+
+	staleFixture := newDraftPlanFixture(test)
+	staleTarget := staleFixture.createNode(test, "video")
+	staleText := staleFixture.createNode(test, "text")
+	staleFirst := staleFixture.importImage(test, "remove-stale-first.png")
+	staleSecond := staleFixture.importImage(test, "remove-stale-second.png")
+	staleDraft, err := staleFixture.nodes.GetNodeDraft(staleFixture.ctx, staleTarget.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	staleDraft.InputMode = "first-last-frame"
+	staleDraft.References = []node.ReferenceSlot{
+		{Kind: "independent_asset", AssetID: staleFirst.ID, Role: "first_frame"},
+		{Kind: "node_reference", SourceNodeID: staleText.ID, Role: "reference"},
+		{Kind: "independent_asset", AssetID: staleSecond.ID, Role: "last_frame"},
+	}
+	staleSaved, err := staleFixture.nodes.SaveNodeDraft(staleFixture.ctx, staleTarget.ID, staleDraft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := staleFixture.catalog.DeleteProvider(staleFixture.ctx, staleSaved.ProviderID); err != nil {
+		test.Fatal(err)
+	}
+	planned, err = staleFixture.nodes.PlanNodeDraftEdit(staleFixture.ctx, staleTarget.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditRemoveReference,
+		Draft:     staleSaved,
+		SlotIndex: intPointer(1),
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, planned.References, []string{staleFirst.ID, staleSecond.ID})
+	assertPlannedRoles(test, planned.References, []string{"first_frame", "last_frame"})
+	if planned.ProviderAvailable || planned.ModelAvailable || planned.OrderedImageMode {
+		test.Fatalf("removed provider view = %#v", planned)
+	}
+	if !strings.Contains(strings.Join(planned.Errors, "\n"), "原服务商已被删除或不可用") {
+		test.Fatalf("removed provider errors = %#v", planned.Errors)
+	}
+
+	_, err = fixture.nodes.PlanNodeDraftEdit(fixture.ctx, "missing", node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditRemoveReference,
+		Draft:     base,
+		SlotIndex: intPointer(0),
+	})
+	if err == nil || err.Error() != "node: not found: missing" {
+		test.Fatalf("missing node error = %v", err)
+	}
+}
+
+func TestPlanNodeDraftEditRefreshViewPreservesDraftFacts(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	textSource := fixture.createNode(test, "text")
+	firstImage := fixture.importImage(test, "refresh-first.png")
+	secondImage := fixture.importImage(test, "refresh-second.png")
+	base, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	model, err := fixture.catalog.ResolveProviderModel(fixture.ctx, base.ProviderID, base.ModelID, generation.NodeKindVideo)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft := base
+	draft.InputMode = "first-last-frame"
+	draft.Prompt = "未保存的提示词"
+	draft.Params = generation.DefaultParams(model, draft.InputMode)
+	draft.ParamStash = map[string]map[string]string{
+		node.ParamStashKey(base.ProviderID, "stale-model"): {"duration": "8"},
+	}
+	draft.References = []node.ReferenceSlot{
+		{
+			Kind: "independent_asset", AssetID: firstImage.ID, Role: "last_frame",
+			Media: &asset.MediaPreview{Name: "首图.png", MIMEType: "image/png"},
+		},
+		{
+			Kind: "node_reference", SourceNodeID: textSource.ID,
+			AssetID: "unwired-text-asset", Role: "reference",
+			Media: &asset.MediaPreview{Name: "文本", MIMEType: "text/plain"},
+		},
+		{
+			Kind: "independent_asset", AssetID: secondImage.ID, Role: "first_frame",
+			Media: &asset.MediaPreview{Name: "尾图.png", MIMEType: "image/png"},
+		},
+	}
+	draft.ProviderAvailable = false
+	draft.ProviderName = "旧服务商"
+	draft.ModelAvailable = false
+	draft.OrderedImageMode = false
+	draft.Errors = []string{"旧错误"}
+	draft.Warnings = []string{"旧警告"}
+	req := node.PlanNodeDraftEditRequest{
+		Operation:   node.DraftEditRefreshView,
+		Draft:       draft,
+		SourceTypes: map[string]string{textSource.ID: "text"},
+	}
+	expectedRequest := req
+	rowsBefore, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	var changesMu sync.Mutex
+	observedChanges := []platform.Change{}
+	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
+		changesMu.Lock()
+		defer changesMu.Unlock()
+		observedChanges = append(observedChanges, change)
+	})
+	defer unsubscribe()
+
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(req, expectedRequest) {
+		test.Fatalf("refresh mutated request:\n got = %#v\nwant = %#v", req, expectedRequest)
+	}
+	if planned.ProviderID != draft.ProviderID || planned.ModelID != draft.ModelID ||
+		planned.InputMode != draft.InputMode || planned.Prompt != draft.Prompt ||
+		!reflect.DeepEqual(planned.Params, draft.Params) ||
+		!reflect.DeepEqual(planned.ParamStash, draft.ParamStash) ||
+		!reflect.DeepEqual(planned.References, draft.References) {
+		test.Fatalf("refresh changed draft facts:\n got = %#v\nwant = %#v", planned, draft)
+	}
+	if planned.Revision != draft.Revision || planned.ExpectedRevision != draft.ExpectedRevision {
+		test.Fatalf("refresh changed revisions = %d/%d, want %d/%d",
+			planned.Revision, planned.ExpectedRevision, draft.Revision, draft.ExpectedRevision)
+	}
+	if !planned.ProviderAvailable || planned.ProviderName != "MiniMax 测试账号" ||
+		!planned.ModelAvailable || !planned.OrderedImageMode {
+		test.Fatalf("refreshed availability = %#v", planned)
+	}
+	if len(planned.Errors) != 0 || len(planned.Warnings) != 0 {
+		test.Fatalf("refreshed diagnostics = %#v / %#v", planned.Errors, planned.Warnings)
+	}
+	assertPlannedRoles(test, planned.References, []string{"last_frame", "reference", "first_frame"})
+
+	rowsAfter, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(rowsAfter, rowsBefore) {
+		test.Fatalf("refresh wrote node_config:\n before = %#v\n after = %#v", rowsBefore, rowsAfter)
+	}
+	changesMu.Lock()
+	changes := append([]platform.Change(nil), observedChanges...)
+	changesMu.Unlock()
+	if len(changes) != 0 {
+		test.Fatalf("refresh published changes: %#v", changes)
+	}
+
+	withoutCatalog := newDraftPlanFixtureWithCatalog(test, nil)
+	cataloglessTarget := withoutCatalog.createNode(test, "video")
+	cataloglessDraft := node.NodeDraft{
+		Revision:          4,
+		ExpectedRevision:  4,
+		ProviderID:        "removed-provider",
+		ProviderName:      "旧服务商",
+		ProviderAvailable: true,
+		ModelID:           "removed-model",
+		ModelAvailable:    true,
+		OrderedImageMode:  true,
+		InputMode:         "first-last-frame",
+		Prompt:            "保留提示词",
+		Params:            map[string]string{"duration": "8"},
+		ParamStash:        map[string]map[string]string{"removed|model": {"duration": "10"}},
+		References: []node.ReferenceSlot{{
+			Kind: "independent_asset", AssetID: "unverified-asset", Role: "first_frame",
+			Media: &asset.MediaPreview{MIMEType: "image/png"},
+		}},
+		Errors:   []string{"旧错误"},
+		Warnings: []string{"旧警告"},
+	}
+	planned, err = withoutCatalog.nodes.PlanNodeDraftEdit(withoutCatalog.ctx, cataloglessTarget.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditRefreshView,
+		Draft:     cataloglessDraft,
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if planned.ProviderID != cataloglessDraft.ProviderID ||
+		planned.ModelID != cataloglessDraft.ModelID ||
+		planned.InputMode != cataloglessDraft.InputMode ||
+		planned.Prompt != cataloglessDraft.Prompt ||
+		!reflect.DeepEqual(planned.Params, cataloglessDraft.Params) ||
+		!reflect.DeepEqual(planned.ParamStash, cataloglessDraft.ParamStash) ||
+		!reflect.DeepEqual(planned.References, cataloglessDraft.References) {
+		test.Fatalf("catalogless refresh changed draft facts:\n got = %#v\nwant = %#v", planned, cataloglessDraft)
+	}
+	if planned.ProviderAvailable || planned.ProviderName != "" ||
+		planned.ModelAvailable || planned.OrderedImageMode {
+		test.Fatalf("catalogless refreshed availability = %#v", planned)
+	}
+	if len(planned.Errors) != 0 || len(planned.Warnings) != 0 {
+		test.Fatalf("catalogless refreshed diagnostics = %#v / %#v", planned.Errors, planned.Warnings)
+	}
+}
+
+func TestPlanNodeDraftEditOrderedImageModeView(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	imageAsset := fixture.importImage(test, "ordered-view.png")
+	base, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	base.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference",
+		Media: &asset.MediaPreview{MIMEType: "image/png"},
+	}}
+
+	firstLast, err := fixture.planSwitch(test, target.ID, base, "first-last-frame", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !firstLast.OrderedImageMode {
+		test.Fatalf("first-last-frame ordered mode = %#v", firstLast)
+	}
+	omni, err := fixture.planSwitch(test, target.ID, firstLast, "omni-reference", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if omni.OrderedImageMode {
+		test.Fatalf("omni-reference ordered mode = %#v", omni)
+	}
+
+	withoutCatalog := newDraftPlanFixtureWithCatalog(test, nil)
+	cataloglessTarget := withoutCatalog.createNode(test, "video")
+	stale := node.NodeDraft{
+		ProviderID:        "provider",
+		ProviderName:      "旧服务商",
+		ProviderAvailable: true,
+		ModelID:           "model",
+		ModelAvailable:    true,
+		OrderedImageMode:  true,
+		InputMode:         "text-to-video",
+		Params:            map[string]string{},
+		ParamStash:        map[string]map[string]string{},
+		References:        []node.ReferenceSlot{},
+		Errors:            []string{"旧错误"},
+		Warnings:          []string{"旧警告"},
+	}
+	planned, err := withoutCatalog.planSwitch(test, cataloglessTarget.ID, stale, "first-frame", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if planned.ProviderAvailable || planned.ProviderName != "" ||
+		planned.ModelAvailable || planned.OrderedImageMode {
+		test.Fatalf("catalogless planned view = %#v", planned)
+	}
+	if len(planned.Errors) != 0 || len(planned.Warnings) != 0 {
+		test.Fatalf("catalogless planned diagnostics = %#v / %#v", planned.Errors, planned.Warnings)
+	}
+
+	if err := fixture.catalog.DeleteProvider(fixture.ctx, base.ProviderID); err != nil {
+		test.Fatal(err)
+	}
+	removed, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditRefreshView,
+		Draft:     firstLast,
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if removed.ProviderAvailable || removed.ModelAvailable || removed.OrderedImageMode {
+		test.Fatalf("removed provider ordered view = %#v", removed)
+	}
+	if !strings.Contains(strings.Join(removed.Errors, "\n"), "原服务商已被删除或不可用") {
+		test.Fatalf("removed provider errors = %#v", removed.Errors)
 	}
 }
