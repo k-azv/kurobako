@@ -2,12 +2,14 @@ package node_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
-	"path/filepath"
-	"testing"
 )
 
 func TestNodeReferences(test *testing.T) {
@@ -168,5 +170,155 @@ func TestAddNodeReferenceSelectsCompatibleVideoRole(test *testing.T) {
 		saved.References[1].Role != "last_frame" ||
 		saved.References[2].Role != "reference" {
 		test.Fatalf("saved roles = %#v", saved.References)
+	}
+}
+
+func TestDraftReferencesKeepDuplicateAssetsAndWireRolesStable(test *testing.T) {
+	ctx := context.Background()
+	_, assets, _, nodes, _ := newTestNodeStore(test)
+	target, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-last-frame"
+	draft.Prompt = "混排参考"
+	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		test.Fatal(err)
+	}
+
+	textSource, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	textSource, err = nodes.UpdateTextNodeBody(ctx, textSource.ID, "旁白")
+	if err != nil {
+		test.Fatal(err)
+	}
+	imageSource, err := nodes.CreateNode(ctx, "project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	imagePath := filepath.Join(test.TempDir(), "shared-reference.png")
+	if err := os.WriteFile(imagePath, testPNG(test, 9, 6), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	shared, err := assets.ImportImageFile(ctx, "project", imagePath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := nodes.SetNodeContent(ctx, imageSource.ID, shared.ID); err != nil {
+		test.Fatal(err)
+	}
+	if err := nodes.AddNodeReference(ctx, textSource.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	if err := nodes.AddNodeReference(ctx, imageSource.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	draft, err = nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	textWire := onlyNodeReferenceSlot(test, draft.References, textSource.ID)
+	imageWire := onlyNodeReferenceSlot(test, draft.References, imageSource.ID)
+	textWire.Role = "reference"
+	imageWire.Role = "reference"
+	draft.References = []node.ReferenceSlot{
+		{Kind: "independent_asset", AssetID: shared.ID, Role: "reference"},
+		textWire,
+		{Kind: "independent_asset", AssetID: shared.ID, Role: "first_frame"},
+		imageWire,
+	}
+	saved, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertDraftReferenceSlots(test, saved.References, []draftReferenceExpectation{
+		{kind: "independent_asset", assetID: shared.ID, role: "first_frame"},
+		{kind: "node_reference", sourceNodeID: textSource.ID, assetID: textSource.CurrentAssetID, role: "reference"},
+		{kind: "independent_asset", assetID: shared.ID, role: "last_frame"},
+		{kind: "node_reference", sourceNodeID: imageSource.ID, assetID: shared.ID, role: "reference"},
+	})
+
+	draft, err = nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	reordered := []node.ReferenceSlot{
+		draft.References[3],
+		draft.References[1],
+		draft.References[2],
+		draft.References[0],
+	}
+	draft.References = reordered
+	saved, err = nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertDraftReferenceSlots(test, saved.References, []draftReferenceExpectation{
+		{kind: "node_reference", sourceNodeID: imageSource.ID, assetID: shared.ID, role: "first_frame"},
+		{kind: "node_reference", sourceNodeID: textSource.ID, assetID: textSource.CurrentAssetID, role: "reference"},
+		{kind: "independent_asset", assetID: shared.ID, role: "last_frame"},
+		{kind: "independent_asset", assetID: shared.ID, role: "reference"},
+	})
+
+	if err := nodes.RemoveNodeReference(ctx, imageSource.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
+	remaining, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertDraftReferenceSlots(test, remaining.References, []draftReferenceExpectation{
+		{kind: "node_reference", sourceNodeID: textSource.ID, assetID: textSource.CurrentAssetID, role: "reference"},
+		{kind: "independent_asset", assetID: shared.ID, role: "first_frame"},
+		{kind: "independent_asset", assetID: shared.ID, role: "last_frame"},
+	})
+}
+
+type draftReferenceExpectation struct {
+	kind         string
+	sourceNodeID string
+	assetID      string
+	role         string
+}
+
+func onlyNodeReferenceSlot(
+	test *testing.T,
+	references []node.ReferenceSlot,
+	sourceNodeID string,
+) node.ReferenceSlot {
+	test.Helper()
+	var matches []node.ReferenceSlot
+	for _, reference := range references {
+		if reference.Kind == "node_reference" && reference.SourceNodeID == sourceNodeID {
+			matches = append(matches, reference)
+		}
+	}
+	if len(matches) != 1 {
+		test.Fatalf("source %s matches = %d, want 1; references = %#v", sourceNodeID, len(matches), references)
+	}
+	return matches[0]
+}
+
+func assertDraftReferenceSlots(
+	test *testing.T,
+	references []node.ReferenceSlot,
+	expected []draftReferenceExpectation,
+) {
+	test.Helper()
+	if len(references) != len(expected) {
+		test.Fatalf("reference count = %d, want %d; references = %#v", len(references), len(expected), references)
+	}
+	for index, want := range expected {
+		got := references[index]
+		if got.Kind != want.kind || got.SourceNodeID != want.sourceNodeID ||
+			got.AssetID != want.assetID || got.Role != want.role {
+			test.Fatalf("reference %d = %#v, want %#v", index, got, want)
+		}
 	}
 }

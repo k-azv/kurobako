@@ -5,6 +5,8 @@ import {
   footerDesiredWidth,
   footerMaxWidth,
   mergeUndoReferences,
+  normalizeOrderedImageReferences,
+  orderedImageRoles,
   paramStashKey,
   partitionFooterParameters,
   partitionFooterParametersForViewport,
@@ -114,6 +116,34 @@ function draft(
     errors: [],
     warnings: [],
   };
+}
+
+function nodeReference(
+  sourceNodeID: string,
+  assetID: string,
+): ReferenceSlot {
+  return {
+    kind: "node_reference",
+    source_node_id: sourceNodeID,
+    asset_id: assetID,
+    role: "reference",
+  };
+}
+
+function independentReference(
+  assetID: string,
+  role = "reference",
+): ReferenceSlot {
+  return {
+    kind: "independent_asset",
+    source_node_id: "",
+    asset_id: assetID,
+    role,
+  };
+}
+
+function normalizedRoles(references: ReferenceSlot[]) {
+  return references.map((slot) => slot.role);
 }
 
 describe("draftHelpers model switching", () => {
@@ -494,6 +524,127 @@ describe("draftHelpers reference remapping", () => {
       "reference",
     ]);
   });
+
+  test("keeps duplicate independent images and typed wires stable", () => {
+    const mixedMode: InputMode = {
+      id: "first-last-frame",
+      label: "首尾帧图生视频",
+      roles: {
+        first_frame: ["image"],
+        last_frame: ["image"],
+        reference: ["text"],
+      },
+      role_rules: {
+        first_frame: {
+          kinds: ["image"],
+          min: 1,
+          max: 1,
+          exclusive_with: [],
+        },
+        last_frame: {
+          kinds: ["image"],
+          min: 1,
+          max: 1,
+          exclusive_with: [],
+        },
+      },
+      limits: { image: 2 },
+      parameter_overrides: {},
+    };
+    const slotKind = (slot: ReferenceSlot) =>
+      slot.kind === "node_reference"
+        ? slot.source_node_id.startsWith("image-")
+          ? "image"
+          : "text"
+        : "image";
+    const references: ReferenceSlot[] = [
+      independentReference("shared"),
+      nodeReference("text-1", "text-asset"),
+      independentReference("shared"),
+      nodeReference("image-1", "old-image"),
+    ];
+
+    const remapped = remapReferencesForMode(
+      references,
+      mixedMode,
+      slotKind,
+    );
+    expect(remapped).toEqual([
+      { ...references[0], role: "first_frame" },
+      references[1],
+      { ...references[2], role: "last_frame" },
+      references[3],
+    ]);
+    expect(
+      normalizeOrderedImageReferences(
+        references,
+        mixedMode,
+        slotKind,
+      ),
+    ).toEqual(remapped);
+
+    const reordered = [
+      references[3]!,
+      references[1]!,
+      references[2]!,
+      references[0]!,
+    ];
+    const reorderedRoles = remapReferencesForMode(
+      reordered,
+      mixedMode,
+      slotKind,
+    );
+    expect(reorderedRoles.map((slot) => slot.role)).toEqual([
+      "first_frame",
+      "reference",
+      "last_frame",
+      "reference",
+    ]);
+    expect(
+      reorderedRoles.map((slot) =>
+        slot.kind === "node_reference"
+          ? slot.source_node_id
+          : slot.asset_id,
+      ),
+    ).toEqual(["image-1", "text-1", "shared", "shared"]);
+
+    const live: ReferenceSlot[] = [
+      {
+        ...nodeReference("image-1", "live-image"),
+        role: "reference",
+      },
+      {
+        ...nodeReference("text-1", "live-text"),
+        role: "reference",
+      },
+      independentReference("shared"),
+      independentReference("shared"),
+      nodeReference("text-2", "later-text"),
+    ];
+    const merged = mergeUndoReferences(remapped, live, false);
+    expect(merged).toEqual([
+      remapped[0],
+      live[1],
+      remapped[2],
+      live[0],
+      live[4],
+    ]);
+    expect(merged.map((slot) => slot.role)).toEqual([
+      "first_frame",
+      "reference",
+      "last_frame",
+      "reference",
+      "reference",
+    ]);
+    expect(merged.filter((slot) => slot.kind === "independent_asset")).toHaveLength(
+      2,
+    );
+    expect(
+      merged
+        .filter((slot) => slot.kind === "independent_asset")
+        .map((slot) => slot.asset_id),
+    ).toEqual(["shared", "shared"]);
+  });
 });
 
 describe("draftHelpers reference admission", () => {
@@ -594,6 +745,78 @@ describe("draftHelpers reference admission", () => {
         () => "image",
       ),
     ).toEqual({ allowed: false, reason: "没有可用的参考角色" });
+  });
+
+  test("distinguishes absent image limits from an explicit zero limit", () => {
+    const unlimitedMode: InputMode = {
+      ...frameMode,
+      limits: {},
+    };
+    const zeroMode: InputMode = {
+      ...frameMode,
+      limits: { image: 0 },
+    };
+    const current = draft("minimax", "MiniMax-H3", {}, "first-last-frame");
+    current.references = [];
+    const images: ReferenceSlot[] = [
+      independentReference("shared"),
+      independentReference("shared"),
+    ];
+
+    expect(orderedImageRoles(unlimitedMode)).toEqual([
+      "first_frame",
+      "last_frame",
+    ]);
+    expect(
+      assessReferenceAddition(
+        current,
+        unlimitedMode,
+        "image",
+        () => "image",
+        { image: 1 },
+      ),
+    ).toEqual({ allowed: true, role: "first_frame" });
+    expect(
+      normalizedRoles(
+        normalizeOrderedImageReferences(
+          images,
+          unlimitedMode,
+          () => "image",
+        ),
+      ),
+    ).toEqual(["first_frame", "last_frame"]);
+
+    const zeroLimitExceeded = {
+      allowed: false as const,
+      reason: "该输入模式最多支持 0 个图片参考",
+    };
+    expect(
+      assessReferenceAddition(
+        current,
+        zeroMode,
+        "image",
+        () => "image",
+        {},
+      ),
+    ).toEqual(zeroLimitExceeded);
+    expect(
+      assessReferenceAddition(
+        current,
+        zeroMode,
+        "image",
+        () => "image",
+        { image: 1 },
+      ),
+    ).toEqual(zeroLimitExceeded);
+    expect(
+      normalizedRoles(
+        normalizeOrderedImageReferences(
+          images,
+          zeroMode,
+          () => "image",
+        ),
+      ),
+    ).toEqual(["reference", "reference"]);
   });
 });
 

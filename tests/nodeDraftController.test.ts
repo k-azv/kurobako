@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { NodeDraft, ReferenceSlot } from "../src/mygo";
+import type { Asset, NodeDraft, ReferenceSlot } from "../src/mygo";
 import { NodeDraftController } from "../src/nodeDraftController";
 
 function draft(revision: number, prompt: string): NodeDraft {
@@ -56,6 +56,42 @@ function controller(
     onChange: () => {},
     isLive: () => true,
   });
+}
+
+function waitForController(
+  value: NodeDraftController,
+  predicate: () => boolean,
+) {
+  return new Promise<void>((resolve) => {
+    let unsubscribe = () => {};
+    const check = () => {
+      if (!predicate()) return;
+      unsubscribe();
+      resolve();
+    };
+    unsubscribe = value.subscribe(check);
+    check();
+  });
+}
+
+function uploadedAsset(id: string): Asset {
+  return {
+    id,
+    project_id: "project",
+    kind: "image",
+    blob_id: `blob-${id}`,
+    text_body: "",
+    name: `${id}.png`,
+    mime_type: "image/png",
+    relative_path: `${id}.png`,
+    size_bytes: 1,
+    duration_ms: 0,
+    fps: 0,
+    width: 1,
+    height: 1,
+    media_url: "",
+    has_metadata: true,
+  };
 }
 
 describe("NodeDraftController.applyServerDraft", () => {
@@ -1006,5 +1042,207 @@ describe("NodeDraftController draft undo", () => {
 
     expect(value.snapshot.applyNotice).toBe("旧提示");
     expect(value.snapshot.canUndo).toBe(false);
+  });
+});
+
+describe("NodeDraftController uploads and failed saves", () => {
+  test("releases the upload reservation and deletes the asset when build fails", async () => {
+    const initial = draft(1, "初始提示词");
+    const deleted: string[] = [];
+    let saveCalls = 0;
+    const value = new NodeDraftController("node", {
+      load: async () => initial,
+      save: async (_nodeID, request) => {
+        saveCalls += 1;
+        return request;
+      },
+      deleteAsset: async (assetID) => {
+        deleted.push(assetID);
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    expect(value.reservedKinds()).toEqual({ image: 1 });
+    const asset = uploadedAsset("failed-build");
+
+    await expect(
+      value.commitUploadedAsset(token, asset, () => {
+        throw new Error("图片参考数量已达上限");
+      }),
+    ).rejects.toThrow("图片参考数量已达上限");
+
+    expect(value.reservedKinds()).toEqual({});
+    expect(deleted).toEqual([asset.id]);
+    expect(saveCalls).toBe(0);
+    expect(value.snapshot.canUndo).toBe(false);
+    expect(value.snapshot.pendingDraft?.references).toEqual([]);
+  });
+
+  test("releases the upload reservation and deletes the asset when the node is no longer live", async () => {
+    const initial = draft(1, "初始提示词");
+    const deleted: string[] = [];
+    let saveCalls = 0;
+    const value = new NodeDraftController("node", {
+      load: async () => initial,
+      save: async (_nodeID, request) => {
+        saveCalls += 1;
+        return request;
+      },
+      deleteAsset: async (assetID) => {
+        deleted.push(assetID);
+      },
+      onChange: () => {},
+      isLive: () => false,
+    });
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("deleted-node");
+
+    await expect(
+      value.commitUploadedAsset(token, asset, (base) => ({
+        ...base,
+        references: [
+          ...base.references,
+          independentReference(asset.id, "first_frame"),
+        ],
+      })),
+    ).rejects.toThrow("节点已删除");
+
+    expect(value.reservedKinds()).toEqual({});
+    expect(deleted).toEqual([asset.id]);
+    expect(saveCalls).toBe(0);
+    expect(value.snapshot.canUndo).toBe(false);
+    expect(value.snapshot.pendingDraft?.references).toEqual([]);
+  });
+
+  test("retries once with the original confirmation revision and all paused edits", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      input_mode: "generate",
+      params: { duration: "5" },
+    };
+    const savedRequests: NodeDraft[] = [];
+    let failNext = true;
+    let saveCalls = 0;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        saveCalls += 1;
+        if (failNext) {
+          failNext = false;
+          throw new Error("首次保存失败");
+        }
+        savedRequests.push(structuredClone(request));
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    value.recordLocalEdit(initial, {
+      ...initial,
+      params: { duration: "10" },
+    });
+    await waitForController(value, () => Boolean(value.snapshot.failedSave));
+    saveCalls = 0;
+    savedRequests.length = 0;
+
+    let previous = value.effectiveDraft()!;
+    const modeEdit = {
+      ...previous,
+      input_mode: "first-last-frame",
+      params: { duration: "10", aspect_ratio: "adaptive" },
+    };
+    value.recordLocalEdit(previous, modeEdit);
+    previous = value.effectiveDraft()!;
+    value.recordLocalEdit(previous, {
+      ...previous,
+      params: { duration: "15", aspect_ratio: "adaptive" },
+    });
+    previous = value.effectiveDraft()!;
+    const promptEdit = {
+      ...previous,
+      prompt: "失败期间编辑的完整提示词",
+    };
+    value.recordLocalEdit(previous, promptEdit);
+
+    await value.retry();
+
+    expect(saveCalls).toBe(1);
+    expect(savedRequests).toHaveLength(1);
+    expect(savedRequests[0]!.expected_revision).toBe(1);
+    expect(savedRequests[0]!.input_mode).toBe("first-last-frame");
+    expect(savedRequests[0]!.params).toEqual({
+      duration: "15",
+      aspect_ratio: "adaptive",
+    });
+    expect(savedRequests[0]!.prompt).toBe("失败期间编辑的完整提示词");
+    expect(value.snapshot.failedSave).toBeUndefined();
+    expect(value.snapshot.confirmedDraft).toMatchObject({
+      revision: 2,
+      input_mode: "first-last-frame",
+      params: { duration: "15", aspect_ratio: "adaptive" },
+      prompt: "失败期间编辑的完整提示词",
+    });
+    expect(value.snapshot.pendingCount).toBe(0);
+  });
+
+  test("clears undo history and uploaded assets after a conflict refresh", async () => {
+    const initial = draft(1, "初始提示词");
+    const refreshed = draft(7, "服务端最新提示词");
+    const deleted: string[] = [];
+    let saveCalls = 0;
+    const value = new NodeDraftController("node", {
+      load: async () => refreshed,
+      save: async (_nodeID, request) => {
+        saveCalls += 1;
+        if (saveCalls === 1) throw new Error("首次保存失败");
+        if (saveCalls === 2) throw new Error("draft revision conflict");
+        return request;
+      },
+      deleteAsset: async (assetID) => {
+        deleted.push(assetID);
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("pending-upload");
+    await value.commitUploadedAsset(token, asset, (base) => ({
+      ...base,
+      references: [
+        ...base.references,
+        independentReference(asset.id, "first_frame"),
+      ],
+    }));
+    await waitForController(value, () => Boolean(value.snapshot.failedSave));
+
+    const beforeConflictEdit = value.effectiveDraft()!;
+    value.recordLocalEdit(beforeConflictEdit, {
+      ...beforeConflictEdit,
+      input_mode: "first-frame",
+      params: { duration: "10" },
+      prompt: "待冲突丢弃的本地编辑",
+    });
+    expect(value.snapshot.canUndo).toBe(true);
+
+    await expect(value.flush()).rejects.toThrow(
+      "检测到草稿版本冲突，已刷新为最新保存版本",
+    );
+
+    expect(value.snapshot.canUndo).toBe(false);
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: false });
+    expect(deleted).toEqual([asset.id]);
+    expect(value.snapshot.pendingDraft).toMatchObject({
+      revision: 7,
+      prompt: "服务端最新提示词",
+      references: [],
+    });
+    expect(value.snapshot.failedSave).toBeUndefined();
   });
 });

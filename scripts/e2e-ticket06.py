@@ -601,6 +601,139 @@ def wait_configuration_idle(automation):
     )
 
 
+def active_mode_label(automation):
+    return automation.eval(
+        """
+        return document.querySelector(
+          '.configuration-mode-tabs button.is-active'
+        )?.textContent.trim() ?? ''
+        """
+    )
+
+
+def append_prompt_text(automation, value):
+    automation.eval(
+        f"""
+        const input=document.querySelector(
+          '.node-configuration .configuration-prompt-input'
+        );
+        const editor=input?.editor;
+        if(!editor)throw new Error('missing prompt editor instance');
+        if(!editor.isEditable)throw new Error('prompt editor is read only');
+        editor.commands.focus('end');
+        const {{from,to}}=editor.state.selection;
+        editor.view.dispatch(
+          editor.state.tr
+            .insertText({json.dumps(value)},from,to)
+            .scrollIntoView()
+        );
+        return true
+        """
+    )
+
+
+def update_text_node_body(automation, node_id, body):
+    return automation.eval(
+        f"return await window.mygo.call("
+        f"'Nodes.UpdateTextNodeBody',{json.dumps(node_id)},"
+        f"{json.dumps(body)})"
+    )
+
+
+def project_task_ids(automation, project):
+    tasks = automation.eval(
+        f"return await window.mygo.call("
+        f"'Generation.ListProjectTasks',{json.dumps(project)})"
+    )
+    return {task["id"] for task in tasks}
+
+
+def reference_signature(draft):
+    return [
+        (
+            slot.get("kind", ""),
+            slot.get("source_node_id", ""),
+            slot.get("asset_id", ""),
+            slot.get("role", ""),
+        )
+        for slot in draft["references"]
+    ]
+
+
+def assert_reference_signature(draft, expected, label):
+    actual = reference_signature(draft)
+    assert actual == expected, f"{label}: {actual!r}"
+
+
+def install_mygo_interceptor(automation, key, hold_method=None):
+    held_method = json.dumps(hold_method) if hold_method else "null"
+    automation.eval(
+        f"""
+        (() => {{
+          const handler=window.webkit.messageHandlers.mygo;
+          const original=handler.postMessage.bind(handler);
+          const state={{
+            handler,original,holdMethod:{held_method},calls:[],held:[],
+          }};
+          window[{json.dumps(key)}]=state;
+          handler.postMessage=(message)=>{{
+            try {{
+              const payload=JSON.parse(
+                message.slice(message.indexOf('{{'))
+              );
+              if(payload?.t==='call'&&payload.m){{
+                state.calls.push(payload.m);
+                if(state.holdMethod===payload.m){{
+                  state.held.push(message);
+                  return;
+                }}
+              }}
+            }} catch {{}}
+            return original(message);
+          }};
+          return true;
+        }})()
+        """
+    )
+
+
+def release_mygo_interceptor(automation, key):
+    return automation.eval(
+        f"""
+        (() => {{
+          const state=window[{json.dumps(key)}];
+          if(!state)return {{calls:[],released:0}};
+          state.handler.postMessage=state.original;
+          const calls=state.calls.slice();
+          const held=state.held.slice();
+          state.held=[];
+          delete window[{json.dumps(key)}];
+          for(const message of held){{
+            state.original.call(state.handler,message);
+          }}
+          return {{calls,released:held.length}};
+        }})()
+        """
+    )
+
+
+def switch_modes_immediately(automation, *labels):
+    automation.eval(
+        f"""
+        const labels={json.dumps(list(labels))};
+        for(const label of labels){{
+          const button=[...document.querySelectorAll(
+            '.configuration-mode-tabs button'
+          )].find(element=>element.textContent.trim()===label);
+          if(!button)throw new Error('missing input mode '+label);
+          button.click();
+          await Promise.resolve();
+        }}
+        return true
+        """
+    )
+
+
 def add_node(automation, kind):
     before = set(node_ids(automation))
     click(automation, "[data-testid=toolbar-add]")
@@ -1230,6 +1363,199 @@ def verify_voice_options(automation, stub):
     close_config(automation)
 
 
+def verify_async_draft_timing_baselines(automation):
+    node = add_node(automation, "video")
+    open_config(automation, node)
+    baseline_prompt = "异步草稿基准"
+    pre_switch_append = "切换前"
+    first_append = "追加一"
+    second_append = "追加二"
+    target_mode = "全能参考"
+    set_prompt(automation, baseline_prompt)
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(baseline_prompt)}",
+        "async draft baseline prompt",
+    )
+    time.sleep(0.62)
+    append_prompt_text(automation, pre_switch_append)
+    pre_switch_prompt = baseline_prompt + pre_switch_append
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(pre_switch_prompt)}",
+        "async draft pre-switch prompt",
+    )
+    wait_configuration_idle(automation)
+    time.sleep(0.62)
+
+    key = "__ticket06AsyncSaveHold"
+    attempts_before_hold = save_attempts(automation)
+    install_mygo_interceptor(automation, key, "Nodes.SaveNodeDraft")
+    try:
+        switch_modes_immediately(
+            automation,
+            "首帧图生视频",
+            target_mode,
+        )
+        append_prompt_text(automation, first_append)
+        harness.wait_for(
+            automation,
+            f"return window[{json.dumps(key)}].held.length===1",
+            "first async draft save held",
+        )
+        harness.wait_for(
+            automation,
+            "return document.querySelector("
+            "'.configuration-mode-tabs button.is-active')"
+            f"?.textContent.trim()==={json.dumps(target_mode)}",
+            "rapid input mode target",
+        )
+        assert save_attempts(automation) == attempts_before_hold + 1
+
+        time.sleep(0.62)
+        append_prompt_text(automation, second_append)
+        released = release_mygo_interceptor(automation, key)
+        assert released["released"] == 1, released
+    finally:
+        release_mygo_interceptor(automation, key)
+
+    after_first_prompt = pre_switch_prompt + first_append
+    latest_prompt = after_first_prompt + second_append
+    harness.wait_for(
+        automation,
+        "return document.querySelector("
+        "'[data-testid=node-configuration-dock]').dataset.draftPending==='0'",
+        "async draft target pending",
+    )
+    wait_configuration_idle(automation)
+    wait_draft(
+        automation,
+        node,
+        lambda value: "value['input_mode']=='omni-reference' && "
+        f"value['prompt']==={json.dumps(latest_prompt)}",
+        "async draft target save",
+    )
+    assert active_mode_label(automation) == target_mode
+
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(after_first_prompt)}",
+        "async draft first mode undo",
+    )
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(pre_switch_prompt)}",
+        "async draft second mode undo",
+    )
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(baseline_prompt)}",
+        "async draft cross-mode pre-switch undo",
+    )
+    assert active_mode_label(automation) == target_mode
+    press_prompt_key(automation, "y")
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(pre_switch_prompt)}",
+        "async draft first mode redo",
+    )
+    press_prompt_key(automation, "z", shift=True)
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(after_first_prompt)}",
+        "async draft shift ctrl z first",
+    )
+    press_prompt_key(automation, "z", shift=True)
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(latest_prompt)}",
+        "async draft shift ctrl z second",
+    )
+    assert active_mode_label(automation) == target_mode
+
+    model_key = "__ticket06AsyncModelSaveHold"
+    cross_model_append = "跨模型追加"
+    install_mygo_interceptor(
+        automation,
+        model_key,
+        "Nodes.SaveNodeDraft",
+    )
+    try:
+        click(automation, "[data-testid=configuration-model-trigger]")
+        harness.wait_for(
+            automation,
+            "return [...document.querySelectorAll('[role=option]')]"
+            ".some(value=>value.textContent.trim().startsWith('MiniMax-Hailuo-02'))",
+            "async model option ready",
+        )
+        automation.eval(
+            """
+            const option=[...document.querySelectorAll('[role=option]')]
+              .find(value=>value.textContent.trim().startsWith('MiniMax-Hailuo-02'));
+            if(!option)throw new Error('missing MiniMax-Hailuo-02 option');
+            option.click();
+            return true
+            """
+        )
+        harness.wait_for(
+            automation,
+            f"return window[{json.dumps(model_key)}].held.length===1",
+            "model switch save held",
+        )
+        append_prompt_text(automation, cross_model_append)
+        assert automation.eval(
+            f"return window[{json.dumps(model_key)}].held.length===1"
+        )
+        released = release_mygo_interceptor(automation, model_key)
+        assert released["released"] == 1, released
+    finally:
+        release_mygo_interceptor(automation, model_key)
+
+    cross_model_prompt = latest_prompt + cross_model_append
+    wait_configuration_idle(automation)
+    wait_draft(
+        automation,
+        node,
+        lambda value: "value['model_id']=='MiniMax-Hailuo-02' && "
+        f"value['prompt']==={json.dumps(cross_model_prompt)}",
+        "async model target save",
+    )
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        node,
+        lambda value: "value['model_id']=='MiniMax-Hailuo-02' && "
+        f"value['prompt']==={json.dumps(latest_prompt)}",
+        "async cross model undo",
+    )
+    press_prompt_key(automation, "y")
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(cross_model_prompt)}",
+        "async cross model redo",
+    )
+
+    close_config(automation)
+    previous.node_context(automation, node, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{node}\"]')",
+        "async draft node cleanup",
+    )
+
+
 def verify_save_gates(automation, pid, project, image_asset, replacement):
     gate = add_node(automation, "video")
     open_config(automation, gate)
@@ -1259,10 +1585,21 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
     baseline = get_draft(automation, gate)
 
     set_save_failure(pid, True)
-    set_prompt(automation, "首次失败后的提示词")
+    set_prompt(automation, "失败暂停期间的初始提示词")
     wait_save_failure(automation)
     calls_after_failure = save_attempts(automation)
 
+    select_option(automation, "[aria-label=时长]", "10 秒")
+    click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
+    harness.wait_for(
+        automation,
+        "return document.querySelector("
+        "'.configuration-mode-tabs button.is-active')"
+        "?.textContent.trim()==='首尾帧图生视频' && "
+        "document.querySelector('[aria-label=时长]')"
+        "?.textContent.includes('10 秒')",
+        "paused input mode change",
+    )
     open_reference_picker(automation)
     click(automation, "[data-testid=reference-tab-project]")
     harness.wait_for(
@@ -1277,6 +1614,8 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
         "return document.querySelectorAll('[data-slot-asset]').length===2",
         "gate pending reference",
     )
+    merged_prompt = "失败暂停后合并的提示词"
+    set_prompt(automation, merged_prompt)
     assert save_attempts(automation) == calls_after_failure, (
         "a paused save failure kept dispatching background saves"
     )
@@ -1291,8 +1630,12 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
     wait_draft(
         automation,
         gate,
-        lambda value: "value['prompt']=='首次失败后的提示词' && "
-        "value['references'].length==2",
+        lambda value: "value['input_mode']=='first-last-frame' && "
+        "value['params']['duration']=='10' && "
+        f"value['prompt']==={json.dumps(merged_prompt)} && "
+        "value['references'].length==2 && "
+        "value['references'][0]['role']=='first_frame' && "
+        "value['references'][1]['role']=='last_frame'",
         "retry persisted merged draft",
     )
     assert save_attempts(automation) == calls_after_failure + 1
@@ -1341,6 +1684,17 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
     set_save_failure(pid, True)
     set_prompt(automation, "冲突前的本地撤销记录")
     wait_save_failure(automation)
+    select_option(automation, "[aria-label=时长]", "5 秒")
+    click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+    harness.wait_for(
+        automation,
+        "return document.querySelector("
+        "'.configuration-mode-tabs button.is-active')"
+        "?.textContent.trim()==='首帧图生视频' && "
+        "document.querySelector('[aria-label=时长]')"
+        "?.textContent.includes('5 秒')",
+        "conflict local config edits",
+    )
     set_save_failure(pid, False)
     automation.eval(
         f"""
@@ -1348,6 +1702,11 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
           'Nodes.GetNodeDraft',{json.dumps(gate)}
         );
         draft.prompt='外部桥接推进会话';
+        draft.input_mode='omni-reference';
+        draft.params.duration='8';
+        draft.references=draft.references.map(
+          slot=>({{...slot,role:'reference'}})
+        );
         draft.expected_revision=draft.revision;
         await window.mygo.call(
           'Nodes.SaveNodeDraft',{json.dumps(gate)},draft
@@ -1365,17 +1724,59 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
     wait_draft(
         automation,
         gate,
-        lambda value: "value['prompt']=='外部桥接推进会话'",
+        lambda value: "value['prompt']=='外部桥接推进会话' && "
+        "value['input_mode']=='omni-reference' && "
+        "value['params']['duration']=='8'",
         "conflict refresh",
     )
+    harness.wait_for(
+        automation,
+        "return document.querySelector("
+        "'.configuration-mode-tabs button.is-active')"
+        "?.textContent.trim()==='全能参考' && "
+        "document.querySelector('[aria-label=时长]')"
+        "?.textContent.includes('8 秒')",
+        "conflict refresh dock controls",
+    )
+    harness.wait_for(
+        automation,
+        "const input=document.querySelector("
+        "'.node-configuration .configuration-prompt-input');"
+        "const editor=input?.editor;"
+        "if(!editor)return false;"
+        "const nodeText=node=>node.type==='text'?(node.text??''):"
+        "node.type==='hardBreak'?'\\n':(node.content??[]).map(nodeText).join('');"
+        "return (editor.getJSON().content??[]).map(nodeText).join('\\n')"
+        "==='外部桥接推进会话'",
+        "conflict refresh dock prompt",
+    )
     assert get_draft(automation, gate)["revision"] > conflict_base["revision"]
+    wait_configuration_idle(automation)
+    refreshed = get_draft(automation, gate)
+    refreshed_attempts = save_attempts(automation)
     automation.eval(
-        "document.querySelector('[data-testid=node-configuration-dock]')"
-        ".dispatchEvent(new KeyboardEvent('keydown',{"
+        "const target=document.querySelector("
+        "'[data-testid=configuration-model-trigger]');"
+        "if(!target)throw new Error('missing non-input dock control');"
+        "target.focus();target.dispatchEvent("
+        "new KeyboardEvent('keydown',{"
         "key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true"
     )
     time.sleep(0.35)
-    assert get_draft(automation, gate)["prompt"] == "外部桥接推进会话"
+    after_undo = get_draft(automation, gate)
+    for field in ("prompt", "input_mode", "params", "revision"):
+        assert after_undo[field] == refreshed[field], (
+            field,
+            after_undo[field],
+            refreshed[field],
+        )
+    assert active_mode_label(automation) == "全能参考"
+    assert prompt_text(automation) == "外部桥接推进会话"
+    assert automation.eval(
+        "return document.querySelector('[aria-label=时长]')"
+        "?.textContent.includes('8 秒')"
+    )
+    assert save_attempts(automation) == refreshed_attempts
 
     before_assets = set(
         asset["id"]
@@ -1610,6 +2011,424 @@ def verify_concurrent_upload_quota(automation, project):
         "delete window.__e2eUploadReleases;return true"
     )
     close_config(automation)
+
+
+def verify_two_stage_submit_baselines(automation, project):
+    text = add_node(automation, "text")
+    target = add_node(automation, "video")
+    open_config(automation, target)
+    click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    update_text_node_body(automation, text, " \t\n ")
+    harness.wait_for(
+        automation,
+        f"const text=await window.mygo.call('Nodes.GetNode',"
+        f"{json.dumps(text)});"
+        "return text.text_body===' \\t\\n ' && "
+        "text.current_asset_id!==''",
+        "blank text source asset",
+    )
+    references.connect(automation, text, target)
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['input_mode']=='text-to-video' && "
+        "value['references'].length===1 && "
+        "value['references'][0]['kind']=='node_reference' && "
+        f"value['references'][0]['source_node_id']==={json.dumps(text)} && "
+        "value['references'][0]['role']=='reference'",
+        "blank text reference",
+    )
+    wait_configuration_idle(automation)
+    tasks_before = project_task_ids(automation, project)
+
+    key = "__ticket06BlankTextSubmitObserve"
+    install_mygo_interceptor(automation, key)
+    try:
+        click(automation, "[aria-label=生成]")
+        harness.wait_for(
+            automation,
+            "const feedback=document.querySelector("
+            "'.configuration-feedback');"
+            "return feedback?.getAttribute('role')==='alert' && "
+            "feedback.textContent.includes('尚未包含可用内容') && "
+            "feedback.textContent.includes("
+            "'提交前需要填写提示词或提供文本参考')",
+            "blank text submit feedback",
+        )
+        observed = release_mygo_interceptor(automation, key)
+    finally:
+        release_mygo_interceptor(automation, key)
+    methods = observed["calls"]
+    assert "Generation.ValidateDraft" in methods, observed
+    assert "Nodes.SubmitNodeTask" in methods, observed
+    assert methods.index("Generation.ValidateDraft") < methods.index(
+        "Nodes.SubmitNodeTask"
+    ), observed
+    assert methods.count("Nodes.SubmitNodeTask") == 1, observed
+    assert project_task_ids(automation, project) == tasks_before
+
+    update_text_node_body(automation, text, "有效正文")
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call("
+        f"'Nodes.GetNode',{json.dumps(text)})).text_body==='有效正文'",
+        "valid text source update",
+    )
+    tasks_before = project_task_ids(automation, project)
+    submit_key = "__ticket06StaleTextSubmitHold"
+    install_mygo_interceptor(
+        automation,
+        submit_key,
+        "Nodes.SubmitNodeTask",
+    )
+    try:
+        click(automation, "[aria-label=生成]")
+        harness.wait_for(
+            automation,
+            f"return window[{json.dumps(submit_key)}].held.length===1",
+            "stale text submit held",
+        )
+        update_text_node_body(automation, text, "   ")
+        harness.wait_for(
+            automation,
+            f"return (await window.mygo.call("
+            f"'Nodes.GetNode',{json.dumps(text)})).text_body==='   '",
+            "stale text source update",
+        )
+        released = release_mygo_interceptor(automation, submit_key)
+        assert released["released"] == 1, released
+        harness.wait_for(
+            automation,
+            "const feedback=document.querySelector("
+            "'.configuration-feedback');"
+            "return feedback?.getAttribute('role')==='alert' && "
+            "feedback.textContent.includes('尚未包含可用内容') && "
+            "feedback.textContent.includes("
+            "'提交前需要填写提示词或提供文本参考')",
+            "stale text submit feedback",
+        )
+    finally:
+        release_mygo_interceptor(automation, submit_key)
+    assert project_task_ids(automation, project) == tasks_before
+
+    close_config(automation)
+    previous.node_context(automation, target, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{target}\"]')",
+        "two-stage target cleanup",
+    )
+    previous.node_context(automation, text, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{text}\"]')",
+        "two-stage source cleanup",
+    )
+
+
+def verify_mixed_reference_stability(
+    automation,
+    project,
+    source_asset,
+    replacement,
+):
+    text = add_node(automation, "text")
+    target = add_node(automation, "video")
+    open_config(automation, target)
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['input_mode']=='omni-reference'",
+        "mixed omni baseline",
+    )
+    references.connect(automation, text, target)
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['references'].length===1 && "
+        "value['references'][0]['kind']=='node_reference' && "
+        f"value['references'][0]['source_node_id']==={json.dumps(text)}",
+        "mixed text wire",
+    )
+
+    for count in (2, 3):
+        open_reference_picker(automation)
+        click(automation, "[data-testid=reference-tab-project]")
+        harness.wait_for(
+            automation,
+            f"return !!document.querySelector("
+            f"'[data-testid=reference-asset-{source_asset}]')",
+            "mixed project asset",
+        )
+        choose_picker_asset(automation, source_asset)
+        wait_draft(
+            automation,
+            target,
+            lambda value, expected=count: (
+                f"value['references'].length==={expected}"
+            ),
+            f"mixed source selection {count}",
+        )
+
+    previous.install_native_responses(
+        automation,
+        {"MediaFiles.ChooseMedia": str(replacement)},
+    )
+    open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-local]")
+    click(automation, ".reference-local-upload")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=reference-picker-dialog]')",
+        "mixed replacement picker close",
+    )
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['references'].length===4",
+        "mixed replacement selection",
+    )
+    wait_configuration_idle(automation)
+
+    omni = get_draft(automation, target)
+    text_asset = get_node(automation, text)["current_asset_id"]
+    replacement_asset = next(
+        slot["asset_id"]
+        for slot in omni["references"]
+        if slot["kind"] == "independent_asset"
+        and slot["asset_id"] != source_asset
+    )
+    assert_reference_signature(
+        omni,
+        [
+            ("node_reference", text, text_asset, "reference"),
+            ("independent_asset", "", source_asset, "reference"),
+            ("independent_asset", "", source_asset, "reference"),
+            ("independent_asset", "", replacement_asset, "reference"),
+        ],
+        "mixed omni references",
+    )
+
+    omni_revision = omni["revision"]
+    click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['input_mode']=='first-last-frame' && "
+        "value['revision']>" + str(omni_revision),
+        "mixed first last save",
+    )
+    first_last = get_draft(automation, target)
+    assert_reference_signature(
+        first_last,
+        [
+            ("node_reference", text, text_asset, "reference"),
+            ("independent_asset", "", source_asset, "first_frame"),
+            ("independent_asset", "", source_asset, "last_frame"),
+            ("independent_asset", "", replacement_asset, "reference"),
+        ],
+        "mixed first last references",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector("
+        "'.configuration-feedback')?.textContent.includes("
+        "'类型 image 与用途 reference 不兼容')",
+        "mixed first last incompatible feedback",
+    )
+
+    drag_slot(automation, 3, 1)
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['input_mode']=='first-last-frame' && "
+        f"value['references'][1]['asset_id']==={json.dumps(replacement_asset)} && "
+        "value['references'][1]['role']=='first_frame' && "
+        f"value['references'][2]['asset_id']==={json.dumps(source_asset)} && "
+        "value['references'][2]['role']=='last_frame' && "
+        f"value['references'][3]['asset_id']==={json.dumps(source_asset)} && "
+        "value['references'][3]['role']=='reference'",
+        "mixed replacement first reorder",
+    )
+    drag_slot(automation, 2, 1)
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['input_mode']=='first-last-frame' && "
+        f"value['references'][1]['asset_id']==={json.dumps(source_asset)} && "
+        "value['references'][1]['role']=='first_frame' && "
+        f"value['references'][2]['asset_id']==={json.dumps(replacement_asset)} && "
+        "value['references'][2]['role']=='last_frame' && "
+        f"value['references'][3]['asset_id']==={json.dumps(source_asset)} && "
+        "value['references'][3]['role']=='reference'",
+        "mixed interleaved duplicate reorder",
+    )
+    reordered = get_draft(automation, target)
+    assert_reference_signature(
+        reordered,
+        [
+            ("node_reference", text, text_asset, "reference"),
+            ("independent_asset", "", source_asset, "first_frame"),
+            ("independent_asset", "", replacement_asset, "last_frame"),
+            ("independent_asset", "", source_asset, "reference"),
+        ],
+        "mixed interleaved duplicate references",
+    )
+
+    click(automation, "[aria-label='移除参考素材 1']")
+    wait_draft(
+        automation,
+        target,
+        lambda value: "value['input_mode']=='first-last-frame' && "
+        "value['references'].length===3 && "
+        f"value['references'][1]['asset_id']==={json.dumps(replacement_asset)} && "
+        "value['references'][1]['role']=='first_frame' && "
+        f"value['references'][2]['asset_id']==={json.dumps(source_asset)} && "
+        "value['references'][2]['role']=='last_frame'",
+        "mixed duplicate source removal",
+    )
+    remaining = get_draft(automation, target)
+    assert_reference_signature(
+        remaining,
+        [
+            ("node_reference", text, text_asset, "reference"),
+            ("independent_asset", "", replacement_asset, "first_frame"),
+            ("independent_asset", "", source_asset, "last_frame"),
+        ],
+        "mixed remaining references",
+    )
+    assert sum(
+        slot["asset_id"] == source_asset
+        for slot in remaining["references"]
+    ) == 1
+
+    close_config(automation)
+    previous.node_context(automation, target, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{target}\"]')",
+        "mixed target cleanup",
+    )
+    previous.node_context(automation, text, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{text}\"]')",
+        "mixed text cleanup",
+    )
+
+
+def verify_rejected_upload_cleanup(automation, project):
+    node = add_node(automation, "video")
+    open_config(automation, node)
+    click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+    wait_draft(
+        automation,
+        node,
+        lambda value: "value['input_mode']=='first-frame'",
+        "upload cleanup first frame",
+    )
+    wait_configuration_idle(automation)
+    references_before = len(get_draft(automation, node)["references"])
+
+    key = "__ticket06RejectedUpload"
+    automation.eval(
+        f"""
+        const original=window.fetch.bind(window);
+        window[{json.dumps(key)}]={{
+          original,
+          releases:[],
+          assets:[],
+        }};
+        window.fetch=async function(...args){{
+          if(String(args[0]).includes('/upload')){{
+            const state=window[{json.dumps(key)}];
+            await new Promise(resolve=>state.releases.push(resolve));
+            const response=await state.original(...args);
+            response.clone().json().then(
+              asset=>state.assets.push(asset)
+            ).catch(()=>{{}});
+            return response;
+          }}
+          return window[{json.dumps(key)}].original(...args);
+        }};
+        return true
+        """
+    )
+    try:
+        automation.eval(
+            previous.file_event_script(
+                "rejected-after-mode-switch.png",
+                5,
+                2,
+                ".configuration-slots",
+            )
+        )
+        harness.wait_for(
+            automation,
+            f"return window[{json.dumps(key)}].releases.length===1",
+            "browser upload held",
+        )
+        click_text(automation, ".configuration-mode-tabs button", "文生视频")
+        wait_draft(
+            automation,
+            node,
+            lambda value: "value['input_mode']=='text-to-video'",
+            "upload cleanup text mode",
+        )
+        automation.eval(
+            f"window[{json.dumps(key)}].releases"
+            ".splice(0).forEach(release=>release());"
+            "return true"
+        )
+        harness.wait_for(
+            automation,
+            f"return window[{json.dumps(key)}].assets.length===1",
+            "browser upload response",
+        )
+        uploaded_asset = automation.eval(
+            f"return window[{json.dumps(key)}].assets[0]"
+        )
+        harness.wait_for(
+            automation,
+            "const feedback=document.querySelector("
+            "'.configuration-feedback');"
+            "return feedback?.getAttribute('role')==='alert' && "
+            "feedback.textContent.includes("
+            "'当前输入模式不接受该媒体类型')",
+            "rejected upload feedback",
+        )
+        harness.wait_for(
+            automation,
+            f"return !(await window.mygo.call("
+            f"'Assets.ListProjectAssets',{json.dumps(project)}))"
+            f".some(asset=>asset.id==={json.dumps(uploaded_asset['id'])})",
+            "rejected upload asset cleanup",
+        )
+        assert len(
+            get_draft(automation, node)["references"]
+        ) == references_before
+    finally:
+        automation.eval(
+            f"""
+            const state=window[{json.dumps(key)}];
+            if(state){{
+              state.releases.splice(0).forEach(release=>release());
+              window.fetch=state.original;
+              delete window[{json.dumps(key)}];
+            }}
+            return true
+            """
+        )
+
+    close_config(automation)
+    previous.node_context(automation, node, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{node}\"]')",
+        "rejected upload node cleanup",
+    )
 
 
 def verify_warning_visibility_and_static_camera(automation):
@@ -3257,6 +4076,7 @@ def flow(automation, window, _pid, screenshot):
             automation,
             stub,
         )
+        verify_async_draft_timing_baselines(automation)
         verify_save_gates(
             automation,
             _pid,
@@ -3264,6 +4084,14 @@ def flow(automation, window, _pid, screenshot):
             source_asset,
             replacement,
         )
+        verify_two_stage_submit_baselines(automation, project)
+        verify_mixed_reference_stability(
+            automation,
+            project,
+            source_asset,
+            replacement,
+        )
+        verify_rejected_upload_cleanup(automation, project)
         verify_concurrent_upload_quota(automation, project)
         verify_warning_visibility_and_static_camera(automation)
         verify_empty_reference_submit_gate(automation)
