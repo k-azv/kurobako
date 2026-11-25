@@ -85,6 +85,11 @@ func (api nodesAPI) ListNodeVersions(ctx context.Context, nodeID string) ([]node
 	return api.service.ListNodeVersions(ctx, nodeID)
 }
 
+// PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果，不修改存储或递增 revision
+func (api nodesAPI) PlanNodeDraftEdit(ctx context.Context, nodeID string, req node.PlanNodeDraftEditRequest) (node.NodeDraft, error) {
+	return api.service.PlanNodeDraftEdit(ctx, nodeID, req)
+}
+
 // ProjectSummaries 读取指定项目的节点数、素材数与封面，空或不存在项目返回零值摘要
 func (api nodesAPI) ProjectSummaries(ctx context.Context, projectIDs []string) (map[string]node.ProjectSummary, error) {
 	return api.service.ProjectSummaries(ctx, projectIDs)

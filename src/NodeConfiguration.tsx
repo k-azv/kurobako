@@ -91,6 +91,7 @@ import {
 } from "./mediaAssets";
 import {
   assessReferenceAddition,
+  cloneDraft,
   footerDesiredWidth,
   footerMaxWidth,
   footerMinimumWidth,
@@ -98,7 +99,6 @@ import {
   orderedImageRoles,
   partitionFooterParametersForViewport,
   referencesDiffer,
-  switchInputMode,
   switchModelOrProvider,
 } from "./draftHelpers";
 import {
@@ -109,7 +109,10 @@ import {
 } from "./fileDrop";
 import type { SelectedNodeAnchor } from "./Canvas";
 import { isMissingNode, translateSubmitError } from "./errorMessages";
-import type { NodeDraftController } from "./nodeDraftController";
+import type {
+  DraftEditOptions,
+  NodeDraftController,
+} from "./nodeDraftController";
 import {
   hasBlockingOverlay,
   isTextEntryTarget,
@@ -472,36 +475,52 @@ export function NodeConfiguration({
     void loadSources(ids);
   }, [loadSources, referenceKey]);
 
-  const edit = (
-    value: NodeDraft,
-    referencesEdited = false,
-    restoreNodeReferences = false,
-  ) => {
+  const reportDraftEditError = (cause: unknown) => {
+    if (
+      !active.current ||
+      nodeDeleted.current
+    ) {
+      return;
+    }
+    if (closeIfMissingNode(cause)) return;
+    setError(message(cause));
+  };
+
+  const runDraftEdit = async (
+    plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
+    options: DraftEditOptions = {},
+  ): Promise<NodeDraft | undefined> => {
     if (
       !active.current ||
       nodeDeleted.current ||
       readOnlyRef.current
     ) {
-      return;
+      return undefined;
     }
-    const previous = current.current;
     setError("");
     setValidationIssues({ errors: [], warnings: [] });
-    setDraft(value);
-    if (previous) {
-      controller.recordLocalEdit(
-        previous,
-        value,
-        referencesEdited,
-        restoreNodeReferences,
-      );
-    } else {
-      controller.editDraft(value, referencesEdited);
-    }
+    return controller.enqueueDraftEdit(
+      async (base) => plan(base),
+      {
+        ...options,
+        onApplied: (applied, previous) => {
+          if (!active.current || nodeDeleted.current) return;
+          setDraft(applied);
+          options.onApplied?.(applied, previous);
+        },
+      },
+    );
+  };
+
+  const queueDraftEdit = (
+    plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
+    options: DraftEditOptions = {},
+  ) => {
+    void runDraftEdit(plan, options).catch(reportDraftEditError);
   };
 
   const editPrompt = (nextPrompt: string) => {
-    const value = current.current;
+    const value = controller.effectiveDraft() ?? current.current;
     if (
       !value ||
       value.prompt === nextPrompt ||
@@ -711,10 +730,42 @@ export function NodeConfiguration({
     return sourceType(slot) ?? "image";
   };
 
-  const normalizeReferences = (references: ReferenceSlot[]) =>
-    orderedImageMode && mode
-      ? normalizeOrderedImageReferences(references, mode, slotKind)
+  const resolveDraftMode = (targetDraft: NodeDraft) => {
+    const model = modelsRef.current.find(
+      (candidate) =>
+        candidate.provider_id === targetDraft.provider_id &&
+        candidate.id === targetDraft.model_id,
+    );
+    const mode = model?.modes.find(
+      (candidate) => candidate.id === targetDraft.input_mode,
+    );
+    return { model, mode };
+  };
+
+  const snapshotSourceTypes = () => {
+    const sourceTypes: Record<string, string> = {};
+    for (const reference of node?.node_references ?? []) {
+      sourceTypes[reference.source_node_id] = reference.source_type;
+    }
+    for (const [sourceID, source] of Object.entries(sources)) {
+      sourceTypes[sourceID] = source.type;
+    }
+    return sourceTypes;
+  };
+
+  const normalizeDraftReferences = (
+    base: NodeDraft,
+    references: ReferenceSlot[],
+  ) => {
+    const { mode: currentMode } = resolveDraftMode(base);
+    return currentMode && orderedImageRoles(currentMode).length
+      ? normalizeOrderedImageReferences(
+          references,
+          currentMode,
+          slotKind,
+        )
       : references;
+  };
 
   const countStoredReferences = (kind: string) =>
     (draft?.references ?? []).filter((slot) => slotKind(slot) === kind).length;
@@ -734,7 +785,7 @@ export function NodeConfiguration({
     `该输入模式最多支持 ${limitFor(kind)} 个${mediaKindLabel(kind)}参考`;
 
   const referenceError = (kind: string) => {
-    const value = current.current;
+    const value = controller.effectiveDraft() ?? current.current;
     if (!value || !model || !mode) return "节点草稿尚未加载";
     const assessment = assessReferenceAddition(
       value,
@@ -750,38 +801,42 @@ export function NodeConfiguration({
     (kind) => !referenceError(kind),
   );
 
-  const appendAsset = (asset: { id: string; kind: string }) => {
-    const value = current.current;
-    if (!value || !model || !mode) return;
-    const assessment = assessReferenceAddition(
-      value,
-      mode,
-      asset.kind,
-      slotKind,
-      controller.reservedKinds(),
-    );
-    if (!assessment.allowed) throw new Error(assessment.reason);
-    const slot: ReferenceSlot = {
-      kind: "independent_asset",
-      source_node_id: "",
-      asset_id: asset.id,
-      role: assessment.role,
-    };
-    setError("");
-    edit(
-      {
-        ...value,
-        references: normalizeReferences([...value.references, slot]),
-      },
-      true,
-    );
-  };
-
   const addAsset = async (asset: { id: string; kind: string }) => {
     if (readOnlyRef.current) return;
     const rejection = referenceError(asset.kind);
     if (rejection) throw new Error(rejection);
-    appendAsset(asset);
+    await runDraftEdit(
+      async (base) => {
+        const { model: currentModel, mode: currentMode } =
+          resolveDraftMode(base);
+        if (!currentModel || !currentMode) {
+          throw new Error("节点草稿尚未加载");
+        }
+        const assessment = assessReferenceAddition(
+          base,
+          currentMode,
+          asset.kind,
+          slotKind,
+          controller.reservedKinds(),
+        );
+        if (!assessment.allowed) {
+          throw new Error(assessment.reason);
+        }
+        const slot: ReferenceSlot = {
+          kind: "independent_asset",
+          source_node_id: "",
+          asset_id: asset.id,
+          role: assessment.role,
+        };
+        return {
+          ...base,
+          references: normalizeDraftReferences(base, [
+            ...base.references,
+            slot,
+          ]),
+        };
+      },
+    );
   };
 
   const addLibraryItem = async (item: AssetItem) => {
@@ -793,14 +848,8 @@ export function NodeConfiguration({
     if (rejection) throw new Error(rejection);
     await controller.applyServerDraft(
       async (expectedRevision, baseDraft) => {
-        const currentModel = modelsRef.current.find(
-          (candidate) =>
-            candidate.provider_id === baseDraft.provider_id &&
-            candidate.id === baseDraft.model_id,
-        );
-        const currentMode = currentModel?.modes.find(
-          (candidate) => candidate.id === baseDraft.input_mode,
-        );
+        const { model: currentModel, mode: currentMode } =
+          resolveDraftMode(baseDraft);
         if (!currentModel || !currentMode) {
           throw new Error("节点草稿尚未加载");
         }
@@ -828,14 +877,8 @@ export function NodeConfiguration({
     uploaded: Asset,
   ) => {
     await controller.commitUploadedAsset(token, uploaded, (base) => {
-      const currentModel = modelsRef.current.find(
-        (candidate) =>
-          candidate.provider_id === base.provider_id &&
-          candidate.id === base.model_id,
-      );
-      const currentMode = currentModel?.modes.find(
-        (candidate) => candidate.id === base.input_mode,
-      );
+      const { model: currentModel, mode: currentMode } =
+        resolveDraftMode(base);
       if (!currentModel || !currentMode) {
         throw new Error("节点草稿尚未加载");
       }
@@ -941,24 +984,26 @@ export function NodeConfiguration({
   }, []);
 
   const removeTextReference = (sourceNodeID: string) => {
-    const value = current.current;
+    const value = controller.effectiveDraft() ?? current.current;
     if (!value) return;
-    edit(
-      {
-        ...value,
-        references: value.references.filter(
+    queueDraftEdit(
+      (base) => ({
+        ...base,
+        references: base.references.filter(
           (slot) =>
             slot.kind !== "node_reference" ||
             slot.source_node_id !== sourceNodeID,
         ),
+      }),
+      {
+        referencesEdited: true,
+        restoreNodeReferences: true,
       },
-      true,
-      true,
     );
   };
 
   const reorder = (fromID: string, toID: string) => {
-    const value = current.current;
+    const value = controller.effectiveDraft() ?? current.current;
     if (!value || fromID === toID) return;
     const entries = resolveSlotKeys(value.references).filter(
       ({ slot }) => !isTextReference(slot),
@@ -966,23 +1011,37 @@ export function NodeConfiguration({
     const fromPosition = entries.findIndex(({ id }) => id === fromID);
     const toPosition = entries.findIndex(({ id }) => id === toID);
     if (fromPosition < 0 || toPosition < 0) return;
-    const positions = entries.map(({ index }) => index);
-    const order = arrayMove(positions, fromPosition, toPosition);
-    const references = [...value.references];
-    positions.forEach((position, index) => {
-      references[position] = value.references[order[index]!]!;
-    });
-    const normalized = normalizeReferences(references);
-    normalized.forEach((nextSlot, index) => {
-      const sourceSlot = references[index];
-      const existingID = sourceSlot
-        ? slotKeys.current.bySlot.get(sourceSlot)
-        : undefined;
-      if (existingID && sourceSlot !== nextSlot) {
-        slotKeys.current.bySlot.set(nextSlot, existingID);
-      }
-    });
-    edit({ ...value, references: normalized }, true, false);
+    queueDraftEdit(
+      (base) => {
+        const baseEntries = resolveSlotKeys(base.references).filter(
+          ({ slot }) => !isTextReference(slot),
+        );
+        const baseFrom = baseEntries.findIndex(({ id }) => id === fromID);
+        const baseTo = baseEntries.findIndex(({ id }) => id === toID);
+        if (baseFrom < 0 || baseTo < 0) return base;
+        const positions = baseEntries.map(({ index }) => index);
+        const order = arrayMove(positions, baseFrom, baseTo);
+        const references = [...base.references];
+        positions.forEach((position, index) => {
+          references[position] = base.references[order[index]!]!;
+        });
+        const normalized = normalizeDraftReferences(base, references);
+        normalized.forEach((nextSlot, index) => {
+          const sourceSlot = references[index];
+          const existingID = sourceSlot
+            ? slotKeys.current.bySlot.get(sourceSlot)
+            : undefined;
+          if (existingID && sourceSlot !== nextSlot) {
+            slotKeys.current.bySlot.set(nextSlot, existingID);
+          }
+        });
+        return { ...base, references: normalized };
+      },
+      {
+        referencesEdited: true,
+        restoreNodeReferences: false,
+      },
+    );
   };
 
   const sensors = useSensors(
@@ -1021,41 +1080,75 @@ export function NodeConfiguration({
   };
 
   const changeModel = (providerID: string, modelID: string) => {
-    const value = current.current;
-    const nextModel = models.find(
+    const value = controller.effectiveDraft() ?? current.current;
+    const nextModel = modelsRef.current.find(
       (candidate) =>
         candidate.provider_id === providerID &&
         candidate.id === modelID,
     );
     if (!value || !nextModel) return;
-    const next = switchModelOrProvider(
-      value,
-      nextModel,
-      undefined,
-      slotKind,
+    queueDraftEdit(
+      (base) => {
+        const resolvedModel = modelsRef.current.find(
+          (candidate) =>
+            candidate.provider_id === providerID &&
+            candidate.id === modelID,
+        );
+        if (!resolvedModel) throw new Error("节点草稿尚未加载");
+        return switchModelOrProvider(
+          base,
+          resolvedModel,
+          undefined,
+          slotKind,
+        );
+      },
     );
-    edit(next, referencesDiffer(value.references, next.references));
   };
 
   const changeInputMode = (nextModeID: string) => {
-    const value = current.current;
-    if (!value || !model) return;
-    const next = switchInputMode(
-      value,
-      model,
-      nextModeID,
-      slotKind,
-    );
-    edit(next, referencesDiffer(value.references, next.references));
+    const value = controller.effectiveDraft() ?? current.current;
+    const currentModel = value
+      ? resolveDraftMode(value).model
+      : undefined;
+    if (
+      !value ||
+      !currentModel ||
+      !active.current ||
+      nodeDeleted.current ||
+      readOnlyRef.current
+    ) {
+      return;
+    }
+    const sourceTypes = snapshotSourceTypes();
+    void runDraftEdit(
+      (base) =>
+        Nodes.planNodeDraftEdit(nodeID, {
+          operation: "switch_input_mode",
+          draft: base,
+          source_types: sourceTypes,
+          target_mode_id: nextModeID,
+        }),
+      {
+        rebase: (planned, latest) => ({
+          ...latest,
+          input_mode: planned.input_mode,
+          references: cloneDraft(planned).references,
+        }),
+        referencesEdited: (previous, next) =>
+          referencesDiffer(previous.references, next.references),
+        restoreNodeReferences: false,
+      },
+    ).catch(reportDraftEditError);
   };
 
   const changeParameter = (key: string, value: string) => {
-    const currentDraft = current.current;
+    const currentDraft =
+      controller.effectiveDraft() ?? current.current;
     if (!currentDraft) return;
-    edit({
-      ...currentDraft,
-      params: { ...currentDraft.params, [key]: value },
-    });
+    queueDraftEdit((base) => ({
+      ...base,
+      params: { ...base.params, [key]: value },
+    }));
   };
 
   const generate = async () => {
@@ -1077,7 +1170,10 @@ export function NodeConfiguration({
         return;
       }
       const value = controller.effectiveDraft() ?? current.current;
-      if (!value || !model || !mode) {
+      const resolved = value ? resolveDraftMode(value) : undefined;
+      const resolvedModel = resolved?.model;
+      const resolvedMode = resolved?.mode;
+      if (!value || !resolvedModel || !resolvedMode) {
         setValidationIssues({
           errors: ["请选择可用的服务商与模型"],
           warnings: [],
@@ -1097,10 +1193,10 @@ export function NodeConfiguration({
         );
       };
       const result = await Generation.validateDraft({
-        provider_id: value.provider_id,
-        model_id: value.model_id,
+        provider_id: resolvedModel.provider_id,
+        model_id: resolvedModel.id,
         node_kind: node?.type ?? "",
-        input_mode: value.input_mode,
+        input_mode: resolvedMode.id,
         prompt: value.prompt,
         params: value.params,
         inputs: value.references.map((slot) => ({
@@ -1164,6 +1260,7 @@ export function NodeConfiguration({
       data-testid="node-configuration-dock"
       data-node-id={nodeID}
       data-draft-pending={controllerState.pendingCount}
+      data-draft-planning={controllerState.planning}
       data-draft-saving={controllerState.saving}
       data-draft-failed={Boolean(controllerState.failedSave)}
       data-save-attempts={controllerState.saveAttempts}
@@ -1485,42 +1582,65 @@ export function NodeConfiguration({
                 roleKinds={roleKinds}
                 orderedImageMode={orderedImageMode}
                 onRoleChange={(role) => {
-                  const value = current.current;
+                  const value =
+                    controller.effectiveDraft() ?? current.current;
                   if (!value) return;
                   const currentIndex = resolveSlotKeys(
                     value.references,
                   ).findIndex((entry) => entry.id === id);
                   if (currentIndex < 0) return;
-                  edit(
-                    {
-                      ...value,
-                      references: value.references.map(
-                        (candidate, slotIndex) =>
-                          slotIndex === currentIndex
-                            ? { ...candidate, role }
-                            : candidate,
-                      ),
+                  queueDraftEdit(
+                    (base) => {
+                      const baseIndex = resolveSlotKeys(
+                        base.references,
+                      ).findIndex((entry) => entry.id === id);
+                      if (baseIndex < 0) return base;
+                      return {
+                        ...base,
+                        references: base.references.map(
+                          (candidate, slotIndex) =>
+                            slotIndex === baseIndex
+                              ? { ...candidate, role }
+                              : candidate,
+                        ),
+                      };
                     },
-                    true,
+                    {
+                      referencesEdited: true,
+                      restoreNodeReferences: false,
+                    },
                   );
                 }}
                 onRemove={() => {
-                  const value = current.current;
+                  const value =
+                    controller.effectiveDraft() ?? current.current;
                   if (!value) return;
                   const currentIndex = resolveSlotKeys(
                     value.references,
                   ).findIndex((entry) => entry.id === id);
                   if (currentIndex < 0) return;
-                  const references = value.references.filter(
-                    (unusedReference, slotIndex) =>
-                      slotIndex !== currentIndex,
-                  );
-                  edit(
-                    {
-                      ...value,
-                      references: normalizeReferences(references),
+                  queueDraftEdit(
+                    (base) => {
+                      const baseIndex = resolveSlotKeys(
+                        base.references,
+                      ).findIndex((entry) => entry.id === id);
+                      if (baseIndex < 0) return base;
+                      const references = base.references.filter(
+                        (unusedReference, slotIndex) =>
+                          slotIndex !== baseIndex,
+                      );
+                      return {
+                        ...base,
+                        references: normalizeDraftReferences(
+                          base,
+                          references,
+                        ),
+                      };
                     },
-                    true,
+                    {
+                      referencesEdited: true,
+                      restoreNodeReferences: false,
+                    },
                   );
                 }}
               />

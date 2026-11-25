@@ -61,22 +61,6 @@ export function switchModelOrProvider(
   };
 }
 
-export function switchInputMode(
-  draft: NodeDraft,
-  model: ModelCapabilities,
-  nextModeID: string,
-  slotKind?: ReferenceKindResolver,
-): NodeDraft {
-  const nextMode = model.modes.find((candidate) => candidate.id === nextModeID);
-  return {
-    ...cloneDraft(draft),
-    input_mode: nextModeID,
-    references: nextMode
-      ? remapReferencesForMode(draft.references, nextMode, slotKind)
-      : cloneReferences(draft.references),
-  };
-}
-
 export function assessReferenceAddition(
   draft: NodeDraft,
   mode: InputMode,

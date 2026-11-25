@@ -213,41 +213,129 @@ func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, re
 	if !ok {
 		return
 	}
-	roles := dedicatedImageRoleOrder(mode)
-	if len(roles) == 0 {
+	if len(dedicatedImageRoleOrder(mode)) == 0 {
 		return
-	}
-	capacity := len(roles)
-	if limit, hasLimit := mode.Limits["image"]; hasLimit && limit < capacity {
-		capacity = limit
 	}
 	sourceKinds := make(map[string]string, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {
 		sourceKinds[reference.SourceNodeID] = reference.SourceType
 	}
-	imageIndex := 0
-	for index := range config.References {
-		slot := &config.References[index]
+	kinds := make([]string, len(config.References))
+	for index, slot := range config.References {
 		kind := ""
 		switch slot.Kind {
 		case "node_reference":
 			kind = sourceKinds[slot.SourceNodeID]
 		case "independent_asset":
-			assetRecord, lookupErr := service.assets.GetAsset(ctx, slot.AssetID)
-			if lookupErr != nil {
-				continue
+			if assetRecord, lookupErr := service.assets.GetAsset(ctx, slot.AssetID); lookupErr == nil {
+				kind = assetRecord.Kind
 			}
-			kind = assetRecord.Kind
+		}
+		kinds[index] = kind
+	}
+	config.References = applyDedicatedImageRoleOrder(config.References, kinds, mode)
+}
+
+func applyDedicatedImageRoleOrder(references []ReferenceSlot, kinds []string, mode generation.InputMode) []ReferenceSlot {
+	remapped := cloneReferenceSlots(references)
+	roles := dedicatedImageRoleOrder(mode)
+	if len(roles) == 0 {
+		return remapped
+	}
+	capacity := len(roles)
+	if limit, hasLimit := mode.Limits["image"]; hasLimit && limit < capacity {
+		capacity = limit
+	}
+	imageIndex := 0
+	for index := range remapped {
+		kind := ""
+		if index < len(kinds) {
+			kind = kinds[index]
 		}
 		if kind != "image" {
 			continue
 		}
-		slot.Role = "reference"
+		remapped[index].Role = "reference"
 		if imageIndex < capacity {
-			slot.Role = roles[imageIndex]
+			remapped[index].Role = roles[imageIndex]
 		}
 		imageIndex++
 	}
+	return remapped
+}
+
+func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode generation.InputMode) []ReferenceSlot {
+	if len(dedicatedImageRoleOrder(mode)) > 0 {
+		return applyDedicatedImageRoleOrder(references, kinds, mode)
+	}
+	assigned := make([]bool, len(references))
+	assignedRoles := make([]string, len(references))
+	roleCounts := map[string]int{}
+	roles := make([]string, 0, len(mode.Roles))
+	for role := range mode.Roles {
+		roles = append(roles, role)
+	}
+	slices.Sort(roles)
+	for index, slot := range references {
+		if index >= len(kinds) {
+			continue
+		}
+		kind := kinds[index]
+		if kind == "" || slot.Role == "" || !canAssignDraftRole(slot.Role, kind, mode, roleCounts) {
+			continue
+		}
+		assigned[index] = true
+		assignedRoles[index] = slot.Role
+		roleCounts[slot.Role]++
+	}
+	for pass := 0; pass < 2; pass++ {
+		requiredPass := pass == 0
+		for index := range references {
+			if index >= len(kinds) || kinds[index] == "" || assigned[index] {
+				continue
+			}
+			for _, candidate := range roles {
+				rule := mode.RoleRules[candidate]
+				if requiredPass {
+					if roleCounts[candidate] >= rule.Min {
+						continue
+					}
+				} else if rule.Min > 0 && roleCounts[candidate] < rule.Min {
+					continue
+				}
+				if !canAssignDraftRole(candidate, kinds[index], mode, roleCounts) {
+					continue
+				}
+				assigned[index] = true
+				assignedRoles[index] = candidate
+				roleCounts[candidate]++
+				break
+			}
+		}
+	}
+	remapped := cloneReferenceSlots(references)
+	for index := range remapped {
+		if assigned[index] {
+			remapped[index].Role = assignedRoles[index]
+		}
+	}
+	return remapped
+}
+
+func canAssignDraftRole(role, kind string, mode generation.InputMode, roleCounts map[string]int) bool {
+	kinds, ok := mode.Roles[role]
+	if !ok || !slices.Contains(kinds, kind) {
+		return false
+	}
+	if rule, ok := mode.RoleRules[role]; ok {
+		if !slices.Contains(rule.Kinds, kind) {
+			return false
+		}
+		if rule.Max > 0 && roleCounts[role] >= rule.Max {
+			return false
+		}
+	}
+	return !referenceRoleExclusive(role, roleCounts, mode.RoleRules)
 }
 
 func dedicatedImageRoleOrder(mode generation.InputMode) []string {

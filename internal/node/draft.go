@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -123,6 +124,33 @@ func cloneStash(values map[string]map[string]string) map[string]map[string]strin
 	return clone
 }
 
+func cloneReferenceSlot(slot ReferenceSlot) ReferenceSlot {
+	if slot.Media != nil {
+		media := *slot.Media
+		slot.Media = &media
+	}
+	return slot
+}
+
+func cloneReferenceSlots(references []ReferenceSlot) []ReferenceSlot {
+	clone := make([]ReferenceSlot, len(references))
+	for index, slot := range references {
+		clone[index] = cloneReferenceSlot(slot)
+	}
+	return clone
+}
+
+func cloneNodeDraft(draft NodeDraft) NodeDraft {
+	clone := draft
+	clone.Params = cloneStringMap(draft.Params)
+	clone.ParamStash = cloneStash(draft.ParamStash)
+	clone.References = cloneReferenceSlots(draft.References)
+	clone.Errors = append([]string(nil), draft.Errors...)
+	clone.Warnings = append([]string(nil), draft.Warnings...)
+	normalizeDraft(&clone)
+	return clone
+}
+
 func normalizeDraft(draft *NodeDraft) {
 	if draft.Params == nil {
 		draft.Params = map[string]string{}
@@ -139,6 +167,199 @@ func normalizeDraft(draft *NodeDraft) {
 	if draft.Warnings == nil {
 		draft.Warnings = []string{}
 	}
+}
+
+const (
+	DraftEditSwitchInputMode = "switch_input_mode"
+)
+
+type PlanNodeDraftEditRequest struct {
+	Operation    string            `json:"operation"`
+	Draft        NodeDraft         `json:"draft"`
+	SourceTypes  map[string]string `json:"source_types,omitempty"`
+	TargetModeID string            `json:"target_mode_id,omitempty"`
+}
+
+func (service *Service) loadNodeTypeAndReferences(ctx context.Context, id string) (string, []NodeReference, error) {
+	rows, err := service.store.Query(ctx, "SELECT type FROM nodes WHERE id=?", id)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(rows.Values) == 0 {
+		return "", nil, fmt.Errorf("node: not found: %s", id)
+	}
+	nodeType, ok := rows.Values[0][0].(string)
+	if !ok {
+		return "", nil, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][0])
+	}
+	references, err := service.listNodeReferences(ctx, id)
+	if err != nil {
+		return "", nil, err
+	}
+	return nodeType, references, nil
+}
+
+func (service *Service) resolveDraftReferenceKinds(ctx context.Context, references []ReferenceSlot, sourceTypes map[string]string, linked []NodeReference) ([]string, error) {
+	linkedTypes := make(map[string]string, len(linked))
+	for _, reference := range linked {
+		linkedTypes[reference.SourceNodeID] = reference.SourceType
+	}
+	nodeTypes := map[string]string{}
+	kinds := make([]string, len(references))
+	for index, slot := range references {
+		kind := mediaPreviewKind(slot.Media)
+		if kind == "" && (slot.Kind == "node_reference" || slot.SourceNodeID != "") {
+			kind = sourceTypes[slot.SourceNodeID]
+			if kind == "" {
+				kind = linkedTypes[slot.SourceNodeID]
+			}
+			if kind == "" {
+				cached, ok := nodeTypes[slot.SourceNodeID]
+				if !ok {
+					rows, err := service.store.Query(ctx, "SELECT type FROM nodes WHERE id=?", slot.SourceNodeID)
+					if err != nil {
+						return nil, err
+					}
+					if len(rows.Values) > 0 {
+						cached, ok = rows.Values[0][0].(string)
+						if !ok {
+							return nil, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][0])
+						}
+					}
+					nodeTypes[slot.SourceNodeID] = cached
+				}
+				kind = cached
+			}
+		}
+		if kind == "" && slot.AssetID != "" {
+			if assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID); err == nil {
+				kind = assetRecord.Kind
+			}
+		}
+		if kind == "" {
+			kind = "image"
+		}
+		kinds[index] = kind
+	}
+	return kinds, nil
+}
+
+func mediaPreviewKind(media *asset.MediaPreview) string {
+	if media == nil {
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(media.MIMEType, "image/"):
+		return "image"
+	case strings.HasPrefix(media.MIMEType, "video/"):
+		return "video"
+	case strings.HasPrefix(media.MIMEType, "audio/"):
+		return "audio"
+	default:
+		return ""
+	}
+}
+
+func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType string, draft *NodeDraft, inputs []generation.Input) error {
+	if service.catalog == nil {
+		return nil
+	}
+	draft.ProviderAvailable = false
+	draft.ProviderName = ""
+	draft.ModelAvailable = false
+	if draft.ProviderID != "" {
+		summary, err := service.catalog.GetProviderSummary(ctx, draft.ProviderID)
+		switch {
+		case err == nil:
+			draft.ProviderAvailable = true
+			draft.ProviderName = summary.Name
+			if draft.ModelID != "" {
+				if _, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, ""); resolveErr == nil {
+					draft.ModelAvailable = true
+				}
+			}
+		case errors.Is(err, generation.ErrProviderNotFound):
+		default:
+			return err
+		}
+	}
+	result, err := service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
+		ProviderID: draft.ProviderID,
+		ModelID:    draft.ModelID,
+		NodeKind:   nodeType,
+		InputMode:  draft.InputMode,
+		Prompt:     draft.Prompt,
+		Params:     draft.Params,
+		Inputs:     inputs,
+		ForSubmit:  false,
+	})
+	if err != nil {
+		return err
+	}
+	for _, issue := range result.Errors {
+		draft.Errors = append(draft.Errors, issue.Message)
+	}
+	for _, issue := range result.Warnings {
+		draft.Warnings = append(draft.Warnings, issue.Message)
+	}
+	return nil
+}
+
+// PlanNodeDraftEdit 基于传入的当前有效草稿推演单次草稿编辑结果，不写入存储、不递增 revision，也不发布变更通知
+func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
+	if req.Operation != DraftEditSwitchInputMode {
+		return NodeDraft{}, fmt.Errorf("node: unsupported draft edit operation %q", req.Operation)
+	}
+	nodeType, linkedReferences, err := service.loadNodeTypeAndReferences(ctx, nodeID)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	draft := cloneNodeDraft(req.Draft)
+	draft.InputMode = req.TargetModeID
+	draft.Errors = []string{}
+	draft.Warnings = []string{}
+	var kinds []string
+	kindsResolved := false
+	if service.catalog != nil && draft.ProviderID != "" && draft.ModelID != "" {
+		model, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, nodeType)
+		switch {
+		case resolveErr == nil:
+			if mode, ok := referenceInputMode(model, req.TargetModeID); ok {
+				kinds, err = service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+				if err != nil {
+					return NodeDraft{}, err
+				}
+				kindsResolved = true
+				draft.References = remapReferencesForMode(draft.References, kinds, mode)
+			}
+		case errors.Is(resolveErr, generation.ErrProviderNotFound),
+			errors.Is(resolveErr, generation.ErrModelNotFound),
+			errors.Is(resolveErr, generation.ErrModelNodeKind):
+		default:
+			return NodeDraft{}, resolveErr
+		}
+	}
+
+	if service.catalog != nil {
+		if !kindsResolved {
+			kinds, err = service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+			if err != nil {
+				return NodeDraft{}, err
+			}
+		}
+		inputs := make([]generation.Input, len(draft.References))
+		for index, slot := range draft.References {
+			inputs[index] = generation.Input{
+				Kind:  kinds[index],
+				Role:  slot.Role,
+				Empty: slot.Kind == "node_reference" && slot.AssetID == "",
+			}
+		}
+		if err := service.populateDraftDiagnostics(ctx, nodeType, &draft, inputs); err != nil {
+			return NodeDraft{}, err
+		}
+	}
+	return draft, nil
 }
 
 // draftConfigStatement writes draft configuration and its next revision in
@@ -238,25 +459,6 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 	draft.ExpectedRevision = revision
 	normalizeDraft(&draft)
 
-	if service.catalog != nil && draft.ProviderID != "" {
-		summary, err := service.catalog.GetProviderSummary(ctx, draft.ProviderID)
-		switch {
-		case err == nil:
-			draft.ProviderAvailable = true
-			draft.ProviderName = summary.Name
-			if draft.ModelID != "" {
-				if _, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, ""); resolveErr == nil {
-					draft.ModelAvailable = true
-				}
-			}
-		case errors.Is(err, generation.ErrProviderNotFound):
-			draft.ProviderAvailable = false
-			draft.ModelAvailable = false
-		default:
-			return draft, err
-		}
-	}
-
 	linked := map[string]NodeReference{}
 	for _, reference := range record.NodeReferences {
 		linked[reference.SourceNodeID] = reference
@@ -324,26 +526,8 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 		}
 		inputs = append(inputs, generation.Input{Kind: kind, Role: slot.Role, Empty: empty})
 	}
-	if service.catalog != nil {
-		result, err := service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
-			ProviderID: draft.ProviderID,
-			ModelID:    draft.ModelID,
-			NodeKind:   record.Type,
-			InputMode:  draft.InputMode,
-			Prompt:     draft.Prompt,
-			Params:     draft.Params,
-			Inputs:     inputs,
-			ForSubmit:  false,
-		})
-		if err != nil {
-			return draft, err
-		}
-		for _, issue := range result.Errors {
-			draft.Errors = append(draft.Errors, issue.Message)
-		}
-		for _, issue := range result.Warnings {
-			draft.Warnings = append(draft.Warnings, issue.Message)
-		}
+	if err := service.populateDraftDiagnostics(ctx, record.Type, &draft, inputs); err != nil {
+		return draft, err
 	}
 	return draft, nil
 }

@@ -12,7 +12,6 @@ import {
   partitionFooterParametersForViewport,
   referencesDiffer,
   remapReferencesForMode,
-  switchInputMode,
   switchModelOrProvider,
 } from "../src/draftHelpers";
 import type {
@@ -195,7 +194,7 @@ describe("draftHelpers model switching", () => {
       aspect_ratio: "16:9",
     }, "text-to-video");
 
-    const firstFrame = switchInputMode(
+    const firstFrame = switchModelOrProvider(
       original,
       h3,
       "first-frame",

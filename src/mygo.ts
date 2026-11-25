@@ -347,6 +347,13 @@ export interface PingResult {
   message: string;
 }
 
+export interface PlanNodeDraftEditRequest {
+  operation: string;
+  draft: NodeDraft;
+  source_types?: Record<string, string>;
+  target_mode_id?: string;
+}
+
 export interface Position {
   id: string;
   x: number;
@@ -642,6 +649,10 @@ export const Nodes = {
   /** ListProjectNodeSummaries 按存储顺序读取项目全部节点摘要、引用与媒体预览 */
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
+  },
+  /** PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果，不修改存储或递增 revision */
+  planNodeDraftEdit(nodeID: string, req: PlanNodeDraftEditRequest): Promise<NodeDraft> {
+    return call("Nodes.PlanNodeDraftEdit", nodeID, req);
   },
   /** ProjectSummaries 读取指定项目的节点数、素材数与封面，空或不存在项目返回零值摘要 */
   projectSummaries(projectIDs: string[]): Promise<Record<string, ProjectSummary>> {

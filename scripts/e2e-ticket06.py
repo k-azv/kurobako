@@ -596,7 +596,8 @@ def wait_configuration_idle(automation):
         "const dock=document.querySelector("
         "'[data-testid=node-configuration-dock]');"
         "return dock && dock.dataset.draftPending==='0' && "
-        "dock.dataset.draftSaving!=='true'",
+        "dock.dataset.draftSaving!=='true' && "
+        "dock.dataset.draftPlanning!=='true'",
         "configuration draft idle",
     )
 
@@ -1484,6 +1485,51 @@ def verify_async_draft_timing_baselines(automation):
     )
     assert active_mode_label(automation) == target_mode
 
+    plan_key = "__ticket06AsyncPlanHold"
+    plan_append = "推演期间追加"
+    attempts_before_plan = save_attempts(automation)
+    install_mygo_interceptor(automation, plan_key, "Nodes.PlanNodeDraftEdit")
+    try:
+        switch_modes_immediately(
+            automation,
+            "首帧图生视频",
+            target_mode,
+        )
+        harness.wait_for(
+            automation,
+            f"return window[{json.dumps(plan_key)}].held.length===1",
+            "first async draft plan held",
+        )
+        assert automation.eval(
+            f"return window[{json.dumps(plan_key)}].calls"
+            ".filter(name=>name==='Nodes.PlanNodeDraftEdit').length"
+        ) == 1
+        assert save_attempts(automation) == attempts_before_plan
+        time.sleep(0.62)
+        append_prompt_text(automation, plan_append)
+        released = release_mygo_interceptor(automation, plan_key)
+        assert released["released"] == 1, released
+    finally:
+        release_mygo_interceptor(automation, plan_key)
+
+    planned_prompt = latest_prompt + plan_append
+    wait_configuration_idle(automation)
+    wait_draft(
+        automation,
+        node,
+        lambda value: "value['input_mode']=='omni-reference' && "
+        f"value['prompt']==={json.dumps(planned_prompt)}",
+        "async plan prompt rebase save",
+    )
+    press_prompt_key(automation, "z")
+    wait_draft(
+        automation,
+        node,
+        lambda value: f"value['prompt']==={json.dumps(latest_prompt)}",
+        "async plan undo preserves prompt history",
+    )
+    assert active_mode_label(automation) == target_mode
+
     model_key = "__ticket06AsyncModelSaveHold"
     cross_model_append = "跨模型追加"
     install_mygo_interceptor(
@@ -1620,8 +1666,31 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
         "a paused save failure kept dispatching background saves"
     )
 
-    set_save_failure(pid, False)
-    click(automation, "[data-testid=retry-draft-save]")
+    retry_plan_key = "__ticket06RetryPlanHold"
+    install_mygo_interceptor(
+        automation,
+        retry_plan_key,
+        "Nodes.PlanNodeDraftEdit",
+    )
+    try:
+        click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
+        harness.wait_for(
+            automation,
+            f"return window[{json.dumps(retry_plan_key)}].held.length===1",
+            "paused retry plan held",
+        )
+        set_save_failure(pid, False)
+        click(automation, "[data-testid=retry-draft-save]")
+        time.sleep(0.2)
+        assert save_attempts(automation) == calls_after_failure, (
+            "retry dispatched save before in-flight draft plan settled"
+        )
+        released = release_mygo_interceptor(automation, retry_plan_key)
+        assert released["released"] == 1, released
+    finally:
+        set_save_failure(pid, False)
+        release_mygo_interceptor(automation, retry_plan_key)
+
     harness.wait_for(
         automation,
         "return !document.querySelector('.canvas-error')",
