@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,25 +11,35 @@ import (
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
 type draftPlanFixture struct {
 	ctx     context.Context
+	store   *platform.Store
 	assets  *asset.Service
 	changes *platform.Changes
 	nodes   *node.Service
+	catalog *generation.Service
 }
 
 func newDraftPlanFixture(test *testing.T) *draftPlanFixture {
 	test.Helper()
-	_, assets, changes, nodes, _ := newTestNodeStore(test)
+	return newDraftPlanFixtureWithCatalog(test, newTestGeneration(test))
+}
+
+func newDraftPlanFixtureWithCatalog(test *testing.T, catalog *generation.Service) *draftPlanFixture {
+	test.Helper()
+	store, assets, changes, nodes, catalog := newTestNodeStoreWithCatalog(test, catalog)
 	return &draftPlanFixture{
 		ctx:     context.Background(),
+		store:   store,
 		assets:  assets,
 		changes: changes,
 		nodes:   nodes,
+		catalog: catalog,
 	}
 }
 
@@ -85,6 +96,24 @@ func (fixture *draftPlanFixture) planSwitch(
 		Draft:        draft,
 		SourceTypes:  sourceTypes,
 		TargetModeID: targetModeID,
+	})
+}
+
+func (fixture *draftPlanFixture) planSwitchModel(
+	test *testing.T,
+	nodeID string,
+	draft node.NodeDraft,
+	providerID, modelID, targetModeID string,
+	sourceTypes map[string]string,
+) (node.NodeDraft, error) {
+	test.Helper()
+	return fixture.nodes.PlanNodeDraftEdit(fixture.ctx, nodeID, node.PlanNodeDraftEditRequest{
+		Operation:    node.DraftEditSwitchModel,
+		Draft:        draft,
+		SourceTypes:  sourceTypes,
+		TargetModeID: targetModeID,
+		ProviderID:   providerID,
+		ModelID:      modelID,
 	})
 }
 
@@ -544,6 +573,429 @@ func TestPlanNodeDraftEditDoesNotMutateRequest(test *testing.T) {
 	}
 	planned.Params["duration"] = "15"
 	planned.ParamStash["provider|model"]["duration"] = "15"
+	planned.References[0].Role = "last_frame"
+	planned.References[0].Media.Name = "改写.png"
+	planned.Errors = append(planned.Errors, "新增错误")
+	planned.Warnings = append(planned.Warnings, "新增警告")
+	if !reflect.DeepEqual(req, expected) {
+		test.Fatalf("planned result aliases request:\n got = %#v\nwant = %#v", req, expected)
+	}
+}
+
+func TestPlanNodeDraftEditSwitchModelIsolatesDynamicParamsByProvider(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "audio")
+	providers, err := fixture.catalog.ListProviders(fixture.ctx)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(providers) == 0 {
+		test.Fatal("missing default provider")
+	}
+	providerA := providers[0]
+	modelA, err := fixture.catalog.ResolveProviderModel(fixture.ctx, providerA.ID, "speech-2.8-turbo", generation.NodeKindAudio)
+	if err != nil {
+		test.Fatal(err)
+	}
+	providerB, err := fixture.catalog.CreateProvider(fixture.ctx, generation.CreateProviderInput{
+		Name: "第二 MiniMax 测试账号", Track: generation.TrackMedia, PresetID: generation.PresetMiniMax, SiteID: "cn",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	modelB, err := fixture.catalog.ResolveProviderModel(fixture.ctx, providerB.ID, "speech-2.8-turbo", generation.NodeKindAudio)
+	if err != nil {
+		test.Fatal(err)
+	}
+	textSource := fixture.createNode(test, "text")
+	draft := node.NodeDraft{
+		ProviderID:        modelA.ProviderID,
+		ProviderName:      modelA.ProviderName,
+		ProviderAvailable: true,
+		ModelID:           modelA.ID,
+		ModelAvailable:    true,
+		InputMode:         "tts",
+		Prompt:            "保留提示词",
+		Params:            generation.DefaultParams(modelA, "tts"),
+		ParamStash:        map[string]map[string]string{},
+		References: []node.ReferenceSlot{{
+			Kind: "node_reference", SourceNodeID: textSource.ID, AssetID: "text-asset", Role: "reference",
+		}},
+		Errors:   []string{"旧错误"},
+		Warnings: []string{"旧警告"},
+	}
+	draft.Params["voice_id"] = "voice-a-selected"
+	draft.Params["speed"] = "1.5"
+	stashA := node.ParamStashKey(modelA.ProviderID, modelA.ID)
+	stashB := node.ParamStashKey(modelB.ProviderID, modelB.ID)
+
+	atB, err := fixture.planSwitchModel(test, target.ID, draft, modelB.ProviderID, modelB.ID, "", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if atB.ProviderID != modelB.ProviderID || atB.ProviderName != modelB.ProviderName ||
+		atB.ModelID != modelB.ID || atB.InputMode != "tts" {
+		test.Fatalf("provider B selection = %#v", atB)
+	}
+	if atB.Prompt != "保留提示词" || !reflect.DeepEqual(atB.References, draft.References) {
+		test.Fatalf("provider B draft facts = %#v", atB)
+	}
+	if atB.Params["voice_id"] != generation.DefaultParams(modelB, "tts")["voice_id"] {
+		test.Fatalf("provider B voice = %q, params = %#v", atB.Params["voice_id"], atB.Params)
+	}
+	if atB.Params["speed"] != "1.5" {
+		test.Fatalf("provider B speed = %q", atB.Params["speed"])
+	}
+	if atB.ParamStash[stashA]["voice_id"] != "voice-a-selected" {
+		test.Fatalf("provider A stash = %#v", atB.ParamStash[stashA])
+	}
+	if len(atB.Errors) != 0 || len(atB.Warnings) != 0 {
+		test.Fatalf("provider B diagnostics = %#v / %#v", atB.Errors, atB.Warnings)
+	}
+
+	atB.Params["voice_id"] = "voice-b-selected"
+	atB.Params["speed"] = "2"
+	backAtA, err := fixture.planSwitchModel(test, target.ID, atB, modelA.ProviderID, modelA.ID, "", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if backAtA.ProviderID != modelA.ProviderID || backAtA.ModelID != modelA.ID ||
+		backAtA.InputMode != "tts" {
+		test.Fatalf("provider A selection = %#v", backAtA)
+	}
+	if backAtA.Prompt != "保留提示词" || !reflect.DeepEqual(backAtA.References, draft.References) {
+		test.Fatalf("provider A draft facts = %#v", backAtA)
+	}
+	if backAtA.Params["voice_id"] != "voice-a-selected" || backAtA.Params["speed"] != "1.5" {
+		test.Fatalf("provider A restored params = %#v", backAtA.Params)
+	}
+	if backAtA.ParamStash[stashB]["voice_id"] != "voice-b-selected" ||
+		backAtA.ParamStash[stashB]["speed"] != "2" {
+		test.Fatalf("provider B stash = %#v", backAtA.ParamStash[stashB])
+	}
+}
+
+func TestPlanNodeDraftEditSwitchModelPreservesDisabledParameters(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	base, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	base.Prompt = "保留提示词"
+	if base.ProviderID == "" {
+		test.Fatal("missing default provider")
+	}
+	h3 := "MiniMax-H3"
+	hailuo := "MiniMax-Hailuo-02"
+
+	firstFrame, err := fixture.planSwitchModel(test, target.ID, base, base.ProviderID, h3, "first-frame", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if firstFrame.InputMode != "first-frame" || firstFrame.Params["aspect_ratio"] != "16:9" {
+		test.Fatalf("H3 first-frame = %#v", firstFrame)
+	}
+
+	away, err := fixture.planSwitchModel(test, target.ID, firstFrame, base.ProviderID, hailuo, "", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if away.InputMode != "first-frame" || away.Params["duration"] != "6" {
+		test.Fatalf("Hailuo first-frame = %#v", away)
+	}
+	if _, ok := away.Params["aspect_ratio"]; ok {
+		test.Fatalf("Hailuo params contain aspect_ratio: %#v", away.Params)
+	}
+
+	restored, err := fixture.planSwitchModel(test, target.ID, away, base.ProviderID, h3, "text-to-video", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if restored.InputMode != "text-to-video" || restored.Params["aspect_ratio"] != "16:9" ||
+		restored.Params["duration"] != "5" {
+		test.Fatalf("restored H3 text-to-video = %#v", restored)
+	}
+
+	firstFrameFromHailuo, err := fixture.planSwitchModel(test, target.ID, away, base.ProviderID, h3, "first-frame", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if firstFrameFromHailuo.InputMode != "first-frame" {
+		test.Fatalf("mode from Hailuo = %q", firstFrameFromHailuo.InputMode)
+	}
+	if _, ok := firstFrameFromHailuo.Params["aspect_ratio"]; ok {
+		test.Fatalf("disabled aspect_ratio was restored from stash: %#v", firstFrameFromHailuo.Params)
+	}
+	if firstFrameFromHailuo.ParamStash[node.ParamStashKey(base.ProviderID, h3)]["aspect_ratio"] != "16:9" {
+		test.Fatalf("H3 stash = %#v", firstFrameFromHailuo.ParamStash[node.ParamStashKey(base.ProviderID, h3)])
+	}
+
+	leftFirstFrame, err := fixture.planSwitchModel(test, target.ID, firstFrameFromHailuo, base.ProviderID, h3, "text-to-video", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if leftFirstFrame.InputMode != "text-to-video" || leftFirstFrame.Params["aspect_ratio"] != "16:9" {
+		test.Fatalf("left H3 first-frame = %#v", leftFirstFrame)
+	}
+}
+
+func TestPlanNodeDraftEditSwitchModelSelectsInputModeFallbacks(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	base, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if base.ProviderID == "" {
+		test.Fatal("missing default provider")
+	}
+	tests := []struct {
+		name         string
+		inputMode    string
+		targetModeID string
+		want         string
+	}{
+		{name: "explicit target wins", inputMode: "text-to-video", targetModeID: "omni-reference", want: "omni-reference"},
+		{name: "current mode wins when target is invalid", inputMode: "first-last-frame", targetModeID: "missing-mode", want: "first-last-frame"},
+		{name: "first catalog mode wins when current mode is incompatible", inputMode: "music", targetModeID: "missing-mode", want: "text-to-video"},
+	}
+	for _, testCase := range tests {
+		test.Run(testCase.name, func(test *testing.T) {
+			draft := base
+			draft.InputMode = testCase.inputMode
+			planned, err := fixture.planSwitchModel(test, target.ID, draft, base.ProviderID, "MiniMax-H3", testCase.targetModeID, nil)
+			if err != nil {
+				test.Fatal(err)
+			}
+			if planned.InputMode != testCase.want {
+				test.Fatalf("input mode = %q, want %q", planned.InputMode, testCase.want)
+			}
+		})
+	}
+}
+
+func TestPlanNodeDraftEditSwitchModelRemapsReferencesAndReportsDiagnostics(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	videoSource := fixture.createNode(test, "video")
+	textSource := fixture.createNode(test, "text")
+	imageAsset := fixture.importImage(test, "switch-model-reference.png")
+	imageReference := node.ReferenceSlot{
+		Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference",
+	}
+	references := []node.ReferenceSlot{
+		imageReference,
+		{Kind: "node_reference", SourceNodeID: videoSource.ID, AssetID: "video-asset", Role: "reference"},
+		{Kind: "node_reference", SourceNodeID: textSource.ID, AssetID: "text-asset", Role: "reference"},
+		imageReference,
+		imageReference,
+	}
+	identities := []string{imageAsset.ID, videoSource.ID, textSource.ID, imageAsset.ID, imageAsset.ID}
+	base, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	base.InputMode = "omni-reference"
+	base.Prompt = "保留提示词"
+	base.References = references
+	sourceTypes := map[string]string{textSource.ID: "text"}
+
+	atHailuo23, err := fixture.planSwitchModel(test, target.ID, base, base.ProviderID, "MiniMax-Hailuo-2.3", "omni-reference", sourceTypes)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if atHailuo23.InputMode != "text-to-video" {
+		test.Fatalf("Hailuo 2.3 mode = %q", atHailuo23.InputMode)
+	}
+	if atHailuo23.Prompt != "保留提示词" {
+		test.Fatalf("Hailuo 2.3 prompt = %q", atHailuo23.Prompt)
+	}
+	assertPlannedRoles(test, atHailuo23.References, []string{"reference", "reference", "reference", "reference", "reference"})
+	assertPlannedIdentities(test, atHailuo23.References, identities)
+	errorsAtHailuo23 := strings.Join(atHailuo23.Errors, "\n")
+	if !strings.Contains(errorsAtHailuo23, "类型 image 与用途 reference 不兼容") ||
+		!strings.Contains(errorsAtHailuo23, "类型 video 与用途 reference 不兼容") {
+		test.Fatalf("Hailuo 2.3 diagnostics = %#v", atHailuo23.Errors)
+	}
+
+	atHailuo02, err := fixture.planSwitchModel(test, target.ID, atHailuo23, base.ProviderID, "MiniMax-Hailuo-02", "", sourceTypes)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if atHailuo02.InputMode != "text-to-video" {
+		test.Fatalf("Hailuo 02 mode = %q", atHailuo02.InputMode)
+	}
+	assertPlannedRoles(test, atHailuo02.References, []string{"reference", "reference", "reference", "reference", "reference"})
+	assertPlannedIdentities(test, atHailuo02.References, identities)
+
+	firstLast, err := fixture.planSwitchModel(test, target.ID, atHailuo02, base.ProviderID, "MiniMax-H3", "first-last-frame", sourceTypes)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if firstLast.InputMode != "first-last-frame" || firstLast.Prompt != "保留提示词" {
+		test.Fatalf("H3 first-last-frame = %#v", firstLast)
+	}
+	assertPlannedRoles(test, firstLast.References, []string{"first_frame", "reference", "reference", "last_frame", "reference"})
+	assertPlannedIdentities(test, firstLast.References, identities)
+	errorsAtFirstLast := strings.Join(firstLast.Errors, "\n")
+	if !strings.Contains(errorsAtFirstLast, "参考素材 2 的类型 video 与用途 reference 不兼容") ||
+		!strings.Contains(errorsAtFirstLast, "参考素材 5 的类型 image 与用途 reference 不兼容") {
+		test.Fatalf("H3 first-last-frame diagnostics = %#v", firstLast.Errors)
+	}
+}
+
+func TestPlanNodeDraftEditSwitchModelReportsResolutionErrors(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if draft.ProviderID == "" {
+		test.Fatal("missing default provider")
+	}
+
+	_, err = fixture.planSwitchModel(test, "missing", node.NodeDraft{}, draft.ProviderID, "MiniMax-H3", "", nil)
+	if err == nil || err.Error() != "node: not found: missing" {
+		test.Fatalf("missing node error = %v", err)
+	}
+
+	_, err = fixture.planSwitchModel(test, target.ID, draft, "missing-provider", "MiniMax-H3", "", nil)
+	if !errors.Is(err, generation.ErrProviderNotFound) ||
+		!strings.Contains(err.Error(), "所选服务商不可用") {
+		test.Fatalf("missing provider error = %v", err)
+	}
+
+	_, err = fixture.planSwitchModel(test, target.ID, draft, draft.ProviderID, "missing-model", "", nil)
+	if !errors.Is(err, generation.ErrModelNotFound) ||
+		!strings.Contains(err.Error(), "所选模型不可用") {
+		test.Fatalf("missing model error = %v", err)
+	}
+
+	textTarget := fixture.createNode(test, "text")
+	_, err = fixture.planSwitchModel(test, textTarget.ID, draft, draft.ProviderID, "MiniMax-H3", "", nil)
+	if !errors.Is(err, generation.ErrModelNodeKind) ||
+		!strings.Contains(err.Error(), "所选模型与节点类型不匹配") {
+		test.Fatalf("node kind mismatch error = %v", err)
+	}
+
+	withoutCatalog := newDraftPlanFixtureWithCatalog(test, nil)
+	cataloglessTarget := withoutCatalog.createNode(test, "video")
+	_, err = withoutCatalog.planSwitchModel(test, cataloglessTarget.ID, node.NodeDraft{}, "provider", "MiniMax-H3", "", nil)
+	if err == nil || err.Error() != "node: 生成服务不可用" {
+		test.Fatalf("missing catalog error = %v", err)
+	}
+	_, err = withoutCatalog.planSwitchModel(test, "missing", node.NodeDraft{}, "provider", "MiniMax-H3", "", nil)
+	if err == nil || err.Error() != "node: not found: missing" {
+		test.Fatalf("missing node without catalog error = %v", err)
+	}
+}
+
+func TestPlanNodeDraftEditSwitchModelDoesNotPersistOrMutateRequest(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	saved, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	saved.Prompt = "已保存提示词"
+	saved, err = fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, saved)
+	if err != nil {
+		test.Fatal(err)
+	}
+	before, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	imageAsset := fixture.importImage(test, "switch-model-immutable.png")
+	stashKey := node.ParamStashKey(before.ProviderID, before.ModelID)
+	newRequest := func() node.PlanNodeDraftEditRequest {
+		return node.PlanNodeDraftEditRequest{
+			Operation: node.DraftEditSwitchModel,
+			Draft: node.NodeDraft{
+				Revision:          before.Revision,
+				ExpectedRevision:  before.ExpectedRevision,
+				ProviderID:        before.ProviderID,
+				ProviderName:      "输入服务商",
+				ProviderAvailable: true,
+				ModelID:           before.ModelID,
+				ModelAvailable:    true,
+				InputMode:         "text-to-video",
+				Prompt:            "未保存提示词",
+				Params: map[string]string{
+					"duration": "10", "resolution": "768P", "aspect_ratio": "16:9",
+				},
+				ParamStash: map[string]map[string]string{stashKey: {"duration": "10"}},
+				References: []node.ReferenceSlot{{
+					Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference",
+					Media: &asset.MediaPreview{Name: "输入媒体.png", MIMEType: "image/png"},
+				}},
+				Errors:   []string{"输入错误"},
+				Warnings: []string{"输入警告"},
+			},
+			SourceTypes:  map[string]string{"source": "text"},
+			TargetModeID: "first-frame",
+			ProviderID:   before.ProviderID,
+			ModelID:      "MiniMax-Hailuo-02",
+		}
+	}
+	req := newRequest()
+	expected := newRequest()
+	rowsBefore, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	var changesMu sync.Mutex
+	observedChanges := []platform.Change{}
+	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
+		changesMu.Lock()
+		defer changesMu.Unlock()
+		observedChanges = append(observedChanges, change)
+	})
+	defer unsubscribe()
+
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(req, expected) {
+		test.Fatalf("plan mutated request:\n got = %#v\nwant = %#v", req, expected)
+	}
+	if planned.Revision != before.Revision || planned.ExpectedRevision != before.ExpectedRevision {
+		test.Fatalf("planned revisions = %d/%d, want %d/%d", planned.Revision, planned.ExpectedRevision, before.Revision, before.ExpectedRevision)
+	}
+	if planned.Prompt != "未保存提示词" || planned.ProviderID != before.ProviderID ||
+		planned.ModelID != "MiniMax-Hailuo-02" || planned.InputMode != "first-frame" {
+		test.Fatalf("planned effective draft = %#v", planned)
+	}
+
+	rowsAfter, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(rowsAfter, rowsBefore) {
+		test.Fatalf("node_config changed:\n before = %#v\n after = %#v", rowsBefore, rowsAfter)
+	}
+	current, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if current.Revision != before.Revision || current.Prompt != before.Prompt ||
+		!reflect.DeepEqual(current.Params, before.Params) ||
+		!reflect.DeepEqual(current.References, before.References) {
+		test.Fatalf("stored draft changed:\n before = %#v\n after = %#v", before, current)
+	}
+	changesMu.Lock()
+	changes := append([]platform.Change(nil), observedChanges...)
+	changesMu.Unlock()
+	if len(changes) != 0 {
+		test.Fatalf("plan published changes: %#v", changes)
+	}
+
+	planned.Params["duration"] = "15"
+	planned.ParamStash[stashKey]["duration"] = "15"
 	planned.References[0].Role = "last_frame"
 	planned.References[0].Media.Name = "改写.png"
 	planned.Errors = append(planned.Errors, "新增错误")

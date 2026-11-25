@@ -352,6 +352,8 @@ export interface PlanNodeDraftEditRequest {
   draft: NodeDraft;
   source_types?: Record<string, string>;
   target_mode_id?: string;
+  provider_id?: string;
+  model_id?: string;
 }
 
 export interface Position {

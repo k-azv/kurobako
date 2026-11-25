@@ -1143,6 +1143,179 @@ describe("NodeDraftController async draft edits", () => {
     expect(value.effectiveDraft()?.prompt).toBe("最新提示词");
   });
 
+  test("skips stale model edits queued behind an in-flight switch", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      model_id: "model-a",
+      params: { duration: "5" },
+    };
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+    );
+    value.initialize(initial);
+    const switchStarted = Promise.withResolvers<void>();
+    const releaseSwitch = Promise.withResolvers<void>();
+    const switching = value.enqueueDraftEdit(async (base) => {
+      switchStarted.resolve();
+      await releaseSwitch.promise;
+      return {
+        ...base,
+        model_id: "model-b",
+        params: { duration: "6" },
+        param_stash: {
+          "provider|model-a": { ...base.params },
+        },
+      };
+    });
+    await switchStarted.promise;
+
+    let stalePlans = 0;
+    const acceptsOldModel = (base: NodeDraft) =>
+      base.provider_id === "provider" && base.model_id === "model-a";
+    const parameterEdit = value.enqueueDraftEdit(
+      async (base) => {
+        stalePlans += 1;
+        return {
+          ...base,
+          params: { ...base.params, duration: "15" },
+        };
+      },
+      { accepts: acceptsOldModel },
+    );
+    const modeEdit = value.enqueueDraftEdit(
+      async (base) => {
+        stalePlans += 1;
+        return { ...base, input_mode: "stale" };
+      },
+      { accepts: acceptsOldModel },
+    );
+
+    releaseSwitch.resolve();
+    await switching;
+    await expect(parameterEdit).resolves.toBeUndefined();
+    await expect(modeEdit).resolves.toBeUndefined();
+    await value.flush();
+
+    expect(stalePlans).toBe(0);
+    expect(value.effectiveDraft()).toMatchObject({
+      model_id: "model-b",
+      input_mode: "generate",
+      params: { duration: "6" },
+    });
+    expect(value.snapshot.canUndo).toBe(true);
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    await value.flush();
+    expect(value.effectiveDraft()).toMatchObject({
+      model_id: "model-a",
+      input_mode: "generate",
+      params: { duration: "5" },
+    });
+    expect(value.snapshot.canUndo).toBe(false);
+  });
+
+  test("serializes rapid model switches and keeps the latest prompt", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      model_id: "model-a",
+      params: { duration: "5" },
+    };
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+    );
+    value.initialize(initial);
+    const promptEpoch = value.snapshot.promptEpoch;
+    const firstStarted = Promise.withResolvers<void>();
+    const releaseFirst = Promise.withResolvers<void>();
+    const observed: Array<{
+      step: string;
+      model: string;
+      prompt: string;
+      duration?: string;
+    }> = [];
+    const first = value.enqueueDraftEdit(async (base) => {
+      observed.push({
+        step: "first",
+        model: base.model_id,
+        prompt: base.prompt,
+        duration: base.params.duration,
+      });
+      firstStarted.resolve();
+      await releaseFirst.promise;
+      return {
+        ...base,
+        model_id: "model-b",
+        params: { duration: "6" },
+      };
+    });
+    await firstStarted.promise;
+    const second = value.enqueueDraftEdit(async (base) => {
+      observed.push({
+        step: "second",
+        model: base.model_id,
+        prompt: base.prompt,
+        duration: base.params.duration,
+      });
+      return {
+        ...base,
+        model_id: "model-c",
+        params: { duration: "8" },
+      };
+    });
+    const live = value.effectiveDraft()!;
+    value.editDraft({ ...live, prompt: "最新提示词" });
+
+    releaseFirst.resolve();
+    await Promise.all([first, second]);
+    await value.flush();
+
+    expect(observed).toEqual([
+      {
+        step: "first",
+        model: "model-a",
+        prompt: "初始提示词",
+        duration: "5",
+      },
+      {
+        step: "second",
+        model: "model-b",
+        prompt: "最新提示词",
+        duration: "6",
+      },
+    ]);
+    expect(value.snapshot.promptEpoch).toBe(promptEpoch);
+    expect(value.effectiveDraft()).toMatchObject({
+      model_id: "model-c",
+      prompt: "最新提示词",
+      params: { duration: "8" },
+    });
+
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    await value.flush();
+    expect(value.effectiveDraft()).toMatchObject({
+      model_id: "model-b",
+      prompt: "最新提示词",
+      params: { duration: "6" },
+    });
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    await value.flush();
+    expect(value.effectiveDraft()).toMatchObject({
+      model_id: "model-a",
+      prompt: "最新提示词",
+      params: { duration: "5" },
+    });
+    expect(value.snapshot.canUndo).toBe(false);
+  });
+
   test("merges queued edits into a failed save and retries once", async () => {
     const initial = draft(1, "初始提示词");
     const savedRequests: NodeDraft[] = [];

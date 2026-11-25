@@ -171,6 +171,7 @@ func normalizeDraft(draft *NodeDraft) {
 
 const (
 	DraftEditSwitchInputMode = "switch_input_mode"
+	DraftEditSwitchModel     = "switch_model"
 )
 
 type PlanNodeDraftEditRequest struct {
@@ -178,6 +179,8 @@ type PlanNodeDraftEditRequest struct {
 	Draft        NodeDraft         `json:"draft"`
 	SourceTypes  map[string]string `json:"source_types,omitempty"`
 	TargetModeID string            `json:"target_mode_id,omitempty"`
+	ProviderID   string            `json:"provider_id,omitempty"`
+	ModelID      string            `json:"model_id,omitempty"`
 }
 
 func (service *Service) loadNodeTypeAndReferences(ctx context.Context, id string) (string, []NodeReference, error) {
@@ -307,9 +310,17 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 
 // PlanNodeDraftEdit 基于传入的当前有效草稿推演单次草稿编辑结果，不写入存储、不递增 revision，也不发布变更通知
 func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
-	if req.Operation != DraftEditSwitchInputMode {
+	switch req.Operation {
+	case DraftEditSwitchInputMode:
+		return service.planDraftSwitchInputMode(ctx, nodeID, req)
+	case DraftEditSwitchModel:
+		return service.planDraftSwitchModel(ctx, nodeID, req)
+	default:
 		return NodeDraft{}, fmt.Errorf("node: unsupported draft edit operation %q", req.Operation)
 	}
+}
+
+func (service *Service) planDraftSwitchInputMode(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
 	nodeType, linkedReferences, err := service.loadNodeTypeAndReferences(ctx, nodeID)
 	if err != nil {
 		return NodeDraft{}, err
@@ -347,17 +358,133 @@ func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, re
 				return NodeDraft{}, err
 			}
 		}
-		inputs := make([]generation.Input, len(draft.References))
-		for index, slot := range draft.References {
-			inputs[index] = generation.Input{
-				Kind:  kinds[index],
-				Role:  slot.Role,
-				Empty: slot.Kind == "node_reference" && slot.AssetID == "",
+		return service.finishDraftEditPlan(ctx, nodeType, draft, kinds)
+	}
+	return draft, nil
+}
+
+func (service *Service) planDraftSwitchModel(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
+	nodeType, linkedReferences, err := service.loadNodeTypeAndReferences(ctx, nodeID)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	if service.catalog == nil {
+		return NodeDraft{}, fmt.Errorf("node: 生成服务不可用")
+	}
+	model, err := service.catalog.ResolveProviderModel(ctx, req.ProviderID, req.ModelID, nodeType)
+	if err != nil {
+		return NodeDraft{}, switchModelResolveError(err)
+	}
+	draft := cloneNodeDraft(req.Draft)
+	draft.Errors = []string{}
+	draft.Warnings = []string{}
+	inputMode := selectSwitchModelInputMode(model, draft, req.TargetModeID)
+	mode, modeFound := referenceInputMode(model, inputMode)
+	draft.ParamStash[ParamStashKey(draft.ProviderID, draft.ModelID)] = cloneStringMap(draft.Params)
+	stashed := draft.ParamStash[ParamStashKey(model.ProviderID, model.ID)]
+	nextParams := resolveSwitchModelParams(draft, model, mode, modeFound, stashed)
+	draft.ProviderID = model.ProviderID
+	draft.ProviderName = model.ProviderName
+	draft.ProviderAvailable = true
+	draft.ModelID = model.ID
+	draft.ModelAvailable = true
+	draft.InputMode = inputMode
+	draft.Params = nextParams
+
+	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+	if err != nil {
+		return NodeDraft{}, err
+	}
+	if modeFound {
+		draft.References = remapReferencesForMode(draft.References, kinds, mode)
+	}
+	return service.finishDraftEditPlan(ctx, nodeType, draft, kinds)
+}
+
+func selectSwitchModelInputMode(model generation.ModelCapabilities, draft NodeDraft, requested string) string {
+	if requested != "" {
+		if _, ok := referenceInputMode(model, requested); ok {
+			return requested
+		}
+	}
+	if _, ok := referenceInputMode(model, draft.InputMode); ok {
+		return draft.InputMode
+	}
+	if len(model.Modes) > 0 {
+		return model.Modes[0].ID
+	}
+	return ""
+}
+
+func resolveSwitchModelParams(draft NodeDraft, model generation.ModelCapabilities, mode generation.InputMode, modeFound bool, stashed map[string]string) map[string]string {
+	params := map[string]string{}
+	for _, parameter := range model.Parameters {
+		override, overridden := mode.ParameterOverrides[parameter.Key]
+		if modeFound && overridden && override.Disabled {
+			if existing, ok := draft.Params[parameter.Key]; ok {
+				params[parameter.Key] = existing
 			}
+			continue
 		}
-		if err := service.populateDraftDiagnostics(ctx, nodeType, &draft, inputs); err != nil {
-			return NodeDraft{}, err
+		options := parameter.Options
+		if modeFound && overridden && len(override.Options) > 0 {
+			options = override.Options
 		}
+		if stashedValue, ok := stashed[parameter.Key]; ok && validDraftParameterValue(parameter, options, stashedValue) {
+			params[parameter.Key] = stashedValue
+			continue
+		}
+		if inherited, ok := draft.Params[parameter.Key]; ok &&
+			validDraftParameterValue(parameter, options, inherited) &&
+			(!parameter.DynamicOptions || model.ProviderID == draft.ProviderID) {
+			params[parameter.Key] = inherited
+			continue
+		}
+		defaultValue := parameter.Default
+		if modeFound && overridden && override.Default != "" {
+			defaultValue = override.Default
+		}
+		params[parameter.Key] = defaultValue
+	}
+	return params
+}
+
+func validDraftParameterValue(parameter generation.Parameter, options []generation.ParameterOption, value string) bool {
+	if value == "" {
+		return false
+	}
+	if len(options) == 0 {
+		return parameter.DynamicOptions
+	}
+	return slices.ContainsFunc(options, func(option generation.ParameterOption) bool {
+		return option.Value == value
+	})
+}
+
+func switchModelResolveError(err error) error {
+	switch {
+	case errors.Is(err, generation.ErrProviderNotFound):
+		return fmt.Errorf("node: 所选服务商不可用: %w", err)
+	case errors.Is(err, generation.ErrModelNotFound):
+		return fmt.Errorf("node: 所选模型不可用: %w", err)
+	case errors.Is(err, generation.ErrModelNodeKind):
+		return fmt.Errorf("node: 所选模型与节点类型不匹配: %w", err)
+	default:
+		return err
+	}
+}
+
+func (service *Service) finishDraftEditPlan(ctx context.Context, nodeType string, draft NodeDraft, kinds []string) (NodeDraft, error) {
+	inputs := make([]generation.Input, len(draft.References))
+	for index, slot := range draft.References {
+		inputs[index] = generation.Input{
+			Kind:  kinds[index],
+			Role:  slot.Role,
+			Empty: slot.Kind == "node_reference" && slot.AssetID == "",
+		}
+	}
+	if err := service.populateDraftDiagnostics(ctx, nodeType, &draft, inputs); err != nil {
+		return NodeDraft{}, err
 	}
 	return draft, nil
 }

@@ -675,6 +675,7 @@ def install_mygo_interceptor(automation, key, hold_method=None):
           const original=handler.postMessage.bind(handler);
           const state={{
             handler,original,holdMethod:{held_method},calls:[],held:[],
+            heldCalls:[],
           }};
           window[{json.dumps(key)}]=state;
           handler.postMessage=(message)=>{{
@@ -686,6 +687,9 @@ def install_mygo_interceptor(automation, key, hold_method=None):
                 state.calls.push(payload.m);
                 if(state.holdMethod===payload.m){{
                   state.held.push(message);
+                  state.heldCalls.push({{
+                    method:payload.m,args:payload.a??[],
+                  }});
                   return;
                 }}
               }}
@@ -707,12 +711,14 @@ def release_mygo_interceptor(automation, key):
           state.handler.postMessage=state.original;
           const calls=state.calls.slice();
           const held=state.held.slice();
+          const heldCalls=state.heldCalls.slice();
           state.held=[];
+          state.heldCalls=[];
           delete window[{json.dumps(key)}];
           for(const message of held){{
             state.original.call(state.handler,message);
           }}
-          return {{calls,released:held.length}};
+          return {{calls,heldCalls,released:held.length}};
         }})()
         """
     )
@@ -1351,6 +1357,57 @@ def verify_voice_options(automation, stub):
         lambda value: "value['params']['voice_id']=='stub-voice-alice'",
         "voice selection",
     )
+    second_provider = create_provider_ui(
+        automation,
+        "本地音色服务商 B",
+        track="media",
+        base_url=stub.base_url,
+        api_key="voice-key",
+    )
+    close_provider_manager(automation)
+    close_config(automation)
+    open_config(automation, audio)
+    choose_model(
+        automation,
+        second_provider["id"],
+        "speech-2.8-turbo",
+    )
+    wait_draft(
+        automation,
+        audio,
+        lambda value: "value['provider_id']=="
+        + json.dumps(second_provider["id"])
+        + " && value['model_id']=='speech-2.8-turbo'",
+        "second voice provider selection",
+    )
+    second_voice_default = automation.eval(
+        "const models=await window.mygo.call('Generation.ListModels','audio');"
+        "const model=models.find(value=>"
+        f"value.provider_id==={json.dumps(second_provider['id'])}&&"
+        "value.id==='speech-2.8-turbo');"
+        "return model.parameters.find(parameter=>"
+        "parameter.key==='voice_id').default"
+    )
+    second_voice_draft = get_draft(automation, audio)
+    assert (
+        second_voice_draft["params"]["voice_id"] == second_voice_default
+    ), second_voice_draft
+    assert (
+        second_voice_draft["param_stash"][
+            f"{provider['id']}|speech-2.8-turbo"
+        ]["voice_id"]
+        == "stub-voice-alice"
+    ), second_voice_draft
+    choose_model(automation, provider["id"], "speech-2.8-turbo")
+    wait_draft(
+        automation,
+        audio,
+        lambda value: "value['provider_id']=="
+        + json.dumps(provider["id"])
+        + " && value['model_id']=='speech-2.8-turbo' && "
+        "value['params']['voice_id']=='stub-voice-alice'",
+        "voice provider restore",
+    )
     stub.shutdown()
     stub.server_close()
     click(automation, "[data-testid=configuration-dynamic-voice_id]")
@@ -1530,12 +1587,20 @@ def verify_async_draft_timing_baselines(automation):
     )
     assert active_mode_label(automation) == target_mode
 
-    model_key = "__ticket06AsyncModelSaveHold"
+    model_key = "__ticket06AsyncModelPlanHold"
     cross_model_append = "跨模型追加"
+    before_model_draft = get_draft(automation, node)
+    before_model_references = reference_signature(before_model_draft)
+    old_duration = before_model_draft["params"]["duration"]
+    old_stash_key = (
+        f"{before_model_draft['provider_id']}|"
+        f"{before_model_draft['model_id']}"
+    )
+    wait_configuration_idle(automation)
     install_mygo_interceptor(
         automation,
         model_key,
-        "Nodes.SaveNodeDraft",
+        "Nodes.PlanNodeDraftEdit",
     )
     try:
         click(automation, "[data-testid=configuration-model-trigger]")
@@ -1557,14 +1622,25 @@ def verify_async_draft_timing_baselines(automation):
         harness.wait_for(
             automation,
             f"return window[{json.dumps(model_key)}].held.length===1",
-            "model switch save held",
+            "model switch plan held",
         )
+        assert automation.eval(
+            f"return window[{json.dumps(model_key)}].calls"
+            ".filter(name=>name==='Nodes.PlanNodeDraftEdit').length"
+        ) == 1
+        time.sleep(0.62)
         append_prompt_text(automation, cross_model_append)
+        select_option(automation, "[aria-label=时长]", "10 秒")
         assert automation.eval(
             f"return window[{json.dumps(model_key)}].held.length===1"
         )
         released = release_mygo_interceptor(automation, model_key)
         assert released["released"] == 1, released
+        assert released["calls"].count("Nodes.PlanNodeDraftEdit") == 1, released
+        assert (
+            released["heldCalls"][0]["args"][1]["operation"]
+            == "switch_model"
+        ), released
     finally:
         release_mygo_interceptor(automation, model_key)
 
@@ -1574,8 +1650,15 @@ def verify_async_draft_timing_baselines(automation):
         automation,
         node,
         lambda value: "value['model_id']=='MiniMax-Hailuo-02' && "
-        f"value['prompt']==={json.dumps(cross_model_prompt)}",
+        f"value['prompt']==={json.dumps(cross_model_prompt)} && "
+        "value['params']['duration']=='6' && "
+        f"value['param_stash'][{json.dumps(old_stash_key)}]['duration']=="
+        f"{json.dumps(old_duration)}",
         "async model target save",
+    )
+    assert (
+        reference_signature(get_draft(automation, node))
+        == before_model_references
     )
     press_prompt_key(automation, "z")
     wait_draft(
@@ -1589,7 +1672,8 @@ def verify_async_draft_timing_baselines(automation):
     wait_draft(
         automation,
         node,
-        lambda value: f"value['prompt']==={json.dumps(cross_model_prompt)}",
+        lambda value: "value['model_id']=='MiniMax-Hailuo-02' && "
+        f"value['prompt']==={json.dumps(cross_model_prompt)}",
         "async cross model redo",
     )
 
@@ -3904,20 +3988,38 @@ def flow(automation, window, _pid, screenshot):
     )
     open_config(automation, video)
 
-    before_model_switch = independent_assets(get_draft(automation, video))
+    select_option(automation, "[aria-label=时长]", "15 秒")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['params']['duration']=='15'",
+        "model stash duration",
+    )
+    wait_configuration_idle(automation)
+    before_model_draft = get_draft(automation, video)
+    before_model_switch = reference_signature(before_model_draft)
+    h3_stash_key = (
+        f"{before_model_draft['provider_id']}|"
+        f"{before_model_draft['model_id']}"
+    )
     select_option(automation, "[aria-label=模型]", "MiniMax-Hailuo-02")
     wait_draft(
         automation,
         video,
-        lambda value: "value['model_id']=='MiniMax-Hailuo-02'",
+        lambda value: "value['model_id']=='MiniMax-Hailuo-02' && "
+        "value['params']['duration']=='6' && "
+        f"value['param_stash'][{json.dumps(h3_stash_key)}]['duration']=="
+        "'15'",
         "model switch",
     )
     harness.wait_for(
         automation,
-        "return !!document.querySelector('.configuration-feedback')",
-        "compatibility feedback",
+        "return document.querySelector('.configuration-feedback')"
+        "?.textContent.includes("
+        "'参考素材 1 的类型 image 与用途 reference 不兼容')",
+        "model compatibility feedback",
     )
-    assert independent_assets(get_draft(automation, video)) == before_model_switch
+    assert reference_signature(get_draft(automation, video)) == before_model_switch
     select_option(automation, "[aria-label=模型]", "MiniMax-H3")
     wait_draft(
         automation,
@@ -3925,6 +4027,11 @@ def flow(automation, window, _pid, screenshot):
         lambda value: "value['model_id']=='MiniMax-H3'",
         "model restore",
     )
+    restored_model_draft = get_draft(automation, video)
+    assert restored_model_draft["params"].get("duration") == "15", (
+        restored_model_draft
+    )
+    assert reference_signature(get_draft(automation, video)) == before_model_switch
     click_text(automation, ".configuration-mode-tabs button", "全能参考")
     wait_draft(
         automation,
@@ -3954,7 +4061,7 @@ def flow(automation, window, _pid, screenshot):
     wait_draft(
         automation,
         video,
-        lambda value: "value['params']['duration']=='5' && "
+        lambda value: "value['params']['duration']=='15' && "
         "value['prompt']=='参数撤销后保留的提示词'",
         "draft undo keeps prompt",
     )

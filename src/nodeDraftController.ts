@@ -41,6 +41,7 @@ export interface DraftUndoEntry {
 }
 
 export interface DraftEditOptions {
+  accepts?: (base: NodeDraft) => boolean;
   rebase?: (planned: NodeDraft, latest: NodeDraft) => NodeDraft;
   referencesEdited?:
     | boolean
@@ -221,6 +222,9 @@ export class NodeDraftController {
         const seqBefore = this.serverApplySeq;
         const base = this.effectiveDraft();
         if (!base) return undefined;
+        if (options.accepts && !options.accepts(cloneDraft(base))) {
+          return undefined;
+        }
         let planned: NodeDraft;
         try {
           planned = await plan(cloneDraft(base));
@@ -240,6 +244,9 @@ export class NodeDraftController {
         if (this.serverApplySeq !== seqBefore) continue;
         const latest = this.effectiveDraft();
         if (!latest) return undefined;
+        if (options.accepts && !options.accepts(cloneDraft(latest))) {
+          return undefined;
+        }
         const next = options.rebase
           ? options.rebase(cloneDraft(planned), cloneDraft(latest))
           : {

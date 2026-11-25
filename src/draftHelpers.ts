@@ -22,45 +22,6 @@ const footerCompactGap = 4;
 const footerCompactMaxViewportWidth = 760;
 const footerMoreWidth = 35;
 
-export function paramStashKey(providerID: string, modelID: string) {
-  return `${providerID}|${modelID}`;
-}
-
-export function switchModelOrProvider(
-  draft: NodeDraft,
-  nextModel: ModelCapabilities,
-  nextModeID?: string,
-  slotKind?: ReferenceKindResolver,
-): NodeDraft {
-  const inputMode = selectMode(draft, nextModel, nextModeID);
-  const mode = nextModel.modes.find((candidate) => candidate.id === inputMode);
-  const stash = cloneStash(draft.param_stash);
-  stash[paramStashKey(draft.provider_id, draft.model_id)] = {
-    ...draft.params,
-  };
-
-  const params = resolveParameters(
-    draft,
-    nextModel,
-    mode,
-    stash[paramStashKey(nextModel.provider_id, nextModel.id)] ?? {},
-  );
-  return {
-    ...cloneDraft(draft),
-    provider_id: nextModel.provider_id,
-    provider_name: nextModel.provider_name,
-    provider_available: true,
-    model_id: nextModel.id,
-    model_available: true,
-    input_mode: inputMode,
-    params,
-    param_stash: stash,
-    references: mode
-      ? remapReferencesForMode(draft.references, mode, slotKind)
-      : cloneReferences(draft.references),
-  };
-}
-
 export function assessReferenceAddition(
   draft: NodeDraft,
   mode: InputMode,
@@ -260,79 +221,6 @@ function footerParameterGroups(
   };
 }
 
-export function remapReferencesForMode(
-  references: ReferenceSlot[],
-  mode: InputMode,
-  slotKind?: ReferenceKindResolver,
-): ReferenceSlot[] {
-  if (orderedImageRoles(mode).length) {
-    return normalizeOrderedImageReferences(
-      references,
-      mode,
-      slotKind,
-    );
-  }
-
-  const assigned: (string | undefined)[] = Array.from(
-    { length: references.length },
-    () => undefined,
-  );
-  const roleCounts = new Map<string, number>();
-  const selectedRoles = new Set<string>();
-  const roles = Object.keys(mode.roles).sort();
-  const kinds = references.map(
-    (slot) => slotKind?.(slot) ?? inferReferenceKind(slot),
-  );
-
-  for (const [index, slot] of references.entries()) {
-    const kind = kinds[index];
-    if (
-      kind &&
-      slot.role &&
-      canAssignRole(
-        slot.role,
-        kind,
-        mode,
-        roleCounts,
-        selectedRoles,
-      )
-    ) {
-      assignRole(slot.role, index, assigned, roleCounts, selectedRoles);
-    }
-  }
-
-  for (const requiredPass of [true, false]) {
-    for (const [index, kind] of kinds.entries()) {
-      if (!kind || assigned[index] !== undefined) continue;
-      const role = roles.find((candidate) => {
-        const rule = mode.role_rules[candidate];
-        if (requiredPass && (roleCounts.get(candidate) ?? 0) >= (rule?.min ?? 0)) {
-          return false;
-        }
-        if (!requiredPass && (rule?.min ?? 0) > 0 &&
-            (roleCounts.get(candidate) ?? 0) < (rule?.min ?? 0)) {
-          return false;
-        }
-        return canAssignRole(
-          candidate,
-          kind,
-          mode,
-          roleCounts,
-          selectedRoles,
-        );
-      });
-      if (role) {
-        assignRole(role, index, assigned, roleCounts, selectedRoles);
-      }
-    }
-  }
-
-  return references.map((slot, index) => ({
-    ...cloneReference(slot),
-    role: assigned[index] ?? slot.role,
-  }));
-}
-
 export function orderedImageRoles(mode: InputMode) {
   if (mode.roles.reference?.includes("image")) return [];
   const roles = Object.keys(mode.roles).filter(
@@ -395,18 +283,6 @@ function canAssignRole(
   return true;
 }
 
-function assignRole(
-  role: string,
-  index: number,
-  assigned: (string | undefined)[],
-  roleCounts: Map<string, number>,
-  selectedRoles: Set<string>,
-) {
-  assigned[index] = role;
-  roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
-  selectedRoles.add(role);
-}
-
 function inferReferenceKind(slot: ReferenceSlot) {
   const mime = slot.media?.mime_type ?? "";
   if (mime.startsWith("image/")) return "image";
@@ -430,71 +306,6 @@ function kindName(kind: string) {
     default:
       return kind;
   }
-}
-
-function selectMode(
-  draft: NodeDraft,
-  model: ModelCapabilities,
-  requested?: string,
-) {
-  if (requested && model.modes.some((candidate) => candidate.id === requested)) {
-    return requested;
-  }
-  if (model.modes.some((candidate) => candidate.id === draft.input_mode)) {
-    return draft.input_mode;
-  }
-  return model.modes[0]?.id ?? "";
-}
-
-function resolveParameters(
-  draft: NodeDraft,
-  model: ModelCapabilities,
-  mode: InputMode | undefined,
-  stashed: Record<string, string>,
-) {
-  const params: Record<string, string> = {};
-  for (const parameter of model.parameters) {
-    const override = mode?.parameter_overrides[parameter.key];
-    if (override?.disabled) {
-      const existing = draft.params[parameter.key];
-      if (existing !== undefined) params[parameter.key] = existing;
-      continue;
-    }
-    const options =
-      override && override.options.length
-        ? override.options
-        : parameter.options;
-    const stashedValue = stashed[parameter.key];
-    if (
-      stashedValue !== undefined &&
-      validParameterValue(parameter, options, stashedValue)
-    ) {
-      params[parameter.key] = stashedValue;
-      continue;
-    }
-    const inherited = draft.params[parameter.key];
-    if (
-      inherited !== undefined &&
-      validParameterValue(parameter, options, inherited) &&
-      (!parameter.dynamic_options ||
-        model.provider_id === draft.provider_id)
-    ) {
-      params[parameter.key] = inherited;
-      continue;
-    }
-    params[parameter.key] = override?.default || parameter.default;
-  }
-  return params;
-}
-
-function validParameterValue(
-  parameter: Parameter,
-  options: Parameter["options"],
-  value: string,
-) {
-  if (!value) return false;
-  if (!options.length) return parameter.dynamic_options;
-  return options.some((option) => option.value === value);
 }
 
 function cloneStash(

@@ -7,12 +7,9 @@ import {
   mergeUndoReferences,
   normalizeOrderedImageReferences,
   orderedImageRoles,
-  paramStashKey,
   partitionFooterParameters,
   partitionFooterParametersForViewport,
   referencesDiffer,
-  remapReferencesForMode,
-  switchModelOrProvider,
 } from "../src/draftHelpers";
 import type {
   InputMode,
@@ -21,14 +18,6 @@ import type {
   Parameter,
   ReferenceSlot,
 } from "../src/mygo";
-
-const aspectOverride: InputMode["parameter_overrides"] = {
-  aspect_ratio: {
-    disabled: true,
-    options: [{ value: "adaptive", label: "自适应" }],
-    default: "adaptive",
-  },
-};
 
 function parameter(
   key: string,
@@ -144,76 +133,6 @@ function independentReference(
 function normalizedRoles(references: ReferenceSlot[]) {
   return references.map((slot) => slot.role);
 }
-
-describe("draftHelpers model switching", () => {
-  test("isolates dynamic parameters by provider and restores the prior value", () => {
-    const providerA = model("provider-a", "服务商 A", "model-a", [
-      parameter("voice_id", "voice-a-default", []),
-    ]);
-    const providerB = model("provider-b", "服务商 B", "model-b", [
-      parameter("voice_id", "voice-b-default", []),
-    ]);
-    const original = draft("provider-a", "model-a", {
-      voice_id: "voice-a-selected",
-    });
-
-    expect(paramStashKey("provider-a", "model-a")).toBe(
-      "provider-a|model-a",
-    );
-
-    const atB = switchModelOrProvider(original, providerB);
-    expect(atB.prompt).toBe("保留提示词");
-    expect(atB.references).toEqual(original.references);
-    expect(atB.params.voice_id).toBe("voice-b-default");
-    expect(
-      atB.param_stash["provider-a|model-a"]?.voice_id,
-    ).toBe("voice-a-selected");
-
-    atB.params.voice_id = "voice-b-selected";
-    const backAtA = switchModelOrProvider(atB, providerA);
-    expect(backAtA.provider_id).toBe("provider-a");
-    expect(backAtA.model_id).toBe("model-a");
-    expect(backAtA.params.voice_id).toBe("voice-a-selected");
-    expect(
-      backAtA.param_stash["provider-b|model-b"]?.voice_id,
-    ).toBe("voice-b-selected");
-  });
-
-  test("keeps disabled parameter user values through mode and model round trips", () => {
-    const h3 = model(
-      "minimax",
-      "MiniMax",
-      "MiniMax-H3",
-      [parameter("aspect_ratio", "16:9")],
-      [mode("text-to-video"), mode("first-frame", aspectOverride)],
-    );
-    const other = model("other", "其他服务商", "other-video", [
-      parameter("aspect_ratio", "1:1"),
-    ]);
-    const original = draft("minimax", "MiniMax-H3", {
-      aspect_ratio: "16:9",
-    }, "text-to-video");
-
-    const firstFrame = switchModelOrProvider(
-      original,
-      h3,
-      "first-frame",
-    );
-    expect(firstFrame.input_mode).toBe("first-frame");
-    expect(firstFrame.params.aspect_ratio).toBe("16:9");
-
-    const away = switchModelOrProvider(firstFrame, other);
-    expect(away.params.aspect_ratio).toBe("1:1");
-
-    const restored = switchModelOrProvider(
-      away,
-      h3,
-      "text-to-video",
-    );
-    expect(restored.input_mode).toBe("text-to-video");
-    expect(restored.params.aspect_ratio).toBe("16:9");
-  });
-});
 
 describe("draftHelpers draft copies", () => {
   test("clones mutable draft fields without sharing nested values", () => {
@@ -371,159 +290,6 @@ describe("draftHelpers reference remapping", () => {
     expect(mergeUndoReferences(previous, live, true)).not.toBe(previous);
   });
 
-  test("fills first and last frame slots within their role limits", () => {
-    const firstLast: InputMode = {
-      id: "first-last-frame",
-      label: "首尾帧图生视频",
-      roles: {
-        first_frame: ["image"],
-        last_frame: ["image"],
-        reference: ["text"],
-      },
-      role_rules: {
-        first_frame: {
-          kinds: ["image"],
-          min: 1,
-          max: 1,
-          exclusive_with: [],
-        },
-        last_frame: {
-          kinds: ["image"],
-          min: 1,
-          max: 1,
-          exclusive_with: [],
-        },
-      },
-      limits: { image: 2 },
-      parameter_overrides: {},
-    };
-    const references: ReferenceSlot[] = [
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "image-1",
-        role: "first_frame",
-      },
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "image-2",
-        role: "first_frame",
-      },
-      {
-        kind: "node_reference",
-        source_node_id: "text-1",
-        asset_id: "text-asset",
-        role: "reference",
-      },
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "image-3",
-        role: "last_frame",
-      },
-    ];
-
-    expect(remapReferencesForMode(references, firstLast)).toEqual([
-      references[0],
-      { ...references[1], role: "last_frame" },
-      references[2],
-      { ...references[3], role: "reference" },
-    ]);
-    expect(remapReferencesForMode(references, firstLast)).toEqual(
-      remapReferencesForMode(references, firstLast),
-    );
-  });
-
-  test("honors exclusive roles and preserves the original slot when no role fits", () => {
-    const exclusive: InputMode = {
-      id: "exclusive",
-      label: "互斥角色",
-      roles: {
-        hero: ["image"],
-        villain: ["image"],
-        other: ["image"],
-        reference: ["text"],
-      },
-      role_rules: {
-        hero: {
-          kinds: ["image"],
-          min: 1,
-          max: 1,
-          exclusive_with: ["villain"],
-        },
-        villain: {
-          kinds: ["image"],
-          min: 1,
-          max: 1,
-          exclusive_with: ["hero"],
-        },
-        other: {
-          kinds: ["image"],
-          min: 0,
-          max: 1,
-          exclusive_with: [],
-        },
-      },
-      limits: { image: 3 },
-      parameter_overrides: {},
-    };
-    const assigned = remapReferencesForMode(
-      [
-        {
-          kind: "independent_asset",
-          source_node_id: "",
-          asset_id: "hero-1",
-          role: "hero",
-        },
-        {
-          kind: "independent_asset",
-          source_node_id: "",
-          asset_id: "hero-2",
-          role: "hero",
-        },
-      ],
-      exclusive,
-      () => "image",
-    );
-    expect(assigned.map((slot) => slot.role)).toEqual(["hero", "other"]);
-
-    const noRoom: InputMode = {
-      ...exclusive,
-      roles: { hero: ["image"] },
-      role_rules: {
-        hero: {
-          kinds: ["image"],
-          min: 1,
-          max: 1,
-          exclusive_with: [],
-        },
-      },
-    };
-    const preserved = remapReferencesForMode(
-      [
-        {
-          kind: "independent_asset",
-          source_node_id: "",
-          asset_id: "hero-1",
-          role: "hero",
-        },
-        {
-          kind: "independent_asset",
-          source_node_id: "",
-          asset_id: "image-2",
-          role: "reference",
-        },
-      ],
-      noRoom,
-      () => "image",
-    );
-    expect(preserved.map((slot) => slot.role)).toEqual([
-      "hero",
-      "reference",
-    ]);
-  });
-
   test("keeps duplicate independent images and typed wires stable", () => {
     const mixedMode: InputMode = {
       id: "first-last-frame",
@@ -563,24 +329,17 @@ describe("draftHelpers reference remapping", () => {
       nodeReference("image-1", "old-image"),
     ];
 
-    const remapped = remapReferencesForMode(
+    const normalized = normalizeOrderedImageReferences(
       references,
       mixedMode,
       slotKind,
     );
-    expect(remapped).toEqual([
+    expect(normalized).toEqual([
       { ...references[0], role: "first_frame" },
       references[1],
       { ...references[2], role: "last_frame" },
       references[3],
     ]);
-    expect(
-      normalizeOrderedImageReferences(
-        references,
-        mixedMode,
-        slotKind,
-      ),
-    ).toEqual(remapped);
 
     const reordered = [
       references[3]!,
@@ -588,7 +347,7 @@ describe("draftHelpers reference remapping", () => {
       references[2]!,
       references[0]!,
     ];
-    const reorderedRoles = remapReferencesForMode(
+    const reorderedRoles = normalizeOrderedImageReferences(
       reordered,
       mixedMode,
       slotKind,
@@ -620,11 +379,11 @@ describe("draftHelpers reference remapping", () => {
       independentReference("shared"),
       nodeReference("text-2", "later-text"),
     ];
-    const merged = mergeUndoReferences(remapped, live, false);
+    const merged = mergeUndoReferences(normalized, live, false);
     expect(merged).toEqual([
-      remapped[0],
+      normalized[0],
       live[1],
-      remapped[2],
+      normalized[2],
       live[0],
       live[4],
     ]);

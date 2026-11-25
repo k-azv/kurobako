@@ -99,7 +99,6 @@ import {
   orderedImageRoles,
   partitionFooterParametersForViewport,
   referencesDiffer,
-  switchModelOrProvider,
 } from "./draftHelpers";
 import {
   claimDesktopFileDrop,
@@ -1086,23 +1085,27 @@ export function NodeConfiguration({
         candidate.provider_id === providerID &&
         candidate.id === modelID,
     );
-    if (!value || !nextModel) return;
-    queueDraftEdit(
-      (base) => {
-        const resolvedModel = modelsRef.current.find(
-          (candidate) =>
-            candidate.provider_id === providerID &&
-            candidate.id === modelID,
-        );
-        if (!resolvedModel) throw new Error("节点草稿尚未加载");
-        return switchModelOrProvider(
-          base,
-          resolvedModel,
-          undefined,
-          slotKind,
-        );
-      },
-    );
+    if (
+      !value ||
+      !nextModel ||
+      !active.current ||
+      nodeDeleted.current ||
+      readOnlyRef.current
+    ) {
+      return;
+    }
+    const sourceTypes = snapshotSourceTypes();
+    void runDraftEdit(
+      (base) =>
+        Nodes.planNodeDraftEdit(nodeID, {
+          operation: "switch_model",
+          draft: base,
+          source_types: sourceTypes,
+          provider_id: providerID,
+          model_id: modelID,
+        }),
+      { restoreNodeReferences: false },
+    ).catch(reportDraftEditError);
   };
 
   const changeInputMode = (nextModeID: string) => {
@@ -1119,6 +1122,8 @@ export function NodeConfiguration({
     ) {
       return;
     }
+    const expectedProviderID = value.provider_id;
+    const expectedModelID = value.model_id;
     const sourceTypes = snapshotSourceTypes();
     void runDraftEdit(
       (base) =>
@@ -1129,6 +1134,8 @@ export function NodeConfiguration({
           target_mode_id: nextModeID,
         }),
       {
+        accepts: (base) =>
+          matchesDraftModel(base, expectedProviderID, expectedModelID),
         rebase: (planned, latest) => ({
           ...latest,
           input_mode: planned.input_mode,
@@ -1145,10 +1152,20 @@ export function NodeConfiguration({
     const currentDraft =
       controller.effectiveDraft() ?? current.current;
     if (!currentDraft) return;
-    queueDraftEdit((base) => ({
-      ...base,
-      params: { ...base.params, [key]: value },
-    }));
+    queueDraftEdit(
+      (base) => ({
+        ...base,
+        params: { ...base.params, [key]: value },
+      }),
+      {
+        accepts: (base) =>
+          matchesDraftModel(
+            base,
+            currentDraft.provider_id,
+            currentDraft.model_id,
+          ),
+      },
+    );
   };
 
   const generate = async () => {
@@ -1897,7 +1914,9 @@ export function NodeConfiguration({
 
         {footerParameters.inlineParams.map((parameter) => (
           <ParameterControl
-            key={parameter.key}
+            key={`${draft?.provider_id ?? ""}:${
+              draft?.model_id ?? ""
+            }:${parameter.key}`}
             parameter={parameter}
             value={
               draft?.params[parameter.key] ?? parameter.default
@@ -1944,6 +1963,9 @@ export function NodeConfiguration({
                       {parameter.label}
                     </span>
                     <ParameterControl
+                      key={`${draft?.provider_id ?? ""}:${
+                        draft?.model_id ?? ""
+                      }:${parameter.key}`}
                       parameter={parameter}
                       value={
                         draft?.params[parameter.key] ?? parameter.default
@@ -2575,6 +2597,18 @@ function modelKey(model: ModelCapabilities) {
   return `${model.provider_id}\u0000${model.id}`;
 }
 
+function matchesDraftModel(
+  draft: NodeDraft,
+  providerID: string,
+  modelID: string,
+) {
+  return draft.provider_id === providerID && draft.model_id === modelID;
+}
+
 function message(error: unknown) {
-  return error instanceof Error ? error.message : "生成配置操作失败";
+  if (!(error instanceof Error)) return "生成配置操作失败";
+  return error.message
+    .trim()
+    .replace(/^node:\s*/, "")
+    .replace(/:\s*generation:.*$/, "");
 }
