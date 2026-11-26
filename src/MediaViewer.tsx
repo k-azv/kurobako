@@ -1,16 +1,6 @@
 import { useWavesurfer } from "@wavesurfer/react";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type SyntheticEvent,
-} from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "./components/ui/dialog";
+import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import {
   CircleSlash2,
   Download,
@@ -22,10 +12,7 @@ import {
   XIcon,
 } from "./components/ui/icons";
 import { VolumeControl } from "./components/ui/volume-control";
-import {
-  MediaScrubber,
-  seekFromElementPointer,
-} from "./components/canvas/MediaScrubber";
+import { MediaScrubber, seekFromElementPointer } from "./components/canvas/MediaScrubber";
 import { MediaAssetVisual } from "./components/canvas/MediaAssetVisual";
 import { ensureMediaOrigin } from "./mediaOrigin";
 import {
@@ -38,11 +25,7 @@ import {
 } from "./mediaAssets";
 import { registerMediaConsumer } from "./mediaConsumers";
 import { useManagedMediaElement } from "./useManagedMediaElement";
-import {
-  Assets,
-  type AssetMetadata,
-  type MediaPreview,
-} from "./mygo";
+import { Assets, type AssetMetadata, type MediaPreview } from "./mygo";
 
 export interface ViewerMedia {
   nodeID?: string;
@@ -69,11 +52,7 @@ export function MediaViewer({
 }) {
   const { media } = value;
   const [element, setElement] = useState<HTMLMediaElement | null>(null);
-  const player = useManagedMediaElement(
-    media.media_url,
-    value.kind !== "image",
-    element,
-  );
+  const player = useManagedMediaElement(media.media_url, value.kind !== "image", element);
   const [paused, setPaused] = useState(true);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(media.duration_ms / 1000);
@@ -81,9 +60,7 @@ export function MediaViewer({
   const [error, setError] = useState("");
   const [metadata, setMetadata] = useState<AssetMetadata | null>(null);
   const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
-  const [metadataPreviews, setMetadataPreviews] = useState<
-    Record<string, MediaPreview>
-  >({});
+  const [metadataPreviews, setMetadataPreviews] = useState<Record<string, MediaPreview>>({});
   const [metadataError, setMetadataError] = useState("");
   const [applyingConfig, setApplyingConfig] = useState(false);
   const [applyFeedback, setApplyFeedback] = useState("");
@@ -118,10 +95,7 @@ export function MediaViewer({
         if (!next) return;
         const assetIDs = next.inputs
           .filter(
-            (input) =>
-              !input.removed &&
-              input.kind !== "text" &&
-              Boolean(input.input_asset_id),
+            (input) => !input.removed && input.kind !== "text" && Boolean(input.input_asset_id),
           )
           .map((input) => input.input_asset_id);
         if (!assetIDs.length) return;
@@ -147,9 +121,7 @@ export function MediaViewer({
       setApplyFeedback(feedback || "已应用到草稿");
     } catch (cause) {
       setApplyFailed(true);
-      setApplyFeedback(
-        cause instanceof Error ? cause.message : "应用配置失败",
-      );
+      setApplyFeedback(cause instanceof Error ? cause.message : "应用配置失败");
     } finally {
       setApplyingConfig(false);
     }
@@ -205,9 +177,7 @@ export function MediaViewer({
     onEnded: () => setPaused(true),
     onError: (event: SyntheticEvent<HTMLMediaElement>) => {
       setPaused(true);
-      setError(
-        mediaElementErrorMessage(event.currentTarget.error, "媒体播放失败"),
-      );
+      setError(mediaElementErrorMessage(event.currentTarget.error, "媒体播放失败"));
     },
     onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) =>
       setPosition(event.currentTarget.currentTime),
@@ -222,12 +192,8 @@ export function MediaViewer({
     },
   };
 
-  const canApplyConfig = Boolean(
-    value.nodeID && value.versionID && onApplyConfigToDraft,
-  );
-  const showMetadataPanel = Boolean(
-    metadataOpen && (metadata || metadataError || canApplyConfig),
-  );
+  const canApplyConfig = Boolean(value.nodeID && value.versionID && onApplyConfigToDraft);
+  const showMetadataPanel = Boolean(metadataOpen && (metadata || metadataError || canApplyConfig));
 
   return (
     <Dialog
@@ -256,9 +222,7 @@ export function MediaViewer({
           }
         }}
       >
-        <DialogTitle className="sr-only">
-          {media.name || "媒体素材"}
-        </DialogTitle>
+        <DialogTitle className="sr-only">{media.name || "媒体素材"}</DialogTitle>
 
         <div className={`media-viewer-stage is-${value.kind}`}>
           {value.kind === "image" ? (
@@ -308,29 +272,14 @@ export function MediaViewer({
                   } catch {
                     // Synthetic automation events do not own a pointer capture.
                   }
-                  seekFromElementPointer(
-                    event,
-                    event.currentTarget,
-                    duration,
-                    seek,
-                  );
+                  seekFromElementPointer(event, event.currentTarget, duration, seek);
                 }}
                 onPointerMove={(event) => {
                   if (event.buttons !== 1) return;
-                  seekFromElementPointer(
-                    event,
-                    event.currentTarget,
-                    duration,
-                    seek,
-                  );
+                  seekFromElementPointer(event, event.currentTarget, duration, seek);
                 }}
                 onPointerUp={(event) => {
-                  seekFromElementPointer(
-                    event,
-                    event.currentTarget,
-                    duration,
-                    seek,
-                  );
+                  seekFromElementPointer(event, event.currentTarget, duration, seek);
                 }}
               >
                 {originReady && element ? (
@@ -338,10 +287,7 @@ export function MediaViewer({
                 ) : (
                   <div className="waveform-placeholder" aria-hidden="true">
                     {Array.from({ length: 48 }, (unusedBar, index) => (
-                      <span
-                        key={index}
-                        style={{ height: `${8 + ((index * 9) % 28)}px` }}
-                      />
+                      <span key={index} style={{ height: `${8 + ((index * 9) % 28)}px` }} />
                     ))}
                   </div>
                 )}
@@ -408,9 +354,7 @@ export function MediaViewer({
         <footer className="viewer-footer">
           <div className="viewer-meta-group">
             <div className="viewer-title">{media.name || "媒体素材"}</div>
-            <div className="viewer-specs">
-              {viewerSpecs(value.kind, media)}
-            </div>
+            <div className="viewer-specs">{viewerSpecs(value.kind, media)}</div>
           </div>
           <div className="viewer-actions">
             {metadata || metadataError ? (
@@ -425,20 +369,10 @@ export function MediaViewer({
                 <Info size={17} />
               </button>
             ) : null}
-            <button
-              type="button"
-              aria-label="另存为"
-              title="另存为"
-              onClick={exportMedia}
-            >
+            <button type="button" aria-label="另存为" title="另存为" onClick={exportMedia}>
               <Download size={17} />
             </button>
-            <button
-              type="button"
-              aria-label="关闭"
-              title="关闭"
-              onClick={close}
-            >
+            <button type="button" aria-label="关闭" title="关闭" onClick={close}>
               <XIcon size={18} />
             </button>
           </div>
@@ -483,16 +417,12 @@ function MetadataPanel({
             disabled={applyDisabled || applyingConfig}
             onClick={onApplyConfig}
           >
-            {applyingConfig ? (
-              <LoaderCircle className="spin" size={12} />
-            ) : null}
+            {applyingConfig ? <LoaderCircle className="spin" size={12} /> : null}
             <span>应用配置到草稿</span>
           </button>
           {applyFeedback ? (
             <p
-              className={`viewer-apply-feedback${
-                applyFailed ? " is-error" : ""
-              }`}
+              className={`viewer-apply-feedback${applyFailed ? " is-error" : ""}`}
               role={applyFailed ? "alert" : "status"}
               data-testid="viewer-apply-feedback"
             >
@@ -510,15 +440,11 @@ function MetadataPanel({
           </div>
           <div className="viewer-metadata-section">
             <span>提示词</span>
-            <p className="viewer-metadata-prompt">
-              {metadata.prompt || "未记录提示词"}
-            </p>
+            <p className="viewer-metadata-prompt">{metadata.prompt || "未记录提示词"}</p>
           </div>
           <div className="viewer-metadata-section">
             <span>参数</span>
-            <pre className="viewer-metadata-params">
-              {prettyParams(metadata.params_json)}
-            </pre>
+            <pre className="viewer-metadata-params">{prettyParams(metadata.params_json)}</pre>
           </div>
           <div className="viewer-metadata-section">
             <span>直接输入</span>
@@ -595,13 +521,7 @@ function MetadataFact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ViewerWaveform({
-  element,
-  media,
-}: {
-  element: HTMLMediaElement;
-  media: MediaPreview;
-}) {
+function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: MediaPreview }) {
   const container = useRef<HTMLDivElement>(null);
   const waveColor = cssColorToken("--wave-unplayed");
   const progressColor = cssColorToken("--wave-played");
@@ -632,13 +552,9 @@ function ViewerWaveform({
 function viewerSpecs(kind: ViewerMedia["kind"], media: MediaPreview) {
   const fps = formatFrameRate(media.fps);
   return [
-    media.width > 0 && media.height > 0
-      ? `${media.width}×${media.height}`
-      : "",
+    media.width > 0 && media.height > 0 ? `${media.width}×${media.height}` : "",
     kind === "video" ? fps : "",
-    kind !== "image" && media.duration_ms > 0
-      ? formatDuration(media.duration_ms)
-      : "",
+    kind !== "image" && media.duration_ms > 0 ? formatDuration(media.duration_ms) : "",
     formatBytes(media.size_bytes),
   ]
     .filter(Boolean)
@@ -664,7 +580,5 @@ function metadataMessage(error: unknown) {
 }
 
 function cssColorToken(name: string) {
-  return getComputedStyle(document.documentElement)
-    .getPropertyValue(name)
-    .trim();
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }

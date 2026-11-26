@@ -10,10 +10,7 @@ import {
 import type { MediaPreview } from "../../mygo";
 import { useManagedMediaElement } from "../../useManagedMediaElement";
 import { useMediaConsumers } from "../../mediaConsumers";
-import {
-  mediaElementErrorMessage,
-  mediaPlaybackErrorMessage,
-} from "../../mediaAssets";
+import { mediaElementErrorMessage, mediaPlaybackErrorMessage } from "../../mediaAssets";
 import { PlaybackSuspensionContext } from "./contexts";
 
 const suspendedFocusTargets =
@@ -85,8 +82,7 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
   useEffect(() => {
     const updateFocusSuspension = (event: FocusEvent) => {
       // focusout 的 relatedTarget 才是当前焦点去向，activeElement 此时可能仍是旧元素
-      const target =
-        event.type === "focusin" ? event.target : event.relatedTarget;
+      const target = event.type === "focusin" ? event.target : event.relatedTarget;
       setFocusSuspended(
         target instanceof Element &&
           !target.closest(".volume-control") &&
@@ -126,10 +122,8 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
     }
   }, [nodeID, selectedNodeID]);
 
-  const anotherNodePlaying =
-    playingNodeID !== null && playingNodeID !== nodeID;
-  const suspended =
-    suspensionActive || focusSuspended || selectionSuspended || anotherNodePlaying;
+  const anotherNodePlaying = playingNodeID !== null && playingNodeID !== nodeID;
+  const suspended = suspensionActive || focusSuspended || selectionSuspended || anotherNodePlaying;
 
   useEffect(() => {
     if (!visible || suspended) player.current?.pause();
@@ -159,10 +153,13 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
     }
   }, [failureMessage, finishPlayback, nodeID, player, startPlayback]);
 
-  const seek = useCallback((value: number) => {
-    if (player.current) player.current.currentTime = value;
-    setPosition(value);
-  }, [player]);
+  const seek = useCallback(
+    (value: number) => {
+      if (player.current) player.current.currentTime = value;
+      setPosition(value);
+    },
+    [player],
+  );
 
   const handlers = useMemo(
     () => ({
@@ -182,9 +179,7 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
       },
       onError: (event: SyntheticEvent<HTMLMediaElement>) => {
         setPaused(true);
-        setError(
-          mediaElementErrorMessage(event.currentTarget.error, failureMessage),
-        );
+        setError(mediaElementErrorMessage(event.currentTarget.error, failureMessage));
         finishPlayback(nodeID);
       },
       onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {

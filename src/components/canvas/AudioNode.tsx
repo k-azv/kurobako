@@ -136,9 +136,7 @@ function AudioPlayer({
             className="audio-progress"
             onSeek={playback.seek}
           />
-          <span className="audio-elapsed">
-            {formatPlaybackTime(playback.position)}
-          </span>
+          <span className="audio-elapsed">{formatPlaybackTime(playback.position)}</span>
         </div>
         {playback.error ? (
           <span className="media-inline-error" role="alert">
@@ -149,4 +147,3 @@ function AudioPlayer({
     </NodeFrame>
   );
 }
-

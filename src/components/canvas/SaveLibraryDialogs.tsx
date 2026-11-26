@@ -8,19 +8,8 @@ import {
   LoaderCircle,
   XIcon,
 } from "../ui/icons";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "../ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import {
   Assets,
   Generation,
@@ -32,16 +21,8 @@ import {
   type ProviderSummary,
   type SavedPrompt,
 } from "../../mygo";
-import {
-  formatBytes,
-  formatDuration,
-  mediaKindLabel,
-  roleLabel,
-} from "../../mediaAssets";
-import {
-  isRemovedAttachmentError,
-  translateLibraryError,
-} from "../../errorMessages";
+import { formatBytes, formatDuration, mediaKindLabel, roleLabel } from "../../mediaAssets";
+import { isRemovedAttachmentError, translateLibraryError } from "../../errorMessages";
 import { inputModeLabel } from "../../presetCatalog";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { MediaAssetVisual } from "./MediaAssetVisual";
@@ -106,9 +87,7 @@ export function SaveToLibraryDialog({
         if (request !== folderRequest.current) return;
         setFolders(value.folders);
         setFolderID((current) =>
-          current && !value.folders.some((folder) => folder.id === current)
-            ? ""
-            : current,
+          current && !value.folders.some((folder) => folder.id === current) ? "" : current,
         );
       })
       .catch((cause) => {
@@ -189,9 +168,7 @@ export function SaveToLibraryDialog({
             <div>
               <DialogTitle>保存到资源库</DialogTitle>
               <DialogDescription>
-                {source?.kind === "text"
-                  ? "保存为独立的剧本文本条目"
-                  : "保存为独立媒体条目"}
+                {source?.kind === "text" ? "保存为独立的剧本文本条目" : "保存为独立媒体条目"}
               </DialogDescription>
             </div>
             <button
@@ -212,11 +189,7 @@ export function SaveToLibraryDialog({
               onChange={(event) => setName(event.target.value)}
             />
           </label>
-          <ScopeSwitch
-            prefix="save-library"
-            scope={scope}
-            onChange={handleScopeChange}
-          />
+          <ScopeSwitch prefix="save-library" scope={scope} onChange={handleScopeChange} />
           <FolderSelect
             testID="save-library-folder"
             folders={folders}
@@ -280,19 +253,14 @@ export function SavePromptDialog({
   const folderRequest = useRef(0);
   const metadataRequest = useRef(0);
 
-  const loadMetadata = async (
-    keepSelection = false,
-    request = ++metadataRequest.current,
-  ) => {
+  const loadMetadata = async (keepSelection = false, request = ++metadataRequest.current) => {
     const value = await Assets.getAssetMetadata(sourceAssetID);
     if (request !== metadataRequest.current) return;
     if (!value) throw new Error("该成果没有可保存的生成信息");
     const images = value.inputs.filter((input) => input.kind === "image");
     const available = images.filter(isAvailableAttachment);
     const previewsValue = available.length
-      ? await Assets.getMediaPreviews(
-          available.map((input) => input.input_asset_id),
-        )
+      ? await Assets.getMediaPreviews(available.map((input) => input.input_asset_id))
       : {};
     if (request !== metadataRequest.current) return;
     setMetadata(value);
@@ -301,12 +269,8 @@ export function SavePromptDialog({
       if (!keepSelection) {
         return new Set(available.map((input) => input.slot_index));
       }
-      const stillAvailable = new Set(
-        available.map((input) => input.slot_index),
-      );
-      return new Set(
-        [...current].filter((slot) => stillAvailable.has(slot)),
-      );
+      const stillAvailable = new Set(available.map((input) => input.slot_index));
+      return new Set([...current].filter((slot) => stillAvailable.has(slot)));
     });
   };
 
@@ -346,9 +310,7 @@ export function SavePromptDialog({
         if (request !== folderRequest.current) return;
         setFolders(value.folders);
         setFolderID((current) =>
-          current && !value.folders.some((folder) => folder.id === current)
-            ? ""
-            : current,
+          current && !value.folders.some((folder) => folder.id === current) ? "" : current,
         );
       })
       .catch((cause) => {
@@ -363,8 +325,7 @@ export function SavePromptDialog({
     [metadata],
   );
   const nonImageInputsCount = useMemo(
-    () =>
-      metadata?.inputs.filter((input) => input.kind !== "image").length ?? 0,
+    () => metadata?.inputs.filter((input) => input.kind !== "image").length ?? 0,
     [metadata],
   );
   const paramEntries = useMemo(
@@ -411,9 +372,7 @@ export function SavePromptDialog({
         source_asset_id: sourceAssetID,
         name: name.trim() || suggestedName,
         node_kind: nodeKind,
-        selected_slot_indices: [...selected].sort(
-          (left, right) => left - right,
-        ),
+        selected_slot_indices: [...selected].sort((left, right) => left - right),
       });
       onSaved?.(prompt, formatSaveDestination(scope, folders, folderID));
       onOpenChange(false);
@@ -451,11 +410,7 @@ export function SavePromptDialog({
             }}
           />
         </label>
-        <ScopeSwitch
-          prefix="save-prompt"
-          scope={scope}
-          onChange={handleScopeChange}
-        />
+        <ScopeSwitch prefix="save-prompt" scope={scope} onChange={handleScopeChange} />
         <FolderSelect
           testID="save-prompt-folder"
           folders={folders}
@@ -470,9 +425,7 @@ export function SavePromptDialog({
               <span>{metadata.model_id || "未记录模型"}</span>
               <span>{inputModeLabel(metadata.input_mode)}</span>
             </div>
-            <p className="save-prompt-recipe-text">
-              {metadata.prompt.trim() || "空提示词"}
-            </p>
+            <p className="save-prompt-recipe-text">{metadata.prompt.trim() || "空提示词"}</p>
             {paramEntries.length ? (
               <div className="save-prompt-param-chips">
                 {paramEntries.map(([paramKey, paramValue]) => (
@@ -506,9 +459,7 @@ export function SavePromptDialog({
                       </span>
                       <span className="save-prompt-attachment-copy">
                         <strong>{input.name || "历史参考图片"}</strong>
-                        <small>
-                          {roleLabel(input.role)} · 已移除（不可用）
-                        </small>
+                        <small>{roleLabel(input.role)} · 已移除（不可用）</small>
                       </span>
                       <input type="checkbox" disabled checked={false} />
                     </div>
@@ -584,9 +535,7 @@ export function SavePromptDialog({
           <header className="library-form-header">
             <div>
               <DialogTitle>保存提示词</DialogTitle>
-              <DialogDescription>
-                保存提示词、参数与勾选的直接参考图片
-              </DialogDescription>
+              <DialogDescription>保存提示词、参数与勾选的直接参考图片</DialogDescription>
             </div>
             <button
               type="button"
@@ -667,11 +616,7 @@ export function LibraryTextPreviewDialog({
           </div>
           <div className="library-dialog-header-actions">
             {item?.text_body ? (
-              <button
-                type="button"
-                className="library-copy-pill"
-                onClick={() => void copyBody()}
-              >
+              <button type="button" className="library-copy-pill" onClick={() => void copyBody()}>
                 {copied ? <Check size={13} /> : <Copy size={13} />}
                 <span>{copied ? "已复制" : "复制正文"}</span>
               </button>
@@ -752,9 +697,7 @@ export function SavedPromptDetailDialog({
     if (!providers) {
       return { text: "读取服务商中…", removed: false };
     }
-    const matched = providers.find(
-      (provider) => provider.id === prompt.provider_id,
-    );
+    const matched = providers.find((provider) => provider.id === prompt.provider_id);
     if (matched) {
       return { text: matched.name, removed: false };
     }
@@ -792,15 +735,9 @@ export function SavedPromptDetailDialog({
         <header className="library-form-header">
           <div>
             <DialogTitle>{prompt?.name || "已保存提示词"}</DialogTitle>
-            <DialogDescription>
-              可跨项目恢复提示词、参数与参考图片
-            </DialogDescription>
+            <DialogDescription>可跨项目恢复提示词、参数与参考图片</DialogDescription>
           </div>
-          <button
-            type="button"
-            aria-label="关闭提示词详情"
-            onClick={() => onOpenChange(false)}
-          >
+          <button type="button" aria-label="关闭提示词详情" onClick={() => onOpenChange(false)}>
             <XIcon size={16} />
           </button>
         </header>
@@ -809,9 +746,7 @@ export function SavedPromptDetailDialog({
             <div className="saved-prompt-facts">
               <span>{mediaKindLabel(prompt.node_kind)}</span>
               <span>{prompt.model_id || "未记录模型"}</span>
-              <span
-                className={providerDisplay.removed ? "is-warning" : undefined}
-              >
+              <span className={providerDisplay.removed ? "is-warning" : undefined}>
                 {providerDisplay.text}
               </span>
               <span>{inputModeLabel(prompt.input_mode)}</span>
@@ -852,10 +787,7 @@ export function SavedPromptDetailDialog({
               {prompt.attachments.length ? (
                 <div className="saved-prompt-attachments">
                   {prompt.attachments.map((attachment) => (
-                    <div
-                      key={attachment.id}
-                      className="saved-prompt-attachment"
-                    >
+                    <div key={attachment.id} className="saved-prompt-attachment">
                       <MediaAssetVisual
                         kind={attachment.kind}
                         media={attachment.media}
@@ -927,9 +859,7 @@ export function FolderMoveDialog({
   const options = useMemo(
     () =>
       flattenFolders(
-        excludedFolderIDs
-          ? folders.filter((folder) => !excludedFolderIDs.has(folder.id))
-          : folders,
+        excludedFolderIDs ? folders.filter((folder) => !excludedFolderIDs.has(folder.id)) : folders,
       ),
     [excludedFolderIDs, folders],
   );
@@ -957,26 +887,16 @@ export function FolderMoveDialog({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>为「{targetName}」选择目标位置</DialogDescription>
           </div>
-          <button
-            type="button"
-            aria-label="关闭移动窗口"
-            onClick={() => onOpenChange(false)}
-          >
+          <button type="button" aria-label="关闭移动窗口" onClick={() => onOpenChange(false)}>
             <XIcon size={16} />
           </button>
         </header>
-        <div
-          className="library-move-list"
-          role="listbox"
-          aria-label="目标文件夹"
-        >
+        <div className="library-move-list" role="listbox" aria-label="目标文件夹">
           <button
             type="button"
             role="option"
             aria-selected={selectedFolderID === ""}
-            className={`library-move-option${
-              selectedFolderID === "" ? " is-selected" : ""
-            }`}
+            className={`library-move-option${selectedFolderID === "" ? " is-selected" : ""}`}
             data-testid="library-move-option-root"
             onClick={() => setSelectedFolderID("")}
             onDoubleClick={() => handleOptionDoubleClick("")}
@@ -1146,22 +1066,13 @@ export function FolderSelect({
           }
         }}
       >
-        <SelectTrigger
-          type="button"
-          className="library-folder-select-trigger"
-          data-testid={testID}
-        >
+        <SelectTrigger type="button" className="library-folder-select-trigger" data-testid={testID}>
           <SelectValue>
-            {(current) =>
-              labelMap.get(String(current ?? ROOT_FOLDER_VALUE)) ?? "根目录"
-            }
+            {(current) => labelMap.get(String(current ?? ROOT_FOLDER_VALUE)) ?? "根目录"}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem
-            value={ROOT_FOLDER_VALUE}
-            data-testid={`${testID}-option-root`}
-          >
+          <SelectItem value={ROOT_FOLDER_VALUE} data-testid={`${testID}-option-root`}>
             根目录
           </SelectItem>
           {options.map(({ folder, depth }) => (
@@ -1181,9 +1092,7 @@ export function FolderSelect({
             autoFocus
             data-testid={`${testID}-create-input`}
             placeholder={
-              value
-                ? `在「${labelMap.get(value) ?? ""}」中新建文件夹`
-                : "在根目录新建文件夹"
+              value ? `在「${labelMap.get(value) ?? ""}」中新建文件夹` : "在根目录新建文件夹"
             }
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
@@ -1210,11 +1119,7 @@ export function FolderSelect({
             disabled={creatingBusy || !newName.trim()}
             onClick={() => void commitInlineFolder()}
           >
-            {creatingBusy ? (
-              <LoaderCircle className="spin" size={12} />
-            ) : (
-              <Check size={12} />
-            )}
+            {creatingBusy ? <LoaderCircle className="spin" size={12} /> : <Check size={12} />}
           </button>
           <button
             type="button"
@@ -1237,15 +1142,9 @@ export function FolderSelect({
   );
 }
 
-function formatSaveDestination(
-  scope: LibraryScope,
-  folders: Folder[],
-  folderID: string,
-) {
+function formatSaveDestination(scope: LibraryScope, folders: Folder[], folderID: string) {
   const scopeLabel = scope === "global" ? "全局资源库" : "项目资源库";
-  const folderLabel = folderID
-    ? folderBreadcrumbPath(folders, folderID)
-    : "根目录";
+  const folderLabel = folderID ? folderBreadcrumbPath(folders, folderID) : "根目录";
   return `${scopeLabel} · ${folderLabel}`;
 }
 
@@ -1264,10 +1163,7 @@ function parseParamEntries(value: string): [string, string][] {
       return [];
     }
     return Object.entries(parsed as Record<string, unknown>)
-      .map(
-        ([paramKey, paramValue]) =>
-          [paramKey, String(paramValue ?? "")] as [string, string],
-      )
+      .map(([paramKey, paramValue]) => [paramKey, String(paramValue ?? "")] as [string, string])
       .filter(([, paramValue]) => paramValue !== "");
   } catch {
     return [];
@@ -1279,9 +1175,7 @@ function isAvailableAttachment(input: {
   input_asset_id: string;
   input_blob_id: string;
 }) {
-  return Boolean(
-    !input.removed && input.input_asset_id && input.input_blob_id,
-  );
+  return Boolean(!input.removed && input.input_asset_id && input.input_blob_id);
 }
 
 export function formatAssetItemMetric(item: AssetItem) {

@@ -28,10 +28,7 @@ export function MenuContent({
         sideOffset={sideOffset}
         className="ui-menu-positioner"
       >
-        <MenuPrimitive.Popup
-          {...props}
-          className={cn("ui-menu-popup", className)}
-        >
+        <MenuPrimitive.Popup {...props} className={cn("ui-menu-popup", className)}>
           {children}
         </MenuPrimitive.Popup>
       </MenuPrimitive.Positioner>
@@ -68,10 +65,5 @@ export function MenuSeparator({
 }: Omit<ComponentProps<typeof MenuPrimitive.Separator>, "className"> & {
   className?: string;
 }) {
-  return (
-    <MenuPrimitive.Separator
-      {...props}
-      className={cn("ui-menu-separator", className)}
-    />
-  );
+  return <MenuPrimitive.Separator {...props} className={cn("ui-menu-separator", className)} />;
 }

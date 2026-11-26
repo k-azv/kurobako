@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -17,16 +12,8 @@ import {
   XIcon,
 } from "../ui/icons";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "../ui/dialog";
-import {
-  events,
-  Generation,
-  type ProviderSummary,
-} from "../../mygo";
+import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
+import { events, Generation, type ProviderSummary } from "../../mygo";
 import {
   defaultSite,
   defaultTextProtocol,
@@ -85,9 +72,7 @@ export function ProviderManagerDialog({
       const values = await Generation.listProviders();
       setProviders(values);
       setEditing((current) =>
-        current
-          ? (values.find((value) => value.id === current.id) ?? current)
-          : current,
+        current ? (values.find((value) => value.id === current.id) ?? current) : current,
       );
     } catch (cause) {
       setError(message(cause));
@@ -120,19 +105,10 @@ export function ProviderManagerDialog({
 
   useEffect(() => {
     setConfirmDelete(false);
-  }, [
-    form.baseURL,
-    form.presetID,
-    form.siteID,
-    form.track,
-    editing?.id,
-  ]);
+  }, [form.baseURL, form.presetID, form.siteID, form.track, editing?.id]);
 
   const locked = Boolean(editing?.locked_by_tasks);
-  const willReuseStoredKey =
-    Boolean(editing?.has_api_key) &&
-    !clearAPIKey &&
-    apiKey.trim() === "";
+  const willReuseStoredKey = Boolean(editing?.has_api_key) && !clearAPIKey && apiKey.trim() === "";
   const effectiveBaseURL = providerEffectiveBaseURL(form);
   const connectionDirty =
     !editing ||
@@ -140,14 +116,9 @@ export function ProviderManagerDialog({
     form.presetID !== editing.preset_id ||
     form.siteID !== normalizeSiteID(editing.site_id) ||
     form.protocol !== editing.protocol ||
-    normalizeBaseURL(form.baseURL) !==
-      normalizeBaseURL(editing.base_url);
-  const keyChanged =
-    Boolean(editing) && (apiKey.trim() !== "" || clearAPIKey);
-  const discoverDisabled =
-    !editing ||
-    form.track !== "text" ||
-    connectionDirty;
+    normalizeBaseURL(form.baseURL) !== normalizeBaseURL(editing.base_url);
+  const keyChanged = Boolean(editing) && (apiKey.trim() !== "" || clearAPIKey);
+  const discoverDisabled = !editing || form.track !== "text" || connectionDirty;
 
   const providerNames = useMemo(
     () => new Set(providers.map((provider) => provider.id)),
@@ -182,10 +153,8 @@ export function ProviderManagerDialog({
     provider_id: willReuseStoredKey && editing ? editing.id : "",
     track: form.track,
     preset_id: form.presetID,
-    site_id:
-      form.presetID === presetID ? form.siteID : "",
-    protocol:
-      form.track === "text" ? form.protocol : "",
+    site_id: form.presetID === presetID ? form.siteID : "",
+    protocol: form.track === "text" ? form.protocol : "",
     base_url: form.baseURL.trim(),
     api_key: willReuseStoredKey ? "" : apiKey.trim(),
     reuse_stored_api_key: willReuseStoredKey,
@@ -208,13 +177,10 @@ export function ProviderManagerDialog({
         name: form.name.trim(),
         track: form.track,
         preset_id: form.presetID,
-        site_id:
-          form.presetID === presetID ? form.siteID : "",
-        protocol:
-          form.track === "text" ? form.protocol : "",
+        site_id: form.presetID === presetID ? form.siteID : "",
+        protocol: form.track === "text" ? form.protocol : "",
         base_url: form.baseURL.trim(),
-        manual_models:
-          form.track === "text" ? form.manualModels : [],
+        manual_models: form.track === "text" ? form.manualModels : [],
       };
       const saved = editing
         ? await Generation.updateProvider({
@@ -248,13 +214,8 @@ export function ProviderManagerDialog({
     setError("");
     setNotice("");
     try {
-      const result = await Generation.pingProviderInput(
-        buildPingInput(),
-      );
-      setNotice(
-        result.message ||
-          (result.ok ? "连接成功" : "连接失败"),
-      );
+      const result = await Generation.pingProviderInput(buildPingInput());
+      setNotice(result.message || (result.ok ? "连接成功" : "连接失败"));
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -274,15 +235,8 @@ export function ProviderManagerDialog({
       const result = await Generation.discoverProviderModels(editing.id);
       const latest = await Generation.getProviderSummary(editing.id);
       setEditing(latest);
-      setProviders((values) =>
-        values.map((value) =>
-          value.id === latest.id ? latest : value,
-        ),
-      );
-      setNotice(
-        result.notice ||
-          `已发现 ${result.discovered_models.length} 个模型`,
-      );
+      setProviders((values) => values.map((value) => (value.id === latest.id ? latest : value)));
+      setNotice(result.notice || `已发现 ${result.discovered_models.length} 个模型`);
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -321,10 +275,7 @@ export function ProviderManagerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="provider-manager-dialog"
-        data-testid="provider-manager-dialog"
-      >
+      <DialogContent className="provider-manager-dialog" data-testid="provider-manager-dialog">
         <header className="provider-manager-header">
           <div>
             <DialogTitle>服务商</DialogTitle>
@@ -359,9 +310,7 @@ export function ProviderManagerDialog({
               providers.map((provider) => (
                 <button
                   key={provider.id}
-                  className={`provider-list-item${
-                    editing?.id === provider.id ? " is-active" : ""
-                  }`}
+                  className={`provider-list-item${editing?.id === provider.id ? " is-active" : ""}`}
                   data-testid={`provider-item-${provider.id}`}
                   type="button"
                   onClick={() => editProvider(provider)}
@@ -369,19 +318,14 @@ export function ProviderManagerDialog({
                   <span className="provider-list-name">
                     {provider.name}
                     {provider.locked_by_tasks ? (
-                      <span
-                        className="provider-lock"
-                        aria-label="存在未终结任务"
-                      >
+                      <span className="provider-lock" aria-label="存在未终结任务">
                         <Lock size={10} />
                       </span>
                     ) : null}
                   </span>
                   <small>
-                    {provider.track === "media"
-                      ? "官方预设"
-                      : protocolLabel(provider.protocol)}{" "}
-                    · {provider.models.length} 个模型
+                    {provider.track === "media" ? "官方预设" : protocolLabel(provider.protocol)} ·{" "}
+                    {provider.models.length} 个模型
                   </small>
                 </button>
               ))
@@ -395,9 +339,7 @@ export function ProviderManagerDialog({
               <h3>{editing ? "编辑服务商" : "新建服务商"}</h3>
               {editing && providerNames.has(editing.id) ? (
                 <Button
-                  className={`provider-delete-button${
-                    confirmDelete ? " is-confirming" : ""
-                  }`}
+                  className={`provider-delete-button${confirmDelete ? " is-confirming" : ""}`}
                   data-testid="provider-delete-button"
                   type="button"
                   variant="ghost"
@@ -418,9 +360,7 @@ export function ProviderManagerDialog({
                 value={form.name}
                 maxLength={120}
                 placeholder="例如 MiniMax 主账号"
-                onChange={(event) =>
-                  setForm({ ...form, name: event.target.value })
-                }
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
               />
             </label>
 
@@ -452,8 +392,7 @@ export function ProviderManagerDialog({
                   setForm({
                     ...form,
                     track: "text",
-                    presetID:
-                      editing?.preset_id === presetID ? presetID : "",
+                    presetID: editing?.preset_id === presetID ? presetID : "",
                     protocol: form.protocol || defaultTextProtocol,
                   })
                 }
@@ -478,11 +417,7 @@ export function ProviderManagerDialog({
               <>
                 <div className="provider-field">
                   <span>服务类型</span>
-                  <div
-                    className="provider-preset-switch"
-                    role="group"
-                    aria-label="文本服务类型"
-                  >
+                  <div className="provider-preset-switch" role="group" aria-label="文本服务类型">
                     <button
                       data-testid="provider-preset-minimax"
                       className={form.presetID === presetID ? "is-active" : ""}
@@ -505,9 +440,7 @@ export function ProviderManagerDialog({
                       type="button"
                       aria-pressed={form.presetID === ""}
                       disabled={locked}
-                      onClick={() =>
-                        setForm({ ...form, presetID: "" })
-                      }
+                      onClick={() => setForm({ ...form, presetID: "" })}
                     >
                       自定义服务商
                     </button>
@@ -576,45 +509,30 @@ export function ProviderManagerDialog({
                   data-testid="provider-base-url-input"
                   value={form.baseURL}
                   placeholder={
-                    form.presetID === presetID
-                      ? siteBaseURL(form.siteID)
-                      : "https://example.com/v1"
+                    form.presetID === presetID ? siteBaseURL(form.siteID) : "https://example.com/v1"
                   }
                   disabled={locked}
-                  onChange={(event) =>
-                    setForm({ ...form, baseURL: event.target.value })
-                  }
+                  onChange={(event) => setForm({ ...form, baseURL: event.target.value })}
                 />
-                <small>
-                  留空时使用预设站点 {effectiveBaseURL || "尚未配置"}
-                </small>
+                <small>留空时使用预设站点 {effectiveBaseURL || "尚未配置"}</small>
               </label>
             </details>
 
-            {form.siteID !== defaultSite &&
-            form.presetID === presetID ? (
-              <p className="provider-target-hint">
-                站点 {effectiveBaseURL}
-              </p>
+            {form.siteID !== defaultSite && form.presetID === presetID ? (
+              <p className="provider-target-hint">站点 {effectiveBaseURL}</p>
             ) : null}
 
             <label className="provider-field">
               <span>
                 API Key
-                {editing?.has_api_key ? (
-                  <small>{editing.api_key_masked}</small>
-                ) : null}
+                {editing?.has_api_key ? <small>{editing.api_key_masked}</small> : null}
               </span>
               <input
                 data-testid="provider-api-key-input"
                 type="password"
                 autoComplete="off"
                 value={apiKey}
-                placeholder={
-                  editing?.has_api_key
-                    ? "留空保持已保存密钥"
-                    : "输入 API Key"
-                }
+                placeholder={editing?.has_api_key ? "留空保持已保存密钥" : "输入 API Key"}
                 onChange={(event) => {
                   setApiKey(event.target.value);
                   if (event.target.value.trim()) setClearAPIKey(false);
@@ -641,9 +559,7 @@ export function ProviderManagerDialog({
                   data-testid="provider-confirm-same-account"
                   type="checkbox"
                   checked={confirmSameAccount}
-                  onChange={(event) =>
-                    setConfirmSameAccount(event.target.checked)
-                  }
+                  onChange={(event) => setConfirmSameAccount(event.target.checked)}
                 />
                 <span>确认新密钥仍属于同一账号</span>
               </label>
@@ -657,11 +573,7 @@ export function ProviderManagerDialog({
                 disabled={busy}
                 onClick={() => void save()}
               >
-                {busy ? (
-                  <LoaderCircle className="spin" size={13} />
-                ) : (
-                  <Check size={13} />
-                )}
+                {busy ? <LoaderCircle className="spin" size={13} /> : <Check size={13} />}
                 保存
               </Button>
               <Button
@@ -693,9 +605,7 @@ export function ProviderManagerDialog({
                   </Button>
                 </header>
                 {discoverDisabled ? (
-                  <p className="provider-model-hint">
-                    先保存连接配置后再拉取模型
-                  </p>
+                  <p className="provider-model-hint">先保存连接配置后再拉取模型</p>
                 ) : null}
                 <div className="provider-model-compose">
                   <input
@@ -727,16 +637,11 @@ export function ProviderManagerDialog({
                   onRemove={(value) =>
                     setForm({
                       ...form,
-                      manualModels: form.manualModels.filter(
-                        (model) => model !== value,
-                      ),
+                      manualModels: form.manualModels.filter((model) => model !== value),
                     })
                   }
                 />
-                <ModelGroup
-                  title="远端发现"
-                  values={editing?.discovered_models ?? []}
-                />
+                <ModelGroup title="远端发现" values={editing?.discovered_models ?? []} />
               </section>
             ) : null}
 
@@ -780,11 +685,7 @@ function ProviderSiteSwitch({
   return (
     <div className="provider-field">
       <span>服务站点</span>
-      <div
-        className="provider-site-switch"
-        role="group"
-        aria-label="服务站点"
-      >
+      <div className="provider-site-switch" role="group" aria-label="服务站点">
         {sites.map((site) => (
           <button
             key={site.id}

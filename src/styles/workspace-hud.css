@@ -35,7 +35,9 @@
   padding: 6px 14px;
   border-radius: var(--radius-pill);
   background: rgba(18, 21, 28, 0.84);
-  box-shadow: var(--shadow-hud-pill), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-hud-pill),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(20px);
   pointer-events: auto;
 }
@@ -68,7 +70,9 @@
   border-radius: 50%;
   place-items: center;
   background: rgba(18, 21, 28, 0.84);
-  box-shadow: var(--shadow-hud-pill), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-hud-pill),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(20px);
   color: var(--ink-secondary);
   cursor: pointer;
@@ -92,7 +96,9 @@
   padding: 0 13px;
   border-radius: var(--radius-pill);
   background: rgba(18, 21, 28, 0.84);
-  box-shadow: var(--shadow-hud-pill), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-hud-pill),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(20px);
   transform: translateX(-50%) translateY(-4px) scale(0.97);
   transform-origin: top center;
@@ -231,7 +237,9 @@
   border: 0;
   border-radius: var(--radius-pill);
   background: rgba(18, 21, 28, 0.84);
-  box-shadow: var(--shadow-hud-pill), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-hud-pill),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(20px);
   color: var(--ink-secondary);
   cursor: pointer;
@@ -292,7 +300,9 @@
 .ui-popover,
 .ui-select-popup {
   border: 1px solid var(--line);
-  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-floating-composer),
+    inset 0 0 0 1px var(--rim);
   color: var(--ink);
   backdrop-filter: blur(24px);
   transform-origin: var(--transform-origin);
@@ -506,16 +516,11 @@
   white-space: nowrap;
 }
 
-.task-item[data-task-status="running"]
-  .task-item-status,
-.task-item[data-task-status="queued"]
-  .task-item-status,
-.task-item[data-task-status="local_queued"]
-  .task-item-status,
-.task-item[data-task-status="submitting"]
-  .task-item-status,
-.task-item[data-task-status="downloading_archiving"]
-  .task-item-status {
+.task-item[data-task-status="running"] .task-item-status,
+.task-item[data-task-status="queued"] .task-item-status,
+.task-item[data-task-status="local_queued"] .task-item-status,
+.task-item[data-task-status="submitting"] .task-item-status,
+.task-item[data-task-status="downloading_archiving"] .task-item-status {
   color: var(--ink);
 }
 
@@ -548,11 +553,7 @@
   width: 0;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    rgba(244, 246, 250, 0.36),
-    var(--color-status-running)
-  );
+  background: linear-gradient(90deg, rgba(244, 246, 250, 0.36), var(--color-status-running));
   transition: width 240ms var(--ease-optical);
 }
 
@@ -683,8 +684,7 @@
   transition: transform 180ms var(--ease-optical);
 }
 
-.task-recent .task-recent-toggle[data-panel-open]
-  .task-recent-chevron {
+.task-recent .task-recent-toggle[data-panel-open] .task-recent-chevron {
   transform: rotate(180deg);
 }
 

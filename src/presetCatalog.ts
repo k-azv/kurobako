@@ -9,8 +9,7 @@ export type PresetSite = {
 };
 
 const catalog = rawCatalog.preset;
-const libraryLabels: Record<string, string> =
-  catalog.input_modes.library_labels;
+const libraryLabels: Record<string, string> = catalog.input_modes.library_labels;
 
 const knownSites: PresetSite[] = catalog.sites.map((site) => {
   const id = site.id.trim();
@@ -32,8 +31,7 @@ export const presetID = catalog.id;
 export const presetName = catalog.name;
 export const sites: readonly PresetSite[] = knownSites;
 export const defaultSite: SiteID =
-  knownSites.find((site) => site.id === catalog.default_site)?.id ??
-  fallbackSite.id;
+  knownSites.find((site) => site.id === catalog.default_site)?.id ?? fallbackSite.id;
 export const protocols = catalog.text_protocols.map((protocol) => ({
   value: protocol.id,
   label: protocol.label,

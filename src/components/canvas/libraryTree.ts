@@ -16,9 +16,7 @@ export function buildFolderChildrenMap(
   for (const folder of folders) {
     const rawParentID = folder.parent_id ?? ROOT_FOLDER_ID;
     const parentID =
-      normalizeOrphansToRoot && !folderIDs.has(rawParentID)
-        ? ROOT_FOLDER_ID
-        : rawParentID;
+      normalizeOrphansToRoot && !folderIDs.has(rawParentID) ? ROOT_FOLDER_ID : rawParentID;
     const siblings = children.get(parentID);
     if (siblings) siblings.push(folder);
     else children.set(parentID, [folder]);
@@ -29,9 +27,7 @@ export function buildFolderChildrenMap(
   return children;
 }
 
-export function flattenFolders(
-  folders: readonly Folder[],
-): { folder: Folder; depth: number }[] {
+export function flattenFolders(folders: readonly Folder[]): { folder: Folder; depth: number }[] {
   const children = buildFolderChildrenMap(folders);
   const flattened: { folder: Folder; depth: number }[] = [];
   const visited = new Set<string>();
@@ -47,10 +43,7 @@ export function flattenFolders(
   return flattened;
 }
 
-export function folderBreadcrumbChain(
-  folders: readonly Folder[],
-  folderID: string,
-): Folder[] {
+export function folderBreadcrumbChain(folders: readonly Folder[], folderID: string): Folder[] {
   if (!folderID) return [];
   const byID = new Map(folders.map((folder) => [folder.id, folder]));
   const chain: Folder[] = [];
@@ -64,10 +57,7 @@ export function folderBreadcrumbChain(
   return chain;
 }
 
-export function folderBreadcrumbPath(
-  folders: readonly Folder[],
-  folderID: string,
-): string {
+export function folderBreadcrumbPath(folders: readonly Folder[], folderID: string): string {
   const chain = folderBreadcrumbChain(folders, folderID);
   if (!chain.length) return "根目录";
   return chain.map((folder) => folder.name).join(" / ");
@@ -85,10 +75,7 @@ export function collectAncestorFolderIDs(
   return ancestors;
 }
 
-export function descendantFolderIDs(
-  folders: readonly Folder[],
-  folderID: string,
-): Set<string> {
+export function descendantFolderIDs(folders: readonly Folder[], folderID: string): Set<string> {
   const children = new Map<string, string[]>();
   for (const folder of folders) {
     const parentID = folder.parent_id ?? ROOT_FOLDER_ID;

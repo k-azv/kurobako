@@ -9,10 +9,7 @@ function rawErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message.trim() : "";
 }
 
-function matchErrorMessage(
-  raw: string,
-  matchers: readonly ErrorMatcher[],
-): string | undefined {
+function matchErrorMessage(raw: string, matchers: readonly ErrorMatcher[]): string | undefined {
   for (const [pattern, localized] of matchers) {
     if (pattern.test(raw)) {
       return localized;
@@ -29,26 +26,14 @@ const libraryErrorMatchers: readonly ErrorMatcher[] = [
   [/item not found/i, "该资源库条目不存在或已被删除"],
   [/saved prompt not found/i, "该已保存提示词不存在或已被删除"],
   [/asset has no metadata/i, "该成果没有可保存的生成信息"],
-  [
-    /attachment was removed/i,
-    "部分勾选的参考图片已被移除，列表已刷新，请重新确认",
-  ],
+  [/attachment was removed/i, "部分勾选的参考图片已被移除，列表已刷新，请重新确认"],
   [/name is required/i, "名称不能为空"],
-  [
-    /target node already has content/i,
-    "目标节点已有内容，请拖入空节点或空白画布",
-  ],
+  [/target node already has content/i, "目标节点已有内容，请拖入空节点或空白画布"],
   [/already exists/i, "目标位置已存在同名内容"],
   [/asset service is unavailable/i, "素材服务暂不可用，请稍后重试"],
-  [
-    /node has non-terminal tasks/i,
-    "该节点正在执行生成任务，请等待完成后再操作",
-  ],
+  [/node has non-terminal tasks/i, "该节点正在执行生成任务，请等待完成后再操作"],
   [/generation version not found/i, "所选版本已不存在"],
-  [
-    /generation version output is incompatible/i,
-    "该版本内容与节点类型不兼容",
-  ],
+  [/generation version output is incompatible/i, "该版本内容与节点类型不兼容"],
 ];
 
 const taskActionErrorMatchers: readonly ErrorMatcher[] = [
@@ -97,10 +82,7 @@ function translateGatedError(
  * Maps raw Go service errors from library and node placement operations to
  * user-facing Chinese messages without exposing internal prefixes or IDs.
  */
-export function translateLibraryError(
-  error: unknown,
-  fallback = "资源库操作失败",
-): string {
+export function translateLibraryError(error: unknown, fallback = "资源库操作失败"): string {
   const raw = rawErrorMessage(error);
   if (!raw) {
     return fallback;
@@ -113,19 +95,11 @@ export function translateLibraryError(
 }
 
 export function translateTaskActionError(error: unknown): string {
-  return translateGatedError(
-    error,
-    taskActionErrorMatchers,
-    "任务操作失败，请重试",
-  );
+  return translateGatedError(error, taskActionErrorMatchers, "任务操作失败，请重试");
 }
 
 export function translateSubmitError(error: unknown): string {
-  return translateGatedError(
-    error,
-    submitErrorMatchers,
-    "生成任务提交失败，请重试",
-  );
+  return translateGatedError(error, submitErrorMatchers, "生成任务提交失败，请重试");
 }
 
 export function isMissingNode(error: unknown): boolean {
@@ -137,8 +111,5 @@ export function isRevisionConflict(message: string): boolean {
 }
 
 export function isRemovedAttachmentError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    /attachment was removed|已移除|不可用/i.test(error.message)
-  );
+  return error instanceof Error && /attachment was removed|已移除|不可用/i.test(error.message);
 }

@@ -8,7 +8,9 @@
   border: 1px solid var(--line);
   border-radius: 13px;
   background: rgba(22, 25, 32, 0.97);
-  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-floating-composer),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(22px);
 }
 

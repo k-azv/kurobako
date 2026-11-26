@@ -57,19 +57,11 @@ function findClosingToken(tokens: MarkdownToken[], startIndex: number) {
   return tokens.length - 1;
 }
 
-function renderOpenToken(
-  token: MarkdownToken,
-  children: MarkdownToken[],
-  key: string,
-): ReactNode {
+function renderOpenToken(token: MarkdownToken, children: MarkdownToken[], key: string): ReactNode {
   const content = renderTokenSequence(children, key);
   switch (token.type) {
     case "paragraph_open":
-      return token.hidden ? (
-        <Fragment key={key}>{content}</Fragment>
-      ) : (
-        <p key={key}>{content}</p>
-      );
+      return token.hidden ? <Fragment key={key}>{content}</Fragment> : <p key={key}>{content}</p>;
     case "heading_open":
       return <Fragment key={key}>{renderHeading(token.tag, content)}</Fragment>;
     case "blockquote_open":
@@ -132,11 +124,7 @@ function orderedListStart(token: MarkdownToken) {
 function renderStandaloneToken(token: MarkdownToken, key: string): ReactNode {
   switch (token.type) {
     case "inline":
-      return (
-        <Fragment key={key}>
-          {renderTokenSequence(token.children ?? [], key)}
-        </Fragment>
-      );
+      return <Fragment key={key}>{renderTokenSequence(token.children ?? [], key)}</Fragment>;
     case "text":
     case "html_inline":
     case "html_block":

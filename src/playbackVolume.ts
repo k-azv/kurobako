@@ -16,10 +16,7 @@ function defaultPlaybackVolumeState(): PlaybackVolumeState {
   return { sliderPct: DEFAULT_PLAYBACK_VOLUME_PCT, muted: false };
 }
 
-export function clampVolumePct(
-  value: number,
-  fallback = DEFAULT_PLAYBACK_VOLUME_PCT,
-): number {
+export function clampVolumePct(value: number, fallback = DEFAULT_PLAYBACK_VOLUME_PCT): number {
   if (!Number.isFinite(value)) {
     return fallback;
   }
@@ -43,10 +40,7 @@ function needsVolumeWrite(currentVolume: number, nextVolume: number): boolean {
   return Math.abs(currentVolume - nextVolume) > VOLUME_WRITE_TOLERANCE;
 }
 
-export function applyPlaybackVolume(
-  element: HTMLMediaElement,
-  state: PlaybackVolumeState,
-): void {
+export function applyPlaybackVolume(element: HTMLMediaElement, state: PlaybackVolumeState): void {
   const nextVolume = playbackVolumeToGain(state.sliderPct);
   if (needsVolumeWrite(element.volume, nextVolume)) {
     element.volume = nextVolume;
@@ -96,10 +90,7 @@ function readStoredVolume(storage: VolumeStorage | null): PlaybackVolumeState {
   }
 }
 
-function writeStoredVolume(
-  storage: VolumeStorage | null,
-  state: PlaybackVolumeState,
-): void {
+function writeStoredVolume(storage: VolumeStorage | null, state: PlaybackVolumeState): void {
   if (!storage) {
     return;
   }
@@ -123,9 +114,7 @@ export interface SetSliderPctOptions {
 }
 
 // Invariants: pointer drags update in-memory state immediately and defer localStorage writes to pointer release or discrete actions; gain uses a quadratic curve (50% -> 0.25) with 1e-6 write tolerance and exact zero check for low steps
-export function createPlaybackVolumeStore(
-  storage: VolumeStorage | null = defaultStorage(),
-) {
+export function createPlaybackVolumeStore(storage: VolumeStorage | null = defaultStorage()) {
   let current: PlaybackVolumeState = readStoredVolume(storage);
   let dirty = false;
   const listeners = new Set<() => void>();
@@ -218,8 +207,5 @@ export const togglePlaybackMuted = defaultStore.toggleMuted;
 export const persistPlaybackVolume = defaultStore.persist;
 
 export function usePlaybackVolume(): PlaybackVolumeState {
-  return useSyncExternalStore(
-    subscribePlaybackVolume,
-    getPlaybackVolumeSnapshot,
-  );
+  return useSyncExternalStore(subscribePlaybackVolume, getPlaybackVolumeSnapshot);
 }

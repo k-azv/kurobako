@@ -1,9 +1,5 @@
 import type { Asset, NodeDraft } from "./mygo";
-import {
-  cloneDraft,
-  mergeUndoReferences,
-  referencesDiffer,
-} from "./draftHelpers";
+import { cloneDraft, mergeUndoReferences, referencesDiffer } from "./draftHelpers";
 import { isRevisionConflict } from "./errorMessages";
 
 export interface DraftSaveFailure {
@@ -43,9 +39,7 @@ export interface DraftUndoEntry {
 export interface DraftEditOptions {
   accepts?: (base: NodeDraft) => boolean;
   rebase?: (planned: NodeDraft, latest: NodeDraft) => NodeDraft;
-  referencesEdited?:
-    | boolean
-    | ((previous: NodeDraft, next: NodeDraft) => boolean);
+  referencesEdited?: boolean | ((previous: NodeDraft, next: NodeDraft) => boolean);
   restoreNodeReferences?: boolean;
   onApplied?: (applied: NodeDraft, previous: NodeDraft) => void;
 }
@@ -145,9 +139,7 @@ export class NodeDraftController {
   }
 
   effectiveDraft() {
-    return (
-      this.failedSave?.draft ?? this.pendingDraft ?? this.confirmedDraft
-    );
+    return this.failedSave?.draft ?? this.pendingDraft ?? this.confirmedDraft;
   }
 
   initialize(draft: NodeDraft) {
@@ -166,10 +158,7 @@ export class NodeDraftController {
 
   canRefresh() {
     return (
-      !this.failedSave &&
-      this.pendingCount === 0 &&
-      this.pendingEditCount === 0 &&
-      !this.saving
+      !this.failedSave && this.pendingCount === 0 && this.pendingEditCount === 0 && !this.saving
     );
   }
 
@@ -261,13 +250,8 @@ export class NodeDraftController {
             };
         let referencesEdited: boolean;
         if (options.referencesEdited === undefined) {
-          referencesEdited = referencesDiffer(
-            latest.references,
-            next.references,
-          );
-        } else if (
-          typeof options.referencesEdited === "function"
-        ) {
+          referencesEdited = referencesDiffer(latest.references, next.references);
+        } else if (typeof options.referencesEdited === "function") {
           referencesEdited = options.referencesEdited(latest, next);
         } else {
           referencesEdited = options.referencesEdited;
@@ -305,9 +289,7 @@ export class NodeDraftController {
     this.pendingReferencesEdited = false;
     this.undoEpoch += 1;
     this.clearUndoHistory();
-    this.pendingDraft = this.confirmedDraft
-      ? cloneDraft(this.confirmedDraft)
-      : undefined;
+    this.pendingDraft = this.confirmedDraft ? cloneDraft(this.confirmedDraft) : undefined;
     await this.cleanupPendingUploads(this.confirmedDraft);
     this.skippedRefresh = false;
     this.refreshEpoch += 1;
@@ -323,7 +305,7 @@ export class NodeDraftController {
   private async waitForQueuedEdits(): Promise<void> {
     let firstRejection: PromiseRejectedResult | undefined;
     while (this.pendingEdits.size > 0) {
-      const results = await Promise.allSettled([...this.pendingEdits]);
+      const results = await Promise.allSettled(this.pendingEdits);
       for (const result of results) {
         if (result.status === "rejected" && !firstRejection) {
           firstRejection = result;
@@ -333,9 +315,7 @@ export class NodeDraftController {
     if (firstRejection) throw firstRejection.reason;
   }
 
-  private async waitForDraftEdits(
-    excludeUndo?: Promise<unknown>,
-  ): Promise<void> {
+  private async waitForDraftEdits(excludeUndo?: Promise<unknown>): Promise<void> {
     let firstRejection: PromiseRejectedResult | undefined;
     while (true) {
       const pending = [...this.pendingEdits];
@@ -384,10 +364,7 @@ export class NodeDraftController {
           if (this.activeServerMutation) {
             await this.activeServerMutation;
           }
-          return await work(
-            epoch,
-            () => this.disposed || epoch !== this.queueEpoch,
-          );
+          return await work(epoch, () => this.disposed || epoch !== this.queueEpoch);
         } finally {
           this.pendingEdits.delete(result);
           this.finishDraftWork();
@@ -403,11 +380,7 @@ export class NodeDraftController {
 
   private finishDraftWork() {
     this.pendingEditCount = Math.max(0, this.pendingEditCount - 1);
-    if (
-      this.pendingEditCount === 0 &&
-      this.skippedRefresh &&
-      this.canRefresh()
-    ) {
+    if (this.pendingEditCount === 0 && this.skippedRefresh && this.canRefresh()) {
       this.skippedRefresh = false;
       this.refreshEpoch += 1;
     }
@@ -420,10 +393,7 @@ export class NodeDraftController {
   ): Promise<void> {
     const throwIfConflicted = () => {
       if (this.conflictEpoch === conflictBefore) return;
-      throw new Error(
-        this.conflictNotice ||
-          "检测到草稿版本冲突，已刷新为最新保存版本",
-      );
+      throw new Error(this.conflictNotice || "检测到草稿版本冲突，已刷新为最新保存版本");
     };
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await this.waitForDraftEdits(excludeUndo);
@@ -446,11 +416,7 @@ export class NodeDraftController {
     }
     throwIfConflicted();
     if (this.failedSave) throw new Error(this.failedSave.error);
-    if (
-      this.pendingCount > 0 ||
-      this.hasPendingDraftWork(excludeUndo) ||
-      this.saving
-    ) {
+    if (this.pendingCount > 0 || this.hasPendingDraftWork(excludeUndo) || this.saving) {
       throw new Error("节点草稿仍有未保存的变更");
     }
   }
@@ -513,17 +479,13 @@ export class NodeDraftController {
   }> {
     let baseDraft: NodeDraft | undefined;
     let editSeqBefore = 0;
-    let result:
-      | { draft: NodeDraft; notice: string }
-      | undefined;
-    await this.applyServerDraft(
-      async (expectedRevision, base, sequence) => {
-        baseDraft = cloneDraft(base);
-        editSeqBefore = sequence;
-        result = await execute(expectedRevision, base);
-        return result.draft;
-      },
-    );
+    let result: { draft: NodeDraft; notice: string } | undefined;
+    await this.applyServerDraft(async (expectedRevision, base, sequence) => {
+      baseDraft = cloneDraft(base);
+      editSeqBefore = sequence;
+      result = await execute(expectedRevision, base);
+      return result.draft;
+    });
     if (!result || !baseDraft) {
       throw new Error("版本配置未返回草稿");
     }
@@ -584,11 +546,7 @@ export class NodeDraftController {
     error?: string;
   }> {
     await this.waitForQueuedEdits();
-    if (
-      !(await this.awaitServerBarriers(
-        () => this.disposed || epoch !== this.queueEpoch,
-      ))
-    ) {
+    if (!(await this.awaitServerBarriers(() => this.disposed || epoch !== this.queueEpoch))) {
       return { undone: false };
     }
     const entry = this.undoStack[this.undoStack.length - 1];
@@ -647,10 +605,7 @@ export class NodeDraftController {
         };
         let refreshed: NodeDraft;
         try {
-          refreshed = await this.dependencies.refreshView(
-            this.nodeID,
-            cloneDraft(mergedDraft),
-          );
+          refreshed = await this.dependencies.refreshView(this.nodeID, cloneDraft(mergedDraft));
         } catch (cause) {
           if (!(await this.awaitServerBarriers(isStale))) {
             return { undone: false };
@@ -664,10 +619,7 @@ export class NodeDraftController {
           return { undone: false };
         }
         if (this.serverApplySeq !== seqBefore) continue;
-        if (
-          this.undoStack[this.undoStack.length - 1]?.id !==
-          currentEntry.id
-        ) {
+        if (this.undoStack[this.undoStack.length - 1]?.id !== currentEntry.id) {
           return { undone: false };
         }
         this.undoStack.pop();
@@ -745,10 +697,7 @@ export class NodeDraftController {
         error: errorMessage(cause),
       };
     }
-    if (
-      undoneEntry &&
-      this.undoStack[this.undoStack.length - 1]?.id === undoneEntry.id
-    ) {
+    if (undoneEntry && this.undoStack[this.undoStack.length - 1]?.id === undoneEntry.id) {
       this.undoStack.pop();
     }
     const previousEntry = this.undoStack[this.undoStack.length - 1];
@@ -801,19 +750,13 @@ export class NodeDraftController {
     return reserved;
   }
 
-  async commitUploadedAsset(
-    token: string,
-    asset: Asset,
-    build: (base: NodeDraft) => NodeDraft,
-  ) {
+  async commitUploadedAsset(token: string, asset: Asset, build: (base: NodeDraft) => NodeDraft) {
     await this.runQueuedDraftWork(async (_epoch, isStale) => {
       this.inFlightUploads.delete(token);
       if (isStale()) {
         await this.dependencies.deleteAsset(asset.id).catch(() => {});
         this.notify();
-        throw new Error(
-          this.disposed ? "节点草稿已释放" : "节点草稿已重置",
-        );
+        throw new Error(this.disposed ? "节点草稿已释放" : "节点草稿已重置");
       }
       let next: NodeDraft;
       try {
@@ -828,10 +771,7 @@ export class NodeDraftController {
         this.notify();
         throw cause;
       }
-      this.pendingUploads.set(
-        asset.id,
-        (this.pendingUploads.get(asset.id) ?? 0) + 1,
-      );
+      this.pendingUploads.set(asset.id, (this.pendingUploads.get(asset.id) ?? 0) + 1);
       this.editDraft(next, true);
     });
   }
@@ -864,11 +804,7 @@ export class NodeDraftController {
     if (this.activeDrain || this.disposed) return this.activeDrain ?? Promise.resolve();
     this.activeDrain = this.drain().finally(() => {
       this.activeDrain = null;
-      if (
-        !this.disposed &&
-        !this.failedSave &&
-        this.pendingCount > 0
-      ) {
+      if (!this.disposed && !this.failedSave && this.pendingCount > 0) {
         this.startDrain();
       }
     });
@@ -919,11 +855,7 @@ export class NodeDraftController {
         this.lastExpectedRevision = baseDraft.revision;
         this.saveAttempts += 1;
         this.notify();
-        saved = await execute(
-          baseDraft.revision,
-          cloneDraft(baseDraft),
-          editSeqBefore,
-        );
+        saved = await execute(baseDraft.revision, cloneDraft(baseDraft), editSeqBefore);
         this.serverApplySeq += 1;
       } catch (cause) {
         const error = errorMessage(cause);
@@ -936,10 +868,7 @@ export class NodeDraftController {
         if (isRevisionConflict(error)) {
           await this.handleConflict(error);
           this.notify();
-          throw new Error(
-            this.conflictNotice ||
-              "检测到草稿版本冲突，已刷新为最新保存版本",
-          );
+          throw new Error(this.conflictNotice || "检测到草稿版本冲突，已刷新为最新保存版本");
         }
         if (this.skippedRefresh && this.pendingCount === 0) {
           this.skippedRefresh = false;
@@ -996,12 +925,7 @@ export class NodeDraftController {
     this.saving = true;
     this.notify();
     try {
-      while (
-        !this.disposed &&
-        !this.failedSave &&
-        this.pendingDraft &&
-        this.pendingCount > 0
-      ) {
+      while (!this.disposed && !this.failedSave && this.pendingDraft && this.pendingCount > 0) {
         const epoch = this.queueEpoch;
         const editSeq = this.localEditSeq;
         const base = this.confirmedDraft;
@@ -1075,8 +999,7 @@ export class NodeDraftController {
       this.confirmedDraft = cloneDraft(latest);
       this.pendingDraft = cloneDraft(latest);
       await this.cleanupPendingUploads(latest);
-      this.conflictNotice =
-        "检测到草稿版本冲突，已刷新为最新保存版本";
+      this.conflictNotice = "检测到草稿版本冲突，已刷新为最新保存版本";
       this.skippedRefresh = false;
       this.refreshEpoch += 1;
     } catch (cause) {
@@ -1112,14 +1035,10 @@ export class NodeDraftController {
         .filter((slot) => slot.kind === "independent_asset")
         .map((slot) => slot.asset_id),
     );
-    const removable = [...this.pendingUploads.keys()].filter(
-      (assetID) => !retained.has(assetID),
-    );
+    const removable = [...this.pendingUploads.keys()].filter((assetID) => !retained.has(assetID));
     this.pendingUploads.clear();
     await Promise.all(
-      removable.map((assetID) =>
-        this.dependencies.deleteAsset(assetID).catch(() => {}),
-      ),
+      removable.map((assetID) => this.dependencies.deleteAsset(assetID).catch(() => {})),
     );
   }
 
@@ -1155,7 +1074,6 @@ export class NodeDraftController {
     this.lastAppliedEntryID = undefined;
     this.applyNotice = "";
   }
-
 }
 
 const coupledUndoSkip = Symbol("coupledUndoSkip");

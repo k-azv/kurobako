@@ -123,7 +123,9 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-2xl);
   background: rgba(18, 21, 28, 0.98);
-  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-floating-composer),
+    inset 0 0 0 1px var(--rim);
   color: var(--ink);
   transform: scale(1);
   transition:
@@ -179,7 +181,9 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: rgba(18, 21, 28, 0.98);
-  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-floating-composer),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(20px);
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
@@ -197,7 +201,9 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: rgba(20, 23, 30, 0.97);
-  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-floating-composer),
+    inset 0 0 0 1px var(--rim);
   color: var(--ink);
   backdrop-filter: blur(22px);
   outline: none;

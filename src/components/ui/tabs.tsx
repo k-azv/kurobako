@@ -12,7 +12,5 @@ export function TabsTab({
 }: Omit<ComponentProps<typeof TabsPrimitive.Tab>, "className"> & {
   className?: string;
 }) {
-  return (
-    <TabsPrimitive.Tab {...props} className={cn("ui-tabs-tab", className)} />
-  );
+  return <TabsPrimitive.Tab {...props} className={cn("ui-tabs-tab", className)} />;
 }

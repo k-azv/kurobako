@@ -55,11 +55,7 @@ import {
 import { MediaAssetVisual } from "./components/canvas/MediaAssetVisual";
 import { PromptEditor } from "./components/canvas/PromptEditor";
 import { ReferencePicker } from "./components/canvas/ReferencePicker";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "./components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover";
 import { ProviderManagerDialog } from "./components/providers/ProviderManagerDialog";
 import {
   Assets,
@@ -108,10 +104,7 @@ import {
 } from "./fileDrop";
 import type { SelectedNodeAnchor } from "./Canvas";
 import { isMissingNode, translateSubmitError } from "./errorMessages";
-import type {
-  DraftEditOptions,
-  NodeDraftController,
-} from "./nodeDraftController";
+import type { DraftEditOptions, NodeDraftController } from "./nodeDraftController";
 import {
   hasBlockingOverlay,
   isTextEntryTarget,
@@ -181,16 +174,12 @@ export function NodeConfiguration({
 }) {
   const dock = useRef<HTMLElement>(null);
   const current = useRef<NodeDraft | undefined>(undefined);
-  const [controllerState, setControllerState] = useState(
-    controller.snapshot,
-  );
+  const [controllerState, setControllerState] = useState(controller.snapshot);
   const handledRefreshEpoch = useRef(controllerState.refreshEpoch);
   const lastConflictNotice = useRef("");
   const providersWereOpen = useRef(false);
   const modelsRef = useRef<ModelCapabilities[]>([]);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const active = useRef(true);
   const nodeDeleted = useRef(false);
   const deletedSources = useRef(new Set<string>());
@@ -289,26 +278,19 @@ export function NodeConfiguration({
 
   const loadSources = useCallback(async (sourceIDs: string[]) => {
     if (!active.current || nodeDeleted.current) return;
-    const liveIDs = sourceIDs.filter(
-      (sourceID) => !deletedSources.current.has(sourceID),
-    );
+    const liveIDs = sourceIDs.filter((sourceID) => !deletedSources.current.has(sourceID));
     if (!liveIDs.length) {
       setSources({});
       return;
     }
-    const settled = await Promise.allSettled(
-      liveIDs.map((sourceID) => Nodes.getNode(sourceID)),
-    );
+    const settled = await Promise.allSettled(liveIDs.map((sourceID) => Nodes.getNode(sourceID)));
     if (!active.current || nodeDeleted.current) return;
     const records = settled.flatMap((result) =>
-      result.status === "fulfilled" &&
-      !deletedSources.current.has(result.value.id)
+      result.status === "fulfilled" && !deletedSources.current.has(result.value.id)
         ? [result.value]
         : [],
     );
-    setSources(
-      Object.fromEntries(records.map((record) => [record.id, record])),
-    );
+    setSources(Object.fromEntries(records.map((record) => [record.id, record])));
   }, []);
 
   const referenceKey = useMemo(
@@ -401,16 +383,10 @@ export function NodeConfiguration({
   }, [controller, loadSources, nodeID, setDraft]);
 
   useEffect(() => {
-    const sourceIDs = new Set(
-      referenceKey ? referenceKey.split("|") : [],
-    );
+    const sourceIDs = new Set(referenceKey ? referenceKey.split("|") : []);
     return events.resourceChanged.on((change) => {
       if (!active.current || nodeDeleted.current) return;
-      if (
-        change.resource === "node" &&
-        change.kind === "deleted" &&
-        change.id === nodeID
-      ) {
+      if (change.resource === "node" && change.kind === "deleted" && change.id === nodeID) {
         closeDeletedNode();
         return;
       }
@@ -459,14 +435,7 @@ export function NodeConfiguration({
         })
         .catch(() => {});
     });
-  }, [
-    closeDeletedNode,
-    closeIfMissingNode,
-    controller,
-    nodeID,
-    referenceKey,
-    refreshFromServer,
-  ]);
+  }, [closeDeletedNode, closeIfMissingNode, controller, nodeID, referenceKey, refreshFromServer]);
 
   useEffect(() => {
     if (!active.current || nodeDeleted.current) return;
@@ -475,10 +444,7 @@ export function NodeConfiguration({
   }, [loadSources, referenceKey]);
 
   const reportDraftEditError = (cause: unknown) => {
-    if (
-      !active.current ||
-      nodeDeleted.current
-    ) {
+    if (!active.current || nodeDeleted.current) {
       return;
     }
     if (closeIfMissingNode(cause)) return;
@@ -489,26 +455,19 @@ export function NodeConfiguration({
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
     options: DraftEditOptions = {},
   ): Promise<NodeDraft | undefined> => {
-    if (
-      !active.current ||
-      nodeDeleted.current ||
-      readOnlyRef.current
-    ) {
+    if (!active.current || nodeDeleted.current || readOnlyRef.current) {
       return undefined;
     }
     setError("");
     setValidationIssues({ errors: [], warnings: [] });
-    return controller.enqueueDraftEdit(
-      async (base) => plan(base),
-      {
-        ...options,
-        onApplied: (applied, previous) => {
-          if (!active.current || nodeDeleted.current) return;
-          setDraft(applied);
-          options.onApplied?.(applied, previous);
-        },
+    return controller.enqueueDraftEdit(async (base) => plan(base), {
+      ...options,
+      onApplied: (applied, previous) => {
+        if (!active.current || nodeDeleted.current) return;
+        setDraft(applied);
+        options.onApplied?.(applied, previous);
       },
-    );
+    });
   };
 
   const queueDraftEdit = (
@@ -557,8 +516,7 @@ export function NodeConfiguration({
   };
 
   useEffect(() => {
-    const next =
-      controllerState.pendingDraft ?? controllerState.confirmedDraft;
+    const next = controllerState.pendingDraft ?? controllerState.confirmedDraft;
     if (next) setDraft(next);
     if (
       controllerState.conflictNotice &&
@@ -567,22 +525,12 @@ export function NodeConfiguration({
       lastConflictNotice.current = controllerState.conflictNotice;
       showNotice(controllerState.conflictNotice);
     }
-    if (
-      handledRefreshEpoch.current !== controllerState.refreshEpoch &&
-      controller.canRefresh()
-    ) {
+    if (handledRefreshEpoch.current !== controllerState.refreshEpoch && controller.canRefresh()) {
       handledRefreshEpoch.current = controllerState.refreshEpoch;
       setValidationIssues({ errors: [], warnings: [] });
-      void enqueueRef
-        .current(refreshFromServer)
-        .catch(() => {});
+      void enqueueRef.current(refreshFromServer).catch(() => {});
     }
-  }, [
-    controller,
-    controllerState,
-    refreshFromServer,
-    setDraft,
-  ]);
+  }, [controller, controllerState, refreshFromServer, setDraft]);
 
   useEffect(() => {
     if (providersWereOpen.current && !providersOpen) {
@@ -605,16 +553,12 @@ export function NodeConfiguration({
   );
 
   const model = models.find(
-    (value) =>
-      value.provider_id === draft?.provider_id &&
-      value.id === draft?.model_id,
+    (value) => value.provider_id === draft?.provider_id && value.id === draft?.model_id,
   );
   const mode = model?.modes.find((value) => value.id === draft?.input_mode);
   const layout = configurationLayout(
     anchor,
-    model && mode
-      ? footerDesiredWidth(model, mode)
-      : footerMinimumWidth,
+    model && mode ? footerDesiredWidth(model, mode) : footerMinimumWidth,
   );
   useLayoutEffect(() => {
     const previous = previousAnchorBounds.current;
@@ -623,11 +567,9 @@ export function NodeConfiguration({
       drawerBottom: anchor.drawerBottom,
     };
     const presenceChanged =
-      (previous.drawerBottom !== undefined) !==
-      (anchor.drawerBottom !== undefined);
+      (previous.drawerBottom !== undefined) !== (anchor.drawerBottom !== undefined);
     const drawerHeightChanged =
-      previous.bottom === anchor.bottom &&
-      previous.drawerBottom !== anchor.drawerBottom;
+      previous.bottom === anchor.bottom && previous.drawerBottom !== anchor.drawerBottom;
     if (!presenceChanged && !drawerHeightChanged) return;
     setDrawerTransition(true);
     const timer = setTimeout(() => setDrawerTransition(false), 340);
@@ -635,12 +577,7 @@ export function NodeConfiguration({
   }, [anchor.bottom, anchor.drawerBottom]);
   const footerParameters =
     model && mode
-      ? partitionFooterParametersForViewport(
-          model,
-          mode,
-          window.innerWidth,
-          configurationMargin,
-        )
+      ? partitionFooterParametersForViewport(model, mode, window.innerWidth, configurationMargin)
       : { inlineParams: [], moreParams: [] };
   const modelDisplay = (() => {
     if (!draft || (!draft.model_id && !draft.provider_id)) {
@@ -667,17 +604,19 @@ export function NodeConfiguration({
   const roles = Object.keys(roleKinds);
   const orderedImageMode = Boolean(draft?.ordered_image_mode);
   const acceptedKinds = useMemo(
-    () => new Set<string>(
-      Object.values(mode?.roles ?? {}).flat().filter(isMediaKind),
-    ),
+    () =>
+      new Set<string>(
+        Object.values(mode?.roles ?? {})
+          .flat()
+          .filter(isMediaKind),
+      ),
     [mode],
   );
 
   const sourceType = (slot: ReferenceSlot) =>
     sources[slot.source_node_id]?.type ??
-    node?.node_references.find(
-      (reference) => reference.source_node_id === slot.source_node_id,
-    )?.source_type;
+    node?.node_references.find((reference) => reference.source_node_id === slot.source_node_id)
+      ?.source_type;
 
   const isTextReference = (slot: ReferenceSlot) =>
     slot.kind === "node_reference" && sourceType(slot) === "text";
@@ -712,10 +651,7 @@ export function NodeConfiguration({
     return entries;
   };
 
-  const syncSlotKeys = (
-    applied: NodeDraft,
-    entries: SlotKeyEntry[],
-  ) => {
+  const syncSlotKeys = (applied: NodeDraft, entries: SlotKeyEntry[]) => {
     if (applied.references.length !== entries.length) return;
     slotKeys.current.entries = entries.map((entry) => ({
       ...entry,
@@ -732,12 +668,8 @@ export function NodeConfiguration({
   };
 
   const keyedDraftReferences = resolveSlotKeys(draft?.references ?? []);
-  const textSlots = keyedDraftReferences.filter(({ slot }) =>
-    isTextReference(slot),
-  );
-  const mediaSlots = keyedDraftReferences.filter(
-    ({ slot }) => !isTextReference(slot),
-  );
+  const textSlots = keyedDraftReferences.filter(({ slot }) => isTextReference(slot));
+  const mediaSlots = keyedDraftReferences.filter(({ slot }) => !isTextReference(slot));
 
   const slotKind = (slot: ReferenceSlot) => {
     const mime = slot.media?.mime_type ?? "";
@@ -750,12 +682,9 @@ export function NodeConfiguration({
   const resolveDraftMode = (targetDraft: NodeDraft) => {
     const model = modelsRef.current.find(
       (candidate) =>
-        candidate.provider_id === targetDraft.provider_id &&
-        candidate.id === targetDraft.model_id,
+        candidate.provider_id === targetDraft.provider_id && candidate.id === targetDraft.model_id,
     );
-    const mode = model?.modes.find(
-      (candidate) => candidate.id === targetDraft.input_mode,
-    );
+    const mode = model?.modes.find((candidate) => candidate.id === targetDraft.input_mode);
     return { model, mode };
   };
 
@@ -770,17 +699,10 @@ export function NodeConfiguration({
     return sourceTypes;
   };
 
-  const normalizeDraftReferences = (
-    base: NodeDraft,
-    references: ReferenceSlot[],
-  ) => {
+  const normalizeDraftReferences = (base: NodeDraft, references: ReferenceSlot[]) => {
     const { mode: currentMode } = resolveDraftMode(base);
     return currentMode && orderedImageRoles(currentMode).length
-      ? normalizeOrderedImageReferences(
-          references,
-          currentMode,
-          slotKind,
-        )
+      ? normalizeOrderedImageReferences(references, currentMode, slotKind)
       : references;
   };
 
@@ -788,15 +710,9 @@ export function NodeConfiguration({
     (draft?.references ?? []).filter((slot) => slotKind(slot) === kind).length;
 
   const countReferences = (kind: string) =>
-    countStoredReferences(kind) +
-    (controller.reservedKinds()[kind] ?? 0);
+    countStoredReferences(kind) + (controller.reservedKinds()[kind] ?? 0);
 
   const limitFor = (kind: string) => mode?.limits[kind];
-
-  const atLimit = (kind: string) => {
-    const maximum = limitFor(kind);
-    return maximum !== undefined && countReferences(kind) >= maximum;
-  };
 
   const limitMessage = (kind: string) =>
     `该输入模式最多支持 ${limitFor(kind)} 个${mediaKindLabel(kind)}参考`;
@@ -814,46 +730,38 @@ export function NodeConfiguration({
     return assessment.allowed ? "" : assessment.reason;
   };
 
-  const remainingAcceptedKinds = [...acceptedKinds].filter(
-    (kind) => !referenceError(kind),
-  );
+  const remainingAcceptedKinds = [...acceptedKinds].filter((kind) => !referenceError(kind));
 
   const addAsset = async (asset: { id: string; kind: string }) => {
     if (readOnlyRef.current) return;
     const rejection = referenceError(asset.kind);
     if (rejection) throw new Error(rejection);
-    await runDraftEdit(
-      async (base) => {
-        const { model: currentModel, mode: currentMode } =
-          resolveDraftMode(base);
-        if (!currentModel || !currentMode) {
-          throw new Error("节点草稿尚未加载");
-        }
-        const assessment = assessReferenceAddition(
-          base,
-          currentMode,
-          asset.kind,
-          slotKind,
-          controller.reservedKinds(),
-        );
-        if (!assessment.allowed) {
-          throw new Error(assessment.reason);
-        }
-        const slot: ReferenceSlot = {
-          kind: "independent_asset",
-          source_node_id: "",
-          asset_id: asset.id,
-          role: assessment.role,
-        };
-        return {
-          ...base,
-          references: normalizeDraftReferences(base, [
-            ...base.references,
-            slot,
-          ]),
-        };
-      },
-    );
+    await runDraftEdit(async (base) => {
+      const { model: currentModel, mode: currentMode } = resolveDraftMode(base);
+      if (!currentModel || !currentMode) {
+        throw new Error("节点草稿尚未加载");
+      }
+      const assessment = assessReferenceAddition(
+        base,
+        currentMode,
+        asset.kind,
+        slotKind,
+        controller.reservedKinds(),
+      );
+      if (!assessment.allowed) {
+        throw new Error(assessment.reason);
+      }
+      const slot: ReferenceSlot = {
+        kind: "independent_asset",
+        source_node_id: "",
+        asset_id: asset.id,
+        role: assessment.role,
+      };
+      return {
+        ...base,
+        references: normalizeDraftReferences(base, [...base.references, slot]),
+      };
+    });
   };
 
   const addLibraryItem = async (item: AssetItem) => {
@@ -863,39 +771,27 @@ export function NodeConfiguration({
     }
     const rejection = referenceError(item.kind);
     if (rejection) throw new Error(rejection);
-    await controller.applyServerDraft(
-      async (expectedRevision, baseDraft) => {
-        const { model: currentModel, mode: currentMode } =
-          resolveDraftMode(baseDraft);
-        if (!currentModel || !currentMode) {
-          throw new Error("节点草稿尚未加载");
-        }
-        const assessment = assessReferenceAddition(
-          baseDraft,
-          currentMode,
-          item.kind,
-          slotKind,
-          controller.reservedKinds(),
-        );
-        if (!assessment.allowed) throw new Error(assessment.reason);
-        return Nodes.addDraftLibraryReference(
-          nodeID,
-          expectedRevision,
-          item.id,
-          assessment.role,
-        );
-      },
-    );
+    await controller.applyServerDraft(async (expectedRevision, baseDraft) => {
+      const { model: currentModel, mode: currentMode } = resolveDraftMode(baseDraft);
+      if (!currentModel || !currentMode) {
+        throw new Error("节点草稿尚未加载");
+      }
+      const assessment = assessReferenceAddition(
+        baseDraft,
+        currentMode,
+        item.kind,
+        slotKind,
+        controller.reservedKinds(),
+      );
+      if (!assessment.allowed) throw new Error(assessment.reason);
+      return Nodes.addDraftLibraryReference(nodeID, expectedRevision, item.id, assessment.role);
+    });
     setError("");
   };
 
-  const finishUpload = async (
-    token: string,
-    uploaded: Asset,
-  ) => {
+  const finishUpload = async (token: string, uploaded: Asset) => {
     await controller.commitUploadedAsset(token, uploaded, (base) => {
-      const { model: currentModel, mode: currentMode } =
-        resolveDraftMode(base);
+      const { model: currentModel, mode: currentMode } = resolveDraftMode(base);
       if (!currentModel || !currentMode) {
         throw new Error("节点草稿尚未加载");
       }
@@ -919,11 +815,7 @@ export function NodeConfiguration({
       return {
         ...base,
         references: orderedImageRoles(currentMode).length
-          ? normalizeOrderedImageReferences(
-              references,
-              currentMode,
-              slotKind,
-            )
+          ? normalizeOrderedImageReferences(references, currentMode, slotKind)
           : references,
       };
     });
@@ -1038,8 +930,7 @@ export function NodeConfiguration({
 
   const changeReferenceRole = (id: string, role: string) =>
     queueSlotEdit({
-      accepts: (base) =>
-        resolveSlotKeys(base.references).some((entry) => entry.id === id),
+      accepts: (base) => resolveSlotKeys(base.references).some((entry) => entry.id === id),
       restoreNodeReferences: false,
       build: (base, baseEntries, sourceTypes) => {
         const baseIndex = baseEntries.findIndex((entry) => entry.id === id);
@@ -1062,8 +953,7 @@ export function NodeConfiguration({
 
   const removeReferenceSlot = (id: string) =>
     queueSlotEdit({
-      accepts: (base) =>
-        resolveSlotKeys(base.references).some((entry) => entry.id === id),
+      accepts: (base) => resolveSlotKeys(base.references).some((entry) => entry.id === id),
       restoreNodeReferences: false,
       build: (base, baseEntries, sourceTypes) => {
         const baseIndex = baseEntries.findIndex((entry) => entry.id === id);
@@ -1089,16 +979,12 @@ export function NodeConfiguration({
     queueSlotEdit({
       accepts: (base) =>
         base.references.some(
-          (slot) =>
-            slot.kind === "node_reference" &&
-            slot.source_node_id === sourceNodeID,
+          (slot) => slot.kind === "node_reference" && slot.source_node_id === sourceNodeID,
         ),
       restoreNodeReferences: true,
       build: (base, baseEntries, sourceTypes) => {
         const baseIndex = baseEntries.findIndex(
-          ({ slot }) =>
-            slot.kind === "node_reference" &&
-            slot.source_node_id === sourceNodeID,
+          ({ slot }) => slot.kind === "node_reference" && slot.source_node_id === sourceNodeID,
         );
         if (baseIndex < 0) return undefined;
         return {
@@ -1122,19 +1008,12 @@ export function NodeConfiguration({
         const entries = resolveSlotKeys(base.references).filter(
           ({ slot }) => !isTextReference(slot),
         );
-        return (
-          entries.some(({ id }) => id === fromID) &&
-          entries.some(({ id }) => id === toID)
-        );
+        return entries.some(({ id }) => id === fromID) && entries.some(({ id }) => id === toID);
       },
       restoreNodeReferences: false,
       build: (base, baseEntries, sourceTypes) => {
-        const baseMediaEntries = baseEntries.filter(
-          ({ slot }) => !isTextReference(slot),
-        );
-        const baseFrom = baseMediaEntries.findIndex(
-          ({ id }) => id === fromID,
-        );
+        const baseMediaEntries = baseEntries.filter(({ slot }) => !isTextReference(slot));
+        const baseFrom = baseMediaEntries.findIndex(({ id }) => id === fromID);
         const baseTo = baseMediaEntries.findIndex(({ id }) => id === toID);
         if (baseFrom < 0 || baseTo < 0) return undefined;
         const positions = baseMediaEntries.map(({ index }) => index);
@@ -1198,17 +1077,9 @@ export function NodeConfiguration({
   const changeModel = (providerID: string, modelID: string) => {
     const value = controller.effectiveDraft() ?? current.current;
     const nextModel = modelsRef.current.find(
-      (candidate) =>
-        candidate.provider_id === providerID &&
-        candidate.id === modelID,
+      (candidate) => candidate.provider_id === providerID && candidate.id === modelID,
     );
-    if (
-      !value ||
-      !nextModel ||
-      !active.current ||
-      nodeDeleted.current ||
-      readOnlyRef.current
-    ) {
+    if (!value || !nextModel || !active.current || nodeDeleted.current || readOnlyRef.current) {
       return;
     }
     const sourceTypes = snapshotSourceTypes();
@@ -1227,16 +1098,8 @@ export function NodeConfiguration({
 
   const changeInputMode = (nextModeID: string) => {
     const value = controller.effectiveDraft() ?? current.current;
-    const currentModel = value
-      ? resolveDraftMode(value).model
-      : undefined;
-    if (
-      !value ||
-      !currentModel ||
-      !active.current ||
-      nodeDeleted.current ||
-      readOnlyRef.current
-    ) {
+    const currentModel = value ? resolveDraftMode(value).model : undefined;
+    if (!value || !currentModel || !active.current || nodeDeleted.current || readOnlyRef.current) {
       return;
     }
     const expectedProviderID = value.provider_id;
@@ -1251,8 +1114,7 @@ export function NodeConfiguration({
           target_mode_id: nextModeID,
         }),
       {
-        accepts: (base) =>
-          matchesDraftModel(base, expectedProviderID, expectedModelID),
+        accepts: (base) => matchesDraftModel(base, expectedProviderID, expectedModelID),
         rebase: (planned, latest) => {
           const cloned = cloneDraft(planned);
           return {
@@ -1260,9 +1122,7 @@ export function NodeConfiguration({
             provider_name: cloned.provider_name,
             provider_available: cloned.provider_available,
             model_available: cloned.model_available,
-            ordered_image_mode: Boolean(
-              cloned.ordered_image_mode,
-            ),
+            ordered_image_mode: Boolean(cloned.ordered_image_mode),
             input_mode: cloned.input_mode,
             references: cloned.references,
             errors: cloned.errors,
@@ -1277,8 +1137,7 @@ export function NodeConfiguration({
   };
 
   const changeParameter = (key: string, value: string) => {
-    const currentDraft =
-      controller.effectiveDraft() ?? current.current;
+    const currentDraft = controller.effectiveDraft() ?? current.current;
     if (!currentDraft) return;
     queueDraftEdit(
       (base) => ({
@@ -1286,12 +1145,7 @@ export function NodeConfiguration({
         params: { ...base.params, [key]: value },
       }),
       {
-        accepts: (base) =>
-          matchesDraftModel(
-            base,
-            currentDraft.provider_id,
-            currentDraft.model_id,
-          ),
+        accepts: (base) => matchesDraftModel(base, currentDraft.provider_id, currentDraft.model_id),
       },
     );
   };
@@ -1307,11 +1161,7 @@ export function NodeConfiguration({
       try {
         await controller.flush();
       } catch (cause) {
-        setError(
-          controller.snapshot.failedSave
-            ? "草稿保存失败，无法生成"
-            : message(cause),
-        );
+        setError(controller.snapshot.failedSave ? "草稿保存失败，无法生成" : message(cause));
         return;
       }
       const value = controller.effectiveDraft() ?? current.current;
@@ -1328,8 +1178,7 @@ export function NodeConfiguration({
       const effectiveAssetID = (slot: ReferenceSlot) => {
         if (slot.kind === "independent_asset") return slot.asset_id;
         const reference = node?.node_references.find(
-          (candidate) =>
-            candidate.source_node_id === slot.source_node_id,
+          (candidate) => candidate.source_node_id === slot.source_node_id,
         );
         return (
           sources[slot.source_node_id]?.current_asset_id ||
@@ -1389,9 +1238,7 @@ export function NodeConfiguration({
     return [{ kind, used, maximum }];
   });
   const taskActions = activeTask ? taskAllowedActions(activeTask) : [];
-  const failureMessage = activeTask
-    ? ""
-    : taskFailureMessage(failureTask);
+  const failureMessage = activeTask ? "" : taskFailureMessage(failureTask);
   const noticeText = notice || controllerState.applyNotice;
 
   return (
@@ -1409,9 +1256,7 @@ export function NodeConfiguration({
       data-draft-saving={controllerState.saving}
       data-draft-failed={Boolean(controllerState.failedSave)}
       data-save-attempts={controllerState.saveAttempts}
-      data-last-expected-revision={
-        controllerState.lastExpectedRevision
-      }
+      data-last-expected-revision={controllerState.lastExpectedRevision}
       data-read-only={readOnly ? "true" : "false"}
       data-placement={layout.placement}
       data-suspended={suspended}
@@ -1453,10 +1298,7 @@ export function NodeConfiguration({
           event.stopPropagation();
           return;
         }
-        if (
-          isTextEntryTarget(event.target) ||
-          hasBlockingOverlay(event.target)
-        ) {
+        if (isTextEntryTarget(event.target) || hasBlockingOverlay(event.target)) {
           return;
         }
         event.preventDefault();
@@ -1470,9 +1312,7 @@ export function NodeConfiguration({
           return;
         }
         void (async () => {
-          const path = firstMediaPath(
-            await MediaFiles.readClipboardMedia(),
-          );
+          const path = firstMediaPath(await MediaFiles.readClipboardMedia());
           if (path) await addLocalPath(path);
         })().catch((cause) => {
           if (active.current && !nodeDeleted.current) {
@@ -1488,10 +1328,7 @@ export function NodeConfiguration({
         }
         if (
           hasBlockingOverlay(event.target) ||
-          !(
-            event.target instanceof Element &&
-            dock.current?.contains(event.target)
-          )
+          !(event.target instanceof Element && dock.current?.contains(event.target))
         ) {
           return;
         }
@@ -1518,10 +1355,7 @@ export function NodeConfiguration({
           else closeCanvasLayerRef.current();
           return;
         }
-        if (
-          !textEntry &&
-          (event.key === "Delete" || event.key === "Backspace")
-        ) {
+        if (!textEntry && (event.key === "Delete" || event.key === "Backspace")) {
           event.stopPropagation();
         }
       }}
@@ -1540,12 +1374,8 @@ export function NodeConfiguration({
               <LoaderCircle className="spin" size={13} />
             )}
             <span>{taskStatusLabel(activeTask)}</span>
-            {activeTask.status === "uncertain" &&
-            activeTask.error_message ? (
-              <span
-                className="configuration-task-reason"
-                title={activeTask.error_message}
-              >
+            {activeTask.status === "uncertain" && activeTask.error_message ? (
+              <span className="configuration-task-reason" title={activeTask.error_message}>
                 {activeTask.error_message}
               </span>
             ) : null}
@@ -1559,16 +1389,12 @@ export function NodeConfiguration({
                     key={action}
                     type="button"
                     data-testid={`dock-task-action-${action}`}
-                    disabled={
-                      pendingTaskAction !== undefined || !onTaskAction
-                    }
+                    disabled={pendingTaskAction !== undefined || !onTaskAction}
                     onClick={() => {
                       void onTaskAction?.(action, activeTask.id);
                     }}
                   >
-                    {pending ? (
-                      <LoaderCircle className="spin" size={11} />
-                    ) : null}
+                    {pending ? <LoaderCircle className="spin" size={11} /> : null}
                     <span>{TASK_ACTION_LABELS[action]}</span>
                   </button>
                 );
@@ -1579,11 +1405,7 @@ export function NodeConfiguration({
       ) : null}
 
       <div className="configuration-mode-row">
-        <div
-          className="configuration-mode-tabs"
-          role="group"
-          aria-label="输入模式"
-        >
+        <div className="configuration-mode-tabs" role="group" aria-label="输入模式">
           {model?.modes.map((value) => (
             <button
               key={value.id}
@@ -1636,11 +1458,7 @@ export function NodeConfiguration({
           event.stopPropagation();
         }}
         onDragLeave={(event) => {
-          if (
-            event.currentTarget.contains(
-              event.relatedTarget as globalThis.Node | null,
-            )
-          ) {
+          if (event.currentTarget.contains(event.relatedTarget as globalThis.Node | null)) {
             return;
           }
           setDropHover(false);
@@ -1694,9 +1512,7 @@ export function NodeConfiguration({
         >
           <Plus size={17} />
         </button>
-        {mediaSlots.length ? (
-          <span className="slot-divider" aria-hidden="true" />
-        ) : null}
+        {mediaSlots.length ? <span className="slot-divider" aria-hidden="true" /> : null}
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -1717,18 +1533,12 @@ export function NodeConfiguration({
                 kind={slotKind(slot)}
                 suspended={suspended}
                 readOnly={readOnly}
-                imageOrdinal={
-                  imageSlots.findIndex(
-                    ({ id: candidateID }) => candidateID === id,
-                  ) + 1
-                }
+                imageOrdinal={imageSlots.findIndex(({ id: candidateID }) => candidateID === id) + 1}
                 imageSlotCount={imageSlots.length}
                 roles={roles}
                 roleKinds={roleKinds}
                 orderedImageMode={orderedImageMode}
-                onRoleChange={(role) =>
-                  changeReferenceRole(id, role)
-                }
+                onRoleChange={(role) => changeReferenceRole(id, role)}
                 onRemove={() => removeReferenceSlot(id)}
               />
             ))}
@@ -1741,11 +1551,7 @@ export function NodeConfiguration({
                     kind={slotKind(activeSlotValue)}
                     media={activeSlotValue.media}
                     name={activeSlotValue.media?.name}
-                    mode={
-                      slotKind(activeSlotValue) === "image"
-                        ? "thumbnail"
-                        : "icon"
-                    }
+                    mode={slotKind(activeSlotValue) === "image" ? "thumbnail" : "icon"}
                   />
                 </div>
               ) : null}
@@ -1759,10 +1565,7 @@ export function NodeConfiguration({
         {textSlots.length ? (
           <div className="configuration-text-references">
             {textSlots.map(({ slot, id }) => (
-              <span
-                key={id}
-                className="configuration-text-pill"
-              >
+              <span key={id} className="configuration-text-pill">
                 <b aria-hidden="true">T</b>
                 <span>{summary(sources[slot.source_node_id]?.text_body)}</span>
                 <button
@@ -1790,11 +1593,7 @@ export function NodeConfiguration({
       </div>
 
       {noticeText ? (
-        <div
-          className="configuration-notice"
-          role="status"
-          data-testid="configuration-notice"
-        >
+        <div className="configuration-notice" role="status" data-testid="configuration-notice">
           <span>{noticeText}</span>
           <button
             className="configuration-notice-close"
@@ -1825,21 +1624,11 @@ export function NodeConfiguration({
         <div
           className="configuration-feedback"
           data-testid="configuration-feedback"
-          role={
-            error || failureMessage || controllerState.failedSave
-              ? "alert"
-              : "status"
-          }
+          role={error || failureMessage || controllerState.failedSave ? "alert" : "status"}
         >
-          {failureMessage ? (
-            <p data-testid="configuration-task-failure">
-              {failureMessage}
-            </p>
-          ) : null}
+          {failureMessage ? <p data-testid="configuration-task-failure">{failureMessage}</p> : null}
           {error ? <p>{error}</p> : null}
-          {controllerState.failedSave ? (
-            <p>{controllerState.failedSave.error}</p>
-          ) : null}
+          {controllerState.failedSave ? <p>{controllerState.failedSave.error}</p> : null}
           {draft?.errors?.map((issue) => (
             <p key={issue}>{issue}</p>
           ))}
@@ -1855,43 +1644,40 @@ export function NodeConfiguration({
         </div>
       ) : null}
 
-        <div className="configuration-footer">
+      <div className="configuration-footer">
         {(() => {
           const nodeTypeItems = node?.type_locked
             ? nodeTypes.filter((item) => item.value === node.type)
             : nodeTypes;
           return (
-        <ConfigurationSelect
-          suspended={suspended}
-          items={nodeTypeItems}
-          value={node?.type ?? ""}
-          disabled={!node || readOnly}
-          onValueChange={(value) => {
-            if (typeof value === "string") changeNodeType(value);
-          }}
-        >
-          <SelectTrigger
-            className="configuration-select configuration-node-type"
-            aria-label="节点类型"
-            title={node?.type_locked ? "节点类型已锁定" : "节点类型"}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent finalFocus={!suspended}>
-            {nodeTypeItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </ConfigurationSelect>
+            <ConfigurationSelect
+              suspended={suspended}
+              items={nodeTypeItems}
+              value={node?.type ?? ""}
+              disabled={!node || readOnly}
+              onValueChange={(value) => {
+                if (typeof value === "string") changeNodeType(value);
+              }}
+            >
+              <SelectTrigger
+                className="configuration-select configuration-node-type"
+                aria-label="节点类型"
+                title={node?.type_locked ? "节点类型已锁定" : "节点类型"}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent finalFocus={!suspended}>
+                {nodeTypeItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </ConfigurationSelect>
           );
         })()}
 
-        <Popover
-          open={modelPopoverOpen}
-          onOpenChange={setModelPopoverOpen}
-        >
+        <Popover open={modelPopoverOpen} onOpenChange={setModelPopoverOpen}>
           <PopoverTrigger
             className="configuration-model-trigger"
             data-testid="configuration-model-trigger"
@@ -1899,27 +1685,16 @@ export function NodeConfiguration({
             type="button"
             disabled={readOnly}
           >
-            <span className="configuration-model-name">
-              {modelDisplay.name}
-            </span>
+            <span className="configuration-model-name">{modelDisplay.name}</span>
             {modelDisplay.provider ? (
               <>
-                <span
-                  className="configuration-model-separator"
-                  aria-hidden="true"
-                >
+                <span className="configuration-model-separator" aria-hidden="true">
                   ·
                 </span>
-                <span className="configuration-model-provider">
-                  {modelDisplay.provider}
-                </span>
+                <span className="configuration-model-provider">{modelDisplay.provider}</span>
               </>
             ) : null}
-            <ChevronDown
-              className="configuration-model-chevron"
-              size={12}
-              aria-hidden="true"
-            />
+            <ChevronDown className="configuration-model-chevron" size={12} aria-hidden="true" />
           </PopoverTrigger>
           <PopoverContent
             className="configuration-model-popover"
@@ -1965,9 +1740,7 @@ export function NodeConfiguration({
                       setModelPopoverOpen(false);
                     }}
                   >
-                    <span className="configuration-model-option-name">
-                      {candidate.label}
-                    </span>
+                    <span className="configuration-model-option-name">{candidate.label}</span>
                     <span className="configuration-model-option-provider">
                       · {candidate.provider_name}
                     </span>
@@ -1975,22 +1748,16 @@ export function NodeConfiguration({
                 ))}
               </div>
             ) : (
-              <p className="configuration-model-empty">
-                还没有可用的模型
-              </p>
+              <p className="configuration-model-empty">还没有可用的模型</p>
             )}
           </PopoverContent>
         </Popover>
 
         {footerParameters.inlineParams.map((parameter) => (
           <ParameterControl
-            key={`${draft?.provider_id ?? ""}:${
-              draft?.model_id ?? ""
-            }:${parameter.key}`}
+            key={`${draft?.provider_id ?? ""}:${draft?.model_id ?? ""}:${parameter.key}`}
             parameter={parameter}
-            value={
-              draft?.params[parameter.key] ?? parameter.default
-            }
+            value={draft?.params[parameter.key] ?? parameter.default}
             constraints={model?.constraints ?? []}
             params={draft?.params ?? {}}
             providerID={draft?.provider_id ?? ""}
@@ -2029,17 +1796,11 @@ export function NodeConfiguration({
                     className="configuration-more-row"
                     data-parameter-key={parameter.key}
                   >
-                    <span className="configuration-more-label">
-                      {parameter.label}
-                    </span>
+                    <span className="configuration-more-label">{parameter.label}</span>
                     <ParameterControl
-                      key={`${draft?.provider_id ?? ""}:${
-                        draft?.model_id ?? ""
-                      }:${parameter.key}`}
+                      key={`${draft?.provider_id ?? ""}:${draft?.model_id ?? ""}:${parameter.key}`}
                       parameter={parameter}
-                      value={
-                        draft?.params[parameter.key] ?? parameter.default
-                      }
+                      value={draft?.params[parameter.key] ?? parameter.default}
                       constraints={model?.constraints ?? []}
                       params={draft?.params ?? {}}
                       providerID={draft?.provider_id ?? ""}
@@ -2047,9 +1808,7 @@ export function NodeConfiguration({
                       suspended={suspended}
                       readOnly={readOnly}
                       compact
-                      onChange={(value) =>
-                        changeParameter(parameter.key, value)
-                      }
+                      onChange={(value) => changeParameter(parameter.key, value)}
                     />
                   </div>
                 ))}
@@ -2074,10 +1833,7 @@ export function NodeConfiguration({
         </button>
       </div>
 
-      <ProviderManagerDialog
-        open={providersOpen}
-        onOpenChange={setProvidersOpen}
-      />
+      <ProviderManagerDialog open={providersOpen} onOpenChange={setProvidersOpen} />
       <ReferencePicker
         open={pickerOpen}
         suspended={suspended}
@@ -2119,15 +1875,11 @@ function ParameterControl({
   const constraint = constraints.find(
     (candidate) =>
       candidate.target_param === parameter.key &&
-      candidate.when_values.includes(
-        params[candidate.when_param] ?? "",
-      ),
+      candidate.when_values.includes(params[candidate.when_param] ?? ""),
   );
   const constrainedOptions =
     constraint && constraint.allowed_values.length
-      ? parameter.options.filter((option) =>
-          constraint.allowed_values.includes(option.value),
-        )
+      ? parameter.options.filter((option) => constraint.allowed_values.includes(option.value))
       : parameter.options;
   const options = constrainedOptions.map((option) => ({
     ...option,
@@ -2173,7 +1925,7 @@ function ParameterControl({
       >
         <span>
           {compact
-            ? selected?.label ?? value
+            ? (selected?.label ?? value)
             : `${parameter.label} · ${selected?.label ?? value}`}
         </span>
         {constraint ? <CircleAlert size={11} /> : null}
@@ -2182,12 +1934,8 @@ function ParameterControl({
   }
 
   const selectedValue = value || parameter.default;
-  const selectedInOptions = options.some(
-    (option) => option.value === selectedValue,
-  );
-  const savedOption = parameter.options.find(
-    (option) => option.value === selectedValue,
-  );
+  const selectedInOptions = options.some((option) => option.value === selectedValue);
+  const savedOption = parameter.options.find((option) => option.value === selectedValue);
   const renderedOptions =
     !selectedInOptions && selectedValue
       ? [
@@ -2238,15 +1986,8 @@ function ParameterControl({
   );
 }
 
-function parameterOptionLabel(
-  parameter: Parameter,
-  option: ParameterOption,
-) {
-  if (
-    parameter.key === "duration" &&
-    /^\d+$/.test(option.value) &&
-    !option.label.includes("秒")
-  ) {
+function parameterOptionLabel(parameter: Parameter, option: ParameterOption) {
+  if (parameter.key === "duration" && /^\d+$/.test(option.value) && !option.label.includes("秒")) {
     return `${option.label} 秒`;
   }
   return option.label;
@@ -2272,9 +2013,7 @@ function DynamicOptionControl({
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [options, setOptions] = useState<ParameterOption[]>(
-    parameter.options,
-  );
+  const [options, setOptions] = useState<ParameterOption[]>(parameter.options);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [refreshError, setRefreshError] = useState("");
@@ -2292,11 +2031,7 @@ function DynamicOptionControl({
       setError("");
       setRefreshError("");
       try {
-        const result = await Generation.listOptions(
-          providerID,
-          parameter.key,
-          refresh,
-        );
+        const result = await Generation.listOptions(providerID, parameter.key, refresh);
         if (serial !== request.current) return;
         if (result.options.length) setOptions(result.options);
         setRefreshError(result.refresh_error ?? "");
@@ -2333,18 +2068,14 @@ function DynamicOptionControl({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        className={`configuration-dynamic-trigger${
-          compact ? " is-compact" : ""
-        }`}
+        className={`configuration-dynamic-trigger${compact ? " is-compact" : ""}`}
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"
         aria-label={parameter.label}
         title={parameter.label}
         disabled={readOnly}
       >
-        <span data-dynamic-value={value}>
-          {selected?.label ?? value ?? parameter.label}
-        </span>
+        <span data-dynamic-value={value}>{selected?.label ?? value ?? parameter.label}</span>
         <ChevronDown size={11} />
       </PopoverTrigger>
       <PopoverContent
@@ -2356,11 +2087,7 @@ function DynamicOptionControl({
         <div className="configuration-dynamic-search">
           <Search size={12} />
           <input
-            aria-label={
-              parameter.key === "voice_id"
-                ? "搜索音色"
-                : `搜索${parameter.label}`
-            }
+            aria-label={parameter.key === "voice_id" ? "搜索音色" : `搜索${parameter.label}`}
             value={search}
             placeholder="搜索"
             disabled={readOnly}
@@ -2374,10 +2101,7 @@ function DynamicOptionControl({
             disabled={loading || readOnly}
             onClick={() => void load(true)}
           >
-            <RefreshCw
-              className={loading ? "spin" : ""}
-              size={12}
-            />
+            <RefreshCw className={loading ? "spin" : ""} size={12} />
           </button>
         </div>
         <div className="configuration-dynamic-options" role="listbox">
@@ -2398,15 +2122,11 @@ function DynamicOptionControl({
               <small>{option.value}</small>
             </button>
           ))}
-          {!filtered.length && !loading ? (
-            <p>没有匹配的选项</p>
-          ) : null}
+          {!filtered.length && !loading ? <p>没有匹配的选项</p> : null}
         </div>
         {error ? <p className="configuration-option-error">{error}</p> : null}
         {refreshError ? (
-          <p className="configuration-option-note">
-            刷新失败，已使用缓存音色
-          </p>
+          <p className="configuration-option-note">刷新失败，已使用缓存音色</p>
         ) : null}
       </PopoverContent>
     </Popover>
@@ -2478,8 +2198,7 @@ function SortableReferenceSlot({
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
   );
   const chooseRole = !orderedImageMode && compatibleRoles.length > 1;
-  const showImageOrdinal =
-    !chooseRole && kind === "image" && imageSlotCount > 1;
+  const showImageOrdinal = !chooseRole && kind === "image" && imageSlotCount > 1;
   const dedicatedImageRole =
     orderedImageMode &&
     kind === "image" &&
@@ -2529,9 +2248,7 @@ function SortableReferenceSlot({
             aria-label={`参考素材 ${number} 用途`}
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <SelectValue>
-              {(value) => roleLabel(String(value ?? ""))}
-            </SelectValue>
+            <SelectValue>{(value) => roleLabel(String(value ?? ""))}</SelectValue>
           </SelectTrigger>
           <SelectContent finalFocus={!suspended}>
             {compatibleRoles.map((role) => (
@@ -2569,11 +2286,7 @@ function summary(value?: string) {
 }
 
 function referenceSlotIdentity(slot: ReferenceSlot) {
-  return JSON.stringify([
-    slot.kind,
-    slot.source_node_id,
-    slot.asset_id,
-  ]);
+  return JSON.stringify([slot.kind, slot.source_node_id, slot.asset_id]);
 }
 
 function configurationLayout(
@@ -2598,21 +2311,10 @@ function configurationLayout(
     configurationMargin + halfWidth,
     viewportWidth - configurationMargin - halfWidth,
   );
-  const left = Math.min(
-    Math.max(anchor.centerX, configurationMargin + halfWidth),
-    maximumLeft,
-  );
-  const effectiveBottom = Math.max(
-    anchor.bottom,
-    anchor.drawerBottom ?? anchor.bottom,
-  );
-  const availableBelow =
-    viewportHeight -
-    effectiveBottom -
-    configurationGap -
-    configurationMargin;
-  const availableAbove =
-    anchor.y - configurationGap - configurationMargin;
+  const left = Math.min(Math.max(anchor.centerX, configurationMargin + halfWidth), maximumLeft);
+  const effectiveBottom = Math.max(anchor.bottom, anchor.drawerBottom ?? anchor.bottom);
+  const availableBelow = viewportHeight - effectiveBottom - configurationGap - configurationMargin;
+  const availableAbove = anchor.y - configurationGap - configurationMargin;
   let placement: "above" | "below" | "viewport" = "below";
   if (availableBelow < configurationMinimumHeight) {
     placement = availableAbove > availableBelow ? "above" : "below";
@@ -2630,10 +2332,7 @@ function configurationLayout(
     };
   }
   if (placement === "above") {
-    const maximumBottom = Math.max(
-      configurationMargin,
-      viewportHeight - configurationMargin - 1,
-    );
+    const maximumBottom = Math.max(configurationMargin, viewportHeight - configurationMargin - 1);
     const bottom = Math.min(
       Math.max(configurationMargin, viewportHeight - anchor.y + configurationGap),
       maximumBottom,
@@ -2646,10 +2345,7 @@ function configurationLayout(
       placement,
     };
   }
-  const maximumTop = Math.max(
-    configurationMargin,
-    viewportHeight - configurationMargin - 1,
-  );
+  const maximumTop = Math.max(configurationMargin, viewportHeight - configurationMargin - 1);
   const top = Math.min(
     Math.max(configurationMargin, effectiveBottom + configurationGap),
     maximumTop,
@@ -2667,11 +2363,7 @@ function modelKey(model: ModelCapabilities) {
   return `${model.provider_id}\u0000${model.id}`;
 }
 
-function matchesDraftModel(
-  draft: NodeDraft,
-  providerID: string,
-  modelID: string,
-) {
+function matchesDraftModel(draft: NodeDraft, providerID: string, modelID: string) {
   return draft.provider_id === providerID && draft.model_id === modelID;
 }
 

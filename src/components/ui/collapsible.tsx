@@ -11,10 +11,7 @@ export function CollapsibleTrigger({
   className?: string;
 }) {
   return (
-    <CollapsiblePrimitive.Trigger
-      {...props}
-      className={cn("ui-collapsible-trigger", className)}
-    />
+    <CollapsiblePrimitive.Trigger {...props} className={cn("ui-collapsible-trigger", className)} />
   );
 }
 
@@ -25,9 +22,6 @@ export function CollapsiblePanel({
   className?: string;
 }) {
   return (
-    <CollapsiblePrimitive.Panel
-      {...props}
-      className={cn("ui-collapsible-panel", className)}
-    />
+    <CollapsiblePrimitive.Panel {...props} className={cn("ui-collapsible-panel", className)} />
   );
 }

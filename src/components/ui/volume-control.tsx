@@ -1,10 +1,5 @@
 import { Slider } from "@base-ui/react/slider";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { cn } from "../../lib/utils";
 import {
   effectivePlaybackVolumePct,
@@ -104,11 +99,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps) {
     // Keep .volume-control--horizontal independent of .hud-pill so focusing it never triggers canvas usePlaybackLifecycle auto-pause
     <div
       ref={rootRef}
-      className={cn(
-        "volume-control",
-        `volume-control--${variant}`,
-        focused && "is-focused",
-      )}
+      className={cn("volume-control", `volume-control--${variant}`, focused && "is-focused")}
       data-testid={testID}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
@@ -160,16 +151,11 @@ export function VolumeControl({ variant, testID }: VolumeControlProps) {
           onDoubleClick={(event) => event.stopPropagation()}
         >
           <Slider.Control
-            className={cn(
-              "volume-slider-control",
-              `volume-slider-control--${variant}`,
-            )}
+            className={cn("volume-slider-control", `volume-slider-control--${variant}`)}
             data-testid={testID ? `${testID}-slider` : undefined}
           >
             <Slider.Track className={cn("volume-track", `volume-track--${variant}`)}>
-              <Slider.Indicator
-                className={cn("volume-fill", `volume-fill--${variant}`)}
-              />
+              <Slider.Indicator className={cn("volume-fill", `volume-fill--${variant}`)} />
               <Slider.Thumb
                 aria-label="播放音量"
                 aria-valuetext={`${effective}%`}
@@ -180,10 +166,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps) {
           </Slider.Control>
         </Slider.Root>
 
-        <span
-          className="volume-percent"
-          data-testid={testID ? `${testID}-value` : undefined}
-        >
+        <span className="volume-percent" data-testid={testID ? `${testID}-value` : undefined}>
           {isHorizontal ? `${effective}%` : effective}
         </span>
       </div>

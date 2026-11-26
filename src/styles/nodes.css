@@ -1227,12 +1227,7 @@
   place-items: center;
   gap: 5px;
   background:
-    radial-gradient(
-      circle at 50% 50%,
-      rgba(244, 246, 250, 0.07),
-      transparent 66%
-    ),
-    #0d0f14;
+    radial-gradient(circle at 50% 50%, rgba(244, 246, 250, 0.07), transparent 66%), #0d0f14;
 }
 
 .version-audio-preview > span {

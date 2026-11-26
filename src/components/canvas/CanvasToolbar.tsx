@@ -1,11 +1,5 @@
 import { Library, Plus, Upload } from "../ui/icons";
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "../ui/popover";
+import { Popover, PopoverClose, PopoverContent, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { nodeKinds, type NodeKind } from "./nodeKinds";
 
 export function CanvasToolbar({

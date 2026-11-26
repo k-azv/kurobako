@@ -32,18 +32,15 @@ export function MediaAssetVisual({
       />
     );
   }
-  const visual =
-    visualByKind[kind as keyof typeof visualByKind] ?? {
-      Icon: ImageIcon,
-      label: "空媒体",
-    };
+  const visual = visualByKind[kind as keyof typeof visualByKind] ?? {
+    Icon: ImageIcon,
+    label: "空媒体",
+  };
   const Icon = visual.Icon;
   return (
     <span className={`media-asset-icon media-asset-icon--${kind}`} aria-hidden="true">
       <Icon size={mode === "thumbnail" ? 22 : 16} />
-      {mode === "thumbnail" ? (
-        <small>{visual.label}</small>
-      ) : null}
+      {mode === "thumbnail" ? <small>{visual.label}</small> : null}
     </span>
   );
 }

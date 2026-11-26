@@ -5,8 +5,7 @@
   border-color: rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-2xl);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 34%),
-    rgba(15, 18, 24, 0.97);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 34%), rgba(15, 18, 24, 0.97);
   box-shadow:
     0 28px 68px rgba(0, 0, 0, 0.82),
     inset 0 0 0 1px rgba(255, 255, 255, 0.04);
@@ -612,5 +611,4 @@
     max-height: 150px;
     overflow-y: auto;
   }
-
 }

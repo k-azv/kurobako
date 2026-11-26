@@ -53,7 +53,9 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: rgba(18, 21, 28, 0.84);
-  box-shadow: var(--shadow-hud-pill), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-hud-pill),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(20px);
 }
 
@@ -112,7 +114,9 @@
   padding: 7px;
   border-radius: var(--radius-pill);
   background: rgba(18, 21, 28, 0.86);
-  box-shadow: var(--shadow-hud-pill), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-hud-pill),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(20px);
   transform: translateY(-50%);
 }

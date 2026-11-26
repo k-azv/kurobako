@@ -1,5 +1,4 @@
-const textEntrySelector =
-  "input,textarea,select,[contenteditable='true'],.text-editor-window";
+const textEntrySelector = "input,textarea,select,[contenteditable='true'],.text-editor-window";
 
 const blockingOverlaySelector = [
   ".ui-dialog",
@@ -14,10 +13,7 @@ const blockingOverlaySelector = [
 ].join(",");
 
 export function isTextEntryTarget(target: EventTarget | null) {
-  return (
-    target instanceof Element &&
-    Boolean(target.closest(textEntrySelector))
-  );
+  return target instanceof Element && Boolean(target.closest(textEntrySelector));
 }
 
 export function isUndoShortcut(
@@ -25,52 +21,35 @@ export function isUndoShortcut(
 ) {
   return Boolean(
     (event.ctrlKey || event.metaKey) &&
-      !event.shiftKey &&
-      !event.altKey &&
-      event.key.toLowerCase() === "z",
+    !event.shiftKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === "z",
   );
 }
 
-export function isUndoRedoShortcut(
-  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">,
-) {
+export function isUndoRedoShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">) {
   const key = event.key.toLowerCase();
   return Boolean((event.ctrlKey || event.metaKey) && (key === "z" || key === "y"));
 }
 
 export function shouldIsolateOverlayUndo(
-  event: Pick<
-    KeyboardEvent,
-    "target" | "key" | "ctrlKey" | "metaKey"
-  >,
+  event: Pick<KeyboardEvent, "target" | "key" | "ctrlKey" | "metaKey">,
 ) {
   if (!isUndoRedoShortcut(event) || !hasBlockingOverlay()) return false;
-  return !(
-    isTextEntryTarget(event.target) &&
-    hasBlockingOverlay(event.target)
-  );
+  return !(isTextEntryTarget(event.target) && hasBlockingOverlay(event.target));
 }
 
 export function hasBlockingOverlay(target?: EventTarget | null) {
   if (target !== undefined) {
-    const overlay =
-      target instanceof Element
-        ? target.closest(blockingOverlaySelector)
-        : null;
+    const overlay = target instanceof Element ? target.closest(blockingOverlaySelector) : null;
     return Boolean(overlay && isVisibleOverlay(overlay));
   }
-  return Array.from(
-    document.querySelectorAll(blockingOverlaySelector),
-  ).some(isVisibleOverlay);
+  return Array.from(document.querySelectorAll(blockingOverlaySelector)).some(isVisibleOverlay);
 }
 
 function isVisibleOverlay(element: Element) {
   if (!(element instanceof HTMLElement) || element.hidden) return false;
   if (element.getClientRects().length === 0) return false;
   const style = getComputedStyle(element);
-  return (
-    style.display !== "none" &&
-    style.visibility !== "hidden" &&
-    style.opacity !== "0"
-  );
+  return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
 }

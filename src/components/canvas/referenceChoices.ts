@@ -7,9 +7,7 @@ export type ReferenceAssetChoice = {
   media?: MediaPreview | null;
 };
 
-export function canvasNodeReferenceChoices(
-  nodes: readonly CanvasNode[],
-): ReferenceAssetChoice[] {
+export function canvasNodeReferenceChoices(nodes: readonly CanvasNode[]): ReferenceAssetChoice[] {
   const choices: ReferenceAssetChoice[] = [];
   for (const { node } of nodes) {
     if (node.type === "text" || !node.current_asset_id) continue;

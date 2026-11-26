@@ -48,22 +48,15 @@ export function NodeFrame({
           className="canvas-node-handle"
           aria-label="输出连接"
         />
-        <div
-          className={`node-main-card ${variant}-node-card ${mainCardClassName}`.trim()}
-        >
+        <div className={`node-main-card ${variant}-node-card ${mainCardClassName}`.trim()}>
           {children}
           {taskOverlay && displayTask ? (
-            <div
-              className="node-task-overlay"
-              data-task-tone={taskOverlay.tone}
-            >
+            <div className="node-task-overlay" data-task-tone={taskOverlay.tone}>
               {taskOverlay.showProgress ? (
                 <div
                   className="node-task-progress"
                   data-testid={`node-task-progress-${nodeID}`}
-                  data-indeterminate={
-                    taskOverlay.progress === undefined ? "true" : "false"
-                  }
+                  data-indeterminate={taskOverlay.progress === undefined ? "true" : "false"}
                   aria-hidden="true"
                 >
                   <span
@@ -81,8 +74,7 @@ export function NodeFrame({
                 data-testid={`node-task-badge-${nodeID}`}
                 data-task-status={displayTask.status}
                 title={
-                  displayTask.status === "failed" &&
-                  displayTask.error_message
+                  displayTask.status === "failed" && displayTask.error_message
                     ? displayTask.error_message
                     : undefined
                 }

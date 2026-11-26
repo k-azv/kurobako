@@ -24,8 +24,7 @@ export const TERMINAL_TASK_STATUSES = [
   "abandoned",
 ] as const satisfies readonly TaskStatus[];
 
-export type NonTerminalTaskStatus =
-  (typeof NON_TERMINAL_TASK_STATUSES)[number];
+export type NonTerminalTaskStatus = (typeof NON_TERMINAL_TASK_STATUSES)[number];
 export type ActiveTaskStatus = (typeof ACTIVE_TASK_STATUSES)[number];
 export type TerminalTaskStatus = (typeof TERMINAL_TASK_STATUSES)[number];
 
@@ -57,40 +56,27 @@ export interface NodeTaskOverlayState {
   progress: number | undefined;
 }
 
-export function isNonTerminalTaskStatus(
-  status: TaskStatus,
-): status is NonTerminalTaskStatus {
+export function isNonTerminalTaskStatus(status: TaskStatus): status is NonTerminalTaskStatus {
   return (NON_TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status);
 }
 
-export function isActiveTaskStatus(
-  status: TaskStatus,
-): status is ActiveTaskStatus {
+export function isActiveTaskStatus(status: TaskStatus): status is ActiveTaskStatus {
   return (ACTIVE_TASK_STATUSES as readonly TaskStatus[]).includes(status);
 }
 
-export function isTerminalTaskStatus(
-  status: TaskStatus,
-): status is TerminalTaskStatus {
+export function isTerminalTaskStatus(status: TaskStatus): status is TerminalTaskStatus {
   return (TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status);
 }
 
-export function taskProgressPercent(
-  task: Pick<TaskSummary, "progress">,
-): number | undefined {
+export function taskProgressPercent(task: Pick<TaskSummary, "progress">): number | undefined {
   if (!Number.isFinite(task.progress) || task.progress <= 0) {
     return undefined;
   }
-  const percent =
-    task.progress <= 1
-      ? Math.round(task.progress * 100)
-      : Math.round(task.progress);
+  const percent = task.progress <= 1 ? Math.round(task.progress * 100) : Math.round(task.progress);
   return Math.min(100, percent);
 }
 
-export function taskStatusLabel(
-  task: Pick<TaskSummary, "status" | "progress">,
-): string {
+export function taskStatusLabel(task: Pick<TaskSummary, "status" | "progress">): string {
   switch (task.status) {
     case "local_queued":
       return "本地排队中";
@@ -119,9 +105,7 @@ export function taskStatusLabel(
   }
 }
 
-export function taskNodeBadgeLabel(
-  task: Pick<TaskSummary, "status" | "progress">,
-): string {
+export function taskNodeBadgeLabel(task: Pick<TaskSummary, "status" | "progress">): string {
   switch (task.status) {
     case "local_queued":
     case "queued":
@@ -218,9 +202,7 @@ export function taskAllowedActions(task: TaskSummary): TaskAction[] {
       if (task.supports_cancel) {
         return ["cancel"];
       }
-      return task.remote_task_id
-        ? ["refresh", "abandon"]
-        : ["abandon"];
+      return task.remote_task_id ? ["refresh", "abandon"] : ["abandon"];
     case "running":
       return task.remote_task_id ? ["refresh", "abandon"] : ["abandon"];
     case "downloading_archiving":
@@ -235,10 +217,7 @@ export function taskAllowedActions(task: TaskSummary): TaskAction[] {
   }
 }
 
-export function executeTaskAction(
-  action: TaskAction,
-  taskID: string,
-): Promise<TaskSummary> {
+export function executeTaskAction(action: TaskAction, taskID: string): Promise<TaskSummary> {
   switch (action) {
     case "withdraw":
       return Generation.withdrawTask(taskID);
@@ -275,10 +254,7 @@ export function deriveProjectTaskView(
     if (!latestTaskByNode.has(task.node_id)) {
       latestTaskByNode.set(task.node_id, task);
     }
-    if (
-      isNonTerminalTaskStatus(task.status) &&
-      !activeTaskByNode.has(task.node_id)
-    ) {
+    if (isNonTerminalTaskStatus(task.status) && !activeTaskByNode.has(task.node_id)) {
       activeTaskByNode.set(task.node_id, task);
     }
   }
@@ -302,9 +278,7 @@ export function deriveProjectTaskView(
 
   const unhandledFailedCount = unhandledFailedIDs.size;
   const pinnedTasks = orderedTasks.filter(
-    (task) =>
-      isNonTerminalTaskStatus(task.status) ||
-      unhandledFailedIDs.has(task.id),
+    (task) => isNonTerminalTaskStatus(task.status) || unhandledFailedIDs.has(task.id),
   );
   const recentCompletedTasks = orderedTasks
     .filter(

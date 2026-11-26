@@ -2,11 +2,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { motion, useIsPresent } from "motion/react";
-import {
-  useEffect,
-  useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Markdown } from "tiptap-markdown";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote } from "../ui/icons";
@@ -35,9 +31,7 @@ function activateEditorSession(token: symbol) {
     const root = document.getElementById("root");
     rootInertBeforeEditors = root?.inert ?? false;
     editorFocusReturn =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }
   editorPhase = "active";
   activeEditorSessions.add(token);
@@ -65,8 +59,7 @@ function releaseEditorSession(token: symbol) {
     editorPhase = "idle";
     if (
       previousFocus?.isConnected &&
-      (document.activeElement === null ||
-        document.activeElement === document.body)
+      (document.activeElement === null || document.activeElement === document.body)
     ) {
       previousFocus.focus({ preventScroll: true });
     }
@@ -308,10 +301,7 @@ function editorInitialFrame(sourceRect: TextEditorSourceRect | null) {
   };
 }
 
-function trapFocus(
-  event: ReactKeyboardEvent<HTMLElement>,
-  container: HTMLElement | null,
-) {
+function trapFocus(event: ReactKeyboardEvent<HTMLElement>, container: HTMLElement | null) {
   if (!container) return;
   const focusable = focusableElements(container);
   if (!focusable.length) {

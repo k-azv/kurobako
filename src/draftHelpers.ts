@@ -1,14 +1,6 @@
-import type {
-  InputMode,
-  ModelCapabilities,
-  NodeDraft,
-  Parameter,
-  ReferenceSlot,
-} from "./mygo";
+import type { InputMode, ModelCapabilities, NodeDraft, Parameter, ReferenceSlot } from "./mygo";
 
-export type ReferenceKindResolver = (
-  slot: ReferenceSlot,
-) => string | undefined;
+export type ReferenceKindResolver = (slot: ReferenceSlot) => string | undefined;
 
 export const footerMinimumWidth = 556;
 const footerDockChromeWidth = 34;
@@ -41,10 +33,7 @@ export function assessReferenceAddition(
     (slot) => (slotKind?.(slot) ?? inferReferenceKind(slot)) === newKind,
   ).length;
   const maximum = mode.limits[newKind];
-  if (
-    maximum !== undefined &&
-    used + (reservedPendingKinds[newKind] ?? 0) + 1 > maximum
-  ) {
+  if (maximum !== undefined && used + (reservedPendingKinds[newKind] ?? 0) + 1 > maximum) {
     return {
       allowed: false,
       reason: `该输入模式最多支持 ${maximum} 个${kindName(newKind)}参考`,
@@ -60,15 +49,7 @@ export function assessReferenceAddition(
   }
   const role = Object.keys(mode.roles)
     .sort()
-    .find((candidate) =>
-      canAssignRole(
-        candidate,
-        newKind,
-        mode,
-        roleCounts,
-        selectedRoles,
-      ),
-    );
+    .find((candidate) => canAssignRole(candidate, newKind, mode, roleCounts, selectedRoles));
   if (!role) {
     return { allowed: false, reason: "没有可用的参考角色" };
   }
@@ -80,12 +61,7 @@ export function partitionFooterParameters(
   mode: InputMode,
   maxInlineWidthPx: number,
 ) {
-  return partitionFooterParametersWithGap(
-    model,
-    mode,
-    maxInlineWidthPx,
-    footerGap,
-  );
+  return partitionFooterParametersWithGap(model, mode, maxInlineWidthPx, footerGap);
 }
 
 function partitionFooterParametersWithGap(
@@ -94,29 +70,16 @@ function partitionFooterParametersWithGap(
   maxInlineWidthPx: number,
   gap: number,
 ) {
-  const { regular, advanced, effective } = footerParameterGroups(
-    model,
-    mode,
-  );
+  const { regular, advanced, effective } = footerParameterGroups(model, mode);
   const fits = (count: number) => {
     const withMore = advanced.length > 0 || count < regular.length;
-    return (
-      footerRowWidth(
-        model,
-        regular.slice(0, count),
-        withMore,
-        gap,
-      ) <= maxInlineWidthPx
-    );
+    return footerRowWidth(model, regular.slice(0, count), withMore, gap) <= maxInlineWidthPx;
   };
 
   let inlineCount = regular.length;
   if (!fits(inlineCount)) {
     inlineCount = 0;
-    while (
-      inlineCount < regular.length - 1 &&
-      fits(inlineCount + 1)
-    ) {
+    while (inlineCount < regular.length - 1 && fits(inlineCount + 1)) {
       inlineCount += 1;
     }
   }
@@ -124,9 +87,7 @@ function partitionFooterParametersWithGap(
   const inlineKeys = new Set(inline.map((parameter) => parameter.key));
   return {
     inlineParams: inline,
-    moreParams: effective.filter(
-      (parameter) => !inlineKeys.has(parameter.key),
-    ),
+    moreParams: effective.filter((parameter) => !inlineKeys.has(parameter.key)),
   };
 }
 
@@ -153,9 +114,7 @@ export function partitionFooterParametersForViewport(
     Math.max(
       1,
       footerMaxWidth(viewportWidth, margin) -
-        (compact
-          ? footerCompactDockChromeWidth
-          : footerDockChromeWidth),
+        (compact ? footerCompactDockChromeWidth : footerDockChromeWidth),
     ),
     compact ? footerCompactGap : footerGap,
   );
@@ -165,15 +124,11 @@ export function partitionFooterParametersForViewport(
  * Estimates the dock width needed to keep every regular parameter on one
  * line. Advanced parameters only contribute the "more" trigger.
  */
-export function footerDesiredWidth(
-  model: ModelCapabilities,
-  mode: InputMode,
-) {
+export function footerDesiredWidth(model: ModelCapabilities, mode: InputMode) {
   const { regular, advanced } = footerParameterGroups(model, mode);
   return Math.max(
     footerMinimumWidth,
-    footerRowWidth(model, regular, advanced.length > 0) +
-      footerDockChromeWidth,
+    footerRowWidth(model, regular, advanced.length > 0) + footerDockChromeWidth,
   );
 }
 
@@ -187,30 +142,21 @@ function footerRowWidth(
   return (
     nodeTypeCapsuleWidth(model.node_kind) +
     modelCapsuleWidth(model) +
-    parameters.reduce(
-      (total, parameter) => total + parameterCapsuleWidth(parameter),
-      0,
-    ) +
+    parameters.reduce((total, parameter) => total + parameterCapsuleWidth(parameter), 0) +
     (withMore ? footerMoreWidth : 0) +
     gap * (itemCount - 1) +
     footerSubmitWidth
   );
 }
 
-function footerParameterGroups(
-  model: ModelCapabilities,
-  mode: InputMode,
-) {
+function footerParameterGroups(model: ModelCapabilities, mode: InputMode) {
   const effective: Parameter[] = [];
   for (const parameter of model.parameters) {
     const override = mode.parameter_overrides[parameter.key];
     if (override?.disabled) continue;
     effective.push({
       ...parameter,
-      options:
-        override && override.options.length
-          ? override.options
-          : parameter.options,
+      options: override && override.options.length ? override.options : parameter.options,
       default: override?.default || parameter.default,
     });
   }
@@ -226,13 +172,8 @@ export function orderedImageRoles(mode: InputMode) {
   const roles = Object.keys(mode.roles).filter(
     (role) => role !== "reference" && mode.roles[role]?.includes("image"),
   );
-  const preferred = ["first_frame", "last_frame"].filter((role) =>
-    roles.includes(role),
-  );
-  return [
-    ...preferred,
-    ...roles.filter((role) => !preferred.includes(role)).sort(),
-  ];
+  const preferred = ["first_frame", "last_frame"].filter((role) => roles.includes(role));
+  return [...preferred, ...roles.filter((role) => !preferred.includes(role)).sort()];
 }
 
 export function normalizeOrderedImageReferences(
@@ -241,16 +182,12 @@ export function normalizeOrderedImageReferences(
   slotKind?: ReferenceKindResolver,
 ) {
   const roles = orderedImageRoles(mode);
-  const capacity = Math.min(
-    roles.length,
-    mode.limits.image ?? roles.length,
-  );
+  const capacity = Math.min(roles.length, mode.limits.image ?? roles.length);
   let imageIndex = 0;
   return references.map((slot) => {
     const kind = slotKind?.(slot) ?? inferReferenceKind(slot);
     if (kind !== "image") return cloneReference(slot);
-    const role =
-      imageIndex < capacity ? roles[imageIndex] : "reference";
+    const role = imageIndex < capacity ? roles[imageIndex] : "reference";
     imageIndex += 1;
     return { ...cloneReference(slot), role: role ?? "reference" };
   });
@@ -273,10 +210,7 @@ function canAssignRole(
   for (const selected of selectedRoles) {
     if (selected === role) continue;
     const selectedRule = mode.role_rules[selected];
-    if (
-      rule?.exclusive_with.includes(selected) ||
-      selectedRule?.exclusive_with.includes(role)
-    ) {
+    if (rule?.exclusive_with.includes(selected) || selectedRule?.exclusive_with.includes(role)) {
       return false;
     }
   }
@@ -308,14 +242,9 @@ function kindName(kind: string) {
   }
 }
 
-function cloneStash(
-  stash: Record<string, Record<string, string>> | undefined,
-) {
+function cloneStash(stash: Record<string, Record<string, string>> | undefined) {
   return Object.fromEntries(
-    Object.entries(stash ?? {}).map(([key, values]) => [
-      key,
-      { ...values },
-    ]),
+    Object.entries(stash ?? {}).map(([key, values]) => [key, { ...values }]),
   );
 }
 
@@ -324,9 +253,7 @@ function cloneReferences(references: ReferenceSlot[]) {
 }
 
 function cloneReference(slot: ReferenceSlot) {
-  return slot.media
-    ? { ...slot, media: { ...slot.media } }
-    : { ...slot };
+  return slot.media ? { ...slot, media: { ...slot.media } } : { ...slot };
 }
 
 export function cloneDraft(draft: NodeDraft): NodeDraft {
@@ -347,12 +274,8 @@ export function mergeUndoReferences(
 ) {
   if (restoreNodeReferences) return cloneReferences(previousReferences);
 
-  const liveNodeReferences = liveReferences.filter(
-    (slot) => slot.kind === "node_reference",
-  );
-  const liveBySource = new Map(
-    liveNodeReferences.map((slot) => [slot.source_node_id, slot]),
-  );
+  const liveNodeReferences = liveReferences.filter((slot) => slot.kind === "node_reference");
+  const liveBySource = new Map(liveNodeReferences.map((slot) => [slot.source_node_id, slot]));
   const retainedSources = new Set<string>();
   const references: ReferenceSlot[] = [];
   for (const slot of previousReferences) {
@@ -373,10 +296,7 @@ export function mergeUndoReferences(
   return references;
 }
 
-export function referencesDiffer(
-  left: ReferenceSlot[],
-  right: ReferenceSlot[],
-) {
+export function referencesDiffer(left: ReferenceSlot[], right: ReferenceSlot[]) {
   return (
     left.length !== right.length ||
     left.some((slot, index) => {
@@ -394,33 +314,21 @@ function referenceFieldsDiffer(left: ReferenceSlot, right: ReferenceSlot) {
   if (left.kind === "independent_asset") {
     return left.asset_id !== right.asset_id;
   }
-  return (
-    left.source_node_id !== right.source_node_id ||
-    left.asset_id !== right.asset_id
-  );
+  return left.source_node_id !== right.source_node_id || left.asset_id !== right.asset_id;
 }
 
 function parameterCapsuleWidth(parameter: Parameter) {
   const value =
-    parameter.options.find(
-      (option) => option.value === parameter.default,
-    )?.label ?? (parameter.default || parameter.label);
-  const label =
-    parameter.kind === "toggle"
-      ? `${parameter.label} · ${value}`
-      : value;
+    parameter.options.find((option) => option.value === parameter.default)?.label ??
+    (parameter.default || parameter.label);
+  const label = parameter.kind === "toggle" ? `${parameter.label} · ${value}` : value;
   const labelWidth = Array.from(label).reduce(
-    (width, character) =>
-      width + (/^[\u0000-\u00ff]$/.test(character) ? 7 : 12),
+    (width, character) => width + ((character.codePointAt(0) ?? 0) <= 0xff ? 7 : 12),
     0,
   );
   const chromeWidth = parameterChromeWidth(parameter.kind);
-  const maximumWidth =
-    parameter.kind === "dynamic_option" ? 112 : 160;
-  return Math.min(
-    maximumWidth,
-    Math.max(38, labelWidth + chromeWidth),
-  );
+  const maximumWidth = parameter.kind === "dynamic_option" ? 112 : 160;
+  return Math.min(maximumWidth, Math.max(38, labelWidth + chromeWidth));
 }
 
 function parameterChromeWidth(kind: string) {
@@ -430,19 +338,14 @@ function parameterChromeWidth(kind: string) {
 }
 
 function nodeTypeCapsuleWidth(nodeKind: string) {
-  const label =
-    { text: "文本", image: "图片", video: "视频", audio: "音频" }[
-      nodeKind
-    ] ?? "节点";
+  const label = { text: "文本", image: "图片", video: "视频", audio: "音频" }[nodeKind] ?? "节点";
   return textWidth(label) + footerNodeTypeChromeWidth;
 }
 
 function modelCapsuleWidth(model: ModelCapabilities) {
   return Math.max(
     footerModelMinimumWidth,
-    textWidth(
-      `${model.label} · ${model.provider_name}`,
-    ) + footerModelChromeWidth,
+    textWidth(`${model.label} · ${model.provider_name}`) + footerModelChromeWidth,
   );
 }
 
@@ -452,6 +355,6 @@ function textWidth(value: string) {
   return Array.from(value).reduce((width, character) => {
     if (wideLatin.includes(character)) return width + 9;
     if (narrowLatin.includes(character)) return width + 4;
-    return width + (/^[\u0000-\u00ff]$/.test(character) ? 8 : 12);
+    return width + ((character.codePointAt(0) ?? 0) <= 0xff ? 8 : 12);
   }, 0);
 }

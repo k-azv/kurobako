@@ -1,10 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "../ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "../ui/tabs";
 import { Library, LoaderCircle, Upload, XIcon } from "../ui/icons";
 import {
@@ -15,18 +10,11 @@ import {
   events,
   type AssetItem,
 } from "../../mygo";
-import {
-  assetPreview,
-  isMediaKind,
-  mediaKindLabel,
-} from "../../mediaAssets";
+import { assetPreview, isMediaKind, mediaKindLabel } from "../../mediaAssets";
 import { translateLibraryError } from "../../errorMessages";
 import { MediaAssetVisual } from "./MediaAssetVisual";
 import { shouldIsolateOverlayUndo } from "../../uiTargets";
-import {
-  canvasNodeReferenceChoices,
-  type ReferenceAssetChoice,
-} from "./referenceChoices";
+import { canvasNodeReferenceChoices, type ReferenceAssetChoice } from "./referenceChoices";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";
 type LibraryScopeFilter = "all" | "project" | "global";
@@ -81,18 +69,14 @@ export function ReferencePicker({
   }, [onOpenChange, open, suspended]);
 
   const acceptedKindKey = [...acceptedKinds].sort().join("|");
-  const availableKinds = new Set(
-    [...acceptedKinds].filter((kind) => !kindError(kind)),
-  );
+  const availableKinds = new Set([...acceptedKinds].filter((kind) => !kindError(kind)));
   const acceptedSupportText = supportedMediaText(acceptedKinds, availableKinds);
 
   useEffect(() => {
     if (
       !open ||
       !acceptedKindKey ||
-      (source !== "canvas" &&
-        source !== "project" &&
-        source !== "library")
+      (source !== "canvas" && source !== "project" && source !== "library")
     ) {
       setChoices([]);
       setLibraryItems([]);
@@ -121,14 +105,9 @@ export function ReferencePicker({
         libraryValues = await LibraryService.listMediaItems(projectID);
       }
       if (active) {
-        setChoices(
-          nextChoices.filter((choice) => acceptedKinds.has(choice.kind)),
-        );
+        setChoices(nextChoices.filter((choice) => acceptedKinds.has(choice.kind)));
         setLibraryItems(
-          libraryValues.filter(
-            (item) =>
-              isMediaKind(item.kind) && acceptedKinds.has(item.kind),
-          ),
+          libraryValues.filter((item) => isMediaKind(item.kind) && acceptedKinds.has(item.kind)),
         );
       }
     })()
@@ -206,11 +185,7 @@ export function ReferencePicker({
         disabled={choosing}
         onClick={() => void upload()}
       >
-        {choosing ? (
-          <LoaderCircle className="spin" size={22} />
-        ) : (
-          <Upload size={22} />
-        )}
+        {choosing ? <LoaderCircle className="spin" size={22} /> : <Upload size={22} />}
         <span>选择本地媒体文件</span>
         <small>{acceptedSupportText}</small>
       </button>
@@ -252,15 +227,9 @@ export function ReferencePicker({
         <header className="reference-picker-header">
           <div>
             <DialogTitle>添加参考素材</DialogTitle>
-            <DialogDescription>
-              选择用于当前输入模式的媒体参考
-            </DialogDescription>
+            <DialogDescription>选择用于当前输入模式的媒体参考</DialogDescription>
           </div>
-          <button
-            type="button"
-            aria-label="关闭参考素材窗口"
-            onClick={() => onOpenChange(false)}
-          >
+          <button type="button" aria-label="关闭参考素材窗口" onClick={() => onOpenChange(false)}>
             <XIcon size={17} />
           </button>
         </header>
@@ -350,10 +319,7 @@ function LibraryChoices({
   onChoose: (item: AssetItem) => Promise<void>;
 }) {
   const filteredItems = useMemo(
-    () =>
-      scopeFilter === "all"
-        ? items
-        : items.filter((item) => item.scope === scopeFilter),
+    () => (scopeFilter === "all" ? items : items.filter((item) => item.scope === scopeFilter)),
     [items, scopeFilter],
   );
 
@@ -403,11 +369,7 @@ function LibraryChoices({
               onClick={() => void onChoose(item)}
             >
               <span className="reference-picker-visual">
-                <MediaAssetVisual
-                  kind={item.kind}
-                  media={item.media}
-                  name={item.name}
-                />
+                <MediaAssetVisual kind={item.kind} media={item.media} name={item.name} />
               </span>
               <span className="reference-picker-copy">
                 <strong>{item.name}</strong>
@@ -442,11 +404,7 @@ function LibraryChoices({
   return (
     <div className="reference-library-view">
       <div className="reference-library-toolbar">
-        <div
-          className="reference-library-scopes"
-          role="group"
-          aria-label="资源库范围"
-        >
+        <div className="reference-library-scopes" role="group" aria-label="资源库范围">
           {(
             [
               ["all", "全部", "reference-library-scope-all"],
@@ -508,9 +466,7 @@ function AssetChoices({
       />
     );
   }
-  const compatibleChoices = choices.filter((choice) =>
-    acceptedKinds.has(choice.kind),
-  );
+  const compatibleChoices = choices.filter((choice) => acceptedKinds.has(choice.kind));
   if (!compatibleChoices.length) {
     return <PickerEmpty icon={<Library size={24} />} title={empty} detail="" />;
   }
@@ -530,11 +486,7 @@ function AssetChoices({
             onClick={() => void onChoose(choice)}
           >
             <span className="reference-picker-visual">
-              <MediaAssetVisual
-                kind={choice.kind}
-                media={choice.media}
-                name={choice.name}
-              />
+              <MediaAssetVisual kind={choice.kind} media={choice.media} name={choice.name} />
             </span>
             <span className="reference-picker-copy">
               <strong>{choice.name || choice.id}</strong>

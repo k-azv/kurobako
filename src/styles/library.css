@@ -565,9 +565,7 @@ button.library-breadcrumb:hover {
   min-height: 152px;
   gap: 6px;
   padding: 10px;
-  background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 46%),
-    #14171f;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 46%), #14171f;
 }
 
 .library-folder-card.is-selected,
@@ -2002,7 +2000,9 @@ body.library-dragging .library-modal {
   border: 1px solid rgba(147, 196, 174, 0.28);
   border-radius: var(--radius-pill);
   background: rgba(18, 21, 28, 0.92);
-  box-shadow: var(--shadow-hud-pill), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-hud-pill),
+    inset 0 0 0 1px var(--rim);
   backdrop-filter: blur(20px);
   color: var(--ink);
   font-size: 12px;

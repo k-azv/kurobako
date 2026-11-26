@@ -61,10 +61,7 @@ export function CanvasContextMenu({
   const menuRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    const previous =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const container = menuRef.current;
     focusMenuItem(container, 0);
     return () => {
@@ -73,8 +70,7 @@ export function CanvasContextMenu({
         previous?.isConnected &&
         (!active ||
           active === document.body ||
-          (active instanceof Element &&
-            active.classList.contains("canvas-menu-dismiss")) ||
+          (active instanceof Element && active.classList.contains("canvas-menu-dismiss")) ||
           Boolean(container?.contains(active)))
       ) {
         previous.focus({ preventScroll: true });
@@ -84,12 +80,7 @@ export function CanvasContextMenu({
 
   if (menu.kind === "edge") {
     return (
-      <MenuShell
-        menu={menu}
-        menuRef={menuRef}
-        onClose={onClose}
-        testID="edge-context-menu"
-      >
+      <MenuShell menu={menu} menuRef={menuRef} onClose={onClose} testID="edge-context-menu">
         <MenuItem
           testID="edge-context-disconnect"
           icon={<Unplug size={15} />}
@@ -106,12 +97,7 @@ export function CanvasContextMenu({
 
   if (menu.kind === "pane") {
     return (
-      <MenuShell
-        menu={menu}
-        menuRef={menuRef}
-        onClose={onClose}
-        testID="canvas-context-menu"
-      >
+      <MenuShell menu={menu} menuRef={menuRef} onClose={onClose} testID="canvas-context-menu">
         <MenuSection>添加节点</MenuSection>
         {nodeKinds.map(({ kind, label, Icon }) => (
           <MenuItem
@@ -270,12 +256,7 @@ export function CanvasContextMenu({
     );
   }
   return (
-    <MenuShell
-      menu={menu}
-      menuRef={menuRef}
-      onClose={onClose}
-      testID="node-context-menu"
-    >
+    <MenuShell menu={menu} menuRef={menuRef} onClose={onClose} testID="node-context-menu">
       {nodeItems}
       <span className="canvas-menu-divider" role="separator" />
       <MenuItem
@@ -391,11 +372,7 @@ function MenuSection({ children }: { children: React.ReactNode }) {
 
 function menuItems(container: HTMLElement | null) {
   if (!container) return [];
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
-      "[role='menuitem']:not([disabled])",
-    ),
-  );
+  return Array.from(container.querySelectorAll<HTMLElement>("[role='menuitem']:not([disabled])"));
 }
 
 function focusMenuItem(container: HTMLElement | null, index: number) {
@@ -404,10 +381,7 @@ function focusMenuItem(container: HTMLElement | null, index: number) {
   items[index]?.focus({ preventScroll: true });
 }
 
-function moveMenuFocus(
-  container: HTMLElement,
-  key: "ArrowDown" | "ArrowUp" | "Home" | "End",
-) {
+function moveMenuFocus(container: HTMLElement, key: "ArrowDown" | "ArrowUp" | "Home" | "End") {
   const items = menuItems(container);
   if (!items.length) return;
   const current = items.indexOf(document.activeElement as HTMLElement);

@@ -102,7 +102,8 @@ export function formatPlaybackTime(seconds: number) {
   const tenths = Math.floor(seconds * 10);
   const minutes = Math.floor(tenths / 600);
   const remainder = tenths % 600;
-  return `${String(minutes).padStart(2, "0")}:${String(
-    Math.floor(remainder / 10),
-  ).padStart(2, "0")}.${remainder % 10}`;
+  return `${String(minutes).padStart(2, "0")}:${String(Math.floor(remainder / 10)).padStart(
+    2,
+    "0",
+  )}.${remainder % 10}`;
 }

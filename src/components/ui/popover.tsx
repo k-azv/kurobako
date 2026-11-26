@@ -4,10 +4,7 @@ import { cn } from "../../lib/utils";
 
 type PositionerProps = ComponentProps<typeof PopoverPrimitive.Positioner>;
 
-export type PopoverContentProps = Omit<
-  ComponentProps<typeof PopoverPrimitive.Popup>,
-  "className"
-> &
+export type PopoverContentProps = Omit<ComponentProps<typeof PopoverPrimitive.Popup>, "className"> &
   Pick<PositionerProps, "align" | "side" | "sideOffset"> & {
     className?: string;
     children?: ReactNode;
@@ -34,10 +31,7 @@ export function PopoverContent({
         sideOffset={sideOffset}
         className="ui-popover-positioner"
       >
-        <PopoverPrimitive.Popup
-          {...props}
-          className={cn("ui-popover", className)}
-        />
+        <PopoverPrimitive.Popup {...props} className={cn("ui-popover", className)} />
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   );

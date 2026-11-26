@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Panel,
-  useReactFlow,
-  type Viewport as FlowViewport,
-} from "@xyflow/react";
+import { Panel, useReactFlow, type Viewport as FlowViewport } from "@xyflow/react";
 import {
   AudioLines,
   ArrowLeft,
@@ -23,17 +19,8 @@ import {
   XIcon,
 } from "./components/ui/icons";
 import { Button } from "./components/ui/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "./components/ui/collapsible";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "./components/ui/popover";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./components/ui/collapsible";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./components/ui/popover";
 import { VolumeControl } from "./components/ui/volume-control";
 import { Canvas } from "./Canvas";
 import {
@@ -69,13 +56,7 @@ declare global {
   }
 }
 
-export function Workspace({
-  project,
-  onBack,
-}: {
-  project: Project;
-  onBack: () => void;
-}) {
+export function Workspace({ project, onBack }: { project: Project; onBack: () => void }) {
   const [name, setName] = useState(project.name);
   const [viewport, setViewport] = useState<Viewport>(project.viewport);
   const [status, setStatus] = useState<SaveStatus>("saved");
@@ -83,14 +64,10 @@ export function Workspace({
   const [leaving, setLeaving] = useState(false);
   const [providersOpen, setProvidersOpen] = useState(false);
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
-  const [dismissedTaskIDs, setDismissedTaskIDs] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const [dismissedTaskIDs, setDismissedTaskIDs] = useState<Set<string>>(() => new Set());
   const [taskListOpen, setTaskListOpen] = useState(false);
   const [taskActionError, setTaskActionError] = useState("");
-  const [pendingTaskActions, setPendingTaskActions] = useState<
-    Record<string, TaskAction>
-  >({});
+  const [pendingTaskActions, setPendingTaskActions] = useState<Record<string, TaskAction>>({});
 
   const canvasFlush = useRef<() => Promise<void>>(async () => {});
   const nameRef = useRef(project.name);
@@ -138,11 +115,7 @@ export function Workspace({
       }
       savedRevision.current = currentRevision;
       setSaveError("");
-      setStatus(
-        revision.current === currentRevision && !rerun.current
-          ? "saved"
-          : "pending",
-      );
+      setStatus(revision.current === currentRevision && !rerun.current ? "saved" : "pending");
       return true;
     } catch (cause) {
       setSaveError(errorMessage(cause));
@@ -219,26 +192,20 @@ export function Workspace({
       }
       taskActionInFlight.current.set(taskID, action);
       taskLoadOwnsError.current = false;
-      setPendingTaskActions(
-        Object.fromEntries(taskActionInFlight.current.entries()),
-      );
+      setPendingTaskActions(Object.fromEntries(taskActionInFlight.current.entries()));
       setTaskActionError("");
       try {
         const updated = await executeTaskAction(action, taskID);
         setTasks((current) =>
           current.some((task) => task.id === updated.id)
-            ? current.map((task) =>
-                task.id === updated.id ? updated : task,
-              )
+            ? current.map((task) => (task.id === updated.id ? updated : task))
             : [updated, ...current],
         );
       } catch (cause) {
         setTaskActionError(translateTaskActionError(cause));
       } finally {
         taskActionInFlight.current.delete(taskID);
-        setPendingTaskActions(
-          Object.fromEntries(taskActionInFlight.current.entries()),
-        );
+        setPendingTaskActions(Object.fromEntries(taskActionInFlight.current.entries()));
         void loadTasks();
       }
     },
@@ -272,19 +239,13 @@ export function Workspace({
     focusNodeRef.current?.(nodeID);
   }, []);
 
-  const registerNodeFocus = useCallback(
-    (fn: (nodeID: string) => void) => {
-      focusNodeRef.current = fn;
-    },
-    [],
-  );
+  const registerNodeFocus = useCallback((fn: (nodeID: string) => void) => {
+    focusNodeRef.current = fn;
+  }, []);
 
-  const registerTaskNodeFocus = useCallback(
-    (fn: (nodeID: string) => void) => {
-      canvasTaskFocus.current = fn;
-    },
-    [],
-  );
+  const registerTaskNodeFocus = useCallback((fn: (nodeID: string) => void) => {
+    canvasTaskFocus.current = fn;
+  }, []);
 
   useEffect(() => {
     const unsubscribe = events.resourceChanged.on((change) => {
@@ -312,19 +273,11 @@ export function Workspace({
       if (change.resource !== "project" || change.id !== project.id) {
         return;
       }
-      if (
-        activeSave.current ||
-        saveTimer.current ||
-        revision.current !== savedRevision.current
-      ) {
+      if (activeSave.current || saveTimer.current || revision.current !== savedRevision.current) {
         return;
       }
       void Projects.getProject(project.id).then((latest) => {
-        if (
-          activeSave.current ||
-          saveTimer.current ||
-          revision.current !== savedRevision.current
-        ) {
+        if (activeSave.current || saveTimer.current || revision.current !== savedRevision.current) {
           return;
         }
         if (latest.name !== persisted.current.name) {
@@ -416,11 +369,7 @@ export function Workspace({
             aria-label="返回项目列表"
             title="返回项目列表"
           >
-            {leaving ? (
-              <LoaderCircle className="spin" size={16} />
-            ) : (
-              <ArrowLeft size={16} />
-            )}
+            {leaving ? <LoaderCircle className="spin" size={16} /> : <ArrowLeft size={16} />}
           </button>
 
           <input
@@ -509,9 +458,7 @@ export function Workspace({
               view={taskView}
               pendingTaskActions={pendingTaskActions}
               error={taskActionError}
-              onAction={(action, taskID) =>
-                void runTaskAction(action, taskID)
-              }
+              onAction={(action, taskID) => void runTaskAction(action, taskID)}
               onDismiss={dismissTask}
               onClearFinished={clearFinishedTasks}
               onFocusNode={focusTaskNode}
@@ -542,10 +489,7 @@ export function Workspace({
           />
         </Canvas>
       </section>
-      <ProviderManagerDialog
-        open={providersOpen}
-        onOpenChange={setProvidersOpen}
-      />
+      <ProviderManagerDialog open={providersOpen} onOpenChange={setProvidersOpen} />
     </main>
   );
 }
@@ -574,9 +518,7 @@ function TaskListPopover({
   const hasVisibleTerminal =
     view.pinnedTasks.some((task) => isTerminalTaskStatus(task.status)) ||
     view.recentCompletedTasks.length > 0;
-  const empty =
-    view.pinnedTasks.length === 0 &&
-    view.recentCompletedTasks.length === 0;
+  const empty = view.pinnedTasks.length === 0 && view.recentCompletedTasks.length === 0;
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -596,9 +538,7 @@ function TaskListPopover({
             title={`${view.nonTerminalCount} 个未结束任务`}
           >
             <LoaderCircle className="spin" size={12} />
-            <span className="task-summary-count">
-              {view.nonTerminalCount}
-            </span>
+            <span className="task-summary-count">{view.nonTerminalCount}</span>
           </span>
         ) : null}
         {view.unhandledFailedCount > 0 ? (
@@ -609,13 +549,10 @@ function TaskListPopover({
             title={`${view.unhandledFailedCount} 个失败任务`}
           >
             <CircleAlert size={12} />
-            <span className="task-summary-count">
-              {view.unhandledFailedCount}
-            </span>
+            <span className="task-summary-count">{view.unhandledFailedCount}</span>
           </span>
         ) : null}
-        {view.nonTerminalCount === 0 &&
-        view.unhandledFailedCount === 0 ? (
+        {view.nonTerminalCount === 0 && view.unhandledFailedCount === 0 ? (
           <span
             className="task-summary task-summary--idle"
             data-testid="task-summary-idle"
@@ -664,10 +601,7 @@ function TaskListPopover({
           ) : (
             <>
               {view.pinnedTasks.length > 0 ? (
-                <section
-                  className="task-list-section"
-                  data-testid="task-list-pinned"
-                >
+                <section className="task-list-section" data-testid="task-list-pinned">
                   {view.pinnedTasks.map((task) => (
                     <TaskItem
                       key={task.id}
@@ -690,14 +624,9 @@ function TaskListPopover({
                   >
                     <span className="task-recent-label">
                       最近完成
-                      <span className="task-recent-count">
-                        {view.recentCompletedTasks.length}
-                      </span>
+                      <span className="task-recent-count">{view.recentCompletedTasks.length}</span>
                     </span>
-                    <ChevronDown
-                      className="task-recent-chevron"
-                      size={13}
-                    />
+                    <ChevronDown className="task-recent-chevron" size={13} />
                   </CollapsibleTrigger>
                   <CollapsiblePanel>
                     <section
@@ -743,8 +672,7 @@ function TaskItem({
   const percent = taskProgressPercent(task);
   const showProgress = isActiveTaskStatus(task.status);
   const showError =
-    (task.status === "failed" || task.status === "uncertain") &&
-    Boolean(task.error_message);
+    (task.status === "failed" || task.status === "uncertain") && Boolean(task.error_message);
   const terminal = isTerminalTaskStatus(task.status);
 
   return (
@@ -769,16 +697,12 @@ function TaskItem({
             <TaskKindIcon nodeKind={task.node_kind} />
           </span>
           <span className="task-item-identity">
-            <span className="task-item-title">
-              {nodeKindTaskTitle(task.node_kind)}
-            </span>
+            <span className="task-item-title">{nodeKindTaskTitle(task.node_kind)}</span>
             <span className="task-item-model" title={task.model_id}>
               {task.model_id}
             </span>
           </span>
-          <span className="task-item-status">
-            {taskStatusLabel(task)}
-          </span>
+          <span className="task-item-status">{taskStatusLabel(task)}</span>
         </span>
 
         {showProgress ? (
@@ -793,9 +717,7 @@ function TaskItem({
           >
             <span
               className="task-progress-fill"
-              style={
-                percent === undefined ? undefined : { width: `${percent}%` }
-              }
+              style={percent === undefined ? undefined : { width: `${percent}%` }}
             />
           </span>
         ) : null}
@@ -821,9 +743,7 @@ function TaskItem({
                 onAction(action, task.id);
               }}
             >
-              {pendingAction === action ? (
-                <LoaderCircle className="spin" size={11} />
-              ) : null}
+              {pendingAction === action ? <LoaderCircle className="spin" size={11} /> : null}
               {TASK_ACTION_LABELS[action]}
             </button>
           ))}
@@ -873,17 +793,8 @@ function CanvasZoomControls({
   onRegisterViewportSync: (fn: (next: Viewport) => void) => void;
   onRegisterNodeFocus: (fn: (nodeID: string) => void) => void;
 }) {
-  const {
-    fitView,
-    getNode,
-    getZoom,
-    setCenter,
-    setNodes,
-    setViewport,
-    zoomIn,
-    zoomOut,
-    zoomTo,
-  } = useReactFlow();
+  const { fitView, getNode, getZoom, setCenter, setNodes, setViewport, zoomIn, zoomOut, zoomTo } =
+    useReactFlow();
 
   useEffect(() => {
     onRegisterViewportSync((next) => {
@@ -899,27 +810,18 @@ function CanvasZoomControls({
       }
       const width = node.measured?.width ?? node.width ?? 224;
       const height = node.measured?.height ?? node.height ?? 126;
-      void setCenter(
-        node.position.x + width / 2,
-        node.position.y + height / 2,
-        { zoom: getZoom(), duration: 260 },
-      );
+      void setCenter(node.position.x + width / 2, node.position.y + height / 2, {
+        zoom: getZoom(),
+        duration: 260,
+      });
       setNodes((current) =>
         current.map((value) => {
           const selected = value.id === nodeID;
-          return value.selected === selected
-            ? value
-            : { ...value, selected };
+          return value.selected === selected ? value : { ...value, selected };
         }),
       );
     });
-  }, [
-    getNode,
-    getZoom,
-    onRegisterNodeFocus,
-    setCenter,
-    setNodes,
-  ]);
+  }, [getNode, getZoom, onRegisterNodeFocus, setCenter, setNodes]);
 
   return (
     <Panel
@@ -969,10 +871,7 @@ function CanvasZoomControls({
   );
 }
 
-function sameViewport(
-  first: Viewport | FlowViewport,
-  second: Viewport | FlowViewport,
-) {
+function sameViewport(first: Viewport | FlowViewport, second: Viewport | FlowViewport) {
   return (
     Math.abs(first.x - second.x) < 0.001 &&
     Math.abs(first.y - second.y) < 0.001 &&

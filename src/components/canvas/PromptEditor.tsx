@@ -4,10 +4,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Slice } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { useEffect, useRef } from "react";
-import {
-  promptDocumentToText,
-  promptTextToDocument,
-} from "../../promptDocument";
+import { promptDocumentToText, promptTextToDocument } from "../../promptDocument";
 
 export function PromptEditor({
   nodeID,
@@ -79,14 +76,10 @@ export function PromptEditor({
             view.dispatch(view.state.tr.insertText(normalized).scrollIntoView());
             return true;
           }
-          const content = view.state.schema.nodeFromJSON(
-            promptTextToDocument(normalized),
-          );
+          const content = view.state.schema.nodeFromJSON(promptTextToDocument(normalized));
           // 开放首尾段落深度 (1, 1) 以将换行前后并入光标所在段落，避免额外拆出空行
           view.dispatch(
-            view.state.tr
-              .replaceSelection(new Slice(content.content, 1, 1))
-              .scrollIntoView(),
+            view.state.tr.replaceSelection(new Slice(content.content, 1, 1)).scrollIntoView(),
           );
           return true;
         },

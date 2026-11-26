@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": {
-    "correctness": "off"
+    "correctness": "error"
   },
   "ignorePatterns": ["src/mygo.ts"],
   "rules": {
@@ -15,6 +15,46 @@
         "properties": false
       }
     ],
-    "no-nested-ternary": "error"
-  }
+    "no-nested-ternary": "error",
+    "max-depth": ["error", 4],
+    "max-params": ["error", 5],
+    "max-lines": ["error", { "max": 600, "skipBlankLines": true, "skipComments": true }]
+  },
+  "overrides": [
+    {
+      "files": ["**/*.ts"],
+      "rules": {
+        "max-lines-per-function": [
+          "error",
+          { "max": 120, "skipBlankLines": true, "skipComments": true }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/Canvas.tsx",
+        "src/MediaViewer.tsx",
+        "src/NodeConfiguration.tsx",
+        "src/Workspace.tsx",
+        "src/components/canvas/LibraryModal.tsx",
+        "src/components/canvas/LibraryParts.tsx",
+        "src/components/canvas/SaveLibraryDialogs.tsx",
+        "src/components/canvas/VersionSelector.tsx",
+        "src/components/providers/ProviderManagerDialog.tsx",
+        "src/nodeDraftController.ts"
+      ],
+      "rules": {
+        "max-lines": "off"
+      }
+    },
+    {
+      "files": [
+        "src/components/canvas/useLibraryDrag.ts",
+        "src/components/canvas/usePlaybackLifecycle.ts"
+      ],
+      "rules": {
+        "max-lines-per-function": "off"
+      }
+    }
+  ]
 }

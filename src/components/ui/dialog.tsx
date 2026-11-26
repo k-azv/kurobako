@@ -26,9 +26,7 @@ export function DialogContent({
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop
-        className={["ui-dialog-backdrop", backdropClassName]
-          .filter(Boolean)
-          .join(" ")}
+        className={["ui-dialog-backdrop", backdropClassName].filter(Boolean).join(" ")}
       />
       <DialogPrimitive.Viewport className="ui-dialog-viewport">
         <DialogPrimitive.Popup

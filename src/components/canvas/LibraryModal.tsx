@@ -1,17 +1,53 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Menu, MenuContent, MenuItem } from "../ui/menu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "../ui/tabs";
-import { ArrowUp, ChevronRight, ClipboardPaste, Eye, Folder as FolderIcon, FolderPlus, Library, LoaderCircle, Save, Trash2, Upload, XIcon } from "../ui/icons";
 import {
-  Assets, Library as LibraryService, MediaFiles, Projects, events,
-  type Asset, type AssetItem, type AssetUsage, type CanvasNode, type Folder, type LibrarySnapshot, type SavedPrompt,
+  ArrowUp,
+  ChevronRight,
+  ClipboardPaste,
+  Eye,
+  Folder as FolderIcon,
+  FolderPlus,
+  Library,
+  LoaderCircle,
+  Save,
+  Trash2,
+  Upload,
+  XIcon,
+} from "../ui/icons";
+import {
+  Assets,
+  Library as LibraryService,
+  MediaFiles,
+  Projects,
+  events,
+  type Asset,
+  type AssetItem,
+  type AssetUsage,
+  type CanvasNode,
+  type Folder,
+  type LibrarySnapshot,
+  type SavedPrompt,
 } from "../../mygo";
 import { formatBytes, formatDuration, isMediaKind, mediaKindLabel } from "../../mediaAssets";
 import { translateLibraryError } from "../../errorMessages";
 import { MediaAssetVisual } from "./MediaAssetVisual";
-import { FolderMoveDialog, LibraryTextPreviewDialog, SavedPromptDetailDialog } from "./SaveLibraryDialogs";
+import {
+  FolderMoveDialog,
+  LibraryTextPreviewDialog,
+  SavedPromptDetailDialog,
+} from "./SaveLibraryDialogs";
 import { LibraryTreeSidebar } from "./LibraryTreeSidebar";
 import { useLibraryDrag, type LibraryDragCanvasNode } from "./useLibraryDrag";
 import {
@@ -21,20 +57,39 @@ import {
   folderBreadcrumbChain,
 } from "./libraryTree";
 import {
-  AssetUsageDialog, DragGhost, InlineNameInput, LibraryAssetItemCard, LibraryFolderCard, SavedPromptCard,
+  AssetUsageDialog,
+  DragGhost,
+  InlineNameInput,
+  LibraryAssetItemCard,
+  LibraryFolderCard,
+  SavedPromptCard,
   uniqueOutputIDs,
-  type AssetFilter, type ClipboardItem, type FolderFilter, type InlineEditState, type ItemFilter, type LibraryScope, type PendingDelete, type UsageReport,
+  type AssetFilter,
+  type ClipboardItem,
+  type FolderFilter,
+  type InlineEditState,
+  type ItemFilter,
+  type LibraryScope,
+  type PendingDelete,
+  type UsageReport,
 } from "./LibraryParts";
 
 type SelectedNodeInfo = { nodeID: string; type: string; taskLocked?: boolean };
 type SelectionState = { kind: "folder" | "asset" | "prompt"; id: string };
-type MoveTarget = { kind: "folder" | "asset" | "prompt"; id: string; name: string; currentFolderID: string };
+type MoveTarget = {
+  kind: "folder" | "asset" | "prompt";
+  id: string;
+  name: string;
+  currentFolderID: string;
+};
 type BlankMenuPoint = { left: number; top: number };
 
 const EMPTY_SNAPSHOT: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
 
 function canApplyPromptToSelected(prompt: SavedPrompt, selectedNode?: SelectedNodeInfo): boolean {
-  return Boolean(selectedNode && selectedNode.type === prompt.node_kind && !selectedNode.taskLocked);
+  return Boolean(
+    selectedNode && selectedNode.type === prompt.node_kind && !selectedNode.taskLocked,
+  );
 }
 
 function promptApplyLabel(prompt: SavedPrompt | null, selectedNode?: SelectedNodeInfo): string {
@@ -44,22 +99,48 @@ function promptApplyLabel(prompt: SavedPrompt | null, selectedNode?: SelectedNod
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input,textarea,select")));
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || Boolean(target.closest("input,textarea,select")))
+  );
 }
 
 /** Explorer-style modal for browsing project/global libraries and dragging items to canvas */
 export function LibraryModal({
-  open, projectID, selectedNode, canvasNodes = [], onOpenChange,
-  onDropAsset, onDropLibraryItem, onDropPrompt, onAddLibraryItem, onApplyPrompt, onPreview, onPreviewLibraryItem, onSaveAsset,
+  open,
+  projectID,
+  selectedNode,
+  canvasNodes = [],
+  onOpenChange,
+  onDropAsset,
+  onDropLibraryItem,
+  onDropPrompt,
+  onAddLibraryItem,
+  onApplyPrompt,
+  onPreview,
+  onPreviewLibraryItem,
+  onSaveAsset,
 }: {
   open: boolean;
   projectID: string;
   selectedNode?: SelectedNodeInfo;
   canvasNodes?: LibraryDragCanvasNode[];
   onOpenChange: (open: boolean) => void;
-  onDropAsset: (asset: Asset, nodeID: string | undefined, point: { x: number; y: number }) => Promise<void>;
-  onDropLibraryItem: (item: AssetItem, nodeID: string | undefined, point: { x: number; y: number }) => Promise<void>;
-  onDropPrompt: (prompt: SavedPrompt, nodeID: string | undefined, point: { x: number; y: number }) => Promise<void>;
+  onDropAsset: (
+    asset: Asset,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => Promise<void>;
+  onDropLibraryItem: (
+    item: AssetItem,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => Promise<void>;
+  onDropPrompt: (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => Promise<void>;
   onAddLibraryItem?: (item: AssetItem) => Promise<void>;
   onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
   onPreview: (asset: Asset) => void;
@@ -113,7 +194,8 @@ export function LibraryModal({
       if (version !== responseVersion.current || request !== assetsRequest.current) return;
       setError(translateLibraryError(cause));
     } finally {
-      if (version === responseVersion.current && request === assetsRequest.current) setAssetsLoading(false);
+      if (version === responseVersion.current && request === assetsRequest.current)
+        setAssetsLoading(false);
     }
   }, [projectID]);
 
@@ -122,7 +204,10 @@ export function LibraryModal({
     const request = ++libraryRequest.current;
     setLibraryLoading(true);
     try {
-      const value = await LibraryService.listLibrary(scope === "global-library" ? "global" : "project", scope === "global-library" ? "" : projectID);
+      const value = await LibraryService.listLibrary(
+        scope === "global-library" ? "global" : "project",
+        scope === "global-library" ? "" : projectID,
+      );
       if (version !== responseVersion.current || request !== libraryRequest.current) return;
       setSnapshot(value);
       setError("");
@@ -130,22 +215,29 @@ export function LibraryModal({
       if (version !== responseVersion.current || request !== libraryRequest.current) return;
       setError(translateLibraryError(cause));
     } finally {
-      if (version === responseVersion.current && request === libraryRequest.current) setLibraryLoading(false);
+      if (version === responseVersion.current && request === libraryRequest.current)
+        setLibraryLoading(false);
     }
   }, [projectID, scope]);
 
-  const moveFolder = useCallback(async (folder: Folder, parentID: string) => {
-    await LibraryService.moveFolder(folder.id, parentID);
-    setError("");
-    await refreshLibrary();
-  }, [refreshLibrary]);
+  const moveFolder = useCallback(
+    async (folder: Folder, parentID: string) => {
+      await LibraryService.moveFolder(folder.id, parentID);
+      setError("");
+      await refreshLibrary();
+    },
+    [refreshLibrary],
+  );
 
-  const moveItem = useCallback(async (kind: "asset" | "prompt", id: string, folderID: string) => {
-    if (kind === "asset") await LibraryService.moveAssetItem(id, folderID);
-    else await LibraryService.moveSavedPrompt(id, folderID);
-    setError("");
-    await refreshLibrary();
-  }, [refreshLibrary]);
+  const moveItem = useCallback(
+    async (kind: "asset" | "prompt", id: string, folderID: string) => {
+      if (kind === "asset") await LibraryService.moveAssetItem(id, folderID);
+      else await LibraryService.moveSavedPrompt(id, folderID);
+      setError("");
+      await refreshLibrary();
+    },
+    [refreshLibrary],
+  );
 
   const { drag, dropTargetFolderID, beginDrag, cancelDrag } = useLibraryDrag({
     open,
@@ -156,15 +248,21 @@ export function LibraryModal({
     onDropPrompt,
     onOrganizeFolder: moveFolder,
     onOrganizeItem: moveItem,
-    onCanvasSuccess: () => { setError(""); onOpenChange(false); },
+    onCanvasSuccess: () => {
+      setError("");
+      onOpenChange(false);
+    },
     onError: (cause) => setError(translateLibraryError(cause)),
     onOutsideDropWithoutPane: () => setError("请将条目拖到画布内"),
   });
 
-  const requestOpenChange = useCallback((next: boolean) => {
-    if (!next) cancelDrag();
-    onOpenChange(next);
-  }, [cancelDrag, onOpenChange]);
+  const requestOpenChange = useCallback(
+    (next: boolean) => {
+      if (!next) cancelDrag();
+      onOpenChange(next);
+    },
+    [cancelDrag, onOpenChange],
+  );
 
   useEffect(() => {
     responseVersion.current += 1;
@@ -187,7 +285,10 @@ export function LibraryModal({
   }, [open, projectID]);
 
   useEffect(() => {
-    if (!open) { cancelDrag(); return; }
+    if (!open) {
+      cancelDrag();
+      return;
+    }
     setScope("project-library");
     setAssetFilter("all");
     setItemFilter("all");
@@ -246,7 +347,10 @@ export function LibraryModal({
     () => (assetFilter === "all" ? assets : assets.filter((asset) => asset.kind === assetFilter)),
     [assetFilter, assets],
   );
-  const folderByID = useMemo(() => new Map(snapshot.folders.map((folder) => [folder.id, folder])), [snapshot.folders]);
+  const folderByID = useMemo(
+    () => new Map(snapshot.folders.map((folder) => [folder.id, folder])),
+    [snapshot.folders],
+  );
   const selectedFolderID = folderByID.has(folderFilter) ? folderFilter : "";
   const childFolders = useMemo(() => {
     if (folderFilter === "all") return [];
@@ -258,10 +362,13 @@ export function LibraryModal({
     () => (folderFilter === "all" ? [] : folderBreadcrumbChain(snapshot.folders, selectedFolderID)),
     [folderFilter, selectedFolderID, snapshot.folders],
   );
-  const inCurrentFolder = (entry: { folder_id?: string }) => folderFilter === "all" || (entry.folder_id ?? "") === selectedFolderID;
+  const inCurrentFolder = (entry: { folder_id?: string }) =>
+    folderFilter === "all" || (entry.folder_id ?? "") === selectedFolderID;
   const visibleAssetItems = snapshot.asset_items.filter(inCurrentFolder);
   const visiblePrompts = snapshot.prompts.filter(inCurrentFolder);
-  const itemCount = (itemFilter === "prompts" ? 0 : visibleAssetItems.length) + (itemFilter === "assets" ? 0 : visiblePrompts.length);
+  const itemCount =
+    (itemFilter === "prompts" ? 0 : visibleAssetItems.length) +
+    (itemFilter === "assets" ? 0 : visiblePrompts.length);
 
   const moveExcludedIDs = useMemo(() => {
     if (moveTarget?.kind !== "folder") return undefined;
@@ -295,7 +402,12 @@ export function LibraryModal({
     }
   };
 
-  const commitRename = async (kind: InlineEditState["kind"], id: string, currentName: string, nextName: string) => {
+  const commitRename = async (
+    kind: InlineEditState["kind"],
+    id: string,
+    currentName: string,
+    nextName: string,
+  ) => {
     setInlineEdit(null);
     if (!nextName || nextName === currentName) return;
     try {
@@ -314,7 +426,10 @@ export function LibraryModal({
     try {
       const removed = folderByID.get(folderID);
       await LibraryService.deleteFolder(folderID);
-      if (folderFilter === folderID || descendantFolderIDs(snapshot.folders, folderID).has(folderFilter)) {
+      if (
+        folderFilter === folderID ||
+        descendantFolderIDs(snapshot.folders, folderID).has(folderFilter)
+      ) {
         setFolderFilter(removed?.parent_id ?? "");
       }
       if (selection?.kind === "folder" && selection.id === folderID) setSelection(null);
@@ -431,7 +546,13 @@ export function LibraryModal({
     else await deleteItem(target.kind, target.id);
   };
 
-  const showUsage = async (asset: Asset, usages: AssetUsage[], tier: 1 | 2, scopeExpanded: boolean, version: number) => {
+  const showUsage = async (
+    asset: Asset,
+    usages: AssetUsage[],
+    tier: 1 | 2,
+    scopeExpanded: boolean,
+    version: number,
+  ) => {
     const byID = new Map<string, CanvasNode>();
     if (tier === 1 && usages.some((entry) => entry.node_id)) {
       const canvas = await Projects.getCanvas(projectID);
@@ -454,7 +575,10 @@ export function LibraryModal({
     try {
       const result = await Assets.deleteProjectAsset(asset.id, [], false);
       if (version !== responseVersion.current || !openRef.current) return;
-      if (result.deleted) { await refreshAssets(); return; }
+      if (result.deleted) {
+        await refreshAssets();
+        return;
+      }
       if (result.blocked_tier === 1 || result.blocked_tier === 2) {
         await showUsage(asset, result.usages, result.blocked_tier, result.scope_expanded, version);
       }
@@ -472,9 +596,17 @@ export function LibraryModal({
     const asset = usage.asset;
     setDeleting(asset.id);
     try {
-      const result = await Assets.deleteProjectAsset(asset.id, usage.expectedAffectedOutputIDs, true);
+      const result = await Assets.deleteProjectAsset(
+        asset.id,
+        usage.expectedAffectedOutputIDs,
+        true,
+      );
       if (version !== responseVersion.current || !openRef.current) return;
-      if (result.deleted) { setUsage(null); await refreshAssets(); return; }
+      if (result.deleted) {
+        setUsage(null);
+        await refreshAssets();
+        return;
+      }
       if (result.blocked_tier === 1 || result.blocked_tier === 2) {
         await showUsage(asset, result.usages, result.blocked_tier, result.scope_expanded, version);
         if (result.scope_expanded) await refreshAssets();
@@ -502,14 +634,33 @@ export function LibraryModal({
   const handleModalKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
-      if (inlineEdit) { event.preventDefault(); event.stopPropagation(); setInlineEdit(null); return; }
-      if (creatingFolderParent !== null) { event.preventDefault(); event.stopPropagation(); setCreatingFolderParent(null); return; }
-      if (blankMenuPoint) { event.preventDefault(); event.stopPropagation(); setBlankMenuPoint(null); return; }
-      if (moveTarget || textPreview || promptDetail || usage || pendingDelete) { event.stopPropagation(); return; }
+      if (inlineEdit) {
+        event.preventDefault();
+        event.stopPropagation();
+        setInlineEdit(null);
+        return;
+      }
+      if (creatingFolderParent !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        setCreatingFolderParent(null);
+        return;
+      }
+      if (blankMenuPoint) {
+        event.preventDefault();
+        event.stopPropagation();
+        setBlankMenuPoint(null);
+        return;
+      }
+      if (moveTarget || textPreview || promptDetail || usage || pendingDelete) {
+        event.stopPropagation();
+        return;
+      }
       if (drag?.active) {
         event.preventDefault();
         event.stopPropagation();
-        if (drag.payload.kind === "project-asset" || drag.mode === "canvas-drop") requestOpenChange(false);
+        if (drag.payload.kind === "project-asset" || drag.mode === "canvas-drop")
+          requestOpenChange(false);
         else cancelDrag();
         return;
       }
@@ -518,18 +669,37 @@ export function LibraryModal({
       requestOpenChange(false);
       return;
     }
-    if (scope === "project-assets" || inlineEdit || creatingFolderParent !== null || moveTarget || textPreview || promptDetail || usage || pendingDelete) return;
+    if (
+      scope === "project-assets" ||
+      inlineEdit ||
+      creatingFolderParent !== null ||
+      moveTarget ||
+      textPreview ||
+      promptDetail ||
+      usage ||
+      pendingDelete
+    )
+      return;
     if (isEditableTarget(event.target)) return;
 
     if (event.key === "F2" && selection) {
       const record = resolveSelectedRecord(selection);
-      if (record) { event.preventDefault(); setInlineEdit({ kind: selection.kind, id: record.id, name: record.name, surface: "grid" }); }
+      if (record) {
+        event.preventDefault();
+        setInlineEdit({ kind: selection.kind, id: record.id, name: record.name, surface: "grid" });
+      }
       return;
     }
-    if (event.key === "Enter" && selection && !(event.target instanceof Element && event.target.closest("button,a,[role='group']"))) {
+    if (
+      event.key === "Enter" &&
+      selection &&
+      !(event.target instanceof Element && event.target.closest("button,a,[role='group']"))
+    ) {
       event.preventDefault();
-      if (selection.kind === "folder") { setFolderFilter(selection.id); setSelection(null); }
-      else if (selection.kind === "asset") {
+      if (selection.kind === "folder") {
+        setFolderFilter(selection.id);
+        setSelection(null);
+      } else if (selection.kind === "asset") {
         const item = snapshot.asset_items.find((entry) => entry.id === selection.id);
         if (item) {
           if (item.kind === "text") setTextPreview(item);
@@ -541,16 +711,31 @@ export function LibraryModal({
       }
       return;
     }
-    if ((event.key === "Backspace" || (event.altKey && event.key === "ArrowUp")) && folderFilter !== "all" && selectedFolderID) {
+    if (
+      (event.key === "Backspace" || (event.altKey && event.key === "ArrowUp")) &&
+      folderFilter !== "all" &&
+      selectedFolderID
+    ) {
       event.preventDefault();
       navigateUp();
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "x" && selection && selection.kind !== "folder") {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === "x" &&
+      selection &&
+      selection.kind !== "folder"
+    ) {
       const item = resolveSelectedRecord(selection);
       if (item && "folder_id" in item) {
         event.preventDefault();
-        setClipboard({ kind: selection.kind, id: item.id, name: item.name, scope, folderID: item.folder_id ?? "" });
+        setClipboard({
+          kind: selection.kind,
+          id: item.id,
+          name: item.name,
+          scope,
+          folderID: item.folder_id ?? "",
+        });
       }
       return;
     }
@@ -561,12 +746,21 @@ export function LibraryModal({
     }
     if (event.key === "Delete" && selection) {
       const record = resolveSelectedRecord(selection);
-      if (record) { event.preventDefault(); setPendingDelete({ kind: selection.kind, id: record.id, name: record.name }); }
+      if (record) {
+        event.preventDefault();
+        setPendingDelete({ kind: selection.kind, id: record.id, name: record.name });
+      }
     }
   };
 
   const handleBlankContextMenu = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target instanceof Element && event.target.closest(".library-folder-card,.library-item-card,.library-prompt-card,button,input")) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        ".library-folder-card,.library-item-card,.library-prompt-card,button,input",
+      )
+    )
+      return;
     event.preventDefault();
     event.stopPropagation();
     creatingFocusRef.current = false;
@@ -598,7 +792,11 @@ export function LibraryModal({
             aria-label={`素材 ${asset.name || asset.id}`}
             onPointerDown={(event) => beginDrag({ kind: "project-asset", asset }, event)}
             onKeyDown={(event) => {
-              if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+              if (
+                event.target !== event.currentTarget ||
+                (event.key !== "Enter" && event.key !== " ")
+              )
+                return;
               event.preventDefault();
               onPreview(asset);
             }}
@@ -612,8 +810,15 @@ export function LibraryModal({
             </div>
             <div className="library-asset-copy">
               <strong>{asset.name || asset.id}</strong>
-              <span>{mediaKindLabel(asset.kind)}{asset.width > 0 && asset.height > 0 ? ` · ${asset.width}×${asset.height}` : ""}</span>
-              <small>{asset.kind === "audio" ? formatDuration(asset.duration_ms) : formatBytes(asset.size_bytes)}</small>
+              <span>
+                {mediaKindLabel(asset.kind)}
+                {asset.width > 0 && asset.height > 0 ? ` · ${asset.width}×${asset.height}` : ""}
+              </span>
+              <small>
+                {asset.kind === "audio"
+                  ? formatDuration(asset.duration_ms)
+                  : formatBytes(asset.size_bytes)}
+              </small>
             </div>
             <button
               className="library-asset-preview"
@@ -621,7 +826,10 @@ export function LibraryModal({
               aria-label={`预览素材 ${asset.name || asset.id}`}
               title="预览素材"
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => { event.stopPropagation(); onPreview(asset); }}
+              onClick={(event) => {
+                event.stopPropagation();
+                onPreview(asset);
+              }}
               onDoubleClick={(event) => event.stopPropagation()}
             >
               <Eye size={13} />
@@ -633,7 +841,10 @@ export function LibraryModal({
               title="保存到资源库"
               data-testid={`library-asset-save-${asset.id}`}
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => { event.stopPropagation(); onSaveAsset(asset); }}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSaveAsset(asset);
+              }}
             >
               <Save size={13} />
             </button>
@@ -646,7 +857,11 @@ export function LibraryModal({
               onPointerDown={(event) => event.stopPropagation()}
               onClick={() => void requestDeleteAsset(asset)}
             >
-              {deleting === asset.id ? <LoaderCircle className="spin" size={13} /> : <Trash2 size={13} />}
+              {deleting === asset.id ? (
+                <LoaderCircle className="spin" size={13} />
+              ) : (
+                <Trash2 size={13} />
+              )}
             </button>
           </article>
         ))}
@@ -662,7 +877,10 @@ export function LibraryModal({
     );
   }
 
-  const showCreateCard = creatingFolderParent !== null && creatingFolderParent === selectedFolderID && folderFilter !== "all";
+  const showCreateCard =
+    creatingFolderParent !== null &&
+    creatingFolderParent === selectedFolderID &&
+    folderFilter !== "all";
   const showFoldersGrid = (folderFilter !== "all" && childFolders.length > 0) || showCreateCard;
   let emptyLabel = "当前目录暂无内容";
   if (itemFilter === "prompts") emptyLabel = "当前目录暂无已保存提示词";
@@ -677,15 +895,32 @@ export function LibraryModal({
         prompts={snapshot.prompts}
         folderFilter={folderFilter}
         dropTargetFolderID={dropTargetFolderID}
-        editingFolder={inlineEdit?.kind === "folder" && inlineEdit.surface === "tree" ? inlineEdit : null}
+        editingFolder={
+          inlineEdit?.kind === "folder" && inlineEdit.surface === "tree" ? inlineEdit : null
+        }
         deletingID={deleting}
-        onSelectFolder={(nextFolder) => { setFolderFilter(nextFolder); setSelection(null); }}
+        onSelectFolder={(nextFolder) => {
+          setFolderFilter(nextFolder);
+          setSelection(null);
+        }}
         onBeginFolderDrag={(folder, event) => beginDrag({ kind: "folder", folder }, event)}
         onCreateSubfolder={(parentID) => startCreateFolder(parentID)}
-        onStartRename={(folder) => setInlineEdit({ kind: "folder", id: folder.id, name: folder.name, surface: "tree" })}
-        onCommitRename={(nextName, folder) => void commitRename("folder", folder.id, folder.name, nextName)}
+        onStartRename={(folder) =>
+          setInlineEdit({ kind: "folder", id: folder.id, name: folder.name, surface: "tree" })
+        }
+        onCommitRename={(nextName, folder) =>
+          void commitRename("folder", folder.id, folder.name, nextName)
+        }
         onCancelRename={() => setInlineEdit(null)}
-        onMoveFolder={(folder) => { setMoveError(""); setMoveTarget({ kind: "folder", id: folder.id, name: folder.name, currentFolderID: folder.parent_id ?? "" }); }}
+        onMoveFolder={(folder) => {
+          setMoveError("");
+          setMoveTarget({
+            kind: "folder",
+            id: folder.id,
+            name: folder.name,
+            currentFolderID: folder.parent_id ?? "",
+          });
+        }}
         onDeleteFolder={(folder) => void deleteFolder(folder.id)}
       />
       <section className="library-library-content">
@@ -711,7 +946,10 @@ export function LibraryModal({
                   className={`library-breadcrumb${selectedFolderID === "" ? " is-active" : ""}`}
                   data-drop-folder-id=""
                   data-drop-active={dropTargetFolderID === "" ? "true" : undefined}
-                  onClick={() => { setFolderFilter(""); setSelection(null); }}
+                  onClick={() => {
+                    setFolderFilter("");
+                    setSelection(null);
+                  }}
                 >
                   根目录
                 </button>
@@ -723,7 +961,10 @@ export function LibraryModal({
                       className={`library-breadcrumb${index === breadcrumbs.length - 1 ? " is-active" : ""}`}
                       data-drop-folder-id={folder.id}
                       data-drop-active={dropTargetFolderID === folder.id ? "true" : undefined}
-                      onClick={() => { setFolderFilter(folder.id); setSelection(null); }}
+                      onClick={() => {
+                        setFolderFilter(folder.id);
+                        setSelection(null);
+                      }}
                     >
                       {folder.name}
                     </button>
@@ -733,11 +974,22 @@ export function LibraryModal({
             )}
           </nav>
           <div className="library-pathbar-actions">
-            <button type="button" className="library-pathbar-btn" data-testid="library-create-folder" onClick={() => startCreateFolder(selectedFolderID)}>
+            <button
+              type="button"
+              className="library-pathbar-btn"
+              data-testid="library-create-folder"
+              onClick={() => startCreateFolder(selectedFolderID)}
+            >
               <FolderPlus size={13} />
               新建文件夹
             </button>
-            <button type="button" className="library-import-media" data-testid="library-import-media" disabled={choosingMedia} onClick={() => void importMedia()}>
+            <button
+              type="button"
+              className="library-import-media"
+              data-testid="library-import-media"
+              disabled={choosingMedia}
+              onClick={() => void importMedia()}
+            >
               {choosingMedia ? <LoaderCircle className="spin" size={13} /> : <Upload size={13} />}
               导入媒体
             </button>
@@ -746,7 +998,9 @@ export function LibraryModal({
                 type="button"
                 className="library-pathbar-btn library-paste-btn"
                 data-testid="library-paste"
-                disabled={pasting || folderFilter === "all" || clipboard.folderID === selectedFolderID}
+                disabled={
+                  pasting || folderFilter === "all" || clipboard.folderID === selectedFolderID
+                }
                 onClick={() => void pasteClipboard()}
               >
                 <ClipboardPaste size={13} />
@@ -757,7 +1011,13 @@ export function LibraryModal({
         </div>
         <div className="library-subbar">
           <div className="library-type-filters" role="group" aria-label="资源库条目类型">
-            {([["all", "全部", "library-item-filter-all"], ["assets", "素材", "library-item-filter-assets"], ["prompts", "提示词", "library-item-filter-prompts"]] as const).map(([value, label, testID]) => (
+            {(
+              [
+                ["all", "全部", "library-item-filter-all"],
+                ["assets", "素材", "library-item-filter-assets"],
+                ["prompts", "提示词", "library-item-filter-prompts"],
+              ] as const
+            ).map(([value, label, testID]) => (
               <button
                 key={value}
                 type="button"
@@ -779,7 +1039,10 @@ export function LibraryModal({
         <div
           className="library-browser-scroll"
           onClick={(event) => {
-            if (!(event.target instanceof Element) || !event.target.closest(".library-folder-card,.library-item-card,.library-prompt-card")) {
+            if (
+              !(event.target instanceof Element) ||
+              !event.target.closest(".library-folder-card,.library-item-card,.library-prompt-card")
+            ) {
               setSelection(null);
             }
           }}
@@ -800,21 +1063,47 @@ export function LibraryModal({
                   itemCount={directFolderCount(folder.id, snapshot.asset_items, snapshot.prompts)}
                   selected={selection?.kind === "folder" && selection.id === folder.id}
                   dropActive={dropTargetFolderID === folder.id}
-                  renaming={inlineEdit?.kind === "folder" && inlineEdit.surface === "grid" && inlineEdit.id === folder.id}
+                  renaming={
+                    inlineEdit?.kind === "folder" &&
+                    inlineEdit.surface === "grid" &&
+                    inlineEdit.id === folder.id
+                  }
                   deleting={deleting === folder.id}
                   onSelect={() => setSelection({ kind: "folder", id: folder.id })}
-                  onOpen={() => { setFolderFilter(folder.id); setSelection(null); }}
+                  onOpen={() => {
+                    setFolderFilter(folder.id);
+                    setSelection(null);
+                  }}
                   onBeginDrag={(event) => beginDrag({ kind: "folder", folder }, event)}
-                  onStartRename={() => setInlineEdit({ kind: "folder", id: folder.id, name: folder.name, surface: "grid" })}
-                  onCommitRename={(nextName) => void commitRename("folder", folder.id, folder.name, nextName)}
+                  onStartRename={() =>
+                    setInlineEdit({
+                      kind: "folder",
+                      id: folder.id,
+                      name: folder.name,
+                      surface: "grid",
+                    })
+                  }
+                  onCommitRename={(nextName) =>
+                    void commitRename("folder", folder.id, folder.name, nextName)
+                  }
                   onCancelRename={() => setInlineEdit(null)}
-                  onMove={() => { setMoveError(""); setMoveTarget({ kind: "folder", id: folder.id, name: folder.name, currentFolderID: folder.parent_id ?? "" }); }}
+                  onMove={() => {
+                    setMoveError("");
+                    setMoveTarget({
+                      kind: "folder",
+                      id: folder.id,
+                      name: folder.name,
+                      currentFolderID: folder.parent_id ?? "",
+                    });
+                  }}
                   onDelete={() => void deleteFolder(folder.id)}
                 />
               ))}
               {showCreateCard ? (
                 <article className="library-folder-card is-creating">
-                  <span className="library-folder-card-icon" aria-hidden="true"><FolderIcon size={16} /></span>
+                  <span className="library-folder-card-icon" aria-hidden="true">
+                    <FolderIcon size={16} />
+                  </span>
                   <div className="library-folder-card-copy">
                     <InlineNameInput
                       className="library-inline-input"
@@ -833,52 +1122,118 @@ export function LibraryModal({
           ) : null}
           {!libraryLoading && itemCount > 0 ? (
             <div className="library-items-grid">
-              {itemFilter !== "prompts" ? visibleAssetItems.map((item) => (
-                <LibraryAssetItemCard
-                  key={item.id}
-                  item={item}
-                  selected={selection?.kind === "asset" && selection.id === item.id}
-                  cut={clipboard?.kind === "asset" && clipboard.id === item.id}
-                  renaming={inlineEdit?.kind === "asset" && inlineEdit.surface === "grid" && inlineEdit.id === item.id}
-                  deleting={deleting === item.id}
-                  adding={addingItemID === item.id}
-                  onSelect={() => setSelection({ kind: "asset", id: item.id })}
-                  onBeginDrag={(event) => beginDrag({ kind: "library-item", item }, event)}
-                  onPreview={() => (item.kind === "text" ? setTextPreview(item) : onPreviewLibraryItem(item))}
-                  onAddToCanvas={() => void addAssetItemToCanvas(item)}
-                  onStartRename={() => setInlineEdit({ kind: "asset", id: item.id, name: item.name, surface: "grid" })}
-                  onCommitRename={(nextName) => void commitRename("asset", item.id, item.name, nextName)}
-                  onCancelRename={() => setInlineEdit(null)}
-                  onCut={() => setClipboard({ kind: "asset", id: item.id, name: item.name, scope, folderID: item.folder_id ?? "" })}
-                  onMove={() => { setMoveError(""); setMoveTarget({ kind: "asset", id: item.id, name: item.name, currentFolderID: item.folder_id ?? "" }); }}
-                  onDelete={() => void deleteItem("asset", item.id)}
-                />
-              )) : null}
-              {itemFilter !== "assets" ? visiblePrompts.map((prompt) => {
-                const canApply = canApplyPromptToSelected(prompt, selectedNode);
-                return (
-                  <SavedPromptCard
-                    key={prompt.id}
-                    prompt={prompt}
-                    canApplyToSelected={canApply}
-                    selected={selection?.kind === "prompt" && selection.id === prompt.id}
-                    cut={clipboard?.kind === "prompt" && clipboard.id === prompt.id}
-                    renaming={inlineEdit?.kind === "prompt" && inlineEdit.surface === "grid" && inlineEdit.id === prompt.id}
-                    applying={applyingPrompt === prompt.id}
-                    deleting={deleting === prompt.id}
-                    onSelect={() => setSelection({ kind: "prompt", id: prompt.id })}
-                    onBeginDrag={(event) => beginDrag({ kind: "prompt", prompt }, event)}
-                    onOpen={() => setPromptDetail(prompt)}
-                    onApply={() => void applyPrompt(prompt, canApply ? selectedNode?.nodeID : undefined)}
-                    onStartRename={() => setInlineEdit({ kind: "prompt", id: prompt.id, name: prompt.name, surface: "grid" })}
-                    onCommitRename={(nextName) => void commitRename("prompt", prompt.id, prompt.name, nextName)}
-                    onCancelRename={() => setInlineEdit(null)}
-                    onCut={() => setClipboard({ kind: "prompt", id: prompt.id, name: prompt.name, scope, folderID: prompt.folder_id ?? "" })}
-                    onMove={() => { setMoveError(""); setMoveTarget({ kind: "prompt", id: prompt.id, name: prompt.name, currentFolderID: prompt.folder_id ?? "" }); }}
-                    onDelete={() => void deleteItem("prompt", prompt.id)}
-                  />
-                );
-              }) : null}
+              {itemFilter !== "prompts"
+                ? visibleAssetItems.map((item) => (
+                    <LibraryAssetItemCard
+                      key={item.id}
+                      item={item}
+                      selected={selection?.kind === "asset" && selection.id === item.id}
+                      cut={clipboard?.kind === "asset" && clipboard.id === item.id}
+                      renaming={
+                        inlineEdit?.kind === "asset" &&
+                        inlineEdit.surface === "grid" &&
+                        inlineEdit.id === item.id
+                      }
+                      deleting={deleting === item.id}
+                      adding={addingItemID === item.id}
+                      onSelect={() => setSelection({ kind: "asset", id: item.id })}
+                      onBeginDrag={(event) => beginDrag({ kind: "library-item", item }, event)}
+                      onPreview={() =>
+                        item.kind === "text" ? setTextPreview(item) : onPreviewLibraryItem(item)
+                      }
+                      onAddToCanvas={() => void addAssetItemToCanvas(item)}
+                      onStartRename={() =>
+                        setInlineEdit({
+                          kind: "asset",
+                          id: item.id,
+                          name: item.name,
+                          surface: "grid",
+                        })
+                      }
+                      onCommitRename={(nextName) =>
+                        void commitRename("asset", item.id, item.name, nextName)
+                      }
+                      onCancelRename={() => setInlineEdit(null)}
+                      onCut={() =>
+                        setClipboard({
+                          kind: "asset",
+                          id: item.id,
+                          name: item.name,
+                          scope,
+                          folderID: item.folder_id ?? "",
+                        })
+                      }
+                      onMove={() => {
+                        setMoveError("");
+                        setMoveTarget({
+                          kind: "asset",
+                          id: item.id,
+                          name: item.name,
+                          currentFolderID: item.folder_id ?? "",
+                        });
+                      }}
+                      onDelete={() => void deleteItem("asset", item.id)}
+                    />
+                  ))
+                : null}
+              {itemFilter !== "assets"
+                ? visiblePrompts.map((prompt) => {
+                    const canApply = canApplyPromptToSelected(prompt, selectedNode);
+                    return (
+                      <SavedPromptCard
+                        key={prompt.id}
+                        prompt={prompt}
+                        canApplyToSelected={canApply}
+                        selected={selection?.kind === "prompt" && selection.id === prompt.id}
+                        cut={clipboard?.kind === "prompt" && clipboard.id === prompt.id}
+                        renaming={
+                          inlineEdit?.kind === "prompt" &&
+                          inlineEdit.surface === "grid" &&
+                          inlineEdit.id === prompt.id
+                        }
+                        applying={applyingPrompt === prompt.id}
+                        deleting={deleting === prompt.id}
+                        onSelect={() => setSelection({ kind: "prompt", id: prompt.id })}
+                        onBeginDrag={(event) => beginDrag({ kind: "prompt", prompt }, event)}
+                        onOpen={() => setPromptDetail(prompt)}
+                        onApply={() =>
+                          void applyPrompt(prompt, canApply ? selectedNode?.nodeID : undefined)
+                        }
+                        onStartRename={() =>
+                          setInlineEdit({
+                            kind: "prompt",
+                            id: prompt.id,
+                            name: prompt.name,
+                            surface: "grid",
+                          })
+                        }
+                        onCommitRename={(nextName) =>
+                          void commitRename("prompt", prompt.id, prompt.name, nextName)
+                        }
+                        onCancelRename={() => setInlineEdit(null)}
+                        onCut={() =>
+                          setClipboard({
+                            kind: "prompt",
+                            id: prompt.id,
+                            name: prompt.name,
+                            scope,
+                            folderID: prompt.folder_id ?? "",
+                          })
+                        }
+                        onMove={() => {
+                          setMoveError("");
+                          setMoveTarget({
+                            kind: "prompt",
+                            id: prompt.id,
+                            name: prompt.name,
+                            currentFolderID: prompt.folder_id ?? "",
+                          });
+                        }}
+                        onDelete={() => void deleteItem("prompt", prompt.id)}
+                      />
+                    );
+                  })
+                : null}
             </div>
           ) : null}
           {!libraryLoading && !showFoldersGrid && itemCount === 0 ? (
@@ -889,9 +1244,23 @@ export function LibraryModal({
             </div>
           ) : null}
         </div>
-        <Menu open={Boolean(blankMenuPoint)} onOpenChange={(next) => { if (!next) setBlankMenuPoint(null); }}>
-          <MenuContent anchor={blankMenuAnchor} align="start" finalFocus={() => !creatingFocusRef.current}>
-            <MenuItem onClick={() => { creatingFocusRef.current = true; startCreateFolder(selectedFolderID); }}>
+        <Menu
+          open={Boolean(blankMenuPoint)}
+          onOpenChange={(next) => {
+            if (!next) setBlankMenuPoint(null);
+          }}
+        >
+          <MenuContent
+            anchor={blankMenuAnchor}
+            align="start"
+            finalFocus={() => !creatingFocusRef.current}
+          >
+            <MenuItem
+              onClick={() => {
+                creatingFocusRef.current = true;
+                startCreateFolder(selectedFolderID);
+              }}
+            >
               <FolderPlus size={14} />
               新建文件夹
             </MenuItem>
@@ -900,7 +1269,9 @@ export function LibraryModal({
               导入媒体
             </MenuItem>
             <MenuItem
-              disabled={!clipboard || folderFilter === "all" || clipboard.folderID === selectedFolderID}
+              disabled={
+                !clipboard || folderFilter === "all" || clipboard.folderID === selectedFolderID
+              }
               onClick={() => void pasteClipboard()}
             >
               <ClipboardPaste size={14} />
@@ -916,23 +1287,39 @@ export function LibraryModal({
     <Dialog open={open} onOpenChange={requestOpenChange}>
       <DialogContent
         className="library-modal"
-        backdropClassName={drag?.active && drag.mode === "canvas-drop" ? "is-dragging-out" : undefined}
+        backdropClassName={
+          drag?.active && drag.mode === "canvas-drop" ? "is-dragging-out" : undefined
+        }
         data-testid="library-modal"
         onKeyDown={handleModalKeyDown}
       >
         <Tabs
           value={scope}
-          onValueChange={(value) => { setScope(value as LibraryScope); setItemFilter("all"); }}
+          onValueChange={(value) => {
+            setScope(value as LibraryScope);
+            setItemFilter("all");
+          }}
           className="library-scope-tabs"
         >
           <header className="library-modal-header">
             <TabsList aria-label="资源库范围">
-              <TabsTab value="project-library" data-testid="library-tab-project">项目资源库</TabsTab>
-              <TabsTab value="global-library" data-testid="library-tab-global">全局资源库</TabsTab>
-              <TabsTab value="project-assets" data-testid="library-tab-assets">本项目素材</TabsTab>
+              <TabsTab value="project-library" data-testid="library-tab-project">
+                项目资源库
+              </TabsTab>
+              <TabsTab value="global-library" data-testid="library-tab-global">
+                全局资源库
+              </TabsTab>
+              <TabsTab value="project-assets" data-testid="library-tab-assets">
+                本项目素材
+              </TabsTab>
             </TabsList>
             <DialogTitle className="sr-only">资源库</DialogTitle>
-            <button type="button" aria-label="关闭资源库" title="关闭资源库" onClick={() => requestOpenChange(false)}>
+            <button
+              type="button"
+              aria-label="关闭资源库"
+              title="关闭资源库"
+              onClick={() => requestOpenChange(false)}
+            >
               <XIcon size={17} />
             </button>
           </header>
@@ -945,7 +1332,14 @@ export function LibraryModal({
           <TabsPanel value="project-assets" className="library-panel">
             <div className="library-assets-toolbar">
               <div className="library-kind-filters" role="group" aria-label="素材类型">
-                {([["all", "全部"], ["video", "视频"], ["image", "图片"], ["audio", "音频"]] as const).map(([value, label]) => (
+                {(
+                  [
+                    ["all", "全部"],
+                    ["video", "视频"],
+                    ["image", "图片"],
+                    ["audio", "音频"],
+                  ] as const
+                ).map(([value, label]) => (
                   <button
                     key={value}
                     type="button"
@@ -963,10 +1357,19 @@ export function LibraryModal({
             {projectAssetContent}
           </TabsPanel>
         </Tabs>
-        {error ? <p className="library-error" role="alert">{error}</p> : null}
+        {error ? (
+          <p className="library-error" role="alert">
+            {error}
+          </p>
+        ) : null}
       </DialogContent>
 
-      <AssetUsageDialog usage={usage} deleting={deleting} onClose={() => setUsage(null)} onConfirmDetach={() => void confirmDetach()} />
+      <AssetUsageDialog
+        usage={usage}
+        deleting={deleting}
+        onClose={() => setUsage(null)}
+        onConfirmDetach={() => void confirmDetach()}
+      />
       <FolderMoveDialog
         open={Boolean(moveTarget)}
         title={moveTarget?.kind === "folder" ? "移动文件夹" : "移动到文件夹"}
@@ -976,13 +1379,24 @@ export function LibraryModal({
         currentFolderID={moveTarget?.currentFolderID ?? ""}
         busy={movingBusy}
         error={moveError}
-        onOpenChange={(next) => { if (!next) { setMoveTarget(null); setMoveError(""); } }}
+        onOpenChange={(next) => {
+          if (!next) {
+            setMoveTarget(null);
+            setMoveError("");
+          }
+        }}
         onConfirm={confirmMove}
       />
       <LibraryTextPreviewDialog
         item={textPreview}
         onOpenChange={(next) => !next && setTextPreview(null)}
-        onAddToCanvas={onAddLibraryItem ? (item) => { void addAssetItemToCanvas(item); } : undefined}
+        onAddToCanvas={
+          onAddLibraryItem
+            ? (item) => {
+                void addAssetItemToCanvas(item);
+              }
+            : undefined
+        }
       />
       <SavedPromptDetailDialog
         prompt={promptDetail}
@@ -994,7 +1408,12 @@ export function LibraryModal({
           void applyPrompt(prompt, canApply ? selectedNode?.nodeID : undefined);
         }}
       />
-      <Dialog open={Boolean(pendingDelete)} onOpenChange={(next) => { if (!next) setPendingDelete(null); }}>
+      <Dialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(next) => {
+          if (!next) setPendingDelete(null);
+        }}
+      >
         <DialogContent
           className="library-form-dialog library-delete-dialog"
           data-testid="library-delete-dialog"
@@ -1007,15 +1426,21 @@ export function LibraryModal({
         >
           <header className="library-form-header">
             <div>
-              <DialogTitle>{pendingDelete?.kind === "folder" ? "删除空文件夹" : "确认删除"}</DialogTitle>
-              <DialogDescription>确认删除「{pendingDelete?.name ?? ""}」吗？此操作无法撤销</DialogDescription>
+              <DialogTitle>
+                {pendingDelete?.kind === "folder" ? "删除空文件夹" : "确认删除"}
+              </DialogTitle>
+              <DialogDescription>
+                确认删除「{pendingDelete?.name ?? ""}」吗？此操作无法撤销
+              </DialogDescription>
             </div>
             <button type="button" aria-label="关闭删除确认" onClick={() => setPendingDelete(null)}>
               <XIcon size={16} />
             </button>
           </header>
           <div className="library-form-actions">
-            <button type="button" onClick={() => setPendingDelete(null)}>取消</button>
+            <button type="button" onClick={() => setPendingDelete(null)}>
+              取消
+            </button>
             <button
               type="button"
               className="is-danger"
@@ -1023,7 +1448,9 @@ export function LibraryModal({
               disabled={Boolean(pendingDelete && deleting === pendingDelete.id)}
               onClick={() => void confirmPendingDelete()}
             >
-              {pendingDelete && deleting === pendingDelete.id ? <LoaderCircle className="spin" size={14} /> : null}
+              {pendingDelete && deleting === pendingDelete.id ? (
+                <LoaderCircle className="spin" size={14} />
+              ) : null}
               确认删除
             </button>
           </div>

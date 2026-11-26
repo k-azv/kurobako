@@ -1,8 +1,24 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { ChevronDown, ChevronRight, Ellipsis, Folder as FolderIcon, FolderInput, FolderOpen, FolderPlus, Library, Pencil, Trash2 } from "../ui/icons";
+import {
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  Folder as FolderIcon,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  Library,
+  Pencil,
+  Trash2,
+} from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/menu";
 import type { AssetItem, Folder, SavedPrompt } from "../../mygo";
-import { InlineNameInput, type FolderFilter, type InlineEditState, type LibraryScope } from "./LibraryParts";
+import {
+  InlineNameInput,
+  type FolderFilter,
+  type InlineEditState,
+  type LibraryScope,
+} from "./LibraryParts";
 import { buildFolderChildrenMap, collectAncestorFolderIDs, directFolderCount } from "./libraryTree";
 
 export type LibraryTreeSidebarProps = {
@@ -12,7 +28,12 @@ export type LibraryTreeSidebarProps = {
   prompts: SavedPrompt[];
   folderFilter: FolderFilter;
   dropTargetFolderID: string | null;
-  editingFolder: { kind?: InlineEditState["kind"]; surface?: InlineEditState["surface"]; id: string; name: string } | null;
+  editingFolder: {
+    kind?: InlineEditState["kind"];
+    surface?: InlineEditState["surface"];
+    id: string;
+    name: string;
+  } | null;
   deletingID?: string;
   onSelectFolder: (folderID: FolderFilter) => void;
   onBeginFolderDrag: (folder: Folder, event: PointerEvent<HTMLElement>) => void;
@@ -28,9 +49,20 @@ type MenuPoint = { left: number; top: number };
 
 type TreeSharedProps = Pick<
   LibraryTreeSidebarProps,
-  | "items" | "prompts" | "folderFilter" | "dropTargetFolderID" | "editingFolder" | "deletingID"
-  | "onSelectFolder" | "onBeginFolderDrag" | "onCreateSubfolder" | "onStartRename"
-  | "onCommitRename" | "onCancelRename" | "onMoveFolder" | "onDeleteFolder"
+  | "items"
+  | "prompts"
+  | "folderFilter"
+  | "dropTargetFolderID"
+  | "editingFolder"
+  | "deletingID"
+  | "onSelectFolder"
+  | "onBeginFolderDrag"
+  | "onCreateSubfolder"
+  | "onStartRename"
+  | "onCommitRename"
+  | "onCancelRename"
+  | "onMoveFolder"
+  | "onDeleteFolder"
 > & {
   childrenMap: Map<string, Folder[]>;
   expanded: Set<string>;
@@ -38,12 +70,24 @@ type TreeSharedProps = Pick<
   onExpandFolder: (folderID: string) => void;
 };
 
-function LibraryTreeRow({ folder, depth, shared }: { folder: Folder; depth: number; shared: TreeSharedProps }) {
+function LibraryTreeRow({
+  folder,
+  depth,
+  shared,
+}: {
+  folder: Folder;
+  depth: number;
+  shared: TreeSharedProps;
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPoint, setMenuPoint] = useState<MenuPoint | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { editingFolder } = shared;
-  const renaming = editingFolder !== null && (editingFolder.kind === undefined || editingFolder.kind === "folder") && (editingFolder.surface === undefined || editingFolder.surface === "tree") && editingFolder.id === folder.id;
+  const renaming =
+    editingFolder !== null &&
+    (editingFolder.kind === undefined || editingFolder.kind === "folder") &&
+    (editingFolder.surface === undefined || editingFolder.surface === "tree") &&
+    editingFolder.id === folder.id;
   const inlineEditActiveRef = useRef(renaming);
 
   useEffect(() => {
@@ -54,11 +98,16 @@ function LibraryTreeRow({ folder, depth, shared }: { folder: Folder; depth: numb
   const hasChildren = childFolders.length > 0;
   const isExpanded = hasChildren && shared.expanded.has(folder.id);
   const count = directFolderCount(folder.id, shared.items, shared.prompts);
-  const menuAnchor = menuPoint ? { getBoundingClientRect: () => new DOMRect(menuPoint.left, menuPoint.top, 0, 0) } : undefined;
+  const menuAnchor = menuPoint
+    ? { getBoundingClientRect: () => new DOMRect(menuPoint.left, menuPoint.top, 0, 0) }
+    : undefined;
 
   const handleOpenChange = (open: boolean) => {
     setMenuOpen(open);
-    if (!open) { setConfirmDelete(false); setMenuPoint(null); }
+    if (!open) {
+      setConfirmDelete(false);
+      setMenuPoint(null);
+    }
   };
 
   const handleContextMenu = (event: MouseEvent<HTMLElement>) => {
@@ -83,7 +132,10 @@ function LibraryTreeRow({ folder, depth, shared }: { folder: Folder; depth: numb
             className="library-tree-chevron"
             aria-label={isExpanded ? `收起 ${folder.name}` : `展开 ${folder.name}`}
             aria-expanded={isExpanded}
-            onClick={(event) => { event.stopPropagation(); shared.onToggleExpand(folder.id); }}
+            onClick={(event) => {
+              event.stopPropagation();
+              shared.onToggleExpand(folder.id);
+            }}
           >
             {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </button>
@@ -105,7 +157,9 @@ function LibraryTreeRow({ folder, depth, shared }: { folder: Folder; depth: numb
             className={`library-tree-item${shared.folderFilter === folder.id ? " is-active" : ""}`}
             data-testid={`library-folder-${folder.id}`}
             onClick={() => shared.onSelectFolder(folder.id)}
-            onDoubleClick={() => { if (hasChildren) shared.onToggleExpand(folder.id); }}
+            onDoubleClick={() => {
+              if (hasChildren) shared.onToggleExpand(folder.id);
+            }}
             onPointerDown={(event) => shared.onBeginFolderDrag(folder, event)}
             onContextMenu={handleContextMenu}
           >
@@ -121,16 +175,33 @@ function LibraryTreeRow({ folder, depth, shared }: { folder: Folder; depth: numb
             aria-label={`文件夹操作 ${folder.name}`}
             data-testid={`library-folder-menu-${folder.id}`}
             onPointerDown={() => setMenuPoint(null)}
-            onClick={(event) => { event.stopPropagation(); setMenuPoint(null); }}
+            onClick={(event) => {
+              event.stopPropagation();
+              setMenuPoint(null);
+            }}
           >
             <Ellipsis size={14} />
           </MenuTrigger>
-          <MenuContent anchor={menuAnchor} align={menuPoint ? "start" : "end"} finalFocus={() => !inlineEditActiveRef.current}>
-            <MenuItem onClick={() => { shared.onExpandFolder(folder.id); shared.onCreateSubfolder(folder.id); }}>
+          <MenuContent
+            anchor={menuAnchor}
+            align={menuPoint ? "start" : "end"}
+            finalFocus={() => !inlineEditActiveRef.current}
+          >
+            <MenuItem
+              onClick={() => {
+                shared.onExpandFolder(folder.id);
+                shared.onCreateSubfolder(folder.id);
+              }}
+            >
               <FolderPlus size={14} />
               新建子文件夹
             </MenuItem>
-            <MenuItem onClick={() => { inlineEditActiveRef.current = true; shared.onStartRename(folder); }}>
+            <MenuItem
+              onClick={() => {
+                inlineEditActiveRef.current = true;
+                shared.onStartRename(folder);
+              }}
+            >
               <Pencil size={14} />
               重命名
             </MenuItem>
@@ -145,7 +216,10 @@ function LibraryTreeRow({ folder, depth, shared }: { folder: Folder; depth: numb
               disabled={shared.deletingID === folder.id}
               closeOnClick={confirmDelete}
               onClick={() => {
-                if (!confirmDelete) { setConfirmDelete(true); return; }
+                if (!confirmDelete) {
+                  setConfirmDelete(true);
+                  return;
+                }
                 shared.onDeleteFolder(folder);
               }}
             >
@@ -155,14 +229,19 @@ function LibraryTreeRow({ folder, depth, shared }: { folder: Folder; depth: numb
           </MenuContent>
         </Menu>
       </div>
-      {isExpanded ? childFolders.map((child) => <LibraryTreeRow key={child.id} folder={child} depth={depth + 1} shared={shared} />) : null}
+      {isExpanded
+        ? childFolders.map((child) => (
+            <LibraryTreeRow key={child.id} folder={child} depth={depth + 1} shared={shared} />
+          ))
+        : null}
     </>
   );
 }
 
 /** 左侧可折叠资源库文件夹树，支持拖拽放置、右键菜单与内联重命名 */
 export function LibraryTreeSidebar(props: LibraryTreeSidebarProps) {
-  const { scope, folders, items, prompts, folderFilter, dropTargetFolderID, onSelectFolder } = props;
+  const { scope, folders, items, prompts, folderFilter, dropTargetFolderID, onSelectFolder } =
+    props;
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const seenFolderIDsRef = useRef<Set<string>>(new Set());
   const prevFilterRef = useRef<FolderFilter | null>(null);
@@ -215,10 +294,19 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps) {
     });
   };
 
-  const shared: TreeSharedProps = { ...props, childrenMap, expanded, onToggleExpand, onExpandFolder };
+  const shared: TreeSharedProps = {
+    ...props,
+    childrenMap,
+    expanded,
+    onToggleExpand,
+    onExpandFolder,
+  };
 
   return (
-    <aside className="library-tree" aria-label={scope === "global-library" ? "全局资源库文件树" : "项目资源库文件树"}>
+    <aside
+      className="library-tree"
+      aria-label={scope === "global-library" ? "全局资源库文件树" : "项目资源库文件树"}
+    >
       <div className="library-tree-scroll">
         <button
           type="button"

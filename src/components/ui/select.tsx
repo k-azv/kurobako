@@ -16,10 +16,7 @@ export function SelectTrigger({
   className?: string;
 }) {
   return (
-    <SelectPrimitive.Trigger
-      {...props}
-      className={cn("ui-select-trigger", className)}
-    >
+    <SelectPrimitive.Trigger {...props} className={cn("ui-select-trigger", className)}>
       {children}
       <SelectPrimitive.Icon className="ui-select-icon">
         <ChevronDown size={14} />
@@ -47,13 +44,8 @@ export function SelectContent({
         sideOffset={sideOffset}
         className="ui-select-positioner"
       >
-        <SelectPrimitive.Popup
-          {...props}
-          className={cn("ui-select-popup", className)}
-        >
-          <SelectPrimitive.List className="ui-select-list">
-            {children}
-          </SelectPrimitive.List>
+        <SelectPrimitive.Popup {...props} className={cn("ui-select-popup", className)}>
+          <SelectPrimitive.List className="ui-select-list">{children}</SelectPrimitive.List>
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>
     </SelectPrimitive.Portal>
@@ -68,10 +60,7 @@ export function SelectItem({
   className?: string;
 }) {
   return (
-    <SelectPrimitive.Item
-      {...props}
-      className={cn("ui-select-item", className)}
-    >
+    <SelectPrimitive.Item {...props} className={cn("ui-select-item", className)}>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator className="ui-select-indicator">
         <Check size={13} aria-hidden="true" />

@@ -9,7 +9,9 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-2xl);
   background: rgba(19, 21, 27, 0.94);
-  box-shadow: var(--shadow-floating-composer), inset 0 0 0 1px var(--rim);
+  box-shadow:
+    var(--shadow-floating-composer),
+    inset 0 0 0 1px var(--rim);
   color: var(--ink);
   outline: none;
   backdrop-filter: blur(24px);
@@ -100,9 +102,7 @@
   color: var(--color-status-running);
 }
 
-.configuration-task-bar[data-task-status="uncertain"]
-  .configuration-task-status
-  > svg {
+.configuration-task-bar[data-task-status="uncertain"] .configuration-task-status > svg {
   color: var(--color-status-uncertain);
 }
 
@@ -436,8 +436,7 @@
   justify-content: center;
   gap: 3px;
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.015)),
-    #11141a;
+    linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.015)), #11141a;
   color: var(--ink-soft);
 }
 
@@ -545,9 +544,7 @@
   margin: 0;
 }
 
-.configuration-prompt-well
-  .configuration-prompt-input
-  p.is-editor-empty:first-child::before {
+.configuration-prompt-well .configuration-prompt-input p.is-editor-empty:first-child::before {
   float: left;
   height: 0;
   color: var(--ink-faint);
@@ -555,14 +552,12 @@
   pointer-events: none;
 }
 
-.configuration-prompt-well
-  .configuration-prompt-input[contenteditable="false"] {
+.configuration-prompt-well .configuration-prompt-input[contenteditable="false"] {
   cursor: text;
   user-select: text;
 }
 
-.configuration-prompt-well
-  .configuration-prompt-input[aria-disabled="true"] {
+.configuration-prompt-well .configuration-prompt-input[aria-disabled="true"] {
   cursor: not-allowed;
 }
 

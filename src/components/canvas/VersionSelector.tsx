@@ -60,14 +60,11 @@ export function VersionSelector({
   } = useContext(VersionSelectorContext);
   const expanded = expandedNodeID === nodeID;
   const [versions, setVersions] = useState<NodeVersion[]>([]);
-  const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(
-    null,
-  );
+  const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
-  const shouldLoad =
-    versionCount >= 2 && (placement === "inline" || expanded);
+  const shouldLoad = versionCount >= 2 && (placement === "inline" || expanded);
 
   useEffect(() => {
     if (versionCount < 2 && expanded) setExpandedNodeID(null);
@@ -79,11 +76,7 @@ export function VersionSelector({
     void Nodes.listNodeVersions(nodeID)
       .then((next) => {
         if (!active) return;
-        setVersions(
-          [...next].sort(
-            (left, right) => left.version_number - right.version_number,
-          ),
-        );
+        setVersions([...next].sort((left, right) => left.version_number - right.version_number));
       })
       .catch(() => {
         if (active) setVersions([]);
@@ -132,16 +125,10 @@ export function VersionSelector({
   }, [expanded, nodeID, onAudioDrawerResize, placement]);
 
   const orderedVersions = useMemo(
-    () =>
-      [...versions].sort(
-        (left, right) => left.version_number - right.version_number,
-      ),
+    () => [...versions].sort((left, right) => left.version_number - right.version_number),
     [versions],
   );
-  const latestFirst = useMemo(
-    () => [...orderedVersions].reverse(),
-    [orderedVersions],
-  );
+  const latestFirst = useMemo(() => [...orderedVersions].reverse(), [orderedVersions]);
 
   if (versionCount < 2) return null;
 
@@ -361,14 +348,8 @@ function VersionStackTrigger({
         })
       ) : (
         <>
-          <span
-            className="version-stack-frame is-placeholder is-back"
-            aria-hidden="true"
-          />
-          <span
-            className="version-stack-frame is-placeholder"
-            aria-hidden="true"
-          />
+          <span className="version-stack-frame is-placeholder is-back" aria-hidden="true" />
+          <span className="version-stack-frame is-placeholder" aria-hidden="true" />
         </>
       )}
     </button>
@@ -466,14 +447,7 @@ function AudioVersionTrack(props: {
   onDelete: () => void;
 }) {
   if (!props.version.media) {
-    return (
-      <AudioVersionTrackFrame
-        {...props}
-        playing={false}
-        paused
-        mediaDuration={0}
-      />
-    );
+    return <AudioVersionTrackFrame {...props} playing={false} paused mediaDuration={0} />;
   }
   return <AudioVersionTrackLive {...props} />;
 }
@@ -562,9 +536,7 @@ function AudioVersionTrackFrame({
       data-version-id={version.id}
       role={interactive ? "button" : undefined}
       tabIndex={interactive ? 0 : undefined}
-      aria-label={
-        interactive ? `切换到版本 V${version.version_number}` : undefined
-      }
+      aria-label={interactive ? `切换到版本 V${version.version_number}` : undefined}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
@@ -601,18 +573,11 @@ function AudioVersionTrackFrame({
         }}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        {paused ? (
-          <Play size={11} fill="currentColor" />
-        ) : (
-          <Pause size={11} fill="currentColor" />
-        )}
+        {paused ? <Play size={11} fill="currentColor" /> : <Pause size={11} fill="currentColor" />}
       </button>
       <span className="audio-version-wave" aria-hidden="true">
         {waveformHeights.map((height, index) => (
-          <span
-            key={`${height}-${index}`}
-            style={{ height: `${height}px` }}
-          />
+          <span key={`${height}-${index}`} style={{ height: `${height}px` }} />
         ))}
       </span>
       <span className="audio-version-meta">
@@ -695,14 +660,8 @@ function VersionSwitchDialog({
       if (top + height > window.innerHeight - margin) {
         top = anchorTop - height - 8;
       }
-      left = Math.min(
-        Math.max(margin, left),
-        Math.max(margin, window.innerWidth - width - margin),
-      );
-      top = Math.min(
-        Math.max(margin, top),
-        Math.max(margin, window.innerHeight - height - margin),
-      );
+      left = Math.min(Math.max(margin, left), Math.max(margin, window.innerWidth - width - margin));
+      top = Math.min(Math.max(margin, top), Math.max(margin, window.innerHeight - height - margin));
       setPosition({ left, top });
       setPlaced(true);
     };
@@ -754,9 +713,7 @@ function VersionSwitchDialog({
         onClick={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        <h2 className="version-switch-title">
-          切换至版本 V{version.version_number}
-        </h2>
+        <h2 className="version-switch-title">切换至版本 V{version.version_number}</h2>
         <label className="version-switch-check">
           <input
             type="checkbox"
@@ -809,9 +766,7 @@ function VersionSwitchDialog({
             }}
             onDoubleClick={(event) => event.stopPropagation()}
           >
-            {busy ? (
-              <LoaderCircle className="spin" size={12} />
-            ) : null}
+            {busy ? <LoaderCircle className="spin" size={12} /> : null}
             <span>确认切换</span>
           </button>
         </footer>
@@ -821,13 +776,7 @@ function VersionSwitchDialog({
   );
 }
 
-function VersionVisual({
-  version,
-  kind,
-}: {
-  version: NodeVersion;
-  kind: VersionKind;
-}) {
+function VersionVisual({ version, kind }: { version: NodeVersion; kind: VersionKind }) {
   const media = version.media;
   if (!media?.media_url) {
     return (
@@ -867,4 +816,3 @@ function VersionVisual({
     />
   );
 }
-

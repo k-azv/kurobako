@@ -2,22 +2,10 @@ import { Assets, type Asset, type MediaPreview } from "./mygo";
 
 export type MediaKind = "image" | "video" | "audio";
 
-const imageExtensions = new Set([
-  "avif",
-  "bmp",
-  "gif",
-  "jpeg",
-  "jpg",
-  "png",
-  "webp",
-]);
+const imageExtensions = new Set(["avif", "bmp", "gif", "jpeg", "jpg", "png", "webp"]);
 const videoExtensions = new Set(["mkv", "mov", "mp4", "webm"]);
 const audioExtensions = new Set(["flac", "m4a", "mp3", "ogg", "opus", "wav"]);
-const draggedFileTypes = new Set([
-  "Files",
-  "text/uri-list",
-  "application/x-moz-file",
-]);
+const draggedFileTypes = new Set(["Files", "text/uri-list", "application/x-moz-file"]);
 
 export function isMediaKind(value: string): value is MediaKind {
   return value === "image" || value === "video" || value === "audio";
@@ -42,18 +30,12 @@ export function hasDraggedFiles(data: DataTransfer | null) {
   return Array.from(data.types).some((type) => draggedFileTypes.has(type));
 }
 
-function mediaKindFromName(
-  name: string,
-  mimeType = "",
-): MediaKind | undefined {
+function mediaKindFromName(name: string, mimeType = ""): MediaKind | undefined {
   const extension = name.split(".").pop()?.toLowerCase() ?? "";
   if (mimeType.startsWith("video/") || videoExtensions.has(extension)) {
     return "video";
   }
-  if (
-    mimeType.startsWith("audio/") ||
-    audioExtensions.has(extension)
-  ) {
+  if (mimeType.startsWith("audio/") || audioExtensions.has(extension)) {
     return "audio";
   }
   if (mimeType.startsWith("image/") || imageExtensions.has(extension)) {
@@ -177,10 +159,7 @@ export function mediaKindLabel(kind: string) {
   }
 }
 
-export function mediaElementErrorMessage(
-  error: MediaError | null,
-  fallback: string,
-) {
+export function mediaElementErrorMessage(error: MediaError | null, fallback: string) {
   switch (error?.code) {
     case MediaError.MEDIA_ERR_ABORTED:
       return `${fallback}：媒体加载已中止`;

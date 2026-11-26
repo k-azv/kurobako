@@ -7,20 +7,9 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import {
-  Layers3,
-  LoaderCircle,
-  Pencil,
-  Plus,
-  Server,
-  XIcon,
-} from "./components/ui/icons";
+import { Layers3, LoaderCircle, Pencil, Plus, Server, XIcon } from "./components/ui/icons";
 import { Button } from "./components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "./components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { ensureMediaOrigin } from "./mediaOrigin";
 import { hasDraggedFiles } from "./mediaAssets";
 import { events, Projects, type Project } from "./mygo";
@@ -145,9 +134,7 @@ export function App() {
     try {
       const renamed = await Projects.renameProject(project.id, trimmed);
       setProjects((current) =>
-        current.map((candidate) =>
-          candidate.id === renamed.id ? renamed : candidate,
-        ),
+        current.map((candidate) => (candidate.id === renamed.id ? renamed : candidate)),
       );
       setError("");
     } catch (cause) {
@@ -165,10 +152,7 @@ export function App() {
     void open(project.id);
   };
 
-  const openCardWithKeyboard = (
-    event: KeyboardEvent<HTMLElement>,
-    project: Project,
-  ) => {
+  const openCardWithKeyboard = (event: KeyboardEvent<HTMLElement>, project: Project) => {
     if (event.target !== event.currentTarget) return;
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
@@ -222,11 +206,7 @@ export function App() {
 
       {error && !createOpen ? <p className="inline-error">{error}</p> : null}
 
-      <section
-        className="project-grid"
-        data-testid="project-list"
-        aria-label="项目列表"
-      >
+      <section className="project-grid" data-testid="project-list" aria-label="项目列表">
         {loading ? (
           <div className="project-loading">
             <LoaderCircle className="spin" size={18} />
@@ -338,10 +318,7 @@ export function App() {
       </section>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent
-          className="project-create-dialog"
-          data-testid="create-project-dialog"
-        >
+        <DialogContent className="project-create-dialog" data-testid="create-project-dialog">
           <form className="project-create-form" onSubmit={createProject}>
             <header className="project-create-header">
               <DialogTitle>新建项目</DialogTitle>
@@ -364,9 +341,7 @@ export function App() {
               maxLength={120}
               autoFocus
             />
-            {error && createOpen ? (
-              <p className="project-create-error">{error}</p>
-            ) : null}
+            {error && createOpen ? <p className="project-create-error">{error}</p> : null}
             <Button
               data-testid="create-project-submit"
               type="submit"
@@ -374,32 +349,20 @@ export function App() {
               size="lg"
               disabled={creating || !name.trim()}
             >
-              {creating ? (
-                <LoaderCircle className="spin" size={16} />
-              ) : (
-                <Plus size={15} />
-              )}
+              {creating ? <LoaderCircle className="spin" size={16} /> : <Plus size={15} />}
               创建项目
             </Button>
           </form>
         </DialogContent>
       </Dialog>
-      <ProviderManagerDialog
-        open={providersOpen}
-        onOpenChange={setProvidersOpen}
-      />
+      <ProviderManagerDialog open={providersOpen} onOpenChange={setProvidersOpen} />
     </main>
   );
 }
 
 function ProjectCover({ project }: { project: Project }) {
   if (!project.cover_media_url) {
-    return (
-      <div
-        className="project-card-cover project-card-cover-placeholder"
-        aria-hidden="true"
-      />
-    );
+    return <div className="project-card-cover project-card-cover-placeholder" aria-hidden="true" />;
   }
   if (project.cover_media_kind === "video") {
     return (
@@ -413,21 +376,11 @@ function ProjectCover({ project }: { project: Project }) {
       />
     );
   }
-  return (
-    <img
-      className="project-card-cover"
-      src={project.cover_media_url}
-      alt=""
-      loading="lazy"
-    />
-  );
+  return <img className="project-card-cover" src={project.cover_media_url} alt="" loading="lazy" />;
 }
 
 function isProjectCardControl(target: EventTarget | null) {
-  return (
-    target instanceof Element &&
-    Boolean(target.closest("button,input,textarea,select,a"))
-  );
+  return target instanceof Element && Boolean(target.closest("button,input,textarea,select,a"));
 }
 
 function errorMessage(error: unknown) {
