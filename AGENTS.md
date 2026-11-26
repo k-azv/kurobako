@@ -19,7 +19,7 @@
 ## Local Verification
 
 - 根据实际变更范围选择最小且充分的本地检查，不默认运行全部测试
-- 涉及代码改动时运行 `bun run check`，统一执行 TypeScript 类型检查、前端 AST lint、`go vet` 与 `gofmt` 校验
+- 涉及代码改动时运行 `bun run check`，统一执行 TypeScript 类型检查、前端 AST lint、前端格式化校验、`go vet` 与 `gofmt` 校验
 - 修改 Go 暴露给前端的服务方法或绑定类型后，运行 `bun run generate` 更新 `src/mygo.ts`
 - 修改 Go 逻辑后须区分两类验证（开发启动与构建命令见 `package.json`）：
   - **无 CGO 与静态约束**：运行 `CGO_ENABLED=0 go test ./...` 与 `go tool mygo vet .`，源码与发布产物严禁引入任何 CGO 依赖
@@ -60,5 +60,6 @@
 ### Navigation
 
 - 文档地图与写作规范：[docs/AGENTS.md](docs/AGENTS.md)
+- 代码结构与风格规范（编码与 `code-review` 必读）：[CODING_STANDARDS.md](CODING_STANDARDS.md)
 - 前端视觉与交互契约（修改或审查 UI 时必读）：[DESIGN.md](DESIGN.md)、[.impeccable/surfaces/canvas-workspace.md](.impeccable/surfaces/canvas-workspace.md) 与 `.impeccable/reference/`
 - 桌面端 E2E 验证说明：[scripts/README.md](scripts/README.md)

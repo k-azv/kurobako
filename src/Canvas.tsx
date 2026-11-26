@@ -413,7 +413,9 @@ export function Canvas({
           if (result.skippedDueToIndependentEdit) {
             showNotice("已恢复选用版本，保留后续草稿修改");
           }
-          if (result.error) setError(result.error);
+          if (result.error && controller.snapshot.failedUndoError !== result.error) {
+            setError(result.error);
+          }
         }
         await loadRef.current?.(nodeID);
       });
@@ -663,15 +665,18 @@ export function Canvas({
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
     if (failure) {
-      setError(errorMessage(failure.reason));
+      const text = errorMessage(failure.reason);
+      setError(isTrackedDraftFailure(text) ? "" : text);
       throw failure.reason;
     }
     const failedDraft = [...draftControllers.current.values()].find(
-      (controller) => controller.snapshot.failedSave,
+      (controller) => controller.snapshot.failedSave || controller.snapshot.failedUndoError,
     );
-    if (failedDraft?.snapshot.failedSave) {
-      const cause = new Error(failedDraft.snapshot.failedSave.error);
-      setError(cause.message);
+    const failedMessage =
+      failedDraft?.snapshot.failedSave?.error ?? failedDraft?.snapshot.failedUndoError;
+    if (failedMessage) {
+      const cause = new Error(failedMessage);
+      setError(isTrackedDraftFailure(cause.message) ? "" : cause.message);
       throw cause;
     }
   };
@@ -1703,7 +1708,7 @@ export function Canvas({
       ? records.current.find((record) => record.node.id === menu.nodeID)
       : undefined;
   const failedDraftControllers = [...draftControllers.current.values()].filter(
-    (controller) => controller.snapshot.failedSave,
+    (controller) => controller.snapshot.failedSave || controller.snapshot.failedUndoError,
   );
   const configurationController = configurationNode ? draftControllerFor(configurationNode) : null;
   const configurationActiveTask = configurationNode
@@ -1736,6 +1741,12 @@ export function Canvas({
     ],
   );
 
+  const isTrackedDraftFailure = (text: string): boolean =>
+    [...draftControllers.current.values()].some(
+      (controller) =>
+        (controller.snapshot.failedSave?.error ?? controller.snapshot.failedUndoError) === text,
+    );
+
   const retryFailedDrafts = async () => {
     const results = await Promise.allSettled(
       failedDraftControllers.map((controller) => controller.retry()),
@@ -1743,7 +1754,12 @@ export function Canvas({
     const failure = results.find(
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
-    setError(failure ? errorMessage(failure.reason) : "");
+    if (!failure) {
+      setError("");
+      return;
+    }
+    const text = errorMessage(failure.reason);
+    setError(isTrackedDraftFailure(text) ? "" : text);
   };
 
   const discardFailedDrafts = async () => {
@@ -2135,9 +2151,19 @@ export function Canvas({
                       .map((slot) => slot.asset_id)
                       .join(",")}
                   >
-                    {error ? <span>{error}</span> : null}
+                    {error &&
+                    !failedDraftControllers.some(
+                      (controller) =>
+                        (controller.snapshot.failedSave?.error ??
+                          controller.snapshot.failedUndoError) === error,
+                    ) ? (
+                      <span>{error}</span>
+                    ) : null}
                     {failedDraftControllers.map((controller) => (
-                      <span key={controller.nodeID}>{controller.snapshot.failedSave?.error}</span>
+                      <span key={controller.nodeID}>
+                        {controller.snapshot.failedSave?.error ??
+                          controller.snapshot.failedUndoError}
+                      </span>
                     ))}
                     {failedDraftControllers.length ? (
                       <span className="canvas-error-actions">

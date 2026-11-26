@@ -220,6 +220,10 @@ export function NodeConfiguration({
   const [providersOpen, setProvidersOpen] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [error, setError] = useState("");
+  const [submitBlockedByDraftFailure, setSubmitBlockedByDraftFailure] = useState(false);
+  const hasDraftFailure = Boolean(controllerState.failedSave || controllerState.failedUndoError);
+  const draftGateMessage =
+    submitBlockedByDraftFailure && hasDraftFailure ? "草稿保存失败，无法生成" : "";
   const [validationIssues, setValidationIssues] = useState<{
     errors: string[];
     warnings: string[];
@@ -459,6 +463,7 @@ export function NodeConfiguration({
       return undefined;
     }
     setError("");
+    setSubmitBlockedByDraftFailure(false);
     setValidationIssues({ errors: [], warnings: [] });
     return controller.enqueueDraftEdit(async (base) => plan(base), {
       ...options,
@@ -490,6 +495,7 @@ export function NodeConfiguration({
     }
     const next = { ...value, prompt: nextPrompt };
     setError("");
+    setSubmitBlockedByDraftFailure(false);
     setValidationIssues({ errors: [], warnings: [] });
     setDraft(next);
     controller.editDraft(next, false);
@@ -498,10 +504,12 @@ export function NodeConfiguration({
   const undo = async () => {
     if (readOnlyRef.current) return;
     setError("");
+    setSubmitBlockedByDraftFailure(false);
     try {
       const result = await controller.undoDockEdit();
-      if (result.error) setError(result.error);
-      else if (result.undone) {
+      if (result.error && controller.snapshot.failedUndoError !== result.error) {
+        setError(result.error);
+      } else if (result.undone) {
         setValidationIssues({ errors: [], warnings: [] });
       }
     } catch (cause) {
@@ -518,6 +526,9 @@ export function NodeConfiguration({
   useEffect(() => {
     const next = controllerState.pendingDraft ?? controllerState.confirmedDraft;
     if (next) setDraft(next);
+    if (!controllerState.failedSave && !controllerState.failedUndoError) {
+      setSubmitBlockedByDraftFailure(false);
+    }
     if (
       controllerState.conflictNotice &&
       controllerState.conflictNotice !== lastConflictNotice.current
@@ -892,48 +903,42 @@ export function NodeConfiguration({
     });
   }, []);
 
-  const queueSlotEdit = ({
-    accepts,
-    restoreNodeReferences,
-    build,
-  }: {
-    accepts: (base: NodeDraft) => boolean;
-    restoreNodeReferences: boolean;
-    build: (
-      base: NodeDraft,
-      baseEntries: ReturnType<typeof resolveSlotKeys>,
-      sourceTypes: Record<string, string>,
-    ) => { nextEntries: SlotKeyEntry[]; plan: Promise<NodeDraft> } | undefined;
-  }) => {
-    const value = controller.effectiveDraft() ?? current.current;
-    if (!value || !accepts(value)) return;
-    const sourceTypes = snapshotSourceTypes();
-    let nextEntries: SlotKeyEntry[] | undefined;
-    queueDraftEdit(
-      (base) => {
-        const baseEntries = resolveSlotKeys(base.references);
-        const prepared = build(base, baseEntries, sourceTypes);
-        if (!prepared) return base;
-        nextEntries = prepared.nextEntries;
-        return prepared.plan;
-      },
-      {
-        accepts,
-        referencesEdited: true,
-        restoreNodeReferences,
-        onApplied: (applied) => {
-          if (nextEntries) syncSlotKeys(applied, nextEntries);
-        },
-      },
-    );
+  type SlotEditCommand =
+    | { kind: "set_role"; id: string; role: string }
+    | { kind: "remove_slot"; id: string }
+    | { kind: "remove_text"; sourceNodeID: string }
+    | { kind: "reorder"; fromID: string; toID: string };
+
+  const acceptsSlotEdit = (base: NodeDraft, command: SlotEditCommand): boolean => {
+    switch (command.kind) {
+      case "set_role":
+      case "remove_slot":
+        return resolveSlotKeys(base.references).some((entry) => entry.id === command.id);
+      case "remove_text":
+        return base.references.some(
+          (slot) => slot.kind === "node_reference" && slot.source_node_id === command.sourceNodeID,
+        );
+      case "reorder": {
+        const entries = resolveSlotKeys(base.references).filter(
+          ({ slot }) => !isTextReference(slot),
+        );
+        return (
+          entries.some(({ id }) => id === command.fromID) &&
+          entries.some(({ id }) => id === command.toID)
+        );
+      }
+    }
   };
 
-  const changeReferenceRole = (id: string, role: string) =>
-    queueSlotEdit({
-      accepts: (base) => resolveSlotKeys(base.references).some((entry) => entry.id === id),
-      restoreNodeReferences: false,
-      build: (base, baseEntries, sourceTypes) => {
-        const baseIndex = baseEntries.findIndex((entry) => entry.id === id);
+  const prepareSlotEdit = (
+    base: NodeDraft,
+    command: SlotEditCommand,
+    baseEntries: ReturnType<typeof resolveSlotKeys>,
+    sourceTypes: Record<string, string>,
+  ): { nextEntries: SlotKeyEntry[]; plan: Promise<NodeDraft> } | undefined => {
+    switch (command.kind) {
+      case "set_role": {
+        const baseIndex = baseEntries.findIndex((entry) => entry.id === command.id);
         if (baseIndex < 0) return undefined;
         return {
           nextEntries: baseEntries.map(({ id: entryID, identity }) => ({
@@ -945,26 +950,17 @@ export function NodeConfiguration({
             draft: base,
             source_types: sourceTypes,
             slot_index: baseIndex,
-            role,
+            role: command.role,
           }),
         };
-      },
-    });
-
-  const removeReferenceSlot = (id: string) =>
-    queueSlotEdit({
-      accepts: (base) => resolveSlotKeys(base.references).some((entry) => entry.id === id),
-      restoreNodeReferences: false,
-      build: (base, baseEntries, sourceTypes) => {
-        const baseIndex = baseEntries.findIndex((entry) => entry.id === id);
+      }
+      case "remove_slot": {
+        const baseIndex = baseEntries.findIndex((entry) => entry.id === command.id);
         if (baseIndex < 0) return undefined;
         return {
           nextEntries: baseEntries
             .filter((_entry, index) => index !== baseIndex)
-            .map(({ id: entryID, identity }) => ({
-              id: entryID,
-              identity,
-            })),
+            .map(({ id: entryID, identity }) => ({ id: entryID, identity })),
           plan: Nodes.planNodeDraftEdit(nodeID, {
             operation: "remove_reference",
             draft: base,
@@ -972,19 +968,11 @@ export function NodeConfiguration({
             slot_index: baseIndex,
           }),
         };
-      },
-    });
-
-  const removeTextReference = (sourceNodeID: string) =>
-    queueSlotEdit({
-      accepts: (base) =>
-        base.references.some(
-          (slot) => slot.kind === "node_reference" && slot.source_node_id === sourceNodeID,
-        ),
-      restoreNodeReferences: true,
-      build: (base, baseEntries, sourceTypes) => {
+      }
+      case "remove_text": {
         const baseIndex = baseEntries.findIndex(
-          ({ slot }) => slot.kind === "node_reference" && slot.source_node_id === sourceNodeID,
+          ({ slot }) =>
+            slot.kind === "node_reference" && slot.source_node_id === command.sourceNodeID,
         );
         if (baseIndex < 0) return undefined;
         return {
@@ -998,23 +986,11 @@ export function NodeConfiguration({
             slot_index: baseIndex,
           }),
         };
-      },
-    });
-
-  const reorder = (fromID: string, toID: string) => {
-    if (fromID === toID) return;
-    queueSlotEdit({
-      accepts: (base) => {
-        const entries = resolveSlotKeys(base.references).filter(
-          ({ slot }) => !isTextReference(slot),
-        );
-        return entries.some(({ id }) => id === fromID) && entries.some(({ id }) => id === toID);
-      },
-      restoreNodeReferences: false,
-      build: (base, baseEntries, sourceTypes) => {
+      }
+      case "reorder": {
         const baseMediaEntries = baseEntries.filter(({ slot }) => !isTextReference(slot));
-        const baseFrom = baseMediaEntries.findIndex(({ id }) => id === fromID);
-        const baseTo = baseMediaEntries.findIndex(({ id }) => id === toID);
+        const baseFrom = baseMediaEntries.findIndex(({ id }) => id === command.fromID);
+        const baseTo = baseMediaEntries.findIndex(({ id }) => id === command.toID);
         if (baseFrom < 0 || baseTo < 0) return undefined;
         const positions = baseMediaEntries.map(({ index }) => index);
         const order = arrayMove(positions, baseFrom, baseTo);
@@ -1023,10 +999,7 @@ export function NodeConfiguration({
           reorderedEntries[position] = baseEntries[order[index]!]!;
         });
         return {
-          nextEntries: reorderedEntries.map(({ id, identity }) => ({
-            id,
-            identity,
-          })),
+          nextEntries: reorderedEntries.map(({ id, identity }) => ({ id, identity })),
           plan: Nodes.planNodeDraftEdit(nodeID, {
             operation: "reorder_references",
             draft: base,
@@ -1035,8 +1008,45 @@ export function NodeConfiguration({
             to_slot_index: baseMediaEntries[baseTo]!.index,
           }),
         };
-      },
-    });
+      }
+    }
+  };
+
+  const dispatchSlotEdit = async (command: SlotEditCommand) => {
+    if (!active.current || nodeDeleted.current || readOnlyRef.current) return;
+    const value = controller.effectiveDraft() ?? current.current;
+    if (!value || !acceptsSlotEdit(value, command)) return;
+    setError("");
+    setSubmitBlockedByDraftFailure(false);
+    setValidationIssues({ errors: [], warnings: [] });
+    const sourceTypes = snapshotSourceTypes();
+    try {
+      const committed = await controller.applyReferenceSlotEdit(async (base) => {
+        const baseEntries = resolveSlotKeys(base.references);
+        const prepared = prepareSlotEdit(base, command, baseEntries, sourceTypes);
+        if (!prepared) return undefined;
+        const plannedDraft = await prepared.plan;
+        return { draft: plannedDraft, meta: prepared.nextEntries };
+      }, command.kind === "remove_text");
+      if (!committed || !active.current || nodeDeleted.current) return;
+      setDraft(committed.draft);
+      syncSlotKeys(committed.draft, committed.meta);
+    } catch (cause) {
+      reportDraftEditError(cause);
+    }
+  };
+
+  const changeReferenceRole = (id: string, role: string) =>
+    void dispatchSlotEdit({ kind: "set_role", id, role });
+
+  const removeReferenceSlot = (id: string) => void dispatchSlotEdit({ kind: "remove_slot", id });
+
+  const removeTextReference = (sourceNodeID: string) =>
+    void dispatchSlotEdit({ kind: "remove_text", sourceNodeID });
+
+  const reorder = (fromID: string, toID: string) => {
+    if (fromID === toID) return;
+    void dispatchSlotEdit({ kind: "reorder", fromID, toID });
   };
 
   const sensors = useSensors(
@@ -1066,6 +1076,7 @@ export function NodeConfiguration({
         controller.reset(nextDraft);
         setDraft(nextDraft);
         setError("");
+        setSubmitBlockedByDraftFailure(false);
       } catch (cause) {
         if (!active.current || nodeDeleted.current) return;
         if (closeIfMissingNode(cause)) return;
@@ -1156,12 +1167,17 @@ export function NodeConfiguration({
     readOnlyRef.current = true;
     setSubmitting(true);
     setError("");
+    setSubmitBlockedByDraftFailure(false);
     setValidationIssues({ errors: [], warnings: [] });
     try {
       try {
         await controller.flush();
       } catch (cause) {
-        setError(controller.snapshot.failedSave ? "草稿保存失败，无法生成" : message(cause));
+        if (controller.snapshot.failedSave || controller.snapshot.failedUndoError) {
+          setSubmitBlockedByDraftFailure(true);
+        } else {
+          setError(message(cause));
+        }
         return;
       }
       const value = controller.effectiveDraft() ?? current.current;
@@ -1254,7 +1270,7 @@ export function NodeConfiguration({
       data-draft-pending={controllerState.pendingCount}
       data-draft-planning={controllerState.planning}
       data-draft-saving={controllerState.saving}
-      data-draft-failed={Boolean(controllerState.failedSave)}
+      data-draft-failed={Boolean(controllerState.failedSave || controllerState.failedUndoError)}
       data-save-attempts={controllerState.saveAttempts}
       data-last-expected-revision={controllerState.lastExpectedRevision}
       data-read-only={readOnly ? "true" : "false"}
@@ -1619,16 +1635,30 @@ export function NodeConfiguration({
       validationIssues.errors.length ||
       validationIssues.warnings.length ||
       error ||
+      draftGateMessage ||
       failureMessage ||
-      controllerState.failedSave ? (
+      controllerState.failedSave ||
+      controllerState.failedUndoError ? (
         <div
           className="configuration-feedback"
           data-testid="configuration-feedback"
-          role={error || failureMessage || controllerState.failedSave ? "alert" : "status"}
+          role={
+            error ||
+            draftGateMessage ||
+            failureMessage ||
+            controllerState.failedSave ||
+            controllerState.failedUndoError
+              ? "alert"
+              : "status"
+          }
         >
           {failureMessage ? <p data-testid="configuration-task-failure">{failureMessage}</p> : null}
           {error ? <p>{error}</p> : null}
+          {draftGateMessage ? <p>{draftGateMessage}</p> : null}
           {controllerState.failedSave ? <p>{controllerState.failedSave.error}</p> : null}
+          {controllerState.failedUndoError && controllerState.failedUndoError !== error ? (
+            <p>{controllerState.failedUndoError}</p>
+          ) : null}
           {draft?.errors?.map((issue) => (
             <p key={issue}>{issue}</p>
           ))}

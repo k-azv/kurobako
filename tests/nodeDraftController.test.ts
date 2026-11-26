@@ -21,10 +21,7 @@ function draft(revision: number, prompt: string): NodeDraft {
   };
 }
 
-function nodeReference(
-  sourceNodeID: string,
-  assetID: string,
-): ReferenceSlot {
+function nodeReference(sourceNodeID: string, assetID: string): ReferenceSlot {
   return {
     kind: "node_reference",
     source_node_id: sourceNodeID,
@@ -33,10 +30,7 @@ function nodeReference(
   };
 }
 
-function independentReference(
-  assetID: string,
-  role = "reference",
-): ReferenceSlot {
+function independentReference(assetID: string, role = "reference"): ReferenceSlot {
   return {
     kind: "independent_asset",
     source_node_id: "",
@@ -48,10 +42,8 @@ function independentReference(
 function controller(
   load: (nodeID: string) => Promise<NodeDraft>,
   save: (nodeID: string, value: NodeDraft) => Promise<NodeDraft>,
-  refreshView: (
-    nodeID: string,
-    value: NodeDraft,
-  ) => Promise<NodeDraft> = async (_nodeID, value) => value,
+  refreshView: (nodeID: string, value: NodeDraft) => Promise<NodeDraft> = async (_nodeID, value) =>
+    value,
 ) {
   return new NodeDraftController("node", {
     load,
@@ -63,10 +55,7 @@ function controller(
   });
 }
 
-function waitForController(
-  value: NodeDraftController,
-  predicate: () => boolean,
-) {
+function waitForController(value: NodeDraftController, predicate: () => boolean) {
   return new Promise<void>((resolve) => {
     let unsubscribe = () => {};
     const check = () => {
@@ -102,9 +91,7 @@ function uploadedAsset(id: string): Asset {
 describe("NodeDraftController.applyServerDraft", () => {
   test("flushes local edits before executing with the latest revision", async () => {
     const initial = draft(1, "initial");
-    let executed:
-      | { expectedRevision: number; basePrompt: string }
-      | undefined;
+    let executed: { expectedRevision: number; basePrompt: string } | undefined;
     const value = controller(
       async () => initial,
       async (_nodeID, request) => ({
@@ -116,17 +103,15 @@ describe("NodeDraftController.applyServerDraft", () => {
     value.initialize(initial);
     value.editDraft({ ...initial, prompt: "locally saved" });
 
-    const applied = await value.applyServerDraft(
-      async (expectedRevision, baseDraft) => {
-        executed = { expectedRevision, basePrompt: baseDraft.prompt };
-        return {
-          ...baseDraft,
-          revision: expectedRevision + 1,
-          expected_revision: expectedRevision + 1,
-          prompt: "server result",
-        };
-      },
-    );
+    const applied = await value.applyServerDraft(async (expectedRevision, baseDraft) => {
+      executed = { expectedRevision, basePrompt: baseDraft.prompt };
+      return {
+        ...baseDraft,
+        revision: expectedRevision + 1,
+        expected_revision: expectedRevision + 1,
+        prompt: "server result",
+      };
+    });
 
     expect(executed).toEqual({
       expectedRevision: 2,
@@ -259,9 +244,7 @@ describe("NodeDraftController.applyServerDraft", () => {
           markEntered();
         }),
     );
-    const flushedRevision = value.flush().then(
-      () => value.snapshot.confirmedDraft?.revision,
-    );
+    const flushedRevision = value.flush().then(() => value.snapshot.confirmedDraft?.revision);
 
     await enteredServer;
     value.editDraft({ ...initial, prompt: "typed during server apply" });
@@ -277,12 +260,8 @@ describe("NodeDraftController.applyServerDraft", () => {
     expect(await flushedRevision).toBe(3);
     unsubscribe();
 
-    expect(savedPrompts).toEqual([
-      { revision: 2, prompt: "typed during server apply" },
-    ]);
-    expect(value.snapshot.confirmedDraft?.prompt).toBe(
-      "typed during server apply",
-    );
+    expect(savedPrompts).toEqual([{ revision: 2, prompt: "typed during server apply" }]);
+    expect(value.snapshot.confirmedDraft?.prompt).toBe("typed during server apply");
     expect(value.snapshot.confirmedDraft?.revision).toBe(3);
     expect(value.snapshot.refreshEpoch).toBe(refreshBefore + 1);
     expect(refreshableRevisions).toEqual([3]);
@@ -290,7 +269,10 @@ describe("NodeDraftController.applyServerDraft", () => {
 
   test("resumes a deferred refresh after a failed server apply with no local edits", async () => {
     const initial = draft(1, "initial");
-    const value = controller(async () => initial, async () => initial);
+    const value = controller(
+      async () => initial,
+      async () => initial,
+    );
     value.initialize(initial);
     const refreshBefore = value.snapshot.refreshEpoch;
 
@@ -310,7 +292,10 @@ describe("NodeDraftController.applyServerDraft", () => {
     const localSave = Promise.withResolvers<NodeDraft>();
     const serverSave = Promise.withResolvers<NodeDraft>();
     const enteredServer = Promise.withResolvers<void>();
-    const value = controller(async () => initial, () => localSave.promise);
+    const value = controller(
+      async () => initial,
+      () => localSave.promise,
+    );
     value.initialize(initial);
 
     const applying = value.applyServerDraft(() => {
@@ -356,9 +341,7 @@ describe("NodeDraftController draft undo", () => {
     });
 
     await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
-    expect(value.snapshot.pendingDraft?.prompt).toBe(
-      "后来编辑的提示词",
-    );
+    expect(value.snapshot.pendingDraft?.prompt).toBe("后来编辑的提示词");
     expect(value.snapshot.pendingDraft?.params).toEqual({
       duration: "5",
     });
@@ -544,9 +527,7 @@ describe("NodeDraftController draft undo", () => {
 
     expect(applied.coupledTracked).toBe(true);
     expect(value.snapshot.pendingDraft?.prompt).toBe("版本提示词");
-    expect(value.snapshot.applyNotice).toBe(
-      "已跳过 1 项已删除参考图",
-    );
+    expect(value.snapshot.applyNotice).toBe("已跳过 1 项已删除参考图");
     expect(value.snapshot.canUndo).toBe(true);
 
     await expect(value.undoDockEdit()).resolves.toEqual({
@@ -563,9 +544,7 @@ describe("NodeDraftController draft undo", () => {
     expect(value.snapshot.applyNotice).toBe("");
     expect(value.snapshot.canUndo).toBe(false);
 
-    await expect(
-      value.tryUndoCoupledApply("version-1"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("version-1")).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: true,
     });
@@ -612,9 +591,7 @@ describe("NodeDraftController draft undo", () => {
       { coupledToken: "coupled-1" },
     );
 
-    await expect(
-      value.tryUndoCoupledApply("coupled-1"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("coupled-1")).resolves.toEqual({
       reverted: true,
       skippedDueToIndependentEdit: false,
     });
@@ -629,9 +606,7 @@ describe("NodeDraftController draft undo", () => {
     expect(value.snapshot.applyNotice).toBe("");
     expect(value.snapshot.canUndo).toBe(false);
 
-    await expect(
-      value.tryUndoCoupledApply("coupled-1"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("coupled-1")).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: true,
     });
@@ -688,9 +663,7 @@ describe("NodeDraftController draft undo", () => {
     expect(savedRequests).toHaveLength(1);
     expect(savedRequests[0]!.prompt).toBe("应用期间输入");
 
-    await expect(
-      value.tryUndoCoupledApply("in-flight"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("in-flight")).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: true,
     });
@@ -735,9 +708,7 @@ describe("NodeDraftController draft undo", () => {
     await value.flush();
     savedRequests.length = 0;
 
-    await expect(
-      value.tryUndoCoupledApply("edited"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("edited")).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: true,
     });
@@ -779,18 +750,14 @@ describe("NodeDraftController draft undo", () => {
 
     await apply("第一次版本", "first");
     await apply("第二次版本", "second");
-    await expect(
-      value.tryUndoCoupledApply("first"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("first")).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: true,
     });
     expect(savedRequests).toHaveLength(0);
     expect(value.snapshot.pendingDraft?.prompt).toBe("第二次版本");
 
-    await expect(
-      value.tryUndoCoupledApply("second"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("second")).resolves.toEqual({
       reverted: true,
       skippedDueToIndependentEdit: false,
     });
@@ -832,18 +799,14 @@ describe("NodeDraftController draft undo", () => {
 
     await apply("第一次版本", "first");
     await apply("第二次版本", "second");
-    await expect(
-      value.tryUndoCoupledApply("second"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("second")).resolves.toEqual({
       reverted: true,
       skippedDueToIndependentEdit: false,
     });
     expect(savedRequests).toHaveLength(1);
     expect(savedRequests[0]!.expected_revision).toBe(3);
     expect(savedRequests[0]!.prompt).toBe("第一次版本");
-    await expect(
-      value.tryUndoCoupledApply("first"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("first")).resolves.toEqual({
       reverted: true,
       skippedDueToIndependentEdit: false,
     });
@@ -894,16 +857,12 @@ describe("NodeDraftController draft undo", () => {
     });
     await value.flush();
 
-    await expect(
-      value.tryUndoCoupledApply("first"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("first")).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: true,
     });
     expect(savedRequests).toHaveLength(2);
-    expect(value.snapshot.pendingDraft?.prompt).toBe(
-      "撤销之间的独立编辑",
-    );
+    expect(value.snapshot.pendingDraft?.prompt).toBe("撤销之间的独立编辑");
   });
 
   test("keeps a version undo entry when its save fails", async () => {
@@ -984,9 +943,7 @@ describe("NodeDraftController draft undo", () => {
     value.reset(draft(5, "重置提示词"));
     expect(value.snapshot.applyNotice).toBe("");
     expect(value.snapshot.canUndo).toBe(false);
-    await expect(
-      value.tryUndoCoupledApply("reset"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("reset")).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: true,
     });
@@ -1024,9 +981,7 @@ describe("NodeDraftController draft undo", () => {
     ).rejects.toThrow("已刷新为最新保存版本");
     expect(value.snapshot.canUndo).toBe(false);
     expect(value.snapshot.applyNotice).toBe("");
-    await expect(
-      value.tryUndoCoupledApply("conflicted"),
-    ).resolves.toEqual({
+    await expect(value.tryUndoCoupledApply("conflicted")).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: true,
     });
@@ -1034,7 +989,10 @@ describe("NodeDraftController draft undo", () => {
 
   test("leaves undo state unchanged when version application fails", async () => {
     const initial = draft(1, "初始提示词");
-    const value = controller(async () => initial, async () => initial);
+    const value = controller(
+      async () => initial,
+      async () => initial,
+    );
     value.initialize(initial);
     value.setApplyNotice("旧提示");
     expect(value.snapshot.applyNotice).toBe("旧提示");
@@ -1266,19 +1224,13 @@ describe("NodeDraftController refreshed dock undo", () => {
 
       const undoing = value.undoDockEdit();
       await refreshStarted.promise;
-      await (action === "reset"
-        ? value.reset(resetDraft)
-        : value.discard());
+      await (action === "reset" ? value.reset(resetDraft) : value.discard());
       releaseRefresh.resolve();
 
       await expect(undoing).resolves.toEqual({ undone: false });
-      expect(value.effectiveDraft()?.prompt).toBe(
-        action === "reset" ? "重置提示词" : "初始提示词",
-      );
+      expect(value.effectiveDraft()?.prompt).toBe(action === "reset" ? "重置提示词" : "初始提示词");
       expect(value.effectiveDraft()?.params).toEqual(
-        action === "reset"
-          ? { duration: "7" }
-          : { duration: "10" },
+        action === "reset" ? { duration: "7" } : { duration: "10" },
       );
       expect(value.effectiveDraft()?.ordered_image_mode).toBeFalsy();
       expect(value.snapshot.canUndo).toBe(false);
@@ -1438,10 +1390,7 @@ describe("NodeDraftController refreshed dock undo", () => {
       ...initial,
       params: { duration: "10" },
     });
-    await waitForController(
-      value,
-      () => Boolean(value.snapshot.failedSave),
-    );
+    await waitForController(value, () => Boolean(value.snapshot.failedSave));
 
     const undoing = value.undoDockEdit();
     await refreshStarted.promise;
@@ -1471,10 +1420,7 @@ describe("NodeDraftController refreshed dock undo", () => {
   test("recomputes a stale refresh after the server sequence advances", async () => {
     const initial = {
       ...draft(1, "初始提示词"),
-      references: [
-        nodeReference("source-a", "old-a"),
-        independentReference("old-image"),
-      ],
+      references: [nodeReference("source-a", "old-a"), independentReference("old-image")],
     };
     const refreshStarted = Promise.withResolvers<void>();
     const releaseFirst = Promise.withResolvers<void>();
@@ -1507,10 +1453,7 @@ describe("NodeDraftController refreshed dock undo", () => {
       initial,
       {
         ...initial,
-        references: [
-          nodeReference("source-a", "old-a"),
-          independentReference("new-image"),
-        ],
+        references: [nodeReference("source-a", "old-a"), independentReference("new-image")],
       },
       true,
       false,
@@ -1519,13 +1462,13 @@ describe("NodeDraftController refreshed dock undo", () => {
 
     const undoing = value.undoDockEdit();
     await refreshStarted.promise;
-    value.editDraft({
-      ...value.effectiveDraft()!,
-      references: [
-        nodeReference("source-a", "server-new-a"),
-        independentReference("new-image"),
-      ],
-    }, true);
+    value.editDraft(
+      {
+        ...value.effectiveDraft()!,
+        references: [nodeReference("source-a", "server-new-a"), independentReference("new-image")],
+      },
+      true,
+    );
     (
       value as unknown as {
         serverApplySeq: number;
@@ -1675,6 +1618,1265 @@ describe("NodeDraftController refreshed dock undo", () => {
     expect(value.effectiveDraft()?.params).toEqual({ duration: "15" });
     expect(value.snapshot.canUndo).toBe(true);
   });
+
+  test("serializes version undos and server apply in enqueue order without deadlock", async () => {
+    const initial = draft(1, "初始提示词");
+    const v1 = draft(2, "版本一提示词");
+    const v2 = draft(3, "版本二提示词");
+    const savedPrompts: string[] = [];
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        savedPrompts.push(request.prompt);
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: v1,
+      notice: "版本一",
+    }));
+    await value.applyVersionConfig(async () => ({
+      draft: v2,
+      notice: "版本二",
+    }));
+
+    const serverStarted = Promise.withResolvers<void>();
+    const releaseServer = Promise.withResolvers<void>();
+    const serverCall = value.applyServerDraft(async (expectedRevision, base) => {
+      serverStarted.resolve();
+      await releaseServer.promise;
+      return {
+        ...base,
+        prompt: "服务端先行",
+        revision: expectedRevision + 1,
+        expected_revision: expectedRevision + 1,
+      };
+    });
+    const u1 = value.undoDockEdit();
+    const u2 = value.undoDockEdit();
+    const tailServer = value.applyServerDraft(async (expectedRevision, base) => ({
+      ...base,
+      prompt: "服务端尾部",
+      revision: expectedRevision + 1,
+      expected_revision: expectedRevision + 1,
+    }));
+
+    await serverStarted.promise;
+    releaseServer.resolve();
+
+    await serverCall;
+    await expect(u1).resolves.toEqual({ undone: true });
+    await expect(u2).resolves.toEqual({ undone: true });
+    await tailServer;
+    expect(savedPrompts).toEqual(["版本一提示词", "初始提示词"]);
+    expect(value.effectiveDraft()?.prompt).toBe("服务端尾部");
+  });
+
+  test("failedSave before queued version undo retries internally without deadlock", async () => {
+    const initial = draft(1, "初始提示词");
+    const v1 = draft(2, "版本提示词");
+    let failNextSave = false;
+    const savedPrompts: string[] = [];
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        if (failNextSave) {
+          failNextSave = false;
+          throw new Error("暂时保存失败");
+        }
+        savedPrompts.push(request.prompt);
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: v1,
+      notice: "已应用",
+    }));
+
+    failNextSave = true;
+    value.editDraft({ ...v1, prompt: "待重试提示词" });
+    await waitForController(value, () => Boolean(value.snapshot.failedSave));
+
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    expect(savedPrompts).toEqual(["待重试提示词", "初始提示词"]);
+    expect(value.effectiveDraft()?.prompt).toBe("初始提示词");
+    expect(value.snapshot.canUndo).toBe(false);
+  });
+
+  test("flush waits until a queued version undo finishes saving", async () => {
+    const initial = draft(1, "初始提示词");
+    const v1 = draft(2, "版本提示词");
+    const undoSaveStarted = Promise.withResolvers<void>();
+    const releaseUndoSave = Promise.withResolvers<void>();
+    let savedUndo = false;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        if (request.prompt === "初始提示词") {
+          undoSaveStarted.resolve();
+          await releaseUndoSave.promise;
+          savedUndo = true;
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: v1,
+      notice: "已应用",
+    }));
+
+    const undoing = value.undoDockEdit();
+    let flushed = false;
+    const flushing = value.flush().then(() => {
+      flushed = true;
+    });
+
+    await undoSaveStarted.promise;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(savedUndo).toBe(false);
+    expect(flushed).toBe(false);
+
+    releaseUndoSave.resolve();
+    await flushing;
+    expect(flushed).toBe(true);
+    expect(savedUndo).toBe(true);
+    await expect(undoing).resolves.toEqual({ undone: true });
+    expect(value.effectiveDraft()?.prompt).toBe("初始提示词");
+  });
+
+  test("two undos followed by a queued edit execute strictly in trigger order", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      params: { duration: "5" },
+    };
+    const refreshStarted = Promise.withResolvers<void>();
+    const releaseFirstRefresh = Promise.withResolvers<void>();
+    let refreshCount = 0;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+      async (_nodeID, received) => {
+        refreshCount += 1;
+        if (refreshCount === 1) {
+          refreshStarted.resolve();
+          await releaseFirstRefresh.promise;
+        }
+        return received;
+      },
+    );
+    value.initialize(initial);
+    await value.enqueueDraftEdit(async (base) => ({
+      ...base,
+      params: { duration: "10" },
+    }));
+    await value.enqueueDraftEdit(async (base) => ({
+      ...base,
+      params: { duration: "20" },
+    }));
+    await value.flush();
+
+    const firstUndo = value.undoDockEdit();
+    const secondUndo = value.undoDockEdit();
+    const editC = value.enqueueDraftEdit(async (base) => ({
+      ...base,
+      params: { duration: "30" },
+    }));
+
+    await refreshStarted.promise;
+    releaseFirstRefresh.resolve();
+
+    await expect(firstUndo).resolves.toEqual({ undone: true });
+    await expect(secondUndo).resolves.toEqual({ undone: true });
+    await editC;
+    await value.flush();
+
+    expect(value.effectiveDraft()?.params).toEqual({ duration: "30" });
+    expect(value.snapshot.confirmedDraft?.params).toEqual({ duration: "30" });
+    expect(value.snapshot.canUndo).toBe(true);
+  });
+
+  test("reset while version undo waits on local save skips stale save before sending", async () => {
+    const initial = draft(1, "初始提示词");
+    const v1 = draft(2, "版本提示词");
+    const resetDraft = draft(8, "重置后提示词");
+    const localSaveStarted = Promise.withResolvers<void>();
+    const releaseLocalSave = Promise.withResolvers<void>();
+    const saveRequests: Array<{ revision: number; prompt: string }> = [];
+    const value = controller(
+      async () => resetDraft,
+      async (_nodeID, request) => {
+        saveRequests.push({
+          revision: request.expected_revision,
+          prompt: request.prompt,
+        });
+        if (request.prompt === "等待中的本地修改") {
+          localSaveStarted.resolve();
+          await releaseLocalSave.promise;
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: v1,
+      notice: "已应用",
+    }));
+
+    value.editDraft({ ...v1, prompt: "等待中的本地修改" });
+    await localSaveStarted.promise;
+
+    const undoing = value.undoDockEdit();
+    value.reset(resetDraft);
+    releaseLocalSave.resolve();
+
+    await expect(undoing).resolves.toEqual({ undone: false });
+    expect(saveRequests).toEqual([{ revision: 2, prompt: "等待中的本地修改" }]);
+    expect(value.effectiveDraft()).toMatchObject({
+      revision: 8,
+      prompt: "重置后提示词",
+    });
+    expect(value.snapshot.canUndo).toBe(false);
+  });
+
+  test("reset while version undo save is in flight ignores stale response and auto-drains new prompt", async () => {
+    const initial = draft(1, "初始提示词");
+    const v1 = draft(2, "版本提示词");
+    const resetDraft = draft(9, "重置后提示词");
+    const undoSaveStarted = Promise.withResolvers<void>();
+    const releaseUndoSave = Promise.withResolvers<void>();
+    const savedPrompts: string[] = [];
+    const value = controller(
+      async () => resetDraft,
+      async (_nodeID, request) => {
+        savedPrompts.push(request.prompt);
+        if (request.prompt === "初始提示词") {
+          undoSaveStarted.resolve();
+          await releaseUndoSave.promise;
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: v1,
+      notice: "已应用",
+    }));
+
+    const undoing = value.undoDockEdit();
+    await undoSaveStarted.promise;
+
+    value.reset(resetDraft);
+    value.editDraft({ ...resetDraft, prompt: "重置后新输入" });
+    releaseUndoSave.resolve();
+
+    await expect(undoing).resolves.toEqual({ undone: false });
+    await waitForController(
+      value,
+      () => !value.snapshot.saving && value.snapshot.pendingCount === 0,
+    );
+    expect(savedPrompts).toEqual(["初始提示词", "重置后新输入"]);
+    expect(value.snapshot.confirmedDraft).toMatchObject({
+      revision: 10,
+      prompt: "重置后新输入",
+    });
+    expect(value.effectiveDraft()).toMatchObject({
+      revision: 10,
+      prompt: "重置后新输入",
+    });
+  });
+
+  test("reset while version undo conflict load is in flight ignores stale load result and failure", async () => {
+    for (const failLoad of [false, true]) {
+      const initial = draft(1, "初始提示词");
+      const v1 = draft(2, "版本提示词");
+      const resetDraft = draft(9, "重置后提示词");
+      const staleLoaded = draft(5, "冲突读取旧草稿");
+      const loadStarted = Promise.withResolvers<void>();
+      const releaseLoad = Promise.withResolvers<void>();
+      const value = controller(
+        async () => {
+          loadStarted.resolve();
+          await releaseLoad.promise;
+          if (failLoad) throw new Error("冲突读取失败");
+          return staleLoaded;
+        },
+        async () => {
+          throw new Error("draft revision conflict: expected 2, got 5");
+        },
+      );
+      value.initialize(initial);
+      await value.applyVersionConfig(async () => ({
+        draft: v1,
+        notice: "已应用",
+      }));
+
+      const undoing = value.undoDockEdit();
+      await loadStarted.promise;
+
+      value.reset(resetDraft);
+      releaseLoad.resolve();
+
+      await expect(undoing).resolves.toEqual({ undone: false });
+      expect(value.snapshot.confirmedDraft).toMatchObject({
+        revision: 9,
+        prompt: "重置后提示词",
+      });
+      expect(value.snapshot.pendingDraft).toMatchObject({
+        revision: 9,
+        prompt: "重置后提示词",
+      });
+      expect(value.snapshot.failedSave).toBeUndefined();
+      expect(value.snapshot.conflictNotice).toBe("");
+    }
+  });
+
+  test("failed version undo write blocks flush until superseded or retried", async () => {
+    const initial = draft(1, "初始提示词");
+    let failUndo = true;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        if (failUndo) {
+          throw new Error("disk full");
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: draft(2, "版本 A"),
+      notice: "已应用",
+    }));
+
+    const undo = value.undoDockEdit();
+    const flushed = value.flush().then(
+      () => "ok",
+      (cause) => (cause as Error).message,
+    );
+    await expect(undo).resolves.toEqual({ undone: false, error: "disk full" });
+    await expect(flushed).resolves.toBe("disk full");
+    expect(value.snapshot.canUndo).toBe(true);
+    expect(value.effectiveDraft()?.prompt).toBe("版本 A");
+
+    failUndo = false;
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    await expect(value.flush()).resolves.toBeUndefined();
+  });
+
+  test("prompt typed during version undo save preserves reverted configuration", async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let stored: NodeDraft = { ...draft(1, "初始提示词"), params: { aspect: "initial" } };
+    const value = controller(
+      async () => stored,
+      async (_nodeID, request) => {
+        if (request.expected_revision === 2) {
+          started.resolve();
+          await release.promise;
+        }
+        stored = { ...structuredClone(request), revision: request.expected_revision + 1 };
+        return stored;
+      },
+    );
+    value.initialize(stored);
+    await value.applyVersionConfig(async () => {
+      stored = { ...draft(2, "版本 A"), params: { aspect: "version" } };
+      return { draft: stored, notice: "" };
+    });
+
+    const undo = value.undoDockEdit();
+    await started.promise;
+    value.editDraft({ ...value.effectiveDraft()!, prompt: "撤销中输入的提示词" });
+    const flushing = value.flush();
+    release.resolve();
+
+    await expect(undo).resolves.toEqual({ undone: true });
+    await flushing;
+    expect(stored).toMatchObject({
+      prompt: "撤销中输入的提示词",
+      params: { aspect: "initial" },
+    });
+  });
+
+  test("later version apply does not cancel a previously queued coupled undo", async () => {
+    const initial = draft(1, "初始提示词");
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({ draft: draft(2, "版本 A"), notice: "" }), {
+      coupledToken: "token-a",
+    });
+
+    const undo = value.tryUndoCoupledApply("token-a");
+    const later = value.applyVersionConfig(async (revision, base) => ({
+      draft: { ...base, revision: revision + 1, prompt: "版本 B" },
+      notice: "",
+    }));
+
+    await expect(undo).resolves.toEqual({
+      reverted: true,
+      skippedDueToIndependentEdit: false,
+    });
+    await later;
+    expect(value.effectiveDraft()?.prompt).toBe("版本 B");
+  });
+
+  test("preceding failed draft plan blocks server applies before execute runs", async () => {
+    const initial = draft(1, "初始提示词");
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => request,
+    );
+    value.initialize(initial);
+
+    const started = Promise.withResolvers<void>();
+    const plan = Promise.withResolvers<NodeDraft>();
+    const editing = value
+      .enqueueDraftEdit(async () => {
+        started.resolve();
+        return plan.promise;
+      })
+      .then(
+        () => "ok",
+        (cause) => (cause as Error).message,
+      );
+    await started.promise;
+
+    let serverSent = false;
+    let versionSent = false;
+    const serverCall = value
+      .applyServerDraft(async () => {
+        serverSent = true;
+        return draft(2, "服务端写入");
+      })
+      .then(
+        () => "ok",
+        (cause) => (cause as Error).message,
+      );
+    const versionCall = value
+      .applyVersionConfig(async () => {
+        versionSent = true;
+        return { draft: draft(2, "版本写入"), notice: "" };
+      })
+      .then(
+        () => "ok",
+        (cause) => (cause as Error).message,
+      );
+
+    plan.reject(new Error("推演失败"));
+    await expect(editing).resolves.toBe("推演失败");
+    await expect(serverCall).resolves.toBe("推演失败");
+    await expect(versionCall).resolves.toBe("推演失败");
+    expect(serverSent).toBe(false);
+    expect(versionSent).toBe(false);
+  });
+
+  test("prompt typed during conflict readback does not dispatch with stale revision", async () => {
+    const initial = draft(1, "初始提示词");
+    const loading = Promise.withResolvers<void>();
+    const releaseLoad = Promise.withResolvers<void>();
+    const sentRevisions: number[] = [];
+    const value = controller(
+      async () => {
+        loading.resolve();
+        await releaseLoad.promise;
+        return draft(10, "最新保存版本");
+      },
+      async (_nodeID, request) => {
+        sentRevisions.push(request.expected_revision);
+        if (request.expected_revision === 2) {
+          throw new Error("draft revision conflict: expected 2, got 10");
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: draft(2, "版本 A"),
+      notice: "",
+    }));
+
+    const undoing = value.undoDockEdit();
+    await loading.promise;
+    value.editDraft({ ...value.effectiveDraft()!, prompt: "读回期间输入" });
+    expect(sentRevisions).toEqual([2]);
+
+    releaseLoad.resolve();
+    await undoing;
+    await value.flush();
+    expect(sentRevisions).toEqual([2, 10]);
+    expect(value.effectiveDraft()).toMatchObject({
+      revision: 11,
+      prompt: "读回期间输入",
+    });
+  });
+
+  test("reset during conflict upload cleanup ignores stale notice and refreshEpoch", async () => {
+    const initial = draft(1, "初始提示词");
+    const cleaning = Promise.withResolvers<void>();
+    const releaseClean = Promise.withResolvers<void>();
+    const value = new NodeDraftController("node-a", {
+      load: async () => draft(10, "服务端版本"),
+      save: async () => {
+        throw new Error("draft revision conflict: expected 1, got 10");
+      },
+      refreshView: async (_id, valueDraft) => valueDraft,
+      deleteAsset: async () => {
+        cleaning.resolve();
+        await releaseClean.promise;
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+
+    const token = value.beginUpload("image");
+    await value.commitUploadedAsset(token, { id: "asset-1" } as Asset, (base) => ({
+      ...base,
+      references: [independentReference("asset-1", "reference")],
+    }));
+    await cleaning.promise;
+
+    value.reset(draft(11, "已重置"));
+    const refreshAfterReset = value.snapshot.refreshEpoch;
+    const conflictSettled = Promise.withResolvers<void>();
+    const unsubscribe = value.subscribe(() => {
+      if (!value.snapshot.saving) conflictSettled.resolve();
+    });
+
+    releaseClean.resolve();
+    await conflictSettled.promise;
+    unsubscribe();
+
+    expect(value.snapshot.conflictNotice).toBe("");
+    expect(value.snapshot.refreshEpoch).toBe(refreshAfterReset);
+  });
+
+  test("synchronous reset in subscribe prevents dispatching stale server or drain save", async () => {
+    const initial = draft(1, "初始提示词");
+    const savedRevisions: number[] = [];
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        savedRevisions.push(request.expected_revision);
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+
+    let versionExecuteCalls = 0;
+    const unsubscribe = value.subscribe(() => {
+      if (value.snapshot.saveAttempts === 1) {
+        unsubscribe();
+        value.reset(draft(10, "同步重置"));
+      }
+    });
+
+    await value
+      .applyVersionConfig(async () => {
+        versionExecuteCalls += 1;
+        return { draft: draft(2, "版本 A"), notice: "" };
+      })
+      .catch(() => {});
+    expect(versionExecuteCalls).toBe(0);
+
+    const unsubscribeDrain = value.subscribe(() => {
+      if (value.snapshot.saveAttempts === 2) {
+        unsubscribeDrain();
+        value.reset(draft(12, "派发前重置"));
+      }
+    });
+    value.editDraft({ ...draft(10, "同步重置"), prompt: "取消保存" });
+    await value.flush();
+
+    expect(savedRevisions).toEqual([]);
+    expect(value.effectiveDraft()).toMatchObject({
+      revision: 12,
+      prompt: "派发前重置",
+    });
+  });
+
+  test("version apply conflict readback respects reset and auto-drains subsequent edit", async () => {
+    for (const rejectLoad of [false, true]) {
+      const initial = draft(1, "初始提示词");
+      const loadStarted = Promise.withResolvers<void>();
+      const readback = Promise.withResolvers<NodeDraft>();
+      const requests: NodeDraft[] = [];
+      const value = controller(
+        async () => {
+          loadStarted.resolve();
+          return readback.promise;
+        },
+        async (_nodeID, request) => {
+          requests.push(request);
+          return {
+            ...structuredClone(request),
+            revision: request.expected_revision + 1,
+            expected_revision: request.expected_revision + 1,
+          };
+        },
+      );
+      value.initialize(initial);
+
+      const apply = value
+        .applyVersionConfig(async () => {
+          throw new Error("draft revision conflict: expected 1, got 10");
+        })
+        .catch((cause) => cause);
+      await loadStarted.promise;
+
+      const resetDraft = draft(11, "已重置");
+      value.reset(resetDraft);
+      value.editDraft({ ...resetDraft, prompt: "重置后输入" });
+      if (rejectLoad) readback.reject(new Error("load failed"));
+      else readback.resolve(draft(10, "旧服务端草稿"));
+
+      await apply;
+      await waitForController(
+        value,
+        () => !value.snapshot.saving && value.snapshot.pendingCount === 0,
+      );
+      expect(value.effectiveDraft()).toMatchObject({
+        revision: 12,
+        prompt: "重置后输入",
+      });
+      expect(value.snapshot.conflictNotice).toBe("");
+      expect(requests.map((request) => request.expected_revision)).toEqual([11]);
+    }
+  });
+
+  test("failed version undo still blocks flush after a pending prompt saves", async () => {
+    const initial = { ...draft(1, "初始提示词"), params: { size: "original" } };
+    const undoStarted = Promise.withResolvers<void>();
+    const undoFailure = Promise.withResolvers<NodeDraft>();
+    const promptRelease = Promise.withResolvers<void>();
+    let writes = 0;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        if (++writes === 1) {
+          undoStarted.resolve();
+          return undoFailure.promise;
+        }
+        await promptRelease.promise;
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: { ...draft(2, "版本 A"), params: { size: "version" } },
+      notice: "",
+    }));
+
+    const undo = value.undoDockEdit();
+    await undoStarted.promise;
+    value.editDraft({ ...value.effectiveDraft()!, prompt: "撤销期间输入" });
+    undoFailure.reject(new Error("undo save failed"));
+    await expect(undo).resolves.toEqual({
+      undone: false,
+      error: "undo save failed",
+    });
+
+    const saved = waitForController(value, () => !value.snapshot.saving);
+    promptRelease.resolve();
+    await saved;
+    expect(value.effectiveDraft()).toMatchObject({
+      prompt: "撤销期间输入",
+      params: { size: "version" },
+    });
+    expect(value.snapshot.canUndo).toBe(true);
+    await expect(value.flush()).rejects.toThrow("undo save failed");
+  });
+
+  test("coupled version undo write failure blocks flush", async () => {
+    const initial = draft(1, "初始提示词");
+    const value = controller(
+      async () => initial,
+      async () => {
+        throw new Error("undo save failed");
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({ draft: draft(2, "版本 A"), notice: "" }), {
+      coupledToken: "coupled-fail",
+    });
+
+    const undo = value.tryUndoCoupledApply("coupled-fail");
+    const flushed = value.flush().then(
+      () => "ok",
+      (cause) => (cause as Error).message,
+    );
+    await expect(undo).resolves.toEqual({
+      reverted: false,
+      skippedDueToIndependentEdit: false,
+      error: "undo save failed",
+    });
+    await expect(flushed).resolves.toBe("undo save failed");
+  });
+
+  test("server apply enqueued from planning notification waits for preceding failed edit", async () => {
+    const initial = draft(1, "初始提示词");
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => request,
+    );
+    value.initialize(initial);
+
+    let writes = 0;
+    let applied: Promise<string> | undefined;
+    const unsubscribe = value.subscribe(() => {
+      if (!value.snapshot.planning) return;
+      unsubscribe();
+      applied = value
+        .applyServerDraft(async () => {
+          writes += 1;
+          return draft(2, "written");
+        })
+        .then(
+          () => "ok",
+          (cause) => (cause as Error).message,
+        );
+    });
+
+    await expect(
+      value.enqueueDraftEdit(async () => {
+        throw new Error("plan failed");
+      }),
+    ).rejects.toThrow("plan failed");
+    expect(writes).toBe(0);
+    expect(await applied).toBe("plan failed");
+  });
+
+  test("concurrent wire update during version undo preserves reverted independent assets", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      references: [independentReference("original-ref", "reference")],
+    };
+    const undoStarted = Promise.withResolvers<void>();
+    const undoRelease = Promise.withResolvers<void>();
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        if (request.expected_revision === 2) {
+          undoStarted.resolve();
+          await undoRelease.promise;
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: {
+        ...draft(2, "版本 A"),
+        references: [independentReference("version-ref", "reference")],
+      },
+      notice: "",
+    }));
+
+    const undo = value.undoDockEdit();
+    await undoStarted.promise;
+    const live = value.effectiveDraft()!;
+    const wire = nodeReference("added-node", "added-asset");
+    value.editDraft(
+      {
+        ...live,
+        prompt: "并发连线输入",
+        references: [...live.references, wire],
+      },
+      true,
+    );
+    undoRelease.resolve();
+
+    await expect(undo).resolves.toEqual({ undone: true });
+    await value.flush();
+    expect(value.effectiveDraft()?.prompt).toBe("并发连线输入");
+    expect(value.effectiveDraft()?.references.map((slot) => slot.asset_id)).toEqual([
+      "original-ref",
+      "added-asset",
+    ]);
+  });
+
+  test("retry queued before reset does not write a failure created after reset", async () => {
+    const initial = draft(1, "旧草稿");
+    const replacement = draft(10, "新草稿");
+    const planStarted = Promise.withResolvers<void>();
+    const planRelease = Promise.withResolvers<void>();
+    const revisions: number[] = [];
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        revisions.push(request.expected_revision);
+        throw new Error("save failed");
+      },
+    );
+    value.initialize(initial);
+    value.editDraft({ ...initial, prompt: "旧失败草稿" });
+    await waitForController(
+      value,
+      () => Boolean(value.snapshot.failedSave) && !value.snapshot.saving,
+    );
+
+    const editing = value.enqueueDraftEdit(async (base) => {
+      planStarted.resolve();
+      await planRelease.promise;
+      return base;
+    });
+    await planStarted.promise;
+    const retrying = value.retry().then(
+      () => "ok",
+      (cause) => (cause as Error).message,
+    );
+
+    value.reset(replacement);
+    value.editDraft({ ...replacement, prompt: "重置后失败草稿" });
+    await waitForController(
+      value,
+      () => Boolean(value.snapshot.failedSave) && !value.snapshot.saving,
+    );
+
+    planRelease.resolve();
+    await expect(editing).resolves.toBeUndefined();
+    expect(await retrying).toBe("ok");
+    expect(revisions).toEqual([1, 10]);
+  });
+
+  test("discard cleanup does not advance refreshEpoch of a later reset", async () => {
+    const initial = draft(1, "初始提示词");
+    const deleting = Promise.withResolvers<void>();
+    const deleteRelease = Promise.withResolvers<void>();
+    const value = new NodeDraftController("node-discard", {
+      load: async () => initial,
+      save: async () => {
+        throw new Error("save failed");
+      },
+      refreshView: async (_id, valueDraft) => valueDraft,
+      deleteAsset: async () => {
+        deleting.resolve();
+        await deleteRelease.promise;
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    await value.commitUploadedAsset(
+      value.beginUpload("image"),
+      uploadedAsset("pending-asset"),
+      (base) => ({
+        ...base,
+        references: [independentReference("pending-asset", "reference")],
+      }),
+    );
+    await waitForController(
+      value,
+      () => Boolean(value.snapshot.failedSave) && !value.snapshot.saving,
+    );
+
+    const discarding = value.discard();
+    await deleting.promise;
+    value.reset(draft(10, "新草稿"));
+    const refreshAfterReset = value.snapshot.refreshEpoch;
+
+    deleteRelease.resolve();
+    await discarding;
+    expect(value.snapshot.refreshEpoch).toBe(refreshAfterReset);
+  });
+
+  test("failed coupled undo exposes failedUndoError and recovers via retry or discard", async () => {
+    for (const action of ["retry", "discard"] as const) {
+      const initial = draft(1, "初始提示词");
+      let failUndo = true;
+      const value = controller(
+        async () => initial,
+        async (_nodeID, request) => {
+          if (failUndo) {
+            throw new Error("coupled save failed");
+          }
+          return {
+            ...structuredClone(request),
+            revision: request.expected_revision + 1,
+            expected_revision: request.expected_revision + 1,
+          };
+        },
+      );
+      value.initialize(initial);
+      await value.applyVersionConfig(
+        async () => ({ draft: draft(2, "版本 A"), notice: "已应用" }),
+        { coupledToken: "coupled-recover" },
+      );
+
+      await expect(value.tryUndoCoupledApply("coupled-recover")).resolves.toEqual({
+        reverted: false,
+        skippedDueToIndependentEdit: false,
+        error: "coupled save failed",
+      });
+      expect(value.snapshot.failedUndoError).toBe("coupled save failed");
+      await expect(value.flush()).rejects.toThrow("coupled save failed");
+
+      failUndo = false;
+      if (action === "retry") {
+        await value.retry();
+        expect(value.effectiveDraft()?.prompt).toBe("初始提示词");
+      } else {
+        await value.discard();
+        expect(value.effectiveDraft()?.prompt).toBe("版本 A");
+      }
+      expect(value.snapshot.failedUndoError).toBeUndefined();
+      expect(value.snapshot.canUndo).toBe(false);
+      await expect(value.flush()).resolves.toBeUndefined();
+    }
+  });
+
+  test("failed dock version undo recovers via retry", async () => {
+    const initial = draft(1, "初始提示词");
+    let failUndo = true;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        if (failUndo) {
+          throw new Error("dock undo failed");
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({
+      draft: draft(2, "版本 A"),
+      notice: "已应用",
+    }));
+
+    await expect(value.undoDockEdit()).resolves.toEqual({
+      undone: false,
+      error: "dock undo failed",
+    });
+    expect(value.snapshot.failedUndoError).toBe("dock undo failed");
+    await expect(value.flush()).rejects.toThrow("dock undo failed");
+
+    failUndo = false;
+    await value.retry();
+    expect(value.snapshot.failedUndoError).toBeUndefined();
+    expect(value.effectiveDraft()?.prompt).toBe("初始提示词");
+    expect(value.snapshot.canUndo).toBe(false);
+    await expect(value.flush()).resolves.toBeUndefined();
+  });
+
+  test("conflict readback preserves server wire additions and deletions while keeping concurrent wire", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      references: [nodeReference("node-a", "asset-a")],
+    };
+    const serverUpdated = {
+      ...draft(5, "服务端更新"),
+      references: [nodeReference("node-b", "asset-b")],
+    };
+    const loading = Promise.withResolvers<void>();
+    const releaseLoad = Promise.withResolvers<void>();
+    const value = controller(
+      async () => {
+        loading.resolve();
+        await releaseLoad.promise;
+        return serverUpdated;
+      },
+      async (_nodeID, request) => {
+        if (request.expected_revision === 1) {
+          throw new Error("draft revision conflict: expected 1, got 5");
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    value.editDraft({ ...initial, prompt: "触发冲突保存" });
+    await loading.promise;
+
+    const current = value.effectiveDraft()!;
+    value.editDraft(
+      {
+        ...current,
+        references: [...current.references, nodeReference("node-c", "asset-c")],
+      },
+      true,
+    );
+
+    releaseLoad.resolve();
+    await waitForController(
+      value,
+      () => !value.snapshot.saving && value.snapshot.confirmedDraft?.revision === 6,
+    );
+    expect(value.effectiveDraft()?.references.map((slot) => slot.source_node_id)).toEqual([
+      "node-b",
+      "node-c",
+    ]);
+  });
+
+  test("conflict readback preserves server prompt and concurrent wires even after pre-conflict ref edits", async () => {
+    for (const editedRefsBeforeConflict of [false, true]) {
+      const initial: NodeDraft = {
+        ...draft(1, "旧本地提示词"),
+        references: [nodeReference("node-a", "asset-a")],
+      };
+      const serverUpdated: NodeDraft = {
+        ...draft(5, "服务端新提示词"),
+        references: [nodeReference("node-b", "asset-b")],
+      };
+      const loading = Promise.withResolvers<void>();
+      const releaseLoad = Promise.withResolvers<void>();
+      const savedRequests: NodeDraft[] = [];
+      const value = controller(
+        async () => {
+          loading.resolve();
+          await releaseLoad.promise;
+          return serverUpdated;
+        },
+        async (_nodeID, request) => {
+          if (request.expected_revision === 1) {
+            throw new Error("draft revision conflict: expected 1, got 5");
+          }
+          savedRequests.push(structuredClone(request));
+          return {
+            ...structuredClone(request),
+            revision: request.expected_revision + 1,
+            expected_revision: request.expected_revision + 1,
+          };
+        },
+      );
+      value.initialize(initial);
+      value.editDraft(
+        {
+          ...initial,
+          prompt: "触发冲突前提示词",
+          references: editedRefsBeforeConflict
+            ? [...initial.references, nodeReference("node-pre", "asset-pre")]
+            : initial.references,
+        },
+        editedRefsBeforeConflict,
+      );
+      await loading.promise;
+
+      const current = value.effectiveDraft()!;
+      value.editDraft(
+        {
+          ...current,
+          references: [...current.references, nodeReference("node-c", "asset-c")],
+        },
+        true,
+      );
+
+      releaseLoad.resolve();
+      await waitForController(
+        value,
+        () => !value.snapshot.saving && value.snapshot.confirmedDraft?.revision === 6,
+      );
+      expect(savedRequests).toHaveLength(1);
+      expect(savedRequests[0]?.prompt).toBe("服务端新提示词");
+      expect(value.effectiveDraft()?.prompt).toBe("服务端新提示词");
+      expect(value.effectiveDraft()?.references.map((slot) => slot.source_node_id)).toEqual([
+        "node-b",
+        "node-c",
+      ]);
+    }
+  });
+
+  test("server draft apply preserves server prompt when only wires change concurrently", async () => {
+    const initial: NodeDraft = {
+      ...draft(1, "旧提示词"),
+      references: [nodeReference("node-a", "asset-a")],
+    };
+    const executeStarted = Promise.withResolvers<void>();
+    const releaseExecute = Promise.withResolvers<void>();
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+    );
+    value.initialize(initial);
+
+    const applying = value.applyServerDraft(async (expectedRevision) => {
+      executeStarted.resolve();
+      await releaseExecute.promise;
+      return {
+        ...draft(expectedRevision + 1, "服务端应用后提示词"),
+        references: [nodeReference("node-b", "asset-b")],
+      };
+    });
+    await executeStarted.promise;
+
+    const current = value.effectiveDraft()!;
+    value.editDraft(
+      {
+        ...current,
+        references: [...current.references, nodeReference("node-c", "asset-c")],
+      },
+      true,
+    );
+
+    releaseExecute.resolve();
+    await applying;
+    await value.flush();
+
+    expect(value.snapshot.confirmedDraft?.prompt).toBe("服务端应用后提示词");
+    expect(value.effectiveDraft()?.references.map((slot) => slot.source_node_id)).toEqual([
+      "node-b",
+      "node-c",
+    ]);
+  });
+
+  test("retry and flush propagate conflict readback errors instead of swallowing them", async () => {
+    for (const entry of ["retry", "flush"] as const) {
+      const initial = draft(1, "初始提示词");
+      let saveCalls = 0;
+      const value = controller(
+        async () => {
+          throw new Error("readback db error");
+        },
+        async (_nodeID, request) => {
+          saveCalls += 1;
+          if (saveCalls === 1) throw new Error("首次保存失败");
+          if (saveCalls === 2) throw new Error("draft revision conflict");
+          return request;
+        },
+      );
+      value.initialize(initial);
+      value.editDraft({ ...initial, prompt: "等待重试" });
+      await waitForController(
+        value,
+        () => Boolean(value.snapshot.failedSave) && !value.snapshot.saving,
+      );
+
+      await expect(entry === "retry" ? value.retry() : value.flush()).rejects.toThrow(
+        "draft revision conflict: readback db error",
+      );
+      expect(value.snapshot.failedSave?.error).toBe("draft revision conflict: readback db error");
+    }
+  });
+
+  test("direct flush propagates conflict readback error", async () => {
+    const initial = draft(1, "初始提示词");
+    const value = controller(
+      async () => {
+        throw new Error("readback db error");
+      },
+      async () => {
+        throw new Error("draft revision conflict");
+      },
+    );
+    value.initialize(initial);
+    value.editDraft({ ...initial, prompt: "直接冲突" });
+
+    await expect(value.flush()).rejects.toThrow("draft revision conflict: readback db error");
+    expect(value.snapshot.failedSave?.error).toBe("draft revision conflict: readback db error");
+  });
+
+  test("in-flight retry interrupted by reset does not throw post-reset save error", async () => {
+    const initial = draft(1, "旧草稿");
+    const replacement = draft(10, "新草稿");
+    const retrySaveStarted = Promise.withResolvers<void>();
+    const releaseRetrySave = Promise.withResolvers<void>();
+    let saves = 0;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        saves += 1;
+        if (saves === 1) throw new Error("旧失败");
+        if (saves === 2) {
+          retrySaveStarted.resolve();
+          await releaseRetrySave.promise;
+          return {
+            ...structuredClone(request),
+            revision: request.expected_revision + 1,
+            expected_revision: request.expected_revision + 1,
+          };
+        }
+        throw new Error("新草稿保存失败");
+      },
+    );
+    value.initialize(initial);
+    value.editDraft({ ...initial, prompt: "旧修改" });
+    await waitForController(
+      value,
+      () => Boolean(value.snapshot.failedSave) && !value.snapshot.saving,
+    );
+
+    const retrying = value.retry().then(
+      () => "ok",
+      (cause) => (cause as Error).message,
+    );
+    await retrySaveStarted.promise;
+
+    value.reset(replacement);
+    value.editDraft({ ...replacement, prompt: "新修改" });
+    releaseRetrySave.resolve();
+    await waitForController(
+      value,
+      () => Boolean(value.snapshot.failedSave) && !value.snapshot.saving,
+    );
+
+    expect(await retrying).toBe("ok");
+    expect(value.snapshot.failedSave?.error).toBe("新草稿保存失败");
+  });
 });
 
 describe("NodeDraftController async draft edits", () => {
@@ -1711,10 +2913,7 @@ describe("NodeDraftController async draft edits", () => {
     await Promise.all([first, second]);
     await value.flush();
 
-    expect(observed).toEqual([
-      "first:初始提示词",
-      "second:10",
-    ]);
+    expect(observed).toEqual(["first:初始提示词", "second:10"]);
     expect(value.effectiveDraft()).toMatchObject({
       prompt: "初始提示词",
       input_mode: "first-frame",
@@ -1971,10 +3170,7 @@ describe("NodeDraftController async draft edits", () => {
     );
     value.initialize(initial);
     value.editDraft({ ...initial, prompt: "触发失败" });
-    await waitForController(
-      value,
-      () => Boolean(value.snapshot.failedSave),
-    );
+    await waitForController(value, () => Boolean(value.snapshot.failedSave));
     const attemptsAtFailure = value.snapshot.saveAttempts;
 
     const first = value.enqueueDraftEdit(async (base) => ({
@@ -2128,12 +3324,10 @@ describe("NodeDraftController async draft edits", () => {
     });
     await planStarted.promise;
     let settled = false;
-    const undoing = value
-      .tryUndoCoupledApply("queued-edit")
-      .then((result) => {
-        settled = true;
-        return result;
-      });
+    const undoing = value.tryUndoCoupledApply("queued-edit").then((result) => {
+      settled = true;
+      return result;
+    });
     await Promise.resolve();
     expect(settled).toBe(false);
 
@@ -2228,9 +3422,7 @@ describe("NodeDraftController async draft edits", () => {
     releasePlan.resolve();
     await expect(first).resolves.toBeUndefined();
     await expect(second).resolves.toBeUndefined();
-    await expect(
-      value.enqueueDraftEdit(async (base) => base),
-    ).resolves.toBeUndefined();
+    await expect(value.enqueueDraftEdit(async (base) => base)).resolves.toBeUndefined();
     expect(value.snapshot.canUndo).toBe(false);
     expect(value.snapshot.planning).toBe(false);
   });
@@ -2272,10 +3464,7 @@ describe("NodeDraftController async draft edits", () => {
 
     await expect(editing).resolves.toBeUndefined();
     await expect(queuedDuringLoad).resolves.toBeUndefined();
-    await waitForController(
-      value,
-      () => value.snapshot.confirmedDraft?.revision === 9,
-    );
+    await waitForController(value, () => value.snapshot.confirmedDraft?.revision === 9);
     expect(loads).toBe(1);
     expect(value.effectiveDraft()).toMatchObject({
       revision: 9,
@@ -2343,10 +3532,7 @@ describe("NodeDraftController async draft edits", () => {
     );
     value.initialize(initial);
     value.editDraft({ ...initial, prompt: "触发失败" });
-    await waitForController(
-      value,
-      () => Boolean(value.snapshot.failedSave),
-    );
+    await waitForController(value, () => Boolean(value.snapshot.failedSave));
 
     const firstStarted = Promise.withResolvers<void>();
     const releaseFirst = Promise.withResolvers<void>();
@@ -2472,10 +3658,7 @@ describe("NodeDraftController async draft edits", () => {
         builtDuration = base.params.duration ?? "";
         return {
           ...base,
-          references: [
-            ...base.references,
-            independentReference(asset.id),
-          ],
+          references: [...base.references, independentReference(asset.id)],
         };
       })
       .then(() => {
@@ -2491,9 +3674,7 @@ describe("NodeDraftController async draft edits", () => {
 
     expect(builtDuration).toBe("10");
     expect(deleted).toEqual([]);
-    expect(value.effectiveDraft()?.references).toEqual([
-      independentReference(asset.id),
-    ]);
+    expect(value.effectiveDraft()?.references).toEqual([independentReference(asset.id)]);
   });
 
   test("deletes a queued upload when the draft resets while waiting", async () => {
@@ -2602,10 +3783,7 @@ describe("NodeDraftController uploads and failed saves", () => {
     await expect(
       value.commitUploadedAsset(token, asset, (base) => ({
         ...base,
-        references: [
-          ...base.references,
-          independentReference(asset.id, "first_frame"),
-        ],
+        references: [...base.references, independentReference(asset.id, "first_frame")],
       })),
     ).rejects.toThrow("节点已删除");
 
@@ -2715,10 +3893,7 @@ describe("NodeDraftController uploads and failed saves", () => {
     const asset = uploadedAsset("pending-upload");
     await value.commitUploadedAsset(token, asset, (base) => ({
       ...base,
-      references: [
-        ...base.references,
-        independentReference(asset.id, "first_frame"),
-      ],
+      references: [...base.references, independentReference(asset.id, "first_frame")],
     }));
     await waitForController(value, () => Boolean(value.snapshot.failedSave));
 
@@ -2731,9 +3906,7 @@ describe("NodeDraftController uploads and failed saves", () => {
     });
     expect(value.snapshot.canUndo).toBe(true);
 
-    await expect(value.flush()).rejects.toThrow(
-      "检测到草稿版本冲突，已刷新为最新保存版本",
-    );
+    await expect(value.flush()).rejects.toThrow("检测到草稿版本冲突，已刷新为最新保存版本");
 
     expect(value.snapshot.canUndo).toBe(false);
     await expect(value.undoDockEdit()).resolves.toEqual({ undone: false });
@@ -2744,5 +3917,311 @@ describe("NodeDraftController uploads and failed saves", () => {
       references: [],
     });
     expect(value.snapshot.failedSave).toBeUndefined();
+  });
+
+  test("queued flush rejects when an in-flight local dock undo refresh fails", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      params: { duration: "5" },
+    };
+    const edited = {
+      ...initial,
+      params: { duration: "10" },
+    };
+    const refreshStarted = Promise.withResolvers<void>();
+    const releaseRefresh = Promise.withResolvers<void>();
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+      async (_nodeID, draftValue) => {
+        refreshStarted.resolve();
+        await releaseRefresh.promise;
+        if (draftValue.params.duration === "5") {
+          throw new Error("刷新视图失败");
+        }
+        return draftValue;
+      },
+    );
+    value.initialize(initial);
+    value.recordLocalEdit(initial, edited);
+    await value.flush();
+
+    const undoing = value.undoDockEdit();
+    await refreshStarted.promise;
+    const flushing = value.flush().then(
+      () => "ok",
+      (cause) => (cause as Error).message,
+    );
+
+    releaseRefresh.resolve();
+    await expect(undoing).resolves.toEqual({
+      undone: false,
+      error: "刷新视图失败",
+    });
+    expect(await flushing).toBe("刷新视图失败");
+    expect(value.effectiveDraft()?.params.duration).toBe("10");
+    expect(value.snapshot.canUndo).toBe(true);
+  });
+
+  test("queued applyServerDraft rejects without writing when an in-flight local dock undo refresh fails", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      params: { duration: "5" },
+    };
+    const edited = {
+      ...initial,
+      params: { duration: "10" },
+    };
+    const refreshStarted = Promise.withResolvers<void>();
+    const releaseRefresh = Promise.withResolvers<void>();
+    let serverExecuteCalls = 0;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+      async () => {
+        refreshStarted.resolve();
+        await releaseRefresh.promise;
+        throw new Error("刷新视图失败");
+      },
+    );
+    value.initialize(initial);
+    value.recordLocalEdit(initial, edited);
+    await value.flush();
+
+    const undoing = value.undoDockEdit();
+    await refreshStarted.promise;
+    const applying = value
+      .applyServerDraft(async () => {
+        serverExecuteCalls += 1;
+        return draft(3, "不应写入");
+      })
+      .then(
+        () => "ok",
+        (cause) => (cause as Error).message,
+      );
+
+    releaseRefresh.resolve();
+    await expect(undoing).resolves.toEqual({
+      undone: false,
+      error: "刷新视图失败",
+    });
+    expect(await applying).toBe("刷新视图失败");
+    expect(serverExecuteCalls).toBe(0);
+    expect(value.effectiveDraft()?.params.duration).toBe("10");
+  });
+
+  test("applyReferenceSlotEdit serializes back-to-back calls and re-plans on concurrent wire edit", async () => {
+    const initial: NodeDraft = {
+      ...draft(1, "初始提示词"),
+      references: [nodeReference("node-a", "asset-a")],
+    };
+    const firstPlanStarted = Promise.withResolvers<void>();
+    const releaseFirstPlan = Promise.withResolvers<void>();
+    const secondPlanStarted = Promise.withResolvers<void>();
+    const releaseSecondPlan = Promise.withResolvers<void>();
+    const order: string[] = [];
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+    );
+    value.initialize(initial);
+
+    let firstAttempts = 0;
+    const firstEdit = value
+      .applyReferenceSlotEdit(async (base) => {
+        firstAttempts += 1;
+        order.push(`first-plan-${firstAttempts}`);
+        if (firstAttempts === 1) {
+          firstPlanStarted.resolve();
+          await releaseFirstPlan.promise;
+        }
+        return {
+          draft: {
+            ...base,
+            references: [...base.references, independentReference(`img-${firstAttempts}`)],
+          },
+          meta: `meta-${firstAttempts}`,
+        };
+      })
+      .then((committed) => {
+        order.push(`first-after:${committed?.meta ?? "none"}`);
+        return committed;
+      });
+
+    const secondEdit = value
+      .applyReferenceSlotEdit(async (base) => {
+        order.push("second-plan");
+        secondPlanStarted.resolve();
+        await releaseSecondPlan.promise;
+        return {
+          draft: {
+            ...base,
+            params: { ...base.params, duration: "15" },
+          },
+          meta: "meta-second",
+        };
+      })
+      .then((committed) => {
+        order.push(`second-after:${committed?.meta ?? "none"}`);
+        return committed;
+      });
+
+    await firstPlanStarted.promise;
+    value.editDraft(
+      {
+        ...initial,
+        prompt: "并发修改提示词",
+        references: [...initial.references, nodeReference("node-b", "asset-b")],
+      },
+      true,
+    );
+    releaseFirstPlan.resolve();
+    await secondPlanStarted.promise;
+    expect(order).toContain("first-after:meta-2");
+    expect(order.indexOf("first-after:meta-2")).toBeLessThan(order.indexOf("second-plan"));
+
+    releaseSecondPlan.resolve();
+    const [firstResult, secondResult] = await Promise.all([firstEdit, secondEdit]);
+    await value.flush();
+
+    expect(firstAttempts).toBe(2);
+    expect(firstResult?.meta).toBe("meta-2");
+    expect(secondResult?.meta).toBe("meta-second");
+    expect(value.effectiveDraft()?.prompt).toBe("并发修改提示词");
+    expect(
+      value.effectiveDraft()?.references.map((slot) => slot.source_node_id || slot.asset_id),
+    ).toEqual(["node-a", "node-b", "img-2"]);
+  });
+
+  test("queued undoDockEdit propagates prior failed draft edit without undoing saved state", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      params: { duration: "5" },
+    };
+    const edited = {
+      ...initial,
+      params: { duration: "10" },
+    };
+    let saveCalls = 0;
+    let refreshCalls = 0;
+    const planStarted = Promise.withResolvers<void>();
+    const releasePlan = Promise.withResolvers<NodeDraft>();
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        saveCalls += 1;
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+      async (_nodeID, draftValue) => {
+        refreshCalls += 1;
+        return draftValue;
+      },
+    );
+    value.initialize(initial);
+    value.recordLocalEdit(initial, edited);
+    await value.flush();
+    expect(value.snapshot.confirmedDraft?.revision).toBe(2);
+    expect(value.snapshot.canUndo).toBe(true);
+    saveCalls = 0;
+    refreshCalls = 0;
+
+    const editing = value
+      .enqueueDraftEdit(async () => {
+        planStarted.resolve();
+        return releasePlan.promise;
+      })
+      .then(
+        () => "ok",
+        (cause) => (cause as Error).message,
+      );
+    await planStarted.promise;
+
+    const undoing = value.undoDockEdit().then(
+      () => "undone",
+      (cause) => (cause as Error).message,
+    );
+
+    releasePlan.reject(new Error("推演失败"));
+    expect(await editing).toBe("推演失败");
+    expect(await undoing).toBe("推演失败");
+    expect(refreshCalls).toBe(0);
+    expect(saveCalls).toBe(0);
+    expect(value.effectiveDraft()?.params.duration).toBe("10");
+    expect(value.snapshot.confirmedDraft?.revision).toBe(2);
+    expect(value.snapshot.canUndo).toBe(true);
+
+    await expect(value.undoDockEdit()).resolves.toEqual({ undone: true });
+    await value.flush();
+    expect(value.effectiveDraft()?.params.duration).toBe("5");
+    expect(value.snapshot.canUndo).toBe(false);
+  });
+
+  test("queued tryUndoCoupledApply propagates prior failed draft edit without reverting", async () => {
+    const initial = draft(1, "初始提示词");
+    const versionA = draft(2, "版本 A");
+    let saveCalls = 0;
+    const planStarted = Promise.withResolvers<void>();
+    const releasePlan = Promise.withResolvers<NodeDraft>();
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        saveCalls += 1;
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async () => ({ draft: versionA, notice: "已应用版本 A" }), {
+      coupledToken: "tok",
+    });
+    saveCalls = 0;
+
+    const editing = value
+      .enqueueDraftEdit(async () => {
+        planStarted.resolve();
+        return releasePlan.promise;
+      })
+      .then(
+        () => "ok",
+        (cause) => (cause as Error).message,
+      );
+    await planStarted.promise;
+
+    const reverting = value.tryUndoCoupledApply("tok").then(
+      () => "reverted",
+      (cause) => (cause as Error).message,
+    );
+
+    releasePlan.reject(new Error("推演失败"));
+    expect(await editing).toBe("推演失败");
+    expect(await reverting).toBe("推演失败");
+    expect(saveCalls).toBe(0);
+    expect(value.effectiveDraft()?.prompt).toBe("版本 A");
+    expect(value.snapshot.canUndo).toBe(true);
+
+    await expect(value.tryUndoCoupledApply("tok")).resolves.toEqual({
+      reverted: true,
+      skippedDueToIndependentEdit: false,
+    });
+    expect(value.effectiveDraft()?.prompt).toBe("初始提示词");
   });
 });

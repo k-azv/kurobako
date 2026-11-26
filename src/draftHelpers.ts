@@ -296,6 +296,81 @@ export function mergeUndoReferences(
   return references;
 }
 
+/**
+ * 三路合并并发服务端返回与本地在途节点连线：独立素材完全以服务端为准，
+ * 仅增量合入本地相较基准新增或断开的节点连线，保留服务端自身连线增删
+ */
+export function mergeConcurrentNodeReferences(
+  serverReferences: ReferenceSlot[],
+  baseReferences: ReferenceSlot[],
+  liveReferences: ReferenceSlot[],
+): ReferenceSlot[] {
+  const baseNodeBySource = nodeReferenceMap(baseReferences);
+  const liveNodeBySource = nodeReferenceMap(liveReferences);
+  const retainedSources = new Set<string>();
+  const references: ReferenceSlot[] = [];
+
+  for (const slot of serverReferences) {
+    if (slot.kind !== "node_reference") {
+      references.push(cloneReference(slot));
+      continue;
+    }
+    const base = baseNodeBySource.get(slot.source_node_id);
+    const live = liveNodeBySource.get(slot.source_node_id);
+    if (base && !live) {
+      continue;
+    }
+    if (retainedSources.has(slot.source_node_id)) continue;
+    retainedSources.add(slot.source_node_id);
+    if (live && (!base || referenceFieldsDiffer(base, live))) {
+      references.push(cloneReference(live));
+    } else {
+      references.push(cloneReference(slot));
+    }
+  }
+
+  for (const [sourceID, live] of liveNodeBySource) {
+    if (baseNodeBySource.has(sourceID) || retainedSources.has(sourceID)) continue;
+    retainedSources.add(sourceID);
+    references.push(cloneReference(live));
+  }
+  return references;
+}
+
+export interface ConcurrentDraftMergeOptions {
+  promptEdited: boolean;
+  referencesEdited: boolean;
+}
+
+/**
+ * 独立按提示词编辑增量与节点连线增量合并并发草稿，
+ * 避免仅追加或断开连线时把冲突前的旧提示词写回最新修订
+ */
+export function mergeConcurrentDraft(
+  serverDraft: NodeDraft,
+  baseReferences: ReferenceSlot[],
+  liveDraft: NodeDraft,
+  options: ConcurrentDraftMergeOptions,
+): NodeDraft {
+  return {
+    ...cloneDraft(serverDraft),
+    prompt: options.promptEdited ? liveDraft.prompt : serverDraft.prompt,
+    references: options.referencesEdited
+      ? mergeConcurrentNodeReferences(serverDraft.references, baseReferences, liveDraft.references)
+      : cloneDraft(serverDraft).references,
+  };
+}
+
+function nodeReferenceMap(references: ReferenceSlot[]): Map<string, ReferenceSlot> {
+  const mapped = new Map<string, ReferenceSlot>();
+  for (const slot of references) {
+    if (slot.kind === "node_reference") {
+      mapped.set(slot.source_node_id, slot);
+    }
+  }
+  return mapped;
+}
+
 export function referencesDiffer(left: ReferenceSlot[], right: ReferenceSlot[]) {
   return (
     left.length !== right.length ||

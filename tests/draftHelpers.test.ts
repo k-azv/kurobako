@@ -4,6 +4,8 @@ import {
   cloneDraft,
   footerDesiredWidth,
   footerMaxWidth,
+  mergeConcurrentDraft,
+  mergeConcurrentNodeReferences,
   mergeUndoReferences,
   normalizeOrderedImageReferences,
   orderedImageRoles,
@@ -38,10 +40,7 @@ function parameter(
   };
 }
 
-function mode(
-  id: string,
-  overrides: InputMode["parameter_overrides"] = {},
-): InputMode {
+function mode(id: string, overrides: InputMode["parameter_overrides"] = {}): InputMode {
   return {
     id,
     label: id,
@@ -106,10 +105,7 @@ function draft(
   };
 }
 
-function nodeReference(
-  sourceNodeID: string,
-  assetID: string,
-): ReferenceSlot {
+function nodeReference(sourceNodeID: string, assetID: string): ReferenceSlot {
   return {
     kind: "node_reference",
     source_node_id: sourceNodeID,
@@ -118,10 +114,7 @@ function nodeReference(
   };
 }
 
-function independentReference(
-  assetID: string,
-  role = "reference",
-): ReferenceSlot {
+function independentReference(assetID: string, role = "reference"): ReferenceSlot {
   return {
     kind: "independent_asset",
     source_node_id: "",
@@ -279,11 +272,7 @@ describe("draftHelpers reference remapping", () => {
 
     const merged = mergeUndoReferences(previous, live, false);
 
-    expect(merged).toEqual([
-      live[0]!,
-      previous[1]!,
-      live[2]!,
-    ]);
+    expect(merged).toEqual([live[0]!, previous[1]!, live[2]!]);
     expect(merged).not.toBe(previous);
     expect(merged[1]).not.toBe(previous[1]);
     expect(mergeUndoReferences(previous, live, true)).toEqual(previous);
@@ -329,11 +318,7 @@ describe("draftHelpers reference remapping", () => {
       nodeReference("image-1", "old-image"),
     ];
 
-    const normalized = normalizeOrderedImageReferences(
-      references,
-      mixedMode,
-      slotKind,
-    );
+    const normalized = normalizeOrderedImageReferences(references, mixedMode, slotKind);
     expect(normalized).toEqual([
       { ...references[0], role: "first_frame" },
       references[1],
@@ -341,17 +326,8 @@ describe("draftHelpers reference remapping", () => {
       references[3],
     ]);
 
-    const reordered = [
-      references[3]!,
-      references[1]!,
-      references[2]!,
-      references[0]!,
-    ];
-    const reorderedRoles = normalizeOrderedImageReferences(
-      reordered,
-      mixedMode,
-      slotKind,
-    );
+    const reordered = [references[3]!, references[1]!, references[2]!, references[0]!];
+    const reorderedRoles = normalizeOrderedImageReferences(reordered, mixedMode, slotKind);
     expect(reorderedRoles.map((slot) => slot.role)).toEqual([
       "first_frame",
       "reference",
@@ -360,9 +336,7 @@ describe("draftHelpers reference remapping", () => {
     ]);
     expect(
       reorderedRoles.map((slot) =>
-        slot.kind === "node_reference"
-          ? slot.source_node_id
-          : slot.asset_id,
+        slot.kind === "node_reference" ? slot.source_node_id : slot.asset_id,
       ),
     ).toEqual(["image-1", "text-1", "shared", "shared"]);
 
@@ -380,13 +354,7 @@ describe("draftHelpers reference remapping", () => {
       nodeReference("text-2", "later-text"),
     ];
     const merged = mergeUndoReferences(normalized, live, false);
-    expect(merged).toEqual([
-      normalized[0],
-      live[1],
-      normalized[2],
-      live[0],
-      live[4],
-    ]);
+    expect(merged).toEqual([normalized[0], live[1], normalized[2], live[0], live[4]]);
     expect(merged.map((slot) => slot.role)).toEqual([
       "first_frame",
       "reference",
@@ -394,13 +362,9 @@ describe("draftHelpers reference remapping", () => {
       "reference",
       "reference",
     ]);
-    expect(merged.filter((slot) => slot.kind === "independent_asset")).toHaveLength(
-      2,
-    );
+    expect(merged.filter((slot) => slot.kind === "independent_asset")).toHaveLength(2);
     expect(
-      merged
-        .filter((slot) => slot.kind === "independent_asset")
-        .map((slot) => slot.asset_id),
+      merged.filter((slot) => slot.kind === "independent_asset").map((slot) => slot.asset_id),
     ).toEqual(["shared", "shared"]);
   });
 });
@@ -443,33 +407,16 @@ describe("draftHelpers reference admission", () => {
     ];
 
     expect(
-      assessReferenceAddition(
-        current,
-        frameMode,
-        "image",
-        () => "image",
-        { image: 1 },
-      ),
+      assessReferenceAddition(current, frameMode, "image", () => "image", { image: 1 }),
     ).toEqual({
       allowed: false,
       reason: "该输入模式最多支持 2 个图片参考",
     });
-    expect(
-      assessReferenceAddition(
-        current,
-        frameMode,
-        "image",
-        () => "image",
-      ),
-    ).toEqual({ allowed: true, role: "last_frame" });
-    expect(
-      assessReferenceAddition(
-        current,
-        frameMode,
-        "audio",
-        () => "audio",
-      ),
-    ).toEqual({
+    expect(assessReferenceAddition(current, frameMode, "image", () => "image")).toEqual({
+      allowed: true,
+      role: "last_frame",
+    });
+    expect(assessReferenceAddition(current, frameMode, "audio", () => "audio")).toEqual({
       allowed: false,
       reason: "当前输入模式不接受该媒体类型",
     });
@@ -495,14 +442,10 @@ describe("draftHelpers reference admission", () => {
       ...frameMode,
       limits: { image: 3 },
     };
-    expect(
-      assessReferenceAddition(
-        current,
-        roomy,
-        "image",
-        () => "image",
-      ),
-    ).toEqual({ allowed: false, reason: "没有可用的参考角色" });
+    expect(assessReferenceAddition(current, roomy, "image", () => "image")).toEqual({
+      allowed: false,
+      reason: "没有可用的参考角色",
+    });
   });
 
   test("distinguishes absent image limits from an explicit zero limit", () => {
@@ -521,59 +464,26 @@ describe("draftHelpers reference admission", () => {
       independentReference("shared"),
     ];
 
-    expect(orderedImageRoles(unlimitedMode)).toEqual([
-      "first_frame",
-      "last_frame",
-    ]);
+    expect(orderedImageRoles(unlimitedMode)).toEqual(["first_frame", "last_frame"]);
     expect(
-      assessReferenceAddition(
-        current,
-        unlimitedMode,
-        "image",
-        () => "image",
-        { image: 1 },
-      ),
+      assessReferenceAddition(current, unlimitedMode, "image", () => "image", { image: 1 }),
     ).toEqual({ allowed: true, role: "first_frame" });
     expect(
-      normalizedRoles(
-        normalizeOrderedImageReferences(
-          images,
-          unlimitedMode,
-          () => "image",
-        ),
-      ),
+      normalizedRoles(normalizeOrderedImageReferences(images, unlimitedMode, () => "image")),
     ).toEqual(["first_frame", "last_frame"]);
 
     const zeroLimitExceeded = {
       allowed: false as const,
       reason: "该输入模式最多支持 0 个图片参考",
     };
+    expect(assessReferenceAddition(current, zeroMode, "image", () => "image", {})).toEqual(
+      zeroLimitExceeded,
+    );
     expect(
-      assessReferenceAddition(
-        current,
-        zeroMode,
-        "image",
-        () => "image",
-        {},
-      ),
+      assessReferenceAddition(current, zeroMode, "image", () => "image", { image: 1 }),
     ).toEqual(zeroLimitExceeded);
     expect(
-      assessReferenceAddition(
-        current,
-        zeroMode,
-        "image",
-        () => "image",
-        { image: 1 },
-      ),
-    ).toEqual(zeroLimitExceeded);
-    expect(
-      normalizedRoles(
-        normalizeOrderedImageReferences(
-          images,
-          zeroMode,
-          () => "image",
-        ),
-      ),
+      normalizedRoles(normalizeOrderedImageReferences(images, zeroMode, () => "image")),
     ).toEqual(["reference", "reference"]);
   });
 });
@@ -622,56 +532,26 @@ describe("draftHelpers footer partitioning", () => {
 
   test("keeps every regular parameter inline within the expanded width", () => {
     const target = footerFixture();
-    const { inlineParams, moreParams } = partitionFooterParameters(
-      target,
-      target.modes[0]!,
-      760,
-    );
-    expect(inlineParams.map((value) => value.key)).toEqual([
-      "h1",
-      "h2",
-      "h3",
-      "h4",
-    ]);
+    const { inlineParams, moreParams } = partitionFooterParameters(target, target.modes[0]!, 760);
+    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
     expect(inlineParams[1]?.default).toBe("y");
-    expect(inlineParams[1]?.options.map((option) => option.value)).toEqual([
-      "x",
-      "y",
-    ]);
+    expect(inlineParams[1]?.options.map((option) => option.value)).toEqual(["x", "y"]);
     expect(inlineParams[2]?.default).toBe("z");
     expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
   });
 
   test("keeps advanced parameters in more when the footer has room", () => {
     const target = footerFixture();
-    const { inlineParams, moreParams } = partitionFooterParameters(
-      target,
-      target.modes[0]!,
-      620,
-    );
-    expect(inlineParams.map((value) => value.key)).toEqual([
-      "h1",
-      "h2",
-      "h3",
-      "h4",
-    ]);
+    const { inlineParams, moreParams } = partitionFooterParameters(target, target.modes[0]!, 620);
+    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
     expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
   });
 
   test("moves regular overflow into more on narrow footers", () => {
     const target = footerFixture();
-    const { inlineParams, moreParams } = partitionFooterParameters(
-      target,
-      target.modes[0]!,
-      380,
-    );
+    const { inlineParams, moreParams } = partitionFooterParameters(target, target.modes[0]!, 380);
     expect(inlineParams.map((value) => value.key)).toEqual(["h1"]);
-    expect(moreParams.map((value) => value.key)).toEqual([
-      "h2",
-      "emotion",
-      "h3",
-      "h4",
-    ]);
+    expect(moreParams.map((value) => value.key)).toEqual(["h2", "emotion", "h3", "h4"]);
   });
 
   test("expands past 760px for long model and provider names", () => {
@@ -682,14 +562,12 @@ describe("draftHelpers footer partitioning", () => {
     expect(desiredWidth).toBeGreaterThan(760);
     expect(desiredWidth).toBeLessThanOrEqual(footerMaxWidth(1280));
 
-    const { inlineParams, moreParams } =
-      partitionFooterParametersForViewport(target, target.modes[0]!, 1280);
-    expect(inlineParams.map((value) => value.key)).toEqual([
-      "h1",
-      "h2",
-      "h3",
-      "h4",
-    ]);
+    const { inlineParams, moreParams } = partitionFooterParametersForViewport(
+      target,
+      target.modes[0]!,
+      1280,
+    );
+    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
     expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
   });
 
@@ -702,72 +580,37 @@ describe("draftHelpers footer partitioning", () => {
     const target = footerFixture();
     target.provider_name = "跨区域低延迟文本服务商完整名称验收账号";
 
-    const compact = partitionFooterParametersForViewport(
-      target,
-      target.modes[0]!,
-      760,
-    );
-    expect(compact.inlineParams.map((value) => value.key)).toEqual([
-      "h1",
-      "h2",
-      "h3",
-      "h4",
-    ]);
-    expect(compact.moreParams.map((value) => value.key)).toEqual([
-      "emotion",
-    ]);
+    const compact = partitionFooterParametersForViewport(target, target.modes[0]!, 760);
+    expect(compact.inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
+    expect(compact.moreParams.map((value) => value.key)).toEqual(["emotion"]);
 
-    const regular = partitionFooterParametersForViewport(
-      target,
-      target.modes[0]!,
-      761,
-    );
-    expect(regular.inlineParams.map((value) => value.key)).toEqual([
-      "h1",
-      "h2",
-      "h3",
-    ]);
-    expect(regular.moreParams.map((value) => value.key)).toEqual([
-      "emotion",
-      "h4",
-    ]);
+    const regular = partitionFooterParametersForViewport(target, target.modes[0]!, 761);
+    expect(regular.inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3"]);
+    expect(regular.moreParams.map((value) => value.key)).toEqual(["emotion", "h4"]);
   });
 
   test("uses the compact shell and gap below the 588px shrink point", () => {
     const target = footerFixture();
     target.provider_name = "跨区域低延迟文本服务商长名称账";
-    const { inlineParams, moreParams } =
-      partitionFooterParametersForViewport(
-        target,
-        target.modes[0]!,
-        587,
-      );
+    const { inlineParams, moreParams } = partitionFooterParametersForViewport(
+      target,
+      target.modes[0]!,
+      587,
+    );
     expect(inlineParams.map((value) => value.key)).toEqual(["h1"]);
-    expect(moreParams.map((value) => value.key)).toEqual([
-      "h2",
-      "emotion",
-      "h3",
-      "h4",
-    ]);
+    expect(moreParams.map((value) => value.key)).toEqual(["h2", "emotion", "h3", "h4"]);
   });
 
   test("keeps regular parameters inline for long narrow ASCII names", () => {
     const target = footerFixture();
-    target.label =
-      "manual-e2e-model-with-a-deliberately-long-identifier-for-footer";
+    target.label = "manual-e2e-model-with-a-deliberately-long-identifier-for-footer";
     target.provider_name = "iiiiiiiiii llllllllll";
-    const { inlineParams, moreParams } =
-      partitionFooterParametersForViewport(
-        target,
-        target.modes[0]!,
-        1000,
-      );
-    expect(inlineParams.map((value) => value.key)).toEqual([
-      "h1",
-      "h2",
-      "h3",
-      "h4",
-    ]);
+    const { inlineParams, moreParams } = partitionFooterParametersForViewport(
+      target,
+      target.modes[0]!,
+      1000,
+    );
+    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
     expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
 
     const wide = footerFixture();
@@ -776,5 +619,100 @@ describe("draftHelpers footer partitioning", () => {
     expect(footerDesiredWidth(wide, wide.modes[0]!)).toBeGreaterThan(
       footerDesiredWidth(target, target.modes[0]!),
     );
+  });
+});
+
+describe("mergeConcurrentNodeReferences", () => {
+  test("preserves server wire additions/deletions while merging concurrent local wires", () => {
+    const merged = mergeConcurrentNodeReferences(
+      [nodeReference("node-b", "asset-b")],
+      [nodeReference("node-a", "asset-a")],
+      [nodeReference("node-a", "asset-a"), nodeReference("node-c", "asset-c")],
+    );
+    expect(merged.map((slot) => slot.source_node_id)).toEqual(["node-b", "node-c"]);
+  });
+
+  test("drops locally disconnected wires and keeps server independent assets", () => {
+    const serverIndependent: ReferenceSlot = {
+      kind: "independent_asset",
+      source_node_id: "",
+      asset_id: "original-img",
+      role: "reference",
+    };
+    const versionIndependent: ReferenceSlot = {
+      kind: "independent_asset",
+      source_node_id: "",
+      asset_id: "version-img",
+      role: "reference",
+    };
+    const merged = mergeConcurrentNodeReferences(
+      [serverIndependent, nodeReference("node-a", "asset-a")],
+      [versionIndependent, nodeReference("node-a", "asset-a")],
+      [versionIndependent, nodeReference("node-d", "asset-d")],
+    );
+    expect(merged).toEqual([serverIndependent, nodeReference("node-d", "asset-d")]);
+  });
+});
+
+describe("mergeConcurrentDraft", () => {
+  function baseDraft(revision: number, prompt: string, references: ReferenceSlot[]): NodeDraft {
+    return {
+      revision,
+      expected_revision: revision,
+      provider_id: "provider",
+      provider_name: "服务商",
+      provider_available: true,
+      model_id: "model",
+      model_available: true,
+      input_mode: "generate",
+      prompt,
+      params: {},
+      param_stash: {},
+      references,
+      errors: [],
+      warnings: [],
+    };
+  }
+
+  test("keeps server prompt when only wires were edited concurrently", () => {
+    const baseRefs = [nodeReference("node-a", "asset-a")];
+    const server = baseDraft(5, "服务端最新提示词", [nodeReference("node-b", "asset-b")]);
+    const live = baseDraft(1, "旧本地提示词", [
+      nodeReference("node-a", "asset-a"),
+      nodeReference("node-c", "asset-c"),
+    ]);
+    const merged = mergeConcurrentDraft(server, baseRefs, live, {
+      promptEdited: false,
+      referencesEdited: true,
+    });
+    expect(merged.prompt).toBe("服务端最新提示词");
+    expect(merged.references.map((slot) => slot.source_node_id)).toEqual(["node-b", "node-c"]);
+  });
+
+  test("keeps server references when only prompt was edited concurrently", () => {
+    const baseRefs = [nodeReference("node-a", "asset-a")];
+    const server = baseDraft(5, "服务端提示词", [nodeReference("node-b", "asset-b")]);
+    const live = baseDraft(1, "并发编辑提示词", [nodeReference("node-c", "asset-c")]);
+    const merged = mergeConcurrentDraft(server, baseRefs, live, {
+      promptEdited: true,
+      referencesEdited: false,
+    });
+    expect(merged.prompt).toBe("并发编辑提示词");
+    expect(merged.references.map((slot) => slot.source_node_id)).toEqual(["node-b"]);
+  });
+
+  test("preserves both concurrent prompt and concurrent wire edits", () => {
+    const baseRefs = [nodeReference("node-a", "asset-a")];
+    const server = baseDraft(5, "服务端提示词", [nodeReference("node-b", "asset-b")]);
+    const live = baseDraft(1, "本地新提示词", [
+      nodeReference("node-a", "asset-a"),
+      nodeReference("node-c", "asset-c"),
+    ]);
+    const merged = mergeConcurrentDraft(server, baseRefs, live, {
+      promptEdited: true,
+      referencesEdited: true,
+    });
+    expect(merged.prompt).toBe("本地新提示词");
+    expect(merged.references.map((slot) => slot.source_node_id)).toEqual(["node-b", "node-c"]);
   });
 });
