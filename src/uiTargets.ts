@@ -1,10 +1,16 @@
 const textEntrySelector = "input,textarea,select,[contenteditable='true'],.text-editor-window";
 
-const blockingOverlaySelector = [
+const escapeLayerSelectors = [
   ".ui-dialog",
   ".ui-popover",
   ".ui-select-popup",
   ".text-editor-window",
+] as const;
+
+const escapeLayerSelector = escapeLayerSelectors.join(", ");
+
+const blockingOverlaySelector = [
+  ...escapeLayerSelectors,
   ".version-switch-dialog",
   "[role='dialog']:not(.node-configuration)",
   "[role='menu']",
@@ -14,6 +20,17 @@ const blockingOverlaySelector = [
 
 export function isTextEntryTarget(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest(textEntrySelector));
+}
+
+export function hasOpenEscapeLayer(target?: EventTarget | null): boolean {
+  if (target instanceof Element && target.closest(escapeLayerSelector)) {
+    return true;
+  }
+  return Boolean(document.querySelector(escapeLayerSelector));
+}
+
+export function isInsideConfigurationDock(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(".node-configuration"));
 }
 
 export function isUndoShortcut(

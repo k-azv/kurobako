@@ -25,7 +25,10 @@ import { MediaViewer, type ViewerMedia } from "./MediaViewer";
 import { NodeConfiguration } from "./NodeConfiguration";
 import { CanvasSerialQueue } from "./asyncQueue";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
+import { decideCanvasBubbleShortcut, decideCanvasCaptureShortcut } from "./canvasShortcuts";
 import { CanvasSyncCoordinator, type ActiveDragNodeState } from "./canvasSyncCoordinator";
+import { CanvasUndoHistory, restoreSkipNotice } from "./canvasUndoHistory";
+import { CanvasVersionCoordinator } from "./canvasVersionCoordinator";
 import { canvasNodeTypes, type CanvasFlowNode } from "./components/canvas/CanvasFlowNode";
 import { CanvasContextMenu, type CanvasMenu } from "./components/canvas/CanvasContextMenu";
 import { CanvasToolbar } from "./components/canvas/CanvasToolbar";
@@ -51,12 +54,10 @@ import {
   Nodes,
   Projects,
   events,
-  type ApplyVersionConfigResult,
   type Asset,
   type AssetItem,
   type CanvasNode,
   type NodeVersion,
-  type RestoreNodesResult,
   type SavedPrompt,
 } from "./mygo";
 import { NodeDraftController } from "./nodeDraftController";
@@ -74,12 +75,11 @@ import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "./fileDr
 import { hasTaskLockedNode, type ProjectTaskView, type TaskAction } from "./taskState";
 import {
   hasBlockingOverlay,
+  hasOpenEscapeLayer,
+  isInsideConfigurationDock,
   isTextEntryTarget,
-  isUndoShortcut,
-  shouldIsolateOverlayUndo,
 } from "./uiTargets";
 
-type Undo = () => Promise<void>;
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
 type DragSnapshot = {
   id: string;
@@ -187,7 +187,6 @@ export function Canvas({
   const [draftVersion, setDraftVersion] = useState(0);
 
   const records = useRef<CanvasNode[]>([]);
-  const history = useRef<Undo[]>([]);
   const draftControllers = useRef(new Map<string, NodeDraftController>());
   const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dragSessions = useRef(new Map<string, DragSession>());
@@ -339,6 +338,15 @@ export function Canvas({
     () => new CanvasSerialQueue((cause) => setError(errorMessage(cause))),
     [projectID],
   );
+  const undoHistory = useMemo(
+    () =>
+      new CanvasUndoHistory({
+        queue,
+        formatError: errorMessage,
+        onNotice: showNotice,
+      }),
+    [queue, showNotice],
+  );
   const saveCoordinator = useMemo(
     () =>
       new CanvasSaveCoordinator({
@@ -446,111 +454,47 @@ export function Canvas({
     ],
   );
 
-  const applyVersionDraft = useCallback(
-    (nodeID: string, versionID: string, options: { coupledToken?: string } = {}) =>
-      draftControllerFor(nodeID).applyVersionConfig(async (expectedRevision) => {
-        const result = await Nodes.applyVersionConfigToDraft(nodeID, versionID, expectedRevision);
-        return {
-          draft: result.draft,
-          notice: versionApplyNotice(result),
-        };
-      }, options),
-    [draftControllerFor],
-  );
-
-  const applyVersionConfig = useCallback(
-    async (nodeID: string, versionID: string) => {
-      if (isTaskLocked(nodeID)) {
-        throw new Error(taskLockedContentMessage);
-      }
-      try {
-        const applied = await applyVersionDraft(nodeID, versionID);
-        await syncCoordinator.reload(nodeID);
-        const notice = applied.notice ? `已应用到草稿；${applied.notice}` : "已应用到草稿";
-        showNotice(notice);
-        return notice;
-      } catch (cause) {
-        throw new Error(errorMessage(cause));
-      }
-    },
-    [applyVersionDraft, isTaskLocked, showNotice, syncCoordinator],
+  const versionCoordinator = useMemo(
+    () =>
+      new CanvasVersionCoordinator({
+        undoHistory,
+        getDraftController: draftControllerFor,
+        isTaskLocked,
+        getNode: (id) => Nodes.getNode(id),
+        selectNodeVersion: (id, versionID) => Nodes.selectNodeVersion(id, versionID),
+        setNodeContent: (id, assetID) => Nodes.setNodeContent(id, assetID),
+        applyVersionConfigToDraft: (id, versionID, expectedRevision) =>
+          Nodes.applyVersionConfigToDraft(id, versionID, expectedRevision),
+        deleteGenerationVersion: (id, versionID) => Nodes.deleteGenerationVersion(id, versionID),
+        reloadCanvas: (changedNodeID) => syncCoordinator.reload(changedNodeID),
+        onCollapseVersionUI: (nodeID) => {
+          setExpandedVersionNodeID((current) => (current === nodeID ? null : current));
+          audioDrawerBottoms.current.delete(nodeID);
+        },
+        onNotice: showNotice,
+        onError: setError,
+        formatError: errorMessage,
+      }),
+    [draftControllerFor, isTaskLocked, showNotice, syncCoordinator, undoHistory],
   );
 
   const requestSwitchVersion = useCallback(
-    async (nodeID: string, version: NodeVersion, applyConfig: boolean) => {
-      if (isTaskLocked(nodeID)) {
-        throw new Error(taskLockedContentMessage);
-      }
-      const before = await Nodes.getNode(nodeID);
-      if (before.selected_version_id === version.id) return;
-      const controller = draftControllerFor(nodeID);
-      const coupledToken = `${nodeID}:switch:${version.id}:${Date.now()}`;
-      try {
-        await Nodes.selectNodeVersion(nodeID, version.id);
-      } catch (cause) {
-        throw new Error(errorMessage(cause));
-      }
-      let coupled = false;
-      let applyError = "";
-      if (applyConfig) {
-        try {
-          const applied = await applyVersionDraft(nodeID, version.id, {
-            coupledToken,
-          });
-          coupled = applied.coupledTracked;
-          if (applied.notice) showNotice(applied.notice);
-        } catch (cause) {
-          applyError = errorMessage(cause);
-        }
-      }
-      history.current.push(async () => {
-        const current = await Nodes.getNode(nodeID);
-        if (current.selected_version_id !== version.id) return;
-        if (before.selected_version_id) {
-          try {
-            await Nodes.selectNodeVersion(nodeID, before.selected_version_id);
-          } catch (cause) {
-            if (!before.current_asset_id) throw cause;
-            await Nodes.setNodeContent(nodeID, before.current_asset_id);
-          }
-        } else if (before.current_asset_id) {
-          await Nodes.setNodeContent(nodeID, before.current_asset_id);
-        }
-        if (coupled) {
-          const result = await controller.tryUndoCoupledApply(coupledToken);
-          if (result.skippedDueToIndependentEdit) {
-            showNotice("已恢复选用版本，保留后续草稿修改");
-          }
-          if (result.error && controller.snapshot.failedUndoError !== result.error) {
-            setError(result.error);
-          }
-        }
-        await syncCoordinator.reload(nodeID);
-      });
-      await syncCoordinator.reload(nodeID);
-      if (applyError) setError(applyError);
-    },
-    [applyVersionDraft, draftControllerFor, isTaskLocked, showNotice, syncCoordinator],
+    (nodeID: string, version: NodeVersion, applyConfig: boolean) =>
+      applyConfig
+        ? versionCoordinator.switchVersionAndApplyConfig(nodeID, version)
+        : versionCoordinator.switchVersion(nodeID, version),
+    [versionCoordinator],
+  );
+
+  const applyVersionConfig = useCallback(
+    (nodeID: string, versionID: string) => versionCoordinator.applyVersionConfig(nodeID, versionID),
+    [versionCoordinator],
   );
 
   const deleteGenerationVersion = useCallback(
-    async (nodeID: string, versionID: string) => {
-      if (isTaskLocked(nodeID)) {
-        setError(taskLockedContentMessage);
-        return;
-      }
-      try {
-        const remaining = await Nodes.deleteGenerationVersion(nodeID, versionID);
-        if (remaining.length < 2) {
-          setExpandedVersionNodeID((current) => (current === nodeID ? null : current));
-          audioDrawerBottoms.current.delete(nodeID);
-        }
-        await syncCoordinator.reload(nodeID);
-      } catch (cause) {
-        setError(errorMessage(cause));
-      }
-    },
-    [isTaskLocked, syncCoordinator],
+    (nodeID: string, versionID: string) =>
+      versionCoordinator.deleteGenerationVersion(nodeID, versionID),
+    [versionCoordinator],
   );
 
   useEffect(() => {
@@ -669,30 +613,47 @@ export function Canvas({
   }, []);
 
   useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (hasOpenLayer(event.target)) return;
-      if (hasOpenLayer()) return;
-      if (event.target instanceof Element && event.target.closest(".node-configuration")) {
-        return;
-      }
-      if (menu) {
-        event.preventDefault();
-        event.stopPropagation();
-        cancelConfigurationClick();
-        setMenu(null);
-        return;
-      }
-      cancelConfigurationClick();
-      if (configurationNode || expandedVersionNodeID) {
-        event.preventDefault();
-        event.stopPropagation();
-        setExpandedVersionNodeID(null);
-        setConfigurationNode(null);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const decision = decideCanvasCaptureShortcut({
+        keyEvent: event,
+        hasBlockingOverlay: () => hasBlockingOverlay(),
+        insideBlockingOverlayTextEntry: () =>
+          isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
+        hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
+        insideConfigurationDock: () => isInsideConfigurationDock(event.target),
+        hasContextMenu: () => Boolean(menu),
+        hasCanvasLayer: () => Boolean(configurationNode || expandedVersionNodeID),
+      });
+      switch (decision.kind) {
+        case "delegate_to_editor":
+          return;
+        case "block_penetration":
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        case "execute_canvas_action":
+          switch (decision.action) {
+            case "close_context_menu":
+              event.preventDefault();
+              event.stopPropagation();
+              cancelConfigurationClick();
+              setMenu(null);
+              return;
+            case "close_canvas_layer":
+              event.preventDefault();
+              event.stopPropagation();
+              cancelConfigurationClick();
+              setExpandedVersionNodeID(null);
+              setConfigurationNode(null);
+              return;
+            case "cancel_pending_configuration_click":
+              cancelConfigurationClick();
+              return;
+          }
       }
     };
-    window.addEventListener("keydown", close, true);
-    return () => window.removeEventListener("keydown", close, true);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [cancelConfigurationClick, configurationNode, expandedVersionNodeID, menu]);
 
   const notifyNodeResize = useCallback(
@@ -748,7 +709,7 @@ export function Canvas({
         ? flow.current!.screenToFlowPosition(screenPoint)
         : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
       const value = await Projects.createCanvasNode(projectID, kind, position.x, position.y);
-      history.current.push(async () => {
+      undoHistory.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [value.node.id]);
         await syncCoordinator.reload();
       });
@@ -785,7 +746,7 @@ export function Canvas({
       await Nodes.setNodeContent(nodeID, assetID);
     });
     if (before.current_asset_id) {
-      history.current.push(async () => {
+      undoHistory.push(async () => {
         await Nodes.setNodeContent(nodeID, before.current_asset_id);
         await syncCoordinator.reload();
       });
@@ -823,7 +784,7 @@ export function Canvas({
       if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
       throw cause;
     }
-    history.current.push(async () => {
+    undoHistory.push(async () => {
       await Projects.deleteCanvasNodes(projectID, [createdID]);
       await syncCoordinator.reload();
     });
@@ -872,7 +833,7 @@ export function Canvas({
         await Projects.deleteCanvasNodes(projectID, [createdID]).catch(() => {});
         throw cause;
       }
-      history.current.push(async () => {
+      undoHistory.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [createdID]);
         await syncCoordinator.reload();
       });
@@ -928,7 +889,7 @@ export function Canvas({
               position.x + mediaNodeOffset.x,
               position.y + mediaNodeOffset.y,
             );
-      history.current.push(async () => {
+      undoHistory.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [created.node.id]);
         await syncCoordinator.reload();
       });
@@ -986,7 +947,7 @@ export function Canvas({
         await syncCoordinator.reload().catch(() => {});
         throw cause;
       }
-      history.current.push(async () => {
+      undoHistory.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [createdID]);
         await syncCoordinator.reload();
       });
@@ -1228,7 +1189,7 @@ export function Canvas({
           slot_index: -1,
         })),
       );
-      history.current.push(async () => {
+      undoHistory.push(async () => {
         const result = await Projects.restoreCanvasNodes(projectID, snapshot);
         await syncCoordinator.reload();
         const skipped = restoreSkipNotice(result);
@@ -1243,7 +1204,7 @@ export function Canvas({
       const applyChange = connect ? Nodes.addNodeReference : Nodes.removeNodeReference;
       const revertChange = connect ? Nodes.removeNodeReference : Nodes.addNodeReference;
       await applyChange(source, target);
-      history.current.push(async () => {
+      undoHistory.push(async () => {
         await revertChange(source, target);
         await syncCoordinator.reload();
       });
@@ -1257,66 +1218,43 @@ export function Canvas({
   };
 
   const undo = () => {
-    void run(async () => {
-      const entry = history.current[history.current.length - 1];
-      if (!entry) return;
-      try {
-        await entry();
-      } catch (cause) {
-        const message = errorMessage(cause);
-        if (message.includes("素材已删除，无法撤销")) {
-          if (history.current[history.current.length - 1] === entry) {
-            history.current.pop();
-          }
-          showNotice("素材已删除，无法撤销");
-          return;
-        }
-        throw cause;
-      }
-      if (history.current[history.current.length - 1] === entry) {
-        history.current.pop();
-      }
-    });
+    void undoHistory.undo();
   };
 
   const keyboardActions = useRef({ removeSelection, undo });
   keyboardActions.current = { removeSelection, undo };
 
   useEffect(() => {
-    const isolateOverlayUndo = (event: KeyboardEvent) => {
-      if (!shouldIsolateOverlayUndo(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    window.addEventListener("keydown", isolateOverlayUndo, true);
-    return () => window.removeEventListener("keydown", isolateOverlayUndo, true);
-  }, []);
-
-  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (shouldIsolateOverlayUndo(event)) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
+      const decision = decideCanvasBubbleShortcut({
+        keyEvent: event,
+        hasBlockingOverlay: () => hasBlockingOverlay(),
+        insideBlockingOverlayTextEntry: () =>
+          isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
+        isTextEntryTarget: () => isTextEntryTarget(event.target),
+        insideConfigurationDock: () => isInsideConfigurationDock(event.target),
+        hasSelection: () =>
+          nodesRef.current.some((node) => node.selected) || edges.some((edge) => edge.selected),
+      });
+      switch (decision.kind) {
+        case "delegate_to_editor":
+          return;
+        case "block_penetration":
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        case "execute_canvas_action":
+          switch (decision.action) {
+            case "undo":
+              event.preventDefault();
+              keyboardActions.current.undo();
+              return;
+            case "delete_selection":
+              event.preventDefault();
+              keyboardActions.current.removeSelection();
+              return;
+          }
       }
-      if (event.defaultPrevented || hasBlockingOverlay()) return;
-      const target = event.target;
-      if (isTextEntryTarget(target)) return;
-      const insideDock =
-        target instanceof Element && Boolean(target.closest(".node-configuration"));
-      if (isUndoShortcut(event)) {
-        if (insideDock) return;
-        event.preventDefault();
-        keyboardActions.current.undo();
-        return;
-      }
-      if (event.key !== "Delete" && event.key !== "Backspace") return;
-      if (insideDock) return;
-      const hasSelection =
-        nodesRef.current.some((node) => node.selected) || edges.some((edge) => edge.selected);
-      if (!hasSelection) return;
-      event.preventDefault();
-      keyboardActions.current.removeSelection();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -1747,7 +1685,7 @@ export function Canvas({
                     const before = session?.before.filter((value) => ids.has(value.id)) ?? [];
                     void saveCoordinator
                       .enqueuePositionSave(positions, () => {
-                        history.current.push(async () => {
+                        undoHistory.push(async () => {
                           await Projects.updateNodePositions(
                             projectID,
                             before.map((value) => ({
@@ -2057,55 +1995,6 @@ function isNodeKind(value: string): value is NodeKind {
   return value === "text" || value === "image" || value === "video" || value === "audio";
 }
 
-function versionApplyNotice(result: ApplyVersionConfigResult) {
-  const skipped: string[] = [];
-  if (result.skipped_removed_count > 0) {
-    skipped.push(
-      `${result.skipped_removed_count} 项已删除参考${versionSkipNames(
-        result.skipped_removed_names,
-      )}`,
-    );
-  }
-  if (result.skipped_unwired_text_count > 0) {
-    skipped.push(
-      `${result.skipped_unwired_text_count} 项未连线文本输入${versionSkipNames(
-        result.skipped_unwired_text_names,
-      )}`,
-    );
-  }
-  return skipped.length ? `已跳过 ${skipped.join("、")}` : "";
-}
-
-function versionSkipNames(names: string[]) {
-  return names.length ? `（${names.join("、")}）` : "";
-}
-
-function restoreSkipNotice(result: RestoreNodesResult) {
-  const skipped: string[] = [];
-  if (result.skipped_node_count > 0) {
-    skipped.push(`${result.skipped_node_count} 个节点`);
-  }
-  if (result.skipped_asset_count > 0) {
-    skipped.push(`${result.skipped_asset_count} 个素材`);
-  }
-  if (result.skipped_version_count > 0) {
-    skipped.push(`${result.skipped_version_count} 个版本`);
-  }
-  if (result.skipped_reference_count > 0) {
-    skipped.push(`${result.skipped_reference_count} 条失效连线`);
-  }
-  return skipped.length ? `已恢复，跳过 ${skipped.join("、")}` : "";
-}
-
 function errorMessage(error: unknown) {
   return translateLibraryError(error, "媒体操作失败，请重试");
-}
-
-const blockingLayerSelector = ".ui-dialog, .ui-popover, .ui-select-popup, .text-editor-window";
-
-function hasOpenLayer(target?: EventTarget | null) {
-  if (target instanceof Element && target.closest(blockingLayerSelector)) {
-    return true;
-  }
-  return Boolean(document.querySelector(blockingLayerSelector));
 }

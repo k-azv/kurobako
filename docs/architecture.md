@@ -138,7 +138,7 @@
 
 仅浏览历史保持当前节点内容及草稿。切换选用版本（更新当前节点内容）与将该版本配置应用到当前草稿解耦：用户可在切换版本时按需选择仅更新节点内容，或同步将该版本的提示词与配置应用到当前草稿（亦可单独触发配置应用）。将生成版本配置应用到当前草稿时，直接从该版本对应成果的 `Asset Metadata` 读取提示词、模型、参数与直接输入素材；**保留当前画布上已有的输入连线（节点引用）不中断**，按 `asset_id` 或 `blob_id` 对已保留连线所指向的素材做自动去重，其余仍存活的历史直接输入作为独立素材合入草稿；已被用户确认删除的历史直接输入跳过不写入并给出非阻塞提示；若合入后超出目标模型输入模式的槽位配额或存在媒体类型不兼容，允许保存草稿并由分级校验高亮提示、阻断提交。节点的下游连线保持，使用节点关联素材的下游下一次提交时取得源节点的节点内容，已经选入的独立素材保持原值
 
-撤销与删除由 Canvas 挂载的 window 级键盘协调器处理，不再依赖 `.ticket-canvas` 自身持有焦点。阻塞弹窗、弹出层与菜单打开时不触发底层画布操作；存在可见阻塞遮罩时，`Ctrl/Cmd+Z`（含 `Shift`）与 `Ctrl/Cmd+Y` 仅在遮罩内部文本输入控件保留，其他来源在捕获阶段被拦截。文本输入控件保留原生撤销与删除；焦点位于配置浮舱的非输入控件时，`Ctrl+Z` 只撤销配置草稿并保留当前提示词，提示词编辑器内则由独立文本历史处理。焦点位于浮舱外、画布或 `document.body` 时，`Ctrl+Z` 撤销画布上的上一次操作，有节点或连线选中时 `Delete`/`Backspace` 删除选择。撤销选用版本切换时，恢复此前选用的版本及对应的节点内容；若此前切换时同步修改了草稿，则同步撤销该次草稿变更。将历史生成版本配置应用到草稿计为一次编辑，撤销时一次恢复替换前的草稿内容，节点内容保持当前选用的成果
+撤销与删除由 Canvas 挂载的 window 级键盘监听处理，不再依赖 `.ticket-canvas` 自身持有焦点。Canvas 读取阻塞遮罩、遮罩内文本输入、顶层弹层、配置浮舱、上下文菜单与画布层等 DOM 事实，交给 [canvasShortcuts](../src/canvasShortcuts.ts) 的纯决策函数区分交给当前编辑器、阻止快捷键穿透与执行画布动作三类结果；DOM 判定由 [uiTargets](../src/uiTargets.ts) 提供。阻塞弹窗、弹出层与菜单打开时不触发底层画布操作；存在可见阻塞遮罩时，`Ctrl/Cmd+Z`（含 `Shift`）与 `Ctrl/Cmd+Y` 仅在遮罩内部文本输入控件保留，其他来源在捕获阶段被拦截。文本输入控件保留原生撤销与删除；焦点位于配置浮舱的非输入控件时，`Ctrl+Z` 只撤销配置草稿并保留当前提示词，提示词编辑器内则由独立文本历史处理。焦点位于浮舱外、画布或 `document.body` 时，`Ctrl+Z` 撤销画布上的上一次操作，有节点或连线选中时 `Delete`/`Backspace` 删除选择。版本切换由 [CanvasVersionCoordinator](../src/canvasVersionCoordinator.ts) 协调并把联动撤销项登记到 [CanvasUndoHistory](../src/canvasUndoHistory.ts)：撤销选用版本切换时，恢复此前选用的版本及对应的节点内容；若此前切换时同步修改了草稿，则同步撤销该次草稿变更。将历史生成版本配置应用到草稿计为一次编辑，撤销时一次恢复替换前的草稿内容，节点内容保持当前选用的成果
 
 界面与 CLI 通过同一个节点提交操作发起生成。节点提供生成输入与成果接入，生成模块维护任务持久化、调度与状态衔接，素材模块管理成果媒体及其 metadata；任务明确成功、失败、取消或放弃跟踪后即释放任务执行期冻结输入并解除节点生成锁定，恢复节点编辑与再次提交
 
@@ -337,7 +337,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 ### 画布前端模块
 
-当前画布运行时由 [Canvas.tsx](../src/Canvas.tsx) 编排。Canvas 读取轻量画布结构，维护画布撤销栈、资源选择状态与界面收拢回调；文本正文、拖动位置与节点草稿的跨画布排空委托 [CanvasSaveCoordinator](../src/canvasSaveCoordinator.ts)，画布通知筛选、读模型投影与重读代际委托 [CanvasSyncCoordinator](../src/canvasSyncCoordinator.ts)，串行调度使用 [CanvasSerialQueue](../src/asyncQueue.ts)。拖动开始时为参与拖动的节点分配单调递增的 `zIndex`，释放后通过 `Projects.UpdateNodePositions` 保存 `x`、`y` 与 `z_index`，撤销恢复拖动前的位置和叠放层级。位置更新按节点在成功落盘前保留最新坐标与递增 revision；`CanvasSaveCoordinator.flushPending()` 先逐轮冲刷文本正文，再等待队列尾部后补存剩余位置，最后并发排空全部节点草稿控制器，任一阶段失败都会阻止退出
+当前画布运行时由 [Canvas.tsx](../src/Canvas.tsx) 编排。Canvas 保留 React Flow 渲染、window 键盘监听挂载、DOM 事实读取、资源选择状态、界面收拢回调与全部画布变更入口；画布 LIFO 撤销栈委托 [CanvasUndoHistory](../src/canvasUndoHistory.ts)，生成版本切换、可选配置应用、版本删除与耦合撤销委托 [CanvasVersionCoordinator](../src/canvasVersionCoordinator.ts)，捕获与冒泡阶段的快捷键分域判定委托 [canvasShortcuts](../src/canvasShortcuts.ts)，阻塞遮罩、顶层弹层与配置浮舱的 DOM 判定由 [uiTargets](../src/uiTargets.ts) 提供。节点创建、拖动位置、连线增删、内容替换、选区删除与版本切换在各自原有成功时点将逆操作压入同一撤销历史；撤销任务进入画布串行队列后才读取栈顶，普通失败保留条目，不可恢复素材失败消费条目并提示。文本正文、拖动位置与节点草稿的跨画布排空委托 [CanvasSaveCoordinator](../src/canvasSaveCoordinator.ts)，画布通知筛选、读模型投影与重读代际委托 [CanvasSyncCoordinator](../src/canvasSyncCoordinator.ts)，串行调度使用 [CanvasSerialQueue](../src/asyncQueue.ts)。拖动开始时为参与拖动的节点分配单调递增的 `zIndex`，释放后通过 `Projects.UpdateNodePositions` 保存 `x`、`y` 与 `z_index`，撤销恢复拖动前的位置和叠放层级。位置更新按节点在成功落盘前保留最新坐标与递增 revision；`CanvasSaveCoordinator.flushPending()` 先逐轮冲刷文本正文，再等待队列尾部后补存剩余位置，最后并发排空全部节点草稿控制器，任一阶段失败都会阻止退出
 
 `resourceChanged` 的当前项目非 `viewport-updated` 通知、已知画布节点通知与命中节点 `current_asset_id` 的素材通知经 `CanvasSerialQueue` 串行重读；节点删除通知先驱动 Canvas 收拢配置浮舱、版本展开、音频抽屉、文本编辑器与媒体查看器并丢弃本地正文，再按最新读模型释放离线节点的正文状态与 `NodeDraftController`。重读使用单调代际号丢弃迟到响应，订阅轮次世代阻止 StrictMode cleanup 后旧排队任务重新发起读取；合并结果保留拖动中的实时位置与 `zIndex`、节点和连线选中状态以及任务锁定视图，只对触发节点通知的节点递增渲染 revision
 
