@@ -183,6 +183,11 @@ export interface DraftReferenceKindAdmission {
   default_role?: string;
 }
 
+export interface DraftSourceFact {
+  type: string;
+  current_asset_id: string;
+}
+
 /** DynamicOptionsResult is one dynamic option list with cache provenance. */
 export interface DynamicOptionsResult {
   options: ParameterOption[];
@@ -207,13 +212,6 @@ export interface ImportLibraryMediaInput {
   folder_id: string;
   name: string;
   source_path: string;
-}
-
-/** Input is one reference slot description used by validation. */
-export interface Input {
-  kind: string;
-  role: string;
-  empty?: boolean;
 }
 
 /** InputMode declares roles, limits and parameter overrides for one input mode. */
@@ -586,27 +584,17 @@ export interface UpdateProviderInput {
   confirm_same_account: boolean;
 }
 
+export interface ValidateNodeDraftRequest {
+  draft: NodeDraft;
+  sources?: Record<string, DraftSourceFact>;
+}
+
 /** ValidationIssue is one graded draft validation finding. */
 export interface ValidationIssue {
   severity: string;
   code: string;
   message: string;
   field: string;
-}
-
-/**
- * ValidationRequest describes a draft to validate. Drafts remain saveable;
- * only errors block submission.
- */
-export interface ValidationRequest {
-  provider_id: string;
-  model_id: string;
-  node_kind: string;
-  input_mode: string;
-  prompt: string;
-  params: Record<string, string>;
-  inputs: Input[];
-  for_submit: boolean;
 }
 
 /** ValidationResult separates blocking errors from informational warnings. */
@@ -756,6 +744,13 @@ export const Nodes = {
   updateTextNodeBody(id: string, body: string): Promise<Node> {
     return call("Nodes.UpdateTextNodeBody", id, body);
   },
+  /**
+   * ValidateNodeDraft 基于最新有效草稿与源节点视图事实执行只读提交前预校验
+   * 不锁定节点、不写入存储、不递增 revision，也不发布变更通知
+   */
+  validateNodeDraft(nodeID: string, req: ValidateNodeDraftRequest): Promise<ValidationResult> {
+    return call("Nodes.ValidateNodeDraft", nodeID, req);
+  },
 } as const;
 
 export const Generation = {
@@ -839,10 +834,6 @@ export const Generation = {
    */
   updateProvider(input: UpdateProviderInput): Promise<ProviderSummary> {
     return call("Generation.UpdateProvider", input);
-  },
-  /** ValidateDraft 返回草稿阻断错误与警告，不写入任务状态 */
-  validateDraft(request: ValidationRequest): Promise<ValidationResult> {
-    return call("Generation.ValidateDraft", request);
   },
   /** WithdrawTask 仅在任务为 local_queued 时撤回，已进入 submitting 时返回 ErrTaskStateConflict */
   withdrawTask(taskID: string): Promise<TaskSummary> {

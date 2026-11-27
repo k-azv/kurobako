@@ -2072,7 +2072,7 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
     assert not automation.eval(
         "return document.querySelector('.configuration-feedback')"
         ".textContent.includes('提交前需要填写提示词')"
-    ), "a draft revision conflict proceeded to ValidateDraft"
+    ), "a draft revision conflict proceeded to ValidateNodeDraft"
     assert not automation.eval(
         "return document.querySelector('.configuration-notice')"
         "?.textContent.includes('生成任务执行将在下一阶段接入')"
@@ -2212,9 +2212,9 @@ def verify_two_stage_submit_baselines(automation, project):
     finally:
         release_mygo_interceptor(automation, key)
     methods = observed["calls"]
-    assert "Generation.ValidateDraft" in methods, observed
+    assert "Nodes.ValidateNodeDraft" in methods, observed
     assert "Nodes.SubmitNodeTask" in methods, observed
-    assert methods.index("Generation.ValidateDraft") < methods.index(
+    assert methods.index("Nodes.ValidateNodeDraft") < methods.index(
         "Nodes.SubmitNodeTask"
     ), observed
     assert methods.count("Nodes.SubmitNodeTask") == 1, observed

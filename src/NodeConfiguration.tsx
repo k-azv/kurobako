@@ -67,6 +67,7 @@ import {
   type Asset,
   type AssetItem,
   type DraftReferenceAdmission,
+  type DraftSourceFact,
   type ModelCapabilities,
   type Node,
   type NodeDraft,
@@ -997,40 +998,23 @@ export function NodeConfiguration({
         return;
       }
       const value = controller.effectiveDraft() ?? current.current;
-      const resolved = value ? resolveDraftMode(value) : undefined;
-      const resolvedModel = resolved?.model;
-      const resolvedMode = resolved?.mode;
-      if (!value || !resolvedModel || !resolvedMode) {
+      if (!value) {
         setValidationIssues({
           errors: ["请选择可用的服务商与模型"],
           warnings: [],
         });
         return;
       }
-      const effectiveAssetID = (slot: ReferenceSlot) => {
-        if (slot.kind === "independent_asset") return slot.asset_id;
-        const reference = node?.node_references.find(
-          (candidate) => candidate.source_node_id === slot.source_node_id,
-        );
-        return (
-          sources[slot.source_node_id]?.current_asset_id ||
-          reference?.current_asset_id ||
-          slot.asset_id
-        );
-      };
-      const result = await Generation.validateDraft({
-        provider_id: resolvedModel.provider_id,
-        model_id: resolvedModel.id,
-        node_kind: node?.type ?? "",
-        input_mode: resolvedMode.id,
-        prompt: value.prompt,
-        params: value.params,
-        inputs: value.references.map((slot) => ({
-          kind: slotKind(slot),
-          role: slot.role,
-          empty: !effectiveAssetID(slot),
-        })),
-        for_submit: true,
+      const sourceFacts: Record<string, DraftSourceFact> = {};
+      for (const [sourceID, source] of Object.entries(sources)) {
+        sourceFacts[sourceID] = {
+          type: source.type,
+          current_asset_id: source.current_asset_id,
+        };
+      }
+      const result = await Nodes.validateNodeDraft(nodeID, {
+        draft: value,
+        sources: sourceFacts,
       });
       setValidationIssues({
         errors: result.errors.map((issue) => issue.message),

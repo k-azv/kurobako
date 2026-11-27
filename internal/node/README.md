@@ -112,6 +112,10 @@ MyGo 以 `nodeAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐�
 
 ## 生成任务与锁
 
+`ValidateNodeDraft(ctx, nodeID, req)` 是配置浮舱生成按钮专用的只读提交前预校验入口，接收排空后的有效 `NodeDraft` 与最小源节点视图事实 `DraftSourceFact`（`type` 与 `current_asset_id` 映射），不锁定节点、不写入存储、不递增 `revision`，也不发布变更通知。服务缺少 `generation` 依赖时返回 `node: 生成服务不可用`，节点不存在时返回 `node: not found`；服务商、模型或输入模式不可解析时返回阻断错误 `"请选择可用的服务商与模型"`
+
+预校验沿用视图优先解析规则确定槽位媒体类型；对 `independent_asset` 槽位直接使用 `slot.AssetID`，对 `node_reference` 槽位按「视图 `current_asset_id` → `node_references` 中 `current_asset_id` → 槽位 `asset_id`」顺序取得有效素材标识，仅当有效标识为空时置 `Empty`。因此已关联非空标识但正文仅含空白的文本节点在预校验阶段放行，交由 `SubmitNodeTask` 在写作用域内通过 `TrimSpace` 正式阻断；最终委托 [generation](../generation/README.md#分级校验) 的 `ValidateDraft(ForSubmit: true)` 返回 `ValidationResult`
+
 `SubmitNodeTask` 通过统一的私有节点写边界重新读取节点、草稿与当前连线，先执行 generation 的统一节点任务谓词，再按草稿引用顺序解析源节点当前内容与独立素材。解析结果使用素材实际的 kind、name、asset id 与正文，保留空或缺失参考参与分级校验，只把实际可用的直接输入交给 generation 冻结。先使用原始草稿参数执行 `ForSubmit` 校验，错误时不写入任务或冻结行，警告允许提交；随后 generation 合并模式默认参数、确认 Provider 与驱动，并在同一写作用域创建 `local_queued` 任务
 
 提交成功后 generation 返回提交后回调，节点外层写作用域退出后同步调用一次。回调依次发布 `task/created`、`node/updated`，然后唤醒调度器，通知与调度器都不会在写锁内执行。提交失败不发布节点或任务通知，也不入队

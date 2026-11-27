@@ -156,6 +156,12 @@ func (api nodesAPI) UpdateTextNodeBody(ctx context.Context, id, body string) (no
 	return api.service.UpdateTextNodeBody(ctx, id, body)
 }
 
+// ValidateNodeDraft 基于最新有效草稿与源节点视图事实执行只读提交前预校验
+// 不锁定节点、不写入存储、不递增 revision，也不发布变更通知
+func (api nodesAPI) ValidateNodeDraft(ctx context.Context, nodeID string, req node.ValidateNodeDraftRequest) (generation.ValidationResult, error) {
+	return api.service.ValidateNodeDraft(ctx, nodeID, req)
+}
+
 type projectsAPI struct {
 	service *project.Service
 }
@@ -299,11 +305,6 @@ func (api generationAPI) ResolveProviderModel(ctx context.Context, providerID, m
 // 此时更换 API key 需要同账号确认
 func (api generationAPI) UpdateProvider(ctx context.Context, input generation.UpdateProviderInput) (generation.ProviderSummary, error) {
 	return api.service.UpdateProvider(ctx, input)
-}
-
-// ValidateDraft 返回草稿阻断错误与警告，不写入任务状态
-func (api generationAPI) ValidateDraft(ctx context.Context, request generation.ValidationRequest) (generation.ValidationResult, error) {
-	return api.service.ValidateDraft(ctx, request)
 }
 
 // GetTask 读取已持久化任务摘要，包括远端标识、进度、产出素材与安全错误消息

@@ -56,7 +56,7 @@
 
 ## 分级校验
 
-`ValidateDraft` 接收 `ValidationRequest` 并返回 `ValidationResult`。`Errors` 阻断提交，`Warnings` 仅提示，草稿仍可保存。校验覆盖服务商与模型可用性、节点类型归属、输入模式、参考类型与角色兼容、角色互斥、角色与媒体数量上限、提交时的必填角色与提示词、参数存在性与取值，以及 `ParameterConstraint` 跨参数规则
+`ValidateDraft` 作为面向 [node](../node/README.md#生成任务与锁) 等内部调用方的服务层分级校验契约，接收 `ValidationRequest` 并返回 `ValidationResult`（桌面前端不直接绑定 `Generation.ValidateDraft`，提交前预校验经由 `Nodes.ValidateNodeDraft` 接入）。`Errors` 阻断提交，`Warnings` 仅提示，草稿仍可保存。校验覆盖服务商与模型可用性、节点类型归属、输入模式、参考类型与角色兼容、角色互斥、角色与媒体数量上限、提交时的必填角色与提示词、参数存在性与取值，以及 `ParameterConstraint` 跨参数规则
 
 `Input.Empty` 表示节点引用指向的源节点尚无当前内容。空输入仍参与类型与角色兼容、角色互斥、角色上限和媒体数量上限计数，但不满足角色必填或文本参考对提示词的替代；`ForSubmit == true` 时产生 `input_empty` 错误，草稿校验时产生同码警告并保留槽位
 

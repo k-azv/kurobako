@@ -114,26 +114,7 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 			test.Fatal("blank text body did not materialize an asset")
 		}
 
-		models, err := services.catalog.ListModels(ctx, generation.NodeKindVideo)
-		if err != nil {
-			test.Fatal(err)
-		}
-		model := draftBaselineModel(test, models, provider.ID, "MiniMax-H3")
-		validated, err := (generationAPI{service: services.catalog}).ValidateDraft(ctx, generation.ValidationRequest{
-			ProviderID: provider.ID,
-			ModelID:    "MiniMax-H3",
-			NodeKind:   generation.NodeKindVideo,
-			InputMode:  "text-to-video",
-			Prompt:     "",
-			Params:     generation.DefaultParams(model, "text-to-video"),
-			Inputs: []generation.Input{{
-				Kind: generation.NodeKindText, Role: "reference", Empty: false,
-			}},
-			ForSubmit: true,
-		})
-		if err != nil {
-			test.Fatal(err)
-		}
+		validated := validateBaselineDraft(test, services, target.ID, source.ID)
 		if !validated.Valid || len(validated.Errors) != 0 {
 			test.Fatalf("two-stage preflight validation = %#v", validated)
 		}
@@ -166,26 +147,7 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 			test.Fatal(err)
 		}
 
-		models, err := services.catalog.ListModels(ctx, generation.NodeKindVideo)
-		if err != nil {
-			test.Fatal(err)
-		}
-		model := draftBaselineModel(test, models, provider.ID, "MiniMax-H3")
-		validated, err := (generationAPI{service: services.catalog}).ValidateDraft(ctx, generation.ValidationRequest{
-			ProviderID: provider.ID,
-			ModelID:    "MiniMax-H3",
-			NodeKind:   generation.NodeKindVideo,
-			InputMode:  "text-to-video",
-			Prompt:     "",
-			Params:     generation.DefaultParams(model, "text-to-video"),
-			Inputs: []generation.Input{{
-				Kind: generation.NodeKindText, Role: "reference", Empty: false,
-			}},
-			ForSubmit: true,
-		})
-		if err != nil {
-			test.Fatal(err)
-		}
+		validated := validateBaselineDraft(test, services, target.ID, source.ID)
 		if !validated.Valid {
 			test.Fatalf("non-empty text preflight validation = %#v", validated)
 		}
@@ -248,26 +210,7 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 			test.Fatal(err)
 		}
 
-		models, err := services.catalog.ListModels(ctx, generation.NodeKindVideo)
-		if err != nil {
-			test.Fatal(err)
-		}
-		model := draftBaselineModel(test, models, provider.ID, "MiniMax-H3")
-		validated, err := (generationAPI{service: services.catalog}).ValidateDraft(ctx, generation.ValidationRequest{
-			ProviderID: provider.ID,
-			ModelID:    "MiniMax-H3",
-			NodeKind:   generation.NodeKindVideo,
-			InputMode:  "first-frame",
-			Prompt:     "沿用最新首帧",
-			Params:     generation.DefaultParams(model, "first-frame"),
-			Inputs: []generation.Input{{
-				Kind: generation.NodeKindImage, Role: "first_frame", Empty: false,
-			}},
-			ForSubmit: true,
-		})
-		if err != nil {
-			test.Fatal(err)
-		}
+		validated := validateBaselineDraft(test, services, target.ID, source.ID)
 		if !validated.Valid {
 			test.Fatalf("first-frame preflight validation = %#v", validated)
 		}
@@ -365,6 +308,29 @@ func createDraftBaselineNode(test *testing.T, services *appServices, projectID, 
 	return created
 }
 
+func validateBaselineDraft(test *testing.T, services *appServices, targetID, sourceID string) generation.ValidationResult {
+	test.Helper()
+	ctx := context.Background()
+	draft, err := services.nodes.GetNodeDraft(ctx, targetID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	source, err := services.nodes.GetNode(ctx, sourceID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	validated, err := (nodesAPI{service: services.nodes}).ValidateNodeDraft(ctx, targetID, node.ValidateNodeDraftRequest{
+		Draft: draft,
+		Sources: map[string]node.DraftSourceFact{
+			sourceID: {Type: source.Type, CurrentAssetID: source.CurrentAssetID},
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	return validated
+}
+
 func configureDraftBaselineVideoTarget(
 	test *testing.T,
 	services *appServices,
@@ -388,21 +354,6 @@ func configureDraftBaselineVideoTarget(
 	if _, err := services.nodes.SaveNodeDraft(ctx, nodeID, draft); err != nil {
 		test.Fatal(err)
 	}
-}
-
-func draftBaselineModel(
-	test *testing.T,
-	models []generation.ModelCapabilities,
-	providerID, modelID string,
-) generation.ModelCapabilities {
-	test.Helper()
-	for _, model := range models {
-		if model.ProviderID == providerID && model.ID == modelID {
-			return model
-		}
-	}
-	test.Fatalf("model %s under provider %s not found in %#v", modelID, providerID, models)
-	return generation.ModelCapabilities{}
 }
 
 func importDraftBaselinePNG(

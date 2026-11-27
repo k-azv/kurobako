@@ -9,6 +9,98 @@ import (
 	"github.com/k-azv/kurobako/internal/generation"
 )
 
+type DraftSourceFact struct {
+	Type           string `json:"type"`
+	CurrentAssetID string `json:"current_asset_id"`
+}
+
+type ValidateNodeDraftRequest struct {
+	Draft   NodeDraft                  `json:"draft"`
+	Sources map[string]DraftSourceFact `json:"sources,omitempty"`
+}
+
+// ValidateNodeDraft rebuilds the generate-button preflight request from the
+// latest effective draft and view-only source facts without locking the node,
+// writing storage, bumping the revision, or publishing a change notification.
+// Results reflect the supplied view snapshot only; SubmitNodeTask re-validates
+// authoritatively inside the node write scope.
+func (service *Service) ValidateNodeDraft(ctx context.Context, nodeID string, req ValidateNodeDraftRequest) (generation.ValidationResult, error) {
+	if service.catalog == nil {
+		return generation.ValidationResult{}, fmt.Errorf("node: 生成服务不可用")
+	}
+	target, err := service.loadNodePlanTarget(ctx, nodeID)
+	if err != nil {
+		return generation.ValidationResult{}, err
+	}
+	draft := cloneNodeDraft(req.Draft)
+	model, resolved, err := service.resolveDraftModel(ctx, target.nodeType, draft)
+	if err != nil {
+		return generation.ValidationResult{}, err
+	}
+	mode, modeFound := referenceInputMode(model, draft.InputMode)
+	if !resolved || !modeFound {
+		return generation.ValidationResult{
+			Valid: false,
+			Errors: []generation.ValidationIssue{{
+				Severity: "error",
+				Code:     "model_or_mode_unavailable",
+				Message:  "请选择可用的服务商与模型",
+				Field:    "model_id",
+			}},
+			Warnings: []generation.ValidationIssue{},
+		}, nil
+	}
+	sourceTypes := make(map[string]string, len(req.Sources))
+	for sourceID, source := range req.Sources {
+		if source.Type != "" {
+			sourceTypes[sourceID] = source.Type
+		}
+	}
+	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, sourceTypes, target.linkedReferences)
+	if err != nil {
+		return generation.ValidationResult{}, err
+	}
+	linkedBySource := make(map[string]NodeReference, len(target.linkedReferences))
+	for _, reference := range target.linkedReferences {
+		linkedBySource[reference.SourceNodeID] = reference
+	}
+	inputs := make([]generation.Input, len(draft.References))
+	for index, slot := range draft.References {
+		inputs[index] = generation.Input{
+			Kind:  kinds[index],
+			Role:  slot.Role,
+			Empty: effectiveValidationAssetID(slot, req.Sources, linkedBySource) == "",
+		}
+	}
+	return service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
+		ProviderID: model.ProviderID,
+		ModelID:    model.ID,
+		NodeKind:   target.nodeType,
+		InputMode:  mode.ID,
+		Prompt:     draft.Prompt,
+		Params:     draft.Params,
+		Inputs:     inputs,
+		ForSubmit:  true,
+	})
+}
+
+func effectiveValidationAssetID(
+	slot ReferenceSlot,
+	sources map[string]DraftSourceFact,
+	linkedBySource map[string]NodeReference,
+) string {
+	if slot.Kind == "independent_asset" {
+		return slot.AssetID
+	}
+	if source, ok := sources[slot.SourceNodeID]; ok && source.CurrentAssetID != "" {
+		return source.CurrentAssetID
+	}
+	if reference, ok := linkedBySource[slot.SourceNodeID]; ok && reference.CurrentAssetID != "" {
+		return reference.CurrentAssetID
+	}
+	return slot.AssetID
+}
+
 // SubmitNodeTask rebuilds the saved draft against current references, freezes
 // the actual direct inputs, and creates one local generation task.
 func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary generation.TaskSummary, err error) {
