@@ -16,6 +16,13 @@ export interface ApplyVersionConfigResult {
   skipped_unwired_text_names: string[];
 }
 
+export interface AssessDraftReferenceAdmissionRequest {
+  draft: NodeDraft;
+  source_types?: Record<string, string>;
+  kind: string;
+  reserved_pending_kinds?: Record<string, number>;
+}
+
 export interface Asset {
   id: string;
   project_id: string;
@@ -156,6 +163,26 @@ export interface DraftAsset {
   asset_id: string;
 }
 
+export interface DraftReferenceAdmission {
+  ready: boolean;
+  kinds: Record<string, DraftReferenceKindAdmission>;
+}
+
+export interface DraftReferenceAdmissionResult {
+  allowed: boolean;
+  role?: string;
+  reason?: string;
+}
+
+export interface DraftReferenceKindAdmission {
+  accepted: boolean;
+  used: number;
+  has_limit: boolean;
+  limit: number;
+  role_available: boolean;
+  default_role?: string;
+}
+
 /** DynamicOptionsResult is one dynamic option list with cache provenance. */
 export interface DynamicOptionsResult {
   options: ParameterOption[];
@@ -251,7 +278,7 @@ export interface Node {
 /**
  * NodeDraft is the editable generation configuration of one node. Only the
  * configuration facts are persisted; revision, availability, ordered_image_mode,
- * and diagnostic fields are read views.
+ * reference_admission, and diagnostic fields are read views.
  */
 export interface NodeDraft {
   revision: number;
@@ -262,6 +289,7 @@ export interface NodeDraft {
   model_id: string;
   model_available: boolean;
   ordered_image_mode?: boolean;
+  reference_admission?: DraftReferenceAdmission;
   input_mode: string;
   prompt: string;
   params: Record<string, string>;
@@ -359,6 +387,9 @@ export interface PlanNodeDraftEditRequest {
   from_slot_index?: number;
   to_slot_index?: number;
   role?: string;
+  asset_id?: string;
+  kind?: string;
+  reserved_pending_kinds?: Record<string, number>;
 }
 
 export interface Position {
@@ -611,6 +642,10 @@ export const Nodes = {
   applyVersionConfigToDraft(nodeID: string, versionID: string, expectedRevision: number): Promise<ApplyVersionConfigResult> {
     return call("Nodes.ApplyVersionConfigToDraft", nodeID, versionID, expectedRevision);
   },
+  /** AssessDraftReferenceAdmission 基于当前有效草稿与预留计数评估候选媒体类型是否允许作为参考加入并返回确定用途 */
+  assessDraftReferenceAdmission(nodeID: string, req: AssessDraftReferenceAdmissionRequest): Promise<DraftReferenceAdmissionResult> {
+    return call("Nodes.AssessDraftReferenceAdmission", nodeID, req);
+  },
   /**
    * ChangeNodeType 修改尚未锁定类型的节点，并用新类型的默认配置替换草稿
    * 节点存在未终结生成任务时拒绝写入
@@ -657,7 +692,7 @@ export const Nodes = {
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
   },
-  /** PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果（输入模式/模型切换、槽位重排/改用途/移除及视图刷新），不修改存储或递增 revision */
+  /** PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果（输入模式/模型切换、槽位重排/改用途/移除、独立素材追加及视图刷新），不修改存储或递增 revision */
   planNodeDraftEdit(nodeID: string, req: PlanNodeDraftEditRequest): Promise<NodeDraft> {
     return call("Nodes.PlanNodeDraftEdit", nodeID, req);
   },

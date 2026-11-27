@@ -23,6 +23,11 @@ func (api nodesAPI) AddNodeReference(ctx context.Context, sourceID, targetID str
 	return api.service.AddNodeReference(ctx, sourceID, targetID)
 }
 
+// AssessDraftReferenceAdmission 基于当前有效草稿与预留计数评估候选媒体类型是否允许作为参考加入并返回确定用途
+func (api nodesAPI) AssessDraftReferenceAdmission(ctx context.Context, nodeID string, req node.AssessDraftReferenceAdmissionRequest) (node.DraftReferenceAdmissionResult, error) {
+	return api.service.AssessDraftReferenceAdmission(ctx, nodeID, req)
+}
+
 // ApplyVersionConfigToDraft 按指定生成版本的 Asset Metadata 恢复草稿配置，保留当前节点全部既有连线
 func (api nodesAPI) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (node.ApplyVersionConfigResult, error) {
 	return api.service.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision)
@@ -85,7 +90,7 @@ func (api nodesAPI) ListNodeVersions(ctx context.Context, nodeID string) ([]node
 	return api.service.ListNodeVersions(ctx, nodeID)
 }
 
-// PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果（输入模式/模型切换、槽位重排/改用途/移除及视图刷新），不修改存储或递增 revision
+// PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果（输入模式/模型切换、槽位重排/改用途/移除、独立素材追加及视图刷新），不修改存储或递增 revision
 func (api nodesAPI) PlanNodeDraftEdit(ctx context.Context, nodeID string, req node.PlanNodeDraftEditRequest) (node.NodeDraft, error) {
 	return api.service.PlanNodeDraftEdit(ctx, nodeID, req)
 }

@@ -1546,15 +1546,40 @@ def flow(automation, window, pid, screenshot):
         == "reference",
         "reference input mode",
     )
+    project_a_media = find_named(
+        library_snapshot(automation, "project", project_a)["asset_items"],
+        "项目媒体",
+    )
+    project_b_media = find_named(
+        library_snapshot(automation, "project", project_b)["asset_items"],
+        "B 项目素材",
+    )
     ticket07.open_reference_picker(automation)
+    assert automation.eval(
+        """
+        return ['canvas', 'project', 'library', 'local'].every(
+          tab => !!document.querySelector(`[data-testid=reference-tab-${tab}]`)
+        )
+        """
+    )
+    click(automation, "[data-testid=reference-tab-project]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('[data-testid=reference-asset-{project_b_asset['id']}]')"
+        ),
+        "project tab shows current project asset",
+    )
     click(automation, "[data-testid=reference-tab-library]")
     wait_until(
         automation,
         lambda: automation.eval(
             f"return !!document.querySelector('[data-testid=reference-library-item-{global_item['id']}]')"
-            f" && !!document.querySelector('[data-testid=reference-library-item-{find_named(library_snapshot(automation, 'project', project_b)['asset_items'], 'B 项目素材')['id']}]')"
+            f" && !!document.querySelector('[data-testid=reference-library-item-{project_b_media['id']}]')"
+            f" && !document.querySelector('[data-testid=reference-library-item-{project_a_media['id']}]')"
+            f" && !document.querySelector('[data-testid=reference-library-item-{project_text_item['id']}]')"
         ),
-        "merged library reference items",
+        "merged library reference items exclude other project",
     )
     reference_labels = automation.eval(
         """
@@ -1575,6 +1600,9 @@ def flow(automation, window, pid, screenshot):
             for slot in ticket07.get_draft(
                 automation, reference_target
             )["references"]
+        )
+        and not automation.eval(
+            "return !!document.querySelector('[data-testid=reference-picker-dialog]')"
         ),
         "library item draft reference",
     )
@@ -1604,6 +1632,52 @@ def flow(automation, window, pid, screenshot):
             )
         ),
         "dock undo preserves node reference",
+    )
+    ticket07.close_config(automation)
+
+    project_library_target = ticket07.add_node(automation, "image")
+    ticket07.open_config(automation, project_library_target)
+    ticket07.click_text(
+        automation, ".configuration-mode-tabs button", "参考生图"
+    )
+    wait_until(
+        automation,
+        lambda: ticket07.get_draft(
+            automation, project_library_target
+        )["input_mode"]
+        == "reference",
+        "project library target reference input mode",
+    )
+    ticket07.open_reference_picker(automation)
+    click(automation, "[data-testid=reference-tab-library]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !!document.querySelector('[data-testid=reference-library-item-{project_b_media['id']}]')"
+        ),
+        "project scoped library item visible",
+    )
+    click(
+        automation,
+        f"[data-testid=reference-library-item-{project_b_media['id']}]",
+    )
+    wait_until(
+        automation,
+        lambda: any(
+            slot["kind"] == "independent_asset"
+            for slot in ticket07.get_draft(
+                automation, project_library_target
+            )["references"]
+        )
+        and not automation.eval(
+            "return !!document.querySelector('[data-testid=reference-picker-dialog]')"
+        ),
+        "project scoped library pick applied",
+    )
+    assert "1/" in (
+        automation.eval(
+            "return document.querySelector('.configuration-quota')?.textContent??''"
+        )
     )
     ticket07.close_config(automation)
 

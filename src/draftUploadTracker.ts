@@ -33,9 +33,10 @@ export class DraftUploadTracker {
     this.pending.set(assetID, (this.pending.get(assetID) ?? 0) + 1);
   }
 
-  reservedKinds(): Record<string, number> {
+  reservedKinds(excludeToken?: string): Record<string, number> {
     const reserved: Record<string, number> = {};
-    for (const { kind } of this.inFlight.values()) {
+    for (const [token, { kind }] of this.inFlight) {
+      if (token === excludeToken) continue;
       reserved[kind] = (reserved[kind] ?? 0) + 1;
     }
     return reserved;

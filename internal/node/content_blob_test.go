@@ -416,6 +416,14 @@ func TestAddDraftLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(test *test
 		slot.Media == nil || slot.Media.Width != 9 || slot.Media.Height != 6 {
 		test.Fatalf("added reference = %#v", slot)
 	}
+	if added.ReferenceAdmission == nil || !added.ReferenceAdmission.Ready {
+		test.Fatalf("added reference admission = %#v", added.ReferenceAdmission)
+	}
+	addedImage := added.ReferenceAdmission.Kinds["image"]
+	if !addedImage.Accepted || addedImage.Used != 1 || !addedImage.HasLimit ||
+		addedImage.Limit != 2 || !addedImage.RoleAvailable || addedImage.DefaultRole != "last_frame" {
+		test.Fatalf("added image admission = %#v", addedImage)
+	}
 	usages, err := nodes.AssetUsages(ctx, slot.AssetID)
 	if err != nil {
 		test.Fatal(err)
@@ -444,6 +452,11 @@ func TestAddDraftLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(test *test
 	}
 	if reused.Revision != added.Revision+1 || len(reused.References) != 2 || reused.References[1].AssetID != slot.AssetID {
 		test.Fatalf("reused draft reference = %#v", reused)
+	}
+	reusedImage := reused.ReferenceAdmission.Kinds["image"]
+	if !reusedImage.Accepted || reusedImage.Used != 2 || !reusedImage.HasLimit ||
+		reusedImage.Limit != 2 || reusedImage.RoleAvailable || reusedImage.DefaultRole != "" {
+		test.Fatalf("reused image admission = %#v", reusedImage)
 	}
 	assertProjectBlobCount(firstSource.BlobID, 1)
 

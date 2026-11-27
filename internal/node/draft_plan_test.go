@@ -1717,6 +1717,14 @@ func TestPlanNodeDraftEditRefreshViewPreservesDraftFacts(test *testing.T) {
 		test.Fatalf("refreshed diagnostics = %#v / %#v", planned.Errors, planned.Warnings)
 	}
 	assertPlannedRoles(test, planned.References, []string{"last_frame", "reference", "first_frame"})
+	if planned.ReferenceAdmission == nil || !planned.ReferenceAdmission.Ready {
+		test.Fatalf("refreshed reference admission = %#v", planned.ReferenceAdmission)
+	}
+	refreshedImage := planned.ReferenceAdmission.Kinds["image"]
+	if !refreshedImage.Accepted || refreshedImage.Used != 2 || !refreshedImage.HasLimit ||
+		refreshedImage.Limit != 2 || refreshedImage.RoleAvailable || refreshedImage.DefaultRole != "" {
+		test.Fatalf("refreshed image admission = %#v", refreshedImage)
+	}
 
 	rowsAfter, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
 	if err != nil {
@@ -1776,6 +1784,9 @@ func TestPlanNodeDraftEditRefreshViewPreservesDraftFacts(test *testing.T) {
 	}
 	if len(planned.Errors) != 0 || len(planned.Warnings) != 0 {
 		test.Fatalf("catalogless refreshed diagnostics = %#v / %#v", planned.Errors, planned.Warnings)
+	}
+	if planned.ReferenceAdmission != nil {
+		test.Fatalf("catalogless refreshed reference admission = %#v", planned.ReferenceAdmission)
 	}
 }
 
@@ -1850,5 +1861,576 @@ func TestPlanNodeDraftEditOrderedImageModeView(test *testing.T) {
 	}
 	if !strings.Contains(strings.Join(removed.Errors, "\n"), "原服务商已被删除或不可用") {
 		test.Fatalf("removed provider errors = %#v", removed.Errors)
+	}
+}
+
+func TestAssessDraftReferenceAdmissionAppliesReservedLimitsAndRoles(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-last-frame"
+	draft, err = fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	firstImage := fixture.importImage(test, "assess-first.png")
+	secondImage := fixture.importImage(test, "assess-second.png")
+	textAsset, err := fixture.assets.CreateText(fixture.ctx, "project", "角色占位")
+	if err != nil {
+		test.Fatal(err)
+	}
+	imageMedia := &asset.MediaPreview{Name: "参考.png", MIMEType: "image/png"}
+	assess := func(effective node.NodeDraft, kind string, reserved map[string]int) (node.DraftReferenceAdmissionResult, error) {
+		test.Helper()
+		return fixture.nodes.AssessDraftReferenceAdmission(fixture.ctx, target.ID, node.AssessDraftReferenceAdmissionRequest{
+			Draft:                effective,
+			Kind:                 kind,
+			ReservedPendingKinds: reserved,
+		})
+	}
+
+	result, err := assess(draft, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !result.Allowed || result.Role != "first_frame" || result.Reason != "" {
+		test.Fatalf("empty image assessment = %#v", result)
+	}
+
+	oneImage := draft
+	oneImage.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: firstImage.ID, Role: "first_frame", Media: imageMedia,
+	}}
+	result, err = assess(oneImage, "image", map[string]int{"image": 1})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if result.Allowed || result.Reason != "该输入模式最多支持 2 个图片参考" {
+		test.Fatalf("reserved image assessment = %#v", result)
+	}
+	result, err = assess(oneImage, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !result.Allowed || result.Role != "last_frame" {
+		test.Fatalf("unreserved image assessment = %#v", result)
+	}
+	result, err = assess(oneImage, "image", map[string]int{"image": -4})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !result.Allowed || result.Role != "last_frame" {
+		test.Fatalf("negative reserved assessment = %#v", result)
+	}
+
+	twoImages := draft
+	twoImages.References = []node.ReferenceSlot{
+		{Kind: "independent_asset", AssetID: firstImage.ID, Role: "first_frame", Media: imageMedia},
+		{Kind: "independent_asset", AssetID: secondImage.ID, Role: "last_frame", Media: imageMedia},
+	}
+	result, err = assess(twoImages, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if result.Allowed || result.Reason != "该输入模式最多支持 2 个图片参考" {
+		test.Fatalf("full image assessment = %#v", result)
+	}
+
+	result, err = assess(draft, "audio", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if result.Allowed || result.Reason != "当前输入模式不接受该媒体类型" {
+		test.Fatalf("audio assessment = %#v", result)
+	}
+
+	occupied := draft
+	occupied.References = []node.ReferenceSlot{
+		{Kind: "independent_asset", AssetID: textAsset.ID, Role: "first_frame"},
+		{Kind: "independent_asset", AssetID: textAsset.ID, Role: "last_frame"},
+	}
+	result, err = assess(occupied, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if result.Allowed || result.Reason != "没有可用的参考角色" {
+		test.Fatalf("occupied roles assessment = %#v", result)
+	}
+}
+
+func TestAssessDraftReferenceAdmissionReportsUnloadedDraft(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	saved, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assess := func(nodeID string, draft node.NodeDraft) (node.DraftReferenceAdmissionResult, error) {
+		test.Helper()
+		return fixture.nodes.AssessDraftReferenceAdmission(fixture.ctx, nodeID, node.AssessDraftReferenceAdmissionRequest{
+			Draft: draft,
+			Kind:  "image",
+		})
+	}
+	assertNotLoaded := func(label string, draft node.NodeDraft) {
+		test.Helper()
+		result, assessErr := assess(target.ID, draft)
+		if assessErr != nil {
+			test.Fatalf("%s assessment error = %v", label, assessErr)
+		}
+		if result.Allowed || result.Reason != "节点草稿尚未加载" {
+			test.Fatalf("%s assessment = %#v", label, result)
+		}
+	}
+
+	assertNotLoaded("empty provider", node.NodeDraft{InputMode: "first-last-frame"})
+	missingProvider := saved
+	missingProvider.ProviderID = "missing-provider"
+	assertNotLoaded("missing provider", missingProvider)
+	missingModel := saved
+	missingModel.ModelID = "missing-model"
+	assertNotLoaded("missing model", missingModel)
+	otherKind := saved
+	otherKind.ModelID = "image-01"
+	assertNotLoaded("model kind mismatch", otherKind)
+	missingMode := saved
+	missingMode.InputMode = "missing-mode"
+	assertNotLoaded("unsupported mode", missingMode)
+
+	withoutCatalog := newDraftPlanFixtureWithCatalog(test, nil)
+	cataloglessTarget := withoutCatalog.createNode(test, "video")
+	result, err := withoutCatalog.nodes.AssessDraftReferenceAdmission(withoutCatalog.ctx, cataloglessTarget.ID, node.AssessDraftReferenceAdmissionRequest{
+		Draft: saved,
+		Kind:  "image",
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if result.Allowed || result.Reason != "节点草稿尚未加载" {
+		test.Fatalf("catalogless assessment = %#v", result)
+	}
+
+	if _, err := assess("missing", saved); err == nil || err.Error() != "node: not found: missing" {
+		test.Fatalf("missing node assessment error = %v", err)
+	}
+}
+
+func TestAssessDraftReferenceAdmissionDoesNotWriteOrMutateRequest(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	saved, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	saved.InputMode = "first-last-frame"
+	saved, err = fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, saved)
+	if err != nil {
+		test.Fatal(err)
+	}
+	imageAsset := fixture.importImage(test, "assess-readonly.png")
+	newRequest := func() node.AssessDraftReferenceAdmissionRequest {
+		return node.AssessDraftReferenceAdmissionRequest{
+			Draft: node.NodeDraft{
+				Revision:          saved.Revision,
+				ExpectedRevision:  saved.ExpectedRevision,
+				ProviderID:        saved.ProviderID,
+				ProviderName:      saved.ProviderName,
+				ProviderAvailable: true,
+				ModelID:           saved.ModelID,
+				ModelAvailable:    true,
+				InputMode:         saved.InputMode,
+				Prompt:            "未保存提示词",
+				Params:            map[string]string{"duration": "8"},
+				ParamStash:        map[string]map[string]string{"provider|model": {"duration": "10"}},
+				References: []node.ReferenceSlot{{
+					Kind: "independent_asset", AssetID: imageAsset.ID, Role: "first_frame",
+					Media: &asset.MediaPreview{Name: "输入媒体.png", MIMEType: "image/png"},
+				}},
+				ReferenceAdmission: &node.DraftReferenceAdmission{
+					Ready: true,
+					Kinds: map[string]node.DraftReferenceKindAdmission{
+						"image": {Accepted: true, Used: 1, HasLimit: true, Limit: 2, RoleAvailable: true, DefaultRole: "last_frame"},
+					},
+				},
+				Errors:   []string{"输入错误"},
+				Warnings: []string{"输入警告"},
+			},
+			SourceTypes:          map[string]string{"source": "text"},
+			Kind:                 "image",
+			ReservedPendingKinds: map[string]int{"image": 1},
+		}
+	}
+	req := newRequest()
+	expected := newRequest()
+	rowsBefore, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	var changesMu sync.Mutex
+	observedChanges := []platform.Change{}
+	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
+		changesMu.Lock()
+		defer changesMu.Unlock()
+		observedChanges = append(observedChanges, change)
+	})
+	defer unsubscribe()
+
+	result, err := fixture.nodes.AssessDraftReferenceAdmission(fixture.ctx, target.ID, req)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if result.Allowed || result.Reason != "该输入模式最多支持 2 个图片参考" {
+		test.Fatalf("readonly assessment = %#v", result)
+	}
+	if !reflect.DeepEqual(req, expected) {
+		test.Fatalf("assessment mutated request:\n got = %#v\nwant = %#v", req, expected)
+	}
+	rowsAfter, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(rowsAfter, rowsBefore) {
+		test.Fatalf("assessment wrote node_config:\n before = %#v\n after = %#v", rowsBefore, rowsAfter)
+	}
+	changesMu.Lock()
+	changes := append([]platform.Change(nil), observedChanges...)
+	changesMu.Unlock()
+	if len(changes) != 0 {
+		test.Fatalf("assessment published changes: %#v", changes)
+	}
+}
+
+func TestPlanNodeDraftEditAddIndependentAssetAppendsAndRenormalizes(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.InputMode = "first-last-frame"
+	draft, err = fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	firstImage := fixture.importImage(test, "add-first.png")
+	secondImage := fixture.importImage(test, "add-second.png")
+	textAsset, err := fixture.assets.CreateText(fixture.ctx, "project", "角色占位")
+	if err != nil {
+		test.Fatal(err)
+	}
+	planAdd := func(base node.NodeDraft, assetID, kind string, reserved map[string]int) (node.NodeDraft, error) {
+		test.Helper()
+		return fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, node.PlanNodeDraftEditRequest{
+			Operation:            node.DraftEditAddIndependentAsset,
+			Draft:                base,
+			AssetID:              assetID,
+			Kind:                 kind,
+			ReservedPendingKinds: reserved,
+		})
+	}
+
+	planned, err := planAdd(draft, firstImage.ID, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, planned.References, []string{firstImage.ID})
+	assertPlannedRoles(test, planned.References, []string{"first_frame"})
+	if planned.References[0].Media == nil || planned.References[0].Media.MIMEType != "image/png" {
+		test.Fatalf("planned media = %#v", planned.References[0].Media)
+	}
+	if planned.ReferenceAdmission == nil || !planned.ReferenceAdmission.Ready {
+		test.Fatalf("planned reference admission = %#v", planned.ReferenceAdmission)
+	}
+	firstAdmission := planned.ReferenceAdmission.Kinds["image"]
+	if firstAdmission.Used != 1 || firstAdmission.DefaultRole != "last_frame" || !firstAdmission.RoleAvailable {
+		test.Fatalf("planned image admission = %#v", firstAdmission)
+	}
+
+	if _, err := planAdd(planned, secondImage.ID, "image", map[string]int{"image": 1}); err == nil ||
+		err.Error() != "node: 该输入模式最多支持 2 个图片参考" {
+		test.Fatalf("reserved add error = %v", err)
+	}
+	withNegativeReservation, err := planAdd(draft, firstImage.ID, "image", map[string]int{"image": -2})
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedRoles(test, withNegativeReservation.References, []string{"first_frame"})
+
+	plannedTwo, err := planAdd(planned, secondImage.ID, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, plannedTwo.References, []string{firstImage.ID, secondImage.ID})
+	assertPlannedRoles(test, plannedTwo.References, []string{"first_frame", "last_frame"})
+
+	duplicated, err := planAdd(draft, firstImage.ID, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	duplicated, err = planAdd(duplicated, firstImage.ID, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, duplicated.References, []string{firstImage.ID, firstImage.ID})
+	assertPlannedRoles(test, duplicated.References, []string{"first_frame", "last_frame"})
+
+	occupied := draft
+	occupied.References = []node.ReferenceSlot{
+		{Kind: "independent_asset", AssetID: textAsset.ID, Role: "first_frame"},
+		{Kind: "independent_asset", AssetID: textAsset.ID, Role: "last_frame"},
+	}
+	if _, err := planAdd(occupied, firstImage.ID, "image", nil); err == nil ||
+		err.Error() != "node: 没有可用的参考角色" {
+		test.Fatalf("occupied roles add error = %v", err)
+	}
+
+	legacy := draft
+	legacy.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: firstImage.ID, Role: "reference",
+		Media: &asset.MediaPreview{Name: "旧首图.png", MIMEType: "image/png"},
+	}}
+	renormalized, err := planAdd(legacy, secondImage.ID, "image", nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertPlannedIdentities(test, renormalized.References, []string{firstImage.ID, secondImage.ID})
+	assertPlannedRoles(test, renormalized.References, []string{"first_frame", "last_frame"})
+
+	textMode := draft
+	textMode.InputMode = "text-to-video"
+	if _, err := planAdd(textMode, firstImage.ID, "image", nil); err == nil ||
+		err.Error() != "node: 当前输入模式不接受该媒体类型" {
+		test.Fatalf("unaccepted kind add error = %v", err)
+	}
+	if _, err := planAdd(draft, "", "image", nil); err == nil || err.Error() != "node: 缺少 asset_id" {
+		test.Fatalf("empty asset id error = %v", err)
+	}
+	if _, err := planAdd(draft, "missing-asset", "image", nil); err == nil {
+		test.Fatal("missing asset accepted")
+	}
+	otherPath := filepath.Join(test.TempDir(), "other-project.png")
+	if err := os.WriteFile(otherPath, testPNG(test, 3, 3), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	otherProjectAsset, err := fixture.assets.ImportImageFile(fixture.ctx, "other-project", otherPath)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := planAdd(draft, otherProjectAsset.ID, "image", nil); err == nil ||
+		err.Error() != "node: 请选择本项目媒体素材" {
+		test.Fatalf("cross project add error = %v", err)
+	}
+	if _, err := planAdd(draft, textAsset.ID, "image", nil); err == nil ||
+		err.Error() != "node: 请选择本项目媒体素材" {
+		test.Fatalf("text asset add error = %v", err)
+	}
+	notReady := draft
+	notReady.ProviderID = ""
+	notReady.ModelID = ""
+	if _, err := planAdd(notReady, firstImage.ID, "image", nil); err == nil ||
+		err.Error() != "node: 节点草稿尚未加载" {
+		test.Fatalf("unloaded model add error = %v", err)
+	}
+	if _, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, "missing", node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditAddIndependentAsset,
+		Draft:     draft,
+		AssetID:   firstImage.ID,
+		Kind:      "image",
+	}); err == nil || err.Error() != "node: not found: missing" {
+		test.Fatalf("missing node add error = %v", err)
+	}
+
+	withoutCatalog := newDraftPlanFixtureWithCatalog(test, nil)
+	cataloglessTarget := withoutCatalog.createNode(test, "video")
+	cataloglessAsset := withoutCatalog.importImage(test, "catalogless-add.png")
+	if _, err := withoutCatalog.nodes.PlanNodeDraftEdit(withoutCatalog.ctx, cataloglessTarget.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditAddIndependentAsset,
+		Draft:     node.NodeDraft{InputMode: "first-last-frame"},
+		AssetID:   cataloglessAsset.ID,
+		Kind:      "image",
+	}); err == nil || err.Error() != "node: 节点草稿尚未加载" {
+		test.Fatalf("catalogless add error = %v", err)
+	}
+}
+
+func TestPlanNodeDraftEditAddIndependentAssetDoesNotWriteOrNotify(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	saved, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	saved.InputMode = "first-last-frame"
+	saved.Prompt = "已保存草稿"
+	saved, err = fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, saved)
+	if err != nil {
+		test.Fatal(err)
+	}
+	imageAsset := fixture.importImage(test, "add-readonly.png")
+	newRequest := func() node.PlanNodeDraftEditRequest {
+		return node.PlanNodeDraftEditRequest{
+			Operation: node.DraftEditAddIndependentAsset,
+			Draft: node.NodeDraft{
+				Revision:          saved.Revision,
+				ExpectedRevision:  saved.ExpectedRevision,
+				ProviderID:        saved.ProviderID,
+				ProviderName:      saved.ProviderName,
+				ProviderAvailable: true,
+				ModelID:           saved.ModelID,
+				ModelAvailable:    true,
+				InputMode:         saved.InputMode,
+				Prompt:            "未保存提示词",
+				Params:            map[string]string{"duration": "8"},
+				ParamStash:        map[string]map[string]string{"provider|model": {"duration": "10"}},
+				References: []node.ReferenceSlot{{
+					Kind: "independent_asset", AssetID: imageAsset.ID, Role: "first_frame",
+					Media: &asset.MediaPreview{Name: "输入媒体.png", MIMEType: "image/png"},
+				}},
+				ReferenceAdmission: &node.DraftReferenceAdmission{
+					Ready: true,
+					Kinds: map[string]node.DraftReferenceKindAdmission{
+						"image": {Accepted: true, Used: 1, HasLimit: true, Limit: 3, RoleAvailable: true, DefaultRole: "last_frame"},
+					},
+				},
+				Errors:   []string{"输入错误"},
+				Warnings: []string{"输入警告"},
+			},
+			AssetID:              imageAsset.ID,
+			Kind:                 "image",
+			ReservedPendingKinds: map[string]int{"image": 1},
+		}
+	}
+	req := newRequest()
+	expected := newRequest()
+	rowsBefore, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	var changesMu sync.Mutex
+	observedChanges := []platform.Change{}
+	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
+		changesMu.Lock()
+		defer changesMu.Unlock()
+		observedChanges = append(observedChanges, change)
+	})
+	defer unsubscribe()
+
+	// One existing reference plus one reserved upload fills the image limit.
+	if _, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req); err == nil ||
+		err.Error() != "node: 该输入模式最多支持 2 个图片参考" {
+		test.Fatalf("reserved add error = %v", err)
+	}
+	if !reflect.DeepEqual(req, expected) {
+		test.Fatalf("add mutated request:\n got = %#v\nwant = %#v", req, expected)
+	}
+	allowedRequest := newRequest()
+	allowedRequest.ReservedPendingKinds = nil
+	allowedExpected := newRequest()
+	allowedExpected.ReservedPendingKinds = nil
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, allowedRequest)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(allowedRequest, allowedExpected) {
+		test.Fatalf("add mutated allowed request:\n got = %#v\nwant = %#v", allowedRequest, allowedExpected)
+	}
+	if planned.Revision != saved.Revision || planned.ExpectedRevision != saved.ExpectedRevision {
+		test.Fatalf("planned revisions = %d/%d, want %d/%d",
+			planned.Revision, planned.ExpectedRevision, saved.Revision, saved.ExpectedRevision)
+	}
+	assertPlannedRoles(test, planned.References, []string{"first_frame", "last_frame"})
+	rowsAfter, err := fixture.store.Query(fixture.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(rowsAfter, rowsBefore) {
+		test.Fatalf("add wrote node_config:\n before = %#v\n after = %#v", rowsBefore, rowsAfter)
+	}
+	changesMu.Lock()
+	changes := append([]platform.Change(nil), observedChanges...)
+	changesMu.Unlock()
+	if len(changes) != 0 {
+		test.Fatalf("add published changes: %#v", changes)
+	}
+}
+
+func TestPlanNodeDraftEditIsolatesReferenceAdmissionFromResultMutation(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	target := fixture.createNode(test, "video")
+	imageAsset := fixture.importImage(test, "admission-isolation.png")
+	base, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	base.InputMode = "first-last-frame"
+	base.Prompt = "隔离测试"
+	base.Params = map[string]string{"duration": "8"}
+	base.ParamStash = map[string]map[string]string{
+		node.ParamStashKey(base.ProviderID, "stashed-model"): {"duration": "10"},
+	}
+	base.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: imageAsset.ID, Role: "first_frame",
+		Media: &asset.MediaPreview{Name: "隔离.png", MIMEType: "image/png"},
+	}}
+	base, err = fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, base)
+	if err != nil {
+		test.Fatal(err)
+	}
+	storedBefore, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	req := node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditRefreshView,
+		Draft:     base,
+	}
+	planned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if planned.ReferenceAdmission == nil {
+		test.Fatal("planned reference admission is nil")
+	}
+	imageAdmission := planned.ReferenceAdmission.Kinds["image"]
+	referenceCount := len(planned.References)
+	kindCount := len(planned.ReferenceAdmission.Kinds)
+
+	planned.References[0].Role = "last_frame"
+	planned.References = append(planned.References, node.ReferenceSlot{
+		Kind: "independent_asset", AssetID: imageAsset.ID, Role: "last_frame",
+	})
+	planned.Params["duration"] = "99"
+	planned.ParamStash[node.ParamStashKey(base.ProviderID, "stashed-model")]["duration"] = "99"
+	planned.ReferenceAdmission.Ready = false
+	planned.ReferenceAdmission.Kinds["image"] = node.DraftReferenceKindAdmission{Accepted: false}
+	planned.ReferenceAdmission.Kinds["video"] = node.DraftReferenceKindAdmission{Accepted: true}
+
+	replanned, err := fixture.nodes.PlanNodeDraftEdit(fixture.ctx, target.ID, req)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if replanned.ReferenceAdmission == nil || !replanned.ReferenceAdmission.Ready ||
+		replanned.ReferenceAdmission.Kinds["image"] != imageAdmission ||
+		len(replanned.ReferenceAdmission.Kinds) != kindCount ||
+		len(replanned.References) != referenceCount ||
+		replanned.References[0].Role != "first_frame" {
+		test.Fatalf("mutated result changed replanned draft = %#v", replanned)
+	}
+	if replanned.Params["duration"] != "8" ||
+		replanned.ParamStash[node.ParamStashKey(base.ProviderID, "stashed-model")]["duration"] != "10" {
+		test.Fatalf("mutated result changed replanned params = %#v / %#v",
+			replanned.Params, replanned.ParamStash)
+	}
+
+	storedAfter, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !reflect.DeepEqual(storedAfter, storedBefore) {
+		test.Fatalf("mutated result changed stored draft:\n before = %#v\n after = %#v",
+			storedBefore, storedAfter)
 	}
 }

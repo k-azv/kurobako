@@ -135,6 +135,145 @@ func TestNodeDraftOrderedImageModeReadViewsAndPersistence(test *testing.T) {
 	}
 }
 
+func TestNodeDraftReferenceAdmissionRefreshesAcrossReadViews(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	ctx := fixture.ctx
+	target := fixture.createNode(test, "video")
+	initial, err := fixture.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if initial.ReferenceAdmission == nil || !initial.ReferenceAdmission.Ready {
+		test.Fatalf("initial reference admission = %#v", initial.ReferenceAdmission)
+	}
+	initialImage := initial.ReferenceAdmission.Kinds["image"]
+	if initialImage.Accepted || initialImage.Used != 0 || initialImage.HasLimit || initialImage.RoleAvailable {
+		test.Fatalf("initial image admission = %#v", initialImage)
+	}
+
+	imageAsset := fixture.importImage(test, "admission-read-view.png")
+	draft := initial
+	draft.InputMode = "first-last-frame"
+	draft.Prompt = "准入只读视图"
+	draft.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference",
+	}}
+	saved, err := fixture.nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertImageAdmission := func(label string, admission *node.DraftReferenceAdmission, used, limit int, role string) {
+		test.Helper()
+		if admission == nil || !admission.Ready {
+			test.Fatalf("%s admission = %#v", label, admission)
+		}
+		imageAdmission := admission.Kinds["image"]
+		if !imageAdmission.Accepted || imageAdmission.Used != used ||
+			!imageAdmission.HasLimit || imageAdmission.Limit != limit ||
+			imageAdmission.DefaultRole != role || imageAdmission.RoleAvailable != (role != "") {
+			test.Fatalf("%s image admission = %#v", label, imageAdmission)
+		}
+	}
+	assertImageAdmission("saved", saved.ReferenceAdmission, 1, 2, "last_frame")
+	if !saved.OrderedImageMode || len(saved.References) != 1 || saved.References[0].Role != "first_frame" {
+		test.Fatalf("saved ordered draft = %#v", saved)
+	}
+
+	rows, err := fixture.store.Query(ctx, "SELECT config FROM node_config WHERE node_id=?", target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
+		test.Fatalf("stored config rows = %#v", rows.Values)
+	}
+	raw, ok := rows.Values[0][0].(string)
+	if !ok {
+		test.Fatalf("stored config type = %T", rows.Values[0][0])
+	}
+	persisted := map[string]json.RawMessage{}
+	if err := json.Unmarshal([]byte(raw), &persisted); err != nil {
+		test.Fatal(err)
+	}
+	if _, ok := persisted["reference_admission"]; ok {
+		test.Fatalf("persisted config contains reference_admission: %s", raw)
+	}
+	if strings.Contains(raw, "reference_admission") {
+		test.Fatalf("persisted config mentions reference_admission: %s", raw)
+	}
+
+	reloaded, err := fixture.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertImageAdmission("reloaded", reloaded.ReferenceAdmission, 1, 2, "last_frame")
+
+	staleTarget := fixture.createNode(test, "video")
+	staleDraft, err := fixture.nodes.GetNodeDraft(ctx, staleTarget.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	staleDraft.ProviderID = "missing-provider"
+	staleDraft.ProviderName = ""
+	staleDraft.ModelID = "MiniMax-H3"
+	staleSaved, err := fixture.nodes.SaveNodeDraft(ctx, staleTarget.ID, staleDraft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if staleSaved.ReferenceAdmission == nil || staleSaved.ReferenceAdmission.Ready ||
+		len(staleSaved.ReferenceAdmission.Kinds) != 0 {
+		test.Fatalf("stale provider admission = %#v", staleSaved.ReferenceAdmission)
+	}
+	staleReloaded, err := fixture.nodes.GetNodeDraft(ctx, staleTarget.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if staleReloaded.ReferenceAdmission == nil || staleReloaded.ReferenceAdmission.Ready ||
+		len(staleReloaded.ReferenceAdmission.Kinds) != 0 {
+		test.Fatalf("reloaded stale provider admission = %#v", staleReloaded.ReferenceAdmission)
+	}
+
+	blobAsset := importTestBlob(test, fixture.assets, "admission-saved-prompt.png", 6, 4)
+	fixture.nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
+		return node.SavedPromptRecipe{
+			ID: "admission-prompt", Scope: "global", NodeKind: "video",
+			ProviderID: saved.ProviderID, ModelID: saved.ModelID,
+			InputMode: "first-last-frame", Prompt: "已保存首帧",
+			ParamsJSON: "{}",
+			Attachments: []node.SavedPromptAttachmentRecipe{{
+				SlotIndex: 0, Role: "first_frame", Kind: "image",
+				Name: "首帧", BlobID: blobAsset.BlobID,
+			}},
+		}, nil
+	}))
+	promptTarget := fixture.createNode(test, "video")
+	appliedPrompt, err := fixture.nodes.ApplySavedPrompt(ctx, promptTarget.ID, 0, "admission-prompt")
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertImageAdmission("saved prompt", appliedPrompt.ReferenceAdmission, 1, 2, "last_frame")
+	if len(appliedPrompt.References) != 1 || appliedPrompt.References[0].Role != "first_frame" {
+		test.Fatalf("saved prompt references = %#v", appliedPrompt.References)
+	}
+
+	versionTarget := fixture.createNode(test, "video")
+	outputID := importVersionVideo(test, fixture.assets, "project")
+	if err := fixture.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
+		AssetID: outputID, ProjectID: "project",
+		ProviderID: saved.ProviderID, ModelID: saved.ModelID,
+		InputMode: "first-last-frame", Prompt: "版本首帧",
+		ParamsJSON: "{}",
+		Inputs:     []asset.AssetMetadataInput{},
+	}); err != nil {
+		test.Fatal(err)
+	}
+	insertVersion(test, fixture.store, versionTarget.ID, "version-admission", 1, outputID, 100)
+	appliedVersion, err := fixture.nodes.ApplyVersionConfigToDraft(ctx, versionTarget.ID, "version-admission", 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertImageAdmission("version", appliedVersion.Draft.ReferenceAdmission, 0, 2, "first_frame")
+}
+
 func TestGetNodeDraftWaitsForWriteScope(test *testing.T) {
 	ctx := context.Background()
 	store, _, _, nodes, _ := newTestNodeStore(test)

@@ -159,6 +159,49 @@ describe("draftHelpers draft copies", () => {
     expect(original.references[0]!.media!.name).toBe("frame.png");
   });
 
+  test("clones reference admission and omits an undefined admission", () => {
+    const original = draft("provider-a", "model-a", {});
+    original.reference_admission = {
+      ready: true,
+      kinds: {
+        image: {
+          accepted: true,
+          used: 1,
+          has_limit: true,
+          limit: 2,
+          role_available: true,
+          default_role: "last_frame",
+        },
+      },
+    };
+
+    const copy = cloneDraft(original);
+    expect(copy.reference_admission).not.toBe(original.reference_admission);
+    copy.reference_admission!.ready = false;
+    copy.reference_admission!.kinds.image!.accepted = false;
+    copy.reference_admission!.kinds.video = {
+      accepted: true,
+      used: 0,
+      has_limit: false,
+      limit: 0,
+      role_available: true,
+    };
+
+    expect(original.reference_admission.ready).toBe(true);
+    expect(original.reference_admission.kinds.image).toEqual({
+      accepted: true,
+      used: 1,
+      has_limit: true,
+      limit: 2,
+      role_available: true,
+      default_role: "last_frame",
+    });
+    expect(original.reference_admission.kinds.video).toBeUndefined();
+
+    const withoutAdmission = cloneDraft({ ...original, reference_admission: undefined });
+    expect(Object.hasOwn(withoutAdmission, "reference_admission")).toBe(false);
+  });
+
   test("compares persistent reference fields and ignores node media views", () => {
     const references: ReferenceSlot[] = [
       {

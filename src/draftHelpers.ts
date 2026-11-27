@@ -1,4 +1,11 @@
-import type { InputMode, ModelCapabilities, NodeDraft, Parameter, ReferenceSlot } from "./mygo";
+import type {
+  DraftReferenceAdmission,
+  InputMode,
+  ModelCapabilities,
+  NodeDraft,
+  Parameter,
+  ReferenceSlot,
+} from "./mygo";
 
 export type ReferenceKindResolver = (slot: ReferenceSlot) => string | undefined;
 
@@ -261,8 +268,17 @@ function cloneReference(slot: ReferenceSlot) {
   return slot.media ? { ...slot, media: { ...slot.media } } : { ...slot };
 }
 
-export function cloneDraft(draft: NodeDraft): NodeDraft {
+function cloneReferenceAdmission(admission: DraftReferenceAdmission): DraftReferenceAdmission {
   return {
+    ready: admission.ready,
+    kinds: Object.fromEntries(
+      Object.entries(admission.kinds).map(([kind, kindAdmission]) => [kind, { ...kindAdmission }]),
+    ),
+  };
+}
+
+export function cloneDraft(draft: NodeDraft): NodeDraft {
+  const clone: NodeDraft = {
     ...draft,
     params: { ...draft.params },
     param_stash: cloneStash(draft.param_stash),
@@ -270,6 +286,12 @@ export function cloneDraft(draft: NodeDraft): NodeDraft {
     errors: [...draft.errors],
     warnings: [...draft.warnings],
   };
+  if (draft.reference_admission) {
+    clone.reference_admission = cloneReferenceAdmission(draft.reference_admission);
+  } else {
+    delete clone.reference_admission;
+  }
+  return clone;
 }
 
 export function mergeUndoReferences(

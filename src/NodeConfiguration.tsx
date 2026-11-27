@@ -66,6 +66,7 @@ import {
   Nodes,
   type Asset,
   type AssetItem,
+  type DraftReferenceAdmission,
   type ModelCapabilities,
   type Node,
   type NodeDraft,
@@ -143,6 +144,24 @@ const quotaLabels: Record<QuotaKind, string> = {
   video: "视频参考",
   audio: "音频参考",
 };
+
+function assessAdmissionFromView(
+  admission: DraftReferenceAdmission | undefined,
+  kind: string,
+  reservedPendingKinds: Record<string, number>,
+): string {
+  if (!admission?.ready) return "节点草稿尚未加载";
+  const kindAdmission = admission.kinds[kind];
+  if (!kindAdmission?.accepted) return "当前输入模式不接受该媒体类型";
+  if (
+    kindAdmission.has_limit &&
+    kindAdmission.used + (reservedPendingKinds[kind] ?? 0) + 1 > kindAdmission.limit
+  ) {
+    return `该输入模式最多支持 ${kindAdmission.limit} 个${mediaKindLabel(kind)}参考`;
+  }
+  if (!kindAdmission.role_available) return "没有可用的参考角色";
+  return "";
+}
 
 interface NodeConfigurationProps {
   nodeID: string;
@@ -591,14 +610,15 @@ export function NodeConfiguration({
   const roleKinds = mode?.roles ?? {};
   const roles = Object.keys(roleKinds);
   const orderedImageMode = Boolean(draft?.ordered_image_mode);
+  const referenceAdmission = draft?.reference_admission;
   const acceptedKinds = useMemo(
     () =>
-      new Set<string>(
-        Object.values(mode?.roles ?? {})
-          .flat()
-          .filter(isMediaKind),
-      ),
-    [mode],
+      referenceAdmission?.ready
+        ? new Set<string>(
+            quotaKinds.filter((kind) => referenceAdmission.kinds[kind]?.accepted === true),
+          )
+        : new Set<string>(),
+    [referenceAdmission],
   );
 
   const sourceType = (slot: ReferenceSlot) =>
@@ -641,35 +661,9 @@ export function NodeConfiguration({
     return sourceTypes;
   };
 
-  const normalizeDraftReferences = (base: NodeDraft, references: ReferenceSlot[]) => {
-    const { mode: currentMode } = resolveDraftMode(base);
-    return currentMode && orderedImageRoles(currentMode).length
-      ? normalizeOrderedImageReferences(references, currentMode, slotKind)
-      : references;
-  };
-
-  const countStoredReferences = (kind: string) =>
-    (draft?.references ?? []).filter((slot) => slotKind(slot) === kind).length;
-
-  const countReferences = (kind: string) =>
-    countStoredReferences(kind) + (controller.reservedKinds()[kind] ?? 0);
-
-  const limitFor = (kind: string) => mode?.limits[kind];
-
-  const limitMessage = (kind: string) =>
-    `该输入模式最多支持 ${limitFor(kind)} 个${mediaKindLabel(kind)}参考`;
-
-  const referenceError = (kind: string) => {
+  const referenceError = (kind: string): string => {
     const value = controller.effectiveDraft() ?? current.current;
-    if (!value || !model || !mode) return "节点草稿尚未加载";
-    const assessment = assessReferenceAddition(
-      value,
-      mode,
-      kind,
-      slotKind,
-      controller.reservedKinds(),
-    );
-    return assessment.allowed ? "" : assessment.reason;
+    return assessAdmissionFromView(value?.reference_admission, kind, controller.reservedKinds());
   };
 
   const remainingAcceptedKinds = [...acceptedKinds].filter((kind) => !referenceError(kind));
@@ -678,32 +672,22 @@ export function NodeConfiguration({
     if (readOnlyRef.current) return;
     const rejection = referenceError(asset.kind);
     if (rejection) throw new Error(rejection);
-    await runDraftEdit(async (base) => {
-      const { model: currentModel, mode: currentMode } = resolveDraftMode(base);
-      if (!currentModel || !currentMode) {
-        throw new Error("节点草稿尚未加载");
-      }
-      const assessment = assessReferenceAddition(
-        base,
-        currentMode,
-        asset.kind,
-        slotKind,
-        controller.reservedKinds(),
-      );
-      if (!assessment.allowed) {
-        throw new Error(assessment.reason);
-      }
-      const slot: ReferenceSlot = {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: asset.id,
-        role: assessment.role,
-      };
-      return {
-        ...base,
-        references: normalizeDraftReferences(base, [...base.references, slot]),
-      };
-    });
+    const sourceTypes = snapshotSourceTypes();
+    const committed = await runDraftEdit(
+      (base) =>
+        Nodes.planNodeDraftEdit(nodeID, {
+          operation: "add_independent_asset",
+          draft: base,
+          source_types: sourceTypes,
+          asset_id: asset.id,
+          kind: asset.kind,
+          reserved_pending_kinds: controller.reservedKinds(),
+        }),
+      { restoreNodeReferences: false },
+    );
+    if (!committed && active.current && !nodeDeleted.current) {
+      throw new Error("节点草稿已更新，请重试");
+    }
   };
 
   const addLibraryItem = async (item: AssetItem) => {
@@ -713,26 +697,33 @@ export function NodeConfiguration({
     }
     const rejection = referenceError(item.kind);
     if (rejection) throw new Error(rejection);
-    await controller.applyServerDraft(async (expectedRevision, baseDraft) => {
-      const { model: currentModel, mode: currentMode } = resolveDraftMode(baseDraft);
-      if (!currentModel || !currentMode) {
-        throw new Error("节点草稿尚未加载");
+    await controller.applyServerDraft(async (expectedRevision, baseDraft, signal) => {
+      const sourceTypes = snapshotSourceTypes();
+      // 重试不变量：异步准入查询返回后，只有预留计数与查询时一致才可提交；
+      // signal 隔离外部重置与冲突，预留的释放和保留由草稿控制器负责
+      while (true) {
+        const reserved = controller.reservedKinds();
+        const assessment = await Nodes.assessDraftReferenceAdmission(nodeID, {
+          draft: baseDraft,
+          source_types: sourceTypes,
+          kind: item.kind,
+          reserved_pending_kinds: reserved,
+        });
+        if (signal.aborted) throw signal.reason ?? new Error("节点草稿已重置");
+        if ((controller.reservedKinds()[item.kind] ?? 0) !== (reserved[item.kind] ?? 0)) {
+          continue;
+        }
+        if (!assessment.allowed || !assessment.role) {
+          throw new Error(assessment.reason || "没有可用的参考角色");
+        }
+        return Nodes.addDraftLibraryReference(nodeID, expectedRevision, item.id, assessment.role);
       }
-      const assessment = assessReferenceAddition(
-        baseDraft,
-        currentMode,
-        item.kind,
-        slotKind,
-        controller.reservedKinds(),
-      );
-      if (!assessment.allowed) throw new Error(assessment.reason);
-      return Nodes.addDraftLibraryReference(nodeID, expectedRevision, item.id, assessment.role);
     });
     setError("");
   };
 
   const finishUpload = async (token: string, uploaded: Asset) => {
-    await controller.commitUploadedAsset(token, uploaded, (base) => {
+    await controller.commitUploadedAsset(token, uploaded, (base, reservedKinds) => {
       const { model: currentModel, mode: currentMode } = resolveDraftMode(base);
       if (!currentModel || !currentMode) {
         throw new Error("节点草稿尚未加载");
@@ -742,7 +733,7 @@ export function NodeConfiguration({
         currentMode,
         uploaded.kind,
         slotKind,
-        controller.reservedKinds(),
+        reservedKinds,
       );
       if (!assessment.allowed) throw new Error(assessment.reason);
       const references = [
@@ -1057,11 +1048,19 @@ export function NodeConfiguration({
       ? undefined
       : keyedDraftReferences.find(({ id }) => id === activeSlot)?.slot;
   const imageSlots = mediaSlots.filter(({ slot }) => slotKind(slot) === "image");
+  const reservedKinds = controller.reservedKinds();
   const quotaEntries = quotaKinds.flatMap((kind) => {
-    const maximum = mode?.limits[kind] ?? 0;
-    if (maximum <= 0) return [];
-    const used = countReferences(kind);
-    return [{ kind, used, maximum }];
+    const kindAdmission = referenceAdmission?.kinds[kind];
+    if (!referenceAdmission?.ready || !kindAdmission?.has_limit || kindAdmission.limit <= 0) {
+      return [];
+    }
+    return [
+      {
+        kind,
+        used: kindAdmission.used + (reservedKinds[kind] ?? 0),
+        maximum: kindAdmission.limit,
+      },
+    ];
   });
   const taskActions = activeTask ? taskAllowedActions(activeTask) : [];
   const failureMessage = activeTask ? "" : taskFailureMessage(failureTask);
@@ -1329,8 +1328,8 @@ export function NodeConfiguration({
           disabled={readOnly}
           onClick={() => {
             if (acceptedKinds.size > 0 && remainingAcceptedKinds.length === 0) {
-              const blockedKind = [...acceptedKinds][0];
-              if (blockedKind) setError(limitMessage(blockedKind));
+              const blockedKind = quotaKinds.find((kind) => acceptedKinds.has(kind));
+              if (blockedKind) setError(referenceError(blockedKind));
               return;
             }
             setPickerOpen(true);

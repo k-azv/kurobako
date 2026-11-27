@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Asset, NodeDraft, ReferenceSlot } from "../src/mygo";
+import type { Asset, DraftReferenceAdmission, NodeDraft, ReferenceSlot } from "../src/mygo";
 import { NodeDraftController } from "../src/nodeDraftController";
 
 function draft(revision: number, prompt: string): NodeDraft {
@@ -139,6 +139,45 @@ describe("NodeDraftController.applyServerDraft", () => {
 
     expect(revision).toBe(6);
     expect(value.snapshot.confirmedDraft?.revision).toBe(7);
+  });
+
+  test("blocks the server write when reset lands during an async preflight", async () => {
+    const initial = draft(1, "初始提示词");
+    const resetDraft = draft(4, "重置提示词");
+    const preflightStarted = Promise.withResolvers<void>();
+    const releasePreflight = Promise.withResolvers<void>();
+    let abortedAfterReset = false;
+    let writeCalls = 0;
+    const value = controller(
+      async () => initial,
+      async () => {
+        throw new Error("unexpected save");
+      },
+    );
+    value.initialize(initial);
+
+    const applying = value.applyServerDraft(
+      async (expectedRevision, baseDraft, signal) => {
+        preflightStarted.resolve();
+        await releasePreflight.promise;
+        abortedAfterReset = signal.aborted;
+        if (signal.aborted) throw signal.reason ?? new Error("节点草稿已重置");
+        writeCalls += 1;
+        return {
+          ...baseDraft,
+          revision: expectedRevision + 1,
+          expected_revision: expectedRevision + 1,
+        };
+      },
+    );
+    await preflightStarted.promise;
+    value.reset(resetDraft);
+    releasePreflight.resolve();
+
+    await expect(applying).rejects.toBeDefined();
+    expect(abortedAfterReset).toBe(true);
+    expect(writeCalls).toBe(0);
+    expect(value.effectiveDraft()?.revision).toBe(4);
   });
 
   test("refreshes after a revision conflict and preserves undoing on success", async () => {
@@ -3794,6 +3833,181 @@ describe("NodeDraftController uploads and failed saves", () => {
     expect(value.snapshot.pendingDraft?.references).toEqual([]);
   });
 
+  test("refreshes uploaded asset admission while preserving an in-flight prompt", async () => {
+    const initial = draft(1, "初始提示词");
+    const admission: DraftReferenceAdmission = {
+      ready: true,
+      kinds: {
+        image: {
+          accepted: true,
+          used: 1,
+          has_limit: true,
+          limit: 2,
+          role_available: true,
+          default_role: "last_frame",
+        },
+      },
+    };
+    const refreshStarted = Promise.withResolvers<void>();
+    const releaseRefresh = Promise.withResolvers<void>();
+    const value = new NodeDraftController("node", {
+      load: async () => initial,
+      save: async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+      refreshView: async (_nodeID, draftValue) => {
+        refreshStarted.resolve();
+        await releaseRefresh.promise;
+        return {
+          ...draftValue,
+          prompt: "刷新时的旧提示词",
+          reference_admission: admission,
+        };
+      },
+      deleteAsset: async () => {},
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("refreshed-asset");
+    const committing = value.commitUploadedAsset(token, asset, (base) => ({
+      ...base,
+      references: [...base.references, independentReference(asset.id, "last_frame")],
+    }));
+    await refreshStarted.promise;
+    value.editDraft({ ...value.effectiveDraft()!, prompt: "刷新期间输入" });
+    releaseRefresh.resolve();
+
+    await committing;
+    expect(value.effectiveDraft()?.prompt).toBe("刷新期间输入");
+    expect(value.effectiveDraft()?.reference_admission).toEqual(admission);
+    expect(value.effectiveDraft()?.references.map((slot) => slot.asset_id)).toEqual([asset.id]);
+  });
+
+  test("holds the upload reservation until the refreshed draft is committed", async () => {
+    const initial = draft(1, "初始提示词");
+    const refreshStarted = Promise.withResolvers<void>();
+    const releaseRefresh = Promise.withResolvers<void>();
+    let buildReserved: Record<string, number> | undefined;
+    let committed:
+      | { reserved: Record<string, number>; referenceCount: number }
+      | undefined;
+    const value = new NodeDraftController("node", {
+      load: async () => initial,
+      save: async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+      refreshView: async (_nodeID, draftValue) => {
+        refreshStarted.resolve();
+        await releaseRefresh.promise;
+        return draftValue;
+      },
+      deleteAsset: async () => {},
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("atomic-reservation");
+    const committing = value.commitUploadedAsset(token, asset, (base, reserved) => {
+      buildReserved = reserved;
+      return {
+        ...base,
+        references: [...base.references, independentReference(asset.id)],
+      };
+    });
+    await refreshStarted.promise;
+
+    expect(value.reservedKinds()).toEqual({ image: 1 });
+    expect(value.snapshot.pendingDraft?.references).toEqual([]);
+
+    const unsubscribe = value.subscribe(() => {
+      const pending = value.snapshot.pendingDraft;
+      if (!pending?.references.some((slot) => slot.asset_id === asset.id)) return;
+      committed ??= {
+        reserved: value.reservedKinds(),
+        referenceCount: pending.references.length,
+      };
+    });
+    releaseRefresh.resolve();
+    await committing;
+    unsubscribe();
+
+    expect(buildReserved).toEqual({});
+    expect(committed).toEqual({ reserved: {}, referenceCount: 1 });
+  });
+
+  test("deletes the uploaded asset when refreshing the read-only view fails", async () => {
+    const initial = draft(1, "初始提示词");
+    const deleted: string[] = [];
+    const value = new NodeDraftController("node", {
+      load: async () => initial,
+      save: async (_nodeID, request) => request,
+      refreshView: async () => {
+        throw new Error("刷新失败");
+      },
+      deleteAsset: async (assetID) => {
+        deleted.push(assetID);
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("refresh-failed");
+
+    await expect(
+      value.commitUploadedAsset(token, asset, (base) => ({
+        ...base,
+        references: [...base.references, independentReference(asset.id)],
+      })),
+    ).rejects.toThrow("刷新失败");
+
+    expect(deleted).toEqual([asset.id]);
+    expect(value.snapshot.pendingDraft?.references).toEqual([]);
+  });
+
+  test("deletes the uploaded asset when reset lands during read-only refresh", async () => {
+    const initial = draft(1, "初始提示词");
+    const resetDraft = draft(6, "重置提示词");
+    const refreshStarted = Promise.withResolvers<void>();
+    const releaseRefresh = Promise.withResolvers<void>();
+    const deleted: string[] = [];
+    const value = new NodeDraftController("node", {
+      load: async () => resetDraft,
+      save: async (_nodeID, request) => request,
+      refreshView: async (_nodeID, draftValue) => {
+        refreshStarted.resolve();
+        await releaseRefresh.promise;
+        return draftValue;
+      },
+      deleteAsset: async (assetID) => {
+        deleted.push(assetID);
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("reset-during-refresh");
+    const committing = value.commitUploadedAsset(token, asset, (base) => ({
+      ...base,
+      references: [...base.references, independentReference(asset.id)],
+    }));
+    await refreshStarted.promise;
+    value.reset(resetDraft);
+    releaseRefresh.resolve();
+
+    await expect(committing).rejects.toThrow("节点草稿已重置");
+    expect(deleted).toEqual([asset.id]);
+    expect(value.effectiveDraft()?.prompt).toBe("重置提示词");
+  });
+
   test("retries once with the original confirmation revision and all paused edits", async () => {
     const initial = {
       ...draft(1, "初始提示词"),
@@ -4323,10 +4537,36 @@ describe("NodeDraftController uploads and failed saves", () => {
   });
 
   test("input_mode_switch merge strategy preserves concurrent params and param_stash while applying mode fields", async () => {
+    const initialAdmission: DraftReferenceAdmission = {
+      ready: true,
+      kinds: {
+        image: {
+          accepted: true,
+          used: 0,
+          has_limit: true,
+          limit: 1,
+          role_available: true,
+          default_role: "first_frame",
+        },
+      },
+    };
+    const plannedAdmission: DraftReferenceAdmission = {
+      ready: true,
+      kinds: {
+        image: {
+          accepted: true,
+          used: 1,
+          has_limit: false,
+          limit: 0,
+          role_available: false,
+        },
+      },
+    };
     const initial: NodeDraft = {
       ...draft(3, "初始提示词"),
       params: { aspect_ratio: "16:9" },
       param_stash: { "provider|model": { aspect_ratio: "16:9" } },
+      reference_admission: initialAdmission,
     };
     let releasePlan!: () => void;
     const planGate = new Promise<void>((resolve) => {
@@ -4355,6 +4595,7 @@ describe("NodeDraftController uploads and failed saves", () => {
           params: { aspect_ratio: "1:1" },
           param_stash: { "stale|key": { aspect_ratio: "1:1" } },
           references: [independentReference("asset-1", "first_frame")],
+          reference_admission: plannedAdmission,
           errors: ["模式错误"],
           warnings: ["模式警告"],
         };
@@ -4368,6 +4609,7 @@ describe("NodeDraftController uploads and failed saves", () => {
       prompt: "并发更新提示词",
       params: { aspect_ratio: "9:16" },
       param_stash: { "provider|model": { aspect_ratio: "9:16" } },
+      reference_admission: initialAdmission,
     });
     releasePlan();
 
@@ -4381,6 +4623,7 @@ describe("NodeDraftController uploads and failed saves", () => {
       prompt: "并发更新提示词",
       params: { aspect_ratio: "9:16" },
       param_stash: { "provider|model": { aspect_ratio: "9:16" } },
+      reference_admission: plannedAdmission,
       errors: ["模式错误"],
       warnings: ["模式警告"],
     });

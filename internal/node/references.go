@@ -151,6 +151,11 @@ func referenceRoleExclusive(role string, counts map[string]int, rules map[string
 	return false
 }
 
+func exceedsDraftRoleMax(role string, roleCounts map[string]int, rules map[string]generation.RoleRule) bool {
+	rule, ok := rules[role]
+	return ok && rule.Max > 0 && roleCounts[role]+1 > rule.Max
+}
+
 // RemoveNodeReference deletes one canvas wire and the matching target draft
 // slot. Removing an absent wire is a successful no-op.
 func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targetID string) error {
@@ -323,19 +328,112 @@ func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode gen
 }
 
 func canAssignDraftRole(role, kind string, mode generation.InputMode, roleCounts map[string]int) bool {
-	kinds, ok := mode.Roles[role]
-	if !ok || !slices.Contains(kinds, kind) {
+	roleKnown, kindCompatible := draftRoleCompatible(role, kind, mode, true)
+	if !roleKnown || !kindCompatible {
 		return false
 	}
-	if rule, ok := mode.RoleRules[role]; ok {
-		if !slices.Contains(rule.Kinds, kind) {
-			return false
-		}
-		if rule.Max > 0 && roleCounts[role] >= rule.Max {
-			return false
-		}
+	if exceedsDraftRoleMax(role, roleCounts, mode.RoleRules) {
+		return false
 	}
 	return !referenceRoleExclusive(role, roleCounts, mode.RoleRules)
+}
+
+func draftRoleCompatible(role, kind string, mode generation.InputMode, enforceRuleKinds bool) (roleKnown, kindCompatible bool) {
+	kinds, ok := mode.Roles[role]
+	if !ok {
+		return false, false
+	}
+	if !slices.Contains(kinds, kind) {
+		return true, false
+	}
+	if enforceRuleKinds {
+		if rule, ok := mode.RoleRules[role]; ok && !slices.Contains(rule.Kinds, kind) {
+			return true, false
+		}
+	}
+	return true, true
+}
+
+func countInputsByRoleAndKind(inputs []generation.Input, defaultEmptyRole string) (map[string]int, map[string]int) {
+	roleCounts := map[string]int{}
+	kindCounts := map[string]int{}
+	for _, input := range inputs {
+		role := input.Role
+		if role == "" {
+			role = defaultEmptyRole
+		}
+		if role != "" {
+			roleCounts[role]++
+		}
+		if input.Kind != "" {
+			kindCounts[input.Kind]++
+		}
+	}
+	return roleCounts, kindCounts
+}
+
+// buildDraftReferenceAdmission summarizes the base admission facts for the
+// media kinds shared by every generation input mode.
+func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation.Input) DraftReferenceAdmission {
+	acceptedSet := map[string]bool{}
+	for _, kinds := range mode.Roles {
+		for _, kind := range kinds {
+			acceptedSet[kind] = true
+		}
+	}
+	roleCounts, kindCounts := countInputsByRoleAndKind(inputs, "")
+	roles := make([]string, 0, len(mode.Roles))
+	for role := range mode.Roles {
+		roles = append(roles, role)
+	}
+	slices.Sort(roles)
+	kinds := map[string]DraftReferenceKindAdmission{}
+	for _, kind := range []string{"image", "video", "audio"} {
+		kindAdmission := DraftReferenceKindAdmission{
+			Accepted: acceptedSet[kind],
+			Used:     kindCounts[kind],
+		}
+		if limit, hasLimit := mode.Limits[kind]; hasLimit {
+			kindAdmission.HasLimit = true
+			kindAdmission.Limit = limit
+		}
+		if kindAdmission.Accepted {
+			for _, candidate := range roles {
+				if canAssignDraftRole(candidate, kind, mode, roleCounts) {
+					kindAdmission.DefaultRole = candidate
+					break
+				}
+			}
+			kindAdmission.RoleAvailable = kindAdmission.DefaultRole != ""
+		}
+		kinds[kind] = kindAdmission
+	}
+	return DraftReferenceAdmission{Ready: true, Kinds: kinds}
+}
+
+// evaluateReferenceAdmission applies the shared rejection order used by every
+// reference admission path.
+func evaluateReferenceAdmission(admission DraftReferenceAdmission, kind string, reservedCount int) DraftReferenceAdmissionResult {
+	if !admission.Ready {
+		return DraftReferenceAdmissionResult{Allowed: false, Reason: "节点草稿尚未加载"}
+	}
+	kindAdmission, ok := admission.Kinds[kind]
+	if !ok || !kindAdmission.Accepted {
+		return DraftReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受该媒体类型"}
+	}
+	if reservedCount < 0 {
+		reservedCount = 0
+	}
+	if kindAdmission.HasLimit && kindAdmission.Used+reservedCount+1 > kindAdmission.Limit {
+		return DraftReferenceAdmissionResult{
+			Allowed: false,
+			Reason:  fmt.Sprintf("该输入模式最多支持 %d 个%s参考", kindAdmission.Limit, referenceKindLabel(kind)),
+		}
+	}
+	if !kindAdmission.RoleAvailable || kindAdmission.DefaultRole == "" {
+		return DraftReferenceAdmissionResult{Allowed: false, Reason: "没有可用的参考角色"}
+	}
+	return DraftReferenceAdmissionResult{Allowed: true, Role: kindAdmission.DefaultRole}
 }
 
 func dedicatedImageRoleOrder(mode generation.InputMode) []string {

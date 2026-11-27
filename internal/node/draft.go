@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -24,25 +23,40 @@ type ReferenceSlot struct {
 	Media        *asset.MediaPreview `json:"media,omitempty"`
 }
 
+type DraftReferenceKindAdmission struct {
+	Accepted      bool   `json:"accepted"`
+	Used          int    `json:"used"`
+	HasLimit      bool   `json:"has_limit"`
+	Limit         int    `json:"limit"`
+	RoleAvailable bool   `json:"role_available"`
+	DefaultRole   string `json:"default_role,omitempty"`
+}
+
+type DraftReferenceAdmission struct {
+	Ready bool                                   `json:"ready"`
+	Kinds map[string]DraftReferenceKindAdmission `json:"kinds"`
+}
+
 // NodeDraft is the editable generation configuration of one node. Only the
 // configuration facts are persisted; revision, availability, ordered_image_mode,
-// and diagnostic fields are read views.
+// reference_admission, and diagnostic fields are read views.
 type NodeDraft struct {
-	Revision          int                          `json:"revision"`
-	ExpectedRevision  int                          `json:"expected_revision"`
-	ProviderID        string                       `json:"provider_id"`
-	ProviderName      string                       `json:"provider_name"`
-	ProviderAvailable bool                         `json:"provider_available"`
-	ModelID           string                       `json:"model_id"`
-	ModelAvailable    bool                         `json:"model_available"`
-	OrderedImageMode  bool                         `json:"ordered_image_mode,omitempty"`
-	InputMode         string                       `json:"input_mode"`
-	Prompt            string                       `json:"prompt"`
-	Params            map[string]string            `json:"params"`
-	ParamStash        map[string]map[string]string `json:"param_stash"`
-	References        []ReferenceSlot              `json:"references"`
-	Errors            []string                     `json:"errors"`
-	Warnings          []string                     `json:"warnings"`
+	Revision           int                          `json:"revision"`
+	ExpectedRevision   int                          `json:"expected_revision"`
+	ProviderID         string                       `json:"provider_id"`
+	ProviderName       string                       `json:"provider_name"`
+	ProviderAvailable  bool                         `json:"provider_available"`
+	ModelID            string                       `json:"model_id"`
+	ModelAvailable     bool                         `json:"model_available"`
+	OrderedImageMode   bool                         `json:"ordered_image_mode,omitempty"`
+	ReferenceAdmission *DraftReferenceAdmission     `json:"reference_admission,omitempty"`
+	InputMode          string                       `json:"input_mode"`
+	Prompt             string                       `json:"prompt"`
+	Params             map[string]string            `json:"params"`
+	ParamStash         map[string]map[string]string `json:"param_stash"`
+	References         []ReferenceSlot              `json:"references"`
+	Errors             []string                     `json:"errors"`
+	Warnings           []string                     `json:"warnings"`
 }
 
 // ParamStashKey isolates stashed parameters by provider and model identity.
@@ -142,6 +156,16 @@ func cloneReferenceSlots(references []ReferenceSlot) []ReferenceSlot {
 
 func cloneNodeDraft(draft NodeDraft) NodeDraft {
 	clone := draft
+	if draft.ReferenceAdmission != nil {
+		admission := *draft.ReferenceAdmission
+		if draft.ReferenceAdmission.Kinds != nil {
+			admission.Kinds = make(map[string]DraftReferenceKindAdmission, len(draft.ReferenceAdmission.Kinds))
+			for kind, kindAdmission := range draft.ReferenceAdmission.Kinds {
+				admission.Kinds[kind] = kindAdmission
+			}
+		}
+		clone.ReferenceAdmission = &admission
+	}
 	clone.Params = cloneStringMap(draft.Params)
 	clone.ParamStash = cloneStash(draft.ParamStash)
 	clone.References = cloneReferenceSlots(draft.References)
@@ -171,12 +195,17 @@ func normalizeDraft(draft *NodeDraft) {
 
 func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType string, draft *NodeDraft, inputs []generation.Input) error {
 	draft.OrderedImageMode = false
+	draft.ReferenceAdmission = nil
 	if service.catalog == nil {
 		return nil
 	}
 	draft.ProviderAvailable = false
 	draft.ProviderName = ""
 	draft.ModelAvailable = false
+	admission := DraftReferenceAdmission{
+		Ready: false,
+		Kinds: map[string]DraftReferenceKindAdmission{},
+	}
 	if draft.ProviderID != "" {
 		summary, err := service.catalog.GetProviderSummary(ctx, draft.ProviderID)
 		switch {
@@ -189,6 +218,7 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 					if model.NodeKind == nodeType {
 						if mode, ok := referenceInputMode(model, draft.InputMode); ok {
 							draft.OrderedImageMode = len(dedicatedImageRoleOrder(mode)) > 0
+							admission = buildDraftReferenceAdmission(mode, inputs)
 						}
 					}
 				}
@@ -198,6 +228,7 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 			return err
 		}
 	}
+	draft.ReferenceAdmission = &admission
 	result, err := service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
 		ProviderID: draft.ProviderID,
 		ModelID:    draft.ModelID,
@@ -598,17 +629,16 @@ func (service *Service) validateDraftLibraryReference(ctx context.Context, recor
 	if !ok {
 		return fmt.Errorf("node: 所选模型不支持当前输入模式")
 	}
-	allowedKinds, roleKnown := mode.Roles[role]
+	roleKnown, kindCompatible := draftRoleCompatible(role, item.Kind, mode, false)
 	if !roleKnown {
 		return fmt.Errorf("node: 当前输入模式不支持用途 %s", referenceRoleLabel(role))
 	}
-	if !slices.Contains(allowedKinds, item.Kind) {
+	if !kindCompatible {
 		return fmt.Errorf("node: %s素材不能作为%s参考", referenceKindLabel(item.Kind), referenceRoleLabel(role))
 	}
 	roleCounts, kindCounts := service.countDraftReferences(ctx, record, config)
-	rule := mode.RoleRules[role]
-	if rule.Max > 0 && roleCounts[role]+1 > rule.Max {
-		return fmt.Errorf("node: %s参考数量已达上限 %d", referenceRoleLabel(role), rule.Max)
+	if exceedsDraftRoleMax(role, roleCounts, mode.RoleRules) {
+		return fmt.Errorf("node: %s参考数量已达上限 %d", referenceRoleLabel(role), mode.RoleRules[role].Max)
 	}
 	if referenceRoleExclusive(role, roleCounts, mode.RoleRules) {
 		return fmt.Errorf("node: %s参考与已有参考用途互斥", referenceRoleLabel(role))
@@ -620,8 +650,7 @@ func (service *Service) validateDraftLibraryReference(ctx context.Context, recor
 }
 
 func (service *Service) countDraftReferences(ctx context.Context, record Node, config draftConfig) (map[string]int, map[string]int) {
-	roleCounts := map[string]int{}
-	kindCounts := map[string]int{}
+	inputs := make([]generation.Input, 0, len(config.References)+len(record.NodeReferences))
 	linked := make(map[string]NodeReference, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {
 		linked[reference.SourceNodeID] = reference
@@ -634,39 +663,22 @@ func (service *Service) countDraftReferences(ctx context.Context, record Node, c
 				continue
 			}
 			delete(linked, slot.SourceNodeID)
-			slotRole := slot.Role
-			if slotRole == "" {
-				slotRole = "reference"
-			}
-			roleCounts[slotRole]++
-			if reference.SourceType != "" {
-				kindCounts[reference.SourceType]++
-			}
+			inputs = append(inputs, generation.Input{Kind: reference.SourceType, Role: slot.Role})
 		case "independent_asset":
 			assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
 			if err != nil {
 				continue
 			}
-			slotRole := slot.Role
-			if slotRole == "" {
-				slotRole = "reference"
-			}
-			roleCounts[slotRole]++
-			if assetRecord.Kind != "" {
-				kindCounts[assetRecord.Kind]++
-			}
+			inputs = append(inputs, generation.Input{Kind: assetRecord.Kind, Role: slot.Role})
 		}
 	}
 	for _, reference := range record.NodeReferences {
 		if _, ok := linked[reference.SourceNodeID]; !ok {
 			continue
 		}
-		roleCounts["reference"]++
-		if reference.SourceType != "" {
-			kindCounts[reference.SourceType]++
-		}
+		inputs = append(inputs, generation.Input{Kind: reference.SourceType, Role: "reference"})
 	}
-	return roleCounts, kindCounts
+	return countInputsByRoleAndKind(inputs, "reference")
 }
 
 func referenceKindLabel(kind string) string {
