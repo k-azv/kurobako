@@ -36,6 +36,34 @@ func TestBuildDraftReferenceAdmissionHonorsExplicitZeroLimit(test *testing.T) {
 	}
 }
 
+func TestApplyDedicatedImageRoleOrderDistinguishesAbsentAndZeroLimit(test *testing.T) {
+	mode := generation.InputMode{
+		ID: "first-last-frame",
+		Roles: map[string][]string{
+			"first_frame": {"image"},
+			"last_frame":  {"image"},
+		},
+	}
+	references := []ReferenceSlot{
+		{Kind: "independent_asset", AssetID: "first"},
+		{Kind: "independent_asset", AssetID: "second"},
+	}
+	kinds := []string{"image", "image"}
+
+	unlimited := applyDedicatedImageRoleOrder(references, kinds, mode)
+	if unlimited[0].Role != "first_frame" || unlimited[1].Role != "last_frame" {
+		test.Fatalf("absent image limit roles = (%q, %q), want (first_frame, last_frame)",
+			unlimited[0].Role, unlimited[1].Role)
+	}
+
+	mode.Limits = map[string]int{"image": 0}
+	zeroLimit := applyDedicatedImageRoleOrder(references, kinds, mode)
+	if zeroLimit[0].Role != "reference" || zeroLimit[1].Role != "reference" {
+		test.Fatalf("explicit zero image limit roles = (%q, %q), want (reference, reference)",
+			zeroLimit[0].Role, zeroLimit[1].Role)
+	}
+}
+
 func TestEvaluateReferenceAdmissionHonorsBidirectionalExclusiveWith(test *testing.T) {
 	alphaRulesBeta := generation.InputMode{
 		ID: "alpha-excludes-beta",

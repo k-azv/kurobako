@@ -1,14 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
-  assessReferenceAddition,
   cloneDraft,
   footerDesiredWidth,
   footerMaxWidth,
   mergeConcurrentDraft,
   mergeConcurrentNodeReferences,
   mergeUndoReferences,
-  normalizeOrderedImageReferences,
-  orderedImageRoles,
   partitionFooterParameters,
   partitionFooterParametersForViewport,
   referencesDiffer,
@@ -121,10 +118,6 @@ function independentReference(assetID: string, role = "reference"): ReferenceSlo
     asset_id: assetID,
     role,
   };
-}
-
-function normalizedRoles(references: ReferenceSlot[]) {
-  return references.map((slot) => slot.role);
 }
 
 describe("draftHelpers draft copies", () => {
@@ -323,65 +316,12 @@ describe("draftHelpers reference remapping", () => {
   });
 
   test("keeps duplicate independent images and typed wires stable", () => {
-    const mixedMode: InputMode = {
-      id: "first-last-frame",
-      label: "首尾帧图生视频",
-      roles: {
-        first_frame: ["image"],
-        last_frame: ["image"],
-        reference: ["text"],
-      },
-      role_rules: {
-        first_frame: {
-          kinds: ["image"],
-          min: 1,
-          max: 1,
-          exclusive_with: [],
-        },
-        last_frame: {
-          kinds: ["image"],
-          min: 1,
-          max: 1,
-          exclusive_with: [],
-        },
-      },
-      limits: { image: 2 },
-      parameter_overrides: {},
-    };
-    const slotKind = (slot: ReferenceSlot) =>
-      slot.kind === "node_reference"
-        ? slot.source_node_id.startsWith("image-")
-          ? "image"
-          : "text"
-        : "image";
-    const references: ReferenceSlot[] = [
-      independentReference("shared"),
+    const previous: ReferenceSlot[] = [
+      { ...independentReference("shared"), role: "first_frame" },
       nodeReference("text-1", "text-asset"),
-      independentReference("shared"),
+      { ...independentReference("shared"), role: "last_frame" },
       nodeReference("image-1", "old-image"),
     ];
-
-    const normalized = normalizeOrderedImageReferences(references, mixedMode, slotKind);
-    expect(normalized).toEqual([
-      { ...references[0], role: "first_frame" },
-      references[1],
-      { ...references[2], role: "last_frame" },
-      references[3],
-    ]);
-
-    const reordered = [references[3]!, references[1]!, references[2]!, references[0]!];
-    const reorderedRoles = normalizeOrderedImageReferences(reordered, mixedMode, slotKind);
-    expect(reorderedRoles.map((slot) => slot.role)).toEqual([
-      "first_frame",
-      "reference",
-      "last_frame",
-      "reference",
-    ]);
-    expect(
-      reorderedRoles.map((slot) =>
-        slot.kind === "node_reference" ? slot.source_node_id : slot.asset_id,
-      ),
-    ).toEqual(["image-1", "text-1", "shared", "shared"]);
 
     const live: ReferenceSlot[] = [
       {
@@ -396,8 +336,8 @@ describe("draftHelpers reference remapping", () => {
       independentReference("shared"),
       nodeReference("text-2", "later-text"),
     ];
-    const merged = mergeUndoReferences(normalized, live, false);
-    expect(merged).toEqual([normalized[0], live[1], normalized[2], live[0], live[4]]);
+    const merged = mergeUndoReferences(previous, live, false);
+    expect(merged).toEqual([previous[0], live[1], previous[2], live[0], live[4]]);
     expect(merged.map((slot) => slot.role)).toEqual([
       "first_frame",
       "reference",
@@ -409,125 +349,6 @@ describe("draftHelpers reference remapping", () => {
     expect(
       merged.filter((slot) => slot.kind === "independent_asset").map((slot) => slot.asset_id),
     ).toEqual(["shared", "shared"]);
-  });
-});
-
-describe("draftHelpers reference admission", () => {
-  const frameMode: InputMode = {
-    id: "first-last-frame",
-    label: "首尾帧图生视频",
-    roles: {
-      first_frame: ["image"],
-      last_frame: ["image"],
-      reference: ["text"],
-    },
-    role_rules: {
-      first_frame: {
-        kinds: ["image"],
-        min: 1,
-        max: 1,
-        exclusive_with: [],
-      },
-      last_frame: {
-        kinds: ["image"],
-        min: 1,
-        max: 1,
-        exclusive_with: [],
-      },
-    },
-    limits: { image: 2 },
-    parameter_overrides: {},
-  };
-  test("reserves in-flight uploads against the media limit", () => {
-    const current = draft("minimax", "MiniMax-H3", {}, "first-last-frame");
-    current.references = [
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "image-1",
-        role: "first_frame",
-      },
-    ];
-
-    expect(
-      assessReferenceAddition(current, frameMode, "image", () => "image", { image: 1 }),
-    ).toEqual({
-      allowed: false,
-      reason: "该输入模式最多支持 2 个图片参考",
-    });
-    expect(assessReferenceAddition(current, frameMode, "image", () => "image")).toEqual({
-      allowed: true,
-      role: "last_frame",
-    });
-    expect(assessReferenceAddition(current, frameMode, "audio", () => "audio")).toEqual({
-      allowed: false,
-      reason: "当前输入模式不接受该媒体类型",
-    });
-  });
-
-  test("reports when every compatible role is occupied", () => {
-    const current = draft("minimax", "MiniMax-H3", {}, "first-last-frame");
-    current.references = [
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "image-1",
-        role: "first_frame",
-      },
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "image-2",
-        role: "last_frame",
-      },
-    ];
-    const roomy = {
-      ...frameMode,
-      limits: { image: 3 },
-    };
-    expect(assessReferenceAddition(current, roomy, "image", () => "image")).toEqual({
-      allowed: false,
-      reason: "没有可用的参考角色",
-    });
-  });
-
-  test("distinguishes absent image limits from an explicit zero limit", () => {
-    const unlimitedMode: InputMode = {
-      ...frameMode,
-      limits: {},
-    };
-    const zeroMode: InputMode = {
-      ...frameMode,
-      limits: { image: 0 },
-    };
-    const current = draft("minimax", "MiniMax-H3", {}, "first-last-frame");
-    current.references = [];
-    const images: ReferenceSlot[] = [
-      independentReference("shared"),
-      independentReference("shared"),
-    ];
-
-    expect(orderedImageRoles(unlimitedMode)).toEqual(["first_frame", "last_frame"]);
-    expect(
-      assessReferenceAddition(current, unlimitedMode, "image", () => "image", { image: 1 }),
-    ).toEqual({ allowed: true, role: "first_frame" });
-    expect(
-      normalizedRoles(normalizeOrderedImageReferences(images, unlimitedMode, () => "image")),
-    ).toEqual(["first_frame", "last_frame"]);
-
-    const zeroLimitExceeded = {
-      allowed: false as const,
-      reason: "该输入模式最多支持 0 个图片参考",
-    };
-    expect(assessReferenceAddition(current, zeroMode, "image", () => "image", {})).toEqual(
-      zeroLimitExceeded,
-    );
-    expect(
-      assessReferenceAddition(current, zeroMode, "image", () => "image", { image: 1 }),
-    ).toEqual(zeroLimitExceeded);
-    expect(
-      normalizedRoles(normalizeOrderedImageReferences(images, zeroMode, () => "image")),
-    ).toEqual(["reference", "reference"]);
   });
 });
 

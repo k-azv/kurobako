@@ -7,8 +7,6 @@ import type {
   ReferenceSlot,
 } from "./mygo";
 
-export type ReferenceKindResolver = (slot: ReferenceSlot) => string | undefined;
-
 export interface FooterParameterPartition {
   inlineParams: Parameter[];
   moreParams: Parameter[];
@@ -25,48 +23,6 @@ const footerGap = 5;
 const footerCompactGap = 4;
 const footerCompactMaxViewportWidth = 760;
 const footerMoreWidth = 35;
-
-export function assessReferenceAddition(
-  draft: NodeDraft,
-  mode: InputMode,
-  newKind: string,
-  slotKind?: ReferenceKindResolver,
-  reservedPendingKinds: Record<string, number> = {},
-): { allowed: true; role: string } | { allowed: false; reason: string } {
-  const acceptedKinds = new Set(Object.values(mode.roles).flat());
-  if (!acceptedKinds.has(newKind)) {
-    return {
-      allowed: false,
-      reason: "当前输入模式不接受该媒体类型",
-    };
-  }
-
-  const used = draft.references.filter(
-    (slot) => (slotKind?.(slot) ?? inferReferenceKind(slot)) === newKind,
-  ).length;
-  const maximum = mode.limits[newKind];
-  if (maximum !== undefined && used + (reservedPendingKinds[newKind] ?? 0) + 1 > maximum) {
-    return {
-      allowed: false,
-      reason: `该输入模式最多支持 ${maximum} 个${kindName(newKind)}参考`,
-    };
-  }
-
-  const roleCounts = new Map<string, number>();
-  const selectedRoles = new Set<string>();
-  for (const slot of draft.references) {
-    if (!slot.role) continue;
-    roleCounts.set(slot.role, (roleCounts.get(slot.role) ?? 0) + 1);
-    selectedRoles.add(slot.role);
-  }
-  const role = Object.keys(mode.roles)
-    .sort()
-    .find((candidate) => canAssignRole(candidate, newKind, mode, roleCounts, selectedRoles));
-  if (!role) {
-    return { allowed: false, reason: "没有可用的参考角色" };
-  }
-  return { allowed: true, role };
-}
 
 export function partitionFooterParameters(
   model: ModelCapabilities,
@@ -177,81 +133,6 @@ function footerParameterGroups(model: ModelCapabilities, mode: InputMode) {
     advanced: effective.filter((parameter) => parameter.advanced),
     effective,
   };
-}
-
-export function orderedImageRoles(mode: InputMode): string[] {
-  if (mode.roles.reference?.includes("image")) return [];
-  const roles = Object.keys(mode.roles).filter(
-    (role) => role !== "reference" && mode.roles[role]?.includes("image"),
-  );
-  const preferred = ["first_frame", "last_frame"].filter((role) => roles.includes(role));
-  return [...preferred, ...roles.filter((role) => !preferred.includes(role)).sort()];
-}
-
-export function normalizeOrderedImageReferences(
-  references: ReferenceSlot[],
-  mode: InputMode,
-  slotKind?: ReferenceKindResolver,
-): ReferenceSlot[] {
-  const roles = orderedImageRoles(mode);
-  const capacity = Math.min(roles.length, mode.limits.image ?? roles.length);
-  let imageIndex = 0;
-  return references.map((slot) => {
-    const kind = slotKind?.(slot) ?? inferReferenceKind(slot);
-    if (kind !== "image") return cloneReference(slot);
-    const role = imageIndex < capacity ? roles[imageIndex] : "reference";
-    imageIndex += 1;
-    return { ...cloneReference(slot), role: role ?? "reference" };
-  });
-}
-
-function canAssignRole(
-  role: string,
-  kind: string,
-  mode: InputMode,
-  roleCounts: Map<string, number>,
-  selectedRoles: Set<string>,
-) {
-  const kinds = mode.roles[role];
-  if (!kinds?.includes(kind)) return false;
-  const rule = mode.role_rules[role];
-  if (rule && !rule.kinds.includes(kind)) return false;
-  if (rule && rule.max > 0 && (roleCounts.get(role) ?? 0) >= rule.max) {
-    return false;
-  }
-  for (const selected of selectedRoles) {
-    if (selected === role) continue;
-    const selectedRule = mode.role_rules[selected];
-    if (rule?.exclusive_with.includes(selected) || selectedRule?.exclusive_with.includes(role)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function inferReferenceKind(slot: ReferenceSlot) {
-  const mime = slot.media?.mime_type ?? "";
-  if (mime.startsWith("image/")) return "image";
-  if (mime.startsWith("video/")) return "video";
-  if (mime.startsWith("audio/")) return "audio";
-  if (slot.role === "first_frame" || slot.role === "last_frame") {
-    return "image";
-  }
-  if (slot.kind === "node_reference") return "text";
-  return undefined;
-}
-
-function kindName(kind: string) {
-  switch (kind) {
-    case "image":
-      return "图片";
-    case "video":
-      return "视频";
-    case "audio":
-      return "音频";
-    default:
-      return kind;
-  }
 }
 
 function cloneStash(stash: Record<string, Record<string, string>> | undefined) {

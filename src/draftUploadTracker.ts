@@ -1,10 +1,19 @@
 import type { NodeDraft } from "./mygo";
 
+interface InFlightUpload {
+  kind: string;
+  epoch: number;
+  active: boolean;
+}
+
 /**
  * 管理单个节点草稿在途上传的配额预留与已提交但未落盘独立素材的清理所有权
+ *
+ * active 表示令牌仍占用新草稿配额；reset/discard/冲突只将 active 置为 false 并保留 epoch，
+ * 让仍在后台传输的旧上传进入控制器时识别过期并清理素材，dispose 才删除全部令牌
  */
 export class DraftUploadTracker {
-  private readonly inFlight = new Map<string, { kind: string }>();
+  private readonly inFlight = new Map<string, InFlightUpload>();
   private readonly pending = new Map<string, number>();
   private nextToken = 0;
   private readonly nodeID: string;
@@ -15,18 +24,32 @@ export class DraftUploadTracker {
     this.deleteAsset = deleteAsset;
   }
 
-  begin(kind: string): string {
+  begin(kind: string, epoch = 0): string {
     const token = `${this.nodeID}:upload:${++this.nextToken}`;
-    this.inFlight.set(token, { kind });
+    this.inFlight.set(token, { kind, epoch, active: true });
     return token;
   }
 
-  cancel(token: string): boolean {
-    return this.inFlight.delete(token);
+  epochOf(token: string): number | undefined {
+    return this.inFlight.get(token)?.epoch;
   }
 
-  completeInFlight(token: string): void {
-    this.inFlight.delete(token);
+  cancel(token: string): boolean {
+    return this.removeInFlight(token);
+  }
+
+  completeInFlight(token: string): boolean {
+    return this.removeInFlight(token);
+  }
+
+  retireInFlight(): void {
+    for (const entry of this.inFlight.values()) {
+      entry.active = false;
+    }
+  }
+
+  clearAllInFlight(): void {
+    this.inFlight.clear();
   }
 
   trackPending(assetID: string): void {
@@ -35,9 +58,9 @@ export class DraftUploadTracker {
 
   reservedKinds(excludeToken?: string): Record<string, number> {
     const reserved: Record<string, number> = {};
-    for (const [token, { kind }] of this.inFlight) {
-      if (token === excludeToken) continue;
-      reserved[kind] = (reserved[kind] ?? 0) + 1;
+    for (const [token, entry] of this.inFlight) {
+      if (!entry.active || token === excludeToken) continue;
+      reserved[entry.kind] = (reserved[entry.kind] ?? 0) + 1;
     }
     return reserved;
   }
@@ -60,5 +83,12 @@ export class DraftUploadTracker {
     const removable = [...this.pending.keys()].filter((assetID) => !retained.has(assetID));
     this.pending.clear();
     await Promise.all(removable.map((assetID) => this.deleteAsset(assetID).catch(() => {})));
+  }
+
+  private removeInFlight(token: string): boolean {
+    const entry = this.inFlight.get(token);
+    if (!entry) return false;
+    this.inFlight.delete(token);
+    return entry.active;
   }
 }

@@ -88,12 +88,9 @@ import {
   uploadBrowserMedia,
 } from "./mediaAssets";
 import {
-  assessReferenceAddition,
   footerDesiredWidth,
   footerMaxWidth,
   footerMinimumWidth,
-  normalizeOrderedImageReferences,
-  orderedImageRoles,
   partitionFooterParametersForViewport,
 } from "./draftHelpers";
 import {
@@ -722,56 +719,76 @@ export function NodeConfiguration({
     setError("");
   };
 
+  const authorizeUploadKind = (kind: string, token: string) => {
+    const sourceTypes = snapshotSourceTypes();
+    return controller.authorizeUpload(token, (base, reservedKinds) =>
+      Nodes.assessDraftReferenceAdmission(nodeID, {
+        draft: base,
+        source_types: sourceTypes,
+        kind,
+        reserved_pending_kinds: reservedKinds,
+      }),
+    );
+  };
+
   const finishUpload = async (token: string, uploaded: Asset) => {
-    await controller.commitUploadedAsset(token, uploaded, (base, reservedKinds) => {
-      const { model: currentModel, mode: currentMode } = resolveDraftMode(base);
-      if (!currentModel || !currentMode) {
-        throw new Error("节点草稿尚未加载");
+    const sourceTypes = snapshotSourceTypes();
+    await controller.commitUploadedAsset(token, uploaded, (base, reservedKinds) =>
+      Nodes.planNodeDraftEdit(nodeID, {
+        operation: "add_independent_asset",
+        draft: base,
+        source_types: sourceTypes,
+        asset_id: uploaded.id,
+        kind: uploaded.kind,
+        reserved_pending_kinds: reservedKinds,
+      }),
+    );
+  };
+
+  // transfer 返回 undefined 表示复检后节点已删除或进入只读态，此时在导入前释放预留；
+  // 归档完成但尚未移交控制器时，失败路径负责取消预留并删除已导入素材
+  const runTrackedUpload = async (
+    token: string | undefined,
+    transfer: () => Promise<Asset | undefined>,
+  ): Promise<void> => {
+    let uploaded: Asset | undefined;
+    let handedOff = false;
+    try {
+      uploaded = await transfer();
+      if (!uploaded) {
+        if (token) controller.cancelUpload(token);
+        return;
       }
-      const assessment = assessReferenceAddition(
-        base,
-        currentMode,
-        uploaded.kind,
-        slotKind,
-        reservedKinds,
-      );
-      if (!assessment.allowed) throw new Error(assessment.reason);
-      const references = [
-        ...base.references,
-        {
-          kind: "independent_asset",
-          source_node_id: "",
-          asset_id: uploaded.id,
-          role: assessment.role,
-        },
-      ];
-      return {
-        ...base,
-        references: orderedImageRoles(currentMode).length
-          ? normalizeOrderedImageReferences(references, currentMode, slotKind)
-          : references,
-      };
-    });
+      if (!token) throw new Error("无法识别媒体类型");
+      handedOff = true;
+      await finishUpload(token, uploaded);
+    } catch (cause) {
+      if (!handedOff) {
+        if (token) controller.cancelUpload(token);
+        if (uploaded) {
+          await Assets.deleteAsset(uploaded.id).catch(() => {});
+        }
+      }
+      throw cause;
+    }
   };
 
   const addLocalPath = async (path: string) => {
     if (readOnlyRef.current) return;
     const guessedKind = mediaKindFromPath(path);
-    const rejection = guessedKind ? referenceError(guessedKind) : "";
-    if (rejection) throw new Error(rejection);
-    const token = guessedKind ? controller.beginUpload(guessedKind) : undefined;
-    let uploaded: Asset | undefined;
-    try {
-      uploaded = await Assets.importMediaFile(projectID, path);
-      if (!token) throw new Error("无法识别媒体类型");
-      await finishUpload(token, uploaded);
-    } catch (cause) {
-      if (token) controller.cancelUpload(token);
-      if (uploaded) {
-        await Assets.deleteAsset(uploaded.id).catch(() => {});
-      }
-      throw cause;
+    let token: string | undefined;
+    if (guessedKind) {
+      const rejection = referenceError(guessedKind);
+      if (rejection) throw new Error(rejection);
+      token = controller.beginUpload(guessedKind);
     }
+    await runTrackedUpload(token, async () => {
+      if (guessedKind && token) {
+        await authorizeUploadKind(guessedKind, token);
+        if (nodeDeleted.current || readOnlyRef.current) return undefined;
+      }
+      return Assets.importMediaFile(projectID, path);
+    });
   };
 
   const addBrowserFile = async (file: File) => {
@@ -787,15 +804,13 @@ export function NodeConfiguration({
       return;
     }
     const token = controller.beginUpload(kind);
-    let uploaded: Asset | undefined;
     try {
-      uploaded = await uploadBrowserMedia(projectID, file);
-      await finishUpload(token, uploaded);
+      await runTrackedUpload(token, async () => {
+        await authorizeUploadKind(kind, token);
+        if (nodeDeleted.current || readOnlyRef.current) return undefined;
+        return uploadBrowserMedia(projectID, file);
+      });
     } catch (cause) {
-      controller.cancelUpload(token);
-      if (uploaded) {
-        await Assets.deleteAsset(uploaded.id).catch(() => {});
-      }
       if (active.current && !nodeDeleted.current) {
         setError(message(cause));
       }

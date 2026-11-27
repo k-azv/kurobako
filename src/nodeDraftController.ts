@@ -489,6 +489,7 @@ export class NodeDraftController {
     if (this.disposed) return;
     this.resetEpoch += 1;
     this.advanceQueueEpoch();
+    this.uploads.retireInFlight();
     const discardResetEpoch = this.resetEpoch;
     this.pendingCount = 0;
     this.failedSave = undefined;
@@ -1007,91 +1008,136 @@ export class NodeDraftController {
   }
 
   beginUpload(kind: string): string {
-    const token = this.uploads.begin(kind);
+    // 令牌登记时捕获 queueEpoch；reset/discard/冲突只退役预留并保留该纪元，
+    // 仍在传输的旧上传进入 authorize/commit 时据此判定过期并清理孤立素材
+    const token = this.uploads.begin(kind, this.queueEpoch);
     this.notify();
     return token;
   }
 
   cancelUpload(token: string): void {
+    // 已退役的令牌不再占用配额，移除时无需触发界面通知
     if (this.uploads.cancel(token)) this.notify();
   }
 
-  reservedKinds(): Record<string, number> {
-    return this.uploads.reservedKinds();
+  reservedKinds(excludeToken?: string): Record<string, number> {
+    return this.uploads.reservedKinds(excludeToken);
   }
 
-  // 完成上传：refreshView 等待期间持续占用 token 预留以防并发超额；
-  // 任何失败或纪元过期分支都必须释放预留并清理已落库资产，正常提交则在同一同步段解除预留并转交 pendingAssets
+  // 上传前准入在串行队列内复检；成功仅结束预检，token 预留由后续导入与 commitUploadedAsset 继续持有
+  authorizeUpload(
+    token: string,
+    assess: (
+      base: NodeDraft,
+      reservedKinds: Record<string, number>,
+    ) => Promise<{ allowed: boolean; reason?: string }>,
+  ): Promise<void> {
+    if (this.disposed) {
+      this.releaseInFlightUpload(token);
+      return Promise.reject(this.staleDraftError());
+    }
+    const uploadEpoch = this.uploads.epochOf(token);
+    return this.enqueueOperation(
+      async (epoch) => {
+        try {
+          while (true) {
+            const { base, seqBefore } = await this.awaitStableUploadBase(epoch, uploadEpoch);
+            const result = await assess(base, this.uploads.reservedKinds(token));
+            await this.waitForBackgroundBarriers();
+            if (!this.verifyUploadCommitReady(epoch, uploadEpoch, seqBefore)) continue;
+            if (!result.allowed) {
+              throw new Error(result.reason || "没有可用的参考角色");
+            }
+            return;
+          }
+        } catch (cause) {
+          this.releaseInFlightUpload(token);
+          this.notify();
+          throw cause;
+        }
+      },
+      { trackPlanning: true },
+    );
+  }
+
+  // 完成上传：plan 等待期间持续占用 token 预留以防并发超额；
+  // 任何失败或纪元过期分支都必须释放预留并清理已落库资产，正常提交则在无 await 的同步段解除预留并转交 pendingAssets
   async commitUploadedAsset(
     token: string,
     asset: Asset,
-    build: (base: NodeDraft, reservedKinds: Record<string, number>) => NodeDraft,
+    plan: (
+      base: NodeDraft,
+      reservedKinds: Record<string, number>,
+    ) => NodeDraft | Promise<NodeDraft>,
   ): Promise<void> {
+    const uploadEpoch = this.uploads.epochOf(token);
     await this.enqueueOperation(
       async (epoch) => {
-        if (this.isEpochStale(epoch)) {
-          this.uploads.completeInFlight(token);
-          await this.dependencies.deleteAsset(asset.id).catch(() => {});
-          this.notify();
-          throw this.staleDraftError();
-        }
-        let committedDraft: NodeDraft;
         try {
-          committedDraft = await this.refreshUploadedAssetDraft(epoch, token, build);
+          while (true) {
+            const { base, seqBefore } = await this.awaitStableUploadBase(epoch, uploadEpoch);
+            const planned = await plan(base, this.uploads.reservedKinds(token));
+            await this.waitForBackgroundBarriers();
+            // 以下检查、读取最新草稿、清理预留、登记待确认素材与写入待保存草稿全程同步无 await，
+            // 保证过期重置不能在预留已解除但素材尚未纳入草稿的间隙插入
+            const latest = this.verifyUploadCommitReady(epoch, uploadEpoch, seqBefore);
+            if (!latest) continue;
+            const committedDraft = {
+              ...cloneDraft(planned),
+              revision: latest.revision,
+              expected_revision: latest.expected_revision,
+              prompt: latest.prompt,
+            };
+            this.releaseInFlightUpload(token);
+            this.uploads.trackPending(asset.id);
+            this.editDraft(committedDraft, true);
+            return;
+          }
         } catch (cause) {
-          this.uploads.completeInFlight(token);
+          this.releaseInFlightUpload(token);
           await this.dependencies.deleteAsset(asset.id).catch(() => {});
           this.notify();
-          if (this.isEpochStale(epoch)) throw this.staleDraftError();
+          if (this.isUploadStale(epoch, uploadEpoch)) throw this.staleDraftError();
           throw cause;
         }
-        if (this.isEpochStale(epoch)) {
-          this.uploads.completeInFlight(token);
-          await this.dependencies.deleteAsset(asset.id).catch(() => {});
-          this.notify();
-          throw this.staleDraftError();
-        }
-        this.uploads.completeInFlight(token);
-        this.uploads.trackPending(asset.id);
-        this.editDraft(committedDraft, true);
       },
       { trackPlanning: true, trackEdit: true },
     );
   }
 
-  // refreshUploadedAssetDraft 从当前有效草稿构造候选并刷新只读视图；
-  // 刷新期间用户输入的最新提示词与修订号保持覆盖，服务端写入推进 serverApplySeq 时从最新草稿重建候选
-  private async refreshUploadedAssetDraft(
+  private async awaitStableUploadBase(
     epoch: number,
-    token: string,
-    build: (base: NodeDraft, reservedKinds: Record<string, number>) => NodeDraft,
-  ): Promise<NodeDraft> {
-    const initial = this.effectiveDraft();
-    if (!initial) throw new Error("节点草稿尚未加载");
-    let candidate = build(cloneDraft(initial), this.uploads.reservedKinds(token));
-    while (true) {
-      if (!this.dependencies.isLive()) throw new Error("节点已删除");
-      const seqBefore = this.serverApplySeq;
-      await this.waitForBackgroundBarriers();
-      if (this.isEpochStale(epoch)) throw this.staleDraftError();
-      const refreshed = await this.dependencies.refreshView(this.nodeID, cloneDraft(candidate));
-      await this.waitForBackgroundBarriers();
-      if (this.isEpochStale(epoch)) throw this.staleDraftError();
-      if (this.serverApplySeq !== seqBefore) {
-        const latest = this.effectiveDraft();
-        if (!latest) throw new Error("节点草稿尚未加载");
-        candidate = build(cloneDraft(latest), this.uploads.reservedKinds(token));
-        continue;
-      }
-      const latest = this.effectiveDraft();
-      if (!latest) throw new Error("节点草稿尚未加载");
-      return {
-        ...cloneDraft(refreshed),
-        revision: latest.revision,
-        expected_revision: latest.expected_revision,
-        prompt: latest.prompt,
-      };
-    }
+    uploadEpoch: number | undefined,
+  ): Promise<{ base: NodeDraft; seqBefore: number }> {
+    await this.waitForBackgroundBarriers();
+    if (this.isUploadStale(epoch, uploadEpoch)) throw this.staleDraftError();
+    if (!this.dependencies.isLive()) throw new Error("节点已删除");
+    const base = this.effectiveDraft();
+    if (!base) throw new Error("节点草稿尚未加载");
+    return { base: cloneDraft(base), seqBefore: this.serverApplySeq };
+  }
+
+  private verifyUploadCommitReady(
+    epoch: number,
+    uploadEpoch: number | undefined,
+    seqBefore: number,
+  ): NodeDraft | undefined {
+    if (this.isUploadStale(epoch, uploadEpoch)) throw this.staleDraftError();
+    if (!this.dependencies.isLive()) throw new Error("节点已删除");
+    if (this.serverApplySeq !== seqBefore) return undefined;
+    const latest = this.effectiveDraft();
+    if (!latest) throw new Error("节点草稿尚未加载");
+    return latest;
+  }
+
+  private isUploadStale(queueEpoch: number, uploadEpoch?: number): boolean {
+    return (
+      this.isEpochStale(queueEpoch) || (uploadEpoch !== undefined && this.isEpochStale(uploadEpoch))
+    );
+  }
+
+  private releaseInFlightUpload(token: string): void {
+    this.uploads.completeInFlight(token);
   }
 
   private staleDraftError(): Error {
@@ -1101,6 +1147,7 @@ export class NodeDraftController {
   reset(draft: NodeDraft): void {
     this.resetEpoch += 1;
     this.advanceQueueEpoch();
+    this.uploads.retireInFlight();
     this.confirmedDraft = cloneDraft(draft);
     this.pendingDraft = cloneDraft(draft);
     this.failedSave = undefined;
@@ -1118,6 +1165,7 @@ export class NodeDraftController {
     this.disposed = true;
     this.resetEpoch += 1;
     this.advanceQueueEpoch(new Error("节点草稿已释放"));
+    this.uploads.clearAllInFlight();
     this.invalidateSnapshot();
     this.listeners.clear();
   }
@@ -1353,6 +1401,7 @@ export class NodeDraftController {
   private async handleConflict(error: string): Promise<boolean> {
     this.conflictEpoch += 1;
     this.advanceQueueEpoch();
+    this.uploads.retireInFlight();
     const conflictResetEpoch = this.resetEpoch;
     const checkpoint = this.captureEditCheckpoint();
     // 在进入异步 load() 前快照读回基准引用列表，供三路合并识别读回期间本地新增或断开的连线
@@ -1370,6 +1419,7 @@ export class NodeDraftController {
         return false;
       }
       this.advanceQueueEpoch();
+      this.uploads.retireInFlight();
       this.confirmedDraft = cloneDraft(latest);
       this.reconcileServerSnapshot(latest, preConflictReferences, checkpoint);
       this.invalidateSnapshot();

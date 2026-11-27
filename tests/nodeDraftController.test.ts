@@ -156,20 +156,18 @@ describe("NodeDraftController.applyServerDraft", () => {
     );
     value.initialize(initial);
 
-    const applying = value.applyServerDraft(
-      async (expectedRevision, baseDraft, signal) => {
-        preflightStarted.resolve();
-        await releasePreflight.promise;
-        abortedAfterReset = signal.aborted;
-        if (signal.aborted) throw signal.reason ?? new Error("节点草稿已重置");
-        writeCalls += 1;
-        return {
-          ...baseDraft,
-          revision: expectedRevision + 1,
-          expected_revision: expectedRevision + 1,
-        };
-      },
-    );
+    const applying = value.applyServerDraft(async (expectedRevision, baseDraft, signal) => {
+      preflightStarted.resolve();
+      await releasePreflight.promise;
+      abortedAfterReset = signal.aborted;
+      if (signal.aborted) throw signal.reason ?? new Error("节点草稿已重置");
+      writeCalls += 1;
+      return {
+        ...baseDraft,
+        revision: expectedRevision + 1,
+        expected_revision: expectedRevision + 1,
+      };
+    });
     await preflightStarted.promise;
     value.reset(resetDraft);
     releasePreflight.resolve();
@@ -3833,7 +3831,7 @@ describe("NodeDraftController uploads and failed saves", () => {
     expect(value.snapshot.pendingDraft?.references).toEqual([]);
   });
 
-  test("refreshes uploaded asset admission while preserving an in-flight prompt", async () => {
+  test("keeps the latest prompt when the upload plan is in flight", async () => {
     const initial = draft(1, "初始提示词");
     const admission: DraftReferenceAdmission = {
       ready: true,
@@ -3848,8 +3846,8 @@ describe("NodeDraftController uploads and failed saves", () => {
         },
       },
     };
-    const refreshStarted = Promise.withResolvers<void>();
-    const releaseRefresh = Promise.withResolvers<void>();
+    const planStarted = Promise.withResolvers<void>();
+    const releasePlan = Promise.withResolvers<void>();
     const value = new NodeDraftController("node", {
       load: async () => initial,
       save: async (_nodeID, request) => ({
@@ -3857,14 +3855,8 @@ describe("NodeDraftController uploads and failed saves", () => {
         revision: request.expected_revision + 1,
         expected_revision: request.expected_revision + 1,
       }),
-      refreshView: async (_nodeID, draftValue) => {
-        refreshStarted.resolve();
-        await releaseRefresh.promise;
-        return {
-          ...draftValue,
-          prompt: "刷新时的旧提示词",
-          reference_admission: admission,
-        };
+      refreshView: async () => {
+        throw new Error("上传提交不应刷新只读视图");
       },
       deleteAsset: async () => {},
       onChange: () => {},
@@ -3872,29 +3864,32 @@ describe("NodeDraftController uploads and failed saves", () => {
     });
     value.initialize(initial);
     const token = value.beginUpload("image");
-    const asset = uploadedAsset("refreshed-asset");
-    const committing = value.commitUploadedAsset(token, asset, (base) => ({
-      ...base,
-      references: [...base.references, independentReference(asset.id, "last_frame")],
-    }));
-    await refreshStarted.promise;
-    value.editDraft({ ...value.effectiveDraft()!, prompt: "刷新期间输入" });
-    releaseRefresh.resolve();
+    const asset = uploadedAsset("planned-asset");
+    const committing = value.commitUploadedAsset(token, asset, async (base) => {
+      planStarted.resolve();
+      await releasePlan.promise;
+      return {
+        ...base,
+        references: [...base.references, independentReference(asset.id, "last_frame")],
+        reference_admission: admission,
+      };
+    });
+    await planStarted.promise;
+    value.editDraft({ ...value.effectiveDraft()!, prompt: "计划期间输入" });
+    releasePlan.resolve();
 
     await committing;
-    expect(value.effectiveDraft()?.prompt).toBe("刷新期间输入");
+    expect(value.effectiveDraft()?.prompt).toBe("计划期间输入");
     expect(value.effectiveDraft()?.reference_admission).toEqual(admission);
     expect(value.effectiveDraft()?.references.map((slot) => slot.asset_id)).toEqual([asset.id]);
   });
 
-  test("holds the upload reservation until the refreshed draft is committed", async () => {
+  test("holds the upload reservation while an upload plan is pending", async () => {
     const initial = draft(1, "初始提示词");
-    const refreshStarted = Promise.withResolvers<void>();
-    const releaseRefresh = Promise.withResolvers<void>();
-    let buildReserved: Record<string, number> | undefined;
-    let committed:
-      | { reserved: Record<string, number>; referenceCount: number }
-      | undefined;
+    const planStarted = Promise.withResolvers<void>();
+    const releasePlan = Promise.withResolvers<void>();
+    let planReserved: Record<string, number> | undefined;
+    let committed: { reserved: Record<string, number>; referenceCount: number } | undefined;
     const value = new NodeDraftController("node", {
       load: async () => initial,
       save: async (_nodeID, request) => ({
@@ -3902,11 +3897,7 @@ describe("NodeDraftController uploads and failed saves", () => {
         revision: request.expected_revision + 1,
         expected_revision: request.expected_revision + 1,
       }),
-      refreshView: async (_nodeID, draftValue) => {
-        refreshStarted.resolve();
-        await releaseRefresh.promise;
-        return draftValue;
-      },
+      refreshView: async (_nodeID, draftValue) => draftValue,
       deleteAsset: async () => {},
       onChange: () => {},
       isLive: () => true,
@@ -3914,17 +3905,22 @@ describe("NodeDraftController uploads and failed saves", () => {
     value.initialize(initial);
     const token = value.beginUpload("image");
     const asset = uploadedAsset("atomic-reservation");
-    const committing = value.commitUploadedAsset(token, asset, (base, reserved) => {
-      buildReserved = reserved;
+    const committing = value.commitUploadedAsset(token, asset, async (base, reserved) => {
+      planReserved = reserved;
+      planStarted.resolve();
+      await releasePlan.promise;
       return {
         ...base,
         references: [...base.references, independentReference(asset.id)],
       };
     });
-    await refreshStarted.promise;
+    await planStarted.promise;
 
+    expect(planReserved).toEqual({});
     expect(value.reservedKinds()).toEqual({ image: 1 });
     expect(value.snapshot.pendingDraft?.references).toEqual([]);
+    const concurrentToken = value.beginUpload("image");
+    expect(value.reservedKinds()).toEqual({ image: 2 });
 
     const unsubscribe = value.subscribe(() => {
       const pending = value.snapshot.pendingDraft;
@@ -3934,23 +3930,24 @@ describe("NodeDraftController uploads and failed saves", () => {
         referenceCount: pending.references.length,
       };
     });
-    releaseRefresh.resolve();
+    releasePlan.resolve();
     await committing;
     unsubscribe();
 
-    expect(buildReserved).toEqual({});
-    expect(committed).toEqual({ reserved: {}, referenceCount: 1 });
+    expect(committed).toEqual({ reserved: { image: 1 }, referenceCount: 1 });
+    value.cancelUpload(concurrentToken);
+    expect(value.reservedKinds()).toEqual({});
   });
 
-  test("deletes the uploaded asset when refreshing the read-only view fails", async () => {
+  test("deletes the uploaded asset when an asynchronous upload plan rejects", async () => {
     const initial = draft(1, "初始提示词");
     const deleted: string[] = [];
+    const planStarted = Promise.withResolvers<void>();
+    const releasePlan = Promise.withResolvers<void>();
     const value = new NodeDraftController("node", {
       load: async () => initial,
       save: async (_nodeID, request) => request,
-      refreshView: async () => {
-        throw new Error("刷新失败");
-      },
+      refreshView: async (_nodeID, draftValue) => draftValue,
       deleteAsset: async (assetID) => {
         deleted.push(assetID);
       },
@@ -3959,33 +3956,35 @@ describe("NodeDraftController uploads and failed saves", () => {
     });
     value.initialize(initial);
     const token = value.beginUpload("image");
-    const asset = uploadedAsset("refresh-failed");
+    const asset = uploadedAsset("plan-rejected");
 
-    await expect(
-      value.commitUploadedAsset(token, asset, (base) => ({
-        ...base,
-        references: [...base.references, independentReference(asset.id)],
-      })),
-    ).rejects.toThrow("刷新失败");
+    const committing = value.commitUploadedAsset(token, asset, async () => {
+      planStarted.resolve();
+      await releasePlan.promise;
+      throw new Error("图片参考数量已达上限");
+    });
+    await planStarted.promise;
+    expect(value.reservedKinds()).toEqual({ image: 1 });
+    releasePlan.resolve();
 
+    await expect(committing).rejects.toThrow("图片参考数量已达上限");
+
+    expect(value.reservedKinds()).toEqual({});
     expect(deleted).toEqual([asset.id]);
+    expect(value.snapshot.canUndo).toBe(false);
     expect(value.snapshot.pendingDraft?.references).toEqual([]);
   });
 
-  test("deletes the uploaded asset when reset lands during read-only refresh", async () => {
+  test("deletes the uploaded asset when reset lands during an upload plan", async () => {
     const initial = draft(1, "初始提示词");
     const resetDraft = draft(6, "重置提示词");
-    const refreshStarted = Promise.withResolvers<void>();
-    const releaseRefresh = Promise.withResolvers<void>();
+    const planStarted = Promise.withResolvers<void>();
+    const releasePlan = Promise.withResolvers<void>();
     const deleted: string[] = [];
     const value = new NodeDraftController("node", {
       load: async () => resetDraft,
       save: async (_nodeID, request) => request,
-      refreshView: async (_nodeID, draftValue) => {
-        refreshStarted.resolve();
-        await releaseRefresh.promise;
-        return draftValue;
-      },
+      refreshView: async (_nodeID, draftValue) => draftValue,
       deleteAsset: async (assetID) => {
         deleted.push(assetID);
       },
@@ -3994,18 +3993,261 @@ describe("NodeDraftController uploads and failed saves", () => {
     });
     value.initialize(initial);
     const token = value.beginUpload("image");
-    const asset = uploadedAsset("reset-during-refresh");
-    const committing = value.commitUploadedAsset(token, asset, (base) => ({
-      ...base,
-      references: [...base.references, independentReference(asset.id)],
-    }));
-    await refreshStarted.promise;
+    const asset = uploadedAsset("reset-during-plan");
+    const committing = value.commitUploadedAsset(token, asset, async (base) => {
+      planStarted.resolve();
+      await releasePlan.promise;
+      return {
+        ...base,
+        references: [...base.references, independentReference(asset.id)],
+      };
+    });
+    await planStarted.promise;
     value.reset(resetDraft);
-    releaseRefresh.resolve();
+    expect(value.reservedKinds()).toEqual({});
+    releasePlan.resolve();
 
     await expect(committing).rejects.toThrow("节点草稿已重置");
     expect(deleted).toEqual([asset.id]);
     expect(value.effectiveDraft()?.prompt).toBe("重置提示词");
+  });
+
+  test("authorizes uploads after queued draft edits with the latest base", async () => {
+    const initial = draft(1, "初始提示词");
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+    );
+    value.initialize(initial);
+    const editStarted = Promise.withResolvers<void>();
+    const releaseEdit = Promise.withResolvers<void>();
+    const editing = value.enqueueDraftEdit(async (base) => {
+      editStarted.resolve();
+      await releaseEdit.promise;
+      return { ...base, input_mode: "first-last-frame" };
+    });
+    await editStarted.promise;
+
+    const token = value.beginUpload("image");
+    let assessedMode = "";
+    const authorizing = value.authorizeUpload(token, async (base) => {
+      assessedMode = base.input_mode;
+      return { allowed: true };
+    });
+    await Promise.resolve();
+    expect(assessedMode).toBe("");
+
+    releaseEdit.resolve();
+    await editing;
+    await authorizing;
+
+    expect(assessedMode).toBe("first-last-frame");
+    expect(value.reservedKinds()).toEqual({ image: 1 });
+  });
+
+  test("rejects an upload authorized after reset and releases its reservation", async () => {
+    const initial = draft(1, "初始提示词");
+    const assessStarted = Promise.withResolvers<void>();
+    const releaseAssess = Promise.withResolvers<void>();
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => request,
+    );
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    const authorizing = value.authorizeUpload(token, async () => {
+      assessStarted.resolve();
+      await releaseAssess.promise;
+      return { allowed: true };
+    });
+    await assessStarted.promise;
+    expect(value.reservedKinds()).toEqual({ image: 1 });
+
+    value.reset(draft(2, "重置提示词"));
+    expect(value.reservedKinds()).toEqual({});
+    releaseAssess.resolve();
+
+    await expect(authorizing).rejects.toThrow("节点草稿已重置");
+    expect(value.reservedKinds()).toEqual({});
+  });
+
+  test("deletes an upload committed after its reservation epoch reset", async () => {
+    const initial = draft(1, "初始提示词");
+    const deleted: string[] = [];
+    let planCalls = 0;
+    const value = new NodeDraftController("node", {
+      load: async () => initial,
+      save: async (_nodeID, request) => request,
+      refreshView: async (_nodeID, draftValue) => draftValue,
+      deleteAsset: async (assetID) => {
+        deleted.push(assetID);
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("reset-before-commit");
+    value.reset(draft(2, "重置提示词"));
+
+    await expect(
+      value.commitUploadedAsset(token, asset, (base) => {
+        planCalls += 1;
+        return {
+          ...base,
+          references: [...base.references, independentReference(asset.id)],
+        };
+      }),
+    ).rejects.toThrow("节点草稿已重置");
+
+    expect(planCalls).toBe(0);
+    expect(deleted).toEqual([asset.id]);
+    expect(value.effectiveDraft()?.references).toEqual([]);
+  });
+
+  test("rejects a concurrent upload when another reservation holds the last slot", async () => {
+    const initial = draft(1, "初始提示词");
+    let secondReserved: Record<string, number> | undefined;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => request,
+    );
+    value.initialize(initial);
+    const firstToken = value.beginUpload("image");
+    const secondToken = value.beginUpload("image");
+
+    await expect(
+      value.authorizeUpload(secondToken, async (_base, reserved) => {
+        secondReserved = reserved;
+        return {
+          allowed: (reserved.image ?? 0) === 0,
+          reason: "该输入模式最多支持 1 个图片参考",
+        };
+      }),
+    ).rejects.toThrow("该输入模式最多支持 1 个图片参考");
+
+    expect(secondReserved).toEqual({ image: 1 });
+    expect(value.reservedKinds()).toEqual({ image: 1 });
+    value.cancelUpload(firstToken);
+    expect(value.reservedKinds()).toEqual({});
+  });
+
+  test("merges an upload into failedSave and releases ownership after retry", async () => {
+    const initial = draft(1, "初始提示词");
+    const deleted: string[] = [];
+    const savedRequests: NodeDraft[] = [];
+    let saveCalls = 0;
+    let failFirst = true;
+    const value = new NodeDraftController("node", {
+      load: async () => initial,
+      save: async (_nodeID, request) => {
+        saveCalls += 1;
+        if (failFirst) {
+          failFirst = false;
+          throw new Error("首次保存失败");
+        }
+        const saved = {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+        savedRequests.push(saved);
+        return saved;
+      },
+      refreshView: async (_nodeID, draftValue) => draftValue,
+      deleteAsset: async (assetID) => {
+        deleted.push(assetID);
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    value.recordLocalEdit(initial, { ...initial, prompt: "失败草稿" });
+    await waitForController(
+      value,
+      () => Boolean(value.snapshot.failedSave) && !value.snapshot.saving,
+    );
+    expect(saveCalls).toBe(1);
+
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("retry-owned");
+    await value.commitUploadedAsset(token, asset, (base) => ({
+      ...base,
+      references: [...base.references, independentReference(asset.id, "first_frame")],
+    }));
+
+    expect(saveCalls).toBe(1);
+    expect(value.snapshot.failedSave?.draft.prompt).toBe("失败草稿");
+    expect(value.snapshot.failedSave?.draft.references).toEqual([
+      independentReference(asset.id, "first_frame"),
+    ]);
+
+    await value.retry();
+
+    expect(saveCalls).toBe(2);
+    expect(savedRequests).toHaveLength(1);
+    expect(savedRequests[0]!.references).toEqual([independentReference(asset.id, "first_frame")]);
+    expect(value.snapshot.failedSave).toBeUndefined();
+    expect(value.snapshot.confirmedDraft?.references).toEqual([
+      independentReference(asset.id, "first_frame"),
+    ]);
+
+    await value.discard();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(deleted).toEqual([]);
+
+    value.reset(value.effectiveDraft()!);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(deleted).toEqual([]);
+  });
+
+  test("discards an upload merged into failedSave without deleting confirmed assets", async () => {
+    const initial = {
+      ...draft(1, "初始提示词"),
+      references: [independentReference("confirmed-asset", "reference")],
+    };
+    const deleted: string[] = [];
+    const value = new NodeDraftController("node", {
+      load: async () => initial,
+      save: async () => {
+        throw new Error("首次保存失败");
+      },
+      refreshView: async (_nodeID, draftValue) => draftValue,
+      deleteAsset: async (assetID) => {
+        deleted.push(assetID);
+      },
+      onChange: () => {},
+      isLive: () => true,
+    });
+    value.initialize(initial);
+    value.recordLocalEdit(initial, { ...initial, prompt: "失败草稿" });
+    await waitForController(
+      value,
+      () => Boolean(value.snapshot.failedSave) && !value.snapshot.saving,
+    );
+
+    const token = value.beginUpload("image");
+    const asset = uploadedAsset("discarded-upload");
+    await value.commitUploadedAsset(token, asset, (base) => ({
+      ...base,
+      references: [...base.references, independentReference(asset.id, "last_frame")],
+    }));
+    expect(value.snapshot.failedSave?.draft.references).toEqual([
+      independentReference("confirmed-asset", "reference"),
+      independentReference(asset.id, "last_frame"),
+    ]);
+
+    await value.discard();
+
+    expect(deleted).toEqual([asset.id]);
+    expect(value.effectiveDraft()?.references).toEqual([
+      independentReference("confirmed-asset", "reference"),
+    ]);
+    expect(value.snapshot.pendingDraft?.prompt).toBe("初始提示词");
   });
 
   test("retries once with the original confirmation revision and all paused edits", async () => {
