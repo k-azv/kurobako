@@ -33,44 +33,54 @@ type PlanNodeDraftEditRequest struct {
 	Role          string            `json:"role,omitempty"`
 }
 
-func isSupportedDraftEditOperation(operation string) bool {
+type plannedEditContext struct {
+	nodeType         string
+	req              PlanNodeDraftEditRequest
+	linkedReferences []NodeReference
+}
+
+type draftEditPlanFunc func(
+	service *Service,
+	ctx context.Context,
+	draft NodeDraft,
+	planCtx plannedEditContext,
+) (NodeDraft, []string, error)
+
+func lookupDraftEditPlanner(operation string) (draftEditPlanFunc, bool) {
 	switch operation {
-	case DraftEditSwitchInputMode,
-		DraftEditSwitchModel,
-		DraftEditReorderReferences,
-		DraftEditSetReferenceRole,
-		DraftEditRemoveReference,
-		DraftEditRefreshView:
-		return true
+	case DraftEditSwitchInputMode:
+		return (*Service).applySwitchInputModePlan, true
+	case DraftEditSwitchModel:
+		return (*Service).applySwitchModelPlan, true
+	case DraftEditReorderReferences:
+		return (*Service).applyReorderReferencesPlan, true
+	case DraftEditSetReferenceRole:
+		return (*Service).applySetReferenceRolePlan, true
+	case DraftEditRemoveReference:
+		return (*Service).applyRemoveReferencePlan, true
+	case DraftEditRefreshView:
+		return (*Service).applyRefreshViewPlan, true
 	default:
-		return false
+		return nil, false
 	}
 }
 
 // PlanNodeDraftEdit 基于传入的当前有效草稿推演单次草稿编辑结果，不写入存储、不递增 revision，也不发布变更通知
 func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
-	if !isSupportedDraftEditOperation(req.Operation) {
+	planner, ok := lookupDraftEditPlanner(req.Operation)
+	if !ok {
 		return NodeDraft{}, fmt.Errorf("node: unsupported draft edit operation %q", req.Operation)
 	}
 	nodeType, linkedReferences, err := service.loadNodeTypeAndReferences(ctx, nodeID)
 	if err != nil {
 		return NodeDraft{}, err
 	}
-	draft := preparePlannedDraft(req)
-	var kinds []string
-	switch req.Operation {
-	case DraftEditSwitchInputMode:
-		draft, kinds, err = service.applySwitchInputModePlan(ctx, nodeType, draft, req, linkedReferences)
-	case DraftEditSwitchModel:
-		draft, kinds, err = service.applySwitchModelPlan(ctx, nodeType, draft, req, linkedReferences)
-	case DraftEditReorderReferences:
-		draft, kinds, err = service.applyReorderReferencesPlan(ctx, nodeType, draft, req, linkedReferences)
-	case DraftEditSetReferenceRole:
-		draft, err = applySetReferenceRolePlan(draft, req)
-	case DraftEditRemoveReference:
-		draft, kinds, err = service.applyRemoveReferencePlan(ctx, nodeType, draft, req, linkedReferences)
-	case DraftEditRefreshView:
+	planCtx := plannedEditContext{
+		nodeType:         nodeType,
+		req:              req,
+		linkedReferences: linkedReferences,
 	}
+	draft, kinds, err := planner(service, ctx, preparePlannedDraft(req), planCtx)
 	if err != nil {
 		return NodeDraft{}, err
 	}
@@ -79,24 +89,22 @@ func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, re
 
 func (service *Service) applySwitchInputModePlan(
 	ctx context.Context,
-	nodeType string,
 	draft NodeDraft,
-	req PlanNodeDraftEditRequest,
-	linkedReferences []NodeReference,
+	planCtx plannedEditContext,
 ) (NodeDraft, []string, error) {
-	draft.InputMode = req.TargetModeID
-	model, modelResolved, err := service.resolveDraftModel(ctx, nodeType, draft)
+	draft.InputMode = planCtx.req.TargetModeID
+	model, modelResolved, err := service.resolveDraftModel(ctx, planCtx.nodeType, draft)
 	if err != nil {
 		return NodeDraft{}, nil, err
 	}
 	if !modelResolved {
 		return draft, nil, nil
 	}
-	mode, ok := referenceInputMode(model, req.TargetModeID)
+	mode, ok := referenceInputMode(model, planCtx.req.TargetModeID)
 	if !ok {
 		return draft, nil, nil
 	}
-	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, planCtx.req.SourceTypes, planCtx.linkedReferences)
 	if err != nil {
 		return NodeDraft{}, nil, err
 	}
@@ -106,19 +114,17 @@ func (service *Service) applySwitchInputModePlan(
 
 func (service *Service) applySwitchModelPlan(
 	ctx context.Context,
-	nodeType string,
 	draft NodeDraft,
-	req PlanNodeDraftEditRequest,
-	linkedReferences []NodeReference,
+	planCtx plannedEditContext,
 ) (NodeDraft, []string, error) {
 	if service.catalog == nil {
 		return NodeDraft{}, nil, fmt.Errorf("node: 生成服务不可用")
 	}
-	model, err := service.catalog.ResolveProviderModel(ctx, req.ProviderID, req.ModelID, nodeType)
+	model, err := service.catalog.ResolveProviderModel(ctx, planCtx.req.ProviderID, planCtx.req.ModelID, planCtx.nodeType)
 	if err != nil {
 		return NodeDraft{}, nil, switchModelResolveError(err)
 	}
-	inputMode := selectSwitchModelInputMode(model, draft, req.TargetModeID)
+	inputMode := selectSwitchModelInputMode(model, draft, planCtx.req.TargetModeID)
 	mode, modeFound := referenceInputMode(model, inputMode)
 	draft.ParamStash[ParamStashKey(draft.ProviderID, draft.ModelID)] = cloneStringMap(draft.Params)
 	stashed := draft.ParamStash[ParamStashKey(model.ProviderID, model.ID)]
@@ -128,7 +134,7 @@ func (service *Service) applySwitchModelPlan(
 	draft.InputMode = inputMode
 	draft.Params = nextParams
 
-	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, planCtx.req.SourceTypes, planCtx.linkedReferences)
 	if err != nil {
 		return NodeDraft{}, nil, err
 	}
@@ -140,28 +146,26 @@ func (service *Service) applySwitchModelPlan(
 
 func (service *Service) applyReorderReferencesPlan(
 	ctx context.Context,
-	nodeType string,
 	draft NodeDraft,
-	req PlanNodeDraftEditRequest,
-	linkedReferences []NodeReference,
+	planCtx plannedEditContext,
 ) (NodeDraft, []string, error) {
-	if req.FromSlotIndex == nil {
+	if planCtx.req.FromSlotIndex == nil {
 		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 from_slot_index")
 	}
-	if req.ToSlotIndex == nil {
+	if planCtx.req.ToSlotIndex == nil {
 		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 to_slot_index")
 	}
-	if err := validateDraftSlotIndex("from_slot_index", *req.FromSlotIndex, len(draft.References)); err != nil {
+	if err := validateDraftSlotIndex("from_slot_index", *planCtx.req.FromSlotIndex, len(draft.References)); err != nil {
 		return NodeDraft{}, nil, err
 	}
-	if err := validateDraftSlotIndex("to_slot_index", *req.ToSlotIndex, len(draft.References)); err != nil {
+	if err := validateDraftSlotIndex("to_slot_index", *planCtx.req.ToSlotIndex, len(draft.References)); err != nil {
 		return NodeDraft{}, nil, err
 	}
-	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, planCtx.req.SourceTypes, planCtx.linkedReferences)
 	if err != nil {
 		return NodeDraft{}, nil, err
 	}
-	for _, index := range []int{*req.FromSlotIndex, *req.ToSlotIndex} {
+	for _, index := range []int{*planCtx.req.FromSlotIndex, *planCtx.req.ToSlotIndex} {
 		if isDraftTextReference(draft.References[index], kinds[index]) {
 			return NodeDraft{}, nil, fmt.Errorf("node: 参考槽位 %d 是文本引用，不能参与重排", index)
 		}
@@ -172,60 +176,70 @@ func (service *Service) applyReorderReferencesPlan(
 		if isDraftTextReference(slot, kinds[index]) {
 			continue
 		}
-		if index == *req.FromSlotIndex {
+		if index == *planCtx.req.FromSlotIndex {
 			fromPosition = len(mediaPositions)
 		}
-		if index == *req.ToSlotIndex {
+		if index == *planCtx.req.ToSlotIndex {
 			toPosition = len(mediaPositions)
 		}
 		mediaPositions = append(mediaPositions, index)
 	}
 	reorderDraftReferences(draft.References, kinds, mediaPositions, fromPosition, toPosition)
-	if err := service.applyDedicatedImageRoleOrderForDraft(ctx, nodeType, &draft, kinds); err != nil {
+	if err := service.applyDedicatedImageRoleOrderForDraft(ctx, planCtx.nodeType, &draft, kinds); err != nil {
 		return NodeDraft{}, nil, err
 	}
 	return draft, kinds, nil
 }
 
-func applySetReferenceRolePlan(draft NodeDraft, req PlanNodeDraftEditRequest) (NodeDraft, error) {
-	if req.SlotIndex == nil {
-		return NodeDraft{}, fmt.Errorf("node: 缺少 slot_index")
+func (service *Service) applySetReferenceRolePlan(
+	_ context.Context,
+	draft NodeDraft,
+	planCtx plannedEditContext,
+) (NodeDraft, []string, error) {
+	if planCtx.req.SlotIndex == nil {
+		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 slot_index")
 	}
-	if err := validateDraftSlotIndex("slot_index", *req.SlotIndex, len(draft.References)); err != nil {
-		return NodeDraft{}, err
+	if err := validateDraftSlotIndex("slot_index", *planCtx.req.SlotIndex, len(draft.References)); err != nil {
+		return NodeDraft{}, nil, err
 	}
-	if strings.TrimSpace(req.Role) == "" {
-		return NodeDraft{}, fmt.Errorf("node: role 不能为空")
+	if strings.TrimSpace(planCtx.req.Role) == "" {
+		return NodeDraft{}, nil, fmt.Errorf("node: role 不能为空")
 	}
-	draft.References[*req.SlotIndex].Role = req.Role
-	return draft, nil
+	draft.References[*planCtx.req.SlotIndex].Role = planCtx.req.Role
+	return draft, nil, nil
 }
 
 func (service *Service) applyRemoveReferencePlan(
 	ctx context.Context,
-	nodeType string,
 	draft NodeDraft,
-	req PlanNodeDraftEditRequest,
-	linkedReferences []NodeReference,
+	planCtx plannedEditContext,
 ) (NodeDraft, []string, error) {
-	if req.SlotIndex == nil {
+	if planCtx.req.SlotIndex == nil {
 		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 slot_index")
 	}
-	if err := validateDraftSlotIndex("slot_index", *req.SlotIndex, len(draft.References)); err != nil {
+	if err := validateDraftSlotIndex("slot_index", *planCtx.req.SlotIndex, len(draft.References)); err != nil {
 		return NodeDraft{}, nil, err
 	}
-	draft.References = slices.Delete(draft.References, *req.SlotIndex, *req.SlotIndex+1)
+	draft.References = slices.Delete(draft.References, *planCtx.req.SlotIndex, *planCtx.req.SlotIndex+1)
 	if service.catalog == nil {
 		return draft, nil, nil
 	}
-	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, req.SourceTypes, linkedReferences)
+	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, planCtx.req.SourceTypes, planCtx.linkedReferences)
 	if err != nil {
 		return NodeDraft{}, nil, err
 	}
-	if err := service.applyDedicatedImageRoleOrderForDraft(ctx, nodeType, &draft, kinds); err != nil {
+	if err := service.applyDedicatedImageRoleOrderForDraft(ctx, planCtx.nodeType, &draft, kinds); err != nil {
 		return NodeDraft{}, nil, err
 	}
 	return draft, kinds, nil
+}
+
+func (service *Service) applyRefreshViewPlan(
+	_ context.Context,
+	draft NodeDraft,
+	_ plannedEditContext,
+) (NodeDraft, []string, error) {
+	return draft, nil, nil
 }
 
 func (service *Service) loadNodeTypeAndReferences(ctx context.Context, id string) (string, []NodeReference, error) {
