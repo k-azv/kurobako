@@ -10,7 +10,6 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import {
-  arrayMove,
   horizontalListSortingStrategy,
   sortableKeyboardCoordinates,
   SortableContext,
@@ -103,6 +102,7 @@ import {
 } from "./fileDrop";
 import type { SelectedNodeAnchor } from "./Canvas";
 import { isMissingNode, translateSubmitError } from "./errorMessages";
+import { DraftReferenceSlotTracker, type ReferenceSlotEditCommand } from "./draftReferenceSlots";
 import type { DraftEditOptions, NodeDraftController } from "./nodeDraftController";
 import {
   hasBlockingOverlay,
@@ -130,7 +130,6 @@ const configurationMargin = 16;
 const configurationMinimumHeight = 220;
 const quotaKinds = ["image", "video", "audio"] as const;
 type QuotaKind = (typeof quotaKinds)[number];
-type SlotKeyEntry = { id: string; identity: string };
 
 const quotaIcons = {
   image: ImageIcon,
@@ -143,6 +142,21 @@ const quotaLabels: Record<QuotaKind, string> = {
   video: "视频参考",
   audio: "音频参考",
 };
+
+interface NodeConfigurationProps {
+  nodeID: string;
+  projectID: string;
+  anchor: SelectedNodeAnchor;
+  controller: NodeDraftController;
+  suspended: boolean;
+  activeTask?: TaskSummary;
+  failureTask: TaskSummary | null;
+  pendingTaskAction?: TaskAction;
+  onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
+  enqueue: (work: () => Promise<void>) => Promise<void>;
+  close: () => void;
+  closeCanvasLayer: () => void;
+}
 
 export function NodeConfiguration({
   nodeID,
@@ -157,20 +171,7 @@ export function NodeConfiguration({
   enqueue,
   close,
   closeCanvasLayer,
-}: {
-  nodeID: string;
-  projectID: string;
-  anchor: SelectedNodeAnchor;
-  controller: NodeDraftController;
-  suspended: boolean;
-  activeTask?: TaskSummary;
-  failureTask: TaskSummary | null;
-  pendingTaskAction?: TaskAction;
-  onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
-  enqueue: (work: () => Promise<void>) => Promise<void>;
-  close: () => void;
-  closeCanvasLayer: () => void;
-}) {
+}: NodeConfigurationProps) {
   const dock = useRef<HTMLElement>(null);
   const current = useRef<NodeDraft | undefined>(undefined);
   const controllerState = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
@@ -235,15 +236,7 @@ export function NodeConfiguration({
   });
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
-  const slotKeys = useRef<{
-    next: number;
-    entries: SlotKeyEntry[];
-    bySlot: WeakMap<ReferenceSlot, string>;
-  }>({
-    next: 0,
-    entries: [],
-    bySlot: new WeakMap(),
-  });
+  const [slotTracker] = useState(() => new DraftReferenceSlotTracker());
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const resumedFromSuspension = useRef(false);
@@ -613,53 +606,7 @@ export function NodeConfiguration({
   const isTextReference = (slot: ReferenceSlot) =>
     slot.kind === "node_reference" && sourceType(slot) === "text";
 
-  const resolveSlotKeys = (references: ReferenceSlot[]) => {
-    const claimed = new Set<string>();
-    const directIDs = references.map((slot) => {
-      const existing = slotKeys.current.bySlot.get(slot);
-      if (existing) claimed.add(existing);
-      return existing;
-    });
-    const pending = new Map<string, string[]>();
-    for (const entry of slotKeys.current.entries) {
-      if (claimed.has(entry.id)) continue;
-      const ids = pending.get(entry.identity) ?? [];
-      ids.push(entry.id);
-      pending.set(entry.identity, ids);
-    }
-    const entries = references.map((slot, index) => {
-      const identity = referenceSlotIdentity(slot);
-      const id =
-        directIDs[index] ??
-        pending.get(identity)?.shift() ??
-        `reference-slot-${++slotKeys.current.next}`;
-      slotKeys.current.bySlot.set(slot, id);
-      return { id, identity, slot, index };
-    });
-    slotKeys.current.entries = entries.map(({ id, identity }) => ({
-      id,
-      identity,
-    }));
-    return entries;
-  };
-
-  const syncSlotKeys = (applied: NodeDraft, entries: SlotKeyEntry[]) => {
-    if (applied.references.length !== entries.length) return;
-    slotKeys.current.entries = entries.map((entry) => ({
-      ...entry,
-    }));
-    const bind = (references: ReferenceSlot[]) => {
-      if (references.length !== entries.length) return;
-      references.forEach((reference, index) => {
-        slotKeys.current.bySlot.set(reference, entries[index]!.id);
-      });
-    };
-    bind(applied.references);
-    const live = controller.effectiveDraft();
-    if (live) bind(live.references);
-  };
-
-  const keyedDraftReferences = resolveSlotKeys(draft?.references ?? []);
+  const keyedDraftReferences = slotTracker.resolve(draft?.references ?? []);
   const textSlots = keyedDraftReferences.filter(({ slot }) => isTextReference(slot));
   const mediaSlots = keyedDraftReferences.filter(({ slot }) => !isTextReference(slot));
 
@@ -884,134 +831,27 @@ export function NodeConfiguration({
     });
   }, []);
 
-  type SlotEditCommand =
-    | { kind: "set_role"; id: string; role: string }
-    | { kind: "remove_slot"; id: string }
-    | { kind: "remove_text"; sourceNodeID: string }
-    | { kind: "reorder"; fromID: string; toID: string };
-
-  const acceptsSlotEdit = (base: NodeDraft, command: SlotEditCommand): boolean => {
-    switch (command.kind) {
-      case "set_role":
-      case "remove_slot":
-        return resolveSlotKeys(base.references).some((entry) => entry.id === command.id);
-      case "remove_text":
-        return base.references.some(
-          (slot) => slot.kind === "node_reference" && slot.source_node_id === command.sourceNodeID,
-        );
-      case "reorder": {
-        const entries = resolveSlotKeys(base.references).filter(
-          ({ slot }) => !isTextReference(slot),
-        );
-        return (
-          entries.some(({ id }) => id === command.fromID) &&
-          entries.some(({ id }) => id === command.toID)
-        );
-      }
-    }
-  };
-
-  const prepareSlotEdit = (
-    base: NodeDraft,
-    command: SlotEditCommand,
-    baseEntries: ReturnType<typeof resolveSlotKeys>,
-    sourceTypes: Record<string, string>,
-  ): { nextEntries: SlotKeyEntry[]; plan: Promise<NodeDraft> } | undefined => {
-    switch (command.kind) {
-      case "set_role": {
-        const baseIndex = baseEntries.findIndex((entry) => entry.id === command.id);
-        if (baseIndex < 0) return undefined;
-        return {
-          nextEntries: baseEntries.map(({ id: entryID, identity }) => ({
-            id: entryID,
-            identity,
-          })),
-          plan: Nodes.planNodeDraftEdit(nodeID, {
-            operation: "set_reference_role",
-            draft: base,
-            source_types: sourceTypes,
-            slot_index: baseIndex,
-            role: command.role,
-          }),
-        };
-      }
-      case "remove_slot": {
-        const baseIndex = baseEntries.findIndex((entry) => entry.id === command.id);
-        if (baseIndex < 0) return undefined;
-        return {
-          nextEntries: baseEntries
-            .filter((_entry, index) => index !== baseIndex)
-            .map(({ id: entryID, identity }) => ({ id: entryID, identity })),
-          plan: Nodes.planNodeDraftEdit(nodeID, {
-            operation: "remove_reference",
-            draft: base,
-            source_types: sourceTypes,
-            slot_index: baseIndex,
-          }),
-        };
-      }
-      case "remove_text": {
-        const baseIndex = baseEntries.findIndex(
-          ({ slot }) =>
-            slot.kind === "node_reference" && slot.source_node_id === command.sourceNodeID,
-        );
-        if (baseIndex < 0) return undefined;
-        return {
-          nextEntries: baseEntries
-            .filter((_entry, index) => index !== baseIndex)
-            .map(({ id, identity }) => ({ id, identity })),
-          plan: Nodes.planNodeDraftEdit(nodeID, {
-            operation: "remove_reference",
-            draft: base,
-            source_types: sourceTypes,
-            slot_index: baseIndex,
-          }),
-        };
-      }
-      case "reorder": {
-        const baseMediaEntries = baseEntries.filter(({ slot }) => !isTextReference(slot));
-        const baseFrom = baseMediaEntries.findIndex(({ id }) => id === command.fromID);
-        const baseTo = baseMediaEntries.findIndex(({ id }) => id === command.toID);
-        if (baseFrom < 0 || baseTo < 0) return undefined;
-        const positions = baseMediaEntries.map(({ index }) => index);
-        const order = arrayMove(positions, baseFrom, baseTo);
-        const reorderedEntries = [...baseEntries];
-        positions.forEach((position, index) => {
-          reorderedEntries[position] = baseEntries[order[index]!]!;
-        });
-        return {
-          nextEntries: reorderedEntries.map(({ id, identity }) => ({ id, identity })),
-          plan: Nodes.planNodeDraftEdit(nodeID, {
-            operation: "reorder_references",
-            draft: base,
-            source_types: sourceTypes,
-            from_slot_index: baseMediaEntries[baseFrom]!.index,
-            to_slot_index: baseMediaEntries[baseTo]!.index,
-          }),
-        };
-      }
-    }
-  };
-
-  const dispatchSlotEdit = async (command: SlotEditCommand) => {
+  const dispatchSlotEdit = async (command: ReferenceSlotEditCommand) => {
     if (!active.current || nodeDeleted.current || readOnlyRef.current) return;
     const value = controller.effectiveDraft() ?? current.current;
-    if (!value || !acceptsSlotEdit(value, command)) return;
+    if (!value || !slotTracker.canApply(value, command, isTextReference)) return;
     setError("");
     setSubmitBlockedByDraftFailure(false);
     setValidationIssues({ errors: [], warnings: [] });
     const sourceTypes = snapshotSourceTypes();
     try {
       const committed = await controller.applyReferenceSlotEdit(async (base) => {
-        const baseEntries = resolveSlotKeys(base.references);
-        const prepared = prepareSlotEdit(base, command, baseEntries, sourceTypes);
+        const prepared = slotTracker.planEdit(base, command, {
+          isTextReference,
+          sourceTypes,
+        });
         if (!prepared) return undefined;
-        const plannedDraft = await prepared.plan;
+        const plannedDraft = await Nodes.planNodeDraftEdit(nodeID, prepared.request);
         return { draft: plannedDraft, meta: prepared.nextEntries };
       }, command.kind === "remove_text");
       if (!committed || !active.current || nodeDeleted.current) return;
       setDraft(committed.draft);
-      syncSlotKeys(committed.draft, committed.meta);
+      slotTracker.sync(committed.draft, committed.meta, controller.effectiveDraft());
     } catch (cause) {
       reportDraftEditError(cause);
     }
@@ -1839,6 +1679,19 @@ export function NodeConfiguration({
   );
 }
 
+interface ParameterControlProps {
+  parameter: Parameter;
+  value: string;
+  constraints: ParameterConstraint[];
+  params: Record<string, string>;
+  providerID: string;
+  modelID: string;
+  suspended: boolean;
+  readOnly: boolean;
+  compact?: boolean;
+  onChange: (value: string) => void;
+}
+
 function ParameterControl({
   parameter,
   value,
@@ -1850,18 +1703,7 @@ function ParameterControl({
   readOnly,
   compact = false,
   onChange,
-}: {
-  parameter: Parameter;
-  value: string;
-  constraints: ParameterConstraint[];
-  params: Record<string, string>;
-  providerID: string;
-  modelID: string;
-  suspended: boolean;
-  readOnly: boolean;
-  compact?: boolean;
-  onChange: (value: string) => void;
-}) {
+}: ParameterControlProps) {
   const constraint = constraints.find(
     (candidate) =>
       candidate.target_param === parameter.key &&
@@ -1983,6 +1825,17 @@ function parameterOptionLabel(parameter: Parameter, option: ParameterOption) {
   return option.label;
 }
 
+interface DynamicOptionControlProps {
+  parameter: Parameter;
+  value: string;
+  providerID: string;
+  modelID: string;
+  suspended: boolean;
+  readOnly: boolean;
+  compact: boolean;
+  onChange: (value: string) => void;
+}
+
 function DynamicOptionControl({
   parameter,
   value,
@@ -1992,16 +1845,7 @@ function DynamicOptionControl({
   readOnly,
   compact,
   onChange,
-}: {
-  parameter: Parameter;
-  value: string;
-  providerID: string;
-  modelID: string;
-  suspended: boolean;
-  readOnly: boolean;
-  compact: boolean;
-  onChange: (value: string) => void;
-}) {
+}: DynamicOptionControlProps) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<ParameterOption[]>(parameter.options);
   const [search, setSearch] = useState("");
@@ -2154,6 +1998,22 @@ function ConfigurationSelect({
   );
 }
 
+interface SortableReferenceSlotProps {
+  id: string;
+  number: number;
+  slot: ReferenceSlot;
+  kind: string;
+  suspended: boolean;
+  readOnly: boolean;
+  imageOrdinal: number;
+  imageSlotCount: number;
+  roles: string[];
+  roleKinds: Record<string, string[]>;
+  orderedImageMode: boolean;
+  onRoleChange: (role: string) => void;
+  onRemove: () => void;
+}
+
 function SortableReferenceSlot({
   id,
   number,
@@ -2168,21 +2028,7 @@ function SortableReferenceSlot({
   orderedImageMode,
   onRoleChange,
   onRemove,
-}: {
-  id: string;
-  number: number;
-  slot: ReferenceSlot;
-  kind: string;
-  suspended: boolean;
-  readOnly: boolean;
-  imageOrdinal: number;
-  imageSlotCount: number;
-  roles: string[];
-  roleKinds: Record<string, string[]>;
-  orderedImageMode: boolean;
-  onRoleChange: (role: string) => void;
-  onRemove: () => void;
-}) {
+}: SortableReferenceSlotProps) {
   const sortable = useSortable({ id, disabled: readOnly });
   const compatibleRoles = roles.filter(
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
@@ -2273,10 +2119,6 @@ function summary(value?: string) {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
   if (!text) return "文本节点";
   return text.length > 24 ? `${text.slice(0, 24)}…` : text;
-}
-
-function referenceSlotIdentity(slot: ReferenceSlot) {
-  return JSON.stringify([slot.kind, slot.source_node_id, slot.asset_id]);
 }
 
 function configurationLayout(

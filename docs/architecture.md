@@ -354,7 +354,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `usePlaybackLifecycle` | 视频与音频共享的可见性、播放状态、焦点暂停与媒体事件处理 |
 | `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、格式化工具栏、基于源节点 `getBoundingClientRect()` 的入场与退场过渡，以及退场期间立即释放焦点和指针拦截 |
 | `MediaScrubber` | 视频与音频进度条的统一点击、拖拽与键盘 Seek |
-| `NodeConfiguration` | 目标最小 `556px`、视口内自适应居中毛玻璃配置浮舱、模式标签、能力配额、稳定槽位排序、纯文本提示词编辑器、参数底栏、任务状态条与只读锁定态 |
+| `NodeConfiguration` | 目标最小 `556px`、视口内自适应居中毛玻璃配置浮舱、模式标签、能力配额、委托 [draftReferenceSlots](../src/draftReferenceSlots.ts) 维护的稳定槽位排序、纯文本提示词编辑器、参数底栏、任务状态条与只读锁定态 |
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入，资源库合并项目与全局范围 |
 | `LibraryModal` | 三标签资源库、资源管理器式目录树与路径栏、剪切粘贴/移动、智能应用提示词、双模式拖拽（目录整理与入画布）、预览与占用保护删除 |
 | `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、受管媒体生命周期与另存 |
