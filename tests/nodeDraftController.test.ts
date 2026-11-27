@@ -4247,19 +4247,22 @@ describe("NodeDraftController uploads and failed saves", () => {
     const stableBefore = value.getSnapshot();
     expect(value.snapshot).toBe(stableBefore);
     expect(value.getSnapshot()).toBe(stableBefore);
+    expect(stableBefore.hasFailure).toBe(false);
     expect(stableBefore.failureError).toBeUndefined();
 
     value.editDraft({ ...initial, prompt: "本地编辑" });
-    await waitForController(value, () => Boolean(value.snapshot.failureError));
+    await waitForController(value, () => value.snapshot.hasFailure);
     const failedSaveSnapshot = value.getSnapshot();
     expect(failedSaveSnapshot).not.toBe(stableBefore);
     expect(value.getSnapshot()).toBe(failedSaveSnapshot);
+    expect(failedSaveSnapshot.hasFailure).toBe(true);
     expect(failedSaveSnapshot.failureError).toBe("保存失败");
 
     const discarding = value.discard();
     expect(value.getSnapshot()).not.toBe(failedSaveSnapshot);
     await discarding;
     const afterDiscardSnapshot = value.getSnapshot();
+    expect(afterDiscardSnapshot.hasFailure).toBe(false);
     expect(afterDiscardSnapshot.failureError).toBeUndefined();
     expect(value.getSnapshot()).toBe(afterDiscardSnapshot);
 
@@ -4274,12 +4277,166 @@ describe("NodeDraftController uploads and failed saves", () => {
       error: "保存失败",
     });
     const failedUndoSnapshot = value.getSnapshot();
+    expect(failedUndoSnapshot.hasFailure).toBe(true);
     expect(failedUndoSnapshot.failureError).toBe("保存失败");
     expect(failedUndoSnapshot.failedUndoError).toBe("保存失败");
 
     failNextSave = false;
     await value.retry();
+    expect(value.getSnapshot().hasFailure).toBe(false);
     expect(value.getSnapshot().failureError).toBeUndefined();
     expect(value.getSnapshot().failedUndoError).toBeUndefined();
+  });
+
+  test("tracks empty-message save failure via hasFailure and rejects flush until recovered", async () => {
+    const initial = draft(1, "初始提示词");
+    let failNextSave = true;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        if (failNextSave) {
+          throw new Error("");
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+
+    value.editDraft({ ...initial, prompt: "空报错失败" });
+    await waitForController(value, () => value.snapshot.hasFailure);
+    expect(value.snapshot.failedSave).toEqual({
+      draft: expect.objectContaining({ prompt: "空报错失败" }),
+      error: "",
+    });
+    expect(value.snapshot.hasFailure).toBe(true);
+    expect(value.snapshot.failureError).toBe("");
+    await expect(value.flush()).rejects.toThrow("");
+
+    failNextSave = false;
+    await value.retry();
+    expect(value.snapshot.hasFailure).toBe(false);
+    expect(value.snapshot.failureError).toBeUndefined();
+  });
+
+  test("input_mode_switch merge strategy preserves concurrent params and param_stash while applying mode fields", async () => {
+    const initial: NodeDraft = {
+      ...draft(3, "初始提示词"),
+      params: { aspect_ratio: "16:9" },
+      param_stash: { "provider|model": { aspect_ratio: "16:9" } },
+    };
+    let releasePlan!: () => void;
+    const planGate = new Promise<void>((resolve) => {
+      releasePlan = resolve;
+    });
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => ({
+        ...structuredClone(request),
+        revision: request.expected_revision + 1,
+        expected_revision: request.expected_revision + 1,
+      }),
+    );
+    value.initialize(initial);
+
+    const editing = value.enqueueDraftEdit(
+      async (base) => {
+        await planGate;
+        return {
+          ...structuredClone(base),
+          provider_name: "新服务商名",
+          provider_available: false,
+          model_available: false,
+          ordered_image_mode: true,
+          input_mode: "image-to-video",
+          params: { aspect_ratio: "1:1" },
+          param_stash: { "stale|key": { aspect_ratio: "1:1" } },
+          references: [independentReference("asset-1", "first_frame")],
+          errors: ["模式错误"],
+          warnings: ["模式警告"],
+        };
+      },
+      { mergeStrategy: "input_mode_switch" },
+    );
+
+    await Promise.resolve();
+    value.editDraft({
+      ...initial,
+      prompt: "并发更新提示词",
+      params: { aspect_ratio: "9:16" },
+      param_stash: { "provider|model": { aspect_ratio: "9:16" } },
+    });
+    releasePlan();
+
+    const applied = await editing;
+    expect(applied).toMatchObject({
+      input_mode: "image-to-video",
+      provider_name: "新服务商名",
+      provider_available: false,
+      model_available: false,
+      ordered_image_mode: true,
+      prompt: "并发更新提示词",
+      params: { aspect_ratio: "9:16" },
+      param_stash: { "provider|model": { aspect_ratio: "9:16" } },
+      errors: ["模式错误"],
+      warnings: ["模式警告"],
+    });
+    expect(applied?.references).toHaveLength(1);
+    await value.flush();
+    expect(value.effectiveDraft()?.params).toEqual({ aspect_ratio: "9:16" });
+  });
+
+  test("keeps earlier published snapshot pendingDraft immutable when background drain advances revision", async () => {
+    const initial = draft(1, "v1");
+    let releaseFirstSave!: () => void;
+    const firstSaveGate = new Promise<void>((resolve) => {
+      releaseFirstSave = resolve;
+    });
+    let saveCalls = 0;
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        saveCalls += 1;
+        if (saveCalls === 1) {
+          await firstSaveGate;
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+
+    value.editDraft({ ...initial, prompt: "first" });
+    await Promise.resolve();
+    value.editDraft({ ...initial, prompt: "second" });
+
+    const beforeFirstSaveAck = value.getSnapshot();
+    expect(beforeFirstSaveAck.pendingDraft?.revision).toBe(1);
+    expect(beforeFirstSaveAck.pendingDraft?.expected_revision).toBe(1);
+
+    let midSaveRevision = 0;
+    const stopWatching = value.subscribe(() => {
+      if (value.snapshot.confirmedDraft?.revision === 2 && midSaveRevision === 0) {
+        midSaveRevision = value.getSnapshot().pendingDraft?.revision ?? 0;
+      }
+    });
+
+    releaseFirstSave();
+    await waitForController(
+      value,
+      () => value.snapshot.confirmedDraft?.revision === 3 && !value.snapshot.saving,
+    );
+    stopWatching();
+
+    expect(midSaveRevision).toBe(2);
+    expect(beforeFirstSaveAck.pendingDraft?.revision).toBe(1);
+    expect(beforeFirstSaveAck.pendingDraft?.expected_revision).toBe(1);
+    expect(value.getSnapshot().confirmedDraft?.revision).toBe(3);
   });
 });

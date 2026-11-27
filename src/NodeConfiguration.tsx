@@ -26,6 +26,7 @@ import {
   useSyncExternalStore,
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
+  type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
 import type { SelectRootProps } from "@base-ui/react/select";
@@ -171,7 +172,7 @@ export function NodeConfiguration({
   enqueue,
   close,
   closeCanvasLayer,
-}: NodeConfigurationProps) {
+}: NodeConfigurationProps): ReactElement {
   const dock = useRef<HTMLElement>(null);
   const current = useRef<NodeDraft | undefined>(undefined);
   const controllerState = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
@@ -221,7 +222,7 @@ export function NodeConfiguration({
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [error, setError] = useState("");
   const [submitBlockedByDraftFailure, setSubmitBlockedByDraftFailure] = useState(false);
-  const hasDraftFailure = Boolean(controllerState.failureError);
+  const hasDraftFailure = controllerState.hasFailure;
   const draftGateMessage =
     submitBlockedByDraftFailure && hasDraftFailure ? "草稿保存失败，无法生成" : "";
   const [validationIssues, setValidationIssues] = useState<{
@@ -500,7 +501,7 @@ export function NodeConfiguration({
   useEffect(() => {
     const next = controllerState.pendingDraft ?? controllerState.confirmedDraft;
     if (next) setDraft(next);
-    if (!controllerState.failureError) {
+    if (!controllerState.hasFailure) {
       setSubmitBlockedByDraftFailure(false);
     }
     if (
@@ -947,6 +948,7 @@ export function NodeConfiguration({
         }),
       {
         accepts: (base) => matchesDraftModel(base, expectedProviderID, expectedModelID),
+        mergeStrategy: "input_mode_switch",
         restoreNodeReferences: false,
       },
     ).catch(reportDraftEditError);
@@ -978,7 +980,7 @@ export function NodeConfiguration({
       try {
         await controller.flush();
       } catch (cause) {
-        if (controller.snapshot.failureError) {
+        if (controller.snapshot.hasFailure) {
           setSubmitBlockedByDraftFailure(true);
         } else {
           setError(message(cause));
@@ -1075,7 +1077,7 @@ export function NodeConfiguration({
       data-draft-pending={controllerState.pendingCount}
       data-draft-planning={controllerState.planning}
       data-draft-saving={controllerState.saving}
-      data-draft-failed={Boolean(controllerState.failureError)}
+      data-draft-failed={controllerState.hasFailure}
       data-save-attempts={controllerState.saveAttempts}
       data-last-expected-revision={controllerState.lastExpectedRevision}
       data-read-only={readOnly ? "true" : "false"}
@@ -1442,12 +1444,12 @@ export function NodeConfiguration({
       error ||
       draftGateMessage ||
       failureMessage ||
-      controllerState.failureError ? (
+      controllerState.hasFailure ? (
         <div
           className="configuration-feedback"
           data-testid="configuration-feedback"
           role={
-            error || draftGateMessage || failureMessage || controllerState.failureError
+            error || draftGateMessage || failureMessage || controllerState.hasFailure
               ? "alert"
               : "status"
           }

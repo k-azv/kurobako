@@ -217,4 +217,74 @@ describe("DraftReferenceSlotTracker", () => {
     expect(new Set(ids).size).toBe(3);
     expect(ids.slice(0, 2)).toEqual(["reference-slot-1", "reference-slot-2"]);
   });
+
+  test("does not consume key sequence counters during canApply inspection", () => {
+    const tracker = new DraftReferenceSlotTracker();
+    const initial = [assetSlot("img-a", "reference")];
+    expect(tracker.resolve(initial).map((entry) => entry.id)).toEqual(["reference-slot-1"]);
+
+    const withUnseen = [assetSlot("img-a", "reference"), assetSlot("img-unseen", "reference")];
+    expect(
+      tracker.canApply(
+        makeDraft(withUnseen),
+        { kind: "remove_slot", id: "reference-slot-1" },
+        isTextReference,
+      ),
+    ).toBe(true);
+    expect(
+      tracker.canApply(
+        makeDraft(withUnseen),
+        { kind: "reorder", fromID: "reference-slot-1", toID: "reference-slot-2" },
+        isTextReference,
+      ),
+    ).toBe(false);
+
+    // canApply 不应推进 next 计数器，首次 resolve 新槽位仍紧邻分配 reference-slot-2
+    expect(tracker.resolve(withUnseen).map((entry) => entry.id)).toEqual([
+      "reference-slot-1",
+      "reference-slot-2",
+    ]);
+  });
+
+  test("refuses to sync keys onto applied or live drafts whose slot identities diverge despite matching length", () => {
+    const tracker = new DraftReferenceSlotTracker();
+    const initial = [assetSlot("img-a", "reference"), assetSlot("img-b", "reference")];
+    tracker.resolve(initial);
+
+    const planned = tracker.planEdit(
+      makeDraft(structuredClone(initial)),
+      { kind: "set_role", id: "reference-slot-1", role: "first_frame" },
+      { isTextReference, sourceTypes: {} },
+    );
+    expect(planned).toBeDefined();
+
+    // applied 顺序一致而 live 已被并发改写为等长不同身份列表：只绑定 applied，不绑错 live
+    const applied = makeDraft(structuredClone(initial));
+    const divergedLive = makeDraft([
+      assetSlot("img-c", "reference"),
+      assetSlot("img-a", "reference"),
+    ]);
+    tracker.sync(applied, planned!.nextEntries, divergedLive);
+
+    expect(tracker.resolve(applied.references).map((entry) => entry.id)).toEqual([
+      "reference-slot-1",
+      "reference-slot-2",
+    ]);
+    const liveResolved = tracker.resolve(divergedLive.references);
+    expect(liveResolved[1]!.id).toBe("reference-slot-1");
+    expect(liveResolved[0]!.id).toBe("reference-slot-3");
+
+    // applied 本身与 entries 身份不匹配时，sync 直接跳过且不覆盖原 entries
+    const trackerTwo = new DraftReferenceSlotTracker();
+    trackerTwo.resolve(initial);
+    const mismatchedApplied = makeDraft([
+      assetSlot("img-b", "reference"),
+      assetSlot("img-a", "reference"),
+    ]);
+    trackerTwo.sync(mismatchedApplied, planned!.nextEntries);
+    expect(trackerTwo.resolve(initial).map((entry) => entry.id)).toEqual([
+      "reference-slot-1",
+      "reference-slot-2",
+    ]);
+  });
 });

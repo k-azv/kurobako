@@ -12,6 +12,8 @@ import { isRevisionConflict } from "./errorMessages";
 
 export type { DraftUndoEntry } from "./draftUndoHistory";
 
+export type DraftEditMergeStrategy = "replace" | "input_mode_switch";
+
 export interface DraftSaveFailure {
   draft: NodeDraft;
   error: string;
@@ -23,6 +25,7 @@ export interface DraftControllerSnapshot {
   pendingDraft?: NodeDraft;
   failedSave?: DraftSaveFailure;
   failedUndoError?: string;
+  readonly hasFailure: boolean;
   readonly failureError?: string;
   planning: boolean;
   saving: boolean;
@@ -40,6 +43,7 @@ export interface DraftControllerSnapshot {
 
 export interface DraftEditOptions {
   accepts?: (base: NodeDraft) => boolean;
+  mergeStrategy?: DraftEditMergeStrategy;
   restoreNodeReferences?: boolean;
 }
 
@@ -52,16 +56,6 @@ interface EditCheckpoint {
   localEditSeq: number;
   promptEditSeq: number;
   referenceEditSeq: number;
-}
-
-interface PlannedEditConfig<Planned, Result> {
-  plan: (base: NodeDraft) => Planned | Promise<Planned>;
-  extractDraft: (planned: Planned) => NodeDraft | undefined;
-  toResult: (next: NodeDraft, planned: Planned) => Result;
-  accepts?: (base: NodeDraft) => boolean;
-  replanOnReferenceChange: boolean;
-  alwaysMarkReferencesEdited: boolean;
-  restoreNodeReferences: boolean;
 }
 
 interface DraftControllerDependencies {
@@ -131,13 +125,15 @@ export class NodeDraftController {
 
   get snapshot(): DraftControllerSnapshot {
     if (this.cachedSnapshot) return this.cachedSnapshot;
-    const failureError = this.failedSave?.error ?? this.undoHistory.failedUndoError;
+    const hasFailure = Boolean(this.failedSave || this.undoHistory.failedUndo);
+    const failureError = this.failedSave ? this.failedSave.error : this.undoHistory.failedUndoError;
     this.cachedSnapshot = {
       version: this.version,
       confirmedDraft: this.confirmedDraft,
       pendingDraft: this.pendingDraft,
       failedSave: this.failedSave,
       failedUndoError: this.undoHistory.failedUndoError,
+      hasFailure,
       failureError,
       planning: this.pendingEditCount > 0,
       saving: this.saving,
@@ -242,15 +238,16 @@ export class NodeDraftController {
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
     options: DraftEditOptions = {},
   ): Promise<NodeDraft | undefined> {
-    return this.runPlannedEdit({
-      plan,
-      extractDraft: (planned) => planned,
-      toResult: (next) => cloneDraft(next),
-      accepts: options.accepts,
-      replanOnReferenceChange: false,
-      alwaysMarkReferencesEdited: false,
-      restoreNodeReferences: options.restoreNodeReferences ?? false,
+    if (this.disposed) return Promise.resolve(undefined);
+    const epoch = this.beginPlanningOperation();
+    const result = this.operationQueue.enqueue(async () => {
+      try {
+        return await this.runDraftEditLoop(epoch, plan, options);
+      } finally {
+        this.finishTrackedEdit(result);
+      }
     });
+    return this.registerTrackedEdit(result);
   }
 
   /**
@@ -261,71 +258,143 @@ export class NodeDraftController {
     plan: (base: NodeDraft) => Promise<{ draft: NodeDraft; meta: Meta } | undefined>,
     restoreNodeReferences = false,
   ): Promise<{ draft: NodeDraft; meta: Meta } | undefined> {
-    return this.runPlannedEdit({
-      plan,
-      extractDraft: (planned) => planned?.draft,
-      toResult: (next, planned) => ({ draft: cloneDraft(next), meta: planned!.meta }),
-      replanOnReferenceChange: true,
-      alwaysMarkReferencesEdited: true,
-      restoreNodeReferences,
+    if (this.disposed) return Promise.resolve(undefined);
+    const epoch = this.beginPlanningOperation();
+    const result = this.operationQueue.enqueue(async () => {
+      try {
+        return await this.runReferenceSlotEditLoop(epoch, plan, restoreNodeReferences);
+      } finally {
+        this.finishTrackedEdit(result);
+      }
     });
+    return this.registerTrackedEdit(result);
   }
 
-  private runPlannedEdit<Planned, Result>(
-    config: PlannedEditConfig<Planned, Result>,
-  ): Promise<Result | undefined> {
-    if (this.disposed) return Promise.resolve(undefined);
-    return this.enqueueOperation(
-      async (_epoch, isStale) => {
-        while (true) {
-          await this.waitForBackgroundBarriers();
-          if (isStale()) return undefined;
-          const seqBefore = this.serverApplySeq;
-          const refSeqBefore = this.referenceEditSeq;
-          const base = this.effectiveDraft();
-          if (!base) return undefined;
-          if (config.accepts && !config.accepts(cloneDraft(base))) {
-            return undefined;
-          }
-          let planned: Planned;
-          try {
-            planned = await config.plan(cloneDraft(base));
-          } catch (cause) {
-            await this.waitForBackgroundBarriers();
-            if (isStale()) return undefined;
-            throw cause;
-          }
-          await this.waitForBackgroundBarriers();
-          if (isStale()) return undefined;
-          if (
-            this.serverApplySeq !== seqBefore ||
-            (config.replanOnReferenceChange && this.referenceEditSeq !== refSeqBefore)
-          ) {
-            continue;
-          }
-          const latest = this.effectiveDraft();
-          const plannedDraft = config.extractDraft(planned);
-          if (!latest || !plannedDraft) return undefined;
-          if (config.accepts && !config.accepts(cloneDraft(latest))) {
-            return undefined;
-          }
-          // 异步推演往返期间可能并发输入提示词或由后台保存推进修订号，
-          // 统一保留最新提示词与修订号以避免覆盖在途输入或触发虚假冲突
-          const next: NodeDraft = {
-            ...cloneDraft(plannedDraft),
-            revision: latest.revision,
-            expected_revision: latest.expected_revision,
-            prompt: latest.prompt,
-          };
-          const referencesEdited =
-            config.alwaysMarkReferencesEdited ||
-            referencesDiffer(latest.references, next.references);
-          this.recordLocalEdit(latest, next, referencesEdited, config.restoreNodeReferences);
-          return config.toResult(next, planned);
-        }
-      },
-      { trackPlanning: true, trackEdit: true },
-    );
+  private beginPlanningOperation(): number {
+    // 在入队瞬间捕获 queueEpoch，确保 reset/discard/dispose 后排队中的旧操作自动失效
+    const epoch = this.queueEpoch;
+    this.pendingEditCount += 1;
+    return epoch;
+  }
+
+  private registerTrackedEdit<Value>(result: Promise<Value>): Promise<Value> {
+    // 必须在完成入队与 pendingEdits 登记后再 notify()，防止订阅回调抢在当前任务之前插队入列
+    this.pendingEdits.add(result);
+    this.notify();
+    return result;
+  }
+
+  private finishTrackedEdit(result: Promise<unknown>): void {
+    this.pendingEdits.delete(result);
+    this.finishDraftWork();
+  }
+
+  private isEpochStale(epoch: number): boolean {
+    return this.disposed || epoch !== this.queueEpoch;
+  }
+
+  private async prepareEditAttempt(
+    epoch: number,
+  ): Promise<{ base: NodeDraft; seqBefore: number; refSeqBefore: number } | undefined> {
+    await this.waitForBackgroundBarriers();
+    if (this.isEpochStale(epoch)) return undefined;
+    const base = this.effectiveDraft();
+    if (!base) return undefined;
+    return {
+      base: cloneDraft(base),
+      seqBefore: this.serverApplySeq,
+      refSeqBefore: this.referenceEditSeq,
+    };
+  }
+
+  private commitPlannedDraft(
+    latest: NodeDraft,
+    plannedDraft: NodeDraft,
+    options: {
+      mergeStrategy: DraftEditMergeStrategy;
+      alwaysMarkReferencesEdited: boolean;
+      restoreNodeReferences: boolean;
+    },
+  ): NodeDraft {
+    const next = mergePlannedDraft(options.mergeStrategy, plannedDraft, latest);
+    const referencesEdited =
+      options.alwaysMarkReferencesEdited || referencesDiffer(latest.references, next.references);
+    this.recordLocalEdit(latest, next, referencesEdited, options.restoreNodeReferences);
+    return cloneDraft(next);
+  }
+
+  private async runDraftEditLoop(
+    epoch: number,
+    plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
+    options: DraftEditOptions,
+  ): Promise<NodeDraft | undefined> {
+    const mergeStrategy = options.mergeStrategy ?? "replace";
+    const restoreNodeReferences = options.restoreNodeReferences ?? false;
+    while (true) {
+      const attempt = await this.prepareEditAttempt(epoch);
+      if (!attempt) return undefined;
+      if (options.accepts && !options.accepts(attempt.base)) {
+        return undefined;
+      }
+      let planned: NodeDraft;
+      try {
+        planned = await plan(attempt.base);
+      } catch (cause) {
+        await this.waitForBackgroundBarriers();
+        if (this.isEpochStale(epoch)) return undefined;
+        throw cause;
+      }
+      await this.waitForBackgroundBarriers();
+      if (this.isEpochStale(epoch)) return undefined;
+      if (this.serverApplySeq !== attempt.seqBefore) {
+        continue;
+      }
+      const latest = this.effectiveDraft();
+      if (!latest) return undefined;
+      if (options.accepts && !options.accepts(cloneDraft(latest))) {
+        return undefined;
+      }
+      return this.commitPlannedDraft(latest, planned, {
+        mergeStrategy,
+        alwaysMarkReferencesEdited: false,
+        restoreNodeReferences,
+      });
+    }
+  }
+
+  private async runReferenceSlotEditLoop<Meta>(
+    epoch: number,
+    plan: (base: NodeDraft) => Promise<{ draft: NodeDraft; meta: Meta } | undefined>,
+    restoreNodeReferences: boolean,
+  ): Promise<{ draft: NodeDraft; meta: Meta } | undefined> {
+    while (true) {
+      const attempt = await this.prepareEditAttempt(epoch);
+      if (!attempt) return undefined;
+      let planned: { draft: NodeDraft; meta: Meta } | undefined;
+      try {
+        planned = await plan(attempt.base);
+      } catch (cause) {
+        await this.waitForBackgroundBarriers();
+        if (this.isEpochStale(epoch)) return undefined;
+        throw cause;
+      }
+      await this.waitForBackgroundBarriers();
+      if (this.isEpochStale(epoch)) return undefined;
+      if (
+        this.serverApplySeq !== attempt.seqBefore ||
+        this.referenceEditSeq !== attempt.refSeqBefore
+      ) {
+        continue;
+      }
+      const latest = this.effectiveDraft();
+      if (!latest || !planned) return undefined;
+      const committed = this.commitPlannedDraft(latest, planned.draft, {
+        mergeStrategy: "replace",
+        alwaysMarkReferencesEdited: true,
+        restoreNodeReferences,
+      });
+      return { draft: committed, meta: planned.meta };
+    }
   }
 
   async retry(): Promise<void> {
@@ -1151,8 +1220,12 @@ export class NodeDraftController {
         } else {
           this.pendingCount = Math.max(0, this.pendingCount - 1);
           if (this.pendingDraft) {
-            this.pendingDraft.revision = saved.revision;
-            this.pendingDraft.expected_revision = saved.revision;
+            // 不可原地改写 pendingDraft，避免污染此前通过 getSnapshot() 发布的已缓存快照对象
+            this.pendingDraft = {
+              ...this.pendingDraft,
+              revision: saved.revision,
+              expected_revision: saved.revision,
+            };
           }
         }
         this.failedSave = undefined;
@@ -1249,6 +1322,38 @@ function extractOutcomeError(value: unknown): string | undefined {
   }
   const error = (value as { error?: unknown }).error;
   return typeof error === "string" && error.length > 0 ? error : undefined;
+}
+
+function mergePlannedDraft(
+  strategy: DraftEditMergeStrategy,
+  planned: NodeDraft,
+  latest: NodeDraft,
+): NodeDraft {
+  const clonedPlanned = cloneDraft(planned);
+  switch (strategy) {
+    case "replace":
+      // 异步推演往返期间可能并发输入提示词或由后台保存推进修订号，
+      // 统一保留最新提示词与修订号以避免覆盖在途输入或触发虚假冲突
+      return {
+        ...clonedPlanned,
+        revision: latest.revision,
+        expected_revision: latest.expected_revision,
+        prompt: latest.prompt,
+      };
+    case "input_mode_switch":
+      // 输入模式切换只接管模式与可用性相关字段，保留并发修改的 params 与 param_stash
+      return {
+        ...cloneDraft(latest),
+        provider_name: clonedPlanned.provider_name,
+        provider_available: clonedPlanned.provider_available,
+        model_available: clonedPlanned.model_available,
+        ordered_image_mode: Boolean(clonedPlanned.ordered_image_mode),
+        input_mode: clonedPlanned.input_mode,
+        references: clonedPlanned.references,
+        errors: clonedPlanned.errors,
+        warnings: clonedPlanned.warnings,
+      };
+  }
 }
 
 function errorMessage(error: unknown): string {

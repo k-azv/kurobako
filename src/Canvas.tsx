@@ -670,11 +670,10 @@ export function Canvas({
       throw failure.reason;
     }
     const failedDraft = [...draftControllers.current.values()].find(
-      (controller) => controller.snapshot.failureError,
+      (controller) => controller.snapshot.hasFailure,
     );
-    const failedMessage = failedDraft?.snapshot.failureError;
-    if (failedMessage) {
-      const cause = new Error(failedMessage);
+    if (failedDraft) {
+      const cause = new Error(failedDraft.snapshot.failureError ?? "");
       setError(isTrackedDraftFailure(cause.message) ? "" : cause.message);
       throw cause;
     }
@@ -1707,7 +1706,7 @@ export function Canvas({
       ? records.current.find((record) => record.node.id === menu.nodeID)
       : undefined;
   const failedDraftControllers = [...draftControllers.current.values()].filter(
-    (controller) => controller.snapshot.failureError,
+    (controller) => controller.snapshot.hasFailure,
   );
   const configurationController = configurationNode ? draftControllerFor(configurationNode) : null;
   const configurationActiveTask = configurationNode
@@ -1742,7 +1741,7 @@ export function Canvas({
 
   const isTrackedDraftFailure = (text: string): boolean =>
     [...draftControllers.current.values()].some(
-      (controller) => controller.snapshot.failureError === text,
+      (controller) => controller.snapshot.hasFailure && controller.snapshot.failureError === text,
     );
 
   const retryFailedDrafts = async () => {
