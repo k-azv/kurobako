@@ -4224,4 +4224,62 @@ describe("NodeDraftController uploads and failed saves", () => {
     });
     expect(value.effectiveDraft()?.prompt).toBe("初始提示词");
   });
+
+  test("keeps getSnapshot reference stable until state changes and tracks failureError", async () => {
+    const initial = draft(1, "初始提示词");
+    const serverInitial = draft(5, "服务端初始");
+    let failNextSave = true;
+    const value = controller(
+      async () => serverInitial,
+      async (_nodeID, request) => {
+        if (failNextSave) {
+          throw new Error("保存失败");
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+
+    const stableBefore = value.getSnapshot();
+    expect(value.snapshot).toBe(stableBefore);
+    expect(value.getSnapshot()).toBe(stableBefore);
+    expect(stableBefore.failureError).toBeUndefined();
+
+    value.editDraft({ ...initial, prompt: "本地编辑" });
+    await waitForController(value, () => Boolean(value.snapshot.failureError));
+    const failedSaveSnapshot = value.getSnapshot();
+    expect(failedSaveSnapshot).not.toBe(stableBefore);
+    expect(value.getSnapshot()).toBe(failedSaveSnapshot);
+    expect(failedSaveSnapshot.failureError).toBe("保存失败");
+
+    const discarding = value.discard();
+    expect(value.getSnapshot()).not.toBe(failedSaveSnapshot);
+    await discarding;
+    const afterDiscardSnapshot = value.getSnapshot();
+    expect(afterDiscardSnapshot.failureError).toBeUndefined();
+    expect(value.getSnapshot()).toBe(afterDiscardSnapshot);
+
+    failNextSave = false;
+    await value.applyVersionConfig(async () => ({
+      draft: draft(2, "应用版本"),
+      notice: "已应用",
+    }));
+    failNextSave = true;
+    await expect(value.undoDockEdit()).resolves.toEqual({
+      undone: false,
+      error: "保存失败",
+    });
+    const failedUndoSnapshot = value.getSnapshot();
+    expect(failedUndoSnapshot.failureError).toBe("保存失败");
+    expect(failedUndoSnapshot.failedUndoError).toBe("保存失败");
+
+    failNextSave = false;
+    await value.retry();
+    expect(value.getSnapshot().failureError).toBeUndefined();
+    expect(value.getSnapshot().failedUndoError).toBeUndefined();
+  });
 });

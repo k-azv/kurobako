@@ -670,10 +670,9 @@ export function Canvas({
       throw failure.reason;
     }
     const failedDraft = [...draftControllers.current.values()].find(
-      (controller) => controller.snapshot.failedSave || controller.snapshot.failedUndoError,
+      (controller) => controller.snapshot.failureError,
     );
-    const failedMessage =
-      failedDraft?.snapshot.failedSave?.error ?? failedDraft?.snapshot.failedUndoError;
+    const failedMessage = failedDraft?.snapshot.failureError;
     if (failedMessage) {
       const cause = new Error(failedMessage);
       setError(isTrackedDraftFailure(cause.message) ? "" : cause.message);
@@ -1708,7 +1707,7 @@ export function Canvas({
       ? records.current.find((record) => record.node.id === menu.nodeID)
       : undefined;
   const failedDraftControllers = [...draftControllers.current.values()].filter(
-    (controller) => controller.snapshot.failedSave || controller.snapshot.failedUndoError,
+    (controller) => controller.snapshot.failureError,
   );
   const configurationController = configurationNode ? draftControllerFor(configurationNode) : null;
   const configurationActiveTask = configurationNode
@@ -1743,8 +1742,7 @@ export function Canvas({
 
   const isTrackedDraftFailure = (text: string): boolean =>
     [...draftControllers.current.values()].some(
-      (controller) =>
-        (controller.snapshot.failedSave?.error ?? controller.snapshot.failedUndoError) === text,
+      (controller) => controller.snapshot.failureError === text,
     );
 
   const retryFailedDrafts = async () => {
@@ -2151,19 +2149,9 @@ export function Canvas({
                       .map((slot) => slot.asset_id)
                       .join(",")}
                   >
-                    {error &&
-                    !failedDraftControllers.some(
-                      (controller) =>
-                        (controller.snapshot.failedSave?.error ??
-                          controller.snapshot.failedUndoError) === error,
-                    ) ? (
-                      <span>{error}</span>
-                    ) : null}
+                    {error && !isTrackedDraftFailure(error) ? <span>{error}</span> : null}
                     {failedDraftControllers.map((controller) => (
-                      <span key={controller.nodeID}>
-                        {controller.snapshot.failedSave?.error ??
-                          controller.snapshot.failedUndoError}
-                      </span>
+                      <span key={controller.nodeID}>{controller.snapshot.failureError}</span>
                     ))}
                     {failedDraftControllers.length ? (
                       <span className="canvas-error-actions">

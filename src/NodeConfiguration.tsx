@@ -24,6 +24,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
 } from "react";
@@ -87,14 +88,12 @@ import {
 } from "./mediaAssets";
 import {
   assessReferenceAddition,
-  cloneDraft,
   footerDesiredWidth,
   footerMaxWidth,
   footerMinimumWidth,
   normalizeOrderedImageReferences,
   orderedImageRoles,
   partitionFooterParametersForViewport,
-  referencesDiffer,
 } from "./draftHelpers";
 import {
   claimDesktopFileDrop,
@@ -174,7 +173,7 @@ export function NodeConfiguration({
 }) {
   const dock = useRef<HTMLElement>(null);
   const current = useRef<NodeDraft | undefined>(undefined);
-  const [controllerState, setControllerState] = useState(controller.snapshot);
+  const controllerState = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const handledRefreshEpoch = useRef(controllerState.refreshEpoch);
   const lastConflictNotice = useRef("");
   const providersWereOpen = useRef(false);
@@ -221,7 +220,7 @@ export function NodeConfiguration({
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [error, setError] = useState("");
   const [submitBlockedByDraftFailure, setSubmitBlockedByDraftFailure] = useState(false);
-  const hasDraftFailure = Boolean(controllerState.failedSave || controllerState.failedUndoError);
+  const hasDraftFailure = Boolean(controllerState.failureError);
   const draftGateMessage =
     submitBlockedByDraftFailure && hasDraftFailure ? "草稿保存失败，无法生成" : "";
   const [validationIssues, setValidationIssues] = useState<{
@@ -256,14 +255,6 @@ export function NodeConfiguration({
     current.current = value;
     setDraftState(value);
   }, []);
-
-  useEffect(
-    () =>
-      controller.subscribe(() => {
-        setControllerState(controller.snapshot);
-      }),
-    [controller],
-  );
 
   const load = useCallback(async () => {
     const [nodeRecord, draftValue] = await Promise.all([
@@ -465,21 +456,11 @@ export function NodeConfiguration({
     setError("");
     setSubmitBlockedByDraftFailure(false);
     setValidationIssues({ errors: [], warnings: [] });
-    return controller.enqueueDraftEdit(async (base) => plan(base), {
-      ...options,
-      onApplied: (applied, previous) => {
-        if (!active.current || nodeDeleted.current) return;
-        setDraft(applied);
-        options.onApplied?.(applied, previous);
-      },
-    });
-  };
-
-  const queueDraftEdit = (
-    plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
-    options: DraftEditOptions = {},
-  ) => {
-    void runDraftEdit(plan, options).catch(reportDraftEditError);
+    const applied = await controller.enqueueDraftEdit(plan, options);
+    if (applied && active.current && !nodeDeleted.current) {
+      setDraft(applied);
+    }
+    return applied;
   };
 
   const editPrompt = (nextPrompt: string) => {
@@ -526,7 +507,7 @@ export function NodeConfiguration({
   useEffect(() => {
     const next = controllerState.pendingDraft ?? controllerState.confirmedDraft;
     if (next) setDraft(next);
-    if (!controllerState.failedSave && !controllerState.failedUndoError) {
+    if (!controllerState.failureError) {
       setSubmitBlockedByDraftFailure(false);
     }
     if (
@@ -1126,22 +1107,6 @@ export function NodeConfiguration({
         }),
       {
         accepts: (base) => matchesDraftModel(base, expectedProviderID, expectedModelID),
-        rebase: (planned, latest) => {
-          const cloned = cloneDraft(planned);
-          return {
-            ...cloneDraft(latest),
-            provider_name: cloned.provider_name,
-            provider_available: cloned.provider_available,
-            model_available: cloned.model_available,
-            ordered_image_mode: Boolean(cloned.ordered_image_mode),
-            input_mode: cloned.input_mode,
-            references: cloned.references,
-            errors: cloned.errors,
-            warnings: cloned.warnings,
-          };
-        },
-        referencesEdited: (previous, next) =>
-          referencesDiffer(previous.references, next.references),
         restoreNodeReferences: false,
       },
     ).catch(reportDraftEditError);
@@ -1150,7 +1115,7 @@ export function NodeConfiguration({
   const changeParameter = (key: string, value: string) => {
     const currentDraft = controller.effectiveDraft() ?? current.current;
     if (!currentDraft) return;
-    queueDraftEdit(
+    void runDraftEdit(
       (base) => ({
         ...base,
         params: { ...base.params, [key]: value },
@@ -1158,7 +1123,7 @@ export function NodeConfiguration({
       {
         accepts: (base) => matchesDraftModel(base, currentDraft.provider_id, currentDraft.model_id),
       },
-    );
+    ).catch(reportDraftEditError);
   };
 
   const generate = async () => {
@@ -1173,7 +1138,7 @@ export function NodeConfiguration({
       try {
         await controller.flush();
       } catch (cause) {
-        if (controller.snapshot.failedSave || controller.snapshot.failedUndoError) {
+        if (controller.snapshot.failureError) {
           setSubmitBlockedByDraftFailure(true);
         } else {
           setError(message(cause));
@@ -1270,7 +1235,7 @@ export function NodeConfiguration({
       data-draft-pending={controllerState.pendingCount}
       data-draft-planning={controllerState.planning}
       data-draft-saving={controllerState.saving}
-      data-draft-failed={Boolean(controllerState.failedSave || controllerState.failedUndoError)}
+      data-draft-failed={Boolean(controllerState.failureError)}
       data-save-attempts={controllerState.saveAttempts}
       data-last-expected-revision={controllerState.lastExpectedRevision}
       data-read-only={readOnly ? "true" : "false"}
@@ -1637,17 +1602,12 @@ export function NodeConfiguration({
       error ||
       draftGateMessage ||
       failureMessage ||
-      controllerState.failedSave ||
-      controllerState.failedUndoError ? (
+      controllerState.failureError ? (
         <div
           className="configuration-feedback"
           data-testid="configuration-feedback"
           role={
-            error ||
-            draftGateMessage ||
-            failureMessage ||
-            controllerState.failedSave ||
-            controllerState.failedUndoError
+            error || draftGateMessage || failureMessage || controllerState.failureError
               ? "alert"
               : "status"
           }

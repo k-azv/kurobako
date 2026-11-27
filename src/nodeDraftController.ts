@@ -1,4 +1,4 @@
-import type { Asset, NodeDraft } from "./mygo";
+import type { Asset, NodeDraft, ReferenceSlot } from "./mygo";
 import { AsyncBarrier, SerialQueue } from "./asyncQueue";
 import {
   cloneDraft,
@@ -23,6 +23,7 @@ export interface DraftControllerSnapshot {
   pendingDraft?: NodeDraft;
   failedSave?: DraftSaveFailure;
   failedUndoError?: string;
+  readonly failureError?: string;
   planning: boolean;
   saving: boolean;
   pendingCount: number;
@@ -39,15 +40,28 @@ export interface DraftControllerSnapshot {
 
 export interface DraftEditOptions {
   accepts?: (base: NodeDraft) => boolean;
-  rebase?: (planned: NodeDraft, latest: NodeDraft) => NodeDraft;
-  referencesEdited?: boolean | ((previous: NodeDraft, next: NodeDraft) => boolean);
   restoreNodeReferences?: boolean;
-  onApplied?: (applied: NodeDraft, previous: NodeDraft) => void;
 }
 
 interface ApplyServerDraftOptions {
   preserveCoupledUndo?: boolean;
   skipLocalFlush?: boolean;
+}
+
+interface EditCheckpoint {
+  localEditSeq: number;
+  promptEditSeq: number;
+  referenceEditSeq: number;
+}
+
+interface PlannedEditConfig<Planned, Result> {
+  plan: (base: NodeDraft) => Planned | Promise<Planned>;
+  extractDraft: (planned: Planned) => NodeDraft | undefined;
+  toResult: (next: NodeDraft, planned: Planned) => Result;
+  accepts?: (base: NodeDraft) => boolean;
+  replanOnReferenceChange: boolean;
+  alwaysMarkReferencesEdited: boolean;
+  restoreNodeReferences: boolean;
 }
 
 interface DraftControllerDependencies {
@@ -66,6 +80,7 @@ export class NodeDraftController {
   private confirmedDraft?: NodeDraft;
   private pendingDraft?: NodeDraft;
   private failedSave?: DraftSaveFailure;
+  private cachedSnapshot?: DraftControllerSnapshot;
   private saving = false;
   private pendingCount = 0;
   private queueEpoch = 0;
@@ -92,6 +107,8 @@ export class NodeDraftController {
   private readonly serverMutationBarrier = new AsyncBarrier();
   private serverApplySeq = 0;
   private readonly conflictBarrier = new AsyncBarrier();
+  // serverMutation 在服务端保存收尾完成时早于 serverMutationBarrier 释放，
+  // 以便后续 startDrain() 同步接续，同时屏障仍阻止其他入队任务并发插入
   private serverMutation = false;
   private readonly listeners = new Set<() => void>();
   private readonly undoHistory: DraftUndoHistory;
@@ -108,13 +125,20 @@ export class NodeDraftController {
     return this.referenceEditSeq !== this.confirmedReferenceEditSeq;
   }
 
+  private invalidateSnapshot(): void {
+    this.cachedSnapshot = undefined;
+  }
+
   get snapshot(): DraftControllerSnapshot {
-    return {
+    if (this.cachedSnapshot) return this.cachedSnapshot;
+    const failureError = this.failedSave?.error ?? this.undoHistory.failedUndoError;
+    this.cachedSnapshot = {
       version: this.version,
       confirmedDraft: this.confirmedDraft,
       pendingDraft: this.pendingDraft,
       failedSave: this.failedSave,
       failedUndoError: this.undoHistory.failedUndoError,
+      failureError,
       planning: this.pendingEditCount > 0,
       saving: this.saving,
       pendingCount: this.pendingCount,
@@ -128,7 +152,10 @@ export class NodeDraftController {
       saveAttempts: this.saveAttempts,
       lastExpectedRevision: this.lastExpectedRevision,
     };
+    return this.cachedSnapshot;
   }
+
+  getSnapshot = (): DraftControllerSnapshot => this.snapshot;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -212,65 +239,18 @@ export class NodeDraftController {
   }
 
   enqueueDraftEdit(
-    plan: (base: NodeDraft) => Promise<NodeDraft>,
+    plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
     options: DraftEditOptions = {},
   ): Promise<NodeDraft | undefined> {
-    if (this.disposed) return Promise.resolve(undefined);
-    return this.enqueueOperation(
-      async (_epoch, isStale) => {
-        while (true) {
-          await this.waitForBackgroundBarriers();
-          if (isStale()) return undefined;
-          const seqBefore = this.serverApplySeq;
-          const base = this.effectiveDraft();
-          if (!base) return undefined;
-          if (options.accepts && !options.accepts(cloneDraft(base))) {
-            return undefined;
-          }
-          let planned: NodeDraft;
-          try {
-            planned = await plan(cloneDraft(base));
-          } catch (cause) {
-            await this.waitForBackgroundBarriers();
-            if (isStale()) return undefined;
-            throw cause;
-          }
-          await this.waitForBackgroundBarriers();
-          if (isStale()) return undefined;
-          if (this.serverApplySeq !== seqBefore) continue;
-          const latest = this.effectiveDraft();
-          if (!latest) return undefined;
-          if (options.accepts && !options.accepts(cloneDraft(latest))) {
-            return undefined;
-          }
-          const next = options.rebase
-            ? options.rebase(cloneDraft(planned), cloneDraft(latest))
-            : {
-                ...cloneDraft(planned),
-                revision: latest.revision,
-                expected_revision: latest.expected_revision,
-                prompt: latest.prompt,
-              };
-          let referencesEdited: boolean;
-          if (options.referencesEdited === undefined) {
-            referencesEdited = referencesDiffer(latest.references, next.references);
-          } else if (typeof options.referencesEdited === "function") {
-            referencesEdited = options.referencesEdited(latest, next);
-          } else {
-            referencesEdited = options.referencesEdited;
-          }
-          this.recordLocalEdit(
-            latest,
-            next,
-            referencesEdited,
-            options.restoreNodeReferences ?? false,
-          );
-          options.onApplied?.(cloneDraft(next), cloneDraft(latest));
-          return cloneDraft(next);
-        }
-      },
-      { trackPlanning: true, trackEdit: true },
-    );
+    return this.runPlannedEdit({
+      plan,
+      extractDraft: (planned) => planned,
+      toResult: (next) => cloneDraft(next),
+      accepts: options.accepts,
+      replanOnReferenceChange: false,
+      alwaysMarkReferencesEdited: false,
+      restoreNodeReferences: options.restoreNodeReferences ?? false,
+    });
   }
 
   /**
@@ -281,6 +261,19 @@ export class NodeDraftController {
     plan: (base: NodeDraft) => Promise<{ draft: NodeDraft; meta: Meta } | undefined>,
     restoreNodeReferences = false,
   ): Promise<{ draft: NodeDraft; meta: Meta } | undefined> {
+    return this.runPlannedEdit({
+      plan,
+      extractDraft: (planned) => planned?.draft,
+      toResult: (next, planned) => ({ draft: cloneDraft(next), meta: planned!.meta }),
+      replanOnReferenceChange: true,
+      alwaysMarkReferencesEdited: true,
+      restoreNodeReferences,
+    });
+  }
+
+  private runPlannedEdit<Planned, Result>(
+    config: PlannedEditConfig<Planned, Result>,
+  ): Promise<Result | undefined> {
     if (this.disposed) return Promise.resolve(undefined);
     return this.enqueueOperation(
       async (_epoch, isStale) => {
@@ -291,9 +284,12 @@ export class NodeDraftController {
           const refSeqBefore = this.referenceEditSeq;
           const base = this.effectiveDraft();
           if (!base) return undefined;
-          let planned: { draft: NodeDraft; meta: Meta } | undefined;
+          if (config.accepts && !config.accepts(cloneDraft(base))) {
+            return undefined;
+          }
+          let planned: Planned;
           try {
-            planned = await plan(cloneDraft(base));
+            planned = await config.plan(cloneDraft(base));
           } catch (cause) {
             await this.waitForBackgroundBarriers();
             if (isStale()) return undefined;
@@ -301,19 +297,31 @@ export class NodeDraftController {
           }
           await this.waitForBackgroundBarriers();
           if (isStale()) return undefined;
-          if (this.serverApplySeq !== seqBefore || this.referenceEditSeq !== refSeqBefore) {
+          if (
+            this.serverApplySeq !== seqBefore ||
+            (config.replanOnReferenceChange && this.referenceEditSeq !== refSeqBefore)
+          ) {
             continue;
           }
           const latest = this.effectiveDraft();
-          if (!latest || !planned) return undefined;
+          const plannedDraft = config.extractDraft(planned);
+          if (!latest || !plannedDraft) return undefined;
+          if (config.accepts && !config.accepts(cloneDraft(latest))) {
+            return undefined;
+          }
+          // 异步推演往返期间可能并发输入提示词或由后台保存推进修订号，
+          // 统一保留最新提示词与修订号以避免覆盖在途输入或触发虚假冲突
           const next: NodeDraft = {
-            ...cloneDraft(planned.draft),
+            ...cloneDraft(plannedDraft),
             revision: latest.revision,
             expected_revision: latest.expected_revision,
             prompt: latest.prompt,
           };
-          this.recordLocalEdit(latest, next, true, restoreNodeReferences);
-          return { draft: cloneDraft(next), meta: planned.meta };
+          const referencesEdited =
+            config.alwaysMarkReferencesEdited ||
+            referencesDiffer(latest.references, next.references);
+          this.recordLocalEdit(latest, next, referencesEdited, config.restoreNodeReferences);
+          return config.toResult(next, planned);
         }
       },
       { trackPlanning: true, trackEdit: true },
@@ -398,6 +406,7 @@ export class NodeDraftController {
     this.confirmedReferenceEditSeq = this.referenceEditSeq;
     this.undoHistory.reset();
     this.pendingDraft = this.confirmedDraft ? cloneDraft(this.confirmedDraft) : undefined;
+    this.invalidateSnapshot();
     await this.uploads.cleanupUnretained(this.confirmedDraft);
     // cleanupUnretained() 等待期间若发生 reset()/dispose()，不得再由旧 discard() 推进 refreshEpoch
     if (this.disposed || this.resetEpoch !== discardResetEpoch) return;
@@ -484,7 +493,7 @@ export class NodeDraftController {
     return result;
   }
 
-  private finishDraftWork() {
+  private finishDraftWork(): void {
     this.pendingEditCount = Math.max(0, this.pendingEditCount - 1);
     if (this.pendingEditCount === 0 && this.skippedRefresh && this.canRefresh()) {
       this.skippedRefresh = false;
@@ -531,18 +540,14 @@ export class NodeDraftController {
   }
 
   applyServerDraft(
-    execute: (
-      expectedRevision: number,
-      baseDraft: NodeDraft,
-      editSeqBefore: number,
-    ) => Promise<NodeDraft>,
-    options: ApplyServerDraftOptions = {},
+    execute: (expectedRevision: number, baseDraft: NodeDraft) => Promise<NodeDraft>,
   ): Promise<NodeDraft> {
     const priorEdits = [...this.pendingEdits];
     return this.enqueueOperation(async (_epoch, isStale) => {
       this.assertServerFresh(isStale);
       await this.rethrowFirstRejection(priorEdits, isStale);
-      return this.performServerDraft(execute, options, isStale);
+      const { saved } = await this.performServerDraft(execute, (draft) => draft, {}, isStale);
+      return saved;
     });
   }
 
@@ -573,31 +578,21 @@ export class NodeDraftController {
     return this.enqueueOperation(async (_epoch, isStale) => {
       this.assertServerFresh(isStale);
       await this.rethrowFirstRejection(priorEdits, isStale);
-      let baseDraft: NodeDraft | undefined;
-      let editSeqBefore = 0;
-      let result: { draft: NodeDraft; notice: string } | undefined;
-      await this.performServerDraft(
-        async (expectedRevision, base, sequence) => {
-          baseDraft = cloneDraft(base);
-          editSeqBefore = sequence;
-          result = await execute(expectedRevision, base);
-          return result.draft;
-        },
+      const { result, saved, baseDraft, editSeqBefore } = await this.performServerDraft(
+        execute,
+        (value) => value.draft,
         {},
         isStale,
       );
       if (isStale()) {
         throw staleUndoSkip;
       }
-      if (!result || !baseDraft) {
-        throw new Error("版本配置未返回草稿");
-      }
       let coupledTracked = false;
       if (this.localEditSeq === editSeqBefore) {
         this.undoHistory.pushServerApply({
           draft: baseDraft,
           coupledToken: options.coupledToken,
-          appliedRevision: result.draft.revision,
+          appliedRevision: saved.revision,
           editSeqAtApply: editSeqBefore,
         });
         coupledTracked = true;
@@ -605,8 +600,8 @@ export class NodeDraftController {
       this.undoHistory.setApplyNotice(result.notice);
       this.notify();
       return {
-        draft: cloneDraft(result.draft),
-        appliedRevision: result.draft.revision,
+        draft: cloneDraft(saved),
+        appliedRevision: saved.revision,
         notice: result.notice,
         coupledTracked,
       };
@@ -633,29 +628,39 @@ export class NodeDraftController {
     );
   }
 
+  private saveUndoEntry(
+    expectedRevision: number,
+    baseDraft: NodeDraft,
+    entry: DraftUndoEntry,
+  ): Promise<NodeDraft> {
+    const references = mergeUndoReferences(
+      entry.draft.references,
+      baseDraft.references,
+      entry.restoreNodeReferences,
+    );
+    return this.dependencies.save(this.nodeID, {
+      ...cloneDraft(entry.draft),
+      expected_revision: expectedRevision,
+      references,
+    });
+  }
+
   private async performServerUndo(
     entry: DraftUndoEntry,
     isStale: () => boolean,
   ): Promise<{ undone: boolean; error?: string }> {
     // 进入新一轮版本撤销尝试时先清除上次撤销错误；若本次非冲突失败且条目仍在栈顶则记录错误，阻塞后续 flush()
     this.undoHistory.clearFailure();
+    this.invalidateSnapshot();
     try {
       await this.performServerDraft(
         async (expectedRevision, baseDraft) => {
           if (isStale() || this.undoHistory.top()?.id !== entry.id) {
             throw staleUndoSkip;
           }
-          const references = mergeUndoReferences(
-            entry.draft.references,
-            baseDraft.references,
-            entry.restoreNodeReferences,
-          );
-          return this.dependencies.save(this.nodeID, {
-            ...cloneDraft(entry.draft),
-            expected_revision: expectedRevision,
-            references,
-          });
+          return this.saveUndoEntry(expectedRevision, baseDraft, entry);
         },
+        (draft) => draft,
         { preserveCoupledUndo: true },
         isStale,
       );
@@ -716,7 +721,10 @@ export class NodeDraftController {
         return { undone: false };
       }
       const latest = this.effectiveDraft();
-      if (!latest) return { undone: false };
+      if (!latest) {
+        this.invalidateSnapshot();
+        return { undone: false };
+      }
       const latestReferences = latest.references;
       const nextDraft = {
         ...cloneDraft(refreshed),
@@ -772,31 +780,25 @@ export class NodeDraftController {
       };
     }
     this.undoHistory.clearFailure();
+    this.invalidateSnapshot();
     let undoneEntry: DraftUndoEntry | undefined;
     let savedDraft: NodeDraft | undefined;
     try {
-      savedDraft = await this.performServerDraft(
+      const { saved } = await this.performServerDraft(
         async (expectedRevision, baseDraft) => {
           const entry = this.coupledUndoEntry(coupledToken);
           if (!entry) throw coupledUndoSkip;
           undoneEntry = entry;
-          const references = mergeUndoReferences(
-            entry.draft.references,
-            baseDraft.references,
-            false,
-          );
-          return this.dependencies.save(this.nodeID, {
-            ...cloneDraft(entry.draft),
-            expected_revision: expectedRevision,
-            references,
-          });
+          return this.saveUndoEntry(expectedRevision, baseDraft, entry);
         },
+        (draft) => draft,
         {
           preserveCoupledUndo: true,
           skipLocalFlush: true,
         },
         isStale,
       );
+      savedDraft = saved;
     } catch (cause) {
       if (cause === coupledUndoSkip || cause === staleUndoSkip) {
         return {
@@ -917,10 +919,11 @@ export class NodeDraftController {
     this.disposed = true;
     this.resetEpoch += 1;
     this.queueEpoch += 1;
+    this.invalidateSnapshot();
     this.listeners.clear();
   }
 
-  private startDrain() {
+  private startDrain(): Promise<void> {
     // 冲突读回与服务端写入期间禁止启动后台保存，避免基于过期 revision 重复派发
     if (this.conflictBarrier.isActive) {
       return this.conflictBarrier.current ?? Promise.resolve();
@@ -938,15 +941,53 @@ export class NodeDraftController {
     return this.activeDrain;
   }
 
-  private assertServerFresh(isStale: () => boolean) {
+  private assertServerFresh(isStale: () => boolean): void {
     if (this.disposed) throw new Error("节点草稿已释放");
     if (isStale()) throw staleUndoSkip;
   }
 
-  private resumeDrainIfNeeded() {
+  private resumeDrainIfNeeded(): void {
     if (!this.disposed && !this.failedSave && this.pendingCount > 0) {
       this.startDrain();
     }
+  }
+
+  private captureEditCheckpoint(): EditCheckpoint {
+    return {
+      localEditSeq: this.localEditSeq,
+      promptEditSeq: this.promptEditSeq,
+      referenceEditSeq: this.referenceEditSeq,
+    };
+  }
+
+  private reconcileServerSnapshot(
+    serverDraft: NodeDraft,
+    baseReferences: ReferenceSlot[],
+    checkpoint: EditCheckpoint,
+  ): boolean {
+    const promptEdited = this.promptEditSeq !== checkpoint.promptEditSeq;
+    const refsEdited = this.referenceEditSeq !== checkpoint.referenceEditSeq;
+    if (
+      this.localEditSeq === checkpoint.localEditSeq ||
+      !this.pendingDraft ||
+      (!promptEdited && !refsEdited)
+    ) {
+      this.pendingDraft = cloneDraft(serverDraft);
+      this.pendingCount = 0;
+      this.confirmedReferenceEditSeq = this.referenceEditSeq;
+      return false;
+    }
+    // 服务端请求或冲突读回在途期间仅按实际增删的提示词与节点连线增量合并，
+    // 避免未改提示词的纯连线操作覆盖服务端提示词
+    this.pendingDraft = mergeConcurrentDraft(serverDraft, baseReferences, this.pendingDraft, {
+      promptEdited,
+      referencesEdited: refsEdited,
+    });
+    if (!refsEdited) {
+      this.confirmedReferenceEditSeq = this.referenceEditSeq;
+    }
+    this.pendingCount = Math.max(1, this.pendingCount);
+    return true;
   }
 
   private async handleServerDraftError(cause: unknown, isStale: () => boolean): Promise<never> {
@@ -981,15 +1022,17 @@ export class NodeDraftController {
     throw cause;
   }
 
-  private async performServerDraft(
-    execute: (
-      expectedRevision: number,
-      baseDraft: NodeDraft,
-      editSeqBefore: number,
-    ) => Promise<NodeDraft>,
+  private async performServerDraft<Result>(
+    execute: (expectedRevision: number, baseDraft: NodeDraft) => Promise<Result>,
+    extractDraft: (result: Result) => NodeDraft,
     options: ApplyServerDraftOptions,
     isStale: () => boolean = () => this.disposed,
-  ): Promise<NodeDraft> {
+  ): Promise<{
+    result: Result;
+    saved: NodeDraft;
+    baseDraft: NodeDraft;
+    editSeqBefore: number;
+  }> {
     this.assertServerFresh(isStale);
     if (!options.skipLocalFlush) {
       await this.flushLocal(this.conflictEpoch, isStale);
@@ -1012,15 +1055,14 @@ export class NodeDraftController {
     }
     const baseDraft = this.pendingDraft ?? this.confirmedDraft;
     if (!baseDraft) throw new Error("节点草稿尚未加载");
-    const editSeqBefore = this.localEditSeq;
-    const promptSeqBefore = this.promptEditSeq;
-    const refSeqBefore = this.referenceEditSeq;
+    const checkpoint = this.captureEditCheckpoint();
     // serverMutationBarrier 由 performServerDraft 独占并在 finally 释放，保证队列内任务与服务端写入互斥
     const releaseMutation = this.serverMutationBarrier.enter();
     this.serverMutation = true;
     this.saving = true;
     this.notify();
     try {
+      let result: Result;
       let saved: NodeDraft;
       try {
         this.lastExpectedRevision = baseDraft.revision;
@@ -1028,7 +1070,8 @@ export class NodeDraftController {
         this.notify();
         // subscribe() 回调可能同步触发 reset()，发请求前必须再次校验纪元
         this.assertServerFresh(isStale);
-        saved = await execute(baseDraft.revision, cloneDraft(baseDraft), editSeqBefore);
+        result = await execute(baseDraft.revision, cloneDraft(baseDraft));
+        saved = extractDraft(result);
         this.assertServerFresh(isStale);
         this.serverApplySeq += 1;
       } catch (cause) {
@@ -1047,37 +1090,23 @@ export class NodeDraftController {
         this.refreshEpoch += 1;
       }
       this.uploads.releaseConfirmed(saved);
-      const promptEditedDuringExecute = this.promptEditSeq !== promptSeqBefore;
-      const refsEditedDuringExecute = this.referenceEditSeq !== refSeqBefore;
-      if (
-        this.localEditSeq === editSeqBefore ||
-        !this.pendingDraft ||
-        (!promptEditedDuringExecute && !refsEditedDuringExecute)
-      ) {
-        this.pendingDraft = cloneDraft(saved);
-        this.pendingCount = 0;
-        this.confirmedReferenceEditSeq = this.referenceEditSeq;
-      } else {
-        // 服务端请求在途期间仅按实际增删的提示词与节点连线增量合并，避免仅连线操作覆盖服务端提示词
-        this.pendingDraft = mergeConcurrentDraft(saved, baseDraft.references, this.pendingDraft, {
-          promptEdited: promptEditedDuringExecute,
-          referencesEdited: refsEditedDuringExecute,
-        });
-        if (!refsEditedDuringExecute) {
-          this.confirmedReferenceEditSeq = this.referenceEditSeq;
-        }
-        this.pendingCount = Math.max(1, this.pendingCount);
+      if (this.reconcileServerSnapshot(saved, baseDraft.references, checkpoint)) {
         this.startDrain();
       }
       this.notify();
-      return saved;
+      return {
+        result,
+        saved,
+        baseDraft: cloneDraft(baseDraft),
+        editSeqBefore: checkpoint.localEditSeq,
+      };
     } finally {
       this.serverMutation = false;
       releaseMutation();
     }
   }
 
-  private async drain() {
+  private async drain(): Promise<void> {
     if (this.saving || this.failedSave || this.disposed) return;
     this.saving = true;
     this.notify();
@@ -1143,15 +1172,14 @@ export class NodeDraftController {
     this.conflictEpoch += 1;
     this.queueEpoch += 1;
     const conflictResetEpoch = this.resetEpoch;
-    const conflictEditSeq = this.localEditSeq;
-    const conflictPromptSeq = this.promptEditSeq;
-    const conflictRefSeq = this.referenceEditSeq;
+    const checkpoint = this.captureEditCheckpoint();
     // 在进入异步 load() 前快照读回基准引用列表，供三路合并识别读回期间本地新增或断开的连线
     const preConflictReferences = this.pendingDraft ? cloneDraft(this.pendingDraft).references : [];
     this.pendingCount = 0;
     this.failedSave = undefined;
     this.confirmedReferenceEditSeq = this.referenceEditSeq;
     this.undoHistory.reset();
+    this.invalidateSnapshot();
     // 冲突读回期间持有 conflictBarrier，阻止后台 drain() 用旧 revision 继续发送无效写请求
     const releaseConflict = this.conflictBarrier.enter();
     try {
@@ -1161,23 +1189,8 @@ export class NodeDraftController {
       }
       this.queueEpoch += 1;
       this.confirmedDraft = cloneDraft(latest);
-      const promptEditedDuringLoad = this.promptEditSeq !== conflictPromptSeq;
-      const refsEditedDuringLoad = this.referenceEditSeq !== conflictRefSeq;
-      if (
-        this.localEditSeq === conflictEditSeq ||
-        !this.pendingDraft ||
-        (!promptEditedDuringLoad && !refsEditedDuringLoad)
-      ) {
-        this.pendingDraft = cloneDraft(latest);
-        this.pendingCount = 0;
-        this.confirmedReferenceEditSeq = this.referenceEditSeq;
-      } else {
-        this.pendingDraft = mergeConcurrentDraft(latest, preConflictReferences, this.pendingDraft, {
-          promptEdited: promptEditedDuringLoad,
-          referencesEdited: refsEditedDuringLoad,
-        });
-        this.pendingCount = Math.max(1, this.pendingCount);
-      }
+      this.reconcileServerSnapshot(latest, preConflictReferences, checkpoint);
+      this.invalidateSnapshot();
       await this.uploads.cleanupUnretained(latest);
       // cleanupUnretained() 等待期间若发生 reset()/discard()，不得再发布旧冲突通知或推进 refreshEpoch
       if (this.disposed || this.resetEpoch !== conflictResetEpoch) {
@@ -1208,14 +1221,15 @@ export class NodeDraftController {
     }
   }
 
-  private notify() {
+  private notify(): void {
+    this.invalidateSnapshot();
     if (this.disposed) return;
     this.version += 1;
     this.dependencies.onChange();
     for (const listener of this.listeners) listener();
   }
 
-  private coupledUndoEntry(coupledToken: string) {
+  private coupledUndoEntry(coupledToken: string): DraftUndoEntry | undefined {
     return this.undoHistory.resolveCoupledEntry({
       coupledToken,
       localEditSeq: this.localEditSeq,
@@ -1237,6 +1251,6 @@ function extractOutcomeError(value: unknown): string | undefined {
   return typeof error === "string" && error.length > 0 ? error : undefined;
 }
 
-function errorMessage(error: unknown) {
+function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "节点草稿保存失败";
 }

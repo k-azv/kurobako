@@ -2,6 +2,11 @@ import type { InputMode, ModelCapabilities, NodeDraft, Parameter, ReferenceSlot 
 
 export type ReferenceKindResolver = (slot: ReferenceSlot) => string | undefined;
 
+export interface FooterParameterPartition {
+  inlineParams: Parameter[];
+  moreParams: Parameter[];
+}
+
 export const footerMinimumWidth = 556;
 const footerDockChromeWidth = 34;
 const footerCompactDockChromeWidth = 26;
@@ -60,7 +65,7 @@ export function partitionFooterParameters(
   model: ModelCapabilities,
   mode: InputMode,
   maxInlineWidthPx: number,
-) {
+): FooterParameterPartition {
   return partitionFooterParametersWithGap(model, mode, maxInlineWidthPx, footerGap);
 }
 
@@ -69,7 +74,7 @@ function partitionFooterParametersWithGap(
   mode: InputMode,
   maxInlineWidthPx: number,
   gap: number,
-) {
+): FooterParameterPartition {
   const { regular, advanced, effective } = footerParameterGroups(model, mode);
   const fits = (count: number) => {
     const withMore = advanced.length > 0 || count < regular.length;
@@ -92,7 +97,7 @@ function partitionFooterParametersWithGap(
 }
 
 /** Returns the dock width available inside the viewport margins. */
-export function footerMaxWidth(viewportWidth: number, margin = 16) {
+export function footerMaxWidth(viewportWidth: number, margin = 16): number {
   return Math.max(1, viewportWidth - margin * 2);
 }
 
@@ -106,7 +111,7 @@ export function partitionFooterParametersForViewport(
   mode: InputMode,
   viewportWidth: number,
   margin = 16,
-) {
+): FooterParameterPartition {
   const compact = viewportWidth <= footerCompactMaxViewportWidth;
   return partitionFooterParametersWithGap(
     model,
@@ -124,7 +129,7 @@ export function partitionFooterParametersForViewport(
  * Estimates the dock width needed to keep every regular parameter on one
  * line. Advanced parameters only contribute the "more" trigger.
  */
-export function footerDesiredWidth(model: ModelCapabilities, mode: InputMode) {
+export function footerDesiredWidth(model: ModelCapabilities, mode: InputMode): number {
   const { regular, advanced } = footerParameterGroups(model, mode);
   return Math.max(
     footerMinimumWidth,
@@ -167,7 +172,7 @@ function footerParameterGroups(model: ModelCapabilities, mode: InputMode) {
   };
 }
 
-export function orderedImageRoles(mode: InputMode) {
+export function orderedImageRoles(mode: InputMode): string[] {
   if (mode.roles.reference?.includes("image")) return [];
   const roles = Object.keys(mode.roles).filter(
     (role) => role !== "reference" && mode.roles[role]?.includes("image"),
@@ -180,7 +185,7 @@ export function normalizeOrderedImageReferences(
   references: ReferenceSlot[],
   mode: InputMode,
   slotKind?: ReferenceKindResolver,
-) {
+): ReferenceSlot[] {
   const roles = orderedImageRoles(mode);
   const capacity = Math.min(roles.length, mode.limits.image ?? roles.length);
   let imageIndex = 0;
@@ -271,7 +276,7 @@ export function mergeUndoReferences(
   previousReferences: ReferenceSlot[],
   liveReferences: ReferenceSlot[],
   restoreNodeReferences: boolean,
-) {
+): ReferenceSlot[] {
   if (restoreNodeReferences) return cloneReferences(previousReferences);
 
   const liveNodeReferences = liveReferences.filter((slot) => slot.kind === "node_reference");
@@ -371,7 +376,7 @@ function nodeReferenceMap(references: ReferenceSlot[]): Map<string, ReferenceSlo
   return mapped;
 }
 
-export function referencesDiffer(left: ReferenceSlot[], right: ReferenceSlot[]) {
+export function referencesDiffer(left: ReferenceSlot[], right: ReferenceSlot[]): boolean {
   return (
     left.length !== right.length ||
     left.some((slot, index) => {
