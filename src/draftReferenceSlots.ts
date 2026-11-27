@@ -30,13 +30,13 @@ export interface ReferenceSlotPlanContext {
 /**
  * 维护配置浮舱参考槽位的稳定渲染键（含同素材重复槽位身份）与槽位编辑指令规划：
  * `canApply` 走只读匹配，不分配或提交任何序号；`planEdit` 预检通过后调用 `resolveForPlan` 为当前基准槽位建键，
- * 并将尚未渲染的新分配键暂存到 `reserved` 中，防止推演期间旧草稿先触发 `resolve` 覆盖键表而导致后续渲染新槽位换键；
- * 目标序列待提交后由 `sync` 写入并清理已采用的 `reserved` 条目
+ * 并将当前完整规划键表保留到 `reserved` 中，使推演在途期间即使经历「新草稿 → 旧草稿 → 克隆新草稿」反复重渲染仍保持同一键；
+ * 推演完成由 `sync` 提交目标序列并清空 `reserved`
  */
 export class DraftReferenceSlotTracker {
   private next = 0;
   private entries: ReferenceSlotKeyEntry[] = [];
-  // 暂存 planEdit 预分配但尚未完成同步或渲染的键，跨过推演期间的旧草稿 resolve 重建而不丢失
+  // 仅由 planEdit 写入当前规划键表，并在 sync 提交后清空，不随推演在途的普通 resolve() 被清除
   private reserved: ReferenceSlotKeyEntry[] = [];
   private readonly bySlot = new WeakMap<ReferenceSlot, string>();
 
@@ -70,16 +70,15 @@ export class DraftReferenceSlotTracker {
 
   /**
    * 分两步以逐槽身份校验为前提同步稳定键：
-   * 1) 仅当 `applied.references` 与 `entries` 长度及逐槽身份均一致时，才提交 `this.entries` 并绑定 `applied.references`，
-   *    同时从 `reserved` 中清除已被本批 `entries` 采纳的键；不一致则直接放弃，不改写既有表与保留键
+   * 1) 仅当 `applied.references` 与 `entries` 长度及逐槽身份均一致时，才提交 `this.entries`、绑定 `applied.references`
+   *    并清空本次 `reserved` 暂存；不一致则直接放弃，不改写既有表与保留键
    * 2) 再独立校验可选 `live.references` 是否仍与 `entries` 长度及逐槽身份一致；
    *    仅在完全一致时绑定 `live.references`，若推演期间并发增删或重排导致 `live` 偏离则跳过 `live` 绑定
    */
   sync(applied: NodeDraft, entries: ReferenceSlotKeyEntry[], live?: NodeDraft): void {
     if (!entriesMatchReferences(applied.references, entries)) return;
     this.entries = entries.map((entry) => ({ ...entry }));
-    const committedIDs = new Set(entries.map((entry) => entry.id));
-    this.reserved = this.reserved.filter((entry) => !committedIDs.has(entry.id));
+    this.reserved = [];
     const bind = (references: ReferenceSlot[]): void => {
       if (!entriesMatchReferences(references, entries)) return;
       references.forEach((reference, index) => {
@@ -165,7 +164,7 @@ export class DraftReferenceSlotTracker {
   private computeKeys(
     references: ReferenceSlot[],
     commit: boolean,
-    recordNewAsReserved = false,
+    recordAsReserved = false,
   ): KeyedReferenceSlot[] {
     const claimed = new Set<string>();
     const directIDs = references.map((slot) => {
@@ -176,51 +175,26 @@ export class DraftReferenceSlotTracker {
     const queued = new Set<string>(claimed);
     const pending = collectUnclaimedKeys(this.entries, queued);
     const reservedPending = collectUnclaimedKeys(this.reserved, queued);
-    const retainedReservedIDs = new Set<string>();
     const entries = references.map((slot, index) => {
       const identity = referenceSlotIdentity(slot);
-      let id = directIDs[index] ?? pending.get(identity)?.shift();
-      if (!id) {
-        const reservedID = reservedPending.get(identity)?.shift();
-        if (reservedID) {
-          id = reservedID;
-          retainedReservedIDs.add(reservedID);
-        }
-      }
-      if (!id) {
-        id = commit ? `reference-slot-${++this.next}` : "";
-        if (commit) retainedReservedIDs.add(id);
-      }
+      const matched =
+        directIDs[index] ??
+        pending.get(identity)?.shift() ??
+        reservedPending.get(identity)?.shift();
+      const id = matched ?? (commit ? `reference-slot-${++this.next}` : "");
       if (commit) {
         this.bySlot.set(slot, id);
       }
       return { id, identity, slot, index };
     });
     if (commit) {
-      this.commitResolvedEntries(entries, retainedReservedIDs, recordNewAsReserved);
+      const committed = stripSlotEntries(entries);
+      this.entries = committed;
+      if (recordAsReserved) {
+        this.reserved = committed;
+      }
     }
     return entries;
-  }
-
-  private commitResolvedEntries(
-    resolved: ReadonlyArray<KeyedReferenceSlot>,
-    retainedReservedIDs: Set<string>,
-    recordNewAsReserved: boolean,
-  ): void {
-    const committed = stripSlotEntries(resolved);
-    this.entries = committed;
-    if (recordNewAsReserved) {
-      const byID = new Map(this.reserved.map((entry) => [entry.id, entry]));
-      for (const entry of committed) {
-        if (retainedReservedIDs.has(entry.id)) {
-          byID.set(entry.id, entry);
-        }
-      }
-      this.reserved = [...byID.values()];
-      return;
-    }
-    const committedIDs = new Set(committed.map((entry) => entry.id));
-    this.reserved = this.reserved.filter((entry) => !committedIDs.has(entry.id));
   }
 }
 

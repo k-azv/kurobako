@@ -4553,4 +4553,101 @@ describe("NodeDraftController uploads and failed saves", () => {
     });
     expect(value.getSnapshot()).toBe(snapshotBefore);
   });
+
+  test("keeps concurrent microtask edit queued after applyServerDraft dispatch without losing input", async () => {
+    const loaded = draft(2, "loaded");
+    const events: string[] = [];
+    const savedPrompts: Array<{ prompt: string; expectedRevision: number }> = [];
+    const value = controller(
+      async () => loaded,
+      async (_nodeID, request) => {
+        savedPrompts.push({
+          prompt: request.prompt,
+          expectedRevision: request.expected_revision,
+        });
+        events.push(`save:${request.prompt}`);
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+
+    let scheduledLocalEdit = false;
+    value.subscribe(() => {
+      if (
+        !scheduledLocalEdit &&
+        value.snapshot.confirmedDraft?.revision === 2 &&
+        !value.snapshot.saving
+      ) {
+        scheduledLocalEdit = true;
+        queueMicrotask(() => {
+          events.push("local-edit");
+          value.editDraft({ ...value.effectiveDraft()!, prompt: "local" });
+        });
+      }
+    });
+
+    const applied = await value.applyServerDraft(async (expectedRevision, baseDraft) => {
+      events.push(`execute:${baseDraft.prompt}`);
+      expect(expectedRevision).toBe(2);
+      expect(baseDraft.prompt).toBe("loaded");
+      return draft(expectedRevision + 1, "server");
+    });
+
+    expect(applied.revision).toBe(3);
+    expect(events.slice(0, 2)).toEqual(["execute:loaded", "local-edit"]);
+    expect(value.effectiveDraft()?.prompt).toBe("local");
+    await value.flush();
+    expect(savedPrompts).toEqual([{ prompt: "local", expectedRevision: 3 }]);
+    expect(value.snapshot.confirmedDraft).toMatchObject({
+      revision: 4,
+      prompt: "local",
+    });
+  });
+
+  test("preserves getSnapshot reference stability when server undo clears no prior failure", async () => {
+    const initial = draft(1, "initial");
+    let releaseSave!: () => void;
+    let holdSave = false;
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    const value = controller(
+      async () => initial,
+      async (_nodeID, request) => {
+        if (holdSave) {
+          await saveGate;
+        }
+        return {
+          ...structuredClone(request),
+          revision: request.expected_revision + 1,
+          expected_revision: request.expected_revision + 1,
+        };
+      },
+    );
+    value.initialize(initial);
+    await value.applyVersionConfig(async (expectedRevision) => ({
+      draft: draft(expectedRevision + 1, "applied"),
+      notice: "已应用",
+    }));
+
+    holdSave = true;
+    value.editDraft({ ...value.effectiveDraft()!, prompt: "pending" });
+    const undoing = value.undoDockEdit();
+    const snapWhileWaitingFlush = value.getSnapshot();
+
+    // 让队列推进到 performServerUndo 并在 flushLocal 上等待 activeDrain，期间无状态变化不得使快照失效
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(value.getSnapshot().version).toBe(snapWhileWaitingFlush.version);
+    expect(value.getSnapshot()).toBe(snapWhileWaitingFlush);
+
+    holdSave = false;
+    releaseSave();
+    await expect(undoing).resolves.toEqual({ undone: true });
+    expect(value.effectiveDraft()?.prompt).toBe("initial");
+  });
 });

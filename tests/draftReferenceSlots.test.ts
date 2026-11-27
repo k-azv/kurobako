@@ -306,6 +306,40 @@ describe("DraftReferenceSlotTracker", () => {
     expect(tracker.resolve(applied.references)[1]!.id).toBe(renderedKeyB);
   });
 
+  test("keeps duplicate slot keys stable across new, old, and cloned-new renders during an in-flight planEdit", () => {
+    const tracker = new DraftReferenceSlotTracker();
+    const [initialKey] = tracker.resolve([assetSlot("shared-img")]).map((entry) => entry.id);
+
+    const planned = tracker.planEdit(
+      makeDraft([assetSlot("shared-img", "first_frame"), assetSlot("shared-img", "last_frame")]),
+      { kind: "set_role", id: initialKey!, role: "first_frame" },
+      { isTextReference, sourceTypes: {} },
+    );
+    expect(planned).toBeDefined();
+
+    // 推演在途期间依次渲染：首次新草稿 -> 旧草稿 -> 独立克隆的新草稿
+    const firstNewKeys = tracker
+      .resolve([assetSlot("shared-img"), assetSlot("shared-img")])
+      .map((entry) => entry.id);
+    expect(new Set(firstNewKeys).size).toBe(2);
+
+    expect(tracker.resolve([assetSlot("shared-img")]).map((entry) => entry.id)).toEqual([
+      firstNewKeys[0]!,
+    ]);
+
+    const clonedNewLive = makeDraft([assetSlot("shared-img"), assetSlot("shared-img")]);
+    const clonedNewKeys = tracker.resolve(clonedNewLive.references).map((entry) => entry.id);
+    expect(clonedNewKeys).toEqual(firstNewKeys);
+
+    const applied = makeDraft([
+      assetSlot("shared-img", "first_frame"),
+      assetSlot("shared-img", "last_frame"),
+    ]);
+    tracker.sync(applied, planned!.nextEntries, clonedNewLive);
+    expect(planned!.nextEntries.map((entry) => entry.id)).toEqual(firstNewKeys);
+    expect(tracker.resolve(applied.references).map((entry) => entry.id)).toEqual(firstNewKeys);
+  });
+
   test("refuses to sync keys onto applied or live drafts whose slot identities diverge despite matching length", () => {
     const tracker = new DraftReferenceSlotTracker();
     const initial = [assetSlot("img-a", "reference"), assetSlot("img-b", "reference")];

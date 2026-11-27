@@ -47,11 +47,6 @@ export interface DraftEditOptions {
   restoreNodeReferences?: boolean;
 }
 
-interface ApplyServerDraftOptions {
-  preserveCoupledUndo?: boolean;
-  skipLocalFlush?: boolean;
-}
-
 interface EditCheckpoint {
   localEditSeq: number;
   promptEditSeq: number;
@@ -629,10 +624,17 @@ export class NodeDraftController {
       await this.waitForBackgroundBarriers();
       this.assertServerFresh(epoch);
       await this.rethrowFirstRejection(priorEdits, epoch);
-      const baseDraft = await this.prepareServerMutationBase({}, epoch);
-      const lease = this.enterServerMutation(baseDraft);
+      await this.flushLocal(this.conflictEpoch, epoch);
+      this.assertServerFresh(epoch);
+      // 仅在轮到当前任务且前置本地变更已排空后才清除关联撤销标记，避免后发入队抢先失效先发撤销
+      this.undoHistory.invalidateCoupledLink();
+      if (!this.confirmedDraft) {
+        this.applyLoadedDraft(await this.dependencies.load(this.nodeID), epoch);
+      }
+      // 读取 baseDraft、捕获 checkpoint、进入屏障到派发服务端写入全程同步无 await，
+      // 防止微任务 editDraft()/reset() 插入造成旧修订并发保存或吞掉并发输入
+      const lease = this.enterServerMutation(epoch);
       try {
-        // prepareServerDispatch 至 execute 调用间保持同步无 await，防止订阅微任务 reset() 插队
         this.prepareServerDispatch(lease.baseDraft, epoch);
         const saved = await execute(lease.baseDraft.revision, cloneDraft(lease.baseDraft));
         this.commitServerMutation(saved, lease, epoch);
@@ -675,11 +677,17 @@ export class NodeDraftController {
       await this.waitForBackgroundBarriers();
       this.assertServerFresh(epoch);
       await this.rethrowFirstRejection(priorEdits, epoch);
-      const baseDraft = await this.prepareServerMutationBase({}, epoch);
-      const lease = this.enterServerMutation(baseDraft);
+      await this.flushLocal(this.conflictEpoch, epoch);
+      this.assertServerFresh(epoch);
+      this.undoHistory.invalidateCoupledLink();
+      if (!this.confirmedDraft) {
+        this.applyLoadedDraft(await this.dependencies.load(this.nodeID), epoch);
+      }
+      // 读取 baseDraft、捕获 checkpoint、进入屏障到派发服务端写入全程同步无 await，
+      // 防止微任务 editDraft()/reset() 插入造成旧修订并发保存或吞掉并发输入
+      const lease = this.enterServerMutation(epoch);
       let result: { draft: NodeDraft; notice: string };
       try {
-        // prepareServerDispatch 至 execute 调用间保持同步无 await，防止订阅微任务 reset() 插队
         this.prepareServerDispatch(lease.baseDraft, epoch);
         result = await execute(lease.baseDraft.revision, cloneDraft(lease.baseDraft));
         this.commitServerMutation(result.draft, lease, epoch);
@@ -750,8 +758,14 @@ export class NodeDraftController {
   }
 
   private async commitServerUndoMutation(entry: DraftUndoEntry, epoch: number): Promise<NodeDraft> {
-    const baseDraft = await this.prepareServerMutationBase({ preserveCoupledUndo: true }, epoch);
-    const lease = this.enterServerMutation(baseDraft);
+    this.assertServerFresh(epoch);
+    await this.flushLocal(this.conflictEpoch, epoch);
+    this.assertServerFresh(epoch);
+    if (!this.confirmedDraft) {
+      this.applyLoadedDraft(await this.dependencies.load(this.nodeID), epoch);
+    }
+    // 同步捕获基准与编辑序号并立即派发保存，防止微任务插入竞争旧修订
+    const lease = this.enterServerMutation(epoch);
     try {
       this.prepareServerDispatch(lease.baseDraft, epoch);
       if (this.undoHistory.top()?.id !== entry.id) {
@@ -882,11 +896,12 @@ export class NodeDraftController {
     epoch: number,
     resolved: { entry?: DraftUndoEntry },
   ): Promise<NodeDraft> {
-    const baseDraft = await this.prepareServerMutationBase(
-      { preserveCoupledUndo: true, skipLocalFlush: true },
-      epoch,
-    );
-    const lease = this.enterServerMutation(baseDraft);
+    this.assertServerFresh(epoch);
+    if (!this.confirmedDraft) {
+      this.applyLoadedDraft(await this.dependencies.load(this.nodeID), epoch);
+    }
+    // 同步捕获基准与编辑序号并立即派发保存，防止微任务插入竞争旧修订
+    const lease = this.enterServerMutation(epoch);
     try {
       this.prepareServerDispatch(lease.baseDraft, epoch);
       const entry = this.coupledUndoEntry(coupledToken);
@@ -1147,36 +1162,21 @@ export class NodeDraftController {
     throw cause;
   }
 
-  private async prepareServerMutationBase(
-    options: ApplyServerDraftOptions,
-    epoch?: number,
-  ): Promise<NodeDraft> {
+  private applyLoadedDraft(loaded: NodeDraft, epoch?: number): void {
     this.assertServerFresh(epoch);
-    if (!options.skipLocalFlush) {
-      await this.flushLocal(this.conflictEpoch, epoch);
-    }
-    this.assertServerFresh(epoch);
-    // 仅在轮到当前任务且前置本地变更已排空后才清除关联撤销标记，避免后发入队抢先失效先发撤销
-    if (!options.preserveCoupledUndo) {
-      this.undoHistory.invalidateCoupledLink();
-    }
-    if (!this.confirmedDraft) {
-      const loaded = await this.dependencies.load(this.nodeID);
-      this.assertServerFresh(epoch);
-      this.confirmedDraft = cloneDraft(loaded);
-      this.pendingDraft = cloneDraft(loaded);
-      this.pendingCount = 0;
-      this.confirmedReferenceEditSeq = this.referenceEditSeq;
-      this.failedSave = undefined;
-      this.lastExpectedRevision = loaded.revision;
-      this.notify();
-    }
-    const baseDraft = this.pendingDraft ?? this.confirmedDraft;
-    if (!baseDraft) throw new Error("节点草稿尚未加载");
-    return baseDraft;
+    this.confirmedDraft = cloneDraft(loaded);
+    this.pendingDraft = cloneDraft(loaded);
+    this.pendingCount = 0;
+    this.confirmedReferenceEditSeq = this.referenceEditSeq;
+    this.failedSave = undefined;
+    this.lastExpectedRevision = loaded.revision;
+    this.notify();
   }
 
-  private enterServerMutation(baseDraft: NodeDraft): ServerMutationLease {
+  private enterServerMutation(epoch?: number): ServerMutationLease {
+    this.assertServerFresh(epoch);
+    const baseDraft = this.pendingDraft ?? this.confirmedDraft;
+    if (!baseDraft) throw new Error("节点草稿尚未加载");
     const checkpoint = this.captureEditCheckpoint();
     // serverMutationBarrier 由调用方的 try/finally 独占释放，保证队列内任务与服务端写入互斥
     const release = this.serverMutationBarrier.enter();
