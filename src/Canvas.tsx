@@ -23,6 +23,8 @@ import {
 import { onFileDrop, type FileDrop } from "mygo-runtime";
 import { MediaViewer, type ViewerMedia } from "./MediaViewer";
 import { NodeConfiguration } from "./NodeConfiguration";
+import { CanvasSerialQueue } from "./asyncQueue";
+import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import { canvasNodeTypes, type CanvasFlowNode } from "./components/canvas/CanvasFlowNode";
 import { CanvasContextMenu, type CanvasMenu } from "./components/canvas/CanvasContextMenu";
 import { CanvasToolbar } from "./components/canvas/CanvasToolbar";
@@ -53,7 +55,6 @@ import {
   type AssetItem,
   type CanvasNode,
   type NodeVersion,
-  type Position,
   type RestoreNodesResult,
   type SavedPrompt,
 } from "./mygo";
@@ -88,10 +89,6 @@ type DragSnapshot = {
 type DragSession = {
   before: DragSnapshot[];
   promoted: Map<string, number>;
-};
-type PendingPositionSave = {
-  position: Position;
-  revision: number;
 };
 
 const mediaNodeOffset = { x: -112, y: -63 };
@@ -190,16 +187,10 @@ export function Canvas({
 
   const records = useRef<CanvasNode[]>([]);
   const history = useRef<Undo[]>([]);
-  const queue = useRef(Promise.resolve());
   const draftControllers = useRef(new Map<string, NodeDraftController>());
-  const dirtyText = useRef(new Map<string, string>());
-  const textBodies = useRef(new Map<string, string>());
-  const textSaveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const loadGeneration = useRef(0);
   const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dragSessions = useRef(new Map<string, DragSession>());
-  const pendingPositionSaves = useRef(new Map<string, PendingPositionSave>());
-  const positionSaveRevision = useRef(0);
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
   const selectedType = useRef<NodeKind | null>(null);
@@ -452,20 +443,29 @@ export function Canvas({
     }));
   }, []);
 
-  const clearTextTimer = (id: string) => {
-    const timer = textSaveTimers.current.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      textSaveTimers.current.delete(id);
-    }
-  };
-
-  const discardTextState = (id: string) => {
-    clearTextTimer(id);
-    dirtyText.current.delete(id);
-    textBodies.current.delete(id);
-    bumpTextRevision(id);
-  };
+  const queue = useMemo(
+    () => new CanvasSerialQueue((cause) => setError(errorMessage(cause))),
+    [projectID],
+  );
+  const saveCoordinator = useMemo(
+    () =>
+      new CanvasSaveCoordinator({
+        queue,
+        saveTextBody: (nodeID, body) => Nodes.updateTextNodeBody(nodeID, body),
+        saveNodePositions: (positions) => Projects.updateNodePositions(projectID, positions),
+        getDraftControllers: () => draftControllers.current.values(),
+        isTaskLocked,
+        formatError: errorMessage,
+        onError: setError,
+        onTextSaved: (node) => {
+          records.current = records.current.map((value) =>
+            value.node.id === node.id ? { ...value, node } : value,
+          );
+        },
+        onTextRevisionChange: bumpTextRevision,
+      }),
+    [bumpTextRevision, isTaskLocked, projectID, queue],
+  );
 
   const cancelConfigurationClick = useCallback(() => {
     clearTimeout(configurationClick.current);
@@ -486,7 +486,7 @@ export function Canvas({
     const liveNodeIDs = new Set(canvasValue.nodes.map((value) => value.node.id));
     for (const record of records.current) {
       if (!liveNodeIDs.has(record.node.id)) {
-        discardTextState(record.node.id);
+        saveCoordinator.discardTextState(record.node.id);
         draftControllers.current.get(record.node.id)?.dispose();
         draftControllers.current.delete(record.node.id);
       }
@@ -552,144 +552,19 @@ export function Canvas({
   };
   loadRef.current = load;
 
-  const run = (work: () => Promise<void>, reportError = true) => {
-    const next = queue.current.then(work);
-    queue.current = next.catch(() => {});
-    if (reportError) {
-      void next.catch((cause) => setError(errorMessage(cause)));
-    }
-    return next;
-  };
-
-  const saveText = async (id: string, body: string) => {
-    const nodeRecord = await Nodes.updateTextNodeBody(id, body);
-    records.current = records.current.map((value) =>
-      value.node.id === id ? { ...value, node: nodeRecord } : value,
-    );
-    if (dirtyText.current.get(id) === body) {
-      dirtyText.current.delete(id);
-    }
-  };
-
-  const flushTextAndWait = useCallback(async (id: string) => {
-    clearTextTimer(id);
-    const body = dirtyText.current.get(id);
-    if (body === undefined) return;
-    await run(() => saveText(id, body), false);
-  }, []);
-
-  const flushText = useCallback(
-    (id: string) => {
-      void flushTextAndWait(id).catch((cause) => {
-        setError(errorMessage(cause));
-      });
-    },
-    [flushTextAndWait],
-  );
-
-  const stageText = useCallback(
-    (id: string, body: string) => {
-      if (isTaskLocked(id)) {
-        return;
-      }
-      dirtyText.current.set(id, body);
-      textBodies.current.set(id, body);
-      bumpTextRevision(id);
-      clearTextTimer(id);
-      textSaveTimers.current.set(
-        id,
-        setTimeout(() => {
-          textSaveTimers.current.delete(id);
-          const latest = dirtyText.current.get(id);
-          if (latest !== undefined) {
-            void run(() => saveText(id, latest));
-          }
-        }, 260),
-      );
-    },
-    [bumpTextRevision, isTaskLocked],
-  );
-
-  const flushPending = async () => {
-    for (const timer of textSaveTimers.current.values()) clearTimeout(timer);
-    textSaveTimers.current.clear();
-    while (true) {
-      await queue.current;
-      const pending = [...dirtyText.current.entries()];
-      if (!pending.length) break;
-      let failed = false;
-      let failure: unknown;
-      const retry = queue.current.then(async () => {
-        for (const [id, body] of pending) {
-          try {
-            await saveText(id, body);
-          } catch (cause) {
-            failed = true;
-            failure ??= cause;
-          }
-        }
-      });
-      queue.current = retry.catch(() => {});
-      await retry;
-      if (failed) {
-        const cause = failure ?? new Error("文本内容仍有未保存的变更");
-        setError(errorMessage(cause));
-        throw cause;
-      }
-    }
-    await queue.current;
-    if (pendingPositionSaves.current.size > 0) {
-      const pending = [...pendingPositionSaves.current.entries()].map(([id, save]) => ({
-        id,
-        ...save,
-      }));
-      try {
-        await Projects.updateNodePositions(
-          projectID,
-          pending.map((save) => save.position),
-        );
-        for (const save of pending) {
-          if (pendingPositionSaves.current.get(save.id)?.revision === save.revision) {
-            pendingPositionSaves.current.delete(save.id);
-          }
-        }
-      } catch (cause) {
-        setError(errorMessage(cause));
-        throw cause;
-      }
-    }
-    const results = await Promise.allSettled(
-      [...draftControllers.current.values()].map((controller) => controller.flush()),
-    );
-    const failure = results.find(
-      (result): result is PromiseRejectedResult => result.status === "rejected",
-    );
-    if (failure) {
-      const text = errorMessage(failure.reason);
-      setError(isTrackedDraftFailure(text) ? "" : text);
-      throw failure.reason;
-    }
-    const failedDraft = [...draftControllers.current.values()].find(
-      (controller) => controller.snapshot.hasFailure,
-    );
-    if (failedDraft) {
-      const cause = new Error(failedDraft.snapshot.failureError ?? "");
-      setError(isTrackedDraftFailure(cause.message) ? "" : cause.message);
-      throw cause;
-    }
-  };
+  const run = <Value,>(work: () => Promise<Value>, reportError = true): Promise<Value> =>
+    queue.enqueue(work, reportError);
 
   useEffect(() => {
     let active = true;
     void run(async () => {
       if (active) await load();
     });
-    registerFlush(flushPending);
+    registerFlush(() => saveCoordinator.flushPending());
     const unsubscribe = events.resourceChanged.on((change) => {
       if (!active) return;
-      if (change.resource === "node" && change.id && !dirtyText.current.has(change.id)) {
-        textBodies.current.delete(change.id);
-        bumpTextRevision(change.id);
+      if (change.resource === "node" && change.id) {
+        saveCoordinator.invalidateCleanTextBody(change.id);
       }
       if (change.resource === "node" && change.kind === "deleted" && change.id) {
         const deletedID = change.id;
@@ -702,7 +577,7 @@ export function Canvas({
         }
         setEditing((current) => (current?.id === deletedID ? null : current));
         setViewer((current) => (current?.nodeID === deletedID ? null : current));
-        discardTextState(deletedID);
+        saveCoordinator.discardTextState(deletedID);
       }
       if (
         (change.resource === "project" &&
@@ -722,11 +597,10 @@ export function Canvas({
       active = false;
       loadGeneration.current += 1;
       unsubscribe();
-      for (const timer of textSaveTimers.current.values()) clearTimeout(timer);
-      textSaveTimers.current.clear();
+      saveCoordinator.clearTimers();
       cancelConfigurationClick();
     };
-  }, [bumpTextRevision, cancelConfigurationClick, projectID]);
+  }, [cancelConfigurationClick, projectID, queue, saveCoordinator]);
 
   const scheduleAnchor = useCallback(() => {
     if (dragSessions.current.size > 0) return;
@@ -856,12 +730,12 @@ export function Canvas({
 
   const textDocuments = useMemo(
     () => ({
-      body: (id: string) => textBodies.current.get(id),
-      change: stageText,
-      flush: flushText,
+      body: (id: string) => saveCoordinator.getTextBody(id),
+      change: (id: string, body: string) => saveCoordinator.stageText(id, body),
+      flush: (id: string) => saveCoordinator.flushText(id),
       revision: (id: string) => textRevisions[id] ?? 0,
     }),
-    [flushText, stageText, textRevisions],
+    [saveCoordinator, textRevisions],
   );
 
   const startPlayback = useCallback((nodeID: string) => {
@@ -1268,7 +1142,7 @@ export function Canvas({
         const record = records.current.find((candidate) => candidate.node.id === nodeID)?.node;
         if (!record) throw new Error("节点已删除");
         if (record.type === "text") {
-          await flushTextAndWait(nodeID);
+          await saveCoordinator.flushTextAndWait(nodeID);
           const latest = await Nodes.getNode(nodeID);
           setSaveLibrarySource({
             kind: "text",
@@ -1341,7 +1215,7 @@ export function Canvas({
       if (!nodeRecord || request !== editorRequest.current || nodeRecord.type !== "text") {
         return;
       }
-      textBodies.current.set(nodeID, nodeRecord.text_body);
+      saveCoordinator.setTextBodySnapshot(nodeID, nodeRecord.text_body);
       bumpTextRevision(nodeID);
       setEditing({
         id: nodeID,
@@ -1356,7 +1230,7 @@ export function Canvas({
     editorRequest.current += 1;
     const id = editing?.id;
     setEditing(null);
-    if (id) flushText(id);
+    if (id) saveCoordinator.flushText(id);
   };
 
   const deleteNodes = (ids: string[], selectedEdges: Edge[] = []) => {
@@ -1374,7 +1248,7 @@ export function Canvas({
       if (!current?.nodeID) return current;
       return ids.includes(current.nodeID) ? null : current;
     });
-    for (const id of ids) discardTextState(id);
+    for (const id of ids) saveCoordinator.discardTextState(id);
     void run(async () => {
       const snapshot = await Projects.deleteCanvasSelection(
         projectID,
@@ -1739,31 +1613,6 @@ export function Canvas({
     ],
   );
 
-  const isTrackedDraftFailure = (text: string): boolean =>
-    [...draftControllers.current.values()].some(
-      (controller) => controller.snapshot.hasFailure && controller.snapshot.failureError === text,
-    );
-
-  const retryFailedDrafts = async () => {
-    const results = await Promise.allSettled(
-      failedDraftControllers.map((controller) => controller.retry()),
-    );
-    const failure = results.find(
-      (result): result is PromiseRejectedResult => result.status === "rejected",
-    );
-    if (!failure) {
-      setError("");
-      return;
-    }
-    const text = errorMessage(failure.reason);
-    setError(isTrackedDraftFailure(text) ? "" : text);
-  };
-
-  const discardFailedDrafts = async () => {
-    await Promise.allSettled(failedDraftControllers.map((controller) => controller.discard()));
-    setError("");
-  };
-
   return (
     <VersionSelectorContext value={versionSelectorContext}>
       <TextDocumentContext value={textDocuments}>
@@ -1928,51 +1777,35 @@ export function Canvas({
                     }));
                     if (!positions.length) return;
                     const before = session?.before.filter((value) => ids.has(value.id)) ?? [];
-                    const savedRevisions = new Map<string, number>();
-                    for (const position of positions) {
-                      const revision = ++positionSaveRevision.current;
-                      pendingPositionSaves.current.set(position.id, {
-                        position,
-                        revision,
-                      });
-                      savedRevisions.set(position.id, revision);
-                    }
-                    void run(async () => {
-                      await Projects.updateNodePositions(projectID, positions);
-                      for (const position of positions) {
-                        if (
-                          pendingPositionSaves.current.get(position.id)?.revision ===
-                          savedRevisions.get(position.id)
-                        ) {
-                          pendingPositionSaves.current.delete(position.id);
-                        }
-                      }
-                      history.current.push(async () => {
-                        await Projects.updateNodePositions(
-                          projectID,
-                          before.map((value) => ({
-                            id: value.id,
-                            x: value.x,
-                            y: value.y,
-                            z_index: value.z_index,
-                          })),
-                        );
-                        await load();
-                      });
-                      records.current = records.current.map((value) => {
-                        const position = positions.find(
-                          (candidate) => candidate.id === value.node.id,
-                        );
-                        return position
-                          ? {
-                              ...value,
-                              x: position.x,
-                              y: position.y,
-                              z_index: position.z_index,
-                            }
-                          : value;
-                      });
-                    });
+                    void saveCoordinator
+                      .enqueuePositionSave(positions, () => {
+                        history.current.push(async () => {
+                          await Projects.updateNodePositions(
+                            projectID,
+                            before.map((value) => ({
+                              id: value.id,
+                              x: value.x,
+                              y: value.y,
+                              z_index: value.z_index,
+                            })),
+                          );
+                          await load();
+                        });
+                        records.current = records.current.map((value) => {
+                          const position = positions.find(
+                            (candidate) => candidate.id === value.node.id,
+                          );
+                          return position
+                            ? {
+                                ...value,
+                                x: position.x,
+                                y: position.y,
+                                z_index: position.z_index,
+                              }
+                            : value;
+                        });
+                      })
+                      .catch(() => {});
                   }}
                   selectionOnDrag
                   panOnDrag={[0, 1]}
@@ -2124,8 +1957,8 @@ export function Canvas({
                       readOnly={Boolean(
                         nodesRef.current.find((node) => node.id === editing.id)?.data.taskLocked,
                       )}
-                      onChange={(body) => stageText(editing.id, body)}
-                      onFlush={() => flushText(editing.id)}
+                      onChange={(body) => saveCoordinator.stageText(editing.id, body)}
+                      onFlush={() => saveCoordinator.flushText(editing.id)}
                       onClose={closeTextEditor}
                     />
                   ) : null}
@@ -2148,7 +1981,9 @@ export function Canvas({
                       .map((slot) => slot.asset_id)
                       .join(",")}
                   >
-                    {error && !isTrackedDraftFailure(error) ? <span>{error}</span> : null}
+                    {error && !saveCoordinator.isTrackedDraftFailure(error) ? (
+                      <span>{error}</span>
+                    ) : null}
                     {failedDraftControllers.map((controller) => (
                       <span key={controller.nodeID}>{controller.snapshot.failureError}</span>
                     ))}
@@ -2157,14 +1992,14 @@ export function Canvas({
                         <button
                           type="button"
                           data-testid="retry-draft-save"
-                          onClick={() => void retryFailedDrafts()}
+                          onClick={() => void saveCoordinator.retryFailedDrafts()}
                         >
                           重试保存
                         </button>
                         <button
                           type="button"
                           data-testid="discard-draft-save"
-                          onClick={() => void discardFailedDrafts()}
+                          onClick={() => void saveCoordinator.discardFailedDrafts()}
                         >
                           放弃未保存修改
                         </button>

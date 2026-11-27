@@ -337,9 +337,9 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 ### 画布前端模块
 
-当前画布运行时由 [Canvas.tsx](../src/Canvas.tsx) 编排。Canvas 读取轻量画布结构，维护画布撤销栈、文本保存队列与资源选择状态；拖动开始时为参与拖动的节点分配单调递增的 `zIndex`，释放后通过 `Projects.UpdateNodePositions` 保存 `x`、`y` 与 `z_index`，撤销恢复拖动前的位置和叠放层级。位置更新按节点在成功落盘前保留最新坐标与递增 revision，项目返回、原生退出与生成共用的 `Canvas.flushPending()` 会在排空拖动保存队列后重试全部剩余节点；重试仍失败时向上抛出错误并阻止退出
+当前画布运行时由 [Canvas.tsx](../src/Canvas.tsx) 编排。Canvas 读取轻量画布结构，维护画布撤销栈与资源选择状态；文本正文、拖动位置与节点草稿的跨画布排空委托 [CanvasSaveCoordinator](../src/canvasSaveCoordinator.ts)，串行调度使用 [CanvasSerialQueue](../src/asyncQueue.ts)。拖动开始时为参与拖动的节点分配单调递增的 `zIndex`，释放后通过 `Projects.UpdateNodePositions` 保存 `x`、`y` 与 `z_index`，撤销恢复拖动前的位置和叠放层级。位置更新按节点在成功落盘前保留最新坐标与递增 revision；`CanvasSaveCoordinator.flushPending()` 先逐轮冲刷文本正文，再等待队列尾部后补存剩余位置，最后并发排空全部节点草稿控制器，任一阶段失败都会阻止退出
 
-每个节点的草稿保存由 [NodeDraftController](../src/nodeDraftController.ts) 持有，并将节点内串行队列与屏障委托给 [asyncQueue](../src/asyncQueue.ts)、撤销栈与版本撤销失败状态委托给 [draftUndoHistory](../src/draftUndoHistory.ts)、在途及待清理上传所有权委托给 [draftUploadTracker](../src/draftUploadTracker.ts)，跨浮舱关闭与重新打开保持确认草稿、待确认草稿与失败状态。控制器统一调度推演编辑、参考槽位直接编辑、配置撤销、联动撤销、失败重试、服务端应用与提交门禁：全部异步操作严格按入队顺序执行，排队中的 `flush()` 与服务端应用同时透传前置推演与撤销推演失败，避免在撤销失败时放行后续生成；服务端写入与冲突读回期间阻塞后台保存与重入，并以外部生命周期纪元与冲突纪元区分 `reset()`/`discard()` 重置和冲突读回本身（确保重试期间触发冲突读回失败时正确向上报错）。同步提示词编辑与并发节点连线在服务端写入及冲突读回期间按实际编辑增量独立合并：未修改提示词的纯连线变更保留服务端提示词并基于服务端独立素材与连线叠加本地三路增量。普通保存失败（`failedSave`）会暂停该节点的后台派发，后续提示词、参数和参考编辑合并到失败草稿并以当前确认 `revision` 重试；而版本撤销写入失败（含浮舱版本撤销与画布联动撤销）由控制器单一事实源维护 `failedUndoError`，在保留撤销条目与当前草稿的同时阻塞 `flush()` 门禁，浮舱仅直接渲染该控制器状态（提交阻断提示亦随控制器失败状态衍生消退），并通过画布持久错误条的「重试保存」与「放弃未保存修改」（以及浮舱重做撤销）同步恢复两处界面反馈，直至撤销重试或后续服务端写入成功、冲突刷新、放弃或重置，且后台提示词自动保存不会清除该撤销失败门禁。冲突递增队列纪元、清理失效上传、刷新草稿并清空浮舱撤销栈；放弃恢复确认草稿并删除未落盘独占素材。Canvas 错误条跨浮舱关闭持续展示并提供重试与放弃入口，`Canvas.flushPending()` 使项目返回、原生退出与生成共用同一保存门禁
+每个节点的草稿保存由 [NodeDraftController](../src/nodeDraftController.ts) 持有，并将节点内串行队列与屏障委托给 [asyncQueue](../src/asyncQueue.ts)、撤销栈与版本撤销失败状态委托给 [draftUndoHistory](../src/draftUndoHistory.ts)、在途及待清理上传所有权委托给 [draftUploadTracker](../src/draftUploadTracker.ts)，跨浮舱关闭与重新打开保持确认草稿、待确认草稿与失败状态。控制器统一调度推演编辑、参考槽位直接编辑、配置撤销、联动撤销、失败重试、服务端应用与提交门禁：全部异步操作严格按入队顺序执行，排队中的 `flush()` 与服务端应用同时透传前置推演与撤销推演失败，避免在撤销失败时放行后续生成；服务端写入与冲突读回期间阻塞后台保存与重入，并以外部生命周期纪元与冲突纪元区分 `reset()`/`discard()` 重置和冲突读回本身（确保重试期间触发冲突读回失败时正确向上报错）。同步提示词编辑与并发节点连线在服务端写入及冲突读回期间按实际编辑增量独立合并：未修改提示词的纯连线变更保留服务端提示词并基于服务端独立素材与连线叠加本地三路增量。普通保存失败（`failedSave`）会暂停该节点的后台派发，后续提示词、参数和参考编辑合并到失败草稿并以当前确认 `revision` 重试；而版本撤销写入失败（含浮舱版本撤销与画布联动撤销）由控制器单一事实源维护 `failedUndoError`，在保留撤销条目与当前草稿的同时阻塞 `flush()` 门禁，浮舱仅直接渲染该控制器状态（提交阻断提示亦随控制器失败状态衍生消退），并通过画布持久错误条的「重试保存」与「放弃未保存修改」（以及浮舱重做撤销）同步恢复两处界面反馈，直至撤销重试或后续服务端写入成功、冲突刷新、放弃或重置，且后台提示词自动保存不会清除该撤销失败门禁。冲突递增队列纪元、清理失效上传、刷新草稿并清空浮舱撤销栈；放弃恢复确认草稿并删除未落盘独占素材。Canvas 错误条跨浮舱关闭持续展示并提供重试与放弃入口，`CanvasSaveCoordinator.flushPending()` 由项目返回与原生退出共用；生成提交只排空目标节点的 `NodeDraftController.flush()`，不触发全画布冲刷
 
 节点界面按职责拆到 [src/components/canvas](../src/components/canvas)：
 
@@ -359,7 +359,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `LibraryModal` | 三标签资源库、资源管理器式目录树与路径栏、剪切粘贴/移动、智能应用提示词、双模式拖拽（目录整理与入画布）、预览与占用保护删除 |
 | `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、受管媒体生命周期与另存 |
 
-文本编辑期间，Canvas 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
+文本编辑期间，CanvasSaveCoordinator 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。工作区项目名称与视口由 [WorkspaceSaveCoordinator](../src/workspaceSaveCoordinator.ts) 持有，420ms 防抖并按名称、视口顺序保存；项目返回与原生退出先等待画布排空，再执行工作区保存，前者仅在两层成功后返回项目列表，后者在项目保存失败时抛出「项目仍有未保存的变更」并保留退出恢复状态。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
 
 `VersionSelector` 仅在节点拥有至少 2 个生成版本时显示入口。图片与视频展开节点右下角限宽横向历史条，音频展开主卡下方独立抽屉；抽屉实测底部通过 `SelectedNodeAnchor.drawerBottom` 参与配置浮舱锚定，使已打开浮舱保持在抽屉下方并受视口边界约束。切换版本先打开确认弹窗，默认只切换节点内容，勾选后才应用历史配置到草稿。配置浮舱内提示词使用独立文本历史，焦点在其他控件时按修改顺序整步撤销草稿并保留当前提示词；画布焦点的 `Ctrl+Z` 撤销版本切换，切换后未发生独立草稿编辑时同时恢复当时耦合应用的草稿
 
