@@ -4638,10 +4638,8 @@ describe("NodeDraftController uploads and failed saves", () => {
     const undoing = value.undoDockEdit();
     const snapWhileWaitingFlush = value.getSnapshot();
 
-    // 让队列推进到 performServerUndo 并在 flushLocal 上等待 activeDrain，期间无状态变化不得使快照失效
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    // 等待一轮宏任务使队列推进到 performServerUndo 并在 flushLocal 上等待 activeDrain，期间无状态变化不得使快照失效
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(value.getSnapshot().version).toBe(snapWhileWaitingFlush.version);
     expect(value.getSnapshot()).toBe(snapWhileWaitingFlush);
 

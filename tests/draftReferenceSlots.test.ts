@@ -340,6 +340,41 @@ describe("DraftReferenceSlotTracker", () => {
     expect(tracker.resolve(applied.references).map((entry) => entry.id)).toEqual(firstNewKeys);
   });
 
+  test("preserves duplicate slot order when an intermediate render shows only the second duplicate slot", () => {
+    const tracker = new DraftReferenceSlotTracker();
+    const first = assetSlot("shared-img", "first_frame");
+    const second = assetSlot("shared-img", "last_frame");
+    const [key1, key2] = tracker.resolve([first, second]).map((entry) => entry.id);
+
+    const planned = tracker.planEdit(
+      makeDraft([assetSlot("shared-img"), assetSlot("shared-img")]),
+      { kind: "set_role", id: key1!, role: "first_frame" },
+      { isTextReference, sourceTypes: {} },
+    );
+    expect(planned).toBeDefined();
+
+    // 推演在途：先渲染两槽 -> 再渲染仅保留第二个槽位的旧草稿 -> 再渲染两槽独立克隆
+    expect(
+      tracker
+        .resolve([assetSlot("shared-img"), assetSlot("shared-img")])
+        .map((entry) => entry.id),
+    ).toEqual([key1!, key2!]);
+    expect(tracker.resolve([second]).map((entry) => entry.id)).toEqual([key2!]);
+
+    const clonedTwo = makeDraft([assetSlot("shared-img"), assetSlot("shared-img")]);
+    expect(tracker.resolve(clonedTwo.references).map((entry) => entry.id)).toEqual([
+      key1!,
+      key2!,
+    ]);
+
+    const removeSecond = tracker.planEdit(
+      clonedTwo,
+      { kind: "remove_slot", id: key2! },
+      { isTextReference, sourceTypes: {} },
+    );
+    expect(removeSecond?.request.slot_index).toBe(1);
+  });
+
   test("refuses to sync keys onto applied or live drafts whose slot identities diverge despite matching length", () => {
     const tracker = new DraftReferenceSlotTracker();
     const initial = [assetSlot("img-a", "reference"), assetSlot("img-b", "reference")];

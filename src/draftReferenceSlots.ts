@@ -173,14 +173,23 @@ export class DraftReferenceSlotTracker {
       return existing;
     });
     const queued = new Set<string>(claimed);
-    const pending = collectUnclaimedKeys(this.entries, queued);
-    const reservedPending = collectUnclaimedKeys(this.reserved, queued);
+    // 推演在途若新草稿与 reserved 逐槽身份一致，优先按保留顺序匹配，防止中间渲染旧子集导致同素材重复槽位换位
+    const preferReserved =
+      this.reserved.length > 0 && entriesMatchReferences(references, this.reserved);
+    const primaryPending = collectUnclaimedKeys(
+      preferReserved ? this.reserved : this.entries,
+      queued,
+    );
+    const fallbackPending = collectUnclaimedKeys(
+      preferReserved ? this.entries : this.reserved,
+      queued,
+    );
     const entries = references.map((slot, index) => {
       const identity = referenceSlotIdentity(slot);
       const matched =
         directIDs[index] ??
-        pending.get(identity)?.shift() ??
-        reservedPending.get(identity)?.shift();
+        primaryPending.get(identity)?.shift() ??
+        fallbackPending.get(identity)?.shift();
       const id = matched ?? (commit ? `reference-slot-${++this.next}` : "");
       if (commit) {
         this.bySlot.set(slot, id);
