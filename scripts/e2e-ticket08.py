@@ -1816,6 +1816,12 @@ def flow(automation, window, pid, screenshot):
 
     back_to_projects(automation)
     open_project(automation, project_a)
+    # Workspace 先于异步加载的节点挂载，重开项目后先等待目标节点进入 DOM
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-id=\"{output_node}\"]')",
+        f"reopened project node {output_node}",
+    )
     node_context(automation, output_node, "node-context-delete")
     wait_until(
         automation,
