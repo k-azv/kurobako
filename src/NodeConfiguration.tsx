@@ -452,7 +452,9 @@ export function NodeConfiguration({
     setValidationIssues({ errors: [], warnings: [] });
     const applied = await controller.enqueueDraftEdit(plan, options);
     if (applied && active.current && !nodeDeleted.current) {
-      setDraft(applied);
+      // 排队期间后台保存或并发编辑可能已推进草稿，回填当前有效草稿以免闪现旧修订或旧诊断
+      const live = controller.effectiveDraft();
+      if (live) setDraft(live);
     }
     return applied;
   };
@@ -851,8 +853,9 @@ export function NodeConfiguration({
         return { draft: plannedDraft, meta: prepared.nextEntries };
       }, command.kind === "remove_text");
       if (!committed || !active.current || nodeDeleted.current) return;
-      setDraft(committed.draft);
-      slotTracker.sync(committed.draft, committed.meta, controller.effectiveDraft());
+      const live = controller.effectiveDraft();
+      if (live) setDraft(live);
+      slotTracker.sync(committed.draft, committed.meta, live);
     } catch (cause) {
       reportDraftEditError(cause);
     }

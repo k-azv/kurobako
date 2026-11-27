@@ -60,17 +60,14 @@ describe("DraftReferenceSlotTracker", () => {
       assetSlot("shared-img", "last_frame"),
     ];
     const resolved = tracker.resolve(initial);
-    expect(resolved.map((entry) => entry.id)).toEqual([
-      "reference-slot-1",
-      "reference-slot-2",
-      "reference-slot-3",
-    ]);
+    const [keyFirst, keyText, keySecond] = resolved.map((entry) => entry.id);
+    expect(new Set([keyFirst, keyText, keySecond]).size).toBe(3);
 
     const baseDraft = makeDraft(structuredClone(initial));
     const command = {
       kind: "reorder" as const,
-      fromID: "reference-slot-3",
-      toID: "reference-slot-1",
+      fromID: keySecond!,
+      toID: keyFirst!,
     };
     expect(tracker.canApply(baseDraft, command, isTextReference)).toBe(true);
 
@@ -86,11 +83,7 @@ describe("DraftReferenceSlotTracker", () => {
       from_slot_index: 2,
       to_slot_index: 0,
     });
-    expect(planned!.nextEntries.map((entry) => entry.id)).toEqual([
-      "reference-slot-3",
-      "reference-slot-2",
-      "reference-slot-1",
-    ]);
+    expect(planned!.nextEntries.map((entry) => entry.id)).toEqual([keySecond!, keyText!, keyFirst!]);
 
     const applied = makeDraft([
       assetSlot("shared-img", "first_frame"),
@@ -99,9 +92,9 @@ describe("DraftReferenceSlotTracker", () => {
     ]);
     tracker.sync(applied, planned!.nextEntries);
     expect(tracker.resolve(applied.references).map((entry) => entry.id)).toEqual([
-      "reference-slot-3",
-      "reference-slot-2",
-      "reference-slot-1",
+      keySecond!,
+      keyText!,
+      keyFirst!,
     ]);
   });
 
@@ -112,19 +105,16 @@ describe("DraftReferenceSlotTracker", () => {
       textNodeSlot("text-1"),
       assetSlot("shared-img", "last_frame"),
     ];
-    tracker.resolve(initial);
+    const [keyFirst, keyText, keySecond] = tracker.resolve(initial).map((entry) => entry.id);
 
     const removeFirst = tracker.planEdit(
       makeDraft(structuredClone(initial)),
-      { kind: "remove_slot", id: "reference-slot-1" },
+      { kind: "remove_slot", id: keyFirst! },
       { isTextReference, sourceTypes: { "text-1": "text" } },
     );
     expect(removeFirst!.request.operation).toBe("remove_reference");
     expect(removeFirst!.request.slot_index).toBe(0);
-    expect(removeFirst!.nextEntries.map((entry) => entry.id)).toEqual([
-      "reference-slot-2",
-      "reference-slot-3",
-    ]);
+    expect(removeFirst!.nextEntries.map((entry) => entry.id)).toEqual([keyText!, keySecond!]);
 
     const removeText = tracker.planEdit(
       makeDraft(structuredClone(initial)),
@@ -133,20 +123,17 @@ describe("DraftReferenceSlotTracker", () => {
     );
     expect(removeText!.request.operation).toBe("remove_reference");
     expect(removeText!.request.slot_index).toBe(1);
-    expect(removeText!.nextEntries.map((entry) => entry.id)).toEqual([
-      "reference-slot-1",
-      "reference-slot-3",
-    ]);
+    expect(removeText!.nextEntries.map((entry) => entry.id)).toEqual([keyFirst!, keySecond!]);
   });
 
   test("plans role edits and leaves entries unpolluted when checks fail or targets are missing", () => {
     const tracker = new DraftReferenceSlotTracker();
     const initial = [assetSlot("img-a", "reference"), assetSlot("img-b", "reference")];
-    tracker.resolve(initial);
+    const [keyA, keyB] = tracker.resolve(initial).map((entry) => entry.id);
 
     const roleEdit = tracker.planEdit(
       makeDraft(structuredClone(initial)),
-      { kind: "set_role", id: "reference-slot-2", role: "first_frame" },
+      { kind: "set_role", id: keyB!, role: "first_frame" },
       { isTextReference, sourceTypes: {} },
     );
     expect(roleEdit!.request).toMatchObject({
@@ -154,10 +141,7 @@ describe("DraftReferenceSlotTracker", () => {
       slot_index: 1,
       role: "first_frame",
     });
-    expect(roleEdit!.nextEntries.map((entry) => entry.id)).toEqual([
-      "reference-slot-1",
-      "reference-slot-2",
-    ]);
+    expect(roleEdit!.nextEntries.map((entry) => entry.id)).toEqual([keyA!, keyB!]);
 
     expect(
       tracker.canApply(
@@ -174,7 +158,7 @@ describe("DraftReferenceSlotTracker", () => {
       ),
     ).toBeUndefined();
 
-    // Uncommitted peek with a new concurrent slot must not rewrite committed entries
+    // 含新增未见槽位的预检失败不应污染已提交映射或后续解析键
     const withExtra = [initial[0]!, initial[1]!, assetSlot("img-c", "reference")];
     expect(
       tracker.canApply(
@@ -183,28 +167,32 @@ describe("DraftReferenceSlotTracker", () => {
         isTextReference,
       ),
     ).toBe(false);
-    expect(tracker.resolve(initial).map((entry) => entry.id)).toEqual([
-      "reference-slot-1",
-      "reference-slot-2",
-    ]);
+    expect(
+      tracker.planEdit(
+        makeDraft(withExtra),
+        { kind: "remove_slot", id: "missing" },
+        { isTextReference, sourceTypes: {} },
+      ),
+    ).toBeUndefined();
+    expect(tracker.resolve(initial).map((entry) => entry.id)).toEqual([keyA!, keyB!]);
   });
 
   test("avoids key collisions when a concurrently added slot is synced after planEdit", () => {
     const tracker = new DraftReferenceSlotTracker();
     const initial = [assetSlot("img-a", "reference")];
-    tracker.resolve(initial);
+    const [keyA] = tracker.resolve(initial).map((entry) => entry.id);
 
     const withConcurrentSlot = [assetSlot("img-a", "reference"), assetSlot("img-b", "reference")];
     const planned = tracker.planEdit(
       makeDraft(withConcurrentSlot),
-      { kind: "set_role", id: "reference-slot-1", role: "first_frame" },
+      { kind: "set_role", id: keyA!, role: "first_frame" },
       { isTextReference, sourceTypes: {} },
     );
     expect(planned).toBeDefined();
-    expect(planned!.nextEntries.map((entry) => entry.id)).toEqual([
-      "reference-slot-1",
-      "reference-slot-2",
-    ]);
+    const [plannedA, plannedB] = planned!.nextEntries.map((entry) => entry.id);
+    expect(plannedA).toBe(keyA);
+    expect(plannedB).toBeTruthy();
+    expect(plannedB).not.toBe(keyA);
 
     const applied = makeDraft(structuredClone(withConcurrentSlot));
     tracker.sync(applied, planned!.nextEntries);
@@ -215,45 +203,80 @@ describe("DraftReferenceSlotTracker", () => {
     ]);
     const ids = afterThirdAdded.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(3);
-    expect(ids.slice(0, 2)).toEqual(["reference-slot-1", "reference-slot-2"]);
+    expect(ids.slice(0, 2)).toEqual([keyA!, plannedB!]);
   });
 
   test("does not consume key sequence counters during canApply inspection", () => {
-    const tracker = new DraftReferenceSlotTracker();
+    const inspected = new DraftReferenceSlotTracker();
+    const baseline = new DraftReferenceSlotTracker();
     const initial = [assetSlot("img-a", "reference")];
-    expect(tracker.resolve(initial).map((entry) => entry.id)).toEqual(["reference-slot-1"]);
+    const [keyA] = inspected.resolve(initial).map((entry) => entry.id);
+    baseline.resolve(initial);
 
     const withUnseen = [assetSlot("img-a", "reference"), assetSlot("img-unseen", "reference")];
     expect(
-      tracker.canApply(
+      inspected.canApply(
         makeDraft(withUnseen),
-        { kind: "remove_slot", id: "reference-slot-1" },
+        { kind: "remove_slot", id: keyA! },
         isTextReference,
       ),
     ).toBe(true);
     expect(
-      tracker.canApply(
+      inspected.canApply(
         makeDraft(withUnseen),
-        { kind: "reorder", fromID: "reference-slot-1", toID: "reference-slot-2" },
+        { kind: "reorder", fromID: keyA!, toID: "unseen-placeholder" },
         isTextReference,
       ),
     ).toBe(false);
 
-    // canApply 不应推进 next 计数器，首次 resolve 新槽位仍紧邻分配 reference-slot-2
-    expect(tracker.resolve(withUnseen).map((entry) => entry.id)).toEqual([
-      "reference-slot-1",
-      "reference-slot-2",
+    // canApply 不应消耗键序列号，预检后的首次 resolve 应与基线分配完全一致的键
+    expect(inspected.resolve(withUnseen).map((entry) => entry.id)).toEqual(
+      baseline.resolve(withUnseen).map((entry) => entry.id),
+    );
+  });
+
+  test("keeps a newly added unrendered slot key stable when rendered during an in-flight planEdit", () => {
+    const tracker = new DraftReferenceSlotTracker();
+    const initial = [assetSlot("img-a", "reference")];
+    const [keyA] = tracker.resolve(initial).map((entry) => entry.id);
+
+    // 推演基于刚加入草稿但尚未触发 React 渲染的新槽位 img-b
+    const baseWithUnrendered = makeDraft([
+      assetSlot("img-a", "reference"),
+      assetSlot("img-b", "reference"),
     ]);
+    const planned = tracker.planEdit(
+      baseWithUnrendered,
+      { kind: "set_role", id: keyA!, role: "first_frame" },
+      { isTextReference, sourceTypes: {} },
+    );
+    expect(planned).toBeDefined();
+
+    // 异步推演在途时 React 首次渲染 [img-a, img-b]
+    const liveDuringFlight = makeDraft([
+      assetSlot("img-a", "reference"),
+      assetSlot("img-b", "reference"),
+    ]);
+    const renderedKeyB = tracker.resolve(liveDuringFlight.references)[1]!.id;
+
+    // 推演完成并调用 sync 后，img-b 在同步草稿与后续渲染中均应沿用同一个键
+    const applied = makeDraft([
+      assetSlot("img-a", "first_frame"),
+      assetSlot("img-b", "reference"),
+    ]);
+    tracker.sync(applied, planned!.nextEntries, liveDuringFlight);
+    expect(tracker.resolve(applied.references)[1]!.id).toBe(renderedKeyB);
+    expect(planned!.nextEntries[1]!.id).toBe(renderedKeyB);
   });
 
   test("refuses to sync keys onto applied or live drafts whose slot identities diverge despite matching length", () => {
     const tracker = new DraftReferenceSlotTracker();
     const initial = [assetSlot("img-a", "reference"), assetSlot("img-b", "reference")];
-    tracker.resolve(initial);
+    const [keyA, keyB] = tracker.resolve(initial).map((entry) => entry.id);
 
     const planned = tracker.planEdit(
       makeDraft(structuredClone(initial)),
-      { kind: "set_role", id: "reference-slot-1", role: "first_frame" },
+      { kind: "set_role", id: keyA!, role: "first_frame" },
       { isTextReference, sourceTypes: {} },
     );
     expect(planned).toBeDefined();
@@ -266,25 +289,20 @@ describe("DraftReferenceSlotTracker", () => {
     ]);
     tracker.sync(applied, planned!.nextEntries, divergedLive);
 
-    expect(tracker.resolve(applied.references).map((entry) => entry.id)).toEqual([
-      "reference-slot-1",
-      "reference-slot-2",
-    ]);
+    expect(tracker.resolve(applied.references).map((entry) => entry.id)).toEqual([keyA!, keyB!]);
     const liveResolved = tracker.resolve(divergedLive.references);
-    expect(liveResolved[1]!.id).toBe("reference-slot-1");
-    expect(liveResolved[0]!.id).toBe("reference-slot-3");
+    expect(liveResolved[1]!.id).toBe(keyA);
+    expect(liveResolved[0]!.id).not.toBe(keyA);
+    expect(liveResolved[0]!.id).not.toBe(keyB);
 
     // applied 本身与 entries 身份不匹配时，sync 直接跳过且不覆盖原 entries
     const trackerTwo = new DraftReferenceSlotTracker();
-    trackerTwo.resolve(initial);
+    const [twoA, twoB] = trackerTwo.resolve(initial).map((entry) => entry.id);
     const mismatchedApplied = makeDraft([
       assetSlot("img-b", "reference"),
       assetSlot("img-a", "reference"),
     ]);
     trackerTwo.sync(mismatchedApplied, planned!.nextEntries);
-    expect(trackerTwo.resolve(initial).map((entry) => entry.id)).toEqual([
-      "reference-slot-1",
-      "reference-slot-2",
-    ]);
+    expect(trackerTwo.resolve(initial).map((entry) => entry.id)).toEqual([twoA!, twoB!]);
   });
 });

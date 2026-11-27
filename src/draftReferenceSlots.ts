@@ -27,12 +27,10 @@ export interface ReferenceSlotPlanContext {
   sourceTypes: Record<string, string>;
 }
 
-type SlotKeyResolutionMode = "readonly" | "allocate" | "commit";
-
 /**
  * 维护配置浮舱参考槽位的稳定渲染键（含同素材重复槽位身份）与槽位编辑指令规划：
- * `canApply` 走只读匹配，不分配或提交任何序号；`planEdit` 预分配不重号序号但不提交表；
- * `resolve` 与 `sync` 才把映射写入已提交表
+ * `canApply` 走只读匹配，不分配或提交任何序号；`planEdit` 预检通过后调用 `resolve` 为当前基准槽位建键，
+ * 避免尚未渲染的新槽位在推演期间首次渲染与提交后 `sync` 发生键切换；目标序列仍待提交后由 `sync` 写入
  */
 export class DraftReferenceSlotTracker {
   private next = 0;
@@ -40,7 +38,7 @@ export class DraftReferenceSlotTracker {
   private readonly bySlot = new WeakMap<ReferenceSlot, string>();
 
   resolve(references: ReferenceSlot[]): KeyedReferenceSlot[] {
-    return this.computeKeys(references, "commit");
+    return this.computeKeys(references, true);
   }
 
   canApply(
@@ -53,9 +51,7 @@ export class DraftReferenceSlotTracker {
       case "remove_slot":
         return this.inspectKeys(base.references).some((entry) => entry.id === command.id);
       case "remove_text":
-        return base.references.some(
-          (slot) => slot.kind === "node_reference" && slot.source_node_id === command.sourceNodeID,
-        );
+        return base.references.some((slot) => isMatchingTextReference(slot, command.sourceNodeID));
       case "reorder": {
         const mediaEntries = this.inspectKeys(base.references).filter(
           ({ slot }) => !isTextReference(slot),
@@ -73,7 +69,10 @@ export class DraftReferenceSlotTracker {
     command: ReferenceSlotEditCommand,
     context: ReferenceSlotPlanContext,
   ): PlannedReferenceSlotEdit | undefined {
-    const baseEntries = this.planKeys(base.references);
+    if (!this.canApply(base, command, context.isTextReference)) {
+      return undefined;
+    }
+    const baseEntries = this.resolve(base.references);
     switch (command.kind) {
       case "set_role": {
         const baseIndex = baseEntries.findIndex((entry) => entry.id === command.id);
@@ -100,10 +99,7 @@ export class DraftReferenceSlotTracker {
         return buildRemoveSlotEdit(
           base,
           baseEntries,
-          baseEntries.findIndex(
-            ({ slot }) =>
-              slot.kind === "node_reference" && slot.source_node_id === command.sourceNodeID,
-          ),
+          baseEntries.findIndex(({ slot }) => isMatchingTextReference(slot, command.sourceNodeID)),
           context.sourceTypes,
         );
       case "reorder": {
@@ -132,9 +128,11 @@ export class DraftReferenceSlotTracker {
   }
 
   /**
-   * 在异步推演与提交返回后按逐槽身份一致的前提同步稳定键：
-   * `entries` 由本次规划基于同位置序列计算生成；仅当长度与逐槽身份均一致时才更新 `this.entries`
-   * 并绑定 `applied.references` 与当前 `live.references`，防止等长但错位的并发草稿绑错渲染键
+   * 分两步以逐槽身份校验为前提同步稳定键：
+   * 1) 仅当 `applied.references` 与 `entries` 长度及逐槽身份均一致时，才提交 `this.entries` 并绑定 `applied.references`，
+   *    不一致则直接放弃，不改写既有表
+   * 2) 再独立校验可选 `live.references` 是否仍与 `entries` 长度及逐槽身份一致；
+   *    仅在完全一致时绑定 `live.references`，若推演期间并发增删或重排导致 `live` 偏离则跳过 `live` 绑定
    */
   sync(applied: NodeDraft, entries: ReferenceSlotKeyEntry[], live?: NodeDraft): void {
     if (!entriesMatchReferences(applied.references, entries)) return;
@@ -151,18 +149,10 @@ export class DraftReferenceSlotTracker {
 
   // 只读匹配已有槽位键，未见槽位保持空键而不递增 next
   private inspectKeys(references: ReferenceSlot[]): KeyedReferenceSlot[] {
-    return this.computeKeys(references, "readonly");
+    return this.computeKeys(references, false);
   }
 
-  // 为单次异步编辑预分配未见槽位序号以免后续 sync 撞号，但推演失败时不提交映射表
-  private planKeys(references: ReferenceSlot[]): KeyedReferenceSlot[] {
-    return this.computeKeys(references, "allocate");
-  }
-
-  private computeKeys(
-    references: ReferenceSlot[],
-    mode: SlotKeyResolutionMode,
-  ): KeyedReferenceSlot[] {
+  private computeKeys(references: ReferenceSlot[], commit: boolean): KeyedReferenceSlot[] {
     const claimed = new Set<string>();
     const directIDs = references.map((slot) => {
       const existing = this.bySlot.get(slot);
@@ -179,17 +169,21 @@ export class DraftReferenceSlotTracker {
     const entries = references.map((slot, index) => {
       const identity = referenceSlotIdentity(slot);
       const matched = directIDs[index] ?? pending.get(identity)?.shift();
-      const id = matched ?? (mode === "readonly" ? "" : `reference-slot-${++this.next}`);
-      if (mode === "commit") {
+      const id = matched ?? (commit ? `reference-slot-${++this.next}` : "");
+      if (commit) {
         this.bySlot.set(slot, id);
       }
       return { id, identity, slot, index };
     });
-    if (mode === "commit") {
+    if (commit) {
       this.entries = stripSlotEntries(entries);
     }
     return entries;
   }
+}
+
+function isMatchingTextReference(slot: ReferenceSlot, sourceNodeID: string): boolean {
+  return slot.kind === "node_reference" && slot.source_node_id === sourceNodeID;
 }
 
 function buildRemoveSlotEdit(
