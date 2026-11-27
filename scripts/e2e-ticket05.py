@@ -721,6 +721,12 @@ def flow(automation, window, _pid, screenshot):
         "return !document.querySelector('[aria-label=媒体查看器]')",
         "viewer close",
     )
+    time.sleep(0.25)
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{audio_id}\"] audio').paused",
+        "viewer close keeps canvas audio paused",
+    )
 
     connect(automation, audio_id, video_id)
     wait_counts(automation, 1, {video_id: 1})
@@ -740,6 +746,12 @@ def flow(automation, window, _pid, screenshot):
     )
     previous.set_deselected(automation)
     click(automation, f"[data-testid=video-play-{video_id}]")
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && video.currentTime>0",
+        "video playback before audio takeover",
+    )
     click(automation, f"[data-testid=audio-play-{audio_id}]")
     harness.wait_for(
         automation,
@@ -820,10 +832,41 @@ def flow(automation, window, _pid, screenshot):
     )
     automation.eval("document.querySelector('.ticket-canvas').focus();return true")
     automation.eval(
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "video.currentTime=0;return true"
+    )
+    click(automation, f"[data-testid=video-play-{video_id}]")
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && video.currentTime>0",
+        "video playback before volume focus exemption",
+    )
+    automation.eval("document.querySelector('[data-testid=hud-volume-mute]').focus();return true")
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused",
+        "volume control focus keeps video playing",
+    )
+    automation.eval("document.querySelector('[data-testid=task-list-trigger]').focus();return true")
+    harness.wait_for(
+        automation,
+        f"return document.querySelector('[data-id=\"{video_id}\"] video').paused",
+        "task trigger focus pauses video",
+    )
+    automation.eval("document.querySelector('.ticket-canvas').focus();return true")
+    automation.eval(
         f"const audio=document.querySelector('[data-id=\"{audio_id}\"] audio');"
         "audio.loop=true;audio.currentTime=0;return true"
     )
     click(automation, f"[data-testid=video-play-{video_id}]")
+    harness.wait_for(
+        automation,
+        f"const video=document.querySelector('[data-id=\"{video_id}\"] video');"
+        "return !video.paused && video.currentTime>0",
+        "video playback before audio takeover after focus reset",
+    )
     click(automation, f"[data-testid=audio-play-{audio_id}]")
     harness.wait_for(
         automation,

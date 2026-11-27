@@ -1,5 +1,5 @@
 import { useWavesurfer } from "@wavesurfer/react";
-import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import {
   CircleSlash2,
@@ -15,16 +15,10 @@ import { VolumeControl } from "./components/ui/volume-control";
 import { MediaScrubber, seekFromElementPointer } from "./components/canvas/MediaScrubber";
 import { MediaAssetVisual } from "./components/canvas/MediaAssetVisual";
 import { ensureMediaOrigin } from "./mediaOrigin";
-import {
-  formatBytes,
-  formatDuration,
-  mediaKindLabel,
-  mediaElementErrorMessage,
-  mediaPlaybackErrorMessage,
-  roleLabel,
-} from "./mediaAssets";
+import { formatBytes, formatDuration, mediaKindLabel, roleLabel } from "./mediaAssets";
 import { registerMediaConsumer } from "./mediaConsumers";
 import { useManagedMediaElement } from "./useManagedMediaElement";
+import { useMediaPlayback } from "./useMediaPlayback";
 import { Assets, type AssetMetadata, type MediaPreview } from "./mygo";
 
 export interface ViewerMedia {
@@ -53,11 +47,7 @@ export function MediaViewer({
   const { media } = value;
   const [element, setElement] = useState<HTMLMediaElement | null>(null);
   const player = useManagedMediaElement(media.media_url, value.kind !== "image", element);
-  const [paused, setPaused] = useState(true);
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(media.duration_ms / 1000);
   const [originReady, setOriginReady] = useState(false);
-  const [error, setError] = useState("");
   const [metadata, setMetadata] = useState<AssetMetadata | null>(null);
   const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
   const [metadataPreviews, setMetadataPreviews] = useState<Record<string, MediaPreview>>({});
@@ -69,13 +59,13 @@ export function MediaViewer({
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
 
-  useEffect(() => {
-    element?.pause();
-    setPaused(true);
-    setPosition(0);
-    setDuration(media.duration_ms / 1000);
-    setError("");
-  }, [element, media.duration_ms, media.media_url]);
+  const playback = useMediaPlayback({
+    mode: { kind: "standalone" },
+    target: element,
+    mediaURL: media.media_url,
+    durationMs: media.duration_ms,
+    failureMessage: "媒体播放失败",
+  });
 
   useEffect(() => {
     const request = ++metadataRequest.current;
@@ -148,50 +138,6 @@ export function MediaViewer({
     [player],
   );
 
-  const toggle = () => {
-    if (!element) return;
-    if (element.paused) {
-      void element
-        .play()
-        .then(() => setError(""))
-        .catch((cause) => {
-          setPaused(true);
-          setError(mediaPlaybackErrorMessage(cause, "媒体播放失败"));
-        });
-      return;
-    }
-    element.pause();
-  };
-
-  const seek = (next: number) => {
-    if (element) element.currentTime = next;
-    setPosition(next);
-  };
-
-  const handlers = {
-    onPlay: () => {
-      setPaused(false);
-      setError("");
-    },
-    onPause: () => setPaused(true),
-    onEnded: () => setPaused(true),
-    onError: (event: SyntheticEvent<HTMLMediaElement>) => {
-      setPaused(true);
-      setError(mediaElementErrorMessage(event.currentTarget.error, "媒体播放失败"));
-    },
-    onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) =>
-      setPosition(event.currentTarget.currentTime),
-    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
-      const next = event.currentTarget.duration;
-      if (Number.isFinite(next) && next > 0) setDuration(next);
-      setError("");
-    },
-    onEmptied: () => {
-      setPosition(0);
-      setPaused(true);
-    },
-  };
-
   const canApplyConfig = Boolean(value.nodeID && value.versionID && onApplyConfigToDraft);
   const showMetadataPanel = Boolean(metadataOpen && (metadata || metadataError || canApplyConfig));
 
@@ -229,7 +175,7 @@ export function MediaViewer({
             <img
               src={media.media_url}
               alt={media.name || "图片素材"}
-              onError={() => setError("图片加载失败")}
+              onError={() => playback.setError("图片加载失败")}
             />
           ) : null}
           {value.kind === "video" ? (
@@ -238,7 +184,7 @@ export function MediaViewer({
               aria-label={media.name || "视频素材"}
               playsInline
               preload="metadata"
-              {...handlers}
+              {...playback.handlers}
             />
           ) : null}
           {value.kind === "audio" ? (
@@ -248,16 +194,16 @@ export function MediaViewer({
                 aria-hidden="true"
                 ref={setMediaElement}
                 preload="metadata"
-                {...handlers}
+                {...playback.handlers}
               />
               <button
                 className="media-viewer-play"
                 type="button"
-                aria-label={paused ? "播放音频" : "暂停音频"}
+                aria-label={playback.paused ? "播放音频" : "暂停音频"}
                 data-testid="viewer-audio-play"
-                onClick={toggle}
+                onClick={playback.toggle}
               >
-                {paused ? (
+                {playback.paused ? (
                   <Play size={20} fill="currentColor" />
                 ) : (
                   <Pause size={20} fill="currentColor" />
@@ -272,14 +218,29 @@ export function MediaViewer({
                   } catch {
                     // Synthetic automation events do not own a pointer capture.
                   }
-                  seekFromElementPointer(event, event.currentTarget, duration, seek);
+                  seekFromElementPointer(
+                    event,
+                    event.currentTarget,
+                    playback.duration,
+                    playback.seek,
+                  );
                 }}
                 onPointerMove={(event) => {
                   if (event.buttons !== 1) return;
-                  seekFromElementPointer(event, event.currentTarget, duration, seek);
+                  seekFromElementPointer(
+                    event,
+                    event.currentTarget,
+                    playback.duration,
+                    playback.seek,
+                  );
                 }}
                 onPointerUp={(event) => {
-                  seekFromElementPointer(event, event.currentTarget, duration, seek);
+                  seekFromElementPointer(
+                    event,
+                    event.currentTarget,
+                    playback.duration,
+                    playback.seek,
+                  );
                 }}
               >
                 {originReady && element ? (
@@ -296,10 +257,10 @@ export function MediaViewer({
                 <MediaScrubber
                   testID="viewer-audio-scrubber"
                   label="音频进度"
-                  value={position}
-                  max={duration}
+                  value={playback.position}
+                  max={playback.duration}
                   showTime
-                  onSeek={seek}
+                  onSeek={playback.seek}
                 />
                 <VolumeControl variant="vertical" testID="viewer-volume" />
               </div>
@@ -309,11 +270,11 @@ export function MediaViewer({
             <div className="media-viewer-video-controls">
               <button
                 type="button"
-                aria-label={paused ? "播放视频" : "暂停视频"}
+                aria-label={playback.paused ? "播放视频" : "暂停视频"}
                 data-testid="viewer-video-play"
-                onClick={toggle}
+                onClick={playback.toggle}
               >
-                {paused ? (
+                {playback.paused ? (
                   <Play size={17} fill="currentColor" />
                 ) : (
                   <Pause size={17} fill="currentColor" />
@@ -322,17 +283,17 @@ export function MediaViewer({
               <MediaScrubber
                 testID="viewer-video-scrubber"
                 label="视频进度"
-                value={position}
-                max={duration}
+                value={playback.position}
+                max={playback.duration}
                 showTime
-                onSeek={seek}
+                onSeek={playback.seek}
               />
               <VolumeControl variant="vertical" testID="viewer-volume" />
             </div>
           ) : null}
-          {error ? (
+          {playback.error ? (
             <p className="media-viewer-error" role="alert">
-              {error}
+              {playback.error}
             </p>
           ) : null}
         </div>

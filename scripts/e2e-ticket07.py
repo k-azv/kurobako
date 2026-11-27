@@ -1779,6 +1779,17 @@ def flow(automation, window, _pid, screenshot):
     )
 
     automation.eval(
+        f"""
+        const video=document.querySelector('[data-id="{video}"] video');
+        if(!video)throw new Error('missing canvas video');
+        window.__offscreenEmptiedCount=0;
+        video.addEventListener('emptied',()=>{{
+          window.__offscreenEmptiedCount+=1;
+        }});
+        return true
+        """
+    )
+    automation.eval(
         "document.querySelector('.react-flow__pane').dispatchEvent("
         "new WheelEvent('wheel',{deltaX:10000,deltaY:10000,bubbles:true,cancelable:true}));return true"
     )
@@ -1787,6 +1798,10 @@ def flow(automation, window, _pid, screenshot):
         f"return document.querySelector('[data-id=\"{video}\"]').getBoundingClientRect().right<0",
         "video node outside viewport",
     )
+    automation.eval(
+        "await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame("
+        "()=>setTimeout(resolve,250))));return true"
+    )
     harness.wait_for(
         automation,
         "return [document.querySelector('.media-viewer video'),"
@@ -1794,6 +1809,7 @@ def flow(automation, window, _pid, screenshot):
         ".every(player=>Boolean(player.getAttribute('src')) && player.readyState>=1)",
         "viewer retains active stream",
     )
+    assert automation.eval("return window.__offscreenEmptiedCount===0")
     export_video = previous.MEDIA_DIR / "export-viewer.mp4"
     previous.install_native_responses(
         automation, {"MediaFiles.ChooseExportPath": str(export_video)}
@@ -1815,6 +1831,12 @@ def flow(automation, window, _pid, screenshot):
           !node.getAttribute('src') && node.readyState===0 && node.paused""",
         "viewer and offscreen release",
     )
+    harness.wait_for(
+        automation,
+        "return window.__offscreenEmptiedCount>=1",
+        "offscreen release empties media",
+    )
+    assert automation.eval("return window.__offscreenEmptiedCount>=1")
     automation.eval(
         "document.querySelector('.react-flow__pane').dispatchEvent("
         "new WheelEvent('wheel',{deltaX:-10000,deltaY:-10000,bubbles:true,cancelable:true}));return true"

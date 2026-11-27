@@ -96,7 +96,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps) {
   const Icon = volumeIcon(effective);
 
   return (
-    // Keep .volume-control--horizontal independent of .hud-pill so focusing it never triggers canvas usePlaybackLifecycle auto-pause
+    // 画布集中式焦点暂停优先豁免 .volume-control，使顶栏与查看器音量操作不中断播放
     <div
       ref={rootRef}
       className={cn("volume-control", `volume-control--${variant}`, focused && "is-focused")}

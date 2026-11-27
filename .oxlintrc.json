@@ -33,7 +33,6 @@
     {
       "files": [
         "src/Canvas.tsx",
-        "src/MediaViewer.tsx",
         "src/NodeConfiguration.tsx",
         "src/Workspace.tsx",
         "src/components/canvas/LibraryModal.tsx",
@@ -48,10 +47,7 @@
       }
     },
     {
-      "files": [
-        "src/components/canvas/useLibraryDrag.ts",
-        "src/components/canvas/usePlaybackLifecycle.ts"
-      ],
+      "files": ["src/components/canvas/useLibraryDrag.ts"],
       "rules": {
         "max-lines-per-function": "off"
       }

@@ -327,7 +327,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 本项目素材按全部、视频、图片、音频过滤；素材卡片支持双击、显式预览按钮与键盘 Enter/Space 打开共用查看器，同时保留指针拖拽与「保存到资源库」。资源库文件夹、素材条目与提示词通过 [useLibraryDrag](../src/components/canvas/useLibraryDrag.ts) 实现双模式指针拖拽：弹窗内拖拽（`organize` 模式）可将目录或条目放入目录树、文件夹卡片或面包屑以移动位置；拖出弹窗外（`canvas-drop` 模式，开启遮罩与指针穿透）与本项目素材共用固定预览层及画布命中选择，落入兼容空节点时调用 `Nodes.FillEmptyNodeFromLibraryItem`（媒体，或剧本调用 `Nodes.FillEmptyTextNode`）设置节点内容，落入画布空白处时调用 `Projects.CreateCanvasNodeFromLibraryItem`（或 `Projects.CreateCanvasNodeWithText`）创建对应类型节点，重叠节点按视觉叠放序命中顶层节点。资源库媒体通过 `Blob` 共享登记目标项目素材，不复制物理文件；已保存提示词在兼容节点上通过草稿修订写入，空白画布则先创建节点再应用，失败时回滚新节点。占用中的素材删除请求展示具体节点与画布位置，未占用素材删除后刷新列表
 
-[媒体查看器](../src/MediaViewer.tsx) 同时服务画布节点双击、节点右键预览与资源库条目双击。资源库条目以 `library-item` 来源和 `blob_id` 打开，跳过只适用于本项目素材的 `Assets.getAssetMetadata` 查询，并直接通过 `Assets.exportBlobToFile` 另存。打开时通过 [媒体消费者注册](../src/mediaConsumers.ts) 持有媒体 URL，画布播放器与查看器共用 [useManagedMediaElement](../src/useManagedMediaElement.ts) 管理播放源挂载及 `pause()`、移除 `src`、`load()` 释放流程，并订阅全局 [playbackVolume](../src/playbackVolume.ts) 同步受管媒体元素的音量与静音状态（缩略图与封面 `<video>` 保持 `muted`）
+[媒体查看器](../src/MediaViewer.tsx) 同时服务画布节点双击、节点右键预览与资源库条目双击。资源库条目以 `library-item` 来源和 `blob_id` 打开，跳过只适用于本项目素材的 `Assets.getAssetMetadata` 查询，并直接通过 `Assets.exportBlobToFile` 另存。打开时通过 [媒体消费者注册](../src/mediaConsumers.ts) 持有媒体 URL，画布播放器与查看器共用 [useMediaPlayback](../src/useMediaPlayback.ts)（底层委托无框架的 [mediaPlayback](../src/mediaPlayback.ts)，以 `coordinated` 与 `standalone` 模式区分画布协同仲裁与查看器独立播放控制）和 [useManagedMediaElement](../src/useManagedMediaElement.ts) 管理播放状态、播放源挂载及 `pause()`、移除 `src`、`load()` 释放流程，并订阅全局 [playbackVolume](../src/playbackVolume.ts) 同步受管媒体元素的音量与静音状态（缩略图与封面 `<video>` 保持 `muted`）。查看器自身不订阅画布焦点或阻塞挂起状态，关闭后先前被暂停的画布播放器保持暂停而不自动续播
 
 媒体全幅占据上方 `.media-viewer-stage`，底部 `.viewer-footer` 左侧显示可选中复制的文件名与等宽规格，右侧提供「另存为」与「关闭」纯图标按钮。视频规格包含分辨率、已知帧率、时长与文件大小，未知帧率不显示零值。图片与视频按原比例展示；音频在查看器内使用 Wavesurfer 柱状波形、UI 播放按钮与第二列等宽控制胶囊（包含进度条与右侧音量控件），底层仍绑定受管 `<audio>` 元素，波形未播与已播颜色分别读取 `--wave-unplayed` 与 `--wave-played` Token
 
@@ -337,7 +337,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 ### 画布前端模块
 
-当前画布运行时由 [Canvas.tsx](../src/Canvas.tsx) 编排。Canvas 保留 React Flow 渲染、window 键盘监听挂载、DOM 事实读取、资源选择状态、界面收拢回调与全部画布变更入口；画布 LIFO 撤销栈委托 [CanvasUndoHistory](../src/canvasUndoHistory.ts)，生成版本切换、可选配置应用、版本删除与耦合撤销委托 [CanvasVersionCoordinator](../src/canvasVersionCoordinator.ts)，捕获与冒泡阶段的快捷键分域判定委托 [canvasShortcuts](../src/canvasShortcuts.ts)，阻塞遮罩、顶层弹层与配置浮舱的 DOM 判定由 [uiTargets](../src/uiTargets.ts) 提供。节点创建、拖动位置、连线增删、内容替换、选区删除与版本切换在各自原有成功时点将逆操作压入同一撤销历史；撤销任务进入画布串行队列后才读取栈顶，普通失败保留条目，不可恢复素材失败消费条目并提示。文本正文、拖动位置与节点草稿的跨画布排空委托 [CanvasSaveCoordinator](../src/canvasSaveCoordinator.ts)，画布通知筛选、读模型投影与重读代际委托 [CanvasSyncCoordinator](../src/canvasSyncCoordinator.ts)，串行调度使用 [CanvasSerialQueue](../src/asyncQueue.ts)。拖动开始时为参与拖动的节点分配单调递增的 `zIndex`，释放后通过 `Projects.UpdateNodePositions` 保存 `x`、`y` 与 `z_index`，撤销恢复拖动前的位置和叠放层级。位置更新按节点在成功落盘前保留最新坐标与递增 revision；`CanvasSaveCoordinator.flushPending()` 先逐轮冲刷文本正文，再等待队列尾部后补存剩余位置，最后并发排空全部节点草稿控制器，任一阶段失败都会阻止退出
+当前画布运行时由 [Canvas.tsx](../src/Canvas.tsx) 编排。Canvas 保留 React Flow 渲染、window 键盘监听挂载、DOM 事实读取、资源选择状态、界面收拢回调与全部画布变更入口；画布 LIFO 撤销栈委托 [CanvasUndoHistory](../src/canvasUndoHistory.ts)，生成版本切换、可选配置应用、版本删除与耦合撤销委托 [CanvasVersionCoordinator](../src/canvasVersionCoordinator.ts)，捕获与冒泡阶段的快捷键分域判定委托 [canvasShortcuts](../src/canvasShortcuts.ts)，阻塞遮罩、顶层弹层、配置浮舱与播放暂停焦点目标的 DOM 判定由 [uiTargets](../src/uiTargets.ts) 提供；画布级单活跃播放互斥仲裁委托 [CanvasPlaybackCoordinator](../src/canvasPlaybackCoordinator.ts)，单组 `document`/`window` 焦点与窗口失焦暂停监听委托 [canvasPlaybackFocus](../src/canvasPlaybackFocus.ts)，并由 [useCanvasPlayback](../src/components/canvas/useCanvasPlayback.ts) 在画布挂载期绑定后经 `PlaybackSuspensionContext` 向下提供给节点主卡与音频版本试听轨共用。节点创建、拖动位置、连线增删、内容替换、选区删除与版本切换在各自原有成功时点将逆操作压入同一撤销历史；撤销任务进入画布串行队列后才读取栈顶，普通失败保留条目，不可恢复素材失败消费条目并提示。文本正文、拖动位置与节点草稿的跨画布排空委托 [CanvasSaveCoordinator](../src/canvasSaveCoordinator.ts)，画布通知筛选、读模型投影与重读代际委托 [CanvasSyncCoordinator](../src/canvasSyncCoordinator.ts)，串行调度使用 [CanvasSerialQueue](../src/asyncQueue.ts)。拖动开始时为参与拖动的节点分配单调递增的 `zIndex`，释放后通过 `Projects.UpdateNodePositions` 保存 `x`、`y` 与 `z_index`，撤销恢复拖动前的位置和叠放层级。位置更新按节点在成功落盘前保留最新坐标与递增 revision；`CanvasSaveCoordinator.flushPending()` 先逐轮冲刷文本正文，再等待队列尾部后补存剩余位置，最后并发排空全部节点草稿控制器，任一阶段失败都会阻止退出
 
 `resourceChanged` 的当前项目非 `viewport-updated` 通知、已知画布节点通知与命中节点 `current_asset_id` 的素材通知经 `CanvasSerialQueue` 串行重读；节点删除通知先驱动 Canvas 收拢配置浮舱、版本展开、音频抽屉、文本编辑器与媒体查看器并丢弃本地正文，再按最新读模型释放离线节点的正文状态与 `NodeDraftController`。重读使用单调代际号丢弃迟到响应，订阅轮次世代阻止 StrictMode cleanup 后旧排队任务重新发起读取；合并结果保留拖动中的实时位置与 `zIndex`、节点和连线选中状态以及任务锁定视图，只对触发节点通知的节点递增渲染 revision
 
@@ -353,13 +353,14 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `TextNode` | 限高 Markdown 预览与按需正文读取 |
 | `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、播放态视频进度条、音频纯白动态指示器与底部进度条、资源生命周期 |
 | `VersionSelector` | 图片/视频右下角条形版本历史列表、音频主卡下方抽屉、版本切换弹窗、独立试听与「应用配置到草稿」入口 |
-| `usePlaybackLifecycle` | 视频与音频共享的可见性、播放状态、焦点暂停与媒体事件处理 |
+| `useCanvasPlayback` | 画布级播放器生命周期适配器：组装单一 `CanvasPlaybackCoordinator` 实例与集中式 `canvasPlaybackFocus` 全局监听 |
+| `usePlaybackLifecycle` | 画布节点与音频版本试听轨共用的可见性、选区挂起、集中焦点/一次性暂停订阅与协同播放控制适配器 |
 | `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、格式化工具栏、基于源节点 `getBoundingClientRect()` 的入场与退场过渡，以及退场期间立即释放焦点和指针拦截 |
 | `MediaScrubber` | 视频与音频进度条的统一点击、拖拽与键盘 Seek |
 | `NodeConfiguration` | 目标最小 `556px`、视口内自适应居中毛玻璃配置浮舱、模式标签、能力配额、委托 [draftReferenceSlots](../src/draftReferenceSlots.ts) 维护的稳定槽位排序、纯文本提示词编辑器、参数底栏、任务状态条与只读锁定态 |
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入，资源库合并项目与全局范围 |
 | `LibraryModal` | 三标签资源库、资源管理器式目录树与路径栏、剪切粘贴/移动、智能应用提示词、双模式拖拽（目录整理与入画布）、预览与占用保护删除 |
-| `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、受管媒体生命周期与另存 |
+| `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、`useMediaPlayback`（`standalone` 模式）、受管媒体生命周期与另存 |
 
 文本编辑期间，CanvasSaveCoordinator 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。工作区项目名称与视口由 [WorkspaceSaveCoordinator](../src/workspaceSaveCoordinator.ts) 持有，420ms 防抖并按名称、视口顺序保存；项目返回与原生退出先等待画布排空，再执行工作区保存，前者仅在两层成功后返回项目列表，后者在项目保存失败时抛出「项目仍有未保存的变更」并保留退出恢复状态。项目外同步通过 [syncWorkspaceProjectChange](../src/workspaceSaveCoordinator.ts) 接受当前项目包括 `viewport-updated` 在内的全部通知，并在 `Projects.getProject` 请求前与结果返回后各检查 `canSyncExternal()`，仅在无在途保存、无防抖定时器且无未落盘修订时应用外部名称与视口。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
 

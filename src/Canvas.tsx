@@ -47,6 +47,7 @@ import {
   TextDocumentContext,
   VersionSelectorContext,
 } from "./components/canvas/contexts";
+import { useCanvasPlayback } from "./components/canvas/useCanvasPlayback";
 import type { NodeKind } from "./components/canvas/nodeKinds";
 import {
   Assets,
@@ -175,7 +176,6 @@ export function Canvas({
     nodeKind: string;
   } | null>(null);
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
-  const [playingNodeID, setPlayingNodeID] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [editing, setEditing] = useState<{
     id: string;
@@ -193,7 +193,6 @@ export function Canvas({
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
   const selectedType = useRef<NodeKind | null>(null);
-  const requestedPlayback = useRef<string | null>(null);
   const anchorFrame = useRef<number | null>(null);
   const editorRequest = useRef(0);
   const editorSession = useRef(0);
@@ -203,6 +202,7 @@ export function Canvas({
   const audioDrawerBottoms = useRef(new Map<string, number>());
   const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
+  const playback = useCanvasPlayback();
   taskViewRef.current = taskView;
   editingID.current = editing?.id ?? null;
   anchorCallback.current = onSelectionAnchorChange;
@@ -673,33 +673,22 @@ export function Canvas({
     [saveCoordinator, textRevisions],
   );
 
-  const startPlayback = useCallback((nodeID: string) => {
-    requestedPlayback.current = nodeID;
-    setPlayingNodeID(nodeID);
-  }, []);
-
-  const reportPlayback = useCallback((nodeID: string) => {
-    // 播放事件可能晚于后续请求到达，已达到的旧节点不能重新取得播放权
-    if (requestedPlayback.current === nodeID) setPlayingNodeID(nodeID);
-  }, []);
-
-  const finishPlayback = useCallback((nodeID: string) => {
-    if (requestedPlayback.current === nodeID) {
-      requestedPlayback.current = null;
-    }
-    setPlayingNodeID((current) => (current === nodeID ? null : current));
-  }, []);
-
   const playbackSuspension = useMemo(
     () => ({
       suspended: Boolean(viewer || editing),
       selectedNodeID,
-      playingNodeID,
-      startPlayback,
-      reportPlayback,
-      finishPlayback,
+      arbitrator: playback.arbitrator,
+      registerFocusListener: playback.registerFocusListener,
+      registerPauseHandler: playback.registerPauseHandler,
     }),
-    [editing, finishPlayback, playingNodeID, reportPlayback, selectedNodeID, startPlayback, viewer],
+    [
+      editing,
+      playback.arbitrator,
+      playback.registerFocusListener,
+      playback.registerPauseHandler,
+      selectedNodeID,
+      viewer,
+    ],
   );
 
   const add = (kind: NodeKind, screenPoint?: { x: number; y: number }) => {

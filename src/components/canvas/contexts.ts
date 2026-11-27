@@ -1,4 +1,6 @@
 import { createContext } from "react";
+import type { CanvasPlaybackArbitrator } from "../../canvasPlaybackCoordinator";
+import type { PlaybackFocusRegistry } from "../../canvasPlaybackFocus";
 import type { NodeVersion } from "../../mygo";
 
 export const TextDocumentContext = createContext<{
@@ -15,20 +17,24 @@ export const TextDocumentContext = createContext<{
 
 export const EditingTextContext = createContext<string | null>(null);
 
-export const PlaybackSuspensionContext = createContext<{
+interface PlaybackSuspensionContextValue extends PlaybackFocusRegistry {
   suspended: boolean;
   selectedNodeID: string | null;
-  playingNodeID: string | null;
-  startPlayback: (nodeID: string) => void;
-  reportPlayback: (nodeID: string) => void;
-  finishPlayback: (nodeID: string) => void;
-}>({
+  arbitrator: CanvasPlaybackArbitrator;
+}
+
+export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContextValue>({
   suspended: false,
   selectedNodeID: null,
-  playingNodeID: null,
-  startPlayback: () => {},
-  reportPlayback: () => {},
-  finishPlayback: () => {},
+  arbitrator: {
+    startPlayback: () => {},
+    reportPlayback: () => {},
+    finishPlayback: () => {},
+    getPlayingID: () => null,
+    subscribe: () => () => {},
+  },
+  registerFocusListener: () => () => {},
+  registerPauseHandler: () => () => {},
 });
 
 export const NodeResizeContext = createContext<(nodeID: string) => void>(() => {});

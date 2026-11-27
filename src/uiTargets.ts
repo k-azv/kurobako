@@ -1,4 +1,7 @@
-const textEntrySelector = "input,textarea,select,[contenteditable='true'],.text-editor-window";
+const textEntryControls = "input,textarea,select,[contenteditable='true']";
+const textEntrySelector = `${textEntryControls},.text-editor-window`;
+
+export const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .hud-pill, .task-trigger, .canvas-zoom-controls, [role='dialog'], [role='menu'], .ui-popover, ${textEntryControls}`;
 
 const escapeLayerSelectors = [
   ".ui-dialog",
@@ -20,6 +23,12 @@ const blockingOverlaySelector = [
 
 export function isTextEntryTarget(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest(textEntrySelector));
+}
+
+export function isPlaybackSuspendedFocusTarget(target: unknown): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest(".volume-control")) return false;
+  return Boolean(target.closest(PLAYBACK_SUSPENDED_FOCUS_SELECTOR));
 }
 
 export function hasOpenEscapeLayer(target?: EventTarget | null): boolean {

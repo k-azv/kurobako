@@ -837,6 +837,231 @@ def first_flow(automation, window_id, pid, fake):
         "audio version audition pause",
     )
 
+    other_audio_path = ui.previous.MEDIA_DIR / "ticket10-other-audio.wav"
+    other_audio_path.write_bytes(make_wav(880, 1200))
+    ui.previous.install_native_responses(
+        automation, {"MediaFiles.ChooseMedia": str(other_audio_path)}
+    )
+    before_audio_nodes = set(node_ids(automation))
+    dom_click(automation, "[data-testid=toolbar-import]")
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.react-flow__node').length==="
+        f"{len(before_audio_nodes) + 1}",
+        "second audio node import",
+    )
+    other_audio_ids = set(node_ids(automation)) - before_audio_nodes
+    assert len(other_audio_ids) == 1, other_audio_ids
+    other_audio_id = other_audio_ids.pop()
+    other_audio_selector = f'[data-id="{other_audio_id}"] .node-main-card audio'
+    audition_track_selector = (
+        f'[data-testid=audio-version-drawer-{audio_id}] '
+        f'.audio-version-track[data-version-id="{audio_v1["id"]}"] audio'
+    )
+    automation.eval(
+        f"""
+        const other=document.querySelector({json.dumps(other_audio_selector)});
+        const track=document.querySelector({json.dumps(audition_track_selector)});
+        if(!other||!track)throw new Error('missing audio preemption elements');
+        other.loop=true;
+        track.loop=true;
+        other.currentTime=0;
+        track.currentTime=0;
+        window.__ticket10OtherAudio=other;
+        window.__audioVersionAudition=track;
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        """
+        const other=window.__ticket10OtherAudio;
+        const track=window.__audioVersionAudition;
+        return Boolean(other) && Boolean(track) &&
+          other.readyState>=1 && track.readyState>=1
+        """,
+        "second audio preemption elements ready",
+    )
+    dom_click(automation, f"[data-testid=audio-play-{other_audio_id}]")
+    harness.wait_for(
+        automation,
+        """
+        const other=window.__ticket10OtherAudio;
+        const track=window.__audioVersionAudition;
+        return Boolean(other) && Boolean(track) &&
+          !other.paused && other.currentTime>0 && track.paused
+        """,
+        "second audio preempts version audition",
+    )
+    dom_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
+    harness.wait_for(
+        automation,
+        """
+        const other=window.__ticket10OtherAudio;
+        const track=window.__audioVersionAudition;
+        return Boolean(other) && Boolean(track) &&
+          !track.paused && track.currentTime>0 && other.paused
+        """,
+        "version audition preempts second audio",
+    )
+    dom_click(automation, f"[data-testid=audio-play-{other_audio_id}]")
+    harness.wait_for(
+        automation,
+        """
+        const other=window.__ticket10OtherAudio;
+        const track=window.__audioVersionAudition;
+        return Boolean(other) && Boolean(track) &&
+          !other.paused && other.currentTime>0 && track.paused
+        """,
+        "second audio reclaims playback",
+    )
+    dom_click(automation, f"[data-testid=audio-play-{other_audio_id}]")
+    harness.wait_for(
+        automation,
+        """
+        const other=window.__ticket10OtherAudio;
+        return Boolean(other) && other.paused
+        """,
+        "second audio pause before deletion",
+    )
+    ui.previous.set_deselected(automation)
+    ui.click(automation, f'[data-id="{other_audio_id}"]')
+    harness.wait_for(
+        automation,
+        f"return document.querySelector("
+        f"'[data-id=\"{other_audio_id}\"]').classList.contains('selected')",
+        "second audio selection",
+    )
+    canvas_key(automation, "Delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{other_audio_id}\"]') && "
+        "document.querySelectorAll('.react-flow__node').length===1",
+        "second audio deletion",
+    )
+    if not automation.eval(
+        f"return !!document.querySelector("
+        f"'[data-testid=audio-version-drawer-{audio_id}]')"
+    ):
+        ui.click(automation, f"[data-testid=version-trigger-{audio_id}]")
+        harness.wait_for(
+            automation,
+            f"return !!document.querySelector("
+            f"'[data-testid=audio-version-drawer-{audio_id}]')",
+            "reopen audio version drawer",
+        )
+
+    automation.eval("document.querySelector('.ticket-canvas').focus();return true")
+    automation.eval(
+        f"""
+        const main=document.querySelector(
+          '[data-id="{audio_id}"] .node-main-card audio'
+        );
+        const track=document.querySelector(
+          '[data-testid=audio-version-drawer-{audio_id}] '
+          + '.audio-version-track[data-version-id="{audio_v1["id"]}"] audio'
+        );
+        if(!main||!track)throw new Error('missing audio playback element');
+        main.loop=true;
+        track.loop=true;
+        main.currentTime=0;
+        track.currentTime=0;
+        window.__audioVersionAudition=track;
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        f"""
+        const main=document.querySelector(
+          '[data-id="{audio_id}"] .node-main-card audio'
+        );
+        const track=document.querySelector(
+          '[data-testid=audio-version-drawer-{audio_id}] '
+          + '.audio-version-track[data-version-id="{audio_v1["id"]}"] audio'
+        );
+        return Boolean(main) && Boolean(track) &&
+          main.readyState>=1 && track.readyState>=1
+        """,
+        "audio preemption elements ready",
+    )
+    dom_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
+    harness.wait_for(
+        automation,
+        f"""
+        const main=document.querySelector(
+          '[data-id="{audio_id}"] .node-main-card audio'
+        );
+        const track=window.__audioVersionAudition;
+        return Boolean(main) && Boolean(track) &&
+          !track.paused && track.currentTime>0 && main.paused
+        """,
+        "audio version preempts main playback",
+    )
+    dom_click(automation, f"[data-testid=audio-play-{audio_id}]")
+    harness.wait_for(
+        automation,
+        f"""
+        const main=document.querySelector(
+          '[data-id="{audio_id}"] .node-main-card audio'
+        );
+        const track=window.__audioVersionAudition;
+        return Boolean(main) && Boolean(track) &&
+          !main.paused && main.currentTime>0 && track.paused
+        """,
+        "main playback preempts audio version",
+    )
+    dom_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
+    harness.wait_for(
+        automation,
+        f"""
+        const main=document.querySelector(
+          '[data-id="{audio_id}"] .node-main-card audio'
+        );
+        const track=window.__audioVersionAudition;
+        return Boolean(main) && Boolean(track) &&
+          !track.paused && track.currentTime>0 && main.paused
+        """,
+        "audio version reclaims playback from main",
+    )
+    dom_click(automation, f"[data-testid=audio-play-{audio_id}]")
+    harness.wait_for(
+        automation,
+        f"""
+        const main=document.querySelector(
+          '[data-id="{audio_id}"] .node-main-card audio'
+        );
+        const track=window.__audioVersionAudition;
+        return Boolean(main) && Boolean(track) &&
+          !main.paused && main.currentTime>0 && track.paused
+        """,
+        "main playback reclaims playback before drawer collapse",
+    )
+    ui.click(automation, f"[data-testid=version-collapse-{audio_id}]")
+    harness.wait_for(
+        automation,
+        f"""
+        const main=document.querySelector(
+          '[data-id="{audio_id}"] .node-main-card audio'
+        );
+        return !document.querySelector(
+          '[data-testid=audio-version-drawer-{audio_id}]'
+        ) && !window.__audioVersionAudition.isConnected &&
+          Boolean(main) && !main.paused
+        """,
+        "main keeps playing after audio version unmount",
+    )
+    automation.eval(
+        f"""
+        const main=document.querySelector(
+          '[data-id="{audio_id}"] .node-main-card audio'
+        );
+        if(main)main.loop=false;
+        main?.pause();
+        return true
+        """
+    )
+
     if not automation.eval(
         "return !!document.querySelector("
         "'[data-testid=node-configuration-dock]')"
