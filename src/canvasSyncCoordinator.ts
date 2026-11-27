@@ -1,0 +1,200 @@
+import type { Edge } from "@xyflow/react";
+import type { CanvasSerialQueue } from "./asyncQueue";
+import type { CanvasFlowNode } from "./components/canvas/CanvasFlowNode";
+import type { NodeKind } from "./components/canvas/nodeKinds";
+import type { CanvasNode, Change } from "./mygo";
+import type { ProjectTaskView } from "./taskState";
+
+export interface ActiveDragNodeState {
+  readonly position: { readonly x: number; readonly y: number };
+  readonly zIndex?: number;
+}
+
+export interface CanvasSyncSubscription {
+  enqueueInitialLoad(): void;
+  handleResourceChange(change: Change): void;
+  dispose(): void;
+}
+
+export interface CanvasSyncCoordinatorDependencies {
+  projectID: string;
+  queue: CanvasSerialQueue;
+  fetchCanvas: (projectID: string) => Promise<{ nodes: CanvasNode[] }>;
+  invalidateCleanTextBody: (nodeID: string) => void;
+  discardTextState: (nodeID: string) => void;
+  disposeDraftController: (nodeID: string) => void;
+  onNodeDeleted: (nodeID: string) => void;
+  pruneNodeUI: (liveNodeIDs: ReadonlySet<string>) => void;
+  getRecords: () => readonly CanvasNode[];
+  setRecords: (next: CanvasNode[]) => void;
+  getNextZIndex: () => number;
+  setNextZIndex: (next: number) => void;
+  getActiveDragNodes: () => ReadonlyMap<string, ActiveDragNodeState>;
+  getTaskView: () => Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode">;
+  updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
+  updateEdges: (updater: (current: Edge[]) => Edge[]) => void;
+}
+
+export function reconcileCanvasEdges(
+  records: readonly CanvasNode[],
+  currentEdges: readonly Edge[],
+): Edge[] {
+  const selectedByConnection = new Map<string, boolean>();
+  for (const edge of currentEdges) {
+    const connection = `${edge.source}->${edge.target}`;
+    if (!selectedByConnection.has(connection)) {
+      selectedByConnection.set(connection, edge.selected ?? false);
+    }
+  }
+  const nextEdges: Edge[] = [];
+  for (const value of records) {
+    for (const reference of value.node.node_references ?? []) {
+      const connection = `${reference.source_node_id}->${value.node.id}`;
+      nextEdges.push({
+        id: connection,
+        source: reference.source_node_id,
+        target: value.node.id,
+        selected: selectedByConnection.get(connection) ?? false,
+      });
+    }
+  }
+  return nextEdges;
+}
+
+export function reconcileCanvasNodes(
+  records: readonly CanvasNode[],
+  currentNodes: readonly CanvasFlowNode[],
+  activeDragNodes: ReadonlyMap<string, ActiveDragNodeState>,
+  taskView: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode">,
+  changedNodeID?: string,
+): CanvasFlowNode[] {
+  const nextNodes: CanvasFlowNode[] = [];
+  for (const value of records) {
+    const existing = currentNodes.find((candidate) => candidate.id === value.node.id);
+    const activeDrag = activeDragNodes.get(value.node.id);
+    nextNodes.push({
+      ...existing,
+      id: value.node.id,
+      type: value.node.type as NodeKind,
+      position: activeDrag ? activeDrag.position : { x: value.x, y: value.y },
+      zIndex: activeDrag ? activeDrag.zIndex : value.z_index,
+      data: {
+        currentAssetID: value.node.current_asset_id,
+        media: value.node.media ?? null,
+        versionCount: value.node.version_count,
+        selectedVersionID: value.node.selected_version_id,
+        revision: (existing?.data.revision ?? 0) + (changedNodeID === value.node.id ? 1 : 0),
+        taskLocked: taskView.lockedNodeIDs.has(value.node.id),
+        displayTask: taskView.nodeDisplayTaskByNode.get(value.node.id) ?? null,
+      },
+      selected: existing?.selected ?? false,
+    });
+  }
+  return nextNodes;
+}
+
+/**
+ * 画布同步协调器
+ * loadGeneration 决定读取响应的有效性，只有最新一轮 reload 可以写入状态
+ * subscriptionEpoch 区分 StrictMode 前后两轮订阅，旧轮次任务不得在新轮次激活后读取
+ */
+export class CanvasSyncCoordinator {
+  private readonly dependencies: CanvasSyncCoordinatorDependencies;
+  private loadGeneration = 0;
+  // 每次 beginSubscription 递增，旧轮次任务只认领创建时的 epoch
+  private subscriptionEpoch = 0;
+  // 当前活跃订阅轮次，0 表示已无订阅可执行读取
+  private activeEpoch = 0;
+
+  constructor(dependencies: CanvasSyncCoordinatorDependencies) {
+    this.dependencies = dependencies;
+  }
+
+  beginSubscription(): CanvasSyncSubscription {
+    this.subscriptionEpoch += 1;
+    const epoch = this.subscriptionEpoch;
+    this.activeEpoch = epoch;
+    // 旧轮次已入队任务不能在新轮次重新激活后继续读取
+    const isCurrent = () => this.activeEpoch === epoch;
+    return {
+      enqueueInitialLoad: () => {
+        void this.dependencies.queue.enqueue(async () => {
+          if (isCurrent()) await this.reload();
+        });
+      },
+      handleResourceChange: (change) => this.handleResourceChange(change, isCurrent),
+      dispose: () => {
+        // 推进 loadGeneration 使在途读取失效；若本订阅仍是当前轮次则归零 activeEpoch，
+        // 阻止 StrictMode cleanup 后旧轮次排队任务在重挂载后重新发起读取
+        if (this.activeEpoch === epoch) {
+          this.activeEpoch = 0;
+        }
+        this.loadGeneration += 1;
+      },
+    };
+  }
+
+  /**
+   * 递增 loadGeneration 后重读画布，迟到 fetchCanvas 响应因代次过期被丢弃
+   * 本方法既可由 CanvasSerialQueue 内任务触发，也可由版本操作或撤销回调在队列任务内直接调用，
+   * 直接调用用于保持调用方已建立的串行顺序
+   */
+  async reload(changedNodeID?: string): Promise<void> {
+    const generation = ++this.loadGeneration;
+    const canvasValue = await this.dependencies.fetchCanvas(this.dependencies.projectID);
+    if (generation !== this.loadGeneration) return;
+    const liveNodeIDs = new Set(canvasValue.nodes.map((value) => value.node.id));
+    for (const record of this.dependencies.getRecords()) {
+      if (liveNodeIDs.has(record.node.id)) continue;
+      this.dependencies.discardTextState(record.node.id);
+      this.dependencies.disposeDraftController(record.node.id);
+    }
+    this.dependencies.setRecords(canvasValue.nodes);
+    this.dependencies.setNextZIndex(
+      Math.max(
+        this.dependencies.getNextZIndex(),
+        ...canvasValue.nodes.map((value) => value.z_index + 1),
+      ),
+    );
+    this.dependencies.updateEdges((current) => reconcileCanvasEdges(canvasValue.nodes, current));
+    const activeDragNodes = this.dependencies.getActiveDragNodes();
+    const taskView = this.dependencies.getTaskView();
+    this.dependencies.updateNodes((currentNodes) =>
+      reconcileCanvasNodes(
+        canvasValue.nodes,
+        currentNodes,
+        activeDragNodes,
+        taskView,
+        changedNodeID,
+      ),
+    );
+    this.dependencies.pruneNodeUI(liveNodeIDs);
+  }
+
+  private handleResourceChange(change: Change, isCurrent: () => boolean): void {
+    if (!isCurrent()) return;
+    if (change.resource === "node" && change.id) {
+      this.dependencies.invalidateCleanTextBody(change.id);
+    }
+    if (change.resource === "node" && change.kind === "deleted" && change.id) {
+      this.dependencies.onNodeDeleted(change.id);
+      this.dependencies.discardTextState(change.id);
+    }
+    const records = this.dependencies.getRecords();
+    const currentProjectChanged =
+      change.resource === "project" &&
+      change.id === this.dependencies.projectID &&
+      change.kind !== "viewport-updated";
+    const knownNodeChanged =
+      change.resource === "node" && records.some((record) => record.node.id === change.id);
+    const knownAssetChanged =
+      change.resource === "asset" &&
+      records.some((record) => record.node.current_asset_id === change.id);
+    if (!currentProjectChanged && !knownNodeChanged && !knownAssetChanged) return;
+    void this.dependencies.queue.enqueue(async () => {
+      if (isCurrent()) {
+        await this.reload(change.resource === "node" ? change.id : undefined);
+      }
+    });
+  }
+}

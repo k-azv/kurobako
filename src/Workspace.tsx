@@ -36,7 +36,6 @@ import { ProviderManagerDialog } from "./components/providers/ProviderManagerDia
 import { translateTaskActionError } from "./errorMessages";
 import {
   TASK_ACTION_LABELS,
-  deriveProjectTaskView,
   executeTaskAction,
   isActiveTaskStatus,
   isTerminalTaskStatus,
@@ -47,7 +46,8 @@ import {
   type ProjectTaskView,
   type TaskAction,
 } from "./taskState";
-import { WorkspaceSaveCoordinator } from "./workspaceSaveCoordinator";
+import { WorkspaceSaveCoordinator, syncWorkspaceProjectChange } from "./workspaceSaveCoordinator";
+import { WorkspaceTaskCoordinator } from "./workspaceTaskCoordinator";
 
 declare global {
   interface Window {
@@ -57,11 +57,7 @@ declare global {
 
 export function Workspace({ project, onBack }: { project: Project; onBack: () => void }) {
   const [providersOpen, setProvidersOpen] = useState(false);
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
-  const [dismissedTaskIDs, setDismissedTaskIDs] = useState<Set<string>>(() => new Set());
   const [taskListOpen, setTaskListOpen] = useState(false);
-  const [taskActionError, setTaskActionError] = useState("");
-  const [pendingTaskActions, setPendingTaskActions] = useState<Record<string, TaskAction>>({});
 
   const canvasFlush = useRef<() => Promise<void>>(async () => {});
   const onBackRef = useRef(onBack);
@@ -69,9 +65,6 @@ export function Workspace({ project, onBack }: { project: Project; onBack: () =>
   const applyViewportRef = useRef<((next: Viewport) => void) | null>(null);
   const focusNodeRef = useRef<((nodeID: string) => void) | null>(null);
   const canvasTaskFocus = useRef<((nodeID: string) => void) | null>(null);
-  const taskLoadSequence = useRef(0);
-  const taskLoadOwnsError = useRef(false);
-  const taskActionInFlight = useRef(new Map<string, TaskAction>());
 
   const saveCoordinator = useMemo(
     () =>
@@ -88,82 +81,24 @@ export function Workspace({ project, onBack }: { project: Project; onBack: () =>
       }),
     [project.id],
   );
+  const taskCoordinator = useMemo(
+    () =>
+      new WorkspaceTaskCoordinator({
+        projectID: project.id,
+        listTasks: (id) => Generation.listProjectTasks(id),
+        executeTaskAction: (action, taskID) => executeTaskAction(action, taskID),
+        formatError: translateTaskActionError,
+      }),
+    [project.id],
+  );
   const { name, viewport, status, saveError, leaving } = useSyncExternalStore(
     saveCoordinator.subscribe,
     saveCoordinator.getSnapshot,
   );
-
-  const loadTasks = useCallback(async () => {
-    const sequence = ++taskLoadSequence.current;
-    try {
-      const latest = await Generation.listProjectTasks(project.id);
-      if (sequence === taskLoadSequence.current) {
-        setTasks(latest);
-        if (taskLoadOwnsError.current) {
-          taskLoadOwnsError.current = false;
-          setTaskActionError("");
-        }
-      }
-    } catch (cause) {
-      if (sequence === taskLoadSequence.current) {
-        taskLoadOwnsError.current = true;
-        setTaskActionError(translateTaskActionError(cause));
-      }
-    }
-  }, [project.id]);
-
-  const taskView = useMemo(
-    () => deriveProjectTaskView(tasks, dismissedTaskIDs),
-    [dismissedTaskIDs, tasks],
+  const { taskView, pendingTaskActions, taskActionError } = useSyncExternalStore(
+    taskCoordinator.subscribe,
+    taskCoordinator.getSnapshot,
   );
-
-  const runTaskAction = useCallback(
-    async (action: TaskAction, taskID: string) => {
-      if (taskActionInFlight.current.has(taskID)) {
-        return;
-      }
-      taskActionInFlight.current.set(taskID, action);
-      taskLoadOwnsError.current = false;
-      setPendingTaskActions(Object.fromEntries(taskActionInFlight.current.entries()));
-      setTaskActionError("");
-      try {
-        const updated = await executeTaskAction(action, taskID);
-        setTasks((current) =>
-          current.some((task) => task.id === updated.id)
-            ? current.map((task) => (task.id === updated.id ? updated : task))
-            : [updated, ...current],
-        );
-      } catch (cause) {
-        setTaskActionError(translateTaskActionError(cause));
-      } finally {
-        taskActionInFlight.current.delete(taskID);
-        setPendingTaskActions(Object.fromEntries(taskActionInFlight.current.entries()));
-        void loadTasks();
-      }
-    },
-    [loadTasks],
-  );
-
-  const dismissTask = useCallback((taskID: string) => {
-    setDismissedTaskIDs((current) => {
-      if (current.has(taskID)) {
-        return current;
-      }
-      const next = new Set(current);
-      next.add(taskID);
-      return next;
-    });
-  }, []);
-
-  const clearFinishedTasks = useCallback(() => {
-    setDismissedTaskIDs((current) => {
-      const next = new Set(current);
-      for (const taskID of taskView.clearableTerminalIDs) {
-        next.add(taskID);
-      }
-      return next;
-    });
-  }, [taskView.clearableTerminalIDs]);
 
   const focusTaskNode = useCallback((nodeID: string) => {
     setTaskListOpen(false);
@@ -180,21 +115,15 @@ export function Workspace({ project, onBack }: { project: Project; onBack: () =>
   }, []);
 
   useEffect(() => {
-    const unsubscribe = events.resourceChanged.on((change) => {
-      if (
-        change.resource === "task" ||
-        change.resource === "node" ||
-        change.resource === "project"
-      ) {
-        void loadTasks();
-      }
-    });
-    void loadTasks();
+    const unsubscribe = events.resourceChanged.on((change) =>
+      taskCoordinator.handleResourceChange(change),
+    );
+    void taskCoordinator.loadTasks();
     return () => {
       unsubscribe();
-      taskLoadSequence.current += 1;
+      taskCoordinator.dispose();
     };
-  }, [loadTasks]);
+  }, [taskCoordinator]);
 
   useEffect(() => {
     void ensureMediaOrigin().catch(() => {});
@@ -202,14 +131,7 @@ export function Workspace({ project, onBack }: { project: Project; onBack: () =>
 
   useEffect(() => {
     return events.resourceChanged.on((change) => {
-      if (change.resource !== "project" || change.id !== project.id) {
-        return;
-      }
-      if (!saveCoordinator.canSyncExternal()) return;
-      void Projects.getProject(project.id).then((latest) => {
-        if (!saveCoordinator.canSyncExternal()) return;
-        saveCoordinator.applyExternalProject(latest);
-      });
+      void syncWorkspaceProjectChange(change, project.id, saveCoordinator, Projects.getProject);
     });
   }, [project.id, saveCoordinator]);
 
@@ -315,17 +237,17 @@ export function Workspace({ project, onBack }: { project: Project; onBack: () =>
               onOpenChange={(next) => {
                 setTaskListOpen(next);
                 if (next) {
-                  taskLoadOwnsError.current = false;
-                  setTaskActionError("");
-                  void loadTasks();
+                  taskCoordinator.refreshOnOpen();
                 }
               }}
               view={taskView}
               pendingTaskActions={pendingTaskActions}
               error={taskActionError}
-              onAction={(action, taskID) => void runTaskAction(action, taskID)}
-              onDismiss={dismissTask}
-              onClearFinished={clearFinishedTasks}
+              onAction={(action, taskID) => {
+                void taskCoordinator.runTaskAction(action, taskID);
+              }}
+              onDismiss={(taskID) => taskCoordinator.dismissTask(taskID)}
+              onClearFinished={() => taskCoordinator.clearFinishedTasks()}
               onFocusNode={focusTaskNode}
             />
           </div>
@@ -338,7 +260,7 @@ export function Workspace({ project, onBack }: { project: Project; onBack: () =>
           viewport={project.viewport}
           taskView={taskView}
           pendingTaskActions={pendingTaskActions}
-          onTaskAction={runTaskAction}
+          onTaskAction={(action, taskID) => taskCoordinator.runTaskAction(action, taskID)}
           onMove={(_event, next) => saveCoordinator.updateViewport(next)}
           registerFlush={(fn) => {
             canvasFlush.current = fn;

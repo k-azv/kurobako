@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Viewport } from "../src/mygo";
-import { WorkspaceSaveCoordinator, sameViewport } from "../src/workspaceSaveCoordinator";
+import {
+  WorkspaceSaveCoordinator,
+  sameViewport,
+  syncWorkspaceProjectChange,
+} from "../src/workspaceSaveCoordinator";
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -419,5 +423,109 @@ describe("sameViewport", () => {
     );
     expect(sameViewport({ x: 0, y: 0, zoom: 1 }, { x: 0.001, y: 0, zoom: 1 })).toBe(false);
     expect(sameViewport({ x: 0, y: 0, zoom: 1 }, { x: 0, y: 0, zoom: 1.0002 })).toBe(false);
+  });
+});
+
+describe("syncWorkspaceProjectChange", () => {
+  test("applies every current-project notification including viewport updates", async () => {
+    for (const kind of ["updated", "viewport-updated"]) {
+      const harness = createWorkspaceHarness({ debounceMs: 1000 });
+      const getCalls: string[] = [];
+      await syncWorkspaceProjectChange(
+        { resource: "project", id: "project", kind },
+        "project",
+        harness.coordinator,
+        async (projectID) => {
+          getCalls.push(projectID);
+          return {
+            name: "External",
+            viewport: { x: 12, y: 24, zoom: 1.5 },
+          };
+        },
+      );
+
+      expect(getCalls).toEqual(["project"]);
+      expect(harness.coordinator.getSnapshot()).toMatchObject({
+        name: "External",
+        viewport: { x: 12, y: 24, zoom: 1.5 },
+      });
+      expect(harness.externalViewports).toEqual([{ x: 12, y: 24, zoom: 1.5 }]);
+      harness.coordinator.dispose();
+    }
+  });
+
+  test("skips other projects and non-project resources", async () => {
+    const harness = createWorkspaceHarness({ debounceMs: 1000 });
+    const getCalls: string[] = [];
+    const getProject = async (projectID: string) => {
+      getCalls.push(projectID);
+      return {
+        name: "External",
+        viewport: { x: 1, y: 2, zoom: 1 },
+      };
+    };
+
+    await syncWorkspaceProjectChange(
+      { resource: "project", id: "other-project", kind: "updated" },
+      "project",
+      harness.coordinator,
+      getProject,
+    );
+    await syncWorkspaceProjectChange(
+      { resource: "node", id: "project", kind: "updated" },
+      "project",
+      harness.coordinator,
+      getProject,
+    );
+
+    expect(getCalls).toEqual([]);
+    expect(harness.coordinator.getSnapshot().name).toBe("Project");
+    harness.coordinator.dispose();
+  });
+
+  test("checks external synchronization before the request and after it resolves", async () => {
+    const dirtyBeforeRequest = createWorkspaceHarness({ debounceMs: 1000 });
+    const skippedCalls: string[] = [];
+    dirtyBeforeRequest.coordinator.updateName("Local");
+    await syncWorkspaceProjectChange(
+      { resource: "project", id: "project", kind: "updated" },
+      "project",
+      dirtyBeforeRequest.coordinator,
+      async (projectID) => {
+        skippedCalls.push(projectID);
+        return {
+          name: "External",
+          viewport: { x: 3, y: 4, zoom: 1.25 },
+        };
+      },
+    );
+    expect(skippedCalls).toEqual([]);
+    expect(dirtyBeforeRequest.coordinator.getSnapshot().name).toBe("Local");
+    dirtyBeforeRequest.coordinator.dispose();
+
+    const response = Promise.withResolvers<{
+      name: string;
+      viewport: Viewport;
+    }>();
+    const dirtyDuringRequest = createWorkspaceHarness({ debounceMs: 1000 });
+    const sync = syncWorkspaceProjectChange(
+      { resource: "project", id: "project", kind: "updated" },
+      "project",
+      dirtyDuringRequest.coordinator,
+      async () => response.promise,
+    );
+    dirtyDuringRequest.coordinator.updateName("Local during request");
+    response.resolve({
+      name: "External",
+      viewport: { x: 3, y: 4, zoom: 1.25 },
+    });
+    await sync;
+
+    expect(dirtyDuringRequest.coordinator.getSnapshot()).toMatchObject({
+      name: "Local during request",
+      viewport: { x: 0, y: 0, zoom: 1 },
+    });
+    expect(dirtyDuringRequest.externalViewports).toEqual([]);
+    dirtyDuringRequest.coordinator.dispose();
   });
 });

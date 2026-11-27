@@ -25,6 +25,7 @@ import { MediaViewer, type ViewerMedia } from "./MediaViewer";
 import { NodeConfiguration } from "./NodeConfiguration";
 import { CanvasSerialQueue } from "./asyncQueue";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
+import { CanvasSyncCoordinator, type ActiveDragNodeState } from "./canvasSyncCoordinator";
 import { canvasNodeTypes, type CanvasFlowNode } from "./components/canvas/CanvasFlowNode";
 import { CanvasContextMenu, type CanvasMenu } from "./components/canvas/CanvasContextMenu";
 import { CanvasToolbar } from "./components/canvas/CanvasToolbar";
@@ -188,7 +189,6 @@ export function Canvas({
   const records = useRef<CanvasNode[]>([]);
   const history = useRef<Undo[]>([]);
   const draftControllers = useRef(new Map<string, NodeDraftController>());
-  const loadGeneration = useRef(0);
   const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dragSessions = useRef(new Map<string, DragSession>());
   const nextZIndex = useRef(1);
@@ -202,7 +202,6 @@ export function Canvas({
   const anchorCallback = useRef(onSelectionAnchorChange);
   const noticeTimer = useRef<number | undefined>(undefined);
   const audioDrawerBottoms = useRef(new Map<string, number>());
-  const loadRef = useRef<((changedNodeID?: string) => Promise<void>) | null>(null);
   const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
   taskViewRef.current = taskView;
@@ -329,6 +328,124 @@ export function Canvas({
     return controller;
   }, []);
 
+  const bumpTextRevision = useCallback((nodeID: string) => {
+    setTextRevisions((current) => ({
+      ...current,
+      [nodeID]: (current[nodeID] ?? 0) + 1,
+    }));
+  }, []);
+
+  const queue = useMemo(
+    () => new CanvasSerialQueue((cause) => setError(errorMessage(cause))),
+    [projectID],
+  );
+  const saveCoordinator = useMemo(
+    () =>
+      new CanvasSaveCoordinator({
+        queue,
+        saveTextBody: (nodeID, body) => Nodes.updateTextNodeBody(nodeID, body),
+        saveNodePositions: (positions) => Projects.updateNodePositions(projectID, positions),
+        getDraftControllers: () => draftControllers.current.values(),
+        isTaskLocked,
+        formatError: errorMessage,
+        onError: setError,
+        onTextSaved: (node) => {
+          records.current = records.current.map((value) =>
+            value.node.id === node.id ? { ...value, node } : value,
+          );
+        },
+        onTextRevisionChange: bumpTextRevision,
+      }),
+    [bumpTextRevision, isTaskLocked, projectID, queue],
+  );
+
+  const cancelConfigurationClick = useCallback(() => {
+    clearTimeout(configurationClick.current);
+    configurationClick.current = undefined;
+  }, []);
+
+  const closeMatchingNodeUI = useCallback((shouldClose: (nodeID: string) => boolean) => {
+    setConfigurationNode((current) => (current && shouldClose(current) ? null : current));
+    setExpandedVersionNodeID((current) => (current && shouldClose(current) ? null : current));
+    setEditing((current) => (current && shouldClose(current.id) ? null : current));
+    setViewer((current) => {
+      if (!current?.nodeID) return current;
+      return shouldClose(current.nodeID) ? null : current;
+    });
+  }, []);
+
+  const pruneNodeUI = useCallback(
+    (liveNodeIDs: ReadonlySet<string>) => {
+      closeMatchingNodeUI((candidate) => !liveNodeIDs.has(candidate));
+    },
+    [closeMatchingNodeUI],
+  );
+
+  const disposeDraftController = useCallback((nodeID: string) => {
+    draftControllers.current.get(nodeID)?.dispose();
+    draftControllers.current.delete(nodeID);
+  }, []);
+
+  const getActiveDragNodes = useCallback((): ReadonlyMap<string, ActiveDragNodeState> => {
+    const activeDragNodes = new Map<string, ActiveDragNodeState>();
+    for (const session of dragSessions.current.values()) {
+      for (const nodeID of session.promoted.keys()) {
+        const currentNode = nodesRef.current.find((candidate) => candidate.id === nodeID);
+        if (!currentNode) continue;
+        activeDragNodes.set(nodeID, {
+          position: currentNode.position,
+          zIndex: currentNode.zIndex,
+        });
+      }
+    }
+    return activeDragNodes;
+  }, []);
+
+  const syncCoordinator = useMemo(
+    () =>
+      new CanvasSyncCoordinator({
+        projectID,
+        queue,
+        fetchCanvas: (canvasProjectID) => Projects.getCanvas(canvasProjectID),
+        invalidateCleanTextBody: (nodeID) => saveCoordinator.invalidateCleanTextBody(nodeID),
+        discardTextState: (nodeID) => saveCoordinator.discardTextState(nodeID),
+        disposeDraftController,
+        onNodeDeleted: (nodeID) => {
+          cancelConfigurationClick();
+          audioDrawerBottoms.current.delete(nodeID);
+          if (editingID.current === nodeID) {
+            editorRequest.current += 1;
+          }
+          closeMatchingNodeUI((candidate) => candidate === nodeID);
+        },
+        pruneNodeUI,
+        getRecords: () => records.current,
+        setRecords: (next) => {
+          records.current = next;
+        },
+        getNextZIndex: () => nextZIndex.current,
+        setNextZIndex: (next) => {
+          nextZIndex.current = next;
+        },
+        getActiveDragNodes,
+        getTaskView: () => ({
+          lockedNodeIDs: taskViewRef.current.lockedNodeIDs,
+          nodeDisplayTaskByNode: taskViewRef.current.nodeDisplayTaskByNode,
+        }),
+        updateNodes: replaceNodes,
+        updateEdges: setEdges,
+      }),
+    [
+      cancelConfigurationClick,
+      closeMatchingNodeUI,
+      projectID,
+      pruneNodeUI,
+      queue,
+      replaceNodes,
+      saveCoordinator,
+    ],
+  );
+
   const applyVersionDraft = useCallback(
     (nodeID: string, versionID: string, options: { coupledToken?: string } = {}) =>
       draftControllerFor(nodeID).applyVersionConfig(async (expectedRevision) => {
@@ -348,7 +465,7 @@ export function Canvas({
       }
       try {
         const applied = await applyVersionDraft(nodeID, versionID);
-        await loadRef.current?.(nodeID);
+        await syncCoordinator.reload(nodeID);
         const notice = applied.notice ? `已应用到草稿；${applied.notice}` : "已应用到草稿";
         showNotice(notice);
         return notice;
@@ -356,7 +473,7 @@ export function Canvas({
         throw new Error(errorMessage(cause));
       }
     },
-    [applyVersionDraft, isTaskLocked, showNotice],
+    [applyVersionDraft, isTaskLocked, showNotice, syncCoordinator],
   );
 
   const requestSwitchVersion = useCallback(
@@ -408,12 +525,12 @@ export function Canvas({
             setError(result.error);
           }
         }
-        await loadRef.current?.(nodeID);
+        await syncCoordinator.reload(nodeID);
       });
-      await loadRef.current?.(nodeID);
+      await syncCoordinator.reload(nodeID);
       if (applyError) setError(applyError);
     },
-    [applyVersionDraft, draftControllerFor, isTaskLocked, showNotice],
+    [applyVersionDraft, draftControllerFor, isTaskLocked, showNotice, syncCoordinator],
   );
 
   const deleteGenerationVersion = useCallback(
@@ -428,49 +545,13 @@ export function Canvas({
           setExpandedVersionNodeID((current) => (current === nodeID ? null : current));
           audioDrawerBottoms.current.delete(nodeID);
         }
-        await loadRef.current?.(nodeID);
+        await syncCoordinator.reload(nodeID);
       } catch (cause) {
         setError(errorMessage(cause));
       }
     },
-    [isTaskLocked],
+    [isTaskLocked, syncCoordinator],
   );
-
-  const bumpTextRevision = useCallback((nodeID: string) => {
-    setTextRevisions((current) => ({
-      ...current,
-      [nodeID]: (current[nodeID] ?? 0) + 1,
-    }));
-  }, []);
-
-  const queue = useMemo(
-    () => new CanvasSerialQueue((cause) => setError(errorMessage(cause))),
-    [projectID],
-  );
-  const saveCoordinator = useMemo(
-    () =>
-      new CanvasSaveCoordinator({
-        queue,
-        saveTextBody: (nodeID, body) => Nodes.updateTextNodeBody(nodeID, body),
-        saveNodePositions: (positions) => Projects.updateNodePositions(projectID, positions),
-        getDraftControllers: () => draftControllers.current.values(),
-        isTaskLocked,
-        formatError: errorMessage,
-        onError: setError,
-        onTextSaved: (node) => {
-          records.current = records.current.map((value) =>
-            value.node.id === node.id ? { ...value, node } : value,
-          );
-        },
-        onTextRevisionChange: bumpTextRevision,
-      }),
-    [bumpTextRevision, isTaskLocked, projectID, queue],
-  );
-
-  const cancelConfigurationClick = useCallback(() => {
-    clearTimeout(configurationClick.current);
-    configurationClick.current = undefined;
-  }, []);
 
   useEffect(() => {
     registerTaskNodeFocus((nodeID) => {
@@ -479,128 +560,21 @@ export function Canvas({
     });
   }, [cancelConfigurationClick, registerTaskNodeFocus]);
 
-  const load = async (changedNodeID?: string) => {
-    const generation = ++loadGeneration.current;
-    const canvasValue = await Projects.getCanvas(projectID);
-    if (generation !== loadGeneration.current) return;
-    const liveNodeIDs = new Set(canvasValue.nodes.map((value) => value.node.id));
-    for (const record of records.current) {
-      if (!liveNodeIDs.has(record.node.id)) {
-        saveCoordinator.discardTextState(record.node.id);
-        draftControllers.current.get(record.node.id)?.dispose();
-        draftControllers.current.delete(record.node.id);
-      }
-    }
-    records.current = canvasValue.nodes;
-    nextZIndex.current = Math.max(
-      nextZIndex.current,
-      ...canvasValue.nodes.map((value) => value.z_index + 1),
-    );
-    setEdges((current) =>
-      canvasValue.nodes.flatMap((value) =>
-        (value.node.node_references ?? []).map((reference) => ({
-          id: `${reference.source_node_id}->${value.node.id}`,
-          source: reference.source_node_id,
-          target: value.node.id,
-          selected:
-            current.find(
-              (edge) => edge.source === reference.source_node_id && edge.target === value.node.id,
-            )?.selected ?? false,
-        })),
-      ),
-    );
-    const activeDragNodes = new Map<string, CanvasFlowNode>();
-    for (const session of dragSessions.current.values()) {
-      for (const nodeID of session.promoted.keys()) {
-        const currentNode = nodesRef.current.find((candidate) => candidate.id === nodeID);
-        if (currentNode) activeDragNodes.set(nodeID, currentNode);
-      }
-    }
-    const currentTaskView = taskViewRef.current;
-    replaceNodes((currentNodes) =>
-      canvasValue.nodes.map((value) => {
-        const existing = currentNodes.find((candidate) => candidate.id === value.node.id);
-        const activeDrag = activeDragNodes.get(value.node.id);
-        return {
-          ...existing,
-          id: value.node.id,
-          type: value.node.type as NodeKind,
-          position: activeDrag ? activeDrag.position : { x: value.x, y: value.y },
-          zIndex: activeDrag ? activeDrag.zIndex : value.z_index,
-          data: {
-            currentAssetID: value.node.current_asset_id,
-            media: value.node.media ?? null,
-            versionCount: value.node.version_count,
-            selectedVersionID: value.node.selected_version_id,
-            revision:
-              ((existing?.data.revision as number | undefined) ?? 0) +
-              (changedNodeID === value.node.id ? 1 : 0),
-            taskLocked: currentTaskView.lockedNodeIDs.has(value.node.id),
-            displayTask: currentTaskView.nodeDisplayTaskByNode.get(value.node.id) ?? null,
-          },
-          selected: existing?.selected ?? false,
-        };
-      }),
-    );
-    setConfigurationNode((current) => (current && liveNodeIDs.has(current) ? current : null));
-    setExpandedVersionNodeID((current) => (current && liveNodeIDs.has(current) ? current : null));
-    setEditing((current) => (current && liveNodeIDs.has(current.id) ? current : null));
-    setViewer((current) => {
-      if (!current?.nodeID) return current;
-      return liveNodeIDs.has(current.nodeID) ? current : null;
-    });
-  };
-  loadRef.current = load;
-
   const run = <Value,>(work: () => Promise<Value>, reportError = true): Promise<Value> =>
     queue.enqueue(work, reportError);
 
   useEffect(() => {
-    let active = true;
-    void run(async () => {
-      if (active) await load();
-    });
+    const subscription = syncCoordinator.beginSubscription();
+    subscription.enqueueInitialLoad();
     registerFlush(() => saveCoordinator.flushPending());
-    const unsubscribe = events.resourceChanged.on((change) => {
-      if (!active) return;
-      if (change.resource === "node" && change.id) {
-        saveCoordinator.invalidateCleanTextBody(change.id);
-      }
-      if (change.resource === "node" && change.kind === "deleted" && change.id) {
-        const deletedID = change.id;
-        cancelConfigurationClick();
-        setConfigurationNode((current) => (current === deletedID ? null : current));
-        setExpandedVersionNodeID((current) => (current === deletedID ? null : current));
-        audioDrawerBottoms.current.delete(deletedID);
-        if (editingID.current === deletedID) {
-          editorRequest.current += 1;
-        }
-        setEditing((current) => (current?.id === deletedID ? null : current));
-        setViewer((current) => (current?.nodeID === deletedID ? null : current));
-        saveCoordinator.discardTextState(deletedID);
-      }
-      if (
-        (change.resource === "project" &&
-          change.id === projectID &&
-          change.kind !== "viewport-updated") ||
-        (change.resource === "node" &&
-          records.current.some((record) => record.node.id === change.id)) ||
-        (change.resource === "asset" &&
-          records.current.some((record) => record.node.current_asset_id === change.id))
-      ) {
-        void run(async () => {
-          if (active) await load(change.resource === "node" ? change.id : undefined);
-        });
-      }
-    });
+    const unsubscribe = events.resourceChanged.on(subscription.handleResourceChange);
     return () => {
-      active = false;
-      loadGeneration.current += 1;
+      subscription.dispose();
       unsubscribe();
       saveCoordinator.clearTimers();
       cancelConfigurationClick();
     };
-  }, [cancelConfigurationClick, projectID, queue, saveCoordinator]);
+  }, [cancelConfigurationClick, saveCoordinator, syncCoordinator]);
 
   const scheduleAnchor = useCallback(() => {
     if (dragSessions.current.size > 0) return;
@@ -776,9 +750,9 @@ export function Canvas({
       const value = await Projects.createCanvasNode(projectID, kind, position.x, position.y);
       history.current.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [value.node.id]);
-        await load();
+        await syncCoordinator.reload();
       });
-      await load();
+      await syncCoordinator.reload();
     });
   };
 
@@ -813,10 +787,10 @@ export function Canvas({
     if (before.current_asset_id) {
       history.current.push(async () => {
         await Nodes.setNodeContent(nodeID, before.current_asset_id);
-        await load();
+        await syncCoordinator.reload();
       });
     }
-    await load(nodeID);
+    await syncCoordinator.reload(nodeID);
   };
 
   const createMedia = async (
@@ -851,9 +825,9 @@ export function Canvas({
     }
     history.current.push(async () => {
       await Projects.deleteCanvasNodes(projectID, [createdID]);
-      await load();
+      await syncCoordinator.reload();
     });
-    await load(createdID);
+    await syncCoordinator.reload(createdID);
   };
 
   const dropLibraryAsset = async (
@@ -878,7 +852,7 @@ export function Canvas({
       }
       await run(async () => {
         await Nodes.setNodeContent(nodeID, asset.id);
-        await load(nodeID);
+        await syncCoordinator.reload(nodeID);
       });
       return;
     }
@@ -900,9 +874,9 @@ export function Canvas({
       }
       history.current.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [createdID]);
-        await load();
+        await syncCoordinator.reload();
       });
-      await load(createdID);
+      await syncCoordinator.reload(createdID);
     });
   };
 
@@ -933,7 +907,7 @@ export function Canvas({
           if (!item.blob_id) throw new Error("媒体条目缺少可用文件");
           await Nodes.fillEmptyNodeFromLibraryItem(nodeID, item.id);
         }
-        await load(nodeID);
+        await syncCoordinator.reload(nodeID);
       });
       return;
     }
@@ -956,9 +930,9 @@ export function Canvas({
             );
       history.current.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [created.node.id]);
-        await load();
+        await syncCoordinator.reload();
       });
-      await load(created.node.id);
+      await syncCoordinator.reload(created.node.id);
     });
   };
 
@@ -974,7 +948,7 @@ export function Canvas({
     await draftControllerFor(nodeID).applyServerDraft((expectedRevision) =>
       Nodes.applySavedPrompt(nodeID, expectedRevision, promptID),
     );
-    await load(nodeID);
+    await syncCoordinator.reload(nodeID);
   };
 
   const dropSavedPrompt = async (
@@ -1009,14 +983,14 @@ export function Canvas({
         draftControllers.current.get(createdID)?.dispose();
         draftControllers.current.delete(createdID);
         await Projects.deleteCanvasNodes(projectID, [createdID]).catch(() => {});
-        await load().catch(() => {});
+        await syncCoordinator.reload().catch(() => {});
         throw cause;
       }
       history.current.push(async () => {
         await Projects.deleteCanvasNodes(projectID, [createdID]);
-        await load();
+        await syncCoordinator.reload();
       });
-      await load(createdID);
+      await syncCoordinator.reload(createdID);
     });
   };
 
@@ -1240,14 +1214,8 @@ export function Canvas({
       return;
     }
     cancelConfigurationClick();
-    setConfigurationNode((current) => (current && ids.includes(current) ? null : current));
-    setExpandedVersionNodeID((current) => (current && ids.includes(current) ? null : current));
     for (const id of ids) audioDrawerBottoms.current.delete(id);
-    setEditing((current) => (current && ids.includes(current.id) ? null : current));
-    setViewer((current) => {
-      if (!current?.nodeID) return current;
-      return ids.includes(current.nodeID) ? null : current;
-    });
+    closeMatchingNodeUI((candidate) => ids.includes(candidate));
     for (const id of ids) saveCoordinator.discardTextState(id);
     void run(async () => {
       const snapshot = await Projects.deleteCanvasSelection(
@@ -1262,11 +1230,11 @@ export function Canvas({
       );
       history.current.push(async () => {
         const result = await Projects.restoreCanvasNodes(projectID, snapshot);
-        await load();
+        await syncCoordinator.reload();
         const skipped = restoreSkipNotice(result);
         if (skipped) showNotice(skipped);
       });
-      await load();
+      await syncCoordinator.reload();
     });
   };
 
@@ -1277,9 +1245,9 @@ export function Canvas({
       await applyChange(source, target);
       history.current.push(async () => {
         await revertChange(source, target);
-        await load();
+        await syncCoordinator.reload();
       });
-      await load();
+      await syncCoordinator.reload();
     });
 
   const removeSelection = () => {
@@ -1379,7 +1347,7 @@ export function Canvas({
       await importMediaAndBind(importSource, async (assetID) => {
         await Nodes.setNodeContent(nodeID, assetID);
       });
-      await load(nodeID);
+      await syncCoordinator.reload(nodeID);
     });
   };
 
@@ -1789,7 +1757,7 @@ export function Canvas({
                               z_index: value.z_index,
                             })),
                           );
-                          await load();
+                          await syncCoordinator.reload();
                         });
                         records.current = records.current.map((value) => {
                           const position = positions.find(

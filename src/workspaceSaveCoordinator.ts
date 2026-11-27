@@ -1,4 +1,4 @@
-import type { Viewport } from "./mygo";
+import type { Change, Viewport } from "./mygo";
 
 export type WorkspaceSaveStatus = "pending" | "saved" | "error";
 
@@ -263,6 +263,20 @@ export function sameViewport(first: Viewport, second: Viewport): boolean {
     Math.abs(first.y - second.y) < 0.001 &&
     Math.abs(first.zoom - second.zoom) < 0.0001
   );
+}
+
+export async function syncWorkspaceProjectChange(
+  change: Change,
+  projectID: string,
+  coordinator: Pick<WorkspaceSaveCoordinator, "canSyncExternal" | "applyExternalProject">,
+  getProject: (projectID: string) => Promise<ExternalProjectSnapshot>,
+): Promise<void> {
+  // 请求前后双检 canSyncExternal()，使请求前或请求在途期间产生的本地编辑、防抖定时器与在途保存优先
+  if (change.resource !== "project" || change.id !== projectID) return;
+  if (!coordinator.canSyncExternal()) return;
+  const latest = await getProject(projectID);
+  if (!coordinator.canSyncExternal()) return;
+  coordinator.applyExternalProject(latest);
 }
 
 function copyViewport(viewport: Viewport): Viewport {
