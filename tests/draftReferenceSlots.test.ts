@@ -269,6 +269,43 @@ describe("DraftReferenceSlotTracker", () => {
     expect(planned!.nextEntries[1]!.id).toBe(renderedKeyB);
   });
 
+  test("keeps an unrendered slot key stable even when the dock re-renders an older draft before rendering a cloned new draft", () => {
+    const tracker = new DraftReferenceSlotTracker();
+    const initial = [assetSlot("img-a", "reference")];
+    const [keyA] = tracker.resolve(initial).map((entry) => entry.id);
+
+    // 新槽位 img-b 刚加入有效草稿尚未触发 React 渲染即发起槽位编辑推演
+    const baseWithUnrendered = makeDraft([
+      assetSlot("img-a", "reference"),
+      assetSlot("img-b", "reference"),
+    ]);
+    const planned = tracker.planEdit(
+      baseWithUnrendered,
+      { kind: "set_role", id: keyA!, role: "first_frame" },
+      { isTextReference, sourceTypes: {} },
+    );
+    expect(planned).toBeDefined();
+
+    // 推演在途时先用旧草稿（仅 img-a）重新渲染，随后才用独立克隆的新草稿渲染 [img-a, img-b]
+    expect(tracker.resolve([assetSlot("img-a", "reference")]).map((entry) => entry.id)).toEqual([
+      keyA!,
+    ]);
+    const clonedNewLive = makeDraft([
+      assetSlot("img-a", "reference"),
+      assetSlot("img-b", "reference"),
+    ]);
+    const renderedKeyB = tracker.resolve(clonedNewLive.references)[1]!.id;
+
+    // 推演完成 sync 后，img-b 键必须与首次渲染的 renderedKeyB 一致，避免重新挂载
+    const applied = makeDraft([
+      assetSlot("img-a", "first_frame"),
+      assetSlot("img-b", "reference"),
+    ]);
+    tracker.sync(applied, planned!.nextEntries, clonedNewLive);
+    expect(planned!.nextEntries[1]!.id).toBe(renderedKeyB);
+    expect(tracker.resolve(applied.references)[1]!.id).toBe(renderedKeyB);
+  });
+
   test("refuses to sync keys onto applied or live drafts whose slot identities diverge despite matching length", () => {
     const tracker = new DraftReferenceSlotTracker();
     const initial = [assetSlot("img-a", "reference"), assetSlot("img-b", "reference")];

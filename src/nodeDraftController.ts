@@ -299,10 +299,10 @@ export class NodeDraftController {
     return this.disposed || (epoch !== undefined && epoch !== this.queueEpoch);
   }
 
-  private async prepareEditAttempt(
+  // 必须在无后续 await 的同步路径上调用，保证校验与 plan()/提交 之间不会被 reset() 插队
+  private captureEditAttempt(
     epoch: number,
-  ): Promise<{ base: NodeDraft; seqBefore: number; refSeqBefore: number } | undefined> {
-    await this.waitForBackgroundBarriers();
+  ): { base: NodeDraft; seqBefore: number; refSeqBefore: number } | undefined {
     if (this.isEpochStale(epoch)) return undefined;
     const base = this.effectiveDraft();
     if (!base) return undefined;
@@ -311,24 +311,6 @@ export class NodeDraftController {
       seqBefore: this.serverApplySeq,
       refSeqBefore: this.referenceEditSeq,
     };
-  }
-
-  private async evaluatePlan<Input, Output>(
-    epoch: number,
-    plan: (base: Input) => Output | Promise<Output>,
-    base: Input,
-  ): Promise<{ stale: true } | { stale: false; value: Output }> {
-    let value: Output;
-    try {
-      value = await plan(base);
-    } catch (cause) {
-      await this.waitForBackgroundBarriers();
-      if (this.isEpochStale(epoch)) return { stale: true };
-      throw cause;
-    }
-    await this.waitForBackgroundBarriers();
-    if (this.isEpochStale(epoch)) return { stale: true };
-    return { stale: false, value };
   }
 
   private commitPlannedDraft(
@@ -355,15 +337,25 @@ export class NodeDraftController {
     const mergeStrategy = options.mergeStrategy ?? "replace";
     const restoreNodeReferences = options.restoreNodeReferences ?? false;
     while (true) {
-      const attempt = await this.prepareEditAttempt(epoch);
+      await this.waitForBackgroundBarriers();
+      const attempt = this.captureEditAttempt(epoch);
       if (!attempt) return undefined;
       if (options.accepts && !options.accepts(attempt.base)) {
         return undefined;
       }
-      const evaluated = await this.evaluatePlan(epoch, plan, attempt.base);
-      if (evaluated.stale) return undefined;
-      // serverApplySeq 仅在服务端写入提交后递增：若推演期间发生服务端提交，说明基础版本已推进，
-      // 必须以最新草稿重算；仅发生本地提示词或参数并发编辑时，交由 mergePlannedDraft 合并
+      let planned: NodeDraft;
+      try {
+        planned = await plan(attempt.base);
+      } catch (cause) {
+        await this.waitForBackgroundBarriers();
+        if (this.isEpochStale(epoch)) return undefined;
+        throw cause;
+      }
+      await this.waitForBackgroundBarriers();
+      // 以下纪元复核、serverApplySeq 校验到 commitPlannedDraft 全程同步无 await，覆盖从推演恢复到写入待保存草稿的全过程，
+      // 防止微任务 reset() 插队污染重置后状态。serverApplySeq 仅在服务端提交后递增；未发生服务端提交时，
+      // 由 mergePlannedDraft 按策略合入本地并发变更（replace 保留最新提示词与修订号，input_mode_switch 额外保留最新 params 与 param_stash）
+      if (this.isEpochStale(epoch)) return undefined;
       if (this.serverApplySeq !== attempt.seqBefore) {
         continue;
       }
@@ -372,7 +364,7 @@ export class NodeDraftController {
       if (options.accepts && !options.accepts(cloneDraft(latest))) {
         return undefined;
       }
-      return this.commitPlannedDraft(latest, evaluated.value, {
+      return this.commitPlannedDraft(latest, planned, {
         mergeStrategy,
         alwaysMarkReferencesEdited: false,
         restoreNodeReferences,
@@ -386,12 +378,21 @@ export class NodeDraftController {
     restoreNodeReferences: boolean,
   ): Promise<{ draft: NodeDraft; meta: Meta } | undefined> {
     while (true) {
-      const attempt = await this.prepareEditAttempt(epoch);
+      await this.waitForBackgroundBarriers();
+      const attempt = this.captureEditAttempt(epoch);
       if (!attempt) return undefined;
-      const evaluated = await this.evaluatePlan(epoch, plan, attempt.base);
-      if (evaluated.stale) return undefined;
-      // 槽位索引同时依赖服务端版本与当前槽位序列：serverApplySeq（服务端写入）或
-      // referenceEditSeq（本地增删改槽位及连线）任一变化都可能导致下标错位，需基于最新草稿重算
+      let planned: { draft: NodeDraft; meta: Meta } | undefined;
+      try {
+        planned = await plan(attempt.base);
+      } catch (cause) {
+        await this.waitForBackgroundBarriers();
+        if (this.isEpochStale(epoch)) return undefined;
+        throw cause;
+      }
+      await this.waitForBackgroundBarriers();
+      // 以下纪元复核、序号校验到 commitPlannedDraft 全程同步无 await，覆盖从推演恢复到写入槽位变更的全过程：
+      // serverApplySeq（服务端写入）或 referenceEditSeq（本地增删改槽位及连线）任一推进都可能使槽位下标失效，必须重算
+      if (this.isEpochStale(epoch)) return undefined;
       if (
         this.serverApplySeq !== attempt.seqBefore ||
         this.referenceEditSeq !== attempt.refSeqBefore
@@ -399,13 +400,13 @@ export class NodeDraftController {
         continue;
       }
       const latest = this.effectiveDraft();
-      if (!latest || !evaluated.value) return undefined;
-      const committed = this.commitPlannedDraft(latest, evaluated.value.draft, {
+      if (!latest || !planned) return undefined;
+      const committed = this.commitPlannedDraft(latest, planned.draft, {
         mergeStrategy: "replace",
         alwaysMarkReferencesEdited: true,
         restoreNodeReferences,
       });
-      return { draft: committed, meta: evaluated.value.meta };
+      return { draft: committed, meta: planned.meta };
     }
   }
 
@@ -628,21 +629,18 @@ export class NodeDraftController {
       await this.waitForBackgroundBarriers();
       this.assertServerFresh(epoch);
       await this.rethrowFirstRejection(priorEdits, epoch);
-      const lease = await this.beginServerMutation({}, epoch);
-      let saved: NodeDraft;
+      const baseDraft = await this.prepareServerMutationBase({}, epoch);
+      const lease = this.enterServerMutation(baseDraft);
       try {
-        try {
-          saved = await execute(lease.baseDraft.revision, cloneDraft(lease.baseDraft));
-          this.assertServerFresh(epoch);
-          this.serverApplySeq += 1;
-        } catch (cause) {
-          return await this.handleServerDraftError(cause, epoch);
-        }
-        this.completeServerMutation(saved, lease, epoch);
+        // prepareServerDispatch 至 execute 调用间保持同步无 await，防止订阅微任务 reset() 插队
+        this.prepareServerDispatch(lease.baseDraft, epoch);
+        const saved = await execute(lease.baseDraft.revision, cloneDraft(lease.baseDraft));
+        this.commitServerMutation(saved, lease, epoch);
         return saved;
+      } catch (cause) {
+        return await this.handleServerDraftError(cause, epoch);
       } finally {
-        this.serverMutation = false;
-        lease.release();
+        this.exitServerMutation(lease);
       }
     });
   }
@@ -677,20 +675,18 @@ export class NodeDraftController {
       await this.waitForBackgroundBarriers();
       this.assertServerFresh(epoch);
       await this.rethrowFirstRejection(priorEdits, epoch);
-      const lease = await this.beginServerMutation({}, epoch);
+      const baseDraft = await this.prepareServerMutationBase({}, epoch);
+      const lease = this.enterServerMutation(baseDraft);
       let result: { draft: NodeDraft; notice: string };
       try {
-        try {
-          result = await execute(lease.baseDraft.revision, cloneDraft(lease.baseDraft));
-          this.assertServerFresh(epoch);
-          this.serverApplySeq += 1;
-        } catch (cause) {
-          return await this.handleServerDraftError(cause, epoch);
-        }
-        this.completeServerMutation(result.draft, lease, epoch);
+        // prepareServerDispatch 至 execute 调用间保持同步无 await，防止订阅微任务 reset() 插队
+        this.prepareServerDispatch(lease.baseDraft, epoch);
+        result = await execute(lease.baseDraft.revision, cloneDraft(lease.baseDraft));
+        this.commitServerMutation(result.draft, lease, epoch);
+      } catch (cause) {
+        return await this.handleServerDraftError(cause, epoch);
       } finally {
-        this.serverMutation = false;
-        lease.release();
+        this.exitServerMutation(lease);
       }
       if (this.isEpochStale(epoch)) {
         throw staleUndoSkip;
@@ -754,24 +750,20 @@ export class NodeDraftController {
   }
 
   private async commitServerUndoMutation(entry: DraftUndoEntry, epoch: number): Promise<NodeDraft> {
-    const lease = await this.beginServerMutation({ preserveCoupledUndo: true }, epoch);
-    let saved: NodeDraft;
+    const baseDraft = await this.prepareServerMutationBase({ preserveCoupledUndo: true }, epoch);
+    const lease = this.enterServerMutation(baseDraft);
     try {
-      try {
-        if (this.isEpochStale(epoch) || this.undoHistory.top()?.id !== entry.id) {
-          throw staleUndoSkip;
-        }
-        saved = await this.saveUndoEntry(lease.baseDraft.revision, lease.baseDraft, entry);
-        this.assertServerFresh(epoch);
-        this.serverApplySeq += 1;
-      } catch (cause) {
-        return await this.handleServerDraftError(cause, epoch);
+      this.prepareServerDispatch(lease.baseDraft, epoch);
+      if (this.undoHistory.top()?.id !== entry.id) {
+        throw staleUndoSkip;
       }
-      this.completeServerMutation(saved, lease, epoch);
+      const saved = await this.saveUndoEntry(lease.baseDraft.revision, lease.baseDraft, entry);
+      this.commitServerMutation(saved, lease, epoch);
       return saved;
+    } catch (cause) {
+      return await this.handleServerDraftError(cause, epoch);
     } finally {
-      this.serverMutation = false;
-      lease.release();
+      this.exitServerMutation(lease);
     }
   }
 
@@ -779,9 +771,10 @@ export class NodeDraftController {
     entry: DraftUndoEntry,
     epoch: number,
   ): Promise<{ undone: boolean; error?: string }> {
-    // 进入新一轮版本撤销尝试时先清除上次撤销错误；若本次非冲突失败且条目仍在栈顶则记录错误，阻塞后续 flush()
-    this.undoHistory.clearFailure();
-    this.invalidateSnapshot();
+    // 进入新一轮版本撤销尝试时先清除上次撤销错误；仅状态实际变更时才失效快照缓存，避免无失败时破坏引用稳定性
+    if (this.undoHistory.clearFailure()) {
+      this.invalidateSnapshot();
+    }
     try {
       await this.commitServerUndoMutation(entry, epoch);
     } catch (cause) {
@@ -889,27 +882,23 @@ export class NodeDraftController {
     epoch: number,
     resolved: { entry?: DraftUndoEntry },
   ): Promise<NodeDraft> {
-    const lease = await this.beginServerMutation(
+    const baseDraft = await this.prepareServerMutationBase(
       { preserveCoupledUndo: true, skipLocalFlush: true },
       epoch,
     );
-    let saved: NodeDraft;
+    const lease = this.enterServerMutation(baseDraft);
     try {
-      try {
-        const entry = this.coupledUndoEntry(coupledToken);
-        if (!entry) throw coupledUndoSkip;
-        resolved.entry = entry;
-        saved = await this.saveUndoEntry(lease.baseDraft.revision, lease.baseDraft, entry);
-        this.assertServerFresh(epoch);
-        this.serverApplySeq += 1;
-      } catch (cause) {
-        return await this.handleServerDraftError(cause, epoch);
-      }
-      this.completeServerMutation(saved, lease, epoch);
+      this.prepareServerDispatch(lease.baseDraft, epoch);
+      const entry = this.coupledUndoEntry(coupledToken);
+      if (!entry) throw coupledUndoSkip;
+      resolved.entry = entry;
+      const saved = await this.saveUndoEntry(lease.baseDraft.revision, lease.baseDraft, entry);
+      this.commitServerMutation(saved, lease, epoch);
       return saved;
+    } catch (cause) {
+      return await this.handleServerDraftError(cause, epoch);
     } finally {
-      this.serverMutation = false;
-      lease.release();
+      this.exitServerMutation(lease);
     }
   }
 
@@ -928,8 +917,9 @@ export class NodeDraftController {
         skippedDueToIndependentEdit: true,
       };
     }
-    this.undoHistory.clearFailure();
-    this.invalidateSnapshot();
+    if (this.undoHistory.clearFailure()) {
+      this.invalidateSnapshot();
+    }
     const resolved: { entry?: DraftUndoEntry } = {};
     let savedDraft: NodeDraft | undefined;
     try {
@@ -1157,10 +1147,10 @@ export class NodeDraftController {
     throw cause;
   }
 
-  private async beginServerMutation(
+  private async prepareServerMutationBase(
     options: ApplyServerDraftOptions,
     epoch?: number,
-  ): Promise<ServerMutationLease> {
+  ): Promise<NodeDraft> {
     this.assertServerFresh(epoch);
     if (!options.skipLocalFlush) {
       await this.flushLocal(this.conflictEpoch, epoch);
@@ -1183,26 +1173,16 @@ export class NodeDraftController {
     }
     const baseDraft = this.pendingDraft ?? this.confirmedDraft;
     if (!baseDraft) throw new Error("节点草稿尚未加载");
+    return baseDraft;
+  }
+
+  private enterServerMutation(baseDraft: NodeDraft): ServerMutationLease {
     const checkpoint = this.captureEditCheckpoint();
     // serverMutationBarrier 由调用方的 try/finally 独占释放，保证队列内任务与服务端写入互斥
     const release = this.serverMutationBarrier.enter();
     this.serverMutation = true;
     this.saving = true;
     this.notify();
-    try {
-      this.lastExpectedRevision = baseDraft.revision;
-      this.saveAttempts += 1;
-      this.notify();
-      // subscribe() 回调可能同步触发 reset()，发请求前必须再次校验纪元
-      this.assertServerFresh(epoch);
-    } catch (cause) {
-      try {
-        return await this.handleServerDraftError(cause, epoch);
-      } finally {
-        this.serverMutation = false;
-        release();
-      }
-    }
     return {
       baseDraft: cloneDraft(baseDraft),
       checkpoint,
@@ -1210,11 +1190,17 @@ export class NodeDraftController {
     };
   }
 
-  private completeServerMutation(
-    saved: NodeDraft,
-    lease: ServerMutationLease,
-    epoch?: number,
-  ): void {
+  private prepareServerDispatch(baseDraft: NodeDraft, epoch?: number): void {
+    this.lastExpectedRevision = baseDraft.revision;
+    this.saveAttempts += 1;
+    this.notify();
+    // subscribe() 回调可能同步触发 reset()，派发前必须立即同步校验纪元
+    this.assertServerFresh(epoch);
+  }
+
+  private commitServerMutation(saved: NodeDraft, lease: ServerMutationLease, epoch?: number): void {
+    this.assertServerFresh(epoch);
+    this.serverApplySeq += 1;
     this.serverMutation = false;
     this.saving = false;
     this.assertServerFresh(epoch);
@@ -1232,6 +1218,11 @@ export class NodeDraftController {
       this.startDrain();
     }
     this.notify();
+  }
+
+  private exitServerMutation(lease: ServerMutationLease): void {
+    this.serverMutation = false;
+    lease.release();
   }
 
   private async drain(): Promise<void> {
