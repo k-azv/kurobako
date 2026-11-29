@@ -33,7 +33,6 @@ export function App() {
 }
 
 function AppShell() {
-  const { openProviderManager, releaseOwner } = useProviderManager();
   const [projects, setProjects] = useState<Project[]>([]);
   const [openProject, setOpenProject] = useState<Project | null>(null);
   const [name, setName] = useState("");
@@ -74,12 +73,6 @@ function AppShell() {
   useEffect(() => {
     void ensureMediaOrigin().catch(() => {});
   }, []);
-
-  useEffect(() => {
-    if (openProject) {
-      releaseOwner();
-    }
-  }, [openProject, releaseOwner]);
 
   useEffect(() => {
     const preventNavigation = (event: DragEvent) => {
@@ -194,15 +187,7 @@ function AppShell() {
       <header className="project-list-header">
         <span className="project-list-brand">Kurobako</span>
         <div className="project-list-actions">
-          <button
-            className="project-provider-trigger"
-            data-testid="open-providers-button"
-            type="button"
-            onClick={() => openProviderManager()}
-          >
-            <Server size={14} />
-            服务商
-          </button>
+          <ProjectProviderButton />
           <Button
             className="project-create-trigger"
             data-testid="new-project-button"
@@ -373,6 +358,21 @@ function AppShell() {
         </DialogContent>
       </Dialog>
     </main>
+  );
+}
+
+function ProjectProviderButton() {
+  const { openProviderManager } = useProviderManager();
+  return (
+    <button
+      className="project-provider-trigger"
+      data-testid="open-providers-button"
+      type="button"
+      onClick={() => openProviderManager()}
+    >
+      <Server size={14} />
+      服务商
+    </button>
   );
 }
 

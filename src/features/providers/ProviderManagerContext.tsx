@@ -9,6 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { Dialog } from "@/components/ui/dialog";
 import { ProviderManagerDialog } from "./ProviderManagerDialog";
 
 export interface OpenProviderManagerOptions {
@@ -19,7 +20,6 @@ export interface ProviderManagerHandle {
   isOpen: boolean;
   openProviderManager: (options?: OpenProviderManagerOptions) => void;
   closeProviderManager: () => void;
-  releaseOwner: () => void;
 }
 
 export interface ProviderManagerProviderProps {
@@ -42,6 +42,7 @@ const ProviderManagerContext = createContext<ProviderManagerContextValue>({
 
 export function ProviderManagerProvider({ children }: ProviderManagerProviderProps): ReactElement {
   const [open, setOpen] = useState(false);
+  const [dialogEpoch, setDialogEpoch] = useState(0);
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const activeOwnerRef = useRef<symbol | null>(null);
   const lastOwnerRef = useRef<symbol | null>(null);
@@ -58,7 +59,7 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
   }, []);
 
   const openForOwner = useCallback((owner: symbol, options?: OpenProviderManagerOptions) => {
-    // Isolate per-entry form and confirmation state across triggers while retaining a single dialog mount.
+    // 切换入口时重置表单会话，Dialog Root 继续处理打开与关闭过渡
     if (lastOwnerRef.current !== null && lastOwnerRef.current !== owner) {
       setSessionEpoch((current) => current + 1);
     }
@@ -85,7 +86,8 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
     }
     if (lastOwnerRef.current === owner) {
       lastOwnerRef.current = null;
-      setSessionEpoch((current) => current + 1);
+      // 入口卸载后立即移除弹层，新的 Dialog Root 以关闭状态挂载
+      setDialogEpoch((current) => current + 1);
     }
   }, []);
 
@@ -102,39 +104,37 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
   return (
     <ProviderManagerContext.Provider value={value}>
       {children}
-      <ProviderManagerDialog key={sessionEpoch} open={open} onOpenChange={handleOpenChange} />
+      <Dialog key={dialogEpoch} open={open} onOpenChange={handleOpenChange}>
+        <ProviderManagerDialog key={sessionEpoch} open={open} onOpenChange={handleOpenChange} />
+      </Dialog>
     </ProviderManagerContext.Provider>
   );
 }
 
 export function useProviderManager(): ProviderManagerHandle {
-  const context = useContext(ProviderManagerContext);
+  const { isOpen, openForOwner, closeForOwner, releaseOwner } = useContext(ProviderManagerContext);
   const owner = useMemo(() => Symbol("provider-manager-owner"), []);
 
-  useEffect(() => () => context.releaseOwner(owner), [context, owner]);
+  // 弹窗可见状态独立于入口的挂载周期
+  useEffect(() => () => releaseOwner(owner), [releaseOwner, owner]);
 
   const openProviderManager = useCallback(
     (options?: OpenProviderManagerOptions) => {
-      context.openForOwner(owner, options);
+      openForOwner(owner, options);
     },
-    [context, owner],
+    [openForOwner, owner],
   );
 
   const closeProviderManager = useCallback(() => {
-    context.closeForOwner(owner);
-  }, [context, owner]);
-
-  const releaseOwner = useCallback(() => {
-    context.releaseOwner(owner);
-  }, [context, owner]);
+    closeForOwner(owner);
+  }, [closeForOwner, owner]);
 
   return useMemo(
     () => ({
-      isOpen: context.isOpen,
+      isOpen,
       openProviderManager,
       closeProviderManager,
-      releaseOwner,
     }),
-    [closeProviderManager, context.isOpen, openProviderManager, releaseOwner],
+    [closeProviderManager, isOpen, openProviderManager],
   );
 }
