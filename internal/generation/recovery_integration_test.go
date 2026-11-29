@@ -675,13 +675,13 @@ func (driver *pauseSubmitDriver) Submit(ctx context.Context, _ generation.Connec
 	}, nil
 }
 
-func (driver *pauseSubmitDriver) GetTask(context.Context, generation.Connection, string) (generation.RemoteTask, error) {
+func (driver *pauseSubmitDriver) GetTask(_ context.Context, _ generation.Connection, remoteTaskID string) (generation.RemoteTask, error) {
 	status := generation.RemoteStatusQueued
 	if driver.terminal.Load() {
 		status = generation.RemoteStatusCancelled
 	}
 	return generation.RemoteTask{
-		RemoteTaskID: "pause-remote", Status: status,
+		RemoteTaskID: remoteTaskID, Status: status,
 	}, nil
 }
 
