@@ -982,54 +982,71 @@ export const Projects = {
 } as const;
 
 export const Library = {
+  /** CreateFolder 在同一写作用域内校验范围与父文件夹后创建文件夹 */
   createFolder(input: CreateFolderInput): Promise<Folder> {
     return call("Library.CreateFolder", input);
   },
+  /** DeleteAssetItem 删除素材条目并发布 deleted 通知，随后回收归零的 Blob；回收失败时会返回错误，但条目本身已删除 */
   deleteAssetItem(id: string): Promise<void> {
     return call("Library.DeleteAssetItem", id);
   },
+  /** DeleteFolder 子文件夹、素材条目或已保存提示词任一存在时拒绝删除 */
   deleteFolder(id: string): Promise<void> {
     return call("Library.DeleteFolder", id);
   },
+  /** DeleteSavedPrompt 删除提示词及级联附件并发布 deleted 通知，随后回收归零的 Blob；回收失败时会返回错误，但提示词本身已删除 */
   deleteSavedPrompt(id: string): Promise<void> {
     return call("Library.DeleteSavedPrompt", id);
   },
+  /** GetSavedPrompt 读取提示词及其水合后的参考附件 */
   getSavedPrompt(id: string): Promise<SavedPrompt> {
     return call("Library.GetSavedPrompt", id);
   },
+  /** ImportMediaFile 先在写锁外归档为受管媒体文件，再在同一事务提交 Blob 与资源库条目，事务失败时尽力删除已写入的受管文件 */
   importMediaFile(input: ImportLibraryMediaInput): Promise<AssetItem> {
     return call("Library.ImportMediaFile", input);
   },
+  /** ListLibrary 读取指定范围的文件夹、素材条目与已保存提示词，按创建时间与 ID 稳定排序并水合媒体预览 */
   listLibrary(scope: string, projectID: string): Promise<LibrarySnapshot> {
     return call("Library.ListLibrary", scope, projectID);
   },
+  /** ListMediaItems 合并当前项目的项目级与全局媒体条目，排除文本并水合媒体预览 */
   listMediaItems(projectID: string): Promise<AssetItem[]> {
     return call("Library.ListMediaItems", projectID);
   },
+  /** MoveAssetItem 移动到指定文件夹或根层级（folderID 为空），非空时校验目标文件夹与条目同范围同项目 */
   moveAssetItem(id: string, folderID: string): Promise<AssetItem> {
     return call("Library.MoveAssetItem", id, folderID);
   },
+  /** MoveFolder 移动到指定父文件夹或根层级（parentID 为空），非空时校验同范围同项目并拒绝自移与祖先环 */
   moveFolder(id: string, parentID: string): Promise<Folder> {
     return call("Library.MoveFolder", id, parentID);
   },
+  /** MoveSavedPrompt 移动到指定文件夹或根层级（folderID 为空），非空时校验目标文件夹与提示词同范围同项目 */
   moveSavedPrompt(id: string, folderID: string): Promise<SavedPrompt> {
     return call("Library.MoveSavedPrompt", id, folderID);
   },
+  /** RenameAssetItem 去除首尾空白并校验非空后更新素材条目名称 */
   renameAssetItem(id: string, name: string): Promise<AssetItem> {
     return call("Library.RenameAssetItem", id, name);
   },
+  /** RenameFolder 去除首尾空白并校验非空后更新文件夹名称 */
   renameFolder(id: string, name: string): Promise<Folder> {
     return call("Library.RenameFolder", id, name);
   },
+  /** RenameSavedPrompt 去除首尾空白并校验非空后更新提示词名称 */
   renameSavedPrompt(id: string, name: string): Promise<SavedPrompt> {
     return call("Library.RenameSavedPrompt", id, name);
   },
+  /** SaveProjectAssetToLibrary 在同一写作用域内校验范围与目标文件夹，从项目素材复制正文或共享 Blob 为资源库条目 */
   saveProjectAssetToLibrary(input: SaveAssetToLibraryInput): Promise<AssetItem> {
     return call("Library.SaveProjectAssetToLibrary", input);
   },
+  /** SavePromptFromAsset 强制校验来源节点当前内容与素材 metadata，在单一事务内保存提示词及选中图片附件 */
   savePromptFromAsset(input: SavePromptFromAssetInput): Promise<SavedPrompt> {
     return call("Library.SavePromptFromAsset", input);
   },
+  /** SaveTextToLibrary 在同一写作用域内校验范围与目标文件夹，去除名称首尾空白并校验非空，原样保存正文文本 */
   saveTextToLibrary(input: SaveTextToLibraryInput): Promise<AssetItem> {
     return call("Library.SaveTextToLibrary", input);
   },

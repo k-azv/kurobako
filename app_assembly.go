@@ -40,6 +40,50 @@ func appMigrations() []platform.Migration {
 	return append(migrations, project.CanvasMigrations()...)
 }
 
+type savedPromptAdapter struct {
+	library *library.Service
+}
+
+func (adapter savedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (node.SavedPromptRecipe, error) {
+	prompt, err := adapter.library.GetAuthorizedSavedPrompt(ctx, id, targetProjectID)
+	if err != nil {
+		return node.SavedPromptRecipe{}, err
+	}
+	recipe := node.SavedPromptRecipe{
+		ID: prompt.ID, Scope: prompt.Scope, ProjectID: prompt.ProjectID,
+		NodeKind: prompt.NodeKind, ProviderID: prompt.ProviderID,
+		ModelID: prompt.ModelID, InputMode: prompt.InputMode,
+		Prompt: prompt.Prompt, ParamsJSON: prompt.ParamsJSON,
+		Attachments: make([]node.SavedPromptAttachmentRecipe, 0, len(prompt.Attachments)),
+	}
+	for _, attachment := range prompt.Attachments {
+		recipe.Attachments = append(recipe.Attachments, node.SavedPromptAttachmentRecipe{
+			SlotIndex: attachment.SlotIndex, Role: attachment.Role,
+			Kind: attachment.Kind, Name: attachment.Name, BlobID: attachment.BlobID,
+		})
+	}
+	return recipe, nil
+}
+
+type libraryItemAdapter struct {
+	library *library.Service
+}
+
+func (adapter libraryItemAdapter) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
+	item, err := adapter.library.GetAuthorizedMediaItem(ctx, id, targetProjectID)
+	if err != nil {
+		return node.LibraryItemMedia{}, err
+	}
+	return node.LibraryItemMedia{
+		ID:        item.ID,
+		Scope:     item.Scope,
+		ProjectID: item.ProjectID,
+		Kind:      item.Kind,
+		Name:      item.Name,
+		BlobID:    item.BlobID,
+	}, nil
+}
+
 func registerProjectCleanup(projects *project.Service, store *platform.Store, libraries *library.Service, assets *asset.Service) {
 	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
 	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(_ context.Context, projectID string) (project.ProjectCleanup, error) {

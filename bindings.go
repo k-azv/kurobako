@@ -3,11 +3,22 @@ package main
 import (
 	"context"
 
+	"github.com/egoist/mygo"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/project"
 )
+
+func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service) {
+	mygo.BindAs("Nodes", nodesAPI{service: nodes})
+	mygo.BindAs("Generation", generationAPI{service: catalog})
+	mygo.BindAs("Assets", assetsAPI{service: assets})
+	mygo.BindAs("MediaFiles", files)
+	mygo.BindAs("Projects", projectsAPI{service: projects})
+	mygo.BindAs("Library", libraryAPI{service: libraries})
+}
 
 type nodesAPI struct {
 	service *node.Service
@@ -160,6 +171,80 @@ func (api nodesAPI) UpdateTextNodeBody(ctx context.Context, id, body string) (no
 // 不锁定节点、不写入存储、不递增 revision，也不发布变更通知
 func (api nodesAPI) ValidateNodeDraft(ctx context.Context, nodeID string, req node.ValidateNodeDraftRequest) (generation.ValidationResult, error) {
 	return api.service.ValidateNodeDraft(ctx, nodeID, req)
+}
+
+type assetsAPI struct {
+	service *asset.Service
+}
+
+// AssetUsages 报告单个项目素材的全部一级与二级占用
+func (api assetsAPI) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
+	return api.service.AssetUsages(ctx, id)
+}
+
+// DeleteAsset 删除无占用素材，存在一级占用时拒绝
+func (api assetsAPI) DeleteAsset(ctx context.Context, id string) error {
+	return api.service.DeleteAsset(ctx, id)
+}
+
+// DeleteProjectAsset 拒绝一级占用，二级 metadata 引用需确认并复核影响范围
+func (api assetsAPI) DeleteProjectAsset(ctx context.Context, id string, expectedAffectedOutputIDs []string, confirmDetach bool) (asset.DeleteAssetResult, error) {
+	return api.service.DeleteProjectAsset(ctx, id, expectedAffectedOutputIDs, confirmDetach)
+}
+
+// ExportAssetToFile 通过临时文件 Sync 与原子换名导出一个受管素材
+func (api assetsAPI) ExportAssetToFile(ctx context.Context, assetID, targetPath string) error {
+	return api.service.ExportAssetToFile(ctx, assetID, targetPath)
+}
+
+// ExportBlobToFile 通过底层 Blob 的受管路径导出受管媒体文件
+func (api assetsAPI) ExportBlobToFile(ctx context.Context, blobID, targetPath string) error {
+	return api.service.ExportBlobToFile(ctx, blobID, targetPath)
+}
+
+// GetAsset 读取单个项目素材及当前 media URL
+func (api assetsAPI) GetAsset(ctx context.Context, id string) (asset.Asset, error) {
+	return api.service.GetAsset(ctx, id)
+}
+
+// GetAssetMetadata 读取单个素材的单跳生成 metadata
+func (api assetsAPI) GetAssetMetadata(ctx context.Context, assetID string) (*asset.AssetMetadata, error) {
+	return api.service.GetAssetMetadata(ctx, assetID)
+}
+
+// GetMediaPreviews 批量读取媒体素材的轻量预览
+func (api assetsAPI) GetMediaPreviews(ctx context.Context, assetIDs []string) (map[string]asset.MediaPreview, error) {
+	return api.service.GetMediaPreviews(ctx, assetIDs)
+}
+
+// ImageUploadURL 返回指定 origin 可用的回环上传地址
+func (api assetsAPI) ImageUploadURL(origin string) string {
+	return api.service.ImageUploadURL(origin)
+}
+
+// ImportImageFile 归档单个图片文件，拒绝非图片或无效媒体
+func (api assetsAPI) ImportImageFile(ctx context.Context, projectID, sourcePath string) (asset.Asset, error) {
+	return api.service.ImportImageFile(ctx, projectID, sourcePath)
+}
+
+// ImportMediaFile 在媒体探测通过后归档图片、视频或音频文件
+func (api assetsAPI) ImportMediaFile(ctx context.Context, projectID, sourcePath string) (asset.Asset, error) {
+	return api.service.ImportMediaFile(ctx, projectID, sourcePath)
+}
+
+// ListProjectAssets 读取项目媒体素材，不返回文本正文
+func (api assetsAPI) ListProjectAssets(ctx context.Context, projectID string) ([]asset.Asset, error) {
+	return api.service.ListProjectAssets(ctx, projectID)
+}
+
+// RegisterMediaOrigin 授权一个前端 origin 跨源读取受管媒体
+func (api assetsAPI) RegisterMediaOrigin(origin string) error {
+	return api.service.RegisterMediaOrigin(origin)
+}
+
+// RecordAssetMetadata 在占用与归属校验后为既存素材写入单跳生成 metadata
+func (api assetsAPI) RecordAssetMetadata(ctx context.Context, metadata asset.AssetMetadata) error {
+	return api.service.RecordAssetMetadata(ctx, metadata)
 }
 
 type projectsAPI struct {
@@ -339,118 +424,91 @@ func (api generationAPI) AbandonTask(ctx context.Context, taskID string) (genera
 	return api.service.AbandonTask(ctx, taskID)
 }
 
-type savedPromptAdapter struct {
-	library *library.Service
-}
-
-func (adapter savedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (node.SavedPromptRecipe, error) {
-	prompt, err := adapter.library.GetAuthorizedSavedPrompt(ctx, id, targetProjectID)
-	if err != nil {
-		return node.SavedPromptRecipe{}, err
-	}
-	recipe := node.SavedPromptRecipe{
-		ID: prompt.ID, Scope: prompt.Scope, ProjectID: prompt.ProjectID,
-		NodeKind: prompt.NodeKind, ProviderID: prompt.ProviderID,
-		ModelID: prompt.ModelID, InputMode: prompt.InputMode,
-		Prompt: prompt.Prompt, ParamsJSON: prompt.ParamsJSON,
-		Attachments: make([]node.SavedPromptAttachmentRecipe, 0, len(prompt.Attachments)),
-	}
-	for _, attachment := range prompt.Attachments {
-		recipe.Attachments = append(recipe.Attachments, node.SavedPromptAttachmentRecipe{
-			SlotIndex: attachment.SlotIndex, Role: attachment.Role,
-			Kind: attachment.Kind, Name: attachment.Name, BlobID: attachment.BlobID,
-		})
-	}
-	return recipe, nil
-}
-
-type libraryItemAdapter struct {
-	library *library.Service
-}
-
-func (adapter libraryItemAdapter) GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (node.LibraryItemMedia, error) {
-	item, err := adapter.library.GetAuthorizedMediaItem(ctx, id, targetProjectID)
-	if err != nil {
-		return node.LibraryItemMedia{}, err
-	}
-	return node.LibraryItemMedia{
-		ID:        item.ID,
-		Scope:     item.Scope,
-		ProjectID: item.ProjectID,
-		Kind:      item.Kind,
-		Name:      item.Name,
-		BlobID:    item.BlobID,
-	}, nil
-}
-
 type libraryAPI struct {
 	service *library.Service
 }
 
+// ListLibrary 读取指定范围的文件夹、素材条目与已保存提示词，按创建时间与 ID 稳定排序并水合媒体预览
 func (api libraryAPI) ListLibrary(ctx context.Context, scope, projectID string) (library.LibrarySnapshot, error) {
 	return api.service.ListLibrary(ctx, scope, projectID)
 }
 
+// ListMediaItems 合并当前项目的项目级与全局媒体条目，排除文本并水合媒体预览
 func (api libraryAPI) ListMediaItems(ctx context.Context, projectID string) ([]library.AssetItem, error) {
 	return api.service.ListMediaItems(ctx, projectID)
 }
 
+// SaveProjectAssetToLibrary 在同一写作用域内校验范围与目标文件夹，从项目素材复制正文或共享 Blob 为资源库条目
 func (api libraryAPI) SaveProjectAssetToLibrary(ctx context.Context, input library.SaveAssetToLibraryInput) (library.AssetItem, error) {
 	return api.service.SaveProjectAssetToLibrary(ctx, input)
 }
 
+// SaveTextToLibrary 在同一写作用域内校验范围与目标文件夹，去除名称首尾空白并校验非空，原样保存正文文本
 func (api libraryAPI) SaveTextToLibrary(ctx context.Context, input library.SaveTextToLibraryInput) (library.AssetItem, error) {
 	return api.service.SaveTextToLibrary(ctx, input)
 }
 
+// ImportMediaFile 先在写锁外归档为受管媒体文件，再在同一事务提交 Blob 与资源库条目，事务失败时尽力删除已写入的受管文件
 func (api libraryAPI) ImportMediaFile(ctx context.Context, input library.ImportLibraryMediaInput) (library.AssetItem, error) {
 	return api.service.ImportMediaFile(ctx, input)
 }
 
+// RenameAssetItem 去除首尾空白并校验非空后更新素材条目名称
 func (api libraryAPI) RenameAssetItem(ctx context.Context, id, name string) (library.AssetItem, error) {
 	return api.service.RenameAssetItem(ctx, id, name)
 }
 
+// MoveAssetItem 移动到指定文件夹或根层级（folderID 为空），非空时校验目标文件夹与条目同范围同项目
 func (api libraryAPI) MoveAssetItem(ctx context.Context, id, folderID string) (library.AssetItem, error) {
 	return api.service.MoveAssetItem(ctx, id, folderID)
 }
 
+// DeleteAssetItem 删除素材条目并发布 deleted 通知，随后回收归零的 Blob；回收失败时会返回错误，但条目本身已删除
 func (api libraryAPI) DeleteAssetItem(ctx context.Context, id string) error {
 	return api.service.DeleteAssetItem(ctx, id)
 }
 
+// CreateFolder 在同一写作用域内校验范围与父文件夹后创建文件夹
 func (api libraryAPI) CreateFolder(ctx context.Context, input library.CreateFolderInput) (library.Folder, error) {
 	return api.service.CreateFolder(ctx, input)
 }
 
+// RenameFolder 去除首尾空白并校验非空后更新文件夹名称
 func (api libraryAPI) RenameFolder(ctx context.Context, id, name string) (library.Folder, error) {
 	return api.service.RenameFolder(ctx, id, name)
 }
 
+// MoveFolder 移动到指定父文件夹或根层级（parentID 为空），非空时校验同范围同项目并拒绝自移与祖先环
 func (api libraryAPI) MoveFolder(ctx context.Context, id, parentID string) (library.Folder, error) {
 	return api.service.MoveFolder(ctx, id, parentID)
 }
 
+// DeleteFolder 子文件夹、素材条目或已保存提示词任一存在时拒绝删除
 func (api libraryAPI) DeleteFolder(ctx context.Context, id string) error {
 	return api.service.DeleteFolder(ctx, id)
 }
 
+// SavePromptFromAsset 强制校验来源节点当前内容与素材 metadata，在单一事务内保存提示词及选中图片附件
 func (api libraryAPI) SavePromptFromAsset(ctx context.Context, input library.SavePromptFromAssetInput) (library.SavedPrompt, error) {
 	return api.service.SavePromptFromAsset(ctx, input)
 }
 
+// GetSavedPrompt 读取提示词及其水合后的参考附件
 func (api libraryAPI) GetSavedPrompt(ctx context.Context, id string) (library.SavedPrompt, error) {
 	return api.service.GetSavedPrompt(ctx, id)
 }
 
+// RenameSavedPrompt 去除首尾空白并校验非空后更新提示词名称
 func (api libraryAPI) RenameSavedPrompt(ctx context.Context, id, name string) (library.SavedPrompt, error) {
 	return api.service.RenameSavedPrompt(ctx, id, name)
 }
 
+// MoveSavedPrompt 移动到指定文件夹或根层级（folderID 为空），非空时校验目标文件夹与提示词同范围同项目
 func (api libraryAPI) MoveSavedPrompt(ctx context.Context, id, folderID string) (library.SavedPrompt, error) {
 	return api.service.MoveSavedPrompt(ctx, id, folderID)
 }
 
+// DeleteSavedPrompt 删除提示词及级联附件并发布 deleted 通知，随后回收归零的 Blob；回收失败时会返回错误，但提示词本身已删除
 func (api libraryAPI) DeleteSavedPrompt(ctx context.Context, id string) error {
 	return api.service.DeleteSavedPrompt(ctx, id)
 }

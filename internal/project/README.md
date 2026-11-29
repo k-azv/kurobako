@@ -29,7 +29,7 @@
 
 ## 装配
 
-执行 `Migrations()` 与 `CanvasMigrations()` 后，通过 `New(store, changes)` 构造服务，并通过 `AttachNodes(nodes)` 注入 [node](../node/README.md) 服务。应用装配入口注册 generation 任务检查器与 generation、library、asset 清理钩子，再以 `Projects` 名称绑定服务；当前初始化、装配与绑定顺序见 [app_assembly.go](../../app_assembly.go) 与 [main.go](../../main.go)
+执行 `Migrations()` 与 `CanvasMigrations()` 后，通过 `New(store, changes)` 构造服务，并通过 `AttachNodes(nodes)` 注入 [node](../node/README.md) 服务。应用装配入口注册 generation 任务检查器与 generation、library、asset 清理钩子，再以 `Projects` 名称绑定服务；当前初始化、装配与绑定顺序见 [app_assembly.go](../../app_assembly.go)、[bindings.go](../../bindings.go) 与 [main.go](../../main.go)
 
 ## 持久化与退出
 
