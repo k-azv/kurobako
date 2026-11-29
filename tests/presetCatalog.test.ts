@@ -10,7 +10,7 @@ import {
   protocols,
   siteBaseURL,
   sites,
-} from "../src/presetCatalog";
+} from "@/lib/presetCatalog";
 
 describe("preset catalog", () => {
   test("exposes the MiniMax preset identity and ordered sites", () => {

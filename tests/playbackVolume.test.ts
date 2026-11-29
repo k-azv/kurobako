@@ -8,7 +8,7 @@ import {
   PLAYBACK_VOLUME_STORAGE_KEY,
   playbackVolumeToGain,
   type VolumeStorage,
-} from "../src/playbackVolume";
+} from "@/features/media/playbackVolume";
 
 function memoryStorage(initial: Record<string, string> = {}): VolumeStorage & {
   data: Map<string, string>;

@@ -8,8 +8,8 @@ import {
   flattenFolders,
   folderBreadcrumbChain,
   folderBreadcrumbPath,
-} from "../src/components/canvas/libraryTree";
-import type { AssetItem, Folder, SavedPrompt } from "../src/mygo";
+} from "@/features/library/libraryTree";
+import type { AssetItem, Folder, SavedPrompt } from "@/mygo";
 
 function folder(id: string, name: string, parentID?: string): Folder {
   return {

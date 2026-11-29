@@ -9,14 +9,14 @@ import {
   partitionFooterParameters,
   partitionFooterParametersForViewport,
   referencesDiffer,
-} from "../src/draftHelpers";
+} from "@/features/configuration/draftHelpers";
 import type {
   InputMode,
   ModelCapabilities,
   NodeDraft,
   Parameter,
   ReferenceSlot,
-} from "../src/mygo";
+} from "@/mygo";
 
 function parameter(
   key: string,

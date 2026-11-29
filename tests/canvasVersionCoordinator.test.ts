@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { CanvasSerialQueue } from "../src/asyncQueue";
-import { CanvasUndoHistory } from "../src/canvasUndoHistory";
+import { CanvasSerialQueue } from "@/lib/asyncQueue";
+import { CanvasUndoHistory } from "@/features/canvas/canvasUndoHistory";
 import {
   CanvasVersionCoordinator,
   formatVersionApplyNotice,
   type VersionDraftController,
-} from "../src/canvasVersionCoordinator";
-import type { ApplyVersionConfigResult, Node, NodeDraft, NodeVersion } from "../src/mygo";
+} from "@/features/canvas/canvasVersionCoordinator";
+import type { ApplyVersionConfigResult, Node, NodeDraft, NodeVersion } from "@/mygo";
 
 const taskLockedContentMessage = "节点存在未结束的生成任务，暂时无法修改内容";
 

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { Viewport } from "../src/mygo";
+import type { Viewport } from "@/mygo";
 import {
   WorkspaceSaveCoordinator,
   sameViewport,
   syncWorkspaceProjectChange,
-} from "../src/workspaceSaveCoordinator";
+} from "@/features/workspace/workspaceSaveCoordinator";
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { CanvasSerialQueue } from "../src/asyncQueue";
-import { CanvasSaveCoordinator, type FlushableDraftController } from "../src/canvasSaveCoordinator";
-import type { Node, Position } from "../src/mygo";
+import { CanvasSerialQueue } from "@/lib/asyncQueue";
+import { CanvasSaveCoordinator, type FlushableDraftController } from "@/features/canvas/canvasSaveCoordinator";
+import type { Node, Position } from "@/mygo";
 
 function textNode(id: string, body: string): Node {
   return {

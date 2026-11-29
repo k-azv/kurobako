@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CanvasPlaybackCoordinator } from "../src/canvasPlaybackCoordinator";
+import { CanvasPlaybackCoordinator } from "@/features/canvas/canvasPlaybackCoordinator";
 
 describe("CanvasPlaybackCoordinator", () => {
   test("publishes a synchronous request and notifies only when the playing ID changes", () => {

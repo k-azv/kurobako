@@ -32,22 +32,18 @@
     },
     {
       "files": [
-        "src/Canvas.tsx",
-        "src/NodeConfiguration.tsx",
-        "src/Workspace.tsx",
-        "src/components/canvas/LibraryModal.tsx",
-        "src/components/canvas/LibraryParts.tsx",
-        "src/components/canvas/SaveLibraryDialogs.tsx",
-        "src/components/canvas/VersionSelector.tsx",
-        "src/components/providers/ProviderManagerDialog.tsx",
-        "src/nodeDraftController.ts"
+        "src/features/canvas/Canvas.tsx",
+        "src/features/configuration/NodeConfiguration.tsx",
+        "src/features/configuration/nodeDraftController.ts",
+        "src/features/library/LibraryModal.tsx",
+        "src/features/providers/ProviderManagerDialog.tsx"
       ],
       "rules": {
         "max-lines": "off"
       }
     },
     {
-      "files": ["src/components/canvas/useLibraryDrag.ts"],
+      "files": ["src/features/library/useLibraryDrag.ts"],
       "rules": {
         "max-lines-per-function": "off"
       }

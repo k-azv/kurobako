@@ -1,7 +1,7 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import type { ComponentProps } from "react";
 import { Check, ChevronDown } from "./icons";
-import { cn } from "../../lib/utils";
+import { cn } from "@/lib/utils";
 
 type PositionerProps = ComponentProps<typeof SelectPrimitive.Positioner>;
 

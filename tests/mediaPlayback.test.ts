@@ -6,7 +6,7 @@ import {
   type MediaPlaybackHandlers,
   type PlaybackArbitrator,
   type PlaybackMode,
-} from "../src/mediaPlayback";
+} from "@/features/media/mediaPlayback";
 
 class FakeMediaElement implements MediaElementLike {
   paused = true;

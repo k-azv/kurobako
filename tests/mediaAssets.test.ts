@@ -5,7 +5,7 @@ import {
   hasDraggedFiles,
   mediaKindFromPath,
   parseFileUriList,
-} from "../src/mediaAssets";
+} from "@/features/media/mediaAssets";
 
 function dataTransfer({
   types = [],

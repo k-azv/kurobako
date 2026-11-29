@@ -6,7 +6,7 @@ import {
   translateLibraryError,
   translateSubmitError,
   translateTaskActionError,
-} from "../src/errorMessages";
+} from "@/lib/errorMessages";
 
 function callError(method: string, message: string): Error {
   return Object.assign(new Error(message), {

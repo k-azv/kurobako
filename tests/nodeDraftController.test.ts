@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Asset, DraftReferenceAdmission, NodeDraft, ReferenceSlot } from "../src/mygo";
-import { NodeDraftController } from "../src/nodeDraftController";
+import type { Asset, DraftReferenceAdmission, NodeDraft, ReferenceSlot } from "@/mygo";
+import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 
 function draft(revision: number, prompt: string): NodeDraft {
   return {

@@ -3,7 +3,7 @@ import {
   claimDesktopFileDrop,
   claimDomFileDrop,
   firstMediaPath,
-} from "../src/fileDrop";
+} from "@/features/media/fileDrop";
 
 describe("file drop coordination", () => {
   test("selects the first supported local media path", () => {

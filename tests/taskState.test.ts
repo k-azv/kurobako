@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { TaskSummary } from "../src/mygo";
+import type { TaskSummary } from "@/mygo";
 import {
   deriveProjectTaskView,
   hasTaskLockedNode,
   taskAllowedActions,
   taskFailureMessage,
   taskNodeOverlayState,
-} from "../src/taskState";
+} from "@/lib/taskState";
 
 function task(
   id: string,

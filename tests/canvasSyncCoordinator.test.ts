@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import type { Edge } from "@xyflow/react";
-import { CanvasSerialQueue } from "../src/asyncQueue";
-import { CanvasSaveCoordinator } from "../src/canvasSaveCoordinator";
+import { CanvasSerialQueue } from "@/lib/asyncQueue";
+import { CanvasSaveCoordinator } from "@/features/canvas/canvasSaveCoordinator";
 import {
   CanvasSyncCoordinator,
   type ActiveDragNodeState,
-} from "../src/canvasSyncCoordinator";
-import type { CanvasFlowNode } from "../src/components/canvas/CanvasFlowNode";
+} from "@/features/canvas/canvasSyncCoordinator";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import type {
   CanvasNode,
   Change,
   Node,
   NodeReference,
   TaskSummary,
-} from "../src/mygo";
-import { deriveProjectTaskView, type ProjectTaskView } from "../src/taskState";
+} from "@/mygo";
+import { deriveProjectTaskView, type ProjectTaskView } from "@/lib/taskState";
 
 const emptyTaskView: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode"> = {
   lockedNodeIDs: new Set(),

@@ -8,7 +8,7 @@
 
 ## 接口设计与回调约束
 
-- 优先使用具名方法、显式联合类型与 `switch` 分发（参考 [taskState.ts](src/taskState.ts) 与 [playbackVolume.ts](src/playbackVolume.ts)），不要为了泛化将多个独立业务动作压缩为接收通用 `execute` 或 `plan` 回调的单一入口
+- 优先使用具名方法、显式联合类型与 `switch` 分发（参考 [taskState.ts](src/lib/taskState.ts) 与 [playbackVolume.ts](src/features/media/playbackVolume.ts)），不要为了泛化将多个独立业务动作压缩为接收通用 `execute` 或 `plan` 回调的单一入口
 - 单个公开方法不得堆叠多个可选行为或生命周期钩子回调；需要不同策略时应拆分为具名方法或独立策略类型
 - 禁止多层嵌套回调包装：接收回调的方法内部不得再层层构造闭包并转交给另一层回调包装执行
 - 串行队列、锁、屏障等并发原语应封装为独立小模块，不在业务类中重复手写 `.then()` 链或 `new Promise` 延迟解析样板

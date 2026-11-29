@@ -24,7 +24,7 @@
 
 `PresetMiniMax`、`MiniMaxMediaModelIDs()` 与 `TextProtocols()` 是跨包注册与展示的公开键。媒体模型列表按首次出现顺序去重；`TextProtocols()` 返回目录顺序的克隆切片，`RegisterTextDrivers(service)` 为其中每个协议注册内置文本驱动。`ListModels(ctx, nodeKind)` 返回已配置服务商在指定节点类型下的可用模型
 
-桌面前端 [presetCatalog.ts](../../src/presetCatalog.ts) 构建期静态导入该 JSON，提供站点、协议、默认值与 `inputModeLabel`，不经过 IPC。资源库沿用 `reference` → `参考生成` 与 `script` 原样透传，能力目录使用同一文件中的 `reference` → `参考生图` 与 `script` → `剧本生成`
+桌面前端 [presetCatalog.ts](../../src/lib/presetCatalog.ts) 构建期静态导入该 JSON，提供站点、协议、默认值与 `inputModeLabel`，不经过 IPC。资源库沿用 `reference` → `参考生成` 与 `script` 原样透传，能力目录使用同一文件中的 `reference` → `参考生图` 与 `script` → `剧本生成`
 
 ## 双轨能力目录
 

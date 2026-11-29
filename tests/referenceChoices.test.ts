@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { canvasNodeReferenceChoices } from "../src/components/canvas/referenceChoices";
-import type { CanvasNode, MediaPreview } from "../src/mygo";
+import { canvasNodeReferenceChoices } from "@/features/configuration/referenceChoices";
+import type { CanvasNode, MediaPreview } from "@/mygo";
 
 function canvasNode(
   type: string,

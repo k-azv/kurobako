@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   promptDocumentToText,
   promptTextToDocument,
-} from "../src/promptDocument";
+} from "@/features/configuration/promptDocument";
 
 describe("promptDocument", () => {
   test("round-trips empty lines and trailing newlines", () => {

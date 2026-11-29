@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { CanvasSerialQueue } from "../src/asyncQueue";
-import { CanvasUndoHistory, restoreSkipNotice } from "../src/canvasUndoHistory";
+import { CanvasSerialQueue } from "@/lib/asyncQueue";
+import { CanvasUndoHistory, restoreSkipNotice } from "@/features/canvas/canvasUndoHistory";
 import {
   CanvasVersionCoordinator,
   type VersionDraftController,
-} from "../src/canvasVersionCoordinator";
-import type { Node, NodeVersion, RestoreNodesResult } from "../src/mygo";
+} from "@/features/canvas/canvasVersionCoordinator";
+import type { Node, NodeVersion, RestoreNodesResult } from "@/mygo";
 
 function formatError(cause: unknown): string {
   return cause instanceof Error ? cause.message : "未知错误";

@@ -9,7 +9,7 @@ import {
   type CanvasCaptureShortcutDecision,
   type CanvasCaptureShortcutFacts,
   type CanvasShortcutKeyEvent,
-} from "../src/canvasShortcuts";
+} from "@/features/canvas/canvasShortcuts";
 
 const captureDelegate = (): CanvasCaptureShortcutDecision => ({ kind: "delegate_to_editor" });
 const captureBlock = (): CanvasCaptureShortcutDecision => ({ kind: "block_penetration" });

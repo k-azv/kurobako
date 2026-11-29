@@ -4,7 +4,7 @@ import {
   type DocumentFocusTarget,
   type FocusEventLike,
   type WindowBlurTarget,
-} from "../src/canvasPlaybackFocus";
+} from "@/features/canvas/canvasPlaybackFocus";
 
 type Listener = (event: FocusEventLike) => void;
 

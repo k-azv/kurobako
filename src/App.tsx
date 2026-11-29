@@ -7,14 +7,17 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { Layers3, LoaderCircle, Pencil, Plus, Server, XIcon } from "./components/ui/icons";
-import { Button } from "./components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
-import { ensureMediaOrigin } from "./mediaOrigin";
-import { hasDraggedFiles } from "./mediaAssets";
+import { Layers3, LoaderCircle, Pencil, Plus, Server, XIcon } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
+import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { events, Projects, type Project } from "./mygo";
-import { Workspace } from "./Workspace";
-import { ProviderManagerDialog } from "./components/providers/ProviderManagerDialog";
+import { Workspace } from "@/features/workspace/Workspace";
+import {
+  ProviderManagerProvider,
+  useProviderManager,
+} from "@/features/providers/ProviderManagerContext";
 
 type RenameDraft = {
   id: string;
@@ -22,13 +25,21 @@ type RenameDraft = {
 };
 
 export function App() {
+  return (
+    <ProviderManagerProvider>
+      <AppShell />
+    </ProviderManagerProvider>
+  );
+}
+
+function AppShell() {
+  const { openProviderManager, releaseOwner } = useProviderManager();
   const [projects, setProjects] = useState<Project[]>([]);
   const [openProject, setOpenProject] = useState<Project | null>(null);
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [providersOpen, setProvidersOpen] = useState(false);
   const [openingID, setOpeningID] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
   const [error, setError] = useState("");
@@ -63,6 +74,12 @@ export function App() {
   useEffect(() => {
     void ensureMediaOrigin().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (openProject) {
+      releaseOwner();
+    }
+  }, [openProject, releaseOwner]);
 
   useEffect(() => {
     const preventNavigation = (event: DragEvent) => {
@@ -181,7 +198,7 @@ export function App() {
             className="project-provider-trigger"
             data-testid="open-providers-button"
             type="button"
-            onClick={() => setProvidersOpen(true)}
+            onClick={() => openProviderManager()}
           >
             <Server size={14} />
             服务商
@@ -355,7 +372,6 @@ export function App() {
           </form>
         </DialogContent>
       </Dialog>
-      <ProviderManagerDialog open={providersOpen} onOpenChange={setProvidersOpen} />
     </main>
   );
 }

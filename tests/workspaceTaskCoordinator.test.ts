@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { TaskSummary } from "../src/mygo";
-import type { TaskAction } from "../src/taskState";
+import type { TaskSummary } from "@/mygo";
+import type { TaskAction } from "@/lib/taskState";
 import {
   WorkspaceTaskCoordinator,
   type WorkspaceTaskSnapshot,
-} from "../src/workspaceTaskCoordinator";
+} from "@/features/workspace/workspaceTaskCoordinator";
 
 type ListHandler = (projectID: string) => Promise<TaskSummary[]>;
 type ActionHandler = (action: TaskAction, taskID: string) => Promise<TaskSummary>;

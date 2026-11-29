@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { DraftReferenceSlotTracker } from "../src/draftReferenceSlots";
-import type { NodeDraft, ReferenceSlot } from "../src/mygo";
+import { DraftReferenceSlotTracker } from "@/features/configuration/draftReferenceSlots";
+import type { NodeDraft, ReferenceSlot } from "@/mygo";
 
 function makeDraft(references: ReferenceSlot[]): NodeDraft {
   return {
