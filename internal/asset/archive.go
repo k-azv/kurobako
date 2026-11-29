@@ -1,0 +1,248 @@
+package asset
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/k-azv/kurobako/internal/platform"
+)
+
+func (service *Service) ImportImageFile(ctx context.Context, projectID, sourcePath string) (Asset, error) {
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return Asset{}, fmt.Errorf("asset: open image: %w", err)
+	}
+	defer source.Close()
+	return service.importMedia(ctx, projectID, filepath.Base(sourcePath), "", source, "image")
+}
+
+func (service *Service) ImportMediaFile(ctx context.Context, projectID, sourcePath string) (Asset, error) {
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return Asset{}, err
+	}
+	defer source.Close()
+	return service.importMedia(ctx, projectID, filepath.Base(sourcePath), "", source, "")
+}
+
+func (service *Service) ImageUploadURL(origin string) string {
+	return service.media.UploadURL(origin)
+}
+
+// MediaUploadHandler streams requests through the validated archive flow.
+func MediaUploadHandler(service *Service) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		query := request.URL.Query()
+		record, err := service.importMedia(request.Context(), query.Get("project_id"), query.Get("name"), request.Header.Get("Content-Type"), request.Body, "")
+		if err != nil {
+			http.Error(response, err.Error(), http.StatusBadRequest)
+			return
+		}
+		response.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(response).Encode(record)
+	})
+}
+
+// archiveBlob validates and archives one source stream into the managed root
+// without opening a database transaction. The caller owns managedPath and must
+// remove it when the database transaction fails.
+func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind string) (blob Blob, managedPath string, err error) {
+	if err = ctx.Err(); err != nil {
+		return Blob{}, "", err
+	}
+	blobID := rand.Text()
+	temporary, err := os.CreateTemp(service.media.Root(), "import-*.tmp")
+	if err != nil {
+		return Blob{}, "", fmt.Errorf("asset: create temporary media: %w", err)
+	}
+	temporaryPath := temporary.Name()
+	defer func() {
+		_ = temporary.Close()
+		if err != nil {
+			_ = os.Remove(temporaryPath)
+			if managedPath != "" {
+				_ = os.Remove(managedPath)
+			}
+		}
+	}()
+
+	size, err := io.Copy(temporary, source)
+	if err != nil {
+		if ctx.Err() != nil {
+			return Blob{}, "", ctx.Err()
+		}
+		return Blob{}, "", fmt.Errorf("asset: write media: %w", err)
+	}
+	if size == 0 {
+		return Blob{}, "", invalidMediaf("media is empty")
+	}
+	if _, err = temporary.Seek(0, io.SeekStart); err != nil {
+		return Blob{}, "", fmt.Errorf("asset: inspect media: %w", err)
+	}
+	declared := normalizeMediaMIME(declaredMIME)
+	kind, detectedMIME, extension := "image", "", ""
+	width, height := 0, 0
+	duration := int64(0)
+	fps := float64(0)
+	config, format, configErr := image.DecodeConfig(temporary)
+	if configErr == nil {
+		if err = validateImageDimensions(config.Width, config.Height); err != nil {
+			return Blob{}, "", err
+		}
+		var supported bool
+		detectedMIME, extension, supported = imageFormat(format)
+		if !supported {
+			return Blob{}, "", invalidMediaf("unsupported image format %q", format)
+		}
+		if _, err = temporary.Seek(0, io.SeekStart); err != nil {
+			return Blob{}, "", fmt.Errorf("asset: rewind media: %w", err)
+		}
+		if _, _, decodeErr := image.Decode(temporary); decodeErr != nil {
+			if ctx.Err() != nil {
+				return Blob{}, "", ctx.Err()
+			}
+			return Blob{}, "", invalidMediaWrap("decode image", decodeErr)
+		}
+		width, height = config.Width, config.Height
+	} else {
+		if ctx.Err() != nil {
+			return Blob{}, "", ctx.Err()
+		}
+		if requiredKind == "image" || strings.HasPrefix(declared, "image/") || format != "" {
+			return Blob{}, "", invalidMediaWrap("decode image header", configErr)
+		}
+		var probed probedMedia
+		probed, err = probeMedia(ctx, temporaryPath, fileName)
+		kind, detectedMIME, extension = probed.kind, probed.mimeType, probed.extension
+		width, height, duration = probed.width, probed.height, probed.duration
+		fps = probed.fps
+		if err != nil {
+			return Blob{}, "", err
+		}
+	}
+	if requiredKind != "" && kind != requiredKind {
+		return Blob{}, "", invalidMediaf("expected %s, detected %s", requiredKind, kind)
+	}
+	if declared != "" && declared != detectedMIME {
+		return Blob{}, "", invalidMediaf("declared MIME type %q does not match %q", declaredMIME, detectedMIME)
+	}
+	if err = temporary.Sync(); err != nil {
+		return Blob{}, "", fmt.Errorf("asset: sync media: %w", err)
+	}
+	if err = temporary.Close(); err != nil {
+		return Blob{}, "", fmt.Errorf("asset: close media: %w", err)
+	}
+
+	relativePath := blobID + extension
+	targetPath := filepath.Join(service.media.Root(), relativePath)
+	if err = os.Rename(temporaryPath, targetPath); err != nil {
+		return Blob{}, "", fmt.Errorf("asset: archive media: %w", err)
+	}
+	managedPath = targetPath
+	return Blob{
+		ID:           blobID,
+		Kind:         kind,
+		MIMEType:     detectedMIME,
+		RelativePath: relativePath,
+		SizeBytes:    size,
+		Width:        width,
+		Height:       height,
+		DurationMS:   duration,
+		FPS:          fps,
+		CreatedAt:    time.Now().UnixMilli(),
+		MediaURL:     service.media.URL(relativePath),
+	}, managedPath, nil
+}
+
+func (service *Service) importMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (assetRecord Asset, err error) {
+	prepared, err := service.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, requiredKind)
+	if err != nil {
+		return Asset{}, err
+	}
+	defer prepared.Release()
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if err := service.ensureProjectExists(ctx, projectID); err != nil {
+			return err
+		}
+		_, err := service.store.Transaction(ctx, prepared.Statements)
+		return err
+	})
+	if err != nil {
+		return Asset{}, fmt.Errorf("asset: record media: %w", err)
+	}
+	prepared.Commit()
+	assetRecord = prepared.Asset
+	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
+	return assetRecord, nil
+}
+
+const (
+	maxImageDimension = 16384
+	maxImagePixels    = int64(100_000_000)
+)
+
+func validateImageDimensions(width, height int) error {
+	if width <= 0 || height <= 0 {
+		return invalidMediaf("invalid image dimensions %dx%d", width, height)
+	}
+	if width > maxImageDimension || height > maxImageDimension {
+		return invalidMediaf("image dimensions exceed %d pixels per side", maxImageDimension)
+	}
+	if int64(width) > maxImagePixels/int64(height) {
+		return invalidMediaf("image dimensions exceed %d total pixels", maxImagePixels)
+	}
+	return nil
+}
+
+func imageFormat(format string) (string, string, bool) {
+	switch format {
+	case "png":
+		return "image/png", ".png", true
+	case "jpeg":
+		return "image/jpeg", ".jpg", true
+	case "gif":
+		return "image/gif", ".gif", true
+	default:
+		return "", "", false
+	}
+}
+
+func normalizeMediaMIME(value string) string {
+	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(value))
+	if err != nil {
+		mediaType = strings.TrimSpace(value)
+	}
+	mediaType = strings.ToLower(mediaType)
+	switch mediaType {
+	case "image/jpg":
+		return "image/jpeg"
+	case "audio/x-wav", "audio/wave":
+		return "audio/wav"
+	case "audio/mp3":
+		return "audio/mpeg"
+	case "audio/x-flac":
+		return "audio/flac"
+	}
+	return mediaType
+}
+
+func cleanMediaName(name, extension string) string {
+	name = filepath.Base(strings.TrimSpace(name))
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		return "media" + extension
+	}
+	return name
+}

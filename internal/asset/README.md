@@ -1,6 +1,6 @@
 # asset
 
-管理底层 `Blob`、项目逻辑素材、单跳生成元数据及两级删除保护，公开契约见 [service.go](service.go)、[blob.go](blob.go)、[metadata.go](metadata.go) 与 [deletion.go](deletion.go)
+管理底层 `Blob`、项目逻辑素材、单跳生成元数据及两级删除保护，源码职责与公开契约分别见 [service.go](service.go)（核心类型、迁移、查询与预览）、[archive.go](archive.go)（本地导入、HTTP 上传与归档）、[probe.go](probe.go)（`ffprobe`/`ffmpeg` 探测与容器校验）、[export.go](export.go)（受管素材导出）、[blob.go](blob.go)（`Blob` 读取与回收）、[metadata.go](metadata.go)（生成元数据）、[deletion.go](deletion.go)（两级删除）、[prepared.go](prepared.go)（待提交媒体归档）与 [text.go](text.go)（文本写时分离）
 
 ## 数据模型
 
