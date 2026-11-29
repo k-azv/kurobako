@@ -1,6 +1,6 @@
 # node
 
-管理节点身份、类型与当前素材关联，公开契约见 [service.go](service.go)
+管理节点身份、类型与当前素材关联，公开契约见 [service.go](service.go)；生成配置草稿见 [draft.go](draft.go)，只读推演见 [draft_plan.go](draft_plan.go)，资源库参考选入与校验见 [draft_library.go](draft_library.go)；画布引用写入见 [references.go](references.go)，角色与准入规则见 [reference_rules.go](reference_rules.go)；删除与恢复快照见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
 
 `Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_drafts` 与 `node_references`。`nodes` 保存当前素材、可空 `selected_version_id` 与单调递增的 `next_version_number`；`node_config` 保存草稿 JSON 与单调递增的 `revision`
 
@@ -30,7 +30,7 @@
 
 `RestoreNodesStatements` 位于 [restore.go](restore.go)，拒绝重复 ID、跨项目节点和数据库中已存在的 ID。它按节点类型通过 [asset](../asset/README.md) 的 `GetAssetSummaries` 核查当前素材与版本产出，过滤已删除的独立素材槽位并累计 `SkippedAssetCount`、`SkippedVersionCount`。文本节点、从未持有媒体的空媒体节点、仍有存活媒体或存活独立素材的媒体节点可恢复；曾持有媒体但当前素材、全部版本产出与独立素材都已删除的媒体节点，仅在草稿保留非空提示词、参数暂存、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`。整批无一节点可恢复时返回 `ErrRestoreMediaDeleted`
 
-恢复语句按外键依赖排序：先插入节点且 `selected_version_id` 暂为空、当前素材仅在其存活时写入、`next_version_number` 保持原值；再通过 generation 的 `RestoreVersionStatements` 恢复存活版本，仅当原选用版本已恢复且其产出仍是恢复后的当前素材时回填 `selected_version_id`；随后恢复两端均存活的连线，写入过滤后的草稿与 `node_drafts`，最后为接收恢复入边的既有下游节点补入缺失槽位并递增 `revision`。补入既有下游草稿的缺失连线按捕获的 `SlotIndex` 升序插回原槽位，超出当前长度时追加。现有下游节点的新编辑与槽位角色保持不变。`RestoreNode` 委托同一恢复语义；`RestoreNodeStatements` 只用于创建节点时的基础插入
+恢复语句按外键依赖排序：先插入节点且 `selected_version_id` 暂为空、当前素材仅在其存活时写入、`next_version_number` 保持原值；再通过 generation 的 `RestoreVersionStatements` 恢复存活版本，仅当原选用版本已恢复且其产出仍是恢复后的当前素材时回填 `selected_version_id`；随后恢复两端均存活的连线，写入过滤后的草稿与 `node_drafts`，最后为接收恢复入边的既有下游节点补入缺失槽位并递增 `revision`。补入既有下游草稿的缺失连线按捕获的 `SlotIndex` 升序插回原槽位，超出当前长度时追加。现有下游节点的新编辑与槽位角色保持不变。`RestoreNode` 与保持导出的 `RestoreNodeStatements` 同位于 [restore.go](restore.go)，`RestoreNode` 委托同一恢复语义，`RestoreNodeStatements` 只用于创建节点时的基础插入
 
 验证：`go test ./internal/node`
 
@@ -47,6 +47,8 @@
 ## 节点引用
 
 `AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。写入在同一 `store.WithWrite` 事务内插入 `node_references`、确保目标 `node_config` 包含对应 `node_reference` 槽位并把 `revision` 加一；目标尚无配置时先写入该类型的默认配置。槽位角色依据目标当前草稿的有效模型与输入模式选择：优先使用接受源类型且未超限、无角色互斥的 `reference`，否则选择其他兼容空余角色；无法解析模型或找不到兼容角色时回退 `reference`，专职图片角色已满时不会重复返回 `last_frame`。当输入模式不接受通用图片 `reference` 且只提供 `first_frame`、`last_frame` 等专职图片角色时，添加、删除与保存草稿都按参考槽位中的图片顺序重规范角色，文本槽位保持不变；超出专职角色容量的图片保存为非专职 `reference` 标记并由分级校验处理。`RemoveNodeReference` 供画布删除连线和配置浮舱文本参考移除共用，存在连线时删除边、移除目标槽位、重规范剩余图片角色并递增 `revision`，连线不存在时幂等成功且不发布通知。两者成功持久化后都发布目标节点的 `NodeResource` 通知
+
+画布连线增删与数据库事务同步位于 [references.go](references.go)，角色兼容、专职图片排序与参考准入评估等纯规则位于 [reference_rules.go](reference_rules.go)
 
 引用由节点模块的 `node_references` 表维护，源或目标节点删除时由外键在同一事务内清理。`GetNode` 与 `ListProjectNodeSummaries` 返回 `node_references`，包含源节点 ID、类型、当前素材 ID 和媒体展示信息；素材关联在读取时解析，因此跟随源节点当前内容。文本正文通过源节点的 `GetNode` 按需读取，图片名称和缩略预览直接使用引用中的 `media`
 
@@ -68,13 +70,13 @@
 
 `AttachSavedPrompts` 注入 `SavedPromptReader`。桌面入口将该接口委托给 [library](../library/README.md#已保存提示词) 的 `GetAuthorizedSavedPrompt`，由资源库按 `targetProjectID` 完成作用域校验，适配器只做字段映射；目标项目不等于提示词的项目范围时返回 `library.ErrScopeMismatch`，node 模块不导入 library 包
 
-`AddDraftLibraryReference` 在写作用域内按 `expected_revision`、`LibraryItemReader.GetLibraryMediaItem` 项目范围授权、模型与输入模式角色/类型校验、角色上限与双向互斥、媒体配额、共享 Blob 登记与事务提交的顺序执行；角色上限与双向互斥判断复用参考准入引擎的同一核心，同时保留资源库入口原有的中文错误、`expected_revision` 优先级与事务语义。媒体配额同时计入已有 `node_reference` 连线与 `independent_asset` 槽位，任一校验失败即返回错误且不创建 `ProjectAsset` 或递增 `revision`。校验通过后把共享 Blob 登记到节点所在项目，并以 `reference:<index>:<role>` 槽位重建全部 `node_drafts` 行，提交前使用待提交素材完成返回视图
+`AddDraftLibraryReference` 位于 [draft_library.go](draft_library.go)，在写作用域内按 `expected_revision`、`LibraryItemReader.GetLibraryMediaItem` 项目范围授权、模型与输入模式角色/类型校验、角色上限与双向互斥、媒体配额、共享 Blob 登记与事务提交的顺序执行；角色上限与双向互斥判断复用参考准入引擎的同一核心，同时保留资源库入口原有的中文错误、`expected_revision` 优先级与事务语义。媒体配额同时计入已有 `node_reference` 连线与 `independent_asset` 槽位，任一校验失败即返回错误且不创建 `ProjectAsset` 或递增 `revision`。校验通过后把共享 Blob 登记到节点所在项目，并以 `reference:<index>:<role>` 槽位重建全部 `node_drafts` 行，提交前使用待提交素材完成返回视图
 
 `ApplySavedPrompt` 读取提示词配方并校验节点类型，解析 `params_json` 为 `map[string]string`，保留现有画布连线及其顺序与角色。附件按 `slot_index` 升序处理：同一 `(blob_id, role)` 已由保留连线提供时消耗一次匹配，其余附件按 `blob_id` 在本次批次内只登记一个 `ProjectAsset`，多个附件槽位共享该素材标识。旧的 `independent_asset` 由配方附件替换，`param_stash` 保持不变；素材、草稿槽位、过期独立槽位删除与配置 revision 在同一事务提交。返回视图通过待提交素材水合附件媒体与校验输入，服务商已删除时仍保留提示词、参数与附件，并给出重新选型错误
 
 `VerifyCurrentNodeContent` 供 `library.NodeContentChecker` 在同一写作用域内校验来源节点仍存在、类型匹配且当前 `Node Content` 仍为指定成果，防止保存已被替换或非当前节点选用的历史版本
 
-MyGo 以 `nodeAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐藏多返回值的 `PrepareNodeFromLibraryItemStatements`、`PrepareNodeWithTextStatements` 与内部校验方法 `VerifyCurrentNodeContent`
+MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐藏多返回值的 `PrepareNodeFromLibraryItemStatements`、`PrepareNodeWithTextStatements` 与内部校验方法 `VerifyCurrentNodeContent`
 
 ## 音视频预览生命周期
 
@@ -86,7 +88,7 @@ MyGo 以 `nodeAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐�
 
 ## 生成配置草稿
 
-`GetNodeDraft` 与 `SaveNodeDraft` 管理服务商、模型、输入模式、提示词、参数、按 `(provider_id, model_id)` 隔离的 `param_stash`、修订号和有序参考槽位。`param_stash` 外层键由 `ParamStashKey` 生成，格式为 `provider_id + "|" + model_id`。持久化 JSON 只保存这些配置事实；`revision`、`expected_revision`、服务商与模型可用性、`ordered_image_mode`、`reference_admission`、`errors` 与 `warnings` 是读取视图（均不写入 `node_config`），读取时 `expected_revision` 与 `revision` 相等，`SaveNodeDraft` 再把 `expected_revision` 作为并发乐观锁前置条件。`node_config` 尚无记录时返回 `revision = 0`，并选用当前节点类型的首个可用服务商与模型及默认参数；没有可用服务商时服务商与模型为空且 `provider_available` 为假
+`GetNodeDraft`、`SaveNodeDraft` 与 `SetDraftAsset` 位于 [draft.go](draft.go)，管理服务商、模型、输入模式、提示词、参数、按 `(provider_id, model_id)` 隔离的 `param_stash`、修订号和有序参考槽位。`param_stash` 外层键由 `ParamStashKey` 生成，格式为 `provider_id + "|" + model_id`。持久化 JSON 只保存这些配置事实；`revision`、`expected_revision`、服务商与模型可用性、`ordered_image_mode`、`reference_admission`、`errors` 与 `warnings` 是读取视图（均不写入 `node_config`），读取时 `expected_revision` 与 `revision` 相等，`SaveNodeDraft` 再把 `expected_revision` 作为并发乐观锁前置条件。`node_config` 尚无记录时返回 `revision = 0`，并选用当前节点类型的首个可用服务商与模型及默认参数；没有可用服务商时服务商与模型为空且 `provider_available` 为假
 
 `NodeDraft.ReferenceAdmission` 是只读准入摘要，`Ready` 表示当前模型与输入模式已解析，`Kinds` 为 `image`、`video`、`audio` 各媒体类型的 `Accepted`、`Used`、`HasLimit`/`Limit`、`RoleAvailable` 与 `DefaultRole`；`HasLimit` 精确区分缺省不限与显式 `0` 上限，角色可用性按排序后的角色检查支持类型、规则上限与双向互斥。`GetNodeDraft`、`SaveNodeDraft`、`AddDraftLibraryReference`、`ApplySavedPrompt` 与 `PlanNodeDraftEdit`（含 `refresh_view`）均同步刷新该视图，字段本身不写入 `node_config`
 

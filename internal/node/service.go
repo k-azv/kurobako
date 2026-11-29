@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -499,126 +498,6 @@ func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
 	return nil
 }
 
-// RestoreNode restores identity and content for a canvas deletion undo.
-func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statement {
-	nextVersion := nodeRecord.NextVersionNumber
-	if nextVersion < 1 {
-		nextVersion = 1
-	}
-	statements := []sqlite.Statement{{
-		SQL: `INSERT INTO nodes(
-			id,project_id,type,type_locked,current_asset_id,selected_version_id,next_version_number
-		) VALUES(?,?,?,?,NULLIF(?,''),
-			CASE WHEN ?='' THEN NULL
-				WHEN EXISTS(SELECT 1 FROM generation_versions WHERE id=? AND node_id=?)
-				THEN ? ELSE NULL END,?)`,
-		Args: []any{
-			nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.TypeLocked,
-			nodeRecord.CurrentAssetID, nodeRecord.SelectedVersionID,
-			nodeRecord.SelectedVersionID, nodeRecord.SelectedVersionID,
-			nodeRecord.SelectedVersionID, nextVersion,
-		},
-	}}
-	if nodeRecord.Draft != nil {
-		encoded, _ := encodeDraftConfig(configFromDraft(*nodeRecord.Draft))
-		revision := nodeRecord.Draft.Revision
-		if revision < 1 {
-			revision = 1
-		}
-		statements = append(statements, sqlite.Statement{
-			SQL:  "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,?)",
-			Args: []any{nodeRecord.ID, encoded, revision},
-		})
-	}
-	for _, draft := range nodeRecord.DraftAssets {
-		statements = append(statements, sqlite.Statement{
-			SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
-			Args: []any{nodeRecord.ID, draft.Slot, draft.AssetID},
-		})
-	}
-	return statements
-}
-func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error {
-	var result RestoreNodesResult
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		statements, restoreResult, err := service.RestoreNodesStatements(ctx, nodeRecord.ProjectID, []DeletedNodeSnapshot{{
-			Node: nodeRecord,
-		}}, nil)
-		result = restoreResult
-		if err != nil {
-			return err
-		}
-		_, err = service.store.Transaction(ctx, statements)
-		return err
-	})
-	if err == nil && len(result.RestoredNodeIDs) > 0 {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeRecord.ID, Kind: "restored"})
-	}
-	return err
-}
-
 func (service *Service) DeleteProjectStatements(projectID string) []sqlite.Statement {
 	return []sqlite.Statement{{SQL: "DELETE FROM nodes WHERE project_id=?", Args: []any{projectID}}}
-}
-
-// SetDraftAsset requires a writable node and an asset from the same project.
-// It upserts node_drafts for (node_id, slot) and appends the independent
-// reference to node_config after removing any existing entry with the same
-// asset_id, advancing the draft revision in the same transaction.
-func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string) (err error) {
-	defer func() {
-		if err == nil {
-			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
-		}
-	}()
-	return service.withWritableNode(ctx, id, func(ctx context.Context, nodeRecord Node) error {
-		assetRecord, operationErr := service.assets.GetAsset(ctx, aid)
-		if operationErr != nil {
-			return operationErr
-		}
-		if assetRecord.ProjectID != nodeRecord.ProjectID {
-			return fmt.Errorf("node: incompatible project")
-		}
-		config, revision, exists, operationErr := service.loadDraftConfig(ctx, id)
-		if operationErr != nil {
-			return operationErr
-		}
-		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, nodeRecord.Type))
-			revision = 0
-		}
-		references := make([]ReferenceSlot, 0, len(config.References)+1)
-		for _, existing := range config.References {
-			if existing.Kind == "independent_asset" && existing.AssetID == aid {
-				continue
-			}
-			references = append(references, existing)
-		}
-		references = append(references, ReferenceSlot{Kind: "independent_asset", AssetID: aid, Role: slotRole(slot)})
-		config.References = references
-		encoded, operationErr := encodeDraftConfig(config)
-		if operationErr != nil {
-			return operationErr
-		}
-		statements := []sqlite.Statement{
-			{
-				SQL: `INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)
-					ON CONFLICT(node_id,slot) DO UPDATE SET asset_id=excluded.asset_id`,
-				Args: []any{id, slot, aid},
-			},
-			draftConfigStatement(id, encoded, revision+1),
-		}
-		_, operationErr = service.store.Transaction(ctx, statements)
-		return operationErr
-	})
-}
-
-func slotRole(slot string) string {
-	if index := strings.LastIndex(slot, ":"); index >= 0 && index+1 < len(slot) {
-		return slot[index+1:]
-	}
-	if slot == "" {
-		return "reference"
-	}
-	return slot
 }

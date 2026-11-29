@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 // RestoreNodesResult reports which nodes were restored or updated and how
@@ -491,4 +492,65 @@ func uniqueStrings(values []string) []string {
 		unique = append(unique, value)
 	}
 	return unique
+}
+
+// RestoreNodeStatements builds the base insert statements for restoring one
+// node with its draft configuration and independent asset slots.
+func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statement {
+	nextVersion := nodeRecord.NextVersionNumber
+	if nextVersion < 1 {
+		nextVersion = 1
+	}
+	statements := []sqlite.Statement{{
+		SQL: `INSERT INTO nodes(
+			id,project_id,type,type_locked,current_asset_id,selected_version_id,next_version_number
+		) VALUES(?,?,?,?,NULLIF(?,''),
+			CASE WHEN ?='' THEN NULL
+				WHEN EXISTS(SELECT 1 FROM generation_versions WHERE id=? AND node_id=?)
+				THEN ? ELSE NULL END,?)`,
+		Args: []any{
+			nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.TypeLocked,
+			nodeRecord.CurrentAssetID, nodeRecord.SelectedVersionID,
+			nodeRecord.SelectedVersionID, nodeRecord.SelectedVersionID,
+			nodeRecord.SelectedVersionID, nextVersion,
+		},
+	}}
+	if nodeRecord.Draft != nil {
+		encoded, _ := encodeDraftConfig(configFromDraft(*nodeRecord.Draft))
+		revision := nodeRecord.Draft.Revision
+		if revision < 1 {
+			revision = 1
+		}
+		statements = append(statements, sqlite.Statement{
+			SQL:  "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,?)",
+			Args: []any{nodeRecord.ID, encoded, revision},
+		})
+	}
+	for _, draft := range nodeRecord.DraftAssets {
+		statements = append(statements, sqlite.Statement{
+			SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
+			Args: []any{nodeRecord.ID, draft.Slot, draft.AssetID},
+		})
+	}
+	return statements
+}
+
+// RestoreNode restores identity and content for a canvas deletion undo.
+func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error {
+	var result RestoreNodesResult
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		statements, restoreResult, err := service.RestoreNodesStatements(ctx, nodeRecord.ProjectID, []DeletedNodeSnapshot{{
+			Node: nodeRecord,
+		}}, nil)
+		result = restoreResult
+		if err != nil {
+			return err
+		}
+		_, err = service.store.Transaction(ctx, statements)
+		return err
+	})
+	if err == nil && len(result.RestoredNodeIDs) > 0 {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeRecord.ID, Kind: "restored"})
+	}
+	return err
 }
