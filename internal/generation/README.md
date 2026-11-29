@@ -134,7 +134,7 @@
 
 归档事务前重新读取任务，任务已终结或不再处于 `downloading_archiving` 时丢弃本次文件。`asset.ErrInvalidMedia` 与不可重试 `TaskError` 进入 `failed`；其他有远端标识的下载、读流或归档错误进入 `uncertain`，没有远端标识的归档失败进入 `failed`。文本流完整结束后若正文经 `TrimSpace` 为空，任务以 `empty_output` 进入 `failed` 且不调用文本归档，已有正文保持不变。成功提交后按成果类型发布素材、节点与任务变化，失败或待确认不发布成功成果
 
-`AssetUsages` 把未终结任务的冻结输入与现存 `generation_versions` 产出报告为一级硬拦截，供 [asset](../asset/README.md#两级删除) 在删除和文本写时分离时统一查询
+`AssetUsages` 把未终结任务的冻结输入与现存 `generation_versions` 产出报告为一级硬拦截，供 [asset](../asset/README.md#两级删除) 在删除和文本写时分离时统一查询；冻结输入先按素材读取，再按任务 ID 有界批查 `generation_tasks`，并以 `NonTerminalTaskStatuses` 判定未终结状态
 
 ## 任务表与项目删除
 

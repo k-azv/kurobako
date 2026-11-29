@@ -293,7 +293,7 @@ flowchart TD
 
 各模块通过自己的操作维护数据。需要共同提交的数据库变更由应用操作确定事务范围，在存储执行侧完成短事务；不把网络调用、文件下载或媒体计算放在数据库事务内
 
-各模块的持久化实现运行在 Go 后端，使用 MyGo 官方 `sqlite` 插件（`github.com/egoist/mygo/plugins/sqlite`）访问数据库；跨模块需要原子提交的写操作（如提交生成时创建任务与记录节点任务关联、成果归档后记录成功版本与更新节点当前内容）在统一写锁保护下由各模块提供各自的 `[]sqlite.Statement` 片段，组装进同一次 `db.Transaction` 批次原子完成，不跨多次前端调用保留开放事务。各模块只编写自身表的 SQL，不直接拼接其他模块的表结构
+各模块的持久化实现运行在 Go 后端，使用 MyGo 官方 `sqlite` 插件（`github.com/egoist/mygo/plugins/sqlite`）访问数据库；跨模块需要原子提交的写操作（如提交生成时创建任务与记录节点任务关联、成果归档后记录成功版本与更新节点当前内容）在统一写锁保护下由各模块提供各自的 `[]sqlite.Statement` 片段，组装进同一次 `db.Transaction` 批次原子完成，不跨多次前端调用保留开放事务。各模块只编写自身表的 SQL，不直接拼接其他模块的表结构；关联读取按 ID 有界批查后由所属模块在 Go 中组合，短的多步读取通过 [platform](../internal/platform/README.md#存储) 的只读作用域与写事务互斥
 
 删除项目时，`project` 负责校验活跃任务并组织单次事务，`node`、`generation`、`library` 与 `asset` 各自提供自身表的删除语句与清理职责；提交后由 `library` 与 `asset` 处理显式持有者归零的 `Blob` 回收。任务检查、清理钩子与事务边界见 [project 项目删除](../internal/project/README.md#项目删除)，回收条件与失败处理见 [asset Blob 回收](../internal/asset/README.md#blob-回收)，资源库范围与删除后置行为见 [library](../internal/library/README.md)
 

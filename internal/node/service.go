@@ -188,6 +188,19 @@ func (service *Service) CreateNode(ctx context.Context, projectID, kind string) 
 
 // ListProjectNodeSummaries reads identity and references without asset bodies
 func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID string) ([]Node, error) {
+	var summaries []Node
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		var readErr error
+		summaries, readErr = service.listProjectNodeSummaries(ctx, projectID)
+		return readErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	return summaries, nil
+}
+
+func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID string) ([]Node, error) {
 	rows, err := service.store.Query(ctx, `SELECT
 		id,project_id,type,type_locked,COALESCE(current_asset_id,''),
 		COALESCE(selected_version_id,''),next_version_number
@@ -208,6 +221,12 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 			NextVersionNumber: int(row[6].(int64)),
 		})
 	}
+	indices := make(map[string]int, len(summaries))
+	targetIDs := make([]string, 0, len(summaries))
+	for index, summary := range summaries {
+		indices[summary.ID] = index
+		targetIDs = append(targetIDs, summary.ID)
+	}
 	versionCounts, err := generation.CountProjectNodeVersions(ctx, service.store, projectID)
 	if err != nil {
 		return nil, err
@@ -215,31 +234,68 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 	for index := range summaries {
 		summaries[index].VersionCount = versionCounts[summaries[index].ID]
 	}
-	references, err := service.store.Query(ctx, "SELECT node_drafts.node_id,slot,asset_id FROM node_drafts JOIN nodes ON nodes.id=node_drafts.node_id WHERE nodes.project_id=? ORDER BY slot", projectID)
+	err = platform.EachIDBatch(targetIDs, func(batch []string) error {
+		args := make([]any, len(batch))
+		for index, targetID := range batch {
+			args[index] = targetID
+		}
+		rows, err := service.store.Query(ctx, `SELECT node_id,slot,asset_id
+			FROM node_drafts WHERE node_id IN (`+platform.SQLPlaceholders(len(batch))+`)
+			ORDER BY node_id,slot`, args...)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			if len(row) != 3 {
+				return fmt.Errorf("node: expected 3 draft asset columns")
+			}
+			nodeID, nodeOK := row[0].(string)
+			slot, slotOK := row[1].(string)
+			assetID, assetOK := row[2].(string)
+			if !nodeOK || !slotOK || !assetOK {
+				return fmt.Errorf("node: stored draft asset has unexpected column types")
+			}
+			index, ok := indices[nodeID]
+			if !ok {
+				continue
+			}
+			summaries[index].DraftAssets = append(summaries[index].DraftAssets, DraftAsset{
+				Slot: slot, AssetID: assetID,
+			})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	indices := make(map[string]int, len(summaries))
-	for index, summary := range summaries {
-		indices[summary.ID] = index
-	}
-	for _, reference := range references.Values {
-		index := indices[reference[0].(string)]
-		summaries[index].DraftAssets = append(summaries[index].DraftAssets, DraftAsset{Slot: reference[1].(string), AssetID: reference[2].(string)})
 	}
 	for index := range summaries {
 		summaries[index].NodeReferences = []NodeReference{}
 	}
-	linked, err := service.store.Query(ctx, "SELECT target_node_id,source_node_id,source.type,COALESCE(source.current_asset_id,'') FROM node_references JOIN nodes source ON source.id=source_node_id JOIN nodes target ON target.id=target_node_id WHERE target.project_id=? ORDER BY source_node_id", projectID)
+	links, err := service.queryNodeReferences(ctx, targetIDs)
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range linked.Values {
-		index := indices[row[0].(string)]
+	sourceIDs := make([]string, 0, len(links))
+	for _, link := range links {
+		sourceIDs = append(sourceIDs, link.sourceNodeID)
+	}
+	sources, err := service.nodeReferenceSources(ctx, sourceIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, link := range links {
+		source, ok := sources[link.sourceNodeID]
+		if !ok {
+			continue
+		}
+		index, ok := indices[link.targetNodeID]
+		if !ok {
+			continue
+		}
 		summaries[index].NodeReferences = append(summaries[index].NodeReferences, NodeReference{
-			SourceNodeID:   row[1].(string),
-			SourceType:     row[2].(string),
-			CurrentAssetID: row[3].(string),
+			SourceNodeID:   link.sourceNodeID,
+			SourceType:     source.sourceType,
+			CurrentAssetID: source.currentAssetID,
 		})
 	}
 	nodePointers := make([]*Node, len(summaries))
@@ -251,7 +307,21 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 	}
 	return summaries, nil
 }
+
 func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
+	var record Node
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		var readErr error
+		record, readErr = service.getNode(ctx, id)
+		return readErr
+	})
+	if err != nil {
+		return Node{}, err
+	}
+	return record, nil
+}
+
+func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 	rows, operationErr := service.store.Query(ctx, `SELECT
 		id,project_id,type,type_locked,COALESCE(current_asset_id,''),
 		COALESCE(selected_version_id,''),next_version_number

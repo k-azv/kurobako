@@ -3,8 +3,12 @@ package platform_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -56,6 +60,172 @@ func TestStoreMigratesAndCommitsAtomically(test *testing.T) {
 	_, err = store.Transaction(ctx, []sqlite.Statement{{SQL: "DELETE FROM notes"}})
 	if !errors.Is(err, platform.ErrWritesStopped) {
 		test.Fatalf("write after StopWrites = %v, want ErrWritesStopped", err)
+	}
+}
+
+func TestStoreWithReadSerializesWithWrites(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "app.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = store.Close() })
+	if err := store.Migrate(ctx, platform.Migration{
+		Version: 1,
+		Statements: []sqlite.Statement{
+			{SQL: "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"},
+		},
+	}); err != nil {
+		test.Fatal(err)
+	}
+
+	readStarted := make(chan struct{})
+	releaseRead := make(chan struct{})
+	readReleased := false
+	defer func() {
+		if !readReleased {
+			close(releaseRead)
+		}
+	}()
+	readDone := make(chan error, 1)
+	go func() {
+		readDone <- store.WithRead(ctx, func(ctx context.Context) error {
+			close(readStarted)
+			<-releaseRead
+			_, err := store.Query(ctx, "SELECT COUNT(*) FROM notes")
+			return err
+		})
+	}()
+	<-readStarted
+
+	writeStarted := make(chan struct{})
+	writeDone := make(chan error, 1)
+	go func() {
+		writeDone <- store.WithWrite(ctx, func(ctx context.Context) error {
+			close(writeStarted)
+			_, err := store.Transaction(ctx, []sqlite.Statement{{
+				SQL: "INSERT INTO notes(title) VALUES ('written')",
+			}})
+			return err
+		})
+	}()
+	select {
+	case <-writeStarted:
+		test.Fatal("write started while the read scope was active")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(releaseRead)
+	readReleased = true
+	if err := <-readDone; err != nil {
+		test.Fatal(err)
+	}
+	if err := <-writeDone; err != nil {
+		test.Fatal(err)
+	}
+}
+
+func TestStoreWithReadSurvivesStopWritesAndRejectsWrites(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "app.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = store.Close() })
+	if err := store.Migrate(ctx, platform.Migration{
+		Version: 1,
+		Statements: []sqlite.Statement{
+			{SQL: "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"},
+		},
+	}); err != nil {
+		test.Fatal(err)
+	}
+
+	store.StopWrites()
+	err = store.WithRead(ctx, func(ctx context.Context) error {
+		if _, err := store.Query(ctx, "SELECT COUNT(*) FROM notes"); err != nil {
+			return err
+		}
+		if _, err := store.Transaction(ctx, []sqlite.Statement{{SQL: "DELETE FROM notes"}}); err == nil || !errors.Is(err, platform.ErrReadOnlyScope) {
+			return fmt.Errorf("transaction in read scope = %v", err)
+		}
+		if err := store.WithWrite(ctx, func(context.Context) error { return nil }); err == nil || !errors.Is(err, platform.ErrReadOnlyScope) {
+			return fmt.Errorf("write scope in read scope = %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+}
+
+func TestStoreWithReadReentersWriteScope(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "app.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = store.Close() })
+	if err := store.Migrate(ctx, platform.Migration{
+		Version: 1,
+		Statements: []sqlite.Statement{
+			{SQL: "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"},
+		},
+	}); err != nil {
+		test.Fatal(err)
+	}
+
+	err = store.WithWrite(ctx, func(writeCtx context.Context) error {
+		if _, err := store.Transaction(writeCtx, []sqlite.Statement{{
+			SQL: "INSERT INTO notes(title) VALUES ('before read')",
+		}}); err != nil {
+			return err
+		}
+		return store.WithRead(writeCtx, func(readCtx context.Context) error {
+			if _, err := store.Query(readCtx, "SELECT COUNT(*) FROM notes"); err != nil {
+				return err
+			}
+			_, err := store.Transaction(readCtx, []sqlite.Statement{{
+				SQL: "INSERT INTO notes(title) VALUES ('inside read')",
+			}})
+			return err
+		})
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	rows, err := store.Query(ctx, "SELECT COUNT(*) FROM notes")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || rows.Values[0][0] != int64(2) {
+		test.Fatalf("notes count = %#v, want 2", rows.Values)
+	}
+}
+
+func TestIDBatchPreservesOrderAndBound(test *testing.T) {
+	ids := make([]string, platform.IDBatchSize*2+7)
+	for index := range ids {
+		ids[index] = strconv.Itoa(index)
+	}
+	batches := make([][]string, 0, 3)
+	if err := platform.EachIDBatch(ids, func(batch []string) error {
+		batches = append(batches, append([]string(nil), batch...))
+		return nil
+	}); err != nil {
+		test.Fatal(err)
+	}
+	if len(batches) != 3 {
+		test.Fatalf("batch count = %d, want 3", len(batches))
+	}
+	if len(batches[0]) != platform.IDBatchSize || len(batches[1]) != platform.IDBatchSize || len(batches[2]) != 7 {
+		test.Fatalf("batch sizes = %v", []int{len(batches[0]), len(batches[1]), len(batches[2])})
+	}
+	var flattened []string
+	for _, batch := range batches {
+		flattened = append(flattened, batch...)
+	}
+	if !slices.Equal(flattened, ids) {
+		test.Fatal("batch traversal changed ID order")
 	}
 }
 

@@ -684,9 +684,20 @@ func TestAssembledStartupFailureKeepsTextPhaseAndRollsBackGeneralPhase(test *tes
 	if frozenInputs(checkStore, phase1TaskID) != 0 {
 		test.Fatal("phase one task retained frozen inputs")
 	}
-	rows, err := checkStore.Query(ctx, `SELECT text_body FROM nodes
-		JOIN project_assets ON project_assets.id=nodes.current_asset_id WHERE nodes.id=?`,
-		phase1Node.ID)
+	rows, err := checkStore.Query(ctx,
+		"SELECT COALESCE(current_asset_id,'') FROM nodes WHERE id=?", phase1Node.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
+		test.Fatalf("phase one node = %#v", rows.Values)
+	}
+	phase1AssetID, ok := rows.Values[0][0].(string)
+	if !ok || phase1AssetID == "" {
+		test.Fatalf("phase one asset id = %#v", rows.Values)
+	}
+	rows, err = checkStore.Query(ctx,
+		"SELECT text_body FROM project_assets WHERE id=?", phase1AssetID)
 	if err != nil {
 		test.Fatal(err)
 	}

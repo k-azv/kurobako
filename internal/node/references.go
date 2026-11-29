@@ -10,24 +10,124 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
+type nodeReferenceLink struct {
+	targetNodeID string
+	sourceNodeID string
+}
+
+type nodeReferenceSource struct {
+	sourceType     string
+	currentAssetID string
+}
+
 func (service *Service) listNodeReferences(ctx context.Context, targetID string) ([]NodeReference, error) {
-	rows, err := service.store.Query(ctx, `SELECT
-		nodes.id,nodes.type,COALESCE(nodes.current_asset_id,'')
-		FROM node_references
-		JOIN nodes ON nodes.id=source_node_id
-		WHERE target_node_id=? ORDER BY source_node_id`, targetID)
+	references := []NodeReference{}
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		links, err := service.queryNodeReferences(ctx, []string{targetID})
+		if err != nil {
+			return err
+		}
+		sourceIDs := make([]string, 0, len(links))
+		for _, link := range links {
+			sourceIDs = append(sourceIDs, link.sourceNodeID)
+		}
+		sources, err := service.nodeReferenceSources(ctx, sourceIDs)
+		if err != nil {
+			return err
+		}
+		for _, link := range links {
+			source, ok := sources[link.sourceNodeID]
+			if !ok {
+				continue
+			}
+			references = append(references, NodeReference{
+				SourceNodeID:   link.sourceNodeID,
+				SourceType:     source.sourceType,
+				CurrentAssetID: source.currentAssetID,
+			})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	references := []NodeReference{}
-	for _, row := range rows.Values {
-		references = append(references, NodeReference{
-			SourceNodeID:   row[0].(string),
-			SourceType:     row[1].(string),
-			CurrentAssetID: row[2].(string),
-		})
-	}
 	return references, nil
+}
+
+func (service *Service) queryNodeReferences(ctx context.Context, targetIDs []string) ([]nodeReferenceLink, error) {
+	links := []nodeReferenceLink{}
+	err := platform.EachIDBatch(targetIDs, func(batch []string) error {
+		args := make([]any, len(batch))
+		for index, targetID := range batch {
+			args[index] = targetID
+		}
+		rows, err := service.store.Query(ctx, `SELECT target_node_id,source_node_id
+			FROM node_references
+			WHERE target_node_id IN (`+platform.SQLPlaceholders(len(batch))+`)
+			ORDER BY target_node_id,source_node_id`, args...)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			if len(row) != 2 {
+				return fmt.Errorf("node: expected 2 reference columns")
+			}
+			targetNodeID, targetOK := row[0].(string)
+			sourceNodeID, sourceOK := row[1].(string)
+			if !targetOK || !sourceOK {
+				return fmt.Errorf("node: stored reference has unexpected column types")
+			}
+			links = append(links, nodeReferenceLink{
+				targetNodeID: targetNodeID,
+				sourceNodeID: sourceNodeID,
+			})
+		}
+		return nil
+	})
+	return links, err
+}
+
+func (service *Service) nodeReferenceSources(ctx context.Context, sourceIDs []string) (map[string]nodeReferenceSource, error) {
+	sources := make(map[string]nodeReferenceSource, len(sourceIDs))
+	unique := make([]string, 0, len(sourceIDs))
+	seen := make(map[string]struct{}, len(sourceIDs))
+	for _, sourceID := range sourceIDs {
+		if sourceID == "" {
+			continue
+		}
+		if _, ok := seen[sourceID]; ok {
+			continue
+		}
+		seen[sourceID] = struct{}{}
+		unique = append(unique, sourceID)
+	}
+	err := platform.EachIDBatch(unique, func(batch []string) error {
+		args := make([]any, len(batch))
+		for index, sourceID := range batch {
+			args[index] = sourceID
+		}
+		rows, err := service.store.Query(ctx, `SELECT id,type,COALESCE(current_asset_id,'')
+			FROM nodes WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`, args...)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			if len(row) != 3 {
+				return fmt.Errorf("node: expected 3 reference source columns")
+			}
+			id, idOK := row[0].(string)
+			sourceType, typeOK := row[1].(string)
+			currentAssetID, assetOK := row[2].(string)
+			if !idOK || !typeOK || !assetOK {
+				return fmt.Errorf("node: stored reference source has unexpected column types")
+			}
+			sources[id] = nodeReferenceSource{
+				sourceType: sourceType, currentAssetID: currentAssetID,
+			}
+		}
+		return nil
+	})
+	return sources, err
 }
 
 // AddNodeReference inserts one canvas wire and records the matching reference

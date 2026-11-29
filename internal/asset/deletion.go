@@ -37,37 +37,121 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]AssetUsag
 		}
 		out = append(out, usages...)
 	}
-	rows, err := service.store.Query(ctx, `SELECT
-			metadata.asset_id,COALESCE(outputs.name,''),inputs.slot_index,inputs.role
-		FROM asset_metadata_inputs inputs
-		JOIN asset_metadata metadata
-			ON metadata.asset_id=inputs.output_asset_id
-			AND metadata.project_id=inputs.project_id
-		LEFT JOIN project_assets outputs ON outputs.id=metadata.asset_id
-		WHERE inputs.input_asset_id=? AND inputs.removed=0
-		ORDER BY metadata.asset_id,inputs.slot_index`, id)
+	var metadataUsages []AssetUsage
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		type inputUsage struct {
+			outputAssetID string
+			projectID     string
+			slotIndex     int64
+			role          string
+		}
+		rows, err := service.store.Query(ctx, `SELECT
+				output_asset_id,project_id,slot_index,role
+			FROM asset_metadata_inputs
+			WHERE input_asset_id=? AND removed=0
+			ORDER BY output_asset_id,slot_index`, id)
+		if err != nil {
+			return err
+		}
+		inputs := make([]inputUsage, 0, len(rows.Values))
+		outputIDs := make([]string, 0, len(rows.Values))
+		for _, row := range rows.Values {
+			if len(row) != 4 {
+				return fmt.Errorf("asset: expected 4 metadata usage columns")
+			}
+			outputAssetID, outputOK := row[0].(string)
+			projectID, projectOK := row[1].(string)
+			slotIndex, slotOK := row[2].(int64)
+			role, roleOK := row[3].(string)
+			if !outputOK || !projectOK || !slotOK || !roleOK {
+				return fmt.Errorf("asset: stored metadata usage has unexpected types")
+			}
+			inputs = append(inputs, inputUsage{
+				outputAssetID: outputAssetID,
+				projectID:     projectID,
+				slotIndex:     slotIndex,
+				role:          role,
+			})
+			outputIDs = append(outputIDs, outputAssetID)
+		}
+		outputIDs = uniqueAssetIDs(outputIDs)
+		metadata := make(map[string]bool, len(outputIDs))
+		err = platform.EachIDBatch(outputIDs, func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, outputID := range batch {
+				args[index] = outputID
+			}
+			rows, err := service.store.Query(ctx,
+				`SELECT asset_id,project_id FROM asset_metadata WHERE asset_id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+				args...,
+			)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				if len(row) != 2 {
+					return fmt.Errorf("asset: expected 2 asset metadata columns")
+				}
+				assetID, assetOK := row[0].(string)
+				projectID, projectOK := row[1].(string)
+				if !assetOK || !projectOK {
+					return fmt.Errorf("asset: stored asset metadata has unexpected types")
+				}
+				metadata[assetID+"\x00"+projectID] = true
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		names := make(map[string]string, len(outputIDs))
+		err = platform.EachIDBatch(outputIDs, func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, outputID := range batch {
+				args[index] = outputID
+			}
+			rows, err := service.store.Query(ctx,
+				`SELECT id,name FROM project_assets WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+				args...,
+			)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				if len(row) != 2 {
+					return fmt.Errorf("asset: expected 2 metadata output columns")
+				}
+				outputAssetID, outputOK := row[0].(string)
+				name, nameOK := row[1].(string)
+				if !outputOK || !nameOK {
+					return fmt.Errorf("asset: stored metadata output has unexpected types")
+				}
+				names[outputAssetID] = name
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		metadataUsages = make([]AssetUsage, 0, len(inputs))
+		for _, input := range inputs {
+			if !metadata[input.outputAssetID+"\x00"+input.projectID] {
+				continue
+			}
+			metadataUsages = append(metadataUsages, AssetUsage{
+				Tier:          UsageTierDetachable,
+				Kind:          "metadata_input",
+				OutputAssetID: input.outputAssetID,
+				OutputName:    names[input.outputAssetID],
+				Location:      fmt.Sprintf("metadata_input:%d:%s", input.slotIndex, input.role),
+			})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	for _, row := range rows.Values {
-		if len(row) != 4 {
-			return nil, fmt.Errorf("asset: expected 4 metadata usage columns")
-		}
-		outputAssetID, outputOK := row[0].(string)
-		outputName, nameOK := row[1].(string)
-		slotIndex, slotOK := row[2].(int64)
-		role, roleOK := row[3].(string)
-		if !outputOK || !nameOK || !slotOK || !roleOK {
-			return nil, fmt.Errorf("asset: stored metadata usage has unexpected types")
-		}
-		out = append(out, AssetUsage{
-			Tier:          UsageTierDetachable,
-			Kind:          "metadata_input",
-			OutputAssetID: outputAssetID,
-			OutputName:    outputName,
-			Location:      fmt.Sprintf("metadata_input:%d:%s", slotIndex, role),
-		})
-	}
+	out = append(out, metadataUsages...)
 	sort.Slice(out, func(left, right int) bool {
 		a, b := out[left], out[right]
 		if a.Tier != b.Tier {

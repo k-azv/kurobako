@@ -164,31 +164,34 @@ func (service *Service) OpenBlob(ctx context.Context, blobID string) (io.ReadClo
 // omitted from the result.
 func (service *Service) GetBlobs(ctx context.Context, blobIDs []string) (map[string]Blob, error) {
 	out := make(map[string]Blob, len(blobIDs))
-	unique := make([]any, 0, len(blobIDs))
-	seen := make(map[string]bool, len(blobIDs))
-	for _, blobID := range blobIDs {
-		if blobID == "" || seen[blobID] {
-			continue
-		}
-		seen[blobID] = true
-		unique = append(unique, blobID)
-	}
+	unique := uniqueAssetIDs(blobIDs)
 	if len(unique) == 0 {
 		return out, nil
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(unique)), ",")
-	rows, err := service.store.Query(ctx, `SELECT
-		id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
-		FROM blobs WHERE id IN (`+placeholders+`) ORDER BY id`, unique...)
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		return platform.EachIDBatch(unique, func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, blobID := range batch {
+				args[index] = blobID
+			}
+			rows, err := service.store.Query(ctx, `SELECT
+				id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
+				FROM blobs WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`) ORDER BY id`, args...)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				blob, err := service.blobFromRow(row)
+				if err != nil {
+					return err
+				}
+				out[blob.ID] = blob
+			}
+			return nil
+		})
+	})
 	if err != nil {
 		return nil, err
-	}
-	for _, row := range rows.Values {
-		blob, err := service.blobFromRow(row)
-		if err != nil {
-			return nil, err
-		}
-		out[blob.ID] = blob
 	}
 	return out, nil
 }

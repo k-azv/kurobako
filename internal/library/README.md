@@ -14,7 +14,7 @@
 
 `SaveProjectAssetToLibrary` 从 `asset.GetAsset` 读取来源素材，剧本保存 `text_body` 且不持有 `blob_id`，媒体条目保存来源 `blob_id` 且不复制上游项目输入或 metadata。`SaveTextToLibrary` 独立保存剧本正文，名称去除首尾空白后不能为空。`ImportMediaFile` 先在写锁外调用 `asset.PrepareBlobFromFile` 归档文件，再在同一写作用域内校验目标目录与项目并在同一事务提交 `blobs` 与 `library_asset_items`；物理文件的所有权转移与失败清理遵循 [PreparedBlob 契约](../asset/README.md#媒体归档)
 
-`ListLibrary` 返回指定范围的文件夹、素材条目与已保存提示词，按 `created_at, id` 排序，并通过 `asset.GetBlobs` 批量水合素材条目与提示词附件的 `MediaPreview`。`ListMediaItems` 合并当前项目的项目资源库与全局资源库媒体条目，排除 `text` 并同样水合 `MediaPreview`。`GetAssetItem` 按 `id` 读取单个素材条目，不存在时返回 `ErrItemNotFound`，`blob_id` 非空时水合 `MediaPreview`
+`ListLibrary` 在 `Store.WithRead` 内返回指定范围的文件夹、素材条目与已保存提示词，按 `created_at, id` 排序；提示词附件按提示词 ID 有界批查，素材条目与附件再通过 `asset.GetBlobs` 批量水合 `MediaPreview`。`ListMediaItems` 合并当前项目的项目资源库与全局资源库媒体条目，排除 `text` 并同样水合 `MediaPreview`。`GetAssetItem` 按 `id` 读取单个素材条目，不存在时返回 `ErrItemNotFound`，`blob_id` 非空时水合 `MediaPreview`
 
 `GetAuthorizedMediaItem` 供 Go 后端取用链路按目标项目授权读取媒体条目。它先复用 `GetAssetItem` 的服务可用性检查、记录查询与水合顺序，再执行共享作用域规则：`ScopeGlobal` 放行任意目标项目，`ScopeProject` 仅当 `targetProjectID` 非空且等于条目 `project_id` 时放行，其余返回 `ErrScopeMismatch`；最后拒绝 `kind='text'` 或空 `blob_id` 并返回 `library: 非媒体条目不能复用`
 
@@ -28,7 +28,7 @@
 
 ## Blob 持有者
 
-`BlobHolders` 实现 [asset](../asset/README.md) 的 `asset.BlobHolderChecker`，返回 `library_asset_item` 与 `saved_prompt_attachment` 两类显式持有者。桌面启动装配在素材启动清理前注册该查询，使资源库引用计入底层 `Blob` 回收判定
+`BlobHolders` 实现 [asset](../asset/README.md) 的 `asset.BlobHolderChecker`，在只读作用域内返回按 `(scope, holder_id)` 排序的 `library_asset_item` 与 `saved_prompt_attachment` 两类显式持有者；附件先按提示词 ID 批查所属提示词，全局范围保持空 `project_id`。桌面启动装配在素材启动清理前注册该查询，使资源库引用计入底层 `Blob` 回收判定
 
 ## 项目删除
 

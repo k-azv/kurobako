@@ -8,7 +8,11 @@
 
 `Store.WithWrite` 为跨模块读取、检查与写入提供统一写锁作用域，回调将所获 context 传入嵌套写操作，事务沿用该作用域
 
-`Store.StopWrites` 等待进行中的写事务结束，并让后续 `Store.Transaction` 返回 `ErrWritesStopped`。`Store.Close` 停止写入并关闭连接
+`Store.WithRead` 为短的多步读取取得与写事务相同的互斥锁，避免读取期间插入写事务；它可在 `Store.StopWrites` 后继续使用，并在 `Store.WithWrite` 作用域内直接复用写入上下文。由 `Store.WithRead` 新建的独立读作用域调用 `Store.Transaction` 或 `Store.WithWrite` 返回 `ErrReadOnlyScope`，复用的外层写作用域保持写入能力
+
+`platform.EachIDBatch` 以 `IDBatchSize = 256` 为上限遍历 ID，保持批次内顺序；`platform.SQLPlaceholders` 生成与 ID 批次长度对应的参数占位符
+
+`Store.StopWrites` 等待进行中的写事务或只读作用域结束，并让后续 `Store.Transaction` 返回 `ErrWritesStopped`；停止写入后独立执行的 `Store.WithRead` 仍可读取。`Store.Close` 停止写入并关闭连接
 
 `RebuildDatabaseOnSchemaMismatch(ctx, dbPath, migrations)` 在启动入口取得单实例锁后，用同一迁移清单在临时 `:memory:` 数据库构建当前 Schema 基准，并按排序后的应用对象定义与有序 `schema_migrations` 版本集合比较正式库。对象查询只排除名称匹配 `sqlite_*` 的 SQLite 内部对象，其他额外应用对象同样计入失配。表、列、索引、约束或版本集合任一失配时，关闭连接后删除数据库及 `-wal`、`-shm`、`-journal` 配套文件，再按同一清单重建
 

@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -61,6 +62,47 @@ func TestLibraryBlobHoldersAndProjectDeletion(test *testing.T) {
 	}
 	if len(rows.Values) != 1 || rows.Values[0][0] != "global" || rows.Values[0][1] != "global" {
 		test.Fatalf("global folder was not preserved: %#v", rows.Values)
+	}
+}
+
+func TestLibraryBlobHoldersPreserveScopeOrderAndGlobalProject(test *testing.T) {
+	fixture := openLibraryFixture(test)
+	ctx := fixture.ctx
+	if _, err := fixture.store.Transaction(ctx, []sqlite.Statement{
+		{SQL: "INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,created_at) VALUES('shared','image','image/png','shared.png',1,1)"},
+		{SQL: `INSERT INTO library_asset_items(
+			id,scope,project_id,kind,name,blob_id,created_at,updated_at
+		) VALUES('asset-z','project','project','image','项目素材','shared',1,1)`},
+		{SQL: `INSERT INTO library_asset_items(
+			id,scope,project_id,kind,name,blob_id,created_at,updated_at
+		) VALUES('asset-a','project','project','image','项目素材','shared',1,1)`},
+		{SQL: `INSERT INTO saved_prompts(
+			id,scope,project_id,name,node_kind,created_at,updated_at
+		) VALUES('prompt-global','global',NULL,'全局提示词','image',1,1)`},
+		{SQL: `INSERT INTO saved_prompts(
+			id,scope,project_id,name,node_kind,created_at,updated_at
+		) VALUES('prompt-project','project','project','项目提示词','image',1,1)`},
+		{SQL: `INSERT INTO saved_prompt_attachments(
+			id,saved_prompt_id,slot_index,role,kind,name,blob_id
+		) VALUES('attach-z','prompt-project',0,'reference','image','项目参考','shared')`},
+		{SQL: `INSERT INTO saved_prompt_attachments(
+			id,saved_prompt_id,slot_index,role,kind,name,blob_id
+		) VALUES('attach-a','prompt-global',0,'reference','image','全局参考','shared')`},
+	}); err != nil {
+		test.Fatal(err)
+	}
+	holders, err := library.New(fixture.store, nil, nil).BlobHolders(ctx, "shared")
+	if err != nil {
+		test.Fatal(err)
+	}
+	want := []asset.BlobHolder{
+		{Scope: "library_asset_item", HolderID: "asset-a", ProjectID: "project"},
+		{Scope: "library_asset_item", HolderID: "asset-z", ProjectID: "project"},
+		{Scope: "saved_prompt_attachment", HolderID: "attach-a"},
+		{Scope: "saved_prompt_attachment", HolderID: "attach-z", ProjectID: "project"},
+	}
+	if !slices.Equal(holders, want) {
+		test.Fatalf("holders = %#v, want %#v", holders, want)
 	}
 }
 

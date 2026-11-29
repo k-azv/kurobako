@@ -278,15 +278,23 @@ func TestSubmitSyncImageArchivesVersionAndTaskAtomically(test *testing.T) {
 	if !bytes.Equal(bytesRead, fixture.driver.output) {
 		test.Fatal("archived bytes differ from the provider result")
 	}
-	rows, err := fixture.store.Query(fixture.ctx, `SELECT gv.version_number,gv.output_asset_id,t.output_asset_id
-		FROM generation_versions gv JOIN generation_tasks t ON t.id=gv.task_id WHERE gv.task_id=?`, summary.ID)
+	rows, err := fixture.store.Query(fixture.ctx,
+		"SELECT version_number,output_asset_id FROM generation_versions WHERE task_id=?", summary.ID)
 	if err != nil {
 		test.Fatal(err)
 	}
 	if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 1 ||
-		rows.Values[0][1].(string) != finished.OutputAssetID ||
-		rows.Values[0][2].(string) != finished.OutputAssetID {
+		rows.Values[0][1].(string) != finished.OutputAssetID {
 		test.Fatalf("version rows = %#v", rows.Values)
+	}
+	rows, err = fixture.store.Query(fixture.ctx,
+		"SELECT output_asset_id FROM generation_tasks WHERE id=?", summary.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 ||
+		rows.Values[0][0].(string) != finished.OutputAssetID {
+		test.Fatalf("task output after archive = %#v", rows.Values)
 	}
 	rows, err = fixture.store.Query(fixture.ctx, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", summary.ID)
 	if err != nil {

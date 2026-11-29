@@ -426,8 +426,11 @@ func assertProjectCleanupProjectRowsGone(
 		{"library_asset_items", "SELECT COUNT(*) FROM library_asset_items WHERE scope='project' AND project_id=?", []any{projectID}},
 		{"saved_prompts", "SELECT COUNT(*) FROM saved_prompts WHERE scope='project' AND project_id=?", []any{projectID}},
 		{"saved_prompt_attachments", `SELECT COUNT(*) FROM saved_prompt_attachments attachments
-			JOIN saved_prompts prompts ON prompts.id=attachments.saved_prompt_id
-			WHERE prompts.scope='project' AND prompts.project_id=?`, []any{projectID}},
+			WHERE EXISTS(
+				SELECT 1 FROM saved_prompts prompts
+				WHERE prompts.id=attachments.saved_prompt_id
+					AND prompts.scope='project' AND prompts.project_id=?
+			)`, []any{projectID}},
 		{"library_folders", "SELECT COUNT(*) FROM library_folders WHERE scope='project' AND project_id=?", []any{projectID}},
 		{"projects", "SELECT COUNT(*) FROM projects WHERE id=?", []any{projectID}},
 	}

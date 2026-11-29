@@ -2,10 +2,13 @@ package asset_test
 
 import (
 	"context"
-	"github.com/k-azv/kurobako/internal/asset"
-	"github.com/k-azv/kurobako/internal/platform"
+	"fmt"
 	"path/filepath"
 	"testing"
+
+	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 func TestTextAssets(test *testing.T) {
@@ -38,5 +41,46 @@ func TestTextAssets(test *testing.T) {
 	}
 	if operationErr = assetRecord.DeleteAsset(ctx, value.ID); operationErr != nil {
 		test.Fatal(operationErr)
+	}
+}
+
+func TestGetAssetSummariesBatchesLargeIDSet(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "summaries.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx, asset.Migrations()...); err != nil {
+		test.Fatal(err)
+	}
+	count := platform.IDBatchSize + 1
+	statements := make([]sqlite.Statement, 0, count)
+	ids := make([]string, 0, count)
+	for index := 0; index < count; index++ {
+		id := fmt.Sprintf("asset-%03d", index)
+		ids = append(ids, id)
+		statements = append(statements, sqlite.Statement{
+			SQL: `INSERT INTO project_assets(
+				id,project_id,kind,text_body,name,created_at
+			) VALUES(?,?,'text','',?,1)`,
+			Args: []any{id, "project", id},
+		})
+	}
+	if _, err := store.Transaction(ctx, statements); err != nil {
+		test.Fatal(err)
+	}
+	summaries, err := asset.New(store, nil, nil).GetAssetSummaries(ctx, ids)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(summaries) != count {
+		test.Fatalf("summary count = %d, want %d", len(summaries), count)
+	}
+	for _, id := range ids {
+		summary, ok := summaries[id]
+		if !ok || summary.ProjectID != "project" || summary.Kind != "text" {
+			test.Fatalf("summary %s = %#v", id, summary)
+		}
 	}
 }

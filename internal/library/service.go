@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -214,33 +215,104 @@ func Migrations() []platform.Migration {
 
 // BlobHolders reports library records that explicitly hold a blob.
 func (service *Service) BlobHolders(ctx context.Context, blobID string) ([]asset.BlobHolder, error) {
-	rows, err := service.store.Query(ctx, `SELECT
-			'library_asset_item',id,CASE WHEN scope='project' THEN project_id ELSE '' END
-		FROM library_asset_items WHERE blob_id=?
-		UNION ALL
-		SELECT 'saved_prompt_attachment',attachments.id,
-			CASE WHEN prompts.scope='project' THEN prompts.project_id ELSE '' END
-		FROM saved_prompt_attachments attachments
-		JOIN saved_prompts prompts ON prompts.id=attachments.saved_prompt_id
-		WHERE attachments.blob_id=?
-		ORDER BY 1,2`, blobID, blobID)
+	holders := []asset.BlobHolder{}
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		rows, err := service.store.Query(ctx, `SELECT
+				'library_asset_item',id,CASE WHEN scope='project' THEN project_id ELSE '' END
+			FROM library_asset_items WHERE blob_id=?`, blobID)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			if len(row) != 3 {
+				return fmt.Errorf("library: expected 3 blob holder columns")
+			}
+			scope, scopeOK := row[0].(string)
+			holderID, holderOK := row[1].(string)
+			projectID, projectOK := row[2].(string)
+			if !scopeOK || !holderOK || !projectOK {
+				return fmt.Errorf("library: stored blob holder has unexpected types")
+			}
+			holders = append(holders, asset.BlobHolder{
+				Scope: scope, HolderID: holderID, ProjectID: projectID,
+			})
+		}
+		rows, err = service.store.Query(ctx, `SELECT id,saved_prompt_id
+			FROM saved_prompt_attachments WHERE blob_id=?`, blobID)
+		if err != nil {
+			return err
+		}
+		type attachmentHolder struct {
+			id       string
+			promptID string
+		}
+		attachments := make([]attachmentHolder, 0, len(rows.Values))
+		promptIDs := make([]string, 0, len(rows.Values))
+		for _, row := range rows.Values {
+			if len(row) != 2 {
+				return fmt.Errorf("library: expected 2 prompt attachment holder columns")
+			}
+			id, idOK := row[0].(string)
+			promptID, promptOK := row[1].(string)
+			if !idOK || !promptOK {
+				return fmt.Errorf("library: stored prompt attachment holder has unexpected types")
+			}
+			attachments = append(attachments, attachmentHolder{id: id, promptID: promptID})
+			promptIDs = append(promptIDs, promptID)
+		}
+		promptIDs = uniqueLibraryIDs(promptIDs)
+		promptProjects := make(map[string]string, len(promptIDs))
+		err = platform.EachIDBatch(promptIDs, func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, promptID := range batch {
+				args[index] = promptID
+			}
+			rows, err := service.store.Query(ctx,
+				`SELECT id,scope,COALESCE(project_id,'') FROM saved_prompts WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+				args...,
+			)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				if len(row) != 3 {
+					return fmt.Errorf("library: expected 3 saved prompt columns")
+				}
+				id, idOK := row[0].(string)
+				scope, scopeOK := row[1].(string)
+				projectID, projectOK := row[2].(string)
+				if !idOK || !scopeOK || !projectOK {
+					return fmt.Errorf("library: stored saved prompt has unexpected types")
+				}
+				if scope != ScopeProject {
+					projectID = ""
+				}
+				promptProjects[id] = projectID
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, attachment := range attachments {
+			projectID, ok := promptProjects[attachment.promptID]
+			if !ok {
+				continue
+			}
+			holders = append(holders, asset.BlobHolder{
+				Scope: "saved_prompt_attachment", HolderID: attachment.id, ProjectID: projectID,
+			})
+		}
+		sort.Slice(holders, func(left, right int) bool {
+			if holders[left].Scope != holders[right].Scope {
+				return holders[left].Scope < holders[right].Scope
+			}
+			return holders[left].HolderID < holders[right].HolderID
+		})
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	holders := make([]asset.BlobHolder, 0, len(rows.Values))
-	for _, row := range rows.Values {
-		if len(row) != 3 {
-			return nil, fmt.Errorf("library: expected 3 blob holder columns")
-		}
-		scope, scopeOK := row[0].(string)
-		holderID, holderOK := row[1].(string)
-		projectID, projectOK := row[2].(string)
-		if !scopeOK || !holderOK || !projectOK {
-			return nil, fmt.Errorf("library: stored blob holder has unexpected types")
-		}
-		holders = append(holders, asset.BlobHolder{
-			Scope: scope, HolderID: holderID, ProjectID: projectID,
-		})
 	}
 	return holders, nil
 }
@@ -248,31 +320,76 @@ func (service *Service) BlobHolders(ctx context.Context, blobID string) ([]asset
 // DeleteProjectStatements removes only project-scoped library records and
 // returns the blob IDs those records held.
 func (service *Service) DeleteProjectStatements(ctx context.Context, projectID string) ([]sqlite.Statement, []string, error) {
-	rows, err := service.store.Query(ctx, `SELECT blob_id FROM library_asset_items
-		WHERE scope='project' AND project_id=? AND blob_id IS NOT NULL
-		UNION
-		SELECT attachments.blob_id
-		FROM saved_prompt_attachments attachments
-		JOIN saved_prompts prompts ON prompts.id=attachments.saved_prompt_id
-		WHERE prompts.scope='project' AND prompts.project_id=?`, projectID, projectID)
+	blobSet := map[string]struct{}{}
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		rows, err := service.store.Query(ctx, `SELECT blob_id FROM library_asset_items
+			WHERE scope='project' AND project_id=? AND blob_id IS NOT NULL`, projectID)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			if len(row) != 1 {
+				return fmt.Errorf("library: expected one blob id column")
+			}
+			blobID, ok := row[0].(string)
+			if !ok {
+				return fmt.Errorf("library: stored blob id has type %T", row[0])
+			}
+			blobSet[blobID] = struct{}{}
+		}
+		rows, err = service.store.Query(ctx, `SELECT id FROM saved_prompts
+			WHERE scope='project' AND project_id=? ORDER BY id`, projectID)
+		if err != nil {
+			return err
+		}
+		promptIDs := make([]string, 0, len(rows.Values))
+		for _, row := range rows.Values {
+			if len(row) != 1 {
+				return fmt.Errorf("library: expected one saved prompt id column")
+			}
+			promptID, ok := row[0].(string)
+			if !ok {
+				return fmt.Errorf("library: stored saved prompt id has type %T", row[0])
+			}
+			promptIDs = append(promptIDs, promptID)
+		}
+		err = platform.EachIDBatch(promptIDs, func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, promptID := range batch {
+				args[index] = promptID
+			}
+			rows, err := service.store.Query(ctx,
+				`SELECT blob_id FROM saved_prompt_attachments WHERE saved_prompt_id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+				args...,
+			)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				if len(row) != 1 {
+					return fmt.Errorf("library: expected one attachment blob id column")
+				}
+				blobID, ok := row[0].(string)
+				if !ok {
+					return fmt.Errorf("library: stored attachment blob id has type %T", row[0])
+				}
+				blobSet[blobID] = struct{}{}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	blobIDs := make([]string, 0, len(rows.Values))
-	seen := make(map[string]bool, len(rows.Values))
-	for _, row := range rows.Values {
-		if len(row) != 1 {
-			return nil, nil, fmt.Errorf("library: expected one blob id column")
-		}
-		blobID, ok := row[0].(string)
-		if !ok {
-			return nil, nil, fmt.Errorf("library: stored blob id has type %T", row[0])
-		}
-		if !seen[blobID] {
-			seen[blobID] = true
-			blobIDs = append(blobIDs, blobID)
-		}
+	blobIDs := make([]string, 0, len(blobSet))
+	for blobID := range blobSet {
+		blobIDs = append(blobIDs, blobID)
 	}
+	sort.Strings(blobIDs)
 	statements := []sqlite.Statement{
 		{SQL: "DELETE FROM saved_prompts WHERE scope='project' AND project_id=?", Args: []any{projectID}},
 		{SQL: "DELETE FROM library_asset_items WHERE scope='project' AND project_id=?", Args: []any{projectID}},
@@ -280,6 +397,22 @@ func (service *Service) DeleteProjectStatements(ctx context.Context, projectID s
 		{SQL: "DELETE FROM library_folders WHERE scope='project' AND project_id=?", Args: []any{projectID}},
 	}
 	return statements, blobIDs, nil
+}
+
+func uniqueLibraryIDs(ids []string) []string {
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	return unique
 }
 
 func (service *Service) requireAssets() error {

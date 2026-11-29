@@ -14,7 +14,7 @@
 
 `ReuseBlobInProject` 在写锁内查找同项目已有的 `blob_id` 逻辑素材；不存在时新建 `ProjectAsset` 并复用同一受管文件。`GetBlob` 读取底层媒体记录
 
-`GetBlobs` 对传入的 `blob_id` 去重后批量读取底层记录，返回以 `blob_id` 为键、包含当前 `media_url` 的映射；不存在的标识不出现在结果中。`EnsureProjectExists` 向资源库等模块暴露项目存在性校验
+`GetBlobs` 对传入的 `blob_id` 去重后按有界批次读取底层记录，返回以 `blob_id` 为键、包含当前 `media_url` 的映射；不存在的标识不出现在结果中。`EnsureProjectExists` 向资源库等模块暴露项目存在性校验
 
 `ReuseBlobInProjectStatements` 供跨模块单事务调用，必须在 `Store.WithWrite` 内执行；已有同项目 `blob_id` 逻辑素材时返回该素材与 `nil` 语句，否则返回新素材与 `project_assets` 插入语句。`ReuseBlobInProject` 复用该实现
 
@@ -34,7 +34,7 @@
 
 `ffmpeg` 成功退出后只接受可解析且非负的 `out_time_us`：正进度确认已解码，完整结束且明确为零进度判为空输出，`N/A`、乱码、负值或缺少有效进度按工具协议错误处理。generation 任务引擎依据 `errors.Is(err, asset.ErrInvalidMedia)` 将确定损坏产出归入 `failed`；其余错误是否进入 `failed` 或 `uncertain` 由 [generation](../generation/README.md#成果归档) 的任务状态契约维护
 
-`GetAsset` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 计算当前进程的 `media_url`，不持久化访问 token。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`。`GetAssetSummaries` 批量返回 `id`、`project_id` 与 `kind`，供节点恢复校验存活素材，缺失标识不出现在结果中
+`GetAsset` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 计算当前进程的 `media_url`，不持久化访问 token。`GetAsset`、`ListProjectAssets` 与 `GetMediaPreviews` 在 `Store.WithRead` 内读取 `project_assets`，再按 `blob_id` 有界批查 `blobs` 并按原顺序组装；单条与列表读取保留缺失 Blob 的零值字段，预览读取省略没有 Blob 的素材。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`。`GetAssetSummaries` 批量返回 `id`、`project_id` 与 `kind`，供节点恢复校验存活素材，缺失标识不出现在结果中
 
 `RegisterMediaOrigin` 将当前前端 origin 交给 `platform.MediaServer` 登记，使已授权来源可以跨源读取受管媒体并为共用查看器中的 Wavesurfer 提供 CORS 响应头
 
@@ -46,7 +46,7 @@
 
 ## 两级删除
 
-`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用。节点模块返回 `node_content` 与 `node_draft`，生成模块返回未终结任务的 `generation_task_input` 与现存版本的 `generation_version_output`，`asset` 自身返回 `metadata_input` 并把槽位与角色编码在 `location`，同时提供产出素材标识与名称
+`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用。节点模块返回 `node_content` 与 `node_draft`，生成模块返回未终结任务的 `generation_task_input` 与现存版本的 `generation_version_output`，`asset` 自身在只读作用域内按输出素材 ID 批查 `asset_metadata` 与 `project_assets`，返回 `metadata_input` 并把槽位与角色编码在 `location`，同时提供产出素材标识与名称
 
 `DeleteProjectAsset` 在 `Store.WithWrite` 内重新汇总占用。存在一级占用时返回 `blocked_tier = 1`。仅存在二级占用时，未确认返回 `blocked_tier = 2`；确认后若出现未包含在预期产出标识中的新成果，返回 `scope_expanded = true` 与最新清单
 

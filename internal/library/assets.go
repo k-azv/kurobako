@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 const assetItemColumns = `id,scope,COALESCE(project_id,''),COALESCE(folder_id,''),kind,name,COALESCE(blob_id,''),text_body,created_at,updated_at`
@@ -110,6 +111,19 @@ func (service *Service) ListLibrary(ctx context.Context, scope, projectID string
 	if err := service.requireAssets(); err != nil {
 		return LibrarySnapshot{}, err
 	}
+	var snapshot LibrarySnapshot
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		var readErr error
+		snapshot, readErr = service.readLibrarySnapshot(ctx, scope, projectID)
+		return readErr
+	})
+	if err != nil {
+		return LibrarySnapshot{}, err
+	}
+	return snapshot, nil
+}
+
+func (service *Service) readLibrarySnapshot(ctx context.Context, scope, projectID string) (LibrarySnapshot, error) {
 	snapshot := LibrarySnapshot{
 		Folders:    []Folder{},
 		AssetItems: []AssetItem{},
@@ -159,27 +173,38 @@ func (service *Service) ListLibrary(ctx context.Context, scope, projectID string
 		promptIndex[prompt.ID] = len(snapshot.Prompts)
 		snapshot.Prompts = append(snapshot.Prompts, prompt)
 	}
-	rows, err = service.store.Query(ctx, `SELECT
-			attachments.id,attachments.saved_prompt_id,attachments.slot_index,
-			attachments.role,attachments.kind,attachments.name,attachments.blob_id
-		FROM saved_prompt_attachments attachments
-		JOIN saved_prompts prompts ON prompts.id=attachments.saved_prompt_id
-		WHERE prompts.scope=? AND COALESCE(prompts.project_id,'')=?
-		ORDER BY attachments.saved_prompt_id,attachments.slot_index`, scope, projectID)
+	promptIDs := make([]string, 0, len(snapshot.Prompts))
+	for _, prompt := range snapshot.Prompts {
+		promptIDs = append(promptIDs, prompt.ID)
+	}
+	err = platform.EachIDBatch(promptIDs, func(batch []string) error {
+		args := make([]any, len(batch))
+		for index, promptID := range batch {
+			args[index] = promptID
+		}
+		rows, err := service.store.Query(ctx, `SELECT `+attachmentColumns+`
+			FROM saved_prompt_attachments
+			WHERE saved_prompt_id IN (`+platform.SQLPlaceholders(len(batch))+`)
+			ORDER BY saved_prompt_id,slot_index`, args...)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			attachment, promptID, err := attachmentFromRow(row)
+			if err != nil {
+				return err
+			}
+			index, ok := promptIndex[promptID]
+			if !ok {
+				continue
+			}
+			snapshot.Prompts[index].Attachments = append(snapshot.Prompts[index].Attachments, attachment)
+			blobIDs = append(blobIDs, attachment.BlobID)
+		}
+		return nil
+	})
 	if err != nil {
 		return LibrarySnapshot{}, err
-	}
-	for _, row := range rows.Values {
-		attachment, promptID, err := attachmentFromRow(row)
-		if err != nil {
-			return LibrarySnapshot{}, err
-		}
-		index, ok := promptIndex[promptID]
-		if !ok {
-			continue
-		}
-		snapshot.Prompts[index].Attachments = append(snapshot.Prompts[index].Attachments, attachment)
-		blobIDs = append(blobIDs, attachment.BlobID)
 	}
 
 	blobs, err := service.assets.GetBlobs(ctx, blobIDs)

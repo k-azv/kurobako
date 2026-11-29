@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -219,69 +218,115 @@ func Migrations() []platform.Migration {
 }
 
 func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) {
-	rows, operationErr := service.store.Query(ctx, `SELECT `+assetColumns+`
-		FROM project_assets pa LEFT JOIN blobs b ON b.id=pa.blob_id WHERE pa.id=?`, id)
-	if operationErr != nil {
-		return Asset{}, operationErr
+	var record Asset
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		rows, queryErr := service.store.Query(ctx, `SELECT `+projectAssetColumns+`
+			FROM project_assets pa WHERE pa.id=?`, id)
+		if queryErr != nil {
+			return queryErr
+		}
+		if len(rows.Values) == 0 {
+			return fmt.Errorf("%w: %s", ErrAssetNotFound, id)
+		}
+		value := rows.Values[0]
+		if len(value) != 7 {
+			return fmt.Errorf("asset: expected 7 asset columns, got %d", len(value))
+		}
+		blobID, ok := value[3].(string)
+		if !ok {
+			return fmt.Errorf("asset: stored row has unexpected column types")
+		}
+		blobs := map[string]Blob{}
+		if blobID != "" {
+			var queryErr error
+			blobs, queryErr = service.GetBlobs(ctx, []string{blobID})
+			if queryErr != nil {
+				return queryErr
+			}
+		}
+		var parseErr error
+		record, parseErr = service.assetFromRow(value, blobs)
+		return parseErr
+	})
+	if err != nil {
+		return Asset{}, err
 	}
-	if len(rows.Values) == 0 {
-		return Asset{}, fmt.Errorf("%w: %s", ErrAssetNotFound, id)
-	}
-	return service.fromRow(rows.Values[0])
+	return record, nil
 }
 
 // GetAssetSummaries batch-reads identity fields, omitting missing assets.
 func (service *Service) GetAssetSummaries(ctx context.Context, assetIDs []string) (map[string]AssetSummary, error) {
 	summaries := map[string]AssetSummary{}
-	ids := make([]any, 0, len(assetIDs))
-	seen := make(map[string]struct{}, len(assetIDs))
-	for _, id := range assetIDs {
-		if id == "" {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
-	}
+	ids := uniqueAssetIDs(assetIDs)
 	if len(ids) == 0 {
 		return summaries, nil
 	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	rows, err := service.store.Query(ctx,
-		`SELECT id,project_id,kind FROM project_assets WHERE id IN (`+placeholders+`)`,
-		ids...,
-	)
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		return platform.EachIDBatch(ids, func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, id := range batch {
+				args[index] = id
+			}
+			rows, err := service.store.Query(ctx,
+				`SELECT id,project_id,kind FROM project_assets WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+				args...,
+			)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				id, idOK := row[0].(string)
+				projectID, projectOK := row[1].(string)
+				kind, kindOK := row[2].(string)
+				if !idOK || !projectOK || !kindOK {
+					return fmt.Errorf("asset: stored summary has unexpected column types")
+				}
+				summaries[id] = AssetSummary{ID: id, ProjectID: projectID, Kind: kind}
+			}
+			return nil
+		})
+	})
 	if err != nil {
 		return nil, err
-	}
-	for _, row := range rows.Values {
-		id, idOK := row[0].(string)
-		projectID, projectOK := row[1].(string)
-		kind, kindOK := row[2].(string)
-		if !idOK || !projectOK || !kindOK {
-			return nil, fmt.Errorf("asset: stored summary has unexpected column types")
-		}
-		summaries[id] = AssetSummary{ID: id, ProjectID: projectID, Kind: kind}
 	}
 	return summaries, nil
 }
 
 func (service *Service) ListProjectAssets(ctx context.Context, projectID string) ([]Asset, error) {
-	rows, operationErr := service.store.Query(ctx, `SELECT `+assetColumns+`
-		FROM project_assets pa LEFT JOIN blobs b ON b.id=pa.blob_id
-		WHERE pa.project_id=? AND pa.kind!='text' ORDER BY pa.id`, projectID)
-	if operationErr != nil {
-		return nil, operationErr
-	}
 	out := []Asset{}
-	for _, value := range rows.Values {
-		assetRecord, operationErr := service.fromRow(value)
-		if operationErr != nil {
-			return nil, operationErr
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		rows, err := service.store.Query(ctx, `SELECT `+projectAssetColumns+`
+			FROM project_assets pa
+			WHERE pa.project_id=? AND pa.kind!='text' ORDER BY pa.id`, projectID)
+		if err != nil {
+			return err
 		}
-		out = append(out, assetRecord)
+		blobIDs := make([]string, 0, len(rows.Values))
+		for _, value := range rows.Values {
+			if len(value) != 7 {
+				return fmt.Errorf("asset: expected 7 asset columns, got %d", len(value))
+			}
+			blobID, ok := value[3].(string)
+			if !ok {
+				return fmt.Errorf("asset: stored row has unexpected column types")
+			}
+			blobIDs = append(blobIDs, blobID)
+		}
+		blobs, err := service.GetBlobs(ctx, blobIDs)
+		if err != nil {
+			return err
+		}
+		for _, value := range rows.Values {
+			assetRecord, err := service.assetFromRow(value, blobs)
+			if err != nil {
+				return err
+			}
+			out = append(out, assetRecord)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -311,7 +356,67 @@ func (service *Service) Preview(assetRecord Asset) *MediaPreview {
 
 func (service *Service) GetMediaPreviews(ctx context.Context, assetIDs []string) (map[string]MediaPreview, error) {
 	previews := map[string]MediaPreview{}
-	ids := make([]any, 0, len(assetIDs))
+	ids := uniqueAssetIDs(assetIDs)
+	if len(ids) == 0 {
+		return previews, nil
+	}
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		values := [][]any{}
+		blobIDs := []string{}
+		err := platform.EachIDBatch(ids, func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, id := range batch {
+				args[index] = id
+			}
+			rows, err := service.store.Query(ctx, `SELECT `+projectAssetColumns+`
+				FROM project_assets pa
+				WHERE pa.kind!='text' AND pa.id IN (`+platform.SQLPlaceholders(len(batch))+`)`, args...)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				if len(row) != 7 {
+					return fmt.Errorf("asset: expected 7 asset columns, got %d", len(row))
+				}
+				blobID, ok := row[3].(string)
+				if !ok {
+					return fmt.Errorf("asset: stored row has unexpected column types")
+				}
+				values = append(values, row)
+				blobIDs = append(blobIDs, blobID)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		blobs, err := service.GetBlobs(ctx, blobIDs)
+		if err != nil {
+			return err
+		}
+		for _, row := range values {
+			assetRecord, err := service.assetFromRow(row, blobs)
+			if err != nil {
+				return err
+			}
+			if preview := service.Preview(assetRecord); preview != nil {
+				previews[assetRecord.ID] = *preview
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return previews, nil
+}
+
+const projectAssetColumns = `pa.id,pa.project_id,pa.kind,COALESCE(pa.blob_id,''),pa.text_body,
+	pa.name,
+	EXISTS(SELECT 1 FROM asset_metadata am WHERE am.asset_id=pa.id)`
+
+func uniqueAssetIDs(assetIDs []string) []string {
+	ids := make([]string, 0, len(assetIDs))
 	seen := make(map[string]struct{}, len(assetIDs))
 	for _, id := range assetIDs {
 		if id == "" {
@@ -323,37 +428,12 @@ func (service *Service) GetMediaPreviews(ctx context.Context, assetIDs []string)
 		seen[id] = struct{}{}
 		ids = append(ids, id)
 	}
-	if len(ids) == 0 {
-		return previews, nil
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	rows, err := service.store.Query(ctx, `SELECT `+assetColumns+`
-		FROM project_assets pa JOIN blobs b ON b.id=pa.blob_id
-		WHERE pa.kind!='text' AND pa.id IN (`+placeholders+`)`, ids...)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows.Values {
-		assetRecord, err := service.fromRow(row)
-		if err != nil {
-			return nil, err
-		}
-		if preview := service.Preview(assetRecord); preview != nil {
-			previews[assetRecord.ID] = *preview
-		}
-	}
-	return previews, nil
+	return ids
 }
 
-const assetColumns = `pa.id,pa.project_id,pa.kind,COALESCE(pa.blob_id,''),pa.text_body,
-	pa.name,COALESCE(b.mime_type,''),COALESCE(b.relative_path,''),
-	COALESCE(b.size_bytes,0),COALESCE(b.width,0),COALESCE(b.height,0),
-	COALESCE(b.duration_ms,0),COALESCE(b.fps,0.0),
-	EXISTS(SELECT 1 FROM asset_metadata am WHERE am.asset_id=pa.id)`
-
-func (service *Service) fromRow(row []any) (Asset, error) {
-	if len(row) != 14 {
-		return Asset{}, fmt.Errorf("asset: expected 14 columns, got %d", len(row))
+func (service *Service) assetFromRow(row []any, blobs map[string]Blob) (Asset, error) {
+	if len(row) != 7 {
+		return Asset{}, fmt.Errorf("asset: expected 7 columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	projectID, projectOK := row[1].(string)
@@ -361,35 +441,30 @@ func (service *Service) fromRow(row []any) (Asset, error) {
 	blobID, blobOK := row[3].(string)
 	textBody, textOK := row[4].(string)
 	name, nameOK := row[5].(string)
-	mimeType, mimeOK := row[6].(string)
-	relativePath, pathOK := row[7].(string)
-	sizeBytes, sizeOK := row[8].(int64)
-	width, widthOK := row[9].(int64)
-	height, heightOK := row[10].(int64)
-	duration, durationOK := row[11].(int64)
-	fps, fpsOK := row[12].(float64)
-	hasMetadata, metadataOK := row[13].(int64)
-	if !idOK || !projectOK || !kindOK || !blobOK || !textOK || !nameOK || !mimeOK || !pathOK || !sizeOK || !widthOK || !heightOK || !durationOK || !fpsOK || !metadataOK {
+	hasMetadata, metadataOK := row[6].(int64)
+	if !idOK || !projectOK || !kindOK || !blobOK || !textOK || !nameOK || !metadataOK {
 		return Asset{}, fmt.Errorf("asset: stored row has unexpected column types")
 	}
 	assetRecord := Asset{
-		ID:           id,
-		ProjectID:    projectID,
-		Kind:         kind,
-		BlobID:       blobID,
-		TextBody:     textBody,
-		Name:         name,
-		MIMEType:     mimeType,
-		RelativePath: relativePath,
-		SizeBytes:    sizeBytes,
-		Width:        int(width),
-		Height:       int(height),
-		DurationMS:   duration,
-		FPS:          fps,
-		HasMetadata:  hasMetadata != 0,
+		ID:          id,
+		ProjectID:   projectID,
+		Kind:        kind,
+		BlobID:      blobID,
+		TextBody:    textBody,
+		Name:        name,
+		HasMetadata: hasMetadata != 0,
 	}
-	if relativePath != "" {
-		assetRecord.MediaURL = service.media.URL(relativePath)
+	if blob, ok := blobs[blobID]; ok {
+		assetRecord.MIMEType = blob.MIMEType
+		assetRecord.RelativePath = blob.RelativePath
+		assetRecord.SizeBytes = blob.SizeBytes
+		assetRecord.Width = blob.Width
+		assetRecord.Height = blob.Height
+		assetRecord.DurationMS = blob.DurationMS
+		assetRecord.FPS = blob.FPS
+		if blob.RelativePath != "" {
+			assetRecord.MediaURL = blob.MediaURL
+		}
 	}
 	return assetRecord, nil
 }

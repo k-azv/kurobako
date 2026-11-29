@@ -12,8 +12,12 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 )
 
-// ErrWritesStopped is returned for writes after application shutdown begins.
-var ErrWritesStopped = errors.New("platform: writes stopped")
+var (
+	// ErrWritesStopped is returned for writes after application shutdown begins.
+	ErrWritesStopped = errors.New("platform: writes stopped")
+	// ErrReadOnlyScope is returned when a write is attempted inside WithRead.
+	ErrReadOnlyScope = errors.New("platform: read-only scope")
+)
 
 // Migration groups the statements of one schema version.
 type Migration struct {
@@ -178,6 +182,9 @@ func (store *Store) Transaction(ctx context.Context, statements []sqlite.Stateme
 	if ctx.Value(writeScopeKey{}) == store {
 		return store.db.Transaction(ctx, statements)
 	}
+	if ctx.Value(readScopeKey{}) == store {
+		return nil, ErrReadOnlyScope
+	}
 	store.writeMu.Lock()
 	defer store.writeMu.Unlock()
 	if store.writesStopped {
@@ -251,6 +258,9 @@ func (store *Store) WithWrite(ctx context.Context, fn func(context.Context) erro
 	if ctx.Value(writeScopeKey{}) == store {
 		return fn(ctx)
 	}
+	if ctx.Value(readScopeKey{}) == store {
+		return ErrReadOnlyScope
+	}
 	store.writeMu.Lock()
 	defer store.writeMu.Unlock()
 	if store.writesStopped {
@@ -258,3 +268,17 @@ func (store *Store) WithWrite(ctx context.Context, fn func(context.Context) erro
 	}
 	return fn(context.WithValue(ctx, writeScopeKey{}, store))
 }
+
+// WithRead serializes a short multi-query read against writes on the same
+// Store. It remains usable after StopWrites and re-enters an existing write
+// scope. A read scope entered outside WithWrite cannot start a write.
+func (store *Store) WithRead(ctx context.Context, fn func(context.Context) error) error {
+	if ctx.Value(writeScopeKey{}) == store || ctx.Value(readScopeKey{}) == store {
+		return fn(ctx)
+	}
+	store.writeMu.Lock()
+	defer store.writeMu.Unlock()
+	return fn(context.WithValue(ctx, readScopeKey{}, store))
+}
+
+type readScopeKey struct{}

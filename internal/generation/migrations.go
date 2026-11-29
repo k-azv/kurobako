@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -91,6 +92,10 @@ func nonTerminalStatusList() string {
 		quoted[index] = "'" + status + "'"
 	}
 	return strings.Join(quoted, ",")
+}
+
+func isNonTerminalTaskStatus(status string) bool {
+	return slices.Contains(NonTerminalTaskStatuses, status)
 }
 
 func countTasks(ctx context.Context, store *platform.Store, query string, args ...any) (bool, error) {

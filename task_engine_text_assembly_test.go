@@ -474,15 +474,21 @@ func TestAssembledTextRestartConvergesUncommittedStreamToFailed(t *testing.T) {
 	defer func() { _ = closedStore.Close() }()
 	waitAssembledTextStoredStatus(
 		t, closedStore, task.ID, generation.TaskStatusRunning)
-	rows, err := closedStore.Query(ctx, `SELECT nodes.current_asset_id,project_assets.text_body
-		FROM nodes JOIN project_assets ON project_assets.id=nodes.current_asset_id
-		WHERE nodes.id=?`, textCanvas.Node.ID)
+	rows, err := closedStore.Query(ctx,
+		"SELECT COALESCE(current_asset_id,'') FROM nodes WHERE id=?", textCanvas.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows.Values) != 1 || len(rows.Values[0]) != 2 ||
-		rows.Values[0][0] != oldAssetID || rows.Values[0][1] != "重启前原正文" {
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 || rows.Values[0][0] != oldAssetID {
 		t.Fatalf("closed text node = %#v", rows.Values)
+	}
+	rows, err = closedStore.Query(ctx,
+		"SELECT text_body FROM project_assets WHERE id=?", oldAssetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 || rows.Values[0][0] != "重启前原正文" {
+		t.Fatalf("closed text body = %#v", rows.Values)
 	}
 	if assembledTextRowCount(t, closedStore, "generation_versions") != 0 {
 		t.Fatal("interrupted text stream created a generation version")
