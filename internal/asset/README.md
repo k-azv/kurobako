@@ -60,7 +60,7 @@
 
 `DeleteProjectAsset`、`ReclaimUnreferencedBlobs` 与 `CleanupIncompleteArchives` 统一按显式持有者判定回收条件：先查询 `project_assets` 中指向该 `Blob` 的素材记录，再按注册顺序调用 `RegisterBlobHolderChecker` 注册的检查器，按 `(scope, holder_id, project_id)` 去重；`DeleteProjectAsset` 在判定时排除当前正在删除的素材自身。归零删除通过参数化 `DELETE FROM blobs WHERE id=?` 完成
 
-`DeleteProjectAsset` 与 `ReclaimUnreferencedBlobs` 在事务已提交后尽力删除受管文件，忽略 `fs.ErrNotExist`，其他错误只通过 `log.Printf` 记录。`DeleteProjectAsset` 仅在 `relative_path` 非空时尝试删除文件；`ReclaimUnreferencedBlobs` 对空 `relative_path` 也按受管根目录执行删除尝试。`CleanupIncompleteArchives` 使用独立的递归目录扫描，并在文件删除失败时向上返回错误
+`DeleteProjectAsset` 与 `ReclaimUnreferencedBlobs` 在事务已提交后尽力删除受管文件，忽略 `fs.ErrNotExist`，其他错误记录为 `asset: remove managed blob` 的 zerolog JSON 事件，并带 `context`、`path` 与 `error` 字段。`DeleteProjectAsset` 仅在 `relative_path` 非空时尝试删除文件；`ReclaimUnreferencedBlobs` 对空 `relative_path` 也按受管根目录执行删除尝试。`CleanupIncompleteArchives` 使用独立的递归目录扫描，并在文件删除失败时向上返回错误
 
 `DeleteProjectAsset` 在同一个 `Store.WithWrite` 与单次 `store.Transaction` 内完成确认删除：更新 `asset_metadata_inputs` 的 `removed`、`input_asset_id` 与 `input_blob_id`，删除 `project_assets`，并在 `blob_id` 非空时调用 `GetBlob`，排除当前素材自身的持有记录后仍无其他显式持有者时追加 `blobs` 删除语句。`GetBlob` 找不到对应行时返回 `ErrBlobNotFound`，阻止事务提交。事务提交后仍在同一写作用域内尽力删除受管文件；退出写作用域后先发布该素材的 `deleted`，再按受影响产出 ID 升序发布 `updated`
 

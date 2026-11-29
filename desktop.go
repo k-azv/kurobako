@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"runtime"
@@ -17,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/rs/zerolog/log"
 )
 
 type desktop struct {
@@ -135,7 +135,7 @@ func (a *desktop) ready() {
 		}),
 	})
 	if err != nil {
-		log.Print("tray: ", err)
+		log.Warn().Err(err).Msg("create tray")
 		return
 	}
 	a.tray = tray
@@ -182,7 +182,7 @@ func (a *desktop) beforeQuit(event *mygo.QuitEvent) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if _, err := a.attemptQuit(ctx, true); err != nil {
-			log.Printf("quit during session end: %v", err)
+			log.Error().Err(err).Msg("quit during session end")
 		}
 		return
 	}
@@ -197,7 +197,7 @@ func (a *desktop) beforeQuit(event *mygo.QuitEvent) {
 
 func (a *desktop) finishQuit() {
 	if _, err := a.attemptQuit(context.Background(), false); err != nil && !errors.Is(err, platform.ErrQuitSaveFailed) {
-		log.Printf("quit: %v", err)
+		log.Error().Err(err).Msg("quit")
 	}
 }
 
@@ -255,7 +255,7 @@ func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting
 	shutdownErr := a.shutdown(shutdownCtx)
 	cancelShutdown()
 	if errors.Is(shutdownErr, platform.ErrQuitSaveFailed) {
-		log.Printf("flush pending before quit: %v", shutdownErr)
+		log.Error().Err(shutdownErr).Msg("flush pending before quit")
 		a.catalog.ResumeFromQuit()
 		a.resetQuitState()
 		a.show()
@@ -263,7 +263,7 @@ func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting
 	}
 	if shutdownErr != nil {
 		// 写入已停止且资源已关闭，退出无法回滚；记录清理错误并继续完成退出
-		log.Printf("shutdown cleanup: %v", shutdownErr)
+		log.Error().Err(shutdownErr).Msg("shutdown cleanup")
 	}
 	a.runOnMain(func() {
 		a.quitPending = false
@@ -284,7 +284,7 @@ func (a *desktop) finishSessionEndQuit(ctx context.Context) (bool, error) {
 	err := a.shutdown(shutdownCtx)
 	cancelShutdown()
 	if errors.Is(err, platform.ErrQuitSaveFailed) {
-		log.Printf("save before session end: %v", err)
+		log.Error().Err(err).Msg("save before session end")
 		a.forceShutdownResources()
 	}
 	a.quitPending = false
@@ -299,13 +299,13 @@ func (a *desktop) forceShutdownResources() {
 	a.services.store.StopWrites()
 	a.services.changes.Close()
 	if err := a.services.catalog.Close(); err != nil {
-		log.Printf("close generation during session end: %v", err)
+		log.Error().Err(err).Msg("close generation during session end")
 	}
 	if err := a.services.media.Close(); err != nil {
-		log.Printf("close media during session end: %v", err)
+		log.Error().Err(err).Msg("close media during session end")
 	}
 	if err := a.services.store.Close(); err != nil {
-		log.Printf("close database during session end: %v", err)
+		log.Error().Err(err).Msg("close database during session end")
 	}
 }
 

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"log"
 	"os"
 	"path/filepath"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
+	"github.com/rs/zerolog/log"
 )
 
 //go:embed resources/icon.png
@@ -25,7 +25,7 @@ func main() {
 		platform.InstallLoopbackGuard()
 	}
 	if err := platform.ConfigureFileDialogs(); err != nil {
-		log.Fatal(err)
+		log.Fatal().Err(err).Msg("configure file dialogs")
 	}
 	platform.ConfigureWebKitGPU()
 	mygo.App.SetName("Kurobako")
@@ -34,19 +34,19 @@ func main() {
 	if os.Getenv("MYGO_GENERATE") != "" {
 		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{})
 		if err := mygo.App.Run(); err != nil {
-			log.Fatal(err)
+			log.Fatal().Err(err).Msg("run app")
 		}
 		return
 	}
 
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal().Err(err).Msg("resolve user data directory")
 	}
 	app := &desktop{}
 	singleInstance, acquired, err := platform.AcquireSingleInstance(dataDir, app.activate)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal().Err(err).Msg("acquire single instance")
 	}
 	if !acquired {
 		return
@@ -55,7 +55,7 @@ func main() {
 	dbPath := filepath.Join(dataDir, "kurobako.db")
 	if err := platform.RebuildDatabaseOnSchemaMismatch(context.Background(), dbPath, appMigrations()); err != nil {
 		_ = singleInstance.Close()
-		log.Fatal(err)
+		log.Fatal().Err(err).Msg("rebuild database on schema mismatch")
 	}
 	serviceOptions := appServiceOptions{
 		DataDir: dataDir,
@@ -73,12 +73,12 @@ func main() {
 	services, err := assembleAppServices(context.Background(), serviceOptions)
 	if err != nil {
 		_ = singleInstance.Close()
-		log.Fatal(err)
+		log.Fatal().Err(err).Msg("assemble app services")
 	}
 	app.configure(services)
 
 	if err := mygo.App.Run(); err != nil {
 		_ = app.shutdown(context.Background())
-		log.Fatal(err)
+		log.Fatal().Err(err).Msg("run app")
 	}
 }

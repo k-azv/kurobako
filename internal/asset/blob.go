@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/rs/zerolog/log"
 )
 
 var ErrBlobNotFound = errors.New("asset: blob not found")
@@ -109,7 +109,11 @@ func (service *Service) managedFilePath(relativePath string) string {
 func (service *Service) removeManagedBlobBestEffort(relativePath, contextLabel string) {
 	managedPath := service.managedFilePath(relativePath)
 	if removeErr := os.Remove(managedPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-		log.Printf("asset: remove %s %s: %v", contextLabel, managedPath, removeErr)
+		log.Error().
+			Err(removeErr).
+			Str("context", contextLabel).
+			Str("path", managedPath).
+			Msg("asset: remove managed blob")
 	}
 }
 
@@ -270,7 +274,7 @@ func (prepared *PreparedBlob) Cleanup() {
 	}
 	prepared.released = true
 	if err := os.Remove(prepared.managedPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Printf("asset: remove prepared blob %s: %v", prepared.managedPath, err)
+		log.Error().Err(err).Str("path", prepared.managedPath).Msg("asset: remove prepared blob")
 	}
 }
 

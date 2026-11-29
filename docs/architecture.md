@@ -532,6 +532,8 @@ MyGo 主线程负责原生窗口、菜单、托盘与系统事件循环；绑定
 
 已确认采用 [OpenTelemetry](https://opentelemetry.io/docs/what-is-opentelemetry/) 统一可观测性规范，遥测数据导出采用 [OTLP](https://opentelemetry.io/docs/specs/otlp/)。一次应用操作通过 OpenTelemetry 上下文与 trace ID 关联所经过的模块和执行单元，各阶段记录所属模块、操作阶段、结果与耗时。长任务保留独立的持久化任务标识，关联提交及后续执行阶段的诊断记录。诊断记录保留必要的项目或素材标识，不记录凭据和完整用户内容
 
+Go 进程中的入口、桌面生命周期与资产回收日志使用 `github.com/rs/zerolog/log` 默认 logger，以 JSON 写入 stderr；固定操作名位于 `message`，错误详情位于 `error`，需要定位时附带 `path`、`context` 等字段
+
 各模块复用统一的可观测性基础能力，通过标准接口记录自身业务阶段。具体 SDK、采集与存储工具、数据保存位置及导出配置随工程集成确定
 
 生成至少区分排队、远端等待、下载和归档阶段；输出区分等待和实际处理。错误保留来源及原因，界面展示用户能采取的动作，底层细节留在诊断记录中

@@ -3,9 +3,9 @@ package asset_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/rs/zerolog/log"
 )
 
 type usageCheckerFunc func(context.Context, string) ([]asset.AssetUsage, error)
@@ -77,6 +78,31 @@ func requirePathMissing(test *testing.T, path string) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		test.Fatalf("path %s exists or cannot be inspected: %v", path, err)
 	}
+}
+
+func captureDefaultLogger(test *testing.T) *bytes.Buffer {
+	test.Helper()
+	previousLogger := log.Logger
+	output := &bytes.Buffer{}
+	log.Logger = previousLogger.Output(output)
+	test.Cleanup(func() { log.Logger = previousLogger })
+	return output
+}
+
+func requireManagedBlobRemovalLog(test *testing.T, output *bytes.Buffer, contextLabel, path string) {
+	test.Helper()
+	for _, line := range bytes.Split(output.Bytes(), []byte("\n")) {
+		var event struct {
+			Message string `json:"message"`
+			Context string `json:"context"`
+			Path    string `json:"path"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Message == "asset: remove managed blob" &&
+			event.Context == contextLabel && event.Path == path {
+			return
+		}
+	}
+	test.Fatalf("managed file removal for %s %q was not logged: %q", contextLabel, path, output.String())
 }
 
 func createCleanupOrphans(test *testing.T, root string) []string {
@@ -739,10 +765,7 @@ func TestReclaimUnreferencedBlobsIgnoresManagedFileRemovalErrors(test *testing.T
 	if err := os.WriteFile(childPath, []byte("retained"), 0o600); err != nil {
 		test.Fatal(err)
 	}
-	previousLogWriter := log.Writer()
-	var logOutput bytes.Buffer
-	log.SetOutput(&logOutput)
-	defer log.SetOutput(previousLogWriter)
+	logOutput := captureDefaultLogger(test)
 
 	if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{blocked.BlobID, healthy.BlobID}); err != nil {
 		test.Fatal(err)
@@ -763,9 +786,7 @@ func TestReclaimUnreferencedBlobsIgnoresManagedFileRemovalErrors(test *testing.T
 		test.Fatalf("blocked managed path child was removed: %v", err)
 	}
 	requirePathMissing(test, healthyPath)
-	if !strings.Contains(logOutput.String(), "asset: remove reclaimed blob "+blockedPath+":") {
-		test.Fatalf("managed file removal error was not logged: %q", logOutput.String())
-	}
+	requireManagedBlobRemovalLog(test, logOutput, "reclaimed blob", blockedPath)
 }
 
 func TestReclaimUnreferencedBlobsEmptyRelativePathLogsRootRemovalError(test *testing.T) {
@@ -785,10 +806,7 @@ func TestReclaimUnreferencedBlobsEmptyRelativePathLogsRootRemovalError(test *tes
 	}}); err != nil {
 		test.Fatal(err)
 	}
-	previousLogWriter := log.Writer()
-	var logOutput bytes.Buffer
-	log.SetOutput(&logOutput)
-	defer log.SetOutput(previousLogWriter)
+	logOutput := captureDefaultLogger(test)
 
 	if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{emptyPathID}); err != nil {
 		test.Fatal(err)
@@ -799,9 +817,7 @@ func TestReclaimUnreferencedBlobsEmptyRelativePathLogsRootRemovalError(test *tes
 	if _, err := os.Stat(managedMediaPath(fixture, held.RelativePath)); err != nil {
 		test.Fatalf("held managed file was removed: %v", err)
 	}
-	if !strings.Contains(logOutput.String(), "asset: remove reclaimed blob "+fixture.media.Root()+":") {
-		test.Fatalf("empty relative path removal error was not logged: %q", logOutput.String())
-	}
+	requireManagedBlobRemovalLog(test, logOutput, "reclaimed blob", fixture.media.Root())
 }
 
 func TestDeleteProjectAssetRequiresExistingBlobRow(test *testing.T) {
@@ -1025,10 +1041,7 @@ func TestDeleteProjectAssetCommitsWhenManagedFileCannotBeRemoved(test *testing.T
 		if err := os.WriteFile(childPath, []byte("retained"), 0o600); err != nil {
 			test.Fatal(err)
 		}
-		previousLogWriter := log.Writer()
-		var logOutput bytes.Buffer
-		log.SetOutput(&logOutput)
-		defer log.SetOutput(previousLogWriter)
+		logOutput := captureDefaultLogger(test)
 		var events []platform.Change
 		unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
 			events = append(events, change)
@@ -1064,9 +1077,7 @@ func TestDeleteProjectAssetCommitsWhenManagedFileCannotBeRemoved(test *testing.T
 		if _, err := os.Stat(childPath); err != nil {
 			test.Fatalf("blocked managed path child was removed: %v", err)
 		}
-		if !strings.Contains(logOutput.String(), "asset: remove deleted blob "+inputPath+":") {
-			test.Fatalf("managed file removal error was not logged: %q", logOutput.String())
-		}
+		requireManagedBlobRemovalLog(test, logOutput, "deleted blob", inputPath)
 	})
 }
 

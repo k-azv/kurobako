@@ -167,7 +167,15 @@ def wait_for_log(path: Path, marker: str, process: subprocess.Popen):
         if path.is_file():
             contents = path.read_text(errors="replace")
             for line in contents.splitlines():
-                if "flush pending before quit:" in line and marker in line:
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if (
+                    isinstance(event, dict)
+                    and event.get("message") == "flush pending before quit"
+                    and marker in str(event.get("error", ""))
+                ):
                     return
         if process.poll() is not None:
             raise AssertionError(
