@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 )
 
@@ -293,3 +294,28 @@ func validNodeKind(kind string) bool {
 }
 
 var ErrModelNodeKind = errors.New("generation: model does not support node kind")
+
+// EffectiveParams merges mode defaults with validated non-empty overrides.
+func EffectiveParams(model ModelCapabilities, modeID string, overrides map[string]string) map[string]string {
+	params := DefaultParams(model, modeID)
+	mode, _ := findMode(model, modeID)
+	keys := make([]string, 0, len(overrides))
+	for key := range overrides {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		value := strings.TrimSpace(overrides[key])
+		if value == "" {
+			continue
+		}
+		if _, exists := parameterByKey(model, key); !exists {
+			continue
+		}
+		if override, exists := mode.ParameterOverrides[key]; exists && override.Disabled {
+			continue
+		}
+		params[key] = value
+	}
+	return params
+}
