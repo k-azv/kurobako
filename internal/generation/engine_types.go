@@ -179,9 +179,10 @@ type TaskEngineOptions struct {
 	MaxProviderTasks int
 	MaxGlobalTasks   int
 	PollInterval     time.Duration
-	RequestTimeout   time.Duration
-	CancelTimeout    time.Duration
-	DownloadTimeout  time.Duration
+	// RequestTimeout limits individual media submission and status requests.
+	RequestTimeout  time.Duration
+	CancelTimeout   time.Duration
+	DownloadTimeout time.Duration
 }
 
 // FrozenInput is one direct input materialized from a saved draft.

@@ -136,6 +136,7 @@ type Service struct {
 	dataDir          string
 	httpClient       *http.Client
 	driverHTTPClient *http.Client
+	textHTTPClient   *http.Client
 
 	providers []*Provider
 	options   map[string]map[string]optionCacheEntry
@@ -158,6 +159,7 @@ func New(store *platform.Store, changes *platform.Changes, dataDir string) *Serv
 		dataDir:          dataDir,
 		httpClient:       platform.NewHTTPClient(20 * time.Second),
 		driverHTTPClient: platform.NewHTTPClient(0),
+		textHTTPClient:   platform.NewHTTPClientWithResponseHeaderTimeout(textResponseHeaderTimeout),
 		options:          map[string]map[string]optionCacheEntry{},
 	}
 	service.tasks = newTaskEngine(service)

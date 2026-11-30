@@ -11,6 +11,7 @@ import (
 )
 
 const interruptedTextMessage = "文本生成因应用重启中断，已保留原正文"
+const textRequestTimeout = 15 * time.Minute
 
 // reconcileInterruptedTextTasks fails text tasks whose local stream was
 // interrupted before any remote task identifier was persisted. The original
@@ -72,7 +73,7 @@ func (service *Service) runText(job *taskJob, task taskRecord, request Execution
 		service.settleTaskFailure(job, task, TaskStatusFailed, task.RemoteTaskID, task.Progress, err)
 		return
 	}
-	callCtx, cancel := context.WithTimeout(job.ctx, service.tasks.options.RequestTimeout)
+	callCtx, cancel := context.WithTimeout(job.ctx, textRequestTimeout)
 	var body strings.Builder
 	err = driver.StreamText(callCtx, connection, request, func(delta string) error {
 		if job.ctx.Err() != nil {

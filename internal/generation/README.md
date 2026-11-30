@@ -72,9 +72,11 @@
 
 `StreamText` 在未启用 `KUROBAKO_LIVE_MINIMAX=1` 时不向请求体注入未在模型能力中声明的 `max_tokens`（仅 Anthropic 使用默认 `4096`）；仅在显式设置 `KUROBAKO_LIVE_MINIMAX=1` 且请求模型为 `MiniMax-M3` 或 `MiniMax-M3.1-Flash` 时，由 `StreamText` 在出站请求按协议写入 `64` 上限（`max_tokens`、`max_output_tokens` 或 `generationConfig.maxOutputTokens`），其他文本模型不受影响，且不改动 `EffectiveParams` 与 `ValidateDraft` 的参数契约
 
-四协议都要求收到完成信号，EOF 早于完成信号时返回不可重试的 `stream_truncated` 错误，已流出的正文不会归档。HTTP 非 `2xx` 与 `2xx application/json` 错误响应读取受限正文，提取 `error.message` 或 `base_resp.status_msg`，脱敏 `APIKey` 后返回 `TaskError`；`429` 与 `5xx` 可重试。流内错误事件直接终止。请求使用 `Connection.Client`，空值回退到 `platform.NewHTTPClient(20*time.Second)`，因此保留回环零外网与重定向守卫
+四协议都要求收到完成信号，EOF 早于完成信号时返回不可重试的 `stream_truncated` 错误，已流出的正文不会归档。HTTP 非 `2xx` 与 `2xx application/json` 错误响应读取受限正文，提取 `error.message` 或 `base_resp.status_msg`，脱敏 `APIKey` 后返回 `TaskError`；`429` 与 `5xx` 可重试。流内错误事件直接终止
 
-每次 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText` 前都按 `provider_id` 重新读取 Provider 副本，并使用当前 API key、`effectiveBaseURL(provider)`、原 `model_id` 与 `Service.driverHTTPClient`（`platform.NewHTTPClient(0)`，由每次调用的 `ctx` 控制请求与流式下载超时，区别于 `PingProvider`/`DiscoverProviderModels`/`ListOptions` 使用的 20 秒 `httpClient`）构造连接。已发出的请求持有自己的连接快照，因此未终结任务期间确认的同账号密钥轮换只影响后续请求
+文本任务从开始执行 `StreamText` 起有 15 分钟总时限。任务引擎提供的文本 HTTP 客户端在写完请求后最多等待响应头 60 秒，`StreamText` 未收到 `Connection.Client` 时使用同样配置的客户端。内置文本驱动每次读取最终响应体最多等待 45 秒。读取到 SSE 心跳注释、推理内容或正文后，下一次读取重新计时。超时会取消 HTTP 请求，将任务标记为 `failed`，保留节点原正文
+
+每次 `Submit`、`GetTask`、`Download`、`Cancel` 与 `StreamText` 前都按 `provider_id` 重新读取 Provider 副本，并使用当前 API key、有效 Base URL、原 `model_id` 与该任务类型的 HTTP 客户端构造连接。媒体执行由每次调用的 `ctx` 控制请求和下载时限，`PingProvider`、`DiscoverProviderModels` 与 `ListOptions` 使用 20 秒 HTTP 客户端。已发出的请求持有自己的连接快照，因此未终结任务期间确认的同账号密钥轮换只影响后续请求
 
 ## MiniMax 媒体驱动
 

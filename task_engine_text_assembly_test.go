@@ -207,6 +207,65 @@ func writeAssembledChatStream(response http.ResponseWriter, body string) {
 	}
 }
 
+func TestAssembledTextStreamOutlastsMediaRequestTimeout(t *testing.T) {
+	setAssembledTextLoopbackGuard(t)
+	const mediaTimeout = 100 * time.Millisecond
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		response.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(response, ": keep-alive\n\n")
+		response.(http.Flusher).Flush()
+		timer := time.NewTimer(2 * mediaTimeout)
+		defer timer.Stop()
+		select {
+		case <-request.Context().Done():
+			return
+		case <-timer.C:
+		}
+		writeAssembledChatStream(response, "流式生成完成")
+	}))
+	t.Cleanup(server.Close)
+
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	services, err := assembleAppServices(ctx, appServiceOptions{
+		DataDir:         dataDir,
+		DBPath:          filepath.Join(dataDir, "kurobako.db"),
+		Engine:          generation.TaskEngineOptions{RequestTimeout: mediaTimeout},
+		RegisterDrivers: generation.RegisterTextDrivers,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeAssembledServices(services) })
+	project, err := services.projects.CreateProject(ctx, "文本流超时")
+	if err != nil {
+		t.Fatal(err)
+	}
+	canvas, err := services.projects.CreateCanvasNodeWithText(ctx, project.ID, "原正文", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, model := createAssembledTextProvider(t, ctx, services, "流式服务商", server.URL)
+	saveAssembledTextDraft(t, ctx, services, canvas.Node.ID, provider.ID, model, "生成正文")
+	task, err := services.nodes.SubmitNodeTask(ctx, canvas.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task = waitAssembledTextTask(t, services.catalog, task.ID, func(current generation.TaskSummary) bool {
+		return current.Status == generation.TaskStatusSucceeded || current.Status == generation.TaskStatusFailed
+	})
+	if task.Status != generation.TaskStatusSucceeded {
+		t.Fatalf("text stream task = %s: %s", task.Status, task.ErrorMessage)
+	}
+	node, err := services.nodes.GetNode(ctx, canvas.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.TextBody != "流式生成完成" {
+		t.Fatalf("node body = %q", node.TextBody)
+	}
+}
+
 func TestAssembledTextRevisionPersistsAndDownstreamFollowsAcrossReopen(t *testing.T) {
 	setAssembledTextLoopbackGuard(t)
 	ctx := context.Background()

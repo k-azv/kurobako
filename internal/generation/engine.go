@@ -455,6 +455,7 @@ func (service *Service) Close() error {
 		<-done
 	}
 	engine.wg.Wait()
+	service.textHTTPClient.CloseIdleConnections()
 	return nil
 }
 

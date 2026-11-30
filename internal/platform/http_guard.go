@@ -50,6 +50,12 @@ type loopbackTransport struct {
 	base http.RoundTripper
 }
 
+func (transport *loopbackTransport) CloseIdleConnections() {
+	if closer, ok := transport.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
 // WrapLoopbackTransport returns a transport that rejects non-loopback
 // requests. A nil base creates a standalone transport with a resolver-checked
 // dialer and no environment proxy support. A standard net/http transport is
@@ -203,4 +209,19 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 		return NewLoopbackHTTPClient(timeout)
 	}
 	return &http.Client{Timeout: timeout, CheckRedirect: guardHTTPRedirect}
+}
+
+var standardHTTPTransport = http.DefaultTransport.(*http.Transport)
+
+// NewHTTPClientWithResponseHeaderTimeout bounds the wait for response headers
+// after writing a request. The request context controls the remaining lifetime.
+func NewHTTPClientWithResponseHeaderTimeout(timeout time.Duration) *http.Client {
+	if LoopbackGuardEnabled() {
+		transport := newLoopbackTransport()
+		transport.ResponseHeaderTimeout = timeout
+		return &http.Client{Transport: &loopbackTransport{base: transport}, CheckRedirect: guardLoopbackRedirect}
+	}
+	transport := standardHTTPTransport.Clone()
+	transport.ResponseHeaderTimeout = timeout
+	return &http.Client{Transport: transport, CheckRedirect: guardHTTPRedirect}
 }

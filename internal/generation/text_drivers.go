@@ -26,7 +26,9 @@ const (
 	liveMiniMaxMaxTokens = 64
 )
 
-type textHTTPDriver struct{}
+type textHTTPDriver struct {
+	readIdleTimeout time.Duration
+}
 
 type textImageInput struct {
 	MIMEType string
@@ -69,7 +71,7 @@ func unsupportedTextOperation(operation string) error {
 	}
 }
 
-func (textHTTPDriver) StreamText(ctx context.Context, connection Connection, request ExecutionRequest, emit func(string) error) error {
+func (driver textHTTPDriver) StreamText(ctx context.Context, connection Connection, request ExecutionRequest, emit func(string) error) error {
 	if emit == nil {
 		return &TaskError{Code: "invalid_request", Message: "文本流缺少输出接收器"}
 	}
@@ -94,7 +96,9 @@ func (textHTTPDriver) StreamText(ctx context.Context, connection Connection, req
 	if err != nil {
 		return &TaskError{Code: "invalid_request", Message: "无法编码文本请求"}
 	}
-	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(encoded))
+	requestCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	httpRequest, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, bytes.NewReader(encoded))
 	if err != nil {
 		return &TaskError{Code: "invalid_request", Message: "无法构造文本请求"}
 	}
@@ -106,7 +110,8 @@ func (textHTTPDriver) StreamText(ctx context.Context, connection Connection, req
 	}
 	client := connection.Client
 	if client == nil {
-		client = platform.NewHTTPClient(20 * time.Second)
+		client = platform.NewHTTPClientWithResponseHeaderTimeout(textResponseHeaderTimeout)
+		defer client.CloseIdleConnections()
 	}
 	response, err := client.Do(httpRequest)
 	if err != nil {
@@ -116,6 +121,19 @@ func (textHTTPDriver) StreamText(ctx context.Context, connection Connection, req
 		return fmt.Errorf("generation: text stream request: %w", err)
 	}
 	defer response.Body.Close()
+	timeout := driver.readIdleTimeout
+	if timeout <= 0 {
+		timeout = textReadIdleTimeout
+	}
+	response.Body = &textIdleBody{ReadCloser: response.Body, timeout: timeout, cancel: cancel}
+	err = readTextResponse(requestCtx, connection, response, emit)
+	if cause := context.Cause(requestCtx); cause != nil {
+		return cause
+	}
+	return err
+}
+
+func readTextResponse(ctx context.Context, connection Connection, response *http.Response, emit func(string) error) error {
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return readTextHTTPError(response, connection.APIKey)
 	}

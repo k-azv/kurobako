@@ -140,6 +140,10 @@ func (service *Service) driverConnection(task taskRecord) (Driver, Connection, e
 }
 
 func (service *Service) connectionFor(provider Provider, task taskRecord) Connection {
+	client := service.driverHTTPClient
+	if task.NodeKind == NodeKindText {
+		client = service.textHTTPClient
+	}
 	return Connection{
 		ProviderID: provider.ID,
 		PresetID:   provider.PresetID,
@@ -148,7 +152,7 @@ func (service *Service) connectionFor(provider Provider, task taskRecord) Connec
 		BaseURL:    effectiveBaseURL(provider),
 		APIKey:     provider.APIKey,
 		ModelID:    task.ModelID,
-		Client:     service.driverHTTPClient,
+		Client:     client,
 	}
 }
 
