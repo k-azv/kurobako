@@ -4,6 +4,7 @@
 import argparse
 import base64
 from contextlib import contextmanager
+import errno
 import json
 import os
 import platform
@@ -379,6 +380,10 @@ def isolated_session_bus(temp_path: Path, env: dict):
         raise RuntimeError("desktop E2E requires dbus-daemon")
 
     bus_path = require_short_unix_socket(temp_path / "bus")
+    runtime_dir = temp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700)
+    # Services activated by this bus inherit its environment at startup.
+    bus_env = {**env, "XDG_RUNTIME_DIR": str(runtime_dir)}
     log = (temp_path / "dbus.log").open("w")
     process = subprocess.Popen(
         [
@@ -388,7 +393,7 @@ def isolated_session_bus(temp_path: Path, env: dict):
             "--print-address=1",
             f"--address=unix:path={bus_path}",
         ],
-        env=env,
+        env=bus_env,
         stdout=subprocess.PIPE,
         stderr=log,
         text=True,
@@ -414,6 +419,22 @@ def isolated_session_bus(temp_path: Path, env: dict):
         if process.stdout is not None:
             process.stdout.close()
         log.close()
+        remove_document_mount_dir(runtime_dir / "doc")
+
+
+def remove_document_mount_dir(directory: Path):
+    # The document portal can still be unmounting after the bus exits.
+    deadline = time.monotonic() + 3
+    while True:
+        try:
+            directory.rmdir()
+            return
+        except FileNotFoundError:
+            return
+        except OSError as cause:
+            if cause.errno not in (errno.EBUSY, errno.ENOTCONN) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
 
 
 @contextmanager
@@ -732,7 +753,7 @@ def isolated_display(temp_path: Path, env: dict, headed: bool):
         raise RuntimeError("headless E2E requires mutter")
 
     runtime_dir = temp_path / "runtime"
-    runtime_dir.mkdir(mode=0o700)
+    runtime_dir.mkdir(mode=0o700, exist_ok=True)
     os.chmod(runtime_dir, 0o700)
     env["XDG_RUNTIME_DIR"] = str(runtime_dir)
     env["KUROBAKO_E2E_CONTENT_SIZE"] = "1280x860"

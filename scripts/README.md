@@ -48,11 +48,13 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket01-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
 
-默认模式依赖 `mutter`、`pipewire`、`pipewire-pulse`、`wireplumber` 与 `pw-dump`，测试子环境设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1`。无头模式在临时目录下创建权限 `0700` 的 `runtime/`，将 `XDG_RUNTIME_DIR` 与 `PIPEWIRE_RUNTIME_DIR` 指向该目录，Wayland socket 与 PipeWire socket 均位于此隔离路径。脚本通过临时 `pipewire.conf` 加载 `libpipewire-module-protocol-native`、`libpipewire-module-client-node`、`libpipewire-module-adapter`、`libpipewire-module-access`、`libpipewire-module-metadata`、`libpipewire-module-session-manager` 与 `libpipewire-module-link-factory`，并用 `support.null-audio-sink` 创建 `kurobako-e2e-null` 虚拟音频输出（名称由 `e2e_harness.py` 的 `NULL_SINK_NAME` 定义）；随后启动仅加载策略的 `wireplumber -p policy` 设置默认节点与流连线，并在 `runtime/pulse/native` 启动 `pipewire-pulse`，通过 `PULSE_SERVER`、`PULSE_COOKIE` 与 `PULSE_RUNTIME_PATH` 将该会话的 Pulse 客户端限制在隔离 socket 内。无头测试的音频只进入虚拟 null sink，不连接宿主音频设备；测试退出时终止 `pipewire`、`pipewire-pulse`、WirePlumber 与 `mutter`，每个进程使用独立临时 runtime，支持并发运行。使用 `--headed` 可显式选择当前桌面，音频保持当前桌面外放
+默认模式依赖 `mutter`、`pipewire`、`pipewire-pulse`、`wireplumber` 与 `pw-dump`，测试子环境设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1`。无头模式将 `XDG_RUNTIME_DIR` 与 `PIPEWIRE_RUNTIME_DIR` 指向测试的 `runtime/` 目录，Wayland socket 与 PipeWire socket 均位于此隔离路径。脚本通过临时 `pipewire.conf` 加载 `libpipewire-module-protocol-native`、`libpipewire-module-client-node`、`libpipewire-module-adapter`、`libpipewire-module-access`、`libpipewire-module-metadata`、`libpipewire-module-session-manager` 与 `libpipewire-module-link-factory`，并用 `support.null-audio-sink` 创建 `kurobako-e2e-null` 虚拟音频输出（名称由 `e2e_harness.py` 的 `NULL_SINK_NAME` 定义）；随后启动仅加载策略的 `wireplumber -p policy` 设置默认节点与流连线，并在 `runtime/pulse/native` 启动 `pipewire-pulse`，通过 `PULSE_SERVER`、`PULSE_COOKIE` 与 `PULSE_RUNTIME_PATH` 将该会话的 Pulse 客户端限制在隔离 socket 内。无头测试的音频只进入虚拟 null sink，不连接宿主音频设备；测试退出时终止 `pipewire`、`pipewire-pulse`、WirePlumber 与 `mutter`，每个进程使用独立临时 runtime，支持并发运行。使用 `--headed` 可显式选择当前桌面，音频保持当前桌面外放
 
 ## 共享 E2E 基座
 
 [e2e_harness.py](e2e_harness.py) 负责 D-Bus 会话、托盘 watcher、无头 mutter、隔离 PipeWire、`MYGO_AUTOMATION` socket 客户端、应用启动与退出、截图、项目创建、保存与视口断言，以及配置浮舱的 Escape 收起；沙盒临时目录默认通过 `short_temp_dir` 建在 `/tmp` 短路径下，不受宿主长 `TMPDIR` 触发 `sockaddr_un` 长度上限影响
+
+桌面测试使用自己的临时目录，避免测试退出时卸掉桌面上 Flatpak 共用的文件入口。测试结束后，脚本等自己挂载的 `runtime/doc` 卸载，再清理本次测试的临时目录
 
 各 Ticket 脚本维护自己的验收流程，通过 `main(script_name, run_flow, verify_restart, after_run=None)` 显式传入首次运行与重启回调；入口继续接受可选二进制路径、`--screenshot` 和 `--headed`，Ticket 09 使用独立的多进程编排入口
 
