@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Dual-Track Provider and Generation Model Architecture
 
 Kurobako integrates all four node kinds (`text`, `image`, `video`, `audio`, where `audio` covers both TTS and music models) through two distinct capability tracks because media generation APIs lack a cross-vendor standard while text LLMs have converged onto four enumerable protocols. Media generation (`image`, `video`, `audio`) supports official vendor presets only, declared in `generation` via static preset definitions (sites, supported text protocols, and fixed built-in model capability matrices by node kind, while `Provider` stores uniform authentication credentials and optional custom `Base URL` overrides in advanced settings) paired with registered `Driver` interface implementations matched deterministically by `(preset_id, model_id)` and reusing model-family logic via shared package helpers and Go struct embedding (`syncMediaOnlyDriver`). Text generation (`text` LLM) supports four standard text protocols (`OpenAI Chat Completions`, `OpenAI Responses`, `Anthropic Messages`, `Google Gemini`) across both official presets and custom providers, including remote `/models` discovery merged non-destructively with manually entered model IDs; official media-track `Provider` instances also expose the preset's built-in text models to `text` nodes over `openai_chat`.

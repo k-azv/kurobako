@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Separate Blobs from Logical Assets with Single-Hop Provenance and Two-Tier Deletion
 
 Kurobako separates immutable physical media storage (`Blob`) from scope-owned logical asset records (`ProjectAsset` in `internal/asset`, `LibraryAssetItem` and `SavedPrompt` attachments in `internal/library`) so deleting project assets or entire projects never breaks saved library items and saved library items never block project cleanup. A `Blob` stores immutable media bytes and technical specifications (MIME type, byte size, dimensions, duration, FPS) without project ownership or `Asset Metadata`, and is deleted from disk immediately once all visible explicit holders (`ProjectAsset`, `Project Library` asset items, `Global Library` asset items, and reference-media attachments explicitly included in `SavedPrompt`) release it. Within a project, `Asset Metadata` records single-hop direct inputs only (no recursive ancestor chain), and deleting a `ProjectAsset` enforces two-tier protection: Tier 1 hard blocks active usage (current node content, current node draft slots, in-flight generation task frozen inputs, existing node generation version outputs, and edit timeline clips), while Tier 2 soft blocks when no Tier 1 usage remains and the asset is referenced only as a direct input in surviving project `Asset Metadata`, listing every affected output and allowing explicit user confirmation to detach those historical input references and physically remove the asset.

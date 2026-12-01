@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Derive Version Draft Restoration from Asset Metadata Without Historical Wire Reattachment
 
 Kurobako removes persisted per-version submission snapshots and automatic historical canvas wire reattachment: once a generation task succeeds and archives its output, the output's `Asset Metadata` is the single source of truth for its generation recipe (prompt, model, parameters, and single-hop direct inputs), while a `Generation Version` records only its owning node, output `asset_id`, and timestamp. Switching a node's `Selected Version` (updating `Node Content`) is decoupled from applying that version's configuration to the current `Node Draft` (which the user may optionally choose during version switching or invoke separately). When applying a version's configuration to the current draft, existing incoming canvas wires (`Node Reference` inputs) are kept intact rather than broken or rewritten; direct inputs read from the output's `Asset Metadata` are merged as `Independent Asset` slots after deduplicating against currently wired source node assets by `asset_id`/`blob_id`, missing deleted inputs are skipped with a non-blocking notice, and any resulting model slot-quota overflow or media incompatibility is surfaced by the draft's tiered validation (allowing draft save while blocking submission).

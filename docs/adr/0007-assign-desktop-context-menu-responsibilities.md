@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Assign Desktop Context Menu Responsibilities to the Application and WebView
 
 Kurobako will render business context menus through its shared Base UI `Menu` primitive. The application will resolve the business target, provide pointer or keyboard anchors, and coordinate menu ownership with the active dialog. A desktop DOM fallback will cancel remaining context-menu events. Text-entry controls and directly targeted, non-empty text selections will retain the platform WebView menu, including platform-specific editing and copy actions.

@@ -6,6 +6,7 @@
 
 - 每项功能使用独立目录 `.scratch/<feature-slug>/`，功能规格位于其中的 `spec.md`
 - 每张实现工单单独保存为 `issues/<NN>-<slug>.md`，从 `01` 起编号
+- 在工单顶部使用 `Blocked by:` 声明前置依赖的工单编号或标题（无依赖时写 `None (can start immediately)`），所有前置工单变为 `resolved` 后方可领取
 - 在工单顶部的 `Status:` 字段记录状态
   - `ready-for-agent`：已准备好交给 Agent，依赖满足后可领取
   - `claimed`：已领取，正在处理
