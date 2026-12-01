@@ -28,6 +28,10 @@
 
 ## 桌面端到端验证
 
+### Agent 桌面验收隔离规则
+
+Agent 执行桌面自动验收时，只能使用脚本默认的隔离无头 `mutter` 会话。禁止使用 `--headed`、在宿主 GNOME、Wayland 或 X11 桌面会话启动可见窗口，以及向宿主桌面注入鼠标或指针事件
+
 默认自动构建保留 inspector 且嵌入前端资源的 Linux 应用，在独立的 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 中运行，临时构建目录随测试结束清理。无头测试通过 `KUROBAKO_E2E_CONTENT_SIZE=1280x860` 将窗口页面区固定为验收视口，虚拟显示器预留窗口装饰所需空间：
 
 ```sh
@@ -53,7 +57,7 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket01-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
 
-默认模式依赖 `mutter`、`pipewire`、`pipewire-pulse`、`wireplumber` 与 `pw-dump`，测试子环境设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1`。无头模式将 `XDG_RUNTIME_DIR` 与 `PIPEWIRE_RUNTIME_DIR` 指向测试的 `runtime/` 目录，Wayland socket 与 PipeWire socket 均位于此隔离路径。脚本通过临时 `pipewire.conf` 加载 `libpipewire-module-protocol-native`、`libpipewire-module-client-node`、`libpipewire-module-adapter`、`libpipewire-module-access`、`libpipewire-module-metadata`、`libpipewire-module-session-manager` 与 `libpipewire-module-link-factory`，并用 `support.null-audio-sink` 创建 `kurobako-e2e-null` 虚拟音频输出（名称由 `e2e_harness.py` 的 `NULL_SINK_NAME` 定义）；随后启动仅加载策略的 `wireplumber -p policy` 设置默认节点与流连线，并在 `runtime/pulse/native` 启动 `pipewire-pulse`，通过 `PULSE_SERVER`、`PULSE_COOKIE` 与 `PULSE_RUNTIME_PATH` 将该会话的 Pulse 客户端限制在隔离 socket 内。无头测试的音频只进入虚拟 null sink，不连接宿主音频设备；测试退出时终止 `pipewire`、`pipewire-pulse`、WirePlumber 与 `mutter`，每个进程使用独立临时 runtime，支持并发运行。使用 `--headed` 可显式选择当前桌面，音频保持当前桌面外放
+默认模式依赖 `mutter`、`pipewire`、`pipewire-pulse`、`wireplumber` 与 `pw-dump`，测试子环境设置 `WEBKIT_DISABLE_DMABUF_RENDERER=1`。无头模式将 `XDG_RUNTIME_DIR` 与 `PIPEWIRE_RUNTIME_DIR` 指向测试的 `runtime/` 目录，Wayland socket 与 PipeWire socket 均位于此隔离路径。脚本通过临时 `pipewire.conf` 加载 `libpipewire-module-protocol-native`、`libpipewire-module-client-node`、`libpipewire-module-adapter`、`libpipewire-module-access`、`libpipewire-module-metadata`、`libpipewire-module-session-manager` 与 `libpipewire-module-link-factory`，并用 `support.null-audio-sink` 创建 `kurobako-e2e-null` 虚拟音频输出（名称由 `e2e_harness.py` 的 `NULL_SINK_NAME` 定义）；随后启动仅加载策略的 `wireplumber -p policy` 设置默认节点与流连线，并在 `runtime/pulse/native` 启动 `pipewire-pulse`，通过 `PULSE_SERVER`、`PULSE_COOKIE` 与 `PULSE_RUNTIME_PATH` 将该会话的 Pulse 客户端限制在隔离 socket 内。无头测试的音频只进入虚拟 null sink，不连接宿主音频设备；测试退出时终止 `pipewire`、`pipewire-pulse`、WirePlumber 与 `mutter`，每个进程使用独立临时 runtime，支持并发运行。`--headed` 是人工验收选项，会使用当前桌面及其音频输出
 
 ## 共享 E2E 基座
 

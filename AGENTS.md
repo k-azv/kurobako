@@ -62,4 +62,4 @@
 - 文档地图与写作规范：[docs/AGENTS.md](docs/AGENTS.md)
 - 代码结构与风格规范（编码与 `code-review` 必读）：[CODING_STANDARDS.md](CODING_STANDARDS.md)
 - 前端视觉与交互契约（修改或审查 UI 时必读）：[DESIGN.md](DESIGN.md)、[.impeccable/surfaces/canvas-workspace.md](.impeccable/surfaces/canvas-workspace.md) 与 `.impeccable/reference/`
-- 桌面端 E2E 验证说明：[scripts/README.md](scripts/README.md)
+- 启动桌面端 E2E 前，遵循 [Agent 桌面验收隔离规则](scripts/README.md#agent-桌面验收隔离规则)
