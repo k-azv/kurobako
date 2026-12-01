@@ -140,8 +140,6 @@
 
 撤销与删除由 Canvas 挂载的 window 级键盘监听处理，不再依赖 `.ticket-canvas` 自身持有焦点。Canvas 读取阻塞遮罩、遮罩内文本输入、顶层弹层、配置浮舱与画布层等 DOM 事实，交给 [canvasShortcuts](../src/features/canvas/canvasShortcuts.ts) 的纯决策函数区分交给当前编辑器、阻止快捷键穿透与执行画布动作三类结果；DOM 判定由 [uiTargets](../src/lib/uiTargets.ts) 提供。阻塞弹窗、弹出层与菜单打开时不触发底层画布操作；存在可见阻塞遮罩时，`Ctrl/Cmd+Z`（含 `Shift`）与 `Ctrl/Cmd+Y` 仅在遮罩内部文本输入控件保留，其他来源在捕获阶段被拦截。文本输入控件保留原生撤销与删除；焦点位于配置浮舱的非输入控件时，`Ctrl+Z` 只撤销配置草稿并保留当前提示词，提示词编辑器内则由独立文本历史处理。焦点位于浮舱外、画布或 `document.body` 时，`Ctrl+Z` 撤销画布上的上一次操作，有节点或连线选中时 `Delete`/`Backspace` 删除选择。版本切换由 [CanvasVersionCoordinator](../src/features/canvas/canvasVersionCoordinator.ts) 协调并把联动撤销项登记到 [CanvasUndoHistory](../src/features/canvas/canvasUndoHistory.ts)：撤销选用版本切换时，恢复此前选用的版本及对应的节点内容；若此前切换时同步修改了草稿，则同步撤销该次草稿变更。将历史生成版本配置应用到草稿计为一次编辑，撤销时一次恢复替换前的草稿内容，节点内容保持当前选用的成果
 
-桌面右键在业务处理器之后由 [desktopContextMenu](../src/lib/desktopContextMenu.ts) 的 window 级兜底取消。`textarea`、可输入文本的 `input`、可编辑内容，以及本次指针直接命中的非折叠文本选区保留 WebView 原生菜单；复选框、滑杆、按钮与页面其他位置的残留选区不触发例外。画布 Markdown 预览的选区沿用同一判定，因此右键不打开节点菜单，并保留浏览器的复制路径。业务菜单统一由 [menu](../src/components/ui/menu.tsx) 封装 Base UI `Menu`：点锚用于指针画布菜单，对象矩形锚点用于键盘节点、连线与多对象选择菜单，按钮锚点保留给资源库及后续表面；菜单 portal 到文档顶层，通过碰撞避让、可用高度与溢出滚动保持可达。`ContextMenu` 在打开后聚焦首个可用项，全部禁用时聚焦菜单本体；普通关闭恢复触发元素，执行打开编辑器、查看器或确认框的动作时由新界面接管焦点。菜单属于发起它的 React 交互层，层退出或更高层界面接管时关闭；`.ui-menu-popup` 是 Escape 层的顶层事实
-
 界面与 CLI 通过同一个节点提交操作发起生成。节点提供生成输入与成果接入，生成模块维护任务持久化、调度与状态衔接，素材模块管理成果媒体及其 metadata；任务明确成功、失败、取消或放弃跟踪后即释放任务执行期冻结输入并解除节点生成锁定，恢复节点编辑与再次提交
 
 节点写入口、草稿校验、引用展开与任务锁契约见 [node](../internal/node/README.md#生成任务与锁)。任务状态机、调度、通知与成果归档契约见 [generation](../internal/generation/README.md#任务引擎)
@@ -305,6 +303,23 @@ flowchart TD
 
 素材删除遵循 [素材保留与删除](#素材保留与删除)，使用关系与文件删除由素材管理模块统一维护
 
+### 桌面右键菜单
+
+桌面右键先由当前表面的业务处理器消费，未被消费的事件再由 [desktopContextMenu](../src/lib/desktopContextMenu.ts) 的 window 级兜底取消。`textarea`、可输入文本的 `input`、`contenteditable` 内容，以及本次指针直接命中的非折叠有效文本选区保留 WebView 原生菜单；复选框、滑杆、按钮和页面其他位置的残留选区不触发放行。键盘召唤按当前焦点的文本上下文决定是否放行，`ContextMenu` 与 `Shift+F10` 进入同一对象动作。平台原生菜单的条目不经 MyGo 过滤，开发和发布构建共用这一规则；决策见 [ADR 0007](adr/0007-assign-desktop-context-menu-responsibilities.md)
+
+业务菜单统一由 [menu](../src/components/ui/menu.tsx) 封装 Base UI `Menu`。指针使用点锚，键盘使用对象矩形或舞台矩形，资源库省略号等点击型入口使用按钮锚；菜单 portal 到文档顶层，由 Base UI 处理碰撞避让，并通过可用高度与溢出滚动保持可达。`ContextMenu` 打开后聚焦首个可用项，导航跳过禁用项，支持方向键、Home、End、Enter/Space 与 Escape；全部禁用时聚焦菜单本体。普通关闭把焦点交还触发对象，打开编辑器、查看器或确认框时由新界面接管。菜单属于发起它的 React 交互层，所属层退出或被更高层界面接管时关闭；`.ui-menu-popup` 是 Escape 分层的顶层事实
+
+| 菜单表面 | 当前实现 |
+| --- | --- |
+| 桌面壳与画布 | 非文本区域静默取消；[CanvasContextMenu](../src/features/canvas/CanvasContextMenu.tsx) 为画布空白提供四类节点创建、导入本地媒体和适应画布，创建与导入使用原始事件坐标；节点按类型、当前内容、`Asset Metadata` 与任务锁定提供预览、生成信息、替换、另存、保存资源库或提示词、编辑正文与删除；连线提供断开 |
+| 资源库与本项目素材 | 目录树、文件夹、素材条目、已保存提示词与内容空白沿用原有菜单；[ProjectAssetCard](../src/features/library/ProjectAssetCard.tsx) 与 [libraryCardMenu](../src/features/library/libraryCardMenu.ts) 为本项目素材提供预览、添加到画布、保存到资源库与删除素材，空白区静默。添加经 [projectAssetPlacement](../src/features/canvas/projectAssetPlacement.ts) 在可见画布中心按既有节点偏移创建同类型节点并绑定原素材，按素材标识与删除、拖入共用互斥门；绑定失败删除未完成节点并保留资源库，绑定成功后重读失败提示已添加且保留撤销，撤销只删除新节点 |
+| 项目卡片 | [ProjectCardMenu](../src/features/projects/ProjectCardMenu.tsx) 为鼠标右键与 `ContextMenu`/`Shift+F10` 提供打开和重命名；打开复用既有在途守卫，重命名沿用卡片内联输入 |
+| 画布多对象选择 | [canvasSelectionMenu](../src/features/canvas/canvasSelectionMenu.ts) 生成同一组目标：选中节点及两端均不属于选中节点的选中连线；任一选中节点任务锁定时整项禁用，执行复用实时锁定检查，数量文案与删除动作消费同一目标集合 |
+| 生成版本 | [VersionContextMenu](../src/features/canvas/nodes/VersionContextMenu.tsx) 为图片/视频版本叠片与音频版本抽屉提供切换、应用配置与删除，动作只作用于触发的版本；任务锁定时三项均禁用，未锁定时当前选用版本额外禁用切换与删除。[VersionSwitchDialog](../src/features/canvas/nodes/VersionSwitchDialog.tsx) 默认不同步应用配置，遮罩与确认框隔离父级右键和菜单快捷键，关闭后焦点回到仍存在的版本条目 |
+| 媒体查看器舞台 | [MediaViewerStageMenu](../src/features/media/MediaViewerStageMenu.tsx) 提供另存为，并在生成信息可读取或查询出错时切换显示/隐藏生成信息；[mediaViewerStage](../src/features/media/mediaViewerStage.ts) 排除播放器控制与音频波形，右键波形不改变播放进度；舞台具有独立的键盘召唤入口 |
+
+逐表面的可见交互与视觉呈现见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md#桌面右键菜单交互)
+
 ### 项目首页
 
 项目首页在顶部展示产品名称、服务商入口与新建按钮，正文使用 `.project-grid` 卡片网格。每张卡片以 16:9 区域展示项目首个图片或视频封面，无媒体时显示暗室占位，并展示 `节点 · 素材` 计数。重命名图标进入卡片内联输入，按 Enter 提交并就地刷新名称；保存失败时保留当前输入草稿与错误提示，用户可修正后重试，Escape 取消编辑。点击输入框、重命名按钮或表单控件不会触发进入画布。工作区顶栏任务列表无记录时显示「暂无任务记录」
@@ -335,7 +350,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 [VolumeControl](../src/features/media/VolumeControl.tsx) 分别挂载于工作区顶栏任务列表左侧（`.hud-pill` 之外的横向滑轨）与媒体查看器视频及音频控制条最右侧（竖向滑轨），画布节点本体不叠加音量控件。操作顶栏音量控件不会触发画布播放器的焦点自动暂停；产品交互与视觉契约见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md)
 
-`Escape` 按层级收起：占用提示、参考选入、查看器或编辑器、资源库、Base UI 菜单、下拉菜单与右键菜单优先处理，无上层弹层时再关闭配置浮舱；焦点不在画布内时同样生效，并清除待触发的单击计时器；单个按键不会连续关闭两层。Base UI 菜单使用 `role="menu"` 与 `role="menuitem"`，打开时聚焦首个可用项，支持方向键、Home、End、Enter/Space 与 Escape；全部禁用时菜单本体持焦。普通关闭恢复触发焦点，打开编辑器、查看器或确认框时由新界面接管；画布焦点或选区矩形持焦时按 `Shift+F10` 或 `ContextMenu` 打开选中节点、选中连线、多对象选择或画布菜单，子对象焦点优先于画布本体的选择分派
+`Escape` 按层级收起：占用提示、参考选入、查看器或编辑器、资源库、Base UI 菜单、下拉菜单与右键菜单优先处理，无上层弹层时再关闭配置浮舱；焦点不在画布内时同样生效，并清除待触发的单击计时器；单个按键不会连续关闭两层。当前顶层菜单独占当次 Escape，普通关闭恢复触发焦点，打开编辑器、查看器或确认框时由新界面接管；画布焦点或选区矩形持焦时按 `Shift+F10` 或 `ContextMenu` 打开选中节点、选中连线、多对象选择或画布菜单，子对象焦点优先于画布本体的选择分派
 
 ### 画布前端模块
 
@@ -349,12 +364,16 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 | 模块 | 当前职责 |
 | --- | --- |
+| `desktopContextMenu` | window 级右键兜底、文本编辑与有效选区放行判定 |
 | `CanvasToolbar` | 左栏居中工具栏，提供统一 `+` 创建菜单、资源库弹窗和本地媒体导入 |
 | `CanvasContextMenu` | 画布空白、节点、连线和多对象选择的右键与键盘菜单，统一 Base UI `ContextMenu`、点/对象矩形锚点、业务动作与焦点恢复 |
+| `ProjectCardMenu` | 项目卡片的打开与重命名菜单，指针使用点锚、键盘使用卡片矩形锚并在进入内联重命名时移交焦点 |
+| `ProjectAssetCard` | 本项目素材卡片及预览、添加到画布、保存到资源库和删除菜单，与 `libraryCardMenu` 共用指针/键盘入口与焦点恢复 |
 | `NodeFrame` | 224px 节点主卡、左右居中 Handle、单节点 ResizeObserver 与不改变几何尺寸的任务状态覆盖层 |
 | `TextNode` | 限高 Markdown 预览与按需正文读取 |
 | `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、播放态视频进度条、音频纯白动态指示器与底部进度条、资源生命周期 |
 | `VersionSelector` | 图片/视频右下角条形版本历史列表、音频主卡下方抽屉、版本切换弹窗、独立试听与「应用配置到草稿」入口 |
+| `VersionContextMenu` | 生成版本条目的切换、应用配置与删除菜单；按选用状态与任务锁定计算禁用项，并恢复仍存在的版本条目焦点 |
 | `useCanvasPlayback` | 画布级播放器生命周期适配器：组装单一 `CanvasPlaybackCoordinator` 实例与集中式 `canvasPlaybackFocus` 全局监听 |
 | `usePlaybackLifecycle` | 画布节点与音频版本试听轨共用的可见性、选区挂起、集中焦点/一次性暂停订阅与协同播放控制适配器 |
 | `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、格式化工具栏、基于源节点 `getBoundingClientRect()` 的入场与退场过渡，以及退场期间立即释放焦点和指针拦截 |
@@ -363,6 +382,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入，资源库合并项目与全局范围 |
 | `LibraryModal` | 三标签资源库、资源管理器式目录树与路径栏、剪切粘贴/移动、智能应用提示词、双模式拖拽（目录整理与入画布）、预览与占用保护删除 |
 | `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、`useMediaPlayback`（`standalone` 模式）、受管媒体生命周期与另存 |
+| `MediaViewerStageMenu` | 查看器舞台的另存为与生成信息菜单，排除播放器控制与波形右键，并恢复舞台焦点 |
 
 文本编辑期间，CanvasSaveCoordinator 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。工作区项目名称与视口由 [WorkspaceSaveCoordinator](../src/features/workspace/workspaceSaveCoordinator.ts) 持有，420ms 防抖并按名称、视口顺序保存；项目返回与原生退出先等待画布排空，再执行工作区保存，前者仅在两层成功后返回项目列表，后者在项目保存失败时抛出「项目仍有未保存的变更」并保留退出恢复状态。项目外同步通过 [syncWorkspaceProjectChange](../src/features/workspace/workspaceSaveCoordinator.ts) 接受当前项目包括 `viewport-updated` 在内的全部通知，并在 `Projects.getProject` 请求前与结果返回后各检查 `canSyncExternal()`，仅在无在途保存、无防抖定时器且无未落盘修订时应用外部名称与视口。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
 
@@ -523,6 +543,7 @@ MyGo 主线程负责原生窗口、菜单、托盘与系统事件循环；绑定
 | 搜索 | 真实业务记录和实际检索实现 | 项目范围隔离、跨项目查询与结果定位正确；若采用派生索引，再验证更新及重建 |
 | 资源库管理 | 真实素材及提示词配置、项目与全局条目 | 只有主动保存或上传的内容入库，提示词参考图片可选，条目不随来源节点变化 |
 | 应用集成 | 实际桌面启动和用户入口 | 导入、编辑、生成反馈、历史、重开及作品输出正确接合 |
+| 桌面菜单 | 隔离无头 mutter 中的真实应用与合成 `contextmenu` 事件 | 六个菜单切片的动作、禁用条件、焦点与 Escape 顺序；文本编辑和有效选区放行，其余非文本区域取消；宿主原生菜单条目不作为自动断言，详细入口见 [scripts/README.md](../scripts/README.md#桌面右键菜单验证) |
 
 复杂的纯计算规则采用直接测试。日常模块验证使用可控远端替身提供成功、失败及状态未知等响应，检查正式任务逻辑及实际本地结果。跨模块场景验证公开操作、持久化记录及文件的可观察结果，包括事务提交失败时整项变更回滚及引用占用时的删除拒绝；真实服务接入通过独立检查验证
 

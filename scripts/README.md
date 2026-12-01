@@ -9,10 +9,13 @@
 | [e2e_harness.py](e2e_harness.py) | 共享基座 | 隔离 D-Bus、托盘 Watcher、无头 mutter、PipeWire 虚拟音频、`MYGO_AUTOMATION` 客户端与窗口生命周期 |
 | [smoke-mygo-dev.py](smoke-mygo-dev.py) | 开发入口冒烟 | `mygo dev` 冷启动、绑定重新生成、Vite 页面加载与开发子进程完整回收 |
 | [e2e-single-instance.py](e2e-single-instance.py) | Slice 2 / Ticket 01 | 单实例文件锁、二次启动激活既有窗口、退出落盘屏障与同数据目录视口重启恢复 |
-| [e2e-ticket01.py](e2e-ticket01.py) | Slice 1 / Ticket 01 | 项目列表网格、项目创建与内联重命名、顶栏 HUD 保存状态、任务列表空态、缩放控件与托盘恢复 |
+| [e2e-ticket01.py](e2e-ticket01.py) | Slice 1 / Ticket 01；桌面右键菜单 / 03 | 项目列表网格、项目卡片右键/键盘菜单与内联重命名、顶栏 HUD 保存状态、任务列表空态、缩放控件与托盘恢复 |
 | [e2e-ticket02.py](e2e-ticket02.py) | Slice 1 / Ticket 02 | 画布左栏工具栏、四类节点创建与拖拽置顶、Tiptap 文本编辑、批量删除与撤销、`z_index` 持久化 |
 | [e2e-desktop-context-menu.py](e2e-desktop-context-menu.py) | 桌面右键菜单 / 01 | 桌面 DOM 兜底、文本编辑与 Markdown 选区例外、画布空白/节点/连线菜单、键盘分派、边缘避让、创建落点与 Escape/焦点分层 |
 | [e2e-resource-library-menu.py](e2e-resource-library-menu.py) | 桌面右键菜单 / 02 | 资源库卡片菜单与 Escape 分层、本项目素材菜单动作、同素材画布创建与落点、撤销、绑定失败与重读失败区分 |
+| [e2e-canvas-selection-menu.py](e2e-canvas-selection-menu.py) | 桌面右键菜单 / 04 | 框选矩形、选中节点与画布键盘菜单、节点/独立连线计数、任务锁定禁用、一次撤销及重启恢复 |
+| [e2e-generation-version-menu.py](e2e-generation-version-menu.py) | 桌面右键菜单 / 05 | 图片/视频叠片与音频抽屉版本菜单、精确版本动作、选中与任务锁定禁用、全禁用焦点、确认弹层隔离与配置应用 |
+| [e2e-media-viewer-stage-menu.py](e2e-media-viewer-stage-menu.py) | 桌面右键菜单 / 06 | 查看器舞台另存为与生成信息、视口避让、播放控件与波形右键拦截、文本选区放行、Escape 分层及项目素材/资源库导出 |
 | [e2e-ticket03.py](e2e-ticket03.py) | Slice 1 / Ticket 03 | 节点 Handle 引用连线、配置浮舱文本引用胶囊同步、断开连线与源节点删除恢复 |
 | [e2e-ticket04.py](e2e-ticket04.py) | Slice 1 / Ticket 04 | 图片节点本地导入、替换、拖放/粘贴创建、宽高比渲染、媒体查看器与逐字节导出 |
 | [e2e-ticket05.py](e2e-ticket05.py) | Slice 1 / Ticket 05 | 视频与音频节点导入播放、Wavesurfer 波形、播放进度 Seek、自动暂停策略与全局音量同步 |
@@ -98,21 +101,18 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 
 审查配置、缓存和会话记录由各自的临时 HOME 持有，避免并发实例共享这些写入位置；登录凭据由软链共享，登录和刷新凭据应单独进行
 
-## 桌面右键菜单 01 验证
+## 桌面右键菜单验证
 
-```sh
-python3 scripts/e2e-desktop-context-menu.py --screenshot /tmp/kurobako-desktop-context-menu.png
-```
+六个切片共用 [e2e_harness.py](e2e_harness.py) 的隔离 D-Bus、无头 mutter、隔离 PipeWire、`MYGO_AUTOMATION` 客户端与临时数据目录，默认不显示宿主桌面窗口。业务处理器对 `contextmenu` 的消费与 window 兜底通过合成 DOM 事件核对，测试不注入宿主鼠标；宿主原生菜单条目的视觉与可用项不在自动断言范围
 
-脚本在隔离的无头 mutter 桌面中验证桌面 DOM 兜底、文本编辑与画布 Markdown 选区保留、画布空白/节点/连线菜单、键盘对象分派、视口边缘避让、菜单创建落点不受视觉避让影响，以及菜单与配置浮舱之间的 Escape 和焦点顺序。合成 DOM 事件覆盖应用层取消逻辑；宿主桌面 WebView 原生菜单的显示与编辑项仍需在目标平台使用真实输入核对
-
-## 桌面右键菜单 02 验证
-
-```sh
-python3 scripts/e2e-resource-library-menu.py --screenshot /tmp/kurobako-resource-library-menu.png
-```
-
-脚本在隔离的无头 mutter 桌面中验证资源库目录卡片与项目素材卡片的菜单内容、键盘召唤、菜单按键隔离和逐层 Escape；从项目素材菜单预览、另存、添加及失败后重试，并核对新建节点复用原素材标识、落在可见画布中心、撤销只删除新节点。绑定失败用例验证资源库保留并显示错误，重读失败用例验证资源库关闭、画布显示已添加提示且后续撤销仍有效
+| 切片 | 入口命令 | 脚本覆盖 |
+| --- | --- | --- |
+| 01 | `python3 scripts/e2e-desktop-context-menu.py --screenshot /tmp/kurobako-desktop-context-menu.png` | 桌面壳体取消、文本编辑与画布 Markdown 选区放行、画布空白/节点/连线菜单、键盘对象分派、视口边缘避让、菜单创建落点不受视觉避让影响，以及菜单与配置浮舱之间的 Escape 和焦点顺序 |
+| 02 | `python3 scripts/e2e-resource-library-menu.py --screenshot /tmp/kurobako-resource-library-menu.png` | 资源库目录卡片与项目素材卡片的菜单内容、键盘召唤、菜单按键隔离和逐层 Escape；项目素材预览、另存、添加及失败后重试；新节点复用原素材标识、落在可见画布中心，撤销只删除新节点；绑定失败保留资源库，重读失败关闭资源库并显示已添加提示 |
+| 03 | `python3 scripts/e2e-ticket01.py` | 项目卡片指针与键盘菜单、首个可用项焦点、Escape 后卡片焦点恢复、打开动作在途守卫、重命名焦点移交与 Escape 取消，以及重命名输入保留平台编辑菜单 |
+| 04 | `python3 scripts/e2e-canvas-selection-menu.py --screenshot /tmp/kurobako-canvas-selection-menu.png` | 框选矩形、选中节点与画布键盘入口显示同一组节点和独立连线计数；节点任务锁定时删除禁用；一次删除及一次撤销同时恢复节点、关联连线和独立选中连线，并核对重启后的恢复结果 |
+| 05 | `python3 scripts/e2e-generation-version-menu.py` | 图片/视频版本叠片与音频抽屉的指针和键盘菜单、动作作用于触发版本、当前选用版本与任务锁定的禁用组合、全部禁用时菜单本体持焦；切换确认框默认不应用配置，Tab 留在弹层，遮罩与确认框隔离父级右键和菜单快捷键，Escape 保留画布层，关闭后焦点回到版本条目；菜单应用配置和删除后的版本结果 |
+| 06 | `python3 scripts/e2e-media-viewer-stage-menu.py --screenshot /tmp/kurobako-media-viewer-stage-menu.png` | 查看器舞台菜单的焦点、视口边界、生成信息显示/隐藏与 Escape 分层；项目素材和资源库条目分别使用既有导出路径；查看器规格文本选区保留原生菜单；播放器控制区与音频波形右键不打开舞台菜单且不改变播放进度 |
 
 ## Ticket 02 画布验证
 
