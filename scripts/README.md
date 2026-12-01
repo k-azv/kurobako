@@ -11,6 +11,7 @@
 | [e2e-single-instance.py](e2e-single-instance.py) | Slice 2 / Ticket 01 | 单实例文件锁、二次启动激活既有窗口、退出落盘屏障与同数据目录视口重启恢复 |
 | [e2e-ticket01.py](e2e-ticket01.py) | Slice 1 / Ticket 01 | 项目列表网格、项目创建与内联重命名、顶栏 HUD 保存状态、任务列表空态、缩放控件与托盘恢复 |
 | [e2e-ticket02.py](e2e-ticket02.py) | Slice 1 / Ticket 02 | 画布左栏工具栏、四类节点创建与拖拽置顶、Tiptap 文本编辑、批量删除与撤销、`z_index` 持久化 |
+| [e2e-desktop-context-menu.py](e2e-desktop-context-menu.py) | 桌面右键菜单 / 01 | 桌面 DOM 兜底、文本编辑与 Markdown 选区例外、画布空白/节点/连线菜单、键盘分派、边缘避让、创建落点与 Escape/焦点分层 |
 | [e2e-ticket03.py](e2e-ticket03.py) | Slice 1 / Ticket 03 | 节点 Handle 引用连线、配置浮舱文本引用胶囊同步、断开连线与源节点删除恢复 |
 | [e2e-ticket04.py](e2e-ticket04.py) | Slice 1 / Ticket 04 | 图片节点本地导入、替换、拖放/粘贴创建、宽高比渲染、媒体查看器与逐字节导出 |
 | [e2e-ticket05.py](e2e-ticket05.py) | Slice 1 / Ticket 05 | 视频与音频节点导入播放、Wavesurfer 波形、播放进度 Seek、自动暂停策略与全局音量同步 |
@@ -95,6 +96,14 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 ```
 
 审查配置、缓存和会话记录由各自的临时 HOME 持有，避免并发实例共享这些写入位置；登录凭据由软链共享，登录和刷新凭据应单独进行
+
+## 桌面右键菜单 01 验证
+
+```sh
+python3 scripts/e2e-desktop-context-menu.py --screenshot /tmp/kurobako-desktop-context-menu.png
+```
+
+脚本在隔离的无头 mutter 桌面中验证桌面 DOM 兜底、文本编辑与画布 Markdown 选区保留、画布空白/节点/连线菜单、键盘对象分派、视口边缘避让、菜单创建落点不受视觉避让影响，以及菜单与配置浮舱之间的 Escape 和焦点顺序。合成 DOM 事件覆盖应用层取消逻辑；宿主桌面 WebView 原生菜单的显示与编辑项仍需在目标平台使用真实输入核对
 
 ## Ticket 02 画布验证
 

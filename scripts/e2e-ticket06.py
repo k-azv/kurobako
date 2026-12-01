@@ -3457,7 +3457,8 @@ def flow(automation, window, _pid, screenshot):
         "node context menu",
     )
     automation.eval(
-        "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',bubbles:true,cancelable:true}));return true"
     )
     harness.wait_for(
         automation,

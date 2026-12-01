@@ -1107,7 +1107,10 @@ def flow(automation, window, _pid, screenshot):
         "return !!document.querySelector('[data-testid=context-fit-view]')",
         "fit view menu item",
     )
-    click(automation, ".canvas-menu-dismiss")
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',bubbles:true,cancelable:true}));return true"
+    )
     support.wait_for(
         automation,
         "return !document.querySelector('[data-testid=canvas-context-menu]')",

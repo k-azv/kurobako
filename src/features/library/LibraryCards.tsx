@@ -24,6 +24,7 @@ import {
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { formatDuration, mediaKindLabel } from "@/features/media/mediaAssets";
 import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
+import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import type { AssetItem, Folder, SavedPrompt } from "@/mygo";
 import { InlineNameInput } from "./InlineNameInput";
 import {
@@ -72,6 +73,7 @@ function useCardMenu(renaming: boolean, onSelect: () => void) {
   };
 
   const openAtPoint = (event: MouseEvent<HTMLElement>) => {
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
     event.preventDefault();
     event.stopPropagation();
     onSelect();
@@ -172,6 +174,7 @@ function CardActionMenu({
         <Ellipsis size={14} />
       </MenuTrigger>
       <MenuContent
+        open={menu.menuOpen}
         anchor={menu.anchor}
         align={menu.menuPoint ? "start" : "end"}
         finalFocus={() => !menu.inlineEditActiveRef.current}

@@ -138,7 +138,9 @@
 
 仅浏览历史保持当前节点内容及草稿。切换选用版本（更新当前节点内容）与将该版本配置应用到当前草稿解耦：用户可在切换版本时按需选择仅更新节点内容，或同步将该版本的提示词与配置应用到当前草稿（亦可单独触发配置应用）。将生成版本配置应用到当前草稿时，直接从该版本对应成果的 `Asset Metadata` 读取提示词、模型、参数与直接输入素材；**保留当前画布上已有的输入连线（节点引用）不中断**，按 `asset_id` 或 `blob_id` 对已保留连线所指向的素材做自动去重，其余仍存活的历史直接输入作为独立素材合入草稿；已被用户确认删除的历史直接输入跳过不写入并给出非阻塞提示；若合入后超出目标模型输入模式的槽位配额或存在媒体类型不兼容，允许保存草稿并由分级校验高亮提示、阻断提交。节点的下游连线保持，使用节点关联素材的下游下一次提交时取得源节点的节点内容，已经选入的独立素材保持原值
 
-撤销与删除由 Canvas 挂载的 window 级键盘监听处理，不再依赖 `.ticket-canvas` 自身持有焦点。Canvas 读取阻塞遮罩、遮罩内文本输入、顶层弹层、配置浮舱、上下文菜单与画布层等 DOM 事实，交给 [canvasShortcuts](../src/features/canvas/canvasShortcuts.ts) 的纯决策函数区分交给当前编辑器、阻止快捷键穿透与执行画布动作三类结果；DOM 判定由 [uiTargets](../src/lib/uiTargets.ts) 提供。阻塞弹窗、弹出层与菜单打开时不触发底层画布操作；存在可见阻塞遮罩时，`Ctrl/Cmd+Z`（含 `Shift`）与 `Ctrl/Cmd+Y` 仅在遮罩内部文本输入控件保留，其他来源在捕获阶段被拦截。文本输入控件保留原生撤销与删除；焦点位于配置浮舱的非输入控件时，`Ctrl+Z` 只撤销配置草稿并保留当前提示词，提示词编辑器内则由独立文本历史处理。焦点位于浮舱外、画布或 `document.body` 时，`Ctrl+Z` 撤销画布上的上一次操作，有节点或连线选中时 `Delete`/`Backspace` 删除选择。版本切换由 [CanvasVersionCoordinator](../src/features/canvas/canvasVersionCoordinator.ts) 协调并把联动撤销项登记到 [CanvasUndoHistory](../src/features/canvas/canvasUndoHistory.ts)：撤销选用版本切换时，恢复此前选用的版本及对应的节点内容；若此前切换时同步修改了草稿，则同步撤销该次草稿变更。将历史生成版本配置应用到草稿计为一次编辑，撤销时一次恢复替换前的草稿内容，节点内容保持当前选用的成果
+撤销与删除由 Canvas 挂载的 window 级键盘监听处理，不再依赖 `.ticket-canvas` 自身持有焦点。Canvas 读取阻塞遮罩、遮罩内文本输入、顶层弹层、配置浮舱与画布层等 DOM 事实，交给 [canvasShortcuts](../src/features/canvas/canvasShortcuts.ts) 的纯决策函数区分交给当前编辑器、阻止快捷键穿透与执行画布动作三类结果；DOM 判定由 [uiTargets](../src/lib/uiTargets.ts) 提供。阻塞弹窗、弹出层与菜单打开时不触发底层画布操作；存在可见阻塞遮罩时，`Ctrl/Cmd+Z`（含 `Shift`）与 `Ctrl/Cmd+Y` 仅在遮罩内部文本输入控件保留，其他来源在捕获阶段被拦截。文本输入控件保留原生撤销与删除；焦点位于配置浮舱的非输入控件时，`Ctrl+Z` 只撤销配置草稿并保留当前提示词，提示词编辑器内则由独立文本历史处理。焦点位于浮舱外、画布或 `document.body` 时，`Ctrl+Z` 撤销画布上的上一次操作，有节点或连线选中时 `Delete`/`Backspace` 删除选择。版本切换由 [CanvasVersionCoordinator](../src/features/canvas/canvasVersionCoordinator.ts) 协调并把联动撤销项登记到 [CanvasUndoHistory](../src/features/canvas/canvasUndoHistory.ts)：撤销选用版本切换时，恢复此前选用的版本及对应的节点内容；若此前切换时同步修改了草稿，则同步撤销该次草稿变更。将历史生成版本配置应用到草稿计为一次编辑，撤销时一次恢复替换前的草稿内容，节点内容保持当前选用的成果
+
+桌面右键在业务处理器之后由 [desktopContextMenu](../src/lib/desktopContextMenu.ts) 的 window 级兜底取消。`textarea`、可输入文本的 `input`、可编辑内容，以及本次指针直接命中的非折叠文本选区保留 WebView 原生菜单；复选框、滑杆、按钮与页面其他位置的残留选区不触发例外。画布 Markdown 预览的选区沿用同一判定，因此右键不打开节点菜单，并保留浏览器的复制路径。业务菜单统一由 [menu](../src/components/ui/menu.tsx) 封装 Base UI `Menu`：点锚用于指针画布菜单，对象矩形锚点用于键盘节点与连线菜单，按钮锚点保留给资源库及后续表面；菜单 portal 到文档顶层，通过碰撞避让、可用高度与溢出滚动保持可达。`ContextMenu` 在打开后聚焦首个可用项，全部禁用时聚焦菜单本体；普通关闭恢复触发元素，执行打开编辑器、查看器或确认框的动作时由新界面接管焦点。菜单属于发起它的 React 交互层，层退出或更高层界面接管时关闭；`.ui-menu-popup` 是 Escape 层的顶层事实
 
 界面与 CLI 通过同一个节点提交操作发起生成。节点提供生成输入与成果接入，生成模块维护任务持久化、调度与状态衔接，素材模块管理成果媒体及其 metadata；任务明确成功、失败、取消或放弃跟踪后即释放任务执行期冻结输入并解除节点生成锁定，恢复节点编辑与再次提交
 
@@ -333,7 +335,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 [VolumeControl](../src/features/media/VolumeControl.tsx) 分别挂载于工作区顶栏任务列表左侧（`.hud-pill` 之外的横向滑轨）与媒体查看器视频及音频控制条最右侧（竖向滑轨），画布节点本体不叠加音量控件。操作顶栏音量控件不会触发画布播放器的焦点自动暂停；产品交互与视觉契约见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md)
 
-`Escape` 按层级收起：占用提示、参考选入、查看器或编辑器、资源库、下拉菜单与右键菜单优先处理，无上层弹层时再关闭配置浮舱；焦点不在画布内时同样生效，并清除待触发的单击计时器；单个按键不会连续关闭两层。右键菜单使用 `role="menu"` 与 `role="menuitem"`，打开时聚焦首个可用项，支持方向键、Home、End 循环导航与 Escape 关闭，关闭后恢复触发前焦点；画布焦点下按 `Shift+F10` 或 `ContextMenu` 打开选中节点、选中连线或画布菜单
+`Escape` 按层级收起：占用提示、参考选入、查看器或编辑器、资源库、Base UI 菜单、下拉菜单与右键菜单优先处理，无上层弹层时再关闭配置浮舱；焦点不在画布内时同样生效，并清除待触发的单击计时器；单个按键不会连续关闭两层。Base UI 菜单使用 `role="menu"` 与 `role="menuitem"`，打开时聚焦首个可用项，支持方向键、Home、End、Enter/Space 与 Escape；全部禁用时菜单本体持焦。普通关闭恢复触发焦点，打开编辑器、查看器或确认框时由新界面接管；画布焦点下按 `Shift+F10` 或 `ContextMenu` 打开选中节点、选中连线或画布菜单，子对象焦点优先于画布本体的选择分派
 
 ### 画布前端模块
 
@@ -348,7 +350,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | 模块 | 当前职责 |
 | --- | --- |
 | `CanvasToolbar` | 左栏居中工具栏，提供统一 `+` 创建菜单、资源库弹窗和本地媒体导入 |
-| `CanvasContextMenu` | 画布空白、节点和连线的右键与键盘菜单、焦点导航与恢复 |
+| `CanvasContextMenu` | 画布空白、节点和连线的右键与键盘菜单，统一 Base UI `ContextMenu`、点/对象矩形锚点、业务动作与焦点恢复 |
 | `NodeFrame` | 224px 节点主卡、左右居中 Handle、单节点 ResizeObserver 与不改变几何尺寸的任务状态覆盖层 |
 | `TextNode` | 限高 Markdown 预览与按需正文读取 |
 | `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、播放态视频进度条、音频纯白动态指示器与底部进度条、资源生命周期 |

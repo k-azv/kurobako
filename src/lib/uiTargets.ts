@@ -7,6 +7,7 @@ const escapeLayerSelectors = [
   ".ui-dialog",
   ".ui-popover",
   ".ui-select-popup",
+  ".ui-menu-popup",
   ".text-editor-window",
 ] as const;
 

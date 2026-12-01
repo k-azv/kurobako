@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "@/components/ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import type { AssetItem, Folder, SavedPrompt } from "@/mygo";
 import { InlineNameInput } from "./InlineNameInput";
 import type { FolderFilter, InlineEditState, LibraryScope } from "./libraryTypes";
@@ -107,6 +108,7 @@ function LibraryTreeRow({
   };
 
   const handleContextMenu = (event: MouseEvent<HTMLElement>) => {
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
     event.preventDefault();
     event.stopPropagation();
     setMenuPoint({ left: event.clientX, top: event.clientY });
@@ -179,6 +181,7 @@ function LibraryTreeRow({
             <Ellipsis size={14} />
           </MenuTrigger>
           <MenuContent
+            open={menuOpen}
             anchor={menuAnchor}
             align={menuPoint ? "start" : "end"}
             finalFocus={() => !inlineEditActiveRef.current}

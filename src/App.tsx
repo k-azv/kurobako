@@ -18,6 +18,7 @@ import {
   ProviderManagerProvider,
   useProviderManager,
 } from "@/features/providers/ProviderManagerContext";
+import { installDesktopContextMenuFallback } from "@/lib/desktopContextMenu";
 
 type RenameDraft = {
   id: string;
@@ -73,6 +74,8 @@ function AppShell() {
   useEffect(() => {
     void ensureMediaOrigin().catch(() => {});
   }, []);
+
+  useEffect(() => installDesktopContextMenuFallback(), []);
 
   useEffect(() => {
     const preventNavigation = (event: DragEvent) => {

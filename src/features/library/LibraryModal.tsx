@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuItem } from "@/components/ui/menu";
+import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import {
   ArrowUp,
@@ -757,6 +758,7 @@ export function LibraryModal({
   };
 
   const handleBlankContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
     if (
       event.target instanceof Element &&
       event.target.closest(
@@ -1254,6 +1256,7 @@ export function LibraryModal({
           }}
         >
           <MenuContent
+            open={Boolean(blankMenuPoint)}
             anchor={blankMenuAnchor}
             align="start"
             finalFocus={() => !creatingFocusRef.current}

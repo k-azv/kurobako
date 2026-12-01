@@ -35,6 +35,7 @@ import { CanvasVersionCoordinator } from "./canvasVersionCoordinator";
 import { canvasNodeTypes, type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { CanvasContextMenu, type CanvasMenu } from "./CanvasContextMenu";
 import { CanvasToolbar } from "./CanvasToolbar";
+import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import {
@@ -83,6 +84,10 @@ import {
   isInsideConfigurationDock,
   isTextEntryTarget,
 } from "@/lib/uiTargets";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
 
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
 type DragSnapshot = {
@@ -176,6 +181,12 @@ export function Canvas({
   } | null>(null);
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
   const [draftVersion, setDraftVersion] = useState(0);
+
+  useEffect(() => {
+    if (menu && (viewer || editing || libraryOpen || saveLibrarySource || savePromptSource)) {
+      setMenu(null);
+    }
+  }, [editing, libraryOpen, menu, saveLibrarySource, savePromptSource, viewer]);
 
   const records = useRef<CanvasNode[]>([]);
   const draftControllers = useRef(new Map<string, NodeDraftController>());
@@ -612,7 +623,6 @@ export function Canvas({
           isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
         hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
         insideConfigurationDock: () => isInsideConfigurationDock(event.target),
-        hasContextMenu: () => Boolean(menu),
         hasCanvasLayer: () => Boolean(configurationNode || expandedVersionNodeID),
       });
       switch (decision.kind) {
@@ -624,12 +634,6 @@ export function Canvas({
           return;
         case "execute_canvas_action":
           switch (decision.action) {
-            case "close_context_menu":
-              event.preventDefault();
-              event.stopPropagation();
-              cancelConfigurationClick();
-              setMenu(null);
-              return;
             case "close_canvas_layer":
               event.preventDefault();
               event.stopPropagation();
@@ -645,7 +649,7 @@ export function Canvas({
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [cancelConfigurationClick, configurationNode, expandedVersionNodeID, menu]);
+  }, [cancelConfigurationClick, configurationNode, expandedVersionNodeID]);
 
   const notifyNodeResize = useCallback(
     (nodeID: string) => {
@@ -1406,34 +1410,61 @@ export function Canvas({
     return assignments;
   };
 
-  const menuCoordinates = (clientX: number, clientY: number) => {
-    const bounds = canvas.current?.getBoundingClientRect();
-    const width = bounds?.width ?? window.innerWidth;
-    const height = bounds?.height ?? window.innerHeight;
-    return {
-      x: Math.max(12, Math.min(width - 206, clientX - (bounds?.left ?? 0))),
-      y: Math.max(12, Math.min(height - 258, clientY - (bounds?.top ?? 0))),
-    };
+  const menuReturnFocus = () => {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      !active.closest(".ui-menu-popup")
+    ) {
+      return active;
+    }
+    return canvas.current;
+  };
+
+  const nodeMenuAnchor = (nodeID: string): MenuAnchor => {
+    const bounds = canvas.current
+      ?.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`)
+      ?.getBoundingClientRect();
+    return bounds
+      ? menuRectAnchor(bounds)
+      : menuPointAnchor(
+          visibleCanvasCenter(canvas.current).x,
+          visibleCanvasCenter(canvas.current).y,
+        );
+  };
+
+  const edgeMenuAnchor = (edgeID: string): MenuAnchor => {
+    const bounds = canvas.current
+      ?.querySelector<HTMLElement>(`.react-flow__edge[data-id="${edgeID}"]`)
+      ?.getBoundingClientRect();
+    return bounds
+      ? menuRectAnchor(bounds)
+      : menuPointAnchor(
+          visibleCanvasCenter(canvas.current).x,
+          visibleCanvasCenter(canvas.current).y,
+        );
   };
 
   const openContextMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
     if (!requested) return false;
+    const onCanvasBody =
+      event.target === event.currentTarget ||
+      (event.target instanceof Element && event.target.classList.contains("react-flow__pane"));
+    if (!onCanvasBody || shouldPreserveNativeContextMenuForKeyboard(event.target)) {
+      return false;
+    }
     event.preventDefault();
     event.stopPropagation();
     cancelConfigurationClick();
     const selectedNodes = nodesRef.current.filter((node) => node.selected);
     if (selectedNodes.length) {
       const node = selectedNodes[0]!;
-      const bounds = canvas.current
-        ?.querySelector<HTMLElement>(`.react-flow__node[data-id="${node.id}"]`)
-        ?.getBoundingClientRect();
-      const point = bounds
-        ? { x: bounds.left + bounds.width / 2, y: bounds.top + 24 }
-        : visibleCanvasCenter(canvas.current);
       setMenu({
         kind: "node",
-        ...menuCoordinates(point.x, point.y),
+        anchor: nodeMenuAnchor(node.id),
+        returnFocus: canvas.current,
         nodeID: node.id,
         selectedIDs: selectedNodes.map((value) => value.id),
         taskLocked: Boolean(node.data.taskLocked),
@@ -1442,10 +1473,11 @@ export function Canvas({
     }
     const selectedEdge = edges.find((edge) => edge.selected);
     if (selectedEdge) {
-      const point = visibleCanvasCenter(canvas.current);
       setMenu({
         kind: "edge",
-        ...menuCoordinates(point.x, point.y),
+        anchor: edgeMenuAnchor(selectedEdge.id),
+        returnFocus: canvas.current,
+        edgeID: selectedEdge.id,
         source: selectedEdge.source,
         target: selectedEdge.target,
       });
@@ -1454,7 +1486,8 @@ export function Canvas({
     const point = visibleCanvasCenter(canvas.current);
     setMenu({
       kind: "pane",
-      ...menuCoordinates(point.x, point.y),
+      anchor: menuPointAnchor(point.x, point.y),
+      returnFocus: canvas.current,
       clientX: point.x,
       clientY: point.y,
     });
@@ -1510,7 +1543,15 @@ export function Canvas({
                 className="ticket-canvas"
                 tabIndex={0}
                 onKeyDown={(event) => {
-                  if (isTextEntryTarget(event.target)) return;
+                  if (
+                    event.target !== event.currentTarget &&
+                    !(
+                      event.target instanceof Element &&
+                      event.target.classList.contains("react-flow__pane")
+                    )
+                  ) {
+                    return;
+                  }
                   openContextMenuFromKeyboard(event);
                 }}
                 onPaste={paste}
@@ -1571,6 +1612,11 @@ export function Canvas({
                     openViewer(node.id);
                   }}
                   onNodeContextMenu={(event, node) => {
+                    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+                    if (shouldPreserveNativeContextMenu(nativeEvent)) {
+                      event.stopPropagation();
+                      return;
+                    }
                     event.preventDefault();
                     event.stopPropagation();
                     cancelConfigurationClick();
@@ -1586,30 +1632,43 @@ export function Canvas({
                         })),
                       );
                     }
-                    const position = menuCoordinates(event.clientX, event.clientY);
                     setMenu({
                       kind: "node",
-                      ...position,
+                      anchor: menuPointAnchor(event.clientX, event.clientY),
+                      returnFocus: menuReturnFocus(),
                       nodeID: node.id,
                       selectedIDs,
                       taskLocked: Boolean(node.data.taskLocked),
                     });
                   }}
                   onEdgeContextMenu={(event, edge) => {
+                    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+                    if (shouldPreserveNativeContextMenu(nativeEvent)) {
+                      event.stopPropagation();
+                      return;
+                    }
                     event.preventDefault();
                     event.stopPropagation();
                     setMenu({
                       kind: "edge",
-                      ...menuCoordinates(event.clientX, event.clientY),
+                      anchor: menuPointAnchor(event.clientX, event.clientY),
+                      returnFocus: menuReturnFocus(),
+                      edgeID: edge.id,
                       source: edge.source,
                       target: edge.target,
                     });
                   }}
                   onPaneContextMenu={(event) => {
+                    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+                    if (shouldPreserveNativeContextMenu(nativeEvent)) {
+                      event.stopPropagation();
+                      return;
+                    }
                     event.preventDefault();
                     setMenu({
                       kind: "pane",
-                      ...menuCoordinates(event.clientX, event.clientY),
+                      anchor: menuPointAnchor(event.clientX, event.clientY),
+                      returnFocus: menuReturnFocus(),
                       clientX: event.clientX,
                       clientY: event.clientY,
                     });

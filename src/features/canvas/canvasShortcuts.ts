@@ -17,7 +17,6 @@ export interface CanvasCaptureShortcutFacts {
   readonly insideBlockingOverlayTextEntry: FactValue;
   readonly hasOpenEscapeLayer: FactValue;
   readonly insideConfigurationDock: FactValue;
-  readonly hasContextMenu: FactValue;
   readonly hasCanvasLayer: FactValue;
 }
 
@@ -30,10 +29,7 @@ export interface CanvasBubbleShortcutFacts {
   readonly hasSelection: FactValue;
 }
 
-export type CanvasCaptureAction =
-  | "close_context_menu"
-  | "close_canvas_layer"
-  | "cancel_pending_configuration_click";
+export type CanvasCaptureAction = "close_canvas_layer" | "cancel_pending_configuration_click";
 
 export type CanvasBubbleAction = "undo" | "delete_selection";
 
@@ -79,9 +75,6 @@ export function decideCanvasCaptureShortcut(
   if (facts.keyEvent.key === "Escape" && !facts.keyEvent.defaultPrevented) {
     if (readFact(facts.hasOpenEscapeLayer) || readFact(facts.insideConfigurationDock)) {
       return { kind: "delegate_to_editor" };
-    }
-    if (readFact(facts.hasContextMenu)) {
-      return { kind: "execute_canvas_action", action: "close_context_menu" };
     }
     if (readFact(facts.hasCanvasLayer)) {
       return { kind: "execute_canvas_action", action: "close_canvas_layer" };

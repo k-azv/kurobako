@@ -45,7 +45,6 @@ function captureFacts(
     insideBlockingOverlayTextEntry: false,
     hasOpenEscapeLayer: false,
     insideConfigurationDock: false,
-    hasContextMenu: false,
     hasCanvasLayer: false,
     ...overrides,
   };
@@ -142,7 +141,6 @@ describe("decideCanvasCaptureShortcut Escape", () => {
       decideCanvasCaptureShortcut(
         captureFacts({
           keyEvent: keyEvent({ key: "Escape", defaultPrevented: true }),
-          hasContextMenu: true,
         }),
       ),
     ).toEqual(captureDelegate());
@@ -155,7 +153,6 @@ describe("decideCanvasCaptureShortcut Escape", () => {
           keyEvent: keyEvent({ key: "Escape" }),
           hasBlockingOverlay: true,
           hasOpenEscapeLayer: true,
-          hasContextMenu: true,
         }),
       ),
     ).toEqual(captureDelegate());
@@ -173,20 +170,7 @@ describe("decideCanvasCaptureShortcut Escape", () => {
     ).toEqual(captureDelegate());
   });
 
-  test("closes the context menu before the canvas layer", () => {
-    expect(
-      decideCanvasCaptureShortcut(
-        captureFacts({
-          keyEvent: keyEvent({ key: "Escape" }),
-          hasBlockingOverlay: true,
-          hasContextMenu: true,
-          hasCanvasLayer: true,
-        }),
-      ),
-    ).toEqual(captureExecute("close_context_menu"));
-  });
-
-  test("closes the canvas layer when no context menu is open", () => {
+  test("closes the canvas layer when no overlay owns Escape", () => {
     expect(
       decideCanvasCaptureShortcut(
         captureFacts({
