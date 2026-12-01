@@ -1,4 +1,12 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { Nodes, type NodeVersion } from "@/mygo";
 import {
   ChevronRight,
@@ -7,10 +15,16 @@ import {
   SlidersHorizontal,
   XIcon,
 } from "@/components/ui/icons";
+import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
 import { VersionSelectorContext } from "@/features/canvas/contexts";
 import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
 import type { NodeKind } from "@/components/nodeKinds";
 import { AudioVersionTrack, waveformHeights } from "./AudioVersionTrack";
+import { VersionContextMenu, type VersionContextMenuState } from "./VersionContextMenu";
 import { VersionSwitchDialog } from "./VersionSwitchDialog";
 
 type VersionKind = Extract<NodeKind, "image" | "video" | "audio">;
@@ -41,6 +55,7 @@ export function VersionSelector({
   const expanded = expandedNodeID === nodeID;
   const [versions, setVersions] = useState<NodeVersion[]>([]);
   const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(null);
+  const [versionMenu, setVersionMenu] = useState<VersionContextMenuState | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
@@ -49,6 +64,10 @@ export function VersionSelector({
   useEffect(() => {
     if (versionCount < 2 && expanded) setExpandedNodeID(null);
   }, [expanded, setExpandedNodeID, versionCount]);
+
+  useEffect(() => {
+    if (!expanded || versionCount < 2) setVersionMenu(null);
+  }, [expanded, versionCount]);
 
   useEffect(() => {
     if (!shouldLoad) return;
@@ -112,6 +131,53 @@ export function VersionSelector({
 
   if (versionCount < 2) return null;
 
+  const focusTargetFor = (item: HTMLElement) => {
+    if (item.classList.contains("audio-version-track")) return item;
+    return item.querySelector<HTMLElement>(".version-thumbnail-select") ?? item;
+  };
+  const versionFocusTarget = (versionID: string) => {
+    const item = Array.from(
+      root.current?.querySelectorAll<HTMLElement>("[data-version-id]") ?? [],
+    ).find((element) => element.dataset.versionId === versionID);
+    return item ? focusTargetFor(item) : root.current;
+  };
+  const restoreVersionFocus = (versionID: string) => {
+    requestAnimationFrame(() => {
+      const target = versionFocusTarget(versionID);
+      if (target?.isConnected) target.focus({ preventScroll: true });
+    });
+  };
+  const openVersionMenu = (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => {
+    if (pendingVersion) return;
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setVersionMenu({
+      version,
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: focusTargetFor(event.currentTarget),
+      fallbackFocus: root.current,
+    });
+  };
+  const openVersionMenuFromKeyboard = (
+    version: NodeVersion,
+    event: ReactKeyboardEvent<HTMLElement>,
+  ) => {
+    if (pendingVersion) return;
+    const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+    if (!requested || shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setVersionMenu({
+      version,
+      anchor: menuRectAnchor(event.currentTarget.getBoundingClientRect()),
+      returnFocus: focusTargetFor(event.currentTarget),
+      fallbackFocus: root.current,
+    });
+  };
   const toggle = () => {
     setExpandedNodeID(expanded ? null : nodeID);
   };
@@ -127,16 +193,37 @@ export function VersionSelector({
     if (taskLocked || version.id === selectedVersionID) return;
     void onDeleteVersion(nodeID, version.id);
   };
+  const openSwitchDialog = (version: NodeVersion) => {
+    setVersionMenu(null);
+    setPendingVersion(version);
+  };
+  const closeSwitchDialog = () => {
+    const version = pendingVersion;
+    setPendingVersion(null);
+    if (version) restoreVersionFocus(version.id);
+  };
 
   const dialog = pendingVersion ? (
     <VersionSwitchDialog
       anchorRef={root}
       version={pendingVersion}
-      onClose={() => setPendingVersion(null)}
+      onClose={closeSwitchDialog}
       onConfirm={async (applyConfig) => {
         await onRequestSwitchVersion(nodeID, pendingVersion, applyConfig);
         setPendingVersion(null);
+        restoreVersionFocus(pendingVersion.id);
       }}
+    />
+  ) : null;
+  const menu = versionMenu ? (
+    <VersionContextMenu
+      menu={versionMenu}
+      selected={versionMenu.version.id === selectedVersionID}
+      taskLocked={taskLocked}
+      onClose={() => setVersionMenu(null)}
+      onSwitch={openSwitchDialog}
+      onApply={applyVersion}
+      onDelete={deleteVersion}
     />
   ) : null;
 
@@ -171,6 +258,8 @@ export function VersionSelector({
                   onSwitch={() => requestSwitch(version)}
                   onApply={() => applyVersion(version)}
                   onDelete={() => deleteVersion(version)}
+                  onOpenMenu={(event) => openVersionMenu(version, event)}
+                  onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
                 />
               ))}
               {!latestFirst.length ? (
@@ -216,6 +305,7 @@ export function VersionSelector({
           </button>
         )}
         {dialog}
+        {menu}
       </div>
     );
   }
@@ -247,6 +337,8 @@ export function VersionSelector({
                 onSwitch={() => requestSwitch(version)}
                 onApply={() => applyVersion(version)}
                 onDelete={() => deleteVersion(version)}
+                onOpenMenu={(event) => openVersionMenu(version, event)}
+                onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
               />
             ))}
             {!orderedVersions.length ? (
@@ -279,6 +371,7 @@ export function VersionSelector({
         />
       )}
       {dialog}
+      {menu}
     </div>
   );
 }
@@ -345,6 +438,8 @@ function VersionThumbnail({
   onSwitch,
   onApply,
   onDelete,
+  onOpenMenu,
+  onOpenMenuKeyDown,
 }: {
   nodeID: string;
   kind: VersionKind;
@@ -354,21 +449,26 @@ function VersionThumbnail({
   onSwitch: () => void;
   onApply: () => void;
   onDelete: () => void;
+  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }) {
   return (
     <div
       className={`version-thumbnail${selected ? " is-selected" : ""}`}
       data-version-id={version.id}
+      onContextMenu={onOpenMenu}
+      onKeyDown={onOpenMenuKeyDown}
     >
       <button
         className="version-thumbnail-select nodrag nowheel"
         type="button"
         aria-label={`切换到版本 V${version.version_number}`}
         aria-current={selected ? "true" : undefined}
-        disabled={taskLocked}
+        aria-disabled={taskLocked || selected}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
+          if (taskLocked || selected) return;
           onSwitch();
         }}
         onDoubleClick={(event) => event.stopPropagation()}

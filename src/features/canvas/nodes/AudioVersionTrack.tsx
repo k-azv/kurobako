@@ -1,4 +1,11 @@
-import { type AudioHTMLAttributes, type ReactElement, type Ref, type RefObject } from "react";
+import {
+  type AudioHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+  type Ref,
+  type RefObject,
+} from "react";
 import { Pause, Play, SlidersHorizontal, XIcon } from "@/components/ui/icons";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
 import { formatPlaybackTime } from "@/features/media/MediaScrubber";
@@ -18,6 +25,8 @@ export interface AudioVersionTrackProps {
   onSwitch: () => void;
   onApply: () => void;
   onDelete: () => void;
+  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }
 
 export function AudioVersionTrack(props: AudioVersionTrackProps): ReactElement {
@@ -35,6 +44,8 @@ function AudioVersionTrackLive({
   onSwitch,
   onApply,
   onDelete,
+  onOpenMenu,
+  onOpenMenuKeyDown,
 }: {
   nodeID: string;
   version: NodeVersion;
@@ -43,6 +54,8 @@ function AudioVersionTrackLive({
   onSwitch: () => void;
   onApply: () => void;
   onDelete: () => void;
+  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }) {
   const media = version.media!;
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
@@ -59,6 +72,8 @@ function AudioVersionTrackLive({
       onSwitch={onSwitch}
       onApply={onApply}
       onDelete={onDelete}
+      onOpenMenu={onOpenMenu}
+      onOpenMenuKeyDown={onOpenMenuKeyDown}
       playing={!playback.paused}
       paused={playback.paused}
       onToggle={playback.toggle}
@@ -80,6 +95,8 @@ function AudioVersionTrackFrame({
   onSwitch,
   onApply,
   onDelete,
+  onOpenMenu,
+  onOpenMenuKeyDown,
   playing,
   paused,
   onToggle,
@@ -94,6 +111,8 @@ function AudioVersionTrackFrame({
   onSwitch: () => void;
   onApply: () => void;
   onDelete: () => void;
+  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
   playing: boolean;
   paused: boolean;
   onToggle?: () => void;
@@ -109,9 +128,13 @@ function AudioVersionTrackFrame({
         playing ? " is-playing" : ""
       }`}
       data-version-id={version.id}
-      role={interactive ? "button" : undefined}
-      tabIndex={interactive ? 0 : undefined}
-      aria-label={interactive ? `切换到版本 V${version.version_number}` : undefined}
+      role={interactive ? "button" : "group"}
+      tabIndex={0}
+      aria-label={
+        interactive ? `切换到版本 V${version.version_number}` : `版本 V${version.version_number}`
+      }
+      aria-current={selected ? "true" : undefined}
+      onContextMenu={onOpenMenu}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
@@ -119,8 +142,10 @@ function AudioVersionTrackFrame({
       }}
       onDoubleClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
+        onOpenMenuKeyDown(event);
         if (!interactive) return;
         if (event.target !== event.currentTarget) return;
+        if (event.defaultPrevented) return;
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
         event.stopPropagation();

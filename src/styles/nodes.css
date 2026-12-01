@@ -713,7 +713,8 @@
   cursor: pointer;
 }
 
-.version-thumbnail-select:disabled {
+.version-thumbnail-select:disabled,
+.version-thumbnail-select[aria-disabled="true"] {
   cursor: default;
 }
 
@@ -1007,6 +1008,11 @@
 .audio-version-track[role="button"]:focus-visible {
   background: rgba(28, 32, 41, 0.98);
   transform: translateY(-1px);
+}
+
+.audio-version-track[role="group"]:focus-visible {
+  outline: 1px solid rgba(244, 246, 250, 0.78);
+  outline-offset: 2px;
 }
 
 .audio-version-track.is-selected {

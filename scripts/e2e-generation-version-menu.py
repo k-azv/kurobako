@@ -1,0 +1,700 @@
+#!/usr/bin/env python3
+"""Desktop acceptance for generation-version context menus."""
+
+import argparse
+import importlib.util
+import json
+import os
+import platform
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import e2e_harness as harness
+
+
+ROOT = Path(__file__).resolve().parent.parent
+LOCKED_PROMPT = "锁定版本菜单"
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ticket10 = load_module("version_menu_ticket10", Path(__file__).with_name("e2e-ticket10.py"))
+ui = ticket10.ui
+
+
+class VersionMenuProvider(ticket10.FakeProvider):
+    def __init__(self):
+        super().__init__()
+        self.lock_started = threading.Event()
+        self.release_lock = threading.Event()
+
+    def submit(self, payload):
+        if str(payload.get("prompt", "")) == LOCKED_PROMPT:
+            self.lock_started.set()
+            if not self.release_lock.wait(30):
+                raise AssertionError("timed out releasing locked version generation")
+        return super().submit(payload)
+
+
+def menu_items(automation):
+    return automation.eval(
+        """
+        return [...document.querySelectorAll(
+          '[data-testid=version-context-menu] [role=menuitem]'
+        )].map(item=>({
+          testID:item.getAttribute('data-testid'),
+          label:item.textContent.trim(),
+          disabled:item.hasAttribute('data-disabled') ||
+            item.getAttribute('aria-disabled')==='true' ||
+            item.disabled===true,
+        }))
+        """
+    )
+
+
+def wait_version_menu(automation, first_test_id=None):
+    expected_focus = (
+        f"document.activeElement?.getAttribute('data-testid')==={json.dumps(first_test_id)}"
+        if first_test_id
+        else "Boolean(document.activeElement?.closest('[data-testid=version-context-menu]'))"
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=version-context-menu]') && "
+        + expected_focus,
+        "version context menu",
+    )
+
+
+def press_shift_f10(automation, selector):
+    return automation.eval(
+        f"""
+        const target=document.querySelector({json.dumps(selector)});
+        if(!target)throw new Error('missing context target '+{json.dumps(selector)});
+        target.focus();
+        const event=new KeyboardEvent('keydown',{{
+          key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
+        }});
+        target.dispatchEvent(event);
+        return {{prevented:event.defaultPrevented}}
+        """
+    )
+
+
+def pointer_contextmenu(automation, selector):
+    return automation.eval(
+        f"""
+        const target=document.querySelector({json.dumps(selector)});
+        if(!target)throw new Error('missing context target '+{json.dumps(selector)});
+        const rect=target.getBoundingClientRect();
+        const x=rect.left+rect.width/2;
+        const y=rect.top+rect.height/2;
+        const hit=document.elementFromPoint(x,y);
+        if(!hit||!target.contains(hit))throw new Error('context target obscured');
+        const event=new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,view:window,
+          button:2,buttons:2,clientX:x,clientY:y,
+        }});
+        hit.dispatchEvent(event);
+        return {{
+          prevented:event.defaultPrevented,
+          target:hit.className,
+          x,y,
+        }}
+        """
+    )
+
+
+def press_escape(automation, selector):
+    return automation.eval(
+        f"""
+        const target=document.querySelector({json.dumps(selector)});
+        if(!target)throw new Error('missing escape target '+{json.dumps(selector)});
+        const event=new KeyboardEvent('keydown',{{
+          key:'Escape',code:'Escape',bubbles:true,cancelable:true,
+        }});
+        target.dispatchEvent(event);
+        return {{prevented:event.defaultPrevented}}
+        """
+    )
+
+
+def focus_version(automation, version_id):
+    automation.eval(
+        f"""
+        const item=document.querySelector(
+          '[data-version-id="{version_id}"]'
+        );
+        if(!item)throw new Error('missing version {version_id}');
+        const target=item.querySelector('.version-thumbnail-select') ||
+          item.querySelector('.audio-version-play') || item;
+        target.focus();
+        return document.activeElement===target
+        """
+    )
+
+
+def assert_menu_disabled(automation, expected):
+    items = menu_items(automation)
+    assert len(items) == 3, items
+    actual = {
+        value["testID"]: value["disabled"]
+        for value in items
+    }
+    assert actual == expected, items
+    return items
+
+
+def open_version_switch_from_menu(automation, version_id):
+    focus_version(automation, version_id)
+    result = press_shift_f10(automation, f'[data-version-id="{version_id}"]')
+    assert result["prevented"], result
+    wait_version_menu(automation, "version-context-switch")
+    ui.click(automation, "[data-testid=version-context-switch]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=version-switch-apply-checkbox]') && "
+        "Boolean(document.activeElement?.closest('.version-switch-dialog'))",
+        "version switch dialog focus",
+    )
+
+
+def dialog_focus_state(automation):
+    return automation.eval(
+        """
+        const dialog=document.querySelector('.version-switch-dialog');
+        const active=document.activeElement;
+        return {
+          activeTestID:active?.getAttribute('data-testid') ?? '',
+          activeTag:active?.tagName ?? '',
+          inside:Boolean(active && dialog && dialog.contains(active)),
+          dialogFocused:active===dialog,
+          strip:Boolean(document.querySelector('[data-testid^=version-strip-]')),
+          configuration:Boolean(document.querySelector(
+            '[data-testid=node-configuration-dock]'
+          )),
+        }
+        """
+    )
+
+
+def press_tab(automation, shift=False):
+    return automation.eval(
+        f"""
+        const before=document.activeElement;
+        const event=new KeyboardEvent('keydown',{{
+          key:'Tab',code:'Tab',shiftKey:{str(shift).lower()},
+          bubbles:true,cancelable:true,
+        }});
+        before.dispatchEvent(event);
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const dialog=document.querySelector('.version-switch-dialog');
+        const active=document.activeElement;
+        return {{
+          prevented:event.defaultPrevented,
+          inside:Boolean(active && dialog && dialog.contains(active)),
+          activeTestID:active?.getAttribute('data-testid') ?? '',
+          activeTag:active?.tagName ?? '',
+        }}
+        """
+    )
+
+
+def verify_dialog_isolation(automation, version_id):
+    initial = dialog_focus_state(automation)
+    assert initial["inside"], initial
+    assert initial["dialogFocused"], initial
+    assert initial["strip"], initial
+    assert initial["configuration"], initial
+
+    seen = set()
+    for _ in range(4):
+        state = press_tab(automation)
+        assert state["prevented"], state
+        assert state["inside"], state
+        seen.add(state["activeTestID"] or state["activeTag"])
+    assert {
+        "version-switch-apply-checkbox",
+        "version-switch-cancel",
+        "version-switch-confirm",
+    }.issubset(seen), seen
+    state = press_tab(automation, shift=True)
+    assert state["prevented"] and state["inside"], state
+
+    shortcut = automation.eval(
+        """
+        const dialog=document.querySelector('.version-switch-dialog');
+        dialog.focus();
+        const event=new KeyboardEvent('keydown',{
+          key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
+        });
+        dialog.dispatchEvent(event);
+        return {
+          prevented:event.defaultPrevented,
+          menu:Boolean(document.querySelector('[data-testid=version-context-menu]')),
+        }
+        """
+    )
+    assert shortcut == {"prevented": True, "menu": False}, shortcut
+
+    mask = automation.eval(
+        f"""
+        const node=document.querySelector('[data-version-id="{version_id}"]')
+          .closest('.react-flow__node');
+        const rect=node.getBoundingClientRect();
+        const x=rect.left+5;
+        const y=rect.top+5;
+        const target=document.elementFromPoint(x,y);
+        if(!target)throw new Error('missing mask target');
+        const event=new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,view:window,
+          button:2,buttons:2,clientX:x,clientY:y,
+        }});
+        target.dispatchEvent(event);
+        return {{
+          prevented:event.defaultPrevented,
+          target:target.className,
+          dialog:!!document.querySelector('.version-switch-dialog'),
+          menus:document.querySelectorAll(
+            '[data-testid=version-context-menu],[data-testid=node-context-menu]'
+          ).length,
+        }}
+        """
+    )
+    assert mask["prevented"] and not mask["menus"] and mask["dialog"], mask
+    assert "version-switch-layer" in mask["target"], mask
+
+    inside_dialog = automation.eval(
+        """
+        const dialog=document.querySelector('.version-switch-dialog');
+        const title=dialog.querySelector('.version-switch-title');
+        const event=new MouseEvent('contextmenu',{
+          bubbles:true,cancelable:true,view:window,
+          button:2,buttons:2,clientX:0,clientY:0,
+        });
+        title.dispatchEvent(event);
+        return {
+          prevented:event.defaultPrevented,
+          dialog:!!document.querySelector('.version-switch-dialog'),
+          menu:Boolean(document.querySelector('[data-testid=version-context-menu]')),
+        }
+        """
+    )
+    assert inside_dialog == {
+        "prevented": True,
+        "dialog": True,
+        "menu": False,
+    }, inside_dialog
+
+
+def menu_switch_and_verify(
+    automation,
+    node_id,
+    version,
+    apply_config,
+    expected_prompt,
+):
+    open_version_switch_from_menu(automation, version["id"])
+    checked = automation.eval(
+        "return document.querySelector("
+        "'[data-testid=version-switch-apply-checkbox]').checked"
+    )
+    assert not checked, "version switching must not default to applying config"
+    if apply_config:
+        ui.click(automation, "[data-testid=version-switch-apply-checkbox]")
+    ui.click(automation, "[data-testid=version-switch-confirm]")
+    ticket10.wait_node(
+        automation,
+        node_id,
+        lambda value: value["selected_version_id"] == version["id"]
+        and value["current_asset_id"] == version["output_asset_id"],
+        f"switch to version {version['version_number']}",
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=version-switch-apply-checkbox]') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{version['id']}\"]'))",
+        "version switch focus return",
+    )
+    prompt = ticket10.node_draft(automation, node_id)["prompt"]
+    assert prompt == expected_prompt, (prompt, expected_prompt)
+
+
+def wait_task_lock(automation, node_id):
+    harness.wait_for(
+        automation,
+        f"""
+        const node=document.querySelector('[data-id="{node_id}"] .canvas-node');
+        return Boolean(node) && node.dataset.taskLocked==='true'
+        """,
+        "node task lock",
+    )
+
+
+def flow(automation, _window, _pid, fake):
+    harness.create_project(automation, "生成版本菜单验收")
+    provider_id = ui.ensure_minimax_provider(automation)
+    ui.click(automation, "[data-testid=zoom-level]")
+
+    image_id = ui.add_node_at(automation, "image", 430, 220)
+    ticket10.open_config(automation, image_id)
+    ui.choose_model(automation, provider_id, "image-01")
+    ui.set_prompt(automation, "图片版本一")
+    ui.wait_draft(
+        automation,
+        image_id,
+        lambda value: "value['prompt']=='图片版本一'",
+        "image version one prompt",
+    )
+    image_versions = ticket10.generate_version(automation, image_id, 1, "image version one")
+    ui.set_prompt(automation, "图片版本二")
+    ui.wait_draft(
+        automation,
+        image_id,
+        lambda value: "value['prompt']=='图片版本二'",
+        "image version two prompt",
+    )
+    image_versions = ticket10.generate_version(automation, image_id, 2, "image version two")
+    image_v1, image_v2 = image_versions
+    ticket10.ensure_version_strip(automation, image_id)
+
+    result = pointer_contextmenu(
+        automation,
+        f'[data-version-id="{image_v1["id"]}"]',
+    )
+    assert result["prevented"], result
+    wait_version_menu(automation, "version-context-switch")
+    assert_menu_disabled(
+        automation,
+        {
+            "version-context-switch": False,
+            "version-context-apply": False,
+            "version-context-delete": False,
+        },
+    )
+    escaped = press_escape(automation, "[data-testid=version-context-menu]")
+    assert escaped["prevented"], escaped
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=version-context-menu]') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v1['id']}\"]'))",
+        "version menu focus return",
+    )
+
+    focus_version(automation, image_v2["id"])
+    result = press_shift_f10(
+        automation,
+        f'[data-version-id="{image_v2["id"]}"]',
+    )
+    assert result["prevented"], result
+    wait_version_menu(automation, "version-context-apply")
+    assert_menu_disabled(
+        automation,
+        {
+            "version-context-switch": True,
+            "version-context-apply": False,
+            "version-context-delete": True,
+        },
+    )
+    press_escape(automation, "[data-testid=version-context-menu]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=version-context-menu]')",
+        "selected version menu close",
+    )
+
+    open_version_switch_from_menu(automation, image_v1["id"])
+    verify_dialog_isolation(automation, image_v1["id"])
+    escaped = press_escape(automation, ".version-switch-dialog")
+    assert escaped["prevented"], escaped
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.version-switch-dialog') && "
+        "!!document.querySelector('[data-testid^=version-strip-]') && "
+        "!!document.querySelector('[data-testid=node-configuration-dock]') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v1['id']}\"]'))",
+        "dialog escape preserves canvas layers",
+    )
+
+    menu_switch_and_verify(
+        automation,
+        image_id,
+        image_v1,
+        False,
+        "图片版本二",
+    )
+
+    ui.set_prompt(automation, "切换后保留的草稿")
+    ui.wait_draft(
+        automation,
+        image_id,
+        lambda value: "value['prompt']=='切换后保留的草稿'",
+        "draft preserved after version switch",
+    )
+    focus_version(automation, image_v2["id"])
+    result = press_shift_f10(
+        automation,
+        f'[data-version-id="{image_v2["id"]}"]',
+    )
+    assert result["prevented"], result
+    wait_version_menu(automation, "version-context-switch")
+    ui.click(automation, "[data-testid=version-context-apply]")
+    harness.wait_for(
+        automation,
+        f"""
+        return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(image_id)}))
+          .prompt==='图片版本二' &&
+          (await window.mygo.call('Nodes.GetNode',{json.dumps(image_id)}))
+          .selected_version_id==={json.dumps(image_v1["id"])}
+        """,
+        "apply exact image version config",
+    )
+
+    ui.set_prompt(automation, LOCKED_PROMPT)
+    ui.wait_draft(
+        automation,
+        image_id,
+        lambda value: "value['prompt']=='锁定版本菜单'",
+        "locked generation prompt",
+    )
+    ui.click(automation, "[aria-label=生成]")
+    assert fake.lock_started.wait(15), "locked generation did not reach provider"
+    wait_task_lock(automation, image_id)
+    focus_version(automation, image_v2["id"])
+    result = press_shift_f10(
+        automation,
+        f'[data-version-id="{image_v2["id"]}"]',
+    )
+    assert result["prevented"], result
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=version-context-menu]') && "
+        "document.activeElement?.getAttribute('data-testid')==='version-context-menu'",
+        "all-disabled version menu focus",
+    )
+    assert_menu_disabled(
+        automation,
+        {
+            "version-context-switch": True,
+            "version-context-apply": True,
+            "version-context-delete": True,
+        },
+    )
+    press_escape(automation, "[data-testid=version-context-menu]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=version-context-menu]') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v2['id']}\"]'))",
+        "all-disabled menu escape",
+    )
+    fake.release_lock.set()
+    ticket10.wait_node_unlocked(automation, image_id)
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.ListNodeVersions',"
+        f"{json.dumps(image_id)})).length===3",
+        "locked generation completion",
+    )
+
+    audio_id = ui.add_node_at(automation, "audio", 760, 220)
+    ticket10.open_config(automation, audio_id)
+    ui.choose_model(automation, provider_id, "speech-2.8-turbo")
+    ui.set_prompt(automation, "音频版本一")
+    ui.wait_draft(
+        automation,
+        audio_id,
+        lambda value: "value['prompt']=='音频版本一'",
+        "audio version one prompt",
+    )
+    audio_versions = ticket10.generate_version(
+        automation,
+        audio_id,
+        1,
+        "audio version one",
+    )
+    ui.set_prompt(automation, "音频版本二")
+    ui.wait_draft(
+        automation,
+        audio_id,
+        lambda value: "value['prompt']=='音频版本二'",
+        "audio version two prompt",
+    )
+    audio_versions = ticket10.generate_version(
+        automation,
+        audio_id,
+        2,
+        "audio version two",
+    )
+    audio_v1, audio_v2 = audio_versions
+    ui.click(automation, f"[data-testid=version-trigger-{audio_id}]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=audio-version-drawer-{audio_id}]')",
+        "audio version drawer",
+    )
+
+    focus_version(automation, audio_v1["id"])
+    result = press_shift_f10(
+        automation,
+        f'[data-version-id="{audio_v1["id"]}"]',
+    )
+    assert result["prevented"], result
+    wait_version_menu(automation, "version-context-switch")
+    assert_menu_disabled(
+        automation,
+        {
+            "version-context-switch": False,
+            "version-context-apply": False,
+            "version-context-delete": False,
+        },
+    )
+    ui.click(automation, "[data-testid=version-context-switch]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.version-switch-dialog') && "
+        "Boolean(document.activeElement?.closest('.version-switch-dialog'))",
+        "audio version switch dialog",
+    )
+    ui.click(automation, "[data-testid=version-switch-confirm]")
+    ticket10.wait_node(
+        automation,
+        audio_id,
+        lambda value: value["selected_version_id"] == audio_v1["id"],
+        "audio version switch",
+    )
+    harness.wait_for(
+        automation,
+        f"return Boolean(document.activeElement?.closest("
+        f"'[data-version-id=\"{audio_v1['id']}\"]'))",
+        "audio version focus return",
+    )
+
+    focus_version(automation, audio_v1["id"])
+    result = press_shift_f10(
+        automation,
+        f'[data-version-id="{audio_v1["id"]}"]',
+    )
+    assert result["prevented"], result
+    wait_version_menu(automation, "version-context-apply")
+    assert_menu_disabled(
+        automation,
+        {
+            "version-context-switch": True,
+            "version-context-apply": False,
+            "version-context-delete": True,
+        },
+    )
+    press_escape(automation, "[data-testid=version-context-menu]")
+
+    focus_version(automation, audio_v2["id"])
+    result = press_shift_f10(
+        automation,
+        f'[data-version-id="{audio_v2["id"]}"]',
+    )
+    assert result["prevented"], result
+    wait_version_menu(automation, "version-context-switch")
+    ui.click(automation, "[data-testid=version-context-delete]")
+    harness.wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.ListNodeVersions',"
+        f"{json.dumps(audio_id)})).length===1",
+        "delete exact audio version",
+    )
+    remaining = ticket10.node_versions(automation, audio_id)
+    assert remaining[0]["id"] == audio_v1["id"], remaining
+
+    automation.eval("await window.kurobakoFlushPending();return true")
+    automation.eval("window.__kurobakoE2EConfirmQuit=()=>true;return true")
+    automation.menu("文件", "退出 Kurobako")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Run the generation-version context menu acceptance flow"
+    )
+    parser.add_argument(
+        "app",
+        nargs="?",
+        help="path to an existing debug build with embedded frontend assets",
+    )
+    parser.add_argument("--screenshot", default=None, help="unused compatibility option")
+    args = parser.parse_args()
+
+    with harness.short_temp_dir("kb-version-menu-") as temp:
+        temp_path = Path(temp)
+        if args.app:
+            app = Path(args.app).resolve()
+            if not app.is_file():
+                parser.error(f"app does not exist: {app}")
+        else:
+            output = temp_path / "build"
+            subprocess.run(
+                [
+                    str(ROOT / "node_modules/.bin/mygo"),
+                    "build",
+                    "-debug",
+                    "-skip-installer",
+                    "-o",
+                    str(output),
+                ],
+                cwd=ROOT,
+                env={**os.environ, "CGO_ENABLED": "0"},
+                check=True,
+            )
+            arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
+            app = output / f"linux-{arch}" / "kurobako"
+
+        socket_path = str(temp_path / "automation.sock")
+        harness.require_short_unix_socket(socket_path)
+        config_home = temp_path / "config"
+        config_home.mkdir()
+        data_home = temp_path / "data"
+        data_home.mkdir()
+        fake = VersionMenuProvider()
+        thread = threading.Thread(target=fake.serve_forever, daemon=True)
+        thread.start()
+        env = os.environ.copy()
+        env.update(
+            {
+                "MYGO_AUTOMATION": socket_path,
+                "XDG_CONFIG_HOME": str(config_home),
+                "XDG_DATA_HOME": str(data_home),
+                "KUROBAKO_LOOPBACK_ONLY": "1",
+                "KUROBAKO_E2E_DRIVER": "loopback",
+                "KUROBAKO_E2E_PROVIDER_URL": fake.base_url,
+            }
+        )
+
+        try:
+            with harness.isolated_session_bus(temp_path, env):
+                with harness.status_notifier_watcher(temp_path, env):
+                    with harness.isolated_display(temp_path, env, False):
+                        harness.launch_and_run(
+                            app,
+                            env,
+                            socket_path,
+                            temp_path / "app.log",
+                            lambda automation, window_id, pid: flow(
+                                automation,
+                                window_id,
+                                pid,
+                                fake,
+                            ),
+                        )
+        finally:
+            fake.release_lock.set()
+            fake.shutdown()
+            fake.server_close()
+            thread.join(timeout=2)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

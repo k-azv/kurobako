@@ -9,6 +9,7 @@ const escapeLayerSelectors = [
   ".ui-select-popup",
   ".ui-menu-popup",
   ".text-editor-window",
+  ".version-switch-layer",
 ] as const;
 
 const escapeLayerSelector = escapeLayerSelectors.join(", ");

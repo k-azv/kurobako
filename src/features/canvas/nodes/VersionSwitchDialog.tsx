@@ -1,14 +1,18 @@
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactPortal,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { LoaderCircle } from "@/components/ui/icons";
 import { translateLibraryError } from "@/lib/errorMessages";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
 import type { NodeVersion } from "@/mygo";
 
 export interface VersionSwitchDialogProps {
@@ -64,16 +68,64 @@ export function VersionSwitchDialog({
     };
   }, [anchorRef]);
 
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
+  useLayoutEffect(() => {
+    if (!placed) return;
+    const frame = requestAnimationFrame(() => {
+      dialogRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [placed]);
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const dialog = dialogRef.current;
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) onClose();
+      return;
+    }
+    if (event.key !== "Tab" || !dialog) return;
+    const focusable = focusableElements(dialog);
+    if (!focusable.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      dialog.focus({ preventScroll: true });
+      return;
+    }
+    const active = document.activeElement;
+    const currentIndex = focusable.findIndex((element) => element === active);
+    let nextIndex: number;
+    if (event.shiftKey) {
+      nextIndex = currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1;
+    } else {
+      nextIndex = currentIndex < 0 || currentIndex === focusable.length - 1 ? 0 : currentIndex + 1;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    focusable[nextIndex]?.focus({ preventScroll: true });
+  };
 
   return createPortal(
     <div
       className="version-switch-layer"
+      onKeyDown={handleKeyDown}
+      onContextMenu={(event) => {
+        if (shouldPreserveNativeContextMenu(event.nativeEvent)) {
+          event.stopPropagation();
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onPointerDown={(event) => {
         event.stopPropagation();
-        if (event.target !== event.currentTarget || busy) return;
+        if (event.button !== 0 || event.target !== event.currentTarget || busy) return;
         onClose();
       }}
       onClick={(event) => event.stopPropagation()}
@@ -90,12 +142,6 @@ export function VersionSwitchDialog({
           left: position.left,
           top: position.top,
           visibility: placed ? "visible" : "hidden",
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (!busy) onClose();
         }}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
@@ -162,4 +208,13 @@ export function VersionSwitchDialog({
     </div>,
     document.body,
   );
+}
+
+function focusableElements(dialog: HTMLElement): HTMLElement[] {
+  return Array.from(
+    dialog.querySelectorAll<HTMLElement>(
+      "button:not([disabled]), input:not([disabled]), select:not([disabled]), " +
+        "textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])",
+    ),
+  ).filter((element) => element.getClientRects().length > 0);
 }
