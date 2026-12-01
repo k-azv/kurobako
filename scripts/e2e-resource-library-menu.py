@@ -522,6 +522,81 @@ def verify_reload_failure(automation, project_id, asset_id):
     return created["node"]["id"]
 
 
+def verify_detach_confirmation_ownership(automation, project_id, image_path, extra_output):
+    def import_image(keep_node):
+        node_id = ticket07.add_node(automation, "image")
+        ticket07.import_node_media(automation, node_id, image_path)
+        asset_id = ticket07.node_record(automation, node_id)["current_asset_id"]
+        if not keep_node:
+            delete_node(node_id)
+        return node_id, asset_id
+
+    def delete_node(node_id):
+        ticket07.previous.node_context(automation, node_id, "node-context-delete")
+        wait_for(
+            automation,
+            f"return !document.querySelector('[data-id=\"{node_id}\"]')",
+            "fixture node removed",
+        )
+
+    def delete_button(asset_id):
+        return f"[data-testid=library-asset-{asset_id}] .library-asset-delete"
+
+    def open_confirmation(asset_id, output_id):
+        click(automation, delete_button(asset_id))
+        wait_for(
+            automation,
+            f"return !!document.querySelector('[data-testid=asset-usage-output-{output_id}]')",
+            "history confirmation belongs to the requested asset",
+        )
+
+    node_a, output_a = import_image(True)
+    node_b, output_b = import_image(True)
+    _, asset_a = import_image(False)
+    _, asset_b = import_image(False)
+    ticket07.record_asset_metadata(automation, project_id, output_a, asset_a, "reference A")
+    ticket07.record_asset_metadata(automation, project_id, output_b, asset_b, "reference B")
+
+    ticket08.open_library(automation, "assets")
+    dialog = "[data-testid=asset-usage-dialog]"
+    confirm = "[data-testid=confirm-detach-delete]"
+    open_confirmation(asset_a, output_a)
+    hold_next_call(automation, "Assets.DeleteProjectAsset")
+    click(automation, confirm)
+    wait_for(automation, "return window.__kurobakoHeldCall?.held===true", "detach pending")
+    press_escape(automation, dialog)
+    wait_for(
+        automation,
+        f"return !document.querySelector({json.dumps(dialog)}) && "
+        f"document.querySelector({json.dumps(delete_button(asset_a))})?.disabled===true",
+        "dismissed confirmation retains its in-flight asset lock",
+    )
+
+    open_confirmation(asset_b, output_b)
+    ticket07.record_asset_metadata(
+        automation, project_id, extra_output, asset_a, "expanded reference A"
+    )
+    assert release_held_call(automation)["released"]
+    wait_for(
+        automation,
+        f"return document.querySelector({json.dumps(delete_button(asset_a))})?.disabled===false",
+        "completed operation releases only its own asset lock",
+    )
+    assert automation.eval(
+        f"return document.querySelector({json.dumps(confirm)})?.disabled===false && "
+        f"!!document.querySelector('[data-testid=asset-usage-output-{output_b}]') && "
+        f"!document.querySelector('[data-testid=asset-usage-output-{extra_output}]')"
+    )
+    press_escape(automation, dialog)
+    wait_for(automation, f"return !document.querySelector({json.dumps(dialog)})", "B closed")
+    open_confirmation(asset_a, extra_output)
+    press_escape(automation, dialog)
+    wait_for(automation, f"return !document.querySelector({json.dumps(dialog)})", "A closed")
+    ticket08.close_library(automation)
+    delete_node(node_a)
+    delete_node(node_b)
+
+
 def flow(automation, window, _pid, screenshot):
     project_id = harness.create_project(automation, "Resource Asset Menu")
     wait_for(
@@ -635,6 +710,7 @@ def flow(automation, window, _pid, screenshot):
         "asset card before reload failure",
     )
     verify_reload_failure(automation, project_id, asset_id)
+    verify_detach_confirmation_ownership(automation, project_id, image_path, asset_id)
 
     automation.menu("文件", "退出 Kurobako")
     return project_id, "Resource Asset Menu", {

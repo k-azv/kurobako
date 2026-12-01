@@ -41,7 +41,11 @@ export function shouldPreserveNativeContextMenu(event: ContextMenuPoint): boolea
   if (!caret) return false;
   for (let rangeIndex = 0; rangeIndex < selection.rangeCount; rangeIndex += 1) {
     const range = selection.getRangeAt(rangeIndex);
-    if (range.toString().trim().length > 0 && caretInsideRange(caret, range)) {
+    if (
+      range.toString().trim().length > 0 &&
+      caretInsideRange(caret, range) &&
+      pointInsideRange(event, range)
+    ) {
       return true;
     }
   }
@@ -94,6 +98,14 @@ function caretInsideRange(caret: CaretPosition, range: Range): boolean {
     }
     return false;
   }
+}
+
+function pointInsideRange({ clientX, clientY }: ContextMenuPoint, range: Range): boolean {
+  // A caret hit may resolve to the nearest insertion position outside the selected glyphs.
+  return Array.from(range.getClientRects()).some(
+    ({ left, right, top, bottom }) =>
+      clientX >= left && clientX < right && clientY >= top && clientY < bottom,
+  );
 }
 
 function caretPositionAtPoint(

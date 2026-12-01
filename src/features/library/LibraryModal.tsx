@@ -41,8 +41,8 @@ import {
   events,
   type Asset,
   type AssetItem,
-  type AssetUsage,
   type CanvasNode,
+  type DeleteAssetResult,
   type Folder,
   type LibrarySnapshot,
   type SavedPrompt,
@@ -175,7 +175,6 @@ export function LibraryModal({
   const [addingItemID, setAddingItemID] = useState("");
   const [applyingPrompt, setApplyingPrompt] = useState("");
   const [usage, setUsage] = useState<UsageReport | null>(null);
-  const [usageConfirming, setUsageConfirming] = useState(false);
   const [selection, setSelection] = useState<SelectionState | null>(null);
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
   const [creatingFolderParent, setCreatingFolderParent] = useState<string | null>(null);
@@ -201,8 +200,6 @@ export function LibraryModal({
     assetOperations.current.getSnapshot,
     assetOperations.current.getSnapshot,
   );
-  const usageReleaseRef = useRef<(() => void) | null>(null);
-  const usageDeletePendingRef = useRef(false);
   const usageRef = useRef<UsageReport | null>(null);
   openRef.current = open;
 
@@ -270,17 +267,10 @@ export function LibraryModal({
     [],
   );
 
-  const releaseUsageOperation = useCallback(() => {
-    if (usageDeletePendingRef.current) return;
-    usageReleaseRef.current?.();
-    usageReleaseRef.current = null;
-  }, []);
-
-  const closeUsage = useCallback(() => {
+  const closeUsage = useCallback((): void => {
     usageRef.current = null;
     setUsage(null);
-    releaseUsageOperation();
-  }, [releaseUsageOperation]);
+  }, []);
 
   const dropProjectAsset = async (
     asset: Asset,
@@ -337,10 +327,7 @@ export function LibraryModal({
     responseVersion.current += 1;
     assetsRequest.current += 1;
     libraryRequest.current += 1;
-    releaseUsageOperation();
-    setUsage(null);
-    usageRef.current = null;
-    setUsageConfirming(false);
+    closeUsage();
     setDeleting("");
     setAddingItemID("");
     setApplyingPrompt("");
@@ -355,7 +342,7 @@ export function LibraryModal({
     setPendingDelete(null);
     setTextPreview(null);
     setPromptDetail(null);
-  }, [open, projectID, releaseUsageOperation]);
+  }, [open, projectID, closeUsage]);
 
   useEffect(() => {
     if (!open) {
@@ -649,18 +636,23 @@ export function LibraryModal({
 
   const showUsage = async (
     asset: Asset,
-    usages: AssetUsage[],
-    tier: 1 | 2,
-    scopeExpanded: boolean,
+    { usages, blocked_tier: tier, scope_expanded: scopeExpanded }: DeleteAssetResult,
     version: number,
-  ): Promise<boolean> => {
+    originatingReport: UsageReport | null,
+  ): Promise<void> => {
+    if (tier !== 1 && tier !== 2) return;
     const byID = new Map<string, CanvasNode>();
     if (tier === 1 && usages.some((entry) => entry.node_id)) {
       const canvas = await Projects.getCanvas(projectID);
-      if (version !== responseVersion.current || !openRef.current) return false;
       for (const record of canvas.nodes) byID.set(record.node.id, record);
     }
-    if (version !== responseVersion.current || !openRef.current) return false;
+    if (
+      version !== responseVersion.current ||
+      !openRef.current ||
+      usageRef.current !== originatingReport
+    ) {
+      return;
+    }
     const report: UsageReport = {
       asset,
       tier,
@@ -670,14 +662,12 @@ export function LibraryModal({
     };
     usageRef.current = report;
     setUsage(report);
-    return true;
   };
 
   const requestDeleteAsset = async (asset: Asset) => {
     const release = beginProjectAssetOperation(asset.id, "delete");
     if (!release) return;
     const version = responseVersion.current;
-    let keepOperation = false;
     try {
       const result = await Assets.deleteProjectAsset(asset.id, [], false);
       if (version !== responseVersion.current || !openRef.current) return;
@@ -686,68 +676,51 @@ export function LibraryModal({
         await refreshAssets();
         return;
       }
-      if (result.blocked_tier === 1 || result.blocked_tier === 2) {
-        const shown = await showUsage(
-          asset,
-          result.usages,
-          result.blocked_tier,
-          result.scope_expanded,
-          version,
-        );
-        if (shown) {
-          usageReleaseRef.current = release;
-          keepOperation = true;
-        }
-      }
+      await showUsage(asset, result, version, null);
     } catch (cause) {
       if (version !== responseVersion.current || !openRef.current) return;
       setError(translateLibraryError(cause));
     } finally {
-      if (!keepOperation) release();
+      release();
     }
   };
 
   const confirmDetach = async () => {
-    if (!usage || usage.tier !== 2) return;
+    const report = usageRef.current;
+    if (!report || report.tier !== 2) return;
     const version = responseVersion.current;
-    const asset = usage.asset;
-    if (assetOperations.current.operationFor(asset.id) !== "delete") {
-      closeUsage();
-      return;
-    }
-    usageDeletePendingRef.current = true;
-    setUsageConfirming(true);
+    const asset = report.asset;
+    // The request owns its lock even after Escape dismisses its confirmation. Only the
+    // displayed report may consume the result to close or replace a dialog.
+    const release = beginProjectAssetOperation(asset.id, "delete");
+    if (!release) return;
     try {
       const result = await Assets.deleteProjectAsset(
         asset.id,
-        usage.expectedAffectedOutputIDs,
+        report.expectedAffectedOutputIDs,
         true,
       );
       if (version !== responseVersion.current || !openRef.current) return;
       if (result.deleted) {
-        setError("");
-        closeUsage();
+        if (usageRef.current === report) {
+          setError("");
+          closeUsage();
+        }
         await refreshAssets();
         return;
       }
+      if (usageRef.current !== report) return;
       if (result.blocked_tier === 1 || result.blocked_tier === 2) {
-        const shown = await showUsage(
-          asset,
-          result.usages,
-          result.blocked_tier,
-          result.scope_expanded,
-          version,
-        );
-        if (!shown) closeUsage();
+        await showUsage(asset, result, version, report);
         if (result.scope_expanded) await refreshAssets();
       }
     } catch (cause) {
-      if (version !== responseVersion.current || !openRef.current) return;
+      if (version !== responseVersion.current || !openRef.current || usageRef.current !== report) {
+        return;
+      }
       setError(translateLibraryError(cause));
     } finally {
-      usageDeletePendingRef.current = false;
-      setUsageConfirming(false);
-      if (!usageRef.current || version !== responseVersion.current) releaseUsageOperation();
+      release();
     }
   };
 
@@ -1471,7 +1444,9 @@ export function LibraryModal({
 
       <AssetUsageDialog
         usage={usage}
-        deleting={usage && usageConfirming ? usage.asset.id : ""}
+        deleting={
+          usage && assetOperationSnapshot[usage.asset.id] === "delete" ? usage.asset.id : ""
+        }
         onClose={closeUsage}
         onConfirmDetach={() => void confirmDetach()}
       />

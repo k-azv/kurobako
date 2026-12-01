@@ -176,10 +176,10 @@ def flow(automation, window, _pid, screenshot):
         const selectedKeyboardDispatched=node.dispatchEvent(selectedKeyboard);
 
         const unselectedRange=document.createRange();
-        unselectedRange.setStart(text,18);
-        unselectedRange.setEnd(text,19);
+        unselectedRange.setStart(text,5);
+        unselectedRange.setEnd(text,6);
         const unselectedRect=unselectedRange.getClientRects()[0];
-        const unselectedX=unselectedRect.left+unselectedRect.width/2;
+        const unselectedX=unselectedRect.left+unselectedRect.width/4;
         const unselectedY=unselectedRect.top+unselectedRect.height/2;
         const unselectedTarget=document.elementFromPoint(unselectedX,unselectedY);
         const unselectedEvent=new MouseEvent('contextmenu',{{
@@ -213,6 +213,32 @@ def flow(automation, window, _pid, screenshot):
         "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
     )
     wait_menu_closed(automation, "node-context-menu")
+    canvas_key = automation.eval(
+        f"""
+        const canvas=document.querySelector('.ticket-canvas');
+        const text=document.querySelector('[data-id="{text_node}"] .markdown-preview p').firstChild;
+        const range=document.createRange();
+        range.setStart(text,0);
+        range.setEnd(text,5);
+        const selection=window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        canvas.focus();
+        const textBeforeKey=selection.toString();
+        const event=new KeyboardEvent('keydown',{{
+          key:'ContextMenu',code:'ContextMenu',bubbles:true,cancelable:true,
+        }});
+        canvas.dispatchEvent(event);
+        return {{text:textBeforeKey,prevented:event.defaultPrevented}};
+        """
+    )
+    assert canvas_key == {"text": "复制选区正", "prevented": True}, canvas_key
+    wait_menu(automation, "node-context-menu", "node-context-edit")
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    wait_menu_closed(automation, "node-context-menu")
     automation.eval("window.getSelection().removeAllRanges();return true")
 
     pane = automation.eval(
@@ -231,6 +257,18 @@ def flow(automation, window, _pid, screenshot):
     edge_y = pane["bottom"] - 24
     pane_event = contextmenu(automation, ".react-flow__pane", edge_x, edge_y)
     assert pane_event == {"dispatched": False, "prevented": True}, pane_event
+    wait_menu(automation, "canvas-context-menu", "context-add-text")
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    wait_menu_closed(automation, "canvas-context-menu")
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.matches('.ticket-canvas')",
+        "blank canvas menu returns focus to the canvas",
+    )
+    contextmenu(automation, ".react-flow__pane", edge_x, edge_y)
     wait_menu(automation, "canvas-context-menu", "context-add-text")
     menu_bounds = automation.eval(
         """

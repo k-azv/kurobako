@@ -1545,8 +1545,12 @@ export function Canvas({
   const openContextMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
     if (!requested) return false;
-    if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return false;
     const focusTarget = event.target instanceof Element ? event.target : null;
+    const onCanvasBody =
+      focusTarget === event.currentTarget ||
+      focusTarget?.classList.contains("react-flow__pane") ||
+      focusTarget?.classList.contains("react-flow__nodesselection-rect");
+    if (!onCanvasBody && shouldPreserveNativeContextMenuForKeyboard(event.target)) return false;
     const nodeTarget =
       focusTarget instanceof HTMLElement
         ? focusTarget.closest<HTMLElement>(".react-flow__node[data-id]")
@@ -1590,11 +1594,6 @@ export function Canvas({
       });
       return true;
     }
-    const onCanvasBody =
-      event.target === event.currentTarget ||
-      (event.target instanceof Element &&
-        (event.target.classList.contains("react-flow__pane") ||
-          event.target.classList.contains("react-flow__nodesselection-rect")));
     if (!onCanvasBody) return false;
     event.preventDefault();
     event.stopPropagation();
@@ -1824,7 +1823,7 @@ export function Canvas({
                     setMenu({
                       kind: "pane",
                       anchor: menuPointAnchor(event.clientX, event.clientY),
-                      returnFocus: event.target instanceof Element ? event.target : canvas.current,
+                      returnFocus: canvas.current,
                       fallbackFocus: canvas.current,
                       clientX: event.clientX,
                       clientY: event.clientY,

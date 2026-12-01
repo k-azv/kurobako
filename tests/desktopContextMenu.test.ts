@@ -36,6 +36,12 @@ function pointAt(node: Node, offset = 0) {
   });
 }
 
+function useRangeRect(range: Range) {
+  Object.defineProperty(range, "getClientRects", {
+    value: () => [new DOMRect(5, 5, 30, 12)],
+  });
+}
+
 describe("desktop context menu text exceptions", () => {
   test("recognizes text-editing controls without releasing non-text inputs", () => {
     const textarea = document.createElement("textarea");
@@ -53,7 +59,16 @@ describe("desktop context menu text exceptions", () => {
     const editableChild = document.createElement("span");
     editable.append(editableChild);
     const button = document.createElement("button");
-    document.body.append(textarea, textInput, emailInput, checkbox, range, select, editable, button);
+    document.body.append(
+      textarea,
+      textInput,
+      emailInput,
+      checkbox,
+      range,
+      select,
+      editable,
+      button,
+    );
 
     for (const target of [textarea, textInput, emailInput, editable, editableChild]) {
       expect(isNativeTextEditingTarget(target)).toBe(true);
@@ -74,24 +89,25 @@ describe("desktop context menu text exceptions", () => {
 
     const range = document.createRange();
     range.selectNodeContents(selectedText);
+    useRangeRect(range);
     const selection = document.getSelection()!;
     selection.addRange(range);
 
     pointAt(selectedText);
-    expect(
-      shouldPreserveNativeContextMenu({ target: selected, clientX: 10, clientY: 10 }),
-    ).toBe(true);
+    expect(shouldPreserveNativeContextMenu({ target: selected, clientX: 10, clientY: 10 })).toBe(
+      true,
+    );
 
     pointAt(elsewhereText);
-    expect(
-      shouldPreserveNativeContextMenu({ target: elsewhere, clientX: 10, clientY: 10 }),
-    ).toBe(false);
+    expect(shouldPreserveNativeContextMenu({ target: elsewhere, clientX: 10, clientY: 10 })).toBe(
+      false,
+    );
 
     selection.removeAllRanges();
     pointAt(selectedText);
-    expect(
-      shouldPreserveNativeContextMenu({ target: selected, clientX: 10, clientY: 10 }),
-    ).toBe(false);
+    expect(shouldPreserveNativeContextMenu({ target: selected, clientX: 10, clientY: 10 })).toBe(
+      false,
+    );
   });
 
   test("checks the caret offset within a selected text range", () => {
@@ -103,17 +119,23 @@ describe("desktop context menu text exceptions", () => {
     const range = document.createRange();
     range.setStart(text, 0);
     range.setEnd(text, 5);
+    useRangeRect(range);
     document.getSelection()!.addRange(range);
 
     pointAt(text, 2);
-    expect(
-      shouldPreserveNativeContextMenu({ target: paragraph, clientX: 10, clientY: 10 }),
-    ).toBe(true);
+    expect(shouldPreserveNativeContextMenu({ target: paragraph, clientX: 10, clientY: 10 })).toBe(
+      true,
+    );
 
     pointAt(text, 18);
-    expect(
-      shouldPreserveNativeContextMenu({ target: paragraph, clientX: 10, clientY: 10 }),
-    ).toBe(false);
+    expect(shouldPreserveNativeContextMenu({ target: paragraph, clientX: 10, clientY: 10 })).toBe(
+      false,
+    );
+
+    pointAt(text, 5);
+    expect(shouldPreserveNativeContextMenu({ target: paragraph, clientX: 35, clientY: 10 })).toBe(
+      false,
+    );
   });
 
   test("uses the focused text context for keyboard invocation", () => {
