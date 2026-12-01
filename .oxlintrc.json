@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "import", "unicorn", "oxc"],
   "categories": {
     "correctness": "error"
   },
@@ -18,7 +19,9 @@
     "no-nested-ternary": "error",
     "max-depth": ["error", 4],
     "max-params": ["error", 5],
-    "max-lines": ["error", { "max": 600, "skipBlankLines": true, "skipComments": true }]
+    "max-lines": ["error", { "max": 600, "skipBlankLines": true, "skipComments": true }],
+    "import/no-cycle": "error",
+    "typescript/explicit-module-boundary-types": "error"
   },
   "overrides": [
     {
@@ -46,6 +49,85 @@
       "files": ["src/features/library/useLibraryDrag.ts"],
       "rules": {
         "max-lines-per-function": "off"
+      }
+    },
+    {
+      "files": ["src/components/ui/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/features/*", "@/features/**", "**/features/*", "**/features/**"],
+                "message": "src/components/ui 仅保留无业务状态设计系统原语，禁止依赖 features/"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/lib/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/features/*",
+                  "@/features/**",
+                  "**/features/*",
+                  "**/features/**",
+                  "@/components/*",
+                  "@/components/**",
+                  "**/components/*",
+                  "**/components/**"
+                ],
+                "message": "src/lib 仅保留跨模块基础工具，禁止反向依赖 features/ 或 components/"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/App.tsx",
+        "src/components/MarkdownPreview.tsx",
+        "src/components/ui/button.tsx",
+        "src/components/ui/collapsible.tsx",
+        "src/components/ui/dialog.tsx",
+        "src/components/ui/popover.tsx",
+        "src/components/ui/select.tsx",
+        "src/components/ui/tabs.tsx",
+        "src/features/canvas/CanvasToolbar.tsx",
+        "src/features/canvas/TextEditor.tsx",
+        "src/features/canvas/nodes/AudioNode.tsx",
+        "src/features/canvas/nodes/CanvasFlowNode.tsx",
+        "src/features/canvas/nodes/EmptyMediaNode.tsx",
+        "src/features/canvas/nodes/ImageNode.tsx",
+        "src/features/canvas/nodes/NodeFrame.tsx",
+        "src/features/canvas/nodes/TextNode.tsx",
+        "src/features/canvas/nodes/VersionSelector.tsx",
+        "src/features/canvas/nodes/VideoNode.tsx",
+        "src/features/configuration/PromptEditor.tsx",
+        "src/features/configuration/ReferencePicker.tsx",
+        "src/features/media/MediaAssetVisual.tsx",
+        "src/features/media/MediaScrubber.tsx",
+        "src/features/media/MediaViewer.tsx",
+        "src/features/media/VolumeControl.tsx",
+        "src/features/media/fileDrop.ts",
+        "src/features/media/mediaAssets.ts",
+        "src/features/media/mediaOrigin.ts",
+        "src/features/media/playbackVolume.ts",
+        "src/features/workspace/Workspace.tsx",
+        "src/lib/uiTargets.ts",
+        "src/lib/utils.ts"
+      ],
+      "rules": {
+        "typescript/explicit-module-boundary-types": "off"
       }
     }
   ]
