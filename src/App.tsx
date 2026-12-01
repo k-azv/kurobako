@@ -10,6 +10,7 @@ import {
 import { Layers3, LoaderCircle, Pencil, Plus, Server, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
 import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
 import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { events, Projects, type Project } from "./mygo";
@@ -18,7 +19,12 @@ import {
   ProviderManagerProvider,
   useProviderManager,
 } from "@/features/providers/ProviderManagerContext";
-import { installDesktopContextMenuFallback } from "@/lib/desktopContextMenu";
+import { ProjectCardMenu, type ProjectCardMenuState } from "@/features/projects/ProjectCardMenu";
+import {
+  installDesktopContextMenuFallback,
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
 
 type RenameDraft = {
   id: string;
@@ -42,6 +48,7 @@ function AppShell() {
   const [createOpen, setCreateOpen] = useState(false);
   const [openingID, setOpeningID] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
+  const [cardMenu, setCardMenu] = useState<ProjectCardMenuState | null>(null);
   const [error, setError] = useState("");
   const renameCancelled = useRef(false);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -119,7 +126,9 @@ function AppShell() {
     }
     setOpeningID(id);
     try {
-      setOpenProject(await Projects.getProject(id));
+      const project = await Projects.getProject(id);
+      setCardMenu(null);
+      setOpenProject(project);
       setError("");
     } catch (cause) {
       setError(errorMessage(cause));
@@ -165,8 +174,29 @@ function AppShell() {
     void open(project.id);
   };
 
+  const openCardContextMenu = (event: MouseEvent<HTMLElement>, project: Project) => {
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
+    event.preventDefault();
+    setCardMenu({
+      projectID: project.id,
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: event.currentTarget,
+    });
+  };
+
   const openCardWithKeyboard = (event: KeyboardEvent<HTMLElement>, project: Project) => {
     if (event.target !== event.currentTarget) return;
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setCardMenu({
+        projectID: project.id,
+        anchor: menuRectAnchor(event.currentTarget.getBoundingClientRect()),
+        returnFocus: event.currentTarget,
+      });
+      return;
+    }
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     void open(project.id);
@@ -178,12 +208,17 @@ function AppShell() {
         key={openProject.id}
         project={openProject}
         onBack={() => {
+          setCardMenu(null);
           setOpenProject(null);
           void refresh();
         }}
       />
     );
   }
+
+  const menuProject = cardMenu
+    ? projects.find((project) => project.id === cardMenu.projectID)
+    : undefined;
 
   return (
     <main className="project-home">
@@ -249,6 +284,7 @@ function AppShell() {
               tabIndex={0}
               aria-busy={openingID === project.id}
               onClick={(event) => openCard(event, project)}
+              onContextMenu={(event) => openCardContextMenu(event, project)}
               onKeyDown={(event) => openCardWithKeyboard(event, project)}
             >
               <ProjectCover project={project} />
@@ -321,6 +357,18 @@ function AppShell() {
           );
         })}
       </section>
+
+      {cardMenu && menuProject ? (
+        <ProjectCardMenu
+          menu={cardMenu}
+          project={menuProject}
+          onClose={() => setCardMenu(null)}
+          onOpen={(projectID) => {
+            void open(projectID);
+          }}
+          onRename={beginRename}
+        />
+      ) : null}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="project-create-dialog" data-testid="create-project-dialog">

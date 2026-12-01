@@ -148,6 +148,8 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
     assert abs(project_card["cover"]["ratio"] - 16 / 9) < 0.03, project_card
     assert project_card["meta"].endswith("节点 · 0 素材"), project_card
 
+    renamed = verify_project_card_menu(automation, project_id, renamed)
+
     card_renamed = f"{renamed} 卡片重命名"
     automation.eval(
         f"""
@@ -199,6 +201,15 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
     )
     assert stored_card_name == card_renamed, stored_card_name
     renamed = card_renamed
+    verify_project_card_open_guard(automation, project_id)
+    automation.eval(
+        "document.querySelector('[data-testid=\"back-to-projects\"]').click(); return true;"
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=\"project-list\"]')",
+        "project list after guarded open",
+    )
     home_layout = automation.eval(
         f"""
         const button=document.querySelector(
@@ -322,6 +333,279 @@ def verify_task_popover(automation: Automation):
         "return !document.querySelector('[data-testid=\"task-list-popover\"]');",
         "task list popover close",
     )
+
+
+def verify_project_card_menu(automation: Automation, project_id: str, name: str) -> str:
+    card_selector = f'[data-testid="project-card-{project_id}"]'
+    card_test_id = f"project-card-{project_id}"
+    pointer = automation.eval(
+        f"""
+        const card=document.querySelector({json.dumps(card_selector)});
+        if(!card)throw new Error('missing project card');
+        const bounds=card.getBoundingClientRect();
+        const x=bounds.left+bounds.width/2;
+        const y=bounds.top+bounds.height/2;
+        const target=document.elementFromPoint(x,y);
+        if(!target||!card.contains(target)){{
+          throw new Error('contextmenu target is obscured');
+        }}
+        const event=new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,view:window,
+          button:2,buttons:2,clientX:x,clientY:y,
+        }});
+        const dispatched=target.dispatchEvent(event);
+        return {{dispatched,prevented:event.defaultPrevented}}
+        """
+    )
+    assert pointer == {"dispatched": False, "prevented": True}, pointer
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=project-card-menu]') && "
+        "document.activeElement?.getAttribute('data-testid')==='project-context-open'",
+        "project card menu pointer focus",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=project-card-menu]')",
+        "project card menu pointer close",
+    )
+    wait_for(
+        automation,
+        f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(card_test_id)}",
+        "project card pointer focus restore",
+    )
+
+    automation.eval(
+        f"""
+        const card=document.querySelector({json.dumps(card_selector)});
+        card.focus();
+        card.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=project-card-menu]') && "
+        "document.activeElement?.getAttribute('data-testid')==='project-context-open'",
+        "project card menu keyboard focus",
+    )
+    geometry = automation.eval(
+        f"""
+        const popup=document.querySelector(
+          '[data-testid=project-card-menu]'
+        ).getBoundingClientRect();
+        const card=document.querySelector({json.dumps(card_selector)}).getBoundingClientRect();
+        return {{
+          popupLeft:popup.left,
+          popupTop:popup.top,
+          popupRight:popup.right,
+          popupBottom:popup.bottom,
+          cardLeft:card.left,
+          cardBottom:card.bottom,
+          viewportWidth:innerWidth,
+          viewportHeight:innerHeight,
+        }}
+        """
+    )
+    assert abs(geometry["popupLeft"] - geometry["cardLeft"]) < 2, geometry
+    assert geometry["popupTop"] >= geometry["cardBottom"], geometry
+    assert geometry["popupRight"] <= geometry["viewportWidth"], geometry
+    assert geometry["popupBottom"] <= geometry["viewportHeight"], geometry
+
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true"
+    )
+    wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='project-context-rename'",
+        "project card menu rename focus",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));return true"
+    )
+    wait_for(
+        automation,
+        f"return document.activeElement?.getAttribute('data-testid')==="
+        f"{json.dumps(f'rename-project-input-{project_id}')} && "
+        "!document.querySelector('[data-testid=project-card-menu]')",
+        "project card menu rename focus handoff",
+    )
+
+    cancelled = f"{name} 已取消"
+    set_input(automation, f"rename-project-input-{project_id}", cancelled)
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    wait_for(
+        automation,
+        f"return !document.querySelector("
+        f"'[data-testid=\"rename-project-input-{project_id}\"]') && "
+        f"document.querySelector({json.dumps(card_selector + ' .project-card-title')})"
+        f"?.textContent.trim()==={json.dumps(name)}",
+        "project card menu rename cancel",
+    )
+    stored = automation.eval(
+        f"return (await window.mygo.call('Projects.GetProject',{json.dumps(project_id)})).name"
+    )
+    assert stored == name, stored
+
+    automation.eval(
+        f"""
+        const card=document.querySelector({json.dumps(card_selector)});
+        const bounds=card.getBoundingClientRect();
+        card.dispatchEvent(new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,view:window,button:2,buttons:2,
+          clientX:bounds.left+bounds.width/2,clientY:bounds.top+bounds.height/2,
+        }}));
+        return true
+        """
+    )
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=project-card-menu]')",
+        "project card menu reopen",
+    )
+    automation.eval(
+        "document.querySelector('[data-testid=project-context-rename]').click();return true"
+    )
+    wait_for(
+        automation,
+        f"return document.activeElement?.getAttribute('data-testid')==="
+        f"{json.dumps(f'rename-project-input-{project_id}')} && "
+        "!document.querySelector('[data-testid=project-card-menu]')",
+        "project card menu rename input",
+    )
+    native = automation.eval(
+        f"""
+        const input=document.querySelector(
+          '[data-testid="rename-project-input-{project_id}"]'
+        );
+        const bounds=input.getBoundingClientRect();
+        const event=new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,view:window,button:2,buttons:2,
+          clientX:bounds.left+4,clientY:bounds.top+bounds.height/2,
+        }});
+        const dispatched=input.dispatchEvent(event);
+        return {{
+          dispatched,
+          prevented:event.defaultPrevented,
+          menu:!!document.querySelector('[data-testid=project-card-menu]'),
+        }}
+        """
+    )
+    assert native == {"dispatched": True, "prevented": False, "menu": False}, native
+
+    menu_renamed = f"{name} 菜单重命名"
+    set_input(automation, f"rename-project-input-{project_id}", menu_renamed)
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));return true"
+    )
+    wait_for(
+        automation,
+        f"return !document.querySelector("
+        f"'[data-testid=\"rename-project-input-{project_id}\"]') && "
+        f"document.querySelector({json.dumps(card_selector + ' .project-card-title')})"
+        f"?.textContent.trim()==={json.dumps(menu_renamed)}",
+        "project card menu rename commit",
+    )
+    return menu_renamed
+
+
+def verify_project_card_open_guard(automation: Automation, project_id: str):
+    card_selector = f'[data-testid="project-card-{project_id}"]'
+    automation.eval(
+        """
+        const handler=window.webkit.messageHandlers.mygo;
+        const original=handler.postMessage;
+        window.e2eOpen={handler,original,calls:[],releases:[]};
+        handler.postMessage=function(message){
+          const payload=JSON.parse(message.slice(message.indexOf('{')));
+          if(payload.m==='Projects.GetProject'){
+            window.e2eOpen.calls.push(payload.a[0]);
+            window.e2eOpen.releases.push(()=>original.call(handler,message));
+            return;
+          }
+          return original.call(handler,message);
+        };
+        return true;
+        """
+    )
+    try:
+        automation.eval(
+            f"""
+            const card=document.querySelector({json.dumps(card_selector)});
+            const bounds=card.getBoundingClientRect();
+            card.dispatchEvent(new MouseEvent('contextmenu',{{
+              bubbles:true,cancelable:true,view:window,button:2,buttons:2,
+              clientX:bounds.left+bounds.width/2,clientY:bounds.top+bounds.height/2,
+            }}));
+            return true
+            """
+        )
+        wait_for(
+            automation,
+            "return !!document.querySelector('[data-testid=project-card-menu]')",
+            "project card open menu",
+        )
+        automation.eval(
+            "document.querySelector('[data-testid=project-context-open]').click();return true"
+        )
+        wait_for(
+            automation,
+            "return window.e2eOpen.calls.length===1 && "
+            f"document.querySelector({json.dumps(card_selector)})"
+            ".getAttribute('aria-busy')==='true'",
+            "project card opening",
+        )
+        automation.eval(
+            f"""
+            const card=document.querySelector({json.dumps(card_selector)});
+            const bounds=card.getBoundingClientRect();
+            card.dispatchEvent(new MouseEvent('contextmenu',{{
+              bubbles:true,cancelable:true,view:window,button:2,buttons:2,
+              clientX:bounds.left+bounds.width/2,clientY:bounds.top+bounds.height/2,
+            }}));
+            return true
+            """
+        )
+        wait_for(
+            automation,
+            "return !!document.querySelector('[data-testid=project-card-menu]')",
+            "project card open menu while opening",
+        )
+        automation.eval(
+            "document.querySelector('[data-testid=project-context-open]').click();return true"
+        )
+        wait_for(
+            automation,
+            "return window.e2eOpen.calls.length===1",
+            "project card opening guard",
+        )
+        calls = automation.eval("return window.e2eOpen.calls")
+        assert calls == [project_id], calls
+        automation.eval("window.e2eOpen.releases.shift()();return true")
+        wait_for(
+            automation,
+            "return !!document.querySelector('[data-testid=\"workspace\"]')",
+            "project card open result",
+        )
+        wait_for_saved(automation)
+    finally:
+        automation.eval(
+            "window.e2eOpen.handler.postMessage=window.e2eOpen.original; "
+            "window.e2eOpen.releases.forEach(resolve=>resolve()); "
+            "delete window.e2eOpen; return true;"
+        )
 
 
 def verify_zoom_controls(automation: Automation):
