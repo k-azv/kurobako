@@ -329,6 +329,7 @@ def drag_node_multistep(automation, node_id, delta_x, delta_y, steps=10):
         const positions=[];
         const docks=[];
         for(let step=1;step<={steps};step++){{
+          const previous=node.getBoundingClientRect();
           window.dispatchEvent(new MouseEvent('mousemove',{{
             ...base,buttons:1,
             clientX:startX+{float(delta_x)}*step/{steps},
@@ -337,7 +338,15 @@ def drag_node_multistep(automation, node_id, delta_x, delta_y, steps=10):
           await new Promise(resolve=>requestAnimationFrame(()=>
             requestAnimationFrame(resolve)
           ));
-          const current=node.getBoundingClientRect();
+          let current=node.getBoundingClientRect();
+          // React Flow may commit a move after these frames. The first move can be consumed
+          // by the drag threshold, so only subsequent samples wait for a rendered position.
+          const renderDeadline=performance.now()+250;
+          while(step>1 && current.left===previous.left && current.top===previous.top &&
+                performance.now()<renderDeadline){{
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            current=node.getBoundingClientRect();
+          }}
           positions.push({{
             left:current.left,top:current.top,
             width:current.width,height:current.height,
