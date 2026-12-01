@@ -10,20 +10,24 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Menu, MenuContent, MenuItem } from "@/components/ui/menu";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  menuPointAnchor,
+  menuRectAnchor,
+  type MenuAnchor,
+} from "@/components/ui/menu";
 import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import {
   ArrowUp,
   ChevronRight,
   ClipboardPaste,
-  Eye,
   Folder as FolderIcon,
   FolderPlus,
   Library,
   LoaderCircle,
-  Save,
-  Trash2,
   Upload,
   XIcon,
 } from "@/components/ui/icons";
@@ -41,14 +45,8 @@ import {
   type LibrarySnapshot,
   type SavedPrompt,
 } from "@/mygo";
-import {
-  formatBytes,
-  formatDuration,
-  isMediaKind,
-  mediaKindLabel,
-} from "@/features/media/mediaAssets";
+import { isMediaKind, mediaKindLabel } from "@/features/media/mediaAssets";
 import { translateLibraryError } from "@/lib/errorMessages";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
 import { AssetUsageDialog, uniqueOutputIDs } from "./AssetUsageDialog";
 import { InlineNameInput } from "./InlineNameInput";
 import {
@@ -59,8 +57,10 @@ import {
 } from "./LibraryCards";
 import { FolderMoveDialog } from "./LibraryFolderControls";
 import { LibraryTextPreviewDialog, SavedPromptDetailDialog } from "./LibraryPreviewDialogs";
+import { ProjectAssetCard } from "./ProjectAssetCard";
 import { LibraryTreeSidebar } from "./LibraryTreeSidebar";
 import { useLibraryDrag, type LibraryDragCanvasNode } from "./useLibraryDrag";
+import { ProjectAssetOperationGate } from "./projectAssetOperations";
 import {
   compareFoldersByName,
   descendantFolderIDs,
@@ -86,7 +86,6 @@ type MoveTarget = {
   name: string;
   currentFolderID: string;
 };
-type BlankMenuPoint = { left: number; top: number };
 
 const EMPTY_SNAPSHOT: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
 
@@ -120,6 +119,7 @@ export function LibraryModal({
   onDropLibraryItem,
   onDropPrompt,
   onAddLibraryItem,
+  onAddProjectAsset,
   onApplyPrompt,
   onPreview,
   onPreviewLibraryItem,
@@ -146,6 +146,7 @@ export function LibraryModal({
     point: { x: number; y: number },
   ) => Promise<void>;
   onAddLibraryItem?: (item: AssetItem) => Promise<void>;
+  onAddProjectAsset?: (asset: Asset) => Promise<void>;
   onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
   onPreview: (asset: Asset) => void;
   onPreviewLibraryItem: (item: AssetItem) => void;
@@ -161,8 +162,10 @@ export function LibraryModal({
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [choosingMedia, setChoosingMedia] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [deleting, setDeleting] = useState("");
   const [addingItemID, setAddingItemID] = useState("");
+  const [addingProjectAssetID, setAddingProjectAssetID] = useState("");
   const [applyingPrompt, setApplyingPrompt] = useState("");
   const [usage, setUsage] = useState<UsageReport | null>(null);
   const [selection, setSelection] = useState<SelectionState | null>(null);
@@ -170,7 +173,7 @@ export function LibraryModal({
   const [creatingFolderParent, setCreatingFolderParent] = useState<string | null>(null);
   const [clipboard, setClipboard] = useState<ClipboardItem | null>(null);
   const [pasting, setPasting] = useState(false);
-  const [blankMenuPoint, setBlankMenuPoint] = useState<BlankMenuPoint | null>(null);
+  const [blankMenuAnchor, setBlankMenuAnchor] = useState<MenuAnchor | null>(null);
   const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null);
   const [movingBusy, setMovingBusy] = useState(false);
   const [moveError, setMoveError] = useState("");
@@ -183,6 +186,10 @@ export function LibraryModal({
   const libraryRequest = useRef(0);
   const openRef = useRef(open);
   const creatingFocusRef = useRef(false);
+  const blankMenuReturnFocusRef = useRef<HTMLElement | null>(null);
+  const assetOperations = useRef(new ProjectAssetOperationGate());
+  const usageReleaseRef = useRef<(() => void) | null>(null);
+  const [, refreshAssetOperations] = useState(0);
   openRef.current = open;
 
   const refreshAssets = useCallback(async () => {
@@ -193,10 +200,10 @@ export function LibraryModal({
       const values = await Assets.listProjectAssets(projectID);
       if (version !== responseVersion.current || request !== assetsRequest.current) return;
       setAssets(values.filter((asset) => isMediaKind(asset.kind)));
-      setError("");
+      setLoadError("");
     } catch (cause) {
       if (version !== responseVersion.current || request !== assetsRequest.current) return;
-      setError(translateLibraryError(cause));
+      setLoadError(translateLibraryError(cause));
     } finally {
       if (version === responseVersion.current && request === assetsRequest.current)
         setAssetsLoading(false);
@@ -214,10 +221,10 @@ export function LibraryModal({
       );
       if (version !== responseVersion.current || request !== libraryRequest.current) return;
       setSnapshot(value);
-      setError("");
+      setLoadError("");
     } catch (cause) {
       if (version !== responseVersion.current || request !== libraryRequest.current) return;
-      setError(translateLibraryError(cause));
+      setLoadError(translateLibraryError(cause));
     } finally {
       if (version === responseVersion.current && request === libraryRequest.current)
         setLibraryLoading(false);
@@ -243,11 +250,51 @@ export function LibraryModal({
     [refreshLibrary],
   );
 
+  const beginProjectAssetOperation = useCallback((assetID: string, operation: "add" | "delete") => {
+    const release = assetOperations.current.begin(assetID, operation);
+    if (!release) return null;
+    refreshAssetOperations((value) => value + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      release();
+      refreshAssetOperations((value) => value + 1);
+    };
+  }, []);
+
+  const releaseUsageOperation = useCallback(() => {
+    usageReleaseRef.current?.();
+    usageReleaseRef.current = null;
+  }, []);
+
+  const closeUsage = useCallback(() => {
+    setUsage(null);
+    releaseUsageOperation();
+  }, [releaseUsageOperation]);
+
+  const dropProjectAsset = async (
+    asset: Asset,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => {
+    const release = beginProjectAssetOperation(asset.id, "add");
+    if (!release) throw new Error("该素材正在处理中，请稍后再试");
+    setAddingProjectAssetID(asset.id);
+    try {
+      await onDropAsset(asset, nodeID, point);
+      setError("");
+    } finally {
+      setAddingProjectAssetID("");
+      release();
+    }
+  };
+
   const { drag, dropTargetFolderID, beginDrag, cancelDrag } = useLibraryDrag({
     open,
     folders: snapshot.folders,
     canvasNodes,
-    onDropProjectAsset: onDropAsset,
+    onDropProjectAsset: dropProjectAsset,
     onDropLibraryItem,
     onDropPrompt,
     onOrganizeFolder: moveFolder,
@@ -272,21 +319,26 @@ export function LibraryModal({
     responseVersion.current += 1;
     assetsRequest.current += 1;
     libraryRequest.current += 1;
+    releaseUsageOperation();
+    assetOperations.current.clear();
+    refreshAssetOperations((value) => value + 1);
     setUsage(null);
     setDeleting("");
     setAddingItemID("");
+    setAddingProjectAssetID("");
     setApplyingPrompt("");
     setSelection(null);
     setInlineEdit(null);
     setCreatingFolderParent(null);
     setClipboard(null);
-    setBlankMenuPoint(null);
+    setBlankMenuAnchor(null);
+    blankMenuReturnFocusRef.current = null;
     setMoveTarget(null);
     setMoveError("");
     setPendingDelete(null);
     setTextPreview(null);
     setPromptDetail(null);
-  }, [open, projectID]);
+  }, [open, projectID, releaseUsageOperation]);
 
   useEffect(() => {
     if (!open) {
@@ -298,6 +350,7 @@ export function LibraryModal({
     setItemFilter("all");
     setFolderFilter("");
     setError("");
+    setLoadError("");
   }, [cancelDrag, open]);
 
   useEffect(() => {
@@ -307,7 +360,8 @@ export function LibraryModal({
     setInlineEdit(null);
     setCreatingFolderParent(null);
     setClipboard(null);
-    setBlankMenuPoint(null);
+    setBlankMenuAnchor(null);
+    blankMenuReturnFocusRef.current = null;
     setMoveTarget(null);
     setMoveError("");
     setPendingDelete(null);
@@ -510,6 +564,23 @@ export function LibraryModal({
     }
   };
 
+  const addProjectAssetToCanvas = async (asset: Asset) => {
+    if (!onAddProjectAsset) return;
+    const release = beginProjectAssetOperation(asset.id, "add");
+    if (!release) return;
+    setAddingProjectAssetID(asset.id);
+    try {
+      await onAddProjectAsset(asset);
+      setError("");
+      requestOpenChange(false);
+    } catch (cause) {
+      setError(translateLibraryError(cause));
+    } finally {
+      setAddingProjectAssetID("");
+      release();
+    }
+  };
+
   const applyPrompt = async (prompt: SavedPrompt, nodeID?: string) => {
     setApplyingPrompt(prompt.id);
     try {
@@ -556,14 +627,14 @@ export function LibraryModal({
     tier: 1 | 2,
     scopeExpanded: boolean,
     version: number,
-  ) => {
+  ): Promise<boolean> => {
     const byID = new Map<string, CanvasNode>();
     if (tier === 1 && usages.some((entry) => entry.node_id)) {
       const canvas = await Projects.getCanvas(projectID);
-      if (version !== responseVersion.current || !openRef.current) return;
+      if (version !== responseVersion.current || !openRef.current) return false;
       for (const record of canvas.nodes) byID.set(record.node.id, record);
     }
-    if (version !== responseVersion.current || !openRef.current) return;
+    if (version !== responseVersion.current || !openRef.current) return false;
     setUsage({
       asset,
       tier,
@@ -571,26 +642,42 @@ export function LibraryModal({
       expectedAffectedOutputIDs: uniqueOutputIDs(usages),
       usages: usages.map((entry) => ({ usage: entry, node: byID.get(entry.node_id) })),
     });
+    return true;
   };
 
   const requestDeleteAsset = async (asset: Asset) => {
+    const release = beginProjectAssetOperation(asset.id, "delete");
+    if (!release) return;
     const version = responseVersion.current;
     setDeleting(asset.id);
+    let keepOperation = false;
     try {
       const result = await Assets.deleteProjectAsset(asset.id, [], false);
       if (version !== responseVersion.current || !openRef.current) return;
       if (result.deleted) {
+        setError("");
         await refreshAssets();
         return;
       }
       if (result.blocked_tier === 1 || result.blocked_tier === 2) {
-        await showUsage(asset, result.usages, result.blocked_tier, result.scope_expanded, version);
+        const shown = await showUsage(
+          asset,
+          result.usages,
+          result.blocked_tier,
+          result.scope_expanded,
+          version,
+        );
+        if (shown) {
+          usageReleaseRef.current = release;
+          keepOperation = true;
+        }
       }
     } catch (cause) {
       if (version !== responseVersion.current || !openRef.current) return;
       setError(translateLibraryError(cause));
     } finally {
       if (version === responseVersion.current) setDeleting("");
+      if (!keepOperation) release();
     }
   };
 
@@ -598,6 +685,10 @@ export function LibraryModal({
     if (!usage || usage.tier !== 2) return;
     const version = responseVersion.current;
     const asset = usage.asset;
+    if (assetOperations.current.operationFor(asset.id) !== "delete") {
+      closeUsage();
+      return;
+    }
     setDeleting(asset.id);
     try {
       const result = await Assets.deleteProjectAsset(
@@ -607,12 +698,20 @@ export function LibraryModal({
       );
       if (version !== responseVersion.current || !openRef.current) return;
       if (result.deleted) {
-        setUsage(null);
+        setError("");
+        closeUsage();
         await refreshAssets();
         return;
       }
       if (result.blocked_tier === 1 || result.blocked_tier === 2) {
-        await showUsage(asset, result.usages, result.blocked_tier, result.scope_expanded, version);
+        const shown = await showUsage(
+          asset,
+          result.usages,
+          result.blocked_tier,
+          result.scope_expanded,
+          version,
+        );
+        if (!shown) closeUsage();
         if (result.scope_expanded) await refreshAssets();
       }
     } catch (cause) {
@@ -637,6 +736,7 @@ export function LibraryModal({
 
   const handleModalKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (event.target instanceof Element && event.target.closest(".ui-menu-popup")) return;
     if (event.key === "Escape") {
       if (inlineEdit) {
         event.preventDefault();
@@ -650,10 +750,11 @@ export function LibraryModal({
         setCreatingFolderParent(null);
         return;
       }
-      if (blankMenuPoint) {
+      if (blankMenuAnchor) {
         event.preventDefault();
         event.stopPropagation();
-        setBlankMenuPoint(null);
+        setBlankMenuAnchor(null);
+        blankMenuReturnFocusRef.current = null;
         return;
       }
       if (moveTarget || textPreview || promptDetail || usage || pendingDelete) {
@@ -671,6 +772,27 @@ export function LibraryModal({
       event.preventDefault();
       event.stopPropagation();
       requestOpenChange(false);
+      return;
+    }
+    const requestedContextMenu =
+      event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+    if (requestedContextMenu) {
+      if (scope === "project-assets" || isEditableTarget(event.target)) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          ".library-folder-card,.library-item-card,.library-prompt-card,.library-tree-row,button,a,input,select,textarea,[role='tab']",
+        )
+      ) {
+        return;
+      }
+      const browser = event.currentTarget.querySelector<HTMLElement>(".library-browser-scroll");
+      if (!browser) return;
+      event.preventDefault();
+      event.stopPropagation();
+      creatingFocusRef.current = false;
+      blankMenuReturnFocusRef.current = event.target instanceof HTMLElement ? event.target : null;
+      setBlankMenuAnchor(menuRectAnchor(browser.getBoundingClientRect()));
       return;
     }
     if (
@@ -769,12 +891,9 @@ export function LibraryModal({
     event.preventDefault();
     event.stopPropagation();
     creatingFocusRef.current = false;
-    setBlankMenuPoint({ left: event.clientX, top: event.clientY });
+    blankMenuReturnFocusRef.current = event.currentTarget;
+    setBlankMenuAnchor(menuPointAnchor(event.clientX, event.clientY));
   };
-
-  const blankMenuAnchor = blankMenuPoint
-    ? { getBoundingClientRect: () => new DOMRect(blankMenuPoint.left, blankMenuPoint.top, 0, 0) }
-    : undefined;
 
   let projectAssetContent: ReactNode;
   if (assetsLoading) {
@@ -787,89 +906,27 @@ export function LibraryModal({
   } else if (filteredAssets.length) {
     projectAssetContent = (
       <div className="library-assets-grid">
-        {filteredAssets.map((asset) => (
-          <article
-            key={asset.id}
-            className="library-asset-card"
-            data-testid={`library-asset-${asset.id}`}
-            role="group"
-            tabIndex={0}
-            aria-label={`素材 ${asset.name || asset.id}`}
-            onPointerDown={(event) => beginDrag({ kind: "project-asset", asset }, event)}
-            onKeyDown={(event) => {
-              if (
-                event.target !== event.currentTarget ||
-                (event.key !== "Enter" && event.key !== " ")
-              )
-                return;
-              event.preventDefault();
-              onPreview(asset);
-            }}
-            onDoubleClick={(event) => {
-              if (event.target instanceof Element && event.target.closest("button")) return;
-              onPreview(asset);
-            }}
-          >
-            <div className="library-asset-visual">
-              <MediaAssetVisual kind={asset.kind} media={asset} name={asset.name} />
-            </div>
-            <div className="library-asset-copy">
-              <strong>{asset.name || asset.id}</strong>
-              <span>
-                {mediaKindLabel(asset.kind)}
-                {asset.width > 0 && asset.height > 0 ? ` · ${asset.width}×${asset.height}` : ""}
-              </span>
-              <small>
-                {asset.kind === "audio"
-                  ? formatDuration(asset.duration_ms)
-                  : formatBytes(asset.size_bytes)}
-              </small>
-            </div>
-            <button
-              className="library-asset-preview"
-              type="button"
-              aria-label={`预览素材 ${asset.name || asset.id}`}
-              title="预览素材"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                onPreview(asset);
+        {filteredAssets.map((asset) => {
+          const operation = assetOperations.current.operationFor(asset.id);
+          return (
+            <ProjectAssetCard
+              key={asset.id}
+              asset={asset}
+              busy={operation !== null}
+              adding={addingProjectAssetID === asset.id}
+              deleting={deleting === asset.id}
+              onSelect={() => {}}
+              onBeginDrag={(event) => {
+                if (operation !== null) return;
+                beginDrag({ kind: "project-asset", asset }, event);
               }}
-              onDoubleClick={(event) => event.stopPropagation()}
-            >
-              <Eye size={13} />
-            </button>
-            <button
-              className="library-asset-save"
-              type="button"
-              aria-label={`将 ${asset.name || asset.id} 保存到资源库`}
-              title="保存到资源库"
-              data-testid={`library-asset-save-${asset.id}`}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                onSaveAsset(asset);
-              }}
-            >
-              <Save size={13} />
-            </button>
-            <button
-              className="library-asset-delete"
-              type="button"
-              aria-label={`删除素材 ${asset.name || asset.id}`}
-              title="删除素材"
-              disabled={deleting === asset.id}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => void requestDeleteAsset(asset)}
-            >
-              {deleting === asset.id ? (
-                <LoaderCircle className="spin" size={13} />
-              ) : (
-                <Trash2 size={13} />
-              )}
-            </button>
-          </article>
-        ))}
+              onPreview={() => onPreview(asset)}
+              onAddToCanvas={() => void addProjectAssetToCanvas(asset)}
+              onSaveToLibrary={() => onSaveAsset(asset)}
+              onDelete={() => void requestDeleteAsset(asset)}
+            />
+          );
+        })}
       </div>
     );
   } else {
@@ -1250,16 +1307,22 @@ export function LibraryModal({
           ) : null}
         </div>
         <Menu
-          open={Boolean(blankMenuPoint)}
+          open={Boolean(blankMenuAnchor)}
           onOpenChange={(next) => {
-            if (!next) setBlankMenuPoint(null);
+            if (!next) {
+              setBlankMenuAnchor(null);
+              blankMenuReturnFocusRef.current = null;
+            }
           }}
         >
           <MenuContent
-            open={Boolean(blankMenuPoint)}
-            anchor={blankMenuAnchor}
+            open={Boolean(blankMenuAnchor)}
+            anchor={blankMenuAnchor ?? undefined}
             align="start"
-            finalFocus={() => !creatingFocusRef.current}
+            finalFocus={() =>
+              creatingFocusRef.current ? false : (blankMenuReturnFocusRef.current ?? true)
+            }
+            data-testid="library-blank-context-menu"
           >
             <MenuItem
               onClick={() => {
@@ -1270,7 +1333,13 @@ export function LibraryModal({
               <FolderPlus size={14} />
               新建文件夹
             </MenuItem>
-            <MenuItem disabled={choosingMedia} onClick={() => void importMedia()}>
+            <MenuItem
+              disabled={choosingMedia}
+              onClick={() => {
+                creatingFocusRef.current = true;
+                void importMedia();
+              }}
+            >
               <Upload size={14} />
               导入媒体
             </MenuItem>
@@ -1363,9 +1432,9 @@ export function LibraryModal({
             {projectAssetContent}
           </TabsPanel>
         </Tabs>
-        {error ? (
+        {error || loadError ? (
           <p className="library-error" role="alert">
-            {error}
+            {error || loadError}
           </p>
         ) : null}
       </DialogContent>
@@ -1373,7 +1442,7 @@ export function LibraryModal({
       <AssetUsageDialog
         usage={usage}
         deleting={deleting}
-        onClose={() => setUsage(null)}
+        onClose={closeUsage}
         onConfirmDetach={() => void confirmDetach()}
       />
       <FolderMoveDialog

@@ -1,13 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type PointerEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useRef, type PointerEvent, type ReactElement, type ReactNode } from "react";
 import {
   Ellipsis,
   Eye,
@@ -24,15 +15,10 @@ import {
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { formatDuration, mediaKindLabel } from "@/features/media/mediaAssets";
 import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
-import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import type { AssetItem, Folder, SavedPrompt } from "@/mygo";
 import { InlineNameInput } from "./InlineNameInput";
-import {
-  excerpt,
-  formatAssetItemMetric,
-  type ContextMenuState,
-  type DragPayload,
-} from "./libraryTypes";
+import { cardInteractions, useCardMenu, type CardMenu } from "./libraryCardMenu";
+import { excerpt, formatAssetItemMetric, type DragPayload } from "./libraryTypes";
 
 type CommonCardProps = {
   selected?: boolean;
@@ -48,110 +34,27 @@ type CommonCardProps = {
   onDelete: () => void;
 };
 
-const INTERACTIVE_SELECTOR = "button,input,select,[role='menu'],[role='menuitem']";
-
-function isInteractiveTarget(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR));
-}
-
-function useCardMenu(renaming: boolean, onSelect: () => void) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPoint, setMenuPoint] = useState<ContextMenuState | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const inlineEditActiveRef = useRef(renaming);
-
-  useEffect(() => {
-    inlineEditActiveRef.current = renaming;
-  }, [renaming]);
-
-  const onOpenChange = (open: boolean) => {
-    setMenuOpen(open);
-    if (!open) {
-      setConfirmDelete(false);
-      setMenuPoint(null);
-    }
-  };
-
-  const openAtPoint = (event: MouseEvent<HTMLElement>) => {
-    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onSelect();
-    setMenuPoint({ x: event.clientX, y: event.clientY });
-    setConfirmDelete(false);
-    setMenuOpen(true);
-  };
-
-  const anchor = menuPoint
-    ? { getBoundingClientRect: () => new DOMRect(menuPoint.x, menuPoint.y, 0, 0) }
-    : undefined;
-  return {
-    menuOpen,
-    menuPoint,
-    anchor,
-    confirmDelete,
-    setConfirmDelete,
-    inlineEditActiveRef,
-    onOpenChange,
-    openAtPoint,
-    clearPoint: () => setMenuPoint(null),
-  };
-}
-
-function cardInteractions(
-  baseClass: string,
-  opts: {
-    selected?: boolean;
-    cut?: boolean;
-    renaming?: boolean;
-    onSelect: () => void;
-    onActivate: () => void;
-    onBeginDrag: (event: PointerEvent<HTMLElement>) => void;
-    onContextMenu: (event: MouseEvent<HTMLElement>) => void;
-  },
-) {
-  return {
-    className: [baseClass, opts.selected ? "is-selected" : "", opts.cut ? "is-cut" : ""]
-      .filter(Boolean)
-      .join(" "),
-    role: "group" as const,
-    tabIndex: 0,
-    onClick: (event: MouseEvent<HTMLElement>) => {
-      if (!isInteractiveTarget(event.target)) opts.onSelect();
-    },
-    onDoubleClick: (event: MouseEvent<HTMLElement>) => {
-      if (!isInteractiveTarget(event.target)) opts.onActivate();
-    },
-    onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      if (!opts.renaming && !isInteractiveTarget(event.target)) opts.onBeginDrag(event);
-    },
-    onContextMenu: opts.onContextMenu,
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-        event.preventDefault();
-        opts.onActivate();
-      }
-    },
-  };
-}
-
 function CardActionMenu({
   menu,
   triggerTestID,
   triggerLabel,
+  menuTestID,
   deleteLabel,
   deleting,
+  deleteHandoffFocus = false,
   primaryItems,
   onStartRename,
   onCut,
   onMove,
   onDelete,
 }: {
-  menu: ReturnType<typeof useCardMenu>;
+  menu: CardMenu;
   triggerTestID: string;
   triggerLabel: string;
+  menuTestID: string;
   deleteLabel: string;
   deleting: boolean;
+  deleteHandoffFocus?: boolean;
   primaryItems: ReactNode;
   onStartRename: () => void;
   onCut?: () => void;
@@ -165,25 +68,27 @@ function CardActionMenu({
         className="library-card-menu-trigger"
         aria-label={triggerLabel}
         data-testid={triggerTestID}
-        onPointerDown={menu.clearPoint}
+        onPointerDown={menu.prepareTrigger}
         onClick={(event) => {
           event.stopPropagation();
-          menu.clearPoint();
+          menu.prepareTrigger();
         }}
       >
         <Ellipsis size={14} />
       </MenuTrigger>
       <MenuContent
         open={menu.menuOpen}
-        anchor={menu.anchor}
-        align={menu.menuPoint ? "start" : "end"}
-        finalFocus={() => !menu.inlineEditActiveRef.current}
+        anchor={menu.menuAnchor ?? undefined}
+        align={menu.menuAnchor ? "start" : "end"}
+        finalFocus={menu.finalFocus}
+        data-testid={menuTestID}
       >
         {primaryItems}
         <MenuSeparator />
         <MenuItem
           onClick={() => {
             menu.inlineEditActiveRef.current = true;
+            menu.handoffFocus();
             onStartRename();
           }}
         >
@@ -196,7 +101,12 @@ function CardActionMenu({
             剪切
           </MenuItem>
         ) : null}
-        <MenuItem onClick={onMove}>
+        <MenuItem
+          onClick={() => {
+            menu.handoffFocus();
+            onMove();
+          }}
+        >
           <FolderInput size={14} />
           移动到…
         </MenuItem>
@@ -211,6 +121,7 @@ function CardActionMenu({
               menu.setConfirmDelete(true);
               return;
             }
+            if (deleteHandoffFocus) menu.handoffFocus();
             onDelete();
           }}
         >
@@ -247,9 +158,11 @@ export function LibraryFolderCard({
   onMove,
   onDelete,
 }: LibraryFolderCardProps): ReactElement {
-  const menu = useCardMenu(renaming, onSelect);
+  const cardRef = useRef<HTMLElement>(null);
+  const menu = useCardMenu(renaming, onSelect, cardRef);
   return (
     <article
+      ref={cardRef}
       {...cardInteractions("library-folder-card", {
         selected,
         cut,
@@ -258,6 +171,7 @@ export function LibraryFolderCard({
         onActivate: onOpen,
         onBeginDrag,
         onContextMenu: menu.openAtPoint,
+        onContextMenuFromKeyboard: menu.openFromKeyboard,
       })}
       data-testid={`library-folder-card-${folder.id}`}
       data-drop-folder-id={folder.id}
@@ -286,6 +200,7 @@ export function LibraryFolderCard({
         menu={menu}
         triggerTestID={`library-folder-card-menu-${folder.id}`}
         triggerLabel={`文件夹操作 ${folder.name}`}
+        menuTestID={`library-folder-context-menu-${folder.id}`}
         deleteLabel="删除空目录"
         deleting={deleting}
         onStartRename={onStartRename}
@@ -342,10 +257,12 @@ export function LibraryAssetItemCard({
   onMove,
   onDelete,
 }: LibraryAssetItemCardProps): ReactElement {
-  const menu = useCardMenu(renaming, onSelect);
+  const cardRef = useRef<HTMLElement>(null);
+  const menu = useCardMenu(renaming, onSelect, cardRef);
   const previewLabel = item.kind === "text" ? "查看文本" : "预览";
   return (
     <article
+      ref={cardRef}
       {...cardInteractions("library-item-card", {
         selected,
         cut,
@@ -354,6 +271,7 @@ export function LibraryAssetItemCard({
         onActivate: onPreview,
         onBeginDrag,
         onContextMenu: menu.openAtPoint,
+        onContextMenuFromKeyboard: menu.openFromKeyboard,
       })}
       data-testid={`library-item-${item.id}`}
       aria-label={`资源库条目 ${item.name}`}
@@ -390,6 +308,7 @@ export function LibraryAssetItemCard({
           menu={menu}
           triggerTestID={`library-item-menu-${item.id}`}
           triggerLabel={`条目操作 ${item.name}`}
+          menuTestID={`library-item-context-menu-${item.id}`}
           deleteLabel="删除"
           deleting={deleting}
           onStartRename={onStartRename}
@@ -398,11 +317,22 @@ export function LibraryAssetItemCard({
           onDelete={onDelete}
           primaryItems={
             <>
-              <MenuItem onClick={onPreview}>
+              <MenuItem
+                onClick={() => {
+                  menu.handoffFocus();
+                  onPreview();
+                }}
+              >
                 <Eye size={14} />
                 {previewLabel}
               </MenuItem>
-              <MenuItem disabled={adding} onClick={onAddToCanvas}>
+              <MenuItem
+                disabled={adding}
+                onClick={() => {
+                  menu.handoffFocus();
+                  onAddToCanvas();
+                }}
+              >
                 <Plus size={14} />
                 添加到画布
               </MenuItem>
@@ -458,7 +388,8 @@ export function SavedPromptCard({
   onMove,
   onDelete,
 }: SavedPromptCardProps): ReactElement {
-  const menu = useCardMenu(renaming, onSelect);
+  const cardRef = useRef<HTMLElement>(null);
+  const menu = useCardMenu(renaming, onSelect, cardRef);
   const primaryLabel = canApplyToSelected
     ? "应用到选中节点"
     : `新建${mediaKindLabel(prompt.node_kind)}节点`;
@@ -467,6 +398,7 @@ export function SavedPromptCard({
 
   return (
     <article
+      ref={cardRef}
       {...cardInteractions("library-prompt-card", {
         selected,
         cut,
@@ -475,6 +407,7 @@ export function SavedPromptCard({
         onActivate: onOpen,
         onBeginDrag,
         onContextMenu: menu.openAtPoint,
+        onContextMenuFromKeyboard: menu.openFromKeyboard,
       })}
       data-testid={`library-prompt-${prompt.id}`}
       aria-label={`已保存提示词 ${prompt.name}`}
@@ -485,19 +418,32 @@ export function SavedPromptCard({
           menu={menu}
           triggerTestID={`library-prompt-menu-${prompt.id}`}
           triggerLabel={`提示词操作 ${prompt.name}`}
+          menuTestID={`library-prompt-context-menu-${prompt.id}`}
           deleteLabel="删除"
           deleting={deleting}
+          deleteHandoffFocus
           onStartRename={onStartRename}
           onCut={onCut}
           onMove={onMove}
           onDelete={onDelete}
           primaryItems={
             <>
-              <MenuItem onClick={onOpen}>
+              <MenuItem
+                onClick={() => {
+                  menu.handoffFocus();
+                  onOpen();
+                }}
+              >
                 <Eye size={14} />
                 查看详情
               </MenuItem>
-              <MenuItem disabled={applying} onClick={onApply}>
+              <MenuItem
+                disabled={applying}
+                onClick={() => {
+                  menu.handoffFocus();
+                  onApply();
+                }}
+              >
                 <Plus size={14} />
                 {primaryLabel}
               </MenuItem>

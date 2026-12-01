@@ -916,37 +916,6 @@ button.library-breadcrumb:hover {
   opacity: 0.6;
 }
 
-.library-asset-save {
-  position: absolute;
-  top: 6px;
-  right: 34px;
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(10, 12, 16, 0.78);
-  color: var(--ink-soft);
-  cursor: pointer;
-  opacity: 0;
-  backdrop-filter: blur(8px);
-  transition:
-    opacity 160ms var(--ease-optical),
-    background 160ms var(--ease-optical);
-}
-
-.library-asset-card:hover .library-asset-save,
-.library-asset-save:focus-visible {
-  opacity: 1;
-}
-
-.library-asset-save:hover {
-  background: rgba(10, 12, 16, 0.94);
-  color: var(--ink);
-}
-
 .library-drag-text {
   display: flex;
   width: 100%;
@@ -1822,10 +1791,37 @@ button.library-breadcrumb:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.library-asset-preview,
-.library-asset-delete {
+.library-asset-actions {
   position: absolute;
+  z-index: 2;
   top: 6px;
+  right: 6px;
+  left: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-optical);
+}
+
+.library-asset-card:hover .library-asset-actions,
+.library-asset-card:focus-within .library-asset-actions,
+.library-asset-actions:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+
+.library-asset-action-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.library-asset-preview,
+.library-asset-add,
+.library-asset-save,
+.library-asset-menu-trigger,
+.library-asset-delete {
   display: grid;
   width: 24px;
   height: 24px;
@@ -1836,35 +1832,46 @@ button.library-breadcrumb:hover {
   background: rgba(10, 12, 16, 0.78);
   color: var(--ink-soft);
   cursor: pointer;
-  opacity: 0;
   backdrop-filter: blur(8px);
   transition:
-    opacity 160ms var(--ease-optical),
-    background 160ms var(--ease-optical);
+    background 160ms var(--ease-optical),
+    color 160ms var(--ease-optical);
 }
 
 .library-asset-preview {
-  left: 6px;
   color: var(--ink);
-  opacity: 0.9;
 }
 
-.library-asset-delete {
-  right: 6px;
+.library-asset-add {
+  color: var(--ink);
 }
 
-.library-asset-preview:hover {
+.library-asset-preview:hover:not(:disabled),
+.library-asset-add:hover:not(:disabled),
+.library-asset-save:hover:not(:disabled),
+.library-asset-menu-trigger:hover:not(:disabled),
+.library-asset-menu-trigger[aria-expanded="true"] {
   background: rgba(10, 12, 16, 0.94);
+  color: var(--ink);
 }
 
-.library-asset-card:hover .library-asset-delete,
-.library-asset-delete:focus-visible {
-  opacity: 1;
+.library-asset-add:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--canvas);
 }
 
-.library-asset-delete:hover {
+.library-asset-delete:hover:not(:disabled) {
   background: rgba(180, 62, 62, 0.85);
   color: #fff;
+}
+
+.library-asset-preview:disabled,
+.library-asset-add:disabled,
+.library-asset-save:disabled,
+.library-asset-menu-trigger:disabled,
+.library-asset-delete:disabled {
+  cursor: wait;
+  opacity: 0.55;
 }
 
 .library-drag-ghost {

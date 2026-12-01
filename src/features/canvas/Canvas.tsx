@@ -40,6 +40,7 @@ import {
   type SelectionMenuTargets,
 } from "./canvasSelectionMenu";
 import { CanvasToolbar } from "./CanvasToolbar";
+import { createCanvasNodeFromProjectAsset } from "./projectAssetPlacement";
 import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
@@ -802,32 +803,31 @@ export function Canvas({
       }
       await run(async () => {
         await Nodes.setNodeContent(nodeID, asset.id);
-        await syncCoordinator.reload(nodeID);
-      });
+        try {
+          await syncCoordinator.reload(nodeID);
+        } catch (cause) {
+          showNotice(`素材已绑定，但画布刷新失败：${errorMessage(cause)}`);
+        }
+      }, false);
       return;
     }
 
-    await run(async () => {
-      const position = flow.current!.screenToFlowPosition(point);
-      const created = await Projects.createCanvasNode(
-        projectID,
-        asset.kind,
-        position.x - 112,
-        position.y - 63,
-      );
-      const createdID = created.node.id;
-      try {
-        await Nodes.setNodeContent(createdID, asset.id);
-      } catch (cause) {
-        await Projects.deleteCanvasNodes(projectID, [createdID]).catch(() => {});
-        throw cause;
-      }
-      undoHistory.push(async () => {
-        await Projects.deleteCanvasNodes(projectID, [createdID]);
-        await syncCoordinator.reload();
-      });
-      await syncCoordinator.reload(createdID);
+    await run(() => placeProjectAsset(asset, point), false);
+  };
+
+  const placeProjectAsset = async (asset: Asset, point: { x: number; y: number }) => {
+    const placed = await createCanvasNodeFromProjectAsset(asset, point, mediaNodeOffset, {
+      screenToFlowPosition: (screenPoint) => flow.current!.screenToFlowPosition(screenPoint),
+      createCanvasNode: (kind, flowX, flowY) =>
+        Projects.createCanvasNode(projectID, kind, flowX, flowY),
+      bindNodeContent: (nodeID, assetID) => Nodes.setNodeContent(nodeID, assetID),
+      deleteNodes: (nodeIDs) => Projects.deleteCanvasNodes(projectID, nodeIDs),
+      reloadCanvas: (nodeID) => syncCoordinator.reload(nodeID),
+      pushUndo: (entry) => undoHistory.push(entry),
     });
+    if (placed.refreshError) {
+      showNotice(`素材已添加到画布，但画布刷新失败：${errorMessage(placed.refreshError)}`);
+    }
   };
 
   const dropLibraryItem = async (
@@ -889,6 +889,11 @@ export function Canvas({
   const addLibraryItemToCanvas = async (item: AssetItem) => {
     const center = visibleCanvasCenter(canvas.current);
     await dropLibraryItem(item, undefined, center);
+  };
+
+  const addProjectAssetToCanvas = async (asset: Asset) => {
+    const center = visibleCanvasCenter(canvas.current);
+    await run(() => placeProjectAsset(asset, center), false);
   };
 
   const applyPromptToNode = async (nodeID: string, promptID: string) => {
@@ -1937,6 +1942,7 @@ export function Canvas({
                   onDropLibraryItem={dropLibraryItem}
                   onDropPrompt={dropSavedPrompt}
                   onAddLibraryItem={addLibraryItemToCanvas}
+                  onAddProjectAsset={addProjectAssetToCanvas}
                   onApplyPrompt={applyLibraryPrompt}
                   onPreview={openLibraryViewer}
                   onPreviewLibraryItem={openLibraryItemViewer}

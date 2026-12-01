@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -11,8 +19,20 @@ import {
   Pencil,
   Trash2,
 } from "@/components/ui/icons";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
-import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  menuPointAnchor,
+  menuRectAnchor,
+  type MenuAnchor,
+} from "@/components/ui/menu";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
 import type { AssetItem, Folder, SavedPrompt } from "@/mygo";
 import { InlineNameInput } from "./InlineNameInput";
 import type { FolderFilter, InlineEditState, LibraryScope } from "./libraryTypes";
@@ -41,8 +61,6 @@ export type LibraryTreeSidebarProps = {
   onMoveFolder: (folder: Folder) => void;
   onDeleteFolder: (folder: Folder) => void;
 };
-
-type MenuPoint = { left: number; top: number };
 
 type TreeSharedProps = Pick<
   LibraryTreeSidebarProps,
@@ -77,7 +95,7 @@ function LibraryTreeRow({
   shared: TreeSharedProps;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPoint, setMenuPoint] = useState<MenuPoint | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { editingFolder } = shared;
   const renaming =
@@ -86,6 +104,8 @@ function LibraryTreeRow({
     (editingFolder.surface === undefined || editingFolder.surface === "tree") &&
     editingFolder.id === folder.id;
   const inlineEditActiveRef = useRef(renaming);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const suppressFocusReturnRef = useRef(false);
 
   useEffect(() => {
     inlineEditActiveRef.current = renaming;
@@ -95,15 +115,11 @@ function LibraryTreeRow({
   const hasChildren = childFolders.length > 0;
   const isExpanded = hasChildren && shared.expanded.has(folder.id);
   const count = directFolderCount(folder.id, shared.items, shared.prompts);
-  const menuAnchor = menuPoint
-    ? { getBoundingClientRect: () => new DOMRect(menuPoint.left, menuPoint.top, 0, 0) }
-    : undefined;
-
   const handleOpenChange = (open: boolean) => {
     setMenuOpen(open);
     if (!open) {
       setConfirmDelete(false);
-      setMenuPoint(null);
+      setMenuAnchor(null);
     }
   };
 
@@ -111,9 +127,38 @@ function LibraryTreeRow({
     if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
     event.preventDefault();
     event.stopPropagation();
-    setMenuPoint({ left: event.clientX, top: event.clientY });
+    suppressFocusReturnRef.current = false;
+    returnFocusRef.current = event.currentTarget;
+    setMenuAnchor(menuPointAnchor(event.clientX, event.clientY));
     setConfirmDelete(false);
     setMenuOpen(true);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+    if (!requested || shouldPreserveNativeContextMenuForKeyboard(event.currentTarget)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressFocusReturnRef.current = false;
+    returnFocusRef.current = event.currentTarget;
+    setMenuAnchor(menuRectAnchor(event.currentTarget.getBoundingClientRect()));
+    setConfirmDelete(false);
+    setMenuOpen(true);
+  };
+
+  const prepareTrigger = () => {
+    suppressFocusReturnRef.current = false;
+    returnFocusRef.current = null;
+    setMenuAnchor(null);
+  };
+
+  const handoffFocus = () => {
+    suppressFocusReturnRef.current = true;
+  };
+
+  const finalFocus = () => {
+    if (inlineEditActiveRef.current || suppressFocusReturnRef.current) return false;
+    return returnFocusRef.current ?? true;
   };
 
   return (
@@ -160,6 +205,7 @@ function LibraryTreeRow({
             }}
             onPointerDown={(event) => shared.onBeginFolderDrag(folder, event)}
             onContextMenu={handleContextMenu}
+            onKeyDown={handleKeyDown}
           >
             <FolderIcon size={14} />
             <span>{folder.name}</span>
@@ -172,22 +218,24 @@ function LibraryTreeRow({
             className="library-tree-action"
             aria-label={`文件夹操作 ${folder.name}`}
             data-testid={`library-folder-menu-${folder.id}`}
-            onPointerDown={() => setMenuPoint(null)}
+            onPointerDown={prepareTrigger}
             onClick={(event) => {
               event.stopPropagation();
-              setMenuPoint(null);
+              prepareTrigger();
             }}
           >
             <Ellipsis size={14} />
           </MenuTrigger>
           <MenuContent
             open={menuOpen}
-            anchor={menuAnchor}
-            align={menuPoint ? "start" : "end"}
-            finalFocus={() => !inlineEditActiveRef.current}
+            anchor={menuAnchor ?? undefined}
+            align={menuAnchor ? "start" : "end"}
+            finalFocus={finalFocus}
+            data-testid={`library-folder-tree-context-menu-${folder.id}`}
           >
             <MenuItem
               onClick={() => {
+                handoffFocus();
                 shared.onExpandFolder(folder.id);
                 shared.onCreateSubfolder(folder.id);
               }}
@@ -198,13 +246,19 @@ function LibraryTreeRow({
             <MenuItem
               onClick={() => {
                 inlineEditActiveRef.current = true;
+                handoffFocus();
                 shared.onStartRename(folder);
               }}
             >
               <Pencil size={14} />
               重命名
             </MenuItem>
-            <MenuItem onClick={() => shared.onMoveFolder(folder)}>
+            <MenuItem
+              onClick={() => {
+                handoffFocus();
+                shared.onMoveFolder(folder);
+              }}
+            >
               <FolderInput size={14} />
               移动到…
             </MenuItem>
