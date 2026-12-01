@@ -2185,10 +2185,13 @@ def flow(automation, window, _pid, screenshot):
 
     open_library(automation)
     library_assets(automation)
-    click(
+    occupied_asset_delete = f"{library_asset_card(automation, image_asset)} .library-asset-delete"
+    harness.wait_for(
         automation,
-        f"{library_asset_card(automation, image_asset)} .library-asset-delete",
+        f"return document.querySelector({json.dumps(occupied_asset_delete)})?.disabled===false",
+        "occupied image asset delete control",
     )
+    click(automation, occupied_asset_delete)
     harness.wait_for(
         automation,
         "return !!document.querySelector('[data-testid=asset-usage-dialog]')",
