@@ -13,6 +13,11 @@ import {
 import { ContextMenu, MenuItem, MenuSeparator, type MenuAnchor } from "@/components/ui/menu";
 import type { CanvasNode } from "@/mygo";
 import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
+import {
+  selectionMenuDeleteLabel,
+  type SelectionMenuEdge,
+  type SelectionMenuTargets,
+} from "./canvasSelectionMenu";
 
 type CanvasMenuBase = {
   anchor: MenuAnchor;
@@ -36,6 +41,12 @@ export type CanvasMenu =
       edgeID: string;
       source: string;
       target: string;
+    })
+  | (CanvasMenuBase & {
+      kind: "selection";
+      nodeIDs: string[];
+      edges: SelectionMenuEdge[];
+      taskLocked: boolean;
     });
 
 export function CanvasContextMenu({
@@ -53,6 +64,7 @@ export function CanvasContextMenu({
   onSavePrompt,
   onEditText,
   onDeleteNodes,
+  onDeleteSelection,
   onDisconnect,
 }: {
   menu: CanvasMenu;
@@ -69,6 +81,7 @@ export function CanvasContextMenu({
   onSavePrompt: (nodeID: string) => void;
   onEditText: (nodeID: string) => void;
   onDeleteNodes: (nodeIDs: string[]) => void;
+  onDeleteSelection: (nodeIDs: string[], edges: SelectionMenuEdge[]) => void;
   onDisconnect: (source: string, target: string) => void;
 }) {
   const suppressFocusReturn = useRef(false);
@@ -145,6 +158,31 @@ export function CanvasContextMenu({
           onClick={() => runAction(false, onFitView)}
         >
           适应画布
+        </MenuItem>
+      </CanvasMenuSurface>
+    );
+  }
+
+  if (menu.kind === "selection") {
+    const targets: SelectionMenuTargets = {
+      nodeIDs: menu.nodeIDs,
+      edges: menu.edges,
+    };
+    return (
+      <CanvasMenuSurface
+        {...closeProps}
+        menu={menu}
+        testID="selection-context-menu"
+        finalFocus={finalFocus}
+      >
+        <MenuItem
+          testID="selection-context-delete"
+          icon={<Trash2 size={15} />}
+          danger
+          disabled={menu.taskLocked}
+          onClick={() => runAction(false, () => onDeleteSelection(menu.nodeIDs, menu.edges))}
+        >
+          {selectionMenuDeleteLabel(targets)}
         </MenuItem>
       </CanvasMenuSurface>
     );

@@ -1026,13 +1026,14 @@ def flow(automation, window, _pid, screenshot):
     )
     support.wait_for(
         automation,
-        "return !!document.querySelector('[data-testid=node-context-delete]')",
-        "node context menu",
+        "return !!document.querySelector('[data-testid=selection-context-delete]')",
+        "selection context menu",
     )
     assert automation.eval(
-        "return document.querySelector('[data-testid=node-context-delete]').textContent.includes('2 个节点')"
+        "return document.querySelector('[data-testid=selection-context-delete]')"
+        ".textContent.includes('2 个节点')"
     )
-    click(automation, "[data-testid=node-context-delete]")
+    click(automation, "[data-testid=selection-context-delete]")
     support.wait_for(
         automation,
         "return document.querySelectorAll('.react-flow__node').length===3",
