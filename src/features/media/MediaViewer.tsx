@@ -1,5 +1,12 @@
 import { useWavesurfer } from "@wavesurfer/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   CircleSlash2,
@@ -11,12 +18,19 @@ import {
   Play,
   XIcon,
 } from "@/components/ui/icons";
+import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
 import { VolumeControl } from "./VolumeControl";
 import { MediaScrubber, seekFromElementPointer } from "./MediaScrubber";
 import { MediaAssetVisual } from "./MediaAssetVisual";
 import { ensureMediaOrigin } from "./mediaOrigin";
 import { formatBytes, formatDuration, mediaKindLabel, roleLabel } from "./mediaAssets";
 import { registerMediaConsumer, useManagedMediaElement } from "./managedMedia";
+import { isMediaViewerStageControlTarget } from "./mediaViewerStage";
+import { MediaViewerStageMenu, type ViewerStageMenuState } from "./MediaViewerStageMenu";
 import { useMediaPlayback } from "./useMediaPlayback";
 import { Assets, type AssetMetadata, type MediaPreview } from "@/mygo";
 
@@ -54,6 +68,8 @@ export function MediaViewer({
   const [applyingConfig, setApplyingConfig] = useState(false);
   const [applyFeedback, setApplyFeedback] = useState("");
   const [applyFailed, setApplyFailed] = useState(false);
+  const [stageMenu, setStageMenu] = useState<ViewerStageMenuState | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const metadataRequest = useRef(0);
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
@@ -139,6 +155,41 @@ export function MediaViewer({
 
   const canApplyConfig = Boolean(value.nodeID && value.versionID && onApplyConfigToDraft);
   const showMetadataPanel = Boolean(metadataOpen && (metadata || metadataError || canApplyConfig));
+  const metadataAvailable = Boolean(metadata || metadataError);
+
+  const openStageMenuAtPoint = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isMediaViewerStageControlTarget(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      setStageMenu(null);
+      return;
+    }
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stage.current?.focus({ preventScroll: true });
+    setStageMenu({
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: stage.current,
+    });
+  };
+
+  const openStageMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    if (isMediaViewerStageControlTarget(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = stage.current?.getBoundingClientRect();
+    setStageMenu({
+      anchor: bounds ? menuRectAnchor(bounds) : menuPointAnchor(0, 0),
+      returnFocus: stage.current,
+    });
+  };
 
   return (
     <Dialog
@@ -169,7 +220,17 @@ export function MediaViewer({
       >
         <DialogTitle className="sr-only">{media.name || "媒体素材"}</DialogTitle>
 
-        <div className={`media-viewer-stage is-${value.kind}`}>
+        <div
+          ref={stage}
+          className={`media-viewer-stage is-${value.kind}`}
+          role="group"
+          aria-label="媒体查看器舞台"
+          aria-keyshortcuts="Shift+F10"
+          data-testid="media-viewer-stage"
+          tabIndex={0}
+          onContextMenu={openStageMenuAtPoint}
+          onKeyDown={openStageMenuFromKeyboard}
+        >
           {value.kind === "image" ? (
             <img
               src={media.media_url}
@@ -211,6 +272,7 @@ export function MediaViewer({
               <div
                 className="media-viewer-waveform nodrag"
                 onPointerDown={(event) => {
+                  if (event.button !== 0) return;
                   event.preventDefault();
                   try {
                     event.currentTarget.setPointerCapture(event.pointerId);
@@ -234,6 +296,7 @@ export function MediaViewer({
                   );
                 }}
                 onPointerUp={(event) => {
+                  if (event.button !== 0) return;
                   seekFromElementPointer(
                     event,
                     event.currentTarget,
@@ -337,6 +400,17 @@ export function MediaViewer({
             </button>
           </div>
         </footer>
+
+        {stageMenu ? (
+          <MediaViewerStageMenu
+            menu={stageMenu}
+            metadataAvailable={metadataAvailable}
+            metadataOpen={showMetadataPanel}
+            onClose={() => setStageMenu(null)}
+            onExport={exportMedia}
+            onToggleMetadata={() => setMetadataOpen((current) => !current)}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

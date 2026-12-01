@@ -33,6 +33,7 @@ export function MediaScrubber({
         aria-valuemax={max}
         aria-valuenow={value}
         onPointerDown={(event) => {
+          if (event.button !== 0) return;
           event.stopPropagation();
           event.preventDefault();
           try {
@@ -49,6 +50,10 @@ export function MediaScrubber({
           seekFromElementPointer(event, track.current, max, onSeek);
         }}
         onPointerUp={(event) => {
+          if (event.button !== 0) {
+            setDragging(false);
+            return;
+          }
           event.stopPropagation();
           seekFromElementPointer(event, track.current, max, onSeek);
           setDragging(false);
