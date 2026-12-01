@@ -739,6 +739,12 @@ def flow(automation, window, _pid, screenshot):
         )
         previous.node_context(automation, node_id, "node-context-export")
         previous.wait_export(target, paths[kind].read_bytes())
+        harness.wait_for(
+            automation,
+            "return document.activeElement?.classList.contains('ticket-canvas')",
+            f"{kind} export restores canvas focus",
+        )
+        assert automation.eval("return document.activeElement!==document.body")
 
     automation.eval("window.__players=[...document.querySelectorAll('video,audio')];return true")
     automation.eval(

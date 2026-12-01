@@ -10,15 +10,15 @@
 | [smoke-mygo-dev.py](smoke-mygo-dev.py) | 开发入口冒烟 | `mygo dev` 冷启动、绑定重新生成、Vite 页面加载与开发子进程完整回收 |
 | [e2e-single-instance.py](e2e-single-instance.py) | Slice 2 / Ticket 01 | 单实例文件锁、二次启动激活既有窗口、退出落盘屏障与同数据目录视口重启恢复 |
 | [e2e-ticket01.py](e2e-ticket01.py) | Slice 1 / Ticket 01；桌面右键菜单 / 03 | 项目列表网格、项目卡片右键/键盘菜单与内联重命名、顶栏 HUD 保存状态、任务列表空态、缩放控件与托盘恢复 |
-| [e2e-ticket02.py](e2e-ticket02.py) | Slice 1 / Ticket 02 | 画布左栏工具栏、四类节点创建与拖拽置顶、Tiptap 文本编辑、批量删除与撤销、`z_index` 持久化 |
-| [e2e-desktop-context-menu.py](e2e-desktop-context-menu.py) | 桌面右键菜单 / 01 | 桌面 DOM 兜底、文本编辑与 Markdown 选区例外、画布空白/节点/连线菜单、键盘分派、边缘避让、创建落点与 Escape/焦点分层 |
-| [e2e-resource-library-menu.py](e2e-resource-library-menu.py) | 桌面右键菜单 / 02 | 资源库卡片菜单与 Escape 分层、本项目素材菜单动作、同素材画布创建与落点、撤销、绑定失败与重读失败区分 |
+| [e2e-ticket02.py](e2e-ticket02.py) | Slice 1 / Ticket 02 | 画布左栏工具栏、四类节点创建与拖拽置顶、Tiptap 文本编辑、画布选区批量删除与撤销、`z_index` 持久化 |
+| [e2e-desktop-context-menu.py](e2e-desktop-context-menu.py) | 桌面右键菜单 / 01 | 桌面 DOM 兜底、文本编辑与同段字符选区边界、画布空白/节点/连线菜单、节点与连线焦点键盘分派、边缘避让、创建落点与 Escape/焦点分层 |
+| [e2e-resource-library-menu.py](e2e-resource-library-menu.py) | 桌面右键菜单 / 02 | 资源库卡片菜单与 Escape 分层、本项目素材菜单动作、同素材画布创建与落点、关闭重开在途门、撤销、绑定失败与重读失败区分 |
 | [e2e-canvas-selection-menu.py](e2e-canvas-selection-menu.py) | 桌面右键菜单 / 04 | 框选矩形、选中节点与画布键盘菜单、节点/独立连线计数、任务锁定禁用、一次撤销及重启恢复 |
 | [e2e-generation-version-menu.py](e2e-generation-version-menu.py) | 桌面右键菜单 / 05 | 图片/视频叠片与音频抽屉版本菜单、精确版本动作、选中与任务锁定禁用、全禁用焦点、确认弹层隔离与配置应用 |
 | [e2e-media-viewer-stage-menu.py](e2e-media-viewer-stage-menu.py) | 桌面右键菜单 / 06 | 查看器舞台另存为与生成信息、视口避让、播放控件与波形右键拦截、文本选区放行、Escape 分层及项目素材/资源库导出 |
 | [e2e-ticket03.py](e2e-ticket03.py) | Slice 1 / Ticket 03 | 节点 Handle 引用连线、配置浮舱文本引用胶囊同步、断开连线与源节点删除恢复 |
 | [e2e-ticket04.py](e2e-ticket04.py) | Slice 1 / Ticket 04 | 图片节点本地导入、替换、拖放/粘贴创建、宽高比渲染、媒体查看器与逐字节导出 |
-| [e2e-ticket05.py](e2e-ticket05.py) | Slice 1 / Ticket 05 | 视频与音频节点导入播放、Wavesurfer 波形、播放进度 Seek、自动暂停策略与全局音量同步 |
+| [e2e-ticket05.py](e2e-ticket05.py) | Slice 1 / Ticket 05 | 视频与音频节点导入播放、Wavesurfer 波形、播放进度 Seek、自动暂停策略、另存后画布焦点与全局音量同步 |
 | [e2e-ticket06.py](e2e-ticket06.py) | Slice 1 / Ticket 06 | 节点配置浮舱、服务商管理、参考素材配额与拖拽排序、草稿自动保存冲突与失败门禁 |
 | [e2e-ticket07.py](e2e-ticket07.py) | Slice 1 / Ticket 07 | 媒体查看器与生成信息、项目资源库过滤与删除保护、混合媒体配额及 Slice 1 串联回归 |
 | [e2e-ticket08.py](e2e-ticket08.py) | Slice 1.5 / Ticket 08 | 项目与全局资源库目录树、剧本文本与 `SavedPrompt` 跨项目复用、Blob 引用计数清理 |
@@ -107,10 +107,10 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 
 | 切片 | 入口命令 | 脚本覆盖 |
 | --- | --- | --- |
-| 01 | `python3 scripts/e2e-desktop-context-menu.py --screenshot /tmp/kurobako-desktop-context-menu.png` | 桌面壳体取消、文本编辑与画布 Markdown 选区放行、画布空白/节点/连线菜单、键盘对象分派、视口边缘避让、菜单创建落点不受视觉避让影响，以及菜单与配置浮舱之间的 Escape 和焦点顺序 |
-| 02 | `python3 scripts/e2e-resource-library-menu.py --screenshot /tmp/kurobako-resource-library-menu.png` | 资源库目录卡片与项目素材卡片的菜单内容、键盘召唤、菜单按键隔离和逐层 Escape；项目素材预览、另存、添加及失败后重试；新节点复用原素材标识、落在可见画布中心，撤销只删除新节点；绑定失败保留资源库，重读失败关闭资源库并显示已添加提示 |
+| 01 | `python3 scripts/e2e-desktop-context-menu.py --screenshot /tmp/kurobako-desktop-context-menu.png` | 桌面壳体取消、文本编辑与画布 Markdown 同段选区边界、画布空白/节点/连线菜单、节点与连线焦点键盘分派、视口边缘避让、菜单创建落点不受视觉避让影响，以及菜单与配置浮舱之间的 Escape 和焦点顺序 |
+| 02 | `python3 scripts/e2e-resource-library-menu.py --screenshot /tmp/kurobako-resource-library-menu.png` | 资源库目录卡片与项目素材卡片的菜单内容、键盘召唤、菜单按键隔离和逐层 Escape；项目素材预览、另存、添加及失败后重试；延迟首次绑定后关闭重开资源库，同一素材仍保持忙碌且只创建一个节点，旧结果不关闭新会话；新节点复用原素材标识、落在可见画布中心，撤销只删除新节点；绑定失败保留资源库，重读失败关闭资源库并显示已添加提示 |
 | 03 | `python3 scripts/e2e-ticket01.py` | 项目卡片指针与键盘菜单、首个可用项焦点、Escape 后卡片焦点恢复、打开动作在途守卫、重命名焦点移交与 Escape 取消，以及重命名输入保留平台编辑菜单 |
-| 04 | `python3 scripts/e2e-canvas-selection-menu.py --screenshot /tmp/kurobako-canvas-selection-menu.png` | 框选矩形、选中节点与画布键盘入口显示同一组节点和独立连线计数；节点任务锁定时删除禁用；一次删除及一次撤销同时恢复节点、关联连线和独立选中连线，并核对重启后的恢复结果 |
+| 04 | `python3 scripts/e2e-canvas-selection-menu.py --screenshot /tmp/kurobako-canvas-selection-menu.png` | 框选矩形与画布键盘入口显示同一组节点和独立连线计数，节点指针右键保持实体菜单；节点任务锁定时删除禁用；一次删除及一次撤销同时恢复节点、关联连线和独立选中连线，并核对重启后的恢复结果 |
 | 05 | `python3 scripts/e2e-generation-version-menu.py` | 图片/视频版本叠片与音频抽屉的指针和键盘菜单、动作作用于触发版本、当前选用版本与任务锁定的禁用组合、全部禁用时菜单本体持焦；切换确认框默认不应用配置，Tab 留在弹层，遮罩与确认框隔离父级右键和菜单快捷键，Escape 保留画布层，关闭后焦点回到版本条目；菜单应用配置和删除后的版本结果 |
 | 06 | `python3 scripts/e2e-media-viewer-stage-menu.py --screenshot /tmp/kurobako-media-viewer-stage-menu.png` | 查看器舞台菜单的焦点、视口边界、生成信息显示/隐藏与 Escape 分层；项目素材和资源库条目分别使用既有导出路径；查看器规格文本选区保留原生菜单；播放器控制区与音频波形右键不打开舞台菜单且不改变播放进度 |
 
@@ -120,7 +120,7 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 python3 scripts/e2e-ticket02.py --screenshot /tmp/kurobako-stage1b-02.png
 ```
 
-复用桌面启动与独立 mutter 环境，通过窗口页面事件验证左栏创建菜单、三标签资源库弹窗、四类节点、右键坐标创建、Tiptap 正文编辑与 Markdown 形变、编辑器局部撤销、文本框选、单引用正文原位更新、空节点类型切换、嵌套及有序列表标记、批量移动、节点右键批量删除与撤销、拖动实时置顶、`z_index` 落盘及重启恢复。拖拽专项对 `text`、`image`、`video`、`audio` 四类节点执行多步 `mousemove` 与逐帧采样，验证拖拽中配置浮舱暂隐、释放后回中锚定、无回弹及 `x`/`y`/`z_index` 持久化。资源库与配置浮舱通过 `Escape` 收起；文本变化通过 `window.kurobakoFlushPending()` 落盘，后台主动推送用例单独调用 `Nodes.UpdateTextNodeBody` 触发 `resourceChanged` 同步
+复用桌面启动与独立 mutter 环境，通过窗口页面事件验证左栏创建菜单、三标签资源库弹窗、四类节点、右键坐标创建、Tiptap 正文编辑与 Markdown 形变、编辑器局部撤销、文本框选、单引用正文原位更新、空节点类型切换、嵌套及有序列表标记、批量移动、画布选区批量删除与撤销、拖动实时置顶、`z_index` 落盘及重启恢复。拖拽专项对 `text`、`image`、`video`、`audio` 四类节点执行多步 `mousemove` 与逐帧采样，验证拖拽中配置浮舱暂隐、释放后回中锚定、无回弹及 `x`/`y`/`z_index` 持久化。资源库与配置浮舱通过 `Escape` 收起；文本变化通过 `window.kurobakoFlushPending()` 落盘，后台主动推送用例单独调用 `Nodes.UpdateTextNodeBody` 触发 `resourceChanged` 同步
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket02-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
 
@@ -146,7 +146,7 @@ python3 scripts/e2e-ticket04.py --screenshot /tmp/kurobako-stage1b-04.png
 python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-stage1b-05.png
 ```
 
-依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过工具栏本地导入、拖入和剪贴板粘贴真实 MP4 字节、播放按钮、播放态视频进度条、音频纯白动态指示器与底部进度条 Seek、Handle 拖拽连线和键盘删除验证视频和音频实际播放、画布单活跃播放仲裁、共用查看器 Wavesurfer 跨源解码、音频主卡静默态 `224×64px`、播放态 `88px`、左右 Handle 垂直居中跟随、窗口失焦、查看器打开（关闭后保持画布暂停不自动续播）、选中其他节点和配置输入/工具栏/任务触发器聚焦时暂停（`.volume-control` 聚焦豁免）、默认 `50%` 全局音量与顶栏横向音量调节、正交静音切换、键盘与滚轮微调、封面视频保持静音、`localStorage` 跨重启恢复、离开视口及关闭项目时释放播放器资源、右键另存为字节一致，以及项目重开和应用重启后的播放恢复
+依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过工具栏本地导入、拖入和剪贴板粘贴真实 MP4 字节、播放按钮、播放态视频进度条、音频纯白动态指示器与底部进度条 Seek、Handle 拖拽连线和键盘删除验证视频和音频实际播放、画布单活跃播放仲裁、共用查看器 Wavesurfer 跨源解码、音频主卡静默态 `224×64px`、播放态 `88px`、左右 Handle 垂直居中跟随、窗口失焦、查看器打开（关闭后保持画布暂停不自动续播）、选中其他节点和配置输入/工具栏/任务触发器聚焦时暂停（`.volume-control` 聚焦豁免）、默认 `50%` 全局音量与顶栏横向音量调节、正交静音切换、键盘与滚轮微调、封面视频保持静音、`localStorage` 跨重启恢复、离开视口及关闭项目时释放播放器资源、右键另存为字节一致且焦点回到画布，以及项目重开和应用重启后的播放恢复
 
 ## Ticket 06 节点草稿与独立素材验证
 

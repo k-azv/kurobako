@@ -1,6 +1,15 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import { useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { cn } from "@/lib/utils";
+import { focusConnectedElement, isConnectedFocusable } from "@/lib/focus";
 
 type PositionerProps = ComponentProps<typeof MenuPrimitive.Positioner>;
 type PositionerAnchor = NonNullable<PositionerProps["anchor"]>;
@@ -21,6 +30,17 @@ export function menuRectAnchor(rect: DOMRectReadOnly): MenuAnchor {
   return { kind: "rect", rect };
 }
 
+type MenuContentBaseProps = Omit<ComponentProps<typeof MenuPrimitive.Popup>, "className"> &
+  Pick<PositionerProps, "align" | "side" | "sideOffset">;
+
+export type MenuContentProps = MenuContentBaseProps & {
+  className?: string;
+  anchor?: MenuAnchor;
+  container?: ComponentProps<typeof MenuPrimitive.Portal>["container"];
+  open?: boolean;
+  "data-testid"?: string;
+};
+
 export function MenuContent({
   className,
   anchor,
@@ -32,14 +52,7 @@ export function MenuContent({
   "data-testid": testID,
   children,
   ...props
-}: Omit<ComponentProps<typeof MenuPrimitive.Popup>, "className"> &
-  Pick<PositionerProps, "align" | "side" | "sideOffset"> & {
-    className?: string;
-    anchor?: MenuAnchor;
-    container?: ComponentProps<typeof MenuPrimitive.Portal>["container"];
-    open?: boolean;
-    "data-testid"?: string;
-  }) {
+}: MenuContentProps): ReactElement {
   const popupRef = useRef<HTMLDivElement>(null);
   const resolvedAnchor = useMemo(() => resolveMenuAnchor(anchor), [anchor]);
   useMenuEntryFocus(popupRef, open);
@@ -65,6 +78,14 @@ export function MenuContent({
   );
 }
 
+export type MenuItemProps = Omit<ComponentProps<typeof MenuPrimitive.Item>, "className"> & {
+  className?: string;
+  danger?: boolean;
+  confirming?: boolean;
+  testID?: string;
+  icon?: ReactNode;
+};
+
 export function MenuItem({
   className,
   danger = false,
@@ -73,13 +94,7 @@ export function MenuItem({
   icon,
   children,
   ...props
-}: Omit<ComponentProps<typeof MenuPrimitive.Item>, "className"> & {
-  className?: string;
-  danger?: boolean;
-  confirming?: boolean;
-  testID?: string;
-  icon?: ReactNode;
-}) {
+}: MenuItemProps): ReactElement {
   return (
     <MenuPrimitive.Item
       {...props}
@@ -97,12 +112,11 @@ export function MenuItem({
   );
 }
 
-export function MenuSeparator({
-  className,
-  ...props
-}: Omit<ComponentProps<typeof MenuPrimitive.Separator>, "className"> & {
+type MenuSeparatorProps = Omit<ComponentProps<typeof MenuPrimitive.Separator>, "className"> & {
   className?: string;
-}) {
+};
+
+export function MenuSeparator({ className, ...props }: MenuSeparatorProps): ReactElement {
   return <MenuPrimitive.Separator {...props} className={cn("ui-menu-separator", className)} />;
 }
 
@@ -136,7 +150,7 @@ export function ContextMenu({
   ariaLabel,
   open,
   ...rootProps
-}: ContextMenuProps) {
+}: ContextMenuProps): ReactElement {
   return (
     <Menu {...rootProps} open={open}>
       <MenuContent
@@ -157,10 +171,73 @@ export function ContextMenu({
   );
 }
 
+export interface MenuFocusReturnOptions {
+  readonly menuKey: unknown;
+  readonly returnFocus: Element | null;
+  readonly fallbackFocus?: Element | null;
+  readonly blockReturn?: () => boolean;
+}
+
+export interface MenuFocusReturn {
+  readonly handoff: () => void;
+  readonly reset: () => void;
+  readonly finalFocus: () => boolean | HTMLElement;
+}
+
+export function useMenuFocusReturn({
+  menuKey,
+  returnFocus,
+  fallbackFocus,
+  blockReturn,
+}: MenuFocusReturnOptions): MenuFocusReturn {
+  const suppressReturn = useRef(false);
+
+  useEffect(() => {
+    suppressReturn.current = false;
+  }, [menuKey]);
+
+  const reset = useCallback((): void => {
+    suppressReturn.current = false;
+  }, []);
+
+  const handoff = useCallback((): void => {
+    suppressReturn.current = true;
+  }, []);
+
+  const finalFocus = useCallback((): boolean | HTMLElement => {
+    if (suppressReturn.current || blockReturn?.()) return false;
+    let target = null;
+    if (isConnectedFocusable(returnFocus)) {
+      target = returnFocus;
+    } else if (fallbackFocus && isConnectedFocusable(fallbackFocus)) {
+      target = fallbackFocus;
+    }
+    if (target instanceof HTMLElement) return target;
+    if (target) {
+      const svgTarget = target as SVGElement;
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (
+          active instanceof Element &&
+          active !== document.body &&
+          active.isConnected &&
+          !active.closest(".ui-menu-popup")
+        ) {
+          return;
+        }
+        focusConnectedElement(svgTarget);
+      });
+    }
+    return true;
+  }, [blockReturn, fallbackFocus, returnFocus]);
+
+  return { handoff, reset, finalFocus };
+}
+
 function useMenuEntryFocus(
   popupRef: React.RefObject<HTMLDivElement | null>,
   open: boolean | undefined,
-) {
+): void {
   useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => {

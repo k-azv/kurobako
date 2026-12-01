@@ -7,6 +7,8 @@ import {
   useState,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
+  type ReactNode,
 } from "react";
 import {
   Background,
@@ -40,7 +42,7 @@ import {
   type SelectionMenuTargets,
 } from "./canvasSelectionMenu";
 import { CanvasToolbar } from "./CanvasToolbar";
-import { createCanvasNodeFromProjectAsset } from "./projectAssetPlacement";
+import { createCanvasNodeFromProjectAsset, type ProjectAssetCommit } from "./projectAssetPlacement";
 import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
@@ -49,6 +51,7 @@ import {
   type SaveToLibrarySource,
 } from "@/features/library/SaveToLibraryDialog";
 import { isMissingNode, translateLibraryError } from "@/lib/errorMessages";
+import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
 import { TextEditor, type TextEditorSourceRect } from "./TextEditor";
 import {
   EditingTextContext,
@@ -134,6 +137,19 @@ const taskLockedContentMessage = "节点存在未结束的生成任务，暂时�
 
 export type { SelectedNodeAnchor };
 
+export interface CanvasProps {
+  projectID: string;
+  viewport: Viewport;
+  taskView: ProjectTaskView;
+  pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
+  onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
+  registerFlush: (fn: () => Promise<void>) => void;
+  registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
+  onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
+  children: ReactNode;
+}
+
 export function Canvas({
   projectID,
   viewport,
@@ -145,18 +161,7 @@ export function Canvas({
   registerTaskNodeFocus,
   onSelectionAnchorChange,
   children,
-}: {
-  projectID: string;
-  viewport: Viewport;
-  taskView: ProjectTaskView;
-  pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
-  onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
-  registerFlush: (fn: () => Promise<void>) => void;
-  registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
-  onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
-  children: React.ReactNode;
-}) {
+}: CanvasProps): ReactElement {
   const canvas = useRef<HTMLDivElement>(null);
   const flow = useRef<FlowInstance | null>(null);
   const [nodes, setNodes] = useState<CanvasFlowNode[]>([]);
@@ -785,6 +790,7 @@ export function Canvas({
     asset: Asset,
     nodeID: string | undefined,
     point: { x: number; y: number },
+    onCommitted?: ProjectAssetCommit,
   ) => {
     if (nodeID && isTaskLocked(nodeID)) {
       setError(taskLockedContentMessage);
@@ -803,6 +809,7 @@ export function Canvas({
       }
       await run(async () => {
         await Nodes.setNodeContent(nodeID, asset.id);
+        onCommitted?.(nodeID);
         try {
           await syncCoordinator.reload(nodeID);
         } catch (cause) {
@@ -812,10 +819,14 @@ export function Canvas({
       return;
     }
 
-    await run(() => placeProjectAsset(asset, point), false);
+    await run(() => placeProjectAsset(asset, point, onCommitted), false);
   };
 
-  const placeProjectAsset = async (asset: Asset, point: { x: number; y: number }) => {
+  const placeProjectAsset = async (
+    asset: Asset,
+    point: { x: number; y: number },
+    onCommitted?: ProjectAssetCommit,
+  ) => {
     const placed = await createCanvasNodeFromProjectAsset(asset, point, mediaNodeOffset, {
       screenToFlowPosition: (screenPoint) => flow.current!.screenToFlowPosition(screenPoint),
       createCanvasNode: (kind, flowX, flowY) =>
@@ -824,6 +835,7 @@ export function Canvas({
       deleteNodes: (nodeIDs) => Projects.deleteCanvasNodes(projectID, nodeIDs),
       reloadCanvas: (nodeID) => syncCoordinator.reload(nodeID),
       pushUndo: (entry) => undoHistory.push(entry),
+      onCommitted: (nodeID) => onCommitted?.(nodeID),
     });
     if (placed.refreshError) {
       showNotice(`素材已添加到画布，但画布刷新失败：${errorMessage(placed.refreshError)}`);
@@ -891,9 +903,9 @@ export function Canvas({
     await dropLibraryItem(item, undefined, center);
   };
 
-  const addProjectAssetToCanvas = async (asset: Asset) => {
+  const addProjectAssetToCanvas = async (asset: Asset, onCommitted?: ProjectAssetCommit) => {
     const center = visibleCanvasCenter(canvas.current);
-    await run(() => placeProjectAsset(asset, center), false);
+    await run(() => placeProjectAsset(asset, center, onCommitted), false);
   };
 
   const applyPromptToNode = async (nodeID: string, promptID: string) => {
@@ -964,12 +976,19 @@ export function Canvas({
     if (rejectTaskLockedContentChange(nodeID)) {
       return;
     }
+    const focusTrigger = activeFocusElement();
+    const focusFallback = canvas.current;
     void run(async () => {
       const record = records.current.find((value) => value.node.id === nodeID);
-      const path =
-        record?.node.type === "image"
-          ? await MediaFiles.chooseImage()
-          : await MediaFiles.chooseMedia();
+      let path: string;
+      try {
+        path =
+          record?.node.type === "image"
+            ? await MediaFiles.chooseImage()
+            : await MediaFiles.chooseMedia();
+      } finally {
+        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+      }
       if (!path) return;
       await replaceMedia(nodeID, () => Assets.importMediaFile(projectID, path));
     });
@@ -977,33 +996,59 @@ export function Canvas({
 
   const importLocal = (screenPoint?: { x: number; y: number }) => {
     setMenu(null);
+    const focusTrigger = activeFocusElement();
+    const focusFallback = canvas.current;
     void run(async () => {
-      const path = await MediaFiles.chooseMedia();
+      let path: string;
+      try {
+        path = await MediaFiles.chooseMedia();
+      } finally {
+        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+      }
       if (!path) return;
       await createMedia(screenPoint, () => Assets.importMediaFile(projectID, path));
     });
   };
 
-  const exportAsset = async (assetID: string, suggestedName: string) => {
-    const target = await MediaFiles.chooseExportPath(suggestedName || "media.bin");
+  const exportAsset = async (
+    assetID: string,
+    suggestedName: string,
+    focusTrigger: HTMLElement | null,
+    focusFallback: HTMLElement | null,
+  ) => {
+    let target: string;
+    try {
+      target = await MediaFiles.chooseExportPath(suggestedName || "media.bin");
+    } finally {
+      restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+    }
     if (!target) return;
     await Assets.exportAssetToFile(assetID, target);
   };
 
   const exportMedia = (nodeID: string) => {
+    const focusTrigger = activeFocusElement();
+    const focusFallback = canvas.current;
     void run(async () => {
       const record = records.current.find((value) => value.node.id === nodeID);
       const preview = record?.node.media;
       if (!record || !preview || !record.node.current_asset_id) {
         throw new Error("媒体内容尚未就绪");
       }
-      await exportAsset(record.node.current_asset_id, preview.name);
+      await exportAsset(record.node.current_asset_id, preview.name, focusTrigger, focusFallback);
     });
   };
 
   const exportViewerMedia = (value: ViewerMedia) => {
+    const focusTrigger = activeFocusElement();
+    const focusFallback = document.querySelector<HTMLElement>("[data-testid=media-viewer-stage]");
     void run(async () => {
-      const target = await MediaFiles.chooseExportPath(value.media.name || "media.bin");
+      let target: string;
+      try {
+        target = await MediaFiles.chooseExportPath(value.media.name || "media.bin");
+      } finally {
+        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+      }
       if (!target) return;
       if (value.source === "library-item" && value.blobID) {
         await Assets.exportBlobToFile(value.blobID, target);
@@ -1420,17 +1465,11 @@ export function Canvas({
     return assignments;
   };
 
-  const menuReturnFocus = () => {
-    const active = document.activeElement;
-    if (
-      active instanceof HTMLElement &&
-      active !== document.body &&
-      !active.closest(".ui-menu-popup")
-    ) {
-      return active;
-    }
-    return canvas.current;
-  };
+  const nodeElement = (nodeID: string): HTMLElement | null =>
+    canvas.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`) ?? null;
+
+  const edgeElement = (edgeID: string): SVGGElement | null =>
+    canvas.current?.querySelector<SVGGElement>(`.react-flow__edge[data-id="${edgeID}"]`) ?? null;
 
   const nodeMenuAnchor = (nodeID: string): MenuAnchor => {
     const bounds = canvas.current
@@ -1489,12 +1528,14 @@ export function Canvas({
   const selectionMenu = (
     selectedNodes: readonly { id: string }[],
     anchor: MenuAnchor,
+    returnFocus: Element | null,
   ): CanvasMenu => {
     const targets = collectSelectionMenuTargets(selectedNodes, edges);
     return {
       kind: "selection",
       anchor,
-      returnFocus: canvas.current,
+      returnFocus,
+      fallbackFocus: canvas.current,
       nodeIDs: targets.nodeIDs,
       edges: targets.edges,
       taskLocked: hasTaskLockedNode(targets.nodeIDs, taskViewRef.current.lockedNodeIDs),
@@ -1504,21 +1545,65 @@ export function Canvas({
   const openContextMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
     if (!requested) return false;
+    if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return false;
+    const focusTarget = event.target instanceof Element ? event.target : null;
+    const nodeTarget =
+      focusTarget instanceof HTMLElement
+        ? focusTarget.closest<HTMLElement>(".react-flow__node[data-id]")
+        : null;
+    if (focusTarget && nodeTarget === focusTarget) {
+      const nodeID = nodeTarget.dataset.id;
+      const node = nodeID
+        ? nodesRef.current.find((candidate) => candidate.id === nodeID)
+        : undefined;
+      if (!nodeID || !node) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelConfigurationClick();
+      setMenu({
+        kind: "node",
+        anchor: menuRectAnchor(nodeTarget.getBoundingClientRect()),
+        returnFocus: nodeTarget,
+        fallbackFocus: canvas.current,
+        nodeID,
+        selectedIDs: [nodeID],
+        taskLocked: Boolean(node.data.taskLocked),
+      });
+      return true;
+    }
+    const edgeTarget = focusTarget?.closest<SVGGElement>(".react-flow__edge[data-id]") ?? null;
+    if (focusTarget && edgeTarget === focusTarget) {
+      const edgeID = edgeTarget.dataset.id;
+      const edge = edgeID ? edges.find((candidate) => candidate.id === edgeID) : undefined;
+      if (!edgeID || !edge) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelConfigurationClick();
+      setMenu({
+        kind: "edge",
+        anchor: menuRectAnchor(edgeTarget.getBoundingClientRect()),
+        returnFocus: edgeTarget,
+        fallbackFocus: canvas.current,
+        edgeID,
+        source: edge.source,
+        target: edge.target,
+      });
+      return true;
+    }
     const onCanvasBody =
       event.target === event.currentTarget ||
       (event.target instanceof Element &&
         (event.target.classList.contains("react-flow__pane") ||
           event.target.classList.contains("react-flow__nodesselection-rect")));
-    if (!onCanvasBody || shouldPreserveNativeContextMenuForKeyboard(event.target)) {
-      return false;
-    }
+    if (!onCanvasBody) return false;
     event.preventDefault();
     event.stopPropagation();
     cancelConfigurationClick();
+    const returnFocus = focusTarget ?? canvas.current;
     const selectedNodes = nodesRef.current.filter((node) => node.selected);
     const targets = collectSelectionMenuTargets(selectedNodes, edges);
     if (targets.nodeIDs.length + targets.edges.length > 1) {
-      setMenu(selectionMenu(selectedNodes, selectionMenuAnchor(targets)));
+      setMenu(selectionMenu(selectedNodes, selectionMenuAnchor(targets), returnFocus));
       return true;
     }
     if (selectedNodes.length) {
@@ -1526,7 +1611,8 @@ export function Canvas({
       setMenu({
         kind: "node",
         anchor: nodeMenuAnchor(node.id),
-        returnFocus: canvas.current,
+        returnFocus,
+        fallbackFocus: canvas.current,
         nodeID: node.id,
         selectedIDs: selectedNodes.map((value) => value.id),
         taskLocked: Boolean(node.data.taskLocked),
@@ -1538,7 +1624,8 @@ export function Canvas({
       setMenu({
         kind: "edge",
         anchor: edgeMenuAnchor(selectedEdge.id),
-        returnFocus: canvas.current,
+        returnFocus,
+        fallbackFocus: canvas.current,
         edgeID: selectedEdge.id,
         source: selectedEdge.source,
         target: selectedEdge.target,
@@ -1549,7 +1636,8 @@ export function Canvas({
     setMenu({
       kind: "pane",
       anchor: menuPointAnchor(point.x, point.y),
-      returnFocus: canvas.current,
+      returnFocus,
+      fallbackFocus: canvas.current,
       clientX: point.x,
       clientY: point.y,
     });
@@ -1604,19 +1692,7 @@ export function Canvas({
                 ref={canvas}
                 className="ticket-canvas"
                 tabIndex={0}
-                onKeyDown={(event) => {
-                  if (
-                    event.target !== event.currentTarget &&
-                    !(
-                      event.target instanceof Element &&
-                      (event.target.classList.contains("react-flow__pane") ||
-                        event.target.classList.contains("react-flow__nodesselection-rect"))
-                    )
-                  ) {
-                    return;
-                  }
-                  openContextMenuFromKeyboard(event);
-                }}
+                onKeyDown={openContextMenuFromKeyboard}
                 onPaste={paste}
                 onDragOver={(event) => {
                   if (hasDraggedFiles(event.dataTransfer)) {
@@ -1683,11 +1759,7 @@ export function Canvas({
                     event.preventDefault();
                     event.stopPropagation();
                     cancelConfigurationClick();
-                    let selectedIDs = nodesRef.current
-                      .filter((value) => value.selected)
-                      .map((value) => value.id);
-                    if (!selectedIDs.includes(node.id)) {
-                      selectedIDs = [node.id];
+                    if (!nodesRef.current.find((value) => value.id === node.id)?.selected) {
                       replaceNodes((current) =>
                         current.map((value) => ({
                           ...value,
@@ -1695,22 +1767,13 @@ export function Canvas({
                         })),
                       );
                     }
-                    const selectedNodes = nodesRef.current.filter((value) =>
-                      selectedIDs.includes(value.id),
-                    );
-                    const targets = collectSelectionMenuTargets(selectedNodes, edges);
-                    if (targets.nodeIDs.length + targets.edges.length > 1) {
-                      setMenu(
-                        selectionMenu(selectedNodes, menuPointAnchor(event.clientX, event.clientY)),
-                      );
-                      return;
-                    }
                     setMenu({
                       kind: "node",
                       anchor: menuPointAnchor(event.clientX, event.clientY),
-                      returnFocus: menuReturnFocus(),
+                      returnFocus: nodeElement(node.id),
+                      fallbackFocus: canvas.current,
                       nodeID: node.id,
-                      selectedIDs,
+                      selectedIDs: [node.id],
                       taskLocked: Boolean(node.data.taskLocked),
                     });
                   }}
@@ -1725,7 +1788,8 @@ export function Canvas({
                     setMenu({
                       kind: "edge",
                       anchor: menuPointAnchor(event.clientX, event.clientY),
-                      returnFocus: menuReturnFocus(),
+                      returnFocus: edgeElement(edge.id),
+                      fallbackFocus: canvas.current,
                       edgeID: edge.id,
                       source: edge.source,
                       target: edge.target,
@@ -1741,7 +1805,13 @@ export function Canvas({
                     event.stopPropagation();
                     cancelConfigurationClick();
                     setMenu(
-                      selectionMenu(selectedNodes, menuPointAnchor(event.clientX, event.clientY)),
+                      selectionMenu(
+                        selectedNodes,
+                        menuPointAnchor(event.clientX, event.clientY),
+                        event.currentTarget instanceof Element
+                          ? event.currentTarget
+                          : canvas.current,
+                      ),
                     );
                   }}
                   onPaneContextMenu={(event) => {
@@ -1754,7 +1824,8 @@ export function Canvas({
                     setMenu({
                       kind: "pane",
                       anchor: menuPointAnchor(event.clientX, event.clientY),
-                      returnFocus: menuReturnFocus(),
+                      returnFocus: event.target instanceof Element ? event.target : canvas.current,
+                      fallbackFocus: canvas.current,
                       clientX: event.clientX,
                       clientY: event.clientY,
                     });

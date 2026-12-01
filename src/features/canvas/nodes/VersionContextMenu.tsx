@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import type { ReactElement } from "react";
 import { RotateCcw, SlidersHorizontal, Trash2 } from "@/components/ui/icons";
-import { ContextMenu, MenuItem, type MenuAnchor } from "@/components/ui/menu";
+import { ContextMenu, MenuItem, useMenuFocusReturn, type MenuAnchor } from "@/components/ui/menu";
 import type { NodeVersion } from "@/mygo";
 
 export interface VersionContextMenuState {
@@ -8,6 +8,16 @@ export interface VersionContextMenuState {
   anchor: MenuAnchor;
   returnFocus: HTMLElement | null;
   fallbackFocus: HTMLElement | null;
+}
+
+export interface VersionContextMenuProps {
+  menu: VersionContextMenuState;
+  selected: boolean;
+  taskLocked: boolean;
+  onClose: () => void;
+  onSwitch: (version: NodeVersion) => void;
+  onApply: (version: NodeVersion) => void;
+  onDelete: (version: NodeVersion) => void;
 }
 
 export function VersionContextMenu({
@@ -18,23 +28,15 @@ export function VersionContextMenu({
   onSwitch,
   onApply,
   onDelete,
-}: {
-  menu: VersionContextMenuState;
-  selected: boolean;
-  taskLocked: boolean;
-  onClose: () => void;
-  onSwitch: (version: NodeVersion) => void;
-  onApply: (version: NodeVersion) => void;
-  onDelete: (version: NodeVersion) => void;
-}) {
-  const suppressFocusReturn = useRef(false);
-
-  useEffect(() => {
-    suppressFocusReturn.current = false;
-  }, [menu]);
+}: VersionContextMenuProps): ReactElement {
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menu,
+    returnFocus: menu.returnFocus,
+    fallbackFocus: menu.fallbackFocus,
+  });
 
   const runAction = (handoffFocus: boolean, action: () => void) => {
-    suppressFocusReturn.current = handoffFocus;
+    if (handoffFocus) focusReturn.handoff();
     action();
   };
 
@@ -48,11 +50,7 @@ export function VersionContextMenu({
       side="bottom"
       align="start"
       sideOffset={6}
-      finalFocus={() => {
-        if (suppressFocusReturn.current) return false;
-        if (menu.returnFocus?.isConnected) return menu.returnFocus;
-        return menu.fallbackFocus?.isConnected ? menu.fallbackFocus : true;
-      }}
+      finalFocus={focusReturn.finalFocus}
       className="version-context-menu"
       testID="version-context-menu"
       ariaLabel={`版本 V${menu.version.version_number} 菜单`}

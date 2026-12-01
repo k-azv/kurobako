@@ -1015,12 +1015,12 @@ def flow(automation, window, _pid, screenshot):
         )
 
     automation.eval(
-        f"""
-        const node=document.querySelector('[data-id="{first_text}"]');
-        const bounds=node.getBoundingClientRect();
-        node.dispatchEvent(new MouseEvent('contextmenu',{{
-          bubbles:true,cancelable:true,clientX:bounds.left+24,clientY:bounds.top+24,
-        }}));
+        """
+        const canvas=document.querySelector('.ticket-canvas');
+        canvas.focus();
+        canvas.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
+        }));
         return true
         """
     )

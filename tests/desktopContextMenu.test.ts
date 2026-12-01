@@ -29,10 +29,10 @@ function contextMenu(target: Element, clientX = 10, clientY = 10) {
   });
 }
 
-function pointAt(node: Node) {
+function pointAt(node: Node, offset = 0) {
   Object.defineProperty(document, "caretPositionFromPoint", {
     configurable: true,
-    value: () => ({ offsetNode: node, offset: 0 }),
+    value: () => ({ offsetNode: node, offset }),
   });
 }
 
@@ -94,6 +94,28 @@ describe("desktop context menu text exceptions", () => {
     ).toBe(false);
   });
 
+  test("checks the caret offset within a selected text range", () => {
+    const paragraph = document.createElement("p");
+    const text = document.createTextNode("01234567890123456789");
+    paragraph.append(text);
+    document.body.append(paragraph);
+
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 5);
+    document.getSelection()!.addRange(range);
+
+    pointAt(text, 2);
+    expect(
+      shouldPreserveNativeContextMenu({ target: paragraph, clientX: 10, clientY: 10 }),
+    ).toBe(true);
+
+    pointAt(text, 18);
+    expect(
+      shouldPreserveNativeContextMenu({ target: paragraph, clientX: 10, clientY: 10 }),
+    ).toBe(false);
+  });
+
   test("uses the focused text context for keyboard invocation", () => {
     const input = document.createElement("input");
     const checkbox = document.createElement("input");
@@ -102,6 +124,26 @@ describe("desktop context menu text exceptions", () => {
 
     expect(shouldPreserveNativeContextMenuForKeyboard(input)).toBe(true);
     expect(shouldPreserveNativeContextMenuForKeyboard(checkbox)).toBe(false);
+  });
+
+  test("preserves keyboard menus only for a selection inside the focused context", () => {
+    const node = document.createElement("div");
+    const paragraph = document.createElement("p");
+    const text = document.createTextNode("焦点内的选区");
+    paragraph.append(text);
+    node.append(paragraph);
+    const button = document.createElement("button");
+    document.body.append(node, button);
+
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()!.addRange(range);
+
+    expect(shouldPreserveNativeContextMenuForKeyboard(node)).toBe(true);
+    expect(shouldPreserveNativeContextMenuForKeyboard(button)).toBe(false);
+
+    document.getSelection()!.removeAllRanges();
+    expect(shouldPreserveNativeContextMenuForKeyboard(node)).toBe(false);
   });
 });
 

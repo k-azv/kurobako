@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import type { ReactElement } from "react";
 import { FolderOpen, Pencil } from "@/components/ui/icons";
-import { ContextMenu, MenuItem, type MenuAnchor } from "@/components/ui/menu";
+import { ContextMenu, MenuItem, useMenuFocusReturn, type MenuAnchor } from "@/components/ui/menu";
 import type { Project } from "@/mygo";
 
 export type ProjectCardMenuState = {
@@ -23,15 +23,14 @@ export function ProjectCardMenu({
   onClose,
   onOpen,
   onRename,
-}: ProjectCardMenuProps) {
-  const suppressFocusReturn = useRef(false);
-
-  useEffect(() => {
-    suppressFocusReturn.current = false;
-  }, [menu]);
+}: ProjectCardMenuProps): ReactElement {
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menu,
+    returnFocus: menu.returnFocus,
+  });
 
   const runAction = (action: () => void) => {
-    suppressFocusReturn.current = true;
+    focusReturn.handoff();
     action();
   };
 
@@ -45,7 +44,7 @@ export function ProjectCardMenu({
       align="start"
       side="bottom"
       sideOffset={8}
-      finalFocus={() => (suppressFocusReturn.current ? false : (menu.returnFocus ?? true))}
+      finalFocus={focusReturn.finalFocus}
       testID="project-card-menu"
       ariaLabel={`项目 ${project.name} 菜单`}
     >

@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ReactElement,
 } from "react";
 import {
   ChevronDown,
@@ -27,6 +28,7 @@ import {
   MenuTrigger,
   menuPointAnchor,
   menuRectAnchor,
+  useMenuFocusReturn,
   type MenuAnchor,
 } from "@/components/ui/menu";
 import {
@@ -93,7 +95,7 @@ function LibraryTreeRow({
   folder: Folder;
   depth: number;
   shared: TreeSharedProps;
-}) {
+}): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -105,7 +107,11 @@ function LibraryTreeRow({
     editingFolder.id === folder.id;
   const inlineEditActiveRef = useRef(renaming);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const suppressFocusReturnRef = useRef(false);
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menuAnchor,
+    returnFocus: returnFocusRef.current,
+    blockReturn: () => inlineEditActiveRef.current,
+  });
 
   useEffect(() => {
     inlineEditActiveRef.current = renaming;
@@ -127,38 +133,29 @@ function LibraryTreeRow({
     if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
     event.preventDefault();
     event.stopPropagation();
-    suppressFocusReturnRef.current = false;
+    focusReturn.reset();
     returnFocusRef.current = event.currentTarget;
     setMenuAnchor(menuPointAnchor(event.clientX, event.clientY));
     setConfirmDelete(false);
     setMenuOpen(true);
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
     const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
     if (!requested || shouldPreserveNativeContextMenuForKeyboard(event.currentTarget)) return;
     event.preventDefault();
     event.stopPropagation();
-    suppressFocusReturnRef.current = false;
+    focusReturn.reset();
     returnFocusRef.current = event.currentTarget;
     setMenuAnchor(menuRectAnchor(event.currentTarget.getBoundingClientRect()));
     setConfirmDelete(false);
     setMenuOpen(true);
   };
 
-  const prepareTrigger = () => {
-    suppressFocusReturnRef.current = false;
+  const prepareTrigger = (): void => {
+    focusReturn.reset();
     returnFocusRef.current = null;
     setMenuAnchor(null);
-  };
-
-  const handoffFocus = () => {
-    suppressFocusReturnRef.current = true;
-  };
-
-  const finalFocus = () => {
-    if (inlineEditActiveRef.current || suppressFocusReturnRef.current) return false;
-    return returnFocusRef.current ?? true;
   };
 
   return (
@@ -230,12 +227,12 @@ function LibraryTreeRow({
             open={menuOpen}
             anchor={menuAnchor ?? undefined}
             align={menuAnchor ? "start" : "end"}
-            finalFocus={finalFocus}
+            finalFocus={focusReturn.finalFocus}
             data-testid={`library-folder-tree-context-menu-${folder.id}`}
           >
             <MenuItem
               onClick={() => {
-                handoffFocus();
+                focusReturn.handoff();
                 shared.onExpandFolder(folder.id);
                 shared.onCreateSubfolder(folder.id);
               }}
@@ -246,7 +243,7 @@ function LibraryTreeRow({
             <MenuItem
               onClick={() => {
                 inlineEditActiveRef.current = true;
-                handoffFocus();
+                focusReturn.handoff();
                 shared.onStartRename(folder);
               }}
             >
@@ -255,7 +252,7 @@ function LibraryTreeRow({
             </MenuItem>
             <MenuItem
               onClick={() => {
-                handoffFocus();
+                focusReturn.handoff();
                 shared.onMoveFolder(folder);
               }}
             >
@@ -292,7 +289,7 @@ function LibraryTreeRow({
 }
 
 /** 左侧可折叠资源库文件夹树，支持拖拽放置、右键菜单与内联重命名 */
-export function LibraryTreeSidebar(props: LibraryTreeSidebarProps) {
+export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement {
   const { scope, folders, items, prompts, folderFilter, dropTargetFolderID, onSelectFolder } =
     props;
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());

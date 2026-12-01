@@ -37,10 +37,17 @@ export type UseLibraryDragOptions = {
   ) => Promise<void>;
   onOrganizeFolder: (folder: Folder, targetFolderID: string) => Promise<void>;
   onOrganizeItem: (kind: "asset" | "prompt", id: string, targetFolderID: string) => Promise<void>;
-  onCanvasSuccess: () => void;
+  onCanvasSuccess: (payload: DragPayload) => void;
   onError: (cause: unknown) => void;
   onOutsideDropWithoutPane: () => void;
 };
+
+export interface UseLibraryDragResult {
+  readonly drag: DragState | null;
+  readonly dropTargetFolderID: string | null;
+  beginDrag(payload: DragPayload, event: ReactPointerEvent<HTMLElement>): void;
+  cancelDrag(): void;
+}
 
 const DRAG_THRESHOLD_PX = 5;
 const INTERACTIVE_DRAG_IGNORE = "button:not(.library-tree-item),input,select,textarea,a";
@@ -109,7 +116,7 @@ function isCanvasDropValid(payload: DragPayload, node: LibraryDragCanvasNode | u
 }
 
 /** Manages pointer drag lifecycle for library organization and canvas drops */
-export function useLibraryDrag(options: UseLibraryDragOptions) {
+export function useLibraryDrag(options: UseLibraryDragOptions): UseLibraryDragResult {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [dropTargetFolderID, setDropTargetFolderID] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -270,7 +277,9 @@ export function useLibraryDrag(options: UseLibraryDragOptions) {
       else if (current.payload.kind === "prompt")
         operation = latest.onDropPrompt(current.payload.prompt, nodeID, point);
       else return;
-      void operation.then(() => latest.onCanvasSuccess()).catch((cause) => latest.onError(cause));
+      void operation
+        .then(() => latest.onCanvasSuccess(current.payload))
+        .catch((cause) => latest.onError(cause));
     };
 
     const cancel = () => cancelDrag();

@@ -170,6 +170,59 @@ def release_call_failure(automation):
     )
 
 
+def hold_next_call(automation, method):
+    automation.eval(
+        f"""
+        (() => {{
+          const handler=window.webkit?.messageHandlers?.mygo;
+          if(!handler)throw new Error('missing mygo bridge');
+          const original=handler.postMessage.bind(handler);
+          const state={{
+            method:{json.dumps(method)},
+            held:false,
+            release:null,
+          }};
+          handler.postMessage=(encoded)=>{{
+            if(!state.held&&typeof encoded==='string'){{
+              try {{
+                const offset=encoded.indexOf('{{');
+                if(offset>=0){{
+                  const payload=JSON.parse(encoded.slice(offset));
+                  if(payload?.t==='call'&&payload.m===state.method){{
+                    state.held=true;
+                    state.release=()=>{{
+                      handler.postMessage=original;
+                      original(encoded);
+                    }};
+                    return;
+                  }}
+                }}
+              }} catch {{}}
+            }}
+            return original(encoded);
+          }};
+          window.__kurobakoHeldCall=state;
+          return true;
+        }})()
+        """
+    )
+
+
+def release_held_call(automation):
+    return automation.eval(
+        """
+        (() => {
+          const state=window.__kurobakoHeldCall;
+          if(!state||!state.held||!state.release)return {released:false};
+          state.held=false;
+          state.release();
+          delete window.__kurobakoHeldCall;
+          return {released:true};
+        })()
+        """
+    )
+
+
 def open_asset_menu(automation, asset_id, keyboard=False):
     selector = f"[data-testid=library-asset-{asset_id}]"
     menu_test_id = f"library-asset-context-menu-{asset_id}"
@@ -363,6 +416,75 @@ def verify_binding_failure(automation, project_id, asset_id):
     wait_menu_closed(automation, menu_test_id)
 
 
+def verify_close_reopen_during_binding(automation, project_id, asset_id):
+    before_ids = set(ticket07.previous.node_ids(automation))
+    ticket08.open_library(automation, "assets")
+    wait_for(
+        automation,
+        f"return !!document.querySelector("
+        f"'[data-testid=library-asset-{asset_id}]')",
+        "asset card before delayed binding",
+    )
+    hold_next_call(automation, "Nodes.SetNodeContent")
+    menu_test_id = open_asset_menu(automation, asset_id)
+    click(automation, f"[data-testid=library-asset-context-add-{asset_id}]")
+    wait_menu_closed(automation, menu_test_id)
+    wait_for(
+        automation,
+        "return window.__kurobakoHeldCall?.held===true",
+        "first binding held",
+    )
+    wait_for(
+        automation,
+        f"return (await window.mygo.call("
+        f"'Projects.GetCanvas',{json.dumps(project_id)})).nodes.length==="
+        f"{len(before_ids) + 1}",
+        "first add created exactly one persisted node",
+    )
+
+    ticket08.close_library(automation)
+    ticket08.open_library(automation, "assets")
+    wait_for(
+        automation,
+        f"return document.querySelector('[data-testid=library-asset-add-{asset_id}]')"
+        "?.disabled===true",
+        "reopened library keeps asset operation locked",
+    )
+    click(automation, f"[data-testid=library-asset-add-{asset_id}]")
+    time.sleep(0.2)
+    wait_for(
+        automation,
+        f"return (await window.mygo.call("
+        f"'Projects.GetCanvas',{json.dumps(project_id)})).nodes.length==="
+        f"{len(before_ids) + 1}",
+        "second add is blocked while first binding settles",
+    )
+
+    released = release_held_call(automation)
+    assert released["released"], released
+    wait_for(
+        automation,
+        f"return !document.querySelector('[data-testid=library-asset-add-{asset_id}]')"
+        ".disabled && !!document.querySelector('[data-testid=library-modal]') && "
+        f"document.querySelectorAll('.react-flow__node').length==="
+        f"{len(before_ids) + 1}",
+        "old add result does not close reopened library",
+    )
+    assert automation.eval(
+        "return document.querySelectorAll('.react-flow__node').length==="
+        f"{len(before_ids) + 1}"
+    )
+    ticket08.close_library(automation)
+    ticket02.canvas_key(automation, "z", control=True)
+    wait_for(
+        automation,
+        f"return document.querySelectorAll('.react-flow__node').length==="
+        f"{len(before_ids)}",
+        "delayed add undo restores prior node count",
+    )
+    assert asset_exists(automation, asset_id)
+
+
 def verify_reload_failure(automation, project_id, asset_id):
     before_ids = {
         value["node"]["id"] for value in canvas_snapshot(automation, project_id)["nodes"]
@@ -492,6 +614,8 @@ def flow(automation, window, _pid, screenshot):
         f"return !document.querySelector('[data-id=\"{added_node}\"]')",
         "normal asset add undo in DOM",
     )
+
+    verify_close_reopen_during_binding(automation, project_id, asset_id)
 
     ticket08.open_library(automation, "assets")
     wait_for(

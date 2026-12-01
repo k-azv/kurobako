@@ -76,6 +76,9 @@ describe("createCanvasNodeFromProjectAsset", () => {
           events.push("push-undo");
           undo = entry;
         },
+        onCommitted: (nodeID) => {
+          events.push(`committed:${nodeID}`);
+        },
       },
     );
 
@@ -85,6 +88,7 @@ describe("createCanvasNodeFromProjectAsset", () => {
       "create:image:208,152",
       "bind:node-created:asset-image",
       "push-undo",
+      "committed:node-created",
       "reload:node-created",
     ]);
 
@@ -94,6 +98,7 @@ describe("createCanvasNodeFromProjectAsset", () => {
       "create:image:208,152",
       "bind:node-created:asset-image",
       "push-undo",
+      "committed:node-created",
       "reload:node-created",
       "delete:node-created",
       "reload:",
@@ -122,11 +127,46 @@ describe("createCanvasNodeFromProjectAsset", () => {
           pushUndo: () => {
             events.push("push-undo");
           },
+          onCommitted: () => {},
         },
       ),
     ).rejects.toBe(failure);
 
     expect(events).toEqual(["delete:node-created"]);
+  });
+
+  test("reports cleanup failure while keeping the binding failure as the cause", async () => {
+    const bindFailure = new Error("bind failed");
+    const cleanupFailure = new Error("delete failed");
+
+    let thrown: unknown;
+    try {
+      await createCanvasNodeFromProjectAsset(
+        asset(),
+        { x: 100, y: 100 },
+        { x: 0, y: 0 },
+        {
+          screenToFlowPosition: (point) => point,
+          createCanvasNode: async () => canvasNode(),
+          bindNodeContent: async () => {
+            throw bindFailure;
+          },
+          deleteNodes: async () => {
+            throw cleanupFailure;
+          },
+          reloadCanvas: async () => {},
+          pushUndo: () => {},
+          onCommitted: () => {},
+        },
+      );
+    } catch (cause) {
+      thrown = cause;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain("bind failed");
+    expect((thrown as Error).message).toContain("delete failed");
+    expect((thrown as Error).cause).toBe(bindFailure);
   });
 
   test("keeps the completed node and undo when only the canvas reload fails", async () => {
@@ -148,6 +188,7 @@ describe("createCanvasNodeFromProjectAsset", () => {
         pushUndo: () => {
           undoPushed = true;
         },
+        onCommitted: () => {},
       },
     );
 

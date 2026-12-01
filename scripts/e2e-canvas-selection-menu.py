@@ -213,15 +213,15 @@ def selection_menu_label(automation):
     )
 
 
-def close_menu(automation):
+def close_menu(automation, menu_test_id="selection-context-menu"):
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
         "{key:'Escape',bubbles:true,cancelable:true}));return true"
     )
     harness.wait_for(
         automation,
-        "return !document.querySelector('[data-testid=selection-context-menu]')",
-        "selection menu close",
+        f"return !document.querySelector('[data-testid={menu_test_id}]')",
+        f"{menu_test_id} close",
     )
 
 
@@ -289,8 +289,8 @@ def flow(automation, window, pid, screenshot):
     close_menu(automation)
     harness.wait_for(
         automation,
-        "return document.activeElement?.classList.contains('ticket-canvas')",
-        "focus returns to canvas",
+        "return document.activeElement?.classList.contains('react-flow__nodesselection-rect')",
+        "focus returns to selection rectangle",
     )
 
     delete_task(pid, lock_task)
@@ -337,6 +337,31 @@ def flow(automation, window, pid, screenshot):
 
     event = context_menu_selected_node(automation, selected_nodes[0])
     assert event == {"dispatched": False, "prevented": True}, event
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=node-context-menu]') && "
+        "document.activeElement?.getAttribute('data-testid')==='node-context-edit'",
+        "selected node keeps node menu",
+    )
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=selection-context-menu]')"
+    )
+    assert automation.eval(
+        "return document.querySelector('[data-testid=node-context-delete]')"
+        ".textContent.trim()==='删除节点'"
+    )
+    close_menu(automation, "node-context-menu")
+    harness.wait_for(
+        automation,
+        f"return document.activeElement===document.querySelector("
+        f"'[data-id=\"{selected_nodes[0]}\"]')",
+        "node menu returns focus to node",
+    )
+    assert automation.eval(
+        "return document.querySelectorAll('.react-flow__node.selected').length===2"
+    )
+
+    open_selection_menu_from_keyboard(automation, "canvas")
     wait_selection_menu(automation)
     assert selection_menu_label(automation) == "删除 2 个节点、1 条连线"
     before_edges = edge_ids(automation)

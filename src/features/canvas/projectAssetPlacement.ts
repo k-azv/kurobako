@@ -2,6 +2,7 @@ import type { NodeKind } from "@/components/nodeKinds";
 import type { Asset } from "@/mygo";
 
 type CanvasPoint = { x: number; y: number };
+export type ProjectAssetCommit = (nodeID: string) => void;
 
 export interface ProjectAssetPlacementDependencies {
   screenToFlowPosition: (point: CanvasPoint) => CanvasPoint;
@@ -14,6 +15,7 @@ export interface ProjectAssetPlacementDependencies {
   deleteNodes: (nodeIDs: string[]) => Promise<void>;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   pushUndo: (entry: () => Promise<void>) => void;
+  onCommitted: ProjectAssetCommit;
 }
 
 export interface ProjectAssetPlacementResult {
@@ -43,7 +45,14 @@ export async function createCanvasNodeFromProjectAsset(
   try {
     await dependencies.bindNodeContent(nodeID, asset.id);
   } catch (cause) {
-    await dependencies.deleteNodes([nodeID]).catch(() => {});
+    try {
+      await dependencies.deleteNodes([nodeID]);
+    } catch (cleanupCause) {
+      throw new Error(
+        `${errorMessage(cause, "绑定素材失败")}；清理未完成节点失败：${errorMessage(cleanupCause, "未知原因")}`,
+        { cause },
+      );
+    }
     throw cause;
   }
 
@@ -51,6 +60,7 @@ export async function createCanvasNodeFromProjectAsset(
     await dependencies.deleteNodes([nodeID]);
     await dependencies.reloadCanvas();
   });
+  dependencies.onCommitted(nodeID);
   try {
     await dependencies.reloadCanvas(nodeID);
     return { nodeID, refreshError: null };
@@ -62,4 +72,8 @@ export async function createCanvasNodeFromProjectAsset(
 function projectAssetNodeKind(kind: string): Exclude<NodeKind, "text"> {
   if (kind === "image" || kind === "video" || kind === "audio") return kind;
   throw new Error("该素材不能放入画布");
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message.trim() ? error.message.trim() : fallback;
 }

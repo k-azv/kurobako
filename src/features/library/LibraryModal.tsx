@@ -4,8 +4,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -47,6 +49,8 @@ import {
 } from "@/mygo";
 import { isMediaKind, mediaKindLabel } from "@/features/media/mediaAssets";
 import { translateLibraryError } from "@/lib/errorMessages";
+import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
+import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement";
 import { AssetUsageDialog, uniqueOutputIDs } from "./AssetUsageDialog";
 import { InlineNameInput } from "./InlineNameInput";
 import {
@@ -86,6 +90,37 @@ type MoveTarget = {
   name: string;
   currentFolderID: string;
 };
+type ProjectAssetDropHandler = (
+  asset: Asset,
+  nodeID: string | undefined,
+  point: { x: number; y: number },
+  onCommitted?: ProjectAssetCommit,
+) => Promise<void>;
+
+export interface LibraryModalProps {
+  open: boolean;
+  projectID: string;
+  selectedNode?: SelectedNodeInfo;
+  canvasNodes?: LibraryDragCanvasNode[];
+  onOpenChange: (open: boolean) => void;
+  onDropAsset: ProjectAssetDropHandler;
+  onDropLibraryItem: (
+    item: AssetItem,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => Promise<void>;
+  onDropPrompt: (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => Promise<void>;
+  onAddLibraryItem?: (item: AssetItem) => Promise<void>;
+  onAddProjectAsset?: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
+  onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
+  onPreview: (asset: Asset) => void;
+  onPreviewLibraryItem: (item: AssetItem) => void;
+  onSaveAsset: (asset: Asset) => void;
+}
 
 const EMPTY_SNAPSHOT: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
 
@@ -124,34 +159,7 @@ export function LibraryModal({
   onPreview,
   onPreviewLibraryItem,
   onSaveAsset,
-}: {
-  open: boolean;
-  projectID: string;
-  selectedNode?: SelectedNodeInfo;
-  canvasNodes?: LibraryDragCanvasNode[];
-  onOpenChange: (open: boolean) => void;
-  onDropAsset: (
-    asset: Asset,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ) => Promise<void>;
-  onDropLibraryItem: (
-    item: AssetItem,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ) => Promise<void>;
-  onDropPrompt: (
-    prompt: SavedPrompt,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ) => Promise<void>;
-  onAddLibraryItem?: (item: AssetItem) => Promise<void>;
-  onAddProjectAsset?: (asset: Asset) => Promise<void>;
-  onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
-  onPreview: (asset: Asset) => void;
-  onPreviewLibraryItem: (item: AssetItem) => void;
-  onSaveAsset: (asset: Asset) => void;
-}) {
+}: LibraryModalProps): ReactElement {
   const [scope, setScope] = useState<LibraryScope>("project-library");
   const [assetFilter, setAssetFilter] = useState<AssetFilter>("all");
   const [itemFilter, setItemFilter] = useState<ItemFilter>("all");
@@ -165,9 +173,9 @@ export function LibraryModal({
   const [loadError, setLoadError] = useState("");
   const [deleting, setDeleting] = useState("");
   const [addingItemID, setAddingItemID] = useState("");
-  const [addingProjectAssetID, setAddingProjectAssetID] = useState("");
   const [applyingPrompt, setApplyingPrompt] = useState("");
   const [usage, setUsage] = useState<UsageReport | null>(null);
+  const [usageConfirming, setUsageConfirming] = useState(false);
   const [selection, setSelection] = useState<SelectionState | null>(null);
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
   const [creatingFolderParent, setCreatingFolderParent] = useState<string | null>(null);
@@ -188,8 +196,14 @@ export function LibraryModal({
   const creatingFocusRef = useRef(false);
   const blankMenuReturnFocusRef = useRef<HTMLElement | null>(null);
   const assetOperations = useRef(new ProjectAssetOperationGate());
+  const assetOperationSnapshot = useSyncExternalStore(
+    assetOperations.current.subscribe,
+    assetOperations.current.getSnapshot,
+    assetOperations.current.getSnapshot,
+  );
   const usageReleaseRef = useRef<(() => void) | null>(null);
-  const [, refreshAssetOperations] = useState(0);
+  const usageDeletePendingRef = useRef(false);
+  const usageRef = useRef<UsageReport | null>(null);
   openRef.current = open;
 
   const refreshAssets = useCallback(async () => {
@@ -250,25 +264,20 @@ export function LibraryModal({
     [refreshLibrary],
   );
 
-  const beginProjectAssetOperation = useCallback((assetID: string, operation: "add" | "delete") => {
-    const release = assetOperations.current.begin(assetID, operation);
-    if (!release) return null;
-    refreshAssetOperations((value) => value + 1);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      release();
-      refreshAssetOperations((value) => value + 1);
-    };
-  }, []);
+  const beginProjectAssetOperation = useCallback(
+    (assetID: string, operation: "add" | "delete") =>
+      assetOperations.current.begin(assetID, operation),
+    [],
+  );
 
   const releaseUsageOperation = useCallback(() => {
+    if (usageDeletePendingRef.current) return;
     usageReleaseRef.current?.();
     usageReleaseRef.current = null;
   }, []);
 
   const closeUsage = useCallback(() => {
+    usageRef.current = null;
     setUsage(null);
     releaseUsageOperation();
   }, [releaseUsageOperation]);
@@ -277,15 +286,20 @@ export function LibraryModal({
     asset: Asset,
     nodeID: string | undefined,
     point: { x: number; y: number },
-  ) => {
+  ): Promise<void> => {
+    const session = responseVersion.current;
     const release = beginProjectAssetOperation(asset.id, "add");
     if (!release) throw new Error("该素材正在处理中，请稍后再试");
-    setAddingProjectAssetID(asset.id);
     try {
-      await onDropAsset(asset, nodeID, point);
-      setError("");
+      await onDropAsset(asset, nodeID, point, () => {
+        if (session === responseVersion.current && openRef.current) requestOpenChange(false);
+      });
+      if (session === responseVersion.current) setError("");
+    } catch (cause) {
+      if (session === responseVersion.current && openRef.current) {
+        setError(translateLibraryError(cause));
+      }
     } finally {
-      setAddingProjectAssetID("");
       release();
     }
   };
@@ -299,7 +313,8 @@ export function LibraryModal({
     onDropPrompt,
     onOrganizeFolder: moveFolder,
     onOrganizeItem: moveItem,
-    onCanvasSuccess: () => {
+    onCanvasSuccess: (payload) => {
+      if (payload.kind === "project-asset") return;
       setError("");
       onOpenChange(false);
     },
@@ -309,7 +324,10 @@ export function LibraryModal({
 
   const requestOpenChange = useCallback(
     (next: boolean) => {
-      if (!next) cancelDrag();
+      if (!next) {
+        responseVersion.current += 1;
+        cancelDrag();
+      }
       onOpenChange(next);
     },
     [cancelDrag, onOpenChange],
@@ -320,12 +338,11 @@ export function LibraryModal({
     assetsRequest.current += 1;
     libraryRequest.current += 1;
     releaseUsageOperation();
-    assetOperations.current.clear();
-    refreshAssetOperations((value) => value + 1);
     setUsage(null);
+    usageRef.current = null;
+    setUsageConfirming(false);
     setDeleting("");
     setAddingItemID("");
-    setAddingProjectAssetID("");
     setApplyingPrompt("");
     setSelection(null);
     setInlineEdit(null);
@@ -517,9 +534,16 @@ export function LibraryModal({
   };
 
   const importMedia = async () => {
+    const focusTrigger = activeFocusElement();
+    const focusFallback = document.querySelector<HTMLElement>("[data-testid=library-import-media]");
     setChoosingMedia(true);
     try {
-      const path = await MediaFiles.chooseMedia();
+      let path: string;
+      try {
+        path = await MediaFiles.chooseMedia();
+      } finally {
+        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+      }
       if (!path) return;
       await LibraryService.importMediaFile({
         scope: scope === "global-library" ? "global" : "project",
@@ -566,17 +590,19 @@ export function LibraryModal({
 
   const addProjectAssetToCanvas = async (asset: Asset) => {
     if (!onAddProjectAsset) return;
+    const session = responseVersion.current;
     const release = beginProjectAssetOperation(asset.id, "add");
     if (!release) return;
-    setAddingProjectAssetID(asset.id);
     try {
-      await onAddProjectAsset(asset);
-      setError("");
-      requestOpenChange(false);
+      await onAddProjectAsset(asset, () => {
+        if (session === responseVersion.current && openRef.current) requestOpenChange(false);
+      });
+      if (session === responseVersion.current) setError("");
     } catch (cause) {
-      setError(translateLibraryError(cause));
+      if (session === responseVersion.current && openRef.current) {
+        setError(translateLibraryError(cause));
+      }
     } finally {
-      setAddingProjectAssetID("");
       release();
     }
   };
@@ -635,13 +661,15 @@ export function LibraryModal({
       for (const record of canvas.nodes) byID.set(record.node.id, record);
     }
     if (version !== responseVersion.current || !openRef.current) return false;
-    setUsage({
+    const report: UsageReport = {
       asset,
       tier,
       scopeExpanded,
       expectedAffectedOutputIDs: uniqueOutputIDs(usages),
       usages: usages.map((entry) => ({ usage: entry, node: byID.get(entry.node_id) })),
-    });
+    };
+    usageRef.current = report;
+    setUsage(report);
     return true;
   };
 
@@ -649,7 +677,6 @@ export function LibraryModal({
     const release = beginProjectAssetOperation(asset.id, "delete");
     if (!release) return;
     const version = responseVersion.current;
-    setDeleting(asset.id);
     let keepOperation = false;
     try {
       const result = await Assets.deleteProjectAsset(asset.id, [], false);
@@ -676,7 +703,6 @@ export function LibraryModal({
       if (version !== responseVersion.current || !openRef.current) return;
       setError(translateLibraryError(cause));
     } finally {
-      if (version === responseVersion.current) setDeleting("");
       if (!keepOperation) release();
     }
   };
@@ -689,7 +715,8 @@ export function LibraryModal({
       closeUsage();
       return;
     }
-    setDeleting(asset.id);
+    usageDeletePendingRef.current = true;
+    setUsageConfirming(true);
     try {
       const result = await Assets.deleteProjectAsset(
         asset.id,
@@ -718,7 +745,9 @@ export function LibraryModal({
       if (version !== responseVersion.current || !openRef.current) return;
       setError(translateLibraryError(cause));
     } finally {
-      if (version === responseVersion.current) setDeleting("");
+      usageDeletePendingRef.current = false;
+      setUsageConfirming(false);
+      if (!usageRef.current || version !== responseVersion.current) releaseUsageOperation();
     }
   };
 
@@ -907,14 +936,14 @@ export function LibraryModal({
     projectAssetContent = (
       <div className="library-assets-grid">
         {filteredAssets.map((asset) => {
-          const operation = assetOperations.current.operationFor(asset.id);
+          const operation = assetOperationSnapshot[asset.id] ?? null;
           return (
             <ProjectAssetCard
               key={asset.id}
               asset={asset}
               busy={operation !== null}
-              adding={addingProjectAssetID === asset.id}
-              deleting={deleting === asset.id}
+              adding={operation === "add"}
+              deleting={operation === "delete"}
               onSelect={() => {}}
               onBeginDrag={(event) => {
                 if (operation !== null) return;
@@ -1371,6 +1400,7 @@ export function LibraryModal({
         <Tabs
           value={scope}
           onValueChange={(value) => {
+            responseVersion.current += 1;
             setScope(value as LibraryScope);
             setItemFilter("all");
           }}
@@ -1441,7 +1471,7 @@ export function LibraryModal({
 
       <AssetUsageDialog
         usage={usage}
-        deleting={deleting}
+        deleting={usage && usageConfirming ? usage.asset.id : ""}
         onClose={closeUsage}
         onConfirmDetach={() => void confirmDetach()}
       />

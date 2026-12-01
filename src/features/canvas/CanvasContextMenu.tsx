@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   Download,
   FileText,
@@ -10,7 +10,13 @@ import {
   Unplug,
   Upload,
 } from "@/components/ui/icons";
-import { ContextMenu, MenuItem, MenuSeparator, type MenuAnchor } from "@/components/ui/menu";
+import {
+  ContextMenu,
+  MenuItem,
+  MenuSeparator,
+  useMenuFocusReturn,
+  type MenuAnchor,
+} from "@/components/ui/menu";
 import type { CanvasNode } from "@/mygo";
 import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
 import {
@@ -21,7 +27,8 @@ import {
 
 type CanvasMenuBase = {
   anchor: MenuAnchor;
-  returnFocus: HTMLElement | null;
+  returnFocus: Element | null;
+  fallbackFocus?: Element | null;
 };
 
 export type CanvasMenu =
@@ -49,6 +56,25 @@ export type CanvasMenu =
       taskLocked: boolean;
     });
 
+export interface CanvasContextMenuProps {
+  menu: CanvasMenu;
+  record?: CanvasNode;
+  onClose: () => void;
+  onAdd: (kind: NodeKind) => void;
+  onImportLocal: () => void;
+  onFitView: () => void;
+  onPreview: (nodeID: string) => void;
+  onMetadata: (nodeID: string) => void;
+  onReplace: (nodeID: string) => void;
+  onExport: (nodeID: string) => void;
+  onSaveLibrary: (nodeID: string) => void;
+  onSavePrompt: (nodeID: string) => void;
+  onEditText: (nodeID: string) => void;
+  onDeleteNodes: (nodeIDs: string[]) => void;
+  onDeleteSelection: (nodeIDs: string[], edges: SelectionMenuEdge[]) => void;
+  onDisconnect: (source: string, target: string) => void;
+}
+
 export function CanvasContextMenu({
   menu,
   record,
@@ -66,32 +92,15 @@ export function CanvasContextMenu({
   onDeleteNodes,
   onDeleteSelection,
   onDisconnect,
-}: {
-  menu: CanvasMenu;
-  record?: CanvasNode;
-  onClose: () => void;
-  onAdd: (kind: NodeKind) => void;
-  onImportLocal: () => void;
-  onFitView: () => void;
-  onPreview: (nodeID: string) => void;
-  onMetadata: (nodeID: string) => void;
-  onReplace: (nodeID: string) => void;
-  onExport: (nodeID: string) => void;
-  onSaveLibrary: (nodeID: string) => void;
-  onSavePrompt: (nodeID: string) => void;
-  onEditText: (nodeID: string) => void;
-  onDeleteNodes: (nodeIDs: string[]) => void;
-  onDeleteSelection: (nodeIDs: string[], edges: SelectionMenuEdge[]) => void;
-  onDisconnect: (source: string, target: string) => void;
-}) {
-  const suppressFocusReturn = useRef(false);
-
-  useEffect(() => {
-    suppressFocusReturn.current = false;
-  }, [menu]);
+}: CanvasContextMenuProps): ReactElement | null {
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menu,
+    returnFocus: menu.returnFocus,
+    fallbackFocus: menu.fallbackFocus,
+  });
 
   const runAction = (handoffFocus: boolean, action: () => void) => {
-    suppressFocusReturn.current = handoffFocus;
+    if (handoffFocus) focusReturn.handoff();
     action();
   };
 
@@ -101,18 +110,13 @@ export function CanvasContextMenu({
       if (!open) onClose();
     },
   };
-  const finalFocus = () => {
-    if (suppressFocusReturn.current) return false;
-    return menu.returnFocus ?? true;
-  };
-
   if (menu.kind === "edge") {
     return (
       <CanvasMenuSurface
         {...closeProps}
         menu={menu}
         testID="edge-context-menu"
-        finalFocus={finalFocus}
+        finalFocus={focusReturn.finalFocus}
       >
         <MenuItem
           testID="edge-context-disconnect"
@@ -131,7 +135,7 @@ export function CanvasContextMenu({
         {...closeProps}
         menu={menu}
         testID="canvas-context-menu"
-        finalFocus={finalFocus}
+        finalFocus={focusReturn.finalFocus}
       >
         <MenuSection>添加节点</MenuSection>
         {nodeKinds.map(({ kind, label, Icon }) => (
@@ -173,7 +177,7 @@ export function CanvasContextMenu({
         {...closeProps}
         menu={menu}
         testID="selection-context-menu"
-        finalFocus={finalFocus}
+        finalFocus={focusReturn.finalFocus}
       >
         <MenuItem
           testID="selection-context-delete"
@@ -282,7 +286,7 @@ export function CanvasContextMenu({
       {...closeProps}
       menu={menu}
       testID="node-context-menu"
-      finalFocus={finalFocus}
+      finalFocus={focusReturn.finalFocus}
     >
       {nodeItems}
       <MenuSeparator />
@@ -299,6 +303,15 @@ export function CanvasContextMenu({
   );
 }
 
+interface CanvasMenuSurfaceProps {
+  menu: CanvasMenu;
+  testID: string;
+  finalFocus: () => boolean | HTMLElement;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}
+
 function CanvasMenuSurface({
   menu,
   testID,
@@ -306,14 +319,7 @@ function CanvasMenuSurface({
   open,
   onOpenChange,
   children,
-}: {
-  menu: CanvasMenu;
-  testID: string;
-  finalFocus: () => boolean | HTMLElement | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  children: ReactNode;
-}) {
+}: CanvasMenuSurfaceProps): ReactElement {
   return (
     <ContextMenu
       open={open}
@@ -332,7 +338,7 @@ function CanvasMenuSurface({
   );
 }
 
-function MenuSection({ children }: { children: ReactNode }) {
+function MenuSection({ children }: { children: ReactNode }): ReactElement {
   return (
     <span className="ui-menu-section" role="presentation">
       {children}

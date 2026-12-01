@@ -1,9 +1,19 @@
 import { Download, Info } from "@/components/ui/icons";
-import { ContextMenu, MenuItem, type MenuAnchor } from "@/components/ui/menu";
+import type { ReactElement } from "react";
+import { ContextMenu, MenuItem, useMenuFocusReturn, type MenuAnchor } from "@/components/ui/menu";
 
 export interface ViewerStageMenuState {
   anchor: MenuAnchor;
   returnFocus: HTMLElement | null;
+}
+
+export interface MediaViewerStageMenuProps {
+  menu: ViewerStageMenuState;
+  metadataAvailable: boolean;
+  metadataOpen: boolean;
+  onClose: () => void;
+  onExport: () => void;
+  onToggleMetadata: () => void;
 }
 
 export function MediaViewerStageMenu({
@@ -13,14 +23,11 @@ export function MediaViewerStageMenu({
   onClose,
   onExport,
   onToggleMetadata,
-}: {
-  menu: ViewerStageMenuState;
-  metadataAvailable: boolean;
-  metadataOpen: boolean;
-  onClose: () => void;
-  onExport: () => void;
-  onToggleMetadata: () => void;
-}) {
+}: MediaViewerStageMenuProps): ReactElement {
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menu,
+    returnFocus: menu.returnFocus,
+  });
   const runAction = (action: () => void) => {
     onClose();
     action();
@@ -36,7 +43,7 @@ export function MediaViewerStageMenu({
       align="start"
       side="bottom"
       sideOffset={6}
-      finalFocus={() => menu.returnFocus ?? true}
+      finalFocus={focusReturn.finalFocus}
       testID="viewer-stage-menu"
       ariaLabel="媒体查看器菜单"
     >

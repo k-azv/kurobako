@@ -2,12 +2,19 @@ import {
   useEffect,
   useRef,
   useState,
+  type Dispatch,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type RefObject,
+  type SetStateAction,
 } from "react";
-import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
+import {
+  menuPointAnchor,
+  menuRectAnchor,
+  useMenuFocusReturn,
+  type MenuAnchor,
+} from "@/components/ui/menu";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
@@ -15,27 +22,45 @@ import {
 
 const INTERACTIVE_SELECTOR = "button,input,select,[role='menu'],[role='menuitem']";
 
-function isInteractiveTarget(target: EventTarget | null) {
+function isInteractiveTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR));
+}
+
+export interface CardMenu {
+  readonly menuOpen: boolean;
+  readonly menuAnchor: MenuAnchor | null;
+  readonly confirmDelete: boolean;
+  readonly setConfirmDelete: Dispatch<SetStateAction<boolean>>;
+  readonly inlineEditActiveRef: RefObject<boolean>;
+  onOpenChange(open: boolean): void;
+  openAtPoint(event: MouseEvent<HTMLElement>): void;
+  openFromKeyboard(event: KeyboardEvent<HTMLElement>): boolean;
+  prepareTrigger(): void;
+  handoffFocus(): void;
+  finalFocus(): boolean | HTMLElement;
 }
 
 export function useCardMenu(
   renaming: boolean,
   onSelect: () => void,
   cardRef: RefObject<HTMLElement | null>,
-) {
+): CardMenu {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const inlineEditActiveRef = useRef(renaming);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const suppressFocusReturnRef = useRef(false);
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menuAnchor,
+    returnFocus: returnFocusRef.current,
+    blockReturn: () => inlineEditActiveRef.current,
+  });
 
   useEffect(() => {
     inlineEditActiveRef.current = renaming;
   }, [renaming]);
 
-  const onOpenChange = (open: boolean) => {
+  const onOpenChange = (open: boolean): void => {
     setMenuOpen(open);
     if (!open) {
       setConfirmDelete(false);
@@ -43,19 +68,19 @@ export function useCardMenu(
     }
   };
 
-  const openAtPoint = (event: MouseEvent<HTMLElement>) => {
+  const openAtPoint = (event: MouseEvent<HTMLElement>): void => {
     if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
     event.preventDefault();
     event.stopPropagation();
     onSelect();
-    suppressFocusReturnRef.current = false;
+    focusReturn.reset();
     returnFocusRef.current = cardRef.current;
     setMenuAnchor(menuPointAnchor(event.clientX, event.clientY));
     setConfirmDelete(false);
     setMenuOpen(true);
   };
 
-  const openFromKeyboard = (event: KeyboardEvent<HTMLElement>) => {
+  const openFromKeyboard = (event: KeyboardEvent<HTMLElement>): boolean => {
     const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
     if (!requested || event.target !== event.currentTarget) return false;
     if (shouldPreserveNativeContextMenuForKeyboard(event.currentTarget)) return false;
@@ -64,7 +89,7 @@ export function useCardMenu(
     event.preventDefault();
     event.stopPropagation();
     onSelect();
-    suppressFocusReturnRef.current = false;
+    focusReturn.reset();
     returnFocusRef.current = card;
     setMenuAnchor(menuRectAnchor(card.getBoundingClientRect()));
     setConfirmDelete(false);
@@ -72,19 +97,10 @@ export function useCardMenu(
     return true;
   };
 
-  const prepareTrigger = () => {
-    suppressFocusReturnRef.current = false;
+  const prepareTrigger = (): void => {
+    focusReturn.reset();
     returnFocusRef.current = null;
     setMenuAnchor(null);
-  };
-
-  const handoffFocus = () => {
-    suppressFocusReturnRef.current = true;
-  };
-
-  const finalFocus = () => {
-    if (inlineEditActiveRef.current || suppressFocusReturnRef.current) return false;
-    return returnFocusRef.current ?? true;
   };
 
   return {
@@ -97,12 +113,10 @@ export function useCardMenu(
     openAtPoint,
     openFromKeyboard,
     prepareTrigger,
-    handoffFocus,
-    finalFocus,
+    handoffFocus: focusReturn.handoff,
+    finalFocus: focusReturn.finalFocus,
   };
 }
-
-export type CardMenu = ReturnType<typeof useCardMenu>;
 
 type CardInteractionOptions = {
   selected?: boolean;
@@ -115,7 +129,21 @@ type CardInteractionOptions = {
   onContextMenuFromKeyboard: (event: KeyboardEvent<HTMLElement>) => boolean;
 };
 
-export function cardInteractions(baseClass: string, options: CardInteractionOptions) {
+export interface CardInteractions {
+  readonly className: string;
+  readonly role: "group";
+  readonly tabIndex: number;
+  onClick(event: MouseEvent<HTMLElement>): void;
+  onDoubleClick(event: MouseEvent<HTMLElement>): void;
+  onPointerDown(event: PointerEvent<HTMLElement>): void;
+  onContextMenu(event: MouseEvent<HTMLElement>): void;
+  onKeyDown(event: KeyboardEvent<HTMLElement>): void;
+}
+
+export function cardInteractions(
+  baseClass: string,
+  options: CardInteractionOptions,
+): CardInteractions {
   return {
     className: [baseClass, options.selected ? "is-selected" : "", options.cut ? "is-cut" : ""]
       .filter(Boolean)

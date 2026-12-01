@@ -103,7 +103,7 @@ def flow(automation, window, _pid, screenshot):
     )
     text_node = ticket02.node_ids(automation)[0]
     ticket02.open_node_editor(automation, text_node)
-    ticket02.replace_editor_text(automation, "复制选区正文")
+    ticket02.replace_editor_text(automation, "复制选区正文0123456789abcdefghij")
     ticket02.close_editor(automation)
     harness.wait_for(
         automation,
@@ -142,9 +142,77 @@ def flow(automation, window, _pid, screenshot):
     assert selection == {
         "dispatched": True,
         "prevented": False,
-        "selection": "复制选区正文",
+        "selection": "复制选区正文0123456789abcdefghij",
         "menu": False,
     }, selection
+    automation.eval("window.getSelection().removeAllRanges();return true")
+
+    partial = automation.eval(
+        f"""
+        const preview=document.querySelector(
+          '[data-id="{text_node}"] .markdown-preview p'
+        );
+        const text=preview.firstChild;
+        const selectedRange=document.createRange();
+        selectedRange.setStart(text,0);
+        selectedRange.setEnd(text,5);
+        const selection=window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(selectedRange);
+        const selectedRect=selectedRange.getClientRects()[0];
+        const selectedX=selectedRect.left+selectedRect.width/2;
+        const selectedY=selectedRect.top+selectedRect.height/2;
+        const selectedTarget=document.elementFromPoint(selectedX,selectedY);
+        const selectedEvent=new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,view:window,button:2,buttons:2,
+          clientX:selectedX,clientY:selectedY,
+        }});
+        const selectedDispatched=selectedTarget.dispatchEvent(selectedEvent);
+        const node=document.querySelector('[data-id="{text_node}"]');
+        node.focus();
+        const selectedKeyboard=new KeyboardEvent('keydown',{{
+          key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
+        }});
+        const selectedKeyboardDispatched=node.dispatchEvent(selectedKeyboard);
+
+        const unselectedRange=document.createRange();
+        unselectedRange.setStart(text,18);
+        unselectedRange.setEnd(text,19);
+        const unselectedRect=unselectedRange.getClientRects()[0];
+        const unselectedX=unselectedRect.left+unselectedRect.width/2;
+        const unselectedY=unselectedRect.top+unselectedRect.height/2;
+        const unselectedTarget=document.elementFromPoint(unselectedX,unselectedY);
+        const unselectedEvent=new MouseEvent('contextmenu',{{
+          bubbles:true,cancelable:true,view:window,button:2,buttons:2,
+          clientX:unselectedX,clientY:unselectedY,
+        }});
+        const unselectedDispatched=unselectedTarget.dispatchEvent(unselectedEvent);
+        return {{
+          selectedDispatched,
+          selectedPrevented:selectedEvent.defaultPrevented,
+          selectedMenu:!!document.querySelector('[data-testid=node-context-menu]'),
+          selectedKeyboardDispatched,
+          selectedKeyboardPrevented:selectedKeyboard.defaultPrevented,
+          unselectedDispatched,
+          unselectedPrevented:unselectedEvent.defaultPrevented,
+        }}
+        """
+    )
+    assert partial == {
+        "selectedDispatched": True,
+        "selectedPrevented": False,
+        "selectedMenu": False,
+        "selectedKeyboardDispatched": True,
+        "selectedKeyboardPrevented": False,
+        "unselectedDispatched": False,
+        "unselectedPrevented": True,
+    }, partial
+    wait_menu(automation, "node-context-menu", "node-context-edit")
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    wait_menu_closed(automation, "node-context-menu")
     automation.eval("window.getSelection().removeAllRanges();return true")
 
     pane = automation.eval(
@@ -248,12 +316,12 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.close_config(automation)
     automation.eval(
-        """
-        const canvas=document.querySelector('.ticket-canvas');
-        canvas.focus();
-        canvas.dispatchEvent(new KeyboardEvent('keydown',{
+        f"""
+        const node=document.querySelector('[data-id="{text_node}"]');
+        node.focus();
+        node.dispatchEvent(new KeyboardEvent('keydown',{{
           key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
-        }));
+        }}));
         return true
         """
     )
@@ -293,7 +361,7 @@ def flow(automation, window, _pid, screenshot):
     wait_menu_closed(automation, "node-context-menu")
     harness.wait_for(
         automation,
-        "return document.activeElement?.classList.contains('ticket-canvas')",
+        f"return document.activeElement===document.querySelector('[data-id=\"{text_node}\"]')",
         "node menu focus restore",
     )
 
@@ -352,9 +420,9 @@ def flow(automation, window, _pid, screenshot):
     )
     automation.eval(
         """
-        const canvas=document.querySelector('.ticket-canvas');
-        canvas.focus();
-        canvas.dispatchEvent(new KeyboardEvent('keydown',{
+        const edge=document.querySelector('.react-flow__edge');
+        edge.focus();
+        edge.dispatchEvent(new KeyboardEvent('keydown',{
           key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
         }));
         return true
@@ -366,6 +434,11 @@ def flow(automation, window, _pid, screenshot):
         "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
     )
     wait_menu_closed(automation, "edge-context-menu")
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.classList.contains('react-flow__edge')",
+        "edge menu focus restore",
+    )
 
     ticket02.real_click(automation, f'[data-id="{text_node}"] .node-main-card')
     harness.wait_for(

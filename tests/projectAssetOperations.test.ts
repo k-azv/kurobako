@@ -42,4 +42,28 @@ describe("ProjectAssetOperationGate", () => {
     releaseCurrent?.();
     expect(gate.operationFor("asset-a")).toBeNull();
   });
+
+  test("publishes stable snapshots and notifies subscribers on every lock change", () => {
+    const gate = new ProjectAssetOperationGate();
+    const initial = gate.getSnapshot();
+    let notifications = 0;
+    const unsubscribe = gate.subscribe(() => {
+      notifications += 1;
+    });
+
+    expect(gate.getSnapshot()).toBe(initial);
+    const release = gate.begin("asset-a", "add");
+    const locked = gate.getSnapshot();
+    expect(locked).not.toBe(initial);
+    expect(locked).toEqual({ "asset-a": "add" });
+    expect(gate.getSnapshot()).toBe(locked);
+
+    release?.();
+    expect(gate.getSnapshot()).toEqual({});
+    expect(notifications).toBe(2);
+
+    unsubscribe();
+    gate.begin("asset-b", "delete")?.();
+    expect(notifications).toBe(2);
+  });
 });
