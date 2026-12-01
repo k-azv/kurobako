@@ -21,9 +21,9 @@
 
 ## TypeScript 与 React 边界
 
-- 导出函数应显式标注返回类型
 - React 组件 Props 超过 3 个字段时，应定义为具名 `interface` 或 `type`，不全部内联在函数参数签名中
 - 对接 `useSyncExternalStore` 的外部状态 `getSnapshot` 在状态未变更时必须返回稳定引用，避免每次读取分配新对象
+- 将局部弹层、表单或控制器提升为顶层共享实例时，须按调用来源隔离未保存状态，并在来源组件卸载或视图切换时自动收起实例并丢弃过期回调
 
 ## 注释与并发不变量
 
@@ -32,5 +32,5 @@
 
 ## 存量豁免与审查闭环
 
-- [.oxlintrc.json](.oxlintrc.json) 中的 `overrides` 仅用于隔离存量超长文件，禁止向豁免列表追加新文件；后续重构触及豁免文件并满足阈值后，应在同一次变更中移除对应豁免项
+- [.oxlintrc.json](.oxlintrc.json) 中的 `overrides` 仅用于隔离存量超长文件及 `typescript/explicit-module-boundary-types` 历史缺口，禁止向豁免列表追加新文件；后续重构触及豁免文件并满足阈值后，应在同一次变更中移除对应豁免项
 - 完成复杂功能或跨模块改动后，应独立执行一次 `code-review`，清理增量实现阶段遗留的临时钩子与冗余状态
