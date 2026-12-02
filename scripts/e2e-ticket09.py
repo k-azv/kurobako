@@ -526,6 +526,19 @@ def drag_node(automation, node_id, dx, dy):
     )
 
 
+def undo_canvas(automation):
+    automation.eval(
+        """
+        const canvas=document.querySelector('.ticket-canvas');
+        canvas.focus();
+        canvas.dispatchEvent(new KeyboardEvent('keydown',{
+          key:'z',ctrlKey:true,bubbles:true,cancelable:true,
+        }));
+        return true
+        """
+    )
+
+
 def disconnect_edge(automation, source_id, target_id):
     automation.eval(
         f"""
@@ -709,6 +722,68 @@ def first_flow(automation, window_id, pid, fake):
             expected,
             persisted,
         )
+
+    undo_position_before = canvas_record(automation, project_id, retry_target)
+    undo_position_ui_before = node_flow_position(automation, retry_target)
+    drag_node(automation, retry_target, -46, 29)
+    automation.eval("await window.kurobakoFlushPending();return true")
+    undo_position_moved = canvas_record(automation, project_id, retry_target)
+    assert (
+        abs(undo_position_moved["x"] - undo_position_before["x"]) > 20
+        or abs(undo_position_moved["y"] - undo_position_before["y"]) > 20
+    ), (undo_position_before, undo_position_moved)
+    with sqlite3.connect(ui.app_config_database(pid), timeout=5) as connection:
+        connection.execute(
+            f"""
+            CREATE TRIGGER fail_position_undo
+            BEFORE UPDATE OF x ON canvas_nodes
+            WHEN OLD.project_id='{project_id}'
+              AND OLD.node_id='{retry_target}'
+              AND ABS(NEW.x-{undo_position_before["x"]})<0.001
+            BEGIN
+              SELECT RAISE(ABORT, 'simulated position undo failure');
+            END
+            """
+        )
+    undo_canvas(automation)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=retry-position-save]')",
+        "failed position undo with retry action",
+    )
+    harness.wait_for(
+        automation,
+        f"""
+        const node=document.querySelector('[data-id="{retry_target}"]');
+        const matrix=new DOMMatrixReadOnly(getComputedStyle(node).transform);
+        return Math.abs(matrix.m41-{undo_position_ui_before["x"]})<1
+          && Math.abs(matrix.m42-{undo_position_ui_before["y"]})<1;
+        """,
+        "failed position undo projects the reverse target",
+    )
+    assert canvas_record(automation, project_id, retry_target)["x"] == undo_position_moved["x"]
+    with sqlite3.connect(ui.app_config_database(pid), timeout=5) as connection:
+        connection.execute("DROP TRIGGER fail_position_undo")
+    ui.click(automation, "[data-testid=retry-position-save]")
+    harness.wait_for(
+        automation,
+        f"""
+        const canvas=await window.mygo.call('Projects.GetCanvas',{json.dumps(project_id)});
+        const value=canvas.nodes.find(item=>item.node.id==={json.dumps(retry_target)});
+        return Math.abs(value.x-{undo_position_before["x"]})<0.01
+          && Math.abs(value.y-{undo_position_before["y"]})<0.01;
+        """,
+        "position undo retry persists the reverse target",
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=retry-position-save]')",
+        "position undo retry clears the canvas error",
+    )
+    automation.eval("await window.kurobakoFlushPending();return true")
+    undo_position_retried = canvas_record(automation, project_id, retry_target)
+    assert abs(undo_position_retried["x"] - undo_position_before["x"]) < 0.01, undo_position_retried
+    assert abs(undo_position_retried["y"] - undo_position_before["y"]) < 0.01, undo_position_retried
 
     ui.click(automation, "[data-testid=zoom-level]")
     harness.wait_for(

@@ -189,7 +189,25 @@ export class CanvasSyncCoordinator {
     this.dependencies.setNextZIndex(
       Math.max(this.dependencies.getNextZIndex(), ...positions.map(({ z_index }) => z_index + 1)),
     );
-    const getLocalPosition = this.localPositions();
+    this.projectPositions(positions, this.localPositions());
+  }
+
+  projectPendingPositions(positions: readonly Position[]): void {
+    if (!positions.length) return;
+    const pending = positions.flatMap(({ id }) => {
+      const position = this.dependencies.getPendingPosition(id);
+      return position ? [position] : [];
+    });
+    if (!pending.length) return;
+    const activeDragNodes = this.dependencies.getActiveDragNodes();
+    this.projectPositions(pending, (nodeID) => activeDragNodes.get(nodeID));
+  }
+
+  private projectPositions(
+    positions: readonly Position[],
+    getLocalPosition: (nodeID: string) => ActiveDragNodeState | undefined,
+  ): void {
+    const positionsByID = new Map(positions.map((position) => [position.id, position]));
     this.dependencies.updateNodes((current) => {
       let changed = false;
       const next = current.map((node) => {

@@ -309,6 +309,32 @@ describe("CanvasSyncCoordinator notification filtering", () => {
     expect(harness.records[0]).toMatchObject({ x: 80, y: 90, z_index: 7 });
   });
 
+  test("projects a pending undo target without promoting it and preserves it across a reread", async () => {
+    const confirmed = canvasRecord("node-a", { x: 30, y: 40, zIndex: 2 });
+    const pending = { id: "node-a", x: 10, y: 20, z_index: 1 };
+    const database = canvasRecord("node-a", { x: 80, y: 90, zIndex: 7 });
+    const harness = createHarness({
+      records: [confirmed],
+      currentNodes: [flowNode("node-a", { x: confirmed.x, y: confirmed.y, zIndex: 2 })],
+      fetchCanvas: async () => ({ nodes: [database] }),
+      getPendingPosition: (id) => (id === pending.id ? pending : undefined),
+    });
+
+    harness.coordinator.projectPendingPositions([pending]);
+    expect(harness.nodes[0]).toMatchObject({
+      position: { x: 10, y: 20 },
+      zIndex: 1,
+    });
+    expect(harness.records[0]).toMatchObject({ x: 30, y: 40, z_index: 2 });
+
+    await harness.coordinator.reload();
+    expect(harness.nodes[0]).toMatchObject({
+      position: { x: 10, y: 20 },
+      zIndex: 1,
+    });
+    expect(harness.records[0]).toMatchObject({ x: 80, y: 90, z_index: 7 });
+  });
+
   test("invalidates clean text bodies while preserving dirty local text", async () => {
     const queue = new CanvasSerialQueue();
     const revisions: string[] = [];

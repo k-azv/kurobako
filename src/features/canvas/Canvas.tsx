@@ -414,6 +414,7 @@ export function Canvas({
       getRecords: () => records.current,
       savePositions: (positions) => Projects.updateNodePositions(projectID, positions),
       applySavedPositions: (positions) => syncCoordinator.applyPositions(positions),
+      projectPendingPositions: (positions) => syncCoordinator.projectPendingPositions(positions),
       formatError: errorMessage,
       onError: setPositionError,
     });

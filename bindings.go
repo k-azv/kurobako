@@ -288,6 +288,7 @@ func (api projectsAPI) GetCanvas(ctx context.Context, id string) (project.Canvas
 }
 
 // GetCanvasPositions 读取指定节点在项目内现存的画布坐标与层级
+// 忽略空 ID、重复 ID 和不属于该项目的节点，查询无匹配时返回空数组
 func (api projectsAPI) GetCanvasPositions(ctx context.Context, projectID string, nodeIDs []string) ([]project.Position, error) {
 	return api.service.GetCanvasPositions(ctx, projectID, nodeIDs)
 }

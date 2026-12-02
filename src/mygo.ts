@@ -961,7 +961,10 @@ export const Projects = {
   getCanvas(id: string): Promise<Canvas> {
     return call("Projects.GetCanvas", id);
   },
-  /** GetCanvasPositions 读取指定节点在项目内现存的画布坐标与层级 */
+  /**
+   * GetCanvasPositions 读取指定节点在项目内现存的画布坐标与层级
+   * 忽略空 ID、重复 ID 和不属于该项目的节点，查询无匹配时返回空数组
+   */
   getCanvasPositions(projectID: string, nodeIDs: string[]): Promise<Position[]> {
     return call("Projects.GetCanvasPositions", projectID, nodeIDs);
   },
