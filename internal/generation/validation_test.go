@@ -80,13 +80,23 @@ func TestValidateDraftGradesCapabilities(test *testing.T) {
 	}
 	emptyFirstFrame := firstFrame
 	emptyFirstFrame.Inputs = []generation.Input{{Kind: "image", Role: "first_frame", Empty: true}}
-	if result := validate(emptyFirstFrame); result.Valid || !hasIssue(result.Errors, "input_empty") || !hasIssue(result.Errors, "role_required") {
+	if result := validate(emptyFirstFrame); result.Valid || !hasIssue(result.Errors, "role_required") ||
+		hasIssue(result.Errors, "input_empty") {
 		test.Fatalf("empty first frame submission = %#v", result)
 	}
 	emptyFirstFrameDraft := emptyFirstFrame
 	emptyFirstFrameDraft.ForSubmit = false
-	if result := validate(emptyFirstFrameDraft); !result.Valid || len(result.Errors) != 0 || !hasIssue(result.Warnings, "input_empty") {
+	if result := validate(emptyFirstFrameDraft); !result.Valid || len(result.Errors) != 0 || len(result.Warnings) != 0 {
 		test.Fatalf("empty first frame draft = %#v", result)
+	}
+	emptyRulesIgnored := firstFrameInput
+	emptyRulesIgnored.Inputs = []generation.Input{
+		{Kind: "image", Role: "first_frame"},
+		{Kind: "video", Role: "not-a-role", Empty: true},
+		{Kind: "image", Role: "first_frame", Empty: true},
+	}
+	if result := validate(emptyRulesIgnored); !result.Valid || len(result.Errors) != 0 {
+		test.Fatalf("empty input affected type, role, or quota rules = %#v", result)
 	}
 	tooManyFrames := firstFrame
 	tooManyFrames.Inputs = []generation.Input{
@@ -154,7 +164,7 @@ func TestValidateDraftGradesCapabilities(test *testing.T) {
 		request.Prompt = ""
 	})
 	emptyText.Inputs = []generation.Input{{Kind: "text", Role: "reference", Empty: true}}
-	if result := validate(emptyText); result.Valid || !hasIssue(result.Errors, "input_empty") ||
+	if result := validate(emptyText); result.Valid || hasIssue(result.Errors, "input_empty") ||
 		!hasIssue(result.Errors, "prompt_required") || !hasIssue(result.Errors, "role_required") {
 		test.Fatalf("empty text submission = %#v", result)
 	}
@@ -216,6 +226,13 @@ func TestValidateDraftGradesCapabilities(test *testing.T) {
 	}
 	if result := validate(imageRequest); !hasIssue(result.Errors, "limit_exceeded") {
 		test.Fatalf("image-01 limit = %#v", result)
+	}
+	imageRequest.Inputs = []generation.Input{{Kind: "image", Role: "reference"}}
+	for range 20 {
+		imageRequest.Inputs = append(imageRequest.Inputs, generation.Input{Kind: "image", Role: "reference", Empty: true})
+	}
+	if result := validate(imageRequest); !result.Valid || len(result.Errors) != 0 {
+		test.Fatalf("empty image inputs counted toward limit = %#v", result)
 	}
 
 	tts := mustModel(test, service, media.ID, "speech-2.8-turbo", generation.NodeKindAudio)

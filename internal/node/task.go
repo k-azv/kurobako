@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -50,27 +51,33 @@ func (service *Service) ValidateNodeDraft(ctx context.Context, nodeID string, re
 			Warnings: []generation.ValidationIssue{},
 		}, nil
 	}
-	sourceTypes := make(map[string]string, len(req.Sources))
-	for sourceID, source := range req.Sources {
-		if source.Type != "" {
-			sourceTypes[sourceID] = source.Type
-		}
-	}
-	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, sourceTypes, target.linkedReferences)
-	if err != nil {
-		return generation.ValidationResult{}, err
-	}
 	linkedBySource := make(map[string]NodeReference, len(target.linkedReferences))
 	for _, reference := range target.linkedReferences {
 		linkedBySource[reference.SourceNodeID] = reference
 	}
 	inputs := make([]generation.Input, len(draft.References))
 	for index, slot := range draft.References {
-		inputs[index] = generation.Input{
-			Kind:  kinds[index],
-			Role:  slot.Role,
-			Empty: effectiveValidationAssetID(slot, req.Sources, linkedBySource) == "",
+		input := generation.Input{Role: slot.Role}
+		switch slot.Kind {
+		case "independent_asset":
+			assetRecord, err := service.independentGenerationAsset(ctx, target.projectID, slot.AssetID)
+			if err != nil {
+				return generation.ValidationResult{}, err
+			}
+			input.Kind = assetRecord.Kind
+		case "node_reference":
+			assetRecord, empty, err := service.resolveNodeReferenceAsset(
+				ctx, validationAssetCandidates(slot, req.Sources, linkedBySource)...,
+			)
+			if err != nil {
+				return generation.ValidationResult{}, err
+			}
+			input.Empty = empty
+			input.Kind = assetRecord.Kind
+		default:
+			return generation.ValidationResult{}, fmt.Errorf("node: 未知参考素材类型")
 		}
+		inputs[index] = input
 	}
 	return service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
 		ProviderID: model.ProviderID,
@@ -84,21 +91,53 @@ func (service *Service) ValidateNodeDraft(ctx context.Context, nodeID string, re
 	})
 }
 
-func effectiveValidationAssetID(
+func validationAssetCandidates(
 	slot ReferenceSlot,
 	sources map[string]DraftSourceFact,
 	linkedBySource map[string]NodeReference,
-) string {
-	if slot.Kind == "independent_asset" {
-		return slot.AssetID
-	}
+) []string {
+	candidates := make([]string, 0, 3)
 	if source, ok := sources[slot.SourceNodeID]; ok && source.CurrentAssetID != "" {
-		return source.CurrentAssetID
+		candidates = append(candidates, source.CurrentAssetID)
 	}
 	if reference, ok := linkedBySource[slot.SourceNodeID]; ok && reference.CurrentAssetID != "" {
-		return reference.CurrentAssetID
+		candidates = append(candidates, reference.CurrentAssetID)
 	}
-	return slot.AssetID
+	if slot.AssetID != "" {
+		candidates = append(candidates, slot.AssetID)
+	}
+	return candidates
+}
+
+func (service *Service) resolveNodeReferenceAsset(ctx context.Context, assetIDs ...string) (asset.Asset, bool, error) {
+	for _, assetID := range assetIDs {
+		if assetID == "" {
+			continue
+		}
+		assetRecord, err := service.assets.GetAsset(ctx, assetID)
+		switch {
+		case errors.Is(err, asset.ErrAssetNotFound):
+			continue
+		case err != nil:
+			return asset.Asset{}, false, err
+		case assetRecord.Kind == generation.NodeKindText && strings.TrimSpace(assetRecord.TextBody) == "":
+			return assetRecord, true, nil
+		default:
+			return assetRecord, false, nil
+		}
+	}
+	return asset.Asset{}, true, nil
+}
+
+func (service *Service) independentGenerationAsset(ctx context.Context, projectID, assetID string) (asset.Asset, error) {
+	assetRecord, err := service.assets.GetAsset(ctx, assetID)
+	if err != nil {
+		return asset.Asset{}, err
+	}
+	if assetRecord.Kind == generation.NodeKindText || assetRecord.ProjectID != projectID {
+		return asset.Asset{}, fmt.Errorf("node: 请选择本项目媒体素材")
+	}
+	return assetRecord, nil
 }
 
 // SubmitNodeTask rebuilds the saved draft against current references, freezes
@@ -181,25 +220,19 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		empty  bool
 		frozen bool
 	}
-	resolveNodeReference := func(reference NodeReference, role string) resolvedSlot {
+	resolveNodeReference := func(reference NodeReference, role string) (resolvedSlot, error) {
 		resolved := resolvedSlot{role: role, kind: reference.SourceType}
-		if reference.CurrentAssetID == "" {
-			resolved.empty = true
-			return resolved
-		}
-		assetRecord, err := service.assets.GetAsset(ctx, reference.CurrentAssetID)
+		assetRecord, empty, err := service.resolveNodeReferenceAsset(ctx, reference.CurrentAssetID)
 		if err != nil {
-			resolved.empty = true
-			return resolved
+			return resolvedSlot{}, err
 		}
-		resolved.kind = assetRecord.Kind
-		if assetRecord.Kind == "text" && strings.TrimSpace(assetRecord.TextBody) == "" {
-			resolved.empty = true
-			return resolved
+		if assetRecord.ID != "" {
+			resolved.kind = assetRecord.Kind
 		}
 		resolved.asset = assetRecord
-		resolved.frozen = true
-		return resolved
+		resolved.empty = empty
+		resolved.frozen = !empty
+		return resolved, nil
 	}
 	linked := make(map[string]NodeReference, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {
@@ -218,14 +251,15 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 				continue
 			}
 			delete(linked, slot.SourceNodeID)
-			slots = append(slots, resolveNodeReference(reference, role))
-		case "independent_asset":
-			assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
+			resolved, err := resolveNodeReference(reference, role)
 			if err != nil {
 				return nil, nil, err
 			}
-			if assetRecord.Kind == "text" || assetRecord.ProjectID != record.ProjectID {
-				return nil, nil, fmt.Errorf("node: 请选择本项目媒体素材")
+			slots = append(slots, resolved)
+		case "independent_asset":
+			assetRecord, err := service.independentGenerationAsset(ctx, record.ProjectID, slot.AssetID)
+			if err != nil {
+				return nil, nil, err
 			}
 			slots = append(slots, resolvedSlot{
 				role: role, kind: assetRecord.Kind, asset: assetRecord, frozen: true,
@@ -238,7 +272,11 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		if _, ok := linked[reference.SourceNodeID]; !ok {
 			continue
 		}
-		slots = append(slots, resolveNodeReference(reference, "reference"))
+		resolved, err := resolveNodeReference(reference, "reference")
+		if err != nil {
+			return nil, nil, err
+		}
+		slots = append(slots, resolved)
 	}
 	inputs := make([]generation.Input, 0, len(slots))
 	frozen := make([]generation.FrozenInput, 0, len(slots))

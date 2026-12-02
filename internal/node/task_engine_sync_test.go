@@ -340,7 +340,7 @@ func TestSubmitRejectsEmptyLinkedReferenceWithoutWritingTask(test *testing.T) {
 	}
 
 	if _, err := fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID); err == nil ||
-		!strings.Contains(err.Error(), "尚未包含可用内容") {
+		!strings.Contains(err.Error(), "提交前需要至少 1 个参考") {
 		test.Fatalf("empty reference submission error = %v", err)
 	}
 	if got := fixture.driver.submitCount.Load(); got != 0 {

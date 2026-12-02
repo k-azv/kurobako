@@ -101,7 +101,7 @@ type ModelCapabilities struct {
 	Constraints    []ParameterConstraint `json:"constraints"`
 }
 
-// Input is one reference slot description used by validation.
+// Input is one reference slot description. Submission validation skips empty slots.
 type Input struct {
 	Kind  string `json:"kind"`
 	Role  string `json:"role"`

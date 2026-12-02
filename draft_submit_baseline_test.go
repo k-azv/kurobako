@@ -89,7 +89,7 @@ func (driver *draftBaselineBlockingDriver) StreamText(
 }
 
 func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
-	test.Run("blank text reference differs between validation and submission", func(test *testing.T) {
+	test.Run("blank text reference is rejected by validation and submission", func(test *testing.T) {
 		services := newDraftBaselineServices(test, nil)
 		ctx := context.Background()
 		created, err := services.projects.CreateProject(ctx, "空白文本两阶段")
@@ -115,14 +115,14 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 		}
 
 		validated := validateBaselineDraft(test, services, target.ID, source.ID)
-		if !validated.Valid || len(validated.Errors) != 0 {
+		if validated.Valid || len(validated.Errors) != 1 || validated.Errors[0].Code != "prompt_required" {
 			test.Fatalf("two-stage preflight validation = %#v", validated)
 		}
 
 		_, err = services.nodes.SubmitNodeTask(ctx, target.ID)
 		if err == nil ||
-			!strings.Contains(err.Error(), "尚未包含可用内容") ||
-			!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") {
+			!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") ||
+			strings.Contains(err.Error(), "尚未包含可用内容") {
 			test.Fatalf("submission error = %v", err)
 		}
 		assertDraftBaselineNoProjectTasks(test, services, created.ID)
@@ -164,8 +164,8 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 		}
 		_, err = services.nodes.SubmitNodeTask(ctx, target.ID)
 		if err == nil ||
-			!strings.Contains(err.Error(), "尚未包含可用内容") ||
-			!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") {
+			!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") ||
+			strings.Contains(err.Error(), "尚未包含可用内容") {
 			test.Fatalf("stale text submission error = %v", err)
 		}
 		if taskCreated.Load() != 0 {
@@ -175,7 +175,7 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 		assertDraftBaselineTaskTablesEmpty(test, services)
 	})
 
-	test.Run("stale image reference freezes the replacement asset", func(test *testing.T) {
+	test.Run("stale image with blank text freezes only effective input", func(test *testing.T) {
 		release := make(chan struct{})
 		var releaseOnce sync.Once
 		releaseDriver := func() {
@@ -196,6 +196,7 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 		}
 		provider := createDraftBaselineProvider(test, services, "图片上游账号")
 		source := createDraftBaselineNode(test, services, created.ID, "image")
+		blank := createDraftBaselineNode(test, services, created.ID, "text")
 		target := createDraftBaselineNode(test, services, created.ID, "video")
 		assetA := importDraftBaselinePNG(test, services, created.ID, "asset-a.png", 5, 3, 40)
 		assetB := importDraftBaselinePNG(test, services, created.ID, "asset-b.png", 7, 2, 200)
@@ -209,8 +210,22 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 		if err := services.nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
 			test.Fatal(err)
 		}
+		if err := services.nodes.AddNodeReference(ctx, blank.ID, target.ID); err != nil {
+			test.Fatal(err)
+		}
+		saved, err := services.nodes.GetNodeDraft(ctx, target.ID)
+		if err != nil {
+			test.Fatal(err)
+		}
+		if len(saved.References) != 2 ||
+			saved.References[0].SourceNodeID != source.ID ||
+			saved.References[0].Role != "first_frame" ||
+			saved.References[1].SourceNodeID != blank.ID ||
+			saved.References[1].Role != "reference" {
+			test.Fatalf("saved mixed references = %#v", saved.References)
+		}
 
-		validated := validateBaselineDraft(test, services, target.ID, source.ID)
+		validated := validateBaselineDraft(test, services, target.ID, source.ID, blank.ID)
 		if !validated.Valid {
 			test.Fatalf("first-frame preflight validation = %#v", validated)
 		}
@@ -218,7 +233,7 @@ func TestAssemblyTwoStageDraftSubmitBaseline(test *testing.T) {
 			test.Fatal(err)
 		}
 
-		submitted, err := services.nodes.SubmitNodeTask(ctx, target.ID)
+		submitted, err := (nodesAPI{service: services.nodes}).SubmitNodeTask(ctx, target.ID)
 		if err != nil {
 			test.Fatal(err)
 		}
@@ -308,22 +323,27 @@ func createDraftBaselineNode(test *testing.T, services *appServices, projectID, 
 	return created
 }
 
-func validateBaselineDraft(test *testing.T, services *appServices, targetID, sourceID string) generation.ValidationResult {
+func validateBaselineDraft(test *testing.T, services *appServices, targetID string, sourceIDs ...string) generation.ValidationResult {
 	test.Helper()
 	ctx := context.Background()
 	draft, err := services.nodes.GetNodeDraft(ctx, targetID)
 	if err != nil {
 		test.Fatal(err)
 	}
-	source, err := services.nodes.GetNode(ctx, sourceID)
-	if err != nil {
-		test.Fatal(err)
+	sources := make(map[string]node.DraftSourceFact, len(sourceIDs))
+	for _, sourceID := range sourceIDs {
+		source, err := services.nodes.GetNode(ctx, sourceID)
+		if err != nil {
+			test.Fatal(err)
+		}
+		sources[sourceID] = node.DraftSourceFact{
+			Type:           source.Type,
+			CurrentAssetID: source.CurrentAssetID,
+		}
 	}
 	validated, err := (nodesAPI{service: services.nodes}).ValidateNodeDraft(ctx, targetID, node.ValidateNodeDraftRequest{
-		Draft: draft,
-		Sources: map[string]node.DraftSourceFact{
-			sourceID: {Type: source.Type, CurrentAssetID: source.CurrentAssetID},
-		},
+		Draft:   draft,
+		Sources: sources,
 	})
 	if err != nil {
 		test.Fatal(err)

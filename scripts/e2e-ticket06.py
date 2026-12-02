@@ -2219,22 +2219,17 @@ def verify_two_stage_submit_baselines(automation, project):
             automation,
             "const feedback=document.querySelector("
             "'.configuration-feedback');"
-            "return feedback?.getAttribute('role')==='alert' && "
-            "feedback.textContent.includes('尚未包含可用内容') && "
-            "feedback.textContent.includes("
-            "'提交前需要填写提示词或提供文本参考')",
-            "blank text submit feedback",
+            "return feedback?.textContent.includes("
+            "'提交前需要填写提示词或提供文本参考') && "
+            "!feedback.textContent.includes('尚未包含可用内容')",
+            "blank text preflight feedback",
         )
         observed = release_mygo_interceptor(automation, key)
     finally:
         release_mygo_interceptor(automation, key)
     methods = observed["calls"]
     assert "Nodes.ValidateNodeDraft" in methods, observed
-    assert "Nodes.SubmitNodeTask" in methods, observed
-    assert methods.index("Nodes.ValidateNodeDraft") < methods.index(
-        "Nodes.SubmitNodeTask"
-    ), observed
-    assert methods.count("Nodes.SubmitNodeTask") == 1, observed
+    assert "Nodes.SubmitNodeTask" not in methods, observed
     assert project_task_ids(automation, project) == tasks_before
 
     update_text_node_body(automation, text, "有效正文")
@@ -2272,10 +2267,10 @@ def verify_two_stage_submit_baselines(automation, project):
             "const feedback=document.querySelector("
             "'.configuration-feedback');"
             "return feedback?.getAttribute('role')==='alert' && "
-            "feedback.textContent.includes('尚未包含可用内容') && "
             "feedback.textContent.includes("
-            "'提交前需要填写提示词或提供文本参考')",
-            "stale text submit feedback",
+            "'提交前需要填写提示词或提供文本参考') && "
+            "!feedback.textContent.includes('尚未包含可用内容')",
+            "stale text authoritative submit feedback",
         )
     finally:
         release_mygo_interceptor(automation, submit_key)
@@ -2601,7 +2596,7 @@ def verify_rejected_upload_cleanup(automation, project):
     )
 
 
-def verify_warning_visibility_and_static_camera(automation):
+def verify_empty_reference_draft_visibility(automation):
     source = add_node(automation, "image")
     target = add_node(automation, "video")
     open_config(automation, target)
@@ -2628,9 +2623,23 @@ def verify_warning_visibility_and_static_camera(automation):
     references.connect(automation, source, target)
     harness.wait_for(
         automation,
+        f"const draft=await window.mygo.call('Nodes.GetNodeDraft',"
+        f"{json.dumps(target)});"
+        "return draft.references.length===1 && "
+        "draft.references[0].role==='reference' && "
+        f"draft.references[0].source_node_id==={json.dumps(source)}",
+        "empty reference draft slot",
+    )
+    harness.wait_for(
+        automation,
+        "const slot=document.querySelector('[data-testid=reference-slot-1]');"
+        "return document.querySelectorAll('.reference-slot').length===1 && "
+        "slot?.dataset.slotAsset===''",
+        "empty reference rendered slot",
+    )
+    assert not automation.eval(
         "return document.querySelector('.configuration-feedback')"
-        ".textContent.includes('尚未包含可用内容')",
-        "draft warning visibility",
+        "?.textContent.includes('尚未包含可用内容')"
     )
     close_config(automation)
 
@@ -2638,6 +2647,14 @@ def verify_warning_visibility_and_static_camera(automation):
 def verify_empty_reference_submit_gate(automation):
     source = add_node(automation, "image")
     target = add_node(automation, "video")
+    text_point = references.blank_point(automation)
+    text = add_node_at(
+        automation,
+        "text",
+        text_point["clientX"],
+        text_point["clientY"],
+    )
+    update_text_node_body(automation, text, "有效文本引用")
     open_config(automation, target)
     click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
     wait_draft(
@@ -2647,22 +2664,38 @@ def verify_empty_reference_submit_gate(automation):
         "empty reference mode",
     )
     references.connect(automation, source, target)
+    references.connect(automation, text, target)
     wait_draft(
         automation,
         target,
-        lambda value: "value['references'].length===1 && "
-        "value['references'][0]['role']=='first_frame'",
+        lambda value: "value['references'].length===2 && "
+        "value['references'].some(slot=>"
+        "slot['kind']=='node_reference' && "
+        f"slot['source_node_id']==={json.dumps(source)} && "
+        "slot['role']=='first_frame') && "
+        "value['references'].some(slot=>"
+        "slot['kind']=='node_reference' && "
+        f"slot['source_node_id']==={json.dumps(text)} && "
+        "slot['role']=='reference')",
         "empty reference slot",
     )
+    harness.wait_for(
+        automation,
+        "const dock=document.querySelector("
+        "'[data-testid=node-configuration-dock]');"
+        "return [...dock.querySelectorAll('.configuration-text-pill span')]"
+        ".some(element=>element.textContent.includes('有效文本引用'))",
+        "empty reference text slot",
+    )
     wait_configuration_idle(automation)
-    set_prompt(automation, "空引用提交门禁")
     click(automation, "[aria-label=生成]")
     harness.wait_for(
         automation,
         "const feedback=document.querySelector('.configuration-feedback')"
         "?.textContent||'';return "
-        "feedback.includes('引用的参考节点 1 尚未包含可用内容') || "
-        "feedback.includes('提交前需要至少 1 个首帧参考')",
+        "feedback.includes('提交前需要至少 1 个首帧参考') && "
+        "!feedback.includes('尚未包含可用内容') && "
+        "!feedback.includes('提交前需要填写提示词或提供文本参考')",
         "empty reference submit gate",
     )
     assert not automation.eval(
@@ -2675,6 +2708,12 @@ def verify_empty_reference_submit_gate(automation):
         automation,
         f"return !document.querySelector('[data-id=\"{source}\"]')",
         "empty reference source cleanup",
+    )
+    previous.node_context(automation, text, "node-context-delete")
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-id=\"{text}\"]')",
+        "empty reference text cleanup",
     )
 
 
@@ -3132,6 +3171,13 @@ def flow(automation, window, _pid, screenshot):
     )
 
     open_config(automation, video)
+    click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['input_mode']=='text-to-video'",
+        "configuration shell text video mode",
+    )
     geometry = automation.eval(
         f"""
         const node=document.querySelector('[data-id="{video}"]').getBoundingClientRect();
@@ -4019,8 +4065,16 @@ def flow(automation, window, _pid, screenshot):
         f"return !document.querySelector('[data-id=\"{scene_video}\"]')",
         "scene node cleanup",
     )
+    blank_reference = add_node(automation, "text")
     open_config(automation, video)
 
+    click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['input_mode']=='text-to-video'",
+        "model switch text video mode",
+    )
     select_option(automation, "[aria-label=时长]", "15 秒")
     wait_draft(
         automation,
@@ -4049,7 +4103,7 @@ def flow(automation, window, _pid, screenshot):
         automation,
         "return document.querySelector('.configuration-feedback')"
         "?.textContent.includes("
-        "'参考素材 1 的类型 image 与用途 reference 不兼容')",
+        "'的类型 image 与用途 reference 不兼容')",
         "model compatibility feedback",
     )
     assert reference_signature(get_draft(automation, video)) == before_model_switch
@@ -4071,6 +4125,25 @@ def flow(automation, window, _pid, screenshot):
         video,
         lambda value: "value['input_mode']=='omni-reference'",
         "generation reference mode",
+    )
+    references_before = len(get_draft(automation, video)["references"])
+    references.connect(automation, blank_reference, video)
+    wait_draft(
+        automation,
+        video,
+        lambda value: f"value['references'].length==={references_before + 1} && "
+        "value['references'].some(slot=>"
+        "slot['kind']=='node_reference' && "
+        f"slot['source_node_id']==={json.dumps(blank_reference)} && "
+        "slot['role']=='reference')",
+        "generation blank text reference",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelectorAll('.configuration-text-pill').length===1 && "
+        "document.querySelector('.configuration-text-pill span')"
+        "?.textContent.includes('文本节点')",
+        "generation blank text slot",
     )
 
     select_option(automation, "[aria-label=时长]", "10 秒")
@@ -4098,15 +4171,37 @@ def flow(automation, window, _pid, screenshot):
         "value['prompt']=='参数撤销后保留的提示词'",
         "draft undo keeps prompt",
     )
-    click(automation, "[aria-label=生成]")
-    harness.wait_for(
+    generation_key = "__ticket06BlankReferenceSubmit"
+    observed = {"calls": []}
+    install_mygo_interceptor(automation, generation_key)
+    try:
+        click(automation, "[aria-label=生成]")
+        harness.wait_for(
+            automation,
+            "const feedback=document.querySelector('.configuration-feedback')"
+            "?.textContent||'';return "
+            "(feedback.includes('所选模型的执行服务不可用')||"
+            "feedback.includes('非回环网络请求已被拦截')) && "
+            "!document.querySelector('.configuration-notice')",
+            "generation submission with blank reference",
+        )
+        observed = release_mygo_interceptor(automation, generation_key)
+    finally:
+        release_mygo_interceptor(automation, generation_key)
+    methods = observed["calls"]
+    assert "Nodes.ValidateNodeDraft" in methods, observed
+    assert "Nodes.SubmitNodeTask" in methods, observed
+    assert methods.index("Nodes.ValidateNodeDraft") < methods.index(
+        "Nodes.SubmitNodeTask"
+    ), observed
+    click(automation, "[aria-label=断开文本引用]")
+    wait_draft(
         automation,
-        "const feedback=document.querySelector('.configuration-feedback')"
-        "?.textContent||'';return "
-        "(feedback.includes('所选模型的执行服务不可用')||"
-        "feedback.includes('非回环网络请求已被拦截')) && "
-        "!document.querySelector('.configuration-notice')",
-        "generation submission without local driver",
+        video,
+        lambda value: f"value['references'].length==={references_before} && "
+        f"value['references'].every(slot=>"
+        f"slot['source_node_id']!=={json.dumps(blank_reference)})",
+        "generation blank text cleanup",
     )
     select_option(automation, "[aria-label=时长]", "15 秒")
     wait_draft(
@@ -4302,7 +4397,7 @@ def flow(automation, window, _pid, screenshot):
         )
         verify_rejected_upload_cleanup(automation, project)
         verify_concurrent_upload_quota(automation, project)
-        verify_warning_visibility_and_static_camera(automation)
+        verify_empty_reference_draft_visibility(automation)
         verify_empty_reference_submit_gate(automation)
         verify_provider_task_lock(
             automation,

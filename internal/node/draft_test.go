@@ -359,7 +359,7 @@ func TestDraftSaveDoesNotCommitWhenViewPreparationFails(test *testing.T) {
 	}
 }
 
-func TestEmptyNodeReferenceDraftWarnsWithoutBlockingSave(test *testing.T) {
+func TestEmptyNodeReferenceDraftPreservesSlotWithoutWarning(test *testing.T) {
 	ctx := context.Background()
 	_, _, _, nodes, _ := newTestNodeStore(test)
 	source, err := nodes.CreateNode(ctx, "project", "image")
@@ -383,11 +383,12 @@ func TestEmptyNodeReferenceDraftWarnsWithoutBlockingSave(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if saved.Revision != draft.Revision+1 || len(saved.Errors) != 0 {
+	if saved.Revision != draft.Revision+1 || len(saved.Errors) != 0 || len(saved.Warnings) != 0 {
 		test.Fatalf("empty reference draft = %#v", saved)
 	}
-	if !strings.Contains(strings.Join(saved.Warnings, "\n"), "尚未包含可用内容") {
-		test.Fatalf("empty reference warning = %#v", saved.Warnings)
+	if len(saved.References) != 1 || saved.References[0].Role != "first_frame" ||
+		saved.References[0].SourceNodeID != source.ID {
+		test.Fatalf("empty reference slot = %#v", saved.References)
 	}
 }
 

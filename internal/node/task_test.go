@@ -59,7 +59,7 @@ func TestValidateNodeDraftReportsUnavailableModelOrMode(test *testing.T) {
 	})
 }
 
-func TestValidateNodeDraftAllowsBlankTextBeforeSubmitRejects(test *testing.T) {
+func TestValidateNodeDraftRejectsBlankTextBeforeSubmit(test *testing.T) {
 	fixture := newDraftPlanFixture(test)
 	provider := createValidationProvider(test, fixture.catalog, "空白文本预校验账号")
 	source := fixture.createNode(test, "text")
@@ -93,7 +93,8 @@ func TestValidateNodeDraftAllowsBlankTextBeforeSubmitRejects(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	if !result.Valid || len(result.Errors) != 0 {
+	if result.Valid || len(result.Errors) != 1 || result.Errors[0].Code != "prompt_required" ||
+		len(result.Warnings) != 0 {
 		test.Fatalf("blank text preflight validation = %#v", result)
 	}
 
@@ -104,8 +105,8 @@ func TestValidateNodeDraftAllowsBlankTextBeforeSubmitRejects(test *testing.T) {
 	defer unsubscribe()
 	_, err = fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
 	if err == nil ||
-		!strings.Contains(err.Error(), "尚未包含可用内容") ||
-		!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") {
+		!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") ||
+		strings.Contains(err.Error(), "尚未包含可用内容") {
 		test.Fatalf("submission error = %v", err)
 	}
 	assertValidationTaskCount(test, fixture.store, 0)
@@ -154,8 +155,8 @@ func TestValidateNodeDraftSnapshotPrecedesAuthoritativeSubmit(test *testing.T) {
 		}
 		_, err = fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
 		if err == nil ||
-			!strings.Contains(err.Error(), "尚未包含可用内容") ||
-			!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") {
+			!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") ||
+			strings.Contains(err.Error(), "尚未包含可用内容") {
 			test.Fatalf("stale text submission error = %v", err)
 		}
 		assertValidationTaskCount(test, fixture.store, 0)
@@ -243,10 +244,19 @@ func TestValidateNodeDraftEffectiveAssetFallback(test *testing.T) {
 	target := fixture.createNode(test, "video")
 	emptySource := fixture.createNode(test, "text")
 	fullSource := fixture.createNode(test, "text")
+	slotSource := fixture.createNode(test, "text")
 	saveValidationVideoDraft(
-		test, fixture.nodes, fixture.catalog, target.ID, provider.ID, "text-to-video", "回退顺序",
+		test, fixture.nodes, fixture.catalog, target.ID, provider.ID, "text-to-video", "",
 	)
 	if _, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, fullSource.ID, "数据库正文"); err != nil {
+		test.Fatal(err)
+	}
+	slotAsset, err := fixture.assets.CreateText(fixture.ctx, "project", "槽位正文")
+	if err != nil {
+		test.Fatal(err)
+	}
+	blankViewAsset, err := fixture.assets.CreateText(fixture.ctx, "project", " \t\n ")
+	if err != nil {
 		test.Fatal(err)
 	}
 	if err := fixture.nodes.AddNodeReference(fixture.ctx, emptySource.ID, target.ID); err != nil {
@@ -255,23 +265,25 @@ func TestValidateNodeDraftEffectiveAssetFallback(test *testing.T) {
 	if err := fixture.nodes.AddNodeReference(fixture.ctx, fullSource.ID, target.ID); err != nil {
 		test.Fatal(err)
 	}
+	if err := fixture.nodes.AddNodeReference(fixture.ctx, slotSource.ID, target.ID); err != nil {
+		test.Fatal(err)
+	}
 	base, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.ID)
 	if err != nil {
 		test.Fatal(err)
 	}
 
 	cases := []struct {
-		name     string
-		slot     node.ReferenceSlot
-		sources  map[string]node.DraftSourceFact
-		wantErr  bool
-		wantText string
+		name    string
+		slot    node.ReferenceSlot
+		sources map[string]node.DraftSourceFact
+		want    string
 	}{
 		{
 			name: "view fact wins",
 			slot: node.ReferenceSlot{Kind: "node_reference", SourceNodeID: emptySource.ID, Role: "reference"},
 			sources: map[string]node.DraftSourceFact{
-				emptySource.ID: {Type: "text", CurrentAssetID: "view-asset"},
+				emptySource.ID: {Type: "image", CurrentAssetID: slotAsset.ID},
 			},
 		},
 		{
@@ -282,16 +294,43 @@ func TestValidateNodeDraftEffectiveAssetFallback(test *testing.T) {
 			},
 		},
 		{
-			name: "slot asset fallback",
+			name: "real slot asset fallback",
 			slot: node.ReferenceSlot{
-				Kind: "node_reference", SourceNodeID: emptySource.ID, Role: "reference", AssetID: "slot-asset",
+				Kind: "node_reference", SourceNodeID: slotSource.ID, Role: "reference", AssetID: slotAsset.ID,
 			},
 		},
 		{
-			name:     "all empty marks input empty",
-			slot:     node.ReferenceSlot{Kind: "node_reference", SourceNodeID: emptySource.ID, Role: "reference"},
-			wantErr:  true,
-			wantText: "尚未包含可用内容",
+			name: "existing blank view does not fall back",
+			slot: node.ReferenceSlot{Kind: "node_reference", SourceNodeID: fullSource.ID, Role: "reference"},
+			sources: map[string]node.DraftSourceFact{
+				fullSource.ID: {Type: "text", CurrentAssetID: blankViewAsset.ID},
+			},
+			want: "prompt_required",
+		},
+		{
+			name: "missing view falls back to database reference",
+			slot: node.ReferenceSlot{
+				Kind: "node_reference", SourceNodeID: fullSource.ID, Role: "reference", AssetID: blankViewAsset.ID,
+			},
+			sources: map[string]node.DraftSourceFact{
+				fullSource.ID: {Type: "text", CurrentAssetID: "missing-view-asset"},
+			},
+		},
+		{
+			name: "all non-empty candidates are missing",
+			slot: node.ReferenceSlot{
+				Kind: "node_reference", SourceNodeID: emptySource.ID, Role: "reference",
+				AssetID: "missing-slot-asset",
+			},
+			sources: map[string]node.DraftSourceFact{
+				emptySource.ID: {Type: "text", CurrentAssetID: "missing-view-asset"},
+			},
+			want: "prompt_required",
+		},
+		{
+			name: "all empty",
+			slot: node.ReferenceSlot{Kind: "node_reference", SourceNodeID: emptySource.ID, Role: "reference"},
+			want: "prompt_required",
 		},
 	}
 	for _, testCase := range cases {
@@ -305,9 +344,8 @@ func TestValidateNodeDraftEffectiveAssetFallback(test *testing.T) {
 			if err != nil {
 				test.Fatal(err)
 			}
-			if testCase.wantErr {
-				if result.Valid || len(result.Errors) == 0 ||
-					!strings.Contains(result.Errors[0].Message, testCase.wantText) {
+			if testCase.want != "" {
+				if result.Valid || len(result.Errors) != 1 || result.Errors[0].Code != testCase.want {
 					test.Fatalf("empty input validation = %#v", result)
 				}
 				return
@@ -317,6 +355,161 @@ func TestValidateNodeDraftEffectiveAssetFallback(test *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSubmitRequiresFirstFrameWhenLastFrameIsEffective(test *testing.T) {
+	fixture := newDraftPlanFixture(test)
+	provider := createValidationProvider(test, fixture.catalog, "首尾帧空首帧账号")
+	source := fixture.createNode(test, "image")
+	target := fixture.createNode(test, "video")
+	lastFrame := fixture.importImage(test, "effective-last-frame.png")
+	model, err := fixture.catalog.ResolveProviderModel(
+		fixture.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo,
+	)
+	if err != nil {
+		test.Fatal(err)
+	}
+	saved, err := fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, node.NodeDraft{
+		ProviderID: provider.ID,
+		ModelID:    "MiniMax-H3",
+		InputMode:  "first-last-frame",
+		Prompt:     "保留有效尾帧",
+		Params:     generation.DefaultParams(model, "first-last-frame"),
+		References: []node.ReferenceSlot{
+			{Kind: "node_reference", SourceNodeID: source.ID, Role: "first_frame"},
+			{Kind: "independent_asset", AssetID: lastFrame.ID, Role: "last_frame"},
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	result, err := fixture.nodes.ValidateNodeDraft(fixture.ctx, target.ID, node.ValidateNodeDraftRequest{
+		Draft: saved,
+		Sources: map[string]node.DraftSourceFact{
+			source.ID: {Type: "image"},
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if result.Valid || len(result.Errors) != 1 || result.Errors[0].Code != "role_required" {
+		test.Fatalf("empty first frame validation = %#v", result)
+	}
+	if _, err := fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID); err == nil ||
+		!strings.Contains(err.Error(), "提交前需要至少 1 个首帧参考") {
+		test.Fatalf("empty first frame submission error = %v", err)
+	}
+	assertValidationTaskCount(test, fixture.store, 0)
+}
+
+func TestSubmitFreezesOnlyEffectiveInputs(test *testing.T) {
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseDriver := func() {
+		releaseOnce.Do(func() { close(release) })
+	}
+	defer releaseDriver()
+	driver := &syncMediaDriver{release: release, output: testMP4(test), name: "mixed-input.mp4", mimeType: "video/mp4"}
+	fixture := newTaskEngineFixtureWith(test, func(catalog *generation.Service) error {
+		return catalog.RegisterMediaDriver("minimax", "MiniMax-H3", driver)
+	})
+	provider := createValidationProvider(test, fixture.catalog, "混合输入冻结账号")
+	source := createValidationNode(test, fixture.nodes, "image")
+	target := createValidationNode(test, fixture.nodes, "video")
+	effective := importValidationPNG(test, fixture.assets, "effective-reference.png", 6, 4)
+	fullSource := createValidationNode(test, fixture.nodes, "image")
+	if _, err := fixture.nodes.SetNodeContent(fixture.ctx, fullSource.ID, effective.ID); err != nil {
+		test.Fatal(err)
+	}
+	model, err := fixture.catalog.ResolveProviderModel(
+		fixture.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo,
+	)
+	if err != nil {
+		test.Fatal(err)
+	}
+	saved, err := fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, node.NodeDraft{
+		ProviderID: provider.ID,
+		ModelID:    "MiniMax-H3",
+		InputMode:  "omni-reference",
+		Prompt:     "只冻结有效输入",
+		Params:     generation.DefaultParams(model, "omni-reference"),
+		References: []node.ReferenceSlot{
+			{Kind: "node_reference", SourceNodeID: source.ID, Role: "reference"},
+			{Kind: "node_reference", SourceNodeID: fullSource.ID, Role: "reference"},
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(saved.References) != 2 || saved.References[1].Role != "reference" {
+		test.Fatalf("saved mixed references = %#v", saved.References)
+	}
+	submitted, err := fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	rows, err := fixture.store.Query(fixture.ctx, `SELECT
+		slot_index,role,kind,name,input_asset_id,COALESCE(input_blob_id,'')
+		FROM generation_task_inputs WHERE task_id=? ORDER BY slot_index`, submitted.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 6 {
+		test.Fatalf("frozen mixed inputs = %#v", rows.Values)
+	}
+	row := rows.Values[0]
+	if row[0] != int64(0) || row[1] != "reference" || row[2] != generation.NodeKindImage ||
+		row[4] != effective.ID || row[5] != effective.BlobID {
+		test.Fatalf("frozen mixed input = %#v; effective asset = %#v", row, effective)
+	}
+	releaseDriver()
+	waitForTask(test, fixture.catalog, submitted.ID, func(task generation.TaskSummary) bool {
+		return task.Status == generation.TaskStatusSucceeded
+	})
+}
+
+func TestValidateNodeDraftAndSubmitPropagateAssetReadFailure(test *testing.T) {
+	fixture := newTaskEngineFixture(test)
+	provider := createValidationProvider(test, fixture.catalog, "素材读取失败账号")
+	target := createValidationNode(test, fixture.nodes, "image")
+	source := createValidationNode(test, fixture.nodes, "text")
+	reference, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, source.ID, "正文")
+	if err != nil {
+		test.Fatal(err)
+	}
+	model, err := fixture.catalog.ResolveProviderModel(
+		fixture.ctx, provider.ID, "image-01", generation.NodeKindImage,
+	)
+	if err != nil {
+		test.Fatal(err)
+	}
+	saved, err := fixture.nodes.SaveNodeDraft(fixture.ctx, target.ID, node.NodeDraft{
+		ProviderID: provider.ID,
+		ModelID:    "image-01",
+		InputMode:  "reference",
+		Prompt:     "读取真实素材",
+		Params:     generation.DefaultParams(model, "reference"),
+		References: []node.ReferenceSlot{
+			{Kind: "node_reference", SourceNodeID: source.ID, Role: "reference"},
+		},
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
+		SQL: "UPDATE project_assets SET text_body=x'00' WHERE id=?", Args: []any{reference.CurrentAssetID},
+	}}); err != nil {
+		test.Fatal(err)
+	}
+	_, err = fixture.nodes.ValidateNodeDraft(fixture.ctx, target.ID, node.ValidateNodeDraftRequest{Draft: saved})
+	if err == nil || !strings.Contains(err.Error(), "stored row has unexpected column types") {
+		test.Fatalf("preflight asset read error = %v", err)
+	}
+	_, err = fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
+	if err == nil || !strings.Contains(err.Error(), "stored row has unexpected column types") {
+		test.Fatalf("submit asset read error = %v", err)
+	}
+	assertValidationTaskCount(test, fixture.store, 0)
 }
 
 func TestValidateNodeDraftIsReadOnlyAndIgnoresTaskLock(test *testing.T) {

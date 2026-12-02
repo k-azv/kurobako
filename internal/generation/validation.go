@@ -85,10 +85,12 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 	}
 
 	roleCounts := map[string]int{}
-	satisfiedRoleCounts := map[string]int{}
 	kindCounts := map[string]int{}
 	hasText := false
 	for index, input := range request.Inputs {
+		if request.ForSubmit && input.Empty {
+			continue
+		}
 		allowed, roleKnown := mode.Roles[input.Role]
 		if !roleKnown {
 			addError("input_role_invalid", "references", fmt.Sprintf("参考素材 %d 的用途 %s 不受当前输入模式支持", index+1, input.Role))
@@ -100,16 +102,6 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 		}
 		roleCounts[input.Role]++
 		kindCounts[input.Kind]++
-		if input.Empty {
-			message := fmt.Sprintf("引用的参考节点 %d 尚未包含可用内容", index+1)
-			if request.ForSubmit {
-				addError("input_empty", "references", message)
-			} else {
-				addWarning("input_empty", "references", message)
-			}
-			continue
-		}
-		satisfiedRoleCounts[input.Role]++
 		if input.Kind == NodeKindText {
 			hasText = true
 		}
@@ -139,7 +131,7 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 	}
 	if request.ForSubmit {
 		for role, rule := range mode.RoleRules {
-			if rule.Min > 0 && satisfiedRoleCounts[role] < rule.Min {
+			if rule.Min > 0 && roleCounts[role] < rule.Min {
 				addError("role_required", "references", fmt.Sprintf("提交前需要至少 %d 个%s参考", rule.Min, roleLabel(role)))
 			}
 		}

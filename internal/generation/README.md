@@ -58,7 +58,7 @@
 
 `ValidateDraft` 作为面向 [node](../node/README.md#生成任务与锁) 等内部调用方的服务层分级校验契约，接收 `ValidationRequest` 并返回 `ValidationResult`（桌面前端不直接绑定 `Generation.ValidateDraft`，提交前预校验经由 `Nodes.ValidateNodeDraft` 接入）。`Errors` 阻断提交，`Warnings` 仅提示，草稿仍可保存。校验覆盖服务商与模型可用性、节点类型归属、输入模式、参考类型与角色兼容、角色互斥、角色与媒体数量上限、提交时的必填角色与提示词、参数存在性与取值，以及 `ParameterConstraint` 跨参数规则
 
-`Input.Empty` 表示节点引用指向的源节点尚无当前内容。空输入仍参与类型与角色兼容、角色互斥、角色上限和媒体数量上限计数，但不满足角色必填或文本参考对提示词的替代；`ForSubmit == true` 时产生 `input_empty` 错误，草稿校验时产生同码警告并保留槽位
+草稿校验按槽位检查类型、角色、互斥与配额。提交校验跳过标记为 `Input.Empty` 的空白连线，按有效输入检查类型、角色、互斥、配额与必填条件
 
 模式级 `ParameterOverride.Disabled` 为真时该参数不参与取值校验；若同时声明非空 `Default`，该值优先作为跨参数规则读取到的生效值，忽略草稿残留。`toggle` 只接受 `true` 与 `false`；`dynamic_option` 接受任意非空已选值。`ForSubmit` 为假时跳过必填角色与提示词检查
 
@@ -102,7 +102,7 @@
 
 运行时普通任务状态更新中，任务状态、远端标识、进度、错误与产出均未变化的重复更新返回原摘要并保留 `UpdatedAt`，不发布 `task/updated` 或节点通知；任一字段实际变化时，事务提交成功后才发布 `task/updated`，且仅当本次实际写入的目标状态为终态时发布 `node/updated`，订阅回调读到的已是提交后的摘要
 
-`Nodes.SubmitNodeTask` 在节点写作用域内读取当前草稿与连线，展开直接输入，先执行 `ValidateDraft(ForSubmit: true)`，再合并模式默认参数与合法覆盖，写入任务和 `generation_task_inputs`。`SubmitTask` 在成功时返回提交后回调，节点外层写作用域退出后同步执行该回调；回调依次发布 `task/created`、`node/updated`，然后唤醒调度器。失败不发布通知也不入队。冻结输入只保存实际使用的素材身份、Blob 身份、类型、角色、名称与有序槽位；空输入和缺失内容继续参与提交校验但不会写入冻结行
+`Nodes.SubmitNodeTask` 在节点写作用域内读取当前草稿与连线，展开直接输入，先执行 `ValidateDraft(ForSubmit: true)`，再合并模式默认参数与合法覆盖，写入任务和 `generation_task_inputs`。`SubmitTask` 在成功时返回提交后回调，节点外层写作用域退出后同步执行该回调；回调依次发布 `task/created`、`node/updated`，然后唤醒调度器。失败不发布通知也不入队。冻结输入只保存实际使用的素材身份、Blob 身份、类型、角色、名称与有序冻结槽位；空输入不会写入冻结行，并因未满足必填角色或文本参考替代而可能触发 `role_required` 或 `prompt_required`
 
 ## 启动恢复与退出协作
 
