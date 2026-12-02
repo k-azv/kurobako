@@ -33,7 +33,6 @@ import {
   AudioLines,
   ChevronDown,
   CircleAlert,
-  Ellipsis,
   Film,
   ImageIcon,
   LoaderCircle,
@@ -46,6 +45,7 @@ import type { NodeKind } from "@/components/nodeKinds";
 import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
 import {
   ConfigurationSelect,
+  MoreParameters,
   ParameterControl,
   formatConfigurationError,
 } from "./ConfigurationControls";
@@ -1617,54 +1617,16 @@ export function NodeConfiguration({
           />
         ))}
 
-        {footerParameters.moreParams.length ? (
-          <Popover>
-            <PopoverTrigger
-              className="configuration-more-trigger"
-              data-testid="configuration-more-trigger"
-              type="button"
-              aria-label="更多参数"
-              title="更多参数"
-              disabled={readOnly}
-            >
-              <Ellipsis size={15} />
-            </PopoverTrigger>
-            <PopoverContent
-              className="configuration-more-popover"
-              data-testid="configuration-more-popover"
-              align="end"
-              sideOffset={8}
-            >
-              <header>
-                <span>更多参数</span>
-              </header>
-              <div className="configuration-more-list">
-                {footerParameters.moreParams.map((parameter) => (
-                  <div
-                    key={parameter.key}
-                    className="configuration-more-row"
-                    data-parameter-key={parameter.key}
-                  >
-                    <span className="configuration-more-label">{parameter.label}</span>
-                    <ParameterControl
-                      key={`${draft?.provider_id ?? ""}:${draft?.model_id ?? ""}:${parameter.key}`}
-                      parameter={parameter}
-                      value={draft?.params[parameter.key] ?? parameter.default}
-                      constraints={model?.constraints ?? []}
-                      params={draft?.params ?? {}}
-                      providerID={draft?.provider_id ?? ""}
-                      modelID={draft?.model_id ?? ""}
-                      suspended={suspended}
-                      readOnly={readOnly}
-                      compact
-                      onChange={(value) => changeParameter(parameter.key, value)}
-                    />
-                  </div>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
-        ) : null}
+        <MoreParameters
+          parameters={footerParameters.moreParams}
+          constraints={model?.constraints ?? []}
+          params={draft?.params ?? {}}
+          providerID={draft?.provider_id ?? ""}
+          modelID={draft?.model_id ?? ""}
+          suspended={suspended}
+          readOnly={readOnly}
+          onChange={changeParameter}
+        />
 
         <button
           className="configuration-generate"

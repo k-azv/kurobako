@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import type { SelectRootProps } from "@base-ui/react/select";
-import { ChevronDown, CircleAlert, RefreshCw, Search } from "@/components/ui/icons";
+import { ChevronDown, CircleAlert, Ellipsis, RefreshCw, Search } from "@/components/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
@@ -29,6 +29,71 @@ export interface ParameterControlProps {
   readOnly: boolean;
   compact?: boolean;
   onChange: (value: string) => void;
+}
+
+interface MoreParametersProps extends Omit<
+  ParameterControlProps,
+  "parameter" | "value" | "compact" | "onChange"
+> {
+  parameters: Parameter[];
+  onChange: (key: string, value: string) => void;
+}
+
+export function MoreParameters({
+  parameters,
+  onChange,
+  ...controlProps
+}: MoreParametersProps): ReactElement | null {
+  if (!parameters.length) return null;
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        className="configuration-more-trigger"
+        data-testid="configuration-more-trigger"
+        type="button"
+        aria-label="更多参数"
+        title="更多参数"
+        disabled={controlProps.readOnly}
+      >
+        <Ellipsis size={15} />
+      </PopoverTrigger>
+      <PopoverContent
+        className="configuration-more-popover"
+        data-testid="configuration-more-popover"
+        align="end"
+        sideOffset={8}
+      >
+        <header>
+          <span>更多参数</span>
+        </header>
+        <div className="configuration-more-list">
+          {parameters.map((parameter) => {
+            const isToggle = parameter.kind === "toggle";
+            return (
+              <div
+                key={parameter.key}
+                className={isToggle ? "configuration-more-toggle" : "configuration-more-row"}
+                data-parameter-key={parameter.key}
+              >
+                {isToggle ? null : (
+                  <span className="configuration-more-label">{parameter.label}</span>
+                )}
+                <ParameterControl
+                  key={`${controlProps.providerID}:${controlProps.modelID}:${parameter.key}`}
+                  {...controlProps}
+                  parameter={parameter}
+                  value={controlProps.params[parameter.key] ?? parameter.default}
+                  compact
+                  onChange={(value) => onChange(parameter.key, value)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 export function ParameterControl({
@@ -74,11 +139,12 @@ export function ParameterControl({
   }
 
   if (parameter.kind === "toggle") {
-    const selected =
-      options.find((option) => option.value === value) ??
-      parameter.options.find((option) => option.value === value) ??
-      options[0] ??
-      parameter.options[0];
+    const selected = compact
+      ? undefined
+      : (options.find((option) => option.value === value) ??
+        parameter.options.find((option) => option.value === value) ??
+        options[0] ??
+        parameter.options[0]);
     const next = options.find((option) => option.value !== value);
     return (
       <button
@@ -95,9 +161,7 @@ export function ParameterControl({
         }}
       >
         <span>
-          {compact
-            ? (selected?.label ?? value)
-            : `${parameter.label} · ${selected?.label ?? value}`}
+          {compact ? parameter.label : `${parameter.label} · ${selected?.label ?? value}`}
         </span>
         {constraint ? <CircleAlert size={11} /> : null}
       </button>

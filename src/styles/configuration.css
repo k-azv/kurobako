@@ -918,17 +918,34 @@
 }
 
 .configuration-more-list {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 7px;
+  padding-inline: 3px;
+}
+
+.configuration-more-toggle {
+  max-width: 100%;
+}
+
+.configuration-more-toggle .configuration-toggle {
+  max-width: 100%;
+}
+
+.configuration-more-toggle .configuration-toggle[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .configuration-more-row {
   display: grid;
   min-width: 0;
+  flex: 0 0 100%;
   grid-template-columns: minmax(0, 1fr) minmax(96px, 160px);
   align-items: center;
   gap: 12px;
-  padding: 1px 3px;
+  padding-block: 1px;
 }
 
 .configuration-more-label {
@@ -940,7 +957,6 @@
 }
 
 .configuration-more-row .configuration-parameter.ui-select-trigger,
-.configuration-more-row .configuration-toggle,
 .configuration-more-row .configuration-dynamic-trigger {
   width: 100%;
   max-width: none;

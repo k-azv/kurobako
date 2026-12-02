@@ -2769,23 +2769,19 @@ def verify_provider_task_lock(automation, pid, project, provider_id, node_id):
     close_provider_manager(automation)
 
 
-def assert_more_parameter_rows(automation, expected, label):
+def assert_more_parameter_toggles(automation, expected, label):
     expected_js = json.dumps(list(expected.items()), ensure_ascii=False)
     harness.wait_for(
         automation,
         "const popover=document.querySelector("
         "'[data-testid=configuration-more-popover]');"
         "if(!popover)return false;"
-        "const rows=[...popover.querySelectorAll("
-        "'.configuration-more-row')];"
+        "const entries=[...popover.querySelectorAll('[data-parameter-key]')];"
         f"const expected=new Map({expected_js});"
-        "return rows.length===expected.size && rows.every(row=>{"
-        "const key=row.dataset.parameterKey;"
-        "const label=row.querySelector('.configuration-more-label');"
-        "const control=row.querySelector("
-        "'.configuration-toggle,.configuration-parameter,"
-        ".configuration-dynamic-trigger');"
-        "return expected.get(key)===label?.textContent.trim() && !!control;"
+        "return entries.length===expected.size && entries.every(entry=>{"
+        "const button=entry.querySelector('button[type=button][aria-pressed=false]');"
+        "return !!button && expected.get(entry.dataset.parameterKey)"
+        "===entry.textContent.trim();"
         "})",
         label,
     )
@@ -2848,7 +2844,7 @@ def verify_media_footer(automation, provider_id, expected_provider_name=None):
         "model options popover close",
     )
     click(automation, "[data-testid=configuration-more-trigger]")
-    assert_more_parameter_rows(
+    assert_more_parameter_toggles(
         automation,
         {
             "prompt_optimizer": "提示词优化",
@@ -2856,6 +2852,25 @@ def verify_media_footer(automation, provider_id, expected_provider_name=None):
         },
         "media footer more parameters",
     )
+    optimizer = '[data-parameter-key="prompt_optimizer"] button'
+    optimizer_js = json.dumps(optimizer)
+    idle_color = automation.eval(
+        f"return getComputedStyle(document.querySelector({optimizer_js})).backgroundColor"
+    )
+    for value in ("true", "false"):
+        click(automation, optimizer)
+        harness.wait_for(
+            automation,
+            f"return document.querySelector({optimizer_js})"
+            f".getAttribute('aria-pressed')==={json.dumps(value)}",
+            f"prompt optimizer pressed {value}",
+        )
+        wait_configuration_idle(automation)
+        assert get_draft(automation, video)["params"]["prompt_optimizer"] == value
+        if value == "true":
+            assert automation.eval(
+                f"return getComputedStyle(document.querySelector({optimizer_js})).backgroundColor"
+            ) != idle_color
     press_escape(
         automation,
         "[data-testid=configuration-more-popover]",
@@ -2888,7 +2903,7 @@ def verify_image_advanced_parameters(automation, provider_id):
     assert_footer_layout(metrics, True)
     assert metrics["inlineParameterCount"] == 2, metrics
     click(automation, "[data-testid=configuration-more-trigger]")
-    assert_more_parameter_rows(
+    assert_more_parameter_toggles(
         automation,
         {
             "prompt_optimizer": "提示词优化",
