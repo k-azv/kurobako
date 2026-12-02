@@ -35,7 +35,7 @@
 - 源码注释原则以 [AGENTS.md](AGENTS.md#注释与接口契约) 为权威；凡涉及异步排队、竞态屏障、序号或纪元判断、重试回滚状态机及平台特定绕行（如 WebKitGTK 行为）的代码，必须附简明注释说明不变量、时序前提与所有权，作为代码审查必查项
 - 异步屏障等待应使用 `while` 循环复检前置条件，不在可能重入或并发重置的状态上只做单次 `if` 等待
 
-## 存量豁免与审查闭环
+## 静态检查与代码审查
 
-- [.oxlintrc.json](.oxlintrc.json) 中的 `overrides` 仅用于隔离存量超长文件及 `typescript/explicit-module-boundary-types` 历史缺口，禁止向豁免列表追加新文件；后续重构触及豁免文件并满足阈值后，应在同一次变更中移除对应豁免项
+- `bun run lint` 扫描仓库中的手写 JavaScript 和 TypeScript。MyGo 生成的 [src/mygo.ts](src/mygo.ts) 由生成器维护，Oxlint 的规则和模块依赖约束由 [.oxlintrc.json](.oxlintrc.json) 定义
 - 完成复杂功能或跨模块改动后，应独立执行一次 `code-review`，清理增量实现阶段遗留的临时钩子与冗余状态

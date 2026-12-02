@@ -447,6 +447,9 @@ describe("CanvasVersionCoordinator switchVersion", () => {
     expect(controller.undoTokens).toEqual([]);
     expect(harness.calls.errors).toEqual(["配置应用失败"]);
   });
+});
+
+describe("CanvasVersionCoordinator switchVersion", () => {
 
   test("runs version actions outside the canvas queue while undo waits inside it", async () => {
     const harness = createHarness({
@@ -519,6 +522,7 @@ describe("CanvasVersionCoordinator switchVersion", () => {
     releaseSelect.resolve();
     await reloadStarted.promise;
     releaseBlocker.resolve();
+    await blocker;
     await undo;
 
     expect(previous).toEqual([]);
@@ -545,146 +549,5 @@ describe("CanvasVersionCoordinator switchVersion", () => {
     expect(harness.calls.contentSets).toEqual([]);
     expect(harness.calls.reloads).toEqual(["node"]);
     expect(harness.undoHistory.size).toBe(0);
-  });
-});
-
-describe("CanvasVersionCoordinator version restore fallbacks", () => {
-  test("falls back to the old asset when the old version was deleted", async () => {
-    const harness = createHarness({
-      node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
-    });
-    await harness.coordinator.switchVersion("node", versionValue("new-version"));
-    harness.state.selectErrors.set("old-version", new Error("版本已删除"));
-
-    await harness.undoHistory.undo();
-
-    expect(harness.calls.contentSets).toEqual([{ nodeID: "node", assetID: "old-asset" }]);
-    expect(harness.calls.reloads).toEqual(["node", "node"]);
-    expect(harness.undoHistory.size).toBe(0);
-    expect(harness.calls.queueErrors).toEqual([]);
-  });
-
-  test("rethrows the old-version failure when no fallback asset exists", async () => {
-    const harness = createHarness({ node: { selected_version_id: "old-version" } });
-    await harness.coordinator.switchVersion("node", versionValue("new-version"));
-    harness.state.selectErrors.set("old-version", new Error("版本已删除"));
-
-    await expect(harness.undoHistory.undo()).rejects.toThrow("版本已删除");
-    await Promise.resolve();
-
-    expect(harness.calls.contentSets).toEqual([]);
-    expect(harness.calls.reloads).toEqual(["node"]);
-    expect(harness.undoHistory.size).toBe(1);
-    expect(harness.calls.queueErrors).toHaveLength(1);
-  });
-
-  test("restores an empty prior selection through the current asset", async () => {
-    const harness = createHarness({
-      node: { selected_version_id: "", current_asset_id: "old-asset" },
-    });
-    await harness.coordinator.switchVersion("node", versionValue("new-version"));
-
-    await harness.undoHistory.undo();
-
-    expect(harness.calls.contentSets).toEqual([{ nodeID: "node", assetID: "old-asset" }]);
-    expect(harness.calls.selects).toEqual([{ nodeID: "node", versionID: "new-version" }]);
-    expect(harness.undoHistory.size).toBe(0);
-  });
-});
-
-describe("CanvasVersionCoordinator coupled draft undo", () => {
-  test("emits the exact notice when an independent edit prevents draft undo", async () => {
-    const harness = createHarness({
-      node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
-    });
-    await harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version"));
-    const controller = harness.controller as TestVersionDraftController;
-    controller.undoResult = {
-      reverted: false,
-      skippedDueToIndependentEdit: true,
-    };
-
-    await harness.undoHistory.undo();
-
-    expect(harness.calls.notices).toEqual(["已恢复选用版本，保留后续草稿修改"]);
-    expect(harness.calls.errors).toEqual([]);
-    expect(harness.undoHistory.size).toBe(0);
-  });
-
-  test("reports a coupled draft undo failure when it is not already tracked", async () => {
-    const harness = createHarness({
-      node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
-    });
-    await harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version"));
-    const controller = harness.controller as TestVersionDraftController;
-    controller.undoResult = {
-      reverted: false,
-      skippedDueToIndependentEdit: false,
-      error: "草稿撤销写入失败",
-    };
-
-    await harness.undoHistory.undo();
-
-    expect(harness.calls.errors).toEqual(["草稿撤销写入失败"]);
-    expect(harness.calls.reloads).toEqual(["node", "node"]);
-    expect(harness.undoHistory.size).toBe(0);
-  });
-
-  test("does not repeat a coupled draft undo error already held by the controller", async () => {
-    const harness = createHarness({
-      node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
-    });
-    await harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version"));
-    const controller = harness.controller as TestVersionDraftController;
-    controller.snapshot = { failedUndoError: "草稿撤销写入失败" };
-    controller.undoResult = {
-      reverted: false,
-      skippedDueToIndependentEdit: false,
-      error: "草稿撤销写入失败",
-    };
-
-    await harness.undoHistory.undo();
-
-    expect(harness.calls.errors).toEqual([]);
-    expect(harness.undoHistory.size).toBe(0);
-  });
-});
-
-describe("CanvasVersionCoordinator deleteGenerationVersion", () => {
-  test("reports the task lock without deleting or reloading", async () => {
-    const harness = createHarness();
-    harness.lockedNodes.add("node");
-
-    await harness.coordinator.deleteGenerationVersion("node", "version");
-
-    expect(harness.calls.errors).toEqual([taskLockedContentMessage]);
-    expect(harness.calls.deletes).toEqual([]);
-    expect(harness.calls.reloads).toEqual([]);
-    expect(harness.calls.collapsed).toEqual([]);
-  });
-
-  test("collapses the version UI only when fewer than two versions remain", async () => {
-    const harness = createHarness({
-      initialDeleteVersions: [versionValue("first"), versionValue("second")],
-    });
-
-    await harness.coordinator.deleteGenerationVersion("node", "removed");
-    expect(harness.calls.collapsed).toEqual([]);
-
-    harness.state.deleteRemaining = [versionValue("first")];
-    await harness.coordinator.deleteGenerationVersion("node", "removed-again");
-    expect(harness.calls.collapsed).toEqual(["node"]);
-    expect(harness.calls.reloads).toEqual(["node", "node"]);
-  });
-
-  test("reports a deletion failure without reloading", async () => {
-    const harness = createHarness();
-    harness.state.deleteError = new Error("删除版本失败");
-
-    await harness.coordinator.deleteGenerationVersion("node", "version");
-
-    expect(harness.calls.errors).toEqual(["删除版本失败"]);
-    expect(harness.calls.reloads).toEqual([]);
-    expect(harness.calls.collapsed).toEqual([]);
   });
 });

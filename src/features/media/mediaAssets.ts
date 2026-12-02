@@ -24,7 +24,7 @@ export function mediaFileFrom(data: DataTransfer | null): File | undefined {
   return files.find((file) => Boolean(mediaKindFromFile(file)));
 }
 
-export function hasDraggedFiles(data: DataTransfer | null) {
+export function hasDraggedFiles(data: DataTransfer | null): boolean {
   if (!data) return false;
   if ((data.files?.length ?? 0) > 0) return true;
   return Array.from(data.types).some((type) => draggedFileTypes.has(type));
@@ -52,7 +52,7 @@ export function mediaKindFromPath(path: string): MediaKind | undefined {
   return mediaKindFromName(path);
 }
 
-export function parseFileUriList(raw: string) {
+export function parseFileUriList(raw: string): string[] {
   const paths: string[] = [];
   for (const line of raw.split(/\r?\n/)) {
     const value = line.trim();
@@ -76,17 +76,21 @@ export function parseFileUriList(raw: string) {
   return paths;
 }
 
-export function droppedMediaFromDataTransfer(data: DataTransfer | null) {
+export type DroppedMedia =
+  | { kind: "file"; file: File; name: string }
+  | { kind: "path"; path: string; mediaKind: MediaKind; name: string };
+
+export function droppedMediaFromDataTransfer(data: DataTransfer | null): DroppedMedia | undefined {
   const file = mediaFileFrom(data);
   if (file) {
-    return { kind: "file" as const, file, name: file.name };
+    return { kind: "file", file, name: file.name };
   }
   const raw = data?.getData("text/uri-list") ?? "";
   for (const path of parseFileUriList(raw)) {
     const mediaKind = mediaKindFromPath(path);
     if (!mediaKind) continue;
     return {
-      kind: "path" as const,
+      kind: "path",
       path,
       mediaKind,
       name: fileNameFromPath(path),
@@ -95,7 +99,7 @@ export function droppedMediaFromDataTransfer(data: DataTransfer | null) {
   return undefined;
 }
 
-export function fileNameFromPath(path: string) {
+export function fileNameFromPath(path: string): string {
   const trimmed = path.replace(/[\\/]+$/, "");
   return trimmed.split(/[\\/]/).pop() ?? trimmed;
 }
@@ -122,7 +126,7 @@ export function assetPreview(asset: Asset): MediaPreview {
   };
 }
 
-export async function uploadBrowserMedia(projectID: string, file: File) {
+export async function uploadBrowserMedia(projectID: string, file: File): Promise<Asset> {
   const url = new URL(await Assets.imageUploadURL(window.location.origin));
   url.searchParams.set("project_id", projectID);
   url.searchParams.set("name", file.name || `media-${Date.now()}`);
@@ -131,7 +135,7 @@ export async function uploadBrowserMedia(projectID: string, file: File) {
   return (await response.json()) as Asset;
 }
 
-export function roleLabel(role: string) {
+export function roleLabel(role: string): string {
   switch (role) {
     case "first_frame":
       return "首帧";
@@ -144,7 +148,7 @@ export function roleLabel(role: string) {
   }
 }
 
-export function mediaKindLabel(kind: string) {
+export function mediaKindLabel(kind: string): string {
   switch (kind) {
     case "image":
       return "图片";
@@ -159,7 +163,7 @@ export function mediaKindLabel(kind: string) {
   }
 }
 
-export function mediaElementErrorMessage(error: MediaError | null, fallback: string) {
+export function mediaElementErrorMessage(error: MediaError | null, fallback: string): string {
   switch (error?.code) {
     case MediaError.MEDIA_ERR_ABORTED:
       return `${fallback}：媒体加载已中止`;
@@ -174,7 +178,7 @@ export function mediaElementErrorMessage(error: MediaError | null, fallback: str
   }
 }
 
-export function mediaPlaybackErrorMessage(error: unknown, fallback: string) {
+export function mediaPlaybackErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof DOMException) {
     switch (error.name) {
       case "NotAllowedError":
@@ -190,7 +194,7 @@ export function mediaPlaybackErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-export function formatBytes(value: number) {
+export function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];
   const index = Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)));
@@ -198,7 +202,7 @@ export function formatBytes(value: number) {
   return `${size >= 10 || index === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[index]}`;
 }
 
-export function formatDuration(milliseconds: number) {
+export function formatDuration(milliseconds: number): string {
   if (!Number.isFinite(milliseconds) || milliseconds <= 0) return "—";
   const seconds = Math.round(milliseconds / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

@@ -113,8 +113,21 @@ export interface SetSliderPctOptions {
   readonly persist?: boolean;
 }
 
+export interface PlaybackVolumeStore {
+  getSnapshot(): PlaybackVolumeState;
+  subscribe(listener: () => void): () => void;
+  setSliderPct(nextPct: number, options?: SetSliderPctOptions): void;
+  stepSliderPct(delta: number): void;
+  toggleMuted(): void;
+  setMuted(muted: boolean): void;
+  persist(): void;
+  reloadFromStorage(): void;
+}
+
 // Invariants: pointer drags update in-memory state immediately and defer localStorage writes to pointer release or discrete actions; gain uses a quadratic curve (50% -> 0.25) with 1e-6 write tolerance and exact zero check for low steps
-export function createPlaybackVolumeStore(storage: VolumeStorage | null = defaultStorage()) {
+export function createPlaybackVolumeStore(
+  storage: VolumeStorage | null = defaultStorage(),
+): PlaybackVolumeStore {
   let current: PlaybackVolumeState = readStoredVolume(storage);
   let dirty = false;
   const listeners = new Set<() => void>();
@@ -161,24 +174,24 @@ export function createPlaybackVolumeStore(storage: VolumeStorage | null = defaul
         listeners.delete(listener);
       };
     },
-    setSliderPct: (nextPct: number, options?: SetSliderPctOptions) => {
+    setSliderPct: (nextPct: number, options?: SetSliderPctOptions): void => {
       setLevel(nextPct, options?.persist ?? true);
     },
-    stepSliderPct: (delta: number) => {
+    stepSliderPct: (delta: number): void => {
       if (!Number.isFinite(delta) || delta === 0) {
         return;
       }
       const base = current.sliderPct;
       setLevel(base + delta, true);
     },
-    toggleMuted: () => {
+    toggleMuted: (): void => {
       commit({ sliderPct: current.sliderPct, muted: !current.muted }, true);
     },
-    setMuted: (muted: boolean) => {
+    setMuted: (muted: boolean): void => {
       commit({ sliderPct: current.sliderPct, muted }, true);
     },
     persist,
-    reloadFromStorage: () => {
+    reloadFromStorage: (): void => {
       const next = readStoredVolume(storage);
       dirty = false;
       if (next.sliderPct !== current.sliderPct || next.muted !== current.muted) {

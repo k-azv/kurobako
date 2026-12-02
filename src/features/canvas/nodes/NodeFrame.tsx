@@ -47,7 +47,7 @@ export function NodeFrame({
   displayTask?: TaskSummary | null;
   afterCard?: ReactNode;
   children: ReactNode;
-}) {
+}): React.JSX.Element {
   const root = useRef<HTMLElement>(null);
   useNodeInternals(nodeID, root);
   const taskOverlay = taskNodeOverlayState(displayTask);

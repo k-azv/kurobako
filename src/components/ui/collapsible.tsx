@@ -9,7 +9,7 @@ export function CollapsibleTrigger({
   ...props
 }: Omit<ComponentProps<typeof CollapsiblePrimitive.Trigger>, "className"> & {
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <CollapsiblePrimitive.Trigger {...props} className={cn("ui-collapsible-trigger", className)} />
   );
@@ -20,7 +20,7 @@ export function CollapsiblePanel({
   ...props
 }: Omit<ComponentProps<typeof CollapsiblePrimitive.Panel>, "className"> & {
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <CollapsiblePrimitive.Panel {...props} className={cn("ui-collapsible-panel", className)} />
   );

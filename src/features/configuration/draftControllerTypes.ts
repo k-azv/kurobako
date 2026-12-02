@@ -1,0 +1,72 @@
+import type { NodeDraft } from "@/mygo";
+
+export type DraftEditMergeStrategy = "replace" | "input_mode_switch";
+
+export interface DraftSaveFailure {
+  draft: NodeDraft;
+  error: string;
+}
+
+export interface DraftControllerSnapshot {
+  version: number;
+  confirmedDraft?: NodeDraft;
+  pendingDraft?: NodeDraft;
+  failedSave?: DraftSaveFailure;
+  failedUndoError?: string;
+  readonly hasFailure: boolean;
+  readonly failureError?: string;
+  planning: boolean;
+  saving: boolean;
+  pendingCount: number;
+  localEditSeq: number;
+  undoEpoch: number;
+  refreshEpoch: number;
+  promptEpoch: number;
+  conflictNotice: string;
+  applyNotice: string;
+  canUndo: boolean;
+  saveAttempts: number;
+  lastExpectedRevision: number;
+}
+
+export interface DraftEditOptions {
+  accepts?: (base: NodeDraft) => boolean;
+  mergeStrategy?: DraftEditMergeStrategy;
+  restoreNodeReferences?: boolean;
+}
+
+export interface DraftRefreshToken {
+  localEditSeq: number;
+  serverApplySeq: number;
+  resetEpoch: number;
+  confirmedRevision: number;
+}
+
+export interface EditCheckpoint {
+  localEditSeq: number;
+  promptEditSeq: number;
+  referenceEditSeq: number;
+}
+
+export interface ServerMutationLease {
+  baseDraft: NodeDraft;
+  checkpoint: EditCheckpoint;
+  release: () => void;
+}
+
+export interface DraftControllerDependencies {
+  load: (nodeID: string) => Promise<NodeDraft>;
+  save: (nodeID: string, draft: NodeDraft) => Promise<NodeDraft>;
+  refreshView: (nodeID: string, draft: NodeDraft) => Promise<NodeDraft>;
+  deleteAsset: (assetID: string) => Promise<void>;
+  onChange: () => void;
+  isLive: () => boolean;
+}
+
+export const coupledUndoSkip = Symbol("coupledUndoSkip");
+
+export const staleUndoSkip = Symbol("staleUndoSkip");
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "节点草稿保存失败";
+}

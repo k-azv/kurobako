@@ -2,7 +2,7 @@ import { Assets } from "@/mygo";
 
 let pending: Promise<void> | null = null;
 
-export function ensureMediaOrigin() {
+export function ensureMediaOrigin(): Promise<void> {
   if (!pending) {
     const origin =
       window.location.origin === "null"

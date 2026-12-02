@@ -184,43 +184,63 @@ function AudioVersionTrackFrame({
         <b>V{version.version_number}</b>
         <small>{formatPlaybackTime(mediaDuration)}</small>
       </span>
-      <span className="audio-version-actions">
+      {renderVersionActions({ version, taskLocked, onApply, selected, onDelete })}
+      <span className="sr-only">{nodeID}</span>
+    </div>
+  );
+}
+
+interface RenderVersionActionsProps {
+  version: NodeVersion;
+  taskLocked: boolean;
+  onApply: () => void;
+  selected: boolean;
+  onDelete: () => void;
+}
+
+function renderVersionActions({
+  version,
+  taskLocked,
+  onApply,
+  selected,
+  onDelete,
+}: RenderVersionActionsProps) {
+  return (
+    <span className="audio-version-actions">
+      <button
+        className="audio-version-action nodrag nowheel"
+        type="button"
+        data-testid={`version-apply-${version.id}`}
+        aria-label={`应用版本 V${version.version_number} 的配置`}
+        title="应用配置到草稿"
+        disabled={taskLocked}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onApply();
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <SlidersHorizontal size={10} />
+      </button>
+      {selected ? null : (
         <button
-          className="audio-version-action nodrag nowheel"
+          className="audio-version-action is-delete nodrag nowheel"
           type="button"
-          data-testid={`version-apply-${version.id}`}
-          aria-label={`应用版本 V${version.version_number} 的配置`}
-          title="应用配置到草稿"
+          data-testid={`version-delete-${version.id}`}
+          aria-label={`删除版本 V${version.version_number}`}
+          title="删除版本"
           disabled={taskLocked}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            onApply();
+            onDelete();
           }}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          <SlidersHorizontal size={10} />
+          <XIcon size={9} />
         </button>
-        {selected ? null : (
-          <button
-            className="audio-version-action is-delete nodrag nowheel"
-            type="button"
-            data-testid={`version-delete-${version.id}`}
-            aria-label={`删除版本 V${version.version_number}`}
-            title="删除版本"
-            disabled={taskLocked}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            <XIcon size={9} />
-          </button>
-        )}
-      </span>
-      <span className="sr-only">{nodeID}</span>
-    </div>
+      )}
+    </span>
   );
 }

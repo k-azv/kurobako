@@ -205,6 +205,9 @@ describe("WorkspaceSaveCoordinator", () => {
       leaving: false,
     });
   });
+});
+
+describe("WorkspaceSaveCoordinator", () => {
 
   test("reruns the save loop when a new edit lands during an in-flight save", async () => {
     const started = Promise.withResolvers<void>();
@@ -333,6 +336,9 @@ describe("WorkspaceSaveCoordinator", () => {
     });
     harness.coordinator.dispose();
   });
+});
+
+describe("WorkspaceSaveCoordinator", () => {
 
   test("flushForQuit replaces a failed project save with the unsaved-project error", async () => {
     const harness = createWorkspaceHarness({ debounceMs: 1000 });

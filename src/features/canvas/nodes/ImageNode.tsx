@@ -17,7 +17,7 @@ export function ImageNode({
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
-}) {
+}): React.JSX.Element {
   const media = data.media;
   return (
     <NodeFrame

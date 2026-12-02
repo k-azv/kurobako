@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   Check,
@@ -283,53 +284,18 @@ export function FolderSelect({
           ))}
         </SelectContent>
       </Select>
-      {creating ? (
-        <div className="library-inline-folder-create">
-          <input
-            autoFocus
-            data-testid={`${testID}-create-input`}
-            placeholder={
-              value ? `在「${labelMap.get(value) ?? ""}」中新建文件夹` : "在根目录新建文件夹"
-            }
-            value={newName}
-            onChange={(event) => setNewName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                setCreating(false);
-                setCreateError("");
-                return;
-              }
-              if (event.key === "Enter") {
-                event.preventDefault();
-                event.stopPropagation();
-                void commitInlineFolder();
-              }
-            }}
-          />
-          <button
-            type="button"
-            aria-label="确认新建文件夹"
-            data-testid={`${testID}-create-submit`}
-            disabled={creatingBusy || !newName.trim()}
-            onClick={() => void commitInlineFolder()}
-          >
-            {creatingBusy ? <LoaderCircle className="spin" size={12} /> : <Check size={12} />}
-          </button>
-          <button
-            type="button"
-            aria-label="取消新建文件夹"
-            onClick={() => {
-              setCreating(false);
-              setCreateError("");
-            }}
-          >
-            <XIcon size={12} />
-          </button>
-        </div>
-      ) : null}
+      {renderInlineFolderCreate({
+        creating,
+        testID,
+        value,
+        labelMap,
+        newName,
+        setNewName,
+        setCreating,
+        setCreateError,
+        commitInlineFolder,
+        creatingBusy,
+      })}
       {createError ? (
         <p className="library-form-error" role="alert">
           {createError}
@@ -347,4 +313,78 @@ export function formatSaveDestination(
   const scopeLabel = scope === "global" ? "全局资源库" : "项目资源库";
   const folderLabel = folderID ? folderBreadcrumbPath(folders, folderID) : "根目录";
   return `${scopeLabel} · ${folderLabel}`;
+}
+
+interface RenderInlineFolderCreateProps {
+  creating: boolean;
+  testID: string;
+  value: string;
+  labelMap: Map<string, string>;
+  newName: string;
+  setNewName: Dispatch<SetStateAction<string>>;
+  setCreating: Dispatch<SetStateAction<boolean>>;
+  setCreateError: Dispatch<SetStateAction<string>>;
+  commitInlineFolder: () => Promise<void>;
+  creatingBusy: boolean;
+}
+
+function renderInlineFolderCreate({
+  creating,
+  testID,
+  value,
+  labelMap,
+  newName,
+  setNewName,
+  setCreating,
+  setCreateError,
+  commitInlineFolder,
+  creatingBusy,
+}: RenderInlineFolderCreateProps) {
+  return creating ? (
+    <div className="library-inline-folder-create">
+      <input
+        autoFocus
+        data-testid={`${testID}-create-input`}
+        placeholder={
+          value ? `在「${labelMap.get(value) ?? ""}」中新建文件夹` : "在根目录新建文件夹"
+        }
+        value={newName}
+        onChange={(event) => setNewName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setCreating(false);
+            setCreateError("");
+            return;
+          }
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            void commitInlineFolder();
+          }
+        }}
+      />
+      <button
+        type="button"
+        aria-label="确认新建文件夹"
+        data-testid={`${testID}-create-submit`}
+        disabled={creatingBusy || !newName.trim()}
+        onClick={() => void commitInlineFolder()}
+      >
+        {creatingBusy ? <LoaderCircle className="spin" size={12} /> : <Check size={12} />}
+      </button>
+      <button
+        type="button"
+        aria-label="取消新建文件夹"
+        onClick={() => {
+          setCreating(false);
+          setCreateError("");
+        }}
+      >
+        <XIcon size={12} />
+      </button>
+    </div>
+  ) : null;
 }

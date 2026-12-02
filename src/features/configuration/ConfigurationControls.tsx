@@ -1,3 +1,4 @@
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback,
   useEffect,
@@ -108,20 +109,13 @@ export function ParameterControl({
   compact = false,
   onChange,
 }: ParameterControlProps): ReactElement {
-  const constraint = constraints.find(
-    (candidate) =>
-      candidate.target_param === parameter.key &&
-      candidate.when_values.includes(params[candidate.when_param] ?? ""),
-  );
-  const constrainedOptions =
-    constraint && constraint.allowed_values.length
-      ? parameter.options.filter((option) => constraint.allowed_values.includes(option.value))
-      : parameter.options;
-  const options = constrainedOptions.map((option) => ({
-    ...option,
-    label: parameterOptionLabel(parameter, option),
-  }));
-  const disabled = Boolean(constraint?.disabled) || readOnly;
+  const { options, constraint, disabled } = resolveParameterOptions({
+    constraints,
+    parameter,
+    params,
+    parameterOptionLabel,
+    readOnly,
+  });
 
   if (parameter.kind === "dynamic_option") {
     return (
@@ -257,43 +251,21 @@ function DynamicOptionControl({
   const [error, setError] = useState("");
   const request = useRef(0);
 
-  const load = useCallback(
-    async (refresh: boolean) => {
-      if (!providerID) {
-        setError("请先选择服务商");
-        return;
-      }
-      const serial = ++request.current;
-      setLoading(true);
-      setError("");
-      setRefreshError("");
-      try {
-        const result = await Generation.listOptions(providerID, parameter.key, refresh);
-        if (serial !== request.current) return;
-        if (result.options.length) setOptions(result.options);
-        setRefreshError(result.refresh_error ?? "");
-      } catch (cause) {
-        if (serial !== request.current) return;
-        setError(formatConfigurationError(cause));
-      } finally {
-        if (serial === request.current) setLoading(false);
-      }
-    },
-    [parameter.key, providerID],
-  );
-
-  useEffect(() => {
-    setOptions(parameter.options);
-    setSearch("");
-    void load(false);
-    return () => {
-      request.current += 1;
-    };
-  }, [load, modelID, parameter.options]);
-
-  useLayoutEffect(() => {
-    if (suspended || readOnly) setOpen(false);
-  }, [readOnly, suspended]);
+  const { load } = useDynamicParameterOptions({
+    providerID,
+    setError,
+    request,
+    setLoading,
+    setRefreshError,
+    parameter,
+    setOptions,
+    formatConfigurationError,
+    setSearch,
+    modelID,
+    suspended,
+    readOnly,
+    setOpen,
+  });
 
   const selected = options.find((option) => option.value === value);
   const filtered = options.filter((option) =>
@@ -411,4 +383,107 @@ export function formatConfigurationError(error: unknown): string {
     .trim()
     .replace(/^node:\s*/, "")
     .replace(/:\s*generation:.*$/, "");
+}
+
+interface UseDynamicParameterOptionsOptions {
+  providerID: string;
+  setError: Dispatch<SetStateAction<string>>;
+  request: RefObject<number>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  setRefreshError: Dispatch<SetStateAction<string>>;
+  parameter: Parameter;
+  setOptions: Dispatch<SetStateAction<ParameterOption[]>>;
+  formatConfigurationError: (error: unknown) => string;
+  setSearch: Dispatch<SetStateAction<string>>;
+  modelID: string;
+  suspended: boolean;
+  readOnly: boolean;
+  setOpen: Dispatch<SetStateAction<boolean>>;
+}
+
+function useDynamicParameterOptions({
+  providerID,
+  setError,
+  request,
+  setLoading,
+  setRefreshError,
+  parameter,
+  setOptions,
+  formatConfigurationError,
+  setSearch,
+  modelID,
+  suspended,
+  readOnly,
+  setOpen,
+}: UseDynamicParameterOptionsOptions) {
+  const load = useCallback(
+    async (refresh: boolean) => {
+      if (!providerID) {
+        setError("请先选择服务商");
+        return;
+      }
+      const serial = ++request.current;
+      setLoading(true);
+      setError("");
+      setRefreshError("");
+      try {
+        const result = await Generation.listOptions(providerID, parameter.key, refresh);
+        if (serial !== request.current) return;
+        if (result.options.length) setOptions(result.options);
+        setRefreshError(result.refresh_error ?? "");
+      } catch (cause) {
+        if (serial !== request.current) return;
+        setError(formatConfigurationError(cause));
+      } finally {
+        if (serial === request.current) setLoading(false);
+      }
+    },
+    [parameter.key, providerID],
+  );
+
+  useEffect(() => {
+    setOptions(parameter.options);
+    setSearch("");
+    void load(false);
+    return () => {
+      request.current += 1;
+    };
+  }, [load, modelID, parameter.options]);
+
+  useLayoutEffect(() => {
+    if (suspended || readOnly) setOpen(false);
+  }, [readOnly, suspended]);
+  return { load };
+}
+
+interface ResolveParameterOptionsOptions {
+  constraints: ParameterConstraint[];
+  parameter: Parameter;
+  params: Record<string, string>;
+  parameterOptionLabel: (parameter: Parameter, option: ParameterOption) => string;
+  readOnly: boolean;
+}
+
+function resolveParameterOptions({
+  constraints,
+  parameter,
+  params,
+  parameterOptionLabel,
+  readOnly,
+}: ResolveParameterOptionsOptions) {
+  const constraint = constraints.find(
+    (candidate) =>
+      candidate.target_param === parameter.key &&
+      candidate.when_values.includes(params[candidate.when_param] ?? ""),
+  );
+  const constrainedOptions =
+    constraint && constraint.allowed_values.length
+      ? parameter.options.filter((option) => constraint.allowed_values.includes(option.value))
+      : parameter.options;
+  const options = constrainedOptions.map((option) => ({
+    ...option,
+    label: parameterOptionLabel(parameter, option),
+  }));
+  const disabled = Boolean(constraint?.disabled) || readOnly;
+  return { options, constraint, disabled };
 }

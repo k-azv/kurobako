@@ -176,6 +176,9 @@ describe("DraftReferenceSlotTracker", () => {
     ).toBeUndefined();
     expect(tracker.resolve(initial).map((entry) => entry.id)).toEqual([keyA!, keyB!]);
   });
+});
+
+describe("DraftReferenceSlotTracker", () => {
 
   test("avoids key collisions when a concurrently added slot is synced after planEdit", () => {
     const tracker = new DraftReferenceSlotTracker();
@@ -305,6 +308,9 @@ describe("DraftReferenceSlotTracker", () => {
     expect(planned!.nextEntries[1]!.id).toBe(renderedKeyB);
     expect(tracker.resolve(applied.references)[1]!.id).toBe(renderedKeyB);
   });
+});
+
+describe("DraftReferenceSlotTracker", () => {
 
   test("keeps duplicate slot keys stable across new, old, and cloned-new renders during an in-flight planEdit", () => {
     const tracker = new DraftReferenceSlotTracker();

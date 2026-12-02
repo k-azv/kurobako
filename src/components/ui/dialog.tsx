@@ -22,7 +22,7 @@ export function DialogContent({
   backdropClassName,
   onKeyDown,
   ...props
-}: DialogContentProps) {
+}: DialogContentProps): React.JSX.Element {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop

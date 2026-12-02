@@ -1,8 +1,9 @@
+import type { AssetMetadataInput } from "@/mygo";
+import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { CircleSlash2, LoaderCircle, XIcon } from "@/components/ui/icons";
+import { LoaderCircle, XIcon } from "@/components/ui/icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
-import { mediaKindLabel, roleLabel } from "@/features/media/mediaAssets";
+import { mediaKindLabel } from "@/features/media/mediaAssets";
 import { isRemovedAttachmentError, translateLibraryError } from "@/lib/errorMessages";
 import { inputModeLabel } from "@/lib/presetCatalog";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@/mygo";
 import { FolderSelect, ScopeSwitch, formatSaveDestination } from "./LibraryFolderControls";
 import { parseParamEntries, type SaveLibraryScope } from "./libraryTypes";
+import { isAvailableAttachment, renderPromptAttachments } from "./savePromptAttachments";
 
 export interface SavePromptDialogProps {
   open: boolean;
@@ -49,6 +51,211 @@ export function SavePromptDialog({
   const folderRequest = useRef(0);
   const metadataRequest = useRef(0);
 
+  const { suggestedName, loadMetadata, paramEntries, imageInputs, nonImageInputsCount } =
+    useSavePromptMetadata({
+      metadataRequest,
+      sourceAssetID,
+      setMetadata,
+      setPreviews,
+      setSelected,
+      open,
+      setScope,
+      setName,
+      setNameEdited,
+      setFolderID,
+      setError,
+      setLoading,
+      folderRequest,
+      scope,
+      projectID,
+      setFolders,
+      metadata,
+      nameEdited,
+    });
+
+  const { handleScopeChange, createFolder, submit } = createSavePromptActions({
+    scope,
+    setScope,
+    setFolderID,
+    setError,
+    projectID,
+    folderID,
+    setFolders,
+    metadata,
+    saving,
+    loading,
+    name,
+    setSaving,
+    sourceNodeID,
+    sourceAssetID,
+    suggestedName,
+    nodeKind,
+    selected,
+    onSaved,
+    folders,
+    onOpenChange,
+    loadMetadata,
+  });
+
+  const { promptFormBody } = renderSavePromptBody({
+    loading,
+    name,
+    suggestedName,
+    setNameEdited,
+    setName,
+    scope,
+    handleScopeChange,
+    folders,
+    folderID,
+    setFolderID,
+    createFolder,
+    metadata,
+    nodeKind,
+    paramEntries,
+    selected,
+    imageInputs,
+    previews,
+    setSelected,
+    nonImageInputsCount,
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="library-form-dialog save-prompt-dialog"
+        data-testid="save-prompt-dialog"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          event.preventDefault();
+          onOpenChange(false);
+        }}
+      >
+        {renderSavePromptForm({
+          submit,
+          onOpenChange,
+          promptFormBody,
+          error,
+          saving,
+          loading,
+          metadata,
+          name,
+        })}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function suggestPromptName(metadata: AssetMetadata | null) {
+  if (!metadata) return "";
+  const promptPrefix = metadata.prompt.trim().slice(0, 28);
+  if (promptPrefix) return promptPrefix;
+  if (metadata.model_id) return `${metadata.model_id} 提示词`;
+  return "未命名提示词";
+}
+
+interface RenderSavePromptFormProps {
+  submit: () => Promise<void>;
+  onOpenChange: (open: boolean) => void;
+  promptFormBody: ReactNode;
+  error: string;
+  saving: boolean;
+  loading: boolean;
+  metadata: AssetMetadata | null;
+  name: string;
+}
+
+function renderSavePromptForm({
+  submit,
+  onOpenChange,
+  promptFormBody,
+  error,
+  saving,
+  loading,
+  metadata,
+  name,
+}: RenderSavePromptFormProps) {
+  return (
+    <form
+      className="library-form-stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <header className="library-form-header">
+        <div>
+          <DialogTitle>保存提示词</DialogTitle>
+          <DialogDescription>保存提示词、参数与勾选的直接参考图片</DialogDescription>
+        </div>
+        <button type="button" aria-label="关闭保存提示词窗口" onClick={() => onOpenChange(false)}>
+          <XIcon size={16} />
+        </button>
+      </header>
+      {promptFormBody}
+      {error ? (
+        <p className="library-form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="library-form-actions">
+        <button type="button" onClick={() => onOpenChange(false)}>
+          取消
+        </button>
+        <button
+          className="is-primary"
+          type="submit"
+          data-testid="save-prompt-submit"
+          disabled={saving || loading || !metadata || !name.trim()}
+        >
+          {saving ? <LoaderCircle className="spin" size={14} /> : null}
+          保存提示词
+        </button>
+      </div>
+    </form>
+  );
+}
+
+interface UseSavePromptMetadataOptions {
+  metadataRequest: RefObject<number>;
+  sourceAssetID: string;
+  setMetadata: Dispatch<SetStateAction<AssetMetadata | null>>;
+  setPreviews: Dispatch<SetStateAction<Record<string, MediaPreview>>>;
+  setSelected: Dispatch<SetStateAction<Set<number>>>;
+  open: boolean;
+  setScope: Dispatch<SetStateAction<SaveLibraryScope>>;
+  setName: Dispatch<SetStateAction<string>>;
+  setNameEdited: Dispatch<SetStateAction<boolean>>;
+  setFolderID: Dispatch<SetStateAction<string>>;
+  setError: Dispatch<SetStateAction<string>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  folderRequest: RefObject<number>;
+  scope: SaveLibraryScope;
+  projectID: string;
+  setFolders: Dispatch<SetStateAction<Folder[]>>;
+  metadata: AssetMetadata | null;
+  nameEdited: boolean;
+}
+
+function useSavePromptMetadata({
+  metadataRequest,
+  sourceAssetID,
+  setMetadata,
+  setPreviews,
+  setSelected,
+  open,
+  setScope,
+  setName,
+  setNameEdited,
+  setFolderID,
+  setError,
+  setLoading,
+  folderRequest,
+  scope,
+  projectID,
+  setFolders,
+  metadata,
+  nameEdited,
+}: UseSavePromptMetadataOptions) {
   const loadMetadata = async (keepSelection = false, request = ++metadataRequest.current) => {
     const value = await Assets.getAssetMetadata(sourceAssetID);
     if (request !== metadataRequest.current) return;
@@ -135,53 +342,52 @@ export function SavePromptDialog({
     if (!open || nameEdited || !suggestedName) return;
     setName(suggestedName);
   }, [nameEdited, open, suggestedName]);
+  return { suggestedName, loadMetadata, paramEntries, imageInputs, nonImageInputsCount };
+}
 
-  const handleScopeChange = (nextScope: SaveLibraryScope) => {
-    if (nextScope === scope) return;
-    setScope(nextScope);
-    setFolderID("");
-    setError("");
-  };
+interface RenderSavePromptBodyOptions {
+  loading: boolean;
+  name: string;
+  suggestedName: string;
+  setNameEdited: Dispatch<SetStateAction<boolean>>;
+  setName: Dispatch<SetStateAction<string>>;
+  scope: SaveLibraryScope;
+  handleScopeChange: (nextScope: SaveLibraryScope) => void;
+  folders: Folder[];
+  folderID: string;
+  setFolderID: Dispatch<SetStateAction<string>>;
+  createFolder: (folderName: string) => Promise<void>;
+  metadata: AssetMetadata | null;
+  nodeKind: string;
+  paramEntries: [string, string][];
+  selected: Set<number>;
+  imageInputs: AssetMetadataInput[];
+  previews: Record<string, MediaPreview>;
+  setSelected: Dispatch<SetStateAction<Set<number>>>;
+  nonImageInputsCount: number;
+}
 
-  const createFolder = async (folderName: string) => {
-    const created = await Library.createFolder({
-      scope,
-      project_id: scope === "project" ? projectID : "",
-      parent_id: folderID,
-      name: folderName,
-    });
-    setFolders((current) => [...current, created]);
-    setFolderID(created.id);
-    setError("");
-  };
-
-  const submit = async () => {
-    if (!metadata || saving || loading || !name.trim()) return;
-    setSaving(true);
-    setError("");
-    try {
-      const prompt = await Library.savePromptFromAsset({
-        scope,
-        project_id: scope === "project" ? projectID : "",
-        folder_id: folderID,
-        source_node_id: sourceNodeID,
-        source_asset_id: sourceAssetID,
-        name: name.trim() || suggestedName,
-        node_kind: nodeKind,
-        selected_slot_indices: [...selected].sort((left, right) => left - right),
-      });
-      onSaved?.(prompt, formatSaveDestination(scope, folders, folderID));
-      onOpenChange(false);
-    } catch (cause) {
-      setError(translateLibraryError(cause));
-      if (isRemovedAttachmentError(cause)) {
-        await loadMetadata(true).catch(() => {});
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
+function renderSavePromptBody({
+  loading,
+  name,
+  suggestedName,
+  setNameEdited,
+  setName,
+  scope,
+  handleScopeChange,
+  folders,
+  folderID,
+  setFolderID,
+  createFolder,
+  metadata,
+  nodeKind,
+  paramEntries,
+  selected,
+  imageInputs,
+  previews,
+  setSelected,
+  nonImageInputsCount,
+}: RenderSavePromptBodyOptions) {
   let promptFormBody: React.ReactNode;
   if (loading) {
     promptFormBody = (
@@ -233,152 +439,110 @@ export function SavePromptDialog({
             ) : null}
           </section>
         ) : null}
-        <section className="save-prompt-section">
-          <header>
-            <span>参考图片</span>
-            <small>{selected.size} 张已选</small>
-          </header>
-          {imageInputs.length ? (
-            <div className="save-prompt-attachments">
-              {imageInputs.map((input) => {
-                const available = isAvailableAttachment(input);
-                if (!available) {
-                  return (
-                    <div
-                      key={input.slot_index}
-                      className="save-prompt-attachment is-removed"
-                      data-testid={`save-prompt-attachment-removed-${input.slot_index}`}
-                      data-removed="true"
-                    >
-                      <span className="save-prompt-attachment-visual">
-                        <CircleSlash2 size={18} />
-                      </span>
-                      <span className="save-prompt-attachment-copy">
-                        <strong>{input.name || "历史参考图片"}</strong>
-                        <small>{roleLabel(input.role)} · 已移除（不可用）</small>
-                      </span>
-                      <input type="checkbox" disabled checked={false} />
-                    </div>
-                  );
-                }
-                return (
-                  <label
-                    key={input.slot_index}
-                    className="save-prompt-attachment"
-                    data-testid={`save-prompt-attachment-${input.slot_index}`}
-                  >
-                    <span className="save-prompt-attachment-visual">
-                      <MediaAssetVisual
-                        kind="image"
-                        media={previews[input.input_asset_id]}
-                        name={input.name}
-                      />
-                    </span>
-                    <span className="save-prompt-attachment-copy">
-                      <strong>{input.name || "参考图片"}</strong>
-                      <small>{roleLabel(input.role)}</small>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={selected.has(input.slot_index)}
-                      onChange={(event) => {
-                        setSelected((current) => {
-                          const next = new Set(current);
-                          if (event.target.checked) {
-                            next.add(input.slot_index);
-                          } else {
-                            next.delete(input.slot_index);
-                          }
-                          return next;
-                        });
-                      }}
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="save-prompt-empty">该成果没有直接参考图片</p>
-          )}
-          {nonImageInputsCount > 0 ? (
-            <p className="save-prompt-note">
-              仅保存勾选的参考图片，视频、音频与文本参考不随提示词保存
-            </p>
-          ) : null}
-        </section>
+        {renderPromptAttachments({
+          selected,
+          imageInputs,
+          previews,
+          setSelected,
+          nonImageInputsCount,
+        })}
       </>
     );
   }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="library-form-dialog save-prompt-dialog"
-        data-testid="save-prompt-dialog"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.defaultPrevented) return;
-          event.preventDefault();
-          onOpenChange(false);
-        }}
-      >
-        <form
-          className="library-form-stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <header className="library-form-header">
-            <div>
-              <DialogTitle>保存提示词</DialogTitle>
-              <DialogDescription>保存提示词、参数与勾选的直接参考图片</DialogDescription>
-            </div>
-            <button
-              type="button"
-              aria-label="关闭保存提示词窗口"
-              onClick={() => onOpenChange(false)}
-            >
-              <XIcon size={16} />
-            </button>
-          </header>
-          {promptFormBody}
-          {error ? (
-            <p className="library-form-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="library-form-actions">
-            <button type="button" onClick={() => onOpenChange(false)}>
-              取消
-            </button>
-            <button
-              className="is-primary"
-              type="submit"
-              data-testid="save-prompt-submit"
-              disabled={saving || loading || !metadata || !name.trim()}
-            >
-              {saving ? <LoaderCircle className="spin" size={14} /> : null}
-              保存提示词
-            </button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
+  return { promptFormBody };
 }
 
-function suggestPromptName(metadata: AssetMetadata | null) {
-  if (!metadata) return "";
-  const promptPrefix = metadata.prompt.trim().slice(0, 28);
-  if (promptPrefix) return promptPrefix;
-  if (metadata.model_id) return `${metadata.model_id} 提示词`;
-  return "未命名提示词";
+interface CreateSavePromptActionsOptions {
+  scope: SaveLibraryScope;
+  setScope: Dispatch<SetStateAction<SaveLibraryScope>>;
+  setFolderID: Dispatch<SetStateAction<string>>;
+  setError: Dispatch<SetStateAction<string>>;
+  projectID: string;
+  folderID: string;
+  setFolders: Dispatch<SetStateAction<Folder[]>>;
+  metadata: AssetMetadata | null;
+  saving: boolean;
+  loading: boolean;
+  name: string;
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  sourceNodeID: string;
+  sourceAssetID: string;
+  suggestedName: string;
+  nodeKind: string;
+  selected: Set<number>;
+  onSaved: ((prompt: SavedPrompt, destinationLabel?: string) => void) | undefined;
+  folders: Folder[];
+  onOpenChange: (open: boolean) => void;
+  loadMetadata: (keepSelection?: boolean, request?: number) => Promise<void>;
 }
 
-function isAvailableAttachment(input: {
-  removed: boolean;
-  input_asset_id: string;
-  input_blob_id: string;
-}) {
-  return Boolean(!input.removed && input.input_asset_id && input.input_blob_id);
+function createSavePromptActions({
+  scope,
+  setScope,
+  setFolderID,
+  setError,
+  projectID,
+  folderID,
+  setFolders,
+  metadata,
+  saving,
+  loading,
+  name,
+  setSaving,
+  sourceNodeID,
+  sourceAssetID,
+  suggestedName,
+  nodeKind,
+  selected,
+  onSaved,
+  folders,
+  onOpenChange,
+  loadMetadata,
+}: CreateSavePromptActionsOptions) {
+  const handleScopeChange = (nextScope: SaveLibraryScope) => {
+    if (nextScope === scope) return;
+    setScope(nextScope);
+    setFolderID("");
+    setError("");
+  };
+
+  const createFolder = async (folderName: string) => {
+    const created = await Library.createFolder({
+      scope,
+      project_id: scope === "project" ? projectID : "",
+      parent_id: folderID,
+      name: folderName,
+    });
+    setFolders((current) => [...current, created]);
+    setFolderID(created.id);
+    setError("");
+  };
+
+  const submit = async () => {
+    if (!metadata || saving || loading || !name.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      const prompt = await Library.savePromptFromAsset({
+        scope,
+        project_id: scope === "project" ? projectID : "",
+        folder_id: folderID,
+        source_node_id: sourceNodeID,
+        source_asset_id: sourceAssetID,
+        name: name.trim() || suggestedName,
+        node_kind: nodeKind,
+        selected_slot_indices: [...selected].sort((left, right) => left - right),
+      });
+      onSaved?.(prompt, formatSaveDestination(scope, folders, folderID));
+      onOpenChange(false);
+    } catch (cause) {
+      setError(translateLibraryError(cause));
+      if (isRemovedAttachmentError(cause)) {
+        await loadMetadata(true).catch(() => {});
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { handleScopeChange, createFolder, submit };
 }

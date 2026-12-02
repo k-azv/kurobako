@@ -1,3 +1,4 @@
+import type { PlaybackVolumeState } from "./playbackVolume";
 import { Slider } from "@base-ui/react/slider";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,7 @@ function volumeIcon(effectivePct: number) {
   return Volume2;
 }
 
-export function VolumeControl({ variant, testID }: VolumeControlProps) {
+export function VolumeControl({ variant, testID }: VolumeControlProps): React.JSX.Element {
   const state = usePlaybackVolume();
   const effective = effectivePlaybackVolumePct(state);
   const isHorizontal = variant === "horizontal";
@@ -51,47 +52,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps) {
     };
   }, []);
 
-  const handleThumbKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "PageUp" || event.key === "PageDown") {
-      event.stopPropagation();
-    }
-    if (!state.muted) return;
-
-    const step = event.shiftKey ? 10 : 5;
-    if (event.key === "ArrowUp" || event.key === "ArrowRight") {
-      event.preventDefault();
-      event.stopPropagation();
-      stepPlaybackVolume(step);
-      return;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      event.stopPropagation();
-      stepPlaybackVolume(-step);
-      return;
-    }
-    if (event.key === "PageUp") {
-      event.preventDefault();
-      stepPlaybackVolume(10);
-      return;
-    }
-    if (event.key === "PageDown") {
-      event.preventDefault();
-      stepPlaybackVolume(-10);
-      return;
-    }
-    if (event.key === "Home") {
-      event.preventDefault();
-      event.stopPropagation();
-      setPlaybackVolumePct(0);
-      return;
-    }
-    if (event.key === "End") {
-      event.preventDefault();
-      event.stopPropagation();
-      setPlaybackVolumePct(100);
-    }
-  };
+  const { handleThumbKeyDown } = createVolumeKeyHandler(state);
 
   const Icon = volumeIcon(effective);
 
@@ -172,4 +133,49 @@ export function VolumeControl({ variant, testID }: VolumeControlProps) {
       </div>
     </div>
   );
+}
+
+function createVolumeKeyHandler(state: PlaybackVolumeState) {
+  const handleThumbKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "PageUp" || event.key === "PageDown") {
+      event.stopPropagation();
+    }
+    if (!state.muted) return;
+
+    const step = event.shiftKey ? 10 : 5;
+    if (event.key === "ArrowUp" || event.key === "ArrowRight") {
+      event.preventDefault();
+      event.stopPropagation();
+      stepPlaybackVolume(step);
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      event.stopPropagation();
+      stepPlaybackVolume(-step);
+      return;
+    }
+    if (event.key === "PageUp") {
+      event.preventDefault();
+      stepPlaybackVolume(10);
+      return;
+    }
+    if (event.key === "PageDown") {
+      event.preventDefault();
+      stepPlaybackVolume(-10);
+      return;
+    }
+    if (event.key === "Home") {
+      event.preventDefault();
+      event.stopPropagation();
+      setPlaybackVolumePct(0);
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      event.stopPropagation();
+      setPlaybackVolumePct(100);
+    }
+  };
+  return { handleThumbKeyDown };
 }

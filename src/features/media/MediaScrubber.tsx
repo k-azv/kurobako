@@ -16,7 +16,7 @@ export function MediaScrubber({
   showTime?: boolean;
   className?: string;
   onSeek: (value: number) => void;
-}) {
+}): React.JSX.Element {
   const [dragging, setDragging] = useState(false);
   const track = useRef<HTMLDivElement>(null);
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
@@ -89,20 +89,20 @@ export function seekFromElementPointer(
   target: HTMLElement | null,
   duration: number,
   onSeek: (value: number) => void,
-) {
+): void {
   const bounds = target?.getBoundingClientRect();
   if (!bounds || bounds.width <= 0 || duration <= 0) return;
   const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
   onSeek(ratio * duration);
 }
 
-export function formatTime(seconds: number) {
+export function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-export function formatPlaybackTime(seconds: number) {
+export function formatPlaybackTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "00:00.0";
   const tenths = Math.floor(seconds * 10);
   const minutes = Math.floor(tenths / 600);

@@ -22,7 +22,7 @@ export function PopoverContent({
   sideOffset = 10,
   className,
   ...props
-}: PopoverContentProps) {
+}: PopoverContentProps): React.JSX.Element {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner

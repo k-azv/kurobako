@@ -30,7 +30,7 @@ export function Button({
   size = "md",
   type = "button",
   ...props
-}: ButtonProps) {
+}: ButtonProps): React.JSX.Element {
   return (
     <BaseButton
       {...props}

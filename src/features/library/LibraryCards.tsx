@@ -412,45 +412,19 @@ export function SavedPromptCard({
       data-testid={`library-prompt-${prompt.id}`}
       aria-label={`已保存提示词 ${prompt.name}`}
     >
-      <div className="library-prompt-heading">
-        <span className="library-prompt-kind">{mediaKindLabel(prompt.node_kind)}</span>
-        <CardActionMenu
-          menu={menu}
-          triggerTestID={`library-prompt-menu-${prompt.id}`}
-          triggerLabel={`提示词操作 ${prompt.name}`}
-          menuTestID={`library-prompt-context-menu-${prompt.id}`}
-          deleteLabel="删除"
-          deleting={deleting}
-          deleteHandoffFocus
-          onStartRename={onStartRename}
-          onCut={onCut}
-          onMove={onMove}
-          onDelete={onDelete}
-          primaryItems={
-            <>
-              <MenuItem
-                onClick={() => {
-                  menu.handoffFocus();
-                  onOpen();
-                }}
-              >
-                <Eye size={14} />
-                查看详情
-              </MenuItem>
-              <MenuItem
-                disabled={applying}
-                onClick={() => {
-                  menu.handoffFocus();
-                  onApply();
-                }}
-              >
-                <Plus size={14} />
-                {primaryLabel}
-              </MenuItem>
-            </>
-          }
-        />
-      </div>
+      {renderPromptCardHeading({
+        prompt,
+        menu,
+        deleting,
+        onStartRename,
+        onCut,
+        onMove,
+        onDelete,
+        onOpen,
+        applying,
+        onApply,
+        primaryLabel,
+      })}
       {renaming ? (
         <InlineNameInput
           className="library-inline-input"
@@ -537,6 +511,76 @@ export function DragGhost({ payload }: DragGhostProps): ReactElement {
     <div className="library-drag-text">
       <FileText size={20} />
       <span>{payload.prompt.name}</span>
+    </div>
+  );
+}
+
+interface RenderPromptCardHeadingProps {
+  prompt: SavedPrompt;
+  menu: CardMenu;
+  deleting: boolean;
+  onStartRename: () => void;
+  onCut: () => void;
+  onMove: () => void;
+  onDelete: () => void;
+  onOpen: () => void;
+  applying: boolean;
+  onApply: () => void;
+  primaryLabel: string;
+}
+
+function renderPromptCardHeading({
+  prompt,
+  menu,
+  deleting,
+  onStartRename,
+  onCut,
+  onMove,
+  onDelete,
+  onOpen,
+  applying,
+  onApply,
+  primaryLabel,
+}: RenderPromptCardHeadingProps) {
+  return (
+    <div className="library-prompt-heading">
+      <span className="library-prompt-kind">{mediaKindLabel(prompt.node_kind)}</span>
+      <CardActionMenu
+        menu={menu}
+        triggerTestID={`library-prompt-menu-${prompt.id}`}
+        triggerLabel={`提示词操作 ${prompt.name}`}
+        menuTestID={`library-prompt-context-menu-${prompt.id}`}
+        deleteLabel="删除"
+        deleting={deleting}
+        deleteHandoffFocus
+        onStartRename={onStartRename}
+        onCut={onCut}
+        onMove={onMove}
+        onDelete={onDelete}
+        primaryItems={
+          <>
+            <MenuItem
+              onClick={() => {
+                menu.handoffFocus();
+                onOpen();
+              }}
+            >
+              <Eye size={14} />
+              查看详情
+            </MenuItem>
+            <MenuItem
+              disabled={applying}
+              onClick={() => {
+                menu.handoffFocus();
+                onApply();
+              }}
+            >
+              <Plus size={14} />
+              {primaryLabel}
+            </MenuItem>
+          </>
+        }
+      />
     </div>
   );
 }

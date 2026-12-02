@@ -1,3 +1,4 @@
+import type { CardMenu } from "@/features/library/libraryCardMenu";
 import { useRef, type PointerEvent, type ReactElement } from "react";
 import { Ellipsis, Eye, LoaderCircle, Plus, Save, Trash2 } from "@/components/ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
@@ -121,84 +122,140 @@ export function ProjectAssetCard({
           >
             <Save size={13} />
           </button>
-          <Menu open={menu.menuOpen} onOpenChange={menu.onOpenChange}>
-            <MenuTrigger
-              type="button"
-              className="library-asset-menu-trigger"
-              aria-label={`素材操作 ${name}`}
-              data-testid={`library-asset-menu-${asset.id}`}
-              disabled={busy}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                menu.prepareTrigger();
-              }}
-              onClick={(event) => {
-                event.stopPropagation();
-                menu.prepareTrigger();
-              }}
-            >
-              <Ellipsis size={14} />
-            </MenuTrigger>
-            <MenuContent
-              open={menu.menuOpen}
-              anchor={menu.menuAnchor ?? undefined}
-              align={menu.menuAnchor ? "start" : "end"}
-              finalFocus={menu.finalFocus}
-              data-testid={`library-asset-context-menu-${asset.id}`}
-            >
-              <MenuItem
-                disabled={busy}
-                testID={`library-asset-context-preview-${asset.id}`}
-                onClick={() => runMenuAction(onPreview)}
-              >
-                <Eye size={14} />
-                预览
-              </MenuItem>
-              <MenuItem
-                disabled={busy}
-                testID={`library-asset-context-add-${asset.id}`}
-                onClick={() => runMenuAction(onAddToCanvas)}
-              >
-                <Plus size={14} />
-                添加到画布
-              </MenuItem>
-              <MenuItem
-                disabled={busy}
-                testID={`library-asset-context-save-${asset.id}`}
-                onClick={() => runMenuAction(onSaveToLibrary)}
-              >
-                <Save size={14} />
-                保存到资源库
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem
-                danger
-                disabled={busy}
-                testID={`library-asset-context-delete-${asset.id}`}
-                onClick={() => runMenuAction(onDelete)}
-              >
-                <Trash2 size={14} />
-                删除素材
-              </MenuItem>
-            </MenuContent>
-          </Menu>
-          <button
-            className="library-asset-delete"
-            type="button"
-            aria-label={`删除素材 ${name}`}
-            title="删除素材"
-            disabled={busy}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            {deleting ? <LoaderCircle className="spin" size={13} /> : <Trash2 size={13} />}
-          </button>
+          {renderProjectAssetMenu({
+            menu,
+            name,
+            asset,
+            busy,
+            runMenuAction,
+            onPreview,
+            onAddToCanvas,
+            onSaveToLibrary,
+            onDelete,
+          })}
+          {renderProjectAssetDelete({ name, busy, onDelete, deleting })}
         </div>
       </div>
     </article>
+  );
+}
+
+interface RenderProjectAssetMenuProps {
+  menu: CardMenu;
+  name: string;
+  asset: Asset;
+  busy: boolean;
+  runMenuAction: (action: () => void) => void;
+  onPreview: () => void;
+  onAddToCanvas: () => void;
+  onSaveToLibrary: () => void;
+  onDelete: () => void;
+}
+
+function renderProjectAssetMenu({
+  menu,
+  name,
+  asset,
+  busy,
+  runMenuAction,
+  onPreview,
+  onAddToCanvas,
+  onSaveToLibrary,
+  onDelete,
+}: RenderProjectAssetMenuProps) {
+  return (
+    <Menu open={menu.menuOpen} onOpenChange={menu.onOpenChange}>
+      <MenuTrigger
+        type="button"
+        className="library-asset-menu-trigger"
+        aria-label={`素材操作 ${name}`}
+        data-testid={`library-asset-menu-${asset.id}`}
+        disabled={busy}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          menu.prepareTrigger();
+        }}
+        onClick={(event) => {
+          event.stopPropagation();
+          menu.prepareTrigger();
+        }}
+      >
+        <Ellipsis size={14} />
+      </MenuTrigger>
+      <MenuContent
+        open={menu.menuOpen}
+        anchor={menu.menuAnchor ?? undefined}
+        align={menu.menuAnchor ? "start" : "end"}
+        finalFocus={menu.finalFocus}
+        data-testid={`library-asset-context-menu-${asset.id}`}
+      >
+        <MenuItem
+          disabled={busy}
+          testID={`library-asset-context-preview-${asset.id}`}
+          onClick={() => runMenuAction(onPreview)}
+        >
+          <Eye size={14} />
+          预览
+        </MenuItem>
+        <MenuItem
+          disabled={busy}
+          testID={`library-asset-context-add-${asset.id}`}
+          onClick={() => runMenuAction(onAddToCanvas)}
+        >
+          <Plus size={14} />
+          添加到画布
+        </MenuItem>
+        <MenuItem
+          disabled={busy}
+          testID={`library-asset-context-save-${asset.id}`}
+          onClick={() => runMenuAction(onSaveToLibrary)}
+        >
+          <Save size={14} />
+          保存到资源库
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem
+          danger
+          disabled={busy}
+          testID={`library-asset-context-delete-${asset.id}`}
+          onClick={() => runMenuAction(onDelete)}
+        >
+          <Trash2 size={14} />
+          删除素材
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+interface RenderProjectAssetDeleteProps {
+  name: string;
+  busy: boolean;
+  onDelete: () => void;
+  deleting: boolean;
+}
+
+function renderProjectAssetDelete({
+  name,
+  busy,
+  onDelete,
+  deleting,
+}: RenderProjectAssetDeleteProps) {
+  return (
+    <button
+      className="library-asset-delete"
+      type="button"
+      aria-label={`删除素材 ${name}`}
+      title="删除素材"
+      disabled={busy}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onDelete();
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      {deleting ? <LoaderCircle className="spin" size={13} /> : <Trash2 size={13} />}
+    </button>
   );
 }

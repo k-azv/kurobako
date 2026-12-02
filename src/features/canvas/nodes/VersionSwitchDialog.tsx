@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import {
   useLayoutEffect,
   useRef,
@@ -76,40 +77,7 @@ export function VersionSwitchDialog({
     return () => cancelAnimationFrame(frame);
   }, [placed]);
 
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const dialog = dialogRef.current;
-    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-      if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!busy) onClose();
-      return;
-    }
-    if (event.key !== "Tab" || !dialog) return;
-    const focusable = focusableElements(dialog);
-    if (!focusable.length) {
-      event.preventDefault();
-      event.stopPropagation();
-      dialog.focus({ preventScroll: true });
-      return;
-    }
-    const active = document.activeElement;
-    const currentIndex = focusable.findIndex((element) => element === active);
-    let nextIndex: number;
-    if (event.shiftKey) {
-      nextIndex = currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1;
-    } else {
-      nextIndex = currentIndex < 0 || currentIndex === focusable.length - 1 ? 0 : currentIndex + 1;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    focusable[nextIndex]?.focus({ preventScroll: true });
-  };
+  const { handleKeyDown } = createVersionDialogKeyboardHandler(dialogRef, busy, onClose);
 
   return createPortal(
     <div
@@ -166,44 +134,7 @@ export function VersionSwitchDialog({
             {error}
           </p>
         ) : null}
-        <footer className="version-switch-actions">
-          <button
-            className="version-switch-secondary nodrag nowheel"
-            type="button"
-            data-testid="version-switch-cancel"
-            disabled={busy}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onClose();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            取消
-          </button>
-          <button
-            className="version-switch-primary nodrag nowheel"
-            type="button"
-            data-testid="version-switch-confirm"
-            disabled={busy}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (busy) return;
-              setBusy(true);
-              setError("");
-              void onConfirm(applyConfig)
-                .catch((cause) => {
-                  setError(translateLibraryError(cause, "切换版本失败"));
-                })
-                .finally(() => setBusy(false));
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            {busy ? <LoaderCircle className="spin" size={12} /> : null}
-            <span>确认切换</span>
-          </button>
-        </footer>
+        {renderVersionSwitchActions({ busy, onClose, setBusy, setError, onConfirm, applyConfig })}
       </div>
     </div>,
     document.body,
@@ -217,4 +148,105 @@ function focusableElements(dialog: HTMLElement): HTMLElement[] {
         "textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])",
     ),
   ).filter((element) => element.getClientRects().length > 0);
+}
+
+interface RenderVersionSwitchActionsProps {
+  busy: boolean;
+  onClose: () => void;
+  setBusy: Dispatch<SetStateAction<boolean>>;
+  setError: Dispatch<SetStateAction<string>>;
+  onConfirm: (applyConfig: boolean) => Promise<void>;
+  applyConfig: boolean;
+}
+
+function renderVersionSwitchActions({
+  busy,
+  onClose,
+  setBusy,
+  setError,
+  onConfirm,
+  applyConfig,
+}: RenderVersionSwitchActionsProps) {
+  return (
+    <footer className="version-switch-actions">
+      <button
+        className="version-switch-secondary nodrag nowheel"
+        type="button"
+        data-testid="version-switch-cancel"
+        disabled={busy}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClose();
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        取消
+      </button>
+      <button
+        className="version-switch-primary nodrag nowheel"
+        type="button"
+        data-testid="version-switch-confirm"
+        disabled={busy}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (busy) return;
+          setBusy(true);
+          setError("");
+          void onConfirm(applyConfig)
+            .catch((cause) => {
+              setError(translateLibraryError(cause, "切换版本失败"));
+            })
+            .finally(() => setBusy(false));
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        {busy ? <LoaderCircle className="spin" size={12} /> : null}
+        <span>确认切换</span>
+      </button>
+    </footer>
+  );
+}
+
+function createVersionDialogKeyboardHandler(
+  dialogRef: RefObject<HTMLDivElement | null>,
+  busy: boolean,
+  onClose: () => void,
+) {
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const dialog = dialogRef.current;
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) onClose();
+      return;
+    }
+    if (event.key !== "Tab" || !dialog) return;
+    const focusable = focusableElements(dialog);
+    if (!focusable.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      dialog.focus({ preventScroll: true });
+      return;
+    }
+    const active = document.activeElement;
+    const currentIndex = focusable.findIndex((element) => element === active);
+    let nextIndex: number;
+    if (event.shiftKey) {
+      nextIndex = currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1;
+    } else {
+      nextIndex = currentIndex < 0 || currentIndex === focusable.length - 1 ? 0 : currentIndex + 1;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    focusable[nextIndex]?.focus({ preventScroll: true });
+  };
+  return { handleKeyDown };
 }

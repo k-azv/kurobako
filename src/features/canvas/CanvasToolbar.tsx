@@ -16,7 +16,7 @@ export function CanvasToolbar({
   onAdd: (kind: NodeKind) => void;
   onImport: () => void;
   onOpenLibrary: () => void;
-}) {
+}): React.JSX.Element {
   return (
     <div
       className="canvas-toolbar"

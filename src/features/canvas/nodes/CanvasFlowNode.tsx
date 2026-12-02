@@ -18,7 +18,11 @@ export interface CanvasNodeData extends Record<string, unknown> {
 
 export type CanvasFlowNode = FlowNode<CanvasNodeData, NodeKind>;
 
-export function CanvasFlowNodeView({ id, type, data }: NodeProps<CanvasFlowNode>) {
+export function CanvasFlowNodeView({
+  id,
+  type,
+  data,
+}: NodeProps<CanvasFlowNode>): React.JSX.Element {
   switch (type) {
     case "text":
       return <TextNode id={id} data={data} />;

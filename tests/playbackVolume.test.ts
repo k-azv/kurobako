@@ -141,6 +141,9 @@ describe("playbackVolume", () => {
       muted: false,
     });
   });
+});
+
+describe("playbackVolume", () => {
 
   test("defers storage writes during pointer drags until persist is called", () => {
     let setCalls = 0;

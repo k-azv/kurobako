@@ -1,3 +1,4 @@
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { LoaderCircle, XIcon } from "@/components/ui/icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -133,67 +134,116 @@ export function SaveToLibraryDialog({
           onOpenChange(false);
         }}
       >
-        <form
-          className="library-form-stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <header className="library-form-header">
-            <div>
-              <DialogTitle>保存到资源库</DialogTitle>
-              <DialogDescription>
-                {source?.kind === "text" ? "保存为独立的剧本文本条目" : "保存为独立媒体条目"}
-              </DialogDescription>
-            </div>
-            <button
-              type="button"
-              aria-label="关闭保存资源库窗口"
-              onClick={() => onOpenChange(false)}
-            >
-              <XIcon size={16} />
-            </button>
-          </header>
-          <label className="library-form-field">
-            <span>名称</span>
-            <input
-              ref={nameInputRef}
-              autoFocus
-              data-testid="save-library-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <ScopeSwitch prefix="save-library" scope={scope} onChange={handleScopeChange} />
-          <FolderSelect
-            testID="save-library-folder"
-            folders={folders}
-            value={folderID}
-            onChange={setFolderID}
-            onCreateFolder={createFolder}
-          />
-          {error ? (
-            <p className="library-form-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="library-form-actions">
-            <button type="button" onClick={() => onOpenChange(false)}>
-              取消
-            </button>
-            <button
-              className="is-primary"
-              type="submit"
-              data-testid="save-library-submit"
-              disabled={saving || !name.trim()}
-            >
-              {saving ? <LoaderCircle className="spin" size={14} /> : null}
-              保存
-            </button>
-          </div>
-        </form>
+        {renderSaveAssetForm({
+          submit,
+          source,
+          onOpenChange,
+          nameInputRef,
+          name,
+          setName,
+          scope,
+          handleScopeChange,
+          folders,
+          folderID,
+          setFolderID,
+          createFolder,
+          error,
+          saving,
+        })}
       </DialogContent>
     </Dialog>
+  );
+}
+
+interface RenderSaveAssetFormProps {
+  submit: () => Promise<void>;
+  source: SaveToLibrarySource | null;
+  onOpenChange: (open: boolean) => void;
+  nameInputRef: RefObject<HTMLInputElement | null>;
+  name: string;
+  setName: Dispatch<SetStateAction<string>>;
+  scope: SaveLibraryScope;
+  handleScopeChange: (nextScope: SaveLibraryScope) => void;
+  folders: Folder[];
+  folderID: string;
+  setFolderID: Dispatch<SetStateAction<string>>;
+  createFolder: (folderName: string) => Promise<void>;
+  error: string;
+  saving: boolean;
+}
+
+function renderSaveAssetForm({
+  submit,
+  source,
+  onOpenChange,
+  nameInputRef,
+  name,
+  setName,
+  scope,
+  handleScopeChange,
+  folders,
+  folderID,
+  setFolderID,
+  createFolder,
+  error,
+  saving,
+}: RenderSaveAssetFormProps) {
+  return (
+    <form
+      className="library-form-stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <header className="library-form-header">
+        <div>
+          <DialogTitle>保存到资源库</DialogTitle>
+          <DialogDescription>
+            {source?.kind === "text" ? "保存为独立的剧本文本条目" : "保存为独立媒体条目"}
+          </DialogDescription>
+        </div>
+        <button type="button" aria-label="关闭保存资源库窗口" onClick={() => onOpenChange(false)}>
+          <XIcon size={16} />
+        </button>
+      </header>
+      <label className="library-form-field">
+        <span>名称</span>
+        <input
+          ref={nameInputRef}
+          autoFocus
+          data-testid="save-library-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <ScopeSwitch prefix="save-library" scope={scope} onChange={handleScopeChange} />
+      <FolderSelect
+        testID="save-library-folder"
+        folders={folders}
+        value={folderID}
+        onChange={setFolderID}
+        onCreateFolder={createFolder}
+      />
+      {error ? (
+        <p className="library-form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="library-form-actions">
+        <button type="button" onClick={() => onOpenChange(false)}>
+          取消
+        </button>
+        <button
+          className="is-primary"
+          type="submit"
+          data-testid="save-library-submit"
+          disabled={saving || !name.trim()}
+        >
+          {saving ? <LoaderCircle className="spin" size={14} /> : null}
+          保存
+        </button>
+      </div>
+    </form>
   );
 }

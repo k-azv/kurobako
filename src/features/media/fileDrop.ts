@@ -15,14 +15,14 @@ type DropClaim = {
 
 let lastClaim: DropClaim | undefined;
 
-export function firstMediaPath(paths: string[]) {
+export function firstMediaPath(paths: string[]): string | undefined {
   return paths.find((path) => Boolean(mediaKindFromPath(path)));
 }
 
 export function claimDomFileDrop(
   event: { clientX?: number; clientY?: number } | undefined,
   names: string[],
-) {
+): boolean {
   return claimDrop("dom", event?.clientX ?? 0, event?.clientY ?? 0, names);
 }
 
@@ -34,11 +34,15 @@ export function claimDesktopFileDrop({
   x: number;
   y: number;
   paths: string[];
-}) {
+}): boolean {
   return claimDrop("desktop", clientX, clientY, paths.map(fileNameFromPath));
 }
 
-export function isReferenceDropPoint(clientX: number, clientY: number, dock: HTMLElement | null) {
+export function isReferenceDropPoint(
+  clientX: number,
+  clientY: number,
+  dock: HTMLElement | null,
+): boolean {
   if (!dock) return false;
   return document.elementsFromPoint(clientX, clientY).some((element) => {
     const slots = element.closest(".configuration-slots");

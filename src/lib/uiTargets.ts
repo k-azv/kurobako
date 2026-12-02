@@ -23,7 +23,7 @@ const blockingOverlaySelector = [
   ".media-viewer",
 ].join(",");
 
-export function isTextEntryTarget(target: EventTarget | null) {
+export function isTextEntryTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(textEntrySelector));
 }
 
@@ -46,7 +46,7 @@ export function isInsideConfigurationDock(target: EventTarget | null): boolean {
 
 export function isUndoShortcut(
   event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">,
-) {
+): boolean {
   return Boolean(
     (event.ctrlKey || event.metaKey) &&
     !event.shiftKey &&
@@ -55,19 +55,21 @@ export function isUndoShortcut(
   );
 }
 
-export function isUndoRedoShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">) {
+export function isUndoRedoShortcut(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">,
+): boolean {
   const key = event.key.toLowerCase();
   return Boolean((event.ctrlKey || event.metaKey) && (key === "z" || key === "y"));
 }
 
 export function shouldIsolateOverlayUndo(
   event: Pick<KeyboardEvent, "target" | "key" | "ctrlKey" | "metaKey">,
-) {
+): boolean {
   if (!isUndoRedoShortcut(event) || !hasBlockingOverlay()) return false;
   return !(isTextEntryTarget(event.target) && hasBlockingOverlay(event.target));
 }
 
-export function hasBlockingOverlay(target?: EventTarget | null) {
+export function hasBlockingOverlay(target?: EventTarget | null): boolean {
   if (target !== undefined) {
     const overlay = target instanceof Element ? target.closest(blockingOverlaySelector) : null;
     return Boolean(overlay && isVisibleOverlay(overlay));

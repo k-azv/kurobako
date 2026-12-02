@@ -1,3 +1,5 @@
+import type { MenuFocusReturn } from "@/components/ui/menu";
+import type { LucideIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import {
   Download,
@@ -111,60 +113,19 @@ export function CanvasContextMenu({
     },
   };
   if (menu.kind === "edge") {
-    return (
-      <CanvasMenuSurface
-        {...closeProps}
-        menu={menu}
-        testID="edge-context-menu"
-        finalFocus={focusReturn.finalFocus}
-      >
-        <MenuItem
-          testID="edge-context-disconnect"
-          icon={<Unplug size={15} />}
-          onClick={() => runAction(false, () => onDisconnect(menu.source, menu.target))}
-        >
-          断开连线
-        </MenuItem>
-      </CanvasMenuSurface>
-    );
+    return renderCanvasEdgeMenu({ closeProps, menu, focusReturn, runAction, onDisconnect });
   }
 
   if (menu.kind === "pane") {
-    return (
-      <CanvasMenuSurface
-        {...closeProps}
-        menu={menu}
-        testID="canvas-context-menu"
-        finalFocus={focusReturn.finalFocus}
-      >
-        <MenuSection>添加节点</MenuSection>
-        {nodeKinds.map(({ kind, label, Icon }) => (
-          <MenuItem
-            key={kind}
-            testID={`context-add-${kind}`}
-            icon={<Icon size={15} />}
-            onClick={() => runAction(false, () => onAdd(kind))}
-          >
-            {label}
-          </MenuItem>
-        ))}
-        <MenuSeparator />
-        <MenuItem
-          testID="context-import-media"
-          icon={<Upload size={15} />}
-          onClick={() => runAction(true, onImportLocal)}
-        >
-          导入本地媒体
-        </MenuItem>
-        <MenuItem
-          testID="context-fit-view"
-          icon={<Scan size={15} />}
-          onClick={() => runAction(false, onFitView)}
-        >
-          适应画布
-        </MenuItem>
-      </CanvasMenuSurface>
-    );
+    return renderPaneMenu({
+      closeProps,
+      menu,
+      focusReturn,
+      runAction,
+      onAdd,
+      onImportLocal,
+      onFitView,
+    });
   }
 
   if (menu.kind === "selection") {
@@ -197,90 +158,19 @@ export function CanvasContextMenu({
   const taskLocked = menu.taskLocked;
   const deleting = menu.selectedIDs.length > 1;
   const MediaIcon = nodeKinds.find(({ kind }) => kind === node.type)?.Icon ?? nodeKinds[1].Icon;
-  let nodeItems: ReactNode;
-  if (node.type === "text") {
-    nodeItems = (
-      <>
-        <MenuItem
-          testID="node-context-edit"
-          icon={<Pencil size={15} />}
-          onClick={() => runAction(true, () => onEditText(node.id))}
-        >
-          编辑正文
-        </MenuItem>
-        <MenuItem
-          testID="node-context-save-library"
-          icon={<Library size={15} />}
-          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
-        >
-          保存到资源库
-        </MenuItem>
-      </>
-    );
-  } else if (node.media) {
-    nodeItems = (
-      <>
-        <MenuItem
-          testID="node-context-preview"
-          icon={<MediaIcon size={15} />}
-          onClick={() => runAction(true, () => onPreview(node.id))}
-        >
-          预览
-        </MenuItem>
-        {node.media.has_metadata ? (
-          <MenuItem
-            testID="node-context-metadata"
-            icon={<Info size={15} />}
-            onClick={() => runAction(true, () => onMetadata(node.id))}
-          >
-            生成信息
-          </MenuItem>
-        ) : null}
-        <MenuItem
-          testID="node-context-replace"
-          icon={<Upload size={15} />}
-          disabled={taskLocked}
-          onClick={() => runAction(true, () => onReplace(node.id))}
-        >
-          替换本地媒体
-        </MenuItem>
-        {node.media.has_metadata ? (
-          <MenuItem
-            testID="node-context-save-prompt"
-            icon={<FileText size={15} />}
-            onClick={() => runAction(true, () => onSavePrompt(node.id))}
-          >
-            保存提示词
-          </MenuItem>
-        ) : null}
-        <MenuItem
-          testID="node-context-save-library"
-          icon={<Library size={15} />}
-          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
-        >
-          保存到资源库
-        </MenuItem>
-        <MenuItem
-          testID="node-context-export"
-          icon={<Download size={15} />}
-          onClick={() => runAction(true, () => onExport(node.id))}
-        >
-          另存为
-        </MenuItem>
-      </>
-    );
-  } else {
-    nodeItems = (
-      <MenuItem
-        testID="node-context-import"
-        icon={<Upload size={15} />}
-        disabled={taskLocked}
-        onClick={() => runAction(true, () => onReplace(node.id))}
-      >
-        导入本地媒体
-      </MenuItem>
-    );
-  }
+  const { nodeItems } = renderNodeMenuItems({
+    node,
+    runAction,
+    onEditText,
+    onSaveLibrary,
+    MediaIcon,
+    onPreview,
+    onMetadata,
+    taskLocked,
+    onReplace,
+    onSavePrompt,
+    onExport,
+  });
   return (
     <CanvasMenuSurface
       {...closeProps}
@@ -343,5 +233,247 @@ function MenuSection({ children }: { children: ReactNode }): ReactElement {
     <span className="ui-menu-section" role="presentation">
       {children}
     </span>
+  );
+}
+
+interface RenderSelectionMenuProps {
+  MediaIcon: LucideIcon;
+  runAction: (handoffFocus: boolean, action: () => void) => void;
+  onPreview: (nodeID: string) => void;
+  node: CanvasNode["node"];
+  onMetadata: (nodeID: string) => void;
+  taskLocked: boolean;
+  onReplace: (nodeID: string) => void;
+  onSavePrompt: (nodeID: string) => void;
+  onSaveLibrary: (nodeID: string) => void;
+  onExport: (nodeID: string) => void;
+}
+
+function renderSelectionMenu({
+  MediaIcon,
+  runAction,
+  onPreview,
+  node,
+  onMetadata,
+  taskLocked,
+  onReplace,
+  onSavePrompt,
+  onSaveLibrary,
+  onExport,
+}: RenderSelectionMenuProps) {
+  return (
+    <>
+      <MenuItem
+        testID="node-context-preview"
+        icon={<MediaIcon size={15} />}
+        onClick={() => runAction(true, () => onPreview(node.id))}
+      >
+        预览
+      </MenuItem>
+      {node.media?.has_metadata ? (
+        <MenuItem
+          testID="node-context-metadata"
+          icon={<Info size={15} />}
+          onClick={() => runAction(true, () => onMetadata(node.id))}
+        >
+          生成信息
+        </MenuItem>
+      ) : null}
+      <MenuItem
+        testID="node-context-replace"
+        icon={<Upload size={15} />}
+        disabled={taskLocked}
+        onClick={() => runAction(true, () => onReplace(node.id))}
+      >
+        替换本地媒体
+      </MenuItem>
+      {node.media?.has_metadata ? (
+        <MenuItem
+          testID="node-context-save-prompt"
+          icon={<FileText size={15} />}
+          onClick={() => runAction(true, () => onSavePrompt(node.id))}
+        >
+          保存提示词
+        </MenuItem>
+      ) : null}
+      <MenuItem
+        testID="node-context-save-library"
+        icon={<Library size={15} />}
+        onClick={() => runAction(true, () => onSaveLibrary(node.id))}
+      >
+        保存到资源库
+      </MenuItem>
+      <MenuItem
+        testID="node-context-export"
+        icon={<Download size={15} />}
+        onClick={() => runAction(true, () => onExport(node.id))}
+      >
+        另存为
+      </MenuItem>
+    </>
+  );
+}
+
+interface RenderPaneMenuProps {
+  closeProps: { open: boolean; onOpenChange: (open: boolean) => void };
+  menu: CanvasMenu;
+  focusReturn: MenuFocusReturn;
+  runAction: (handoffFocus: boolean, action: () => void) => void;
+  onAdd: (kind: NodeKind) => void;
+  onImportLocal: () => void;
+  onFitView: () => void;
+}
+
+function renderPaneMenu({
+  closeProps,
+  menu,
+  focusReturn,
+  runAction,
+  onAdd,
+  onImportLocal,
+  onFitView,
+}: RenderPaneMenuProps) {
+  return (
+    <CanvasMenuSurface
+      {...closeProps}
+      menu={menu}
+      testID="canvas-context-menu"
+      finalFocus={focusReturn.finalFocus}
+    >
+      <MenuSection>添加节点</MenuSection>
+      {nodeKinds.map(({ kind, label, Icon }) => (
+        <MenuItem
+          key={kind}
+          testID={`context-add-${kind}`}
+          icon={<Icon size={15} />}
+          onClick={() => runAction(false, () => onAdd(kind))}
+        >
+          {label}
+        </MenuItem>
+      ))}
+      <MenuSeparator />
+      <MenuItem
+        testID="context-import-media"
+        icon={<Upload size={15} />}
+        onClick={() => runAction(true, onImportLocal)}
+      >
+        导入本地媒体
+      </MenuItem>
+      <MenuItem
+        testID="context-fit-view"
+        icon={<Scan size={15} />}
+        onClick={() => runAction(false, onFitView)}
+      >
+        适应画布
+      </MenuItem>
+    </CanvasMenuSurface>
+  );
+}
+
+interface RenderNodeMenuItemsOptions {
+  node: CanvasNode["node"];
+  runAction: (handoffFocus: boolean, action: () => void) => void;
+  onEditText: (nodeID: string) => void;
+  onSaveLibrary: (nodeID: string) => void;
+  MediaIcon: LucideIcon;
+  onPreview: (nodeID: string) => void;
+  onMetadata: (nodeID: string) => void;
+  taskLocked: boolean;
+  onReplace: (nodeID: string) => void;
+  onSavePrompt: (nodeID: string) => void;
+  onExport: (nodeID: string) => void;
+}
+
+function renderNodeMenuItems({
+  node,
+  runAction,
+  onEditText,
+  onSaveLibrary,
+  MediaIcon,
+  onPreview,
+  onMetadata,
+  taskLocked,
+  onReplace,
+  onSavePrompt,
+  onExport,
+}: RenderNodeMenuItemsOptions) {
+  let nodeItems: ReactNode;
+  if (node.type === "text") {
+    nodeItems = (
+      <>
+        <MenuItem
+          testID="node-context-edit"
+          icon={<Pencil size={15} />}
+          onClick={() => runAction(true, () => onEditText(node.id))}
+        >
+          编辑正文
+        </MenuItem>
+        <MenuItem
+          testID="node-context-save-library"
+          icon={<Library size={15} />}
+          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
+        >
+          保存到资源库
+        </MenuItem>
+      </>
+    );
+  } else if (node.media) {
+    nodeItems = renderSelectionMenu({
+      MediaIcon,
+      runAction,
+      onPreview,
+      node,
+      onMetadata,
+      taskLocked,
+      onReplace,
+      onSavePrompt,
+      onSaveLibrary,
+      onExport,
+    });
+  } else {
+    nodeItems = (
+      <MenuItem
+        testID="node-context-import"
+        icon={<Upload size={15} />}
+        disabled={taskLocked}
+        onClick={() => runAction(true, () => onReplace(node.id))}
+      >
+        导入本地媒体
+      </MenuItem>
+    );
+  }
+  return { nodeItems };
+}
+
+interface RenderCanvasEdgeMenuProps {
+  closeProps: { open: boolean; onOpenChange: (open: boolean) => void };
+  menu: Extract<CanvasMenu, { kind: "edge" }>;
+  focusReturn: MenuFocusReturn;
+  runAction: (handoffFocus: boolean, action: () => void) => void;
+  onDisconnect: (source: string, target: string) => void;
+}
+
+function renderCanvasEdgeMenu({
+  closeProps,
+  menu,
+  focusReturn,
+  runAction,
+  onDisconnect,
+}: RenderCanvasEdgeMenuProps) {
+  return (
+    <CanvasMenuSurface
+      {...closeProps}
+      menu={menu}
+      testID="edge-context-menu"
+      finalFocus={focusReturn.finalFocus}
+    >
+      <MenuItem
+        testID="edge-context-disconnect"
+        icon={<Unplug size={15} />}
+        onClick={() => runAction(false, () => onDisconnect(menu.source, menu.target))}
+      >
+        断开连线
+      </MenuItem>
+    </CanvasMenuSurface>
   );
 }

@@ -29,7 +29,7 @@ function removeListener(
 }
 
 function emit(listeners: Map<string, Set<Listener>>, event: FocusEventLike): void {
-  for (const listener of [...(listeners.get(event.type) ?? [])]) listener(event);
+  for (const listener of Array.from(listeners.get(event.type) ?? [])) listener(event);
 }
 
 function createFocusTargets(initialHidden = false) {
@@ -194,6 +194,9 @@ describe("CanvasPlaybackFocus", () => {
     expect(focusStates).toEqual([true]);
     expect(pauses).toBe(1);
   });
+});
+
+describe("CanvasPlaybackFocus", () => {
 
   test("reconnects without clearing subscribers or letting stale disconnects win", () => {
     const firstTargets = createFocusTargets();

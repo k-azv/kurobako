@@ -16,7 +16,7 @@ export function TextNode({
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
-}) {
+}): React.JSX.Element {
   const documents = useContext(TextDocumentContext);
   const editing = useContext(EditingTextContext);
   const holder = useRef<HTMLDivElement>(null);

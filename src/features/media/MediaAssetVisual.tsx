@@ -17,7 +17,7 @@ export function MediaAssetVisual({
   media?: MediaPreview | null;
   name?: string;
   mode?: "thumbnail" | "icon";
-}) {
+}): React.JSX.Element {
   if (kind === "image" && media?.media_url && mode === "thumbnail") {
     return <img src={media.media_url} alt={name || media.name || "图片素材"} draggable={false} />;
   }

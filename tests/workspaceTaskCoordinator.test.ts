@@ -105,12 +105,10 @@ describe("WorkspaceTaskCoordinator loading", () => {
       expect(harness.listCalls).toHaveLength(1);
     }
 
-    for (const resource of ["task", "node", "project"]) {
+    for (const [index, resource] of ["task", "node", "project"].entries()) {
       const snapshotCount = harness.snapshots.length;
       harness.coordinator.handleResourceChange({ resource, kind: "updated" });
-      expect(harness.listCalls).toHaveLength(
-        resource === "task" ? 2 : resource === "node" ? 3 : 4,
-      );
+      expect(harness.listCalls).toHaveLength(index + 2);
       await waitUntil(() => harness.snapshots.length > snapshotCount);
     }
     expect(harness.listCalls).toEqual(["project", "project", "project", "project"]);

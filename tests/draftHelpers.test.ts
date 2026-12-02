@@ -194,6 +194,9 @@ describe("draftHelpers draft copies", () => {
     const withoutAdmission = cloneDraft({ ...original, reference_admission: undefined });
     expect(Object.hasOwn(withoutAdmission, "reference_admission")).toBe(false);
   });
+});
+
+describe("draftHelpers draft copies", () => {
 
   test("compares persistent reference fields and ignores node media views", () => {
     const references: ReferenceSlot[] = [
@@ -352,48 +355,49 @@ describe("draftHelpers reference remapping", () => {
   });
 });
 
-describe("draftHelpers footer partitioning", () => {
-  function footerFixture() {
-    const option = (value: string) => [{ value, label: value }];
-    const parameters: Parameter[] = [
-      parameter("h1", "a", option("a")),
-      parameter("h2", "c", option("c")),
-      {
-        ...parameter("emotion", "calm", option("calm")),
-        advanced: true,
-      },
-      parameter("h3", "d", option("d")),
-      parameter("h4", "f", option("f")),
-      parameter("gone", "x", option("x")),
-    ];
-    const target = model("minimax", "MiniMax", "video", parameters, [
-      {
-        ...mode("text-to-video"),
-        parameter_overrides: {
-          h2: {
-            disabled: false,
-            options: [
-              { value: "x", label: "选项 X" },
-              { value: "y", label: "选项 Y" },
-            ],
-            default: "y",
-          },
-          h3: {
-            disabled: false,
-            options: [],
-            default: "z",
-          },
-          gone: {
-            disabled: true,
-            options: [],
-            default: "",
-          },
+function footerFixture() {
+  const option = (value: string) => [{ value, label: value }];
+  const parameters: Parameter[] = [
+    parameter("h1", "a", option("a")),
+    parameter("h2", "c", option("c")),
+    {
+      ...parameter("emotion", "calm", option("calm")),
+      advanced: true,
+    },
+    parameter("h3", "d", option("d")),
+    parameter("h4", "f", option("f")),
+    parameter("gone", "x", option("x")),
+  ];
+  const target = model("minimax", "MiniMax", "video", parameters, [
+    {
+      ...mode("text-to-video"),
+      parameter_overrides: {
+        h2: {
+          disabled: false,
+          options: [
+            { value: "x", label: "选项 X" },
+            { value: "y", label: "选项 Y" },
+          ],
+          default: "y",
+        },
+        h3: {
+          disabled: false,
+          options: [],
+          default: "z",
+        },
+        gone: {
+          disabled: true,
+          options: [],
+          default: "",
         },
       },
-    ]);
-    return target;
-  }
+    },
+  ]);
+  return target;
+}
 
+
+describe("draftHelpers footer partitioning", () => {
   test("keeps every regular parameter inline within the expanded width", () => {
     const target = footerFixture();
     const { inlineParams, moreParams } = partitionFooterParameters(target, target.modes[0]!, 760);

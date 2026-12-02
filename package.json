@@ -9,7 +9,7 @@
     "dev:web": "vite",
     "build:web": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint src",
+    "lint": "oxlint .",
     "format": "oxfmt src",
     "format:check": "oxfmt --check src",
     "vet:mygo": "mygo vet .",

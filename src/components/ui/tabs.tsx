@@ -11,6 +11,6 @@ export function TabsTab({
   ...props
 }: Omit<ComponentProps<typeof TabsPrimitive.Tab>, "className"> & {
   className?: string;
-}) {
+}): React.JSX.Element {
   return <TabsPrimitive.Tab {...props} className={cn("ui-tabs-tab", className)} />;
 }

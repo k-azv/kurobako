@@ -21,7 +21,7 @@ export function AudioNode({
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
-}) {
+}): React.JSX.Element {
   if (!data.media) {
     return (
       <NodeFrame

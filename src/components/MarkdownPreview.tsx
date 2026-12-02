@@ -10,7 +10,7 @@ const markdown = new MarkdownIt({
 
 type MarkdownToken = ReturnType<typeof markdown.parse>[number];
 
-export function MarkdownPreview({ source }: { source: string }) {
+export function MarkdownPreview({ source }: { source: string }): React.JSX.Element {
   if (!source.trim()) {
     return (
       <div className="text-node-empty">

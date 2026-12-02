@@ -1,3 +1,5 @@
+import type { MenuFocusReturn } from "@/components/ui/menu";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useEffect,
   useMemo,
@@ -182,102 +184,27 @@ function LibraryTreeRow({
         ) : (
           <span className="library-tree-chevron" aria-hidden="true" />
         )}
-        {renaming ? (
-          <InlineNameInput
-            className="library-tree-rename"
-            initialValue={folder.name}
-            testID={`library-folder-rename-${folder.id}`}
-            ariaLabel={`重命名文件夹 ${folder.name}`}
-            onCommit={(nextName) => shared.onCommitRename(nextName, folder)}
-            onCancel={shared.onCancelRename}
-          />
-        ) : (
-          <button
-            type="button"
-            className={`library-tree-item${shared.folderFilter === folder.id ? " is-active" : ""}`}
-            data-testid={`library-folder-${folder.id}`}
-            onClick={() => shared.onSelectFolder(folder.id)}
-            onDoubleClick={() => {
-              if (hasChildren) shared.onToggleExpand(folder.id);
-            }}
-            onPointerDown={(event) => shared.onBeginFolderDrag(folder, event)}
-            onContextMenu={handleContextMenu}
-            onKeyDown={handleKeyDown}
-          >
-            <FolderIcon size={14} />
-            <span>{folder.name}</span>
-            <span className="library-tree-count">{count}</span>
-          </button>
-        )}
-        <Menu open={menuOpen} onOpenChange={handleOpenChange}>
-          <MenuTrigger
-            type="button"
-            className="library-tree-action"
-            aria-label={`文件夹操作 ${folder.name}`}
-            data-testid={`library-folder-menu-${folder.id}`}
-            onPointerDown={prepareTrigger}
-            onClick={(event) => {
-              event.stopPropagation();
-              prepareTrigger();
-            }}
-          >
-            <Ellipsis size={14} />
-          </MenuTrigger>
-          <MenuContent
-            open={menuOpen}
-            anchor={menuAnchor ?? undefined}
-            align={menuAnchor ? "start" : "end"}
-            finalFocus={focusReturn.finalFocus}
-            data-testid={`library-folder-tree-context-menu-${folder.id}`}
-          >
-            <MenuItem
-              onClick={() => {
-                focusReturn.handoff();
-                shared.onExpandFolder(folder.id);
-                shared.onCreateSubfolder(folder.id);
-              }}
-            >
-              <FolderPlus size={14} />
-              新建子文件夹
-            </MenuItem>
-            <MenuItem
-              onClick={() => {
-                inlineEditActiveRef.current = true;
-                focusReturn.handoff();
-                shared.onStartRename(folder);
-              }}
-            >
-              <Pencil size={14} />
-              重命名
-            </MenuItem>
-            <MenuItem
-              onClick={() => {
-                focusReturn.handoff();
-                shared.onMoveFolder(folder);
-              }}
-            >
-              <FolderInput size={14} />
-              移动到…
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem
-              danger
-              confirming={confirmDelete}
-              disabled={shared.deletingID === folder.id}
-              closeOnClick={confirmDelete}
-              onClick={() => {
-                if (!confirmDelete) {
-                  setConfirmDelete(true);
-                  return;
-                }
-                shared.onDeleteFolder(folder);
-              }}
-            >
-              <Trash2 size={14} />
-              {confirmDelete ? "确认删除" : "删除空目录"}
-            </MenuItem>
-          </MenuContent>
-        </Menu>
+        {renderLibraryFolderControl({
+          renaming,
+          folder,
+          shared,
+          hasChildren,
+          handleContextMenu,
+          handleKeyDown,
+          count,
+        })}
+        {renderTreeRowMenu({
+          menuOpen,
+          handleOpenChange,
+          folder,
+          prepareTrigger,
+          menuAnchor,
+          focusReturn,
+          shared,
+          inlineEditActiveRef,
+          confirmDelete,
+          setConfirmDelete,
+        })}
       </div>
       {isExpanded
         ? childFolders.map((child) => (
@@ -385,5 +312,151 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
         ))}
       </div>
     </aside>
+  );
+}
+
+interface RenderTreeRowMenuProps {
+  menuOpen: boolean;
+  handleOpenChange: (open: boolean) => void;
+  folder: Folder;
+  prepareTrigger: () => void;
+  menuAnchor: MenuAnchor | null;
+  focusReturn: MenuFocusReturn;
+  shared: TreeSharedProps;
+  inlineEditActiveRef: RefObject<boolean>;
+  confirmDelete: boolean;
+  setConfirmDelete: Dispatch<SetStateAction<boolean>>;
+}
+
+function renderTreeRowMenu({
+  menuOpen,
+  handleOpenChange,
+  folder,
+  prepareTrigger,
+  menuAnchor,
+  focusReturn,
+  shared,
+  inlineEditActiveRef,
+  confirmDelete,
+  setConfirmDelete,
+}: RenderTreeRowMenuProps) {
+  return (
+    <Menu open={menuOpen} onOpenChange={handleOpenChange}>
+      <MenuTrigger
+        type="button"
+        className="library-tree-action"
+        aria-label={`文件夹操作 ${folder.name}`}
+        data-testid={`library-folder-menu-${folder.id}`}
+        onPointerDown={prepareTrigger}
+        onClick={(event) => {
+          event.stopPropagation();
+          prepareTrigger();
+        }}
+      >
+        <Ellipsis size={14} />
+      </MenuTrigger>
+      <MenuContent
+        open={menuOpen}
+        anchor={menuAnchor ?? undefined}
+        align={menuAnchor ? "start" : "end"}
+        finalFocus={focusReturn.finalFocus}
+        data-testid={`library-folder-tree-context-menu-${folder.id}`}
+      >
+        <MenuItem
+          onClick={() => {
+            focusReturn.handoff();
+            shared.onExpandFolder(folder.id);
+            shared.onCreateSubfolder(folder.id);
+          }}
+        >
+          <FolderPlus size={14} />
+          新建子文件夹
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            inlineEditActiveRef.current = true;
+            focusReturn.handoff();
+            shared.onStartRename(folder);
+          }}
+        >
+          <Pencil size={14} />
+          重命名
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            focusReturn.handoff();
+            shared.onMoveFolder(folder);
+          }}
+        >
+          <FolderInput size={14} />
+          移动到…
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem
+          danger
+          confirming={confirmDelete}
+          disabled={shared.deletingID === folder.id}
+          closeOnClick={confirmDelete}
+          onClick={() => {
+            if (!confirmDelete) {
+              setConfirmDelete(true);
+              return;
+            }
+            shared.onDeleteFolder(folder);
+          }}
+        >
+          <Trash2 size={14} />
+          {confirmDelete ? "确认删除" : "删除空目录"}
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+interface RenderLibraryFolderControlProps {
+  renaming: boolean;
+  folder: Folder;
+  shared: TreeSharedProps;
+  hasChildren: boolean;
+  handleContextMenu: (event: MouseEvent<HTMLElement>) => void;
+  handleKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  count: number;
+}
+
+function renderLibraryFolderControl({
+  renaming,
+  folder,
+  shared,
+  hasChildren,
+  handleContextMenu,
+  handleKeyDown,
+  count,
+}: RenderLibraryFolderControlProps) {
+  return renaming ? (
+    <InlineNameInput
+      className="library-tree-rename"
+      initialValue={folder.name}
+      testID={`library-folder-rename-${folder.id}`}
+      ariaLabel={`重命名文件夹 ${folder.name}`}
+      onCommit={(nextName) => shared.onCommitRename(nextName, folder)}
+      onCancel={shared.onCancelRename}
+    />
+  ) : (
+    <button
+      type="button"
+      className={`library-tree-item${shared.folderFilter === folder.id ? " is-active" : ""}`}
+      data-testid={`library-folder-${folder.id}`}
+      onClick={() => shared.onSelectFolder(folder.id)}
+      onDoubleClick={() => {
+        if (hasChildren) shared.onToggleExpand(folder.id);
+      }}
+      onPointerDown={(event) => shared.onBeginFolderDrag(folder, event)}
+      onContextMenu={handleContextMenu}
+      onKeyDown={handleKeyDown}
+    >
+      <FolderIcon size={14} />
+      <span>{folder.name}</span>
+      <span className="library-tree-count">{count}</span>
+    </button>
   );
 }

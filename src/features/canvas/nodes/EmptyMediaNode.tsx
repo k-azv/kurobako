@@ -1,4 +1,4 @@
-export function EmptyMediaNode({ kind }: { kind: string }) {
+export function EmptyMediaNode({ kind }: { kind: string }): React.JSX.Element {
   return (
     <div className="empty-media-node" aria-label={`导入${kind}`} role="img">
       <svg

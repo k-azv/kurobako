@@ -20,37 +20,14 @@
     "max-depth": ["error", 4],
     "max-params": ["error", 5],
     "max-lines": ["error", { "max": 600, "skipBlankLines": true, "skipComments": true }],
+    "max-lines-per-function": [
+      "error",
+      { "max": 120, "skipBlankLines": true, "skipComments": true }
+    ],
     "import/no-cycle": "error",
     "typescript/explicit-module-boundary-types": "error"
   },
   "overrides": [
-    {
-      "files": ["**/*.ts"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          { "max": 120, "skipBlankLines": true, "skipComments": true }
-        ]
-      }
-    },
-    {
-      "files": [
-        "src/features/canvas/Canvas.tsx",
-        "src/features/configuration/NodeConfiguration.tsx",
-        "src/features/configuration/nodeDraftController.ts",
-        "src/features/library/LibraryModal.tsx",
-        "src/features/providers/ProviderManagerDialog.tsx"
-      ],
-      "rules": {
-        "max-lines": "off"
-      }
-    },
-    {
-      "files": ["src/features/library/useLibraryDrag.ts"],
-      "rules": {
-        "max-lines-per-function": "off"
-      }
-    },
     {
       "files": ["src/components/ui/**"],
       "rules": {
@@ -90,44 +67,6 @@
             ]
           }
         ]
-      }
-    },
-    {
-      "files": [
-        "src/App.tsx",
-        "src/components/MarkdownPreview.tsx",
-        "src/components/ui/button.tsx",
-        "src/components/ui/collapsible.tsx",
-        "src/components/ui/dialog.tsx",
-        "src/components/ui/popover.tsx",
-        "src/components/ui/select.tsx",
-        "src/components/ui/tabs.tsx",
-        "src/features/canvas/CanvasToolbar.tsx",
-        "src/features/canvas/TextEditor.tsx",
-        "src/features/canvas/nodes/AudioNode.tsx",
-        "src/features/canvas/nodes/CanvasFlowNode.tsx",
-        "src/features/canvas/nodes/EmptyMediaNode.tsx",
-        "src/features/canvas/nodes/ImageNode.tsx",
-        "src/features/canvas/nodes/NodeFrame.tsx",
-        "src/features/canvas/nodes/TextNode.tsx",
-        "src/features/canvas/nodes/VersionSelector.tsx",
-        "src/features/canvas/nodes/VideoNode.tsx",
-        "src/features/configuration/PromptEditor.tsx",
-        "src/features/configuration/ReferencePicker.tsx",
-        "src/features/media/MediaAssetVisual.tsx",
-        "src/features/media/MediaScrubber.tsx",
-        "src/features/media/MediaViewer.tsx",
-        "src/features/media/VolumeControl.tsx",
-        "src/features/media/fileDrop.ts",
-        "src/features/media/mediaAssets.ts",
-        "src/features/media/mediaOrigin.ts",
-        "src/features/media/playbackVolume.ts",
-        "src/features/workspace/Workspace.tsx",
-        "src/lib/uiTargets.ts",
-        "src/lib/utils.ts"
-      ],
-      "rules": {
-        "typescript/explicit-module-boundary-types": "off"
       }
     }
   ]

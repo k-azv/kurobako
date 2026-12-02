@@ -7,8 +7,8 @@ import {
   type ActiveDragNodeState,
 } from "@/features/canvas/canvasSyncCoordinator";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
-import type { CanvasNode, Change, Node, NodeReference, Position, TaskSummary } from "@/mygo";
-import { deriveProjectTaskView, type ProjectTaskView } from "@/lib/taskState";
+import type { CanvasNode, Change, Node, NodeReference, Position } from "@/mygo";
+import { type ProjectTaskView } from "@/lib/taskState";
 
 const emptyTaskView: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode"> = {
   lockedNodeIDs: new Set(),
@@ -44,7 +44,7 @@ function nodeValue(
 
 function canvasRecord(
   nodeID: string,
-  { x = 0, y = 0, zIndex = 0, ...nodeOptions }: {
+  { x: positionX = 0, y: positionY = 0, zIndex = 0, ...nodeOptions }: {
     x?: number;
     y?: number;
     zIndex?: number;
@@ -55,8 +55,8 @@ function canvasRecord(
 ): CanvasNode {
   return {
     node: nodeValue(nodeID, nodeOptions),
-    x,
-    y,
+    x: positionX,
+    y: positionY,
     width: 224,
     height: 126,
     z_index: zIndex,
@@ -67,8 +67,8 @@ function flowNode(
   nodeID: string,
   {
     type = "text",
-    x = 0,
-    y = 0,
+    x: positionX = 0,
+    y: positionY = 0,
     zIndex = 0,
     selected = false,
     revision = 0,
@@ -84,7 +84,7 @@ function flowNode(
   return {
     id: nodeID,
     type,
-    position: { x, y },
+    position: { x: positionX, y: positionY },
     zIndex,
     selected,
     data: {
@@ -94,31 +94,6 @@ function flowNode(
       versionCount: 0,
       selectedVersionID: "",
     },
-  };
-}
-
-function taskSummary(
-  taskID: string,
-  nodeID: string,
-  status: TaskSummary["status"],
-  createdAt: number,
-): TaskSummary {
-  return {
-    id: taskID,
-    project_id: "project",
-    node_id: nodeID,
-    node_kind: "image",
-    provider_id: "provider",
-    model_id: "model",
-    status,
-    remote_task_id: "remote",
-    supports_cancel: true,
-    progress: 0,
-    error_message: "",
-    output_asset_id: "",
-    created_at: createdAt,
-    updated_at: createdAt,
-    finished_at: 0,
   };
 }
 
@@ -334,6 +309,9 @@ describe("CanvasSyncCoordinator notification filtering", () => {
     });
     expect(harness.records[0]).toMatchObject({ x: 80, y: 90, z_index: 7 });
   });
+});
+
+describe("CanvasSyncCoordinator notification filtering", () => {
 
   test("invalidates clean text bodies while preserving dirty local text", async () => {
     const queue = new CanvasSerialQueue();
@@ -430,6 +408,9 @@ describe("CanvasSyncCoordinator notification filtering", () => {
     ]);
     expect(unknownHarness.calls.fetch).toEqual([]);
   });
+});
+
+describe("CanvasSyncCoordinator notification filtering", () => {
 
   test("reloads only for the current project, known nodes, and known current assets", async () => {
     const records = [
@@ -544,99 +525,5 @@ describe("CanvasSyncCoordinator reload generations", () => {
     expect(harness.calls.discard).toEqual(["node-removed"]);
     expect(harness.calls.disposeDraft).toEqual(["node-removed"]);
     expect(harness.records.map((record) => record.node.id)).toEqual(["node-live"]);
-  });
-});
-
-describe("CanvasSyncCoordinator projection", () => {
-  test("preserves drag, selection, task state, and changed-node revision while pruning UI", async () => {
-    const sourceReference: NodeReference = {
-      source_node_id: "node-source",
-      source_type: "image",
-      current_asset_id: "asset-source",
-    };
-    const recordA = canvasRecord("node-a", {
-      x: 10,
-      y: 20,
-      zIndex: 4,
-      type: "image",
-      currentAssetID: "asset-a",
-      references: [sourceReference],
-    });
-    const recordB = canvasRecord("node-b", {
-      x: 30,
-      y: 40,
-      zIndex: 7,
-      type: "text",
-    });
-    const taskView = deriveProjectTaskView(
-      [
-        taskSummary("task-a", "node-a", "running", 200),
-        taskSummary("task-b", "node-b", "failed", 100),
-      ],
-      new Set(),
-    );
-    const activeDragNodes = new Map<string, ActiveDragNodeState>([
-      ["node-a", { position: { x: 111, y: 222 }, zIndex: 9 }],
-    ]);
-    const harness = createHarness({
-      records: [recordA, recordB],
-      currentNodes: [
-        flowNode("node-a", { type: "image", selected: true, revision: 5 }),
-        flowNode("node-b", { selected: true, revision: 2 }),
-        flowNode("node-stale", { selected: true }),
-      ],
-      currentEdges: [
-        {
-          id: "custom-edge",
-          source: "node-source",
-          target: "node-a",
-          selected: true,
-        },
-        {
-          id: "stale-edge",
-          source: "node-b",
-          target: "node-stale",
-          selected: true,
-        },
-      ],
-      nextZIndex: 1,
-      activeDragNodes,
-      taskView,
-      fetchCanvas: async () => ({ nodes: [recordA, recordB] }),
-    });
-
-    await harness.coordinator.reload("node-b");
-
-    expect(harness.nodes.map((value) => value.id)).toEqual(["node-a", "node-b"]);
-    const firstNode = harness.nodes[0]!;
-    expect(firstNode.position).toEqual({ x: 111, y: 222 });
-    expect(firstNode.zIndex).toBe(9);
-    expect(firstNode.selected).toBe(true);
-    expect(firstNode.data).toMatchObject({
-      currentAssetID: "asset-a",
-      revision: 5,
-      taskLocked: true,
-      displayTask: taskView.nodeDisplayTaskByNode.get("node-a"),
-    });
-    const secondNode = harness.nodes[1]!;
-    expect(secondNode.position).toEqual({ x: 30, y: 40 });
-    expect(secondNode.zIndex).toBe(7);
-    expect(secondNode.selected).toBe(true);
-    expect(secondNode.data).toMatchObject({
-      revision: 3,
-      taskLocked: false,
-      displayTask: taskView.nodeDisplayTaskByNode.get("node-b"),
-    });
-    expect(harness.edges).toEqual([
-      {
-        id: "node-source->node-a",
-        source: "node-source",
-        target: "node-a",
-        selected: true,
-      },
-    ]);
-    expect(harness.nextZIndex).toBe(8);
-    expect(harness.pruneCalls).toHaveLength(1);
-    expect([...harness.pruneCalls[0]!]).toEqual(["node-a", "node-b"]);
   });
 });

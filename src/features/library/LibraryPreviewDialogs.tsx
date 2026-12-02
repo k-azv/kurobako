@@ -182,71 +182,7 @@ export function SavedPromptDetailDialog({
             <XIcon size={16} />
           </button>
         </header>
-        {prompt ? (
-          <div className="saved-prompt-detail">
-            <div className="saved-prompt-facts">
-              <span>{mediaKindLabel(prompt.node_kind)}</span>
-              <span>{prompt.model_id || "未记录模型"}</span>
-              <span className={providerDisplay.removed ? "is-warning" : undefined}>
-                {providerDisplay.text}
-              </span>
-              <span>{inputModeLabel(prompt.input_mode)}</span>
-            </div>
-            <section>
-              <div className="saved-prompt-section-head">
-                <span>提示词</span>
-                {prompt.prompt ? (
-                  <button
-                    type="button"
-                    className="library-copy-pill"
-                    onClick={() => void copyPrompt()}
-                  >
-                    {copied ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copied ? "已复制" : "复制"}</span>
-                  </button>
-                ) : null}
-              </div>
-              <pre>{prompt.prompt || "空提示词"}</pre>
-            </section>
-            <section>
-              <span>参数</span>
-              {paramEntries.length ? (
-                <div className="saved-prompt-params-grid">
-                  {paramEntries.map(([paramKey, paramValue]) => (
-                    <div key={paramKey} className="saved-prompt-param-item">
-                      <span>{paramKey}</span>
-                      <strong>{paramValue}</strong>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="save-prompt-empty">默认参数</p>
-              )}
-            </section>
-            <section>
-              <span>参考图片</span>
-              {prompt.attachments.length ? (
-                <div className="saved-prompt-attachments">
-                  {prompt.attachments.map((attachment) => (
-                    <div key={attachment.id} className="saved-prompt-attachment">
-                      <MediaAssetVisual
-                        kind={attachment.kind}
-                        media={attachment.media}
-                        name={attachment.name}
-                      />
-                      <span>
-                        <strong>{attachment.name || "参考图片"}</strong>
-                        <small>{roleLabel(attachment.role)}</small>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="save-prompt-empty">没有参考图片附件</p>
-              )}
-            </section>
-          </div>
-        ) : null}
+        {renderSavedPromptDetail({ prompt, providerDisplay, copyPrompt, copied, paramEntries })}
         <div className="library-form-actions">
           <button type="button" onClick={() => onOpenChange(false)}>
             关闭
@@ -265,4 +201,82 @@ export function SavedPromptDetailDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+interface RenderSavedPromptDetailProps {
+  prompt: SavedPrompt | null;
+  providerDisplay: { text: string; removed: boolean };
+  copyPrompt: () => Promise<void>;
+  copied: boolean;
+  paramEntries: [string, string][];
+}
+
+function renderSavedPromptDetail({
+  prompt,
+  providerDisplay,
+  copyPrompt,
+  copied,
+  paramEntries,
+}: RenderSavedPromptDetailProps) {
+  return prompt ? (
+    <div className="saved-prompt-detail">
+      <div className="saved-prompt-facts">
+        <span>{mediaKindLabel(prompt.node_kind)}</span>
+        <span>{prompt.model_id || "未记录模型"}</span>
+        <span className={providerDisplay.removed ? "is-warning" : undefined}>
+          {providerDisplay.text}
+        </span>
+        <span>{inputModeLabel(prompt.input_mode)}</span>
+      </div>
+      <section>
+        <div className="saved-prompt-section-head">
+          <span>提示词</span>
+          {prompt.prompt ? (
+            <button type="button" className="library-copy-pill" onClick={() => void copyPrompt()}>
+              {copied ? <Check size={12} /> : <Copy size={12} />}
+              <span>{copied ? "已复制" : "复制"}</span>
+            </button>
+          ) : null}
+        </div>
+        <pre>{prompt.prompt || "空提示词"}</pre>
+      </section>
+      <section>
+        <span>参数</span>
+        {paramEntries.length ? (
+          <div className="saved-prompt-params-grid">
+            {paramEntries.map(([paramKey, paramValue]) => (
+              <div key={paramKey} className="saved-prompt-param-item">
+                <span>{paramKey}</span>
+                <strong>{paramValue}</strong>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="save-prompt-empty">默认参数</p>
+        )}
+      </section>
+      <section>
+        <span>参考图片</span>
+        {prompt.attachments.length ? (
+          <div className="saved-prompt-attachments">
+            {prompt.attachments.map((attachment) => (
+              <div key={attachment.id} className="saved-prompt-attachment">
+                <MediaAssetVisual
+                  kind={attachment.kind}
+                  media={attachment.media}
+                  name={attachment.name}
+                />
+                <span>
+                  <strong>{attachment.name || "参考图片"}</strong>
+                  <small>{roleLabel(attachment.role)}</small>
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="save-prompt-empty">没有参考图片附件</p>
+        )}
+      </section>
+    </div>
+  ) : null;
 }

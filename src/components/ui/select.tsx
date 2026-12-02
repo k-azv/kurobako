@@ -14,7 +14,7 @@ export function SelectTrigger({
   ...props
 }: Omit<ComponentProps<typeof SelectPrimitive.Trigger>, "className"> & {
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <SelectPrimitive.Trigger {...props} className={cn("ui-select-trigger", className)}>
       {children}
@@ -35,7 +35,7 @@ export function SelectContent({
 }: Omit<ComponentProps<typeof SelectPrimitive.Popup>, "className"> &
   Pick<PositionerProps, "align" | "side" | "sideOffset"> & {
     className?: string;
-  }) {
+  }): React.JSX.Element {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -58,7 +58,7 @@ export function SelectItem({
   ...props
 }: Omit<ComponentProps<typeof SelectPrimitive.Item>, "className"> & {
   className?: string;
-}) {
+}): React.JSX.Element {
   return (
     <SelectPrimitive.Item {...props} className={cn("ui-select-item", className)}>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>

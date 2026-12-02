@@ -1,0 +1,63 @@
+import { type ProviderSummary } from "@/mygo";
+import {
+  defaultSite,
+  defaultTextProtocol,
+  normalizeSiteID,
+  presetID,
+  siteBaseURL,
+  type SiteID,
+} from "@/lib/presetCatalog";
+
+export type ProviderForm = {
+  name: string;
+  track: "media" | "text";
+  presetID: string;
+  siteID: SiteID;
+  protocol: string;
+  baseURL: string;
+  manualModels: string[];
+};
+
+export const emptyForm: ProviderForm = {
+  name: "",
+  track: "media",
+  presetID,
+  siteID: defaultSite,
+  protocol: defaultTextProtocol,
+  baseURL: "",
+  manualModels: [],
+};
+
+export function formFromProvider(provider: ProviderSummary): ProviderForm {
+  return {
+    name: provider.name,
+    track: provider.track === "text" ? "text" : "media",
+    presetID: provider.preset_id === presetID ? presetID : "",
+    siteID: normalizeSiteID(provider.site_id),
+    protocol: provider.protocol || defaultTextProtocol,
+    baseURL: provider.base_url,
+    manualModels: [...provider.manual_models],
+  };
+}
+
+export function providerEffectiveBaseURL(form: ProviderForm): string {
+  const explicit = form.baseURL.trim();
+  if (explicit) return normalizeBaseURL(explicit);
+  return form.presetID === presetID ? siteBaseURL(form.siteID) : "";
+}
+
+export function normalizeBaseURL(value: string): string {
+  const trimmed = value.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (!["http:", "https:"].includes(parsed.protocol)) return trimmed;
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return trimmed;
+  }
+}
+
+export function message(error: unknown): string {
+  return error instanceof Error ? error.message : "服务商操作失败";
+}

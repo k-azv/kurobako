@@ -246,6 +246,9 @@ describe("TextEditor IME composition", () => {
       capture.restore();
     }
   });
+});
+
+describe("TextEditor IME composition", () => {
 
   test("reports the latest Markdown before onFlush on blur after compositionend", async () => {
     const capture = captureEditorViews();

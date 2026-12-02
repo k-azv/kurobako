@@ -59,8 +59,8 @@ describe("createCanvasNodeFromProjectAsset", () => {
           events.push(`position:${point.x},${point.y}`);
           return { x: 320, y: 215 };
         },
-        createCanvasNode: async (kind, x, y) => {
-          events.push(`create:${kind}:${x},${y}`);
+        createCanvasNode: async (kind, positionX, positionY) => {
+          events.push(`create:${kind}:${positionX},${positionY}`);
           return canvasNode();
         },
         bindNodeContent: async (nodeID, assetID) => {
@@ -168,6 +168,9 @@ describe("createCanvasNodeFromProjectAsset", () => {
     expect((thrown as Error).message).toContain("delete failed");
     expect((thrown as Error).cause).toBe(bindFailure);
   });
+});
+
+describe("createCanvasNodeFromProjectAsset", () => {
 
   test("keeps the completed node and undo when only the canvas reload fails", async () => {
     const refreshFailure = new Error("reload failed");

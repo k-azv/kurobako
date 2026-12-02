@@ -247,6 +247,9 @@ describe("canvas connection resolution", () => {
 
     expect(drop).toEqual({ kind: "none", reason: "blocked" });
   });
+});
+
+describe("canvas connection resolution", () => {
 
   test("does not pass an overlay outside the flow to an underlying card", () => {
     const root = createRoot();
@@ -353,6 +356,9 @@ describe("canvas connection resolution", () => {
 
     expect(drop).toEqual({ kind: "none", reason: "no-target" });
   });
+});
+
+describe("canvas connection resolution", () => {
 
   test("rejects self links and duplicate directions but allows the reverse edge", () => {
     const root = createRoot();

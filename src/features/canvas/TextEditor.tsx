@@ -1,3 +1,5 @@
+import type { Editor } from "@tiptap/core";
+import type { RefObject } from "react";
 import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -187,51 +189,15 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
     }
   }, [editor, readOnly]);
 
-  useEffect(() => {
-    if (!editor) return;
-    lastReported.current = editorMarkdown(editor);
-    const gate = new ImeComposition(editor.view, {
-      onStart: () => {},
-      onSettle: () => reportMarkdown(editor),
-    });
-    compositionRef.current = gate;
-    gate.attach();
-    return () => {
-      gate.dispose();
-      if (compositionRef.current === gate) compositionRef.current = null;
-    };
-  }, [editor]);
-
-  useEffect(() => {
-    const token = sessionToken.current;
-    if (isPresent) {
-      activateEditorSession(token);
-      return () => releaseEditorSession(token);
-    }
-    if (
-      document.activeElement instanceof HTMLElement &&
-      windowRef.current?.contains(document.activeElement)
-    ) {
-      document.activeElement.blur();
-    }
-    releaseEditorSession(token);
-  }, [isPresent]);
-
-  useEffect(() => {
-    if (!isPresent) return;
-    const redirectFocus = (event: FocusEvent) => {
-      const container = windowRef.current;
-      if (!container) return;
-      if (event.target instanceof globalThis.Node && container.contains(event.target)) {
-        return;
-      }
-      focusFirst(container)?.focus({ preventScroll: true });
-    };
-    document.addEventListener("focusin", redirectFocus);
-    return () => {
-      document.removeEventListener("focusin", redirectFocus);
-    };
-  }, [isPresent]);
+  useTextEditorSync({
+    editor,
+    lastReported,
+    reportMarkdown,
+    compositionRef,
+    sessionToken,
+    isPresent,
+    windowRef,
+  });
 
   useEffect(() => {
     if (!editor) return;
@@ -244,116 +210,15 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
   if (!editor) return null;
 
   return createPortal(
-    <motion.div
-      className="text-editor-backdrop"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.22 }}
-      style={{ pointerEvents: isPresent ? "auto" : "none" }}
-      onPointerDown={closeEditor}
-    >
-      <motion.section
-        ref={windowRef}
-        className="text-editor-window"
-        initial={initialFrame}
-        animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
-        exit={initialFrame}
-        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-        style={{ pointerEvents: isPresent ? "auto" : "none" }}
-        role="dialog"
-        aria-modal="true"
-        aria-label="编辑文本正文"
-        data-node-id={nodeID}
-        onPointerDown={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Tab") {
-            if (!event.defaultPrevented) {
-              trapFocus(event, windowRef.current);
-            }
-            return;
-          }
-          if (event.key === "Escape") {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-            event.preventDefault();
-            closeEditor();
-          }
-        }}
-      >
-        <header className="text-editor-toolbar">
-          <div className="text-editor-format">
-            <FormatButton
-              label="标题"
-              active={editor.isActive("heading", { level: 1 })}
-              disabled={readOnly}
-              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-            >
-              <Heading1 size={15} />
-            </FormatButton>
-            <FormatButton
-              label="加粗"
-              active={editor.isActive("bold")}
-              disabled={readOnly}
-              onClick={() => editor.chain().focus().toggleBold().run()}
-            >
-              <Bold size={15} />
-            </FormatButton>
-            <FormatButton
-              label="斜体"
-              active={editor.isActive("italic")}
-              disabled={readOnly}
-              onClick={() => editor.chain().focus().toggleItalic().run()}
-            >
-              <Italic size={15} />
-            </FormatButton>
-            <FormatButton
-              label="引用"
-              active={editor.isActive("blockquote")}
-              disabled={readOnly}
-              onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            >
-              <Quote size={15} />
-            </FormatButton>
-            <FormatButton
-              label="项目列表"
-              active={editor.isActive("bulletList")}
-              disabled={readOnly}
-              onClick={() => editor.chain().focus().toggleBulletList().run()}
-            >
-              <List size={15} />
-            </FormatButton>
-            <FormatButton
-              label="有序列表"
-              active={editor.isActive("orderedList")}
-              disabled={readOnly}
-              onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            >
-              <ListOrdered size={15} />
-            </FormatButton>
-          </div>
-          <button
-            className="text-editor-close"
-            type="button"
-            aria-label="完成正文编辑"
-            data-testid="close-text-editor"
-            onClick={closeEditor}
-          >
-            完成
-          </button>
-        </header>
-        <div
-          className="text-editor-body"
-          onKeyDown={(event) => {
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-              event.stopPropagation();
-            }
-          }}
-        >
-          <EditorContent editor={editor} />
-        </div>
-      </motion.section>
-    </motion.div>,
+    renderTextEditorSurface({
+      isPresent,
+      closeEditor,
+      windowRef,
+      initialFrame,
+      nodeID,
+      editor,
+      readOnly,
+    }),
     document.body,
   );
 });
@@ -437,5 +302,212 @@ function FormatButton({
     >
       {children}
     </button>
+  );
+}
+
+function renderTextEditorFormatting(editor: Editor, readOnly: boolean) {
+  return (
+    <div className="text-editor-format">
+      <FormatButton
+        label="标题"
+        active={editor.isActive("heading", { level: 1 })}
+        disabled={readOnly}
+        onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+      >
+        <Heading1 size={15} />
+      </FormatButton>
+      <FormatButton
+        label="加粗"
+        active={editor.isActive("bold")}
+        disabled={readOnly}
+        onClick={() => editor.chain().focus().toggleBold().run()}
+      >
+        <Bold size={15} />
+      </FormatButton>
+      <FormatButton
+        label="斜体"
+        active={editor.isActive("italic")}
+        disabled={readOnly}
+        onClick={() => editor.chain().focus().toggleItalic().run()}
+      >
+        <Italic size={15} />
+      </FormatButton>
+      <FormatButton
+        label="引用"
+        active={editor.isActive("blockquote")}
+        disabled={readOnly}
+        onClick={() => editor.chain().focus().toggleBlockquote().run()}
+      >
+        <Quote size={15} />
+      </FormatButton>
+      <FormatButton
+        label="项目列表"
+        active={editor.isActive("bulletList")}
+        disabled={readOnly}
+        onClick={() => editor.chain().focus().toggleBulletList().run()}
+      >
+        <List size={15} />
+      </FormatButton>
+      <FormatButton
+        label="有序列表"
+        active={editor.isActive("orderedList")}
+        disabled={readOnly}
+        onClick={() => editor.chain().focus().toggleOrderedList().run()}
+      >
+        <ListOrdered size={15} />
+      </FormatButton>
+    </div>
+  );
+}
+
+interface UseTextEditorSyncOptions {
+  editor: Editor;
+  lastReported: RefObject<string>;
+  reportMarkdown: (instance: EditorInstance) => void;
+  compositionRef: RefObject<ImeComposition | null>;
+  sessionToken: RefObject<symbol>;
+  isPresent: boolean;
+  windowRef: RefObject<HTMLElement | null>;
+}
+
+function useTextEditorSync({
+  editor,
+  lastReported,
+  reportMarkdown,
+  compositionRef,
+  sessionToken,
+  isPresent,
+  windowRef,
+}: UseTextEditorSyncOptions) {
+  useEffect(() => {
+    if (!editor) return;
+    lastReported.current = editorMarkdown(editor);
+    const gate = new ImeComposition(editor.view, {
+      onStart: () => {},
+      onSettle: () => reportMarkdown(editor),
+    });
+    compositionRef.current = gate;
+    gate.attach();
+    return () => {
+      gate.dispose();
+      if (compositionRef.current === gate) compositionRef.current = null;
+    };
+  }, [editor]);
+
+  useEffect(() => {
+    const token = sessionToken.current;
+    if (isPresent) {
+      activateEditorSession(token);
+      return () => releaseEditorSession(token);
+    }
+    if (
+      document.activeElement instanceof HTMLElement &&
+      windowRef.current?.contains(document.activeElement)
+    ) {
+      document.activeElement.blur();
+    }
+    releaseEditorSession(token);
+  }, [isPresent]);
+
+  useEffect(() => {
+    if (!isPresent) return;
+    const redirectFocus = (event: FocusEvent) => {
+      const container = windowRef.current;
+      if (!container) return;
+      if (event.target instanceof globalThis.Node && container.contains(event.target)) {
+        return;
+      }
+      focusFirst(container)?.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", redirectFocus);
+    return () => {
+      document.removeEventListener("focusin", redirectFocus);
+    };
+  }, [isPresent]);
+}
+
+interface RenderTextEditorSurfaceProps {
+  isPresent: boolean;
+  closeEditor: () => void;
+  windowRef: RefObject<HTMLElement | null>;
+  initialFrame:
+    | { opacity: number; scaleX: number; scaleY: number; x?: undefined; y?: undefined }
+    | { x: number; y: number; scaleX: number; scaleY: number; opacity: number };
+  nodeID: string;
+  editor: Editor;
+  readOnly: boolean;
+}
+
+function renderTextEditorSurface({
+  isPresent,
+  closeEditor,
+  windowRef,
+  initialFrame,
+  nodeID,
+  editor,
+  readOnly,
+}: RenderTextEditorSurfaceProps) {
+  return (
+    <motion.div
+      className="text-editor-backdrop"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.22 }}
+      style={{ pointerEvents: isPresent ? "auto" : "none" }}
+      onPointerDown={closeEditor}
+    >
+      <motion.section
+        ref={windowRef}
+        className="text-editor-window"
+        initial={initialFrame}
+        animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
+        exit={initialFrame}
+        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        style={{ pointerEvents: isPresent ? "auto" : "none" }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="编辑文本正文"
+        data-node-id={nodeID}
+        onPointerDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Tab") {
+            if (!event.defaultPrevented) {
+              trapFocus(event, windowRef.current);
+            }
+            return;
+          }
+          if (event.key === "Escape") {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            event.preventDefault();
+            closeEditor();
+          }
+        }}
+      >
+        <header className="text-editor-toolbar">
+          {renderTextEditorFormatting(editor, readOnly)}
+          <button
+            className="text-editor-close"
+            type="button"
+            aria-label="完成正文编辑"
+            data-testid="close-text-editor"
+            onClick={closeEditor}
+          >
+            完成
+          </button>
+        </header>
+        <div
+          className="text-editor-body"
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+              event.stopPropagation();
+            }
+          }}
+        >
+          <EditorContent editor={editor} />
+        </div>
+      </motion.section>
+    </motion.div>
   );
 }

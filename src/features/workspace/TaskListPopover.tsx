@@ -124,66 +124,7 @@ export function TaskListPopover({
           </p>
         ) : null}
 
-        <div className="task-list-body">
-          {empty ? (
-            <div className="task-list-empty" data-testid="task-list-empty">
-              <span className="task-empty-icon">
-                <ListTodo size={20} />
-              </span>
-              <p>暂无任务记录</p>
-            </div>
-          ) : (
-            <>
-              {view.pinnedTasks.length > 0 ? (
-                <section className="task-list-section" data-testid="task-list-pinned">
-                  {view.pinnedTasks.map((task) => (
-                    <TaskItem
-                      key={task.id}
-                      task={task}
-                      pendingAction={pendingTaskActions[task.id]}
-                      onAction={onAction}
-                      onDismiss={onDismiss}
-                      onFocusNode={onFocusNode}
-                    />
-                  ))}
-                </section>
-              ) : null}
-
-              {view.recentCompletedTasks.length > 0 ? (
-                <Collapsible defaultOpen className="task-recent">
-                  <CollapsibleTrigger
-                    className="task-recent-toggle"
-                    data-testid="task-recent-toggle"
-                    type="button"
-                  >
-                    <span className="task-recent-label">
-                      最近完成
-                      <span className="task-recent-count">{view.recentCompletedTasks.length}</span>
-                    </span>
-                    <ChevronDown className="task-recent-chevron" size={13} />
-                  </CollapsibleTrigger>
-                  <CollapsiblePanel>
-                    <section
-                      className="task-list-section task-list-section--recent"
-                      data-testid="task-list-recent"
-                    >
-                      {view.recentCompletedTasks.map((task) => (
-                        <TaskItem
-                          key={task.id}
-                          task={task}
-                          pendingAction={pendingTaskActions[task.id]}
-                          onAction={onAction}
-                          onDismiss={onDismiss}
-                          onFocusNode={onFocusNode}
-                        />
-                      ))}
-                    </section>
-                  </CollapsiblePanel>
-                </Collapsible>
-              ) : null}
-            </>
-          )}
-        </div>
+        {renderTaskListBody({ empty, view, pendingTaskActions, onAction, onDismiss, onFocusNode })}
       </PopoverContent>
     </Popover>
   );
@@ -316,4 +257,85 @@ function TaskKindIcon({ nodeKind }: { nodeKind: string }) {
     default:
       return <ListTodo size={14} />;
   }
+}
+
+interface RenderTaskListBodyProps {
+  empty: boolean;
+  view: ProjectTaskView;
+  pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  onAction: (action: TaskAction, taskID: string) => void;
+  onDismiss: (taskID: string) => void;
+  onFocusNode: (nodeID: string) => void;
+}
+
+function renderTaskListBody({
+  empty,
+  view,
+  pendingTaskActions,
+  onAction,
+  onDismiss,
+  onFocusNode,
+}: RenderTaskListBodyProps) {
+  return (
+    <div className="task-list-body">
+      {empty ? (
+        <div className="task-list-empty" data-testid="task-list-empty">
+          <span className="task-empty-icon">
+            <ListTodo size={20} />
+          </span>
+          <p>暂无任务记录</p>
+        </div>
+      ) : (
+        <>
+          {view.pinnedTasks.length > 0 ? (
+            <section className="task-list-section" data-testid="task-list-pinned">
+              {view.pinnedTasks.map((task) => (
+                <TaskItem
+                  key={task.id}
+                  task={task}
+                  pendingAction={pendingTaskActions[task.id]}
+                  onAction={onAction}
+                  onDismiss={onDismiss}
+                  onFocusNode={onFocusNode}
+                />
+              ))}
+            </section>
+          ) : null}
+
+          {view.recentCompletedTasks.length > 0 ? (
+            <Collapsible defaultOpen className="task-recent">
+              <CollapsibleTrigger
+                className="task-recent-toggle"
+                data-testid="task-recent-toggle"
+                type="button"
+              >
+                <span className="task-recent-label">
+                  最近完成
+                  <span className="task-recent-count">{view.recentCompletedTasks.length}</span>
+                </span>
+                <ChevronDown className="task-recent-chevron" size={13} />
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <section
+                  className="task-list-section task-list-section--recent"
+                  data-testid="task-list-recent"
+                >
+                  {view.recentCompletedTasks.map((task) => (
+                    <TaskItem
+                      key={task.id}
+                      task={task}
+                      pendingAction={pendingTaskActions[task.id]}
+                      onAction={onAction}
+                      onDismiss={onDismiss}
+                      onFocusNode={onFocusNode}
+                    />
+                  ))}
+                </section>
+              </CollapsiblePanel>
+            </Collapsible>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
 }
