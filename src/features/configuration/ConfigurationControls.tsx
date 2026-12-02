@@ -1,12 +1,4 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactElement,
-} from "react";
+import { useLayoutEffect, useState, type ReactElement } from "react";
 import type { SelectRootProps } from "@base-ui/react/select";
 import { ChevronDown, CircleAlert, Ellipsis, RefreshCw, Search } from "@/components/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -17,7 +9,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Generation, type Parameter, type ParameterConstraint, type ParameterOption } from "@/mygo";
+import type { Parameter, ParameterConstraint, ParameterOption } from "@/mygo";
+import { useConfigurationOptions } from "./configurationOptions";
 
 export interface ParameterControlProps {
   parameter: Parameter;
@@ -103,7 +96,6 @@ export function ParameterControl({
   constraints,
   params,
   providerID,
-  modelID,
   suspended,
   readOnly,
   compact = false,
@@ -123,7 +115,6 @@ export function ParameterControl({
         parameter={parameter}
         value={value}
         providerID={providerID}
-        modelID={modelID}
         suspended={suspended}
         readOnly={readOnly}
         compact={compact}
@@ -226,7 +217,6 @@ interface DynamicOptionControlProps {
   parameter: Parameter;
   value: string;
   providerID: string;
-  modelID: string;
   suspended: boolean;
   readOnly: boolean;
   compact: boolean;
@@ -237,37 +227,24 @@ function DynamicOptionControl({
   parameter,
   value,
   providerID,
-  modelID,
   suspended,
   readOnly,
   compact,
   onChange,
 }: DynamicOptionControlProps) {
   const [open, setOpen] = useState(false);
-  const [options, setOptions] = useState<ParameterOption[]>(parameter.options);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [refreshError, setRefreshError] = useState("");
-  const [error, setError] = useState("");
-  const request = useRef(0);
-
-  const { load } = useDynamicParameterOptions({
-    providerID,
-    setError,
-    request,
-    setLoading,
-    setRefreshError,
-    parameter,
-    setOptions,
-    formatConfigurationError,
-    setSearch,
-    modelID,
-    suspended,
-    readOnly,
-    setOpen,
-  });
+  const { list, refresh } = useConfigurationOptions(providerID, parameter.key);
+  const options = list?.options?.length ? list.options : parameter.options;
+  const loading = Boolean(providerID) && (list?.loading ?? true);
+  const error = list?.error ? formatConfigurationError(list.error) : "";
+  useLayoutEffect(() => {
+    if (suspended || readOnly) setOpen(false);
+  }, [readOnly, suspended]);
 
   const selected = options.find((option) => option.value === value);
+  const label =
+    loading && !list?.options ? "加载中" : (selected?.label ?? value ?? parameter.label);
   const filtered = options.filter((option) =>
     `${option.label} ${option.value}`
       .toLocaleLowerCase()
@@ -284,7 +261,7 @@ function DynamicOptionControl({
         title={parameter.label}
         disabled={readOnly}
       >
-        <span data-dynamic-value={value}>{selected?.label ?? value ?? parameter.label}</span>
+        <span data-dynamic-value={value}>{label}</span>
         <ChevronDown size={11} />
       </PopoverTrigger>
       <PopoverContent
@@ -307,8 +284,8 @@ function DynamicOptionControl({
             type="button"
             aria-label={`刷新${parameter.label}`}
             title="刷新"
-            disabled={loading || readOnly}
-            onClick={() => void load(true)}
+            disabled={loading || readOnly || !providerID}
+            onClick={refresh}
           >
             <RefreshCw className={loading ? "spin" : ""} size={12} />
           </button>
@@ -334,7 +311,7 @@ function DynamicOptionControl({
           {!filtered.length && !loading ? <p>没有匹配的选项</p> : null}
         </div>
         {error ? <p className="configuration-option-error">{error}</p> : null}
-        {refreshError ? (
+        {list?.refreshError ? (
           <p className="configuration-option-note">刷新失败，已使用缓存音色</p>
         ) : null}
       </PopoverContent>
@@ -383,77 +360,6 @@ export function formatConfigurationError(error: unknown): string {
     .trim()
     .replace(/^node:\s*/, "")
     .replace(/:\s*generation:.*$/, "");
-}
-
-interface UseDynamicParameterOptionsOptions {
-  providerID: string;
-  setError: Dispatch<SetStateAction<string>>;
-  request: RefObject<number>;
-  setLoading: Dispatch<SetStateAction<boolean>>;
-  setRefreshError: Dispatch<SetStateAction<string>>;
-  parameter: Parameter;
-  setOptions: Dispatch<SetStateAction<ParameterOption[]>>;
-  formatConfigurationError: (error: unknown) => string;
-  setSearch: Dispatch<SetStateAction<string>>;
-  modelID: string;
-  suspended: boolean;
-  readOnly: boolean;
-  setOpen: Dispatch<SetStateAction<boolean>>;
-}
-
-function useDynamicParameterOptions({
-  providerID,
-  setError,
-  request,
-  setLoading,
-  setRefreshError,
-  parameter,
-  setOptions,
-  formatConfigurationError,
-  setSearch,
-  modelID,
-  suspended,
-  readOnly,
-  setOpen,
-}: UseDynamicParameterOptionsOptions) {
-  const load = useCallback(
-    async (refresh: boolean) => {
-      if (!providerID) {
-        setError("请先选择服务商");
-        return;
-      }
-      const serial = ++request.current;
-      setLoading(true);
-      setError("");
-      setRefreshError("");
-      try {
-        const result = await Generation.listOptions(providerID, parameter.key, refresh);
-        if (serial !== request.current) return;
-        if (result.options.length) setOptions(result.options);
-        setRefreshError(result.refresh_error ?? "");
-      } catch (cause) {
-        if (serial !== request.current) return;
-        setError(formatConfigurationError(cause));
-      } finally {
-        if (serial === request.current) setLoading(false);
-      }
-    },
-    [parameter.key, providerID],
-  );
-
-  useEffect(() => {
-    setOptions(parameter.options);
-    setSearch("");
-    void load(false);
-    return () => {
-      request.current += 1;
-    };
-  }, [load, modelID, parameter.options]);
-
-  useLayoutEffect(() => {
-    if (suspended || readOnly) setOpen(false);
-  }, [readOnly, suspended]);
-  return { load };
 }
 
 interface ResolveParameterOptionsOptions {

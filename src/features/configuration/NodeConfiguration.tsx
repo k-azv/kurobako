@@ -7,6 +7,7 @@ import { useDraftPanelLifecycle, useDraftPanelState } from "./configurationPanel
 import { useDraftPanelEditing } from "./configurationDraftEditing";
 import { useDraftPanelReferenceActions } from "./configurationReferenceActions";
 import { createDraftPanelActions } from "./configurationModelActions";
+import { ConfigurationOptionsProvider } from "./configurationOptions";
 import { renderNodeConfiguration } from "./configurationPanelView";
 
 export interface SelectedNodeAnchor {
@@ -90,18 +91,23 @@ export function NodeConfiguration({
     activeTask,
     failureTask,
   });
-  return renderNodeConfiguration({
-    ...lifecycle,
-    ...panelState,
-    ...editing,
-    ...references,
-    ...actions,
-    suspended,
-    nodeID,
-    activeTask,
-    pendingTaskAction,
-    onTaskAction,
-    controller,
-    projectID,
-  });
+  return (
+    <ConfigurationOptionsProvider>
+      {renderNodeConfiguration({
+        ...lifecycle,
+        ...panelState,
+        ...editing,
+        ...references,
+        ...actions,
+        anchorCenterX: anchor.centerX,
+        suspended,
+        nodeID,
+        activeTask,
+        pendingTaskAction,
+        onTaskAction,
+        controller,
+        projectID,
+      })}
+    </ConfigurationOptionsProvider>
+  );
 }

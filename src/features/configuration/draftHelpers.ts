@@ -325,7 +325,7 @@ function nodeTypeCapsuleWidth(nodeKind: string) {
   return textWidth(label) + footerNodeTypeChromeWidth;
 }
 
-function modelCapsuleWidth(model: ModelCapabilities) {
+export function modelCapsuleWidth(model: ModelCapabilities): number {
   return Math.max(
     footerModelMinimumWidth,
     textWidth(`${model.label} · ${model.provider_name}`) + footerModelChromeWidth,

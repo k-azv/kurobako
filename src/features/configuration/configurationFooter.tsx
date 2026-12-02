@@ -1,4 +1,7 @@
-import type { FooterParameterPartition } from "@/features/configuration/draftHelpers";
+import {
+  modelCapsuleWidth,
+  type FooterParameterPartition,
+} from "@/features/configuration/draftHelpers";
 import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
 import type { Dispatch, SetStateAction } from "react";
 import { ArrowUp, ChevronDown, LoaderCircle, Server } from "@/components/ui/icons";
@@ -21,6 +24,7 @@ interface RenderConfigurationModelPickerProps {
   setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
   readOnly: boolean;
   modelDisplay: { name: string; provider: string };
+  width: number | undefined;
   providerManager: ProviderManagerHandle;
   restoreDockFocus: () => void;
   models: ModelCapabilities[];
@@ -33,6 +37,7 @@ function renderConfigurationModelPicker({
   setModelPopoverOpen,
   readOnly,
   modelDisplay,
+  width,
   providerManager,
   restoreDockFocus,
   models,
@@ -43,6 +48,7 @@ function renderConfigurationModelPicker({
     <Popover open={modelPopoverOpen} onOpenChange={setModelPopoverOpen}>
       <PopoverTrigger
         className="configuration-model-trigger"
+        style={{ width }}
         data-testid="configuration-model-trigger"
         aria-label="模型"
         type="button"
@@ -177,7 +183,10 @@ export function renderConfigurationFooter({
         );
       })()}
 
-      {renderConfigurationModelPicker(context)}
+      {renderConfigurationModelPicker({
+        ...context,
+        width: node?.type === "audio" && model ? modelCapsuleWidth(model) : undefined,
+      })}
 
       {footerParameters.inlineParams.map((parameter) => (
         <ParameterControl

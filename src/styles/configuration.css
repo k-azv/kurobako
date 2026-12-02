@@ -1228,3 +1228,59 @@
 .canvas-error-actions button:hover {
   background: rgba(255, 255, 255, 0.11);
 }
+
+@property --configuration-audio-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 556px;
+}
+
+.node-configuration[data-audio="true"] {
+  --configuration-half-width: calc(var(--configuration-audio-width) / 2);
+  width: var(--configuration-audio-width);
+  /* 锚点限位随宽度逐帧计算，拖动画布时直接更新锚点 */
+  left: clamp(
+    calc(16px + var(--configuration-half-width)),
+    var(--configuration-anchor-x),
+    calc(100vw - 16px - var(--configuration-half-width))
+  );
+}
+
+.node-configuration[data-audio="true"] .configuration-footer > .configuration-dynamic-trigger {
+  width: 112px;
+}
+
+.node-configuration[data-audio="true"] .configuration-footer > .configuration-more-trigger {
+  margin-left: auto;
+}
+
+.node-configuration[data-audio="true"] .configuration-more-trigger + .configuration-generate {
+  margin-left: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .node-configuration[data-audio="true"] {
+    transition: --configuration-audio-width 180ms var(--ease-optical);
+  }
+
+  .node-configuration[data-audio="true"][data-drawer-transition="true"] {
+    transition:
+      --configuration-audio-width 180ms var(--ease-optical),
+      top 320ms var(--ease-optical),
+      bottom 320ms var(--ease-optical);
+  }
+
+  .node-configuration[data-audio="true"] .configuration-model-trigger {
+    transition: width 180ms var(--ease-optical);
+  }
+
+  .node-configuration[data-audio="true"]
+    .configuration-footer
+    > :is(.configuration-parameter, .configuration-toggle, .configuration-dynamic-trigger) {
+    transition: opacity 160ms var(--ease-optical);
+
+    @starting-style {
+      opacity: 0.55;
+    }
+  }
+}

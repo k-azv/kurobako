@@ -282,6 +282,7 @@ export interface RenderNodeConfigurationInput {
   nodeID: string;
   controllerState: DraftControllerSnapshot;
   readOnly: boolean;
+  anchorCenterX: number;
   layout: {
     left: number;
     top?: number;
@@ -357,6 +358,16 @@ export interface RenderNodeConfigurationInput {
   addLibraryItem: (item: AssetItem) => Promise<void>;
 }
 
+function dockStyle({ layout, anchorCenterX }: RenderNodeConfigurationInput, audio: boolean) {
+  const horizontal = audio
+    ? {
+        "--configuration-audio-width": `${layout.width}px`,
+        "--configuration-anchor-x": `${anchorCenterX}px`,
+      }
+    : { left: layout.left, width: layout.width };
+  return { ...horizontal, top: layout.top, bottom: layout.bottom, maxHeight: layout.maxHeight };
+}
+
 export function renderNodeConfiguration(context: RenderNodeConfigurationInput): React.JSX.Element {
   const {
     dock,
@@ -380,6 +391,7 @@ export function renderNodeConfiguration(context: RenderNodeConfigurationInput): 
     addLocalPath,
   } = context;
 
+  const audio = context.node?.type === "audio";
   return (
     <aside
       ref={dock}
@@ -398,16 +410,11 @@ export function renderNodeConfiguration(context: RenderNodeConfigurationInput): 
       data-last-expected-revision={controllerState.lastExpectedRevision}
       data-read-only={readOnly ? "true" : "false"}
       data-placement={layout.placement}
+      data-audio={audio || undefined}
       data-suspended={suspended}
       data-drawer-transition={drawerTransition ? "true" : "false"}
       tabIndex={-1}
-      style={{
-        left: layout.left,
-        top: layout.top,
-        bottom: layout.bottom,
-        width: layout.width,
-        maxHeight: layout.maxHeight,
-      }}
+      style={dockStyle(context, audio)}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
       onDragOver={(event) => {
