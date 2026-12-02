@@ -54,7 +54,7 @@ import {
 } from "@/features/library/SaveToLibraryDialog";
 import { isMissingNode, translateLibraryError } from "@/lib/errorMessages";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
-import { TextEditor, type TextEditorSourceRect } from "./TextEditor";
+import { TextEditor, type TextEditorHandle, type TextEditorSourceRect } from "./TextEditor";
 import {
   EditingTextContext,
   NodeResizeContext,
@@ -215,6 +215,8 @@ export function Canvas({
   const editorRequest = useRef(0);
   const editorSession = useRef(0);
   const editingID = useRef<string | null>(null);
+  const textEditorRef = useRef<TextEditorHandle | null>(null);
+  const promptEditorFlush = useRef<(() => void) | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
   const noticeTimer = useRef<number | undefined>(undefined);
   const audioDrawerBottoms = useRef(new Map<string, number>());
@@ -539,7 +541,11 @@ export function Canvas({
   useEffect(() => {
     const subscription = syncCoordinator.beginSubscription();
     subscription.enqueueInitialLoad();
-    registerFlush(() => saveCoordinator.flushPending());
+    registerFlush(async () => {
+      promptEditorFlush.current?.();
+      textEditorRef.current?.flushPendingComposition();
+      await saveCoordinator.flushPending();
+    });
     const unsubscribe = events.resourceChanged.on(subscription.handleResourceChange);
     return () => {
       subscription.dispose();
@@ -614,6 +620,10 @@ export function Canvas({
   const closeCanvasLayer = useCallback(() => {
     setExpandedVersionNodeID(null);
     setConfigurationNode(null);
+  }, []);
+
+  const registerPromptEditorFlush = useCallback((flush: (() => void) | null) => {
+    promptEditorFlush.current = flush;
   }, []);
 
   useEffect(() => {
@@ -1984,6 +1994,7 @@ export function Canvas({
                     enqueue={(work) => run(work, false)}
                     close={() => setConfigurationNode(null)}
                     closeCanvasLayer={closeCanvasLayer}
+                    registerPromptEditorFlush={registerPromptEditorFlush}
                   />
                 ) : null}
                 <LibraryModal
@@ -2037,6 +2048,7 @@ export function Canvas({
                 <AnimatePresence>
                   {editing ? (
                     <TextEditor
+                      ref={textEditorRef}
                       key={`${editing.id}-${editing.session}`}
                       nodeID={editing.id}
                       initialBody={editing.body}

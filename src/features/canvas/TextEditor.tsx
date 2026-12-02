@@ -2,10 +2,18 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { motion, useIsPresent } from "motion/react";
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type Ref,
+} from "react";
 import { createPortal } from "react-dom";
 import { Markdown } from "tiptap-markdown";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote } from "@/components/ui/icons";
+import { ImeComposition } from "@/lib/imeComposition";
 
 export interface TextEditorSourceRect {
   left: number;
@@ -15,6 +23,29 @@ export interface TextEditorSourceRect {
 }
 
 type EditorPhase = "idle" | "active" | "releasing";
+
+export interface TextEditorHandle {
+  flushPendingComposition: () => void;
+}
+
+export interface TextEditorProps {
+  nodeID: string;
+  initialBody: string;
+  sourceRect: TextEditorSourceRect | null;
+  readOnly?: boolean;
+  onChange: (body: string) => void;
+  onFlush: () => void;
+  onClose: () => void;
+}
+
+type EditorInstance = NonNullable<ReturnType<typeof useEditor>>;
+
+function editorMarkdown(instance: EditorInstance): string {
+  const storage = instance.storage as unknown as {
+    markdown: { getMarkdown: () => string };
+  };
+  return storage.markdown.getMarkdown();
+}
 
 const activeEditorSessions = new Set<symbol>();
 let editorPhase: EditorPhase = "idle";
@@ -66,66 +97,110 @@ function releaseEditorSession(token: symbol) {
   });
 }
 
-export function TextEditor({
-  nodeID,
-  initialBody,
-  sourceRect,
-  readOnly = false,
-  onChange,
-  onFlush,
-  onClose,
-}: {
-  nodeID: string;
-  initialBody: string;
-  sourceRect: TextEditorSourceRect | null;
-  readOnly?: boolean;
-  onChange: (body: string) => void;
-  onFlush: () => void;
-  onClose: () => void;
-}) {
+export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function TextEditor(
+  { nodeID, initialBody, sourceRect, readOnly = false, onChange, onFlush, onClose },
+  ref: Ref<TextEditorHandle>,
+) {
   const handlers = useRef({ onChange, onFlush, onClose, nodeID });
   const windowRef = useRef<HTMLElement | null>(null);
   const sessionToken = useRef(Symbol("text-editor"));
+  const editorRef = useRef<ReturnType<typeof useEditor>>(null);
+  const compositionRef = useRef<ImeComposition | null>(null);
+  const lastReported = useRef(initialBody);
   const isPresent = useIsPresent();
   const initialFrame = editorInitialFrame(sourceRect);
   handlers.current = { onChange, onFlush, onClose, nodeID };
-  const editor = useEditor({
-    editable: !readOnly,
-    content: initialBody,
-    extensions: [
-      StarterKit,
-      Markdown.configure({
-        html: false,
-        linkify: true,
-        breaks: false,
-        transformPastedText: true,
-        transformCopiedText: true,
-      }),
-      Placeholder.configure({ placeholder: "编写剧本正文" }),
-    ],
-    editorProps: {
-      attributes: {
-        class: "markdown-editor-content",
-        role: "textbox",
-        "aria-label": "文本正文",
-        "aria-multiline": "true",
+
+  const reportMarkdown = (instance: EditorInstance) => {
+    const markdown = editorMarkdown(instance);
+    if (markdown === lastReported.current) return;
+    lastReported.current = markdown;
+    handlers.current.onChange(markdown);
+  };
+
+  const flushEdits = () => {
+    const instance = editorRef.current;
+    if (!instance || instance.isDestroyed) return;
+    compositionRef.current?.flushPending();
+  };
+
+  const closeEditor = () => {
+    flushEdits();
+    handlers.current.onClose();
+  };
+
+  const editor = useEditor(
+    {
+      editable: !readOnly,
+      content: initialBody,
+      extensions: [
+        StarterKit,
+        Markdown.configure({
+          html: false,
+          linkify: true,
+          breaks: false,
+          transformPastedText: true,
+          transformCopiedText: true,
+        }),
+        Placeholder.configure({ placeholder: "编写剧本正文" }),
+      ],
+      editorProps: {
+        attributes: {
+          class: "markdown-editor-content",
+          role: "textbox",
+          "aria-label": "文本正文",
+          "aria-multiline": "true",
+        },
+      },
+      onUpdate: ({ editor: instance }) => {
+        if (
+          compositionRef.current?.isActive ||
+          (instance.view.composing && instance.view.hasFocus())
+        ) {
+          return;
+        }
+        reportMarkdown(instance);
+      },
+      onBlur: () => {
+        flushEdits();
+        handlers.current.onFlush();
       },
     },
-    onUpdate: ({ editor: instance }) => {
-      const storage = instance.storage as unknown as {
-        markdown: { getMarkdown: () => string };
-      };
-      handlers.current.onChange(storage.markdown.getMarkdown());
-    },
-    onBlur: () => {
-      handlers.current.onFlush();
-    },
-  });
+    [nodeID],
+  );
+  editorRef.current = editor;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      flushPendingComposition() {
+        flushEdits();
+      },
+    }),
+    [],
+  );
 
   useEffect(() => {
     if (!editor) return;
-    editor.setEditable(!readOnly, false);
+    if (editor.isEditable !== !readOnly) {
+      editor.setEditable(!readOnly, false);
+    }
   }, [editor, readOnly]);
+
+  useEffect(() => {
+    if (!editor) return;
+    lastReported.current = editorMarkdown(editor);
+    const gate = new ImeComposition(editor.view, {
+      onStart: () => {},
+      onSettle: () => reportMarkdown(editor),
+    });
+    compositionRef.current = gate;
+    gate.attach();
+    return () => {
+      gate.dispose();
+      if (compositionRef.current === gate) compositionRef.current = null;
+    };
+  }, [editor]);
 
   useEffect(() => {
     const token = sessionToken.current;
@@ -176,7 +251,7 @@ export function TextEditor({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.22 }}
       style={{ pointerEvents: isPresent ? "auto" : "none" }}
-      onPointerDown={onClose}
+      onPointerDown={closeEditor}
     >
       <motion.section
         ref={windowRef}
@@ -200,8 +275,9 @@ export function TextEditor({
             return;
           }
           if (event.key === "Escape") {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             event.preventDefault();
-            onClose();
+            closeEditor();
           }
         }}
       >
@@ -261,7 +337,7 @@ export function TextEditor({
             type="button"
             aria-label="完成正文编辑"
             data-testid="close-text-editor"
-            onClick={onClose}
+            onClick={closeEditor}
           >
             完成
           </button>
@@ -280,7 +356,7 @@ export function TextEditor({
     </motion.div>,
     document.body,
   );
-}
+});
 
 function editorInitialFrame(sourceRect: TextEditorSourceRect | null) {
   const viewportWidth = window.innerWidth;

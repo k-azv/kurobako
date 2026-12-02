@@ -49,7 +49,7 @@ import {
   ParameterControl,
   formatConfigurationError,
 } from "./ConfigurationControls";
-import { PromptEditor } from "./PromptEditor";
+import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { ReferencePicker } from "./ReferencePicker";
 import { SortableReferenceSlot } from "./SortableReferenceSlot";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -179,6 +179,7 @@ interface NodeConfigurationProps {
   enqueue: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
   closeCanvasLayer: () => void;
+  registerPromptEditorFlush?: (flush: (() => void) | null) => void;
 }
 
 export function NodeConfiguration({
@@ -194,9 +195,11 @@ export function NodeConfiguration({
   enqueue,
   close,
   closeCanvasLayer,
+  registerPromptEditorFlush,
 }: NodeConfigurationProps): ReactElement {
   const dock = useRef<HTMLElement>(null);
   const current = useRef<NodeDraft | undefined>(undefined);
+  const promptEditorRef = useRef<PromptEditorHandle>(null);
   const controllerState = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const handledRefreshEpoch = useRef(controllerState.refreshEpoch);
   const lastConflictNotice = useRef("");
@@ -273,6 +276,7 @@ export function NodeConfiguration({
   }, []);
 
   const load = useCallback(async () => {
+    const token = controller.captureRefreshToken();
     const [nodeRecord, draftValue] = await Promise.all([
       Nodes.getNode(nodeID),
       Nodes.getNodeDraft(nodeID),
@@ -280,7 +284,10 @@ export function NodeConfiguration({
     if (!active.current || nodeDeleted.current) return;
     const available = await Generation.listModels(nodeRecord.type);
     if (!active.current || nodeDeleted.current) return;
-    controller.initialize(draftValue);
+    const initialized = controller.initialize(draftValue, token);
+    if (!initialized) {
+      controller.scheduleRefreshRetry(token);
+    }
     setNode(nodeRecord);
     setModels(available);
     setDraft(controller.effectiveDraft() ?? draftValue);
@@ -365,11 +372,18 @@ export function NodeConfiguration({
     setDropHover(false);
   }, [readOnly]);
 
+  useEffect(() => {
+    if (!registerPromptEditorFlush) return;
+    registerPromptEditorFlush(() => promptEditorRef.current?.flushPendingComposition());
+    return () => registerPromptEditorFlush(null);
+  }, [registerPromptEditorFlush]);
+
   const refreshFromServer = useCallback(async () => {
     if (!controller.canRefresh()) {
       controller.deferRefresh();
       return;
     }
+    const token = controller.captureRefreshToken();
     const [nodeRecord, latest] = await Promise.all([
       Nodes.getNode(nodeID),
       Nodes.getNodeDraft(nodeID),
@@ -377,8 +391,8 @@ export function NodeConfiguration({
     if (!active.current || nodeDeleted.current) return;
     const available = await Generation.listModels(nodeRecord.type);
     if (!active.current || nodeDeleted.current) return;
-    if (!controller.syncFromServer(latest)) {
-      controller.deferRefresh();
+    if (!controller.syncFromServer(latest, token)) {
+      controller.scheduleRefreshRetry(token);
       return;
     }
     setNode(nodeRecord);
@@ -483,20 +497,17 @@ export function NodeConfiguration({
 
   const editPrompt = (nextPrompt: string) => {
     const value = controller.effectiveDraft() ?? current.current;
-    if (
-      !value ||
-      value.prompt === nextPrompt ||
-      !active.current ||
-      nodeDeleted.current ||
-      readOnlyRef.current
-    ) {
+    if (!value || value.prompt === nextPrompt || nodeDeleted.current || readOnlyRef.current) {
       return;
     }
     const next = { ...value, prompt: nextPrompt };
-    setError("");
-    setSubmitBlockedByDraftFailure(false);
-    setValidationIssues({ errors: [], warnings: [] });
-    setDraft(next);
+    if (active.current) {
+      setError("");
+      setSubmitBlockedByDraftFailure(false);
+      setValidationIssues({ errors: [], warnings: [] });
+      setDraft(next);
+    }
+    // 浮舱卸载时子组件 PromptEditor 仍可能同步刷出刚确认的组合文本，控制器跨卸载存活须照常写入
     controller.editDraft(next, false);
   };
 
@@ -983,6 +994,7 @@ export function NodeConfiguration({
 
   const generate = async () => {
     if (submittingRef.current || activeTask) return;
+    promptEditorRef.current?.flushPendingComposition();
     submittingRef.current = true;
     readOnlyRef.current = true;
     setSubmitting(true);
@@ -1173,7 +1185,7 @@ export function NodeConfiguration({
           return;
         }
         if (event.key === "Escape") {
-          if (event.nativeEvent.isComposing) return;
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           event.preventDefault();
           event.stopPropagation();
           if (pickerOpen) setPickerOpen(false);
@@ -1410,6 +1422,7 @@ export function NodeConfiguration({
           </div>
         ) : null}
         <PromptEditor
+          ref={promptEditorRef}
           nodeID={nodeID}
           resetKey={`${nodeID}:${controllerState.undoEpoch}:${controllerState.promptEpoch}`}
           value={draft?.prompt ?? ""}
