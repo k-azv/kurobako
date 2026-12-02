@@ -47,6 +47,13 @@ export interface DraftEditOptions {
   restoreNodeReferences?: boolean;
 }
 
+export interface DraftRefreshToken {
+  localEditSeq: number;
+  serverApplySeq: number;
+  resetEpoch: number;
+  confirmedRevision: number;
+}
+
 interface EditCheckpoint {
   localEditSeq: number;
   promptEditSeq: number;
@@ -87,6 +94,7 @@ export class NodeDraftController {
   private referenceEditSeq = 0;
   private confirmedReferenceEditSeq = 0;
   private skippedRefresh = false;
+  private rejectedRefreshToken?: DraftRefreshToken;
   private refreshEpoch = 0;
   private promptEpoch = 0;
   private conflictEpoch = 0;
@@ -170,18 +178,29 @@ export class NodeDraftController {
     return this.failedSave?.draft ?? this.pendingDraft ?? this.confirmedDraft;
   }
 
-  initialize(draft: NodeDraft): void {
+  initialize(draft: NodeDraft, token?: DraftRefreshToken): boolean {
     if (this.confirmedDraft || this.pendingDraft) {
-      if (this.canRefresh()) {
-        this.confirmedDraft = cloneDraft(draft);
-        this.pendingDraft = cloneDraft(draft);
-        this.notify();
-      }
-      return;
+      if (this.rejectsRefresh(draft, token) || !this.canRefresh()) return false;
+      this.confirmedDraft = cloneDraft(draft);
+      this.pendingDraft = cloneDraft(draft);
+      this.rejectedRefreshToken = undefined;
+      this.notify();
+      return true;
     }
     this.confirmedDraft = cloneDraft(draft);
     this.pendingDraft = cloneDraft(draft);
+    this.rejectedRefreshToken = undefined;
     this.notify();
+    return true;
+  }
+
+  captureRefreshToken(): DraftRefreshToken {
+    return {
+      localEditSeq: this.localEditSeq,
+      serverApplySeq: this.serverApplySeq,
+      resetEpoch: this.resetEpoch,
+      confirmedRevision: this.confirmedDraft?.revision ?? 0,
+    };
   }
 
   canRefresh(): boolean {
@@ -199,17 +218,48 @@ export class NodeDraftController {
     this.notify();
   }
 
-  syncFromServer(draft: NodeDraft): boolean {
+  scheduleRefreshRetry(token: DraftRefreshToken): void {
+    if (this.disposed) return;
+    if (!this.canRefresh()) {
+      this.deferRefresh();
+      return;
+    }
+    // 空闲时的过期刷新先合并重读一次；同一检查点再次过期说明快照本身无法前进，停止重试
+    if (this.rejectedRefreshToken && sameRefreshToken(this.rejectedRefreshToken, token)) {
+      this.rejectedRefreshToken = undefined;
+      return;
+    }
+    this.rejectedRefreshToken = token;
+    this.refreshEpoch += 1;
+    this.notify();
+  }
+
+  syncFromServer(draft: NodeDraft, token?: DraftRefreshToken): boolean {
     if (!this.canRefresh()) return false;
+    if (this.rejectsRefresh(draft, token)) return false;
     const promptChanged = draft.prompt !== this.confirmedDraft?.prompt;
     this.confirmedDraft = cloneDraft(draft);
     this.pendingDraft = cloneDraft(draft);
     this.failedSave = undefined;
     this.confirmedReferenceEditSeq = this.referenceEditSeq;
     this.skippedRefresh = false;
+    this.rejectedRefreshToken = undefined;
     if (promptChanged) this.promptEpoch += 1;
     this.notify();
     return true;
+  }
+
+  private rejectsRefresh(draft: NodeDraft, token?: DraftRefreshToken): boolean {
+    if (this.confirmedDraft && draft.revision < this.confirmedDraft.revision) return true;
+    if (!token) return false;
+    if (
+      this.localEditSeq !== token.localEditSeq ||
+      this.serverApplySeq !== token.serverApplySeq ||
+      this.resetEpoch !== token.resetEpoch
+    ) {
+      return true;
+    }
+    return Boolean(this.confirmedDraft && this.confirmedDraft.revision > token.confirmedRevision);
   }
 
   editDraft(draft: NodeDraft, referencesEdited = false): void {
@@ -494,6 +544,7 @@ export class NodeDraftController {
     this.pendingCount = 0;
     this.failedSave = undefined;
     this.conflictNotice = "";
+    this.rejectedRefreshToken = undefined;
     this.confirmedReferenceEditSeq = this.referenceEditSeq;
     this.undoHistory.reset();
     this.pendingDraft = this.confirmedDraft ? cloneDraft(this.confirmedDraft) : undefined;
@@ -1152,6 +1203,7 @@ export class NodeDraftController {
     this.pendingDraft = cloneDraft(draft);
     this.failedSave = undefined;
     this.conflictNotice = "";
+    this.rejectedRefreshToken = undefined;
     this.pendingCount = 0;
     this.confirmedReferenceEditSeq = this.referenceEditSeq;
     this.skippedRefresh = false;
@@ -1514,6 +1566,15 @@ function mergePlannedDraft(
         warnings: clonedPlanned.warnings,
       };
   }
+}
+
+function sameRefreshToken(left: DraftRefreshToken, right: DraftRefreshToken): boolean {
+  return (
+    left.localEditSeq === right.localEditSeq &&
+    left.serverApplySeq === right.serverApplySeq &&
+    left.resetEpoch === right.resetEpoch &&
+    left.confirmedRevision === right.confirmedRevision
+  );
 }
 
 function errorMessage(error: unknown): string {

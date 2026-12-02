@@ -2,35 +2,113 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Slice } from "@tiptap/pm/model";
-import { EditorState } from "@tiptap/pm/state";
-import { useEffect, useRef } from "react";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { forwardRef, useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { ImeComposition } from "@/lib/imeComposition";
 import { promptDocumentToText, promptTextToDocument } from "./promptDocument";
 
-export function PromptEditor({
-  nodeID,
-  resetKey,
-  value,
-  readOnly,
-  disabled,
-  onChange,
-}: {
+export interface PromptEditorHandle {
+  flushPendingComposition: () => void;
+}
+
+export interface PromptEditorProps {
   nodeID: string;
   resetKey: string;
   value: string;
   readOnly: boolean;
   disabled: boolean;
   onChange: (value: string) => void;
-}) {
+}
+
+type EditorInstance = NonNullable<ReturnType<typeof useEditor>>;
+
+export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(function PromptEditor(
+  { nodeID, resetKey, value, readOnly, disabled, onChange }: PromptEditorProps,
+  ref: Ref<PromptEditorHandle>,
+) {
   const handlers = useRef({ onChange, readOnly: false, disabled: false });
   // 记录近期通过 onUpdate 发出但尚未被 React 追平的值，防止快速输入时旧 render 回写覆盖编辑器与历史
   const emittedQueue = useRef<string[]>([value]);
+  const lastSyncedText = useRef(value);
+  const latestProps = useRef({ value, resetKey });
   const lastEditor = useRef<ReturnType<typeof useEditor>>(null);
+  const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const appliedResetKey = useRef(resetKey);
+  const compositionRef = useRef<ImeComposition | null>(null);
+  const preComposeValue = useRef(value);
   handlers.current = {
     onChange,
     readOnly: readOnly || disabled,
     disabled,
   };
+  latestProps.current = { value, resetKey };
+
+  const pushEmitted = (text: string) => {
+    const queue = emittedQueue.current;
+    if (queue[queue.length - 1] === text) return;
+    queue.push(text);
+    if (queue.length > 32) queue.splice(0, queue.length - 32);
+  };
+
+  const applyExternalState = (instance: EditorInstance, text: string, key: string) => {
+    const state = EditorState.create({
+      schema: instance.schema,
+      doc: instance.schema.nodeFromJSON(promptTextToDocument(text)),
+      plugins: instance.state.plugins,
+    });
+    instance.view.updateState(state);
+    appliedResetKey.current = key;
+    lastSyncedText.current = text;
+    emittedQueue.current = [text];
+  };
+
+  const rebuildHistoryBoundary = (instance: EditorInstance, text: string) => {
+    const doc = instance.schema.nodeFromJSON(promptTextToDocument(text));
+    const maxPos = doc.content.size;
+    const anchor = Math.min(instance.state.selection.anchor, maxPos);
+    const head = Math.min(instance.state.selection.head, maxPos);
+    const state = EditorState.create({
+      schema: instance.schema,
+      doc,
+      selection: TextSelection.between(doc.resolve(anchor), doc.resolve(head)),
+      plugins: instance.state.plugins,
+    });
+    instance.view.updateState(state);
+    lastSyncedText.current = text;
+    emittedQueue.current = [text];
+  };
+
+  const emitText = (text: string) => {
+    if (lastSyncedText.current === text) return;
+    lastSyncedText.current = text;
+    pushEmitted(text);
+    handlers.current.onChange(text);
+  };
+
+  const settleComposition = () => {
+    const instance = editorRef.current;
+    if (!instance || instance.isDestroyed) return;
+    const { value: latestValue, resetKey: latestResetKey } = latestProps.current;
+    const resetChanged = appliedResetKey.current !== latestResetKey;
+    const externalValueChanged =
+      latestValue !== preComposeValue.current &&
+      (resetChanged || !emittedQueue.current.includes(latestValue));
+    if (externalValueChanged) {
+      applyExternalState(instance, latestValue, latestResetKey);
+      return;
+    }
+    const current = promptDocumentToText(instance.getJSON());
+    if (current !== lastSyncedText.current) {
+      if (handlers.current.readOnly) return;
+      appliedResetKey.current = latestResetKey;
+      emitText(current);
+      return;
+    }
+    if (!resetChanged) return;
+    appliedResetKey.current = latestResetKey;
+    rebuildHistoryBoundary(instance, current);
+  };
+
   const editor = useEditor(
     {
       editable: !readOnly && !disabled,
@@ -86,25 +164,57 @@ export function PromptEditor({
       },
       onUpdate: ({ editor: instance }) => {
         if (handlers.current.readOnly) return;
-        const text = promptDocumentToText(instance.getJSON());
-        const queue = emittedQueue.current;
-        if (queue[queue.length - 1] !== text) {
-          queue.push(text);
-          if (queue.length > 32) queue.splice(0, queue.length - 32);
+        if (
+          compositionRef.current?.isActive ||
+          (instance.view.composing && instance.view.hasFocus())
+        ) {
+          return;
         }
-        handlers.current.onChange(text);
+        emitText(promptDocumentToText(instance.getJSON()));
       },
     },
     [nodeID],
   );
+  editorRef.current = editor;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      flushPendingComposition() {
+        compositionRef.current?.flushPending();
+      },
+    }),
+    [],
+  );
 
   useEffect(() => {
     if (!editor) return;
-    editor.setEditable(!readOnly && !disabled, false);
+    const nextEditable = !readOnly && !disabled;
+    if (editor.isEditable !== nextEditable) {
+      editor.setEditable(nextEditable, false);
+    }
     const root = editor.view.dom;
     root.setAttribute("aria-readonly", String(readOnly || disabled));
     root.setAttribute("aria-disabled", String(disabled));
   }, [disabled, editor, readOnly]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const gate = new ImeComposition(editor.view, {
+      onStart: () => {
+        preComposeValue.current = latestProps.current.value;
+        pushEmitted(latestProps.current.value);
+      },
+      onSettle: settleComposition,
+    });
+    compositionRef.current = gate;
+    gate.attach();
+    return () => {
+      gate.flushPending();
+      gate.dispose();
+      if (compositionRef.current === gate) compositionRef.current = null;
+    };
+  }, [editor]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -112,9 +222,14 @@ export function PromptEditor({
     if (editorChanged) {
       lastEditor.current = editor;
       appliedResetKey.current = resetKey;
+      preComposeValue.current = value;
       const initial = promptDocumentToText(editor.getJSON());
+      lastSyncedText.current = initial;
       emittedQueue.current = [initial];
       if (value === initial) return;
+    }
+    if (compositionRef.current?.isActive || (editor.view.composing && editor.view.hasFocus())) {
+      return;
     }
     const resetChanged = appliedResetKey.current !== resetKey;
     if (resetChanged) {
@@ -122,6 +237,7 @@ export function PromptEditor({
     } else {
       const current = promptDocumentToText(editor.getJSON());
       if (value === current) {
+        lastSyncedText.current = value;
         emittedQueue.current = [value];
         return;
       }
@@ -138,9 +254,10 @@ export function PromptEditor({
       plugins: editor.state.plugins,
     });
     editor.view.updateState(state);
+    lastSyncedText.current = value;
     emittedQueue.current = [value];
   }, [editor, resetKey, value]);
 
   if (!editor) return null;
   return <EditorContent editor={editor} />;
-}
+});
