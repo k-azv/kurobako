@@ -1005,11 +1005,18 @@ def press_escape(automation, selector):
 
 
 def drag_slot(automation, source, target):
-    automation.eval(
+    drop_ready = automation.eval(
         f"""
         const source=document.querySelector('[data-testid=reference-slot-{source}]');
         const target=document.querySelector('[data-testid=reference-slot-{target}]');
         if(!source||!target)throw new Error('missing slots');
+        // 连续拖拽时，上一轮的过渡动画仍可能影响槽位坐标
+        const slotsSettled=()=>[source,target].every(slot=>getComputedStyle(slot).transform==='none');
+        const settleDeadline=performance.now()+2000;
+        while(!slotsSettled() && performance.now()<settleDeadline){{
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }}
+        if(!slotsSettled())throw new Error('slot positions did not settle before drag');
         const s=source.getBoundingClientRect(),t=target.getBoundingClientRect();
         const sx=s.left+s.width/2,sy=s.top+s.height/2,tx=t.left+t.width/2,ty=t.top+t.height/2;
         const base={{bubbles:true,cancelable:true,pointerId:19,pointerType:'mouse',isPrimary:true}};
@@ -1023,14 +1030,24 @@ def drag_slot(automation, source, target):
           await new Promise(resolve=>requestAnimationFrame(resolve));
           await new Promise(resolve=>setTimeout(resolve,16));
         }}
-        window.__slotOverlay=!!document.querySelector('.reference-slot-drag-overlay');
-        document.dispatchEvent(new PointerEvent('pointerup',{{
+        // 拖拽预览到达目标时，dnd-kit 可能尚未更新排序投影
+        const atTarget=()=>{{
+          const offset=new DOMMatrixReadOnly(source.style.transform || 'none').m41;
+          return Math.abs(offset-(tx-sx))<1 &&
+            !!document.querySelector('.reference-slot-drag-overlay');
+        }};
+        const deadline=performance.now()+2000;
+        while(!atTarget() && performance.now()<deadline){{
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+        }}
+        const ready=atTarget();
+        document.dispatchEvent(new PointerEvent(ready?'pointerup':'pointercancel',{{
           ...base,button:0,buttons:0,clientX:tx,clientY:ty,
         }}));
-        return true
+        return ready
         """
     )
-    assert automation.eval("return window.__slotOverlay===true")
+    assert drop_ready, f"slot {source} did not reach slot {target} in the sort preview"
 
 
 def keyboard_reorder_slot(automation, slot):
