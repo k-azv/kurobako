@@ -7,6 +7,7 @@ import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
 import { roleLabel } from "@/features/media/mediaAssets";
 import type { ReferenceSlot } from "@/mygo";
 import { ConfigurationSelect } from "./ConfigurationControls";
+import { LinkedReferenceBadge } from "./LinkedReferenceBadge";
 
 export interface SortableReferenceSlotProps {
   id: string;
@@ -16,7 +17,6 @@ export interface SortableReferenceSlotProps {
   suspended: boolean;
   readOnly: boolean;
   imageOrdinal: number;
-  imageSlotCount: number;
   roles: string[];
   roleKinds: Record<string, string[]>;
   orderedImageMode: boolean;
@@ -32,7 +32,6 @@ export function SortableReferenceSlot({
   suspended,
   readOnly,
   imageOrdinal,
-  imageSlotCount,
   roles,
   roleKinds,
   orderedImageMode,
@@ -44,11 +43,12 @@ export function SortableReferenceSlot({
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
   );
   const chooseRole = !orderedImageMode && compatibleRoles.length > 1;
-  const showImageOrdinal = !chooseRole && kind === "image" && imageSlotCount > 1;
   const dedicatedImageRole =
     orderedImageMode &&
     kind === "image" &&
     (slot.role === "first_frame" || slot.role === "last_frame");
+  const label =
+    kind === "image" && !dedicatedImageRole ? `图${imageOrdinal}` : roleLabel(slot.role);
   return (
     <article
       ref={sortable.setNodeRef}
@@ -74,42 +74,42 @@ export function SortableReferenceSlot({
           name={slot.media?.name}
           mode={kind === "image" ? "thumbnail" : "icon"}
         />
+        <LinkedReferenceBadge kind={slot.kind} />
       </div>
-      {chooseRole ? (
-        <ConfigurationSelect
-          suspended={suspended}
-          items={compatibleRoles.map((role) => ({
-            value: role,
-            label: roleLabel(role),
-          }))}
-          value={slot.role}
-          disabled={readOnly}
-          onValueChange={(value) => {
-            if (typeof value === "string") onRoleChange(value);
-          }}
-        >
-          <SelectTrigger
-            className="reference-slot-role"
-            data-testid={`reference-slot-${number}-role`}
-            aria-label={`参考素材 ${number} 用途`}
-            onPointerDown={(event) => event.stopPropagation()}
+      <div className="reference-slot-caption">
+        {chooseRole ? (
+          <ConfigurationSelect
+            suspended={suspended}
+            items={compatibleRoles.map((role) => ({
+              value: role,
+              label: roleLabel(role),
+            }))}
+            value={slot.role}
+            disabled={readOnly}
+            onValueChange={(value) => {
+              if (typeof value === "string") onRoleChange(value);
+            }}
           >
-            <SelectValue>{(value) => roleLabel(String(value ?? ""))}</SelectValue>
-          </SelectTrigger>
-          <SelectContent finalFocus={!suspended}>
-            {compatibleRoles.map((role) => (
-              <SelectItem key={role} value={role}>
-                {roleLabel(role)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </ConfigurationSelect>
-      ) : null}
-      {dedicatedImageRole || showImageOrdinal ? (
-        <span className="reference-slot-role-label">
-          {dedicatedImageRole ? roleLabel(slot.role) : `图${imageOrdinal}`}
-        </span>
-      ) : null}
+            <SelectTrigger
+              className="reference-slot-role"
+              data-testid={`reference-slot-${number}-role`}
+              aria-label={`参考素材 ${number} 用途`}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <SelectValue>{(value) => roleLabel(String(value ?? ""))}</SelectValue>
+            </SelectTrigger>
+            <SelectContent finalFocus={!suspended}>
+              {compatibleRoles.map((role) => (
+                <SelectItem key={role} value={role}>
+                  {roleLabel(role)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </ConfigurationSelect>
+        ) : (
+          <span className="reference-slot-role-label">{label}</span>
+        )}
+      </div>
       <button
         className="reference-slot-remove"
         type="button"

@@ -31,12 +31,7 @@ import {
 import { TASK_ACTION_LABELS, taskStatusLabel, type TaskAction } from "@/lib/taskState";
 import { quotaIcons, quotaLabels, renderConfigurationReferences } from "./configurationReferences";
 import { renderConfigurationFooter } from "./configurationFooter";
-
-function summary(value?: string) {
-  const text = (value ?? "").replace(/\s+/g, " ").trim();
-  if (!text) return "文本节点";
-  return text.length > 24 ? `${text.slice(0, 24)}…` : text;
-}
+import { ConfigurationTextReferences } from "./ConfigurationTextReferences";
 
 interface RenderConfigurationWarningsProps {
   draft: NodeDraft | undefined;
@@ -515,26 +510,12 @@ function renderConfigurationPrompt({
 }: RenderConfigurationPromptProps) {
   return (
     <div className="configuration-prompt-well">
-      {textSlots.length ? (
-        <div className="configuration-text-references">
-          {textSlots.map(({ slot, id }) => (
-            <span key={id} className="configuration-text-pill">
-              <b aria-hidden="true">T</b>
-              <span>{summary(sources[slot.source_node_id]?.text_body)}</span>
-              <button
-                type="button"
-                aria-label="断开文本引用"
-                title="断开文本引用"
-                disabled={readOnly}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => removeTextReference(slot.source_node_id)}
-              >
-                <XIcon size={11} />
-              </button>
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <ConfigurationTextReferences
+        slots={textSlots}
+        sources={sources}
+        readOnly={readOnly}
+        onRemove={removeTextReference}
+      />
       <PromptEditor
         ref={promptEditorRef}
         nodeID={nodeID}

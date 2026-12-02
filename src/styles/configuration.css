@@ -242,9 +242,10 @@
 .configuration-slots {
   display: flex;
   min-height: 54px;
-  align-items: center;
+  flex-shrink: 0;
+  align-items: flex-start;
   gap: 9px;
-  padding: 2px;
+  padding: 6px;
   overflow-x: auto;
   border-radius: 14px;
   scrollbar-width: none;
@@ -263,10 +264,11 @@
   width: 1px;
   height: 32px;
   flex: none;
+  margin-top: 11px;
   background: rgba(255, 255, 255, 0.08);
 }
 
-.reference-slot,
+.reference-slot-visual,
 .reference-slot-drag-overlay,
 .reference-slot-add {
   position: relative;
@@ -277,7 +279,7 @@
   border-radius: var(--radius-md);
 }
 
-.reference-slot,
+.reference-slot-visual,
 .reference-slot-add {
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.04);
@@ -285,6 +287,9 @@
 }
 
 .reference-slot {
+  position: relative;
+  width: 54px;
+  flex: none;
   cursor: grab;
   outline: none;
   touch-action: none;
@@ -303,20 +308,13 @@
   display: none;
 }
 
-.reference-slot:focus-visible {
-  box-shadow:
-    0 6px 18px rgba(0, 0, 0, 0.34),
-    inset 0 0 0 1.5px var(--rim-strong);
+.reference-slot:focus-visible > .reference-slot-visual {
+  outline: 1.5px solid var(--rim-strong);
+  outline-offset: -1.5px;
 }
 
 .reference-slot.is-dragging {
   opacity: 0.25;
-}
-
-.reference-slot-visual,
-.reference-slot-drag-overlay {
-  width: 100%;
-  height: 100%;
 }
 
 .reference-slot-visual img,
@@ -337,25 +335,54 @@
     inset 0 0 0 1.5px rgba(244, 246, 250, 0.62);
 }
 
-.reference-slot .reference-slot-role.ui-select-trigger {
+.configuration-linked-reference {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+.reference-slot-visual > .configuration-linked-reference {
   position: absolute;
-  right: auto;
-  bottom: 3px;
-  left: 3px;
-  width: auto;
-  max-width: calc(100% - 6px);
-  min-height: 17px;
-  height: 17px;
+  right: 4px;
+  bottom: 4px;
+  color: rgba(244, 246, 250, 0.78);
+  filter: drop-shadow(0 0.75px 0.3px rgba(8, 10, 14, 0.96))
+    drop-shadow(0 0 0.55px rgba(8, 10, 14, 0.72));
+}
+
+.reference-slot-caption {
+  display: flex;
+  min-height: 15px;
+  align-items: center;
   justify-content: center;
-  padding: 0 4px;
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.reference-slot .reference-slot-role.ui-select-trigger {
+  min-width: 0;
+  min-height: 15px;
+  padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 4px;
-  background: rgba(8, 10, 14, 0.72);
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 12px;
-  font-weight: 500;
-  backdrop-filter: blur(6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.reference-slot .reference-slot-role.ui-select-trigger:hover {
+  color: var(--ink);
+}
+
+.reference-slot .reference-slot-role.ui-select-trigger:focus-visible {
+  outline: 1px solid var(--ink-soft);
+  outline-offset: -1px;
 }
 
 .reference-slot-role .ui-select-icon {
@@ -367,24 +394,10 @@
   opacity: 0.55;
 }
 
-.reference-slot-role-label {
-  position: absolute;
-  bottom: 3px;
-  left: 3px;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: rgba(8, 10, 14, 0.72);
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 12px;
-  line-height: 1.35;
-  pointer-events: none;
-  backdrop-filter: blur(6px);
-}
-
 .reference-slot-remove {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: -5px;
+  right: -5px;
   display: grid;
   width: 16px;
   height: 16px;
@@ -396,12 +409,19 @@
   color: var(--ink);
   cursor: pointer;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 160ms var(--ease-optical);
 }
 
 .reference-slot:hover .reference-slot-remove,
 .reference-slot:focus-within .reference-slot-remove {
   opacity: 1;
+  pointer-events: auto;
+}
+
+.reference-slot-remove:focus-visible {
+  outline: 1px solid var(--ink-soft);
+  outline-offset: -1px;
 }
 
 .reference-slot-add {
@@ -494,7 +514,7 @@
   font-size: 11px;
 }
 
-.configuration-text-pill > span {
+.configuration-text-pill > span:last-of-type {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

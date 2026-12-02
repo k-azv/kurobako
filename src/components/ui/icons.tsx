@@ -30,6 +30,7 @@ export {
   Italic,
   Layers3,
   Library,
+  Link,
   List,
   ListOrdered,
   ListTodo,

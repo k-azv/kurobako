@@ -239,7 +239,6 @@ function renderSortableReferenceSlots({
             suspended={suspended}
             readOnly={readOnly}
             imageOrdinal={imageSlots.findIndex(({ id: candidateID }) => candidateID === id) + 1}
-            imageSlotCount={imageSlots.length}
             roles={roles}
             roleKinds={roleKinds}
             orderedImageMode={orderedImageMode}
