@@ -100,7 +100,7 @@ describe("WorkspaceTaskCoordinator loading", () => {
       harness.coordinator.getSnapshot().taskView.latestTaskByNode.get("node-1")?.id,
     ).toBe("task-1");
 
-    for (const resource of ["asset", "library", "provider"]) {
+    for (const resource of ["asset", "library", "provider", "canvas-layout"]) {
       harness.coordinator.handleResourceChange({ resource, kind: "updated" });
       expect(harness.listCalls).toHaveLength(1);
     }

@@ -478,6 +478,13 @@ describe("syncWorkspaceProjectChange", () => {
       getProject,
     );
 
+    await syncWorkspaceProjectChange(
+      { resource: "canvas-layout", id: "project", kind: "updated", layout: { node_ids: ["node"] } },
+      "project",
+      harness.coordinator,
+      getProject,
+    );
+
     expect(getCalls).toEqual([]);
     expect(harness.coordinator.getSnapshot().name).toBe("Project");
     harness.coordinator.dispose();

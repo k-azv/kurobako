@@ -124,7 +124,7 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 python3 scripts/e2e-ticket02.py --screenshot /tmp/kurobako-stage1b-02.png
 ```
 
-复用桌面启动与独立 mutter 环境，通过窗口页面事件验证左栏创建菜单、三标签资源库弹窗、四类节点、右键坐标创建、Tiptap 正文编辑与 Markdown 形变、编辑器局部撤销、文本框选、单引用正文原位更新、空节点类型切换、嵌套及有序列表标记、批量移动、画布选区批量删除与撤销、拖动实时置顶、`z_index` 落盘及重启恢复。拖拽专项对 `text`、`image`、`video`、`audio` 四类节点执行多步 `mousemove` 与逐帧采样，验证拖拽中配置浮舱暂隐、释放后回中锚定、无回弹及 `x`/`y`/`z_index` 持久化。资源库与配置浮舱通过 `Escape` 收起；文本变化通过 `window.kurobakoFlushPending()` 落盘，后台主动推送用例单独调用 `Nodes.UpdateTextNodeBody` 触发 `resourceChanged` 同步
+复用桌面启动与独立 mutter 环境，通过窗口页面事件验证左栏创建菜单、三标签资源库弹窗、四类节点、右键坐标创建、Tiptap 正文编辑与 Markdown 形变、编辑器局部撤销、文本框选、单引用正文原位更新、空节点类型切换、嵌套及有序列表标记、批量移动、画布选区批量删除与撤销、拖动实时置顶、`z_index` 落盘及重启恢复。拖拽专项对 `text`、`image`、`video`、`audio` 四类节点执行多步 `mousemove` 与逐帧采样，验证拖拽中配置浮舱暂隐、释放后回中锚定、无回弹及 `x`/`y`/`z_index` 持久化，并核对拖动与撤销的布局通知以及资源库打开时的外部位置同步。资源库与配置浮舱通过 `Escape` 收起；文本变化通过 `window.kurobakoFlushPending()` 落盘，后台主动推送用例单独调用 `Nodes.UpdateTextNodeBody` 触发 `resourceChanged` 同步
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket02-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
 
@@ -188,7 +188,7 @@ python3 scripts/e2e-ticket09.py
 
 脚本文件名沿既有 `e2e-ticket01.py` 到 `e2e-ticket08.py` 的下一序号，验证范围是 Ticket 05「画布任务交互、顶栏任务列表、退出二次确认与重启恢复」。流程在同一临时 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 与隔离 mutter 会话中启动两次真实桌面进程，并启动一个跨进程存活的本地 HTTP Fake Provider；测试子进程设置 `KUROBAKO_E2E_DRIVER=loopback` 与 `KUROBAKO_E2E_PROVIDER_URL`，该驱动只用于测试，不是正式服务商实现
 
-首次进程验证配置浮舱提交前草稿落盘、任务非终态时节点 `data-task-locked`、224×126 节点几何与 Handle 零位移、2px 进度条与微胶囊角标、浮舱只读状态条、只读提示词文本可选中复制、锁定节点删除拒绝且平移缩放/拖动/其他节点操作/引用连线保持可用；顶栏摘要胶囊、置顶与最近完成分区、四种阶段动作、任务卡片定位和终态清除；任务列表清除失败记录后节点失败角标与浮舱原因保留；只读浮舱拦截粘贴与拖放；单节点位置保存失败后由退出冲刷补齐；失败原因回显、草稿与参考保留及原地重试；取消退出不暂停调度；退出保存失败中止退出、恢复窗口与调度器。随后提交两个异步任务并在确认退出后由 Fake Provider 分别推进到完成与过期，第二次进程验证 `AC-13a` 复用原 `remote_task_id` 取回归档且不重复提交、`AC-13b` 过期任务转失败解锁并允许草稿重提，最后验证仅剩 `uncertain` 时退出不触发确认
+首次进程验证配置浮舱提交前草稿落盘、任务非终态时节点 `data-task-locked`、224×126 节点几何与 Handle 零位移、2px 进度条与微胶囊角标、浮舱只读状态条、只读提示词文本可选中复制、锁定节点删除拒绝且平移缩放/拖动/其他节点操作/引用连线保持可用；顶栏摘要胶囊、置顶与最近完成分区、四种阶段动作、任务卡片定位和终态清除；任务列表清除失败记录后节点失败角标与浮舱原因保留；只读浮舱拦截粘贴与拖放；单节点位置保存失败后通过画布错误条就地重试；失败原因回显、草稿与参考保留及原地重试；取消退出不暂停调度；退出保存失败中止退出、恢复窗口与调度器。随后提交两个异步任务并在确认退出后由 Fake Provider 分别推进到完成与过期，第二次进程验证 `AC-13a` 复用原 `remote_task_id` 取回归档且不重复提交、`AC-13b` 过期任务转失败解锁并允许草稿重提，最后验证仅剩 `uncertain` 时退出不触发确认
 
 `scripts/e2e-ticket09.py` 接受可选二进制路径与 `--headed`。验收截图固定写入 `/tmp/kurobako-ticket05-e2e-screenshots/`，脚本结束打印全部绝对路径且不删除该目录：
 

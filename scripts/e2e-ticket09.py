@@ -645,8 +645,8 @@ def first_flow(automation, window_id, pid, fake):
     drag_node(automation, other_node, 47, 31)
     harness.wait_for(
         automation,
-        "return !!document.querySelector('.canvas-error')",
-        "failed position save",
+        "return !!document.querySelector('[data-testid=retry-position-save]')",
+        "failed position save with retry action",
     )
     other_ui_after = node_flow_position(automation, other_node)
     with sqlite3.connect(ui.app_config_database(pid), timeout=5) as connection:
@@ -665,6 +665,15 @@ def first_flow(automation, window_id, pid, fake):
         "later position save succeeds",
     )
     retry_source_ui_after = node_flow_position(automation, retry_source)
+    ui.click(automation, "[data-testid=retry-position-save]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=retry-position-save]')",
+        "position retry succeeds in the current canvas",
+    )
+    retried = canvas_record(automation, project_id, other_node)
+    assert abs(retried["x"] - (other_before["x"] + other_ui_after["x"] - other_ui_before["x"])) < 0.6, retried
+    assert abs(retried["y"] - (other_before["y"] + other_ui_after["y"] - other_ui_before["y"])) < 0.6, retried
     reload_project(automation, project_id)
     other_after_reload = canvas_record(automation, project_id, other_node)
     retry_source_after_reload = canvas_record(automation, project_id, retry_source)

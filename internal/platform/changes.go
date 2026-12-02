@@ -8,6 +8,7 @@ import (
 
 // ProjectResource names project records and their viewport state.
 const ProjectResource = "project"
+const CanvasLayoutResource = "canvas-layout"
 const NodeResource = "node"
 const AssetResource = "asset"
 const TaskResource = "task"
@@ -18,9 +19,15 @@ const ProviderResource = "provider"
 
 // Change identifies a resource whose stored state has changed.
 type Change struct {
-	Resource string `json:"resource"`
-	ID       string `json:"id,omitempty"`
-	Kind     string `json:"kind"`
+	Resource string              `json:"resource"`
+	ID       string              `json:"id,omitempty"`
+	Kind     string              `json:"kind"`
+	Layout   *CanvasLayoutChange `json:"layout,omitempty"`
+}
+
+// CanvasLayoutChange identifies the existing canvas nodes affected by a position write.
+type CanvasLayoutChange struct {
+	NodeIDs []string `json:"node_ids"`
 }
 
 // ResourceChanged is the frontend notification for every resource change.

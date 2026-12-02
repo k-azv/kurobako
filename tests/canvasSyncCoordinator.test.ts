@@ -7,13 +7,7 @@ import {
   type ActiveDragNodeState,
 } from "@/features/canvas/canvasSyncCoordinator";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
-import type {
-  CanvasNode,
-  Change,
-  Node,
-  NodeReference,
-  TaskSummary,
-} from "@/mygo";
+import type { CanvasNode, Change, Node, NodeReference, Position, TaskSummary } from "@/mygo";
 import { deriveProjectTaskView, type ProjectTaskView } from "@/lib/taskState";
 
 const emptyTaskView: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode"> = {
@@ -141,6 +135,8 @@ function createHarness({
   activeDragNodes = new Map<string, ActiveDragNodeState>(),
   taskView = emptyTaskView,
   fetchCanvas = async () => ({ nodes: records }),
+  fetchPositions = async () => [],
+  getPendingPosition = () => undefined,
   invalidateCleanTextBody,
   discardTextState,
 }: {
@@ -152,6 +148,8 @@ function createHarness({
   activeDragNodes?: ReadonlyMap<string, ActiveDragNodeState>;
   taskView?: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode">;
   fetchCanvas?: (projectID: string) => Promise<{ nodes: CanvasNode[] }>;
+  fetchPositions?: (projectID: string, nodeIDs: string[]) => Promise<Position[]>;
+  getPendingPosition?: (nodeID: string) => Position | undefined;
   invalidateCleanTextBody?: (nodeID: string) => void;
   discardTextState?: (nodeID: string) => void;
 } = {}) {
@@ -178,6 +176,9 @@ function createHarness({
       calls.events.push(`fetch:${projectID}`);
       return fetchCanvas(projectID);
     },
+    fetchPositions,
+    getPendingPosition,
+    discardPosition: () => {},
     invalidateCleanTextBody: (nodeID) => {
       calls.invalidate.push(nodeID);
       calls.events.push(`invalidate:${nodeID}`);
@@ -245,6 +246,69 @@ function createHarness({
 }
 
 describe("CanvasSyncCoordinator notification filtering", () => {
+  test("reads only affected positions and preserves unrelated node and edge data", async () => {
+    const calls: Array<[string, string[]]> = [];
+    const records = [canvasRecord("node-a"), canvasRecord("node-b")];
+    const currentNodes = [flowNode("node-a", { selected: true }), flowNode("node-b")];
+    const currentEdges = [{ id: "link", source: "node-a", target: "node-b", selected: true }];
+    const harness = createHarness({
+      records,
+      currentNodes,
+      currentEdges,
+      fetchPositions: async (projectID, nodeIDs) => {
+        calls.push([projectID, nodeIDs]);
+        return [{ id: "node-a", x: 10, y: 20, z_index: 9 }];
+      },
+    });
+    const subscription = harness.coordinator.beginSubscription();
+    const change = {
+      resource: "canvas-layout",
+      id: "project",
+      kind: "updated",
+      layout: { node_ids: ["node-a"] },
+    };
+    subscription.handleResourceChange({ ...change, id: "other-project" });
+    subscription.handleResourceChange(change);
+    await harness.queue.waitTail();
+
+    expect(calls).toEqual([["project", ["node-a"]]]);
+    expect(harness.calls.fetch).toEqual([]);
+    expect(harness.nodes[0]).toMatchObject({
+      position: { x: 10, y: 20 },
+      zIndex: 9,
+      selected: true,
+    });
+    expect(harness.nodes[0]?.data).toBe(currentNodes[0]?.data);
+    expect(harness.nodes[1]).toBe(currentNodes[1]);
+    expect(harness.edges).toEqual(currentEdges);
+    expect(harness.nextZIndex).toBe(10);
+  });
+
+  test("full and layout reads preserve the latest failed local position until it is resolved", async () => {
+    const pending = { id: "node-a", x: 20, y: 30, z_index: 5 };
+    const database = { id: "node-a", x: 80, y: 90, z_index: 7 };
+    const harness = createHarness({
+      records: [canvasRecord("node-a", { x: 10, y: 15, zIndex: 1 })],
+      currentNodes: [flowNode("node-a", { x: pending.x, y: pending.y, zIndex: pending.z_index })],
+      fetchPositions: async () => [database],
+      getPendingPosition: (id) => (id === pending.id ? pending : undefined),
+    });
+    const subscription = harness.coordinator.beginSubscription();
+    subscription.handleResourceChange({ resource: "node", id: "node-a", kind: "updated" });
+    await harness.queue.waitTail();
+    expect(harness.nodes[0]).toMatchObject({ position: { x: 20, y: 30 }, zIndex: 5 });
+
+    subscription.handleResourceChange({
+      resource: "canvas-layout",
+      id: "project",
+      kind: "updated",
+      layout: { node_ids: ["node-a"] },
+    });
+    await harness.queue.waitTail();
+    expect(harness.nodes[0]).toMatchObject({ position: { x: 20, y: 30 }, zIndex: 5 });
+    expect(harness.records[0]).toMatchObject({ x: 80, y: 90, z_index: 7 });
+  });
+
   test("invalidates clean text bodies while preserving dirty local text", async () => {
     const queue = new CanvasSerialQueue();
     const revisions: string[] = [];
@@ -254,7 +318,7 @@ describe("CanvasSyncCoordinator notification filtering", () => {
         ...nodeValue(nodeID),
         text_body: body,
       }),
-      saveNodePositions: async () => {},
+      flushPositions: async () => {},
       getDraftControllers: () => [],
       isTaskLocked: () => false,
       formatError: (cause) => (cause instanceof Error ? cause.message : "未知错误"),

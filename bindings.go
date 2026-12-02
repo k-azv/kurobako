@@ -287,6 +287,11 @@ func (api projectsAPI) GetCanvas(ctx context.Context, id string) (project.Canvas
 	return api.service.GetCanvas(ctx, id)
 }
 
+// GetCanvasPositions 读取指定节点在项目内现存的画布坐标与层级
+func (api projectsAPI) GetCanvasPositions(ctx context.Context, projectID string, nodeIDs []string) ([]project.Position, error) {
+	return api.service.GetCanvasPositions(ctx, projectID, nodeIDs)
+}
+
 // CreateCanvasNode 在同一事务中创建节点与画布布局
 func (api projectsAPI) CreateCanvasNode(ctx context.Context, projectID, kind string, positionX, positionY float64) (project.CanvasNode, error) {
 	return api.service.CreateCanvasNode(ctx, projectID, kind, positionX, positionY)

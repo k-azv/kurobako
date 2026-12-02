@@ -29,6 +29,7 @@ import {
   type SelectedNodeAnchor,
 } from "@/features/configuration/NodeConfiguration";
 import { CanvasSerialQueue } from "@/lib/asyncQueue";
+import { CanvasPositionCoordinator } from "./canvasPositionCoordinator";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import { decideCanvasBubbleShortcut, decideCanvasCaptureShortcut } from "./canvasShortcuts";
 import { CanvasSyncCoordinator, type ActiveDragNodeState } from "./canvasSyncCoordinator";
@@ -100,14 +101,7 @@ import {
 } from "@/lib/desktopContextMenu";
 
 type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
-type DragSnapshot = {
-  id: string;
-  x: number;
-  y: number;
-  z_index: number;
-};
 type DragSession = {
-  before: DragSnapshot[];
   promoted: Map<string, number>;
 };
 
@@ -170,6 +164,7 @@ export function Canvas({
   const [edges, setEdges] = useState<Edge[]>([]);
   const [menu, setMenu] = useState<CanvasMenu | null>(null);
   const [error, setError] = useState("");
+  const [positionError, setPositionError] = useState("");
   const [notice, setNotice] = useState("");
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
   const [expandedVersionNodeID, setExpandedVersionNodeID] = useState<string | null>(null);
@@ -370,26 +365,6 @@ export function Canvas({
       }),
     [queue, showNotice],
   );
-  const saveCoordinator = useMemo(
-    () =>
-      new CanvasSaveCoordinator({
-        queue,
-        saveTextBody: (nodeID, body) => Nodes.updateTextNodeBody(nodeID, body),
-        saveNodePositions: (positions) => Projects.updateNodePositions(projectID, positions),
-        getDraftControllers: () => draftControllers.current.values(),
-        isTaskLocked,
-        formatError: errorMessage,
-        onError: setError,
-        onTextSaved: (node) => {
-          records.current = records.current.map((value) =>
-            value.node.id === node.id ? { ...value, node } : value,
-          );
-        },
-        onTextRevisionChange: bumpTextRevision,
-      }),
-    [bumpTextRevision, isTaskLocked, projectID, queue],
-  );
-
   const cancelConfigurationClick = useCallback(() => {
     clearTimeout(configurationClick.current);
     configurationClick.current = undefined;
@@ -432,50 +407,80 @@ export function Canvas({
     return activeDragNodes;
   }, []);
 
-  const syncCoordinator = useMemo(
-    () =>
-      new CanvasSyncCoordinator({
-        projectID,
-        queue,
-        fetchCanvas: (canvasProjectID) => Projects.getCanvas(canvasProjectID),
-        invalidateCleanTextBody: (nodeID) => saveCoordinator.invalidateCleanTextBody(nodeID),
-        discardTextState: (nodeID) => saveCoordinator.discardTextState(nodeID),
-        disposeDraftController,
-        onNodeDeleted: (nodeID) => {
-          cancelConfigurationClick();
-          audioDrawerBottoms.current.delete(nodeID);
-          if (editingID.current === nodeID) {
-            editorRequest.current += 1;
-          }
-          closeMatchingNodeUI((candidate) => candidate === nodeID);
-        },
-        pruneNodeUI,
-        getRecords: () => records.current,
-        setRecords: (next) => {
-          records.current = next;
-        },
-        getNextZIndex: () => nextZIndex.current,
-        setNextZIndex: (next) => {
-          nextZIndex.current = next;
-        },
-        getActiveDragNodes,
-        getTaskView: () => ({
-          lockedNodeIDs: taskViewRef.current.lockedNodeIDs,
-          nodeDisplayTaskByNode: taskViewRef.current.nodeDisplayTaskByNode,
-        }),
-        updateNodes: replaceNodes,
-        updateEdges: setEdges,
-      }),
-    [
-      cancelConfigurationClick,
-      closeMatchingNodeUI,
-      projectID,
-      pruneNodeUI,
+  const { positionCoordinator, saveCoordinator, syncCoordinator } = useMemo(() => {
+    const positionCoordinator = new CanvasPositionCoordinator({
       queue,
-      replaceNodes,
-      saveCoordinator,
-    ],
-  );
+      undoHistory,
+      getRecords: () => records.current,
+      savePositions: (positions) => Projects.updateNodePositions(projectID, positions),
+      applySavedPositions: (positions) => syncCoordinator.applyPositions(positions),
+      formatError: errorMessage,
+      onError: setPositionError,
+    });
+    const saveCoordinator = new CanvasSaveCoordinator({
+      queue,
+      saveTextBody: (nodeID, body) => Nodes.updateTextNodeBody(nodeID, body),
+      flushPositions: () => positionCoordinator.flushPositions(),
+      getDraftControllers: () => draftControllers.current.values(),
+      isTaskLocked,
+      formatError: errorMessage,
+      onError: setError,
+      onTextSaved: (node) => {
+        records.current = records.current.map((value) =>
+          value.node.id === node.id ? { ...value, node } : value,
+        );
+      },
+      onTextRevisionChange: bumpTextRevision,
+    });
+    const syncCoordinator = new CanvasSyncCoordinator({
+      projectID,
+      queue,
+      fetchCanvas: Projects.getCanvas,
+      fetchPositions: Projects.getCanvasPositions,
+      invalidateCleanTextBody: (nodeID) => saveCoordinator.invalidateCleanTextBody(nodeID),
+      discardTextState: (nodeID) => saveCoordinator.discardTextState(nodeID),
+      discardPosition: (nodeID) => positionCoordinator.discardPosition(nodeID),
+      disposeDraftController,
+      onNodeDeleted: (nodeID) => {
+        cancelConfigurationClick();
+        audioDrawerBottoms.current.delete(nodeID);
+        if (editingID.current === nodeID) {
+          editorRequest.current += 1;
+        }
+        closeMatchingNodeUI((candidate) => candidate === nodeID);
+      },
+      pruneNodeUI,
+      getRecords: () => records.current,
+      setRecords: (next) => {
+        records.current = next;
+      },
+      getNextZIndex: () => nextZIndex.current,
+      setNextZIndex: (next) => {
+        nextZIndex.current = next;
+      },
+      getActiveDragNodes,
+      getPendingPosition: (nodeID) => positionCoordinator.getPendingPosition(nodeID),
+      getTaskView: () => ({
+        lockedNodeIDs: taskViewRef.current.lockedNodeIDs,
+        nodeDisplayTaskByNode: taskViewRef.current.nodeDisplayTaskByNode,
+      }),
+      updateNodes: replaceNodes,
+      updateEdges: setEdges,
+    });
+    return { positionCoordinator, saveCoordinator, syncCoordinator };
+  }, [
+    bumpTextRevision,
+    cancelConfigurationClick,
+    closeMatchingNodeUI,
+    disposeDraftController,
+    getActiveDragNodes,
+    isTaskLocked,
+    projectID,
+    pruneNodeUI,
+    queue,
+    replaceNodes,
+    undoHistory,
+  ]);
 
   const versionCoordinator = useMemo(
     () =>
@@ -1861,17 +1866,8 @@ export function Canvas({
                       cancelAnimationFrame(anchorFrame.current);
                       anchorFrame.current = null;
                     }
-                    const snapshotNodes = nodesRef.current;
                     const promoted = promoteDraggedNodes(node.id);
-                    dragSessions.current.set(node.id, {
-                      before: snapshotNodes.map((value) => ({
-                        id: value.id,
-                        x: value.position.x,
-                        y: value.position.y,
-                        z_index: value.zIndex ?? 0,
-                      })),
-                      promoted,
-                    });
+                    dragSessions.current.set(node.id, { promoted });
                     setConfigurationAnchorPending(true);
                     setDragging(true);
                   }}
@@ -1882,7 +1878,6 @@ export function Canvas({
                       setDragging(false);
                       scheduleAnchor();
                     }
-                    const ids = new Set(moved.map((value) => value.id));
                     const positions = moved.map((value) => ({
                       id: value.id,
                       x: value.position.x,
@@ -1894,36 +1889,7 @@ export function Canvas({
                         0,
                     }));
                     if (!positions.length) return;
-                    const before = session?.before.filter((value) => ids.has(value.id)) ?? [];
-                    void saveCoordinator
-                      .enqueuePositionSave(positions, () => {
-                        undoHistory.push(async () => {
-                          await Projects.updateNodePositions(
-                            projectID,
-                            before.map((value) => ({
-                              id: value.id,
-                              x: value.x,
-                              y: value.y,
-                              z_index: value.z_index,
-                            })),
-                          );
-                          await syncCoordinator.reload();
-                        });
-                        records.current = records.current.map((value) => {
-                          const position = positions.find(
-                            (candidate) => candidate.id === value.node.id,
-                          );
-                          return position
-                            ? {
-                                ...value,
-                                x: position.x,
-                                y: position.y,
-                                z_index: position.z_index,
-                              }
-                            : value;
-                        });
-                      })
-                      .catch(() => {});
+                    void positionCoordinator.enqueueMove(positions).catch(() => {});
                   }}
                   selectionOnDrag
                   panOnDrag={[0, 1]}
@@ -2083,12 +2049,12 @@ export function Canvas({
                     />
                   ) : null}
                 </AnimatePresence>
-                {notice && !error && !failedDraftControllers.length ? (
+                {notice && !error && !positionError && !failedDraftControllers.length ? (
                   <div className="canvas-notice" role="status" data-testid="canvas-notice">
                     {notice}
                   </div>
                 ) : null}
-                {error || failedDraftControllers.length ? (
+                {error || positionError || failedDraftControllers.length ? (
                   <div
                     className="canvas-error"
                     role="alert"
@@ -2103,6 +2069,22 @@ export function Canvas({
                   >
                     {error && !saveCoordinator.isTrackedDraftFailure(error) ? (
                       <span>{error}</span>
+                    ) : null}
+                    {positionError ? (
+                      <>
+                        <span>节点位置保存失败：{positionError}</span>
+                        <span className="canvas-error-actions">
+                          <button
+                            type="button"
+                            data-testid="retry-position-save"
+                            onClick={() =>
+                              void positionCoordinator.retryFailedPositions().catch(() => {})
+                            }
+                          >
+                            重试保存位置
+                          </button>
+                        </span>
+                      </>
                     ) : null}
                     {failedDraftControllers.map((controller) => (
                       <span key={controller.nodeID}>{controller.snapshot.failureError}</span>

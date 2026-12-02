@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { CanvasSerialQueue } from "@/lib/asyncQueue";
-import { CanvasSaveCoordinator, type FlushableDraftController } from "@/features/canvas/canvasSaveCoordinator";
-import type { Node, Position } from "@/mygo";
+import {
+  CanvasSaveCoordinator,
+  type FlushableDraftController,
+} from "@/features/canvas/canvasSaveCoordinator";
+import { CanvasPositionCoordinator } from "@/features/canvas/canvasPositionCoordinator";
+import { CanvasUndoHistory } from "@/features/canvas/canvasUndoHistory";
+import type { CanvasNode, Node, Position } from "@/mygo";
 
 function textNode(id: string, body: string): Node {
   return {
@@ -97,6 +102,28 @@ function createCanvasHarness({
   const textRevisions: string[] = [];
   const savedNodes: Node[] = [];
   const lockedNodes = new Set<string>();
+  const positionErrors: string[] = [];
+  const undoHistory = new CanvasUndoHistory({ queue, formatError, onNotice: () => {} });
+  const records = new Map<string, CanvasNode>([
+    ["node", { node: textNode("node", ""), x: 0, y: 0, width: 224, height: 126, z_index: 0 }],
+  ]);
+  const positions = new CanvasPositionCoordinator({
+    queue,
+    undoHistory,
+    getRecords: () => [...records.values()],
+    savePositions: async (batch) => {
+      positionSaves.push(batch);
+      if (saveNodePositions) await saveNodePositions(batch);
+    },
+    applySavedPositions: (batch) => {
+      for (const { id, ...layout } of batch) {
+        const before = records.get(id);
+        if (before) records.set(id, { ...before, ...layout });
+      }
+    },
+    formatError,
+    onError: (error) => positionErrors.push(error),
+  });
   const coordinator = new CanvasSaveCoordinator({
     queue,
     saveTextBody: async (nodeID, body) => {
@@ -104,10 +131,7 @@ function createCanvasHarness({
       if (saveTextBody) return saveTextBody(nodeID, body);
       return textNode(nodeID, body);
     },
-    saveNodePositions: async (positions) => {
-      positionSaves.push(positions);
-      if (saveNodePositions) await saveNodePositions(positions);
-    },
+    flushPositions: () => positions.flushPositions(),
     getDraftControllers: () => controllers,
     isTaskLocked: (nodeID) => lockedNodes.has(nodeID),
     formatError,
@@ -119,6 +143,10 @@ function createCanvasHarness({
   return {
     queue,
     coordinator,
+    positions,
+    records,
+    undoHistory,
+    positionErrors,
     errors,
     textSaves,
     positionSaves,
@@ -246,10 +274,7 @@ describe("CanvasSaveCoordinator microtask boundaries", () => {
     // 原 Canvas.tsx 在第二次尾部等待的续体中完成位置检查与草稿枚举
     queueMicrotask(() => {
       queueMicrotask(() => {
-        positionSave = harness.coordinator.enqueuePositionSave(
-          [{ id: "node", x: 1, y: 2, z_index: 3 }],
-          () => {},
-        );
+        positionSave = harness.positions.enqueueMove([{ id: "node", x: 1, y: 2, z_index: 3 }]);
       });
     });
 
@@ -277,6 +302,31 @@ describe("CanvasSaveCoordinator microtask boundaries", () => {
     await expect(flushing).resolves.toBeUndefined();
     expect(lateController.flushCalls).toBe(0);
   });
+});
+
+test("retries failed positions before enumerating draft controllers", async () => {
+  const events: string[] = [];
+  const controller = new TestDraftController({
+    onFlush: async () => {
+      events.push("draft");
+    },
+  });
+  const harness = createCanvasHarness({
+    controllers: [controller],
+    saveNodePositions: async () => {
+      if (!events.length) {
+        events.push("failed");
+        throw new Error("position write failed");
+      }
+      events.push("retried");
+    },
+  });
+
+  await expect(
+    harness.positions.enqueueMove([{ id: "node", x: 1, y: 2, z_index: 3 }]),
+  ).rejects.toThrow("position write failed");
+  await harness.coordinator.flushPending();
+  expect(events).toEqual(["failed", "retried", "draft"]);
 });
 
 describe("CanvasSaveCoordinator text saves", () => {
@@ -382,17 +432,12 @@ describe("CanvasSaveCoordinator positions", () => {
         }
       },
     });
-    const saved: string[] = [];
     const firstPosition = { id: "node", x: 10, y: 20, z_index: 1 };
     const secondPosition = { id: "node", x: 30, y: 40, z_index: 2 };
 
-    const first = harness.coordinator.enqueuePositionSave([firstPosition], () =>
-      saved.push("first"),
-    );
+    const first = harness.positions.enqueueMove([firstPosition]);
     await firstStarted.promise;
-    const second = harness.coordinator.enqueuePositionSave([secondPosition], () =>
-      saved.push("second"),
-    );
+    const second = harness.positions.enqueueMove([secondPosition]);
     releaseFirst.resolve();
     await first;
     await secondStarted.promise;
@@ -414,7 +459,7 @@ describe("CanvasSaveCoordinator positions", () => {
     await flushing;
     expect(harness.positionSaves).toHaveLength(3);
     expect(harness.positionSaves[2]).toEqual([secondPosition]);
-    expect(saved).toEqual(["first"]);
+    expect(harness.undoHistory.size).toBe(2);
 
     await harness.coordinator.flushPending();
     expect(harness.positionSaves).toHaveLength(3);
@@ -426,15 +471,89 @@ describe("CanvasSaveCoordinator positions", () => {
         throw new Error("position write failed");
       },
     });
-    const queued = harness.coordinator.enqueuePositionSave(
-      [{ id: "node", x: 1, y: 2, z_index: 3 }],
-      () => {},
-    );
+    const queued = harness.positions.enqueueMove([{ id: "node", x: 1, y: 2, z_index: 3 }]);
     await expect(queued).rejects.toThrow("position write failed");
 
     await expect(harness.coordinator.flushPending()).rejects.toThrow("position write failed");
-    expect(harness.errors.at(-1)).toBe("position write failed");
+    expect(harness.positionErrors.at(-1)).toBe("position write failed");
     expect(harness.positionSaves).toHaveLength(2);
+  });
+});
+
+describe("CanvasPositionCoordinator recovery", () => {
+  const original = { id: "node", x: 0, y: 0, z_index: 0 };
+  const first = { id: "node", x: 10, y: 20, z_index: 1 };
+  const second = { id: "node", x: 30, y: 40, z_index: 2 };
+
+  test("committed undo supersedes the failed position and flush stays at the reverted layout", async () => {
+    const harness = createCanvasHarness({
+      saveNodePositions: async () => {
+        if (harness.positionSaves.length === 2) throw new Error("position write failed");
+      },
+    });
+    await harness.positions.enqueueMove([first]);
+    await expect(harness.positions.enqueueMove([second])).rejects.toThrow("position write failed");
+    expect(harness.positions.getPendingPosition("node")).toEqual(second);
+
+    await harness.undoHistory.undo();
+    expect(harness.positionErrors.at(-1)).toBe("");
+    expect(harness.positions.getPendingPosition("node")).toBeUndefined();
+    expect(harness.records.get("node")).toMatchObject({ x: 0, y: 0, z_index: 0 });
+    await harness.coordinator.flushPending();
+    expect(harness.positionSaves).toEqual([[first], [second], [original]]);
+  });
+
+  test("in-place retry commits the latest failed revision and registers an undo", async () => {
+    let blocked = true;
+    const harness = createCanvasHarness({
+      saveNodePositions: async () => {
+        if (blocked) throw new Error("position write failed");
+      },
+    });
+    await expect(harness.positions.enqueueMove([first])).rejects.toThrow("position write failed");
+    await expect(harness.positions.enqueueMove([second])).rejects.toThrow("position write failed");
+    expect(harness.positionErrors.at(-1)).toBe("position write failed");
+    expect(harness.undoHistory.size).toBe(0);
+
+    blocked = false;
+    await harness.positions.retryFailedPositions();
+    expect(harness.positionSaves).toEqual([[first], [second], [second]]);
+    expect(harness.records.get("node")).toMatchObject({ x: 30, y: 40, z_index: 2 });
+    expect(harness.positionErrors.at(-1)).toBe("");
+    expect(harness.positions.getPendingPosition("node")).toBeUndefined();
+
+    await harness.undoHistory.undo();
+    expect(harness.positionSaves.at(-1)).toEqual([original]);
+  });
+
+  test("undo preserves a newer drag staged while its write is in flight", async () => {
+    const undoStarted = Promise.withResolvers<void>();
+    const releaseUndo = Promise.withResolvers<void>();
+    const third = { id: "node", x: 60, y: 70, z_index: 3 };
+    const harness = createCanvasHarness({
+      saveNodePositions: async () => {
+        switch (harness.positionSaves.length) {
+          case 2:
+          case 4:
+            throw new Error("position write failed");
+          case 3:
+            undoStarted.resolve();
+            await releaseUndo.promise;
+        }
+      },
+    });
+    await harness.positions.enqueueMove([first]);
+    await expect(harness.positions.enqueueMove([second])).rejects.toThrow("position write failed");
+
+    const undo = harness.undoHistory.undo();
+    await undoStarted.promise;
+    const laterMove = harness.positions.enqueueMove([third]);
+    releaseUndo.resolve();
+    await undo;
+    await expect(laterMove).rejects.toThrow("position write failed");
+    expect(harness.positions.getPendingPosition("node")).toEqual(third);
+    await harness.coordinator.flushPending();
+    expect(harness.positionSaves).toEqual([[first], [second], [original], [third], [third]]);
   });
 });
 

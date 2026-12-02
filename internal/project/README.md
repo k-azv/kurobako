@@ -53,7 +53,7 @@ CGO_ENABLED=0 go test ./internal/project
 
 `GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列。画布节点参考候选直接由该读模型提供：按返回顺序筛选非文本且具备 `current_asset_id` 的节点，直接消费 `type`、`current_asset_id` 与 `media`，无需逐节点读取素材
 
-`CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index`，使新节点位于当前项目已有节点之上。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`
+`CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index`，使新节点位于当前项目已有节点之上。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`。事务提交后发布 `canvas-layout` 资源的 `updated` 通知，`id` 为项目 ID，`layout.node_ids` 为已更新的节点 ID。`GetCanvasPositions` 只读取该项目下指定节点的坐标与层级，忽略已删除或不属于该项目的节点
 
 `CreateCanvasNodeFromLibraryItem` 从已授权的资源库媒体条目创建媒体节点，经 node 模块取用已由 [library](../library/README.md#素材条目) 授权的媒体条目并复用共享 `Blob`；目标项目中没有该 `blob_id` 的素材时登记新的 `ProjectAsset`，已有则直接复用且不复制物理文件。`CreateCanvasNodeWithText` 创建带正文的文本节点。两者都通过 node 模块的准备方法组合素材、节点与 `canvas_nodes` 语句，并在同一写作用域提交；提交后按需发布 `AssetResource` 的 `created`，并发布 `canvas-updated` 与 `NodeResource` 的 `created`
 

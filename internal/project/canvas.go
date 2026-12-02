@@ -232,16 +232,57 @@ func (service *Service) layoutStatement(projectID string, layout CanvasNode) sql
 func (service *Service) publishCanvas(projectID string) {
 	service.changes.Publish(platform.Change{Resource: platform.ProjectResource, ID: projectID, Kind: "canvas-updated"})
 }
+
+func (service *Service) GetCanvasPositions(ctx context.Context, projectID string, nodeIDs []string) ([]Position, error) {
+	positions := []Position{}
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		return platform.EachIDBatch(uniqueCanvasIDs(nodeIDs), func(batch []string) error {
+			args := []any{projectID}
+			for _, id := range batch {
+				args = append(args, id)
+			}
+			rows, err := service.store.Query(ctx, `SELECT node_id,x,y,z_index FROM canvas_nodes
+				WHERE project_id=? AND node_id IN (`+platform.SQLPlaceholders(len(batch))+`)`, args...)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				zIndex, err := canvasZIndex(row[3])
+				if err != nil {
+					return err
+				}
+				positions = append(positions, Position{ID: row[0].(string), X: row[1].(float64), Y: row[2].(float64), ZIndex: zIndex})
+			}
+			return nil
+		})
+	})
+	return positions, err
+}
+
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []Position) error {
 	statements := []sqlite.Statement{}
 	for _, value := range positions {
 		statements = append(statements, sqlite.Statement{SQL: "UPDATE canvas_nodes SET x=?,y=?,z_index=? WHERE project_id=? AND node_id=?", Args: []any{value.X, value.Y, value.ZIndex, projectID, value.ID}})
 	}
-	_, operationErr := service.store.Transaction(ctx, statements)
-	if operationErr == nil {
-		service.publishCanvas(projectID)
+	results, err := service.store.Transaction(ctx, statements)
+	if err != nil {
+		return err
 	}
-	return operationErr
+	var nodeIDs []string
+	for index, result := range results {
+		if result.Changes > 0 {
+			nodeIDs = append(nodeIDs, positions[index].ID)
+		}
+	}
+	if len(nodeIDs) > 0 {
+		service.changes.Publish(platform.Change{
+			Resource: platform.CanvasLayoutResource,
+			ID:       projectID,
+			Kind:     "updated",
+			Layout:   &platform.CanvasLayoutChange{NodeIDs: uniqueCanvasIDs(nodeIDs)},
+		})
+	}
+	return nil
 }
 
 // DeleteCanvasSelection deletes nodes and selected wires in one transaction

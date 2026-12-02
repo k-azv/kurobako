@@ -262,6 +262,43 @@ def select_option(automation, trigger, label):
     )
 
 
+def capture_layout_events(automation):
+    automation.eval(
+        """
+        window.__layoutEvents=[];
+        window.__stopLayoutEvents=window.mygo.on('resourceChanged',event=>{
+          if(event.resource==='canvas-layout'||event.resource==='project'){
+            window.__layoutEvents.push(event);
+          }
+        });
+        return true;
+        """
+    )
+
+
+def assert_layout_event(automation, project_id, node_id):
+    support.wait_for(
+        automation,
+        "return window.__layoutEvents.length>0",
+        "layout notification",
+    )
+    events = automation.eval(
+        """
+        window.__stopLayoutEvents();
+        const events=window.__layoutEvents;
+        delete window.__stopLayoutEvents;
+        delete window.__layoutEvents;
+        return events;
+        """
+    )
+    assert events == [{
+        "resource": "canvas-layout",
+        "id": project_id,
+        "kind": "updated",
+        "layout": {"node_ids": [node_id]},
+    }], events
+
+
 def drag_node(automation, node_id, delta_x, delta_y, inspect=None):
     automation.eval(
         f"""
@@ -913,8 +950,10 @@ def flow(automation, window, _pid, screenshot):
         f"const rect=document.querySelector('[data-id=\"{second_text}\"]').getBoundingClientRect();"
         "return {left:rect.left,top:rect.top}"
     )
+    capture_layout_events(automation)
     drag_node(automation, second_text, 80, 45)
     automation.eval("await window.kurobakoFlushPending();return true")
+    assert_layout_event(automation, project, second_text)
     shifted = automation.eval(
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
     )
@@ -930,12 +969,46 @@ def flow(automation, window, _pid, screenshot):
         shifted_second,
         before_second,
     )
+    capture_layout_events(automation)
     canvas_key(automation, "z", control=True)
     automation.eval("await window.kurobakoFlushPending();return true")
+    assert_layout_event(automation, project, second_text)
     restored = automation.eval(
         f"return await window.mygo.call('Projects.GetCanvas',{json.dumps(project)})"
     )
     assert restored == before_drag_undo, (restored, before_drag_undo)
+    click(automation, "[data-testid=toolbar-library]")
+    support.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=library-tab-project]')",
+        "library open for external layout update",
+    )
+    for next_x in (before_second["x"] + 12, before_second["x"]):
+        capture_layout_events(automation)
+        automation.eval(
+            f"await window.mygo.call('Projects.UpdateNodePositions',{json.dumps(project)},"
+            f"[{{id:{json.dumps(second_text)},x:{next_x},y:{before_second['y']},"
+            f"z_index:{before_second['z_index']}}}]);return true"
+        )
+        assert_layout_event(automation, project, second_text)
+        support.wait_for(
+            automation,
+            f"""
+            const node=document.querySelector('[data-id="{second_text}"]');
+            const transform=new DOMMatrixReadOnly(getComputedStyle(node).transform);
+            return Math.abs(transform.m41-{next_x})<0.01;
+            """,
+            "external layout applied while library is open",
+        )
+    automation.eval(
+        "document.querySelector('[data-testid=library-modal]').dispatchEvent("
+        "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));return true"
+    )
+    support.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=library-modal]')",
+        "library closed",
+    )
     automation.eval(
         """
         window.__kurobakoOriginalMygoCall=window.mygo.call;

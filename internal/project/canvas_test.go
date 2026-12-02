@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -580,12 +581,36 @@ func TestCanvasZIndexPersistsAcrossReopen(test *testing.T) {
 		created = append(created, value)
 	}
 	expectedIDs := []string{created[2].Node.ID, created[1].Node.ID, created[0].Node.ID}
+	var notifications []platform.Change
+	unsubscribe := changes.Subscribe(func(change platform.Change) {
+		notifications = append(notifications, change)
+	})
+	defer unsubscribe()
 	if err = projects.UpdateNodePositions(ctx, record.ID, []project.Position{
 		{ID: expectedIDs[0], X: 300, Y: 30, ZIndex: 1},
 		{ID: expectedIDs[1], X: 200, Y: 20, ZIndex: 2},
 		{ID: expectedIDs[2], X: 100, Y: 10, ZIndex: 3},
 	}); err != nil {
 		test.Fatal(err)
+	}
+	if len(notifications) != 1 {
+		test.Fatalf("position notifications = %#v", notifications)
+	}
+	event := notifications[0]
+	if event.Resource != platform.CanvasLayoutResource || event.ID != record.ID ||
+		event.Kind != "updated" || event.Layout == nil || !slices.Equal(event.Layout.NodeIDs, expectedIDs) {
+		test.Fatalf("position notification = %#v", event)
+	}
+	positions, err := projects.GetCanvasPositions(ctx, record.ID, []string{expectedIDs[0], "missing", expectedIDs[0]})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if want := (project.Position{ID: expectedIDs[0], X: 300, Y: 30, ZIndex: 1}); !slices.Equal(positions, []project.Position{want}) {
+		test.Fatalf("positions = %#v, want %#v", positions, want)
+	}
+	positions, err = projects.GetCanvasPositions(ctx, "other-project", expectedIDs)
+	if err != nil || len(positions) != 0 {
+		test.Fatalf("positions from another project = %#v, error = %v", positions, err)
 	}
 	canvas, err := projects.GetCanvas(ctx, record.ID)
 	if err != nil {

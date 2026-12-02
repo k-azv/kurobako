@@ -93,6 +93,11 @@ export interface Canvas {
   nodes: CanvasNode[];
 }
 
+/** CanvasLayoutChange identifies the existing canvas nodes affected by a position write. */
+export interface CanvasLayoutChange {
+  node_ids: string[];
+}
+
 export interface CanvasNode {
   node: Node;
   x: number;
@@ -107,6 +112,7 @@ export interface Change {
   resource: string;
   id?: string;
   kind: string;
+  layout?: CanvasLayoutChange;
 }
 
 export interface CreateFolderInput {
@@ -954,6 +960,10 @@ export const Projects = {
   /** GetCanvas 读取项目画布布局与节点摘要 */
   getCanvas(id: string): Promise<Canvas> {
     return call("Projects.GetCanvas", id);
+  },
+  /** GetCanvasPositions 读取指定节点在项目内现存的画布坐标与层级 */
+  getCanvasPositions(projectID: string, nodeIDs: string[]): Promise<Position[]> {
+    return call("Projects.GetCanvasPositions", projectID, nodeIDs);
   },
   /** GetProject 读取单个项目及当前视口 */
   getProject(id: string): Promise<Project> {
