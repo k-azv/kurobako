@@ -36,6 +36,7 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
 
     verify_concurrent_saves(automation, project_id, project_name)
     verify_save_retry(automation, project_id, project_name)
+    verify_canvas_wheel(automation, project_id)
 
     pan_canvas(automation, 160, 90)
     wait_for(
@@ -606,6 +607,49 @@ def verify_project_card_open_guard(automation: Automation, project_id: str):
             "window.e2eOpen.releases.forEach(resolve=>resolve()); "
             "delete window.e2eOpen; return true;"
         )
+
+
+def verify_canvas_wheel(automation: Automation, project_id: str):
+    def wheel(**options):
+        return automation.eval(
+            "const pane = document.querySelector('.react-flow__pane');"
+            "return pane.dispatchEvent(new WheelEvent('wheel', "
+            f"{json.dumps({'bubbles': True, 'cancelable': True, **options})}));"
+        )
+
+    def check_pan(dx, dy, label, **options):
+        x, y, zoom = read_viewport(automation)
+        expected = (x + dx, y + dy, zoom)
+        assert wheel(**options) is False, f"{label} was not consumed"
+        rendered = automation.eval(
+            "const viewport = document.querySelector('.react-flow__viewport'); "
+            "const matrix = new DOMMatrix(getComputedStyle(viewport).transform); "
+            "return [matrix.e, matrix.f, matrix.a];"
+        )
+        assert_viewport(rendered, expected, label)
+        assert_viewport(read_viewport(automation), expected, f"{label} in Workspace")
+        wait_for_saved(automation)
+        saved = automation.eval(
+            "const project = await window.mygo.call('Projects.GetProject', "
+            f"{json.dumps(project_id)}); "
+            "return [project.viewport.x, project.viewport.y, project.viewport.zoom];"
+        )
+        assert_viewport(saved, expected, f"{label} persisted")
+
+    check_pan(-40, 0, "Shift wheel with horizontal delta", shiftKey=True, deltaX=80)
+    check_pan(40, 0, "Shift wheel with vertical delta", shiftKey=True, deltaY=-80)
+    check_pan(0, 30, "plain wheel pan", deltaY=-60)
+    check_pan(-20, -30, "two-axis wheel pan", deltaX=40, deltaY=60)
+
+    _, _, zoom = read_viewport(automation)
+    assert wheel(ctrlKey=True, deltaY=-40) is False
+    wait_for(
+        automation,
+        "return true;",
+        "Ctrl wheel zoom",
+        condition=lambda: read_viewport(automation)[2] > zoom,
+    )
+    wait_for_saved(automation)
 
 
 def verify_zoom_controls(automation: Automation):

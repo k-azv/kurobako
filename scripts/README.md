@@ -51,7 +51,7 @@ node_modules/.bin/mygo build -debug -skip-installer -o "$out"
 scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 ```
 
-脚本在临时 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 与隔离 D-Bus 会话中启动应用，通过 `MYGO_AUTOMATION` Unix socket 驱动页面。验证内容包括顶部新建按钮与创建项目弹窗、项目卡片网格及 16:9 封面区域、`节点 · 素材` 计数、卡片内联重命名且不误入画布、HUD 保存状态与失败重试、任务列表浮窗空态、左下角缩放控制、画布平移缩放、关闭窗口隐藏、从应用注册的 StatusNotifierItem 托盘菜单恢复窗口、通过绑定接口更新后由 `resourceChanged` 同步已打开项目名称和画布视口、退出前待保存视口落盘、重启恢复以及截图
+脚本在临时 `XDG_CONFIG_HOME`、`XDG_DATA_HOME` 与隔离 D-Bus 会话中启动应用，通过 `MYGO_AUTOMATION` Unix socket 驱动页面。验证内容包括顶部新建按钮与创建项目弹窗、项目卡片网格及 16:9 封面区域、`节点 · 素材` 计数、卡片内联重命名且不误入画布、HUD 保存状态与失败重试、任务列表浮窗空态、左下角缩放控制、画布拖拽与滚轮平移、两种 Shift 滚轮增量下的水平平移、Ctrl 滚轮缩放、关闭窗口隐藏、从应用注册的 StatusNotifierItem 托盘菜单恢复窗口、通过绑定接口更新后由 `resourceChanged` 同步已打开项目名称和画布视口、退出前待保存视口落盘、重启恢复以及截图
 
 托盘恢复依赖 `python3-dbus`、PyGObject 与 `dbus-daemon`；脚本自行启动测试用 `org.kde.StatusNotifierWatcher`，不依赖桌面环境预先提供 watcher
 

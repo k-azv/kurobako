@@ -34,6 +34,7 @@ import { decideCanvasBubbleShortcut, decideCanvasCaptureShortcut } from "./canva
 import { CanvasSyncCoordinator, type ActiveDragNodeState } from "./canvasSyncCoordinator";
 import { CanvasUndoHistory, restoreSkipNotice } from "./canvasUndoHistory";
 import { CanvasVersionCoordinator } from "./canvasVersionCoordinator";
+import { normalizeCanvasShiftWheel } from "./canvasWheel";
 import { canvasNodeTypes, type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { CanvasContextMenu, type CanvasMenu } from "./CanvasContextMenu";
 import {
@@ -192,6 +193,15 @@ export function Canvas({
   } | null>(null);
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
   const [draftVersion, setDraftVersion] = useState(0);
+
+  useEffect(() => {
+    const element = canvas.current;
+    element?.addEventListener("wheel", normalizeCanvasShiftWheel, {
+      capture: true,
+      passive: false,
+    });
+    return () => element?.removeEventListener("wheel", normalizeCanvasShiftWheel, true);
+  }, []);
 
   useEffect(() => {
     if (menu && (viewer || editing || libraryOpen || saveLibrarySource || savePromptSource)) {
@@ -1833,6 +1843,13 @@ export function Canvas({
                     setMenu(null);
                     setConfigurationNode(null);
                     setExpandedVersionNodeID(null);
+                  }}
+                  onMoveStart={(event, value) => {
+                    // React Flow reports the first pan-on-scroll tick only as a move start.
+                    if (event?.type === "wheel") {
+                      onMove(event, value);
+                      scheduleAnchor();
+                    }
                   }}
                   onMove={(event, value) => {
                     onMove(event, value);
