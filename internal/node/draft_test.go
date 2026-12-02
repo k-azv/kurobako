@@ -138,30 +138,6 @@ func TestNodeDraftOrderedImageModeReadViewsAndPersistence(test *testing.T) {
 func TestNodeDraftReferenceAdmissionRefreshesAcrossReadViews(test *testing.T) {
 	fixture := newDraftPlanFixture(test)
 	ctx := fixture.ctx
-	target := fixture.createNode(test, "video")
-	initial, err := fixture.nodes.GetNodeDraft(ctx, target.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if initial.ReferenceAdmission == nil || !initial.ReferenceAdmission.Ready {
-		test.Fatalf("initial reference admission = %#v", initial.ReferenceAdmission)
-	}
-	initialImage := initial.ReferenceAdmission.Kinds["image"]
-	if initialImage.Accepted || initialImage.Used != 0 || initialImage.HasLimit || initialImage.RoleAvailable {
-		test.Fatalf("initial image admission = %#v", initialImage)
-	}
-
-	imageAsset := fixture.importImage(test, "admission-read-view.png")
-	draft := initial
-	draft.InputMode = "first-last-frame"
-	draft.Prompt = "准入只读视图"
-	draft.References = []node.ReferenceSlot{{
-		Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference",
-	}}
-	saved, err := fixture.nodes.SaveNodeDraft(ctx, target.ID, draft)
-	if err != nil {
-		test.Fatal(err)
-	}
 	assertImageAdmission := func(label string, admission *node.DraftReferenceAdmission, used, limit int, role string) {
 		test.Helper()
 		if admission == nil || !admission.Ready {
@@ -173,6 +149,24 @@ func TestNodeDraftReferenceAdmissionRefreshesAcrossReadViews(test *testing.T) {
 			imageAdmission.DefaultRole != role || imageAdmission.RoleAvailable != (role != "") {
 			test.Fatalf("%s image admission = %#v", label, imageAdmission)
 		}
+	}
+	target := fixture.createNode(test, "video")
+	initial, err := fixture.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	assertImageAdmission("initial", initial.ReferenceAdmission, 0, 10, "reference")
+
+	imageAsset := fixture.importImage(test, "admission-read-view.png")
+	draft := initial
+	draft.InputMode = "first-last-frame"
+	draft.Prompt = "准入只读视图"
+	draft.References = []node.ReferenceSlot{{
+		Kind: "independent_asset", AssetID: imageAsset.ID, Role: "reference",
+	}}
+	saved, err := fixture.nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
 	}
 	assertImageAdmission("saved", saved.ReferenceAdmission, 1, 2, "last_frame")
 	if !saved.OrderedImageMode || len(saved.References) != 1 || saved.References[0].Role != "first_frame" {
@@ -440,7 +434,7 @@ func TestDraftPersistenceAndReferences(test *testing.T) {
 	assets = asset.New(reopened, changes, testMediaServer(test))
 	nodes = node.New(reopened, assets, changes, catalog)
 	draft, err = nodes.GetNodeDraft(ctx, target.ID)
-	if err != nil || draft.Prompt != "镜头缓慢推进" || len(draft.References) != 1 {
+	if err != nil || draft.InputMode != "text-to-video" || draft.Prompt != "镜头缓慢推进" || len(draft.References) != 1 {
 		test.Fatal(draft, err)
 	}
 	text, _ := assets.CreateText(ctx, "project", "正文")

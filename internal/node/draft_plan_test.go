@@ -762,7 +762,7 @@ func TestPlanNodeDraftEditSwitchModelSelectsInputModeFallbacks(test *testing.T) 
 	}{
 		{name: "explicit target wins", inputMode: "text-to-video", targetModeID: "omni-reference", want: "omni-reference"},
 		{name: "current mode wins when target is invalid", inputMode: "first-last-frame", targetModeID: "missing-mode", want: "first-last-frame"},
-		{name: "first catalog mode wins when current mode is incompatible", inputMode: "music", targetModeID: "missing-mode", want: "text-to-video"},
+		{name: "first catalog mode wins when current mode is incompatible", inputMode: "music", targetModeID: "missing-mode", want: "omni-reference"},
 	}
 	for _, testCase := range tests {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -809,13 +809,13 @@ func TestPlanNodeDraftEditSwitchModelRemapsReferencesAndReportsDiagnostics(test 
 	if err != nil {
 		test.Fatal(err)
 	}
-	if atHailuo23.InputMode != "text-to-video" {
+	if atHailuo23.InputMode != "first-frame" {
 		test.Fatalf("Hailuo 2.3 mode = %q", atHailuo23.InputMode)
 	}
 	if atHailuo23.Prompt != "保留提示词" {
 		test.Fatalf("Hailuo 2.3 prompt = %q", atHailuo23.Prompt)
 	}
-	assertPlannedRoles(test, atHailuo23.References, []string{"reference", "reference", "reference", "reference", "reference"})
+	assertPlannedRoles(test, atHailuo23.References, []string{"first_frame", "reference", "reference", "reference", "reference"})
 	assertPlannedIdentities(test, atHailuo23.References, identities)
 	errorsAtHailuo23 := strings.Join(atHailuo23.Errors, "\n")
 	if !strings.Contains(errorsAtHailuo23, "类型 image 与用途 reference 不兼容") ||
@@ -827,10 +827,10 @@ func TestPlanNodeDraftEditSwitchModelRemapsReferencesAndReportsDiagnostics(test 
 	if err != nil {
 		test.Fatal(err)
 	}
-	if atHailuo02.InputMode != "text-to-video" {
+	if atHailuo02.InputMode != "first-frame" {
 		test.Fatalf("Hailuo 02 mode = %q", atHailuo02.InputMode)
 	}
-	assertPlannedRoles(test, atHailuo02.References, []string{"reference", "reference", "reference", "reference", "reference"})
+	assertPlannedRoles(test, atHailuo02.References, []string{"first_frame", "reference", "reference", "reference", "reference"})
 	assertPlannedIdentities(test, atHailuo02.References, identities)
 
 	firstLast, err := fixture.planSwitchModel(test, target.ID, atHailuo02, base.ProviderID, "MiniMax-H3", "first-last-frame", sourceTypes)

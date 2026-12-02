@@ -33,7 +33,7 @@ func TestDraftDefaultsAndRevisionLifecycle(test *testing.T) {
 	if draft.ProviderID == "" || draft.ProviderName != "MiniMax 测试账号" || !draft.ProviderAvailable {
 		test.Fatalf("default provider view = %#v", draft)
 	}
-	if draft.ModelID != "MiniMax-H3" || !draft.ModelAvailable || draft.InputMode != "text-to-video" {
+	if draft.ModelID != "MiniMax-H3" || !draft.ModelAvailable || draft.InputMode != "omni-reference" {
 		test.Fatalf("default model view = %#v", draft)
 	}
 	if draft.Params["duration"] != "5" || draft.Params["resolution"] != "768P" || draft.Params["aspect_ratio"] != "16:9" {

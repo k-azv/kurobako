@@ -188,10 +188,11 @@ func videoV2Model(id string) presetModel {
 }
 
 func videoV1Model(id string, resolutions []string, firstLastFrame bool) presetModel {
-	modes := []InputMode{videoTextToVideoMode(), firstFrameMode()}
+	modes := []InputMode{firstFrameMode()}
 	if firstLastFrame {
 		modes = append(modes, firstLastFrameMode())
 	}
+	modes = append(modes, videoTextToVideoMode())
 	return presetModel{
 		ID:             id,
 		Kind:           NodeKindVideo,
@@ -309,7 +310,9 @@ func videoV2Modes() []InputMode {
 		},
 	}
 	return []InputMode{
-		videoTextToVideoMode(),
+		inputMode("omni-reference", omniRoles(), map[string]RoleRule{
+			"reference": {Kinds: []string{"text", "image", "video", "audio"}, Min: 1},
+		}, map[string]int{"image": 10, "video": 5, "audio": 5}, nil),
 		inputMode("first-frame", firstFrameRoles(), map[string]RoleRule{
 			"first_frame": {Kinds: []string{"image"}, Min: 1, Max: 1},
 		}, map[string]int{"image": 1}, cloneOverrides(aspectOverride)),
@@ -317,9 +320,7 @@ func videoV2Modes() []InputMode {
 			"first_frame": {Kinds: []string{"image"}, Min: 1, Max: 1},
 			"last_frame":  {Kinds: []string{"image"}, Min: 1, Max: 1},
 		}, map[string]int{"image": 2}, cloneOverrides(aspectOverride)),
-		inputMode("omni-reference", omniRoles(), map[string]RoleRule{
-			"reference": {Kinds: []string{"text", "image", "video", "audio"}, Min: 1},
-		}, map[string]int{"image": 10, "video": 5, "audio": 5}, nil),
+		videoTextToVideoMode(),
 	}
 }
 

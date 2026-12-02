@@ -30,7 +30,7 @@
 
 能力按 `(provider_id, model_id)` 解析。`ListModels(ctx, nodeKind)` 返回全部可用服务商的模型，`ResolveProviderModel` 解析单个模型并在指定非空 `nodeKind` 不匹配时返回 `ErrModelNodeKind`。`ModelCapabilities` 携带 `ProviderID`、`ProviderName`、`Protocol`、`SupportsCancel`、输入模式、参数与约束
 
-媒体轨道使用 [minimax_models.go](minimax_models.go) 中的 MiniMax 静态型号矩阵，覆盖 H3 V2 视频、Hailuo V1 视频、H3 与 image-01 系列图片、TTS 与音乐型号。V2 视频声明 `text-to-video`、`first-frame`、`first-last-frame` 与 `omni-reference`，`SupportsCancel` 为真；V1 视频不支持取消。`MiniMax-H3` 与 `MiniMax-H3-Max` 支持 `480P`、`768P`、`1080P` 与 `2K`，默认 `768P`。图片与音频型号覆盖各自输入模式，TTS `voice_id` 为动态选项。MiniMax 官方预设同时为 `text` 节点提供 `MiniMax-M3.1-Flash` 与 `MiniMax-M3`
+媒体轨道使用 [minimax_models.go](minimax_models.go) 中的 MiniMax 静态型号矩阵，覆盖 H3 V2 视频、Hailuo V1 视频、H3 与 image-01 系列图片、TTS 与音乐型号。V2 视频模式依次为 `omni-reference`、`first-frame`、`first-last-frame`、`text-to-video`，`SupportsCancel` 为真。V1 视频模式依次为 `first-frame`、`first-last-frame`（仅 `MiniMax-Hailuo-02` 支持）、`text-to-video`，不支持取消。`MiniMax-H3` 与 `MiniMax-H3-Max` 支持 `480P`、`768P`、`1080P` 与 `2K`，默认 `768P`。图片与音频型号覆盖各自输入模式，TTS `voice_id` 为动态选项。MiniMax 官方预设同时为 `text` 节点提供 `MiniMax-M3.1-Flash` 与 `MiniMax-M3`
 
 `Parameter.Advanced` 标记前端固定收纳到「更多参数」的进阶参数。V2 视频、V1 视频、H3 图片与 image-01 图片的 `prompt_optimizer` 默认值均为 `false` 且 `Advanced` 为真；`fast_pretreatment` 与 `aigc_watermark` 同样为进阶参数
 

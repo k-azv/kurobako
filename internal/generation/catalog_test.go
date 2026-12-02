@@ -32,17 +32,28 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if !slices.Equal(videoIDs, wantVideo) {
 		test.Fatalf("video models = %v", videoIDs)
 	}
+	for _, model := range video {
+		var wantModes []string
+		switch model.ID {
+		case "MiniMax-Hailuo-02":
+			wantModes = []string{"first-frame", "first-last-frame", "text-to-video"}
+		case "MiniMax-Hailuo-2.3", "MiniMax-Hailuo-2.3-Fast":
+			wantModes = []string{"first-frame", "text-to-video"}
+		default:
+			wantModes = []string{"omni-reference", "first-frame", "first-last-frame", "text-to-video"}
+		}
+		modeIDs := []string{}
+		for _, mode := range model.Modes {
+			modeIDs = append(modeIDs, mode.ID)
+		}
+		if !slices.Equal(modeIDs, wantModes) {
+			test.Fatalf("%s modes = %v, want %v", model.ID, modeIDs, wantModes)
+		}
+	}
 
 	h3 := mustModel(test, service, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
 	if !h3.SupportsCancel || h3.ProviderName != provider.Name || h3.Protocol != "" || h3.PresetID != "minimax" {
 		test.Fatalf("H3 capabilities = %#v", h3)
-	}
-	modeIDs := []string{}
-	for _, mode := range h3.Modes {
-		modeIDs = append(modeIDs, mode.ID)
-	}
-	if !slices.Equal(modeIDs, []string{"text-to-video", "first-frame", "first-last-frame", "omni-reference"}) {
-		test.Fatalf("H3 modes = %v", modeIDs)
 	}
 	firstFrame, ok := findMode(h3, "first-frame")
 	if !ok {
@@ -120,9 +131,6 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if hailuo.SupportsCancel {
 		test.Fatal("V1 Hailuo must not support cancel")
 	}
-	if len(hailuo.Modes) != 3 {
-		test.Fatalf("Hailuo-02 modes = %#v", hailuo.Modes)
-	}
 	if values := optionValues(hailuo, "duration"); !slices.Equal(values, []string{"6", "10"}) {
 		test.Fatalf("Hailuo durations = %v", values)
 	}
@@ -132,11 +140,6 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if constraint := hailuo.Constraints[0]; !slices.Equal(constraint.WhenValues, []string{"1080P"}) || !slices.Equal(constraint.AllowedValues, []string{"6"}) {
 		test.Fatalf("Hailuo 1080P constraint = %#v", constraint)
 	}
-	fast := mustModel(test, service, provider.ID, "MiniMax-Hailuo-2.3-Fast", generation.NodeKindVideo)
-	if len(fast.Modes) != 2 {
-		test.Fatalf("Hailuo-2.3-Fast modes = %#v", fast.Modes)
-	}
-
 	images, err := service.ListModels(ctx, generation.NodeKindImage)
 	if err != nil {
 		test.Fatal(err)

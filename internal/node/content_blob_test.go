@@ -366,18 +366,22 @@ func TestAddDraftLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(test *test
 	}
 	assertProjectBlobCount(secondSource.BlobID, 0)
 
-	// Default video mode is text-to-video, which rejects image reference.
-	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, 0, "item-first", "reference"); err == nil {
-		test.Fatal("image accepted in text-to-video mode")
-	}
-	assertProjectBlobCount(firstSource.BlobID, 0)
 	draft, err := nodes.GetNodeDraft(ctx, target.ID)
 	if err != nil {
 		test.Fatal(err)
 	}
 	if draft.Revision != 0 {
-		test.Fatalf("revision bumped after incompatible mode check = %d", draft.Revision)
+		test.Fatalf("revision changed after scope and kind checks = %d", draft.Revision)
 	}
+	draft.InputMode = "text-to-video"
+	draft, err = nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, draft.Revision, "item-first", "reference"); err == nil {
+		test.Fatal("image accepted in text-to-video mode")
+	}
+	assertProjectBlobCount(firstSource.BlobID, 0)
 
 	// Switch to first-last-frame mode (first_frame max=1, last_frame max=1, image limit=2).
 	draft.InputMode = "first-last-frame"

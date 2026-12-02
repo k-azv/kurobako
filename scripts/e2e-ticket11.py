@@ -1897,6 +1897,9 @@ def flow_main_video(
     ui.choose_model(
         automation, providers["media_intl"]["id"], "MiniMax-Hailuo-02"
     )
+    ui.click_text(
+        automation, ".configuration-mode-tabs button", "文生视频"
+    )
     choose_parameter_option(automation, "分辨率", "512P")
     choose_parameter_option(automation, "时长", "6 秒")
     set_prompt_and_wait(automation, node_id, "文生视频 V1")
@@ -1905,6 +1908,12 @@ def flow_main_video(
 
     ui.choose_model(
         automation, providers["media_intl"]["id"], "MiniMax-H3-Max"
+    )
+    ui.wait_draft(
+        automation,
+        node_id,
+        lambda value: "value['input_mode']=='text-to-video'",
+        "preserved text-to-video mode",
     )
     choose_parameter_option(automation, "分辨率", "480P")
     choose_parameter_option(automation, "时长", "5 秒")
