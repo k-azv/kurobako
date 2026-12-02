@@ -16,7 +16,7 @@
 | [e2e-canvas-selection-menu.py](e2e-canvas-selection-menu.py) | 桌面右键菜单 / 04 | 框选矩形、选中节点与画布键盘菜单、节点/独立连线计数、任务锁定禁用、一次撤销及重启恢复 |
 | [e2e-generation-version-menu.py](e2e-generation-version-menu.py) | 桌面右键菜单 / 05 | 图片/视频叠片与音频抽屉版本菜单、精确版本动作、选中与任务锁定禁用、全禁用焦点、确认弹层隔离与配置应用 |
 | [e2e-media-viewer-stage-menu.py](e2e-media-viewer-stage-menu.py) | 桌面右键菜单 / 06 | 查看器舞台另存为与生成信息、视口避让、播放控件与波形右键拦截、文本选区放行、Escape 分层及项目素材/资源库导出 |
-| [e2e-ticket03.py](e2e-ticket03.py) | Slice 1 / Ticket 03 | 节点 Handle 引用连线、配置浮舱文本引用胶囊同步、断开连线与源节点删除恢复 |
+| [e2e-ticket03.py](e2e-ticket03.py) | Slice 1 / Ticket 03 | 节点 Handle/主卡/反向引用连线、`12px` 端口磁吸、错误方向/自环/重复/空白/`Esc` 取消、浮舱排除与预览端点贴合、配置浮舱文本引用胶囊同步、断开连线与源节点删除恢复 |
 | [e2e-ticket04.py](e2e-ticket04.py) | Slice 1 / Ticket 04 | 图片节点本地导入、替换、拖放/粘贴创建、宽高比渲染、媒体查看器与逐字节导出 |
 | [e2e-ticket05.py](e2e-ticket05.py) | Slice 1 / Ticket 05 | 视频与音频节点导入播放、Wavesurfer 波形、播放进度 Seek、自动暂停策略、另存后画布焦点与全局音量同步 |
 | [e2e-ticket06.py](e2e-ticket06.py) | Slice 1 / Ticket 06 | 节点配置浮舱、服务商管理、参考素材配额与拖拽排序、草稿自动保存冲突与失败门禁 |
@@ -134,7 +134,7 @@ python3 scripts/e2e-ticket02.py --screenshot /tmp/kurobako-stage1b-02.png
 python3 scripts/e2e-ticket03.py --screenshot /tmp/kurobako-stage1b-03.png
 ```
 
-通过 Handle 拖拽建立直接节点引用，以 `.react-flow__edge` 和 `Nodes.GetNode`、`Nodes.GetNodeDraft` 的 `node_references` 作为引用事实，验证配置浮舱 `.configuration-text-pill` 随来源正文更新、文本参考移除与 `Ctrl+Z` 恢复、连线右键「断开连线」与撤销、源节点删除与恢复，以及项目重开后的引用和连线一致
+通过真实 Handle 与节点主卡拖拽建立和取消直接节点引用，覆盖输出拖目标主卡、输入反拖另一节点主卡并吸附其右输出、反向独立边、`12px` 空白端口磁吸、同类端口/自环/同向重复/空白释放/`Esc` 取消、`Esc` 停止边缘自动平移、配置浮舱排除、点击端口连线、悬停端口后改在空白处释放，以及拖线预览端点贴合与中性内描边/实心端口反馈；以 `.react-flow__edge` 和 `Nodes.GetNode`、`Nodes.GetNodeDraft` 的 `node_references` 作为引用事实，验证配置浮舱 `.configuration-text-pill` 随来源正文更新、文本参考移除与 `Ctrl+Z` 恢复、连线右键「断开连线」与撤销、源节点删除与恢复，以及项目重开后的引用和连线一致。脚本按实时 DOM 矩形计算端点并在运行时打印每次预览命中的 client 坐标
 
 ## Ticket 04 图片素材验证
 
@@ -150,7 +150,7 @@ python3 scripts/e2e-ticket04.py --screenshot /tmp/kurobako-stage1b-04.png
 python3 scripts/e2e-ticket05.py --screenshot /tmp/kurobako-stage1b-05.png
 ```
 
-依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过工具栏本地导入、拖入和剪贴板粘贴真实 MP4 字节、播放按钮、播放态视频进度条、音频纯白动态指示器与底部进度条 Seek、Handle 拖拽连线和键盘删除验证视频和音频实际播放、画布单活跃播放仲裁、共用查看器 Wavesurfer 跨源解码、音频主卡静默态 `224×64px`、播放态 `88px`、左右 Handle 垂直居中跟随、窗口失焦、查看器打开（关闭后保持画布暂停不自动续播）、选中其他节点和配置输入/工具栏/任务触发器聚焦时暂停（`.volume-control` 聚焦豁免）、默认 `50%` 全局音量与顶栏横向音量调节、正交静音切换、键盘与滚轮微调、封面视频保持静音、`localStorage` 跨重启恢复、离开视口及关闭项目时释放播放器资源、右键另存为字节一致且焦点回到画布，以及项目重开和应用重启后的播放恢复
+依赖系统 `ffmpeg` 生成小型 MP4 与 WAV 样本、`ffprobe` 探测媒体，以及独立 mutter 环境。通过工具栏本地导入、拖入和剪贴板粘贴真实 MP4 字节、播放按钮、播放态视频进度条、音频纯白动态指示器与底部进度条 Seek、从 Handle 拖线到视频播放按钮并核对吸附反馈和暂停状态，以及键盘删除验证视频和音频实际播放、画布单活跃播放仲裁、共用查看器 Wavesurfer 跨源解码、音频主卡静默态 `224×64px`、播放态 `88px`、左右 Handle 垂直居中跟随、窗口失焦、查看器打开（关闭后保持画布暂停不自动续播）、选中其他节点和配置输入/工具栏/任务触发器聚焦时暂停（`.volume-control` 聚焦豁免）、默认 `50%` 全局音量与顶栏横向音量调节、正交静音切换、键盘与滚轮微调、封面视频保持静音、`localStorage` 跨重启恢复、离开视口及关闭项目时释放播放器资源、右键另存为字节一致且焦点回到画布，以及项目重开和应用重启后的播放恢复
 
 ## Ticket 06 节点草稿与独立素材验证
 

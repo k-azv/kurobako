@@ -18,6 +18,7 @@ import {
   type Connection,
   type Edge,
   type EdgeChange,
+  type FinalConnectionState,
   type NodeChange,
   type ReactFlowInstance,
   type Viewport,
@@ -62,6 +63,13 @@ import {
   TextDocumentContext,
   VersionSelectorContext,
 } from "./contexts";
+import { createCanvasConnectionLine } from "./CanvasConnectionLine";
+import {
+  connectionAllowed,
+  pointerClientPoint,
+  resolveConnectionDrop,
+  type ConnectionDragState,
+} from "./canvasConnection";
 import { useCanvasPlayback } from "./useCanvasPlayback";
 import type { NodeKind } from "@/components/nodeKinds";
 import {
@@ -162,6 +170,8 @@ export function Canvas({
   const [nodes, setNodes] = useState<CanvasFlowNode[]>([]);
   const nodesRef = useRef<CanvasFlowNode[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
+  const edgesRef = useRef<Edge[]>([]);
+  const connectionDrag = useRef<ConnectionDragState | null>(null);
   const [menu, setMenu] = useState<CanvasMenu | null>(null);
   const [error, setError] = useState("");
   const [positionError, setPositionError] = useState("");
@@ -223,8 +233,10 @@ export function Canvas({
   const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
   const playback = useCanvasPlayback();
+  const connectionLineComponent = useMemo(() => createCanvasConnectionLine(connectionDrag), []);
   taskViewRef.current = taskView;
   editingID.current = editing?.id ?? null;
+  edgesRef.current = edges;
   anchorCallback.current = onSelectionAnchorChange;
 
   const showNotice = useCallback((text: string) => {
@@ -653,6 +665,7 @@ export function Canvas({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && connectionDrag.current) return;
       const decision = decideCanvasCaptureShortcut({
         keyEvent: event,
         hasBlockingOverlay: () => hasBlockingOverlay(),
@@ -1264,8 +1277,11 @@ export function Canvas({
     });
   };
 
-  const changeReference = (source: string, target: string, connect: boolean) =>
-    run(async () => {
+  const changeReference = (source: string, target: string, connect: boolean) => {
+    if (connect && !connectionAllowed({ source, target }, edgesRef.current)) {
+      return Promise.resolve();
+    }
+    return run(async () => {
       const applyChange = connect ? Nodes.addNodeReference : Nodes.removeNodeReference;
       const revertChange = connect ? Nodes.removeNodeReference : Nodes.addNodeReference;
       await applyChange(source, target);
@@ -1275,6 +1291,27 @@ export function Canvas({
       });
       await syncCoordinator.reload();
     });
+  };
+
+  const finishConnection = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+    const drag = connectionDrag.current;
+    connectionDrag.current = null;
+    if (!drag || drag.cancelled) return;
+    const root = canvas.current?.querySelector<HTMLElement>(".react-flow");
+    if (!root) return;
+    const point = pointerClientPoint(event, state.pointer, root);
+    if (!point) return;
+    const drop = resolveConnectionDrop({
+      root,
+      clientX: point.clientX,
+      clientY: point.clientY,
+      start: drag,
+      edges: edgesRef.current,
+    });
+    if (drop.kind === "target") {
+      void changeReference(drop.connection.source, drop.connection.target, true);
+    }
+  };
 
   const removeSelection = () => {
     const ids = nodesRef.current.filter((node) => node.selected).map((node) => node.id);
@@ -1742,11 +1779,27 @@ export function Canvas({
                   onEdgesChange={(changes: EdgeChange[]) =>
                     setEdges((current) => applyEdgeChanges(changes, current))
                   }
-                  onConnect={(connection: Connection) => {
-                    if (connection.source && connection.target) {
-                      void changeReference(connection.source, connection.target, true);
-                    }
+                  connectionRadius={0}
+                  connectionLineComponent={connectionLineComponent}
+                  isValidConnection={(connection: Connection | Edge) =>
+                    connectionAllowed(connection, edgesRef.current)
+                  }
+                  onConnectStart={(_event, params) => {
+                    connectionDrag.current =
+                      params.nodeId &&
+                      (params.handleType === "source" || params.handleType === "target")
+                        ? {
+                            nodeID: params.nodeId,
+                            handleType: params.handleType,
+                            cancelled: false,
+                          }
+                        : null;
                   }}
+                  onConnect={(connection: Connection) => {
+                    if (connectionDrag.current) return;
+                    void changeReference(connection.source, connection.target, true);
+                  }}
+                  onConnectEnd={finishConnection}
                   onNodeClick={(event, node) => {
                     cancelConfigurationClick();
                     if (isInteractiveNodeControl(event.target)) return;

@@ -1,0 +1,285 @@
+import type { Connection, Edge } from "@xyflow/react";
+
+type ConnectionHandleType = "source" | "target";
+
+export interface ConnectionDragState {
+  nodeID: string;
+  handleType: ConnectionHandleType;
+  cancelled: boolean;
+}
+
+export interface ConnectionDropStart {
+  nodeID: string;
+  handleType: ConnectionHandleType;
+}
+
+type ConnectionRejectReason =
+  | "outside"
+  | "blocked"
+  | "wrong-direction"
+  | "self"
+  | "duplicate"
+  | "no-target";
+
+export type ConnectionDrop =
+  | {
+      kind: "target";
+      connection: Connection;
+      card: HTMLElement | null;
+      handle: HTMLElement;
+    }
+  | { kind: "none"; reason: ConnectionRejectReason };
+
+interface ConnectionDropInput {
+  root: HTMLElement;
+  clientX: number;
+  clientY: number;
+  start: ConnectionDropStart;
+  edges: readonly Edge[];
+}
+
+interface SnapCandidate {
+  nodeID: string;
+  handleType: ConnectionHandleType;
+  card: HTMLElement | null;
+  handle: HTMLElement;
+}
+
+export const CONNECTION_SNAP_RADIUS_CSS_PX = 12;
+const MIN_MAGNETIC_DISTANCE_GAP_CSS_PX = 1;
+
+const HANDLE_SELECTOR = ".react-flow__handle";
+const CARD_SELECTOR = "[data-canvas-main-card]";
+const NODE_SELECTOR = ".react-flow__node";
+const PANE_SELECTOR = ".react-flow__pane";
+const NON_BLANK_PANE_SELECTOR =
+  ".react-flow__edge,.react-flow__connectionline,.react-flow__nodesselection,.react-flow__selection";
+
+function oppositeHandleType(handleType: ConnectionHandleType): ConnectionHandleType {
+  return handleType === "source" ? "target" : "source";
+}
+
+function connectionBetween(
+  start: ConnectionDropStart,
+  nodeID: string,
+  endHandleType: ConnectionHandleType,
+): Connection | null {
+  if (start.handleType === "source" && endHandleType === "target") {
+    return {
+      source: start.nodeID,
+      target: nodeID,
+      sourceHandle: null,
+      targetHandle: null,
+    };
+  }
+  if (start.handleType === "target" && endHandleType === "source") {
+    return {
+      source: nodeID,
+      target: start.nodeID,
+      sourceHandle: null,
+      targetHandle: null,
+    };
+  }
+  return null;
+}
+
+export function connectionAllowed(
+  connection: Pick<Connection, "source" | "target">,
+  edges: readonly Edge[],
+): boolean {
+  if (!connection.source || !connection.target) return false;
+  return !rejectsConnection(connection, edges);
+}
+
+function rejectsConnection(
+  connection: Pick<Connection, "source" | "target">,
+  edges: readonly Edge[],
+): ConnectionRejectReason | null {
+  if (connection.source === connection.target) return "self";
+  if (
+    edges.some((edge) => edge.source === connection.source && edge.target === connection.target)
+  ) {
+    return "duplicate";
+  }
+  return null;
+}
+
+function isPointInside(rect: DOMRect, clientX: number, clientY: number): boolean {
+  return (
+    clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom
+  );
+}
+
+function handleTypeOf(handle: HTMLElement): ConnectionHandleType | null {
+  if (handle.classList.contains("source")) return "source";
+  if (handle.classList.contains("target")) return "target";
+  return null;
+}
+
+function mainCardOf(element: Element): HTMLElement | null {
+  return element.closest<HTMLElement>(CARD_SELECTOR);
+}
+
+function nodeMainCard(nodeElement: Element | null): HTMLElement | null {
+  return nodeElement?.querySelector<HTMLElement>(CARD_SELECTOR) ?? null;
+}
+
+function endpointHandle(
+  nodeElement: Element | null,
+  handleType: ConnectionHandleType,
+): HTMLElement | null {
+  return nodeElement?.querySelector<HTMLElement>(`${HANDLE_SELECTOR}.${handleType}`) ?? null;
+}
+
+function resolveCandidate(
+  start: ConnectionDropStart,
+  candidate: SnapCandidate,
+  edges: readonly Edge[],
+): ConnectionDrop {
+  const connection = connectionBetween(start, candidate.nodeID, candidate.handleType);
+  if (!connection) return { kind: "none", reason: "wrong-direction" };
+  const rejection = rejectsConnection(connection, edges);
+  if (rejection) return { kind: "none", reason: rejection };
+  return {
+    kind: "target",
+    connection,
+    card: candidate.card,
+    handle: candidate.handle,
+  };
+}
+
+function resolveHandleHit(
+  handle: HTMLElement,
+  start: ConnectionDropStart,
+  edges: readonly Edge[],
+): ConnectionDrop {
+  const handleType = handleTypeOf(handle);
+  const nodeID = handle.dataset.nodeid;
+  if (!handleType || !nodeID) return { kind: "none", reason: "blocked" };
+  if (handleType === start.handleType) return { kind: "none", reason: "wrong-direction" };
+  const card = nodeMainCard(handle.closest(NODE_SELECTOR));
+  return resolveCandidate(start, { nodeID, handleType, card, handle }, edges);
+}
+
+function resolveCardHit(
+  card: HTMLElement,
+  start: ConnectionDropStart,
+  edges: readonly Edge[],
+): ConnectionDrop {
+  const nodeElement = card.closest<HTMLElement>(NODE_SELECTOR);
+  const nodeID = nodeElement?.dataset.id;
+  if (!nodeID) return { kind: "none", reason: "blocked" };
+  const handleType = oppositeHandleType(start.handleType);
+  const handle = endpointHandle(nodeElement, handleType);
+  if (!handle) return { kind: "none", reason: "blocked" };
+  return resolveCandidate(start, { nodeID, handleType, card, handle }, edges);
+}
+
+function computedVisible(handle: HTMLElement): boolean {
+  const view = handle.ownerDocument.defaultView;
+  const style = view?.getComputedStyle(handle);
+  if (!style) return true;
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  const opacity = Number.parseFloat(style.opacity);
+  return !Number.isFinite(opacity) || opacity > 0;
+}
+
+function visibleHandleAtPoint(handle: HTMLElement, clientX: number, clientY: number): boolean {
+  if (!computedVisible(handle)) return false;
+  const top = handle.ownerDocument.elementFromPoint(clientX, clientY);
+  return top === handle || Boolean(top && handle.contains(top));
+}
+
+function closestMagneticHandle({
+  root,
+  start,
+  clientX,
+  clientY,
+  edges,
+}: ConnectionDropInput): { handle: HTMLElement; nodeID: string; distance: number } | null {
+  const handleType = oppositeHandleType(start.handleType);
+  const rootRect = root.getBoundingClientRect();
+  let best: { handle: HTMLElement; nodeID: string; distance: number } | null = null;
+  let secondClosestDistance = Infinity;
+  for (const handle of root.querySelectorAll<HTMLElement>(`${HANDLE_SELECTOR}.${handleType}`)) {
+    const nodeID = handle.dataset.nodeid;
+    if (!nodeID || nodeID === start.nodeID) continue;
+    const rect = handle.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) continue;
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    if (!isPointInside(rootRect, centerX, centerY)) continue;
+    const distance = Math.hypot(centerX - clientX, centerY - clientY);
+    if (distance > CONNECTION_SNAP_RADIUS_CSS_PX) continue;
+    if (distance > secondClosestDistance) continue;
+    const connection = connectionBetween(start, nodeID, handleType);
+    if (!connection || !connectionAllowed(connection, edges)) continue;
+    if (!visibleHandleAtPoint(handle, centerX, centerY)) continue;
+    if (best && distance >= best.distance) {
+      secondClosestDistance = distance;
+      continue;
+    }
+    secondClosestDistance = best?.distance ?? Infinity;
+    best = { handle, nodeID, distance };
+  }
+  return best && secondClosestDistance - best.distance > MIN_MAGNETIC_DISTANCE_GAP_CSS_PX
+    ? best
+    : null;
+}
+
+function resolveBlankCanvasDrop(input: ConnectionDropInput): ConnectionDrop {
+  const candidate = closestMagneticHandle(input);
+  if (!candidate) return { kind: "none", reason: "no-target" };
+  const card = nodeMainCard(candidate.handle.closest(NODE_SELECTOR));
+  return resolveCandidate(
+    input.start,
+    {
+      nodeID: candidate.nodeID,
+      handleType: oppositeHandleType(input.start.handleType),
+      card,
+      handle: candidate.handle,
+    },
+    input.edges,
+  );
+}
+
+export function resolveConnectionDrop(input: ConnectionDropInput): ConnectionDrop {
+  const rootRect = input.root.getBoundingClientRect();
+  if (!isPointInside(rootRect, input.clientX, input.clientY)) {
+    return { kind: "none", reason: "outside" };
+  }
+  const top = input.root.ownerDocument.elementFromPoint(input.clientX, input.clientY);
+  if (!top || !input.root.contains(top)) return { kind: "none", reason: "outside" };
+
+  const handle = top.closest<HTMLElement>(HANDLE_SELECTOR);
+  if (handle) return resolveHandleHit(handle, input.start, input.edges);
+
+  const card = mainCardOf(top);
+  if (card) {
+    if (!isPointInside(card.getBoundingClientRect(), input.clientX, input.clientY)) {
+      return { kind: "none", reason: "blocked" };
+    }
+    return resolveCardHit(card, input.start, input.edges);
+  }
+
+  if (top.closest(NODE_SELECTOR) || !top.closest(PANE_SELECTOR)) {
+    return { kind: "none", reason: "blocked" };
+  }
+  if (top.closest(NON_BLANK_PANE_SELECTOR)) return { kind: "none", reason: "blocked" };
+  return resolveBlankCanvasDrop(input);
+}
+
+export function pointerClientPoint(
+  event: MouseEvent | TouchEvent,
+  pointer: { x: number; y: number } | null,
+  root: HTMLElement | null,
+): { clientX: number; clientY: number } | null {
+  if ("clientX" in event) {
+    return { clientX: event.clientX, clientY: event.clientY };
+  }
+  const touch = event.changedTouches[0] ?? event.touches[0];
+  if (touch) return { clientX: touch.clientX, clientY: touch.clientY };
+  if (!pointer || !root) return null;
+  const rect = root.getBoundingClientRect();
+  return { clientX: rect.left + pointer.x, clientY: rect.top + pointer.y };
+}

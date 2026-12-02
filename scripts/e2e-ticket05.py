@@ -15,7 +15,6 @@ import e2e_harness as harness
 spec = importlib.util.spec_from_file_location("ticket03", Path(__file__).with_name("e2e-ticket03.py"))
 ticket03 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ticket03)
-connect = ticket03.connect
 
 spec = importlib.util.spec_from_file_location("ticket02", Path(__file__).with_name("e2e-ticket02.py"))
 ticket02 = importlib.util.module_from_spec(spec)
@@ -728,8 +727,25 @@ def flow(automation, window, _pid, screenshot):
         "viewer close keeps canvas audio paused",
     )
 
-    connect(automation, audio_id, video_id)
+    play_button = f'[data-id="{video_id}"] .video-inline-play'
+    point = ticket03.begin_drag(
+        automation,
+        f'[data-id="{audio_id}"] .source',
+        ticket03.element_point(play_button),
+        "drop onto the video play button",
+    )
+    assert automation.eval(
+        f"return !!document.elementFromPoint({point['clientX']},{point['clientY']})"
+        f"?.closest({json.dumps(play_button)})"
+    )
+    harness.wait_for(
+        automation,
+        ticket03.snapped_preview_script(video_id, "target"),
+        "video control accepts the connection",
+    )
+    ticket03.release_drag(automation, point)
     wait_counts(automation, 1, {video_id: 1})
+    assert automation.eval(f'return document.querySelector(\'[data-id="{video_id}"] video\').paused')
 
     for kind, node_id in (("video", video_id), ("audio", audio_id)):
         target = previous.MEDIA_DIR / f"export-{kind}{paths[kind].suffix}"

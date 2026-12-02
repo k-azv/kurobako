@@ -72,7 +72,10 @@ export function NodeFrame({
           className="canvas-node-handle"
           aria-label="输出连接"
         />
-        <div className={`node-main-card ${variant}-node-card ${mainCardClassName}`.trim()}>
+        <div
+          className={`node-main-card ${variant}-node-card ${mainCardClassName}`.trim()}
+          data-canvas-main-card={nodeID}
+        >
           {children}
           {taskOverlay && displayTask ? (
             <div className="node-task-overlay" data-task-tone={taskOverlay.tone}>
