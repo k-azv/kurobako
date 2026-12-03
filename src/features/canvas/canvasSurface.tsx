@@ -65,6 +65,13 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
       previewPlan?: DraftPreviewPlan,
     ) => Promise<VersionApplyOutcome>;
     onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+    onOpenVersionViewer: (
+      nodeID: string,
+      versionID: string,
+      versions: NodeVersion[],
+      selectedVersionID: string,
+      returnFocus: HTMLElement | null,
+    ) => void;
     onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
   };
   textDocuments: {
@@ -265,6 +272,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
                       value={viewer}
                       close={() => setViewer(null)}
                       exportMedia={() => exportViewerMedia(viewer)}
+                      versionSwitchFlow={versionSelectorContext}
                       onApplyConfigToDraft={
                         viewer.nodeID && viewer.versionID
                           ? (versionID) => applyVersionConfig(viewer.nodeID!, versionID)

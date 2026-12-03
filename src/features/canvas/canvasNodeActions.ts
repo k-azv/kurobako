@@ -1,6 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { type Edge, type FinalConnectionState } from "@xyflow/react";
-import { type ViewerMedia } from "@/features/media/MediaViewer";
+import { type ViewerMedia, type ViewerVersionOpen } from "@/features/media/MediaViewer";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import { CanvasSyncCoordinator } from "./canvasSyncCoordinator";
 import { CanvasUndoHistory, restoreSkipNotice } from "./canvasUndoHistory";
@@ -245,37 +245,50 @@ interface CreateCanvasLibraryDialogsOptions {
   >;
 }
 
-function createCanvasLibraryDialogs({
+function createCanvasViewerActions({
   cancelConfigurationClick,
   records,
   setConfigurationNode,
   setEditing,
   setViewer,
   isTaskLocked,
-  saveCoordinator,
-  setSaveLibrarySource,
-  setError,
-  setSavePromptSource,
-}: CreateCanvasLibraryDialogsOptions) {
-  const openViewer = (nodeID: string, metadataOpen = false) => {
+}: Pick<
+  CreateCanvasLibraryDialogsOptions,
+  | "cancelConfigurationClick"
+  | "records"
+  | "setConfigurationNode"
+  | "setEditing"
+  | "setViewer"
+  | "isTaskLocked"
+>) {
+  const openViewer = (nodeID: string, metadataOpen = false, versionOpen?: ViewerVersionOpen) => {
     cancelConfigurationClick();
     const record = records.current.find((value) => value.node.id === nodeID)?.node;
     if (
-      !record?.media ||
+      !record ||
       (record.type !== "image" && record.type !== "video" && record.type !== "audio")
     ) {
       return;
     }
+    const version =
+      versionOpen?.versions.find((candidate) => candidate.id === versionOpen.versionID) ??
+      undefined;
+    const media = versionOpen ? version?.media : record.media;
+    if (!media) return;
     setConfigurationNode(null);
     setEditing(null);
     setViewer({
       nodeID,
       source: "project-asset",
-      assetID: record.current_asset_id,
+      assetID: version?.output_asset_id ?? record.current_asset_id,
       kind: record.type,
-      media: record.media,
+      media,
       metadataOpen,
-      versionID: record.selected_version_id || undefined,
+      versionID: version?.id ?? (record.selected_version_id || undefined),
+      selectedVersionID:
+        versionOpen?.selectedVersionID ?? (record.selected_version_id || undefined),
+      versions: versionOpen?.versions,
+      versionTrigger: versionOpen?.returnFocus,
       taskLocked: isTaskLocked(nodeID),
     });
   };
@@ -307,6 +320,29 @@ function createCanvasLibraryDialogs({
       media: item.media,
     });
   };
+  return { openViewer, openLibraryViewer, openLibraryItemViewer };
+}
+
+function createCanvasLibraryDialogs({
+  cancelConfigurationClick,
+  records,
+  setConfigurationNode,
+  setEditing,
+  setViewer,
+  isTaskLocked,
+  saveCoordinator,
+  setSaveLibrarySource,
+  setError,
+  setSavePromptSource,
+}: CreateCanvasLibraryDialogsOptions) {
+  const { openViewer, openLibraryViewer, openLibraryItemViewer } = createCanvasViewerActions({
+    cancelConfigurationClick,
+    records,
+    setConfigurationNode,
+    setEditing,
+    setViewer,
+    isTaskLocked,
+  });
 
   const openSaveLibrary = (nodeID: string) => {
     void (async () => {
@@ -541,7 +577,7 @@ interface CanvasNodeActionsResult {
   changeReference: (source: string, target: string, connect: boolean) => Promise<void>;
   finishConnection: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => void;
   openTextEditor: (nodeID: string) => void;
-  openViewer: (nodeID: string, metadataOpen?: boolean) => void;
+  openViewer: (nodeID: string, metadataOpen?: boolean, versionOpen?: ViewerVersionOpen) => void;
   importLocal: (screenPoint?: { x: number; y: number }) => Promise<string | null>;
   openSaveLibrary: (nodeID: string) => void;
   openSavePrompt: (nodeID: string) => void;
@@ -560,14 +596,7 @@ export function createCanvasNodeActions(
   const { importBrowserFile, importLocal, chooseMedia, exportMedia, exportViewerMedia } =
     createCanvasMediaFileActions(context);
 
-  const {
-    openViewer,
-    openSaveLibrary,
-    openSavePrompt,
-    openLibraryViewer,
-    openLibraryItemViewer,
-    openSaveAsset,
-  } = createCanvasLibraryDialogs(context);
+  const libraryDialogs = createCanvasLibraryDialogs(context);
 
   const { openTextEditor, closeTextEditor } = createCanvasEditorActions(context);
 
@@ -578,16 +607,11 @@ export function createCanvasNodeActions(
     changeReference,
     finishConnection,
     openTextEditor,
-    openViewer,
     importLocal,
-    openSaveLibrary,
-    openSavePrompt,
     chooseMedia,
     exportMedia,
     exportViewerMedia,
-    openLibraryViewer,
-    openLibraryItemViewer,
-    openSaveAsset,
+    ...libraryDialogs,
     closeTextEditor,
   };
 }

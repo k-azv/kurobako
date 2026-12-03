@@ -182,7 +182,16 @@ export class CanvasVersionCoordinator {
       throw new Error(this.dependencies.formatError(cause));
     }
     this.registerSwitchUndo(context, false);
-    await this.dependencies.reloadCanvas(nodeID);
+    try {
+      await this.dependencies.reloadCanvas(nodeID);
+    } catch (cause) {
+      return {
+        apply: {
+          status: "reload-failed",
+          message: `版本已选用，但画布重读失败：${this.dependencies.formatError(cause)}`,
+        },
+      };
+    }
     return { apply: null };
   }
 

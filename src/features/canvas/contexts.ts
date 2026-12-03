@@ -87,6 +87,13 @@ export const VersionSelectorContext = createContext<{
     previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+  onOpenVersionViewer: (
+    nodeID: string,
+    versionID: string,
+    versions: NodeVersion[],
+    selectedVersionID: string,
+    returnFocus: HTMLElement | null,
+  ) => void;
   onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
 }>({
   expandedNodeID: null,
@@ -100,5 +107,6 @@ export const VersionSelectorContext = createContext<{
   onDeleteVersion: async () => ({ remaining: [], collapsed: true }),
   onRetryVersionConfig: async () => ({ status: "write-failed", message: "" }),
   onRetryVersionCanvasReload: async () => ({ status: "reload-failed", message: "" }),
+  onOpenVersionViewer: () => {},
   onAudioDrawerResize: () => {},
 });

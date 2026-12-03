@@ -319,7 +319,7 @@ flowchart TD
 | 资源库与本项目素材 | 目录树、文件夹、素材条目、已保存提示词与内容空白沿用原有菜单；[ProjectAssetCard](../src/features/library/ProjectAssetCard.tsx) 与 [libraryCardMenu](../src/features/library/libraryCardMenu.ts) 为本项目素材提供预览、添加到画布、保存到资源库与删除素材，空白区静默。添加、拖放、删除与解除历史引用共用 [ProjectAssetOperationGate](../src/features/library/projectAssetOperations.ts) 的素材标识在途门，门快照是卡片忙碌态的唯一事实，打开关闭或切换范围只失效旧界面结果而不释放实际命令。解除历史引用提交从已显示的报告读取影响范围，只有该报告仍显示时，返回结果才可以关闭或更新确认框；[projectAssetPlacement](../src/features/canvas/projectAssetPlacement.ts) 在可见画布中心调用原子创建入口，同时写入节点、原素材内容、名称与布局；创建失败不留下节点，成功后发出当前会话完成信号，后续重读失败单独提示已添加且保留撤销，撤销只删除新节点。用户在可见层面的操作与失败行为见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md#桌面右键菜单交互) |
 | 项目卡片 | [ProjectCardMenu](../src/features/projects/ProjectCardMenu.tsx) 为鼠标右键与 `ContextMenu`/`Shift+F10` 提供打开和重命名；打开复用既有在途守卫，重命名沿用卡片内联输入 |
 | 画布多对象选择 | [canvasSelectionMenu](../src/features/canvas/canvasSelectionMenu.ts) 生成同一组目标：选中节点及两端均不属于选中节点的选中连线；任一选中节点任务锁定时整项禁用，执行复用实时锁定检查，数量文案与删除动作消费同一目标集合 |
-| 生成版本 | [VersionContextMenu](../src/features/canvas/nodes/VersionContextMenu.tsx) 为图片/视频版本叠片与音频版本抽屉提供切换、应用配置与删除，动作只作用于触发的版本；任务锁定时三项均禁用，未锁定时当前选用版本额外禁用切换与删除。删除统一进入 [VersionDeleteDialog](../src/features/canvas/nodes/VersionDeleteDialog.tsx)，展示版本号与媒体预览或时长，确认时重新校验任务锁、选用版本与目标存在性。[VersionSwitchDialog](../src/features/canvas/nodes/VersionSwitchDialog.tsx) 默认不同步应用配置；勾选同步应用时，非空草稿在弹窗内展开覆盖差异，预览在 flush 后重读实时草稿，并在实际写入前复核 revision 与有效连线，变化时刷新差异并要求重新确认。切换成功但草稿应用失败时保留弹窗并提供仅重试应用或重新读取画布的动作；预览发生变化且重读失败时原位显示错误并提供重新读取差异，读取成功后才开放草稿写入重试。遮罩与确认框隔离父级右键和菜单快捷键，取消或 Escape 后焦点回到仍存在的触发版本，删除后焦点落在相邻版本，选择器因仅剩一个版本而卸载时回到节点主卡 |
+| 生成版本 | [VersionContextMenu](../src/features/canvas/nodes/VersionContextMenu.tsx) 为图片/视频版本叠片与音频版本抽屉提供预览、切换、应用配置与删除，动作只作用于触发的版本；媒体可用时预览忽略当前选用与任务锁定，双击版本条目进入同一预览路径，指针单击等待双击判定后进入切换确认，键盘确认保持即时。任务锁定时切换、应用配置与删除禁用，未锁定时当前选用版本额外禁用切换与删除。删除统一进入 [VersionDeleteDialog](../src/features/canvas/nodes/VersionDeleteDialog.tsx)，展示版本号与媒体预览或时长，确认时重新校验任务锁、选用版本与目标存在性。[VersionSwitchDialog](../src/features/canvas/nodes/VersionSwitchDialog.tsx) 默认不同步应用配置；勾选同步应用时，非空草稿在弹窗内展开覆盖差异，预览在 flush 后重读实时草稿，并在实际写入前复核 revision 与有效连线，变化时刷新差异并要求重新确认。切换成功但草稿应用失败时保留弹窗并提供仅重试应用或重新读取画布的动作；预览发生变化且重读失败时原位显示错误并提供重新读取差异，读取成功后才开放草稿写入重试。遮罩与确认框隔离父级右键和菜单快捷键，取消或 Escape 后焦点回到仍存在的触发版本，删除后焦点落在相邻版本，选择器因仅剩一个版本而卸载时回到节点主卡 |
 | 媒体查看器舞台 | [MediaViewerStageMenu](../src/features/media/MediaViewerStageMenu.tsx) 提供另存为，并在生成信息可读取或查询出错时切换显示/隐藏生成信息；[MediaViewerStage](../src/features/media/MediaViewerStage.tsx) 排除播放器控制与音频波形，右键波形不改变播放进度；舞台具有独立的键盘召唤入口 |
 
 逐表面的可见交互与视觉呈现见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md#桌面右键菜单交互)
@@ -384,8 +384,8 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `useCanvasNodeNaming` | 画布节点名称编辑状态、独立写调用、同步重读、节点删除收拢与右键入口焦点归还 |
 | `TextNode` | 限高 Markdown 预览与按需正文读取 |
 | `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、播放态视频进度条、音频纯白动态指示器与底部进度条、资源生命周期 |
-| `VersionSelector` | 图片/视频右下角条形版本历史列表、音频主卡下方抽屉、版本切换与删除确认、独立试听、带原位状态的「应用配置到草稿」入口 |
-| `VersionContextMenu` | 生成版本条目的切换、应用配置与删除菜单；按选用状态与任务锁定计算禁用项，并恢复仍存在的版本条目焦点 |
+| `VersionSelector` | 图片/视频右下角条形版本历史列表、音频主卡下方抽屉、指针单击延迟与双击查看器预览、版本切换与删除确认、独立试听、带原位状态的「应用配置到草稿」入口 |
+| `VersionContextMenu` | 生成版本条目的预览、切换、应用配置与删除菜单；预览仅由媒体可用性禁用，其余项按选用状态与任务锁定计算禁用项，并恢复仍存在的版本条目焦点 |
 | `VersionDeleteDialog`、`VersionSwitchDialog` | 锚定于版本选择器的确认界面；删除展示版本身份与媒体预览并支持原位失败重试，切换在部分失败时展示已选用版本与后续恢复动作 |
 | `useCanvasPlayback` | 画布级播放器生命周期适配器：组装单一 `CanvasPlaybackCoordinator` 实例与集中式 `canvasPlaybackFocus` 全局监听 |
 | `usePlaybackLifecycle` | 画布节点与音频版本试听轨共用的可见性、选区挂起、集中焦点/一次性暂停订阅与协同播放控制适配器 |
@@ -394,14 +394,14 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `NodeConfiguration` | 目标最小 `556px`、视口内自适应居中毛玻璃配置浮舱、模式标签、能力配额、委托 [draftReferenceSlots](../src/features/configuration/draftReferenceSlots.ts) 维护的稳定槽位排序、纯文本提示词编辑器、参数底栏、任务状态条与只读锁定态 |
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入，资源库合并项目与全局范围 |
 | `LibraryModal` | 三标签资源库、资源管理器式目录树与路径栏、剪切粘贴/移动、智能应用提示词、双模式拖拽（目录整理与入画布）、预览与占用保护删除 |
-| `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、`useMediaPlayback`（`standalone` 模式）、受管媒体生命周期与另存 |
+| `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、节点历史版本的跨版预览与选用确认、`useMediaPlayback`（`standalone` 模式）、受管媒体生命周期与另存 |
 | `MediaViewerStageMenu` | 查看器舞台的另存为与生成信息菜单，排除播放器控制与波形右键，并恢复舞台焦点 |
 | [draftOverwrite](../src/features/configuration/draftOverwrite.ts)、[draftOverwritePreview](../src/features/canvas/draftOverwritePreview.ts) | 判定节点草稿是否非空，按版本 `Asset Metadata` 与已保存提示词两种既有写入规则计算模型、提示词、参数、保留连线及独立素材差异，并加载预览所需的草稿、模型与素材事实 |
 | [DraftOverwriteDialog](../src/features/configuration/DraftOverwriteDialog.tsx)、[DraftApplyNotice](../src/features/configuration/DraftApplyNotice.tsx) | 共用覆盖差异确认框及绑定本次服务端应用的画布原位撤销条；后续草稿编辑使撤销条失效 |
 
 文本编辑期间，CanvasSaveCoordinator 将最新正文立即写入待保存映射，并以 260ms 防抖提交 `Nodes.updateTextNodeBody`；失焦、关闭和 `window.kurobakoFlushPending()` 会排空待保存正文。工作区项目名称与视口由 [WorkspaceSaveCoordinator](../src/features/workspace/workspaceSaveCoordinator.ts) 持有，420ms 防抖并按名称、视口顺序保存；项目返回与原生退出先等待画布排空，再执行工作区保存，前者仅在两层成功后返回项目列表，后者在项目保存失败时抛出「项目仍有未保存的变更」并保留退出恢复状态。项目外同步通过 [syncWorkspaceProjectChange](../src/features/workspace/workspaceSaveCoordinator.ts) 接受当前项目包括 `viewport-updated` 在内的全部通知，并在 `Projects.getProject` 请求前与结果返回后各检查 `canSyncExternal()`，仅在无在途保存、无防抖定时器且无未落盘修订时应用外部名称与视口。编辑器内的 `Ctrl+Z` 由 ProseMirror 历史处理并阻止向画布冒泡，画布焦点下的 `Ctrl+Z` 继续撤销节点创建、移动、删除和连线操作
 
-`VersionSelector` 仅在节点拥有至少 2 个生成版本时显示入口。图片与视频展开节点右下角限宽横向历史条，音频展开主卡下方独立抽屉；抽屉实测底部通过 `SelectedNodeAnchor.drawerBottom` 参与配置浮舱锚定，使已打开浮舱保持在抽屉下方并受视口边界约束。切换版本先打开确认弹窗，默认只切换节点内容，勾选后才应用历史配置到草稿；目标草稿非空时弹窗加载结构化差异，预览前重读实时草稿，并在实际写入前复核草稿 revision 与有效连线，变化后刷新预览并要求再次确认。`CanvasVersionCoordinator.switchVersionAndApplyConfig` 返回版本切换与草稿应用分离的结构化结果；草稿写入失败时确认框保持打开并显示「已选用 Vn」，仅重试应用不会重复切换版本，成功重试登记该次草稿应用的撤销项；预览变化后的重读失败仍在原弹窗显示并可重试差异，读取成功后才开放草稿写入重试；已写入但画布重读失败时提供重新读取画布。独立应用配置在触发版本附近显示应用中、成功、写入失败、预览变化或重读失败状态；应用写入后画布原位撤销条绑定该次服务端应用 token，后续编辑使入口消失。删除非当前选用版本先统一确认，确认时协调器重读节点与版本列表；删除成功后焦点落到相邻版本，选择器卸载时落到节点主卡。配置浮舱内提示词使用独立文本历史，焦点在其他控件时按修改顺序整步撤销草稿并保留当前提示词；画布焦点的 `Ctrl+Z` 撤销版本切换，切换后未发生独立草稿编辑时同时恢复当时耦合应用的草稿
+`VersionSelector` 仅在节点拥有至少 2 个生成版本时显示入口。图片与视频展开节点右下角限宽横向历史条，音频展开主卡下方独立抽屉；抽屉实测底部通过 `SelectedNodeAnchor.drawerBottom` 参与配置浮舱锚定，使已打开浮舱保持在抽屉下方并受视口边界约束。版本条目的指针单击等待 `240ms` 以区分双击，双击图片/视频缩略图或音频条目，以及右键菜单首项「预览此版本」，都把触发版本与当前有序版本列表交给共用查看器；预览不改变节点内容、选用版本或下游引用。查看器过滤无媒体版本后按版本号展示 `Vn / 共 M 版`，支持上一版/下一版与舞台持焦时的左右方向键，信息面板在版本变化时保持展开并重新读取当前成果的 `Asset Metadata`，音视频元素随预览源重建。底栏「选用此版本」只在预览非当前选用且节点未任务锁定时出现，并以自身为锚点打开同一 `VersionSwitchDialog`；确认期间保持待确认版本，切换提交后即使草稿应用或画布重读失败也立即更新查看器的「当前选用」标识并保留原位重试。Escape 依层关闭确认框、信息面板与查看器，关闭后焦点回到仍存在的触发版本，触发条目已卸载时回到画布。切换版本先打开确认弹窗，默认只切换节点内容，勾选后才应用历史配置到草稿；目标草稿非空时弹窗加载结构化差异，预览前重读实时草稿，并在实际写入前复核草稿 revision 与有效连线，变化后刷新预览并要求再次确认。`CanvasVersionCoordinator.switchVersionAndApplyConfig` 返回版本切换与草稿应用分离的结构化结果；草稿写入失败时确认框保持打开并显示「已选用 Vn」，仅重试应用不会重复切换版本，成功重试登记该次草稿应用的撤销项；预览变化后的重读失败仍在原弹窗显示并可重试差异，读取成功后才开放草稿写入重试；纯切换或配置应用已提交但画布重读失败时都提供重新读取画布。独立应用配置在触发版本附近显示应用中、成功、写入失败、预览变化或重读失败状态；应用写入后画布原位撤销条绑定该次服务端应用 token，后续编辑使入口消失。删除非当前选用版本先统一确认，确认时协调器重读节点与版本列表；删除成功后焦点落到相邻版本，选择器卸载时落到节点主卡。配置浮舱内提示词使用独立文本历史，焦点在其他控件时按修改顺序整步撤销草稿并保留当前提示词；画布焦点的 `Ctrl+Z` 撤销版本切换，切换后未发生独立草稿编辑时同时恢复当时耦合应用的草稿
 
 [TextEditor](../src/features/canvas/TextEditor.tsx) 打开前由 Canvas 对源文本节点调用 `getBoundingClientRect()`，将实测矩形传给 portal 中的编辑器作为入场与退场终点。编辑器在 IME 组合期间暂停正文上报，失焦、完成按钮、遮罩与 Escape 关闭前先同步结算组合结果并上报最新 Markdown；`window.kurobakoFlushPending()` 先刷出活动正文与提示词编辑器，再排空保存协调器。编辑器遮罩位于 React Flow 节点层之上，关闭时主体向源节点矩形收缩；退场期间立即释放焦点并阻止指针命中，避免退场实例继续拦截底层交互，焦点由最新的未退场编辑会话恢复
 

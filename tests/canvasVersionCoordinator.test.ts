@@ -190,6 +190,25 @@ describe("CanvasVersionCoordinator switchVersion with configuration", () => {
     expect(harness.undoHistory.size).toBe(0);
   });
 
+  test("keeps a committed switch recoverable when the canvas reread fails", async () => {
+    const harness = createHarness({
+      node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
+    });
+    harness.state.reloadError = new Error("画布读取失败");
+
+    await expect(
+      harness.coordinator.switchVersion("node", versionValue("new-version")),
+    ).resolves.toEqual({
+      apply: {
+        status: "reload-failed",
+        message: "版本已选用，但画布重读失败：画布读取失败",
+      },
+    });
+    expect(harness.calls.selects).toEqual([{ nodeID: "node", versionID: "new-version" }]);
+    expect(harness.calls.reloads).toEqual(["node"]);
+    expect(harness.undoHistory.size).toBe(1);
+  });
+
   test("applies configuration with a coupled token and undoes it with the same token", async () => {
     const harness = createHarness({
       node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
@@ -279,9 +298,7 @@ describe("CanvasVersionCoordinator version configuration retry", () => {
 
     expect(harness.calls.selects).toEqual([{ nodeID: "node", versionID: "new-version" }]);
     expect(controller.applyCalls).toHaveLength(1);
-    expect(controller.applyCalls[0]?.options?.coupledToken).toMatch(
-      /^node:retry:new-version:/,
-    );
+    expect(controller.applyCalls[0]?.options?.coupledToken).toMatch(/^node:retry:new-version:/);
     expect(harness.undoHistory.size).toBe(2);
 
     await harness.undoHistory.undo();

@@ -17,6 +17,7 @@ import type {
   VersionDeleteResult,
   VersionSwitchResult,
 } from "./canvasVersionCoordinator";
+import type { ViewerVersionOpen } from "@/features/media/MediaViewer";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type CanvasMenu } from "./CanvasContextMenu";
@@ -70,6 +71,7 @@ interface UseCanvasVersionContextOptions {
     previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+  openViewer: (nodeID: string, metadataOpen?: boolean, versionOpen?: ViewerVersionOpen) => void;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
 }
 
@@ -90,6 +92,7 @@ function useCanvasVersionContext({
   deleteGenerationVersion,
   retryVersionConfig,
   retryVersionCanvasReload,
+  openViewer,
   resizeAudioDrawer,
 }: UseCanvasVersionContextOptions) {
   const nodeMenuRecord =
@@ -129,12 +132,20 @@ function useCanvasVersionContext({
       onDeleteVersion: deleteGenerationVersion,
       onRetryVersionConfig: retryVersionConfig,
       onRetryVersionCanvasReload: retryVersionCanvasReload,
+      onOpenVersionViewer: (
+        nodeID: string,
+        versionID: string,
+        versions: NodeVersion[],
+        selectedVersionID: string,
+        returnFocus: HTMLElement | null,
+      ) => openViewer(nodeID, false, { versionID, versions, selectedVersionID, returnFocus }),
       onAudioDrawerResize: resizeAudioDrawer,
     }),
     [
       applyVersionConfig,
       deleteGenerationVersion,
       expandedVersionNodeID,
+      openViewer,
       previewVersionConfig,
       requestSwitchVersion,
       retryVersionCanvasReload,
@@ -419,6 +430,7 @@ interface UseCanvasInteractionsInput {
     previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+  openViewer: (nodeID: string, metadataOpen?: boolean, versionOpen?: ViewerVersionOpen) => void;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
 }
 
@@ -441,6 +453,13 @@ interface CanvasInteractionsResult {
       previewPlan?: DraftPreviewPlan,
     ) => Promise<VersionApplyOutcome>;
     onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+    onOpenVersionViewer: (
+      nodeID: string,
+      versionID: string,
+      versions: NodeVersion[],
+      selectedVersionID: string,
+      returnFocus: HTMLElement | null,
+    ) => void;
     onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
   };
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;

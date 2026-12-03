@@ -25,6 +25,8 @@ export interface AudioVersionTrackProps {
   applying: boolean;
   applyDisabled: boolean;
   onSwitch: () => void;
+  onPointerSwitch: () => void;
+  onPreview: (trigger: HTMLElement) => void;
   onApply: () => void;
   onDelete: () => void;
   onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -48,6 +50,8 @@ function AudioVersionTrackLive({
   applying,
   applyDisabled,
   onSwitch,
+  onPointerSwitch,
+  onPreview,
   onApply,
   onDelete,
   onOpenMenu,
@@ -68,6 +72,8 @@ function AudioVersionTrackLive({
       applying={applying}
       applyDisabled={applyDisabled}
       onSwitch={onSwitch}
+      onPointerSwitch={onPointerSwitch}
+      onPreview={onPreview}
       onApply={onApply}
       onDelete={onDelete}
       onOpenMenu={onOpenMenu}
@@ -102,6 +108,8 @@ function AudioVersionTrackFrame({
   applying,
   applyDisabled,
   onSwitch,
+  onPointerSwitch,
+  onPreview,
   onApply,
   onDelete,
   onOpenMenu,
@@ -131,9 +139,15 @@ function AudioVersionTrackFrame({
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
-        if (interactive) onSwitch();
+        if (!interactive || event.detail > 1) return;
+        if (event.detail === 0) onSwitch();
+        else onPointerSwitch();
       }}
-      onDoubleClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onPreview(event.currentTarget);
+      }}
       onKeyDown={(event) => {
         onOpenMenuKeyDown(event);
         if (!interactive) return;

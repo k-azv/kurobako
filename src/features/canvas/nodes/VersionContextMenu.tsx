@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { RotateCcw, SlidersHorizontal, Trash2 } from "@/components/ui/icons";
+import { Eye, RotateCcw, SlidersHorizontal, Trash2 } from "@/components/ui/icons";
 import { ContextMenu, MenuItem, useMenuFocusReturn, type MenuAnchor } from "@/components/ui/menu";
 import type { NodeVersion } from "@/mygo";
 
@@ -15,6 +15,7 @@ export interface VersionContextMenuProps {
   selected: boolean;
   taskLocked: boolean;
   onClose: () => void;
+  onPreview: (version: NodeVersion) => void;
   onSwitch: (version: NodeVersion) => void;
   onApply: (version: NodeVersion) => void;
   onDelete: (version: NodeVersion) => void;
@@ -25,6 +26,7 @@ export function VersionContextMenu({
   selected,
   taskLocked,
   onClose,
+  onPreview,
   onSwitch,
   onApply,
   onDelete,
@@ -55,6 +57,14 @@ export function VersionContextMenu({
       testID="version-context-menu"
       ariaLabel={`版本 V${menu.version.version_number} 菜单`}
     >
+      <MenuItem
+        testID="version-context-preview"
+        icon={<Eye size={15} />}
+        disabled={!menu.version.media?.media_url}
+        onClick={() => runAction(true, () => onPreview(menu.version))}
+      >
+        预览此版本
+      </MenuItem>
       <MenuItem
         testID="version-context-switch"
         icon={<RotateCcw size={15} />}

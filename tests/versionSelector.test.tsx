@@ -62,20 +62,23 @@ function Harness({
   onSwitch,
   onPreview,
   onRetryApply,
+  onOpenViewer,
 }: {
   initialVersions: ReturnType<typeof version>[];
   selectedVersionID?: string;
   kind?: "image" | "video" | "audio";
   placement?: "inline" | "audio";
   taskLocked?: boolean;
-  onApply: (versionID: string) => Promise<
+  onApply: (
+    versionID: string,
+  ) => Promise<
     | { status: "applied"; message: string }
     | { status: "write-failed"; message: string }
     | { status: "reload-failed"; message: string }
   >;
-  onDelete: (versionID: string) => Promise<
-    { remaining: ReturnType<typeof version>[]; collapsed: boolean } | never
-  >;
+  onDelete: (
+    versionID: string,
+  ) => Promise<{ remaining: ReturnType<typeof version>[]; collapsed: boolean } | never>;
   onSwitch: (
     versionID: string,
     applyConfig: boolean,
@@ -89,10 +92,18 @@ function Harness({
       | null;
   }>;
   onPreview?: (versionID: string) => Promise<DraftPreviewPlan>;
-  onRetryApply?: (versionID: string, previewPlan?: DraftPreviewPlan) => Promise<{
+  onRetryApply?: (
+    versionID: string,
+    previewPlan?: DraftPreviewPlan,
+  ) => Promise<{
     status: "applied" | "write-failed" | "reload-failed";
     message: string;
   }>;
+  onOpenViewer?: (
+    versionID: string,
+    versions: ReturnType<typeof version>[],
+    selectedVersionID: string,
+  ) => void;
 }) {
   const [versions, setVersions] = useState(initialVersions);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -114,6 +125,8 @@ function Harness({
         onRetryVersionConfig: async (_nodeID, target, previewPlan) =>
           onRetryApply ? onRetryApply(target.id, previewPlan) : onApply(target.id),
         onRetryVersionCanvasReload: async () => ({ status: "applied", message: "已重新读取画布" }),
+        onOpenVersionViewer: (_nodeID, versionID, nextVersions, nextSelectedVersionID) =>
+          onOpenViewer?.(versionID, [...nextVersions], nextSelectedVersionID),
         onAudioDrawerResize: () => {},
       }}
     >
@@ -133,7 +146,10 @@ function Harness({
 }
 
 async function render(
-  props: Omit<Parameters<typeof Harness>[0], "initialVersions" | "onApply" | "onDelete" | "onSwitch"> & {
+  props: Omit<
+    Parameters<typeof Harness>[0],
+    "initialVersions" | "onApply" | "onDelete" | "onSwitch"
+  > & {
     initialVersions?: ReturnType<typeof version>[];
     onApply?: Parameters<typeof Harness>[0]["onApply"];
     onDelete?: Parameters<typeof Harness>[0]["onDelete"];
@@ -426,9 +442,7 @@ describe("version switch draft preview", () => {
     try {
       await expandVersions();
       await click(
-        document.querySelector<HTMLElement>(
-          '[data-version-id="v2"] .version-thumbnail-select',
-        )!,
+        document.querySelector<HTMLElement>('[data-version-id="v2"] .version-thumbnail-select')!,
       );
       await click(byTestID("version-switch-apply-checkbox")!);
       await settle();
@@ -465,9 +479,7 @@ describe("version switch draft preview", () => {
     try {
       await expandVersions();
       await click(
-        document.querySelector<HTMLElement>(
-          '[data-version-id="v2"] .version-thumbnail-select',
-        )!,
+        document.querySelector<HTMLElement>('[data-version-id="v2"] .version-thumbnail-select')!,
       );
       await click(byTestID("version-switch-apply-checkbox")!);
       await settle();
@@ -508,9 +520,7 @@ describe("version switch revision refresh", () => {
     try {
       await expandVersions();
       await click(
-        document.querySelector<HTMLElement>(
-          '[data-version-id="v2"] .version-thumbnail-select',
-        )!,
+        document.querySelector<HTMLElement>('[data-version-id="v2"] .version-thumbnail-select')!,
       );
       await click(byTestID("version-switch-apply-checkbox")!);
       await settle();
@@ -561,9 +571,7 @@ describe("version switch partial failure", () => {
     try {
       await expandVersions();
       await click(
-        document.querySelector<HTMLElement>(
-          '[data-version-id="v2"] .version-thumbnail-select',
-        )!,
+        document.querySelector<HTMLElement>('[data-version-id="v2"] .version-thumbnail-select')!,
       );
       await click(byTestID("version-switch-apply-checkbox")!);
       await click(byTestID("version-switch-confirm")!);
@@ -612,9 +620,7 @@ describe("version switch partial failure", () => {
     try {
       await expandVersions();
       await click(
-        document.querySelector<HTMLElement>(
-          '[data-version-id="v2"] .version-thumbnail-select',
-        )!,
+        document.querySelector<HTMLElement>('[data-version-id="v2"] .version-thumbnail-select')!,
       );
       await click(byTestID("version-switch-apply-checkbox")!);
       await click(byTestID("version-switch-confirm")!);

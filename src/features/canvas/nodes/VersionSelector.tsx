@@ -36,6 +36,7 @@ function useVersionSelectorModel({
     onDeleteVersion,
     onRetryVersionConfig,
     onRetryVersionCanvasReload,
+    onOpenVersionViewer,
     onAudioDrawerResize,
   } = useContext(VersionSelectorContext);
   const expanded = expandedNodeID === nodeID;
@@ -48,7 +49,15 @@ function useVersionSelectorModel({
   const root = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
+  const switchTimer = useRef<number | null>(null);
   const shouldLoad = versionCount >= 2 && (placement === "inline" || expanded);
+
+  useEffect(
+    () => () => {
+      if (switchTimer.current !== null) window.clearTimeout(switchTimer.current);
+    },
+    [],
+  );
 
   const { latestFirst, orderedVersions } = useVersionList({
     versionCount,
@@ -91,9 +100,11 @@ function useVersionSelectorModel({
     onDeleteVersion,
     onRetryVersionConfig,
     onRetryVersionCanvasReload,
+    onOpenVersionViewer,
     onRequestSwitchVersion,
     onPreviewVersionConfig,
     versionMenu,
+    switchTimer,
   });
   return {
     expanded,
@@ -132,6 +143,8 @@ export function VersionSelector({
     latestFirst,
     orderedVersions,
     requestSwitch,
+    requestPointerSwitch,
+    previewVersion,
     applyVersion,
     deleteVersion,
     openVersionMenu,
@@ -155,6 +168,8 @@ export function VersionSelector({
       taskLocked,
       applyingVersionID,
       requestSwitch,
+      requestPointerSwitch,
+      previewVersion,
       applyVersion,
       deleteVersion,
       openVersionMenu,
@@ -178,6 +193,8 @@ export function VersionSelector({
     taskLocked,
     applyingVersionID,
     requestSwitch,
+    requestPointerSwitch,
+    previewVersion,
     applyVersion,
     deleteVersion,
     openVersionMenu,

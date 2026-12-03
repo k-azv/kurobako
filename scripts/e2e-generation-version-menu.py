@@ -6,9 +6,11 @@ import importlib.util
 import json
 import os
 import platform
+import sqlite3
 import subprocess
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import e2e_harness as harness
@@ -76,6 +78,15 @@ def wait_version_menu(automation, first_test_id=None):
 def press_shift_f10(automation, selector):
     return automation.eval(
         f"""
+        const openMenu=document.querySelector('.ui-menu-popup');
+        if (openMenu) {{
+          (document.activeElement || openMenu).dispatchEvent(
+            new KeyboardEvent('keydown',{{
+              key:'Escape',code:'Escape',bubbles:true,cancelable:true,
+            }})
+          );
+          await new Promise(resolve=>setTimeout(resolve,100));
+        }}
         const target=document.querySelector({json.dumps(selector)});
         if(!target)throw new Error('missing context target '+{json.dumps(selector)});
         target.focus();
@@ -112,6 +123,111 @@ def pointer_contextmenu(automation, selector):
     )
 
 
+def pointer_version_click(automation, selector, *, double=False):
+    return automation.eval(
+        f"""
+        const target=document.querySelector({json.dumps(selector)});
+        if(!target)throw new Error('missing pointer target '+{json.dumps(selector)});
+        target.focus({{preventScroll:true}});
+        target.scrollIntoView({{block:'nearest',inline:'nearest'}});
+        const rect=target.getBoundingClientRect();
+        let x=0,y=0,hit=null;
+        for (const [fx,fy] of [[0.32,0.42],[0.5,0.5],[0.22,0.28],[0.5,0.28]]) {{
+          x=rect.left+rect.width*fx;
+          y=rect.top+rect.height*fy;
+          const candidate=document.elementFromPoint(x,y);
+          if(candidate&&target.contains(candidate)){{
+            hit=candidate;
+            break;
+          }}
+        }}
+        if(!hit)throw new Error(
+          'pointer target obscured rect='+JSON.stringify(rect)+
+          ' hit='+(document.elementFromPoint(
+            rect.left+rect.width/2,rect.top+rect.height/2
+          )?.className ?? 'none')
+        );
+        const base={{
+          bubbles:true,cancelable:true,view:window,button:0,
+          clientX:x,clientY:y,
+        }};
+        const send=(detail)=>{{
+          hit.dispatchEvent(new PointerEvent('pointerdown',{{
+            ...base,detail,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1,
+          }}));
+          hit.dispatchEvent(new MouseEvent('mousedown',{{...base,detail,buttons:1}}));
+          hit.dispatchEvent(new PointerEvent('pointerup',{{
+            ...base,detail,pointerId:1,pointerType:'mouse',isPrimary:true,
+          }}));
+          hit.dispatchEvent(new MouseEvent('mouseup',{{...base,detail}}));
+          hit.dispatchEvent(new MouseEvent('click',{{...base,detail}}));
+        }};
+        send(1);
+        if ({str(double).lower()}) {{
+          await new Promise(resolve=>setTimeout(resolve,70));
+          send(2);
+          hit.dispatchEvent(new MouseEvent('dblclick',{{...base,detail:2}}));
+        }}
+        return true
+        """
+    )
+
+
+def wait_viewer(automation):
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.media-viewer') && "
+        "!!document.querySelector('[data-testid=media-viewer-stage]')",
+        "media viewer",
+    )
+
+
+def viewer_state(automation):
+    return automation.eval(
+        """
+        const viewer=document.querySelector('.media-viewer');
+        if(!viewer)throw new Error('media viewer is not open');
+        const status=viewer.querySelector('[data-testid=viewer-version-status]');
+        const selected=viewer.querySelector('[data-testid=viewer-version-selected]');
+        const use=viewer.querySelector('[data-testid=viewer-use-version]');
+        const previous=viewer.querySelector('[data-testid=viewer-version-previous]');
+        const next=viewer.querySelector('[data-testid=viewer-version-next]');
+        return {
+          status:status?.textContent?.replace(/\\s+/g,' ').trim() ?? '',
+          selected:selected?.textContent?.trim() ?? '',
+          hasUse:Boolean(use),
+          useDisabled:Boolean(use?.disabled),
+          previousDisabled:Boolean(previous?.disabled),
+          nextDisabled:Boolean(next?.disabled),
+          metadata:Boolean(viewer.querySelector('[data-testid=viewer-metadata-panel]')),
+        }
+        """
+    )
+
+
+def navigate_viewer(automation, key):
+    automation.eval(
+        f"""
+        const stage=document.querySelector('[data-testid=media-viewer-stage]');
+        if(!stage)throw new Error('missing viewer stage');
+        stage.focus();
+        stage.dispatchEvent(new KeyboardEvent('keydown',{{
+          key:{json.dumps(key)},bubbles:true,cancelable:true,
+        }}));
+        return true
+        """
+    )
+
+
+def close_viewer(automation):
+    ui.click(automation, ".media-viewer [aria-label=关闭]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer')",
+        "media viewer close",
+    )
+
+
 def press_escape(automation, selector):
     return automation.eval(
         f"""
@@ -143,7 +259,7 @@ def focus_version(automation, version_id):
 
 def assert_menu_disabled(automation, expected):
     items = menu_items(automation)
-    assert len(items) == 3, items
+    assert len(items) == 4, items
     actual = {
         value["testID"]: value["disabled"]
         for value in items
@@ -157,7 +273,7 @@ def open_version_delete_from_menu(automation, version):
     focus_version(automation, version_id)
     result = press_shift_f10(automation, f'[data-version-id="{version_id}"]')
     assert result["prevented"], result
-    wait_version_menu(automation, "version-context-switch")
+    wait_version_menu(automation, "version-context-preview")
     ui.click(automation, "[data-testid=version-context-delete]")
     harness.wait_for(
         automation,
@@ -181,7 +297,7 @@ def open_version_switch_from_menu(automation, version_id):
     focus_version(automation, version_id)
     result = press_shift_f10(automation, f'[data-version-id="{version_id}"]')
     assert result["prevented"], result
-    wait_version_menu(automation, "version-context-switch")
+    wait_version_menu(automation, "version-context-preview")
     ui.click(automation, "[data-testid=version-context-switch]")
     harness.wait_for(
         automation,
@@ -415,10 +531,112 @@ def wait_task_lock(automation, node_id):
     )
 
 
+def verify_video_quick_preview(automation, pid):
+    video_id = ui.add_node_at(automation, "video", 760, 430)
+    asset_nodes = [
+        ui.add_node_at(automation, "video", 970, 550),
+        ui.add_node_at(automation, "video", 970, 700),
+    ]
+    media_directory = ui.previous.MEDIA_DIR
+    media_directory.mkdir(parents=True, exist_ok=True)
+    assets = []
+    for index, node_id in enumerate(asset_nodes, start=1):
+        path = media_directory / f"version-preview-{index}.mp4"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={'0x4d7ea8' if index == 1 else '0x7a5f48'}:s=320x180:r=12",
+                "-t",
+                "1.5",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:v",
+                "libx264",
+                str(path),
+            ],
+            check=True,
+        )
+        assets.append(ui.import_node_media(automation, node_id, path))
+
+    versions = [
+        {
+            "id": uuid.uuid4().hex.upper(),
+            "version_number": index,
+            "output_asset_id": asset_id,
+            "created_at": int(time.time() * 1000) + index,
+        }
+        for index, asset_id in enumerate(assets, start=1)
+    ]
+    with sqlite3.connect(ui.app_config_database(pid), timeout=5) as connection:
+        project_id = connection.execute(
+            "SELECT project_id FROM nodes WHERE id=?", (video_id,)
+        ).fetchone()[0]
+        connection.executemany(
+            """
+            INSERT INTO generation_versions(
+              id,project_id,node_id,task_id,version_number,output_asset_id,created_at
+            ) VALUES(?,?,?,NULL,?,?,?)
+            """,
+            [
+                (
+                    value["id"],
+                    project_id,
+                    video_id,
+                    value["version_number"],
+                    value["output_asset_id"],
+                    value["created_at"],
+                )
+                for value in versions
+            ],
+        )
+        connection.commit()
+    automation.eval(
+        f"await window.mygo.call('Nodes.SelectNodeVersion',"
+        f"{json.dumps(video_id)},{json.dumps(versions[-1]['id'])});return true"
+    )
+    ticket10.ensure_version_strip(automation, video_id)
+    video_v1 = versions[0]
+    pointer_version_click(
+        automation,
+        f'[data-version-id="{video_v1["id"]}"] .version-thumbnail-select',
+        double=True,
+    )
+    wait_viewer(automation)
+    state = viewer_state(automation)
+    assert state["status"].startswith("V1 / 共 2 版"), state
+    assert state["hasUse"], state
+    navigate_viewer(automation, "ArrowRight")
+    harness.wait_for(
+        automation,
+        "const viewer=document.querySelector('.media-viewer');"
+        "return viewer?.querySelector('[data-testid=viewer-version-status]')"
+        ".textContent.includes('V2 / 共 2 版')",
+        "video viewer navigation",
+    )
+    state = viewer_state(automation)
+    assert state["selected"] == "当前选用", state
+    assert not state["hasUse"], state
+    press_escape(automation, "[data-testid=media-viewer-stage]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{video_v1['id']}\"]'))",
+        "video viewer close focus return",
+    )
+    ui.close_config(automation)
+
+
 def flow(automation, _window, _pid, fake):
     harness.create_project(automation, "生成版本菜单验收")
     provider_id = ui.ensure_minimax_provider(automation)
     ui.click(automation, "[data-testid=zoom-level]")
+    verify_video_quick_preview(automation, _pid)
 
     image_id = ui.add_node_at(automation, "image", 430, 220)
     ticket10.open_config(automation, image_id)
@@ -447,10 +665,11 @@ def flow(automation, _window, _pid, fake):
         f'[data-version-id="{image_v1["id"]}"]',
     )
     assert result["prevented"], result
-    wait_version_menu(automation, "version-context-switch")
+    wait_version_menu(automation, "version-context-preview")
     assert_menu_disabled(
         automation,
         {
+            "version-context-preview": False,
             "version-context-switch": False,
             "version-context-apply": False,
             "version-context-delete": False,
@@ -471,10 +690,11 @@ def flow(automation, _window, _pid, fake):
         f'[data-version-id="{image_v2["id"]}"]',
     )
     assert result["prevented"], result
-    wait_version_menu(automation, "version-context-apply")
+    wait_version_menu(automation, "version-context-preview")
     assert_menu_disabled(
         automation,
         {
+            "version-context-preview": False,
             "version-context-switch": True,
             "version-context-apply": False,
             "version-context-delete": True,
@@ -507,6 +727,7 @@ def flow(automation, _window, _pid, fake):
         False,
         "图片版本二",
     )
+    ticket10.open_config(automation, image_id)
 
     ui.set_prompt(automation, "切换后保留的草稿")
     ui.wait_draft(
@@ -515,13 +736,14 @@ def flow(automation, _window, _pid, fake):
         lambda value: "value['prompt']=='切换后保留的草稿'",
         "draft preserved after version switch",
     )
+    ticket10.ensure_version_strip(automation, image_id)
     focus_version(automation, image_v2["id"])
     result = press_shift_f10(
         automation,
         f'[data-version-id="{image_v2["id"]}"]',
     )
     assert result["prevented"], result
-    wait_version_menu(automation, "version-context-switch")
+    wait_version_menu(automation, "version-context-preview")
     ui.click(automation, "[data-testid=version-context-apply]")
     ticket10.accept_draft_overwrite(
         automation,
@@ -539,7 +761,137 @@ def flow(automation, _window, _pid, fake):
         """,
         "apply exact image version config",
     )
+    if automation.eval(
+        "return !!document.querySelector('[data-testid=version-context-menu]')"
+    ):
+        press_escape(automation, "[data-testid=version-context-menu]")
+        harness.wait_for(
+            automation,
+            "return !document.querySelector('[data-testid=version-context-menu]')",
+            "close version menu after config apply",
+        )
 
+    image_v1_selector = (
+        f'[data-version-id="{image_v1["id"]}"] .version-thumbnail-select'
+    )
+    image_v2_selector = (
+        f'[data-version-id="{image_v2["id"]}"] .version-thumbnail-select'
+    )
+    pointer_version_click(automation, image_v2_selector)
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=version-switch-dialog]') && "
+        "!document.querySelector('.media-viewer')",
+        "pointer single click opens delayed switch confirmation",
+    )
+    assert automation.eval(
+        f"""
+        const node=await window.mygo.call('Nodes.GetNode',{json.dumps(image_id)});
+        return node.selected_version_id==={json.dumps(image_v1["id"])}
+        """
+    ), "single click changed the selected version before confirmation"
+    press_escape(automation, "[data-testid=version-switch-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=version-switch-dialog]') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v2['id']}\"]'))",
+        "pointer single click switch cancellation",
+    )
+
+    pointer_version_click(automation, image_v1_selector, double=True)
+    wait_viewer(automation)
+    state = viewer_state(automation)
+    assert state["status"].startswith("V1 / 共 2 版"), state
+    assert state["selected"] == "当前选用", state
+    assert not state["hasUse"], state
+    assert state["previousDisabled"], state
+    assert not state["nextDisabled"], state
+    assert automation.eval(
+        f"""
+        const node=await window.mygo.call('Nodes.GetNode',{json.dumps(image_id)});
+        return node.selected_version_id==={json.dumps(image_v1["id"])}
+        """
+    ), "opening the viewer changed the selected version"
+
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=viewer-metadata-toggle]')",
+        "viewer metadata availability",
+    )
+    ui.click(automation, "[data-testid=viewer-metadata-toggle]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=viewer-metadata-panel]')",
+        "viewer metadata panel",
+    )
+    navigate_viewer(automation, "ArrowRight")
+    harness.wait_for(
+        automation,
+        "const viewer=document.querySelector('.media-viewer');"
+        "return viewer?.querySelector('[data-testid=viewer-version-status]')"
+        ".textContent.includes('V2 / 共 2 版')",
+        "viewer keyboard navigation to V2",
+    )
+    state = viewer_state(automation)
+    assert state["selected"] == "", state
+    assert state["hasUse"] and not state["useDisabled"], state
+    assert state["metadata"], state
+    assert automation.eval(
+        f"""
+        const node=await window.mygo.call('Nodes.GetNode',{json.dumps(image_id)});
+        return node.selected_version_id==={json.dumps(image_v1["id"])}
+        """
+    ), "viewer navigation changed the selected version"
+
+    ui.click(automation, "[data-testid=viewer-use-version]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=version-switch-dialog]')",
+        "viewer selection confirmation",
+    )
+    assert not automation.eval(
+        "return document.querySelector("
+        "'[data-testid=version-switch-apply-checkbox]').checked"
+    )
+    ui.click(automation, "[data-testid=version-switch-confirm]")
+    ticket10.wait_node(
+        automation,
+        image_id,
+        lambda value: value["selected_version_id"] == image_v2["id"],
+        "viewer selection switch",
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=version-switch-dialog]') && "
+        "!!document.querySelector('.media-viewer')",
+        "viewer selection confirmation close",
+    )
+    harness.wait_for(
+        automation,
+        "const viewer=document.querySelector('.media-viewer');"
+        "return !!viewer?.querySelector('[data-testid=viewer-metadata-panel]') && "
+        "!!viewer?.querySelector('[data-testid=viewer-version-selected]') && "
+        "!viewer?.querySelector('[data-testid=viewer-use-version]')",
+        "viewer selection marker and metadata refresh",
+    )
+    assert ticket10.node_draft(automation, image_id)["prompt"] == "图片版本二"
+
+    press_escape(automation, "[data-testid=media-viewer-stage]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('.media-viewer') && "
+        "!document.querySelector('[data-testid=viewer-metadata-panel]')",
+        "viewer metadata escape layer",
+    )
+    press_escape(automation, "[data-testid=media-viewer-stage]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v1['id']}\"]'))",
+        "viewer close focus return",
+    )
+
+    ticket10.open_config(automation, image_id)
     ui.set_prompt(automation, LOCKED_PROMPT)
     ui.wait_draft(
         automation,
@@ -550,6 +902,7 @@ def flow(automation, _window, _pid, fake):
     ui.click(automation, "[aria-label=生成]")
     assert fake.lock_started.wait(15), "locked generation did not reach provider"
     wait_task_lock(automation, image_id)
+    ticket10.ensure_version_strip(automation, image_id)
     focus_version(automation, image_v2["id"])
     result = press_shift_f10(
         automation,
@@ -559,23 +912,37 @@ def flow(automation, _window, _pid, fake):
     harness.wait_for(
         automation,
         "return !!document.querySelector('[data-testid=version-context-menu]') && "
-        "document.activeElement?.getAttribute('data-testid')==='version-context-menu'",
-        "all-disabled version menu focus",
+        "document.activeElement?.getAttribute('data-testid')==='version-context-preview'",
+        "locked version preview menu focus",
     )
     assert_menu_disabled(
         automation,
         {
+            "version-context-preview": False,
             "version-context-switch": True,
             "version-context-apply": True,
             "version-context-delete": True,
         },
     )
-    press_escape(automation, "[data-testid=version-context-menu]")
+    ui.click(automation, "[data-testid=version-context-preview]")
+    wait_viewer(automation)
+    navigate_viewer(automation, "ArrowLeft")
     harness.wait_for(
         automation,
-        "return !document.querySelector('[data-testid=version-context-menu]') && "
+        "const viewer=document.querySelector('.media-viewer');"
+        "return viewer?.querySelector('[data-testid=viewer-version-status]')"
+        ".textContent.includes('V1 / 共 2 版')",
+        "locked viewer navigation",
+    )
+    state = viewer_state(automation)
+    assert state["selected"] == "", state
+    assert not state["hasUse"], state
+    press_escape(automation, "[data-testid=media-viewer-stage]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer') && "
         f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v2['id']}\"]'))",
-        "all-disabled menu escape",
+        "locked viewer close focus return",
     )
     fake.release_lock.set()
     ticket10.wait_node_unlocked(automation, image_id)
@@ -622,6 +989,40 @@ def flow(automation, _window, _pid, fake):
         f"return !!document.querySelector('[data-testid=audio-version-drawer-{audio_id}]')",
         "audio version drawer",
     )
+    ui.close_config(automation)
+    ui.click(automation, f"[data-testid=version-trigger-{audio_id}]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=audio-version-drawer-{audio_id}]')",
+        "reopen audio version drawer",
+    )
+    pointer_version_click(
+        automation,
+        f'.audio-version-track[data-version-id="{audio_v1["id"]}"]',
+        double=True,
+    )
+    wait_viewer(automation)
+    state = viewer_state(automation)
+    assert state["status"].startswith("V1 / 共 2 版"), state
+    assert state["hasUse"], state
+    navigate_viewer(automation, "ArrowRight")
+    harness.wait_for(
+        automation,
+        "const viewer=document.querySelector('.media-viewer');"
+        "return viewer?.querySelector('[data-testid=viewer-version-status]')"
+        ".textContent.includes('V2 / 共 2 版')",
+        "audio viewer navigation",
+    )
+    state = viewer_state(automation)
+    assert state["selected"] == "当前选用", state
+    assert not state["hasUse"], state
+    press_escape(automation, "[data-testid=media-viewer-stage]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{audio_v1['id']}\"]'))",
+        "audio viewer close focus return",
+    )
 
     focus_version(automation, audio_v1["id"])
     result = press_shift_f10(
@@ -629,10 +1030,11 @@ def flow(automation, _window, _pid, fake):
         f'[data-version-id="{audio_v1["id"]}"]',
     )
     assert result["prevented"], result
-    wait_version_menu(automation, "version-context-switch")
+    wait_version_menu(automation, "version-context-preview")
     assert_menu_disabled(
         automation,
         {
+            "version-context-preview": False,
             "version-context-switch": False,
             "version-context-apply": False,
             "version-context-delete": False,
@@ -665,10 +1067,11 @@ def flow(automation, _window, _pid, fake):
         f'[data-version-id="{audio_v1["id"]}"]',
     )
     assert result["prevented"], result
-    wait_version_menu(automation, "version-context-apply")
+    wait_version_menu(automation, "version-context-preview")
     assert_menu_disabled(
         automation,
         {
+            "version-context-preview": False,
             "version-context-switch": True,
             "version-context-apply": False,
             "version-context-delete": True,

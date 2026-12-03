@@ -64,7 +64,15 @@ interface CreateVersionActionsOptions {
     previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionSwitchResult>;
   onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
+  onOpenVersionViewer: (
+    nodeID: string,
+    versionID: string,
+    versions: NodeVersion[],
+    selectedVersionID: string,
+    returnFocus: HTMLElement | null,
+  ) => void;
   versionMenu: VersionContextMenuState | null;
+  switchTimer: RefObject<number | null>;
 }
 
 interface VersionFocusActions {
@@ -227,6 +235,8 @@ interface VersionMenuActions {
   ) => void;
   toggle: () => void;
   requestSwitch: (version: NodeVersion) => void;
+  requestPointerSwitch: (version: NodeVersion) => void;
+  previewVersion: (version: NodeVersion, returnFocus: HTMLElement | null) => void;
   openSwitchDialog: (version: NodeVersion) => void;
   closeSwitchDialog: () => void;
 }
@@ -241,6 +251,9 @@ function createVersionMenuActions({
   nodeID,
   taskLocked,
   selectedVersionID,
+  versions,
+  switchTimer,
+  onOpenVersionViewer,
   setPendingVersion,
   focusTargetFor,
   restoreVersionFocus,
@@ -255,11 +268,20 @@ function createVersionMenuActions({
   | "nodeID"
   | "taskLocked"
   | "selectedVersionID"
+  | "versions"
+  | "switchTimer"
+  | "onOpenVersionViewer"
   | "setPendingVersion"
 > &
   Pick<VersionFocusActions, "focusTargetFor" | "restoreVersionFocus">): VersionMenuActions {
+  const cancelPendingPointerSwitch = () => {
+    if (switchTimer.current === null) return;
+    window.clearTimeout(switchTimer.current);
+    switchTimer.current = null;
+  };
   const openVersionMenu = (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => {
     if (pendingVersion || pendingDelete) return;
+    cancelPendingPointerSwitch();
     if (shouldPreserveNativeContextMenu(event.nativeEvent)) {
       event.stopPropagation();
       return;
@@ -278,6 +300,7 @@ function createVersionMenuActions({
     event: ReactKeyboardEvent<HTMLElement>,
   ) => {
     if (pendingVersion || pendingDelete) return;
+    cancelPendingPointerSwitch();
     const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
     if (!requested || shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
     event.preventDefault();
@@ -289,12 +312,31 @@ function createVersionMenuActions({
       fallbackFocus: root.current,
     });
   };
-  const toggle = () => setExpandedNodeID(expanded ? null : nodeID);
+  const toggle = () => {
+    cancelPendingPointerSwitch();
+    setExpandedNodeID(expanded ? null : nodeID);
+  };
   const requestSwitch = (version: NodeVersion) => {
     if (pendingDelete || taskLocked || version.id === selectedVersionID) return;
+    cancelPendingPointerSwitch();
     setPendingVersion(version);
   };
+  const requestPointerSwitch = (version: NodeVersion) => {
+    if (pendingDelete || taskLocked || version.id === selectedVersionID) return;
+    cancelPendingPointerSwitch();
+    switchTimer.current = window.setTimeout(() => {
+      switchTimer.current = null;
+      setPendingVersion(version);
+    }, 240);
+  };
+  const previewVersion = (version: NodeVersion, returnFocus: HTMLElement | null) => {
+    cancelPendingPointerSwitch();
+    setVersionMenu(null);
+    if (!version.media?.media_url) return;
+    onOpenVersionViewer(nodeID, version.id, versions, selectedVersionID, returnFocus);
+  };
   const openSwitchDialog = (version: NodeVersion) => {
+    cancelPendingPointerSwitch();
     setVersionMenu(null);
     setPendingVersion(version);
   };
@@ -308,6 +350,8 @@ function createVersionMenuActions({
     openVersionMenuFromKeyboard,
     toggle,
     requestSwitch,
+    requestPointerSwitch,
+    previewVersion,
     openSwitchDialog,
     closeSwitchDialog,
   };
@@ -378,6 +422,7 @@ function renderVersionActionViews({
   applyVersion,
   deleteVersion,
   openSwitchDialog,
+  previewVersion,
 }: Pick<
   CreateVersionActionsOptions,
   | "root"
@@ -401,6 +446,7 @@ function renderVersionActionViews({
   applyVersion: (version: NodeVersion) => void;
   deleteVersion: (version: NodeVersion) => void;
   openSwitchDialog: (version: NodeVersion) => void;
+  previewVersion: (version: NodeVersion, returnFocus: HTMLElement | null) => void;
 }): VersionActionViews {
   const dialog = pendingVersion ? (
     <VersionSwitchDialog
@@ -431,6 +477,7 @@ function renderVersionActionViews({
       selected={versionMenu.version.id === selectedVersionID}
       taskLocked={taskLocked}
       onClose={() => setVersionMenu(null)}
+      onPreview={(version) => previewVersion(version, versionMenu.returnFocus)}
       onSwitch={openSwitchDialog}
       onApply={applyVersion}
       onDelete={deleteVersion}
@@ -446,6 +493,8 @@ function renderVersionActionViews({
 
 export function createVersionActions(options: CreateVersionActionsOptions): {
   requestSwitch: (version: NodeVersion) => void;
+  requestPointerSwitch: (version: NodeVersion) => void;
+  previewVersion: (version: NodeVersion, returnFocus: HTMLElement | null) => void;
   applyVersion: (version: NodeVersion) => void;
   deleteVersion: (version: NodeVersion) => void;
   openVersionMenu: (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => void;
@@ -476,9 +525,12 @@ export function createVersionActions(options: CreateVersionActionsOptions): {
     ...deleteActions,
     applyVersion,
     deleteVersion: deleteActions.deleteVersion,
+    previewVersion: menuActions.previewVersion,
   });
   return {
     requestSwitch: menuActions.requestSwitch,
+    requestPointerSwitch: menuActions.requestPointerSwitch,
+    previewVersion: menuActions.previewVersion,
     applyVersion,
     deleteVersion: deleteActions.deleteVersion,
     openVersionMenu: menuActions.openVersionMenu,

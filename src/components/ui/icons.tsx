@@ -1,6 +1,7 @@
 export {
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   ArrowUpRight,
   AudioLines,

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import { LoaderCircle } from "@/components/ui/icons";
 import { translateLibraryError } from "@/lib/errorMessages";
 import type { NodeVersion } from "@/mygo";
@@ -19,6 +27,7 @@ export interface VersionSwitchDialogProps {
     previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   onRetryCanvasReload: () => Promise<VersionApplyOutcome>;
+  onSelectionCommitted?: (version: NodeVersion) => void;
 }
 
 export function VersionSwitchDialog({
@@ -29,6 +38,7 @@ export function VersionSwitchDialog({
   onConfirm,
   onRetryApply,
   onRetryCanvasReload,
+  onSelectionCommitted,
 }: VersionSwitchDialogProps): React.JSX.Element {
   const state = useVersionSwitchDialog({
     version,
@@ -37,6 +47,7 @@ export function VersionSwitchDialog({
     onConfirm,
     onRetryApply,
     onRetryCanvasReload,
+    onSelectionCommitted,
   });
   return (
     <VersionDialogShell
@@ -83,50 +94,20 @@ function useVersionSwitchDialog({
   onConfirm,
   onRetryApply,
   onRetryCanvasReload,
+  onSelectionCommitted,
 }: Omit<VersionSwitchDialogProps, "anchorRef">) {
   const [applyConfig, setApplyConfig] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [partial, setPartial] = useState<VersionApplyOutcome | null>(null);
-  const [previewRetryRequired, setPreviewRetryRequired] = useState(false);
   const preview = useVersionPreview(applyConfig, onPreviewApply);
-
-  const refreshPreviewForRetry = useCallback(async (): Promise<boolean> => {
-    const plan = await preview.load();
-    if (!plan) return false;
-    setPreviewRetryRequired(false);
-    setPartial((current) =>
-      current?.status === "preview-changed"
-        ? { status: "write-failed", message: current.message }
-        : current,
-    );
-    setError("");
-    return true;
-  }, [preview.load]);
-
-  const requirePreviewRefresh = useCallback(
-    (outcome: VersionApplyOutcome) => {
-      setPartial(outcome);
-      setPreviewRetryRequired(true);
-      void refreshPreviewForRetry();
-    },
-    [refreshPreviewForRetry],
-  );
-
-  useEffect(() => {
-    if (!applyConfig) setPreviewRetryRequired(false);
-  }, [applyConfig]);
-
-  const recoverPreview = useCallback(
-    (cause: unknown): boolean => {
-      if (!(cause instanceof DraftPreviewChangedError)) return false;
-      setError("草稿已更新，请重新确认覆盖内容");
-      setPreviewRetryRequired(true);
-      void refreshPreviewForRetry();
-      return true;
-    },
-    [refreshPreviewForRetry],
-  );
+  const {
+    previewRetryRequired,
+    setPreviewRetryRequired,
+    refreshPreviewForRetry,
+    requirePreviewRefresh,
+    recoverPreview,
+  } = useVersionPreviewRetry(applyConfig, preview.load, setPartial, setError);
 
   const run = (work: () => Promise<VersionApplyOutcome>) => {
     if (busy) return;
@@ -158,6 +139,7 @@ function useVersionSwitchDialog({
     setError("");
     void onConfirm(applyConfig, applyConfig ? (preview.plan ?? undefined) : undefined)
       .then((result) => {
+        onSelectionCommitted?.(version);
         if (!result.apply || result.apply.status === "applied") {
           onClose();
           return;
@@ -256,6 +238,55 @@ function useVersionPreview(active: boolean, onPreviewApply: () => Promise<DraftP
   }, [active, load, reset]);
 
   return { plan, loading, error, load } satisfies VersionPreviewState;
+}
+
+function useVersionPreviewRetry(
+  applyConfig: boolean,
+  loadPreview: () => Promise<DraftPreviewPlan | undefined>,
+  setPartial: Dispatch<SetStateAction<VersionApplyOutcome | null>>,
+  setError: Dispatch<SetStateAction<string>>,
+) {
+  const [previewRetryRequired, setPreviewRetryRequired] = useState(false);
+  const refreshPreviewForRetry = useCallback(async (): Promise<boolean> => {
+    const plan = await loadPreview();
+    if (!plan) return false;
+    setPreviewRetryRequired(false);
+    setPartial((current) =>
+      current?.status === "preview-changed"
+        ? { status: "write-failed", message: current.message }
+        : current,
+    );
+    setError("");
+    return true;
+  }, [loadPreview, setError, setPartial]);
+  const requirePreviewRefresh = useCallback(
+    (outcome: VersionApplyOutcome) => {
+      setPartial(outcome);
+      setPreviewRetryRequired(true);
+      void refreshPreviewForRetry();
+    },
+    [refreshPreviewForRetry, setPartial],
+  );
+  useEffect(() => {
+    if (!applyConfig) setPreviewRetryRequired(false);
+  }, [applyConfig]);
+  const recoverPreview = useCallback(
+    (cause: unknown): boolean => {
+      if (!(cause instanceof DraftPreviewChangedError)) return false;
+      setError("草稿已更新，请重新确认覆盖内容");
+      setPreviewRetryRequired(true);
+      void refreshPreviewForRetry();
+      return true;
+    },
+    [refreshPreviewForRetry, setError],
+  );
+  return {
+    previewRetryRequired,
+    setPreviewRetryRequired,
+    refreshPreviewForRetry,
+    requirePreviewRefresh,
+    recoverPreview,
+  };
 }
 
 interface VersionSwitchBodyProps {

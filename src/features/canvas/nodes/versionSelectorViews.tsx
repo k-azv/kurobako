@@ -76,6 +76,8 @@ interface VersionThumbnailProps {
   applying: boolean;
   applyDisabled: boolean;
   onSwitch: () => void;
+  onPointerSwitch: () => void;
+  onPreview: (trigger: HTMLElement) => void;
   onApply: () => void;
   onDelete: () => void;
   onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -91,6 +93,8 @@ function VersionThumbnail({
   applying,
   applyDisabled,
   onSwitch,
+  onPointerSwitch,
+  onPreview,
   onApply,
   onDelete,
   onOpenMenu,
@@ -113,9 +117,15 @@ function VersionThumbnail({
         onClick={(event) => {
           event.stopPropagation();
           if (taskLocked || selected) return;
-          onSwitch();
+          if (event.detail > 1) return;
+          if (event.detail === 0) onSwitch();
+          else onPointerSwitch();
         }}
-        onDoubleClick={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onPreview(event.currentTarget);
+        }}
       >
         <VersionVisual version={version} kind={kind} />
         <span className="version-number">V{version.version_number}</span>
@@ -220,6 +230,8 @@ interface RenderFloatingVersionStackProps {
   taskLocked: boolean;
   applyingVersionID: string | null;
   requestSwitch: (version: NodeVersion) => void;
+  requestPointerSwitch: (version: NodeVersion) => void;
+  previewVersion: (version: NodeVersion, trigger: HTMLElement) => void;
   applyVersion: (version: NodeVersion) => void;
   deleteVersion: (version: NodeVersion) => void;
   openVersionMenu: (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => void;
@@ -245,6 +257,8 @@ export function renderFloatingVersionStack({
   taskLocked,
   applyingVersionID,
   requestSwitch,
+  requestPointerSwitch,
+  previewVersion,
   applyVersion,
   deleteVersion,
   openVersionMenu,
@@ -283,6 +297,8 @@ export function renderFloatingVersionStack({
                   applying={applyingVersionID === version.id}
                   applyDisabled={Boolean(applyingVersionID)}
                   onSwitch={() => requestSwitch(version)}
+                  onPointerSwitch={() => requestPointerSwitch(version)}
+                  onPreview={(trigger) => previewVersion(version, trigger)}
                   onApply={() => applyVersion(version)}
                   onDelete={() => deleteVersion(version)}
                   onOpenMenu={(event) => openVersionMenu(version, event)}
@@ -337,6 +353,8 @@ interface RenderAudioVersionStackProps {
   taskLocked: boolean;
   applyingVersionID: string | null;
   requestSwitch: (version: NodeVersion) => void;
+  requestPointerSwitch: (version: NodeVersion) => void;
+  previewVersion: (version: NodeVersion, trigger: HTMLElement) => void;
   applyVersion: (version: NodeVersion) => void;
   deleteVersion: (version: NodeVersion) => void;
   openVersionMenu: (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => void;
@@ -361,6 +379,8 @@ export function renderAudioVersionStack({
   taskLocked,
   applyingVersionID,
   requestSwitch,
+  requestPointerSwitch,
+  previewVersion,
   applyVersion,
   deleteVersion,
   openVersionMenu,
@@ -401,6 +421,8 @@ export function renderAudioVersionStack({
                 applying={applyingVersionID === version.id}
                 applyDisabled={Boolean(applyingVersionID)}
                 onSwitch={() => requestSwitch(version)}
+                onPointerSwitch={() => requestPointerSwitch(version)}
+                onPreview={(trigger) => previewVersion(version, trigger)}
                 onApply={() => applyVersion(version)}
                 onDelete={() => deleteVersion(version)}
                 onOpenMenu={(event) => openVersionMenu(version, event)}

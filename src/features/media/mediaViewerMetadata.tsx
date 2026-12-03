@@ -187,7 +187,6 @@ export function useMediaViewerMetadata(
   useEffect(() => {
     // 只接受当前素材和版本的查询结果，包括参考素材预览
     const request = ++metadataRequest.current;
-    setMetadataOpen(Boolean(value.metadataOpen));
     setApplyingConfig(false);
     setApplyFeedback("");
     setApplyFailed(false);
@@ -218,7 +217,7 @@ export function useMediaViewerMetadata(
         }
       }
     })();
-  }, [value.assetID, value.metadataOpen, value.source, value.versionID]);
+  }, [value.assetID, value.source, value.versionID]);
 
   const applyConfig = async () => {
     if (!value.versionID || !onApplyConfigToDraft || applyingConfig) return;
