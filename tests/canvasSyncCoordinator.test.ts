@@ -551,9 +551,11 @@ describe("CanvasSyncCoordinator initial read state", () => {
   });
 
   test("exposes an initial read failure without treating it as an empty canvas", async () => {
+    let unavailable = true;
     const harness = createHarness({
       fetchCanvas: async () => {
-        throw new Error("canvas unavailable");
+        if (unavailable) throw new Error("canvas unavailable");
+        return { nodes: [] };
       },
     });
     const states: CanvasReadState[] = [];
@@ -565,6 +567,13 @@ describe("CanvasSyncCoordinator initial read state", () => {
 
     expect(harness.coordinator.getReadState()).toBe("error");
     expect(states).toEqual(["error"]);
+
+    unavailable = false;
+    subscription.handleResourceChange({ resource: "project", id: "project", kind: "updated" });
+    await harness.queue.waitTail();
+
+    expect(harness.coordinator.getReadState()).toBe("ready");
+    expect(states).toEqual(["error", "ready"]);
     unsubscribe();
     subscription.dispose();
   });

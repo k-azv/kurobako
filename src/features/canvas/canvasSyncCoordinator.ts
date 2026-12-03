@@ -138,14 +138,9 @@ export class CanvasSyncCoordinator {
         const load = this.dependencies.queue.enqueue(async () => {
           if (isCurrent()) await this.reload();
         });
-        void load.then(
-          () => {
-            if (isCurrent()) this.setReadState("ready");
-          },
-          () => {
-            if (isCurrent()) this.setReadState("error");
-          },
-        );
+        void load.catch(() => {
+          if (isCurrent() && this.readState !== "ready") this.setReadState("error");
+        });
       },
       handleResourceChange: (change) => this.handleResourceChange(change, isCurrent),
       dispose: () => {
@@ -201,6 +196,7 @@ export class CanvasSyncCoordinator {
       ),
     );
     this.dependencies.pruneNodeUI(liveNodeIDs);
+    this.setReadState("ready");
   }
 
   applyPositions(positions: readonly Position[]): void {
