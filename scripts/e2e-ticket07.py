@@ -849,18 +849,29 @@ def drag_library_asset(automation, asset_id, point):
     )
 
 
-def record_asset_metadata(automation, project, output_asset, input_asset, prompt):
+def record_asset_metadata(
+    automation,
+    project,
+    output_asset,
+    input_asset,
+    prompt,
+    *,
+    provider_id="e2e-provider",
+    model_id="e2e-model",
+    input_mode="reference",
+    params_json='{"duration":"5"}',
+):
     automation.eval(
         f"""
         const input=await window.mygo.call('Assets.GetAsset',{json.dumps(input_asset)});
         await window.mygo.call('Assets.RecordAssetMetadata',{{
           asset_id:{json.dumps(output_asset)},
           project_id:{json.dumps(project)},
-          provider_id:'e2e-provider',
-          model_id:'e2e-model',
-          input_mode:'reference',
+          provider_id:{json.dumps(provider_id)},
+          model_id:{json.dumps(model_id)},
+          input_mode:{json.dumps(input_mode)},
           prompt:{json.dumps(prompt)},
-          params_json:'{{"duration":"5"}}',
+          params_json:{json.dumps(params_json)},
           created_at:0,
           inputs:[{{
             slot_index:0,

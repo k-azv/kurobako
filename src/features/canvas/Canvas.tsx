@@ -16,6 +16,7 @@ import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
 import { useCanvasRuntimeRegistrations } from "./useCanvasRuntimeRegistrations";
 import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
 import { useCanvasNodeProjection } from "./useCanvasNodeProjection";
+import { useMediaExport } from "@/features/media/useMediaExport";
 
 export type { SelectedNodeAnchor };
 
@@ -68,6 +69,7 @@ export function Canvas({
   const handleRetryRequestHandled = useTaskRetryRequestHandled(setGenerationRetryRequest);
   const graphState = useCanvasGraphState({ ...viewState, onSelectionAnchorChange, taskView });
   const graphModel = useCanvasGraphModel({ ...viewState, ...graphState, taskView, projectID });
+  const mediaExport = useMediaExport();
   const draftOverwriteUi = useDraftOverwriteUi({
     draftControllerFor: graphModel.draftControllerFor,
     reloadCanvas: (changedNodeID) => graphModel.syncCoordinator.reload(changedNodeID),
@@ -83,14 +85,11 @@ export function Canvas({
     registerTaskNodeFocus,
     viewport,
   });
-  const { textEditorRef } = graphState;
-  const { saveCoordinator } = graphModel;
   const registerPromptEditorFlush = useCanvasRuntimeRegistrations({
     registerFlush,
-    textEditorRef,
-    saveCoordinator,
+    textEditorRef: graphState.textEditorRef,
+    saveCoordinator: graphModel.saveCoordinator,
   });
-
   const assetActions = createCanvasAssetActions({
     ...viewState,
     ...graphState,
@@ -107,6 +106,7 @@ export function Canvas({
     ...nodeLayers,
     ...assetActions,
     projectID,
+    exportCoordinator: mediaExport.coordinator,
   });
   const onboarding = useCanvasOnboardingFocus(
     graphModel.syncCoordinator,
@@ -152,6 +152,7 @@ export function Canvas({
     nodeProjection,
     onFocusNode,
     draftOverwriteOverlay: draftOverwriteUi.overlay,
+    exportState: mediaExport.state,
     canvasReadState: onboarding.readState,
     onOnboardingNodeCreated: onboarding.setFocusNodeID,
     nodeNameContext: nodeNaming.context,

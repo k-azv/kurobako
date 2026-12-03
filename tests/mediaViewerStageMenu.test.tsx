@@ -19,9 +19,11 @@ afterAll(async () => {
 function Harness({
   metadataAvailable = true,
   metadataOpen = false,
+  exportBusy = false,
 }: {
   metadataAvailable?: boolean;
   metadataOpen?: boolean;
+  exportBusy?: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<stageMenu.ViewerStageMenuState | null>(null);
@@ -49,6 +51,7 @@ function Harness({
           menu={menu}
           metadataAvailable={metadataAvailable}
           metadataOpen={open}
+          exportBusy={exportBusy}
           onClose={() => setMenu(null)}
           onExport={() => setExported((current) => current + 1)}
           onToggleMetadata={() => setOpen((current) => !current)}
@@ -58,7 +61,11 @@ function Harness({
   );
 }
 
-async function renderHarness(props: { metadataAvailable?: boolean; metadataOpen?: boolean }) {
+async function renderHarness(props: {
+  metadataAvailable?: boolean;
+  metadataOpen?: boolean;
+  exportBusy?: boolean;
+}) {
   const { createRoot } = await import("react-dom/client");
   const container = document.body.appendChild(document.createElement("div"));
   let root: Root | undefined = createRoot(container);
@@ -155,6 +162,21 @@ describe("media viewer stage menu", () => {
       await settle();
       expect(byTestID("viewer-stage-menu")).toBeNull();
       expect(byTestID("export-count")!.textContent).toBe("1");
+    } finally {
+      await rendered.unmount();
+    }
+  });
+
+  test("disables export while a save is already in flight", async () => {
+    const rendered = await renderHarness({ exportBusy: true });
+    try {
+      await openMenu();
+      const item = byTestID("viewer-stage-export")!;
+      expect(item.textContent).toContain("正在保存");
+      expect(item.hasAttribute("data-disabled")).toBe(true);
+      await act(async () => item.click());
+      await settle();
+      expect(byTestID("export-count")!.textContent).toBe("0");
     } finally {
       await rendered.unmount();
     }

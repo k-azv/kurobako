@@ -68,8 +68,10 @@ async function settle() {
 }
 
 async function renderViewer(
-  props: Omit<Parameters<typeof MediaViewer>[0], "close" | "exportMedia"> & {
+  props: Omit<Parameters<typeof MediaViewer>[0], "close" | "exportMedia" | "exportState"> & {
     onClose?: () => void;
+    onExport?: Parameters<typeof MediaViewer>[0]["exportMedia"];
+    exportState?: Parameters<typeof MediaViewer>[0]["exportState"];
   },
 ) {
   const { createRoot } = await import("react-dom/client");
@@ -77,7 +79,12 @@ async function renderViewer(
   let root: Root | undefined = createRoot(container);
   await act(async () => {
     root!.render(
-      <MediaViewer {...props} close={props.onClose ?? (() => {})} exportMedia={() => {}} />,
+      <MediaViewer
+        {...props}
+        close={props.onClose ?? (() => {})}
+        exportMedia={props.onExport ?? (() => {})}
+        exportState={props.exportState ?? { status: "idle" }}
+      />,
     );
   });
   await settle();
@@ -274,6 +281,68 @@ describe("media viewer version selection", () => {
         byTestID("viewer-video-scrubber")!.querySelector<HTMLElement>('[role="slider"]')!;
       await press(slider, "ArrowRight");
       expect(byTestID("viewer-version-status")?.textContent).toContain("V1 / 共 2 版");
+    } finally {
+      await rendered.unmount();
+    }
+  });
+});
+
+describe("media viewer export", () => {
+  test("exports the version currently shown instead of the opening value", async () => {
+    const versions = [version("v1", 1), version("v2", 2)];
+    const exported: Array<{ assetID?: string; name: string }> = [];
+    const rendered = await renderViewer({
+      value: {
+        nodeID: "node",
+        source: "project-asset",
+        assetID: "asset-v1",
+        kind: "image",
+        media: preview("版本 1"),
+        versionID: "v1",
+        selectedVersionID: "v2",
+        versions,
+      },
+      versionSwitchFlow,
+      onExport: (value) => exported.push({ assetID: value.assetID, name: value.media.name }),
+    });
+    try {
+      await press(byTestID("media-viewer-stage")!, "ArrowRight");
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>(".media-viewer [aria-label=另存为]")!.click();
+      });
+      expect(exported).toEqual([{ assetID: "asset-v2", name: "版本 2" }]);
+    } finally {
+      await rendered.unmount();
+    }
+  });
+
+  test("disables export while the shared coordinator is choosing or writing", async () => {
+    let exported = 0;
+    const rendered = await renderViewer({
+      value: {
+        source: "project-asset",
+        assetID: "asset-v1",
+        kind: "image",
+        media: preview("版本 1"),
+      },
+      exportState: {
+        status: "writing",
+        source: { kind: "asset", id: "asset-v1" },
+        fileName: "版本 1.png",
+        path: "/tmp/版本 1.png",
+      },
+      onExport: () => {
+        exported += 1;
+      },
+    });
+    try {
+      const button = document.querySelector<HTMLButtonElement>(
+        ".media-viewer [aria-label=另存为]",
+      )!;
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute("aria-busy")).toBe("true");
+      await act(async () => button.click());
+      expect(exported).toBe(0);
     } finally {
       await rendered.unmount();
     }

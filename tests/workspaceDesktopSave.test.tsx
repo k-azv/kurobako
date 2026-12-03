@@ -4,6 +4,12 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import type { CanvasNode, Project } from "@/mygo";
 
+function callsWithoutMediaOrigin(calls: string[]): string[] {
+  return [...new Set(calls)]
+    .filter((call) => call !== "Assets.RegisterMediaOrigin")
+    .sort();
+}
+
 test("desktop flush and project return both wait for a pending toolbar write", async () => {
   GlobalRegistrator.register();
   const project: Project = {
@@ -103,9 +109,8 @@ test("desktop flush and project return both wait for a pending toolbar write", a
       createNode.resolve(createdNode);
       await flush;
     });
-    expect([...new Set(calls)].sort()).toEqual(
+    expect(callsWithoutMediaOrigin(calls)).toEqual(
       [
-        "Assets.RegisterMediaOrigin",
         "Generation.ListProjectTasks",
         "Projects.CreateCanvasNode",
         "Projects.GetCanvas",

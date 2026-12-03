@@ -354,6 +354,10 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 媒体全幅占据上方 `.media-viewer-stage`，底部 `.viewer-footer` 左侧显示可选中复制的文件名与等宽规格，右侧提供「另存为」与「关闭」纯图标按钮。视频规格包含分辨率、已知帧率、时长与文件大小，未知帧率不显示零值。图片与视频按原比例展示；音频在查看器内使用 Wavesurfer 柱状波形、UI 播放按钮与第二列等宽控制胶囊（包含进度条与右侧音量控件），底层仍绑定受管 `<audio>` 元素，波形未播与已播颜色分别读取 `--wave-unplayed` 与 `--wave-played` Token
 
+另存为由 [MediaExportCoordinator](../src/features/media/mediaExportCoordinator.ts) 持有跨入口单一在途状态：捕获发起时的 Asset 或 Blob 与建议文件名，依次进入选择路径、写入中、已保存或失败。查看器底栏、舞台菜单和画布节点菜单共享同一实例，选择路径与写入期间禁用重复触发并显示加载态。查看器打开时，`.media-export-feedback` 以 `role="status"` 播报目标文件名与实际路径；查看器关闭后由画布承接同一回执，取消系统对话框时回到 `idle` 且不播报，写入失败以 `role="alert"` 原位显示。查看器导出传入当前 `effectiveValue`，切换预览版本后仍导出发起点击时的版本资产
+
+生成信息面板在 `Asset Metadata` 读取完成后并行调用 `Generation.ListProviders` 与 `Generation.ListModels(kind)`，按 `(provider_id, model_id)` 解析可读服务商与模型名称，并通过 `inputModeLabel` 展示历史输入模式。目录查询失败、服务商已删除和模型已下架对应三种独立降级态；参数规格表按历史 `input_mode` 合并模型参数定义与模式覆写，时长延续 `duration` → 秒的展示约定，未命中目录的键保留原始键名与值。技术 ID 与 `params_json` 收进默认折叠的「原始信息 / JSON」区，原始值以等宽文本保留；复制操作写入未经改写的 `params_json`，解析失败时仍展示并复制原文
+
 [VolumeControl](../src/features/media/VolumeControl.tsx) 分别挂载于工作区顶栏任务列表左侧（`.hud-pill` 之外的横向滑轨）与媒体查看器视频及音频控制条最右侧（竖向滑轨），画布节点本体不叠加音量控件。操作顶栏音量控件不会触发画布播放器的焦点自动暂停；产品交互与视觉契约见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md)
 
 `Escape` 按层级收起：占用提示、参考选入、查看器或编辑器、资源库、Base UI 菜单、下拉菜单与右键菜单优先处理，无上层弹层时再关闭配置浮舱；焦点不在画布内时同样生效，并清除待触发的单击计时器；单个按键不会连续关闭两层。当前顶层菜单独占当次 Escape，普通关闭恢复实际触发对象，断开时由所属画布兜底，打开编辑器、查看器或确认框时由新界面接管；实际节点或连线焦点对象按 `Shift+F10` 或 `ContextMenu` 直接打开各自实体菜单，只有画布本体、空白 pane 或选区矩形持焦时按当前选区打开多对象菜单，文本与版本等子对象焦点优先于节点实体分派
@@ -400,8 +404,9 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `NodeConfiguration` | 目标最小 `556px`、视口内自适应居中毛玻璃配置浮舱、模式标签、能力配额、委托 [draftReferenceSlots](../src/features/configuration/draftReferenceSlots.ts) 维护的稳定槽位排序、纯文本提示词编辑器、参数底栏、任务状态条与只读锁定态 |
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入，资源库合并项目与全局范围 |
 | `LibraryModal` | 三标签资源库、资源管理器式目录树与路径栏、剪切粘贴/移动、智能应用提示词、双模式拖拽（目录整理与入画布）、预览与占用保护删除 |
-| `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、单跳 `Asset Metadata` 查看与应用配置入口、节点历史版本的跨版预览与选用确认、`useMediaPlayback`（`standalone` 模式）、受管媒体生命周期与另存 |
-| `MediaViewerStageMenu` | 查看器舞台的另存为与生成信息菜单，排除播放器控制与波形右键，并恢复舞台焦点 |
+| `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、可复制规格、可读生成信息与原始 JSON、单跳 `Asset Metadata` 查看与应用配置入口、节点历史版本的跨版预览与选用确认、`useMediaPlayback`（`standalone` 模式）、受管媒体生命周期与共享另存状态 |
+| `MediaExportCoordinator`、`MediaExportFeedback` | 跨查看器底栏、舞台菜单与画布节点菜单的另存为状态机，固定发起时媒体快照，并提供写入态、成功回执、失败与取消状态 |
+| `MediaViewerStageMenu` | 查看器舞台的另存为与生成信息菜单，排除播放器控制与波形右键，按共享导出状态禁用重复触发并恢复舞台焦点 |
 | [draftOverwrite](../src/features/configuration/draftOverwrite.ts)、[draftOverwritePreview](../src/features/canvas/draftOverwritePreview.ts) | 判定节点草稿是否非空，按版本 `Asset Metadata` 与已保存提示词两种既有写入规则计算模型、提示词、参数、保留连线及独立素材差异，并加载预览所需的草稿、模型与素材事实 |
 | [DraftOverwriteDialog](../src/features/configuration/DraftOverwriteDialog.tsx)、[DraftApplyNotice](../src/features/configuration/DraftApplyNotice.tsx) | 共用覆盖差异确认框及绑定本次服务端应用的画布原位撤销条；后续草稿编辑使撤销条失效 |
 

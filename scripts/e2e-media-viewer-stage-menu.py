@@ -3,8 +3,10 @@
 
 import importlib.util
 import json
+import sqlite3
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 import e2e_harness as harness
@@ -21,6 +23,7 @@ def load_module(name: str, filename: str):
 
 configuration = load_module("ticket06", "e2e-ticket06.py")
 ticket07 = load_module("ticket07", "e2e-ticket07.py")
+version_menu = load_module("version_menu", "e2e-generation-version-menu.py")
 media = ticket07.media
 previous = ticket07.previous
 
@@ -68,6 +71,96 @@ def wait_stage_menu_closed(automation):
     )
 
 
+def install_deferred_export_chooser(automation):
+    automation.eval(
+        """
+        (() => {
+          const handler = window.webkit.messageHandlers.mygo;
+          if (!window.__ticket05Export) {
+            const original = handler.postMessage.bind(handler);
+            window.__ticket05Export = { original, pending: null, count: 0 };
+            handler.postMessage = (message) => {
+              const payload = JSON.parse(message.slice(message.indexOf('{')));
+              if (payload.m === 'MediaFiles.ChooseExportPath') {
+                window.__ticket05Export.count += 1;
+                window.__ticket05Export.pending = payload;
+                return;
+              }
+              return original(message);
+            };
+          }
+          window.__ticket05Export.pending = null;
+          window.__ticket05Export.count = 0;
+          return true;
+        })()
+        """
+    )
+
+
+def resolve_deferred_export(automation, target):
+    automation.eval(
+        f"""
+        const pending=window.__ticket05Export?.pending;
+        if(!pending)throw new Error('missing deferred export chooser request');
+        window.__ticket05Export.pending=null;
+        window.__mygo.receive([{{
+          t:'reply',k:pending.k,id:pending.id,ok:true,v:{json.dumps(str(target))},
+        }}]);
+        return true
+        """
+    )
+
+
+def deferred_export_count(automation):
+    return int(automation.eval("return window.__ticket05Export?.count ?? 0"))
+
+
+def wait_export_state(automation, state, text=""):
+    harness.wait_for(
+        automation,
+        f"""
+        const feedback=document.querySelector('[data-testid=media-export-feedback]');
+        return feedback?.dataset.state==={json.dumps(state)} &&
+          feedback.textContent.includes({json.dumps(text)})
+        """,
+        f"export state {state}",
+    )
+
+
+def wait_export_feedback_absent(automation):
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=media-export-feedback]')",
+        "export feedback absent",
+    )
+
+
+def assert_stage_export_disabled(automation):
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=viewer-stage-menu]')",
+        "stage menu while export is choosing",
+    )
+    disabled = automation.eval(
+        """
+        const item=document.querySelector('[data-testid=viewer-stage-export]');
+        return {
+          disabled:item?.hasAttribute('data-disabled')||
+            item?.getAttribute('aria-disabled')==='true',
+          text:item?.textContent??'',
+        }
+        """
+    )
+    assert disabled["disabled"] is True, disabled
+    assert "正在保存" in disabled["text"], disabled
+    press_active_escape(automation)
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=viewer-stage-menu]')",
+        "stage menu close during export",
+    )
+
+
 def open_stage_menu_from_keyboard(automation):
     automation.eval(
         """
@@ -108,7 +201,14 @@ def assert_stage_menu_bounds(automation):
     assert bounds["bottom"] <= bounds["viewportHeight"], bounds
 
 
-def record_metadata(automation, project, image_node, image_asset, image_path):
+def record_metadata(
+    automation,
+    project,
+    image_node,
+    image_asset,
+    image_path,
+    provider_id,
+):
     input_node = configuration.add_node(automation, "image")
     configuration.import_node_media(automation, input_node, image_path)
     input_asset = configuration.get_node(automation, input_node)["current_asset_id"]
@@ -124,6 +224,17 @@ def record_metadata(automation, project, image_node, image_asset, image_path):
         image_asset,
         input_asset,
         "雨夜街道上的缓慢推进镜头",
+        provider_id=provider_id,
+        model_id="image-01",
+        input_mode="reference",
+        params_json=json.dumps(
+            {
+                "aspect_ratio": "16:9",
+                "prompt_optimizer": "true",
+                "custom_flag": "e2e-raw-value",
+            },
+            separators=(",", ":"),
+        ),
     )
     harness.wait_for(
         automation,
@@ -132,6 +243,46 @@ def record_metadata(automation, project, image_node, image_asset, image_path):
         return Boolean(record?.node.media?.has_metadata)""",
         "viewer metadata availability",
     )
+
+
+def install_image_versions(automation, pid, image_node, first_asset, second_asset):
+    versions = [
+        {
+            "id": uuid.uuid4().hex.upper(),
+            "version_number": index,
+            "output_asset_id": asset_id,
+            "created_at": int(time.time() * 1000) + index,
+        }
+        for index, asset_id in enumerate((first_asset, second_asset), start=1)
+    ]
+    with sqlite3.connect(configuration.app_config_database(pid), timeout=5) as connection:
+        project_id = connection.execute(
+            "SELECT project_id FROM nodes WHERE id=?", (image_node,)
+        ).fetchone()[0]
+        connection.executemany(
+            """
+            INSERT INTO generation_versions(
+              id,project_id,node_id,task_id,version_number,output_asset_id,created_at
+            ) VALUES(?,?,?,NULL,?,?,?)
+            """,
+            [
+                (
+                    value["id"],
+                    project_id,
+                    image_node,
+                    value["version_number"],
+                    value["output_asset_id"],
+                    value["created_at"],
+                )
+                for value in versions
+            ],
+        )
+        connection.commit()
+    automation.eval(
+        f"await window.mygo.call('Nodes.SelectNodeVersion',"
+        f"{json.dumps(image_node)},{json.dumps(versions[-1]['id'])});return true"
+    )
+    return versions
 
 
 def save_image_to_project_library(automation, asset_id, name):
@@ -244,6 +395,8 @@ def right_click_audio_waveform(automation):
 
 def flow(automation, window, _pid, screenshot):
     project = harness.create_project(automation, "Media Viewer Stage Menu")
+    provider_id = configuration.ensure_minimax_provider(automation)
+    install_deferred_export_chooser(automation)
     image_path = previous.samples()["primary"][0]
     audio_path = previous.MEDIA_DIR / "viewer-stage-menu.wav"
     subprocess.run(
@@ -267,10 +420,35 @@ def flow(automation, window, _pid, screenshot):
     image = configuration.add_node(automation, "image")
     configuration.import_node_media(automation, image, image_path)
     image_asset = configuration.get_node(automation, image)["current_asset_id"]
-    record_metadata(automation, project, image, image_asset, image_path)
+    record_metadata(automation, project, image, image_asset, image_path, provider_id)
 
-    ticket07.double_click_node(automation, image)
+    version_image_path = previous.MEDIA_DIR / "viewer-stage-menu-version-2.png"
+    version_image_path.write_bytes(previous.make_png(9, 5, (58, 122, 174)))
+    version_node = configuration.add_node_at(automation, "image", 1040, 650)
+    version_asset = configuration.import_node_media(
+        automation, version_node, version_image_path
+    )
+    versions = install_image_versions(
+        automation, _pid, image, image_asset, version_asset
+    )
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=version-trigger-{image}]')",
+        "image version trigger",
+    )
+    version_menu.ticket10.ensure_version_strip(automation, image)
+    version_menu.pointer_version_click(
+        automation,
+        f'[data-version-id="{versions[0]["id"]}"] .version-thumbnail-select',
+        double=True,
+    )
     ticket07.wait_viewer(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=viewer-version-status]')"
+        ".textContent.includes('V1 / 共 2 版')",
+        "viewer opens on version one",
+    )
     harness.wait_for(
         automation,
         "return !!document.querySelector('[data-testid=viewer-metadata-toggle]')",
@@ -309,6 +487,57 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
+        "const panel=document.querySelector('[data-testid=viewer-metadata-panel]');"
+        "return panel?.textContent.includes('MiniMax 验收账号') && "
+        "panel.textContent.includes('参考生成')",
+        "readable generation metadata",
+    )
+    metadata_state = automation.eval(
+        """
+        const panel=document.querySelector('[data-testid=viewer-metadata-panel]');
+        const aspect=panel?.querySelector('[data-testid=viewer-parameter-aspect_ratio]');
+        const optimizer=panel?.querySelector(
+          '[data-testid=viewer-parameter-prompt_optimizer]'
+        );
+        const custom=panel?.querySelector('[data-testid=viewer-parameter-custom_flag]');
+        const raw=panel?.querySelector('[data-testid=viewer-raw-info]');
+        return {
+          aspect:aspect?.textContent??'',
+          optimizer:optimizer?.textContent??'',
+          custom:custom?.textContent??'',
+          rawOpen:Boolean(raw?.open),
+          rawText:raw?.textContent??'',
+        }
+        """
+    )
+    assert "宽高比" in metadata_state["aspect"], metadata_state
+    assert "16:9" in metadata_state["aspect"], metadata_state
+    assert "提示词优化" in metadata_state["optimizer"], metadata_state
+    assert "开启" in metadata_state["optimizer"], metadata_state
+    assert "custom_flag" in metadata_state["custom"], metadata_state
+    assert "e2e-raw-value" in metadata_state["custom"], metadata_state
+    assert metadata_state["rawOpen"] is False, metadata_state
+    assert provider_id in metadata_state["rawText"], metadata_state
+    assert "image-01" in metadata_state["rawText"], metadata_state
+    automation.eval(
+        """
+        const summary=document.querySelector('[data-testid=viewer-raw-info] summary');
+        if(!summary)throw new Error('missing raw info summary');
+        summary.click();
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=viewer-raw-info]')?.open===true && "
+        "!!document.querySelector('[data-testid=viewer-copy-raw-json]')",
+        "raw generation information disclosure",
+    )
+    automation.eval(
+        "document.querySelector('[data-testid=media-viewer-stage]')?.focus();return true"
+    )
+    harness.wait_for(
+        automation,
         "return document.activeElement?.getAttribute('data-testid')==='media-viewer-stage'",
         "metadata action focus restore",
     )
@@ -343,17 +572,70 @@ def flow(automation, window, _pid, screenshot):
         "viewer escape close",
     )
 
-    ticket07.double_click_node(automation, image)
-    ticket07.wait_viewer(automation)
-    export_image = previous.MEDIA_DIR / "viewer-stage-menu-project.png"
-    previous.install_native_responses(
-        automation, {"MediaFiles.ChooseExportPath": str(export_image)}
+    version_menu.pointer_version_click(
+        automation,
+        f'[data-version-id="{versions[0]["id"]}"] .version-thumbnail-select',
+        double=True,
     )
+    ticket07.wait_viewer(automation)
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=viewer-version-status]')"
+        ".textContent.includes('V1 / 共 2 版')",
+        "version one reopen",
+    )
+    export_image = previous.MEDIA_DIR / "viewer-stage-menu-project.png"
+    click(automation, ".media-viewer [aria-label=另存为]")
+    wait_export_state(automation, "choosing", "正在选择保存位置")
+    assert automation.eval(
+        """
+        const button=document.querySelector('.media-viewer [aria-label=另存为]');
+        return button?.disabled===true && button.getAttribute('aria-busy')==='true'
+        """
+    )
+    click(automation, ".media-viewer [aria-label=另存为]")
+    assert deferred_export_count(automation) == 1
+
     event = contextmenu_stage(automation)
     assert event == {"dispatched": False, "prevented": True}, event
-    wait_stage_menu(automation)
-    click(automation, "[data-testid=viewer-stage-export]")
+    assert_stage_export_disabled(automation)
+
+    version_menu.navigate_viewer(automation, "ArrowRight")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=viewer-version-status]')"
+        ".textContent.includes('V2 / 共 2 版')",
+        "switch preview version while export chooser is open",
+    )
+    resolve_deferred_export(automation, export_image)
     previous.wait_export(export_image, image_path.read_bytes())
+    wait_export_state(automation, "saved", str(export_image))
+    assert automation.eval(
+        f"return document.querySelector('.media-export-feedback')"
+        f".textContent.includes({json.dumps(export_image.name)})"
+    )
+    ticket07.viewer_close(automation)
+    harness.wait_for(
+        automation,
+        f"const feedback=document.querySelector('.media-export-feedback.is-canvas');"
+        f"return feedback?.dataset.state==='saved' && "
+        f"feedback.textContent.includes({json.dumps(str(export_image))})",
+        "canvas receives viewer export receipt",
+    )
+
+    export_current = previous.MEDIA_DIR / "viewer-stage-menu-current-version.png"
+    previous.node_context(automation, image, "node-context-export")
+    wait_export_state(automation, "choosing", "正在选择保存位置")
+    resolve_deferred_export(automation, export_current)
+    previous.wait_export(export_current, version_image_path.read_bytes())
+    wait_export_state(automation, "saved", str(export_current))
+
+    ticket07.double_click_node(automation, image)
+    ticket07.wait_viewer(automation)
+    click(automation, ".media-viewer [aria-label=另存为]")
+    wait_export_state(automation, "choosing", "正在选择保存位置")
+    resolve_deferred_export(automation, "")
+    wait_export_feedback_absent(automation)
     ticket07.viewer_close(automation)
 
     library_name = "舞台菜单项目资源"
@@ -370,12 +652,19 @@ def flow(automation, window, _pid, screenshot):
         "return !document.querySelector('[data-testid=viewer-stage-metadata]')"
     )
     export_item = previous.MEDIA_DIR / "viewer-stage-menu-library.png"
-    previous.install_native_responses(
-        automation, {"MediaFiles.ChooseExportPath": str(export_item)}
-    )
     click(automation, "[data-testid=viewer-stage-export]")
+    wait_export_state(automation, "choosing", "正在选择保存位置")
+    resolve_deferred_export(automation, export_item)
     previous.wait_export(export_item, image_path.read_bytes())
+    wait_export_state(automation, "saved", str(export_item))
     ticket07.viewer_close(automation)
+    harness.wait_for(
+        automation,
+        f"const feedback=document.querySelector('.media-export-feedback.is-canvas');"
+        f"return feedback?.dataset.state==='saved' && "
+        f"feedback.textContent.includes({json.dumps(str(export_item))})",
+        "canvas receives library blob export receipt",
+    )
     press_escape(automation, "[data-testid=library-modal]")
     harness.wait_for(
         automation,

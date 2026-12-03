@@ -11,6 +11,7 @@ export interface MediaViewerStageMenuProps {
   menu: ViewerStageMenuState;
   metadataAvailable: boolean;
   metadataOpen: boolean;
+  exportBusy: boolean;
   onClose: () => void;
   onExport: () => void;
   onToggleMetadata: () => void;
@@ -20,6 +21,7 @@ export function MediaViewerStageMenu({
   menu,
   metadataAvailable,
   metadataOpen,
+  exportBusy,
   onClose,
   onExport,
   onToggleMetadata,
@@ -50,9 +52,10 @@ export function MediaViewerStageMenu({
       <MenuItem
         testID="viewer-stage-export"
         icon={<Download size={15} />}
+        disabled={exportBusy}
         onClick={() => runAction(onExport)}
       >
-        另存为
+        {exportBusy ? "正在保存…" : "另存为"}
       </MenuItem>
       {metadataAvailable ? (
         <MenuItem

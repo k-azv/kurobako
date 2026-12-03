@@ -129,9 +129,13 @@ describe("canvas selection menu", () => {
 async function renderNodeMenu({
   taskLocked,
   onRename,
+  exportBusy = false,
+  onExport = () => {},
 }: {
   taskLocked: boolean;
   onRename: (nodeID: string) => void;
+  exportBusy?: boolean;
+  onExport?: (nodeID: string) => void;
 }) {
   const { createRoot } = await import("react-dom/client");
   const { CanvasContextMenu } = canvasContextMenu;
@@ -152,6 +156,17 @@ async function renderNodeMenu({
       next_version_number: 1,
       version_count: 0,
       text_body: "",
+      media: {
+        duration_ms: 0,
+        fps: 0,
+        name: "镜头.png",
+        mime_type: "image/png",
+        media_url: "/media/镜头.png",
+        size_bytes: 1,
+        width: 1,
+        height: 1,
+        has_metadata: false,
+      },
     },
     x: 0,
     y: 0,
@@ -178,7 +193,8 @@ async function renderNodeMenu({
         onPreview={() => {}}
         onMetadata={() => {}}
         onReplace={() => {}}
-        onExport={() => {}}
+        onExport={onExport}
+        exportBusy={exportBusy}
         onSaveLibrary={() => {}}
         onSavePrompt={() => {}}
         onEditText={() => {}}
@@ -212,6 +228,25 @@ test("node rename stays available while a generation task locks the node", async
     expect(item?.hasAttribute("data-disabled")).toBe(false);
     await act(async () => item!.click());
     expect(calls).toEqual(["node-a"]);
+  } finally {
+    await rendered.unmount();
+  }
+});
+
+test("node export is disabled while the shared save state is in flight", async () => {
+  const calls: string[] = [];
+  const rendered = await renderNodeMenu({
+    taskLocked: false,
+    onRename: () => {},
+    exportBusy: true,
+    onExport: (nodeID) => calls.push(nodeID),
+  });
+  try {
+    const item = document.querySelector<HTMLElement>('[data-testid="node-context-export"]');
+    expect(item?.textContent).toContain("正在保存");
+    expect(item?.hasAttribute("data-disabled")).toBe(true);
+    await act(async () => item!.click());
+    expect(calls).toEqual([]);
   } finally {
     await rendered.unmount();
   }

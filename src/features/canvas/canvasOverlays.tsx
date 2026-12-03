@@ -287,6 +287,7 @@ interface RenderCanvasContextMenuProps {
   openSavePrompt: (nodeID: string) => void;
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
+  exportBusy: boolean;
   openTextEditor: (nodeID: string) => void;
   renameNodeFromMenu: (nodeID: string) => void;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
@@ -305,6 +306,7 @@ export function renderCanvasContextMenu({
   openSavePrompt,
   chooseMedia,
   exportMedia,
+  exportBusy,
   openTextEditor,
   renameNodeFromMenu,
   deleteNodes,
@@ -333,6 +335,7 @@ export function renderCanvasContextMenu({
       onSavePrompt={openSavePrompt}
       onReplace={chooseMedia}
       onExport={exportMedia}
+      exportBusy={exportBusy}
       onEditText={openTextEditor}
       onRename={renameNodeFromMenu}
       onDeleteNodes={(ids) => deleteNodes(ids)}

@@ -33,6 +33,7 @@ import {
 } from "@/features/media/mediaAssets";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import { taskLockedDeleteMessage, errorMessage } from "./canvasActionErrors";
+import type { MediaExportCoordinator } from "@/features/media/mediaExportCoordinator";
 
 interface CreateCanvasGraphActionsOptions {
   taskViewRef: RefObject<ProjectTaskView>;
@@ -417,6 +418,7 @@ interface CreateCanvasMediaFileActionsOptions {
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
   ) => Promise<string>;
+  exportCoordinator: MediaExportCoordinator;
 }
 
 function createCanvasMediaFileActions({
@@ -428,6 +430,7 @@ function createCanvasMediaFileActions({
   replaceMedia,
   setMenu,
   createMedia,
+  exportCoordinator,
 }: CreateCanvasMediaFileActionsOptions) {
   const importBrowserFile = (file: File, clipboard = false) =>
     uploadBrowserMedia(projectID, file, clipboard ? clipboardMediaFileName(file) : undefined);
@@ -470,52 +473,31 @@ function createCanvasMediaFileActions({
     }).catch(() => null);
   };
 
-  const exportAsset = async (
-    assetID: string,
-    suggestedName: string,
-    focusTrigger: HTMLElement | null,
-    focusFallback: HTMLElement | null,
-  ) => {
-    let target: string;
-    try {
-      target = await MediaFiles.chooseExportPath(suggestedName || "media.bin");
-    } finally {
-      restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
-    }
-    if (!target) return;
-    await Assets.exportAssetToFile(assetID, target);
-  };
-
   const exportMedia = (nodeID: string) => {
     const focusTrigger = activeFocusElement();
     const focusFallback = canvas.current;
-    void run(async () => {
-      const record = records.current.find((value) => value.node.id === nodeID);
-      const preview = record?.node.media;
-      if (!record || !preview || !record.node.current_asset_id) {
-        throw new Error("媒体内容尚未就绪");
-      }
-      await exportAsset(record.node.current_asset_id, preview.name, focusTrigger, focusFallback);
+    const record = records.current.find((value) => value.node.id === nodeID);
+    if (!record?.node.media || !record.node.current_asset_id) {
+      exportCoordinator.fail("媒体内容尚未就绪");
+      return;
+    }
+    void exportCoordinator.start({
+      source: { kind: "asset", id: record.node.current_asset_id },
+      suggestedName: record.node.media.name || "media.bin",
+      restoreFocus: () => restoreFocusAfterNativeCommand(focusTrigger, focusFallback),
     });
   };
 
   const exportViewerMedia = (value: ViewerMedia) => {
     const focusTrigger = activeFocusElement();
     const focusFallback = document.querySelector<HTMLElement>("[data-testid=media-viewer-stage]");
-    void run(async () => {
-      let target: string;
-      try {
-        target = await MediaFiles.chooseExportPath(value.media.name || "media.bin");
-      } finally {
-        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
-      }
-      if (!target) return;
-      if (value.source === "library-item" && value.blobID) {
-        await Assets.exportBlobToFile(value.blobID, target);
-        return;
-      }
-      if (!value.assetID) throw new Error("媒体内容尚未就绪");
-      await Assets.exportAssetToFile(value.assetID, target);
+    const libraryItem = value.source === "library-item" && Boolean(value.blobID);
+    void exportCoordinator.start({
+      source: libraryItem
+        ? { kind: "blob", id: value.blobID ?? "" }
+        : { kind: "asset", id: value.assetID ?? "" },
+      suggestedName: value.media.name || "media.bin",
+      restoreFocus: () => restoreFocusAfterNativeCommand(focusTrigger, focusFallback),
     });
   };
   return { importBrowserFile, importLocal, chooseMedia, exportMedia, exportViewerMedia };
@@ -569,6 +551,7 @@ interface CreateCanvasNodeActionsInput {
   showNotice: (text: string) => void;
   edgesRef: RefObject<Edge[]>;
   connectionDrag: RefObject<ConnectionDragState | null>;
+  exportCoordinator: MediaExportCoordinator;
 }
 
 interface CanvasNodeActionsResult {

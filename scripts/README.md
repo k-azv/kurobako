@@ -16,7 +16,7 @@
 | [e2e-resource-library-menu.py](e2e-resource-library-menu.py) | 桌面右键菜单 / 02 | 资源库卡片菜单与 Escape 分层、本项目素材菜单动作、同素材画布原子创建与落点、关闭重开在途门、撤销、创建失败无残留节点与重读失败区分 |
 | [e2e-canvas-selection-menu.py](e2e-canvas-selection-menu.py) | 桌面右键菜单 / 04 | 框选矩形、选中节点与画布键盘菜单、节点/独立连线计数、任务锁定禁用、一次撤销及重启恢复 |
 | [e2e-generation-version-menu.py](e2e-generation-version-menu.py) | 桌面右键菜单 / 05 | 图片/视频叠片与音频抽屉版本菜单、延迟单击与双击快速预览、查看器跨版导航和选用确认、精确版本动作、选中与任务锁定禁用、确认弹层隔离、版本删除确认、草稿覆盖确认与配置应用 |
-| [e2e-media-viewer-stage-menu.py](e2e-media-viewer-stage-menu.py) | 桌面右键菜单 / 06 | 查看器舞台另存为与生成信息、视口避让、播放控件与波形右键拦截、文本选区放行、Escape 分层及项目素材/资源库导出 |
+| [e2e-media-viewer-stage-menu.py](e2e-media-viewer-stage-menu.py) | 桌面右键菜单 / 06 | 查看器舞台另存为与可读生成信息、视口避让、播放控件与波形右键拦截、文本选区放行、Escape 分层，以及共享导出状态、切版快照和项目素材/资源库 Blob 回执 |
 | [e2e-ticket03.py](e2e-ticket03.py) | Slice 1 / Ticket 03 | 节点 Handle/主卡/反向引用连线、`12px` 端口磁吸、错误方向/自环/重复/空白/`Esc` 取消、浮舱排除与预览端点贴合、配置浮舱文本引用胶囊同步、断开连线与源节点删除恢复 |
 | [e2e-ticket04.py](e2e-ticket04.py) | Slice 1 / Ticket 04 | 图片节点本地导入、替换、拖放/粘贴创建、宽高比渲染、媒体查看器与逐字节导出 |
 | [e2e-ticket05.py](e2e-ticket05.py) | Slice 1 / Ticket 05 | 视频与音频节点导入播放、Wavesurfer 波形、播放进度 Seek、自动暂停策略、另存后画布焦点与全局音量同步 |
@@ -124,7 +124,7 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 | 03 | `python3 scripts/e2e-ticket01.py` | 项目卡片指针与键盘菜单、首个可用项焦点、Escape 后卡片焦点恢复、打开动作在途守卫、重命名焦点移交与 Escape 取消，以及重命名输入保留平台编辑菜单 |
 | 04 | `python3 scripts/e2e-canvas-selection-menu.py --screenshot /tmp/kurobako-canvas-selection-menu.png` | 框选矩形与画布键盘入口显示同一组节点和独立连线计数，节点指针右键保持实体菜单；节点任务锁定时删除禁用；一次删除及一次撤销同时恢复节点、关联连线和独立选中连线，并核对重启后的恢复结果 |
 | 05 | `python3 scripts/e2e-generation-version-menu.py` | 图片/视频版本叠片与音频抽屉的指针和键盘菜单、动作作用于触发版本、当前选用版本与任务锁定的禁用组合、菜单首项预览在锁定状态下可用；图片、视频、音频条目通过真实指针序列区分单击与双击，双击打开共用查看器，左右方向键按可用媒体跨版并更新「Vn / 共 M 版」与「当前选用」，信息面板跨版保持，底栏选用复用切换确认；查看器关闭后焦点回到触发版本；切换确认框默认不应用配置，Tab 留在弹层，遮罩与确认框隔离父级右键和菜单快捷键，Escape 保留画布层；菜单应用配置经共享草稿覆盖确认，版本删除经锚定确认，确认后删除并落到剩余版本或节点主卡 |
-| 06 | `python3 scripts/e2e-media-viewer-stage-menu.py --screenshot /tmp/kurobako-media-viewer-stage-menu.png` | 查看器舞台菜单的焦点、视口边界、生成信息显示/隐藏与 Escape 分层；项目素材和资源库条目分别使用既有导出路径；查看器规格文本选区保留原生菜单；播放器控制区与音频波形右键不打开舞台菜单且不改变播放进度 |
+| 06 | `python3 scripts/e2e-media-viewer-stage-menu.py --screenshot /tmp/kurobako-media-viewer-stage-menu.png` | 查看器舞台菜单的焦点、视口边界、可读服务商/模型/参数表、原始 JSON 折叠与 Escape 分层；项目素材和资源库 Blob 分别经共享导出状态落盘，验证选择路径时禁用重复触发、切版后仍导出点击时版本、查看器内文件名/路径回执、关闭后画布承接回执及取消静默；查看器规格文本选区保留原生菜单；播放器控制区与音频波形右键不打开舞台菜单且不改变播放进度 |
 
 ## Ticket 02 画布验证
 

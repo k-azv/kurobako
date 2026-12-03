@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { ArrowLeft, ArrowRight, Check, Download, Info, XIcon } from "@/components/ui/icons";
+import { Check, Download, Info, LoaderCircle, XIcon } from "@/components/ui/icons";
 import { registerMediaConsumer, useManagedMediaElement } from "./managedMedia";
 import { MediaViewerStageMenu, type ViewerStageMenuState } from "./MediaViewerStageMenu";
 import { useMediaPlayback } from "./useMediaPlayback";
@@ -12,6 +20,9 @@ import type {
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import { useMediaViewerMetadata, MetadataPanel } from "./mediaViewerMetadata";
 import { MediaViewerStage, viewerSpecs } from "./MediaViewerStage";
+import { MediaExportFeedback } from "./MediaExportFeedback";
+import type { MediaExportSnapshot } from "./mediaExportCoordinator";
+import { ViewerVersionNavigation } from "./ViewerVersionNavigation";
 import { VersionSwitchDialog } from "@/features/canvas/nodes/VersionSwitchDialog";
 import { isConnectedFocusable } from "@/lib/focus";
 
@@ -56,7 +67,8 @@ export interface ViewerVersionOpen {
 interface MediaViewerProps {
   value: ViewerMedia;
   close: () => void;
-  exportMedia: () => void;
+  exportMedia: (value: ViewerMedia) => void;
+  exportState: MediaExportSnapshot;
   onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>;
   versionSwitchFlow?: ViewerVersionSwitchFlow;
 }
@@ -140,63 +152,6 @@ function useViewerFocusReturn(value: ViewerMedia): () => boolean {
   }, [value.versionID, value.versionTrigger]);
 }
 
-interface ViewerVersionNavigationProps {
-  current: NodeVersion | null;
-  previous: NodeVersion | null;
-  next: NodeVersion | null;
-  count: number;
-  selectedVersionID: string;
-  onNavigate: (step: -1 | 1) => void;
-}
-
-function ViewerVersionNavigation({
-  current,
-  previous,
-  next,
-  count,
-  selectedVersionID,
-  onNavigate,
-}: ViewerVersionNavigationProps) {
-  return (
-    <div className="viewer-version-navigation" role="group" aria-label="生成版本浏览">
-      <button
-        type="button"
-        className="viewer-version-step"
-        data-testid="viewer-version-previous"
-        aria-label="上一版"
-        title="上一版"
-        disabled={!previous}
-        onClick={() => onNavigate(-1)}
-      >
-        <ArrowLeft size={14} />
-      </button>
-      <span
-        className="viewer-version-status"
-        data-testid="viewer-version-status"
-        role="status"
-        aria-live="polite"
-      >
-        <b>{current ? `V${current.version_number}` : "历史版本"}</b>
-        <span> / 共 {count} 版</span>
-        {current?.id === selectedVersionID ? (
-          <em data-testid="viewer-version-selected">当前选用</em>
-        ) : null}
-      </span>
-      <button
-        type="button"
-        className="viewer-version-step"
-        data-testid="viewer-version-next"
-        aria-label="下一版"
-        title="下一版"
-        disabled={!next}
-        onClick={() => onNavigate(1)}
-      >
-        <ArrowRight size={14} />
-      </button>
-    </div>
-  );
-}
-
 interface ViewerFooterProps {
   kind: ViewerMedia["kind"];
   media: MediaPreview;
@@ -209,6 +164,7 @@ interface ViewerFooterProps {
   showSelectVersion: boolean;
   metadataAvailable: boolean;
   metadataOpen: boolean;
+  exportBusy: boolean;
   selectionAnchor: RefObject<HTMLDivElement | null>;
   onNavigate: (step: -1 | 1) => void;
   onSelectVersion: () => void;
@@ -229,6 +185,7 @@ function ViewerFooter({
   showSelectVersion,
   metadataAvailable,
   metadataOpen,
+  exportBusy,
   selectionAnchor,
   onNavigate,
   onSelectVersion,
@@ -281,8 +238,15 @@ function ViewerFooter({
               <Info size={17} />
             </button>
           ) : null}
-          <button type="button" aria-label="另存为" title="另存为" onClick={onExport}>
-            <Download size={17} />
+          <button
+            type="button"
+            aria-label="另存为"
+            title={exportBusy ? "正在保存" : "另存为"}
+            aria-busy={exportBusy}
+            disabled={exportBusy}
+            onClick={onExport}
+          >
+            {exportBusy ? <LoaderCircle className="spin" size={17} /> : <Download size={17} />}
           </button>
           <button type="button" aria-label="关闭" title="关闭" onClick={onClose}>
             <XIcon size={18} />
@@ -326,6 +290,61 @@ function ViewerSelectionDialog({
   );
 }
 
+interface ViewerMediaSurfaceProps {
+  value: ViewerMedia;
+  media: MediaPreview;
+  playback: ReturnType<typeof useMediaPlayback>;
+  element: HTMLMediaElement | null;
+  setElement: (element: HTMLMediaElement | null) => void;
+  exportState: MediaExportSnapshot;
+  setStageMenu: (menu: ViewerStageMenuState | null) => void;
+}
+
+function ViewerMediaSurface({
+  value,
+  media,
+  playback,
+  element,
+  setElement,
+  exportState,
+  setStageMenu,
+}: ViewerMediaSurfaceProps) {
+  return (
+    <>
+      <MediaViewerStage
+        kind={value.kind}
+        onMenuChange={setStageMenu}
+        media={media}
+        playback={playback}
+        setMediaElement={setElement}
+        element={element}
+      />
+      <MediaExportFeedback state={exportState} placement="viewer" />
+    </>
+  );
+}
+
+function handleViewerKeyDown(
+  event: ReactKeyboardEvent<HTMLDivElement>,
+  dismiss: () => void,
+  navigateVersion: (step: -1 | 1) => void,
+) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    dismiss();
+    return;
+  }
+  if (
+    (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+    shouldNavigateViewerVersion(event.target, event.currentTarget)
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    navigateVersion(event.key === "ArrowLeft" ? -1 : 1);
+  }
+}
+
 interface ViewerDialogContentProps {
   value: ViewerMedia;
   media: MediaPreview;
@@ -338,6 +357,7 @@ interface ViewerDialogContentProps {
   canApplyConfig: boolean;
   showMetadataPanel: boolean;
   metadataAvailable: boolean;
+  exportState: MediaExportSnapshot;
   versionState: ReturnType<typeof useViewerVersionState>;
   pendingSelection: NodeVersion | null;
   setPendingSelection: (version: NodeVersion | null) => void;
@@ -364,6 +384,7 @@ function ViewerDialogContent({
   canApplyConfig,
   showMetadataPanel,
   metadataAvailable,
+  exportState,
   versionState,
   pendingSelection,
   setPendingSelection,
@@ -382,37 +403,24 @@ function ViewerDialogContent({
       className="media-viewer"
       aria-label="媒体查看器"
       finalFocus={restoreViewerFocus}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          dismiss();
-          return;
-        }
-        if (
-          (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-          shouldNavigateViewerVersion(event.target, event.currentTarget)
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          navigateVersion(event.key === "ArrowLeft" ? -1 : 1);
-        }
-      }}
+      onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
     >
       <DialogTitle className="sr-only">{media.name || "媒体素材"}</DialogTitle>
-      <MediaViewerStage
-        kind={value.kind}
-        onMenuChange={setStageMenu}
+      <ViewerMediaSurface
+        value={value}
         media={media}
         playback={playback}
-        setMediaElement={setElement}
         element={element}
+        setElement={setElement}
+        exportState={exportState}
+        setStageMenu={setStageMenu}
       />
       {showMetadataPanel ? (
         <MetadataPanel
           metadata={metadataState.metadata}
           previews={metadataState.metadataPreviews}
           error={metadataState.metadataError}
+          kind={value.kind}
           canApplyConfig={canApplyConfig}
           applyingConfig={metadataState.applyingConfig}
           applyDisabled={Boolean(value.taskLocked)}
@@ -437,6 +445,7 @@ function ViewerDialogContent({
         }
         metadataAvailable={metadataAvailable}
         metadataOpen={metadataState.metadataOpen}
+        exportBusy={exportState.status === "choosing" || exportState.status === "writing"}
         selectionAnchor={selectionAnchor}
         onNavigate={navigateVersion}
         onSelectVersion={() => {
@@ -451,6 +460,7 @@ function ViewerDialogContent({
           menu={stageMenu}
           metadataAvailable={metadataAvailable}
           metadataOpen={showMetadataPanel}
+          exportBusy={exportState.status === "choosing" || exportState.status === "writing"}
           onClose={() => setStageMenu(null)}
           onExport={exportMedia}
           onToggleMetadata={toggleMetadata}
@@ -474,6 +484,7 @@ export function MediaViewer({
   value,
   close,
   exportMedia,
+  exportState,
   onApplyConfigToDraft,
   versionSwitchFlow,
 }: MediaViewerProps): React.JSX.Element {
@@ -506,6 +517,7 @@ export function MediaViewer({
     (metadataState.metadata || metadataState.metadataError || canApplyConfig),
   );
   const metadataAvailable = Boolean(metadataState.metadata || metadataState.metadataError);
+  const exportCurrent = () => exportMedia(versionState.effectiveValue);
   const toggleMetadata = () => metadataState.setMetadataOpen((current) => !current);
   const closePendingSelection = () => {
     setPendingSelection(null);
@@ -548,6 +560,7 @@ export function MediaViewer({
         canApplyConfig={canApplyConfig}
         showMetadataPanel={showMetadataPanel}
         metadataAvailable={metadataAvailable}
+        exportState={exportState}
         versionState={versionState}
         pendingSelection={pendingSelection}
         setPendingSelection={setPendingSelection}
@@ -555,7 +568,7 @@ export function MediaViewer({
         restoreViewerFocus={restoreViewerFocus}
         versionSwitchFlow={versionSwitchFlow}
         close={close}
-        exportMedia={exportMedia}
+        exportMedia={exportCurrent}
         toggleMetadata={toggleMetadata}
         navigateVersion={navigateVersion}
         dismiss={dismiss}

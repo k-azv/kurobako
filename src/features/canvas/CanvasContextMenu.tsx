@@ -69,6 +69,7 @@ export interface CanvasContextMenuProps {
   onMetadata: (nodeID: string) => void;
   onReplace: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
+  exportBusy?: boolean;
   onSaveLibrary: (nodeID: string) => void;
   onSavePrompt: (nodeID: string) => void;
   onEditText: (nodeID: string) => void;
@@ -89,6 +90,7 @@ export function CanvasContextMenu({
   onMetadata,
   onReplace,
   onExport,
+  exportBusy = false,
   onSaveLibrary,
   onSavePrompt,
   onEditText,
@@ -172,6 +174,7 @@ export function CanvasContextMenu({
     onReplace,
     onSavePrompt,
     onExport,
+    exportBusy,
   });
   return (
     <CanvasMenuSurface
@@ -256,6 +259,7 @@ interface RenderSelectionMenuProps {
   onSavePrompt: (nodeID: string) => void;
   onSaveLibrary: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
+  exportBusy: boolean;
 }
 
 function renderSelectionMenu({
@@ -269,6 +273,7 @@ function renderSelectionMenu({
   onSavePrompt,
   onSaveLibrary,
   onExport,
+  exportBusy,
 }: RenderSelectionMenuProps) {
   return (
     <>
@@ -315,9 +320,10 @@ function renderSelectionMenu({
       <MenuItem
         testID="node-context-export"
         icon={<Download size={15} />}
+        disabled={exportBusy}
         onClick={() => runAction(true, () => onExport(node.id))}
       >
-        另存为
+        {exportBusy ? "正在保存…" : "另存为"}
       </MenuItem>
     </>
   );
@@ -391,6 +397,7 @@ interface RenderNodeMenuItemsOptions {
   onReplace: (nodeID: string) => void;
   onSavePrompt: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
+  exportBusy: boolean;
 }
 
 function renderNodeMenuItems({
@@ -405,6 +412,7 @@ function renderNodeMenuItems({
   onReplace,
   onSavePrompt,
   onExport,
+  exportBusy,
 }: RenderNodeMenuItemsOptions) {
   let nodeItems: ReactNode;
   if (node.type === "text") {
@@ -438,6 +446,7 @@ function renderNodeMenuItems({
       onSavePrompt,
       onSaveLibrary,
       onExport,
+      exportBusy,
     });
   } else {
     nodeItems = (

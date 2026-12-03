@@ -3,6 +3,8 @@ import type { TaskSummary } from "@/mygo";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
+import { MediaExportFeedback } from "@/features/media/MediaExportFeedback";
+import type { MediaExportSnapshot } from "@/features/media/mediaExportCoordinator";
 import {
   type SelectedNodeAnchor,
   type TaskGenerationRetryRequest,
@@ -115,6 +117,7 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   viewer: ViewerMedia | null;
   setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
   exportViewerMedia: (value: ViewerMedia) => void;
+  exportState: MediaExportSnapshot;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   selectedAnchor: SelectedNodeAnchor | null;
   configurationController: NodeDraftController | null;
@@ -209,6 +212,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
     viewer,
     setViewer,
     exportViewerMedia,
+    exportState,
     applyVersionConfig,
     notice,
     error,
@@ -268,13 +272,19 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
                     }}
                   />
 
-                  {renderCanvasContextMenu({ ...context, renameNodeFromMenu })}
+                  {renderCanvasContextMenu({
+                    ...context,
+                    renameNodeFromMenu,
+                    exportBusy:
+                      exportState.status === "choosing" || exportState.status === "writing",
+                  })}
 
                   {viewer ? (
                     <MediaViewer
                       value={viewer}
                       close={() => setViewer(null)}
-                      exportMedia={() => exportViewerMedia(viewer)}
+                      exportMedia={exportViewerMedia}
+                      exportState={exportState}
                       versionSwitchFlow={versionSelectorContext}
                       onApplyConfigToDraft={
                         viewer.nodeID && viewer.versionID
@@ -283,6 +293,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
                       }
                     />
                   ) : null}
+                  {!viewer ? <MediaExportFeedback state={exportState} placement="canvas" /> : null}
                   {renderCanvasDialogs(context)}
                   {draftOverwriteOverlay}
                   {notice && !error && !positionError && !failedDraftControllers.length ? (
