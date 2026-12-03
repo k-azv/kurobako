@@ -5,6 +5,7 @@ import { registerMediaConsumer, useManagedMediaElement } from "./managedMedia";
 import { MediaViewerStageMenu, type ViewerStageMenuState } from "./MediaViewerStageMenu";
 import { useMediaPlayback } from "./useMediaPlayback";
 import { type MediaPreview } from "@/mygo";
+import type { VersionApplyOutcome } from "@/features/canvas/canvasVersionCoordinator";
 import { useMediaViewerMetadata, MetadataPanel } from "./mediaViewerMetadata";
 import { MediaViewerStage, viewerSpecs } from "./MediaViewerStage";
 
@@ -24,7 +25,7 @@ interface MediaViewerProps {
   value: ViewerMedia;
   close: () => void;
   exportMedia: () => void;
-  onApplyConfigToDraft?: (versionID: string) => Promise<string>;
+  onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>;
 }
 
 export function MediaViewer({

@@ -76,6 +76,8 @@ function VersionThumbnail({
   version,
   selected,
   taskLocked,
+  applying,
+  applyDisabled,
   onSwitch,
   onApply,
   onDelete,
@@ -87,6 +89,8 @@ function VersionThumbnail({
   version: NodeVersion;
   selected: boolean;
   taskLocked: boolean;
+  applying: boolean;
+  applyDisabled: boolean;
   onSwitch: () => void;
   onApply: () => void;
   onDelete: () => void;
@@ -143,7 +147,8 @@ function VersionThumbnail({
         data-testid={`version-apply-${version.id}`}
         aria-label={`应用版本 V${version.version_number} 的配置`}
         title="应用配置到草稿"
-        disabled={taskLocked}
+        disabled={taskLocked || applyDisabled}
+        aria-busy={applying}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
@@ -151,14 +156,20 @@ function VersionThumbnail({
         }}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        <SlidersHorizontal size={9} />
+        {applying ? <LoaderCircle className="spin" size={9} /> : <SlidersHorizontal size={9} />}
       </button>
       <span className="sr-only">{nodeID}</span>
     </div>
   );
 }
 
-function VersionVisual({ version, kind }: { version: NodeVersion; kind: VersionKind }) {
+export function VersionVisual({
+  version,
+  kind,
+}: {
+  version: NodeVersion;
+  kind: VersionKind;
+}): React.JSX.Element {
   const media = version.media;
   if (!media?.media_url) {
     return (
@@ -208,6 +219,7 @@ interface RenderFloatingVersionStackProps {
   kind: VersionKind;
   selectedVersionID: string;
   taskLocked: boolean;
+  applyingVersionID: string | null;
   requestSwitch: (version: NodeVersion) => void;
   applyVersion: (version: NodeVersion) => void;
   deleteVersion: (version: NodeVersion) => void;
@@ -219,6 +231,8 @@ interface RenderFloatingVersionStackProps {
   toggle: () => void;
   dialog: React.JSX.Element | null;
   menu: React.JSX.Element | null;
+  deleteDialog: React.JSX.Element | null;
+  feedback: React.JSX.Element | null;
 }
 
 export function renderFloatingVersionStack({
@@ -230,6 +244,7 @@ export function renderFloatingVersionStack({
   kind,
   selectedVersionID,
   taskLocked,
+  applyingVersionID,
   requestSwitch,
   applyVersion,
   deleteVersion,
@@ -238,6 +253,8 @@ export function renderFloatingVersionStack({
   toggle,
   dialog,
   menu,
+  deleteDialog,
+  feedback,
 }: RenderFloatingVersionStackProps): React.JSX.Element {
   return (
     <div
@@ -249,48 +266,53 @@ export function renderFloatingVersionStack({
       onDoubleClick={(event) => event.stopPropagation()}
     >
       {expanded ? (
-        <div
-          className="version-strip nodrag nowheel"
-          data-testid={`version-strip-${nodeID}`}
-          aria-label="版本历史"
-        >
-          <div ref={strip} className="version-strip-scroll">
-            {orderedVersions.map((version) => (
-              <VersionThumbnail
-                key={version.id}
-                nodeID={nodeID}
-                kind={kind}
-                version={version}
-                selected={version.id === selectedVersionID}
-                taskLocked={taskLocked}
-                onSwitch={() => requestSwitch(version)}
-                onApply={() => applyVersion(version)}
-                onDelete={() => deleteVersion(version)}
-                onOpenMenu={(event) => openVersionMenu(version, event)}
-                onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
-              />
-            ))}
-            {!orderedVersions.length ? (
-              <span className="version-loading" aria-hidden="true">
-                <LoaderCircle className="spin" size={12} />
-              </span>
-            ) : null}
-          </div>
-          <button
-            className="version-collapse nodrag nowheel"
-            type="button"
-            data-testid={`version-collapse-${nodeID}`}
-            aria-label="收起版本历史"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggle();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
+        <>
+          <div
+            className="version-strip nodrag nowheel"
+            data-testid={`version-strip-${nodeID}`}
+            aria-label="版本历史"
           >
-            <ChevronRight size={11} />
-          </button>
-        </div>
+            <div ref={strip} className="version-strip-scroll">
+              {orderedVersions.map((version) => (
+                <VersionThumbnail
+                  key={version.id}
+                  nodeID={nodeID}
+                  kind={kind}
+                  version={version}
+                  selected={version.id === selectedVersionID}
+                  taskLocked={taskLocked}
+                  applying={applyingVersionID === version.id}
+                  applyDisabled={Boolean(applyingVersionID)}
+                  onSwitch={() => requestSwitch(version)}
+                  onApply={() => applyVersion(version)}
+                  onDelete={() => deleteVersion(version)}
+                  onOpenMenu={(event) => openVersionMenu(version, event)}
+                  onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
+                />
+              ))}
+              {!orderedVersions.length ? (
+                <span className="version-loading" aria-hidden="true">
+                  <LoaderCircle className="spin" size={12} />
+                </span>
+              ) : null}
+            </div>
+            <button
+              className="version-collapse nodrag nowheel"
+              type="button"
+              data-testid={`version-collapse-${nodeID}`}
+              aria-label="收起版本历史"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggle();
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+            >
+              <ChevronRight size={11} />
+            </button>
+          </div>
+          {feedback}
+        </>
       ) : (
         <VersionStackTrigger
           nodeID={nodeID}
@@ -300,6 +322,7 @@ export function renderFloatingVersionStack({
         />
       )}
       {dialog}
+      {deleteDialog}
       {menu}
     </div>
   );
@@ -313,6 +336,7 @@ interface RenderAudioVersionStackProps {
   latestFirst: NodeVersion[];
   selectedVersionID: string;
   taskLocked: boolean;
+  applyingVersionID: string | null;
   requestSwitch: (version: NodeVersion) => void;
   applyVersion: (version: NodeVersion) => void;
   deleteVersion: (version: NodeVersion) => void;
@@ -324,6 +348,8 @@ interface RenderAudioVersionStackProps {
   toggle: () => void;
   dialog: React.JSX.Element | null;
   menu: React.JSX.Element | null;
+  deleteDialog: React.JSX.Element | null;
+  feedback: React.JSX.Element | null;
 }
 
 export function renderAudioVersionStack({
@@ -334,6 +360,7 @@ export function renderAudioVersionStack({
   latestFirst,
   selectedVersionID,
   taskLocked,
+  applyingVersionID,
   requestSwitch,
   applyVersion,
   deleteVersion,
@@ -342,6 +369,8 @@ export function renderAudioVersionStack({
   toggle,
   dialog,
   menu,
+  deleteDialog,
+  feedback,
 }: RenderAudioVersionStackProps): React.JSX.Element {
   return (
     <div
@@ -370,6 +399,8 @@ export function renderAudioVersionStack({
                 version={version}
                 selected={version.id === selectedVersionID}
                 taskLocked={taskLocked}
+                applying={applyingVersionID === version.id}
+                applyDisabled={Boolean(applyingVersionID)}
                 onSwitch={() => requestSwitch(version)}
                 onApply={() => applyVersion(version)}
                 onDelete={() => deleteVersion(version)}
@@ -383,6 +414,7 @@ export function renderAudioVersionStack({
               </span>
             ) : null}
           </div>
+          {feedback}
           <button
             className="audio-version-collapse nodrag nowheel"
             type="button"
@@ -420,6 +452,7 @@ export function renderAudioVersionStack({
         </button>
       )}
       {dialog}
+      {deleteDialog}
       {menu}
     </div>
   );

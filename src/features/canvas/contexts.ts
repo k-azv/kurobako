@@ -1,6 +1,11 @@
 import { createContext } from "react";
 import type { CanvasPlaybackArbitrator } from "./canvasPlaybackCoordinator";
 import type { PlaybackFocusRegistry } from "./canvasPlaybackFocus";
+import type {
+  VersionApplyOutcome,
+  VersionDeleteResult,
+  VersionSwitchResult,
+} from "./canvasVersionCoordinator";
 import type { NodeVersion } from "@/mygo";
 
 export const TextDocumentContext = createContext<{
@@ -46,15 +51,32 @@ export const VersionSelectorContext = createContext<{
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-  ) => Promise<void>;
-  onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<string>;
-  onDeleteVersion: (nodeID: string, versionID: string) => Promise<void>;
+  ) => Promise<VersionSwitchResult>;
+  onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
+  onRetryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
 }>({
   expandedNodeID: null,
   setExpandedNodeID: () => {},
-  onRequestSwitchVersion: async () => {},
-  onApplyVersionConfig: async () => "",
-  onDeleteVersion: async () => {},
+  onRequestSwitchVersion: async () => ({
+    version: {
+      id: "",
+      project_id: "",
+      node_id: "",
+      task_id: "",
+      version_number: 0,
+      output_asset_id: "",
+      created_at: 0,
+      selected: false,
+    },
+    selectionChanged: false,
+    apply: null,
+  }),
+  onApplyVersionConfig: async () => ({ status: "applied", message: "" }),
+  onDeleteVersion: async () => ({ status: "deleted", remaining: [], collapsed: true }),
+  onRetryVersionConfig: async () => ({ status: "write-failed", message: "" }),
+  onRetryVersionCanvasReload: async () => ({ status: "reload-failed", message: "" }),
   onAudioDrawerResize: () => {},
 });

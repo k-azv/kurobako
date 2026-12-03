@@ -4,6 +4,7 @@ import { MediaAssetVisual } from "./MediaAssetVisual";
 import { mediaKindLabel, roleLabel } from "./mediaAssets";
 import { Assets, type AssetMetadata, type MediaPreview } from "@/mygo";
 import { type ViewerMedia } from "./MediaViewer";
+import type { VersionApplyOutcome } from "@/features/canvas/canvasVersionCoordinator";
 
 export function MetadataPanel({
   metadata,
@@ -172,7 +173,7 @@ interface ViewerMetadataState {
 
 export function useMediaViewerMetadata(
   value: ViewerMedia,
-  onApplyConfigToDraft?: (versionID: string) => Promise<string>,
+  onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>,
 ): ViewerMetadataState {
   const [metadata, setMetadata] = useState<AssetMetadata | null>(null);
   const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
@@ -225,8 +226,9 @@ export function useMediaViewerMetadata(
     setApplyFeedback("");
     setApplyFailed(false);
     try {
-      const feedback = await onApplyConfigToDraft(value.versionID);
-      setApplyFeedback(feedback || "已应用到草稿");
+      const outcome = await onApplyConfigToDraft(value.versionID);
+      setApplyFailed(outcome.status !== "applied");
+      setApplyFeedback(outcome.message || "已应用到草稿");
     } catch (cause) {
       setApplyFailed(true);
       setApplyFeedback(cause instanceof Error ? cause.message : "应用配置失败");

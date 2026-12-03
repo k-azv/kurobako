@@ -209,6 +209,7 @@ describe("CanvasUndoHistory shared canvas operations", () => {
       applyVersionConfigToDraft: async () => {
         throw new Error("unexpected version configuration application");
       },
+      listNodeVersions: async () => [versionValue("version-a")],
       deleteGenerationVersion: async () => [],
       reloadCanvas: async () => {},
       onCollapseVersionUI: () => {},

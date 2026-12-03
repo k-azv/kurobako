@@ -124,18 +124,8 @@ class TestVersionDraftController implements VersionDraftController {
   }
 }
 
-function createHarness({
-  node,
-  controller = new TestVersionDraftController(),
-  initialApplyResult = applyResult(nodeDraft(2, "version prompt")),
-  initialDeleteVersions = [],
-}: {
-  node?: Partial<Node>;
-  controller?: VersionDraftController;
-  initialApplyResult?: ApplyVersionConfigResult;
-  initialDeleteVersions?: NodeVersion[];
-} = {}) {
-  const calls = {
+function createCalls() {
+  return {
     events: [] as string[],
     notices: [] as string[],
     undoNotices: [] as string[],
@@ -145,18 +135,37 @@ function createHarness({
     selects: [] as Array<{ nodeID: string; versionID: string }>,
     contentSets: [] as Array<{ nodeID: string; assetID: string }>,
     deletes: [] as Array<{ nodeID: string; versionID: string }>,
+    versionLists: [] as string[],
     reloads: [] as string[],
     expectedRevisions: [] as number[],
     collapsed: [] as string[],
     getNodeCalls: 0,
   };
+}
+
+function createHarness({
+  node,
+  controller = new TestVersionDraftController(),
+  initialApplyResult = applyResult(nodeDraft(2, "version prompt")),
+  initialVersions = [versionValue("removed"), versionValue("removed-again")],
+  initialDeleteVersions = [],
+}: {
+  node?: Partial<Node>;
+  controller?: VersionDraftController;
+  initialApplyResult?: ApplyVersionConfigResult;
+  initialVersions?: NodeVersion[];
+  initialDeleteVersions?: NodeVersion[];
+} = {}) {
+  const calls = createCalls();
   const state = {
     node: nodeValue(node),
+    nodeVersions: initialVersions,
     applyResult: initialApplyResult,
     deleteRemaining: initialDeleteVersions,
     selectErrors: new Map<string, unknown>(),
     contentErrors: new Map<string, unknown>(),
     deleteError: undefined as unknown,
+    listVersionsError: undefined as unknown,
     getNodeError: undefined as unknown,
     selectBarrier: undefined as ((versionID: string) => Promise<void>) | undefined,
     reloadBarrier: undefined as ((changedNodeID?: string) => Promise<void>) | undefined,
@@ -204,6 +213,11 @@ function createHarness({
       calls.deletes.push({ nodeID, versionID });
       if (state.deleteError) throw state.deleteError;
       return state.deleteRemaining;
+    },
+    listNodeVersions: async (nodeID) => {
+      calls.versionLists.push(nodeID);
+      if (state.listVersionsError) throw state.listVersionsError;
+      return state.nodeVersions;
     },
     reloadCanvas: async (changedNodeID) => {
       calls.reloads.push(changedNodeID ?? "");
@@ -341,16 +355,43 @@ describe("CanvasVersionCoordinator coupled draft undo", () => {
 });
 
 describe("CanvasVersionCoordinator deleteGenerationVersion", () => {
-  test("reports the task lock without deleting or reloading", async () => {
+  test("rejects the task lock without reading or deleting the version", async () => {
     const harness = createHarness();
     harness.lockedNodes.add("node");
 
-    await harness.coordinator.deleteGenerationVersion("node", "version");
+    await expect(
+      harness.coordinator.deleteGenerationVersion("node", "removed"),
+    ).rejects.toThrow(taskLockedContentMessage);
 
-    expect(harness.calls.errors).toEqual([taskLockedContentMessage]);
+    expect(harness.calls.versionLists).toEqual([]);
     expect(harness.calls.deletes).toEqual([]);
     expect(harness.calls.reloads).toEqual([]);
     expect(harness.calls.collapsed).toEqual([]);
+  });
+
+  test("rechecks the selected version before deleting", async () => {
+    const harness = createHarness({
+      node: { selected_version_id: "removed" },
+    });
+
+    await expect(
+      harness.coordinator.deleteGenerationVersion("node", "removed"),
+    ).rejects.toThrow("当前选用的生成版本不能删除");
+
+    expect(harness.calls.versionLists).toEqual([]);
+    expect(harness.calls.deletes).toEqual([]);
+  });
+
+  test("rechecks that the target version still exists", async () => {
+    const harness = createHarness({
+      initialVersions: [versionValue("other")],
+    });
+
+    await expect(
+      harness.coordinator.deleteGenerationVersion("node", "removed"),
+    ).rejects.toThrow("该生成版本已不存在，请刷新后重试");
+
+    expect(harness.calls.deletes).toEqual([]);
   });
 
   test("collapses the version UI only when fewer than two versions remain", async () => {
@@ -367,13 +408,14 @@ describe("CanvasVersionCoordinator deleteGenerationVersion", () => {
     expect(harness.calls.reloads).toEqual(["node", "node"]);
   });
 
-  test("reports a deletion failure without reloading", async () => {
+  test("wraps a deletion failure without reloading", async () => {
     const harness = createHarness();
     harness.state.deleteError = new Error("删除版本失败");
 
-    await harness.coordinator.deleteGenerationVersion("node", "version");
+    await expect(
+      harness.coordinator.deleteGenerationVersion("node", "removed"),
+    ).rejects.toThrow("删除版本失败");
 
-    expect(harness.calls.errors).toEqual(["删除版本失败"]);
     expect(harness.calls.reloads).toEqual([]);
     expect(harness.calls.collapsed).toEqual([]);
   });

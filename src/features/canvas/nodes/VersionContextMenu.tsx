@@ -76,7 +76,7 @@ export function VersionContextMenu({
         icon={<Trash2 size={15} />}
         danger
         disabled={taskLocked || selected}
-        onClick={() => runAction(false, () => onDelete(menu.version))}
+        onClick={() => runAction(true, () => onDelete(menu.version))}
       >
         删除版本
       </MenuItem>

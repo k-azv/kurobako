@@ -84,6 +84,7 @@ class TestVersionDraftController implements VersionDraftController {
   executeRevision = 9;
   applyFailure: unknown;
   undoFailure: unknown;
+  trackCoupled = true;
   undoResult: {
     reverted: boolean;
     skippedDueToIndependentEdit: boolean;
@@ -113,7 +114,7 @@ class TestVersionDraftController implements VersionDraftController {
       draft: applied.draft,
       appliedRevision: applied.draft.revision,
       notice: applied.notice,
-      coupledTracked: Boolean(options?.coupledToken),
+      coupledTracked: this.trackCoupled && Boolean(options?.coupledToken),
     };
   }
 
@@ -128,18 +129,8 @@ class TestVersionDraftController implements VersionDraftController {
   }
 }
 
-function createHarness({
-  node,
-  controller = new TestVersionDraftController(),
-  initialApplyResult = applyResult(nodeDraft(2, "version prompt")),
-  initialDeleteVersions = [],
-}: {
-  node?: Partial<Node>;
-  controller?: VersionDraftController;
-  initialApplyResult?: ApplyVersionConfigResult;
-  initialDeleteVersions?: NodeVersion[];
-} = {}) {
-  const calls = {
+function createCalls() {
+  return {
     events: [] as string[],
     notices: [] as string[],
     undoNotices: [] as string[],
@@ -149,21 +140,41 @@ function createHarness({
     selects: [] as Array<{ nodeID: string; versionID: string }>,
     contentSets: [] as Array<{ nodeID: string; assetID: string }>,
     deletes: [] as Array<{ nodeID: string; versionID: string }>,
+    versionLists: [] as string[],
     reloads: [] as string[],
     expectedRevisions: [] as number[],
     collapsed: [] as string[],
     getNodeCalls: 0,
   };
+}
+
+function createHarness({
+  node,
+  controller = new TestVersionDraftController(),
+  initialApplyResult = applyResult(nodeDraft(2, "version prompt")),
+  initialVersions = [versionValue("version"), versionValue("other")],
+  initialDeleteVersions = [],
+}: {
+  node?: Partial<Node>;
+  controller?: VersionDraftController;
+  initialApplyResult?: ApplyVersionConfigResult;
+  initialVersions?: NodeVersion[];
+  initialDeleteVersions?: NodeVersion[];
+} = {}) {
+  const calls = createCalls();
   const state = {
     node: nodeValue(node),
+    nodeVersions: initialVersions,
     applyResult: initialApplyResult,
     deleteRemaining: initialDeleteVersions,
     selectErrors: new Map<string, unknown>(),
     contentErrors: new Map<string, unknown>(),
     deleteError: undefined as unknown,
+    listVersionsError: undefined as unknown,
     getNodeError: undefined as unknown,
     selectBarrier: undefined as ((versionID: string) => Promise<void>) | undefined,
     reloadBarrier: undefined as ((changedNodeID?: string) => Promise<void>) | undefined,
+    reloadError: undefined as unknown,
   };
   const lockedNodes = new Set<string>();
   const formatError = (cause: unknown) => (cause instanceof Error ? cause.message : "未知错误");
@@ -209,10 +220,16 @@ function createHarness({
       if (state.deleteError) throw state.deleteError;
       return state.deleteRemaining;
     },
+    listNodeVersions: async (nodeID) => {
+      calls.versionLists.push(nodeID);
+      if (state.listVersionsError) throw state.listVersionsError;
+      return state.nodeVersions;
+    },
     reloadCanvas: async (changedNodeID) => {
       calls.reloads.push(changedNodeID ?? "");
       calls.events.push(`reload:${changedNodeID ?? "all"}`);
       if (state.reloadBarrier) await state.reloadBarrier(changedNodeID);
+      if (state.reloadError) throw state.reloadError;
     },
     onCollapseVersionUI: (nodeID) => {
       calls.collapsed.push(nodeID);
@@ -279,12 +296,13 @@ describe("CanvasVersionCoordinator applyVersionConfig", () => {
       }),
     });
 
-    const notice = await harness.coordinator.applyVersionConfig("node", "new-version");
+    const result = await harness.coordinator.applyVersionConfig("node", "new-version");
 
-    expect(notice).toBe(
-      "已应用到草稿；已跳过 1 项已删除参考（旧图）、2 项未连线文本输入（提示 A、提示 B）",
-    );
-    expect(harness.calls.notices).toEqual([notice]);
+    expect(result).toEqual({
+      status: "applied",
+      message: "已应用到草稿；已跳过 1 项已删除参考（旧图）、2 项未连线文本输入（提示 A、提示 B）",
+    });
+    expect(harness.calls.notices).toEqual([result.message]);
     expect(harness.calls.expectedRevisions).toEqual([9]);
     expect(harness.calls.reloads).toEqual(["node"]);
     expect(harness.calls.controllerRequests).toEqual(["node"]);
@@ -300,9 +318,10 @@ describe("CanvasVersionCoordinator applyVersionConfig", () => {
   test("uses the plain applied notice when no configuration was skipped", async () => {
     const harness = createHarness();
 
-    await expect(harness.coordinator.applyVersionConfig("node", "new-version")).resolves.toBe(
-      "已应用到草稿",
-    );
+    await expect(harness.coordinator.applyVersionConfig("node", "new-version")).resolves.toEqual({
+      status: "applied",
+      message: "已应用到草稿",
+    });
     expect(harness.calls.notices).toEqual(["已应用到草稿"]);
   });
 
@@ -317,16 +336,30 @@ describe("CanvasVersionCoordinator applyVersionConfig", () => {
     expect(harness.calls.reloads).toEqual([]);
   });
 
-  test("wraps an application failure with the injected formatter", async () => {
+  test("returns a write failure with the injected formatter", async () => {
     const harness = createHarness();
     const controller = harness.controller as TestVersionDraftController;
     controller.applyFailure = new Error("配置读取失败");
 
-    await expect(harness.coordinator.applyVersionConfig("node", "new-version")).rejects.toThrow(
-      "配置读取失败",
-    );
+    await expect(harness.coordinator.applyVersionConfig("node", "new-version")).resolves.toEqual({
+      status: "write-failed",
+      message: "配置读取失败",
+    });
     expect(harness.calls.notices).toEqual([]);
     expect(harness.calls.reloads).toEqual([]);
+    expect(harness.undoHistory.size).toBe(0);
+  });
+
+  test("reports a committed draft whose canvas reread failed", async () => {
+    const harness = createHarness();
+    harness.state.reloadError = new Error("画布读取失败");
+
+    await expect(harness.coordinator.applyVersionConfig("node", "new-version")).resolves.toEqual({
+      status: "reload-failed",
+      message: "配置已写入草稿，但画布重读失败：画布读取失败",
+    });
+    expect(harness.calls.notices).toEqual([]);
+    expect(harness.calls.reloads).toEqual(["node"]);
     expect(harness.undoHistory.size).toBe(0);
   });
 });
@@ -376,7 +409,9 @@ describe("CanvasVersionCoordinator switchVersion", () => {
     expect(harness.undoHistory.size).toBe(0);
     expect(harness.calls.controllerRequests).toEqual(["node"]);
   });
+});
 
+describe("CanvasVersionCoordinator switchVersion with configuration", () => {
   test("switches a version and restores it through the same canvas history", async () => {
     const harness = createHarness({
       node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
@@ -406,7 +441,13 @@ describe("CanvasVersionCoordinator switchVersion", () => {
       node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
     });
 
-    await harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version"));
+    await expect(
+      harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version")),
+    ).resolves.toEqual({
+      version: versionValue("new-version"),
+      selectionChanged: true,
+      apply: { status: "applied", message: "已应用到草稿" },
+    });
     const controller = harness.controller as TestVersionDraftController;
     expect(controller.applyCalls[0]?.options).toEqual({
       coupledToken: "node:switch:new-version:123",
@@ -424,19 +465,25 @@ describe("CanvasVersionCoordinator switchVersion", () => {
     expect(harness.calls.errors).toEqual([]);
   });
 
-  test("preserves the selected version and reports configuration failure after reload", async () => {
+  test("returns a structured partial failure without reporting it globally", async () => {
     const harness = createHarness({
       node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
     });
     const controller = harness.controller as TestVersionDraftController;
     controller.applyFailure = new Error("配置应用失败");
 
-    await harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version"));
+    await expect(
+      harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version")),
+    ).resolves.toEqual({
+      version: versionValue("new-version"),
+      selectionChanged: true,
+      apply: { status: "write-failed", message: "配置应用失败" },
+    });
 
     expect(controller.applyCalls).toEqual([]);
     expect(harness.state.node.selected_version_id).toBe("new-version");
     expect(harness.undoHistory.size).toBe(1);
-    expect(harness.calls.events).toEqual(["reload:node", "error:配置应用失败"]);
+    expect(harness.calls.events).toEqual(["reload:node"]);
 
     await harness.undoHistory.undo();
 
@@ -445,7 +492,71 @@ describe("CanvasVersionCoordinator switchVersion", () => {
       { nodeID: "node", versionID: "old-version" },
     ]);
     expect(controller.undoTokens).toEqual([]);
-    expect(harness.calls.errors).toEqual(["配置应用失败"]);
+    expect(harness.calls.errors).toEqual([]);
+  });
+
+  test("does not couple switch undo when the controller cannot track the draft apply", async () => {
+    const harness = createHarness({
+      node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
+    });
+    const controller = harness.controller as TestVersionDraftController;
+    controller.trackCoupled = false;
+
+    await harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version"));
+    await harness.undoHistory.undo();
+
+    expect(controller.undoTokens).toEqual([]);
+    expect(harness.state.node.selected_version_id).toBe("old-version");
+  });
+});
+
+describe("CanvasVersionCoordinator version configuration retry", () => {
+  test("retries only the draft application and registers its own undo", async () => {
+    const harness = createHarness({
+      node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
+    });
+    const controller = harness.controller as TestVersionDraftController;
+    controller.applyFailure = new Error("配置应用失败");
+    const version = versionValue("new-version");
+
+    await harness.coordinator.switchVersionAndApplyConfig("node", version);
+    controller.applyFailure = undefined;
+
+    await expect(
+      harness.coordinator.retryVersionConfig("node", version),
+    ).resolves.toEqual({
+      status: "applied",
+      message: "已应用到草稿",
+    });
+
+    expect(harness.calls.selects).toEqual([{ nodeID: "node", versionID: "new-version" }]);
+    expect(controller.applyCalls).toHaveLength(1);
+    expect(controller.applyCalls[0]?.options?.coupledToken).toMatch(
+      /^node:retry:new-version:/,
+    );
+    expect(harness.undoHistory.size).toBe(2);
+
+    await harness.undoHistory.undo();
+    expect(controller.undoTokens).toHaveLength(1);
+    expect(harness.state.node.selected_version_id).toBe("new-version");
+
+    await harness.undoHistory.undo();
+    expect(harness.state.node.selected_version_id).toBe("old-version");
+  });
+
+  test("does not retry a draft application after the selected version changed", async () => {
+    const harness = createHarness({
+      node: { selected_version_id: "other-version", current_asset_id: "old-asset" },
+    });
+
+    await expect(
+      harness.coordinator.retryVersionConfig("node", versionValue("new-version")),
+    ).resolves.toEqual({
+      status: "write-failed",
+      message: "当前选用版本已变化，无法继续应用该版本配置",
+    });
+    expect(harness.calls.expectedRevisions).toEqual([]);
+    expect(harness.calls.reloads).toEqual([]);
   });
 });
 
@@ -454,6 +565,7 @@ describe("CanvasVersionCoordinator switchVersion", () => {
   test("runs version actions outside the canvas queue while undo waits inside it", async () => {
     const harness = createHarness({
       node: { selected_version_id: "old-version", current_asset_id: "old-asset" },
+      initialVersions: [versionValue("unused-version")],
       initialDeleteVersions: [versionValue("remaining-a"), versionValue("remaining-b")],
     });
     const blockerStarted = Promise.withResolvers<void>();
@@ -465,9 +577,10 @@ describe("CanvasVersionCoordinator switchVersion", () => {
     await blockerStarted.promise;
 
     await harness.coordinator.switchVersion("node", versionValue("new-version"));
-    await expect(harness.coordinator.applyVersionConfig("node", "new-version")).resolves.toBe(
-      "已应用到草稿",
-    );
+    await expect(harness.coordinator.applyVersionConfig("node", "new-version")).resolves.toEqual({
+      status: "applied",
+      message: "已应用到草稿",
+    });
     await harness.coordinator.deleteGenerationVersion("node", "unused-version");
 
     const undo = harness.undoHistory.undo();

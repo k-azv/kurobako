@@ -10,7 +10,12 @@ import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import { decideCanvasCaptureShortcut } from "./canvasShortcuts";
 import { CanvasSyncCoordinator } from "./canvasSyncCoordinator";
 import { CanvasUndoHistory } from "./canvasUndoHistory";
-import { CanvasVersionCoordinator } from "./canvasVersionCoordinator";
+import {
+  CanvasVersionCoordinator,
+  type VersionApplyOutcome,
+  type VersionDeleteResult,
+  type VersionSwitchResult,
+} from "./canvasVersionCoordinator";
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type TextEditorSourceRect } from "./TextEditor";
 import { type ConnectionDragState } from "./canvasConnection";
@@ -311,6 +316,7 @@ function useCanvasVersions({
         setNodeContent: (id, assetID) => Nodes.setNodeContent(id, assetID),
         applyVersionConfigToDraft: (id, versionID, expectedRevision) =>
           Nodes.applyVersionConfigToDraft(id, versionID, expectedRevision),
+        listNodeVersions: (id) => Nodes.listNodeVersions(id),
         deleteGenerationVersion: (id, versionID) => Nodes.deleteGenerationVersion(id, versionID),
         reloadCanvas: (changedNodeID) => syncCoordinator.reload(changedNodeID),
         onCollapseVersionUI: (nodeID) => {
@@ -343,6 +349,17 @@ function useCanvasVersions({
     [versionCoordinator],
   );
 
+  const retryVersionConfig = useCallback(
+    (nodeID: string, version: NodeVersion) =>
+      versionCoordinator.retryVersionConfig(nodeID, version),
+    [versionCoordinator],
+  );
+
+  const retryVersionCanvasReload = useCallback(
+    (nodeID: string) => versionCoordinator.retryVersionCanvasReload(nodeID),
+    [versionCoordinator],
+  );
+
   useEffect(() => {
     registerTaskNodeFocus((nodeID) => {
       cancelConfigurationClick();
@@ -363,7 +380,14 @@ function useCanvasVersions({
       cancelConfigurationClick();
     };
   }, [cancelConfigurationClick, syncCoordinator]);
-  return { run, requestSwitchVersion, applyVersionConfig, deleteGenerationVersion };
+  return {
+    run,
+    requestSwitchVersion,
+    applyVersionConfig,
+    deleteGenerationVersion,
+    retryVersionConfig,
+    retryVersionCanvasReload,
+  };
 }
 
 interface UseCanvasNodeLayersInput {
@@ -413,9 +437,11 @@ interface CanvasNodeLayersResult {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-  ) => Promise<void>;
-  applyVersionConfig: (nodeID: string, versionID: string) => Promise<string>;
-  deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<void>;
+  ) => Promise<VersionSwitchResult>;
+  applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
+  retryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
   textDocuments: {
     body: (id: string) => string | undefined;
@@ -436,8 +462,14 @@ interface CanvasNodeLayersResult {
 }
 
 export function useCanvasNodeLayers(context: UseCanvasNodeLayersInput): CanvasNodeLayersResult {
-  const { run, requestSwitchVersion, applyVersionConfig, deleteGenerationVersion } =
-    useCanvasVersions(context);
+  const {
+    run,
+    requestSwitchVersion,
+    applyVersionConfig,
+    deleteGenerationVersion,
+    retryVersionConfig,
+    retryVersionCanvasReload,
+  } = useCanvasVersions(context);
 
   const { scheduleAnchor, setExpandedVersion, resizeAudioDrawer, closeCanvasLayer } =
     useCanvasAnchor(context);
@@ -452,6 +484,8 @@ export function useCanvasNodeLayers(context: UseCanvasNodeLayersInput): CanvasNo
     requestSwitchVersion,
     applyVersionConfig,
     deleteGenerationVersion,
+    retryVersionConfig,
+    retryVersionCanvasReload,
     resizeAudioDrawer,
     textDocuments,
     playbackSuspension,

@@ -75,6 +75,7 @@ export function NodeFrame({
         <div
           className={`node-main-card ${variant}-node-card ${mainCardClassName}`.trim()}
           data-canvas-main-card={nodeID}
+          tabIndex={-1}
         >
           {children}
           {taskOverlay && displayTask ? (

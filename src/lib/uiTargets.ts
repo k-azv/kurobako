@@ -9,14 +9,13 @@ const escapeLayerSelectors = [
   ".ui-select-popup",
   ".ui-menu-popup",
   ".text-editor-window",
-  ".version-switch-layer",
+  ".version-dialog-viewport",
 ] as const;
 
 const escapeLayerSelector = escapeLayerSelectors.join(", ");
 
 const blockingOverlaySelector = [
   ...escapeLayerSelectors,
-  ".version-switch-dialog",
   "[role='dialog']:not(.node-configuration)",
   "[role='menu']",
   ".library-backdrop",

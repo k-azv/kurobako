@@ -12,6 +12,11 @@ import { onFileDrop, type FileDrop } from "mygo-runtime";
 import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
 import { CanvasSyncCoordinator } from "./canvasSyncCoordinator";
 import { CanvasUndoHistory } from "./canvasUndoHistory";
+import type {
+  VersionApplyOutcome,
+  VersionDeleteResult,
+  VersionSwitchResult,
+} from "./canvasVersionCoordinator";
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
@@ -47,9 +52,11 @@ interface UseCanvasVersionContextOptions {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-  ) => Promise<void>;
-  applyVersionConfig: (nodeID: string, versionID: string) => Promise<string>;
-  deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<void>;
+  ) => Promise<VersionSwitchResult>;
+  applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
+  retryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
 }
 
@@ -66,6 +73,8 @@ function useCanvasVersionContext({
   requestSwitchVersion,
   applyVersionConfig,
   deleteGenerationVersion,
+  retryVersionConfig,
+  retryVersionCanvasReload,
   resizeAudioDrawer,
 }: UseCanvasVersionContextOptions) {
   const nodeMenuRecord =
@@ -94,6 +103,8 @@ function useCanvasVersionContext({
       onRequestSwitchVersion: requestSwitchVersion,
       onApplyVersionConfig: applyVersionConfig,
       onDeleteVersion: deleteGenerationVersion,
+      onRetryVersionConfig: retryVersionConfig,
+      onRetryVersionCanvasReload: retryVersionCanvasReload,
       onAudioDrawerResize: resizeAudioDrawer,
     }),
     [
@@ -101,6 +112,8 @@ function useCanvasVersionContext({
       deleteGenerationVersion,
       expandedVersionNodeID,
       requestSwitchVersion,
+      retryVersionCanvasReload,
+      retryVersionConfig,
       resizeAudioDrawer,
       setExpandedVersion,
     ],
@@ -367,9 +380,11 @@ interface UseCanvasInteractionsInput {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-  ) => Promise<void>;
-  applyVersionConfig: (nodeID: string, versionID: string) => Promise<string>;
-  deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<void>;
+  ) => Promise<VersionSwitchResult>;
+  applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
+  retryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
 }
 
@@ -381,9 +396,11 @@ interface CanvasInteractionsResult {
       nodeID: string,
       version: NodeVersion,
       applyConfig: boolean,
-    ) => Promise<void>;
-    onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<string>;
-    onDeleteVersion: (nodeID: string, versionID: string) => Promise<void>;
+    ) => Promise<VersionSwitchResult>;
+    onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+    onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
+    onRetryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+    onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
     onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
   };
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;

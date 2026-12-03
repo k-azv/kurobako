@@ -33,6 +33,7 @@ export interface CanvasVersionCoordinatorDependencies {
     versionID: string,
     expectedRevision: number,
   ) => Promise<ApplyVersionConfigResult>;
+  listNodeVersions: (nodeID: string) => Promise<NodeVersion[]>;
   deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<NodeVersion[]>;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   onCollapseVersionUI: (nodeID: string) => void;
@@ -54,9 +55,26 @@ interface SwitchUndoContext {
 
 type PendingVersionSwitch = Omit<SwitchUndoContext, "coupled">;
 
+export type VersionApplyOutcome =
+  | { status: "applied"; message: string }
+  | { status: "write-failed"; message: string }
+  | { status: "reload-failed"; message: string };
+
+export interface VersionSwitchResult {
+  version: NodeVersion;
+  selectionChanged: boolean;
+  apply: VersionApplyOutcome | null;
+}
+
+export interface VersionDeleteResult {
+  status: "deleted";
+  remaining: NodeVersion[];
+  collapsed: boolean;
+}
+
 interface ConfigurationApplication {
-  coupled: boolean;
-  error: string;
+  outcome: VersionApplyOutcome;
+  coupledTracked: boolean;
 }
 
 const taskLockedContentMessage = "节点存在未结束的生成任务，暂时无法修改内容";
@@ -98,24 +116,29 @@ export class CanvasVersionCoordinator {
     this.now = dependencies.now ?? Date.now;
   }
 
-  async applyVersionConfig(nodeID: string, versionID: string): Promise<string> {
+  async applyVersionConfig(nodeID: string, versionID: string): Promise<VersionApplyOutcome> {
     if (this.dependencies.isTaskLocked(nodeID)) {
       throw new Error(taskLockedContentMessage);
     }
+    const application = await this.applyConfiguration(nodeID, versionID);
+    if (application.outcome.status === "write-failed") return application.outcome;
     try {
-      const applied = await this.applyVersionDraft(nodeID, versionID);
       await this.dependencies.reloadCanvas(nodeID);
-      const notice = applied.notice ? `已应用到草稿；${applied.notice}` : "已应用到草稿";
-      this.dependencies.onNotice(notice);
-      return notice;
     } catch (cause) {
-      throw new Error(this.dependencies.formatError(cause));
+      return {
+        status: "reload-failed",
+        message: `配置已写入草稿，但画布重读失败：${this.dependencies.formatError(cause)}`,
+      };
     }
+    this.dependencies.onNotice(application.outcome.message);
+    return application.outcome;
   }
 
-  async switchVersion(nodeID: string, version: NodeVersion): Promise<void> {
+  async switchVersion(nodeID: string, version: NodeVersion): Promise<VersionSwitchResult> {
     const context = await this.beginVersionSwitch(nodeID, version);
-    if (!context) return;
+    if (!context) {
+      return { version, selectionChanged: false, apply: null };
+    }
     try {
       await this.dependencies.selectNodeVersion(nodeID, version.id);
     } catch (cause) {
@@ -123,38 +146,135 @@ export class CanvasVersionCoordinator {
     }
     this.registerSwitchUndo(context, false);
     await this.dependencies.reloadCanvas(nodeID);
+    return { version, selectionChanged: true, apply: null };
   }
 
-  async switchVersionAndApplyConfig(nodeID: string, version: NodeVersion): Promise<void> {
+  async switchVersionAndApplyConfig(
+    nodeID: string,
+    version: NodeVersion,
+  ): Promise<VersionSwitchResult> {
     const context = await this.beginVersionSwitch(nodeID, version);
-    if (!context) return;
+    if (!context) {
+      return { version, selectionChanged: false, apply: null };
+    }
     try {
       await this.dependencies.selectNodeVersion(nodeID, version.id);
     } catch (cause) {
       throw new Error(this.dependencies.formatError(cause));
     }
-    const application = await this.applyConfiguration(nodeID, version.id, context.coupledToken);
-    this.registerSwitchUndo(context, application.coupled);
-    await this.dependencies.reloadCanvas(nodeID);
-    if (application.error) {
-      this.dependencies.onError(application.error);
+    let application = await this.applyConfiguration(nodeID, version.id, context.coupledToken);
+    this.registerSwitchUndo(context, application.coupledTracked);
+    try {
+      await this.dependencies.reloadCanvas(nodeID);
+    } catch (cause) {
+      if (application.outcome.status === "applied") {
+        application = {
+          ...application,
+          outcome: {
+            status: "reload-failed",
+            message: `配置已写入草稿，但画布重读失败：${this.dependencies.formatError(cause)}`,
+          },
+        };
+      } else {
+        this.dependencies.onError(this.dependencies.formatError(cause));
+      }
+    }
+    return { version, selectionChanged: true, apply: application.outcome };
+  }
+
+  async retryVersionConfig(nodeID: string, version: NodeVersion): Promise<VersionApplyOutcome> {
+    if (this.dependencies.isTaskLocked(nodeID)) {
+      return { status: "write-failed", message: taskLockedContentMessage };
+    }
+    let current: Node;
+    try {
+      current = await this.dependencies.getNode(nodeID);
+    } catch (cause) {
+      return { status: "write-failed", message: this.dependencies.formatError(cause) };
+    }
+    if (current.selected_version_id !== version.id) {
+      return {
+        status: "write-failed",
+        message: "当前选用版本已变化，无法继续应用该版本配置",
+      };
+    }
+    const controller = this.dependencies.getDraftController(nodeID);
+    const coupledToken = `${nodeID}:retry:${version.id}:${this.now()}`;
+    let applied: Awaited<ReturnType<CanvasVersionCoordinator["applyVersionDraft"]>>;
+    try {
+      applied = await this.applyVersionDraft(nodeID, version.id, { coupledToken });
+    } catch (cause) {
+      return { status: "write-failed", message: this.dependencies.formatError(cause) };
+    }
+    if (applied.coupledTracked) {
+      this.registerDraftApplicationUndo(nodeID, controller, coupledToken);
+    }
+    try {
+      await this.dependencies.reloadCanvas(nodeID);
+    } catch (cause) {
+      return {
+        status: "reload-failed",
+        message: `配置已写入草稿，但画布重读失败：${this.dependencies.formatError(cause)}`,
+      };
+    }
+    const outcome: VersionApplyOutcome = {
+      status: "applied",
+      message: applied.notice ? `已应用到草稿；${applied.notice}` : "已应用到草稿",
+    };
+    this.dependencies.onNotice(outcome.message);
+    return outcome;
+  }
+
+  async retryVersionCanvasReload(nodeID: string): Promise<VersionApplyOutcome> {
+    try {
+      await this.dependencies.reloadCanvas(nodeID);
+      return { status: "applied", message: "已重新读取画布" };
+    } catch (cause) {
+      return {
+        status: "reload-failed",
+        message: `画布重读失败：${this.dependencies.formatError(cause)}`,
+      };
     }
   }
 
-  async deleteGenerationVersion(nodeID: string, versionID: string): Promise<void> {
+  async deleteGenerationVersion(nodeID: string, versionID: string): Promise<VersionDeleteResult> {
     if (this.dependencies.isTaskLocked(nodeID)) {
-      this.dependencies.onError(taskLockedContentMessage);
-      return;
+      throw new Error(taskLockedContentMessage);
+    }
+    let node: Node;
+    try {
+      node = await this.dependencies.getNode(nodeID);
+    } catch (cause) {
+      throw new Error(this.dependencies.formatError(cause));
+    }
+    if (node.selected_version_id === versionID) {
+      throw new Error("当前选用的生成版本不能删除");
+    }
+    let versions: NodeVersion[];
+    try {
+      versions = await this.dependencies.listNodeVersions(nodeID);
+    } catch (cause) {
+      throw new Error(this.dependencies.formatError(cause));
+    }
+    if (!versions.some((version) => version.id === versionID)) {
+      throw new Error("该生成版本已不存在，请刷新后重试");
+    }
+    let remaining: NodeVersion[];
+    try {
+      remaining = await this.dependencies.deleteGenerationVersion(nodeID, versionID);
+    } catch (cause) {
+      throw new Error(this.dependencies.formatError(cause));
+    }
+    const collapsed = remaining.length < 2;
+    if (collapsed) {
+      this.dependencies.onCollapseVersionUI(nodeID);
     }
     try {
-      const remaining = await this.dependencies.deleteGenerationVersion(nodeID, versionID);
-      if (remaining.length < 2) {
-        this.dependencies.onCollapseVersionUI(nodeID);
-      }
       await this.dependencies.reloadCanvas(nodeID);
     } catch (cause) {
       this.dependencies.onError(this.dependencies.formatError(cause));
     }
+    return { status: "deleted", remaining, collapsed };
   }
 
   private applyVersionDraft(
@@ -202,17 +322,43 @@ export class CanvasVersionCoordinator {
   private async applyConfiguration(
     nodeID: string,
     versionID: string,
-    coupledToken: string,
+    coupledToken?: string,
   ): Promise<ConfigurationApplication> {
     try {
       const applied = await this.applyVersionDraft(nodeID, versionID, { coupledToken });
-      if (applied.notice) {
-        this.dependencies.onNotice(applied.notice);
-      }
-      return { coupled: applied.coupledTracked, error: "" };
+      return {
+        coupledTracked: applied.coupledTracked,
+        outcome: {
+          status: "applied",
+          message: applied.notice ? `已应用到草稿；${applied.notice}` : "已应用到草稿",
+        },
+      };
     } catch (cause) {
-      return { coupled: false, error: this.dependencies.formatError(cause) };
+      return {
+        coupledTracked: false,
+        outcome: {
+          status: "write-failed",
+          message: this.dependencies.formatError(cause),
+        },
+      };
     }
+  }
+
+  private registerDraftApplicationUndo(
+    nodeID: string,
+    controller: VersionDraftController,
+    coupledToken: string,
+  ): void {
+    this.dependencies.undoHistory.push(async () => {
+      const result = await controller.tryUndoCoupledApply(coupledToken);
+      if (result.skippedDueToIndependentEdit) {
+        this.dependencies.onNotice("草稿已有后续修改，未撤销本次应用");
+      }
+      if (result.error && controller.snapshot.failedUndoError !== result.error) {
+        this.dependencies.onError(result.error);
+      }
+      await this.dependencies.reloadCanvas(nodeID);
+    });
   }
 
   private switchUndoAction(context: SwitchUndoContext) {

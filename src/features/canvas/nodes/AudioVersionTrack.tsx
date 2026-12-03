@@ -6,7 +6,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { Pause, Play, SlidersHorizontal, XIcon } from "@/components/ui/icons";
+import { LoaderCircle, Pause, Play, SlidersHorizontal, XIcon } from "@/components/ui/icons";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
 import { formatPlaybackTime } from "@/features/media/MediaScrubber";
 import type { NodeVersion } from "@/mygo";
@@ -22,6 +22,8 @@ export interface AudioVersionTrackProps {
   version: NodeVersion;
   selected: boolean;
   taskLocked: boolean;
+  applying: boolean;
+  applyDisabled: boolean;
   onSwitch: () => void;
   onApply: () => void;
   onDelete: () => void;
@@ -41,6 +43,8 @@ function AudioVersionTrackLive({
   version,
   selected,
   taskLocked,
+  applying,
+  applyDisabled,
   onSwitch,
   onApply,
   onDelete,
@@ -51,6 +55,8 @@ function AudioVersionTrackLive({
   version: NodeVersion;
   selected: boolean;
   taskLocked: boolean;
+  applying: boolean;
+  applyDisabled: boolean;
   onSwitch: () => void;
   onApply: () => void;
   onDelete: () => void;
@@ -69,6 +75,8 @@ function AudioVersionTrackLive({
       version={version}
       selected={selected}
       taskLocked={taskLocked}
+      applying={applying}
+      applyDisabled={applyDisabled}
       onSwitch={onSwitch}
       onApply={onApply}
       onDelete={onDelete}
@@ -92,6 +100,8 @@ function AudioVersionTrackFrame({
   version,
   selected,
   taskLocked,
+  applying,
+  applyDisabled,
   onSwitch,
   onApply,
   onDelete,
@@ -108,6 +118,8 @@ function AudioVersionTrackFrame({
   version: NodeVersion;
   selected: boolean;
   taskLocked: boolean;
+  applying: boolean;
+  applyDisabled: boolean;
   onSwitch: () => void;
   onApply: () => void;
   onDelete: () => void;
@@ -184,7 +196,15 @@ function AudioVersionTrackFrame({
         <b>V{version.version_number}</b>
         <small>{formatPlaybackTime(mediaDuration)}</small>
       </span>
-      {renderVersionActions({ version, taskLocked, onApply, selected, onDelete })}
+      {renderVersionActions({
+        version,
+        taskLocked,
+        applying,
+        applyDisabled,
+        onApply,
+        selected,
+        onDelete,
+      })}
       <span className="sr-only">{nodeID}</span>
     </div>
   );
@@ -193,6 +213,8 @@ function AudioVersionTrackFrame({
 interface RenderVersionActionsProps {
   version: NodeVersion;
   taskLocked: boolean;
+  applying: boolean;
+  applyDisabled: boolean;
   onApply: () => void;
   selected: boolean;
   onDelete: () => void;
@@ -201,6 +223,8 @@ interface RenderVersionActionsProps {
 function renderVersionActions({
   version,
   taskLocked,
+  applying,
+  applyDisabled,
   onApply,
   selected,
   onDelete,
@@ -213,7 +237,8 @@ function renderVersionActions({
         data-testid={`version-apply-${version.id}`}
         aria-label={`应用版本 V${version.version_number} 的配置`}
         title="应用配置到草稿"
-        disabled={taskLocked}
+        disabled={taskLocked || applyDisabled}
+        aria-busy={applying}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
@@ -221,7 +246,7 @@ function renderVersionActions({
         }}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        <SlidersHorizontal size={10} />
+        {applying ? <LoaderCircle className="spin" size={10} /> : <SlidersHorizontal size={10} />}
       </button>
       {selected ? null : (
         <button

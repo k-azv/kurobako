@@ -8,6 +8,7 @@ export type DialogContentProps = Omit<
 > & {
   className?: string;
   backdropClassName?: string;
+  viewportClassName?: string;
   children?: ReactNode;
 };
 
@@ -20,6 +21,7 @@ export const DialogDescription = DialogPrimitive.Description;
 export function DialogContent({
   className,
   backdropClassName,
+  viewportClassName,
   onKeyDown,
   ...props
 }: DialogContentProps): React.JSX.Element {
@@ -28,7 +30,7 @@ export function DialogContent({
       <DialogPrimitive.Backdrop
         className={["ui-dialog-backdrop", backdropClassName].filter(Boolean).join(" ")}
       />
-      <DialogPrimitive.Viewport className="ui-dialog-viewport">
+      <DialogPrimitive.Viewport className={cn("ui-dialog-viewport", viewportClassName)}>
         <DialogPrimitive.Popup
           {...props}
           onKeyDown={(event) => {

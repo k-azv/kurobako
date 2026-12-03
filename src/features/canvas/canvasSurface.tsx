@@ -5,6 +5,11 @@ import { type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEv
 import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
+import type {
+  VersionApplyOutcome,
+  VersionDeleteResult,
+  VersionSwitchResult,
+} from "./canvasVersionCoordinator";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
 import { CanvasToolbar } from "./CanvasToolbar";
@@ -40,9 +45,11 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
       nodeID: string,
       version: NodeVersion,
       applyConfig: boolean,
-    ) => Promise<void>;
-    onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<string>;
-    onDeleteVersion: (nodeID: string, versionID: string) => Promise<void>;
+    ) => Promise<VersionSwitchResult>;
+    onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+    onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
+    onRetryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+    onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
     onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
   };
   textDocuments: {
@@ -81,7 +88,7 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   viewer: ViewerMedia | null;
   setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
   exportViewerMedia: (value: ViewerMedia) => void;
-  applyVersionConfig: (nodeID: string, versionID: string) => Promise<string>;
+  applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   selectedAnchor: SelectedNodeAnchor | null;
   configurationController: NodeDraftController | null;
   projectID: string;
