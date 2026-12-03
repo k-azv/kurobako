@@ -1,7 +1,12 @@
 import type { NodeDraft } from "@/mygo";
 import { cloneDraft, mergeUndoReferences, referencesDiffer } from "./draftHelpers";
 import { type DraftUndoEntry } from "./draftUndoHistory";
-import { coupledUndoSkip, staleUndoSkip, errorMessage } from "./draftControllerTypes";
+import {
+  coupledUndoSkip,
+  staleUndoSkip,
+  errorMessage,
+  DraftPreviewChangedError,
+} from "./draftControllerTypes";
 import type { DraftSession } from "./draftSession";
 
 export async function performRetryUndo(state: DraftSession, epoch: number): Promise<void> {
@@ -41,7 +46,7 @@ export function applyVersionConfig(
     expectedRevision: number,
     baseDraft: NodeDraft,
   ) => Promise<{ draft: NodeDraft; notice: string }>,
-  options: { coupledToken?: string } = {},
+  options: { coupledToken?: string; expectedRevision?: number } = {},
 ): Promise<{
   draft: NodeDraft;
   appliedRevision: number;
@@ -57,10 +62,16 @@ export function applyVersionConfig(
     await state.rethrowFirstRejection(priorEdits, epoch);
     await state.flushLocal(state.conflictEpoch, epoch);
     state.assertServerFresh(epoch);
-    state.undoHistory.invalidateCoupledLink();
     if (!state.confirmedDraft) {
       state.applyLoadedDraft(await state.dependencies.load(state.nodeID), epoch);
     }
+    if (
+      options.expectedRevision !== undefined &&
+      state.confirmedDraft?.revision !== options.expectedRevision
+    ) {
+      throw new DraftPreviewChangedError();
+    }
+    state.undoHistory.invalidateCoupledLink();
     // 读取 baseDraft、捕获 checkpoint、进入屏障到派发服务端写入全程同步无 await，
     // 防止微任务 editDraft()/reset() 插入造成旧修订并发保存或吞掉并发输入
     const lease = state.enterServerMutation(epoch);

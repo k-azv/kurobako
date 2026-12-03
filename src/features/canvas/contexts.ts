@@ -6,6 +6,7 @@ import type {
   VersionDeleteResult,
   VersionSwitchResult,
 } from "./canvasVersionCoordinator";
+import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import type { NodeVersion } from "@/mygo";
 
 export const TextDocumentContext = createContext<{
@@ -51,10 +52,16 @@ export const VersionSelectorContext = createContext<{
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
+    previewRevision?: number,
   ) => Promise<VersionSwitchResult>;
+  onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-  onRetryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  onRetryVersionConfig: (
+    nodeID: string,
+    version: NodeVersion,
+    previewRevision?: number,
+  ) => Promise<VersionApplyOutcome>;
   onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
 }>({
@@ -74,6 +81,7 @@ export const VersionSelectorContext = createContext<{
     selectionChanged: false,
     apply: null,
   }),
+  onPreviewVersionConfig: async () => ({ draftRevision: 0, preview: null }),
   onApplyVersionConfig: async () => ({ status: "applied", message: "" }),
   onDeleteVersion: async () => ({ status: "deleted", remaining: [], collapsed: true }),
   onRetryVersionConfig: async () => ({ status: "write-failed", message: "" }),

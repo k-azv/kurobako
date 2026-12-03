@@ -19,6 +19,7 @@ import { DragGhost } from "./LibraryCards";
 import { FolderMoveDialog } from "./LibraryFolderControls";
 import { LibraryTextPreviewDialog, SavedPromptDetailDialog } from "./LibraryPreviewDialogs";
 import type {
+  ApplyPromptOutcome,
   AssetFilter,
   ClipboardItem,
   InlineEditState,
@@ -241,7 +242,7 @@ export interface RenderLibraryInput {
   selectedNode: SelectedNodeInfo | undefined;
   applyingPrompt: string;
   setPromptDetail: Dispatch<SetStateAction<SavedPrompt | null>>;
-  applyPrompt: (prompt: SavedPrompt, nodeID?: string) => Promise<void>;
+  applyPrompt: (prompt: SavedPrompt, nodeID?: string) => Promise<ApplyPromptOutcome>;
   emptyLabel: string;
   blankMenuAnchor: MenuAnchor | null;
   setBlankMenuAnchor: Dispatch<SetStateAction<MenuAnchor | null>>;

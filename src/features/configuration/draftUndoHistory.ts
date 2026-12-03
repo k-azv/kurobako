@@ -130,6 +130,21 @@ export class DraftUndoHistory {
     return entry;
   }
 
+  undoableApplicationToken(lookup: Omit<CoupledUndoLookup, "coupledToken">): string | undefined {
+    const entry = this.top();
+    if (
+      !entry?.coupledToken ||
+      entry.id !== this.lastAppliedEntryID ||
+      lookup.localEditSeq !== entry.editSeqAtApply ||
+      lookup.confirmedRevision !== entry.appliedRevision ||
+      lookup.hasFailedSave ||
+      lookup.pendingCount !== 0
+    ) {
+      return undefined;
+    }
+    return entry.coupledToken;
+  }
+
   relinkPreviousCoupled(savedRevision: number, localEditSeq: number): void {
     const previousEntry = this.top();
     if (previousEntry?.coupledToken && previousEntry.editSeqAtApply === localEditSeq) {

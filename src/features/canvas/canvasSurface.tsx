@@ -1,6 +1,6 @@
 import type { CanvasPlaybackArbitrator } from "./canvasPlaybackCoordinator";
 import type { TaskSummary } from "@/mygo";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
 import {
@@ -13,11 +13,13 @@ import type {
   VersionDeleteResult,
   VersionSwitchResult,
 } from "./canvasVersionCoordinator";
+import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { type ProjectAssetCommit } from "./projectAssetPlacement";
 import { type SaveToLibrarySource } from "@/features/library/SaveToLibraryDialog";
+import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
 import { type TextEditorHandle, type TextEditorSourceRect } from "./TextEditor";
 import {
   EditingTextContext,
@@ -48,10 +50,16 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
       nodeID: string,
       version: NodeVersion,
       applyConfig: boolean,
+      previewRevision?: number,
     ) => Promise<VersionSwitchResult>;
+    onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
     onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
     onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-    onRetryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+    onRetryVersionConfig: (
+      nodeID: string,
+      version: NodeVersion,
+      previewRevision?: number,
+    ) => Promise<VersionApplyOutcome>;
     onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
     onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
   };
@@ -133,10 +141,13 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
     prompt: SavedPrompt,
     nodeID: string | undefined,
     point: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<ApplyPromptOutcome>;
   addLibraryItemToCanvas: (item: AssetItem) => Promise<void>;
   addProjectAssetToCanvas: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
-  applyLibraryPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
+  applyLibraryPrompt: (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+  ) => Promise<ApplyPromptOutcome>;
   openLibraryViewer: (asset: Asset) => void;
   openLibraryItemViewer: (item: AssetItem) => void;
   openSaveAsset: (asset: Asset) => void;
@@ -155,6 +166,7 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   positionError: string;
   failedDraftControllers: NodeDraftController[];
   draftVersion: number;
+  draftOverwriteOverlay: ReactNode;
 }
 
 export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
@@ -180,6 +192,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
     error,
     positionError,
     failedDraftControllers,
+    draftOverwriteOverlay,
   } = context;
 
   return (
@@ -228,6 +241,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
                   />
                 ) : null}
                 {renderCanvasDialogs(context)}
+                {draftOverwriteOverlay}
                 {notice && !error && !positionError && !failedDraftControllers.length ? (
                   <div className="canvas-notice" role="status" data-testid="canvas-notice">
                     {notice}

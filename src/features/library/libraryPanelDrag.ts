@@ -1,4 +1,4 @@
-import type { DragPayload, DragState } from "@/features/library/libraryTypes";
+import type { ApplyPromptOutcome, DragPayload, DragState } from "@/features/library/libraryTypes";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback } from "react";
 import {
@@ -33,7 +33,7 @@ interface UseLibraryDragActionsOptions {
     prompt: SavedPrompt,
     nodeID: string | undefined,
     point: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<ApplyPromptOutcome>;
   onOpenChange: (open: boolean) => void;
 }
 

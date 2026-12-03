@@ -14,8 +14,13 @@ import {
   type SavedPrompt,
 } from "@/mygo";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
+import type { DraftApplicationReceipt } from "@/features/configuration/DraftApplyNotice";
+import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
+import { isDraftPreviewConflict } from "@/features/configuration/draftControllerTypes";
+import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
 import { type FlowInstance } from "./canvasViewState";
 import { taskLockedContentMessage, errorMessage } from "./canvasActionErrors";
+import { loadSavedPromptDraftPreviewPlan, prepareStableDraft } from "./draftOverwritePreview";
 import {
   mediaNodeOffset,
   visibleCanvasCenter,
@@ -35,6 +40,70 @@ interface CreateCanvasPromptActionsOptions {
   draftControllers: RefObject<Map<string, NodeDraftController>>;
   undoHistory: CanvasUndoHistory;
   canvas: RefObject<HTMLDivElement | null>;
+  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
+  onDraftApplied: (receipt: DraftApplicationReceipt) => void;
+}
+
+function createPromptNodeApplier({
+  isTaskLocked,
+  draftControllerFor,
+  syncCoordinator,
+  records,
+  confirmDraftOverwrite,
+  onDraftApplied,
+}: Pick<
+  CreateCanvasPromptActionsOptions,
+  | "isTaskLocked"
+  | "draftControllerFor"
+  | "syncCoordinator"
+  | "records"
+  | "confirmDraftOverwrite"
+  | "onDraftApplied"
+>) {
+  return async (nodeID: string, prompt: SavedPrompt): Promise<ApplyPromptOutcome> => {
+    if (isTaskLocked(nodeID)) {
+      throw new Error(taskLockedContentMessage);
+    }
+    const controller = draftControllerFor(nodeID);
+    const token = promptApplicationToken(nodeID, prompt.id);
+    while (true) {
+      const record = records.current.find((candidate) => candidate.node.id === nodeID);
+      if (!record) throw new Error("目标节点已不存在");
+      const draft = await prepareStableDraft(nodeID, controller, Nodes.getNodeDraft);
+      const plan = await loadSavedPromptDraftPreviewPlan({
+        nodeKind: record.node.type,
+        draft,
+        prompt,
+      });
+      if (plan.preview) {
+        const confirmed = await confirmDraftOverwrite(plan.preview);
+        if (!confirmed) return "cancelled";
+      }
+      try {
+        const applied = await controller.applyVersionConfig(
+          async (expectedRevision) => {
+            const saved = await Nodes.applySavedPrompt(nodeID, expectedRevision, prompt.id);
+            return { draft: saved, notice: "已应用已保存提示词" };
+          },
+          { coupledToken: token, expectedRevision: plan.draftRevision },
+        );
+        if (applied.coupledTracked) {
+          onDraftApplied({
+            nodeID,
+            token,
+            label: `已应用提示词「${prompt.name}」到草稿`,
+          });
+        }
+        await syncCoordinator.reload(nodeID);
+        return "applied";
+      } catch (cause) {
+        if (isDraftPreviewConflict(cause)) {
+          continue;
+        }
+        throw cause;
+      }
+    }
+  };
 }
 
 function createCanvasPromptActions({
@@ -49,22 +118,23 @@ function createCanvasPromptActions({
   draftControllers,
   undoHistory,
   canvas,
+  confirmDraftOverwrite,
+  onDraftApplied,
 }: CreateCanvasPromptActionsOptions) {
-  const applyPromptToNode = async (nodeID: string, promptID: string) => {
-    if (isTaskLocked(nodeID)) {
-      throw new Error(taskLockedContentMessage);
-    }
-    await draftControllerFor(nodeID).applyServerDraft((expectedRevision) =>
-      Nodes.applySavedPrompt(nodeID, expectedRevision, promptID),
-    );
-    await syncCoordinator.reload(nodeID);
-  };
+  const applyPromptToNode = createPromptNodeApplier({
+    isTaskLocked,
+    draftControllerFor,
+    syncCoordinator,
+    records,
+    confirmDraftOverwrite,
+    onDraftApplied,
+  });
 
   const dropSavedPrompt = async (
     prompt: SavedPrompt,
     nodeID: string | undefined,
     point: { x: number; y: number },
-  ) => {
+  ): Promise<ApplyPromptOutcome> => {
     if (nodeID) {
       if (isTaskLocked(nodeID)) {
         setError(taskLockedContentMessage);
@@ -74,10 +144,9 @@ function createCanvasPromptActions({
       if (!record || record.node.type !== prompt.node_kind) {
         throw new Error("请拖入兼容类型的节点");
       }
-      await run(() => applyPromptToNode(nodeID, prompt.id));
-      return;
+      return run(() => applyPromptToNode(nodeID, prompt));
     }
-    await run(async () => {
+    return run(async () => {
       const position = flow.current!.screenToFlowPosition(point);
       const created = await Projects.createCanvasNode(
         projectID,
@@ -87,7 +156,14 @@ function createCanvasPromptActions({
       );
       const createdID = created.node.id;
       try {
-        await applyPromptToNode(createdID, prompt.id);
+        const outcome = await applyPromptToNode(createdID, prompt);
+        if (outcome === "cancelled") {
+          draftControllers.current.get(createdID)?.dispose();
+          draftControllers.current.delete(createdID);
+          await Projects.deleteCanvasNodes(projectID, [createdID]);
+          await syncCoordinator.reload();
+          return "cancelled";
+        }
       } catch (cause) {
         draftControllers.current.get(createdID)?.dispose();
         draftControllers.current.delete(createdID);
@@ -100,16 +176,19 @@ function createCanvasPromptActions({
         await syncCoordinator.reload();
       });
       await syncCoordinator.reload(createdID);
+      return "applied" as const;
     });
   };
 
-  const applyLibraryPrompt = async (prompt: SavedPrompt, nodeID: string | undefined) => {
+  const applyLibraryPrompt = async (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+  ): Promise<ApplyPromptOutcome> => {
     if (nodeID) {
-      await run(() => applyPromptToNode(nodeID, prompt.id));
-      return;
+      return run(() => applyPromptToNode(nodeID, prompt));
     }
     const center = visibleCanvasCenter(canvas.current);
-    await dropSavedPrompt(prompt, undefined, center);
+    return dropSavedPrompt(prompt, undefined, center);
   };
   return { dropSavedPrompt, applyLibraryPrompt };
 }
@@ -384,6 +463,8 @@ interface CreateCanvasAssetActionsInput {
   setError: Dispatch<SetStateAction<string>>;
   draftControllerFor: (nodeID: string) => NodeDraftController;
   draftControllers: RefObject<Map<string, NodeDraftController>>;
+  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
+  onDraftApplied: (receipt: DraftApplicationReceipt) => void;
 }
 
 interface CanvasAssetActionsResult {
@@ -414,10 +495,13 @@ interface CanvasAssetActionsResult {
     prompt: SavedPrompt,
     nodeID: string | undefined,
     point: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<ApplyPromptOutcome>;
   addLibraryItemToCanvas: (item: AssetItem) => Promise<void>;
   addProjectAssetToCanvas: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
-  applyLibraryPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
+  applyLibraryPrompt: (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+  ) => Promise<ApplyPromptOutcome>;
 }
 
 export function createCanvasAssetActions(
@@ -459,4 +543,11 @@ export function createCanvasAssetActions(
     addProjectAssetToCanvas,
     applyLibraryPrompt,
   };
+}
+
+let promptApplicationSequence = 0;
+
+function promptApplicationToken(nodeID: string, promptID: string): string {
+  promptApplicationSequence += 1;
+  return `${nodeID}:prompt:${promptID}:${Date.now()}:${promptApplicationSequence}`;
 }

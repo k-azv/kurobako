@@ -7,6 +7,7 @@ export type {
   DraftEditOptions,
   DraftRefreshToken,
   DraftSaveFailure,
+  DraftPreviewChangedError,
 } from "./draftControllerTypes";
 export type { DraftUndoEntry } from "./draftUndoHistory";
 

@@ -1,5 +1,14 @@
 import type { CanvasUndoHistory } from "./canvasUndoHistory";
 import type { ApplyVersionConfigResult, Node, NodeDraft, NodeVersion } from "@/mygo";
+import type {
+  DraftPreviewPlan,
+  DraftOverwritePreview,
+} from "@/features/configuration/draftOverwrite";
+import type { DraftApplicationReceipt } from "@/features/configuration/DraftApplyNotice";
+import {
+  DraftPreviewChangedError,
+  isDraftPreviewConflict,
+} from "@/features/configuration/draftControllerTypes";
 
 export interface VersionDraftController {
   readonly snapshot: {
@@ -7,7 +16,7 @@ export interface VersionDraftController {
   };
   applyVersionConfig(
     execute: (expectedRevision: number) => Promise<{ draft: NodeDraft; notice: string }>,
-    options?: { coupledToken?: string },
+    options?: { coupledToken?: string; expectedRevision?: number },
   ): Promise<{
     draft: NodeDraft;
     appliedRevision: number;
@@ -40,6 +49,10 @@ export interface CanvasVersionCoordinatorDependencies {
   onNotice: (message: string) => void;
   onError: (message: string) => void;
   formatError: (cause: unknown) => string;
+  previewVersionConfig?: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
+  getNodeDraft?: (nodeID: string) => Promise<NodeDraft>;
+  confirmDraftOverwrite?: (preview: DraftOverwritePreview) => Promise<boolean>;
+  onDraftApplied?: (receipt: DraftApplicationReceipt) => void;
   now?: () => number;
 }
 
@@ -58,7 +71,8 @@ type PendingVersionSwitch = Omit<SwitchUndoContext, "coupled">;
 export type VersionApplyOutcome =
   | { status: "applied"; message: string }
   | { status: "write-failed"; message: string }
-  | { status: "reload-failed"; message: string };
+  | { status: "reload-failed"; message: string }
+  | { status: "cancelled"; message: string };
 
 export interface VersionSwitchResult {
   version: NodeVersion;
@@ -75,6 +89,7 @@ export interface VersionDeleteResult {
 interface ConfigurationApplication {
   outcome: VersionApplyOutcome;
   coupledTracked: boolean;
+  previewChanged: boolean;
 }
 
 const taskLockedContentMessage = "节点存在未结束的生成任务，暂时无法修改内容";
@@ -110,6 +125,7 @@ function versionSkipNames(names: string[]): string {
 export class CanvasVersionCoordinator {
   private readonly dependencies: CanvasVersionCoordinatorDependencies;
   private readonly now: () => number;
+  private applicationSequence = 0;
 
   constructor(dependencies: CanvasVersionCoordinatorDependencies) {
     this.dependencies = dependencies;
@@ -120,18 +136,49 @@ export class CanvasVersionCoordinator {
     if (this.dependencies.isTaskLocked(nodeID)) {
       throw new Error(taskLockedContentMessage);
     }
-    const application = await this.applyConfiguration(nodeID, versionID);
-    if (application.outcome.status === "write-failed") return application.outcome;
-    try {
-      await this.dependencies.reloadCanvas(nodeID);
-    } catch (cause) {
-      return {
-        status: "reload-failed",
-        message: `配置已写入草稿，但画布重读失败：${this.dependencies.formatError(cause)}`,
-      };
+    while (true) {
+      let plan: DraftPreviewPlan | null = null;
+      if (this.dependencies.previewVersionConfig && this.dependencies.confirmDraftOverwrite) {
+        try {
+          plan = await this.dependencies.previewVersionConfig(nodeID, versionID);
+        } catch (cause) {
+          return {
+            status: "write-failed",
+            message: `无法生成草稿差异预览：${this.dependencies.formatError(cause)}`,
+          };
+        }
+        if (plan.preview) {
+          const confirmed = await this.dependencies.confirmDraftOverwrite(plan.preview);
+          if (!confirmed) {
+            return { status: "cancelled", message: "已取消应用配置" };
+          }
+        }
+      }
+      const token = this.dependencies.onDraftApplied
+        ? this.applicationToken(nodeID, "version")
+        : undefined;
+      const application = await this.applyConfiguration(
+        nodeID,
+        versionID,
+        token,
+        plan?.draftRevision,
+      );
+      if (application.previewChanged) {
+        continue;
+      }
+      if (application.outcome.status === "write-failed") return application.outcome;
+      this.reportDraftApplied(nodeID, token, application.coupledTracked, "已应用生成版本配置");
+      try {
+        await this.dependencies.reloadCanvas(nodeID);
+      } catch (cause) {
+        return {
+          status: "reload-failed",
+          message: `配置已写入草稿，但画布重读失败：${this.dependencies.formatError(cause)}`,
+        };
+      }
+      this.dependencies.onNotice(application.outcome.message);
+      return application.outcome;
     }
-    this.dependencies.onNotice(application.outcome.message);
-    return application.outcome;
   }
 
   async switchVersion(nodeID: string, version: NodeVersion): Promise<VersionSwitchResult> {
@@ -152,18 +199,31 @@ export class CanvasVersionCoordinator {
   async switchVersionAndApplyConfig(
     nodeID: string,
     version: NodeVersion,
+    previewRevision?: number,
   ): Promise<VersionSwitchResult> {
     const context = await this.beginVersionSwitch(nodeID, version);
     if (!context) {
       return { version, selectionChanged: false, apply: null };
     }
+    await this.assertPreviewRevision(nodeID, previewRevision);
     try {
       await this.dependencies.selectNodeVersion(nodeID, version.id);
     } catch (cause) {
       throw new Error(this.dependencies.formatError(cause));
     }
-    let application = await this.applyConfiguration(nodeID, version.id, context.coupledToken);
+    let application = await this.applyConfiguration(
+      nodeID,
+      version.id,
+      context.coupledToken,
+      previewRevision,
+    );
     this.registerSwitchUndo(context, application.coupledTracked);
+    this.reportDraftApplied(
+      nodeID,
+      context.coupledToken,
+      application.coupledTracked,
+      `已应用 V${version.version_number} 配置到草稿`,
+    );
     try {
       await this.dependencies.reloadCanvas(nodeID);
     } catch (cause) {
@@ -182,7 +242,11 @@ export class CanvasVersionCoordinator {
     return { version, selectionChanged: true, apply: application.outcome };
   }
 
-  async retryVersionConfig(nodeID: string, version: NodeVersion): Promise<VersionApplyOutcome> {
+  async retryVersionConfig(
+    nodeID: string,
+    version: NodeVersion,
+    previewRevision?: number,
+  ): Promise<VersionApplyOutcome> {
     if (this.dependencies.isTaskLocked(nodeID)) {
       return { status: "write-failed", message: taskLockedContentMessage };
     }
@@ -198,16 +262,26 @@ export class CanvasVersionCoordinator {
         message: "当前选用版本已变化，无法继续应用该版本配置",
       };
     }
+    await this.assertPreviewRevision(nodeID, previewRevision);
     const controller = this.dependencies.getDraftController(nodeID);
     const coupledToken = `${nodeID}:retry:${version.id}:${this.now()}`;
     let applied: Awaited<ReturnType<CanvasVersionCoordinator["applyVersionDraft"]>>;
     try {
-      applied = await this.applyVersionDraft(nodeID, version.id, { coupledToken });
+      applied = await this.applyVersionDraft(nodeID, version.id, {
+        coupledToken,
+        expectedRevision: previewRevision,
+      });
     } catch (cause) {
       return { status: "write-failed", message: this.dependencies.formatError(cause) };
     }
     if (applied.coupledTracked) {
       this.registerDraftApplicationUndo(nodeID, controller, coupledToken);
+      this.reportDraftApplied(
+        nodeID,
+        coupledToken,
+        true,
+        `已重新应用 V${version.version_number} 配置到草稿`,
+      );
     }
     try {
       await this.dependencies.reloadCanvas(nodeID);
@@ -280,7 +354,7 @@ export class CanvasVersionCoordinator {
   private applyVersionDraft(
     nodeID: string,
     versionID: string,
-    options: { coupledToken?: string } = {},
+    options: { coupledToken?: string; expectedRevision?: number } = {},
   ) {
     return this.dependencies
       .getDraftController(nodeID)
@@ -323,19 +397,35 @@ export class CanvasVersionCoordinator {
     nodeID: string,
     versionID: string,
     coupledToken?: string,
+    expectedRevision?: number,
   ): Promise<ConfigurationApplication> {
     try {
-      const applied = await this.applyVersionDraft(nodeID, versionID, { coupledToken });
+      const applied = await this.applyVersionDraft(nodeID, versionID, {
+        coupledToken,
+        expectedRevision,
+      });
       return {
         coupledTracked: applied.coupledTracked,
+        previewChanged: false,
         outcome: {
           status: "applied",
           message: applied.notice ? `已应用到草稿；${applied.notice}` : "已应用到草稿",
         },
       };
     } catch (cause) {
+      if (isDraftPreviewConflict(cause)) {
+        return {
+          coupledTracked: false,
+          previewChanged: true,
+          outcome: {
+            status: "write-failed",
+            message: "草稿已更新，请重新确认覆盖内容",
+          },
+        };
+      }
       return {
         coupledTracked: false,
+        previewChanged: false,
         outcome: {
           status: "write-failed",
           message: this.dependencies.formatError(cause),
@@ -359,6 +449,29 @@ export class CanvasVersionCoordinator {
       }
       await this.dependencies.reloadCanvas(nodeID);
     });
+  }
+
+  private applicationToken(nodeID: string, source: string): string {
+    return `${nodeID}:application:${source}:${this.now()}:${++this.applicationSequence}`;
+  }
+
+  private reportDraftApplied(
+    nodeID: string,
+    token: string | undefined,
+    coupledTracked: boolean,
+    label: string,
+  ): void {
+    if (!token || !coupledTracked || !this.dependencies.onDraftApplied) return;
+    this.dependencies.onDraftApplied({ nodeID, token, label });
+  }
+
+  private async assertPreviewRevision(
+    nodeID: string,
+    previewRevision: number | undefined,
+  ): Promise<void> {
+    if (previewRevision === undefined || !this.dependencies.getNodeDraft) return;
+    const latest = await this.dependencies.getNodeDraft(nodeID);
+    if (latest.revision !== previewRevision) throw new DraftPreviewChangedError();
   }
 
   private switchUndoAction(context: SwitchUndoContext) {

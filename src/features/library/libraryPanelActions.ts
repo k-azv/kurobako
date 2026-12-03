@@ -10,6 +10,7 @@ import { translateLibraryError } from "@/lib/errorMessages";
 import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement";
 import { createLibraryAssetUsageActions } from "./libraryAssetDeletion";
 import type {
+  ApplyPromptOutcome,
   ClipboardItem,
   InlineEditState,
   LibraryScope,
@@ -18,6 +19,31 @@ import type {
 } from "./libraryTypes";
 import { type MoveTarget, type SelectionState } from "./libraryPanelTypes";
 import { createLibraryFolderActions } from "./libraryFolderActions";
+
+function createPromptApplyAction({
+  setApplyingPrompt,
+  onApplyPrompt,
+  setError,
+  requestOpenChange,
+}: Pick<
+  CreateLibraryCanvasActionsOptions,
+  "setApplyingPrompt" | "onApplyPrompt" | "setError" | "requestOpenChange"
+>) {
+  return async (prompt: SavedPrompt, nodeID?: string): Promise<ApplyPromptOutcome> => {
+    setApplyingPrompt(prompt.id);
+    try {
+      const outcome = await onApplyPrompt(prompt, nodeID);
+      setError("");
+      if (outcome === "applied") requestOpenChange(false);
+      return outcome;
+    } catch (cause) {
+      setError(translateLibraryError(cause));
+      return "cancelled";
+    } finally {
+      setApplyingPrompt("");
+    }
+  };
+}
 
 interface CreateLibraryCanvasActionsOptions {
   clipboard: ClipboardItem | null;
@@ -37,7 +63,7 @@ interface CreateLibraryCanvasActionsOptions {
   beginProjectAssetOperation: (assetID: string, operation: "add" | "delete") => (() => void) | null;
   openRef: RefObject<boolean>;
   setApplyingPrompt: Dispatch<SetStateAction<string>>;
-  onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
+  onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<ApplyPromptOutcome>;
   moveTarget: MoveTarget | null;
   setMovingBusy: Dispatch<SetStateAction<boolean>>;
   setMoveError: Dispatch<SetStateAction<string>>;
@@ -124,18 +150,12 @@ function createLibraryCanvasActions({
     }
   };
 
-  const applyPrompt = async (prompt: SavedPrompt, nodeID?: string) => {
-    setApplyingPrompt(prompt.id);
-    try {
-      await onApplyPrompt(prompt, nodeID);
-      setError("");
-      requestOpenChange(false);
-    } catch (cause) {
-      setError(translateLibraryError(cause));
-    } finally {
-      setApplyingPrompt("");
-    }
-  };
+  const applyPrompt = createPromptApplyAction({
+    setApplyingPrompt,
+    onApplyPrompt,
+    setError,
+    requestOpenChange,
+  });
 
   const confirmMove = async (targetFolderID: string) => {
     if (!moveTarget) return;
@@ -204,7 +224,7 @@ interface CreateLibraryActionsInput {
   beginProjectAssetOperation: (assetID: string, operation: "add" | "delete") => (() => void) | null;
   openRef: RefObject<boolean>;
   setApplyingPrompt: Dispatch<SetStateAction<string>>;
-  onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
+  onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<ApplyPromptOutcome>;
   moveTarget: MoveTarget | null;
   setMovingBusy: Dispatch<SetStateAction<boolean>>;
   setMoveError: Dispatch<SetStateAction<string>>;
@@ -237,7 +257,7 @@ interface LibraryActionsResult {
   commitCreateFolder: (name: string) => Promise<void>;
   addAssetItemToCanvas: (item: AssetItem) => Promise<void>;
   deleteItem: (kind: "asset" | "prompt", id: string) => Promise<void>;
-  applyPrompt: (prompt: SavedPrompt, nodeID?: string) => Promise<void>;
+  applyPrompt: (prompt: SavedPrompt, nodeID?: string) => Promise<ApplyPromptOutcome>;
   confirmDetach: () => Promise<void>;
   confirmMove: (targetFolderID: string) => Promise<void>;
   confirmPendingDelete: () => Promise<void>;

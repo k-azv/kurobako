@@ -3,6 +3,7 @@ import { type Asset, type AssetItem, type SavedPrompt } from "@/mygo";
 import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement";
 import { type LibraryDragCanvasNode } from "./useLibraryDrag";
 import { type SelectedNodeInfo, type ProjectAssetDropHandler } from "./libraryPanelTypes";
+import type { ApplyPromptOutcome } from "./libraryTypes";
 import {
   useLibraryQueries,
   useLibrarySubscriptions,
@@ -30,10 +31,10 @@ export interface LibraryModalProps {
     prompt: SavedPrompt,
     nodeID: string | undefined,
     point: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<ApplyPromptOutcome>;
   onAddLibraryItem?: (item: AssetItem) => Promise<void>;
   onAddProjectAsset?: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
-  onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
+  onApplyPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<ApplyPromptOutcome>;
   onPreview: (asset: Asset) => void;
   onPreviewLibraryItem: (item: AssetItem) => void;
   onSaveAsset: (asset: Asset) => void;

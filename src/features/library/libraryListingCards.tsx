@@ -6,7 +6,13 @@ import { mediaKindLabel } from "@/features/media/mediaAssets";
 import { InlineNameInput } from "./InlineNameInput";
 import { LibraryAssetItemCard, LibraryFolderCard, SavedPromptCard } from "./LibraryCards";
 import { directFolderCount } from "./libraryTree";
-import type { ClipboardItem, InlineEditState, ItemFilter, LibraryScope } from "./libraryTypes";
+import type {
+  ApplyPromptOutcome,
+  ClipboardItem,
+  InlineEditState,
+  ItemFilter,
+  LibraryScope,
+} from "./libraryTypes";
 import { type SelectedNodeInfo, type SelectionState, type MoveTarget } from "./libraryPanelTypes";
 
 export function canApplyPromptToSelected(
@@ -39,7 +45,7 @@ interface RenderLibraryPromptsProps {
   setSelection: Dispatch<SetStateAction<SelectionState | null>>;
   beginDrag: (payload: DragPayload, event: React.PointerEvent<HTMLElement>) => void;
   setPromptDetail: Dispatch<SetStateAction<SavedPrompt | null>>;
-  applyPrompt: (prompt: SavedPrompt, nodeID?: string) => Promise<void>;
+  applyPrompt: (prompt: SavedPrompt, nodeID?: string) => Promise<ApplyPromptOutcome>;
   setInlineEdit: Dispatch<SetStateAction<InlineEditState | null>>;
   commitRename: (
     kind: InlineEditState["kind"],

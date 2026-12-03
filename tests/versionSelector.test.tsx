@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
+import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
+import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
+import { diffPreviewPlan } from "./versionSelectorFixtures";
 
 let VersionSelector: typeof import("@/features/canvas/nodes/VersionSelector").VersionSelector;
 let VersionSelectorContext: typeof import("@/features/canvas/contexts").VersionSelectorContext;
@@ -57,6 +60,7 @@ function Harness({
   onApply,
   onDelete,
   onSwitch,
+  onPreview,
   onRetryApply,
 }: {
   initialVersions: ReturnType<typeof version>[];
@@ -76,6 +80,7 @@ function Harness({
   onSwitch: (
     versionID: string,
     applyConfig: boolean,
+    previewRevision?: number,
   ) => Promise<{
     version: ReturnType<typeof version>;
     selectionChanged: boolean;
@@ -85,6 +90,7 @@ function Harness({
       | { status: "reload-failed"; message: string }
       | null;
   }>;
+  onPreview?: (versionID: string) => Promise<DraftPreviewPlan>;
   onRetryApply?: (versionID: string) => Promise<{
     status: "applied" | "write-failed" | "reload-failed";
     message: string;
@@ -97,8 +103,10 @@ function Harness({
       value={{
         expandedNodeID: expanded,
         setExpandedNodeID: setExpanded,
-        onRequestSwitchVersion: async (_nodeID, target, applyConfig) =>
-          onSwitch(target.id, applyConfig),
+        onRequestSwitchVersion: async (_nodeID, target, applyConfig, previewRevision) =>
+          onSwitch(target.id, applyConfig, previewRevision),
+        onPreviewVersionConfig: async (_nodeID, versionID) =>
+          onPreview ? onPreview(versionID) : { draftRevision: 0, preview: null },
         onApplyVersionConfig: async (_nodeID, versionID) => onApply(versionID),
         onDeleteVersion: async (_nodeID, versionID) => {
           const result = await onDelete(versionID);
@@ -395,6 +403,145 @@ describe("version configuration application feedback", () => {
 
       await click(byTestID("version-apply-v3")!);
       expect(byTestID("version-apply-feedback")?.textContent).toContain("画布重读失败");
+    } finally {
+      list.mockRestore();
+      await rendered.unmount();
+    }
+  });
+});
+
+describe("version switch draft preview", () => {
+  test("shows the draft diff inline before confirming synchronized application", async () => {
+    const versions = [version("v1", 1), version("v2", 2)];
+    const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const switchCalls: Array<{
+      versionID: string;
+      applyConfig: boolean;
+      previewRevision?: number;
+    }> = [];
+    const rendered = await render({
+      initialVersions: versions,
+      selectedVersionID: "v1",
+      onPreview: async () => diffPreviewPlan(),
+      onSwitch: async (versionID, applyConfig, previewRevision) => {
+        switchCalls.push({ versionID, applyConfig, previewRevision });
+        return {
+          version: versions[1]!,
+          selectionChanged: true,
+          apply: null,
+        };
+      },
+    });
+    try {
+      await expandVersions();
+      await click(
+        document.querySelector<HTMLElement>(
+          '[data-version-id="v2"] .version-thumbnail-select',
+        )!,
+      );
+      await click(byTestID("version-switch-apply-checkbox")!);
+      await settle();
+
+      expect(byTestID("version-switch-dialog")?.textContent).toContain("模型 A");
+      expect(byTestID("version-switch-dialog")?.textContent).toContain("模型 B");
+      expect(byTestID("version-switch-dialog")?.textContent).toContain("当前镜头");
+      expect(byTestID("version-switch-dialog")?.textContent).toContain("历史镜头");
+      expect(byTestID("version-switch-dialog")?.textContent).toContain("旧参考");
+      expect(byTestID("version-switch-dialog")?.textContent).toContain("新参考");
+      expect(byTestID("version-switch-dialog")?.textContent).toContain("保留当前画布连线（1 条）");
+
+      await click(byTestID("version-switch-confirm")!);
+      expect(switchCalls).toEqual([
+        { versionID: "v2", applyConfig: true, previewRevision: 9 },
+      ]);
+    } finally {
+      list.mockRestore();
+      await rendered.unmount();
+    }
+  });
+
+  test("does not render a diff block when the draft is empty", async () => {
+    const versions = [version("v1", 1), version("v2", 2)];
+    const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const rendered = await render({
+      initialVersions: versions,
+      selectedVersionID: "v1",
+      onPreview: async () => ({ draftRevision: 3, preview: null }),
+      onSwitch: async (versionID) => ({
+        version: versions.find((item) => item.id === versionID)!,
+        selectionChanged: true,
+        apply: null,
+      }),
+    });
+    try {
+      await expandVersions();
+      await click(
+        document.querySelector<HTMLElement>(
+          '[data-version-id="v2"] .version-thumbnail-select',
+        )!,
+      );
+      await click(byTestID("version-switch-apply-checkbox")!);
+      await settle();
+
+      expect(byTestID("version-switch-dialog")?.textContent).not.toContain("草稿变更摘要");
+      expect(byTestID("version-switch-dialog")?.textContent).not.toContain("保留当前画布连线");
+    } finally {
+      list.mockRestore();
+      await rendered.unmount();
+    }
+  });
+});
+
+describe("version switch revision refresh", () => {
+  test("refreshes the preview and requires a second confirmation after the draft revision changes", async () => {
+    const versions = [version("v1", 1), version("v2", 2)];
+    const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const switchCalls: Array<{
+      versionID: string;
+      previewRevision?: number;
+    }> = [];
+    let previewCalls = 0;
+    const rendered = await render({
+      initialVersions: versions,
+      selectedVersionID: "v1",
+      onPreview: async () => {
+        previewCalls += 1;
+        return diffPreviewPlan(previewCalls);
+      },
+      onSwitch: async (versionID, _applyConfig, previewRevision) => {
+        switchCalls.push({ versionID, previewRevision });
+        if (switchCalls.length === 1) throw new DraftPreviewChangedError();
+        return {
+          version: versions[1]!,
+          selectionChanged: true,
+          apply: null,
+        };
+      },
+    });
+    try {
+      await expandVersions();
+      await click(
+        document.querySelector<HTMLElement>(
+          '[data-version-id="v2"] .version-thumbnail-select',
+        )!,
+      );
+      await click(byTestID("version-switch-apply-checkbox")!);
+      await settle();
+      await click(byTestID("version-switch-confirm")!);
+
+      expect(byTestID("version-switch-dialog")).not.toBeNull();
+      expect(byTestID("version-switch-dialog")?.textContent).toContain(
+        "草稿已更新，请重新确认覆盖内容",
+      );
+      expect(previewCalls).toBe(2);
+
+      await click(byTestID("version-switch-confirm")!);
+
+      expect(switchCalls).toEqual([
+        { versionID: "v2", previewRevision: 1 },
+        { versionID: "v2", previewRevision: 2 },
+      ]);
+      expect(byTestID("version-switch-dialog")).toBeFalsy();
     } finally {
       list.mockRestore();
       await rendered.unmount();

@@ -11,6 +11,7 @@ import type {
   VersionDeleteResult,
   VersionSwitchResult,
 } from "@/features/canvas/canvasVersionCoordinator";
+import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
@@ -50,13 +51,19 @@ interface CreateVersionActionsOptions {
   setPendingVersion: Dispatch<SetStateAction<NodeVersion | null>>;
   onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-  onRetryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  onRetryVersionConfig: (
+    nodeID: string,
+    version: NodeVersion,
+    previewRevision?: number,
+  ) => Promise<VersionApplyOutcome>;
   onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   onRequestSwitchVersion: (
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
+    previewRevision?: number,
   ) => Promise<VersionSwitchResult>;
+  onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   versionMenu: VersionContextMenuState | null;
 }
 
@@ -317,7 +324,9 @@ function versionDeleteBlockedReason(
 }
 
 function applyFeedbackRole(status: VersionApplyFeedback["status"]): "status" | "alert" {
-  return status === "applying" || status === "applied" ? "status" : "alert";
+  return status === "applying" || status === "applied" || status === "cancelled"
+    ? "status"
+    : "alert";
 }
 
 function renderVersionApplyFeedback(
@@ -363,6 +372,7 @@ function renderVersionActionViews({
   confirmDelete,
   setVersionMenu,
   onRequestSwitchVersion,
+  onPreviewVersionConfig,
   onRetryVersionConfig,
   onRetryVersionCanvasReload,
   applyVersion,
@@ -381,6 +391,7 @@ function renderVersionActionViews({
   | "applyFeedback"
   | "setVersionMenu"
   | "onRequestSwitchVersion"
+  | "onPreviewVersionConfig"
   | "onRetryVersionConfig"
   | "onRetryVersionCanvasReload"
 > & {
@@ -396,8 +407,13 @@ function renderVersionActionViews({
       anchorRef={root}
       version={pendingVersion}
       onClose={closeSwitchDialog}
-      onConfirm={(applyConfig) => onRequestSwitchVersion(nodeID, pendingVersion, applyConfig)}
-      onRetryApply={(version) => onRetryVersionConfig(nodeID, version)}
+      onPreviewApply={() => onPreviewVersionConfig(nodeID, pendingVersion.id)}
+      onConfirm={(applyConfig, previewRevision) =>
+        onRequestSwitchVersion(nodeID, pendingVersion, applyConfig, previewRevision)
+      }
+      onRetryApply={(version, previewRevision) =>
+        onRetryVersionConfig(nodeID, version, previewRevision)
+      }
       onRetryCanvasReload={() => onRetryVersionCanvasReload(nodeID)}
     />
   ) : null;

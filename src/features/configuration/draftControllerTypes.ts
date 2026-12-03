@@ -26,6 +26,7 @@ export interface DraftControllerSnapshot {
   conflictNotice: string;
   applyNotice: string;
   canUndo: boolean;
+  undoableApplicationToken?: string;
   saveAttempts: number;
   lastExpectedRevision: number;
 }
@@ -67,6 +68,19 @@ export interface DraftControllerDependencies {
 export const coupledUndoSkip = Symbol("coupledUndoSkip");
 
 export const staleUndoSkip = Symbol("staleUndoSkip");
+
+export class DraftPreviewChangedError extends Error {
+  constructor() {
+    super("草稿已更新，请重新确认覆盖内容");
+    this.name = "DraftPreviewChangedError";
+  }
+}
+
+export function isDraftPreviewConflict(cause: unknown): boolean {
+  if (cause instanceof DraftPreviewChangedError) return true;
+  const message = errorMessage(cause);
+  return /draft revision conflict|revision conflict|草稿版本冲突/i.test(message);
+}
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "节点草稿保存失败";

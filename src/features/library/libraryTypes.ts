@@ -48,6 +48,8 @@ export type InlineEditState = {
   surface: "tree" | "grid";
 };
 
+export type ApplyPromptOutcome = "applied" | "cancelled";
+
 /** Returns a single-line excerpt truncated to 92 characters */
 export function excerpt(value: string): string {
   const compact = value.trim().replace(/\s+/g, " ");

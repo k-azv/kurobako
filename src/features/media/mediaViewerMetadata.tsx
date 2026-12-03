@@ -227,6 +227,10 @@ export function useMediaViewerMetadata(
     setApplyFailed(false);
     try {
       const outcome = await onApplyConfigToDraft(value.versionID);
+      if (outcome.status === "cancelled") {
+        setApplyFeedback("");
+        return;
+      }
       setApplyFailed(outcome.status !== "applied");
       setApplyFeedback(outcome.message || "已应用到草稿");
     } catch (cause) {

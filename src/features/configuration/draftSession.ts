@@ -137,6 +137,12 @@ export class DraftSession {
       conflictNotice: this.conflictNotice,
       applyNotice: this.undoHistory.applyNotice,
       canUndo: this.undoHistory.canUndo,
+      undoableApplicationToken: this.undoHistory.undoableApplicationToken({
+        localEditSeq: this.localEditSeq,
+        confirmedRevision: this.confirmedDraft?.revision,
+        hasFailedSave: Boolean(this.failedSave),
+        pendingCount: this.pendingCount,
+      }),
       saveAttempts: this.saveAttempts,
       lastExpectedRevision: this.lastExpectedRevision,
     };
@@ -350,7 +356,7 @@ export class DraftSession {
       expectedRevision: number,
       baseDraft: NodeDraft,
     ) => Promise<{ draft: NodeDraft; notice: string }>,
-    options: { coupledToken?: string } = {},
+    options: { coupledToken?: string; expectedRevision?: number } = {},
   ): Promise<{
     draft: NodeDraft;
     appliedRevision: number;

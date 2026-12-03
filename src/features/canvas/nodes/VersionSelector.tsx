@@ -31,6 +31,7 @@ function useVersionSelectorModel({
     expandedNodeID,
     setExpandedNodeID,
     onRequestSwitchVersion,
+    onPreviewVersionConfig,
     onApplyVersionConfig,
     onDeleteVersion,
     onRetryVersionConfig,
@@ -91,6 +92,7 @@ function useVersionSelectorModel({
     onRetryVersionConfig,
     onRetryVersionCanvasReload,
     onRequestSwitchVersion,
+    onPreviewVersionConfig,
     versionMenu,
   });
   return {

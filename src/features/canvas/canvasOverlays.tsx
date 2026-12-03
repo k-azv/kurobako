@@ -20,6 +20,7 @@ import {
 import { TextEditor, type TextEditorHandle, type TextEditorSourceRect } from "./TextEditor";
 import type { NodeKind } from "@/components/nodeKinds";
 import { type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/mygo";
+import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import type { TaskGenerationRetryRequest } from "@/features/configuration/NodeConfiguration";
@@ -138,10 +139,13 @@ interface RenderCanvasDialogsProps {
     prompt: SavedPrompt,
     nodeID: string | undefined,
     point: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<ApplyPromptOutcome>;
   addLibraryItemToCanvas: (item: AssetItem) => Promise<void>;
   addProjectAssetToCanvas: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
-  applyLibraryPrompt: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<void>;
+  applyLibraryPrompt: (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+  ) => Promise<ApplyPromptOutcome>;
   openLibraryViewer: (asset: Asset) => void;
   openLibraryItemViewer: (item: AssetItem) => void;
   openSaveAsset: (asset: Asset) => void;

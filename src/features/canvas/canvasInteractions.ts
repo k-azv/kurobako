@@ -17,6 +17,7 @@ import type {
   VersionDeleteResult,
   VersionSwitchResult,
 } from "./canvasVersionCoordinator";
+import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
@@ -53,10 +54,16 @@ interface UseCanvasVersionContextOptions {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
+    previewRevision?: number,
   ) => Promise<VersionSwitchResult>;
+  previewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-  retryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  retryVersionConfig: (
+    nodeID: string,
+    version: NodeVersion,
+    previewRevision?: number,
+  ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
 }
@@ -73,6 +80,7 @@ function useCanvasVersionContext({
   expandedVersionNodeID,
   setExpandedVersion,
   requestSwitchVersion,
+  previewVersionConfig,
   applyVersionConfig,
   deleteGenerationVersion,
   retryVersionConfig,
@@ -106,6 +114,7 @@ function useCanvasVersionContext({
       expandedNodeID: expandedVersionNodeID,
       setExpandedNodeID: setExpandedVersion,
       onRequestSwitchVersion: requestSwitchVersion,
+      onPreviewVersionConfig: previewVersionConfig,
       onApplyVersionConfig: applyVersionConfig,
       onDeleteVersion: deleteGenerationVersion,
       onRetryVersionConfig: retryVersionConfig,
@@ -116,6 +125,7 @@ function useCanvasVersionContext({
       applyVersionConfig,
       deleteGenerationVersion,
       expandedVersionNodeID,
+      previewVersionConfig,
       requestSwitchVersion,
       retryVersionCanvasReload,
       retryVersionConfig,
@@ -387,10 +397,16 @@ interface UseCanvasInteractionsInput {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
+    previewRevision?: number,
   ) => Promise<VersionSwitchResult>;
+  previewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-  retryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  retryVersionConfig: (
+    nodeID: string,
+    version: NodeVersion,
+    previewRevision?: number,
+  ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
 }
@@ -403,10 +419,16 @@ interface CanvasInteractionsResult {
       nodeID: string,
       version: NodeVersion,
       applyConfig: boolean,
+      previewRevision?: number,
     ) => Promise<VersionSwitchResult>;
+    onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
     onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
     onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-    onRetryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+    onRetryVersionConfig: (
+      nodeID: string,
+      version: NodeVersion,
+      previewRevision?: number,
+    ) => Promise<VersionApplyOutcome>;
     onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
     onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
   };

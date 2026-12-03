@@ -9,6 +9,7 @@ import { createCanvasAssetActions } from "./canvasAssetActions";
 import { createCanvasNodeActions } from "./canvasNodeActions";
 import { useCanvasInteractions } from "./canvasInteractions";
 import { renderCanvas } from "./canvasSurface";
+import { useDraftOverwriteUi } from "./useDraftOverwriteUi";
 
 export type { SelectedNodeAnchor };
 
@@ -71,10 +72,18 @@ export function Canvas({
   );
   const graphState = useCanvasGraphState({ ...viewState, onSelectionAnchorChange, taskView });
   const graphModel = useCanvasGraphModel({ ...viewState, ...graphState, taskView, projectID });
+  const draftOverwriteUi = useDraftOverwriteUi({
+    draftControllerFor: graphModel.draftControllerFor,
+    reloadCanvas: (changedNodeID) => graphModel.syncCoordinator.reload(changedNodeID),
+    showNotice: graphModel.showNotice,
+    setError: viewState.setError,
+  });
   const nodeLayers = useCanvasNodeLayers({
     ...viewState,
     ...graphState,
     ...graphModel,
+    confirmDraftOverwrite: draftOverwriteUi.confirmDraftOverwrite,
+    onDraftApplied: draftOverwriteUi.onDraftApplied,
     registerTaskNodeFocus,
     viewport,
   });
@@ -99,6 +108,8 @@ export function Canvas({
     ...graphModel,
     ...nodeLayers,
     projectID,
+    confirmDraftOverwrite: draftOverwriteUi.confirmDraftOverwrite,
+    onDraftApplied: draftOverwriteUi.onDraftApplied,
   });
   const nodeActions = createCanvasNodeActions({
     ...viewState,
@@ -137,5 +148,6 @@ export function Canvas({
     onDismissTaskActionError,
     generationRetryRequest: viewState.generationRetryRequest,
     onRetryRequestHandled: handleRetryRequestHandled,
+    draftOverwriteOverlay: draftOverwriteUi.overlay,
   });
 }

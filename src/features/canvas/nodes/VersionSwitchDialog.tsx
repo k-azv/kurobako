@@ -1,7 +1,10 @@
-import { useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { LoaderCircle } from "@/components/ui/icons";
 import { translateLibraryError } from "@/lib/errorMessages";
 import type { NodeVersion } from "@/mygo";
+import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
+import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
+import { DraftOverwriteSummary } from "@/features/configuration/DraftOverwriteDialog";
 import type { VersionApplyOutcome, VersionSwitchResult } from "../canvasVersionCoordinator";
 import { VersionDialogShell } from "./VersionDialogShell";
 
@@ -9,8 +12,9 @@ export interface VersionSwitchDialogProps {
   anchorRef: RefObject<HTMLDivElement | null>;
   version: NodeVersion;
   onClose: () => void;
-  onConfirm: (applyConfig: boolean) => Promise<VersionSwitchResult>;
-  onRetryApply: (version: NodeVersion) => Promise<VersionApplyOutcome>;
+  onPreviewApply: () => Promise<DraftPreviewPlan>;
+  onConfirm: (applyConfig: boolean, previewRevision?: number) => Promise<VersionSwitchResult>;
+  onRetryApply: (version: NodeVersion, previewRevision?: number) => Promise<VersionApplyOutcome>;
   onRetryCanvasReload: () => Promise<VersionApplyOutcome>;
 }
 
@@ -18,14 +22,113 @@ export function VersionSwitchDialog({
   anchorRef,
   version,
   onClose,
+  onPreviewApply,
   onConfirm,
   onRetryApply,
   onRetryCanvasReload,
 }: VersionSwitchDialogProps): React.JSX.Element {
+  const state = useVersionSwitchDialog({
+    version,
+    onClose,
+    onPreviewApply,
+    onConfirm,
+    onRetryApply,
+    onRetryCanvasReload,
+  });
+  return (
+    <VersionDialogShell
+      anchorRef={anchorRef}
+      title={`切换至版本 V${version.version_number}`}
+      busy={state.busy}
+      onClose={onClose}
+      testID="version-switch-dialog"
+    >
+      <VersionSwitchBody
+        versionNumber={version.version_number}
+        applyConfig={state.applyConfig}
+        busy={state.busy}
+        previewPlan={state.previewPlan}
+        previewLoading={state.previewLoading}
+        previewError={state.previewError}
+        partial={state.partial}
+        onApplyConfigChange={state.setApplyConfig}
+      />
+      {state.error ? (
+        <p className="version-dialog-error" role="alert" data-testid="version-switch-error">
+          {state.error}
+        </p>
+      ) : null}
+      <VersionSwitchFooter
+        busy={state.busy}
+        previewBlocked={state.previewBlocked}
+        partial={state.partial}
+        onClose={onClose}
+        onConfirm={state.confirm}
+        onRetry={state.retry}
+      />
+    </VersionDialogShell>
+  );
+}
+
+function useVersionSwitchDialog({
+  version,
+  onClose,
+  onPreviewApply,
+  onConfirm,
+  onRetryApply,
+  onRetryCanvasReload,
+}: Omit<VersionSwitchDialogProps, "anchorRef">) {
   const [applyConfig, setApplyConfig] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [partial, setPartial] = useState<VersionApplyOutcome | null>(null);
+  const [previewPlan, setPreviewPlan] = useState<DraftPreviewPlan | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const previewRequest = useRef(0);
+  const previewSource = useRef(onPreviewApply);
+  previewSource.current = onPreviewApply;
+
+  const loadPreview = useCallback(async (): Promise<DraftPreviewPlan | undefined> => {
+    const request = ++previewRequest.current;
+    setPreviewLoading(true);
+    setPreviewError("");
+    try {
+      const plan = await previewSource.current();
+      if (request !== previewRequest.current) return undefined;
+      setPreviewPlan(plan);
+      return plan;
+    } catch (cause) {
+      if (request === previewRequest.current) {
+        setPreviewPlan(null);
+        setPreviewError(translateLibraryError(cause, "读取草稿差异失败"));
+      }
+      return undefined;
+    } finally {
+      if (request === previewRequest.current) setPreviewLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!applyConfig) {
+      previewRequest.current += 1;
+      setPreviewPlan(null);
+      setPreviewLoading(false);
+      setPreviewError("");
+      return;
+    }
+    void loadPreview();
+  }, [applyConfig, loadPreview]);
+
+  const recoverPreview = useCallback(
+    (cause: unknown): boolean => {
+      if (!(cause instanceof DraftPreviewChangedError)) return false;
+      setError("草稿已更新，请重新确认覆盖内容");
+      void loadPreview();
+      return true;
+    },
+    [loadPreview],
+  );
 
   const run = (work: () => Promise<VersionApplyOutcome>) => {
     if (busy) return;
@@ -40,6 +143,7 @@ export function VersionSwitchDialog({
         setPartial(outcome);
       })
       .catch((cause) => {
+        if (recoverPreview(cause)) return;
         setError(translateLibraryError(cause, "切换版本失败"));
       })
       .finally(() => setBusy(false));
@@ -49,7 +153,7 @@ export function VersionSwitchDialog({
     if (busy) return;
     setBusy(true);
     setError("");
-    void onConfirm(applyConfig)
+    void onConfirm(applyConfig, applyConfig ? previewPlan?.draftRevision : undefined)
       .then((result) => {
         if (!result.apply || result.apply.status === "applied") {
           onClose();
@@ -58,6 +162,7 @@ export function VersionSwitchDialog({
         setPartial(result.apply);
       })
       .catch((cause) => {
+        if (recoverPreview(cause)) return;
         setError(translateLibraryError(cause, "切换版本失败"));
       })
       .finally(() => setBusy(false));
@@ -65,88 +170,100 @@ export function VersionSwitchDialog({
 
   const retry = () => {
     if (!partial) return;
-    run(() => (partial.status === "write-failed" ? onRetryApply(version) : onRetryCanvasReload()));
+    run(() =>
+      partial.status === "write-failed"
+        ? onRetryApply(version, previewPlan?.draftRevision)
+        : onRetryCanvasReload(),
+    );
   };
 
-  return (
-    <VersionDialogShell
-      anchorRef={anchorRef}
-      title={`切换至版本 V${version.version_number}`}
-      busy={busy}
-      onClose={onClose}
-      testID="version-switch-dialog"
-    >
-      <VersionSwitchBody
-        versionNumber={version.version_number}
-        applyConfig={applyConfig}
-        busy={busy}
-        partial={partial}
-        onApplyConfigChange={setApplyConfig}
-      />
-      {error ? (
-        <p className="version-dialog-error" role="alert" data-testid="version-switch-error">
-          {error}
-        </p>
-      ) : null}
-      <VersionSwitchFooter
-        busy={busy}
-        partial={partial}
-        onClose={onClose}
-        onConfirm={confirm}
-        onRetry={retry}
-      />
-    </VersionDialogShell>
-  );
+  return {
+    applyConfig,
+    setApplyConfig,
+    busy,
+    error,
+    partial,
+    previewPlan,
+    previewLoading,
+    previewError,
+    previewBlocked: applyConfig && (!previewPlan || previewLoading || Boolean(previewError)),
+    confirm,
+    retry,
+  };
 }
 
 function VersionSwitchBody({
   versionNumber,
   applyConfig,
   busy,
+  previewPlan,
+  previewLoading,
+  previewError,
   partial,
   onApplyConfigChange,
 }: {
   versionNumber: number;
   applyConfig: boolean;
   busy: boolean;
+  previewPlan: DraftPreviewPlan | null;
+  previewLoading: boolean;
+  previewError: string;
   partial: VersionApplyOutcome | null;
   onApplyConfigChange: (checked: boolean) => void;
 }): React.JSX.Element {
   if (partial) {
     return (
-      <p
-        className="version-dialog-partial"
-        data-status={partial.status}
-        data-testid="version-switch-partial"
-        role="alert"
-      >
-        <strong>已选用 V{versionNumber}</strong>
-        <span>{partial.message}</span>
-      </p>
+      <>
+        <p
+          className="version-dialog-partial"
+          data-status={partial.status}
+          data-testid="version-switch-partial"
+          role="alert"
+        >
+          <strong>已选用 V{versionNumber}</strong>
+          <span>{partial.message}</span>
+        </p>
+        {previewPlan?.preview ? <DraftOverwriteSummary preview={previewPlan.preview} /> : null}
+      </>
     );
   }
   return (
-    <label className="version-dialog-check">
-      <input
-        type="checkbox"
-        data-testid="version-switch-apply-checkbox"
-        checked={applyConfig}
-        disabled={busy}
-        onChange={(event) => onApplyConfigChange(event.target.checked)}
-      />
-      <span>同时应用此版本配置到草稿</span>
-    </label>
+    <>
+      <label className="version-dialog-check">
+        <input
+          type="checkbox"
+          data-testid="version-switch-apply-checkbox"
+          checked={applyConfig}
+          disabled={busy}
+          onChange={(event) => onApplyConfigChange(event.target.checked)}
+        />
+        <span>同时应用此版本配置到草稿</span>
+      </label>
+      {applyConfig && previewLoading ? (
+        <p className="version-dialog-preview-status" role="status">
+          正在读取草稿差异
+        </p>
+      ) : null}
+      {previewError ? (
+        <p className="version-dialog-error" role="alert">
+          {previewError}
+        </p>
+      ) : null}
+      {previewPlan?.preview ? <DraftOverwriteSummary preview={previewPlan.preview} /> : null}
+    </>
   );
 }
 
 function VersionSwitchFooter({
   busy,
+  previewBlocked,
   partial,
   onClose,
   onConfirm,
   onRetry,
 }: {
   busy: boolean;
+  previewBlocked: boolean;
   partial: VersionApplyOutcome | null;
   onClose: () => void;
   onConfirm: () => void;
@@ -168,8 +285,8 @@ function VersionSwitchFooter({
         className="version-dialog-primary nodrag nowheel"
         type="button"
         data-testid={retryControl.testID}
-        disabled={busy}
-        aria-busy={busy}
+        disabled={busy || previewBlocked}
+        aria-busy={busy || previewBlocked}
         onClick={partial ? onRetry : onConfirm}
       >
         {busy ? <LoaderCircle className="spin" size={12} /> : null}

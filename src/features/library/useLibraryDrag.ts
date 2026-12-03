@@ -8,7 +8,7 @@ import {
 } from "react";
 import type { Asset, AssetItem, Folder, SavedPrompt } from "@/mygo";
 import { descendantFolderIDs } from "./libraryTree";
-import type { DragPayload, DragState } from "./libraryTypes";
+import type { ApplyPromptOutcome, DragPayload, DragState } from "./libraryTypes";
 
 export type LibraryDragCanvasNode = {
   id: string;
@@ -35,7 +35,7 @@ export type UseLibraryDragOptions = {
     prompt: SavedPrompt,
     nodeID: string | undefined,
     point: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<ApplyPromptOutcome>;
   onOrganizeFolder: (folder: Folder, targetFolderID: string) => Promise<void>;
   onOrganizeItem: (kind: "asset" | "prompt", id: string, targetFolderID: string) => Promise<void>;
   onCanvasSuccess: (payload: DragPayload) => void;
@@ -257,7 +257,7 @@ function createLibraryDropHandler(
     cancelDrag();
     const point = { x: event.clientX, y: event.clientY };
     const nodeID = targetNode?.dataset.id;
-    let operation: Promise<void>;
+    let operation: Promise<unknown>;
     if (current.payload.kind === "project-asset")
       operation = latest.onDropProjectAsset(current.payload.asset, nodeID, point);
     else if (current.payload.kind === "library-item")
@@ -266,7 +266,10 @@ function createLibraryDropHandler(
       operation = latest.onDropPrompt(current.payload.prompt, nodeID, point);
     else return;
     void operation
-      .then(() => latest.onCanvasSuccess(current.payload))
+      .then((result) => {
+        if (current.payload.kind === "prompt" && result === "cancelled") return;
+        latest.onCanvasSuccess(current.payload);
+      })
       .catch((cause) => latest.onError(cause));
   };
   return { up };

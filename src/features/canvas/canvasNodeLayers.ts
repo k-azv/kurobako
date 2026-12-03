@@ -22,6 +22,12 @@ import { type ConnectionDragState } from "./canvasConnection";
 import type { NodeKind } from "@/components/nodeKinds";
 import { Nodes, events, type NodeVersion } from "@/mygo";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
+import type { DraftApplicationReceipt } from "@/features/configuration/DraftApplyNotice";
+import type {
+  DraftOverwritePreview,
+  DraftPreviewPlan,
+} from "@/features/configuration/draftOverwrite";
+import { loadVersionDraftPreviewPlan, prepareStableDraft } from "./draftOverwritePreview";
 import {
   hasBlockingOverlay,
   hasOpenEscapeLayer,
@@ -289,6 +295,29 @@ interface UseCanvasVersionsOptions {
   cancelConfigurationClick: () => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   queue: CanvasSerialQueue;
+  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
+  onDraftApplied: (receipt: DraftApplicationReceipt) => void;
+}
+
+function useVersionPreviewConfig(draftControllerFor: (nodeID: string) => NodeDraftController) {
+  return useCallback(
+    async (nodeID: string, versionID: string): Promise<DraftPreviewPlan> => {
+      const [node, versions] = await Promise.all([
+        Nodes.getNode(nodeID),
+        Nodes.listNodeVersions(nodeID),
+      ]);
+      const version = versions.find((candidate) => candidate.id === versionID);
+      if (!version) throw new Error("该生成版本已不存在，请刷新后重试");
+      const controller = draftControllerFor(nodeID);
+      const draft = await prepareStableDraft(nodeID, controller, Nodes.getNodeDraft);
+      return loadVersionDraftPreviewPlan({
+        nodeKind: node.type,
+        draft,
+        version,
+      });
+    },
+    [draftControllerFor],
+  );
 }
 
 function useCanvasVersions({
@@ -304,7 +333,11 @@ function useCanvasVersions({
   cancelConfigurationClick,
   setConfigurationNode,
   queue,
+  confirmDraftOverwrite,
+  onDraftApplied,
 }: UseCanvasVersionsOptions) {
+  const previewVersionConfig = useVersionPreviewConfig(draftControllerFor);
+
   const versionCoordinator = useMemo(
     () =>
       new CanvasVersionCoordinator({
@@ -316,6 +349,10 @@ function useCanvasVersions({
         setNodeContent: (id, assetID) => Nodes.setNodeContent(id, assetID),
         applyVersionConfigToDraft: (id, versionID, expectedRevision) =>
           Nodes.applyVersionConfigToDraft(id, versionID, expectedRevision),
+        previewVersionConfig,
+        getNodeDraft: (id) => Nodes.getNodeDraft(id),
+        confirmDraftOverwrite,
+        onDraftApplied,
         listNodeVersions: (id) => Nodes.listNodeVersions(id),
         deleteGenerationVersion: (id, versionID) => Nodes.deleteGenerationVersion(id, versionID),
         reloadCanvas: (changedNodeID) => syncCoordinator.reload(changedNodeID),
@@ -327,13 +364,22 @@ function useCanvasVersions({
         onError: setError,
         formatError: errorMessage,
       }),
-    [draftControllerFor, isTaskLocked, showNotice, syncCoordinator, undoHistory],
+    [
+      confirmDraftOverwrite,
+      draftControllerFor,
+      isTaskLocked,
+      onDraftApplied,
+      previewVersionConfig,
+      showNotice,
+      syncCoordinator,
+      undoHistory,
+    ],
   );
 
   const requestSwitchVersion = useCallback(
-    (nodeID: string, version: NodeVersion, applyConfig: boolean) =>
+    (nodeID: string, version: NodeVersion, applyConfig: boolean, previewRevision?: number) =>
       applyConfig
-        ? versionCoordinator.switchVersionAndApplyConfig(nodeID, version)
+        ? versionCoordinator.switchVersionAndApplyConfig(nodeID, version, previewRevision)
         : versionCoordinator.switchVersion(nodeID, version),
     [versionCoordinator],
   );
@@ -350,8 +396,8 @@ function useCanvasVersions({
   );
 
   const retryVersionConfig = useCallback(
-    (nodeID: string, version: NodeVersion) =>
-      versionCoordinator.retryVersionConfig(nodeID, version),
+    (nodeID: string, version: NodeVersion, previewRevision?: number) =>
+      versionCoordinator.retryVersionConfig(nodeID, version, previewRevision),
     [versionCoordinator],
   );
 
@@ -383,6 +429,7 @@ function useCanvasVersions({
   return {
     run,
     requestSwitchVersion,
+    previewVersionConfig,
     applyVersionConfig,
     deleteGenerationVersion,
     retryVersionConfig,
@@ -403,6 +450,8 @@ interface UseCanvasNodeLayersInput {
   cancelConfigurationClick: () => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   queue: CanvasSerialQueue;
+  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
+  onDraftApplied: (receipt: DraftApplicationReceipt) => void;
   saveCoordinator: CanvasSaveCoordinator;
   dragSessions: RefObject<Map<string, DragSession>>;
   anchorCallback: RefObject<((anchor: SelectedNodeAnchor | null) => void) | undefined>;
@@ -437,10 +486,16 @@ interface CanvasNodeLayersResult {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
+    previewRevision?: number,
   ) => Promise<VersionSwitchResult>;
+  previewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-  retryVersionConfig: (nodeID: string, version: NodeVersion) => Promise<VersionApplyOutcome>;
+  retryVersionConfig: (
+    nodeID: string,
+    version: NodeVersion,
+    previewRevision?: number,
+  ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
   textDocuments: {
@@ -465,6 +520,7 @@ export function useCanvasNodeLayers(context: UseCanvasNodeLayersInput): CanvasNo
   const {
     run,
     requestSwitchVersion,
+    previewVersionConfig,
     applyVersionConfig,
     deleteGenerationVersion,
     retryVersionConfig,
@@ -482,6 +538,7 @@ export function useCanvasNodeLayers(context: UseCanvasNodeLayersInput): CanvasNo
     run,
     setExpandedVersion,
     requestSwitchVersion,
+    previewVersionConfig,
     applyVersionConfig,
     deleteGenerationVersion,
     retryVersionConfig,
