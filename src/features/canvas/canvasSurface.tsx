@@ -10,12 +10,7 @@ import {
   type TaskGenerationRetryRequest,
 } from "@/features/configuration/NodeConfiguration";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
-import type {
-  VersionApplyOutcome,
-  VersionDeleteResult,
-  VersionSwitchResult,
-} from "./canvasVersionCoordinator";
-import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
+import type { VersionApplyOutcome } from "./canvasVersionCoordinator";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
 import { CanvasToolbar } from "./CanvasToolbar";
@@ -31,17 +26,12 @@ import {
   NodeResizeContext,
   PlaybackSuspensionContext,
   TextDocumentContext,
+  type VersionSelectorContextValue,
   VersionSelectorContext,
 } from "./contexts";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
-import {
-  type Asset,
-  type AssetItem,
-  type CanvasNode,
-  type NodeVersion,
-  type SavedPrompt,
-} from "@/mygo";
+import { type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/mygo";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
@@ -50,33 +40,7 @@ import { renderCanvasContextMenu, renderCanvasDialogs, renderCanvasErrors } from
 import type { CanvasReadState } from "./canvasSyncCoordinator";
 
 interface RenderCanvasInput extends RenderCanvasFlowInput {
-  versionSelectorContext: {
-    expandedNodeID: string | null;
-    setExpandedNodeID: (nodeID: string | null) => void;
-    onRequestSwitchVersion: (
-      nodeID: string,
-      version: NodeVersion,
-      applyConfig: boolean,
-      previewPlan?: DraftPreviewPlan,
-    ) => Promise<VersionSwitchResult>;
-    onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
-    onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
-    onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-    onRetryVersionConfig: (
-      nodeID: string,
-      version: NodeVersion,
-      previewPlan?: DraftPreviewPlan,
-    ) => Promise<VersionApplyOutcome>;
-    onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
-    onOpenVersionViewer: (
-      nodeID: string,
-      versionID: string,
-      versions: NodeVersion[],
-      selectedVersionID: string,
-      returnFocus: HTMLElement | null,
-    ) => void;
-    onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
-  };
+  versionSelectorContext: VersionSelectorContextValue;
   textDocuments: {
     body: (id: string) => string | undefined;
     change: (id: string, body: string) => void;

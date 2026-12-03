@@ -15,7 +15,7 @@
 | [e2e-desktop-context-menu.py](e2e-desktop-context-menu.py) | 桌面右键菜单 / 01 | 桌面 DOM 兜底、文本编辑与同段字符选区边界、画布空白/节点/连线菜单、节点与连线焦点键盘分派、边缘避让、创建落点与 Escape/焦点分层 |
 | [e2e-resource-library-menu.py](e2e-resource-library-menu.py) | 桌面右键菜单 / 02 | 资源库卡片菜单与 Escape 分层、本项目素材菜单动作、同素材画布原子创建与落点、关闭重开在途门、撤销、创建失败无残留节点与重读失败区分 |
 | [e2e-canvas-selection-menu.py](e2e-canvas-selection-menu.py) | 桌面右键菜单 / 04 | 框选矩形、选中节点与画布键盘菜单、节点/独立连线计数、任务锁定禁用、一次撤销及重启恢复 |
-| [e2e-generation-version-menu.py](e2e-generation-version-menu.py) | 桌面右键菜单 / 05 | 图片/视频叠片与音频抽屉版本菜单、延迟单击与双击快速预览、查看器跨版导航和选用确认、精确版本动作、选中与任务锁定禁用、确认弹层隔离、版本删除确认、草稿覆盖确认与配置应用 |
+| [e2e-generation-version-menu.py](e2e-generation-version-menu.py) | 桌面右键菜单 / 05 | 图片/视频叠片与音频抽屉版本菜单、延迟单击与双击快速预览、`300ms` 间隔双击、Esc 与画布空白取消待触发单击、查看器跨版导航和选用确认、生成锁定期间打开旧版后随任务完成更新选用与版本列表且不跳转预览、精确版本动作、选中与任务锁定禁用、确认弹层隔离、版本删除确认、草稿覆盖确认与配置应用 |
 | [e2e-media-viewer-stage-menu.py](e2e-media-viewer-stage-menu.py) | 桌面右键菜单 / 06 | 查看器舞台另存为与可读生成信息、视口避让、播放控件与波形右键拦截、文本选区放行、Escape 分层，以及共享导出状态、切版快照和项目素材/资源库 Blob 回执 |
 | [e2e-ticket03.py](e2e-ticket03.py) | Slice 1 / Ticket 03 | 节点 Handle/主卡/反向引用连线、`12px` 端口磁吸、错误方向/自环/重复/空白/`Esc` 取消、浮舱排除与预览端点贴合、配置浮舱文本引用胶囊同步、断开连线与源节点删除恢复 |
 | [e2e-ticket04.py](e2e-ticket04.py) | Slice 1 / Ticket 04 | 图片节点本地导入、替换、拖放/粘贴创建、宽高比渲染、媒体查看器与逐字节导出 |

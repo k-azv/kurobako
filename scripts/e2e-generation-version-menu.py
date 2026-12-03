@@ -123,7 +123,7 @@ def pointer_contextmenu(automation, selector):
     )
 
 
-def pointer_version_click(automation, selector, *, double=False):
+def pointer_version_click(automation, selector, *, double=False, interval_ms=70):
     return automation.eval(
         f"""
         const target=document.querySelector({json.dumps(selector)});
@@ -164,13 +164,52 @@ def pointer_version_click(automation, selector, *, double=False):
         }};
         send(1);
         if ({str(double).lower()}) {{
-          await new Promise(resolve=>setTimeout(resolve,70));
+          await new Promise(resolve=>setTimeout(resolve,{interval_ms}));
           send(2);
           hit.dispatchEvent(new MouseEvent('dblclick',{{...base,detail:2}}));
         }}
         return true
         """
     )
+
+
+def wait_pointer_switch_window():
+    time.sleep(0.75)
+
+
+def click_canvas_pane(automation):
+    automation.eval(
+        """
+        const pane=document.querySelector('.react-flow__pane');
+        if(!pane)throw new Error('missing canvas pane');
+        const base={
+          bubbles:true,cancelable:true,view:window,button:0,
+          clientX:8,clientY:8,detail:1,
+        };
+        pane.dispatchEvent(new PointerEvent('pointerdown',{
+          ...base,pointerId:1,pointerType:'mouse',isPrimary:true,buttons:1,
+        }));
+        pane.dispatchEvent(new MouseEvent('mousedown',{...base,buttons:1}));
+        pane.dispatchEvent(new PointerEvent('pointerup',{
+          ...base,pointerId:1,pointerType:'mouse',isPrimary:true,
+        }));
+        pane.dispatchEvent(new MouseEvent('mouseup',base));
+        pane.dispatchEvent(new MouseEvent('click',base));
+        return true
+        """
+    )
+
+
+def assert_pointer_switch_cancelled(automation, node_id, label):
+    harness.wait_for(
+        automation,
+        f"return !document.querySelector('[data-testid=version-strip-{node_id}]')",
+        f"{label} version strip close",
+    )
+    wait_pointer_switch_window()
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=version-switch-dialog]')"
+    ), f"{label} re-opened the switch dialog"
 
 
 def wait_viewer(automation):
@@ -777,7 +816,24 @@ def flow(automation, _window, _pid, fake):
     image_v2_selector = (
         f'[data-version-id="{image_v2["id"]}"] .version-thumbnail-select'
     )
+    ticket10.ensure_version_strip(automation, image_id)
     pointer_version_click(automation, image_v2_selector)
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=version-switch-dialog]')"
+    ), "pointer click opened the switch dialog before the double-click window"
+    press_escape(automation, ".ticket-canvas")
+    assert_pointer_switch_cancelled(automation, image_id, "escape")
+    ticket10.ensure_version_strip(automation, image_id)
+
+    pointer_version_click(automation, image_v2_selector)
+    click_canvas_pane(automation)
+    assert_pointer_switch_cancelled(automation, image_id, "canvas pane")
+    ticket10.ensure_version_strip(automation, image_id)
+
+    pointer_version_click(automation, image_v2_selector)
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=version-switch-dialog]')"
+    ), "single click opened the switch dialog before the double-click window"
     harness.wait_for(
         automation,
         "return !!document.querySelector('[data-testid=version-switch-dialog]') && "
@@ -798,7 +854,7 @@ def flow(automation, _window, _pid, fake):
         "pointer single click switch cancellation",
     )
 
-    pointer_version_click(automation, image_v1_selector, double=True)
+    pointer_version_click(automation, image_v1_selector, double=True, interval_ms=300)
     wait_viewer(automation)
     state = viewer_state(automation)
     assert state["status"].startswith("V1 / 共 2 版"), state
@@ -937,13 +993,6 @@ def flow(automation, _window, _pid, fake):
     state = viewer_state(automation)
     assert state["selected"] == "", state
     assert not state["hasUse"], state
-    press_escape(automation, "[data-testid=media-viewer-stage]")
-    harness.wait_for(
-        automation,
-        "return !document.querySelector('.media-viewer') && "
-        f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v2['id']}\"]'))",
-        "locked viewer close focus return",
-    )
     fake.release_lock.set()
     ticket10.wait_node_unlocked(automation, image_id)
     harness.wait_for(
@@ -951,6 +1000,35 @@ def flow(automation, _window, _pid, fake):
         f"return (await window.mygo.call('Nodes.ListNodeVersions',"
         f"{json.dumps(image_id)})).length===3",
         "locked generation completion",
+    )
+    harness.wait_for(
+        automation,
+        "const viewer=document.querySelector('.media-viewer');"
+        "const status=viewer?.querySelector('[data-testid=viewer-version-status]');"
+        "return status?.textContent.includes('V1 / 共 3 版') && "
+        "!!viewer?.querySelector('[data-testid=viewer-use-version]')",
+        "open viewer follows completion without moving the preview",
+    )
+    state = viewer_state(automation)
+    assert state["selected"] == "", state
+    assert state["hasUse"] and not state["useDisabled"], state
+    navigate_viewer(automation, "ArrowRight")
+    navigate_viewer(automation, "ArrowRight")
+    harness.wait_for(
+        automation,
+        "const viewer=document.querySelector('.media-viewer');"
+        "const status=viewer?.querySelector('[data-testid=viewer-version-status]');"
+        "return status?.textContent.includes('V3 / 共 3 版') && "
+        "!!viewer?.querySelector('[data-testid=viewer-version-selected]') && "
+        "!viewer?.querySelector('[data-testid=viewer-use-version]')",
+        "open viewer reflects the completed selected version",
+    )
+    press_escape(automation, "[data-testid=media-viewer-stage]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('.media-viewer') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v2['id']}\"]'))",
+        "locked viewer close focus return",
     )
 
     audio_id = ui.add_node_at(automation, "audio", 760, 220)

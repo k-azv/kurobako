@@ -51,9 +51,11 @@ function version(id: string, versionNumber: number) {
 interface HarnessProps {
   initialVersions: ReturnType<typeof version>[];
   selectedVersionID: string;
+  versionCount?: number;
   kind?: "image" | "video" | "audio";
   placement?: "inline" | "audio";
   taskLocked?: boolean;
+  onPublish?: (versions: ReturnType<typeof version>[]) => void;
   onSwitch: (
     versionID: string,
     applyConfig: boolean,
@@ -72,9 +74,11 @@ interface HarnessProps {
 function Harness({
   initialVersions,
   selectedVersionID,
+  versionCount = initialVersions.length,
   kind = "image",
   placement = "inline",
   taskLocked = false,
+  onPublish,
   onSwitch,
   onOpenViewer,
 }: HarnessProps) {
@@ -97,16 +101,22 @@ function Harness({
         onRetryVersionCanvasReload: async () => ({ status: "applied", message: "" }),
         onOpenVersionViewer: (_nodeID, versionID) => onOpenViewer(versionID),
         onAudioDrawerResize: () => {},
+        onVersionListChange: (_nodeID, next) => onPublish?.(next),
       }}
     >
-      <VersionSelector
-        nodeID="node"
-        kind={kind}
-        versionCount={versions.length}
-        selectedVersionID={selectedVersionID}
-        taskLocked={taskLocked}
-        placement={placement}
-      />
+      <>
+        <VersionSelector
+          nodeID="node"
+          kind={kind}
+          versionCount={versionCount}
+          selectedVersionID={selectedVersionID}
+          taskLocked={taskLocked}
+          placement={placement}
+        />
+        <button type="button" data-testid="collapse-versions" onClick={() => setExpanded(null)}>
+          收起版本
+        </button>
+      </>
     </VersionSelectorContext>
   );
 }
@@ -119,6 +129,10 @@ async function render(props: HarnessProps) {
     root!.render(<Harness {...props} />);
   });
   return {
+    rerender: async (nextProps: HarnessProps) => {
+      await act(async () => root!.render(<Harness {...nextProps} />));
+      await settle();
+    },
     unmount: async () => {
       await act(async () => root?.unmount());
       root = undefined;
@@ -167,16 +181,14 @@ async function pointerClick(element: HTMLElement) {
   await settle();
 }
 
-async function doubleClick(element: HTMLElement) {
+async function waitForPointerClickWindow() {
   await act(async () => {
-    element.dispatchEvent(
-      new MouseEvent("click", {
-        bubbles: true,
-        cancelable: true,
-        detail: 1,
-        button: 0,
-      }),
-    );
+    await new Promise((resolve) => setTimeout(resolve, 650));
+  });
+}
+
+async function completeDoubleClick(element: HTMLElement) {
+  await act(async () => {
     element.dispatchEvent(
       new MouseEvent("click", {
         bubbles: true,
@@ -197,9 +209,9 @@ async function doubleClick(element: HTMLElement) {
   await settle();
 }
 
-async function waitForDoubleClickWindow() {
+async function waitForMediumDoubleClickInterval() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 280));
+    await new Promise((resolve) => setTimeout(resolve, 300));
   });
 }
 
@@ -225,16 +237,19 @@ describe("version selector pointer preview", () => {
       )!;
 
       await pointerClick(thumbnail);
-      expect(byTestID("version-switch-dialog")).toBeNull();
-      await waitForDoubleClickWindow();
-      expect(byTestID("version-switch-dialog")).not.toBeNull();
-      await click(byTestID("version-switch-cancel")!);
+      expect(Boolean(byTestID("version-switch-dialog"))).toBe(false);
+      await waitForMediumDoubleClickInterval();
+      expect(Boolean(byTestID("version-switch-dialog"))).toBe(false);
+      await completeDoubleClick(thumbnail);
+      expect(previewed).toEqual(["v2"]);
+      await waitForPointerClickWindow();
+      expect(Boolean(byTestID("version-switch-dialog"))).toBe(false);
       expect(switched).toEqual([]);
 
-      await doubleClick(thumbnail);
-      expect(previewed).toEqual(["v2"]);
-      await waitForDoubleClickWindow();
-      expect(byTestID("version-switch-dialog")).toBeNull();
+      await pointerClick(thumbnail);
+      await waitForPointerClickWindow();
+      expect(Boolean(byTestID("version-switch-dialog"))).toBe(true);
+      await click(byTestID("version-switch-cancel")!);
       expect(switched).toEqual([]);
     } finally {
       list.mockRestore();
@@ -261,6 +276,93 @@ describe("version selector pointer preview", () => {
       });
       await settle();
       expect(byTestID("version-switch-dialog")).not.toBeNull();
+    } finally {
+      list.mockRestore();
+      await rendered.unmount();
+    }
+  });
+});
+
+describe("version selector pointer cancellation", () => {
+  test("cancels a pending pointer switch when the version layer collapses", async () => {
+    const versions = [version("v1", 1), version("v2", 2)];
+    const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const rendered = await render({
+      initialVersions: versions,
+      selectedVersionID: "v1",
+      onSwitch: async () => ({ apply: null }),
+      onOpenViewer: () => {},
+    });
+    try {
+      await expandVersions();
+      const thumbnail = document.querySelector<HTMLElement>(
+        '[data-version-id="v2"] .version-thumbnail-select',
+      )!;
+      await pointerClick(thumbnail);
+      await click(byTestID("collapse-versions")!);
+      await waitForPointerClickWindow();
+
+      expect(Boolean(byTestID("version-switch-dialog"))).toBe(false);
+    } finally {
+      list.mockRestore();
+      await rendered.unmount();
+    }
+  });
+
+  test("cancels a pending pointer switch when task state changes", async () => {
+    const versions = [version("v1", 1), version("v2", 2)];
+    const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const props: HarnessProps = {
+      initialVersions: versions,
+      selectedVersionID: "v1",
+      onSwitch: async () => ({ apply: null }),
+      onOpenViewer: () => {},
+    };
+    const rendered = await render(props);
+    try {
+      await expandVersions();
+      const thumbnail = document.querySelector<HTMLElement>(
+        '[data-version-id="v2"] .version-thumbnail-select',
+      )!;
+      await pointerClick(thumbnail);
+      await rendered.rerender({ ...props, taskLocked: true });
+      await waitForPointerClickWindow();
+
+      expect(Boolean(byTestID("version-switch-dialog"))).toBe(false);
+    } finally {
+      list.mockRestore();
+      await rendered.unmount();
+    }
+  });
+
+  test("does not cancel a pending pointer switch for an unrelated key press", async () => {
+    const versions = [version("v1", 1), version("v2", 2)];
+    const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const rendered = await render({
+      initialVersions: versions,
+      selectedVersionID: "v1",
+      onSwitch: async () => ({ apply: null }),
+      onOpenViewer: () => {},
+    });
+    try {
+      await expandVersions();
+      const thumbnail = document.querySelector<HTMLElement>(
+        '[data-version-id="v2"] .version-thumbnail-select',
+      )!;
+      await pointerClick(thumbnail);
+      await act(async () => {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Shift",
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await waitForPointerClickWindow();
+
+      expect(Boolean(byTestID("version-switch-dialog"))).toBe(true);
     } finally {
       list.mockRestore();
       await rendered.unmount();
@@ -330,9 +432,47 @@ describe("version selector preview menu", () => {
     try {
       await expandVersions();
       await pointerClick(byTestID("version-audio-play-v1")!);
-      await waitForDoubleClickWindow();
-      expect(byTestID("version-switch-dialog")).toBeNull();
+      await waitForPointerClickWindow();
+      expect(Boolean(byTestID("version-switch-dialog"))).toBe(false);
       expect(previewed).toEqual([]);
+    } finally {
+      list.mockRestore();
+      await rendered.unmount();
+    }
+  });
+});
+
+describe("version selector shared version list", () => {
+  test("publishes one freshly read list after task completion without a second request", async () => {
+    const first = [version("v1", 1), version("v2", 2)];
+    const completed = [...first, version("v3", 3)];
+    const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(first);
+    const published: ReturnType<typeof version>[][] = [];
+    const props: HarnessProps = {
+      initialVersions: first,
+      selectedVersionID: "v2",
+      onPublish: (next) => published.push(next),
+      onSwitch: async () => ({ apply: null }),
+      onOpenViewer: () => {},
+    };
+    const rendered = await render(props);
+    try {
+      await expandVersions();
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(published.map((items) => items.map((item) => item.id))).toEqual([["v1", "v2"]]);
+
+      list.mockResolvedValue(completed);
+      await rendered.rerender({
+        ...props,
+        selectedVersionID: "v3",
+        versionCount: 3,
+      });
+
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(published.map((items) => items.map((item) => item.id))).toEqual([
+        ["v1", "v2"],
+        ["v1", "v2", "v3"],
+      ]);
     } finally {
       list.mockRestore();
       await rendered.unmount();

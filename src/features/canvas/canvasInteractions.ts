@@ -2,7 +2,6 @@ import type { TaskSummary } from "@/mygo";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useEffect,
-  useMemo,
   useRef,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -17,7 +16,7 @@ import type {
   VersionDeleteResult,
   VersionSwitchResult,
 } from "./canvasVersionCoordinator";
-import type { ViewerVersionOpen } from "@/features/media/MediaViewer";
+import type { ViewerMedia, ViewerVersionOpen } from "@/features/media/MediaViewer";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type CanvasMenu } from "./CanvasContextMenu";
@@ -34,138 +33,13 @@ import {
   mediaKindFromPath,
 } from "@/features/media/mediaAssets";
 import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/features/media/fileDrop";
-import {
-  configurationTaskActionFeedback,
-  type ProjectTaskView,
-  type TaskAction,
-  type TaskActionFailure,
-} from "@/lib/taskState";
+import { type ProjectTaskView, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { hasBlockingOverlay, isInsideConfigurationDock, isTextEntryTarget } from "@/lib/uiTargets";
 import { taskLockedContentMessage } from "./canvasActionErrors";
 import { mediaNodeOffset, visibleCanvasCenter } from "./canvasPlacement";
 import { createCanvasKeyboardMenu } from "./canvasMenuInteractions";
-
-interface UseCanvasVersionContextOptions {
-  menu: CanvasMenu | null;
-  records: RefObject<CanvasNode[]>;
-  draftControllers: RefObject<Map<string, NodeDraftController>>;
-  configurationNode: string | null;
-  draftControllerFor: (nodeID: string) => NodeDraftController;
-  taskView: ProjectTaskView;
-  pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
-  expandedVersionNodeID: string | null;
-  setExpandedVersion: (nodeID: string | null) => void;
-  requestSwitchVersion: (
-    nodeID: string,
-    version: NodeVersion,
-    applyConfig: boolean,
-    previewPlan?: DraftPreviewPlan,
-  ) => Promise<VersionSwitchResult>;
-  previewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
-  applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
-  deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-  retryVersionConfig: (
-    nodeID: string,
-    version: NodeVersion,
-    previewPlan?: DraftPreviewPlan,
-  ) => Promise<VersionApplyOutcome>;
-  retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
-  openViewer: (nodeID: string, metadataOpen?: boolean, versionOpen?: ViewerVersionOpen) => void;
-  resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
-}
-
-function useCanvasVersionContext({
-  menu,
-  records,
-  draftControllers,
-  configurationNode,
-  draftControllerFor,
-  taskView,
-  pendingTaskActions,
-  taskActionErrors,
-  expandedVersionNodeID,
-  setExpandedVersion,
-  requestSwitchVersion,
-  previewVersionConfig,
-  applyVersionConfig,
-  deleteGenerationVersion,
-  retryVersionConfig,
-  retryVersionCanvasReload,
-  openViewer,
-  resizeAudioDrawer,
-}: UseCanvasVersionContextOptions) {
-  const nodeMenuRecord =
-    menu?.kind === "node"
-      ? records.current.find((record) => record.node.id === menu.nodeID)
-      : undefined;
-  const failedDraftControllers = [...draftControllers.current.values()].filter(
-    (controller) => controller.snapshot.hasFailure,
-  );
-  const configurationController = configurationNode ? draftControllerFor(configurationNode) : null;
-  const configurationActiveTask = configurationNode
-    ? taskView.activeTaskByNode.get(configurationNode)
-    : undefined;
-  const configurationDisplayTask = configurationNode
-    ? taskView.nodeDisplayTaskByNode.get(configurationNode)
-    : undefined;
-  const configurationFailureTask =
-    configurationDisplayTask?.status === "failed" ? configurationDisplayTask : null;
-  const configurationTaskFeedback = configurationTaskActionFeedback(
-    configurationNode,
-    taskView,
-    pendingTaskActions,
-    taskActionErrors,
-  );
-  const configurationTaskActionErrorTask = configurationTaskFeedback.error
-    ? configurationTaskFeedback.task
-    : undefined;
-  const configurationPendingTaskAction = configurationTaskFeedback.pendingAction;
-  const configurationTaskActionError = configurationTaskFeedback.error;
-  const versionSelectorContext = useMemo(
-    () => ({
-      expandedNodeID: expandedVersionNodeID,
-      setExpandedNodeID: setExpandedVersion,
-      onRequestSwitchVersion: requestSwitchVersion,
-      onPreviewVersionConfig: previewVersionConfig,
-      onApplyVersionConfig: applyVersionConfig,
-      onDeleteVersion: deleteGenerationVersion,
-      onRetryVersionConfig: retryVersionConfig,
-      onRetryVersionCanvasReload: retryVersionCanvasReload,
-      onOpenVersionViewer: (
-        nodeID: string,
-        versionID: string,
-        versions: NodeVersion[],
-        selectedVersionID: string,
-        returnFocus: HTMLElement | null,
-      ) => openViewer(nodeID, false, { versionID, versions, selectedVersionID, returnFocus }),
-      onAudioDrawerResize: resizeAudioDrawer,
-    }),
-    [
-      applyVersionConfig,
-      deleteGenerationVersion,
-      expandedVersionNodeID,
-      openViewer,
-      previewVersionConfig,
-      requestSwitchVersion,
-      retryVersionCanvasReload,
-      retryVersionConfig,
-      resizeAudioDrawer,
-      setExpandedVersion,
-    ],
-  );
-  return {
-    versionSelectorContext,
-    nodeMenuRecord,
-    configurationController,
-    configurationActiveTask,
-    configurationFailureTask,
-    configurationPendingTaskAction,
-    configurationTaskActionError,
-    configurationTaskActionErrorTask,
-    failedDraftControllers,
-  };
-}
+import { useCanvasVersionContext } from "./useCanvasVersionContext";
+import type { VersionSelectorContextValue } from "./contexts";
 
 interface UseCanvasFileDropOptions {
   isTaskLocked: (nodeID: string) => boolean;
@@ -431,37 +305,12 @@ interface UseCanvasInteractionsInput {
   ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   openViewer: (nodeID: string, metadataOpen?: boolean, versionOpen?: ViewerVersionOpen) => void;
+  setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
 }
 
 interface CanvasInteractionsResult {
-  versionSelectorContext: {
-    expandedNodeID: string | null;
-    setExpandedNodeID: (nodeID: string | null) => void;
-    onRequestSwitchVersion: (
-      nodeID: string,
-      version: NodeVersion,
-      applyConfig: boolean,
-      previewPlan?: DraftPreviewPlan,
-    ) => Promise<VersionSwitchResult>;
-    onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
-    onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
-    onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
-    onRetryVersionConfig: (
-      nodeID: string,
-      version: NodeVersion,
-      previewPlan?: DraftPreviewPlan,
-    ) => Promise<VersionApplyOutcome>;
-    onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
-    onOpenVersionViewer: (
-      nodeID: string,
-      versionID: string,
-      versions: NodeVersion[],
-      selectedVersionID: string,
-      returnFocus: HTMLElement | null,
-    ) => void;
-    onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
-  };
+  versionSelectorContext: VersionSelectorContextValue;
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   paste: (event: React.ClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;

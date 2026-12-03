@@ -23,6 +23,14 @@ import { VersionDeleteDialog } from "./VersionDeleteDialog";
 import { VersionSwitchDialog } from "./VersionSwitchDialog";
 import type { VersionKind } from "./versionSelectorViews";
 
+export const VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS = 600;
+
+export function clearVersionSwitchTimer(switchTimer: RefObject<number | null>): void {
+  if (switchTimer.current === null) return;
+  window.clearTimeout(switchTimer.current);
+  switchTimer.current = null;
+}
+
 export interface VersionApplyFeedback {
   versionID: string;
   versionNumber: number;
@@ -274,11 +282,7 @@ function createVersionMenuActions({
   | "setPendingVersion"
 > &
   Pick<VersionFocusActions, "focusTargetFor" | "restoreVersionFocus">): VersionMenuActions {
-  const cancelPendingPointerSwitch = () => {
-    if (switchTimer.current === null) return;
-    window.clearTimeout(switchTimer.current);
-    switchTimer.current = null;
-  };
+  const cancelPendingPointerSwitch = () => clearVersionSwitchTimer(switchTimer);
   const openVersionMenu = (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => {
     if (pendingVersion || pendingDelete) return;
     cancelPendingPointerSwitch();
@@ -327,7 +331,7 @@ function createVersionMenuActions({
     switchTimer.current = window.setTimeout(() => {
       switchTimer.current = null;
       setPendingVersion(version);
-    }, 240);
+    }, VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS);
   };
   const previewVersion = (version: NodeVersion, returnFocus: HTMLElement | null) => {
     cancelPendingPointerSwitch();

@@ -69,7 +69,7 @@ export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContext
 
 export const NodeResizeContext = createContext<(nodeID: string) => void>(() => {});
 
-export const VersionSelectorContext = createContext<{
+export interface VersionSelectorContextValue {
   expandedNodeID: string | null;
   setExpandedNodeID: (nodeID: string | null) => void;
   onRequestSwitchVersion: (
@@ -94,8 +94,11 @@ export const VersionSelectorContext = createContext<{
     selectedVersionID: string,
     returnFocus: HTMLElement | null,
   ) => void;
+  onVersionListChange: (nodeID: string, versions: NodeVersion[]) => void;
   onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
-}>({
+}
+
+export const VersionSelectorContext = createContext<VersionSelectorContextValue>({
   expandedNodeID: null,
   setExpandedNodeID: () => {},
   onRequestSwitchVersion: async () => ({ apply: null }),
@@ -108,5 +111,6 @@ export const VersionSelectorContext = createContext<{
   onRetryVersionConfig: async () => ({ status: "write-failed", message: "" }),
   onRetryVersionCanvasReload: async () => ({ status: "reload-failed", message: "" }),
   onOpenVersionViewer: () => {},
+  onVersionListChange: () => {},
   onAudioDrawerResize: () => {},
 });

@@ -17,6 +17,7 @@ import { useCanvasRuntimeRegistrations } from "./useCanvasRuntimeRegistrations";
 import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
 import { useCanvasNodeProjection } from "./useCanvasNodeProjection";
 import { useMediaExport } from "@/features/media/useMediaExport";
+import { projectViewerMedia } from "./canvasViewerProjection";
 
 export type { SelectedNodeAnchor };
 
@@ -39,6 +40,21 @@ export interface CanvasProps {
   children: ReactNode;
 }
 
+function useCanvasTaskSetup(
+  viewState: ReturnType<typeof useCanvasViewState>,
+  registerTaskDraftOpen: CanvasProps["registerTaskDraftOpen"],
+  registerTaskGenerationRetry: CanvasProps["registerTaskGenerationRetry"],
+) {
+  const { setConfigurationNode, setGenerationRetryRequest } = viewState;
+  useCanvasTaskRegistration({
+    setConfigurationNode,
+    setGenerationRetryRequest,
+    registerTaskDraftOpen,
+    registerTaskGenerationRetry,
+  });
+  return useTaskRetryRequestHandled(setGenerationRetryRequest);
+}
+
 export function Canvas({
   projectID,
   viewport,
@@ -59,14 +75,11 @@ export function Canvas({
 }: CanvasProps): ReactElement {
   const viewState = useCanvasViewState();
   const nodeProjection = useCanvasNodeProjection(viewState.nodes, onNodeProjectionChange);
-  const { setConfigurationNode, setGenerationRetryRequest } = viewState;
-  useCanvasTaskRegistration({
-    setConfigurationNode,
-    setGenerationRetryRequest,
+  const handleRetryRequestHandled = useCanvasTaskSetup(
+    viewState,
     registerTaskDraftOpen,
     registerTaskGenerationRetry,
-  });
-  const handleRetryRequestHandled = useTaskRetryRequestHandled(setGenerationRetryRequest);
+  );
   const graphState = useCanvasGraphState({ ...viewState, onSelectionAnchorChange, taskView });
   const graphModel = useCanvasGraphModel({ ...viewState, ...graphState, taskView, projectID });
   const mediaExport = useMediaExport();
@@ -144,6 +157,7 @@ export function Canvas({
     viewport,
     onMove,
     children,
+    viewer: projectViewerMedia(viewState.viewer, viewState.nodes),
     projectID,
     onTaskAction,
     onDismissTaskActionError,

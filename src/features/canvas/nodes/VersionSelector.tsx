@@ -3,7 +3,11 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { VersionSelectorContext } from "@/features/canvas/contexts";
 import type { VersionContextMenuState } from "./VersionContextMenu";
-import { createVersionActions, type VersionApplyFeedback } from "./versionSelectorActions";
+import {
+  clearVersionSwitchTimer,
+  createVersionActions,
+  type VersionApplyFeedback,
+} from "./versionSelectorActions";
 import {
   type VersionKind,
   renderAudioVersionStack,
@@ -37,6 +41,7 @@ function useVersionSelectorModel({
     onRetryVersionConfig,
     onRetryVersionCanvasReload,
     onOpenVersionViewer,
+    onVersionListChange,
     onAudioDrawerResize,
   } = useContext(VersionSelectorContext);
   const expanded = expandedNodeID === nodeID;
@@ -54,10 +59,16 @@ function useVersionSelectorModel({
 
   useEffect(
     () => () => {
-      if (switchTimer.current !== null) window.clearTimeout(switchTimer.current);
+      clearVersionSwitchTimer(switchTimer);
     },
     [],
   );
+  useEffect(() => {
+    if (!expanded || taskLocked) clearVersionSwitchTimer(switchTimer);
+  }, [expanded, taskLocked]);
+  useEffect(() => {
+    clearVersionSwitchTimer(switchTimer);
+  }, [selectedVersionID, versionCount]);
 
   const { latestFirst, orderedVersions } = useVersionList({
     versionCount,
@@ -72,6 +83,7 @@ function useVersionSelectorModel({
     strip,
     versions,
     drawer,
+    onVersionListChange,
     onAudioDrawerResize,
   });
 
@@ -220,6 +232,7 @@ interface UseVersionListOptions {
   strip: RefObject<HTMLDivElement | null>;
   versions: NodeVersion[];
   drawer: RefObject<HTMLDivElement | null>;
+  onVersionListChange: (nodeID: string, versions: NodeVersion[]) => void;
   onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
 }
 
@@ -236,8 +249,14 @@ function useVersionList({
   strip,
   versions,
   drawer,
+  onVersionListChange,
   onAudioDrawerResize,
 }: UseVersionListOptions) {
+  const onVersionListChangeRef = useRef(onVersionListChange);
+  useEffect(() => {
+    onVersionListChangeRef.current = onVersionListChange;
+  }, [onVersionListChange]);
+
   useEffect(() => {
     if (versionCount < 2 && expanded) setExpandedNodeID(null);
   }, [expanded, setExpandedNodeID, versionCount]);
@@ -252,7 +271,10 @@ function useVersionList({
     void Nodes.listNodeVersions(nodeID)
       .then((next) => {
         if (!active) return;
-        setVersions([...next].sort((left, right) => left.version_number - right.version_number));
+        const ordered = [...next].sort((left, right) => left.version_number - right.version_number);
+        setVersions(ordered);
+        // 发布回调会随展开状态重建，不能把它的身份变化当成重读版本列表的信号
+        onVersionListChangeRef.current(nodeID, ordered);
       })
       .catch(() => {
         if (active) setVersions([]);

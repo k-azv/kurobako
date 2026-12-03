@@ -5,7 +5,6 @@ import type { Root } from "react-dom/client";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
 import { diffPreviewPlan } from "./versionSelectorFixtures";
-
 let VersionSelector: typeof import("@/features/canvas/nodes/VersionSelector").VersionSelector;
 let VersionSelectorContext: typeof import("@/features/canvas/contexts").VersionSelectorContext;
 let Nodes: typeof import("@/mygo").Nodes;
@@ -20,8 +19,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  await GlobalRegistrator.unregister();
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT"); await GlobalRegistrator.unregister();
 });
 
 function version(id: string, versionNumber: number) {
@@ -127,6 +125,7 @@ function Harness({
         onRetryVersionCanvasReload: async () => ({ status: "applied", message: "已重新读取画布" }),
         onOpenVersionViewer: (_nodeID, versionID, nextVersions, nextSelectedVersionID) =>
           onOpenViewer?.(versionID, [...nextVersions], nextSelectedVersionID),
+        onVersionListChange: () => {},
         onAudioDrawerResize: () => {},
       }}
     >
