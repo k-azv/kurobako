@@ -34,6 +34,27 @@ def click(automation, selector):
     previous.click(automation, selector)
 
 
+def wait_for_generation_failure(automation, label):
+    harness.wait_for(
+        automation,
+        "const dock=document.querySelector('[data-testid=node-configuration-dock]');"
+        "const message=(dock?.querySelector('.configuration-feedback')?.textContent||'')+"
+        "(dock?.querySelector('.task-failure-details p')?.textContent||'');"
+        "return (message.includes('所选模型的执行服务不可用')||"
+        "message.includes('非回环网络请求已被拦截')) && "
+        "!dock?.querySelector('.configuration-notice')",
+        label,
+    )
+    details = "[data-testid=node-configuration-dock] .task-failure-details"
+    if automation.eval(f"return !!document.querySelector('{details}')"):
+        click(automation, f"{details} summary")
+        harness.wait_for(
+            automation,
+            f"return !!document.querySelector('{details}[open] p')",
+            f"{label} technical details",
+        )
+
+
 def delete_button_style(automation):
     return automation.eval(
         """
@@ -1883,15 +1904,7 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
     )
     set_save_failure(pid, False)
     click(automation, "[aria-label=生成]")
-    harness.wait_for(
-        automation,
-        "const feedback=document.querySelector('.configuration-feedback')"
-        "?.textContent||'';return "
-        "(feedback.includes('所选模型的执行服务不可用')||"
-        "feedback.includes('非回环网络请求已被拦截')) && "
-        "!document.querySelector('.configuration-notice')",
-        "generation after save retry",
-    )
+    wait_for_generation_failure(automation, "generation after save retry")
     assert save_attempts(automation) == attempts_before_gate + 3
 
     wait_configuration_idle(automation)
@@ -4234,15 +4247,7 @@ def flow(automation, window, _pid, screenshot):
     install_mygo_interceptor(automation, generation_key)
     try:
         click(automation, "[aria-label=生成]")
-        harness.wait_for(
-            automation,
-            "const feedback=document.querySelector('.configuration-feedback')"
-            "?.textContent||'';return "
-            "(feedback.includes('所选模型的执行服务不可用')||"
-            "feedback.includes('非回环网络请求已被拦截')) && "
-            "!document.querySelector('.configuration-notice')",
-            "generation submission with blank reference",
-        )
+        wait_for_generation_failure(automation, "generation submission with blank reference")
         observed = release_mygo_interceptor(automation, generation_key)
     finally:
         release_mygo_interceptor(automation, generation_key)
