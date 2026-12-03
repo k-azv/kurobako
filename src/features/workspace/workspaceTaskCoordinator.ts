@@ -1,10 +1,23 @@
 import type { Change, TaskSummary } from "@/mygo";
-import { deriveProjectTaskView, type ProjectTaskView, type TaskAction } from "@/lib/taskState";
+import {
+  deriveProjectTaskView,
+  taskAllowedActions,
+  TASK_ACTION_LABELS,
+  type ProjectTaskView,
+  type TaskAction,
+  type TaskActionFailure,
+} from "@/lib/taskState";
 
 export interface WorkspaceTaskSnapshot {
   readonly taskView: ProjectTaskView;
   readonly pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  readonly taskActionError: string;
+  readonly taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  readonly taskListError: string;
+}
+
+export interface WorkspaceTaskActionResult {
+  task?: TaskSummary;
+  error?: string;
 }
 
 export interface WorkspaceTaskCoordinatorDependencies {
@@ -23,11 +36,11 @@ export class WorkspaceTaskCoordinator {
   // 构造器经 refreshTaskView 初始化，后续每次任务或驳回集合变化都经同一入口刷新
   private taskView!: ProjectTaskView;
   private pendingTaskActions: Record<string, TaskAction> = {};
-  private taskActionError = "";
+  // 动作错误按任务独立保留；列表读取只更新 taskListError，不能覆盖或清除这些错误
+  private taskActionErrors: Record<string, TaskActionFailure> = {};
+  private taskListError = "";
   // 每轮列表读取递增；仅最新轮次可提交，dispose 后旧响应因序号过期被丢弃
   private taskLoadSequence = 0;
-  // 标记错误是否由列表读取取得；成功后仅此时清除错误，避免覆盖动作失败
-  private taskLoadOwnsError = false;
   private snapshot: WorkspaceTaskSnapshot;
 
   constructor(dependencies: WorkspaceTaskCoordinatorDependencies) {
@@ -36,7 +49,8 @@ export class WorkspaceTaskCoordinator {
     this.snapshot = {
       taskView: this.taskView,
       pendingTaskActions: this.pendingTaskActions,
-      taskActionError: this.taskActionError,
+      taskActionErrors: this.taskActionErrors,
+      taskListError: this.taskListError,
     };
   }
 
@@ -57,23 +71,16 @@ export class WorkspaceTaskCoordinator {
       if (sequence !== this.taskLoadSequence) return;
       this.tasks = latest;
       this.refreshTaskView();
-      if (this.taskLoadOwnsError) {
-        this.taskLoadOwnsError = false;
-        this.taskActionError = "";
-      }
+      this.taskListError = "";
       this.publish();
     } catch (cause) {
       if (sequence !== this.taskLoadSequence) return;
-      this.taskLoadOwnsError = true;
-      this.taskActionError = this.dependencies.formatError(cause);
+      this.taskListError = this.dependencies.formatError(cause);
       this.publish();
     }
   }
 
   refreshOnOpen(): void {
-    this.taskLoadOwnsError = false;
-    this.taskActionError = "";
-    this.publish();
     void this.loadTasks();
   }
 
@@ -89,12 +96,20 @@ export class WorkspaceTaskCoordinator {
     }
   }
 
-  async runTaskAction(action: TaskAction, taskID: string): Promise<void> {
-    if (this.taskActionInFlight.has(taskID)) return;
+  async runTaskAction(action: TaskAction, taskID: string): Promise<WorkspaceTaskActionResult> {
+    if (this.taskActionInFlight.has(taskID)) return {};
+    const task = this.tasks.find((value) => value.id === taskID);
+    // 重试可能发生在后台状态推进之后，先按最新任务阶段复核动作仍可用
+    if (task && !taskAllowedActions(task).includes(action)) {
+      const message = `任务状态已更新，暂时无法${TASK_ACTION_LABELS[action]}`;
+      this.updateTaskActionError(taskID, { action, message });
+      this.publish();
+      return { error: message };
+    }
+
     this.taskActionInFlight.set(taskID, action);
-    this.taskLoadOwnsError = false;
+    this.updateTaskActionError(taskID, undefined);
     this.updatePendingTaskActions();
-    this.taskActionError = "";
     this.publish();
     try {
       const updated = await this.dependencies.executeTaskAction(action, taskID);
@@ -102,14 +117,23 @@ export class WorkspaceTaskCoordinator {
         ? this.tasks.map((task) => (task.id === updated.id ? updated : task))
         : [updated, ...this.tasks];
       this.refreshTaskView();
+      return { task: updated };
     } catch (cause) {
-      this.taskActionError = this.dependencies.formatError(cause);
+      const message = this.dependencies.formatError(cause);
+      this.updateTaskActionError(taskID, { action, message });
+      return { error: message };
     } finally {
       this.taskActionInFlight.delete(taskID);
       this.updatePendingTaskActions();
       this.publish();
       void this.loadTasks();
     }
+  }
+
+  clearTaskActionError(taskID: string): void {
+    if (!(taskID in this.taskActionErrors)) return;
+    this.updateTaskActionError(taskID, undefined);
+    this.publish();
   }
 
   dismissTask(taskID: string): void {
@@ -148,19 +172,28 @@ export class WorkspaceTaskCoordinator {
     this.pendingTaskActions = Object.fromEntries(this.taskActionInFlight.entries());
   }
 
+  private updateTaskActionError(taskID: string, failure: TaskActionFailure | undefined): void {
+    const next = { ...this.taskActionErrors };
+    if (failure) next[taskID] = failure;
+    else delete next[taskID];
+    this.taskActionErrors = next;
+  }
+
   private publish(): void {
     const current = this.snapshot;
     if (
       current.taskView === this.taskView &&
       current.pendingTaskActions === this.pendingTaskActions &&
-      current.taskActionError === this.taskActionError
+      current.taskActionErrors === this.taskActionErrors &&
+      current.taskListError === this.taskListError
     ) {
       return;
     }
     this.snapshot = {
       taskView: this.taskView,
       pendingTaskActions: this.pendingTaskActions,
-      taskActionError: this.taskActionError,
+      taskActionErrors: this.taskActionErrors,
+      taskListError: this.taskListError,
     };
     for (const listener of Array.from(this.listeners)) {
       listener();

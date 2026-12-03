@@ -1,8 +1,8 @@
-import { type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 import type { NodeKind } from "@/components/nodeKinds";
 import { type TaskSummary } from "@/mygo";
 import type { NodeDraftController } from "./nodeDraftController";
-import { type TaskAction } from "@/lib/taskState";
+import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { useDraftPanelLifecycle, useDraftPanelState } from "./configurationPanelState";
 import { useDraftPanelEditing } from "./configurationDraftEditing";
 import { useDraftPanelReferenceActions } from "./configurationReferenceActions";
@@ -24,6 +24,11 @@ export interface SelectedNodeAnchor {
   drawerBottom?: number;
 }
 
+export interface TaskGenerationRetryRequest {
+  nodeID: string;
+  requestID: number;
+}
+
 interface NodeConfigurationProps {
   nodeID: string;
   projectID: string;
@@ -32,13 +37,19 @@ interface NodeConfigurationProps {
   suspended: boolean;
   activeTask?: TaskSummary;
   failureTask: TaskSummary | null;
+  taskActionError?: TaskActionFailure;
+  onTaskActionErrorDismiss?: (taskID: string) => void;
   pendingTaskAction?: TaskAction;
   onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
+  retryRequest?: TaskGenerationRetryRequest;
+  onRetryRequestHandled?: (requestID: number) => void;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush?: (flush: (() => void) | null) => void;
 }
+
+function ignoreTaskActionErrorDismiss() {}
 
 export function NodeConfiguration({
   nodeID,
@@ -48,8 +59,12 @@ export function NodeConfiguration({
   suspended,
   activeTask,
   failureTask,
+  taskActionError,
+  onTaskActionErrorDismiss = ignoreTaskActionErrorDismiss,
   pendingTaskAction,
   onTaskAction,
+  retryRequest,
+  onRetryRequestHandled,
   enqueue,
   close,
   closeCanvasLayer,
@@ -89,8 +104,26 @@ export function NodeConfiguration({
     controller,
     nodeID,
     activeTask,
-    failureTask,
   });
+  const handledRetryRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (!retryRequest || retryRequest.nodeID !== nodeID) return;
+    if (handledRetryRequest.current === retryRequest.requestID) return;
+    if (!panelState.node || !panelState.draft || panelState.submitting || activeTask) return;
+    // 请求只消费一次并立即回传清理，关闭后重开配置舱不能再次自动提交
+    handledRetryRequest.current = retryRequest.requestID;
+    onRetryRequestHandled?.(retryRequest.requestID);
+    void actions.generate();
+  }, [
+    actions.generate,
+    activeTask,
+    nodeID,
+    panelState.draft,
+    panelState.node,
+    panelState.submitting,
+    retryRequest,
+    onRetryRequestHandled,
+  ]);
   return (
     <ConfigurationOptionsProvider>
       {renderNodeConfiguration({
@@ -103,6 +136,9 @@ export function NodeConfiguration({
         suspended,
         nodeID,
         activeTask,
+        failureTask,
+        taskActionError,
+        onTaskActionErrorDismiss,
         pendingTaskAction,
         onTaskAction,
         controller,

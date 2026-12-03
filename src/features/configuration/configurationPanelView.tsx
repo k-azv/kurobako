@@ -6,7 +6,9 @@ import type { SensorDescriptor, SensorOptions } from "@dnd-kit/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { type ClipboardEvent as ReactClipboardEvent } from "react";
-import { CircleAlert, LoaderCircle, XIcon } from "@/components/ui/icons";
+import { XIcon } from "@/components/ui/icons";
+import { TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
+import { ConfigurationTaskBar } from "./ConfigurationTaskBar";
 import { formatConfigurationError } from "./ConfigurationControls";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { ReferencePicker } from "./ReferencePicker";
@@ -28,7 +30,7 @@ import {
   isUndoShortcut,
   shouldIsolateOverlayUndo,
 } from "@/lib/uiTargets";
-import { TASK_ACTION_LABELS, taskStatusLabel, type TaskAction } from "@/lib/taskState";
+import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { quotaIcons, quotaLabels, renderConfigurationReferences } from "./configurationReferences";
 import { renderConfigurationFooter } from "./configurationFooter";
 import { ConfigurationTextReferences } from "./ConfigurationTextReferences";
@@ -38,7 +40,6 @@ interface RenderConfigurationWarningsProps {
   validationIssues: { errors: string[]; warnings: string[] };
   error: string;
   draftGateMessage: string;
-  failureMessage: string;
   controllerState: DraftControllerSnapshot;
 }
 
@@ -47,7 +48,6 @@ function renderConfigurationWarnings({
   validationIssues,
   error,
   draftGateMessage,
-  failureMessage,
   controllerState,
 }: RenderConfigurationWarningsProps) {
   return draft?.warnings?.length ||
@@ -56,18 +56,12 @@ function renderConfigurationWarnings({
     validationIssues.warnings.length ||
     error ||
     draftGateMessage ||
-    failureMessage ||
     controllerState.hasFailure ? (
     <div
       className="configuration-feedback"
       data-testid="configuration-feedback"
-      role={
-        error || draftGateMessage || failureMessage || controllerState.hasFailure
-          ? "alert"
-          : "status"
-      }
+      role={error || draftGateMessage || controllerState.hasFailure ? "alert" : "status"}
     >
-      {failureMessage ? <p data-testid="configuration-task-failure">{failureMessage}</p> : null}
       {error ? <p>{error}</p> : null}
       {draftGateMessage ? <p>{draftGateMessage}</p> : null}
       {controllerState.failedSave ? <p>{controllerState.failedSave.error}</p> : null}
@@ -145,64 +139,6 @@ function renderConfigurationMode({
       ) : null}
     </div>
   );
-}
-
-interface RenderConfigurationTaskProps {
-  activeTask: TaskSummary | undefined;
-  taskActions: TaskAction[];
-  pendingTaskAction: TaskAction | undefined;
-  onTaskAction: ((action: TaskAction, taskID: string) => Promise<void> | void) | undefined;
-}
-
-function renderConfigurationTask({
-  activeTask,
-  taskActions,
-  pendingTaskAction,
-  onTaskAction,
-}: RenderConfigurationTaskProps) {
-  return activeTask ? (
-    <div
-      className="configuration-task-bar"
-      data-testid="configuration-task-bar"
-      data-task-status={activeTask.status}
-      aria-live="polite"
-    >
-      <span className="configuration-task-status">
-        {activeTask.status === "uncertain" ? (
-          <CircleAlert size={13} />
-        ) : (
-          <LoaderCircle className="spin" size={13} />
-        )}
-        <span>{taskStatusLabel(activeTask)}</span>
-        {activeTask.status === "uncertain" && activeTask.error_message ? (
-          <span className="configuration-task-reason" title={activeTask.error_message}>
-            {activeTask.error_message}
-          </span>
-        ) : null}
-      </span>
-      {taskActions.length ? (
-        <span className="configuration-task-actions">
-          {taskActions.map((action) => {
-            const pending = pendingTaskAction === action;
-            return (
-              <button
-                key={action}
-                type="button"
-                data-testid={`dock-task-action-${action}`}
-                disabled={pendingTaskAction !== undefined || !onTaskAction}
-                onClick={() => {
-                  void onTaskAction?.(action, activeTask.id);
-                }}
-              >
-                {pending ? <LoaderCircle className="spin" size={11} /> : null}
-                <span>{TASK_ACTION_LABELS[action]}</span>
-              </button>
-            );
-          })}
-        </span>
-      ) : null}
-    </div>
-  ) : null;
 }
 
 interface CreateConfigurationKeyHandlerProps {
@@ -300,9 +236,12 @@ interface RenderNodeConfigurationInput {
   providerManager: ProviderManagerHandle;
   closeCanvasLayerRef: RefObject<() => void>;
   activeTask: TaskSummary | undefined;
+  failureTask: TaskSummary | null;
   taskActions: TaskAction[];
   pendingTaskAction: TaskAction | undefined;
   onTaskAction: ((action: TaskAction, taskID: string) => Promise<void> | void) | undefined;
+  taskActionError: TaskActionFailure | undefined;
+  onTaskActionErrorDismiss: (taskID: string) => void;
   model: ModelCapabilities | undefined;
   draft: NodeDraft | undefined;
   changeInputMode: (nextModeID: string) => void;
@@ -337,7 +276,6 @@ interface RenderNodeConfigurationInput {
   validationIssues: { errors: string[]; warnings: string[] };
   error: string;
   draftGateMessage: string;
-  failureMessage: string;
   node: Node | undefined;
   changeNodeType: (kind: string) => void;
   modelDisplay: { name: string; provider: string };
@@ -361,6 +299,41 @@ function dockStyle({ layout, anchorCenterX }: RenderNodeConfigurationInput, audi
       }
     : { left: layout.left, width: layout.width };
   return { ...horizontal, top: layout.top, bottom: layout.bottom, maxHeight: layout.maxHeight };
+}
+
+function renderConfigurationTaskFeedback({
+  activeTask,
+  failureTask,
+  taskActions,
+  pendingTaskAction,
+  onTaskAction,
+  taskActionError,
+  onTaskActionErrorDismiss,
+  generate,
+  providerManager,
+  restoreDockFocus,
+}: RenderNodeConfigurationInput): React.JSX.Element | null {
+  if (activeTask) {
+    return (
+      <ConfigurationTaskBar
+        activeTask={activeTask}
+        taskActions={taskActions}
+        pendingTaskAction={pendingTaskAction}
+        onTaskAction={onTaskAction}
+        taskActionError={taskActionError}
+        onTaskActionErrorDismiss={onTaskActionErrorDismiss}
+      />
+    );
+  }
+  if (!failureTask) return null;
+  return (
+    <TaskFailureGuidance
+      compact
+      task={failureTask}
+      onResubmit={() => void generate()}
+      onOpenProviders={() => providerManager.openProviderManager({ onClose: restoreDockFocus })}
+    />
+  );
 }
 
 export function renderNodeConfiguration(context: RenderNodeConfigurationInput): React.JSX.Element {
@@ -436,7 +409,7 @@ export function renderNodeConfiguration(context: RenderNodeConfigurationInput): 
       onPaste={createConfigurationPasteHandler(context)}
       onKeyDown={createConfigurationKeyHandler(context)}
     >
-      {renderConfigurationTask(context)}
+      {renderConfigurationTaskFeedback(context)}
 
       {renderConfigurationMode(context)}
 

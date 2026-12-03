@@ -37,6 +37,20 @@ export const TASK_ACTION_LABELS: Record<TaskAction, string> = {
   abandon: "放弃跟踪",
 };
 
+export interface TaskActionFailure {
+  action: TaskAction;
+  message: string;
+}
+
+export type TaskFailureGuidanceKind = "input" | "credential" | "connection" | "unknown";
+export type TaskFailureRecoveryAction = "edit-draft" | "resubmit" | "providers";
+
+export interface TaskFailureGuidance {
+  kind: TaskFailureGuidanceKind;
+  message: string;
+  actions: TaskFailureRecoveryAction[];
+}
+
 export interface ProjectTaskView {
   latestTaskByNode: Map<string, TaskSummary>;
   activeTaskByNode: Map<string, TaskSummary>;
@@ -168,13 +182,46 @@ export function taskNodeOverlayState(
   }
 }
 
-export function taskFailureMessage(
+const credentialFailurePattern =
+  /(api[\s_-]?key|access[\s_-]?token|credential|unauthorized|forbidden|authentication|invalid api key|\b401\b|\b403\b|密钥|凭据|认证|鉴权|未授权|令牌)/i;
+const inputFailurePattern =
+  /(prompt|input|reference|media|image|video|audio|quota|limit|invalid|unsupported|not supported|missing|参数|提示词|输入|参考|素材|图片|视频|音频|配额|上限|缺少|不支持|无效|不兼容|超过|格式)/i;
+const connectionFailurePattern =
+  /(timeout|timed out|network|connection|connect|offline|unavailable|service|server|temporar|http\s*5\d\d|超时|网络|连接|离线|不可用|服务|服务器|临时)/i;
+
+export function taskFailureGuidance(
   task: Pick<TaskSummary, "status" | "error_message"> | null | undefined,
-): string {
+): TaskFailureGuidance | null {
   if (task?.status !== "failed") {
-    return "";
+    return null;
   }
-  return task.error_message.trim() || "生成任务失败，请重试";
+  const message = task.error_message.trim();
+  if (credentialFailurePattern.test(message)) {
+    return {
+      kind: "credential",
+      message: "检查服务商的 API Key 与连接信息后重新提交",
+      actions: ["providers", "resubmit"],
+    };
+  }
+  if (inputFailurePattern.test(message)) {
+    return {
+      kind: "input",
+      message: "检查提示词、输入模式与参考素材配额后重新提交",
+      actions: ["edit-draft", "resubmit"],
+    };
+  }
+  if (connectionFailurePattern.test(message)) {
+    return {
+      kind: "connection",
+      message: "检查服务商连接或稍后重新提交",
+      actions: ["resubmit"],
+    };
+  }
+  return {
+    kind: "unknown",
+    message: "检查当前草稿后重新提交",
+    actions: ["edit-draft", "resubmit"],
+  };
 }
 
 export function nodeKindTaskTitle(nodeKind: string): string {
@@ -215,6 +262,13 @@ export function taskAllowedActions(task: TaskSummary): TaskAction[] {
     case "abandoned":
       return [];
   }
+}
+
+export function canRetryTaskAction(
+  task: TaskSummary | undefined,
+  failure: TaskActionFailure | undefined,
+): boolean {
+  return Boolean(task && failure && taskAllowedActions(task).includes(failure.action));
 }
 
 export function executeTaskAction(action: TaskAction, taskID: string): Promise<TaskSummary> {

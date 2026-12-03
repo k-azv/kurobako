@@ -8,6 +8,7 @@
 @import "./styles/canvas-menus.css";
 @import "./styles/text-editor.css";
 @import "./styles/configuration.css";
+@import "./styles/task-feedback.css";
 @import "./styles/reference-picker.css";
 @import "./styles/library.css";
 @import "./styles/viewer.css";

@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   XIcon,
 } from "@/components/ui/icons";
+import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -23,6 +24,7 @@ import {
   taskStatusLabel,
   type ProjectTaskView,
   type TaskAction,
+  type TaskActionFailure,
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/mygo";
 
@@ -31,11 +33,16 @@ export interface TaskListPopoverProps {
   onOpenChange: (open: boolean) => void;
   view: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  error: string;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskListError: string;
   onAction: (action: TaskAction, taskID: string) => void;
+  onDismissActionError: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onClearFinished: () => void;
   onFocusNode: (nodeID: string) => void;
+  onEditDraft: (nodeID: string) => void;
+  onRetryGeneration: (nodeID: string) => void;
+  onOpenProviders: () => void;
 }
 
 export function TaskListPopover({
@@ -43,11 +50,16 @@ export function TaskListPopover({
   onOpenChange,
   view,
   pendingTaskActions,
-  error,
+  taskActionErrors,
+  taskListError,
   onAction,
+  onDismissActionError,
   onDismiss,
   onClearFinished,
   onFocusNode,
+  onEditDraft,
+  onRetryGeneration,
+  onOpenProviders,
 }: TaskListPopoverProps): ReactElement {
   const hasVisibleTerminal =
     view.pinnedTasks.some((task) => isTerminalTaskStatus(task.status)) ||
@@ -117,14 +129,26 @@ export function TaskListPopover({
           ) : null}
         </header>
 
-        {error ? (
+        {taskListError ? (
           <p className="task-list-error" role="alert">
             <CircleAlert size={13} />
-            <span>{error}</span>
+            <span>{taskListError}</span>
           </p>
         ) : null}
 
-        {renderTaskListBody({ empty, view, pendingTaskActions, onAction, onDismiss, onFocusNode })}
+        {renderTaskListBody({
+          empty,
+          view,
+          pendingTaskActions,
+          taskActionErrors,
+          onAction,
+          onDismissActionError,
+          onDismiss,
+          onFocusNode,
+          onEditDraft,
+          onRetryGeneration,
+          onOpenProviders,
+        })}
       </PopoverContent>
     </Popover>
   );
@@ -133,21 +157,30 @@ export function TaskListPopover({
 function TaskItem({
   task,
   pendingAction,
+  taskActionError,
   onAction,
+  onDismissActionError,
   onDismiss,
   onFocusNode,
+  onEditDraft,
+  onRetryGeneration,
+  onOpenProviders,
 }: {
   task: TaskSummary;
   pendingAction: TaskAction | undefined;
+  taskActionError: TaskActionFailure | undefined;
   onAction: (action: TaskAction, taskID: string) => void;
+  onDismissActionError: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
+  onEditDraft: (nodeID: string) => void;
+  onRetryGeneration: (nodeID: string) => void;
+  onOpenProviders: () => void;
 }) {
   const actions = taskAllowedActions(task);
   const percent = taskProgressPercent(task);
   const showProgress = isActiveTaskStatus(task.status);
-  const showError =
-    (task.status === "failed" || task.status === "uncertain") && Boolean(task.error_message);
+  const showUncertainError = task.status === "uncertain" && Boolean(task.error_message);
   const terminal = isTerminalTaskStatus(task.status);
 
   return (
@@ -197,25 +230,67 @@ function TaskItem({
           </span>
         ) : null}
 
-        {showError ? (
+        {showUncertainError ? (
           <span className="task-item-error" title={task.error_message}>
             {task.error_message}
           </span>
         ) : null}
       </button>
 
+      <TaskItemFeedback
+        task={task}
+        pendingAction={pendingAction}
+        taskActionError={taskActionError}
+        onAction={onAction}
+        onDismissActionError={onDismissActionError}
+        onEditDraft={onEditDraft}
+        onRetryGeneration={onRetryGeneration}
+        onOpenProviders={onOpenProviders}
+      />
+
+      <TaskItemControls
+        taskID={task.id}
+        actions={actions}
+        pendingAction={pendingAction}
+        terminal={terminal}
+        onAction={onAction}
+        onDismiss={onDismiss}
+      />
+    </article>
+  );
+}
+
+interface TaskItemControlsProps {
+  taskID: string;
+  actions: TaskAction[];
+  pendingAction: TaskAction | undefined;
+  terminal: boolean;
+  onAction: (action: TaskAction, taskID: string) => void;
+  onDismiss: (taskID: string) => void;
+}
+
+function TaskItemControls({
+  taskID,
+  actions,
+  pendingAction,
+  terminal,
+  onAction,
+  onDismiss,
+}: TaskItemControlsProps): React.JSX.Element {
+  return (
+    <>
       {actions.length > 0 ? (
         <div className="task-item-actions">
           {actions.map((action) => (
             <button
               key={action}
               className="task-action"
-              data-testid={`task-action-${action}-${task.id}`}
+              data-testid={`task-action-${action}-${taskID}`}
               type="button"
               disabled={pendingAction !== undefined}
               onClick={(event) => {
                 event.stopPropagation();
-                onAction(action, task.id);
+                onAction(action, taskID);
               }}
             >
               {pendingAction === action ? <LoaderCircle className="spin" size={11} /> : null}
@@ -224,23 +299,73 @@ function TaskItem({
           ))}
         </div>
       ) : null}
-
       {terminal ? (
         <button
           className="task-item-dismiss"
-          data-testid={`task-dismiss-${task.id}`}
+          data-testid={`task-dismiss-${taskID}`}
           type="button"
           aria-label="清除任务记录"
           title="清除任务记录"
           onClick={(event) => {
             event.stopPropagation();
-            onDismiss(task.id);
+            onDismiss(taskID);
           }}
         >
           <XIcon size={12} />
         </button>
       ) : null}
-    </article>
+    </>
+  );
+}
+
+interface TaskItemFeedbackProps {
+  task: TaskSummary;
+  pendingAction: TaskAction | undefined;
+  taskActionError: TaskActionFailure | undefined;
+  onAction: (action: TaskAction, taskID: string) => void;
+  onDismissActionError: (taskID: string) => void;
+  onEditDraft: (nodeID: string) => void;
+  onRetryGeneration: (nodeID: string) => void;
+  onOpenProviders: () => void;
+}
+
+function TaskItemFeedback({
+  task,
+  pendingAction,
+  taskActionError,
+  onAction,
+  onDismissActionError,
+  onEditDraft,
+  onRetryGeneration,
+  onOpenProviders,
+}: TaskItemFeedbackProps): React.JSX.Element | null {
+  if (!taskActionError && task.status !== "failed") return null;
+  return (
+    <>
+      {taskActionError ? (
+        <div className="task-item-feedback">
+          <TaskActionErrorNotice
+            compact
+            task={task}
+            failure={taskActionError}
+            pendingAction={pendingAction}
+            onRetry={onAction}
+            onDismiss={onDismissActionError}
+          />
+        </div>
+      ) : null}
+      {task.status === "failed" ? (
+        <div className="task-item-feedback">
+          <TaskFailureGuidance
+            compact
+            task={task}
+            onEditDraft={onEditDraft}
+            onResubmit={onRetryGeneration}
+            onOpenProviders={onOpenProviders}
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -263,18 +388,28 @@ interface RenderTaskListBodyProps {
   empty: boolean;
   view: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   onAction: (action: TaskAction, taskID: string) => void;
+  onDismissActionError: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
+  onEditDraft: (nodeID: string) => void;
+  onRetryGeneration: (nodeID: string) => void;
+  onOpenProviders: () => void;
 }
 
 function renderTaskListBody({
   empty,
   view,
   pendingTaskActions,
+  taskActionErrors,
   onAction,
+  onDismissActionError,
   onDismiss,
   onFocusNode,
+  onEditDraft,
+  onRetryGeneration,
+  onOpenProviders,
 }: RenderTaskListBodyProps) {
   return (
     <div className="task-list-body">
@@ -294,9 +429,14 @@ function renderTaskListBody({
                   key={task.id}
                   task={task}
                   pendingAction={pendingTaskActions[task.id]}
+                  taskActionError={taskActionErrors[task.id]}
                   onAction={onAction}
+                  onDismissActionError={onDismissActionError}
                   onDismiss={onDismiss}
                   onFocusNode={onFocusNode}
+                  onEditDraft={onEditDraft}
+                  onRetryGeneration={onRetryGeneration}
+                  onOpenProviders={onOpenProviders}
                 />
               ))}
             </section>
@@ -325,9 +465,14 @@ function renderTaskListBody({
                       key={task.id}
                       task={task}
                       pendingAction={pendingTaskActions[task.id]}
+                      taskActionError={taskActionErrors[task.id]}
                       onAction={onAction}
+                      onDismissActionError={onDismissActionError}
                       onDismiss={onDismiss}
                       onFocusNode={onFocusNode}
+                      onEditDraft={onEditDraft}
+                      onRetryGeneration={onRetryGeneration}
+                      onOpenProviders={onOpenProviders}
                     />
                   ))}
                 </section>

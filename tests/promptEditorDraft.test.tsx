@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, useSyncExternalStore } from "react";
 import type { EditorView } from "@tiptap/pm/view";
-import type { NodeDraft } from "@/mygo";
+import type { NodeDraft, TaskSummary } from "@/mygo";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 
 let promptEditor: typeof import("@/features/configuration/PromptEditor");
@@ -374,7 +374,13 @@ describe("PromptEditor and NodeDraftController integration", () => {
   });
 });
 
-async function mountConfiguration(controller: NodeDraftController) {
+async function mountConfiguration(
+  controller: NodeDraftController,
+  options: {
+    retryRequest?: { nodeID: string; requestID: number };
+    failureTask?: TaskSummary | null;
+  } = {},
+) {
   const { createRoot } = await import("react-dom/client");
   const { NodeConfiguration } = await import("@/features/configuration/NodeConfiguration");
   const { ProviderManagerProvider } = await import(
@@ -403,7 +409,8 @@ async function mountConfiguration(controller: NodeDraftController) {
           }}
           controller={controller}
           suspended={false}
-          failureTask={null}
+          failureTask={options.failureTask ?? null}
+          retryRequest={options.retryRequest}
           enqueue={(work) => work()}
           close={() => {}}
           closeCanvasLayer={() => {}}
@@ -508,5 +515,60 @@ test("configuration keeps edits made during initialization and saves them before
     if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
     else globals.mygo = previousMygo;
     capture.restore();
+  }
+});
+
+test("a recovery resubmit request runs the existing save, validation, and submit path once", async () => {
+  const calls: string[] = [];
+  const initial = draft(1, "失败后重试");
+  const controller = new NodeDraftController("node-retry", {
+    load: async () => initial,
+    save: async (_nodeID, request) => request,
+    refreshView: async (_nodeID, value) => value,
+    deleteAsset: async () => {},
+    onChange: () => {},
+    isLive: () => true,
+  });
+  controller.initialize(initial);
+
+  const globals = globalThis as Record<string, unknown>;
+  const previousMygo = globals.mygo;
+  globals.mygo = {
+    call: async (method: string, ...args: unknown[]) => {
+      switch (method) {
+        case "Nodes.GetNode":
+          return { id: controller.nodeID, type: "video", node_references: [] };
+        case "Nodes.GetNodeDraft":
+          return initial;
+        case "Generation.ListModels":
+          return [];
+        case "Nodes.ValidateNodeDraft": {
+          const request = args[1] as { draft: NodeDraft };
+          calls.push(`validate:${request.draft.revision}:${request.draft.prompt}`);
+          return { valid: true, errors: [], warnings: [] };
+        }
+        case "Nodes.SubmitNodeTask":
+          calls.push("submit");
+          return {};
+        default:
+          throw new Error(`Unexpected call: ${method}`);
+      }
+    },
+    on: () => () => {},
+  };
+
+  const { root } = await mountConfiguration(controller, {
+    retryRequest: { nodeID: controller.nodeID, requestID: 1 },
+  });
+  try {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(calls).toEqual(["validate:1:失败后重试", "submit"]);
+  } finally {
+    await act(async () => root.unmount());
+    controller.dispose();
+    if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+    else globals.mygo = previousMygo;
   }
 });

@@ -1,0 +1,245 @@
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { CircleAlert, LoaderCircle, RefreshCw } from "@/components/ui/icons";
+import {
+  isTerminalTaskStatus,
+  nodeKindTaskTitle,
+  taskAllowedActions,
+  taskStatusLabel,
+  type TaskAction,
+} from "@/lib/taskState";
+import type { TaskSummary } from "@/mygo";
+
+export interface TaskActionResult {
+  task?: TaskSummary;
+  error?: string;
+}
+
+export interface TaskAbandonDialogProps {
+  open: boolean;
+  task: TaskSummary | null;
+  pendingAction?: TaskAction;
+  onClose: () => void;
+  onRefresh: (taskID: string) => Promise<TaskActionResult>;
+  onConfirm: (taskID: string) => Promise<TaskActionResult>;
+}
+
+interface TaskAbandonActionsProps {
+  busy: boolean;
+  canQuery: boolean;
+  canAbandon: boolean;
+  refreshing: boolean;
+  abandoning: boolean;
+  pendingAction: TaskAction | undefined;
+  onClose: () => void;
+  onQuery: () => void;
+  onAbandon: () => void;
+}
+
+function TaskAbandonActions({
+  busy,
+  canQuery,
+  canAbandon,
+  refreshing,
+  abandoning,
+  pendingAction,
+  onClose,
+  onQuery,
+  onAbandon,
+}: TaskAbandonActionsProps): React.JSX.Element {
+  return (
+    <footer className="task-abandon-actions">
+      <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+        返回
+      </Button>
+      {canQuery ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          data-testid="task-abandon-refresh"
+          disabled={busy}
+          onClick={onQuery}
+        >
+          {refreshing || pendingAction === "refresh" ? (
+            <LoaderCircle className="spin" size={12} />
+          ) : (
+            <RefreshCw size={12} />
+          )}
+          先重新查询状态
+        </Button>
+      ) : null}
+      <Button
+        className="task-abandon-confirm"
+        size="sm"
+        data-testid="task-abandon-confirm"
+        disabled={busy || !canAbandon}
+        onClick={onAbandon}
+      >
+        {abandoning || pendingAction === "abandon" ? (
+          <LoaderCircle className="spin" size={12} />
+        ) : null}
+        放弃跟踪
+      </Button>
+    </footer>
+  );
+}
+
+interface TaskAbandonStatusProps {
+  task: TaskSummary;
+  hasQueried: boolean;
+  queryError: string;
+  actionError: string;
+}
+
+function TaskAbandonStatus({
+  task,
+  hasQueried,
+  queryError,
+  actionError,
+}: TaskAbandonStatusProps): React.JSX.Element {
+  return (
+    <>
+      <div className="task-abandon-status" data-testid="task-abandon-status">
+        <span>最新状态</span>
+        <strong>{taskStatusLabel(task)}</strong>
+        {hasQueried ? <span>已重新查询</span> : null}
+      </div>
+      {task.error_message ? (
+        <p className="task-abandon-query-detail" role="alert">
+          {task.error_message}
+        </p>
+      ) : null}
+      {queryError ? (
+        <p className="task-abandon-error" data-testid="task-abandon-query-error" role="alert">
+          {queryError}
+        </p>
+      ) : null}
+      {actionError ? (
+        <p className="task-abandon-error" data-testid="task-abandon-action-error" role="alert">
+          {actionError}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function TaskAbandonDialog({
+  open,
+  task,
+  pendingAction,
+  onClose,
+  onRefresh,
+  onConfirm,
+}: TaskAbandonDialogProps): React.JSX.Element | null {
+  const [refreshing, setRefreshing] = useState(false);
+  const [abandoning, setAbandoning] = useState(false);
+  const [queryError, setQueryError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [hasQueried, setHasQueried] = useState(false);
+  const terminalCloseHandled = useRef(false);
+
+  useEffect(() => {
+    setRefreshing(false);
+    setAbandoning(false);
+    setQueryError("");
+    setActionError("");
+    setHasQueried(false);
+    terminalCloseHandled.current = false;
+  }, [open, task?.id]);
+
+  useEffect(() => {
+    // 终态任务不能再放弃；确认框跟随实时 TaskSummary 自动收起，避免展示失效操作
+    if (!open || !task || terminalCloseHandled.current) return;
+    if (!isTerminalTaskStatus(task.status)) return;
+    terminalCloseHandled.current = true;
+    onClose();
+  }, [onClose, open, task]);
+
+  if (!open || !task) return null;
+
+  const actions = taskAllowedActions(task);
+  const canQuery = Boolean(task.remote_task_id) && actions.includes("refresh");
+  const canAbandon = actions.includes("abandon");
+  const busy = refreshing || abandoning || pendingAction !== undefined;
+
+  const runQuery = async () => {
+    if (busy || !canQuery) return;
+    setRefreshing(true);
+    setQueryError("");
+    setActionError("");
+    try {
+      const result = await onRefresh(task.id);
+      if (result.error) setQueryError(result.error);
+      else setHasQueried(true);
+    } catch {
+      setQueryError("重新查询失败，请重试");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const runAbandon = async () => {
+    if (busy || !canAbandon) return;
+    setAbandoning(true);
+    setQueryError("");
+    setActionError("");
+    try {
+      const result = await onConfirm(task.id);
+      if (result.error) {
+        setActionError(`放弃跟踪失败：${result.error}`);
+      } else if (result.task && isTerminalTaskStatus(result.task.status)) {
+        onClose();
+      }
+    } catch {
+      setActionError("放弃跟踪失败，请重试");
+    } finally {
+      setAbandoning(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        className="task-abandon-dialog"
+        data-testid="task-abandon-dialog"
+        aria-busy={busy}
+      >
+        <div className="task-abandon-heading">
+          <span className="task-abandon-icon" aria-hidden="true">
+            <CircleAlert size={18} />
+          </span>
+          <div>
+            <DialogTitle>放弃跟踪生成任务？</DialogTitle>
+            <p className="task-abandon-meta">
+              {nodeKindTaskTitle(task.node_kind)} · {task.model_id}
+            </p>
+          </div>
+        </div>
+
+        <DialogDescription className="task-abandon-warning">
+          仅解除当前节点锁定并停止本地跟踪，远端任务可能仍在继续运行与计费
+        </DialogDescription>
+
+        <TaskAbandonStatus
+          task={task}
+          hasQueried={hasQueried}
+          queryError={queryError}
+          actionError={actionError}
+        />
+
+        <TaskAbandonActions
+          busy={busy}
+          canQuery={canQuery}
+          canAbandon={canAbandon}
+          refreshing={refreshing}
+          abandoning={abandoning}
+          pendingAction={pendingAction}
+          onClose={onClose}
+          onQuery={() => void runQuery()}
+          onAbandon={() => void runAbandon()}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}

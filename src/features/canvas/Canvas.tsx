@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { type Viewport } from "@xyflow/react";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
-import { type ProjectTaskView, type TaskAction } from "@/lib/taskState";
+import { type ProjectTaskView, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { useCanvasViewState, useCanvasGraphState } from "./canvasViewState";
 import { useCanvasGraphModel } from "./canvasGraphModel";
 import { useCanvasNodeLayers } from "./canvasNodeLayers";
@@ -17,10 +17,14 @@ export interface CanvasProps {
   viewport: Viewport;
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
+  onDismissTaskActionError: (taskID: string) => void;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
   registerFlush: (fn: () => Promise<void>) => void;
   registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
+  registerTaskDraftOpen: (fn: (nodeID: string) => void) => void;
+  registerTaskGenerationRetry: (fn: (nodeID: string) => void) => void;
   onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
   children: ReactNode;
 }
@@ -30,14 +34,41 @@ export function Canvas({
   viewport,
   taskView,
   pendingTaskActions,
+  taskActionErrors,
   onTaskAction,
+  onDismissTaskActionError,
   onMove,
   registerFlush,
   registerTaskNodeFocus,
+  registerTaskDraftOpen,
+  registerTaskGenerationRetry,
   onSelectionAnchorChange,
   children,
 }: CanvasProps): ReactElement {
   const viewState = useCanvasViewState();
+  const retryRequestSequence = useRef(0);
+  const { setConfigurationNode, setGenerationRetryRequest } = viewState;
+  useEffect(() => {
+    registerTaskDraftOpen((nodeID) => {
+      setConfigurationNode(nodeID);
+    });
+  }, [registerTaskDraftOpen, setConfigurationNode]);
+  useEffect(() => {
+    registerTaskGenerationRetry((nodeID) => {
+      retryRequestSequence.current += 1;
+      setConfigurationNode(nodeID);
+      setGenerationRetryRequest({
+        nodeID,
+        requestID: retryRequestSequence.current,
+      });
+    });
+  }, [registerTaskGenerationRetry, setConfigurationNode, setGenerationRetryRequest]);
+  const handleRetryRequestHandled = useCallback(
+    (requestID: number) => {
+      setGenerationRetryRequest((current) => (current?.requestID === requestID ? null : current));
+    },
+    [setGenerationRetryRequest],
+  );
   const graphState = useCanvasGraphState({ ...viewState, onSelectionAnchorChange, taskView });
   const graphModel = useCanvasGraphModel({ ...viewState, ...graphState, taskView, projectID });
   const nodeLayers = useCanvasNodeLayers({
@@ -87,6 +118,7 @@ export function Canvas({
     projectID,
     taskView,
     pendingTaskActions,
+    taskActionErrors,
   });
   return renderCanvas({
     ...viewState,
@@ -102,5 +134,8 @@ export function Canvas({
     children,
     projectID,
     onTaskAction,
+    onDismissTaskActionError,
+    generationRetryRequest: viewState.generationRetryRequest,
+    onRetryRequestHandled: handleRetryRequestHandled,
   });
 }

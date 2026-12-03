@@ -91,7 +91,7 @@ describe("WorkspaceTaskCoordinator loading", () => {
   test("loads on mount and refreshes for task, node, and project notifications", async () => {
     const harness = createHarness();
     harness.listHandler = async () => [
-      taskSummary("task-1", "node-1", "running", 100),
+      taskSummary("task-1", "node-1", "queued", 100),
     ];
 
     await harness.coordinator.loadTasks();
@@ -148,7 +148,7 @@ describe("WorkspaceTaskCoordinator loading", () => {
 });
 
 describe("WorkspaceTaskCoordinator errors", () => {
-  test("clears load errors only after a later successful load", async () => {
+  test("keeps list errors separate and clears them only after a later successful load", async () => {
     const harness = createHarness();
     let calls = 0;
     harness.listHandler = async () => {
@@ -158,19 +158,20 @@ describe("WorkspaceTaskCoordinator errors", () => {
     };
 
     await harness.coordinator.loadTasks();
-    expect(harness.coordinator.getSnapshot().taskActionError).toBe("列表读取失败");
+    expect(harness.coordinator.getSnapshot().taskListError).toBe("列表读取失败");
+    expect(harness.coordinator.getSnapshot().taskActionErrors).toEqual({});
 
     await harness.coordinator.loadTasks();
-    expect(harness.coordinator.getSnapshot().taskActionError).toBe("");
+    expect(harness.coordinator.getSnapshot().taskListError).toBe("");
     expect(
       harness.coordinator.getSnapshot().taskView.latestTaskByNode.get("node-1")?.id,
     ).toBe("task-1");
   });
 
-  test("keeps an action failure after a successful reload that does not own the error", async () => {
+  test("keeps an action failure after a successful reload and opening the task list", async () => {
     const harness = createHarness();
     harness.listHandler = async () => [
-      taskSummary("task-1", "node-1", "running", 100),
+      taskSummary("task-1", "node-1", "queued", 100),
     ];
     await harness.coordinator.loadTasks();
     harness.actionHandler = async () => {
@@ -181,59 +182,84 @@ describe("WorkspaceTaskCoordinator errors", () => {
     await waitUntil(() => harness.listCalls.length === 2);
 
     expect(harness.listCalls).toHaveLength(2);
-    expect(harness.coordinator.getSnapshot().taskActionError).toBe("动作失败");
+    expect(harness.coordinator.getSnapshot().taskActionErrors["task-1"]).toEqual({
+      action: "cancel",
+      message: "动作失败",
+    });
     expect(harness.coordinator.getSnapshot().pendingTaskActions).toEqual({});
-  });
-
-  test("clears an interleaved action failure when the load that owns the error succeeds", async () => {
-    const harness = createHarness();
-    const actionResult = defer<TaskSummary>();
-    const finalReload = defer<TaskSummary[]>();
-    let listCalls = 0;
-    harness.listHandler = async () => {
-      listCalls += 1;
-      if (listCalls === 1) throw new Error("列表读取失败");
-      return finalReload.promise;
-    };
-    harness.actionHandler = async () => actionResult.promise;
-
-    const action = harness.coordinator.runTaskAction("cancel", "task-1");
-    await waitUntil(
-      () => harness.coordinator.getSnapshot().pendingTaskActions["task-1"] === "cancel",
-    );
-    await harness.coordinator.loadTasks();
-    expect(harness.coordinator.getSnapshot().taskActionError).toBe("列表读取失败");
-
-    actionResult.reject(new Error("动作失败"));
-    await action;
-    expect(listCalls).toBe(2);
-    expect(harness.coordinator.getSnapshot().taskActionError).toBe("动作失败");
-    expect(harness.coordinator.getSnapshot().pendingTaskActions).toEqual({});
-
-    finalReload.resolve([taskSummary("task-1", "node-1", "cancelled", 100)]);
-    await waitUntil(() => harness.coordinator.getSnapshot().taskActionError === "");
-    expect(
-      harness.coordinator.getSnapshot().taskView.latestTaskByNode.get("node-1")?.status,
-    ).toBe("cancelled");
-  });
-
-  test("refreshOnOpen clears errors synchronously and starts another load", async () => {
-    const harness = createHarness();
-    let calls = 0;
-    harness.listHandler = async () => {
-      calls += 1;
-      if (calls === 1) throw new Error("列表读取失败");
-      return [taskSummary("task-1", "node-1", "running", 100)];
-    };
-    await harness.coordinator.loadTasks();
-    expect(harness.coordinator.getSnapshot().taskActionError).toBe("列表读取失败");
 
     harness.coordinator.refreshOnOpen();
-    expect(harness.coordinator.getSnapshot().taskActionError).toBe("");
-    expect(harness.listCalls).toHaveLength(2);
-    await waitUntil(
-      () => harness.coordinator.getSnapshot().taskView.latestTaskByNode.size === 1,
+    expect(harness.coordinator.getSnapshot().taskActionErrors["task-1"]?.message).toBe(
+      "动作失败",
     );
+    await waitUntil(() => harness.listCalls.length === 3);
+    expect(harness.coordinator.getSnapshot().taskActionErrors["task-1"]?.message).toBe(
+      "动作失败",
+    );
+  });
+
+  test("keeps action failures per task and rechecks an action before retrying it", async () => {
+    const harness = createHarness();
+    const latest = [
+      taskSummary("task-1", "node-1", "queued", 200),
+      taskSummary("task-2", "node-2", "queued", 100),
+    ];
+    harness.listHandler = async () => latest;
+    harness.actionHandler = async (_action, taskID) => {
+      throw new Error(taskID === "task-1" ? "取消任务一失败" : "取消任务二失败");
+    };
+    await harness.coordinator.loadTasks();
+
+    await harness.coordinator.runTaskAction("cancel", "task-1");
+    await waitUntil(() => harness.listCalls.length === 2);
+    await harness.coordinator.runTaskAction("cancel", "task-2");
+    await waitUntil(() => harness.listCalls.length === 3);
+    expect(harness.coordinator.getSnapshot().taskActionErrors).toEqual({
+      "task-1": { action: "cancel", message: "取消任务一失败" },
+      "task-2": { action: "cancel", message: "取消任务二失败" },
+    });
+
+    latest[0] = taskSummary("task-1", "node-1", "succeeded", 200);
+    await harness.coordinator.loadTasks();
+    expect(harness.coordinator.getSnapshot().taskActionErrors).toEqual({
+      "task-1": { action: "cancel", message: "取消任务一失败" },
+      "task-2": { action: "cancel", message: "取消任务二失败" },
+    });
+
+    await harness.coordinator.runTaskAction("cancel", "task-1");
+    expect(harness.actionCalls).toEqual([
+      { action: "cancel", taskID: "task-1" },
+      { action: "cancel", taskID: "task-2" },
+    ]);
+    expect(harness.coordinator.getSnapshot().taskActionErrors["task-1"]).toEqual({
+      action: "cancel",
+      message: "任务状态已更新，暂时无法取消",
+    });
+
+    harness.coordinator.clearTaskActionError("task-1");
+    expect(harness.coordinator.getSnapshot().taskActionErrors).toEqual({
+      "task-2": { action: "cancel", message: "取消任务二失败" },
+    });
+  });
+
+  test("clears a task action error only after that action succeeds", async () => {
+    const harness = createHarness();
+    harness.listHandler = async () => [
+      taskSummary("task-1", "node-1", "queued", 100),
+    ];
+    await harness.coordinator.loadTasks();
+    harness.actionHandler = async () => {
+      throw new Error("动作失败");
+    };
+    await harness.coordinator.runTaskAction("cancel", "task-1");
+    expect(harness.coordinator.getSnapshot().taskActionErrors["task-1"]?.message).toBe(
+      "动作失败",
+    );
+
+    harness.actionHandler = async () =>
+      taskSummary("task-1", "node-1", "cancelled", 100);
+    await harness.coordinator.runTaskAction("cancel", "task-1");
+    expect(harness.coordinator.getSnapshot().taskActionErrors).toEqual({});
   });
 });
 
@@ -241,7 +267,7 @@ describe("WorkspaceTaskCoordinator actions", () => {
   test("deduplicates actions for one task and reloads after success", async () => {
     const harness = createHarness();
     harness.listHandler = async () => [
-      taskSummary("task-1", "node-1", "running", 100),
+      taskSummary("task-1", "node-1", "queued", 100),
     ];
     await harness.coordinator.loadTasks();
 
@@ -273,7 +299,7 @@ describe("WorkspaceTaskCoordinator actions", () => {
   test("runs different task IDs concurrently, updates in place, prepends, and reloads", async () => {
     const harness = createHarness();
     harness.listHandler = async () => [
-      taskSummary("task-1", "node-1", "running", 100),
+      taskSummary("task-1", "node-1", "queued", 100),
     ];
     await harness.coordinator.loadTasks();
 

@@ -3,7 +3,10 @@ import type { TaskSummary } from "@/mygo";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
-import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
+import {
+  type SelectedNodeAnchor,
+  type TaskGenerationRetryRequest,
+} from "@/features/configuration/NodeConfiguration";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import type {
   VersionApplyOutcome,
@@ -33,7 +36,7 @@ import {
 } from "@/mygo";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { hasDraggedFiles } from "@/features/media/mediaAssets";
-import { type TaskAction } from "@/lib/taskState";
+import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { renderCanvasFlow, type RenderCanvasFlowInput } from "./canvasFlowSurface";
 import { renderCanvasContextMenu, renderCanvasDialogs, renderCanvasErrors } from "./canvasOverlays";
 
@@ -97,7 +100,11 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   configurationActiveTask: TaskSummary | undefined;
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
+  configurationTaskActionError: TaskActionFailure | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
+  onDismissTaskActionError: (taskID: string) => void;
+  generationRetryRequest: TaskGenerationRetryRequest | null;
+  onRetryRequestHandled: (requestID: number) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;

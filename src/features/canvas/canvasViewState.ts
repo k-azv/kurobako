@@ -5,7 +5,10 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { type FileDrop } from "mygo-runtime";
 import { type ViewerMedia } from "@/features/media/MediaViewer";
-import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
+import {
+  type SelectedNodeAnchor,
+  type TaskGenerationRetryRequest,
+} from "@/features/configuration/NodeConfiguration";
 import { normalizeCanvasShiftWheel } from "./canvasWheel";
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type CanvasMenu } from "./CanvasContextMenu";
@@ -102,6 +105,8 @@ interface CanvasViewStateResult {
   setSelectedAnchor: Dispatch<SetStateAction<SelectedNodeAnchor | null>>;
   setSelectedNodeID: Dispatch<SetStateAction<string | null>>;
   configurationNode: string | null;
+  generationRetryRequest: TaskGenerationRetryRequest | null;
+  setGenerationRetryRequest: Dispatch<SetStateAction<TaskGenerationRetryRequest | null>>;
   expandedVersionNodeID: string | null;
   textRevisions: Record<string, number>;
   viewer: ViewerMedia | null;
@@ -139,6 +144,8 @@ export function useCanvasViewState(): CanvasViewStateResult {
   const [positionError, setPositionError] = useState("");
   const [notice, setNotice] = useState("");
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
+  const [generationRetryRequest, setGenerationRetryRequest] =
+    useState<TaskGenerationRetryRequest | null>(null);
   const [expandedVersionNodeID, setExpandedVersionNodeID] = useState<string | null>(null);
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedNodeAnchor | null>(null);
@@ -195,6 +202,8 @@ export function useCanvasViewState(): CanvasViewStateResult {
     setSelectedAnchor,
     setSelectedNodeID,
     configurationNode,
+    generationRetryRequest,
+    setGenerationRetryRequest,
     expandedVersionNodeID,
     textRevisions,
     viewer,

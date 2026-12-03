@@ -17,7 +17,7 @@ import {
 } from "@/mygo";
 import { translateSubmitError } from "@/lib/errorMessages";
 import type { DraftEditOptions, NodeDraftController } from "./nodeDraftController";
-import { taskAllowedActions, taskFailureMessage, type TaskAction } from "@/lib/taskState";
+import { taskAllowedActions, type TaskAction } from "@/lib/taskState";
 import { matchesDraftModel } from "./configurationModelIdentity";
 import { quotaKinds } from "./configurationReferences";
 
@@ -275,7 +275,6 @@ interface CreateDraftPanelActionsInput {
   mediaSlots: KeyedReferenceSlot[];
   slotKind: (slot: ReferenceSlot) => string;
   referenceAdmission: DraftReferenceAdmission | undefined;
-  failureTask: TaskSummary | null;
   notice: string;
   controllerState: DraftControllerSnapshot;
 }
@@ -289,7 +288,6 @@ interface DraftPanelActionsResult {
   imageSlots: KeyedReferenceSlot[];
   activeSlotValue: ReferenceSlot | undefined;
   noticeText: string;
-  failureMessage: string;
   changeNodeType: (kind: string) => void;
   changeModel: (providerID: string, modelID: string) => void;
   changeParameter: (key: string, value: string) => void;
@@ -310,7 +308,6 @@ export function createDraftPanelActions(
     controller,
     referenceAdmission,
     activeTask,
-    failureTask,
     notice,
     controllerState,
   } = context;
@@ -351,7 +348,6 @@ export function createDraftPanelActions(
     ];
   });
   const taskActions = activeTask ? taskAllowedActions(activeTask) : [];
-  const failureMessage = activeTask ? "" : taskFailureMessage(failureTask);
   const noticeText = notice || controllerState.applyNotice;
   return {
     taskActions,
@@ -362,7 +358,6 @@ export function createDraftPanelActions(
     imageSlots,
     activeSlotValue,
     noticeText,
-    failureMessage,
     changeNodeType,
     changeModel,
     changeParameter,

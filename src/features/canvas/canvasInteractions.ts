@@ -32,7 +32,7 @@ import {
   mediaKindFromPath,
 } from "@/features/media/mediaAssets";
 import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/features/media/fileDrop";
-import { type ProjectTaskView, type TaskAction } from "@/lib/taskState";
+import { type ProjectTaskView, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { hasBlockingOverlay, isInsideConfigurationDock, isTextEntryTarget } from "@/lib/uiTargets";
 import { taskLockedContentMessage } from "./canvasActionErrors";
 import { mediaNodeOffset, visibleCanvasCenter } from "./canvasPlacement";
@@ -46,6 +46,7 @@ interface UseCanvasVersionContextOptions {
   draftControllerFor: (nodeID: string) => NodeDraftController;
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   expandedVersionNodeID: string | null;
   setExpandedVersion: (nodeID: string | null) => void;
   requestSwitchVersion: (
@@ -68,6 +69,7 @@ function useCanvasVersionContext({
   draftControllerFor,
   taskView,
   pendingTaskActions,
+  taskActionErrors,
   expandedVersionNodeID,
   setExpandedVersion,
   requestSwitchVersion,
@@ -95,6 +97,9 @@ function useCanvasVersionContext({
     configurationDisplayTask?.status === "failed" ? configurationDisplayTask : null;
   const configurationPendingTaskAction = configurationActiveTask
     ? pendingTaskActions[configurationActiveTask.id]
+    : undefined;
+  const configurationTaskActionError = configurationActiveTask
+    ? taskActionErrors[configurationActiveTask.id]
     : undefined;
   const versionSelectorContext = useMemo(
     () => ({
@@ -125,6 +130,7 @@ function useCanvasVersionContext({
     configurationActiveTask,
     configurationFailureTask,
     configurationPendingTaskAction,
+    configurationTaskActionError,
     failedDraftControllers,
   };
 }
@@ -374,6 +380,7 @@ interface UseCanvasInteractionsInput {
   draftControllerFor: (nodeID: string) => NodeDraftController;
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   expandedVersionNodeID: string | null;
   setExpandedVersion: (nodeID: string | null) => void;
   requestSwitchVersion: (
@@ -419,6 +426,7 @@ interface CanvasInteractionsResult {
   configurationActiveTask: TaskSummary | undefined;
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
+  configurationTaskActionError: TaskActionFailure | undefined;
   failedDraftControllers: NodeDraftController[];
 }
 
@@ -461,6 +469,7 @@ export function useCanvasInteractions(
     configurationActiveTask,
     configurationFailureTask,
     configurationPendingTaskAction,
+    configurationTaskActionError,
     failedDraftControllers,
   } = useCanvasVersionContext(context);
   return {
@@ -477,6 +486,7 @@ export function useCanvasInteractions(
     configurationActiveTask,
     configurationFailureTask,
     configurationPendingTaskAction,
+    configurationTaskActionError,
     failedDraftControllers,
   };
 }

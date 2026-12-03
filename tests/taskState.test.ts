@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { TaskSummary } from "@/mygo";
 import {
+  canRetryTaskAction,
   deriveProjectTaskView,
   hasTaskLockedNode,
   taskAllowedActions,
-  taskFailureMessage,
+  taskFailureGuidance,
   taskNodeOverlayState,
 } from "@/lib/taskState";
 
@@ -162,19 +163,68 @@ describe("taskState action and failure presentation", () => {
     ).toEqual(["refresh", "abandon"]);
   });
 
-  test("uses the safe backend failure message and a retry fallback", () => {
+  test("classifies safe generation failures into actionable recovery guidance", () => {
     expect(
-      taskFailureMessage(
-        task("failed", "node", "failed", {
-          error_message: "远端任务已过期",
+      taskFailureGuidance(
+        task("input", "node", "failed", {
+          error_message: "参考图数量超出上限",
         }),
       ),
-    ).toBe("远端任务已过期");
+    ).toEqual({
+      kind: "input",
+      message: "检查提示词、输入模式与参考素材配额后重新提交",
+      actions: ["edit-draft", "resubmit"],
+    });
     expect(
-      taskFailureMessage(task("failed", "node", "failed")),
-    ).toBe("生成任务失败，请重试");
+      taskFailureGuidance(
+        task("credential", "node", "failed", {
+          error_message: "服务商 API Key 无效",
+        }),
+      ),
+    ).toEqual({
+      kind: "credential",
+      message: "检查服务商的 API Key 与连接信息后重新提交",
+      actions: ["providers", "resubmit"],
+    });
     expect(
-      taskFailureMessage(task("running", "node", "running")),
-    ).toBe("");
+      taskFailureGuidance(
+        task("connection", "node", "failed", {
+          error_message: "连接服务商超时",
+        }),
+      ),
+    ).toEqual({
+      kind: "connection",
+      message: "检查服务商连接或稍后重新提交",
+      actions: ["resubmit"],
+    });
+    expect(
+      taskFailureGuidance(
+        task("unknown", "node", "failed", {
+          error_message: "生成未完成",
+        }),
+      ),
+    ).toEqual({
+      kind: "unknown",
+      message: "检查当前草稿后重新提交",
+      actions: ["edit-draft", "resubmit"],
+    });
+    expect(taskFailureGuidance(task("running", "node", "running"))).toBeNull();
+  });
+
+  test("retries an action only while the latest task phase still allows it", () => {
+    const failure = { action: "cancel" as const, message: "动作失败" };
+    expect(
+      canRetryTaskAction(
+        task("queued", "node", "queued", {
+          supports_cancel: true,
+          remote_task_id: "remote-1",
+        }),
+        failure,
+      ),
+    ).toBe(true);
+    expect(
+      canRetryTaskAction(task("done", "node", "succeeded"), failure),
+    ).toBe(false);
+    expect(canRetryTaskAction(undefined, failure)).toBe(false);
   });
 });

@@ -21,7 +21,8 @@ import { TextEditor, type TextEditorHandle, type TextEditorSourceRect } from "./
 import type { NodeKind } from "@/components/nodeKinds";
 import { type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/mygo";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
-import { type TaskAction } from "@/lib/taskState";
+import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
+import type { TaskGenerationRetryRequest } from "@/features/configuration/NodeConfiguration";
 import { type FlowInstance } from "./canvasViewState";
 
 interface RenderCanvasErrorsProps {
@@ -102,7 +103,11 @@ interface RenderCanvasDialogsProps {
   configurationActiveTask: TaskSummary | undefined;
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
+  configurationTaskActionError: TaskActionFailure | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
+  onDismissTaskActionError: (taskID: string) => void;
+  generationRetryRequest: TaskGenerationRetryRequest | null;
+  onRetryRequestHandled: (requestID: number) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   closeCanvasLayer: () => void;
@@ -334,7 +339,11 @@ interface RenderCanvasConfigurationProps {
   configurationActiveTask: TaskSummary | undefined;
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
+  configurationTaskActionError: TaskActionFailure | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
+  onDismissTaskActionError: (taskID: string) => void;
+  generationRetryRequest: TaskGenerationRetryRequest | null;
+  onRetryRequestHandled: (requestID: number) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   closeCanvasLayer: () => void;
@@ -351,7 +360,11 @@ function renderCanvasConfiguration({
   configurationActiveTask,
   configurationFailureTask,
   configurationPendingTaskAction,
+  configurationTaskActionError,
   onTaskAction,
+  onDismissTaskActionError,
+  generationRetryRequest,
+  onRetryRequestHandled,
   run,
   setConfigurationNode,
   closeCanvasLayer,
@@ -369,8 +382,14 @@ function renderCanvasConfiguration({
       suspended={dragging || configurationAnchorPending}
       activeTask={configurationActiveTask}
       failureTask={configurationFailureTask}
+      taskActionError={configurationTaskActionError}
+      onTaskActionErrorDismiss={onDismissTaskActionError}
       pendingTaskAction={configurationPendingTaskAction}
       onTaskAction={onTaskAction}
+      retryRequest={
+        generationRetryRequest?.nodeID === configurationNode ? generationRetryRequest : undefined
+      }
+      onRetryRequestHandled={onRetryRequestHandled}
       enqueue={(work) => run(work, false)}
       close={() => setConfigurationNode(null)}
       closeCanvasLayer={closeCanvasLayer}

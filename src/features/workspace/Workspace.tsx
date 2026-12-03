@@ -1,8 +1,7 @@
 import type { OpenProviderManagerOptions } from "@/features/providers/ProviderManagerContext";
 import type { WorkspaceSaveStatus } from "@/features/workspace/workspaceSaveCoordinator";
-import type { ProjectTaskView, TaskAction } from "@/lib/taskState";
-import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ProjectTaskView, TaskAction, TaskActionFailure } from "@/lib/taskState";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -14,21 +13,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { VolumeControl } from "@/features/media/VolumeControl";
 import { Canvas } from "@/features/canvas/Canvas";
-import { events, Generation, Projects, type Project, type Viewport } from "@/mygo";
+import { events, Projects, type Project, type TaskSummary, type Viewport } from "@/mygo";
 import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
 import { useProviderManager } from "@/features/providers/ProviderManagerContext";
-import { translateTaskActionError } from "@/lib/errorMessages";
-import { executeTaskAction } from "@/lib/taskState";
+import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
 import { CanvasZoomControls } from "./CanvasZoomControls";
 import { TaskListPopover } from "./TaskListPopover";
 import { WorkspaceSaveCoordinator, syncWorkspaceProjectChange } from "./workspaceSaveCoordinator";
-import { WorkspaceTaskCoordinator } from "./workspaceTaskCoordinator";
-
-declare global {
-  interface Window {
-    kurobakoFlushPending?: () => Promise<void>;
-  }
-}
+import { useWorkspaceTasks } from "./useWorkspaceTasks";
+import { useWorkspaceSave } from "./useWorkspaceSave";
+import type {
+  WorkspaceTaskActionResult,
+  WorkspaceTaskCoordinator,
+} from "./workspaceTaskCoordinator";
 
 export function Workspace({
   project,
@@ -39,76 +36,185 @@ export function Workspace({
 }): React.JSX.Element {
   const { openProviderManager } = useProviderManager();
   const [taskListOpen, setTaskListOpen] = useState(false);
-
-  const canvasFlush = useRef<() => Promise<void>>(async () => {});
-  const onBackRef = useRef(onBack);
-  onBackRef.current = onBack;
-  const applyViewportRef = useRef<((next: Viewport) => void) | null>(null);
   const focusNodeRef = useRef<((nodeID: string) => void) | null>(null);
-  const canvasTaskFocus = useRef<((nodeID: string) => void) | null>(null);
-
-  const saveCoordinator = useMemo(
-    () =>
-      new WorkspaceSaveCoordinator({
-        projectID: project.id,
-        initialName: project.name,
-        initialViewport: project.viewport,
-        renameProject: Projects.renameProject,
-        updateViewport: Projects.updateViewport,
-        flushCanvas: () => canvasFlush.current(),
-        onBack: () => onBackRef.current(),
-        onExternalViewport: (next) => applyViewportRef.current?.(next),
-        formatError: errorMessage,
-      }),
-    [project.id],
+  const {
+    saveCoordinator,
+    name,
+    viewport,
+    status,
+    saveError,
+    leaving,
+    registerCanvasFlush,
+    registerViewportSync,
+  } = useWorkspaceSave({ project, onBack });
+  const {
+    taskCoordinator,
+    taskView,
+    pendingTaskActions,
+    taskActionErrors,
+    taskListError,
+    registerTaskNodeFocus,
+    registerTaskDraftOpen,
+    registerTaskGenerationRetry,
+    requestTaskAction,
+    focusTaskNode: focusTaskNodeInCanvas,
+    openTaskDraft: openTaskDraftInCanvas,
+    retryTaskGeneration: retryTaskGenerationInCanvas,
+    openProvidersFromTask,
+    dismissTaskActionError,
+    dismissTask,
+    clearFinishedTasks,
+    abandonTask,
+    abandonTaskAction,
+    closeAbandonDialog,
+    refreshAbandonTask,
+    confirmAbandonTask,
+  } = useWorkspaceTasks({
+    projectID: project.id,
+    setTaskListOpen,
+    openProviderManager,
+  });
+  const focusTaskNode = useCallback(
+    (nodeID: string) => {
+      focusTaskNodeInCanvas(nodeID);
+      focusNodeRef.current?.(nodeID);
+    },
+    [focusTaskNodeInCanvas],
   );
-  const taskCoordinator = useMemo(
-    () =>
-      new WorkspaceTaskCoordinator({
-        projectID: project.id,
-        listTasks: (id) => Generation.listProjectTasks(id),
-        executeTaskAction: (action, taskID) => executeTaskAction(action, taskID),
-        formatError: translateTaskActionError,
-      }),
-    [project.id],
+  const openTaskDraft = useCallback(
+    (nodeID: string) => {
+      openTaskDraftInCanvas(nodeID);
+      focusNodeRef.current?.(nodeID);
+    },
+    [openTaskDraftInCanvas],
   );
-  const { name, viewport, status, saveError, leaving } = useSyncExternalStore(
-    saveCoordinator.subscribe,
-    saveCoordinator.getSnapshot,
+  const retryTaskGeneration = useCallback(
+    (nodeID: string) => {
+      retryTaskGenerationInCanvas(nodeID);
+      focusNodeRef.current?.(nodeID);
+    },
+    [retryTaskGenerationInCanvas],
   );
-  const { taskView, pendingTaskActions, taskActionError } = useSyncExternalStore(
-    taskCoordinator.subscribe,
-    taskCoordinator.getSnapshot,
-  );
-
-  const focusTaskNode = useCallback((nodeID: string) => {
-    setTaskListOpen(false);
-    canvasTaskFocus.current?.(nodeID);
-    focusNodeRef.current?.(nodeID);
-  }, []);
-
-  const registerCanvasFlush = useCallback((flush: () => Promise<void>) => {
-    canvasFlush.current = flush;
-  }, []);
 
   const registerNodeFocus = useCallback((fn: (nodeID: string) => void) => {
     focusNodeRef.current = fn;
   }, []);
 
-  const registerTaskNodeFocus = useCallback((fn: (nodeID: string) => void) => {
-    canvasTaskFocus.current = fn;
-  }, []);
-
   useWorkspaceSubscriptions(taskCoordinator, project, saveCoordinator);
 
-  useEffect(() => {
-    window.kurobakoFlushPending = () => saveCoordinator.flushForQuit();
-    return () => {
-      delete window.kurobakoFlushPending;
-      saveCoordinator.dispose();
-    };
-  }, [saveCoordinator]);
+  return (
+    <WorkspaceView
+      project={project}
+      viewport={viewport}
+      name={name}
+      status={status}
+      saveError={saveError}
+      leaving={leaving}
+      openProviderManager={openProviderManager}
+      taskListOpen={taskListOpen}
+      onTaskListOpenChange={(next) => {
+        setTaskListOpen(next);
+        if (next) taskCoordinator.refreshOnOpen();
+      }}
+      taskView={taskView}
+      pendingTaskActions={pendingTaskActions}
+      taskActionErrors={taskActionErrors}
+      taskListError={taskListError}
+      requestTaskAction={requestTaskAction}
+      dismissTaskActionError={dismissTaskActionError}
+      dismissTask={dismissTask}
+      clearFinishedTasks={clearFinishedTasks}
+      focusTaskNode={focusTaskNode}
+      openTaskDraft={openTaskDraft}
+      retryTaskGeneration={retryTaskGeneration}
+      openProvidersFromTask={openProvidersFromTask}
+      saveCoordinator={saveCoordinator}
+      registerCanvasFlush={registerCanvasFlush}
+      registerNodeFocus={registerNodeFocus}
+      registerTaskNodeFocus={registerTaskNodeFocus}
+      registerTaskDraftOpen={registerTaskDraftOpen}
+      registerTaskGenerationRetry={registerTaskGenerationRetry}
+      registerViewportSync={registerViewportSync}
+      abandonTask={abandonTask}
+      abandonTaskAction={abandonTaskAction}
+      closeAbandonDialog={closeAbandonDialog}
+      refreshAbandonTask={refreshAbandonTask}
+      confirmAbandonTask={confirmAbandonTask}
+    />
+  );
+}
 
+interface WorkspaceViewProps {
+  project: Project;
+  viewport: Viewport;
+  name: string;
+  status: WorkspaceSaveStatus;
+  saveError: string;
+  leaving: boolean;
+  openProviderManager: (options?: OpenProviderManagerOptions) => void;
+  taskListOpen: boolean;
+  onTaskListOpenChange: (open: boolean) => void;
+  taskView: ProjectTaskView;
+  pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskListError: string;
+  requestTaskAction: (action: TaskAction, taskID: string) => void;
+  dismissTaskActionError: (taskID: string) => void;
+  dismissTask: (taskID: string) => void;
+  clearFinishedTasks: () => void;
+  focusTaskNode: (nodeID: string) => void;
+  openTaskDraft: (nodeID: string) => void;
+  retryTaskGeneration: (nodeID: string) => void;
+  openProvidersFromTask: () => void;
+  saveCoordinator: WorkspaceSaveCoordinator;
+  registerCanvasFlush: (fn: () => Promise<void>) => void;
+  registerNodeFocus: (fn: (nodeID: string) => void) => void;
+  registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
+  registerTaskDraftOpen: (fn: (nodeID: string) => void) => void;
+  registerTaskGenerationRetry: (fn: (nodeID: string) => void) => void;
+  registerViewportSync: (fn: (next: Viewport) => void) => void;
+  abandonTask: TaskSummary | null;
+  abandonTaskAction: TaskAction | undefined;
+  closeAbandonDialog: () => void;
+  refreshAbandonTask: (taskID: string) => Promise<WorkspaceTaskActionResult>;
+  confirmAbandonTask: (taskID: string) => Promise<WorkspaceTaskActionResult>;
+}
+
+function WorkspaceView({
+  project,
+  viewport,
+  name,
+  status,
+  saveError,
+  leaving,
+  openProviderManager,
+  taskListOpen,
+  onTaskListOpenChange,
+  taskView,
+  pendingTaskActions,
+  taskActionErrors,
+  taskListError,
+  requestTaskAction,
+  dismissTaskActionError,
+  dismissTask,
+  clearFinishedTasks,
+  focusTaskNode,
+  openTaskDraft,
+  retryTaskGeneration,
+  openProvidersFromTask,
+  saveCoordinator,
+  registerCanvasFlush,
+  registerNodeFocus,
+  registerTaskNodeFocus,
+  registerTaskDraftOpen,
+  registerTaskGenerationRetry,
+  registerViewportSync,
+  abandonTask,
+  abandonTaskAction,
+  closeAbandonDialog,
+  refreshAbandonTask,
+  confirmAbandonTask,
+}: WorkspaceViewProps): React.JSX.Element {
   return (
     <main
       className="workspace"
@@ -126,12 +232,19 @@ export function Workspace({
         saveError,
         openProviderManager,
         taskListOpen,
-        setTaskListOpen,
-        taskCoordinator,
+        onTaskListOpenChange,
         taskView,
         pendingTaskActions,
-        taskActionError,
+        taskActionErrors,
+        taskListError,
+        requestTaskAction,
+        dismissTaskActionError,
+        dismissTask,
+        clearFinishedTasks,
         focusTaskNode,
+        openTaskDraft,
+        retryTaskGeneration,
+        openProvidersFromTask,
       })}
 
       <section className="canvas-frame">
@@ -140,26 +253,33 @@ export function Workspace({
           viewport={project.viewport}
           taskView={taskView}
           pendingTaskActions={pendingTaskActions}
-          onTaskAction={(action, taskID) => taskCoordinator.runTaskAction(action, taskID)}
+          taskActionErrors={taskActionErrors}
+          onTaskAction={requestTaskAction}
+          onDismissTaskActionError={dismissTaskActionError}
           onMove={(_event, next) => saveCoordinator.updateViewport(next)}
           registerFlush={registerCanvasFlush}
           registerTaskNodeFocus={registerTaskNodeFocus}
+          registerTaskDraftOpen={registerTaskDraftOpen}
+          registerTaskGenerationRetry={registerTaskGenerationRetry}
         >
           <CanvasZoomControls
             zoom={viewport.zoom}
-            onRegisterViewportSync={(fn) => {
-              applyViewportRef.current = fn;
-            }}
+            onRegisterViewportSync={registerViewportSync}
             onRegisterNodeFocus={registerNodeFocus}
           />
         </Canvas>
       </section>
+
+      <TaskAbandonDialog
+        open={abandonTask !== null}
+        task={abandonTask}
+        pendingAction={abandonTaskAction}
+        onClose={closeAbandonDialog}
+        onRefresh={refreshAbandonTask}
+        onConfirm={confirmAbandonTask}
+      />
     </main>
   );
-}
-
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "保存失败，请重试";
 }
 
 interface RenderWorkspaceHUDProps {
@@ -170,12 +290,19 @@ interface RenderWorkspaceHUDProps {
   saveError: string;
   openProviderManager: (options?: OpenProviderManagerOptions) => void;
   taskListOpen: boolean;
-  setTaskListOpen: Dispatch<SetStateAction<boolean>>;
-  taskCoordinator: WorkspaceTaskCoordinator;
+  onTaskListOpenChange: (open: boolean) => void;
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  taskActionError: string;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskListError: string;
+  requestTaskAction: (action: TaskAction, taskID: string) => void;
+  dismissTaskActionError: (taskID: string) => void;
+  dismissTask: (taskID: string) => void;
+  clearFinishedTasks: () => void;
   focusTaskNode: (nodeID: string) => void;
+  openTaskDraft: (nodeID: string) => void;
+  retryTaskGeneration: (nodeID: string) => void;
+  openProvidersFromTask: () => void;
 }
 
 function renderWorkspaceHUD({
@@ -186,12 +313,19 @@ function renderWorkspaceHUD({
   saveError,
   openProviderManager,
   taskListOpen,
-  setTaskListOpen,
-  taskCoordinator,
+  onTaskListOpenChange,
   taskView,
   pendingTaskActions,
-  taskActionError,
+  taskActionErrors,
+  taskListError,
+  requestTaskAction,
+  dismissTaskActionError,
+  dismissTask,
+  clearFinishedTasks,
   focusTaskNode,
+  openTaskDraft,
+  retryTaskGeneration,
+  openProvidersFromTask,
 }: RenderWorkspaceHUDProps) {
   return (
     <div className="workspace-hud">
@@ -276,21 +410,19 @@ function renderWorkspaceHUD({
         <div className="hud-pill task-hud">
           <TaskListPopover
             open={taskListOpen}
-            onOpenChange={(next) => {
-              setTaskListOpen(next);
-              if (next) {
-                taskCoordinator.refreshOnOpen();
-              }
-            }}
+            onOpenChange={onTaskListOpenChange}
             view={taskView}
             pendingTaskActions={pendingTaskActions}
-            error={taskActionError}
-            onAction={(action, taskID) => {
-              void taskCoordinator.runTaskAction(action, taskID);
-            }}
-            onDismiss={(taskID) => taskCoordinator.dismissTask(taskID)}
-            onClearFinished={() => taskCoordinator.clearFinishedTasks()}
+            taskActionErrors={taskActionErrors}
+            taskListError={taskListError}
+            onAction={requestTaskAction}
+            onDismissActionError={dismissTaskActionError}
+            onDismiss={dismissTask}
+            onClearFinished={clearFinishedTasks}
             onFocusNode={focusTaskNode}
+            onEditDraft={openTaskDraft}
+            onRetryGeneration={retryTaskGeneration}
+            onOpenProviders={openProvidersFromTask}
           />
         </div>
       </div>
