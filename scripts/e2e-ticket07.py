@@ -2216,6 +2216,24 @@ def flow(automation, window, _pid, screenshot):
     assert automation.eval(
         f"return !!document.querySelector('[data-testid=asset-usage-{image}]')"
     )
+    image_node_name = node_record(automation, image)["name"]
+    harness.wait_for(
+        automation,
+        f"""
+        const row=document.querySelector('[data-testid=asset-usage-{image}]');
+        const thumb=row?.querySelector('.asset-usage-thumbnail img');
+        const label=row?.getAttribute('aria-label')??'';
+        return row?.tagName==='BUTTON' &&
+          row.textContent.includes({json.dumps(image_node_name)}) &&
+          row.textContent.includes('当前节点内容 · 图片节点') &&
+          !row.textContent.includes('画布位置') &&
+          row.title==='定位到画布节点' &&
+          label.includes({json.dumps(image_node_name)}) &&
+          Boolean(thumb?.getAttribute('src')) &&
+          Boolean(row.querySelector('.asset-usage-locate-icon'));
+        """,
+        "tier-1 usage row identity and locate target",
+    )
     assert_layer_keys_isolated(
         automation,
         project,
@@ -2229,11 +2247,38 @@ def flow(automation, window, _pid, screenshot):
         "!!document.querySelector('[data-testid=library-modal]')",
         "usage layer close",
     )
-    press_escape(automation, "[data-testid=library-modal]")
+    click(automation, occupied_asset_delete)
     harness.wait_for(
         automation,
-        "return !document.querySelector('[data-testid=library-modal]')",
-        "library close after usage",
+        "return !!document.querySelector('[data-testid=asset-usage-dialog]')",
+        "asset usage reopened for locate",
+    )
+    click(automation, f"[data-testid=asset-usage-{image}]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=asset-usage-dialog]') && "
+        "!document.querySelector('[data-testid=library-modal]') && "
+        f"document.querySelector('[data-id=\"{image}\"]')?.classList.contains('selected')",
+        "usage row closes both layers and selects node",
+    )
+    harness.wait_for(
+        automation,
+        f"return document.activeElement===document.querySelector("
+        f"'[data-id=\"{image}\"] .node-main-card')",
+        "usage row node DOM focus",
+    )
+    harness.wait_for(
+        automation,
+        f"""
+        const node=document.querySelector('[data-id="{image}"]');
+        const canvas=document.querySelector('.ticket-canvas');
+        if(!node||!canvas)return false;
+        const n=node.getBoundingClientRect();
+        const c=canvas.getBoundingClientRect();
+        return Math.abs((n.left+n.width/2)-(c.left+c.width/2))<3 &&
+          Math.abs((n.top+n.height/2)-(c.top+c.height/2))<3
+        """,
+        "usage row camera focus",
     )
 
     replacement_path = previous.samples()["replacement"][0]

@@ -1,11 +1,20 @@
 import type { ReactElement } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { mediaKindLabel, roleLabel } from "@/features/media/mediaAssets";
-import type { AssetUsage, CanvasNode } from "@/mygo";
+import { Crosshair } from "@/components/ui/icons";
+import { NodeThumbnail } from "@/components/NodeThumbnail";
+import type {
+  CanvasNodeProjection,
+  CanvasNodeProjectionMap,
+} from "@/features/canvas/canvasNodeProjection";
+import { roleLabel } from "@/features/media/mediaAssets";
+import { nodeKindTaskTitle } from "@/lib/taskState";
+import type { AssetUsage } from "@/mygo";
 import type { UsageReport } from "./libraryTypes";
 
 export interface AssetUsageDialogProps {
   usage: UsageReport | null;
+  nodeProjection: CanvasNodeProjectionMap;
+  onLocateNode: (nodeID: string) => void;
   error: string;
   deleting: string;
   onClose: () => void;
@@ -21,6 +30,8 @@ export interface UsageOutputGroup {
 /** Two-tier asset usage warning / detach confirmation dialog */
 export function AssetUsageDialog({
   usage,
+  nodeProjection,
+  onLocateNode,
   error,
   deleting,
   onClose,
@@ -54,7 +65,7 @@ export function AssetUsageDialog({
         ) : null}
         <div className="asset-usage-list">
           {isTier2
-            ? usageOutputGroups(usage.usages.map(({ usage: entry }) => entry)).map((group) => (
+            ? usageOutputGroups(usage.usages).map((group) => (
                 <div
                   key={group.outputAssetID}
                   className="asset-usage-item"
@@ -66,16 +77,7 @@ export function AssetUsageDialog({
                   </span>
                 </div>
               ))
-            : (usage?.usages ?? []).map(({ usage: entry, node }) => (
-                <div
-                  key={`${entry.node_id}-${entry.location}`}
-                  className="asset-usage-item"
-                  data-testid={`asset-usage-${entry.node_id || entry.kind}`}
-                >
-                  <strong>{usageNodeLabel(entry, node)}</strong>
-                  <span>{usageDetail(entry, node)}</span>
-                </div>
-              ))}
+            : renderUsageReferences(usage?.usages ?? [], nodeProjection, onLocateNode)}
         </div>
         {error ? (
           <p id="asset-usage-error" className="library-form-error asset-usage-error" role="alert">
@@ -107,6 +109,59 @@ export function AssetUsageDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function renderUsageReferences(
+  usages: AssetUsage[],
+  nodeProjection: CanvasNodeProjectionMap,
+  onLocateNode: (nodeID: string) => void,
+): ReactElement[] {
+  return usages.map((entry) => {
+    const nodeID = entry.node_id;
+    const node = nodeID ? nodeProjection.get(nodeID) : undefined;
+    const testID = `asset-usage-${nodeID || entry.kind}`;
+    const content = (
+      <>
+        {node ? (
+          <NodeThumbnail className="asset-usage-thumbnail" kind={node.kind} media={node.media} />
+        ) : null}
+        <span className="asset-usage-copy">
+          <strong>{usageNodeLabel(entry, node)}</strong>
+          <span>{usageDetail(entry, node)}</span>
+        </span>
+        {node ? (
+          <span className="asset-usage-locate-icon" title="定位到画布节点" aria-hidden="true">
+            <Crosshair size={14} />
+          </span>
+        ) : null}
+      </>
+    );
+    return node && nodeID ? (
+      <button
+        key={`${nodeID}-${entry.location}`}
+        className="asset-usage-item asset-usage-item--locatable"
+        data-testid={testID}
+        data-locatable="true"
+        type="button"
+        title="定位到画布节点"
+        aria-label={`定位到${usageNodeLabel(entry, node)}`}
+        onClick={() => {
+          if (nodeProjection.has(nodeID)) onLocateNode(nodeID);
+        }}
+      >
+        {content}
+      </button>
+    ) : (
+      <div
+        key={`${nodeID || entry.kind}-${entry.location}`}
+        className="asset-usage-item asset-usage-item--missing"
+        data-testid={testID}
+        data-locatable="false"
+      >
+        {content}
+      </div>
+    );
+  });
 }
 
 /** Returns sorted unique output asset IDs referenced in usages */
@@ -158,16 +213,18 @@ export function usageKindLabel(kind: string): string {
 }
 
 /** Formats the heading label for a tier-1 asset usage entry */
-export function usageNodeLabel(entry: AssetUsage, node?: CanvasNode): string {
-  if (node) return `${mediaKindLabel(node.node.type)}节点`;
+export function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): string {
+  if (node) {
+    return node.name.trim() || nodeKindTaskTitle(node.kind);
+  }
   if (entry.node_id) return `节点 ${entry.node_id}`;
   return usageKindLabel(entry.kind);
 }
 
 /** Formats the detail description for a tier-1 asset usage entry */
-export function usageDetail(entry: AssetUsage, node?: CanvasNode): string {
+export function usageDetail(entry: AssetUsage, node?: CanvasNodeProjection): string {
   const label = usageKindLabel(entry.kind);
-  if (node) return `${label} · 画布位置 ${Math.round(node.x)}, ${Math.round(node.y)}`;
-  if (entry.node_id) return `${label} · 画布位置不可用`;
+  if (node) return `${label} · ${nodeKindTaskTitle(node.kind)}`;
+  if (entry.node_id) return `${label} · 该节点已不在当前画布`;
   return label;
 }

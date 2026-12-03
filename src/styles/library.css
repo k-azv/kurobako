@@ -1956,15 +1956,89 @@ body.library-dragging .library-modal {
 
 .asset-usage-item {
   display: grid;
+  width: 100%;
   gap: 2px;
   padding: 8px 10px;
+  border: 0;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  text-align: left;
 }
 
 .asset-usage-item strong {
   font-size: 11px;
   font-weight: 600;
+}
+
+.asset-usage-item--locatable {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  transition:
+    background 160ms var(--ease-optical),
+    box-shadow 160ms var(--ease-optical);
+}
+
+.asset-usage-item--locatable:hover {
+  background: rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+
+.asset-usage-item--locatable:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.asset-usage-item--missing {
+  opacity: 0.72;
+}
+
+.asset-usage-thumbnail {
+  width: 44px;
+  height: 28px;
+  flex: none;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+
+.asset-usage-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+
+.asset-usage-copy strong,
+.asset-usage-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-usage-copy strong {
+  color: var(--ink);
+}
+
+.asset-usage-locate-icon {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--radius-xs);
+  place-items: center;
+  color: var(--ink-faint);
+  transition:
+    background 160ms var(--ease-optical),
+    color 160ms var(--ease-optical);
+}
+
+.asset-usage-item--locatable:hover .asset-usage-locate-icon,
+.asset-usage-item--locatable:focus-visible .asset-usage-locate-icon {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink);
 }
 
 .asset-usage-item span {

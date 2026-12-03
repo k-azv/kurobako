@@ -2,6 +2,7 @@ import { useEffect, type ReactElement } from "react";
 import { Panel, useReactFlow } from "@xyflow/react";
 import { Minus, Plus, Scan } from "@/components/ui/icons";
 import type { Viewport } from "@/mygo";
+import { focusConnectedElement } from "@/lib/focus";
 
 export interface CanvasZoomControlsProps {
   zoom: number;
@@ -41,6 +42,13 @@ export function CanvasZoomControls({
           return value.selected === selected ? value : { ...value, selected };
         }),
       );
+      // 选中态提交后再聚焦，确保主卡已按目标节点更新
+      requestAnimationFrame(() => {
+        const card = [...document.querySelectorAll<HTMLElement>("[data-canvas-main-card]")].find(
+          (element) => element.dataset.canvasMainCard === nodeID,
+        );
+        focusConnectedElement(card ?? null);
+      });
     });
   }, [getNode, getZoom, onRegisterNodeFocus, setCenter, setNodes]);
 

@@ -1427,6 +1427,36 @@ def first_flow(automation, window_id, pid, fake):
         "return count&&count.textContent.trim()==='5'",
         "task summary active before actions",
     )
+    running_node_name = canvas_record(automation, project_id, running_seed_node)["node"]["name"]
+    main_node_name = canvas_record(automation, project_id, main_node)["node"]["name"]
+    harness.wait_for(
+        automation,
+        f"""
+        const running=document.querySelector(
+          '[data-testid="task-item-{seed_running}"]'
+        );
+        const recent=document.querySelector(
+          '[data-testid="task-item-{main_task["id"]}"]'
+        );
+        const label=running?.querySelector('.task-item-main')?.getAttribute('aria-label')??'';
+        const time=running?.querySelector('time')?.textContent?.trim()??'';
+        const runningThumb=running?.querySelector('.task-node-thumbnail');
+        const recentThumb=recent?.querySelector('.task-node-thumbnail');
+        return running?.querySelector('.task-item-title')?.textContent===
+            {json.dumps(running_node_name)} &&
+          running?.querySelector('.task-item-model')?.textContent==='MiniMax-H3' &&
+          /^\\d{{2}}:\\d{{2}}$|^\\d{{2}}-\\d{{2}} \\d{{2}}:\\d{{2}}$/.test(time) &&
+          label.includes({json.dumps(running_node_name)}) &&
+          label.includes('生成中') && label.includes('MiniMax-H3') &&
+          runningThumb?.dataset.nodeKind==='video' &&
+          Boolean(runningThumb.querySelector('svg')) &&
+          recent?.querySelector('.task-item-title')?.textContent===
+            {json.dumps(main_node_name)} &&
+          recentThumb?.dataset.nodeKind==='image' &&
+          Boolean(recentThumb.querySelector('img'));
+        """,
+        "task rows show node identity, thumbnail and submission time",
+    )
     screenshot(automation, window_id, "02-top-hud-task-list-popover.png")
 
     for task_id, action, label in (
@@ -1465,6 +1495,12 @@ def first_flow(automation, window_id, pid, fake):
         f"return document.querySelector("
         f"'[data-id=\"{running_seed_node}\"]').classList.contains('selected')",
         "task node selected",
+    )
+    harness.wait_for(
+        automation,
+        f"return document.activeElement===document.querySelector("
+        f"'[data-id=\"{running_seed_node}\"] .node-main-card')",
+        "task node DOM focus",
     )
     assert not automation.eval(
         "return !!document.querySelector("

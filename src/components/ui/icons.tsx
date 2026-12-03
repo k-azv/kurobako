@@ -14,6 +14,7 @@ export {
   CircleSlash2,
   ClipboardPaste,
   Copy,
+  Crosshair,
   Download,
   Ellipsis,
   Eye,

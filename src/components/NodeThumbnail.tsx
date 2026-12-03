@@ -1,0 +1,36 @@
+import { AudioLines, FileText, Film, ImageIcon } from "@/components/ui/icons";
+import type { ReactElement } from "react";
+import type { MediaPreview } from "@/mygo";
+import type { NodeKind } from "@/components/nodeKinds";
+import { cn } from "@/lib/utils";
+
+export interface NodeThumbnailProps {
+  kind: NodeKind | string;
+  media: MediaPreview | null | undefined;
+  className?: string;
+}
+
+export function NodeThumbnail({ kind, media, className }: NodeThumbnailProps): ReactElement {
+  return (
+    <span className={cn("node-thumbnail", className)} data-node-kind={kind} aria-hidden="true">
+      {nodeThumbnailVisual(kind, media)}
+    </span>
+  );
+}
+
+function nodeThumbnailVisual(
+  kind: NodeKind | string,
+  media: MediaPreview | null | undefined,
+): ReactElement {
+  if (kind === "image" && media?.media_url) {
+    return <img src={media.media_url} alt="" draggable={false} />;
+  }
+  if (kind === "video" && media?.media_url) {
+    return <video src={media.media_url} muted playsInline preload="metadata" />;
+  }
+  let Icon = ImageIcon;
+  if (kind === "text") Icon = FileText;
+  else if (kind === "video") Icon = Film;
+  else if (kind === "audio") Icon = AudioLines;
+  return <Icon size={14} />;
+}

@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
-import type { TaskSummary } from "@/mygo";
-import { deriveProjectTaskView } from "@/lib/taskState";
+import type { MediaPreview, TaskSummary } from "@/mygo";
+import { deriveProjectTaskView, taskStatusLabel } from "@/lib/taskState";
 import type { Root } from "react-dom/client";
 
 let taskList: typeof import("@/features/workspace/TaskListPopover");
@@ -91,6 +91,7 @@ test("the task list shows per-task action errors and failed-task recovery entry 
           onDismiss={() => {}}
           onClearFinished={() => {}}
           onFocusNode={onFocusNode}
+          nodeProjection={new Map()}
           onEditDraft={onEditDraft}
           onRetryGeneration={onRetryGeneration}
           onOpenProviders={onOpenProviders}
@@ -122,4 +123,104 @@ test("the task list shows per-task action errors and failed-task recovery entry 
     await act(async () => root.unmount());
     container.remove();
   }
+});
+
+function mediaPreview(name: string): MediaPreview {
+  return {
+    duration_ms: 0,
+    fps: 0,
+    name,
+    mime_type: "image/png",
+    media_url: "http://127.0.0.1:41000/media/scene.png",
+    size_bytes: 2048,
+    width: 640,
+    height: 360,
+    has_metadata: false,
+  };
+}
+
+test("task rows show live node identity, media, model and local submission time", async () => {
+  const now = Date.now();
+  const running = task("running", "running", now - 5_000, {
+    node_id: "node-scene",
+    model_id: "seedance-1.5",
+    progress: 0.42,
+  });
+  const deletedNode = task("deleted-node", "failed", now - 60_000, {
+    node_id: "node-deleted",
+    error_message: "生成失败",
+  });
+  const view = deriveProjectTaskView([running, deletedNode], new Set());
+  const { createRoot } = await import("react-dom/client");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root: Root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <taskList.TaskListPopover
+          open
+          onOpenChange={() => {}}
+          view={view}
+          pendingTaskActions={{}}
+          taskActionErrors={{}}
+          taskListError=""
+          onAction={() => {}}
+          onDismissActionError={() => {}}
+          onDismiss={() => {}}
+          onClearFinished={() => {}}
+          onFocusNode={() => {}}
+          nodeProjection={
+            new Map([
+              [
+                "node-scene",
+                {
+                  name: "镜头 02 · 转场推镜",
+                  kind: "image" as const,
+                  media: mediaPreview("镜头 02.png"),
+                },
+              ],
+            ])
+          }
+          onEditDraft={() => {}}
+          onRetryGeneration={() => {}}
+          onOpenProviders={() => {}}
+        />,
+      ),
+    );
+    await settle();
+
+    const runningRow = byTestID("task-item-running");
+    expect(runningRow).not.toBeNull();
+    expect(runningRow?.querySelector(".task-item-title")?.textContent).toBe("镜头 02 · 转场推镜");
+    expect(runningRow?.querySelector(".task-item-model")?.textContent).toBe("seedance-1.5");
+    expect(runningRow?.querySelector("time")?.textContent).toBe(
+      taskList.formatTaskSubmittedAt(running.created_at),
+    );
+    expect(runningRow?.querySelector(".task-node-thumbnail img")?.getAttribute("src")).toBe(
+      "http://127.0.0.1:41000/media/scene.png",
+    );
+    expect(runningRow?.querySelector(".task-node-thumbnail img")?.getAttribute("alt")).toBe("");
+
+    const runningLabel = runningRow?.querySelector(".task-item-main")?.getAttribute("aria-label");
+    expect(runningLabel).toContain("镜头 02 · 转场推镜");
+    expect(runningLabel).toContain(taskStatusLabel(running));
+    expect(runningLabel).toContain("seedance-1.5");
+
+    const deletedRow = byTestID("task-item-deleted-node");
+    expect(deletedRow?.querySelector(".task-item-title")?.textContent).toBe("图片节点");
+    expect(deletedRow?.querySelector(".task-node-thumbnail")).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+test("formats task submission time with a same-day or cross-day local pattern", () => {
+  const now = new Date(2026, 4, 2, 12, 0).getTime();
+  expect(taskList.formatTaskSubmittedAt(new Date(2026, 4, 2, 9, 5).getTime(), now)).toBe(
+    "09:05",
+  );
+  expect(taskList.formatTaskSubmittedAt(new Date(2026, 4, 1, 23, 59).getTime(), now)).toBe(
+    "05-01 23:59",
+  );
 });

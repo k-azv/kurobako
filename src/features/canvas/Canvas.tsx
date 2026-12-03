@@ -1,4 +1,4 @@
-import { useCallback, type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { type Viewport } from "@xyflow/react";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import { type ProjectTaskView, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
@@ -11,9 +11,11 @@ import { useCanvasInteractions } from "./canvasInteractions";
 import { renderCanvas } from "./canvasSurface";
 import { useDraftOverwriteUi } from "./useDraftOverwriteUi";
 import { useCanvasOnboardingFocus } from "./useCanvasOnboardingFocus";
-import { useCanvasTaskRegistration } from "./useCanvasTaskRegistration";
+import { useCanvasTaskRegistration, useTaskRetryRequestHandled } from "./useCanvasTaskRegistration";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
 import { useCanvasRuntimeRegistrations } from "./useCanvasRuntimeRegistrations";
+import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
+import { useCanvasNodeProjection } from "./useCanvasNodeProjection";
 
 export type { SelectedNodeAnchor };
 
@@ -26,6 +28,8 @@ export interface CanvasProps {
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
+  onNodeProjectionChange: (projection: CanvasNodeProjectionMap) => void;
+  onFocusNode: (nodeID: string) => void;
   registerFlush: (fn: () => Promise<void>) => void;
   registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
   registerTaskDraftOpen: (fn: (nodeID: string) => void) => void;
@@ -43,6 +47,8 @@ export function Canvas({
   onTaskAction,
   onDismissTaskActionError,
   onMove,
+  onNodeProjectionChange,
+  onFocusNode,
   registerFlush,
   registerTaskNodeFocus,
   registerTaskDraftOpen,
@@ -51,6 +57,7 @@ export function Canvas({
   children,
 }: CanvasProps): ReactElement {
   const viewState = useCanvasViewState();
+  const nodeProjection = useCanvasNodeProjection(viewState.nodes, onNodeProjectionChange);
   const { setConfigurationNode, setGenerationRetryRequest } = viewState;
   useCanvasTaskRegistration({
     setConfigurationNode,
@@ -58,12 +65,7 @@ export function Canvas({
     registerTaskDraftOpen,
     registerTaskGenerationRetry,
   });
-  const handleRetryRequestHandled = useCallback(
-    (requestID: number) => {
-      setGenerationRetryRequest((current) => (current?.requestID === requestID ? null : current));
-    },
-    [setGenerationRetryRequest],
-  );
+  const handleRetryRequestHandled = useTaskRetryRequestHandled(setGenerationRetryRequest);
   const graphState = useCanvasGraphState({ ...viewState, onSelectionAnchorChange, taskView });
   const graphModel = useCanvasGraphModel({ ...viewState, ...graphState, taskView, projectID });
   const draftOverwriteUi = useDraftOverwriteUi({
@@ -147,6 +149,8 @@ export function Canvas({
     onDismissTaskActionError,
     generationRetryRequest: viewState.generationRetryRequest,
     onRetryRequestHandled: handleRetryRequestHandled,
+    nodeProjection,
+    onFocusNode,
     draftOverwriteOverlay: draftOverwriteUi.overlay,
     canvasReadState: onboarding.readState,
     onOnboardingNodeCreated: onboarding.setFocusNodeID,

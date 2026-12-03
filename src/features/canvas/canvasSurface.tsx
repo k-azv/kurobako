@@ -32,6 +32,7 @@ import {
   VersionSelectorContext,
 } from "./contexts";
 import type { NodeKind } from "@/components/nodeKinds";
+import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
 import {
   type Asset,
   type AssetItem,
@@ -96,6 +97,8 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   notifyNodeResize: (nodeID: string) => void;
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   nodeNameContext: NodeNameContextValue;
+  nodeProjection: CanvasNodeProjectionMap;
+  onFocusNode: (nodeID: string) => void;
   renameNodeFromMenu: (nodeID: string) => void;
   paste: (event: React.ClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;

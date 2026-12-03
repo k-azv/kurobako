@@ -17,6 +17,7 @@ import { events, Projects, type Project, type TaskSummary, type Viewport } from 
 import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
 import { useProviderManager } from "@/features/providers/ProviderManagerContext";
 import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
+import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
 import { CanvasZoomControls } from "./CanvasZoomControls";
 import { TaskListPopover } from "./TaskListPopover";
 import { WorkspaceSaveCoordinator, syncWorkspaceProjectChange } from "./workspaceSaveCoordinator";
@@ -36,6 +37,7 @@ export function Workspace({
 }): React.JSX.Element {
   const { openProviderManager } = useProviderManager();
   const [taskListOpen, setTaskListOpen] = useState(false);
+  const [nodeProjection, setNodeProjection] = useState<CanvasNodeProjectionMap>(() => new Map());
   const focusNodeRef = useRef<((nodeID: string) => void) | null>(null);
   const {
     saveCoordinator,
@@ -74,26 +76,29 @@ export function Workspace({
     setTaskListOpen,
     openProviderManager,
   });
+  const focusCanvasNode = useCallback((nodeID: string) => {
+    focusNodeRef.current?.(nodeID);
+  }, []);
   const focusTaskNode = useCallback(
     (nodeID: string) => {
       focusTaskNodeInCanvas(nodeID);
-      focusNodeRef.current?.(nodeID);
+      focusCanvasNode(nodeID);
     },
-    [focusTaskNodeInCanvas],
+    [focusCanvasNode, focusTaskNodeInCanvas],
   );
   const openTaskDraft = useCallback(
     (nodeID: string) => {
       openTaskDraftInCanvas(nodeID);
-      focusNodeRef.current?.(nodeID);
+      focusCanvasNode(nodeID);
     },
-    [openTaskDraftInCanvas],
+    [focusCanvasNode, openTaskDraftInCanvas],
   );
   const retryTaskGeneration = useCallback(
     (nodeID: string) => {
       retryTaskGenerationInCanvas(nodeID);
-      focusNodeRef.current?.(nodeID);
+      focusCanvasNode(nodeID);
     },
-    [retryTaskGenerationInCanvas],
+    [focusCanvasNode, retryTaskGenerationInCanvas],
   );
 
   const registerNodeFocus = useCallback((fn: (nodeID: string) => void) => {
@@ -117,6 +122,9 @@ export function Workspace({
         if (next) taskCoordinator.refreshOnOpen();
       }}
       taskView={taskView}
+      nodeProjection={nodeProjection}
+      onNodeProjectionChange={setNodeProjection}
+      onFocusCanvasNode={focusCanvasNode}
       pendingTaskActions={pendingTaskActions}
       taskActionErrors={taskActionErrors}
       taskListError={taskListError}
@@ -155,6 +163,9 @@ interface WorkspaceViewProps {
   taskListOpen: boolean;
   onTaskListOpenChange: (open: boolean) => void;
   taskView: ProjectTaskView;
+  nodeProjection: CanvasNodeProjectionMap;
+  onNodeProjectionChange: (projection: CanvasNodeProjectionMap) => void;
+  onFocusCanvasNode: (nodeID: string) => void;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskListError: string;
@@ -191,6 +202,9 @@ function WorkspaceView({
   taskListOpen,
   onTaskListOpenChange,
   taskView,
+  nodeProjection,
+  onNodeProjectionChange,
+  onFocusCanvasNode,
   pendingTaskActions,
   taskActionErrors,
   taskListError,
@@ -234,6 +248,7 @@ function WorkspaceView({
         taskListOpen,
         onTaskListOpenChange,
         taskView,
+        nodeProjection,
         pendingTaskActions,
         taskActionErrors,
         taskListError,
@@ -252,6 +267,8 @@ function WorkspaceView({
           projectID={project.id}
           viewport={project.viewport}
           taskView={taskView}
+          onNodeProjectionChange={onNodeProjectionChange}
+          onFocusNode={onFocusCanvasNode}
           pendingTaskActions={pendingTaskActions}
           taskActionErrors={taskActionErrors}
           onTaskAction={requestTaskAction}
@@ -292,6 +309,7 @@ interface RenderWorkspaceHUDProps {
   taskListOpen: boolean;
   onTaskListOpenChange: (open: boolean) => void;
   taskView: ProjectTaskView;
+  nodeProjection: CanvasNodeProjectionMap;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskListError: string;
@@ -315,6 +333,7 @@ function renderWorkspaceHUD({
   taskListOpen,
   onTaskListOpenChange,
   taskView,
+  nodeProjection,
   pendingTaskActions,
   taskActionErrors,
   taskListError,
@@ -407,25 +426,82 @@ function renderWorkspaceHUD({
           服务商
         </button>
         <VolumeControl variant="horizontal" testID="hud-volume" />
-        <div className="hud-pill task-hud">
-          <TaskListPopover
-            open={taskListOpen}
-            onOpenChange={onTaskListOpenChange}
-            view={taskView}
-            pendingTaskActions={pendingTaskActions}
-            taskActionErrors={taskActionErrors}
-            taskListError={taskListError}
-            onAction={requestTaskAction}
-            onDismissActionError={dismissTaskActionError}
-            onDismiss={dismissTask}
-            onClearFinished={clearFinishedTasks}
-            onFocusNode={focusTaskNode}
-            onEditDraft={openTaskDraft}
-            onRetryGeneration={retryTaskGeneration}
-            onOpenProviders={openProvidersFromTask}
-          />
-        </div>
+        {renderTaskHUD({
+          taskListOpen,
+          onTaskListOpenChange,
+          taskView,
+          nodeProjection,
+          pendingTaskActions,
+          taskActionErrors,
+          taskListError,
+          requestTaskAction,
+          dismissTaskActionError,
+          dismissTask,
+          clearFinishedTasks,
+          focusTaskNode,
+          openTaskDraft,
+          retryTaskGeneration,
+          openProvidersFromTask,
+        })}
       </div>
+    </div>
+  );
+}
+
+interface RenderTaskHUDProps {
+  taskListOpen: boolean;
+  onTaskListOpenChange: (open: boolean) => void;
+  taskView: ProjectTaskView;
+  nodeProjection: CanvasNodeProjectionMap;
+  pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskListError: string;
+  requestTaskAction: (action: TaskAction, taskID: string) => void;
+  dismissTaskActionError: (taskID: string) => void;
+  dismissTask: (taskID: string) => void;
+  clearFinishedTasks: () => void;
+  focusTaskNode: (nodeID: string) => void;
+  openTaskDraft: (nodeID: string) => void;
+  retryTaskGeneration: (nodeID: string) => void;
+  openProvidersFromTask: () => void;
+}
+
+function renderTaskHUD({
+  taskListOpen,
+  onTaskListOpenChange,
+  taskView,
+  nodeProjection,
+  pendingTaskActions,
+  taskActionErrors,
+  taskListError,
+  requestTaskAction,
+  dismissTaskActionError,
+  dismissTask,
+  clearFinishedTasks,
+  focusTaskNode,
+  openTaskDraft,
+  retryTaskGeneration,
+  openProvidersFromTask,
+}: RenderTaskHUDProps): React.JSX.Element {
+  return (
+    <div className="hud-pill task-hud">
+      <TaskListPopover
+        open={taskListOpen}
+        onOpenChange={onTaskListOpenChange}
+        view={taskView}
+        pendingTaskActions={pendingTaskActions}
+        taskActionErrors={taskActionErrors}
+        taskListError={taskListError}
+        onAction={requestTaskAction}
+        onDismissActionError={dismissTaskActionError}
+        onDismiss={dismissTask}
+        onClearFinished={clearFinishedTasks}
+        onFocusNode={focusTaskNode}
+        nodeProjection={nodeProjection}
+        onEditDraft={openTaskDraft}
+        onRetryGeneration={retryTaskGeneration}
+        onOpenProviders={openProvidersFromTask}
+      />
     </div>
   );
 }

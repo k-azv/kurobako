@@ -2,13 +2,16 @@ import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, useRef, useState, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
-import type { Asset, DeleteAssetResult } from "@/mygo";
+import type { Asset, AssetUsage, DeleteAssetResult, MediaPreview } from "@/mygo";
+import type { UsageReport } from "@/features/library/libraryTypes";
 
 beforeAll(() => {
   GlobalRegistrator.register();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 });
 
 afterAll(async () => {
+  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
   await GlobalRegistrator.unregister();
 });
 
@@ -56,6 +59,73 @@ function deletedResult(): DeleteAssetResult {
   return { deleted: true, blocked_tier: 0, scope_expanded: false, usages: [] };
 }
 
+function tierOneUsage(nodeID: string): AssetUsage {
+  return {
+    tier: 1,
+    kind: "node_content",
+    node_id: nodeID,
+    location: "node_content",
+    output_asset_id: "",
+    output_name: "",
+  };
+}
+
+function tierOneUsageReport(...entries: AssetUsage[]): UsageReport {
+  return {
+    asset,
+    tier: 1,
+    scopeExpanded: false,
+    expectedAffectedOutputIDs: [],
+    usages: entries,
+  };
+}
+
+function thumbnailMedia(name: string): MediaPreview {
+  return {
+    duration_ms: 0,
+    fps: 0,
+    name,
+    mime_type: "image/png",
+    media_url: "http://127.0.0.1:41000/media/scene.png",
+    size_bytes: 2048,
+    width: 640,
+    height: 360,
+    has_metadata: false,
+  };
+}
+
+async function renderTierOneUsage(
+  report: UsageReport,
+  nodeProjection: ReadonlyMap<
+    string,
+    { name: string; kind: "text" | "image" | "video" | "audio"; media: MediaPreview | null }
+  >,
+  onLocateNode = mock(() => {}),
+): Promise<{ root: Root; container: HTMLDivElement; onLocateNode: ReturnType<typeof mock> }> {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const { AssetUsageDialog } = await import("@/features/library/AssetUsageDialog");
+  const { createRoot } = await import("react-dom/client");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <AssetUsageDialog
+        usage={report}
+        nodeProjection={nodeProjection}
+        onLocateNode={onLocateNode}
+        error=""
+        deleting=""
+        onClose={() => {}}
+        onConfirmDetach={() => {}}
+      />,
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  return { root, container, onLocateNode };
+}
+
 async function renderDeletionHarness(
   call: (method: string, ...args: unknown[]) => Promise<unknown>,
 ): Promise<{ refreshAssets: ReturnType<typeof mock>; cleanup: () => Promise<void> }> {
@@ -84,7 +154,6 @@ async function renderDeletionHarness(
     );
     const [globalError, setGlobalError] = useState("");
     const actions = createLibraryAssetUsageActions({
-      projectID: "project",
       responseVersion: version,
       openRef,
       usageRef: session.usageRef,
@@ -110,6 +179,8 @@ async function renderDeletionHarness(
         <output data-testid="operation-snapshot">{JSON.stringify(operationSnapshot)}</output>
         <AssetUsageDialog
           usage={session.usage}
+          nodeProjection={new Map()}
+          onLocateNode={() => {}}
           error={session.usageError}
           deleting={
             session.usage && operationSnapshot[session.usage.asset.id] === "delete"
@@ -294,5 +365,63 @@ test("replaces an expanded usage report and clears the previous failure", async 
     ]);
   } finally {
     await harness.cleanup();
+  }
+});
+
+test("a locatable tier-1 usage is one full-row target with live node identity", async () => {
+  const onLocateNode = mock(() => {});
+  const rendered = await renderTierOneUsage(
+    tierOneUsageReport(tierOneUsage("node-scene")),
+    new Map([
+      [
+        "node-scene",
+        {
+          name: "镜头 02 · 转场推镜",
+          kind: "image" as const,
+          media: thumbnailMedia("镜头 02.png"),
+        },
+      ],
+    ]),
+    onLocateNode,
+  );
+  try {
+    const row = document.querySelector<HTMLButtonElement>(
+      '[data-testid="asset-usage-node-scene"]',
+    );
+    expect(row).not.toBeNull();
+    expect(row?.tagName).toBe("BUTTON");
+    expect(row?.textContent).toContain("镜头 02 · 转场推镜");
+    expect(row?.textContent).toContain("当前节点内容 · 图片节点");
+    expect(row?.textContent).not.toContain("画布位置");
+    expect(row?.querySelector(".asset-usage-thumbnail img")?.getAttribute("src")).toBe(
+      "http://127.0.0.1:41000/media/scene.png",
+    );
+    expect(row?.querySelector(".asset-usage-locate-icon")).not.toBeNull();
+    expect(row?.getAttribute("title")).toBe("定位到画布节点");
+    expect(row?.getAttribute("aria-label")).toContain("镜头 02 · 转场推镜");
+
+    await act(async () => row!.click());
+    expect(onLocateNode).toHaveBeenCalledWith("node-scene");
+  } finally {
+    await act(async () => rendered.root.unmount());
+    rendered.container.remove();
+  }
+});
+
+test("a tier-1 usage whose node left the canvas stays readable without a locate action", async () => {
+  const rendered = await renderTierOneUsage(
+    tierOneUsageReport(tierOneUsage("node-missing")),
+    new Map(),
+  );
+  try {
+    const row = document.querySelector<HTMLElement>('[data-testid="asset-usage-node-missing"]');
+    expect(row).not.toBeNull();
+    expect(row?.tagName).not.toBe("BUTTON");
+    expect(row?.textContent).toContain("当前节点内容");
+    expect(row?.textContent).toContain("该节点已不在当前画布");
+    expect(row?.querySelector(".asset-usage-locate-icon")).toBeNull();
+  } finally {
+    await act(async () => rendered.root.unmount());
+    rendered.container.remove();
   }
 });

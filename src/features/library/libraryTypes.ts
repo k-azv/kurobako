@@ -1,5 +1,5 @@
 import { formatBytes, formatDuration } from "@/features/media/mediaAssets";
-import type { Asset, AssetItem, AssetUsage, CanvasNode, Folder, SavedPrompt } from "@/mygo";
+import type { Asset, AssetItem, AssetUsage, Folder, SavedPrompt } from "@/mygo";
 
 export type LibraryScope = "project-library" | "global-library" | "project-assets";
 export type SaveLibraryScope = "project" | "global";
@@ -11,7 +11,7 @@ export type UsageReport = {
   tier: 1 | 2;
   scopeExpanded: boolean;
   expectedAffectedOutputIDs: string[];
-  usages: { usage: AssetUsage; node?: CanvasNode }[];
+  usages: AssetUsage[];
 };
 export type DragPayload =
   | { kind: "project-asset"; asset: Asset }

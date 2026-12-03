@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { Assets, Projects, type Asset, type CanvasNode, type DeleteAssetResult } from "@/mygo";
+import { Assets, type Asset, type DeleteAssetResult } from "@/mygo";
 import { translateLibraryError } from "@/lib/errorMessages";
 import { uniqueOutputIDs } from "./AssetUsageDialog";
 import type { UsageReport } from "./libraryTypes";
@@ -27,7 +27,6 @@ export function useAssetUsageReport(): {
 }
 
 interface CreateLibraryAssetUsageActionsOptions {
-  projectID: string;
   responseVersion: RefObject<number>;
   openRef: RefObject<boolean>;
   usageRef: RefObject<UsageReport | null>;
@@ -40,7 +39,6 @@ interface CreateLibraryAssetUsageActionsOptions {
 }
 
 export function createLibraryAssetUsageActions({
-  projectID,
   responseVersion,
   openRef,
   usageRef,
@@ -61,11 +59,6 @@ export function createLibraryAssetUsageActions({
     originatingReport: UsageReport | null,
   ): Promise<void> => {
     if (tier !== 1 && tier !== 2) return;
-    const byID = new Map<string, CanvasNode>();
-    if (tier === 1 && usages.some((entry) => entry.node_id)) {
-      const canvas = await Projects.getCanvas(projectID);
-      for (const record of canvas.nodes) byID.set(record.node.id, record);
-    }
     if (
       version !== responseVersion.current ||
       !openRef.current ||
@@ -78,7 +71,7 @@ export function createLibraryAssetUsageActions({
       tier,
       scopeExpanded,
       expectedAffectedOutputIDs: uniqueOutputIDs(usages),
-      usages: usages.map((entry) => ({ usage: entry, node: byID.get(entry.node_id) })),
+      usages,
     };
     setUsage(report);
   };

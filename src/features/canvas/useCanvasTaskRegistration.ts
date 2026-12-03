@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { TaskGenerationRetryRequest } from "@/features/configuration/NodeConfiguration";
 
 interface CanvasTaskRegistrationOptions {
@@ -32,4 +32,15 @@ export function useCanvasTaskRegistration({
       });
     });
   }, [registerTaskGenerationRetry, setConfigurationNode, setGenerationRetryRequest]);
+}
+
+export function useTaskRetryRequestHandled(
+  setGenerationRetryRequest: Dispatch<SetStateAction<TaskGenerationRetryRequest | null>>,
+): (requestID: number) => void {
+  return useCallback(
+    (requestID: number) => {
+      setGenerationRetryRequest((current) => (current?.requestID === requestID ? null : current));
+    },
+    [setGenerationRetryRequest],
+  );
 }

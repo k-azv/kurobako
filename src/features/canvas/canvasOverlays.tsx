@@ -25,6 +25,7 @@ import { NodeDraftController } from "@/features/configuration/nodeDraftControlle
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import type { TaskGenerationRetryRequest } from "@/features/configuration/NodeConfiguration";
 import { type FlowInstance } from "./canvasViewState";
+import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
 
 interface RenderCanvasErrorsProps {
   error: string;
@@ -124,6 +125,8 @@ interface RenderCanvasDialogsProps {
     hasContent: boolean;
     taskLocked: boolean;
   }[];
+  nodeProjection: CanvasNodeProjectionMap;
+  onFocusNode: (nodeID: string) => void;
   setLibraryOpen: Dispatch<SetStateAction<boolean>>;
   dropLibraryAsset: (
     asset: Asset,
@@ -175,6 +178,8 @@ export function renderCanvasDialogs(options: RenderCanvasDialogsProps): React.JS
     projectID,
     selectedLibraryNode,
     libraryCanvasNodes,
+    nodeProjection,
+    onFocusNode,
     setLibraryOpen,
     dropLibraryAsset,
     dropLibraryItem,
@@ -204,6 +209,8 @@ export function renderCanvasDialogs(options: RenderCanvasDialogsProps): React.JS
         projectID={projectID}
         selectedNode={selectedLibraryNode}
         canvasNodes={libraryCanvasNodes}
+        nodeProjection={nodeProjection}
+        onFocusNode={onFocusNode}
         onOpenChange={setLibraryOpen}
         onDropAsset={dropLibraryAsset}
         onDropLibraryItem={dropLibraryItem}

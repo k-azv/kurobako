@@ -31,6 +31,7 @@ import type {
 import { type SelectionState, type MoveTarget, type SelectedNodeInfo } from "./libraryPanelTypes";
 import { renderLibraryPanel } from "./libraryListing";
 import { promptApplyLabel, canApplyPromptToSelected } from "./libraryListingCards";
+import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
 
 interface RenderLibraryAssetUsageProps {
   pendingDelete: PendingDelete | null;
@@ -240,6 +241,8 @@ export interface RenderLibraryInput {
   deleteItem: (kind: "asset" | "prompt", id: string) => Promise<void>;
   visiblePrompts: SavedPrompt[];
   selectedNode: SelectedNodeInfo | undefined;
+  nodeProjection: CanvasNodeProjectionMap;
+  onFocusNode: (nodeID: string) => void;
   applyingPrompt: string;
   setPromptDetail: Dispatch<SetStateAction<SavedPrompt | null>>;
   applyPrompt: (prompt: SavedPrompt, nodeID?: string) => Promise<ApplyPromptOutcome>;
@@ -306,6 +309,8 @@ export function renderLibrary(context: RenderLibraryInput): React.JSX.Element {
     promptDetail,
     setPromptDetail,
     selectedNode,
+    nodeProjection,
+    onFocusNode,
     applyPrompt,
   } = context;
 
@@ -331,6 +336,13 @@ export function renderLibrary(context: RenderLibraryInput): React.JSX.Element {
 
       <AssetUsageDialog
         usage={usage}
+        nodeProjection={nodeProjection}
+        onLocateNode={(nodeID) => {
+          closeUsage();
+          requestOpenChange(false);
+          // 两层 Base UI 弹窗关闭后再移交焦点，避免其焦点恢复覆盖画布主卡
+          requestAnimationFrame(() => onFocusNode(nodeID));
+        }}
         error={usageError}
         deleting={
           usage && assetOperationSnapshot[usage.asset.id] === "delete" ? usage.asset.id : ""

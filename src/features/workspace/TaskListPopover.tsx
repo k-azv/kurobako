@@ -1,12 +1,8 @@
 import type { ReactElement } from "react";
 import {
-  AudioLines,
   Check,
   ChevronDown,
   CircleAlert,
-  FileText,
-  Film,
-  ImageIcon,
   ListTodo,
   LoaderCircle,
   XIcon,
@@ -14,6 +10,7 @@ import {
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { NodeThumbnail } from "@/components/NodeThumbnail";
 import {
   TASK_ACTION_LABELS,
   isActiveTaskStatus,
@@ -27,6 +24,7 @@ import {
   type TaskActionFailure,
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/mygo";
+import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
 
 export interface TaskListPopoverProps {
   open: boolean;
@@ -40,6 +38,7 @@ export interface TaskListPopoverProps {
   onDismiss: (taskID: string) => void;
   onClearFinished: () => void;
   onFocusNode: (nodeID: string) => void;
+  nodeProjection: CanvasNodeProjectionMap;
   onEditDraft: (nodeID: string) => void;
   onRetryGeneration: (nodeID: string) => void;
   onOpenProviders: () => void;
@@ -57,6 +56,7 @@ export function TaskListPopover({
   onDismiss,
   onClearFinished,
   onFocusNode,
+  nodeProjection,
   onEditDraft,
   onRetryGeneration,
   onOpenProviders,
@@ -145,6 +145,7 @@ export function TaskListPopover({
           onDismissActionError,
           onDismiss,
           onFocusNode,
+          nodeProjection,
           onEditDraft,
           onRetryGeneration,
           onOpenProviders,
@@ -162,6 +163,7 @@ interface TaskItemProps {
   onDismissActionError: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
+  nodeProjection: CanvasNodeProjectionMap;
   onEditDraft: (nodeID: string) => void;
   onRetryGeneration: (nodeID: string) => void;
   onOpenProviders: () => void;
@@ -175,6 +177,7 @@ function TaskItem({
   onDismissActionError,
   onDismiss,
   onFocusNode,
+  nodeProjection,
   onEditDraft,
   onRetryGeneration,
   onOpenProviders,
@@ -184,6 +187,11 @@ function TaskItem({
   const showProgress = isActiveTaskStatus(task.status);
   const showUncertainError = task.status === "uncertain" && Boolean(task.error_message);
   const terminal = isTerminalTaskStatus(task.status);
+  const node = nodeProjection.get(task.node_id);
+  const nodeName = node?.name.trim() || nodeKindTaskTitle(task.node_kind);
+  const nodeKind = node?.kind ?? task.node_kind;
+  const submittedAt = formatTaskSubmittedAt(task.created_at);
+  const submittedDateTime = taskSubmittedDateTime(task.created_at);
 
   return (
     <article
@@ -196,20 +204,28 @@ function TaskItem({
       <button
         className="task-item-main"
         type="button"
-        aria-label={`定位到${nodeKindTaskTitle(task.node_kind)}`}
+        aria-label={`定位到${nodeName}，${taskStatusLabel(task)}，${task.model_id}，提交于${submittedAt}`}
         onClick={(event) => {
           event.stopPropagation();
           onFocusNode(task.node_id);
         }}
       >
         <span className="task-item-heading">
-          <span className="task-kind-icon" aria-hidden="true">
-            <TaskKindIcon nodeKind={task.node_kind} />
-          </span>
+          <NodeThumbnail className="task-node-thumbnail" kind={nodeKind} media={node?.media} />
           <span className="task-item-identity">
-            <span className="task-item-title">{nodeKindTaskTitle(task.node_kind)}</span>
-            <span className="task-item-model" title={task.model_id}>
-              {task.model_id}
+            <span className="task-item-title" title={nodeName}>
+              {nodeName}
+            </span>
+            <span className="task-item-meta">
+              <span className="task-item-model" title={task.model_id}>
+                {task.model_id}
+              </span>
+              <span className="task-item-meta-separator" aria-hidden="true">
+                ·
+              </span>
+              <time className="task-item-time" dateTime={submittedDateTime}>
+                {submittedAt}
+              </time>
             </span>
           </span>
           <span className="task-item-status">{taskStatusLabel(task)}</span>
@@ -371,19 +387,29 @@ function TaskItemFeedback({
   );
 }
 
-function TaskKindIcon({ nodeKind }: { nodeKind: string }) {
-  switch (nodeKind) {
-    case "text":
-      return <FileText size={14} />;
-    case "image":
-      return <ImageIcon size={14} />;
-    case "video":
-      return <Film size={14} />;
-    case "audio":
-      return <AudioLines size={14} />;
-    default:
-      return <ListTodo size={14} />;
+/** Formats task creation Unix milliseconds with a same-day or cross-day local pattern. */
+export function formatTaskSubmittedAt(createdAt: number, now = Date.now()): string {
+  const submitted = new Date(createdAt);
+  if (Number.isNaN(submitted.getTime())) return "";
+  const current = new Date(now);
+  const time = `${String(submitted.getHours()).padStart(2, "0")}:${String(
+    submitted.getMinutes(),
+  ).padStart(2, "0")}`;
+  if (
+    submitted.getFullYear() === current.getFullYear() &&
+    submitted.getMonth() === current.getMonth() &&
+    submitted.getDate() === current.getDate()
+  ) {
+    return time;
   }
+  return `${String(submitted.getMonth() + 1).padStart(2, "0")}-${String(
+    submitted.getDate(),
+  ).padStart(2, "0")} ${time}`;
+}
+
+function taskSubmittedDateTime(createdAt: number): string | undefined {
+  const submitted = new Date(createdAt);
+  return Number.isNaN(submitted.getTime()) ? undefined : submitted.toISOString();
 }
 
 interface RenderTaskListBodyProps {
@@ -395,6 +421,7 @@ interface RenderTaskListBodyProps {
   onDismissActionError: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
+  nodeProjection: CanvasNodeProjectionMap;
   onEditDraft: (nodeID: string) => void;
   onRetryGeneration: (nodeID: string) => void;
   onOpenProviders: () => void;
@@ -409,6 +436,7 @@ function renderTaskListBody({
   onDismissActionError,
   onDismiss,
   onFocusNode,
+  nodeProjection,
   onEditDraft,
   onRetryGeneration,
   onOpenProviders,
@@ -436,6 +464,7 @@ function renderTaskListBody({
                   onDismissActionError={onDismissActionError}
                   onDismiss={onDismiss}
                   onFocusNode={onFocusNode}
+                  nodeProjection={nodeProjection}
                   onEditDraft={onEditDraft}
                   onRetryGeneration={onRetryGeneration}
                   onOpenProviders={onOpenProviders}
@@ -472,6 +501,7 @@ function renderTaskListBody({
                       onDismissActionError={onDismissActionError}
                       onDismiss={onDismiss}
                       onFocusNode={onFocusNode}
+                      nodeProjection={nodeProjection}
                       onEditDraft={onEditDraft}
                       onRetryGeneration={onRetryGeneration}
                       onOpenProviders={onOpenProviders}

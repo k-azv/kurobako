@@ -4,6 +4,7 @@ import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement
 import { type LibraryDragCanvasNode } from "./useLibraryDrag";
 import { type SelectedNodeInfo, type ProjectAssetDropHandler } from "./libraryPanelTypes";
 import type { ApplyPromptOutcome } from "./libraryTypes";
+import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
 import {
   useLibraryQueries,
   useLibrarySubscriptions,
@@ -20,6 +21,8 @@ export interface LibraryModalProps {
   projectID: string;
   selectedNode?: SelectedNodeInfo;
   canvasNodes?: LibraryDragCanvasNode[];
+  nodeProjection: CanvasNodeProjectionMap;
+  onFocusNode: (nodeID: string) => void;
   onOpenChange: (open: boolean) => void;
   onDropAsset: ProjectAssetDropHandler;
   onDropLibraryItem: (
@@ -46,6 +49,8 @@ export function LibraryModal({
   projectID,
   selectedNode,
   canvasNodes = [],
+  nodeProjection,
+  onFocusNode,
   onOpenChange,
   onDropAsset,
   onDropLibraryItem,
@@ -98,6 +103,8 @@ export function LibraryModal({
     ...panelActions,
     onPreviewLibraryItem,
     selectedNode,
+    nodeProjection,
+    onFocusNode,
     open,
     onAddLibraryItem,
   });
