@@ -1097,6 +1097,13 @@ def flow(automation, window, _pid, screenshot):
     audio_asset = node_record(automation, audio)["current_asset_id"]
 
     open_config(automation, video)
+    click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    wait_draft(
+        automation,
+        video,
+        lambda value: "value['input_mode']=='text-to-video'",
+        "video mode without media references",
+    )
     open_reference_picker(automation)
     harness.wait_for(
         automation,
@@ -1241,7 +1248,7 @@ def flow(automation, window, _pid, screenshot):
     )
 
     for source in (text, image, audio):
-        media.connect(automation, source, video)
+        configuration.references.connect(automation, source, video)
     harness.wait_for(
         automation,
         "return document.querySelectorAll('.react-flow__edge').length===3",
