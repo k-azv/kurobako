@@ -102,23 +102,9 @@ export function MetadataPanel({
             {parameters.ok ? (
               renderParameterTable(parameters.rows)
             ) : (
-              <>
-                <p className="viewer-metadata-error" role="alert" data-testid="viewer-params-error">
-                  {parameters.message}
-                </p>
-                <pre
-                  className="viewer-metadata-params"
-                  data-testid="viewer-params-raw"
-                  tabIndex={0}
-                >
-                  <code>{metadata.params_json}</code>
-                </pre>
-                <CopyRawJSONButton
-                  copyState={copyState}
-                  copy={copyRawJSON}
-                  testID="viewer-copy-raw-json-error"
-                />
-              </>
+              <p className="viewer-metadata-error" role="alert" data-testid="viewer-params-error">
+                {parameters.message}
+              </p>
             )}
           </div>
           <RawGenerationInfo metadata={metadata} copyState={copyState} copy={copyRawJSON} />
@@ -228,7 +214,7 @@ function RawGenerationInfo({
       >
         <code>{prettyParams(metadata.params_json)}</code>
       </pre>
-      <CopyRawJSONButton copyState={copyState} copy={copy} testID="viewer-copy-raw-json" />
+      <CopyRawJSONButton copyState={copyState} copy={copy} />
     </details>
   );
 }
@@ -245,18 +231,16 @@ function RawFact({ label, value }: { label: string; value: string }) {
 function CopyRawJSONButton({
   copyState,
   copy,
-  testID,
 }: {
   copyState: "idle" | "copied" | "failed";
   copy: () => Promise<void>;
-  testID: string;
 }) {
   return (
     <div className="viewer-raw-copy">
       <button
         type="button"
         className="viewer-copy-action"
-        data-testid={testID}
+        data-testid="viewer-copy-raw-json"
         onClick={() => void copy()}
       >
         {copyState === "copied" ? <Check size={12} /> : <Copy size={12} />}

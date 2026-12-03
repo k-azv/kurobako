@@ -281,20 +281,35 @@ describe("media viewer metadata catalog", () => {
     }
   });
 
-  test("keeps malformed params_json readable and copyable", async () => {
-    const restore = mockCatalog([model()]);
-    const malformed = '{"duration":"5","broken":';
-    const rendered = await renderPanel(metadata({ params_json: malformed }));
-    try {
-      expect(byTestID("viewer-params-error")!.textContent).toContain("参数 JSON");
-      expect(byTestID("viewer-params-raw")!.textContent).toContain(malformed);
-      const summary = byTestID("viewer-raw-info")!.querySelector("summary")!;
-      await act(async () => summary.click());
-      expect(byTestID("viewer-raw-info")).toHaveProperty("open", true);
-      expect(byTestID("viewer-copy-raw-json")).not.toBeNull();
-    } finally {
-      restore();
-      await rendered.unmount();
-    }
+});
+
+test("keeps malformed params_json readable and copyable in the collapsed raw section", async () => {
+  const restore = mockCatalog([model()]);
+  const malformed = '{"duration":"5","broken":';
+  let copied = "";
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (value: string) => {
+        copied = value;
+      },
+    },
   });
+  const rendered = await renderPanel(metadata({ params_json: malformed }));
+  try {
+    const error = byTestID("viewer-params-error")!;
+    expect(error.textContent).toContain("参数 JSON");
+    expect(error.parentElement!.textContent).not.toContain(malformed);
+    const raw = byTestID("viewer-raw-info")!;
+    expect(raw).toHaveProperty("open", false);
+    await act(async () => raw.querySelector("summary")!.click());
+    expect(raw).toHaveProperty("open", true);
+    expect(raw.querySelector("pre")!.textContent).toBe(malformed);
+    await act(async () => byTestID("viewer-copy-raw-json")!.click());
+    expect(copied).toBe(malformed);
+  } finally {
+    Reflect.deleteProperty(navigator, "clipboard");
+    restore();
+    await rendered.unmount();
+  }
 });

@@ -237,7 +237,7 @@ function parseParams(value: string): ParsedParams {
   } catch {
     return {
       ok: false,
-      message: "参数 JSON 无法解析，以下保留原始内容并可精确复制",
+      message: "参数 JSON 无法解析，可展开原始信息查看和复制",
     };
   }
 }
