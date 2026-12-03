@@ -1039,6 +1039,88 @@ def choose_picker_asset(automation, asset_id):
     )
 
 
+def assert_full_reference_picker(
+    automation,
+    project,
+    node_id,
+    *,
+    tab,
+    candidate_id,
+    summary,
+    rejection,
+):
+    wait_configuration_idle(automation)
+    draft_before = get_draft(automation, node_id)
+    references_before = reference_signature(draft_before)
+    assets_before = automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    )
+    tasks_before = project_task_ids(automation, project)
+
+    click(automation, "[aria-label=添加参考素材]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=reference-picker-dialog]')",
+        "full reference picker opens",
+    )
+    click(automation, f"[data-testid=reference-tab-{tab}]")
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=reference-asset-{candidate_id}]')",
+        "full reference picker candidate",
+    )
+    blocked = automation.eval(
+        f"""
+        const context=document.querySelector('[data-testid=reference-picker-context]');
+        const card=document.querySelector(
+          '[data-testid=reference-asset-{candidate_id}]'
+        );
+        if(!context||!card)throw new Error('missing full reference facts');
+        card.focus();
+        const describedBy=card.getAttribute('aria-describedby');
+        const reason=describedBy
+          ? document.getElementById(describedBy)?.textContent?.trim() ?? ''
+          : '';
+        card.click();
+        return {{
+          summary:document.querySelector('[data-testid=reference-role-summary]')
+            ?.textContent?.trim() ?? '',
+          context:context.textContent ?? '',
+          disabled:card.getAttribute('aria-disabled'),
+          focused:document.activeElement===card,
+          reason,
+        }}
+        """
+    )
+    assert blocked["summary"] == summary, blocked
+    assert summary in blocked["context"], blocked
+    assert blocked["disabled"] == "true", blocked
+    assert blocked["focused"], blocked
+    assert rejection in blocked["reason"], blocked
+
+    time.sleep(0.3)
+    assert automation.eval(
+        "return !!document.querySelector('[data-testid=reference-picker-dialog]')"
+    ), "blocked reference closed the picker"
+    assert reference_signature(get_draft(automation, node_id)) == references_before, (
+        "blocked reference changed the draft"
+    )
+    assert automation.eval(
+        f"return (await window.mygo.call("
+        f"'Assets.ListProjectAssets',{json.dumps(project)})).length"
+    ) == assets_before, "blocked reference created an asset"
+    assert project_task_ids(automation, project) == tasks_before, (
+        "blocked reference submitted a task"
+    )
+    press_escape(automation, "[data-testid=reference-picker-dialog]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=reference-picker-dialog]')",
+        "full reference picker close",
+    )
+
+
 def press_escape(automation, selector):
     automation.eval(
         f"""
@@ -4038,13 +4120,14 @@ def flow(automation, window, _pid, screenshot):
         "return !!document.querySelector('[aria-label=\\'图片参考 1/1\\']')",
         "quota first reference full",
     )
-    click(automation, "[aria-label=添加参考素材]")
-    harness.wait_for(
+    assert_full_reference_picker(
         automation,
-        "return !document.querySelector('[data-testid=reference-picker-dialog]') && "
-        "document.querySelector('.configuration-feedback')"
-        ".textContent.includes('该输入模式最多支持 1 个图片参考')",
-        "quota blocks reference picker",
+        project,
+        quota_video,
+        tab="canvas",
+        candidate_id=source_asset,
+        summary="首帧已满",
+        rejection="该输入模式最多支持 1 个图片参考",
     )
     assets_before_quota_drop = automation.eval(
         f"return (await window.mygo.call("
@@ -4139,13 +4222,14 @@ def flow(automation, window, _pid, screenshot):
         "first last drag overlay clear",
     )
     wait_configuration_idle(automation)
-    click(automation, "[aria-label=添加参考素材]")
-    harness.wait_for(
+    assert_full_reference_picker(
         automation,
-        "return !document.querySelector('[data-testid=reference-picker-dialog]') && "
-        "document.querySelector('.configuration-feedback')"
-        ".textContent.includes('该输入模式最多支持 2 个图片参考')",
-        "quota boundary blocks picker",
+        project,
+        quota_video,
+        tab="project",
+        candidate_id=replacement_asset,
+        summary="首尾帧已满",
+        rejection="该输入模式最多支持 2 个图片参考",
     )
     close_config(automation)
     previous.node_context(automation, quota_video, "node-context-delete")

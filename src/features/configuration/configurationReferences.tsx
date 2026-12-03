@@ -71,9 +71,6 @@ export function renderConfigurationReferences({
   active,
   nodeDeleted,
   setError,
-  acceptedKinds,
-  remainingAcceptedKinds,
-  referenceError,
   setPickerOpen,
   mediaSlots,
   sensors,
@@ -150,11 +147,6 @@ export function renderConfigurationReferences({
         title="添加参考素材"
         disabled={readOnly}
         onClick={() => {
-          if (acceptedKinds.size > 0 && remainingAcceptedKinds.length === 0) {
-            const blockedKind = quotaKinds.find((kind) => acceptedKinds.has(kind));
-            if (blockedKind) setError(referenceError(blockedKind));
-            return;
-          }
           setPickerOpen(true);
         }}
       >
