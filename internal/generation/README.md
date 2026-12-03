@@ -94,7 +94,7 @@
 
 运行时普通任务状态更新写入非终态时将 `finished_at` 置为 `0`；运行时任意终态写入（含普通终态与媒体、文本成功归档）均将 `finished_at` 与 `updated_at` 统一为同一时间戳
 
-每个任务在同一时刻只允许一个拥有并发槽位的 worker 执行，调度器按全局并发上限和 `provider_id` 上限派发，跨节点并行、同节点串行。`RefreshTask` 对正在轮询的 `queued`/`running` 任务立即唤醒现有 worker 执行一次远端查询并同步等待该次查询的持久化摘要；对正在下载归档、已有排队控制命令或无空闲并发槽位时返回 `ErrTaskBusy`。`WithdrawTask` 与派发在 `Store.WithWrite` 中竞争，先提交的一方决定状态
+每个任务在同一时刻只允许一个拥有并发槽位的 worker 执行，调度器按全局并发上限和 `provider_id` 上限派发，跨节点并行、同节点串行。自动派发和手动控制共用配额判断，配额从当前运行的任务推导。`RefreshTask` 对正在轮询的 `queued`/`running` 任务立即唤醒现有 worker 执行一次远端查询并同步等待该次查询的持久化摘要；对正在下载归档、已有排队控制命令或无空闲并发槽位时返回 `ErrTaskBusy`。`WithdrawTask` 与派发在 `Store.WithWrite` 中竞争，先提交的一方决定状态
 
 `CancelTask` 只接受 `queued`、具备非空远端标识且 `supports_cancel` 的任务。命令入队、回包等待、Provider 连接准备、远端 `Cancel` 与确认 `GetTask` 共用 `time.Now().Add(CancelTimeout)` 形成的单一绝对期限；caller context 结束只停止调用方等待，worker 继续确认并以任务 context 落盘。Provider 连接准备跨越期限后跳过本次远端 Cancel，并继续普通轮询。确认查询中明确的 `running` 或终态保持结果优先，查询错误与未确认状态统一等待；确认期限到达且已有回包时返回回包摘要，否则立即返回零值摘要和 `context.DeadlineExceeded`；worker 最终落盘带原远端标识的 `uncertain` 或已确认状态
 

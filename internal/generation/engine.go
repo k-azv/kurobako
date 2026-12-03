@@ -56,9 +56,6 @@ type taskEngine struct {
 	queue            []taskQueueEntry
 	queued           map[string]bool
 	jobs             map[string]*taskJob
-	providerActive   map[string]int
-	nodeActive       map[string]int
-	globalActive     int
 	notify           chan struct{}
 	mediaDrivers     map[string]Driver
 	textDrivers      map[string]Driver
@@ -71,14 +68,12 @@ type taskEngine struct {
 
 func newTaskEngine(service *Service) *taskEngine {
 	return &taskEngine{
-		service:        service,
-		queued:         map[string]bool{},
-		jobs:           map[string]*taskJob{},
-		providerActive: map[string]int{},
-		nodeActive:     map[string]int{},
-		notify:         make(chan struct{}, 1),
-		mediaDrivers:   map[string]Driver{},
-		textDrivers:    map[string]Driver{},
+		service:      service,
+		queued:       map[string]bool{},
+		jobs:         map[string]*taskJob{},
+		notify:       make(chan struct{}, 1),
+		mediaDrivers: map[string]Driver{},
+		textDrivers:  map[string]Driver{},
 	}
 }
 
@@ -320,9 +315,7 @@ func (engine *taskEngine) tryStartNext() *taskJob {
 			delete(engine.queued, entry.id)
 			continue
 		}
-		if engine.nodeActive[entry.nodeID] > 0 ||
-			engine.providerActive[entry.providerID] >= engine.options.MaxProviderTasks ||
-			engine.globalActive >= engine.options.MaxGlobalTasks {
+		if !engine.hasCapacity(entry.nodeID, entry.providerID) {
 			index++
 			continue
 		}
@@ -341,10 +334,6 @@ func (engine *taskEngine) tryStartNext() *taskJob {
 			engine.submittingActive++
 		}
 		engine.jobs[entry.id] = job
-		engine.queued[entry.id] = false
-		engine.nodeActive[entry.nodeID]++
-		engine.providerActive[entry.providerID]++
-		engine.globalActive++
 		engine.queue = append(engine.queue[:index], engine.queue[index+1:]...)
 		delete(engine.queued, entry.id)
 		return job
@@ -364,9 +353,7 @@ func (engine *taskEngine) tryStartManual(task taskRecord, refresh, cancelOnly bo
 	if _, exists := engine.jobs[task.ID]; exists {
 		return nil, ErrTaskBusy
 	}
-	if engine.nodeActive[task.NodeID] > 0 ||
-		engine.providerActive[task.ProviderID] >= engine.options.MaxProviderTasks ||
-		engine.globalActive >= engine.options.MaxGlobalTasks {
+	if !engine.hasCapacity(task.NodeID, task.ProviderID) {
 		return nil, ErrTaskBusy
 	}
 	jobCtx, cancel := context.WithCancel(engine.ctx)
@@ -383,27 +370,36 @@ func (engine *taskEngine) tryStartManual(task taskRecord, refresh, cancelOnly bo
 		job.commands <- *initial
 	}
 	engine.jobs[task.ID] = job
-	engine.nodeActive[task.NodeID]++
-	engine.providerActive[task.ProviderID]++
-	engine.globalActive++
 	engine.wg.Add(1)
 	go engine.runJob(job)
 	return job, nil
+}
+
+// hasCapacity requires engine.mu. The running jobs are the scheduler's
+// source of truth for node, provider and global slot occupancy.
+func (engine *taskEngine) hasCapacity(nodeID, providerID string) bool {
+	if len(engine.jobs) >= engine.options.MaxGlobalTasks {
+		return false
+	}
+	providerJobs := 0
+	for _, job := range engine.jobs {
+		if job.nodeID == nodeID {
+			return false
+		}
+		if job.providerID == providerID {
+			providerJobs++
+			if providerJobs >= engine.options.MaxProviderTasks {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (engine *taskEngine) finishJob(job *taskJob) {
 	job.cancel()
 	engine.mu.Lock()
 	delete(engine.jobs, job.id)
-	engine.nodeActive[job.nodeID]--
-	if engine.nodeActive[job.nodeID] <= 0 {
-		delete(engine.nodeActive, job.nodeID)
-	}
-	engine.providerActive[job.providerID]--
-	if engine.providerActive[job.providerID] <= 0 {
-		delete(engine.providerActive, job.providerID)
-	}
-	engine.globalActive--
 	engine.mu.Unlock()
 	close(job.done)
 	select {
