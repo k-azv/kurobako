@@ -30,13 +30,13 @@
 
 `RestoreNodesStatements` 位于 [restore.go](restore.go)，拒绝重复 ID、跨项目节点和数据库中已存在的 ID。它按节点类型通过 [asset](../asset/README.md) 的 `GetAssetSummaries` 核查当前素材与版本产出，过滤已删除的独立素材槽位并累计 `SkippedAssetCount`、`SkippedVersionCount`。文本节点、从未持有媒体的空媒体节点、仍有存活媒体或存活独立素材的媒体节点可恢复；曾持有媒体但当前素材、全部版本产出与独立素材都已删除的媒体节点，仅在草稿保留非空提示词、参数暂存、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`。整批无一节点可恢复时返回 `ErrRestoreMediaDeleted`
 
-恢复语句按外键依赖排序：先插入节点且 `selected_version_id` 暂为空、当前素材仅在其存活时写入、`next_version_number` 保持原值；再通过 generation 的 `RestoreVersionStatements` 恢复存活版本，仅当原选用版本已恢复且其产出仍是恢复后的当前素材时回填 `selected_version_id`；随后恢复两端均存活的连线，写入过滤后的草稿与 `node_drafts`，最后为接收恢复入边的既有下游节点补入缺失槽位并递增 `revision`。补入既有下游草稿的缺失连线按捕获的 `SlotIndex` 升序插回原槽位，超出当前长度时追加。现有下游节点的新编辑与槽位角色保持不变。`RestoreNode` 与保持导出的 `RestoreNodeStatements` 同位于 [restore.go](restore.go)，`RestoreNode` 委托同一恢复语义，`RestoreNodeStatements` 只用于创建节点时的基础插入
+恢复语句按外键依赖排序：先插入节点且 `selected_version_id` 暂为空、当前素材仅在其存活时写入、`next_version_number` 保持原值；再通过 generation 的 `RestoreVersionStatements` 恢复存活版本，仅当原选用版本已恢复且其产出仍是恢复后的当前素材时回填 `selected_version_id`；随后恢复两端均存活的连线，写入过滤后的草稿与 `node_drafts`，最后为接收恢复入边的既有下游节点补入缺失槽位并递增 `revision`。补入既有下游草稿的缺失连线按捕获的 `SlotIndex` 升序插回原槽位，超出当前长度时追加。现有下游节点的新编辑与槽位角色保持不变。`RestoreNode` 委托 [restore.go](restore.go) 中的同一恢复流程
 
 验证：`go test ./internal/node`
 
 `New(store, assets, changes, catalog)` 接入启动装配注入的 generation 服务与应用共享通知器，成功持久化后发布 `platform.NodeResource` 通知
 
-`CreateNodeStatements`、`RestoreNodeStatements`、`DeleteSelectionStatements`、`RestoreNodesStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知。`DeleteProjectStatements(projectID)` 返回 `DELETE FROM nodes WHERE project_id=?`，供 [project](../project/README.md#项目删除) 在项目删除事务中执行；`node_config`、`node_drafts` 与 `node_references` 随节点删除级联清理
+`CreateNodeStatements`、`DeleteSelectionStatements`、`RestoreNodesStatements` 和 `DeleteProjectStatements` 返回本模块 SQL，由调用模块组合原子批次并在提交成功后发布通知。`DeleteProjectStatements(projectID)` 返回 `DELETE FROM nodes WHERE project_id=?`，供 [project](../project/README.md#项目删除) 在项目删除事务中执行；`node_config`、`node_drafts` 与 `node_references` 随节点删除级联清理
 
 `BuildMediaOutcomeStatements` 与 `BuildTextOutcomeStatements` 由 `NewOutcomeStatementBuilder` 返回的 `OutcomeBuilder` 实现，供 generation 在已持写作用域内调用。媒体成果输入携带 generation 预分配的 `VersionID`；构造器校验目标节点与输出素材的项目、类型和标识后，返回推进 `next_version_number` 的 `nodes` 更新语句、本次版本号与 `node/updated`，不写 `generation_versions`，也不发布媒体 `asset/created`。文本成果经共享正文接入准备流程返回正文素材语句、`OutputAssetID`、素材通知与 `node/updated`，不创建生成版本或 metadata。构造器只构造语句，不开启事务，也不发布通知
 
@@ -70,7 +70,7 @@
 
 `AttachSavedPrompts` 注入 `SavedPromptReader`。桌面入口将该接口委托给 [library](../library/README.md#已保存提示词) 的 `GetAuthorizedSavedPrompt`，由资源库按 `targetProjectID` 完成作用域校验，适配器只做字段映射；目标项目不等于提示词的项目范围时返回 `library.ErrScopeMismatch`，node 模块不导入 library 包
 
-`AddDraftLibraryReference` 位于 [draft_library.go](draft_library.go)，在写作用域内按 `expected_revision`、`LibraryItemReader.GetLibraryMediaItem` 项目范围授权、模型与输入模式角色/类型校验、角色上限与双向互斥、媒体配额、共享 Blob 登记与事务提交的顺序执行；角色上限与双向互斥判断复用参考准入引擎的同一核心，同时保留资源库入口原有的中文错误、`expected_revision` 优先级与事务语义。媒体配额同时计入已有 `node_reference` 连线与 `independent_asset` 槽位，任一校验失败即返回错误且不创建 `ProjectAsset` 或递增 `revision`。校验通过后把共享 Blob 登记到节点所在项目，并以 `reference:<index>:<role>` 槽位重建全部 `node_drafts` 行，提交前使用待提交素材完成返回视图
+`AddDraftLibraryReference` 位于 [draft_library.go](draft_library.go)，在写作用域内按 `expected_revision`、`LibraryItemReader.GetLibraryMediaItem` 项目范围授权、模型与输入模式角色/类型校验、角色上限与双向互斥、媒体配额、共享 Blob 登记与事务提交的顺序执行；角色上限与双向互斥判断复用参考准入引擎的同一核心，同时保留资源库入口原有的中文错误、`expected_revision` 优先级与事务语义。媒体配额同时计入已有 `node_reference` 连线与 `independent_asset` 槽位，任一校验失败即返回错误且不创建 `ProjectAsset` 或递增 `revision`。校验通过后把共享 Blob 登记到节点所在项目，提交前使用待提交素材完成返回视图，独立引用索引遵循 [生成配置草稿](#生成配置草稿) 的统一写入规则
 
 `ApplySavedPrompt` 读取提示词配方并校验节点类型，解析 `params_json` 为 `map[string]string`，保留现有画布连线及其顺序与角色。附件按 `slot_index` 升序处理：同一 `(blob_id, role)` 已由保留连线提供时消耗一次匹配，其余附件按 `blob_id` 在本次批次内只登记一个 `ProjectAsset`，多个附件槽位共享该素材标识。旧的 `independent_asset` 由配方附件替换，`param_stash` 保持不变；素材、草稿槽位、过期独立槽位删除与配置 revision 在同一事务提交。返回视图通过待提交素材水合附件媒体与校验输入，服务商已删除时仍保留提示词、参数与附件，并给出重新选型错误
 
@@ -94,7 +94,11 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐�
 
 `AssessDraftReferenceAdmission(ctx, nodeID, req)` 接收当前有效草稿、`source_types`、候选媒体 `kind` 与 `reserved_pending_kinds`，按 `Media.MIMEType`、`source_types`/`node_references`、`nodes`/`project_assets` 回退与默认 `"image"` 的既有优先级解析现有槽位类型，再复用同一准入引擎判断模型/模式是否就绪、媒体类型是否接受、计入预留后的媒体配额以及可用角色。拒绝顺序固定为 `"节点草稿尚未加载"`、`"当前输入模式不接受该媒体类型"`、媒体数量上限文案与 `"没有可用的参考角色"`，成功时返回确定的 `Role`；查询不锁节点、不写入存储、不递增 `revision`，也不发布变更通知
 
-`GetNodeDraft` 在 `store.WithWrite` 内读取节点、节点引用、独立素材槽位与 `node_config`，保证 `revision`、参考槽位、服务商与模型视图来自同一已提交快照。所有草稿写入都在该作用域内完成。`SaveNodeDraft` 要求 `expected_revision` 等于当前 `revision`，不匹配时返回 `ErrDraftRevisionConflict`；保存前完成引用源节点与独立素材校验、服务商摘要与模型能力解析、媒体预览和分级校验，事务提交前只要任一步失败都不会写入。成功时在同一事务内替换 `node_drafts`、`node_references` 与 `node_config`，把 `revision` 加一并直接返回内存中已准备的视图，提交后不再回查数据库或磁盘。服务商或模型当前可用时校验模型与节点类型一致；原服务商已删除或模型已移除时仍允许保存 `provider_id` 与 `model_id`，返回的 `errors` 提示重新选型。`AddNodeReference`、`RemoveNodeReference`、`ChangeNodeType` 与 `SetDraftAsset` 共用同一修订契约
+`GetNodeDraft` 在 `store.WithWrite` 内读取节点、节点引用、独立素材槽位与 `node_config`，保证 `revision`、参考槽位、服务商与模型视图来自同一已提交快照。所有草稿写入都在该作用域内完成
+
+每次写入草稿配置时，从配置中的有序独立引用重建 `node_drafts` 索引，两者一同提交。索引位置 `reference:<index>:<role>` 中的 `index` 是引用在草稿中的下标，包含排在它之前的连线槽位。应用启动时校验并重建与草稿不一致的索引。若配置中的独立素材已经被删除，启动时清理该引用并递增草稿修订号
+
+`SetDraftAsset` 对同一素材 ID 去重后追加引用，`slot` 决定参考角色。`SaveNodeDraft` 要求 `expected_revision` 等于当前 `revision`，不匹配时返回 `ErrDraftRevisionConflict`；保存前完成引用源节点与独立素材校验、服务商摘要与模型能力解析、媒体预览和分级校验，事务提交前只要任一步失败都不会写入。成功时在同一事务内替换 `node_drafts`、`node_references` 与 `node_config`，把 `revision` 加一并直接返回内存中已准备的视图，提交后不再回查数据库或磁盘。服务商或模型当前可用时校验模型与节点类型一致；原服务商已删除或模型已移除时仍允许保存 `provider_id` 与 `model_id`，返回的 `errors` 提示重新选型。`AddNodeReference`、`RemoveNodeReference`、`ChangeNodeType` 与 `SetDraftAsset` 共用同一修订契约
 
 `PlanNodeDraftEdit(ctx, nodeID, req)` 位于 [draft_plan.go](draft_plan.go)，为无持久化只读推演入口（支持 `switch_input_mode`、`switch_model`、`reorder_references`、`set_reference_role`、`remove_reference`、`add_independent_asset` 与 `refresh_view`），以请求传入的当前有效草稿（含未保存、保存失败暂停或撤销后的状态）与最小源节点类型快照为基础计算推演结果。`switch_model` 通过 `ResolveProviderModel` 按节点类型解析 `req.ProviderID` 与 `req.ModelID`：服务商缺失、模型缺失与节点类型不匹配分别返回包裹 `generation.ErrProviderNotFound`、`generation.ErrModelNotFound`、`generation.ErrModelNodeKind` 的 `node: 所选服务商不可用`、`node: 所选模型不可用`、`node: 所选模型与节点类型不匹配`，`catalog` 缺失返回 `node: 生成服务不可用`。目标模式按显式合法 `target_mode_id`、与目标模型兼容的当前 `draft.input_mode`、目标模型首个模式的顺序选择
 

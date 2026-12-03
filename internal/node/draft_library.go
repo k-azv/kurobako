@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -54,26 +53,19 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 			Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
 		})
 		service.normalizeDedicatedImageRoleOrder(ctx, record, &config)
-		encoded, err := encodeDraftConfig(config)
+		draftStatements, err := draftConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
 		}
-		preparedRecord := record
-		preparedRecord.DraftAssets = draftAssetsFromConfig(config.References)
 		pendingAssets := map[string]asset.Asset{}
 		if created {
 			pendingAssets[assetRecord.ID] = assetRecord
 		}
-		prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, config, revision+1, true, pendingAssets)
+		prepared, err := service.completeDraftViewWithAssets(ctx, record, config, revision+1, true, pendingAssets)
 		if err != nil {
 			return err
 		}
-		statements := append([]sqlite.Statement{}, reuseStatements...)
-		statements = append(statements, sqlite.Statement{
-			SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{nodeID},
-		})
-		statements = append(statements, draftAssetStatements(nodeID, config.References)...)
-		statements = append(statements, draftConfigStatement(nodeID, encoded, revision+1))
+		statements := append(reuseStatements, draftStatements...)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}

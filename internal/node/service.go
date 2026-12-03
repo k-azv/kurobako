@@ -171,7 +171,15 @@ func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, 
 	if _, ok := rules[created.Type]; !ok {
 		return nil, fmt.Errorf("node: invalid type")
 	}
-	return service.RestoreNodeStatements(created), nil
+	statements := []sqlite.Statement{insertNodeStatement(created)}
+	if created.Draft == nil {
+		return statements, nil
+	}
+	draftStatements, err := draftConfigStatements(created.ID, configFromDraft(*created.Draft), max(1, created.Draft.Revision))
+	if err != nil {
+		return nil, err
+	}
+	return append(statements, draftStatements...), nil
 }
 func (service *Service) CreateNode(ctx context.Context, projectID, kind string) (Node, error) {
 	created := NewNode(projectID, kind)
@@ -477,16 +485,14 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 			currentRevision = nodeRecord.Draft.Revision
 		}
 		defaults := service.defaultDraft(ctx, kind)
-		encoded, encodeErr := encodeDraftConfig(configFromDraft(defaults))
+		draftStatements, encodeErr := draftConfigStatements(id, configFromDraft(defaults), currentRevision+1)
 		if encodeErr != nil {
 			return encodeErr
 		}
 		statements := []sqlite.Statement{
 			{SQL: "UPDATE nodes SET type=? WHERE id=?", Args: []any{kind, id}},
-			{SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{id}},
-			draftConfigStatement(id, encoded, currentRevision+1),
 		}
-		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+		if _, operationErr = service.store.Transaction(ctx, append(statements, draftStatements...)); operationErr != nil {
 			return operationErr
 		}
 		nodeRecord, operationErr = service.GetNode(ctx, id)

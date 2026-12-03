@@ -168,7 +168,7 @@ func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context
 		nodeRecord.TypeLocked = true
 		nodeRecord.Media = service.assets.Preview(assetRecord)
 		statements = append([]sqlite.Statement{}, reuseStatements...)
-		statements = append(statements, service.RestoreNodeStatements(nodeRecord)...)
+		statements = append(statements, insertNodeStatement(nodeRecord))
 		assetID = assetRecord.ID
 		assetCreated = created
 		return nil
@@ -192,7 +192,7 @@ func (service *Service) PrepareNodeWithTextStatements(ctx context.Context, proje
 		nodeRecord.TypeLocked = true
 		nodeRecord.TextBody = body
 		statements = append([]sqlite.Statement{}, textStatements...)
-		statements = append(statements, service.RestoreNodeStatements(nodeRecord)...)
+		statements = append(statements, insertNodeStatement(nodeRecord))
 		assetID = assetRecord.ID
 		return nil
 	})

@@ -347,19 +347,11 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			if !candidate.restorable || !candidate.hasConfig {
 				continue
 			}
-			encoded, err := encodeDraftConfig(candidate.config)
+			draftStatements, err := draftConfigStatements(candidate.snapshot.Node.ID, candidate.config, candidate.revision)
 			if err != nil {
 				return err
 			}
-			configStatements = append(configStatements,
-				sqlite.Statement{
-					SQL:  "DELETE FROM node_drafts WHERE node_id=?",
-					Args: []any{candidate.snapshot.Node.ID},
-				},
-				draftConfigStatement(candidate.snapshot.Node.ID, encoded, candidate.revision),
-			)
-			configStatements = append(configStatements,
-				draftAssetStatements(candidate.snapshot.Node.ID, candidate.config.References)...)
+			configStatements = append(configStatements, draftStatements...)
 		}
 
 		existingTargets := map[string][]DeletedReferenceSnapshot{}
@@ -428,12 +420,12 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			if !added {
 				continue
 			}
-			encoded, err := encodeDraftConfig(config)
+			draftStatements, err := draftConfigStatements(targetID, config, revision+1)
 			if err != nil {
 				return err
 			}
 			updatedStatements = append(updatedStatements,
-				draftConfigStatement(targetID, encoded, revision+1))
+				draftStatements...)
 			result.UpdatedNodeIDs = append(result.UpdatedNodeIDs, targetID)
 		}
 
@@ -494,14 +486,12 @@ func uniqueStrings(values []string) []string {
 	return unique
 }
 
-// RestoreNodeStatements builds the base insert statements for restoring one
-// node with its draft configuration and independent asset slots.
-func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statement {
+func insertNodeStatement(nodeRecord Node) sqlite.Statement {
 	nextVersion := nodeRecord.NextVersionNumber
 	if nextVersion < 1 {
 		nextVersion = 1
 	}
-	statements := []sqlite.Statement{{
+	return sqlite.Statement{
 		SQL: `INSERT INTO nodes(
 			id,project_id,type,type_locked,current_asset_id,selected_version_id,next_version_number
 		) VALUES(?,?,?,?,NULLIF(?,''),
@@ -514,25 +504,7 @@ func (service *Service) RestoreNodeStatements(nodeRecord Node) []sqlite.Statemen
 			nodeRecord.SelectedVersionID, nodeRecord.SelectedVersionID,
 			nodeRecord.SelectedVersionID, nextVersion,
 		},
-	}}
-	if nodeRecord.Draft != nil {
-		encoded, _ := encodeDraftConfig(configFromDraft(*nodeRecord.Draft))
-		revision := nodeRecord.Draft.Revision
-		if revision < 1 {
-			revision = 1
-		}
-		statements = append(statements, sqlite.Statement{
-			SQL:  "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,?)",
-			Args: []any{nodeRecord.ID, encoded, revision},
-		})
 	}
-	for _, draft := range nodeRecord.DraftAssets {
-		statements = append(statements, sqlite.Statement{
-			SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
-			Args: []any{nodeRecord.ID, draft.Slot, draft.AssetID},
-		})
-	}
-	return statements
 }
 
 // RestoreNode restores identity and content for a canvas deletion undo.

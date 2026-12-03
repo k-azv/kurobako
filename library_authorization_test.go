@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -1068,15 +1069,19 @@ func TestLibraryAuthorizationApplySavedPrompt(test *testing.T) {
 		if applied.References[1].Media == nil || applied.References[2].Media == nil {
 			test.Fatalf("global prompt attachments were not hydrated: %#v", applied.References)
 		}
-		rows := authorizationQueryRows(
-			test, fixture.ctx, fixture.services.store,
-			"SELECT slot,asset_id FROM node_drafts WHERE node_id=? ORDER BY slot",
-			targetNode.ID,
-		)
-		if len(rows) != 2 || rows[0][0] != "reference:0:reference" ||
-			rows[1][0] != "reference:1:last_frame" ||
-			rows[0][1] != firstAssetID || rows[1][1] != firstAssetID {
-			test.Fatalf("global prompt stored draft assets = %#v", rows)
+		usages, err := fixture.services.assets.AssetUsages(fixture.ctx, firstAssetID)
+		if err != nil {
+			test.Fatal(err)
+		}
+		locations := []string{}
+		for _, usage := range usages {
+			if usage.NodeID == targetNode.ID && usage.Kind == "node_draft" && usage.Tier == asset.UsageTierBlocking {
+				locations = append(locations, usage.Location)
+			}
+		}
+		slices.Sort(locations)
+		if !slices.Equal(locations, []string{"draft:reference:1:reference", "draft:reference:2:last_frame"}) {
+			test.Fatalf("global prompt attachment usages = %#v", usages)
 		}
 		detail, err := fixture.nodes.GetNode(fixture.ctx, targetNode.ID)
 		if err != nil {

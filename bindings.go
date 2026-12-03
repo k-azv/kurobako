@@ -137,8 +137,8 @@ func (api nodesAPI) SaveNodeDraft(ctx context.Context, id string, draft node.Nod
 	return api.service.SaveNodeDraft(ctx, id, draft)
 }
 
-// SetDraftAsset 在节点可写时校验素材存在且属于同一项目，写入或替换指定槽位
-// 同一事务 upsert node_drafts 的 (node_id,slot)，并把独立引用追加到去重后的草稿 References，推进 revision
+// SetDraftAsset 校验节点可写且素材属于同一项目，按素材 ID 去重后追加独立引用
+// slot 决定参考角色，草稿、revision 与独立素材索引在同一事务写入
 func (api nodesAPI) SetDraftAsset(ctx context.Context, id, slot, assetID string) error {
 	return api.service.SetDraftAsset(ctx, id, slot, assetID)
 }

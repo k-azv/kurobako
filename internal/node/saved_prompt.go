@@ -77,7 +77,6 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 		reusedByBlob := map[string]asset.Asset{}
 		pendingAssets := map[string]asset.Asset{}
 		statements := []sqlite.Statement{}
-		draftAssets := []DraftAsset{}
 		for _, attachment := range attachments {
 			key := promptInputKey{blobID: attachment.BlobID, role: attachment.Role}
 			if wireCounts[key] > 0 {
@@ -111,10 +110,6 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 				Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
 			}
 			references = append(references, slot)
-			draftAssets = append(draftAssets, DraftAsset{
-				Slot:    fmt.Sprintf("reference:%d:%s", attachment.SlotIndex, attachment.Role),
-				AssetID: assetRecord.ID,
-			})
 		}
 
 		config.ProviderID = recipe.ProviderID
@@ -123,26 +118,15 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 		config.Prompt = recipe.Prompt
 		config.Params = cloneStringMap(params)
 		config.References = references
-		encoded, err := encodeDraftConfig(config)
+		draftStatements, err := draftConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
 		}
-		preparedRecord := record
-		preparedRecord.DraftAssets = draftAssets
-		prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, config, revision+1, true, pendingAssets)
+		prepared, err := service.completeDraftViewWithAssets(ctx, record, config, revision+1, true, pendingAssets)
 		if err != nil {
 			return err
 		}
-		statements = append(statements, sqlite.Statement{
-			SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{nodeID},
-		})
-		for _, draftAsset := range draftAssets {
-			statements = append(statements, sqlite.Statement{
-				SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
-				Args: []any{nodeID, draftAsset.Slot, draftAsset.AssetID},
-			})
-		}
-		statements = append(statements, draftConfigStatement(nodeID, encoded, revision+1))
+		statements = append(statements, draftStatements...)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}

@@ -148,6 +148,10 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	assets := asset.New(store, changes, media)
 	catalog := generation.New(store, changes, options.DataDir)
 	nodes := node.New(store, assets, changes, catalog)
+	if err := nodes.ReconcileDraftAssetIndex(ctx); err != nil {
+		cleanup()
+		return nil, err
+	}
 	libraries := library.New(store, assets, changes)
 	projects := project.New(store, changes, project.Dependencies{
 		Nodes: nodes, Deletion: projectDeletion{store: store, libraries: libraries, assets: assets},

@@ -169,14 +169,14 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 			})
 		}
 		service.normalizeDedicatedImageRoleOrder(ctx, target, &config)
-		encoded, err := encodeDraftConfig(config)
+		draftStatements, err := draftConfigStatements(targetID, config, revision+1)
 		if err != nil {
 			return err
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{
+		statements := []sqlite.Statement{
 			{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{sourceID, targetID}},
-			draftConfigStatement(targetID, encoded, revision+1),
-		})
+		}
+		_, err = service.store.Transaction(ctx, append(statements, draftStatements...))
 		return err
 	})
 	if err == nil {
@@ -263,11 +263,11 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 				return err
 			}
 			service.normalizeDedicatedImageRoleOrder(ctx, target, &config)
-			encoded, err := encodeDraftConfig(config)
+			draftStatements, err := draftConfigStatements(targetID, config, revision+1)
 			if err != nil {
 				return err
 			}
-			statements = append(statements, draftConfigStatement(targetID, encoded, revision+1))
+			statements = append(statements, draftStatements...)
 		}
 		_, err = service.store.Transaction(ctx, statements)
 		return err

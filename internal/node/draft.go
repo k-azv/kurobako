@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -113,14 +114,6 @@ func decodeDraftConfig(raw string) (draftConfig, error) {
 	config.ParamStash = cloneStash(config.ParamStash)
 	config.References = append([]ReferenceSlot{}, config.References...)
 	return config, nil
-}
-
-func encodeDraftConfig(config draftConfig) (string, error) {
-	encoded, err := json.Marshal(config)
-	if err != nil {
-		return "", err
-	}
-	return string(encoded), nil
 }
 
 func cloneStringMap(values map[string]string) map[string]string {
@@ -252,14 +245,90 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 	return nil
 }
 
-// draftConfigStatement writes draft configuration and its next revision in
-// one statement, shared by every draft-mutating operation.
-func draftConfigStatement(nodeID, encoded string, revision int) sqlite.Statement {
-	return sqlite.Statement{
+const draftAssetRows = `SELECT config.node_id,
+	printf('reference:%d:%s',ref.key,json_extract(ref.value,'$.role')) AS slot,
+	json_extract(ref.value,'$.asset_id') AS asset_id
+	FROM node_config AS config JOIN json_each(config.config,'$.references') AS ref
+	WHERE json_extract(ref.value,'$.kind')='independent_asset'`
+
+// draftConfigStatements updates the stored draft and rebuilds the independent
+// asset index in the same transaction so deletion checks see the saved slots.
+func draftConfigStatements(nodeID string, config draftConfig, revision int) ([]sqlite.Statement, error) {
+	encoded, err := json.Marshal(config)
+	if err != nil {
+		return nil, err
+	}
+	statements := []sqlite.Statement{{
 		SQL: `INSERT INTO node_config(node_id,config,revision) VALUES(?,?,?)
 			ON CONFLICT(node_id) DO UPDATE SET config=excluded.config,revision=excluded.revision`,
-		Args: []any{nodeID, encoded, revision},
+		Args: []any{nodeID, string(encoded), revision},
+	}}
+	return append(statements, draftAssetIndexStatements(nodeID)...), nil
+}
+
+func draftAssetIndexStatements(nodeID string) []sqlite.Statement {
+	return []sqlite.Statement{
+		{SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{nodeID}},
+		{
+			SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) " + draftAssetRows + " AND config.node_id=?",
+			Args: []any{nodeID},
+		},
 	}
+}
+
+// ReconcileDraftAssetIndex restores the deletion index before the application
+// accepts requests. A reference to an already-deleted asset is discarded.
+func (service *Service) ReconcileDraftAssetIndex(ctx context.Context) error {
+	return service.store.WithWrite(ctx, func(ctx context.Context) error {
+		rows, err := service.store.Query(ctx, `WITH expected AS (`+draftAssetRows+`),
+			missing AS (SELECT * FROM expected EXCEPT SELECT node_id,slot,asset_id FROM node_drafts),
+			extra AS (SELECT node_id,slot,asset_id FROM node_drafts EXCEPT SELECT * FROM expected)
+			SELECT node_id FROM missing UNION SELECT node_id FROM extra ORDER BY node_id`)
+		if err != nil {
+			return err
+		}
+		var statements []sqlite.Statement
+		for _, row := range rows.Values {
+			nodeID := row[0].(string)
+			config, revision, exists, err := service.loadDraftConfig(ctx, nodeID)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				statements = append(statements, draftAssetIndexStatements(nodeID)...)
+				continue
+			}
+			var assetIDs []string
+			for _, slot := range config.References {
+				if slot.Kind == "independent_asset" {
+					assetIDs = append(assetIDs, slot.AssetID)
+				}
+			}
+			summaries, err := service.assets.GetAssetSummaries(ctx, assetIDs)
+			if err != nil {
+				return err
+			}
+			previousCount := len(config.References)
+			config.References = slices.DeleteFunc(config.References, func(slot ReferenceSlot) bool {
+				_, exists := summaries[slot.AssetID]
+				return slot.Kind == "independent_asset" && !exists
+			})
+			if len(config.References) == previousCount {
+				statements = append(statements, draftAssetIndexStatements(nodeID)...)
+				continue
+			}
+			update, err := draftConfigStatements(nodeID, config, revision+1)
+			if err != nil {
+				return err
+			}
+			statements = append(statements, update...)
+		}
+		if len(statements) == 0 {
+			return nil
+		}
+		_, err = service.store.Transaction(ctx, statements)
+		return err
+	})
 }
 
 func (service *Service) loadDraftConfig(ctx context.Context, nodeID string) (draftConfig, int, bool, error) {
@@ -449,13 +518,11 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 		config := configFromDraft(draft)
 		config.References = make([]ReferenceSlot, 0, len(draft.References))
 		preparedRecord := record
-		preparedRecord.DraftAssets = []DraftAsset{}
 		preparedRecord.NodeReferences = []NodeReference{}
 		statements := []sqlite.Statement{
-			{SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{id}},
 			{SQL: "DELETE FROM node_references WHERE target_node_id=?", Args: []any{id}},
 		}
-		for index, slot := range draft.References {
+		for _, slot := range draft.References {
 			slot.Media = nil
 			switch slot.Kind {
 			case "independent_asset":
@@ -469,10 +536,6 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 				if assetRecord.Kind == "text" || assetRecord.ProjectID != record.ProjectID {
 					return fmt.Errorf("node: 请选择本项目媒体素材")
 				}
-				preparedRecord.DraftAssets = append(preparedRecord.DraftAssets, DraftAsset{
-					Slot:    fmt.Sprintf("reference:%d:%s", index, slot.Role),
-					AssetID: slot.AssetID,
-				})
 			case "node_reference":
 				source, lookupErr := service.GetNode(ctx, slot.SourceNodeID)
 				if lookupErr != nil {
@@ -500,13 +563,11 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 		normalizingRecord := record
 		normalizingRecord.NodeReferences = preparedRecord.NodeReferences
 		service.normalizeDedicatedImageRoleOrder(ctx, normalizingRecord, &config)
-		preparedRecord.DraftAssets = draftAssetsFromConfig(config.References)
-		encoded, err := encodeDraftConfig(config)
+		draftStatements, err := draftConfigStatements(id, config, currentRevision+1)
 		if err != nil {
 			return err
 		}
-		statements = append(statements, draftAssetStatements(id, config.References)...)
-		statements = append(statements, draftConfigStatement(id, encoded, currentRevision+1))
+		statements = append(statements, draftStatements...)
 		prepared, err := service.completeDraftView(ctx, preparedRecord, config, currentRevision+1, true)
 		if err != nil {
 			return err
@@ -527,36 +588,8 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 	return saved, nil
 }
 
-func draftAssetsFromConfig(references []ReferenceSlot) []DraftAsset {
-	assets := []DraftAsset{}
-	for index, slot := range references {
-		if slot.Kind != "independent_asset" {
-			continue
-		}
-		assets = append(assets, DraftAsset{
-			Slot:    fmt.Sprintf("reference:%d:%s", index, slot.Role),
-			AssetID: slot.AssetID,
-		})
-	}
-	return assets
-}
-
-func draftAssetStatements(nodeID string, references []ReferenceSlot) []sqlite.Statement {
-	assets := draftAssetsFromConfig(references)
-	statements := make([]sqlite.Statement, 0, len(assets))
-	for _, assetRecord := range assets {
-		statements = append(statements, sqlite.Statement{
-			SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)",
-			Args: []any{nodeID, assetRecord.Slot, assetRecord.AssetID},
-		})
-	}
-	return statements
-}
-
-// SetDraftAsset requires a writable node and an asset from the same project.
-// It upserts node_drafts for (node_id, slot) and appends the independent
-// reference to node_config after removing any existing entry with the same
-// asset_id, advancing the draft revision in the same transaction.
+// SetDraftAsset appends an independent reference after deduplicating the asset.
+// The supplied slot determines the new reference role.
 func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string) (err error) {
 	defer func() {
 		if err == nil {
@@ -588,17 +621,9 @@ func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string)
 		}
 		references = append(references, ReferenceSlot{Kind: "independent_asset", AssetID: aid, Role: slotRole(slot)})
 		config.References = references
-		encoded, operationErr := encodeDraftConfig(config)
+		statements, operationErr := draftConfigStatements(id, config, revision+1)
 		if operationErr != nil {
 			return operationErr
-		}
-		statements := []sqlite.Statement{
-			{
-				SQL: `INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)
-					ON CONFLICT(node_id,slot) DO UPDATE SET asset_id=excluded.asset_id`,
-				Args: []any{id, slot, aid},
-			},
-			draftConfigStatement(id, encoded, revision+1),
 		}
 		_, operationErr = service.store.Transaction(ctx, statements)
 		return operationErr

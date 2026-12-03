@@ -275,24 +275,17 @@ func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, v
 		config.Prompt = metadata.Prompt
 		config.Params = cloneStringMap(params)
 		config.References = append(references, independent...)
-		encoded, err := encodeDraftConfig(config)
+		draftStatements, err := draftConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
 		}
-		preparedRecord := record
-		preparedRecord.DraftAssets = draftAssetsFromConfig(config.References)
 		prepared, err := service.completeDraftViewWithAssets(
-			ctx, preparedRecord, config, revision+1, true, nil,
+			ctx, record, config, revision+1, true, nil,
 		)
 		if err != nil {
 			return err
 		}
-		statements := []sqlite.Statement{{
-			SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{nodeID},
-		}}
-		statements = append(statements, draftAssetStatements(nodeID, config.References)...)
-		statements = append(statements, draftConfigStatement(nodeID, encoded, revision+1))
-		if _, err := service.store.Transaction(ctx, statements); err != nil {
+		if _, err := service.store.Transaction(ctx, draftStatements); err != nil {
 			return err
 		}
 		result.Draft = prepared

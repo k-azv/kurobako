@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -303,6 +304,7 @@ func TestChangeNodeTypeBumpsRevisionAndKeepsEdges(test *testing.T) {
 func TestSetDraftAssetBumpsRevisionAndAppearsInDraft(test *testing.T) {
 	ctx := context.Background()
 	store, assets, _, nodes, _ := newTestNodeStore(test)
+	assets.RegisterUsageChecker(nodes)
 	target, err := nodes.CreateNode(ctx, "project", "image")
 	if err != nil {
 		test.Fatal(err)
@@ -361,11 +363,6 @@ func TestSetDraftAssetBumpsRevisionAndAppearsInDraft(test *testing.T) {
 		if !slices.Equal(persisted, want) {
 			test.Fatalf("persisted references = %v, want %v", persisted, want)
 		}
-		slotRows, err := store.Query(ctx, "SELECT slot,asset_id FROM node_drafts WHERE node_id=?", target.ID)
-		if err != nil || len(slotRows.Values) != 1 ||
-			slotRows.Values[0][0] != "reference" || slotRows.Values[0][1] != want[len(want)-1] {
-			test.Fatalf("draft slot rows = %#v, %v", slotRows.Values, err)
-		}
 	}
 
 	if err := nodes.SetDraftAsset(ctx, target.ID, "reference", assetA); err != nil {
@@ -376,6 +373,10 @@ func TestSetDraftAssetBumpsRevisionAndAppearsInDraft(test *testing.T) {
 		test.Fatal(err)
 	}
 	assertDraft(2, []string{assetA, assetB})
+	deletion, err := assets.DeleteProjectAsset(ctx, assetA, nil, false)
+	if err != nil || deletion.Deleted || deletion.BlockedTier != asset.UsageTierBlocking {
+		test.Fatalf("draft reference deletion = %+v, %v", deletion, err)
+	}
 	if err := nodes.SetDraftAsset(ctx, target.ID, "reference", assetB); err != nil {
 		test.Fatal(err)
 	}
@@ -384,6 +385,20 @@ func TestSetDraftAssetBumpsRevisionAndAppearsInDraft(test *testing.T) {
 		test.Fatal("empty slot asset was accepted")
 	}
 	assertDraft(3, []string{assetA, assetB})
+
+	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		test.Fatal(err)
+	}
+	draft.References = draft.References[1:]
+	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		test.Fatal(err)
+	}
+	assertDraft(4, []string{assetB})
+	deletion, err = assets.DeleteProjectAsset(ctx, assetA, nil, false)
+	if err != nil || !deletion.Deleted {
+		test.Fatalf("unreferenced asset deletion = %+v, %v", deletion, err)
+	}
 }
 
 func TestDeleteNodeCascadesDownstreamRevisionAndNotifies(test *testing.T) {

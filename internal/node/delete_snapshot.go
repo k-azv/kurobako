@@ -205,11 +205,11 @@ func (service *Service) DeleteSelectionStatements(ctx context.Context, nodeIDs [
 				filtered = append(filtered, slot)
 			}
 			state.config.References = filtered
-			encoded, err := encodeDraftConfig(state.config)
+			draftStatements, err := draftConfigStatements(targetID, state.config, state.revision+1)
 			if err != nil {
 				return err
 			}
-			statements = append(statements, draftConfigStatement(targetID, encoded, state.revision+1))
+			statements = append(statements, draftStatements...)
 			affected = append(affected, targetID)
 		}
 

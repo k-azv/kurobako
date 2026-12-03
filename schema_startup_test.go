@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -124,6 +125,77 @@ func TestStartupSchemaCheckUsesAssemblyMigrations(t *testing.T) {
 			t.Fatalf("rebuilt database retained projects: %#v", projects)
 		}
 	})
+}
+
+func TestStartupRestoresDraftAssetDeletionProtection(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	options := appServiceOptions{DataDir: dataDir, DBPath: filepath.Join(dataDir, "kurobako.db")}
+	services, err := assembleAppServices(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeAssembledServices(services) })
+	project, err := services.projects.CreateProject(ctx, "草稿引用")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := services.nodes.CreateNode(ctx, project.ID, "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := services.nodes.CreateNode(ctx, project.ID, "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	importAsset := func(name string) string {
+		t.Helper()
+		record, err := services.assets.ImportImageFile(ctx, project.ID,
+			writeProjectCleanupPNG(t, dataDir, name, 4, 4))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record.ID
+	}
+	first := importAsset("draft-first.png")
+	second := importAsset("draft-second.png")
+	deleted := importAsset("draft-deleted.png")
+	for _, id := range []string{first, second, deleted} {
+		if err := services.nodes.SetDraftAsset(ctx, target.ID, "reference", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Reproduce a drifted index with a live reference and an already-deleted one.
+	if _, err := services.store.Transaction(ctx, []sqlite.Statement{{
+		SQL:  "DELETE FROM node_drafts WHERE node_id=? AND asset_id IN (?,?)",
+		Args: []any{target.ID, first, deleted},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if deletion, err := services.assets.DeleteProjectAsset(ctx, deleted, nil, false); err != nil || !deletion.Deleted {
+		t.Fatalf("seed deleted draft asset: %+v, %v", deletion, err)
+	}
+	if err := closeAssembledServices(services); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := assembleAppServices(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeAssembledServices(restarted) })
+
+	deletion, err := restarted.assets.DeleteProjectAsset(ctx, first, nil, false)
+	if err != nil || deletion.Deleted || deletion.BlockedTier != asset.UsageTierBlocking {
+		t.Fatalf("draft reference deletion after restart = %+v, %v", deletion, err)
+	}
+	if err := restarted.nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := restarted.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil || draft.Revision != 5 || len(draft.References) != 3 || draft.References[0].AssetID != first ||
+		draft.References[1].AssetID != second || draft.References[2].SourceNodeID != source.ID {
+		t.Fatalf("draft after restart and link editing = %+v, %v", draft, err)
+	}
 }
 
 func appMigrationVersions(migrations []platform.Migration) []int64 {
