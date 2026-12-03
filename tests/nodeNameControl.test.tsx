@@ -209,3 +209,18 @@ test("blank Enter submits an empty name for backend fallback", async () => {
     await rendered.close();
   }
 });
+
+test("Enter saves an unchanged name as an explicit rename", async () => {
+  const rendered = await renderHarness("dock");
+  try {
+    await act(async () => byTestID("node-name-label-dock-node-a")!.click());
+    await settle();
+    const input = byTestID("node-name-input-dock-node-a")!;
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(rendered.saves).toEqual([{ nodeID: "node-a", name: "图片 1", restoreFocus: true }]);
+  } finally {
+    await rendered.close();
+  }
+});

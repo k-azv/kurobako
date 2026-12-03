@@ -87,16 +87,16 @@ function NodeNameEditor({ nodeID, initialValue, surface }: NodeNameEditorProps):
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  const finish = async (restoreFocus: boolean) => {
+  const finish = async (explicitSubmit: boolean) => {
     if (closedRef.current || submittingRef.current) return;
-    if (value.trim() === initialValue.trim()) {
+    if (!explicitSubmit && value.trim() === initialValue.trim()) {
       closedRef.current = true;
-      context.closeRename(restoreFocus);
+      context.closeRename(false);
       return;
     }
     submittingRef.current = true;
     setSubmitting(true);
-    const saved = await context.saveRename(nodeID, value, restoreFocus);
+    const saved = await context.saveRename(nodeID, value, explicitSubmit);
     if (saved) {
       closedRef.current = true;
     } else {
