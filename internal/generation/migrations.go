@@ -133,19 +133,6 @@ func HasNonTerminalProviderTasks(ctx context.Context, store *platform.Store, pro
 		WHERE provider_id=? AND status IN (`+nonTerminalStatusList()+`)`, providerID)
 }
 
-// ProjectTaskChecker adapts generation task state to project deletion.
-type ProjectTaskChecker struct {
-	store *platform.Store
-}
-
-func NewProjectTaskChecker(store *platform.Store) *ProjectTaskChecker {
-	return &ProjectTaskChecker{store: store}
-}
-
-func (checker *ProjectTaskChecker) HasNonTerminalProjectTasks(ctx context.Context, projectID string) (bool, error) {
-	return HasNonTerminalProjectTasks(ctx, checker.store, projectID)
-}
-
 // DeleteProjectStatements deletes project generation versions before tasks.
 func DeleteProjectStatements(projectID string) []sqlite.Statement {
 	return []sqlite.Statement{

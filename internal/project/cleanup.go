@@ -13,47 +13,22 @@ import (
 // non-terminal generation task.
 var ErrProjectHasActiveTasks = errors.New("project: non-terminal generation tasks")
 
-// NonTerminalTaskChecker is implemented by modules that own asynchronous work.
-type NonTerminalTaskChecker interface {
-	HasNonTerminalProjectTasks(ctx context.Context, projectID string) (bool, error)
+// Deletion handles the records owned by other modules. All methods run inside
+// the project write scope. PrepareCleanup builds statements without writing.
+type Deletion interface {
+	HasNonTerminalTasks(ctx context.Context, projectID string) (bool, error)
+	PrepareCleanup(ctx context.Context, projectID string) (CleanupPlan, error)
+	ReclaimBlobs(ctx context.Context, libraryBlobIDs, projectAssetBlobIDs []string) error
 }
 
-// ProjectCleanup is one module's statements and post-commit work for project
-// deletion.
-type ProjectCleanup struct {
-	Statements []sqlite.Statement
-	PostCommit func(context.Context) error
+type CleanupPlan struct {
+	Statements          []sqlite.Statement
+	LibraryBlobIDs      []string
+	ProjectAssetBlobIDs []string
 }
 
-// ProjectCleanupHook lets a module delete its project-scoped records in the
-// project deletion transaction.
-type ProjectCleanupHook interface {
-	DeleteProjectStatements(ctx context.Context, projectID string) (ProjectCleanup, error)
-}
-
-// ProjectCleanupFunc adapts a function to ProjectCleanupHook.
-type ProjectCleanupFunc func(ctx context.Context, projectID string) (ProjectCleanup, error)
-
-func (fn ProjectCleanupFunc) DeleteProjectStatements(ctx context.Context, projectID string) (ProjectCleanup, error) {
-	return fn(ctx, projectID)
-}
-
-func (service *Service) RegisterTaskChecker(checker NonTerminalTaskChecker) {
-	service.cleanupMu.Lock()
-	defer service.cleanupMu.Unlock()
-	service.taskCheckers = append(service.taskCheckers, checker)
-}
-
-func (service *Service) RegisterCleanupHook(hook ProjectCleanupHook) {
-	service.cleanupMu.Lock()
-	defer service.cleanupMu.Unlock()
-	service.cleanupHooks = append(service.cleanupHooks, hook)
-}
-
-// DeleteProject rejects deletion while any registered task checker reports
-// non-terminal work. Otherwise it removes canvas layout, nodes, registered
-// module records, and the project in one transaction, then runs post-commit
-// blob reclamation while still holding the write scope.
+// DeleteProject checks task locks before deleting the project in one transaction.
+// Blob reclamation runs after commit while the write scope is still held.
 func (service *Service) DeleteProject(ctx context.Context, id string) (err error) {
 	ctx, finish := service.tracer.Start(ctx, "delete-project")
 	defer func() { finish(err) }()
@@ -68,39 +43,29 @@ func (service *Service) DeleteProject(ctx context.Context, id string) (err error
 			return fmt.Errorf("%w: %s", ErrProjectNotFound, id)
 		}
 
-		service.cleanupMu.Lock()
-		checkers := append([]NonTerminalTaskChecker(nil), service.taskCheckers...)
-		hooks := append([]ProjectCleanupHook(nil), service.cleanupHooks...)
-		service.cleanupMu.Unlock()
-
-		for _, checker := range checkers {
-			active, operationErr := checker.HasNonTerminalProjectTasks(ctx, id)
-			if operationErr != nil {
-				return operationErr
-			}
-			if active {
-				return ErrProjectHasActiveTasks
-			}
+		if service.deletion == nil {
+			return errors.New("project: deletion dependencies are required")
+		}
+		active, operationErr := service.deletion.HasNonTerminalTasks(ctx, id)
+		if operationErr != nil {
+			return operationErr
+		}
+		if active {
+			return ErrProjectHasActiveTasks
 		}
 
 		if service.nodes == nil {
 			return errors.New("project: nodes service is not attached")
 		}
+		cleanup, operationErr := service.deletion.PrepareCleanup(ctx, id)
+		if operationErr != nil {
+			return operationErr
+		}
 		statements := []sqlite.Statement{
 			{SQL: "DELETE FROM canvas_nodes WHERE project_id=?", Args: []any{id}},
 		}
 		statements = append(statements, service.nodes.DeleteProjectStatements(id)...)
-		postCommits := make([]func(context.Context) error, 0, len(hooks))
-		for _, hook := range hooks {
-			cleanup, operationErr := hook.DeleteProjectStatements(ctx, id)
-			if operationErr != nil {
-				return operationErr
-			}
-			statements = append(statements, cleanup.Statements...)
-			if cleanup.PostCommit != nil {
-				postCommits = append(postCommits, cleanup.PostCommit)
-			}
-		}
+		statements = append(statements, cleanup.Statements...)
 		statements = append(statements, sqlite.Statement{
 			SQL: "DELETE FROM projects WHERE id=?", Args: []any{id},
 		})
@@ -108,11 +73,7 @@ func (service *Service) DeleteProject(ctx context.Context, id string) (err error
 			return operationErr
 		}
 		deleted = true
-		var postErr error
-		for _, postCommit := range postCommits {
-			postErr = errors.Join(postErr, postCommit(ctx))
-		}
-		return postErr
+		return service.deletion.ReclaimBlobs(ctx, cleanup.LibraryBlobIDs, cleanup.ProjectAssetBlobIDs)
 	})
 	if deleted {
 		service.changes.Publish(platform.Change{

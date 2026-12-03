@@ -49,8 +49,7 @@ func newMiniMaxVideoFixtureWithOptions(test *testing.T, dbPath, mediaRoot, dataD
 	catalog := generation.New(store, changes, dataDir)
 	test.Cleanup(func() { _ = catalog.Close() })
 	nodes := node.New(store, assets, changes, catalog)
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	if err := generation.RegisterMiniMaxMediaDrivers(catalog); err != nil {
 		test.Fatal(err)
 	}

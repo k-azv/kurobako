@@ -12,24 +12,25 @@
 | `GetProject(ctx, id)` | 读取单个项目 |
 | `UpdateViewport(ctx, id, Viewport)` | 保存画布平移与缩放 |
 | `DeleteProject(ctx, id)` | 校验未终结任务后级联删除项目记录 |
+| `ProjectExists(ctx, id)` | 查询项目记录是否存在，供素材写入校验使用 |
 
 名称去除首尾空白后不能为空。视口坐标必须有限，`zoom` 必须大于 0
 
-`Project` 的 `node_count`、`asset_count`、`cover_media_url` 和 `cover_media_kind` 由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充。project 模块批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入；未执行 `CanvasMigrations` 时传入空顺序，节点模块按 `nodes` 存储顺序选择封面。`ListProjects` 使用批量查询。未通过 `AttachNodes` 接入节点模块时这些字段保持零值。`CreateProject`、`RenameProject` 和 `UpdateViewport` 通过 `GetProject` 返回同样的摘要
+`Project` 的 `node_count`、`asset_count`、`cover_media_url` 和 `cover_media_kind` 由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充。project 模块批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入；未执行 `CanvasMigrations` 时传入空顺序，节点模块按 `nodes` 存储顺序选择封面。`ListProjects` 使用批量查询。构造服务时若未传入节点模块，这些字段保持零值。`CreateProject`、`RenameProject` 和 `UpdateViewport` 通过 `GetProject` 返回同样的摘要
 
 每次成功写入后发布 `platform.ProjectResource` 变化，`Kind` 分别为 `created`、`renamed` 和 `viewport-updated`。失败写入不发布变化
 
 ## 项目删除
 
-`RegisterTaskChecker` 注册实现 `NonTerminalTaskChecker` 的模块。`DeleteProject` 在 `Store.WithWrite` 内先确认项目存在，再按注册顺序调用任务检查器；任一检查器返回错误时原样返回，发现未终结任务时返回 `ErrProjectHasActiveTasks`
+`DeleteProject` 在 `Store.WithWrite` 内先确认项目存在，再查询 [generation](../generation/README.md#任务引擎) 是否有该项目的未终结任务。查询失败时返回查询错误，存在未终结任务时返回 `ErrProjectHasActiveTasks`
 
-`RegisterCleanupHook` 注册实现 `ProjectCleanupHook` 的模块；`ProjectCleanupFunc` 把 `func(context.Context, string) (ProjectCleanup, error)` 适配为该接口。任务检查通过后，`DeleteProject` 校验 `AttachNodes` 已注入 `nodes` 服务；缺失时在构造任何清理语句或写入之前返回 `project: nodes service is not attached`。随后它通过 [node](../node/README.md) 的 `DeleteProjectStatements` 取得 `DELETE FROM nodes WHERE project_id=?`，按 `canvas_nodes`、`nodes`、各注册钩子、`projects` 顺序组装并在单次事务内提交。任一钩子构造失败时整批不提交，也不执行 `PostCommit`。`ProjectExists` 供素材模块通过 `RegisterProjectChecker` 在写锁作用域内校验项目是否存在
+任务检查通过后，应用装配层提供生成、资源库和素材的清理计划，项目模块组合节点删除语句与该计划，按 `canvas_nodes`、节点、生成版本与任务、项目资源库、项目素材、项目记录的顺序组装语句，在单次事务内提交。构造语句或提交失败时，项目保留原状
 
-钩子可返回提交后回调，用于复核并回收显式持有者归零的 `Blob`。提交成功后，`DeleteProject` 仍在外层写作用域内按注册顺序执行全部 `PostCommit`，并用 `errors.Join` 汇总错误；之后发布一次 `platform.ProjectResource` 的 `deleted` 变化并返回汇总错误。`PostCommit` 错误不会回滚已提交删除或阻止该通知
+提交成功后，项目模块在同一写作用域内执行清理计划的回收步骤，先回收项目资源库的候选 Blob，再回收项目素材的候选 Blob。两批回收各自检查持有者，任一批失败时另一批仍会执行。两批回收结束后发布一次 `platform.ProjectResource` 的 `deleted` 变化并返回汇总错误。已提交的项目删除以数据库记录和通知为准
 
 ## 装配
 
-执行 `Migrations()` 与 `CanvasMigrations()` 后，通过 `New(store, changes)` 构造服务，并通过 `AttachNodes(nodes)` 注入 [node](../node/README.md) 服务。应用装配入口注册 generation 任务检查器与 generation、library、asset 清理钩子，再以 `Projects` 名称绑定服务；当前初始化、装配与绑定顺序见 [app_assembly.go](../../app_assembly.go)、[bindings.go](../../bindings.go) 与 [main.go](../../main.go)
+执行 `Migrations()` 与 `CanvasMigrations()` 后，通过 `New(store, changes, deps)` 构造服务，`deps` 提供节点服务，以及由应用装配层提供的 `Deletion` 实现。该实现负责查询未终结任务、生成清理计划及回收两批 Blob。应用以 `Projects` 名称发布 IPC 接口。见 [app_assembly.go](../../app_assembly.go)、[bindings.go](../../bindings.go) 与 [main.go](../../main.go)
 
 ## 持久化与退出
 
@@ -43,13 +44,13 @@
 CGO_ENABLED=0 go test ./internal/project
 ```
 
-模块测试使用真实临时 SQLite 数据库，覆盖创建、重命名、列表、视口更新、关闭重开、退出拒绝写入，以及 `DeleteProject` 的缺失项目、任务检查顺序、缺失 `AttachNodes`、语句与 `PostCommit` 顺序、`errors.Join` 和 `deleted` 通知
+模块测试使用真实临时 SQLite 数据库，覆盖创建、重命名、列表、视口更新、关闭重开、退出拒绝写入，以及 `DeleteProject` 的缺失项目、任务检查顺序、缺失节点服务、写入前失败和通知行为
 
-跨模块删除与资源库复用生命周期由应用装配级测试验证，覆盖完整删除、SQL 顺序、事务回滚、`PostCommit` 隔离、重启清理与画布节点批量删除入口
+跨模块删除与资源库复用生命周期由应用装配级测试验证，覆盖完整删除、SQL 顺序、事务回滚、两批回收的失败隔离及错误汇总、重启清理与画布节点批量删除入口
 
 ## 画布节点
 
-执行 `CanvasMigrations()` 后通过 `AttachNodes` 接入 [node](../node/README.md) 模块。迁移版本 6 创建 `canvas_nodes` 与 `(project_id, z_index)` 索引
+执行 `CanvasMigrations()` 后构造项目服务时接入 [node](../node/README.md) 模块。迁移版本 6 创建 `canvas_nodes` 与 `(project_id, z_index)` 索引
 
 `GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列。画布节点参考候选直接由该读模型提供：按返回顺序筛选非文本且具备 `current_asset_id` 的节点，直接消费 `type`、`current_asset_id` 与 `media`，无需逐节点读取素材
 

@@ -52,8 +52,7 @@ func TestProjectSummariesIncludeMediaCountsAndCovers(test *testing.T) {
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 
 	mediaDirectory := test.TempDir()
 	imagePath := filepath.Join(mediaDirectory, "cover.png")
@@ -241,8 +240,7 @@ func TestProjectSummariesWithoutCanvasOrder(test *testing.T) {
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	created, err := projects.CreateProject(ctx, "未迁移画布")
 	if err != nil {
 		test.Fatal(err)
@@ -312,8 +310,7 @@ func TestCanvasRestore(test *testing.T) {
 	assetRecord := asset.New(store, platform.NewChanges(), testMediaServer(test))
 	nodeRecord := node.New(store, assetRecord, platform.NewChanges(), generation.New(nil, nil, ""))
 	assetRecord.RegisterUsageChecker(nodeRecord)
-	projects := project.New(store, platform.NewChanges())
-	projects.AttachNodes(nodeRecord)
+	projects := project.New(store, platform.NewChanges(), project.Dependencies{Nodes: nodeRecord})
 	pr, operationErr := projects.CreateProject(ctx, "画布")
 	if operationErr != nil {
 		test.Fatal(operationErr)
@@ -374,8 +371,7 @@ func TestCanvasBatchRollback(test *testing.T) {
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	record, err := projects.CreateProject(ctx, "atomic")
 	if err != nil {
 		test.Fatal(err)
@@ -447,8 +443,7 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 	media := testMediaServer(test)
 	assets := asset.New(store, changes, media)
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	record, err := projects.CreateProject(ctx, "references")
 	if err != nil {
 		test.Fatal(err)
@@ -484,8 +479,7 @@ func TestCanvasReferencesFollowContentAndDeletion(test *testing.T) {
 		test.Fatal(err)
 	}
 	nodes = node.New(store, asset.New(store, changes, media), changes, generation.New(nil, nil, ""))
-	projects = project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects = project.New(store, changes, project.Dependencies{Nodes: nodes})
 	canvas, err = projects.GetCanvas(ctx, record.ID)
 	if err != nil || len(canvas.Nodes[1].Node.NodeReferences) != 1 {
 		test.Fatal(canvas, err)
@@ -526,8 +520,7 @@ func TestCanvasCreateNodeZIndexOrder(test *testing.T) {
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	record, err := projects.CreateProject(ctx, "stacking")
 	if err != nil {
 		test.Fatal(err)
@@ -566,8 +559,7 @@ func TestCanvasZIndexPersistsAcrossReopen(test *testing.T) {
 	media := testMediaServer(test)
 	assets := asset.New(store, changes, media)
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	record, err := projects.CreateProject(ctx, "reopen")
 	if err != nil {
 		test.Fatal(err)
@@ -626,8 +618,7 @@ func TestCanvasZIndexPersistsAcrossReopen(test *testing.T) {
 	}
 	assets = asset.New(store, changes, media)
 	nodes = node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects = project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects = project.New(store, changes, project.Dependencies{Nodes: nodes})
 	canvas, err = projects.GetCanvas(ctx, record.ID)
 	if err != nil {
 		test.Fatal(err)
@@ -654,8 +645,7 @@ func TestCanvasZIndexRestoredAfterDeletion(test *testing.T) {
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	record, err := projects.CreateProject(ctx, "restore")
 	if err != nil {
 		test.Fatal(err)
@@ -751,8 +741,7 @@ func TestDeleteCanvasNodesCascadesDownstreamDraftRevisions(test *testing.T) {
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	record, err := projects.CreateProject(ctx, "级联删除")
 	if err != nil {
 		test.Fatal(err)

@@ -52,7 +52,7 @@
 
 `DeleteAsset` 封装未确认删除，被阻止时返回 `InUseError`
 
-`DeleteProjectStatements` 返回项目素材删除语句与提交后的 Blob 回收函数
+`DeleteProjectStatements` 返回项目素材删除语句及候选 Blob ID。项目删除提交后，应用装配的删除策略把候选 ID 交给 `ReclaimUnreferencedBlobs` 复核并回收
 
 `RegisterBlobHolderChecker` 接入资源库等外部持有者。`RegisterUsageChecker` 接入节点等一级占用来源。`RegisterProjectChecker` 接入项目存在性校验并在写锁作用域内拒绝写入已删除或不存在的项目
 
@@ -64,7 +64,7 @@
 
 `DeleteProjectAsset` 在同一个 `Store.WithWrite` 与单次 `store.Transaction` 内完成确认删除：更新 `asset_metadata_inputs` 的 `removed`、`input_asset_id` 与 `input_blob_id`，删除 `project_assets`，并在 `blob_id` 非空时调用 `GetBlob`，排除当前素材自身的持有记录后仍无其他显式持有者时追加 `blobs` 删除语句。`GetBlob` 找不到对应行时返回 `ErrBlobNotFound`，阻止事务提交。事务提交后仍在同一写作用域内尽力删除受管文件；退出写作用域后先发布该素材的 `deleted`，再按受影响产出 ID 升序发布 `updated`
 
-`ReclaimUnreferencedBlobs` 先跳过空串并按首次出现顺序去重。它在独立 `Store.WithWrite` 内逐项查询 `relative_path`，跳过已缺失的 `blobs` 行；对仍存在且无其他显式持有者的标识收集删除语句，并在有候选时以单次 `store.Transaction` 全部提交。查询、相对路径类型或持有者检查错误会中止整批，事务失败也不会进入文件清理。退出本次写作用域后，它仅对已提交删除的 `relative_path` 执行尽力式文件清理。项目删除的 `PostCommit` 在项目外层写作用域内调用该入口；`library` 单项删除则在发布 `library/deleted` 后调用，并将回收错误向上返回
+`ReclaimUnreferencedBlobs` 先跳过空串并按首次出现顺序去重。它在独立 `Store.WithWrite` 内逐项查询 `relative_path`，跳过已缺失的 `blobs` 行；对仍存在且无其他显式持有者的标识收集删除语句，并在有候选时以单次 `store.Transaction` 全部提交。查询、相对路径类型或持有者检查错误会中止整批，事务失败也不会进入文件清理。退出本次写作用域后，它仅对已提交删除的 `relative_path` 执行尽力式文件清理。项目删除提交后在项目外层写作用域内调用该入口；`library` 单项删除则在发布 `library/deleted` 后调用，并将回收错误向上返回
 
 `CleanupIncompleteArchives` 第一阶段在 `Store.WithWrite` 内按 `id` 升序扫描全部 `blobs`，判定显式持有者归零后收集删除语句，并在有候选时以单次事务提交。退出写作用域后，第二阶段无条件重新查询存活 `blobs.relative_path`，再递归遍历 `media.Root()` 删除所有未登记文件与中断留下的 `*.tmp`。文件删除仅忽略 `fs.ErrNotExist`；其他错误返回 `asset: remove orphaned media file ...` 包装并立即停止遍历，已提交的第一阶段删行及此前已删除的文件保持生效
 

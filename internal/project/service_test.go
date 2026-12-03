@@ -122,7 +122,7 @@ func openService(test *testing.T, dbPath string) (*platform.Store, *platform.Cha
 	}
 	changes := platform.NewChanges()
 	test.Cleanup(changes.Close)
-	return store, changes, project.New(store, changes)
+	return store, changes, project.New(store, changes, project.Dependencies{})
 }
 
 func assertChange(test *testing.T, notifications <-chan platform.Change, want platform.Change) {

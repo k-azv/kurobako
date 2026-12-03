@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -84,35 +85,39 @@ func (adapter libraryItemAdapter) GetLibraryMediaItem(ctx context.Context, id, t
 	}, nil
 }
 
-func registerProjectCleanup(projects *project.Service, store *platform.Store, libraries *library.Service, assets *asset.Service) {
-	projects.RegisterTaskChecker(generation.NewProjectTaskChecker(store))
-	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(_ context.Context, projectID string) (project.ProjectCleanup, error) {
-		return project.ProjectCleanup{
-			Statements: generation.DeleteProjectStatements(projectID),
-		}, nil
-	}))
-	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(ctx context.Context, projectID string) (project.ProjectCleanup, error) {
-		statements, blobIDs, err := libraries.DeleteProjectStatements(ctx, projectID)
-		if err != nil {
-			return project.ProjectCleanup{}, err
-		}
-		return project.ProjectCleanup{
-			Statements: statements,
-			PostCommit: func(ctx context.Context) error {
-				return assets.ReclaimUnreferencedBlobs(ctx, blobIDs)
-			},
-		}, nil
-	}))
-	projects.RegisterCleanupHook(project.ProjectCleanupFunc(func(ctx context.Context, projectID string) (project.ProjectCleanup, error) {
-		statements, postCommit, err := assets.DeleteProjectStatements(ctx, projectID)
-		if err != nil {
-			return project.ProjectCleanup{}, err
-		}
-		return project.ProjectCleanup{
-			Statements: statements,
-			PostCommit: postCommit,
-		}, nil
-	}))
+type projectDeletion struct {
+	store     *platform.Store
+	libraries *library.Service
+	assets    *asset.Service
+}
+
+func (deletion projectDeletion) HasNonTerminalTasks(ctx context.Context, projectID string) (bool, error) {
+	return generation.HasNonTerminalProjectTasks(ctx, deletion.store, projectID)
+}
+
+func (deletion projectDeletion) PrepareCleanup(ctx context.Context, projectID string) (project.CleanupPlan, error) {
+	libraryStatements, libraryBlobIDs, err := deletion.libraries.DeleteProjectStatements(ctx, projectID)
+	if err != nil {
+		return project.CleanupPlan{}, err
+	}
+	assetStatements, assetBlobIDs, err := deletion.assets.DeleteProjectStatements(ctx, projectID)
+	if err != nil {
+		return project.CleanupPlan{}, err
+	}
+	statements := generation.DeleteProjectStatements(projectID)
+	statements = append(statements, libraryStatements...)
+	statements = append(statements, assetStatements...)
+	return project.CleanupPlan{
+		Statements:          statements,
+		LibraryBlobIDs:      libraryBlobIDs,
+		ProjectAssetBlobIDs: assetBlobIDs,
+	}, nil
+}
+
+func (deletion projectDeletion) ReclaimBlobs(ctx context.Context, libraryBlobIDs, projectAssetBlobIDs []string) error {
+	libraryErr := deletion.assets.ReclaimUnreferencedBlobs(ctx, libraryBlobIDs)
+	assetErr := deletion.assets.ReclaimUnreferencedBlobs(ctx, projectAssetBlobIDs)
+	return errors.Join(libraryErr, assetErr)
 }
 
 func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *appServices, err error) {
@@ -143,9 +148,10 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	assets := asset.New(store, changes, media)
 	catalog := generation.New(store, changes, options.DataDir)
 	nodes := node.New(store, assets, changes, catalog)
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
 	libraries := library.New(store, assets, changes)
+	projects := project.New(store, changes, project.Dependencies{
+		Nodes: nodes, Deletion: projectDeletion{store: store, libraries: libraries, assets: assets},
+	})
 	nodes.AttachSavedPrompts(savedPromptAdapter{library: libraries})
 	nodes.AttachLibraryItems(libraryItemAdapter{library: libraries})
 	libraries.AttachNodeContent(nodes)
@@ -155,7 +161,6 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	assets.RegisterUsageChecker(catalog)
 	assets.RegisterProjectChecker(projects)
 	assets.RegisterBlobHolderChecker(libraries)
-	registerProjectCleanup(projects, store, libraries, assets)
 	if err := assets.CleanupIncompleteArchives(ctx); err != nil {
 		cleanup()
 		return nil, err

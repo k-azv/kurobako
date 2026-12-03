@@ -95,8 +95,7 @@ func newTaskEngineFixtureOptions(test *testing.T, options generation.TaskEngineO
 	catalog := generation.New(store, changes, "")
 	test.Cleanup(func() { _ = catalog.Close() })
 	nodes := node.New(store, assets, changes, catalog)
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	if configure != nil {
 		if err := configure(catalog); err != nil {
 			test.Fatal(err)

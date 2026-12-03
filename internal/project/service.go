@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -45,23 +44,24 @@ type Project struct {
 	CoverMediaKind string   `json:"cover_media_kind,omitempty"`
 }
 
-// Service owns project records and their canvas viewport state.
-type Service struct {
-	nodes   *node.Service
-	store   *platform.Store
-	changes *platform.Changes
-	tracer  *platform.Tracer
-
-	cleanupMu    sync.Mutex
-	taskCheckers []NonTerminalTaskChecker
-	cleanupHooks []ProjectCleanupHook
+type Dependencies struct {
+	Nodes    *node.Service
+	Deletion Deletion
 }
 
-func New(store *platform.Store, changes *platform.Changes) *Service {
+// Service owns project records and their canvas viewport state.
+type Service struct {
+	nodes    *node.Service
+	deletion Deletion
+	store    *platform.Store
+	changes  *platform.Changes
+	tracer   *platform.Tracer
+}
+
+func New(store *platform.Store, changes *platform.Changes, deps Dependencies) *Service {
 	return &Service{
-		store:   store,
-		changes: changes,
-		tracer:  platform.NewTracer("project"),
+		nodes: deps.Nodes, deletion: deps.Deletion,
+		store: store, changes: changes, tracer: platform.NewTracer("project"),
 	}
 }
 

@@ -24,6 +24,7 @@ import (
 )
 
 var errLibPostCommit = errors.New("project cleanup: library post-commit sentinel")
+var errAssetPostCommit = errors.New("project cleanup: asset post-commit sentinel")
 
 type projectCleanupChangeRecorder struct {
 	mu     sync.Mutex
@@ -49,20 +50,16 @@ func recordProjectCleanupChanges(services *appServices) (*projectCleanupChangeRe
 }
 
 type projectCleanupHolderChecker struct {
-	mu         sync.Mutex
-	failBlobID string
-	failErr    error
-	queried    []string
+	mu       sync.Mutex
+	failures map[string]error
+	queried  []string
 }
 
 func (checker *projectCleanupHolderChecker) BlobHolders(_ context.Context, blobID string) ([]asset.BlobHolder, error) {
 	checker.mu.Lock()
 	defer checker.mu.Unlock()
 	checker.queried = append(checker.queried, blobID)
-	if blobID == checker.failBlobID {
-		return nil, checker.failErr
-	}
-	return nil, nil
+	return nil, checker.failures[blobID]
 }
 
 func (checker *projectCleanupHolderChecker) blobIDs() []string {
@@ -1090,6 +1087,16 @@ func TestAssembledProjectDeletionRollbackSkipsPostCommit(test *testing.T) {
 }
 
 func TestAssembledProjectDeletionPostCommitIsolation(test *testing.T) {
+	test.Run("library failure", func(test *testing.T) {
+		assertProjectDeletionWithReclaimFailures(test, false)
+	})
+	test.Run("both fail", func(test *testing.T) {
+		assertProjectDeletionWithReclaimFailures(test, true)
+	})
+}
+
+func assertProjectDeletionWithReclaimFailures(test *testing.T, failAsset bool) {
+	test.Helper()
 	ctx := context.Background()
 	dataDir := test.TempDir()
 	services := assembleProjectCleanupServices(test, dataDir, filepath.Join(dataDir, "kurobako.db"))
@@ -1113,16 +1120,17 @@ func TestAssembledProjectDeletionPostCommitIsolation(test *testing.T) {
 	}
 	assetBlob := mustProjectCleanupBlob(test, services, projectAsset.BlobID)
 	libraryBlob := mustProjectCleanupBlob(test, services, libraryItem.BlobID)
-	checker := &projectCleanupHolderChecker{
-		failBlobID: libraryItem.BlobID,
-		failErr:    errLibPostCommit,
+	failures := map[string]error{libraryItem.BlobID: errLibPostCommit}
+	if failAsset {
+		failures[projectAsset.BlobID] = errAssetPostCommit
 	}
+	checker := &projectCleanupHolderChecker{failures: failures}
 	services.assets.RegisterBlobHolderChecker(checker)
 	changes, unsubscribe := recordProjectCleanupChanges(services)
 	defer unsubscribe()
 
 	err = services.projects.DeleteProject(ctx, created.ID)
-	if !errors.Is(err, errLibPostCommit) {
+	if !errors.Is(err, errLibPostCommit) || errors.Is(err, errAssetPostCommit) != failAsset {
 		test.Fatalf("project deletion post-commit error = %v", err)
 	}
 	wantCalls := []string{libraryItem.BlobID, projectAsset.BlobID}
@@ -1133,9 +1141,13 @@ func TestAssembledProjectDeletionPostCommitIsolation(test *testing.T) {
 		test.Fatalf("committed project lookup = %v", err)
 	}
 	assertProjectCleanupProjectRowsGone(test, services, created.ID, nil, nil)
-	assertProjectCleanupBlobMissing(test, services, projectAsset.BlobID)
+	if failAsset {
+		mustProjectCleanupBlob(test, services, projectAsset.BlobID)
+	} else {
+		assertProjectCleanupBlobMissing(test, services, projectAsset.BlobID)
+	}
 	assertProjectCleanupFileExists(test,
-		projectCleanupManagedPath(services, assetBlob.RelativePath), false)
+		projectCleanupManagedPath(services, assetBlob.RelativePath), failAsset)
 	if _, err := services.assets.GetBlob(ctx, libraryItem.BlobID); err != nil {
 		test.Fatalf("failed library post-commit reclaimed its blob: %v", err)
 	}

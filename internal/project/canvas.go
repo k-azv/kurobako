@@ -44,8 +44,6 @@ type Canvas struct {
 	Nodes   []CanvasNode `json:"nodes"`
 }
 
-func (service *Service) AttachNodes(nodeRecord *node.Service) { service.nodes = nodeRecord }
-
 func (service *Service) projectNodeOrder(ctx context.Context, projectIDs []string) (map[string][]string, error) {
 	order := map[string][]string{}
 	uniqueIDs := make([]string, 0, len(projectIDs))

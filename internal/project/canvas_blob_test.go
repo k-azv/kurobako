@@ -28,8 +28,7 @@ func TestCreateCanvasNodeFromLibraryItemSharesBlobAndEnforcesScope(test *testing
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	libraries := library.New(store, assets, changes)
 	assets.RegisterProjectChecker(projects)
 
@@ -165,8 +164,7 @@ func TestCreateCanvasNodeWithTextMaterializesTextContent(test *testing.T) {
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, testMediaServer(test))
 	nodes := node.New(store, assets, changes, generation.New(nil, nil, ""))
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	assets.RegisterProjectChecker(projects)
 
 	targetProject, err := projects.CreateProject(ctx, "文本项目")

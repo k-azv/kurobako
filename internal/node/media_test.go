@@ -45,8 +45,7 @@ func TestImageMediaMetadataReuseAndReopen(test *testing.T) {
 	assets := asset.New(store, changes, media)
 	nodes := node.New(store, assets, changes, newTestGeneration(test))
 	assets.RegisterUsageChecker(nodes)
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 
 	projectRecord, err := projects.CreateProject(ctx, "图片素材")
 	if err != nil {
@@ -146,8 +145,7 @@ func TestImageMediaMetadataReuseAndReopen(test *testing.T) {
 	assets = asset.New(store, changes, media)
 	nodes = node.New(store, assets, changes, newTestGeneration(test))
 	assets.RegisterUsageChecker(nodes)
-	projects = project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects = project.New(store, changes, project.Dependencies{Nodes: nodes})
 
 	canvas, err := projects.GetCanvas(ctx, projectRecord.ID)
 	if err != nil {

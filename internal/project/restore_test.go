@@ -47,8 +47,7 @@ func newRestoreFixture(t *testing.T) *restoreFixture {
 	}
 	nodes := node.New(store, assets, changes, catalog)
 	assets.RegisterUsageChecker(nodes)
-	projects := project.New(store, changes)
-	projects.AttachNodes(nodes)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	record, err := projects.CreateProject(ctx, "恢复测试")
 	if err != nil {
 		t.Fatal(err)

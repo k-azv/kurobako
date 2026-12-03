@@ -490,9 +490,9 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 	})
 }
 
-// DeleteProjectStatements deletes project assets and reclaims blobs after the
-// project transaction commits.
-func (service *Service) DeleteProjectStatements(ctx context.Context, projectID string) ([]sqlite.Statement, func(context.Context) error, error) {
+// DeleteProjectStatements returns asset deletions and candidate Blob IDs for
+// reclamation after the project transaction commits.
+func (service *Service) DeleteProjectStatements(ctx context.Context, projectID string) ([]sqlite.Statement, []string, error) {
 	rows, err := service.store.Query(ctx, `SELECT DISTINCT blob_id FROM project_assets
 		WHERE project_id=? AND blob_id IS NOT NULL ORDER BY blob_id`, projectID)
 	if err != nil {
@@ -512,8 +512,5 @@ func (service *Service) DeleteProjectStatements(ctx context.Context, projectID s
 	statements := []sqlite.Statement{{
 		SQL: "DELETE FROM project_assets WHERE project_id=?", Args: []any{projectID},
 	}}
-	postCommit := func(ctx context.Context) error {
-		return service.ReclaimUnreferencedBlobs(ctx, blobIDs)
-	}
-	return statements, postCommit, nil
+	return statements, blobIDs, nil
 }
