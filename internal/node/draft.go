@@ -386,12 +386,16 @@ func (service *Service) defaultDraft(ctx context.Context, kind string) NodeDraft
 func (service *Service) GetNodeDraft(ctx context.Context, id string) (NodeDraft, error) {
 	var draft NodeDraft
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		record, err := service.GetNode(ctx, id)
+		target, err := service.loadDraftTarget(ctx, id)
 		if err != nil {
 			return err
 		}
 		config, revision, exists, err := service.loadDraftConfig(ctx, id)
 		if err != nil {
+			return err
+		}
+		record := Node{Type: target.nodeType, NodeReferences: target.linkedReferences}
+		if err := service.attachMediaPreviews(ctx, []*Node{&record}); err != nil {
 			return err
 		}
 		draft, err = service.completeDraftView(ctx, record, config, revision, exists)

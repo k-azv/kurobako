@@ -29,7 +29,7 @@ func (service *Service) ValidateNodeDraft(ctx context.Context, nodeID string, re
 	if service.catalog == nil {
 		return generation.ValidationResult{}, fmt.Errorf("node: 生成服务不可用")
 	}
-	target, err := service.loadNodePlanTarget(ctx, nodeID)
+	target, err := service.loadDraftTarget(ctx, nodeID)
 	if err != nil {
 		return generation.ValidationResult{}, err
 	}

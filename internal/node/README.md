@@ -94,7 +94,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐�
 
 `AssessDraftReferenceAdmission(ctx, nodeID, req)` 接收当前有效草稿、`source_types`、候选媒体 `kind` 与 `reserved_pending_kinds`，按 `Media.MIMEType`、`source_types`/`node_references`、`nodes`/`project_assets` 回退与默认 `"image"` 的既有优先级解析现有槽位类型，再复用同一准入引擎判断模型/模式是否就绪、媒体类型是否接受、计入预留后的媒体配额以及可用角色。拒绝顺序固定为 `"节点草稿尚未加载"`、`"当前输入模式不接受该媒体类型"`、媒体数量上限文案与 `"没有可用的参考角色"`，成功时返回确定的 `Role`；查询不锁节点、不写入存储、不递增 `revision`，也不发布变更通知
 
-`GetNodeDraft` 在 `store.WithWrite` 内读取节点、节点引用、独立素材槽位与 `node_config`，保证 `revision`、参考槽位、服务商与模型视图来自同一已提交快照。所有草稿写入都在该作用域内完成
+`GetNodeDraft` 在 `store.WithWrite` 内读取节点类型、连线及其源节点内容和一份 `node_config`，保证 `revision`、参考槽位、服务商与模型视图来自同一已提交快照。所有草稿写入都在该作用域内完成
 
 每次写入草稿配置时，从配置中的有序独立引用重建 `node_drafts` 索引，两者一同提交。索引位置 `reference:<index>:<role>` 中的 `index` 是引用在草稿中的下标，包含排在它之前的连线槽位。应用启动时校验并重建与草稿不一致的索引。若配置中的独立素材已经被删除，启动时清理该引用并递增草稿修订号
 

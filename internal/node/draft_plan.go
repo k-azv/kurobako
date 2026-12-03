@@ -51,65 +51,49 @@ type DraftReferenceAdmissionResult struct {
 }
 
 type plannedEditContext struct {
-	projectID        string
-	nodeType         string
-	req              PlanNodeDraftEditRequest
-	linkedReferences []NodeReference
+	draftTarget
+	req PlanNodeDraftEditRequest
 }
 
-type draftPlanTarget struct {
+type draftTarget struct {
 	projectID        string
 	nodeType         string
 	linkedReferences []NodeReference
-}
-
-type draftEditPlanFunc func(
-	service *Service,
-	ctx context.Context,
-	draft NodeDraft,
-	planCtx plannedEditContext,
-) (NodeDraft, []string, error)
-
-func lookupDraftEditPlanner(operation string) (draftEditPlanFunc, bool) {
-	switch operation {
-	case DraftEditSwitchInputMode:
-		return (*Service).applySwitchInputModePlan, true
-	case DraftEditSwitchModel:
-		return (*Service).applySwitchModelPlan, true
-	case DraftEditReorderReferences:
-		return (*Service).applyReorderReferencesPlan, true
-	case DraftEditSetReferenceRole:
-		return (*Service).applySetReferenceRolePlan, true
-	case DraftEditRemoveReference:
-		return (*Service).applyRemoveReferencePlan, true
-	case DraftEditAddIndependentAsset:
-		return (*Service).applyAddIndependentAssetPlan, true
-	case DraftEditRefreshView:
-		return (*Service).applyRefreshViewPlan, true
-	default:
-		return nil, false
-	}
 }
 
 // PlanNodeDraftEdit 基于传入的当前有效草稿推演单次草稿编辑结果，不写入存储、不递增 revision，也不发布变更通知
 func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
-	planner, ok := lookupDraftEditPlanner(req.Operation)
-	if !ok {
+	var edit func(context.Context, NodeDraft, plannedEditContext) (NodeDraft, []string, error)
+	switch req.Operation {
+	case DraftEditSwitchInputMode:
+		edit = service.applySwitchInputModePlan
+	case DraftEditSwitchModel:
+		edit = service.applySwitchModelPlan
+	case DraftEditReorderReferences:
+		edit = service.applyReorderReferencesPlan
+	case DraftEditSetReferenceRole:
+		edit = service.applySetReferenceRolePlan
+	case DraftEditRemoveReference:
+		edit = service.applyRemoveReferencePlan
+	case DraftEditAddIndependentAsset:
+		edit = service.applyAddIndependentAssetPlan
+	case DraftEditRefreshView:
+		// Refresh only assembles the view from the supplied draft below.
+	default:
 		return NodeDraft{}, fmt.Errorf("node: unsupported draft edit operation %q", req.Operation)
 	}
-	target, err := service.loadNodePlanTarget(ctx, nodeID)
+	target, err := service.loadDraftTarget(ctx, nodeID)
 	if err != nil {
 		return NodeDraft{}, err
 	}
-	planCtx := plannedEditContext{
-		projectID:        target.projectID,
-		nodeType:         target.nodeType,
-		req:              req,
-		linkedReferences: target.linkedReferences,
-	}
-	draft, kinds, err := planner(service, ctx, preparePlannedDraft(req), planCtx)
-	if err != nil {
-		return NodeDraft{}, err
+	planCtx := plannedEditContext{draftTarget: target, req: req}
+	draft := preparePlannedDraft(req)
+	var kinds []string
+	if edit != nil {
+		draft, kinds, err = edit(ctx, draft, planCtx)
+		if err != nil {
+			return NodeDraft{}, err
+		}
 	}
 	return service.finishPlannedDraft(ctx, target.nodeType, draft, kinds, target.linkedReferences, req.SourceTypes)
 }
@@ -118,7 +102,7 @@ func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, re
 // supplied effective draft without locking the node, writing storage, bumping
 // the revision, or publishing a change notification.
 func (service *Service) AssessDraftReferenceAdmission(ctx context.Context, nodeID string, req AssessDraftReferenceAdmissionRequest) (DraftReferenceAdmissionResult, error) {
-	target, err := service.loadNodePlanTarget(ctx, nodeID)
+	target, err := service.loadDraftTarget(ctx, nodeID)
 	if err != nil {
 		return DraftReferenceAdmissionResult{}, err
 	}
@@ -364,35 +348,27 @@ func (service *Service) applyAddIndependentAssetPlan(
 	return draft, kinds, nil
 }
 
-func (service *Service) applyRefreshViewPlan(
-	_ context.Context,
-	draft NodeDraft,
-	_ plannedEditContext,
-) (NodeDraft, []string, error) {
-	return draft, nil, nil
-}
-
-func (service *Service) loadNodePlanTarget(ctx context.Context, id string) (draftPlanTarget, error) {
+func (service *Service) loadDraftTarget(ctx context.Context, id string) (draftTarget, error) {
 	rows, err := service.store.Query(ctx, "SELECT project_id,type FROM nodes WHERE id=?", id)
 	if err != nil {
-		return draftPlanTarget{}, err
+		return draftTarget{}, err
 	}
 	if len(rows.Values) == 0 {
-		return draftPlanTarget{}, fmt.Errorf("node: not found: %s", id)
+		return draftTarget{}, fmt.Errorf("node: not found: %s", id)
 	}
 	projectID, ok := rows.Values[0][0].(string)
 	if !ok {
-		return draftPlanTarget{}, fmt.Errorf("node: stored project_id has unexpected type %T", rows.Values[0][0])
+		return draftTarget{}, fmt.Errorf("node: stored project_id has unexpected type %T", rows.Values[0][0])
 	}
 	nodeType, ok := rows.Values[0][1].(string)
 	if !ok {
-		return draftPlanTarget{}, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][1])
+		return draftTarget{}, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][1])
 	}
 	references, err := service.listNodeReferences(ctx, id)
 	if err != nil {
-		return draftPlanTarget{}, err
+		return draftTarget{}, err
 	}
-	return draftPlanTarget{
+	return draftTarget{
 		projectID:        projectID,
 		nodeType:         nodeType,
 		linkedReferences: references,
@@ -513,20 +489,21 @@ func isDraftTextReference(slot ReferenceSlot, kind string) bool {
 }
 
 func reorderDraftReferences(references []ReferenceSlot, kinds []string, positions []int, from, to int) {
-	order := arrayMove(positions, from, to)
-	originalReferences := cloneReferenceSlots(references)
-	originalKinds := slices.Clone(kinds)
-	for index, position := range positions {
-		references[position] = originalReferences[order[index]]
-		kinds[position] = originalKinds[order[index]]
+	type resolvedSlot struct {
+		slot ReferenceSlot
+		kind string
 	}
-}
-
-func arrayMove(values []int, from, to int) []int {
-	moved := slices.Clone(values)
-	value := moved[from]
-	moved = slices.Delete(moved, from, from+1)
-	return slices.Insert(moved, to, value)
+	media := make([]resolvedSlot, len(positions))
+	for index, position := range positions {
+		media[index] = resolvedSlot{slot: references[position], kind: kinds[position]}
+	}
+	moved := media[from]
+	media = slices.Delete(media, from, from+1)
+	media = slices.Insert(media, to, moved)
+	for index, position := range positions {
+		references[position] = media[index].slot
+		kinds[position] = media[index].kind
+	}
 }
 
 func (service *Service) resolveDraftModel(ctx context.Context, nodeType string, draft NodeDraft) (generation.ModelCapabilities, bool, error) {
