@@ -249,8 +249,8 @@ function createCanvasLibraryAssetActions({
   ) => {
     const placed = await createCanvasNodeFromProjectAsset(asset, point, mediaNodeOffset, {
       screenToFlowPosition: (screenPoint) => flow.current!.screenToFlowPosition(screenPoint),
-      createCanvasNodeFromAsset: (_kind, flowX, flowY) =>
-        Projects.createCanvasNodeFromAsset(projectID, asset.id, flowX, flowY),
+      createCanvasNodeFromAsset: (assetID, flowX, flowY) =>
+        Projects.createCanvasNodeFromAsset(projectID, assetID, flowX, flowY),
       deleteNodes: (nodeIDs) => Projects.deleteCanvasNodes(projectID, nodeIDs),
       reloadCanvas: (nodeID) => syncCoordinator.reload(nodeID),
       pushUndo: (entry) => undoHistory.push(entry),

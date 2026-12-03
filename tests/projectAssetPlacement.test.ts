@@ -61,8 +61,8 @@ describe("createCanvasNodeFromProjectAsset", () => {
           events.push(`position:${point.x},${point.y}`);
           return { x: 320, y: 215 };
         },
-        createCanvasNodeFromAsset: async (kind, positionX, positionY) => {
-          events.push(`create:${kind}:${positionX},${positionY}`);
+        createCanvasNodeFromAsset: async (assetID, positionX, positionY) => {
+          events.push(`create:${assetID}:${positionX},${positionY}`);
           return canvasNode();
         },
         deleteNodes: async (ids) => {
@@ -84,7 +84,7 @@ describe("createCanvasNodeFromProjectAsset", () => {
     expect(result).toEqual({ nodeID: "node-created", refreshError: null });
     expect(events).toEqual([
       "position:640,430",
-      "create:image:208,152",
+      "create:asset-image:208,152",
       "push-undo",
       "committed:node-created",
       "reload:node-created",
@@ -93,7 +93,7 @@ describe("createCanvasNodeFromProjectAsset", () => {
     await undo?.();
     expect(events).toEqual([
       "position:640,430",
-      "create:image:208,152",
+      "create:asset-image:208,152",
       "push-undo",
       "committed:node-created",
       "reload:node-created",

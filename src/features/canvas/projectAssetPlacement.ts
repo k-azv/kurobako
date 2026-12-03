@@ -1,4 +1,4 @@
-import type { NodeKind } from "@/components/nodeKinds";
+import { isMediaKind } from "@/features/media/mediaAssets";
 import type { Asset } from "@/mygo";
 
 type CanvasPoint = { x: number; y: number };
@@ -7,7 +7,7 @@ export type ProjectAssetCommit = (nodeID: string) => void;
 export interface ProjectAssetPlacementDependencies {
   screenToFlowPosition: (point: CanvasPoint) => CanvasPoint;
   createCanvasNodeFromAsset: (
-    kind: NodeKind,
+    assetID: string,
     flowX: number,
     flowY: number,
   ) => Promise<{ node: { id: string } }>;
@@ -33,10 +33,10 @@ export async function createCanvasNodeFromProjectAsset(
   nodeOffset: CanvasPoint,
   dependencies: ProjectAssetPlacementDependencies,
 ): Promise<ProjectAssetPlacementResult> {
-  const kind = projectAssetNodeKind(asset.kind);
+  if (!isMediaKind(asset.kind)) throw new Error("该素材不能放入画布");
   const position = dependencies.screenToFlowPosition(screenPoint);
   const created = await dependencies.createCanvasNodeFromAsset(
-    kind,
+    asset.id,
     position.x + nodeOffset.x,
     position.y + nodeOffset.y,
   );
@@ -53,9 +53,4 @@ export async function createCanvasNodeFromProjectAsset(
   } catch (cause) {
     return { nodeID, refreshError: cause };
   }
-}
-
-function projectAssetNodeKind(kind: string): Exclude<NodeKind, "text"> {
-  if (kind === "image" || kind === "video" || kind === "audio") return kind;
-  throw new Error("该素材不能放入画布");
 }
