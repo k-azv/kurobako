@@ -383,6 +383,17 @@ def create_provider_ui(
 ):
     open_provider_manager(automation)
     click(automation, "[data-testid=provider-new-button]")
+    if automation.eval(
+        "return !!document.querySelector("
+        "'[data-testid=provider-dirty-dialog][data-open]')"
+    ):
+        click(automation, "[data-testid=provider-dirty-discard]")
+        harness.wait_for(
+            automation,
+            "return !document.querySelector("
+            "'[data-testid=provider-dirty-dialog][data-open]')",
+            "discard provider layout edits",
+        )
     harness.set_input(automation, "provider-name-input", name)
     if track == "text":
         click(automation, "[data-testid=provider-track-text]")
@@ -1179,9 +1190,43 @@ def verify_provider_manager_and_discovery(automation, stub):
     assert ping_request["authorization"] == "Bearer replacement-key", (
         ping_request
     )
-    automation.eval(
-        "document.querySelector('.provider-edit-shortcut').click();return true"
+    click(automation, "[data-testid=provider-edit-shortcut]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector("
+        "'[data-testid=provider-dirty-dialog][data-open]')",
+        "provider reload confirmation",
     )
+    click(automation, "[data-testid=provider-dirty-continue]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=provider-dirty-dialog][data-open]')",
+        "provider reload continuation",
+    )
+    assert automation.eval(
+        "return document.querySelector("
+        "'[data-testid=provider-api-key-input]').value"
+    ) == "replacement-key"
+
+    click(automation, "[data-testid=provider-edit-shortcut]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector("
+        "'[data-testid=provider-dirty-dialog][data-open]')",
+        "provider reload confirmation after continuation",
+    )
+    click(automation, "[data-testid=provider-dirty-discard]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=provider-dirty-dialog][data-open]')",
+        "provider saved fields reload",
+    )
+    assert automation.eval(
+        "return document.querySelector("
+        "'[data-testid=provider-api-key-input]').value===''"
+    ), "discarding provider edits did not restore the saved credential state"
 
     automation.eval(
         "const details=document.querySelector('.provider-advanced');"
@@ -2791,7 +2836,20 @@ def verify_provider_task_lock(automation, pid, project, provider_id, node_id):
                 (task_id,),
             )
             connection.commit()
-    close_provider_manager(automation)
+    click(automation, "[aria-label=关闭服务商管理]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector("
+        "'[data-testid=provider-dirty-dialog][data-open]')",
+        "provider close confirmation",
+    )
+    click(automation, "[data-testid=provider-dirty-discard]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=provider-manager-dialog]')",
+        "provider manager close after discard",
+    )
     open_provider_manager(automation)
     harness.wait_for(
         automation,
