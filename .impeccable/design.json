@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-13T14:00:00Z",
+  "generatedAt": "2026-12-03T13:03:35Z",
   "title": "Design System: Kurobako",
   "extensions": {
     "colorMeta": {
@@ -62,6 +62,36 @@
           "#D98282",
           "#E59494",
           "#F3AAAA"
+        ]
+      },
+      "danger-strong": {
+        "role": "secondary",
+        "displayName": "Destructive Confirmation",
+        "canonical": "#B91C1C",
+        "tonalRamp": [
+          "#2D0A0A",
+          "#4A1010",
+          "#701414",
+          "#991B1B",
+          "#B91C1C",
+          "#DC2626",
+          "#EF6B6B",
+          "#F9B8B8"
+        ]
+      },
+      "danger-strong-hover": {
+        "role": "secondary",
+        "displayName": "Destructive Confirmation Hover",
+        "canonical": "#991B1B",
+        "tonalRamp": [
+          "#260808",
+          "#410E0E",
+          "#631313",
+          "#7F1D1D",
+          "#991B1B",
+          "#B91C1C",
+          "#E05A5A",
+          "#F5ADAD"
         ]
       },
       "canvas-pitch": {
@@ -295,7 +325,7 @@
       },
       {
         "name": "The Progressive Disclosure Rule",
-        "body": "悬停控件与常规浮层采用 160ms–200ms cubic-bezier(0.22, 1, 0.36, 1) 渐进显隐，版本叠片与音频悬浮抽屉展开采用 280ms–360ms 阻尼过渡",
+        "body": "悬停控件与常规浮层采用 160ms–200ms cubic-bezier(0.22, 1, 0.36, 1) 渐进显隐，折叠版照片叠片与音频抽屉边沿常驻露出触发口，展开过程采用 280ms–360ms cubic-bezier(0.22, 1, 0.36, 1) 物理过渡",
         "section": "elevation"
       }
     ],
@@ -303,7 +333,7 @@
       "Do 让图片与视频直接撑满 10px 微倒角容器边界，不叠加装饰性文字或发光状态点",
       "Do 在悬浮编辑舱内部使用清晰的明度阶梯（#13151B 面板底 → rgba(0,0,0,0.36) 输入井 → rgba(255,255,255,0.06) 参数胶囊）来建立视觉分区",
       "Do 将所有展开的编辑与版本控件就近锚定在当前激活的节点周围，并在全画布范围内保持单一激活展开实例",
-      "Do 常规显隐使用 160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)，版本展开与容器形变使用 280ms–360ms"
+      "Do 常规显隐使用 160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)，版本展开与共享容器形变使用 280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)"
     ],
     "donts": [
       "Don't 在媒体画面外围额外包裹一层厚重的实色卡片底板或固定表头栏",
