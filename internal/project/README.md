@@ -56,7 +56,7 @@ CGO_ENABLED=0 go test ./internal/project
 
 `CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index` 与当前类型的最小未占用默认名称，使新节点位于当前项目已有节点之上。`CreateCanvasNodeFromAsset` 绑定已有项目素材并原子分配名称、内容与布局。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`。事务提交后发布 `canvas-layout` 资源的 `updated` 通知，`id` 为项目 ID，`layout.node_ids` 为已更新的节点 ID。`GetCanvasPositions` 只读取该项目下指定节点的坐标与层级，忽略已删除或不属于该项目的节点
 
-`CreateCanvasNodeFromLibraryItem` 从已授权的资源库媒体条目创建媒体节点，经 node 模块取用已由 [library](../library/README.md#素材条目) 授权的媒体条目并复用共享 `Blob`；目标项目中没有该 `blob_id` 的素材时登记新的 `ProjectAsset`，已有则直接复用且不复制物理文件，节点名称按 [node 素材命名规则](../node/README.md#节点名称) 从当前资源库条目名分配。`CreateCanvasNodeFromLibraryTextItem` 从已授权文本条目创建带正文的文本节点并沿用条目名称。`CreateCanvasNodeWithText` 为普通文本正文创建机械默认名称。三种入口都通过 node 模块的准备方法组合素材、节点与 `canvas_nodes` 语句，并在同一写作用域提交；提交后按需发布 `AssetResource` 的 `created`，并发布 `canvas-updated` 与 `NodeResource` 的 `created`
+`CreateCanvasNodeFromLibraryItem` 从已授权的资源库媒体条目创建媒体节点，经 node 模块取用已由 [library](../library/README.md#素材条目) 授权的媒体条目并复用共享 `Blob`；目标项目中没有该 `blob_id` 的素材时登记新的 `ProjectAsset`，已有则直接复用且不复制物理文件，节点名称按 [node 素材命名规则](../node/README.md#节点名称与自动命名) 从当前资源库条目名分配。`CreateCanvasNodeFromLibraryTextItem` 从已授权文本条目创建带正文的文本节点并沿用条目名称。`CreateCanvasNodeWithText` 为普通文本正文创建机械默认名称。三种入口都通过 node 模块的准备方法组合素材、节点与 `canvas_nodes` 语句，并在同一写作用域提交；提交后按需发布 `AssetResource` 的 `created`，并发布 `canvas-updated` 与 `NodeResource` 的 `created`
 
 创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。删除快照携带节点名称与自动命名标记，恢复语句原样写回；撤销允许与删除后新建的节点重名
 
