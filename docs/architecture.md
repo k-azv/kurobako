@@ -188,7 +188,7 @@
 - `main.go` 与 `mygo.config.ts`：单一可执行入口与 MyGo 构建配置，按启动参数分流桌面模式、CLI 命令或无窗口后台实例
 - `internal/<模块名>/`：Go 后端业务模块包（`project`、`node`、`asset`、`generation`、`edit`、`search`、`library`），扁平置于 `internal/` 下，维护各自公开操作、SQL 与模块验证
 - `internal/platform/`：共用基础能力，包括 SQLite 连接与迁移辅助、本地回环媒体流服务、本地套接字通信、事件通知及 OpenTelemetry 基础能力
-- `src/`：WebView 前端实现，按 `src/features/`（`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`）、纯设计系统原语 `src/components/ui/` 与跨模块基础工具 `src/lib/` 组织，通过自动生成的 `src/mygo.ts` 调用后端公开操作并订阅事件
+- `src/`：WebView 前端实现，按 `src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`）、纯设计系统原语 `src/components/ui/` 与跨模块基础工具 `src/lib/` 组织，通过自动生成的 `src/mygo.ts` 调用后端公开操作并订阅事件
 
 ### 业务模块
 
@@ -324,7 +324,7 @@ flowchart TD
 
 ### 项目首页
 
-项目首页在顶部展示产品名称、服务商入口与新建按钮，正文使用 `.project-grid` 卡片网格。每张卡片以 16:9 区域展示项目首个图片或视频封面，无媒体时显示暗室占位，并展示 `节点 · 素材` 计数。重命名图标进入卡片内联输入，按 Enter 提交并就地刷新名称；保存失败时保留当前输入草稿与错误提示，用户可修正后重试，Escape 取消编辑。点击输入框、重命名按钮或表单控件不会触发进入画布。工作区顶栏任务列表无记录时显示「暂无任务记录」
+[项目首页](../src/features/projects/ProjectHome.tsx)在顶部展示产品名称、服务商入口与新建按钮，正文使用 `.project-grid` 卡片网格。每张卡片以 16:9 区域展示项目首个图片或视频封面，无媒体时显示暗室占位，并展示 `节点 · 素材` 计数。重命名图标进入卡片内联输入，按 Enter 提交并就地刷新名称；保存失败时保留当前输入草稿与错误提示，用户可修正后重试，Escape 取消编辑。点击输入框、重命名按钮或表单控件不会触发进入画布。工作区顶栏任务列表无记录时显示「暂无任务记录」
 
 [ProviderManagerDialog](../src/features/providers/ProviderManagerDialog.tsx) 由应用顶层 [ProviderManagerContext](../src/features/providers/ProviderManagerContext.tsx) 单实例挂载，从项目首页、工作区 HUD 与配置浮舱模型弹出层通过 `useProviderManager()` 统一唤起，维护官方媒体预设与文本服务商。主动关闭时执行入口的 `onClose`，配置浮舱借此恢复焦点。当前入口卸载时立即移除弹层。切换入口时重置表单会话，保留 Dialog Root 以执行入场过渡。表单区分 MiniMax 站点、四种文本协议、自定义 `Base URL`、凭据替换或清除、手填模型与远端发现模型；文本轨道的服务类型紧接轨道切换栏，站点仅在 MiniMax 官方预设下显示，连接字段未保存时禁用发现。存在未终结任务时连接字段与删除操作禁用，轮换密钥要求确认仍属同一账号，删除按钮在二次确认时切换为高对比危险态。接口与错误契约见 [generation](../internal/generation/README.md#服务商配置)
 

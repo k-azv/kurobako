@@ -81,11 +81,7 @@ export function renderProjectCreateDialog({
   );
 }
 
-export function renderProjectHeader(
-  setName: Dispatch<SetStateAction<string>>,
-  setError: Dispatch<SetStateAction<string>>,
-  setCreateOpen: Dispatch<SetStateAction<boolean>>,
-): React.JSX.Element {
+export function renderProjectHeader(beginCreate: () => void): React.JSX.Element {
   return (
     <header className="project-list-header">
       <span className="project-list-brand">Kurobako</span>
@@ -97,11 +93,7 @@ export function renderProjectHeader(
           type="button"
           variant="primary"
           size="lg"
-          onClick={() => {
-            setName("");
-            setError("");
-            setCreateOpen(true);
-          }}
+          onClick={beginCreate}
         >
           <Plus size={15} />
           新建项目
