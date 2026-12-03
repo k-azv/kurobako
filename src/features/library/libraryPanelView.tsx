@@ -28,7 +28,7 @@ import type {
   UsageReport,
 } from "./libraryTypes";
 import { type SelectionState, type MoveTarget, type SelectedNodeInfo } from "./libraryPanelTypes";
-import { createLibraryListing } from "./libraryListing";
+import { renderLibraryPanel } from "./libraryListing";
 import { promptApplyLabel, canApplyPromptToSelected } from "./libraryListingCards";
 
 interface RenderLibraryAssetUsageProps {
@@ -102,7 +102,7 @@ interface RenderLibraryTabsProps {
   setScope: Dispatch<SetStateAction<LibraryScope>>;
   setItemFilter: Dispatch<SetStateAction<ItemFilter>>;
   requestOpenChange: (next: boolean) => void;
-  renderLibraryPanel: () => React.JSX.Element;
+  libraryPanel: ReactNode;
   assetFilter: AssetFilter;
   setAssetFilter: Dispatch<SetStateAction<AssetFilter>>;
   filteredAssets: Asset[];
@@ -115,7 +115,7 @@ function renderLibraryTabs({
   setScope,
   setItemFilter,
   requestOpenChange,
-  renderLibraryPanel,
+  libraryPanel,
   assetFilter,
   setAssetFilter,
   filteredAssets,
@@ -154,10 +154,10 @@ function renderLibraryTabs({
         </button>
       </header>
       <TabsPanel value="project-library" className="library-panel">
-        {scope === "project-library" ? renderLibraryPanel() : null}
+        {scope === "project-library" ? libraryPanel : null}
       </TabsPanel>
       <TabsPanel value="global-library" className="library-panel">
-        {scope === "global-library" ? renderLibraryPanel() : null}
+        {scope === "global-library" ? libraryPanel : null}
       </TabsPanel>
       <TabsPanel value="project-assets" className="library-panel">
         <div className="library-assets-toolbar">
@@ -306,7 +306,7 @@ export function renderLibrary(context: RenderLibraryInput): React.JSX.Element {
     applyPrompt,
   } = context;
 
-  const { renderLibraryPanel } = createLibraryListing({ ...context, context });
+  const libraryPanel = context.scope === "project-assets" ? null : renderLibraryPanel(context);
 
   return (
     <Dialog open={open} onOpenChange={requestOpenChange}>
@@ -318,7 +318,7 @@ export function renderLibrary(context: RenderLibraryInput): React.JSX.Element {
         data-testid="library-modal"
         onKeyDown={handleModalKeyDown}
       >
-        {renderLibraryTabs({ ...context, renderLibraryPanel })}
+        {renderLibraryTabs({ ...context, libraryPanel })}
         {error || loadError ? (
           <p className="library-error" role="alert">
             {error || loadError}

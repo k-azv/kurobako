@@ -1,5 +1,4 @@
-import type { ProjectAssetOperation } from "./projectAssetOperations";
-import type { DragPayload, DragState } from "@/features/library/libraryTypes";
+import type { DragState } from "@/features/library/libraryTypes";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo } from "react";
 import { type MenuAnchor } from "@/components/ui/menu";
@@ -15,8 +14,6 @@ import {
 } from "@/mygo";
 import { isMediaKind } from "@/features/media/mediaAssets";
 import { translateLibraryError } from "@/lib/errorMessages";
-import { type LibraryDragCanvasNode } from "./useLibraryDrag";
-import { ProjectAssetOperationGate } from "./projectAssetOperations";
 import { compareFoldersByName, descendantFolderIDs, folderBreadcrumbChain } from "./libraryTree";
 import type {
   AssetFilter,
@@ -25,14 +22,8 @@ import type {
   ItemFilter,
   LibraryScope,
   PendingDelete,
-  UsageReport,
 } from "./libraryTypes";
-import {
-  type MoveTarget,
-  type SelectionState,
-  type ProjectAssetDropHandler,
-} from "./libraryPanelTypes";
-import { useLibraryDragActions } from "./libraryPanelDrag";
+import { type MoveTarget, type SelectionState } from "./libraryPanelTypes";
 
 interface UseLibraryFilteringOptions {
   assetFilter: AssetFilter;
@@ -43,14 +34,24 @@ interface UseLibraryFilteringOptions {
   moveTarget: MoveTarget | null;
 }
 
-function useLibraryFiltering({
+export function useLibraryFiltering({
   assetFilter,
   assets,
   snapshot,
   folderFilter,
   itemFilter,
   moveTarget,
-}: UseLibraryFilteringOptions) {
+}: UseLibraryFilteringOptions): {
+  selectedFolderID: string;
+  folderByID: Map<string, Folder>;
+  filteredAssets: Asset[];
+  childFolders: Folder[];
+  breadcrumbs: Folder[];
+  itemCount: number;
+  visibleAssetItems: AssetItem[];
+  visiblePrompts: SavedPrompt[];
+  moveExcludedIDs: Set<string> | undefined;
+} {
   const filteredAssets = useMemo(
     () => (assetFilter === "all" ? assets : assets.filter((asset) => asset.kind === assetFilter)),
     [assetFilter, assets],
@@ -132,7 +133,7 @@ interface UseLibrarySubscriptionsOptions {
   requestOpenChange: (next: boolean) => void;
 }
 
-function useLibrarySubscriptions({
+export function useLibrarySubscriptions({
   responseVersion,
   assetsRequest,
   libraryRequest,
@@ -165,7 +166,7 @@ function useLibrarySubscriptions({
   refreshLibrary,
   drag,
   requestOpenChange,
-}: UseLibrarySubscriptionsOptions) {
+}: UseLibrarySubscriptionsOptions): void {
   useEffect(() => {
     responseVersion.current += 1;
     assetsRequest.current += 1;
@@ -262,7 +263,7 @@ interface UseLibraryQueriesOptions {
   setSnapshot: Dispatch<SetStateAction<LibrarySnapshot>>;
 }
 
-function useLibraryQueries({
+export function useLibraryQueries({
   responseVersion,
   assetsRequest,
   setAssetsLoading,
@@ -273,7 +274,10 @@ function useLibraryQueries({
   setLibraryLoading,
   scope,
   setSnapshot,
-}: UseLibraryQueriesOptions) {
+}: UseLibraryQueriesOptions): {
+  refreshAssets: () => Promise<void>;
+  refreshLibrary: () => Promise<void>;
+} {
   const refreshAssets = useCallback(async () => {
     const version = responseVersion.current;
     const request = ++assetsRequest.current;
@@ -313,209 +317,4 @@ function useLibraryQueries({
     }
   }, [projectID, scope]);
   return { refreshLibrary, refreshAssets };
-}
-
-export interface LibraryStateResult {
-  responseVersion: RefObject<number>;
-  assetsRequest: RefObject<number>;
-  setAssetsLoading: Dispatch<SetStateAction<boolean>>;
-  setAssets: Dispatch<SetStateAction<Asset[]>>;
-  setLoadError: Dispatch<SetStateAction<string>>;
-  libraryRequest: RefObject<number>;
-  setLibraryLoading: Dispatch<SetStateAction<boolean>>;
-  scope: LibraryScope;
-  setSnapshot: Dispatch<SetStateAction<LibrarySnapshot>>;
-  setError: Dispatch<SetStateAction<string>>;
-  assetOperations: RefObject<ProjectAssetOperationGate>;
-  usageRef: RefObject<UsageReport | null>;
-  setUsage: Dispatch<SetStateAction<UsageReport | null>>;
-  openRef: RefObject<boolean>;
-  snapshot: LibrarySnapshot;
-  setDeleting: Dispatch<SetStateAction<string>>;
-  setAddingItemID: Dispatch<SetStateAction<string>>;
-  setApplyingPrompt: Dispatch<SetStateAction<string>>;
-  setSelection: Dispatch<SetStateAction<SelectionState | null>>;
-  setInlineEdit: Dispatch<SetStateAction<InlineEditState | null>>;
-  setCreatingFolderParent: Dispatch<SetStateAction<string | null>>;
-  setClipboard: Dispatch<SetStateAction<ClipboardItem | null>>;
-  setBlankMenuAnchor: Dispatch<SetStateAction<MenuAnchor | null>>;
-  blankMenuReturnFocusRef: RefObject<HTMLElement | null>;
-  setMoveTarget: Dispatch<SetStateAction<MoveTarget | null>>;
-  setMoveError: Dispatch<SetStateAction<string>>;
-  setPendingDelete: Dispatch<SetStateAction<PendingDelete | null>>;
-  setTextPreview: Dispatch<SetStateAction<AssetItem | null>>;
-  setPromptDetail: Dispatch<SetStateAction<SavedPrompt | null>>;
-  setScope: Dispatch<SetStateAction<LibraryScope>>;
-  setAssetFilter: Dispatch<SetStateAction<AssetFilter>>;
-  setItemFilter: Dispatch<SetStateAction<ItemFilter>>;
-  setFolderFilter: Dispatch<SetStateAction<string>>;
-  assetFilter: AssetFilter;
-  assets: Asset[];
-  folderFilter: string;
-  itemFilter: ItemFilter;
-  moveTarget: MoveTarget | null;
-  creatingFolderParent: string | null;
-  selection: SelectionState | null;
-  clipboard: ClipboardItem | null;
-  setChoosingMedia: Dispatch<SetStateAction<boolean>>;
-  setPasting: Dispatch<SetStateAction<boolean>>;
-  setMovingBusy: Dispatch<SetStateAction<boolean>>;
-  pendingDelete: PendingDelete | null;
-  inlineEdit: InlineEditState | null;
-  blankMenuAnchor: MenuAnchor | null;
-  textPreview: AssetItem | null;
-  promptDetail: SavedPrompt | null;
-  usage: UsageReport | null;
-  creatingFocusRef: RefObject<boolean>;
-  assetsLoading: boolean;
-  assetOperationSnapshot: Readonly<Record<string, ProjectAssetOperation>>;
-  deleting: string;
-  choosingMedia: boolean;
-  pasting: boolean;
-  libraryLoading: boolean;
-  addingItemID: string;
-  applyingPrompt: string;
-  error: string;
-  loadError: string;
-  movingBusy: boolean;
-  moveError: string;
-}
-
-interface UseLibraryDataInput {
-  responseVersion: RefObject<number>;
-  assetsRequest: RefObject<number>;
-  setAssetsLoading: Dispatch<SetStateAction<boolean>>;
-  projectID: string;
-  setAssets: Dispatch<SetStateAction<Asset[]>>;
-  setLoadError: Dispatch<SetStateAction<string>>;
-  libraryRequest: RefObject<number>;
-  setLibraryLoading: Dispatch<SetStateAction<boolean>>;
-  scope: LibraryScope;
-  setSnapshot: Dispatch<SetStateAction<LibrarySnapshot>>;
-  setError: Dispatch<SetStateAction<string>>;
-  assetOperations: RefObject<ProjectAssetOperationGate>;
-  usageRef: RefObject<UsageReport | null>;
-  setUsage: Dispatch<SetStateAction<UsageReport | null>>;
-  onDropAsset: ProjectAssetDropHandler;
-  openRef: RefObject<boolean>;
-  open: boolean;
-  snapshot: LibrarySnapshot;
-  canvasNodes: LibraryDragCanvasNode[];
-  onDropLibraryItem: (
-    item: AssetItem,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ) => Promise<void>;
-  onDropPrompt: (
-    prompt: SavedPrompt,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ) => Promise<void>;
-  onOpenChange: (open: boolean) => void;
-  setDeleting: Dispatch<SetStateAction<string>>;
-  setAddingItemID: Dispatch<SetStateAction<string>>;
-  setApplyingPrompt: Dispatch<SetStateAction<string>>;
-  setSelection: Dispatch<SetStateAction<SelectionState | null>>;
-  setInlineEdit: Dispatch<SetStateAction<InlineEditState | null>>;
-  setCreatingFolderParent: Dispatch<SetStateAction<string | null>>;
-  setClipboard: Dispatch<SetStateAction<ClipboardItem | null>>;
-  setBlankMenuAnchor: Dispatch<SetStateAction<MenuAnchor | null>>;
-  blankMenuReturnFocusRef: RefObject<HTMLElement | null>;
-  setMoveTarget: Dispatch<SetStateAction<MoveTarget | null>>;
-  setMoveError: Dispatch<SetStateAction<string>>;
-  setPendingDelete: Dispatch<SetStateAction<PendingDelete | null>>;
-  setTextPreview: Dispatch<SetStateAction<AssetItem | null>>;
-  setPromptDetail: Dispatch<SetStateAction<SavedPrompt | null>>;
-  setScope: Dispatch<SetStateAction<LibraryScope>>;
-  setAssetFilter: Dispatch<SetStateAction<AssetFilter>>;
-  setItemFilter: Dispatch<SetStateAction<ItemFilter>>;
-  setFolderFilter: Dispatch<SetStateAction<string>>;
-  assetFilter: AssetFilter;
-  assets: Asset[];
-  folderFilter: string;
-  itemFilter: ItemFilter;
-  moveTarget: MoveTarget | null;
-}
-
-interface LibraryDataResult {
-  selectedFolderID: string;
-  folderByID: Map<string, Folder>;
-  refreshLibrary: () => Promise<void>;
-  moveItem: (kind: "asset" | "prompt", id: string, folderID: string) => Promise<void>;
-  requestOpenChange: (next: boolean) => void;
-  beginProjectAssetOperation: (assetID: string, operation: "add" | "delete") => (() => void) | null;
-  moveFolder: (folder: Folder, parentID: string) => Promise<void>;
-  refreshAssets: () => Promise<void>;
-  closeUsage: () => void;
-  drag: DragState | null;
-  cancelDrag: () => void;
-  filteredAssets: Asset[];
-  beginDrag: (payload: DragPayload, event: React.PointerEvent<HTMLElement>) => void;
-  childFolders: Folder[];
-  dropTargetFolderID: string | null;
-  breadcrumbs: Folder[];
-  itemCount: number;
-  visibleAssetItems: AssetItem[];
-  visiblePrompts: SavedPrompt[];
-  moveExcludedIDs: Set<string> | undefined;
-}
-
-export function useLibraryData(context: UseLibraryDataInput): LibraryDataResult {
-  const { refreshLibrary, refreshAssets } = useLibraryQueries(context);
-
-  const {
-    closeUsage,
-    cancelDrag,
-    drag,
-    requestOpenChange,
-    moveItem,
-    beginProjectAssetOperation,
-    moveFolder,
-    beginDrag,
-    dropTargetFolderID,
-  } = useLibraryDragActions({ ...context, refreshLibrary });
-
-  useLibrarySubscriptions({
-    ...context,
-    closeUsage,
-    cancelDrag,
-    refreshAssets,
-    refreshLibrary,
-    drag,
-    requestOpenChange,
-  });
-
-  const {
-    selectedFolderID,
-    folderByID,
-    filteredAssets,
-    childFolders,
-    breadcrumbs,
-    itemCount,
-    visibleAssetItems,
-    visiblePrompts,
-    moveExcludedIDs,
-  } = useLibraryFiltering(context);
-  return {
-    selectedFolderID,
-    folderByID,
-    refreshLibrary,
-    moveItem,
-    requestOpenChange,
-    beginProjectAssetOperation,
-    moveFolder,
-    refreshAssets,
-    closeUsage,
-    drag,
-    cancelDrag,
-    filteredAssets,
-    beginDrag,
-    childFolders,
-    dropTargetFolderID,
-    breadcrumbs,
-    itemCount,
-    visibleAssetItems,
-    visiblePrompts,
-    moveExcludedIDs,
-  };
 }

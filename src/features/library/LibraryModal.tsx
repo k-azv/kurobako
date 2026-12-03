@@ -3,7 +3,12 @@ import { type Asset, type AssetItem, type SavedPrompt } from "@/mygo";
 import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement";
 import { type LibraryDragCanvasNode } from "./useLibraryDrag";
 import { type SelectedNodeInfo, type ProjectAssetDropHandler } from "./libraryPanelTypes";
-import { useLibraryData } from "./libraryPanelData";
+import {
+  useLibraryQueries,
+  useLibrarySubscriptions,
+  useLibraryFiltering,
+} from "./libraryPanelData";
+import { useLibraryDragActions } from "./libraryPanelDrag";
 import { useLibraryState } from "./libraryPanelState";
 import { createLibraryActions } from "./libraryPanelActions";
 import { createLibraryPanelActions } from "./libraryPanelKeyboard";
@@ -51,20 +56,25 @@ export function LibraryModal({
   onPreviewLibraryItem,
   onSaveAsset,
 }: LibraryModalProps): ReactElement {
-  const state = useLibraryState({ open });
-  const data = useLibraryData({
+  const state = useLibraryState(open);
+  const queries = useLibraryQueries({ ...state, projectID });
+  const drag = useLibraryDragActions({
+    refreshLibrary: queries.refreshLibrary,
     ...state,
-    projectID,
-    onDropAsset,
     open,
+    onDropAsset,
     canvasNodes,
     onDropLibraryItem,
     onDropPrompt,
     onOpenChange,
   });
+  useLibrarySubscriptions({ ...state, ...queries, ...drag, projectID, open });
+  const listing = useLibraryFiltering(state);
   const actions = createLibraryActions({
     ...state,
-    ...data,
+    ...queries,
+    ...drag,
+    ...listing,
     projectID,
     onAddLibraryItem,
     onAddProjectAsset,
@@ -72,7 +82,8 @@ export function LibraryModal({
   });
   const panelActions = createLibraryPanelActions({
     ...state,
-    ...data,
+    ...drag,
+    ...listing,
     ...actions,
     onPreviewLibraryItem,
     onPreview,
@@ -80,7 +91,8 @@ export function LibraryModal({
   });
   return renderLibrary({
     ...state,
-    ...data,
+    ...drag,
+    ...listing,
     ...actions,
     ...panelActions,
     onPreviewLibraryItem,

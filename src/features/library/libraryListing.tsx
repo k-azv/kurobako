@@ -1,6 +1,5 @@
 import type { DragPayload } from "@/features/library/libraryTypes";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { type MouseEvent } from "react";
 import { Menu, MenuContent, MenuItem, type MenuAnchor } from "@/components/ui/menu";
 import {
   ArrowUp,
@@ -13,7 +12,7 @@ import {
 } from "@/components/ui/icons";
 import { type Folder, type LibrarySnapshot } from "@/mygo";
 import { LibraryTreeSidebar } from "./LibraryTreeSidebar";
-import type { ClipboardItem, InlineEditState, ItemFilter, LibraryScope } from "./libraryTypes";
+import type { ClipboardItem, InlineEditState, LibraryScope } from "./libraryTypes";
 import { type SelectionState, type MoveTarget } from "./libraryPanelTypes";
 import { type RenderLibraryInput } from "./libraryPanelView";
 import {
@@ -217,81 +216,20 @@ function renderLibraryPathbar({
   );
 }
 
-interface CreateLibraryListingOptions {
-  scope: LibraryScope;
-  snapshot: LibrarySnapshot;
-  folderFilter: string;
-  dropTargetFolderID: string | null;
-  inlineEdit: InlineEditState | null;
-  deleting: string;
-  setFolderFilter: Dispatch<SetStateAction<string>>;
-  setSelection: Dispatch<SetStateAction<SelectionState | null>>;
-  beginDrag: (payload: DragPayload, event: React.PointerEvent<HTMLElement>) => void;
-  startCreateFolder: (parentID?: string) => void;
-  setInlineEdit: Dispatch<SetStateAction<InlineEditState | null>>;
-  commitRename: (
-    kind: InlineEditState["kind"],
-    id: string,
-    currentName: string,
-    nextName: string,
-  ) => Promise<void>;
-  setMoveError: Dispatch<SetStateAction<string>>;
-  setMoveTarget: Dispatch<SetStateAction<MoveTarget | null>>;
-  deleteFolder: (folderID: string) => Promise<void>;
-  context: RenderLibraryInput;
-  itemFilter: ItemFilter;
-  setItemFilter: Dispatch<SetStateAction<ItemFilter>>;
-  itemCount: number;
-  handleBlankContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
-  libraryLoading: boolean;
-  showFoldersGrid: boolean;
-  emptyLabel: string;
-}
-
-export function createLibraryListing({
-  scope,
-  snapshot,
-  folderFilter,
-  dropTargetFolderID,
-  inlineEdit,
-  deleting,
-  setFolderFilter,
-  setSelection,
-  beginDrag,
-  startCreateFolder,
-  setInlineEdit,
-  commitRename,
-  setMoveError,
-  setMoveTarget,
-  deleteFolder,
-  context,
-  itemFilter,
-  setItemFilter,
-  itemCount,
-  handleBlankContextMenu,
-  libraryLoading,
-  showFoldersGrid,
-  emptyLabel,
-}: CreateLibraryListingOptions): { renderLibraryPanel: () => React.JSX.Element } {
-  const renderLibraryPanel = () => (
+export function renderLibraryPanel(context: RenderLibraryInput): React.JSX.Element {
+  const {
+    itemFilter,
+    setItemFilter,
+    setSelection,
+    itemCount,
+    handleBlankContextMenu,
+    libraryLoading,
+    showFoldersGrid,
+    emptyLabel,
+  } = context;
+  return (
     <div className="library-tree-layout">
-      {renderLibrarySidebar({
-        scope,
-        snapshot,
-        folderFilter,
-        dropTargetFolderID,
-        inlineEdit,
-        deleting,
-        setFolderFilter,
-        setSelection,
-        beginDrag,
-        startCreateFolder,
-        setInlineEdit,
-        commitRename,
-        setMoveError,
-        setMoveTarget,
-        deleteFolder,
-      })}
+      {renderLibrarySidebar(context)}
       <section className="library-library-content">
         {renderLibraryPathbar(context)}
         <div className="library-subbar">
@@ -358,7 +296,6 @@ export function createLibraryListing({
       </section>
     </div>
   );
-  return { renderLibraryPanel };
 }
 
 interface RenderLibrarySidebarProps {

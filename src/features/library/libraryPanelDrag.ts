@@ -12,15 +12,12 @@ import {
 import { translateLibraryError } from "@/lib/errorMessages";
 import { useLibraryDrag, type LibraryDragCanvasNode } from "./useLibraryDrag";
 import { ProjectAssetOperationGate } from "./projectAssetOperations";
-import type { UsageReport } from "./libraryTypes";
 import { type ProjectAssetDropHandler } from "./libraryPanelTypes";
 
 interface UseLibraryDragActionsOptions {
   setError: Dispatch<SetStateAction<string>>;
   refreshLibrary: () => Promise<void>;
   assetOperations: RefObject<ProjectAssetOperationGate>;
-  usageRef: RefObject<UsageReport | null>;
-  setUsage: Dispatch<SetStateAction<UsageReport | null>>;
   responseVersion: RefObject<number>;
   onDropAsset: ProjectAssetDropHandler;
   openRef: RefObject<boolean>;
@@ -41,7 +38,6 @@ interface UseLibraryDragActionsOptions {
 }
 
 interface LibraryDragActionsResult {
-  closeUsage: () => void;
   cancelDrag: () => void;
   drag: DragState | null;
   requestOpenChange: (next: boolean) => void;
@@ -56,8 +52,6 @@ export function useLibraryDragActions({
   setError,
   refreshLibrary,
   assetOperations,
-  usageRef,
-  setUsage,
   responseVersion,
   onDropAsset,
   openRef,
@@ -92,11 +86,6 @@ export function useLibraryDragActions({
       assetOperations.current.begin(assetID, operation),
     [],
   );
-
-  const closeUsage = useCallback((): void => {
-    usageRef.current = null;
-    setUsage(null);
-  }, []);
 
   const dropProjectAsset = async (
     asset: Asset,
@@ -149,7 +138,6 @@ export function useLibraryDragActions({
     [cancelDrag, onOpenChange],
   );
   return {
-    closeUsage,
     cancelDrag,
     drag,
     requestOpenChange,

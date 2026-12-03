@@ -1,6 +1,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { type MenuAnchor } from "@/components/ui/menu";
 import { type Asset, type AssetItem, type LibrarySnapshot, type SavedPrompt } from "@/mygo";
+import { useAssetUsageReport } from "./libraryAssetDeletion";
 import { ProjectAssetOperationGate } from "./projectAssetOperations";
 import type {
   AssetFilter,
@@ -10,20 +11,82 @@ import type {
   ItemFilter,
   LibraryScope,
   PendingDelete,
-  UsageReport,
 } from "./libraryTypes";
 import { type MoveTarget, type SelectionState } from "./libraryPanelTypes";
-import { type LibraryStateResult } from "./libraryPanelData";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { ProjectAssetOperation } from "./projectAssetOperations";
+import type { UsageReport } from "./libraryTypes";
 
 const EMPTY_SNAPSHOT: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
 
-interface UseLibraryStateInput {
-  open: boolean;
+interface LibraryStateResult {
+  responseVersion: RefObject<number>;
+  assetsRequest: RefObject<number>;
+  setAssetsLoading: Dispatch<SetStateAction<boolean>>;
+  setAssets: Dispatch<SetStateAction<Asset[]>>;
+  setLoadError: Dispatch<SetStateAction<string>>;
+  libraryRequest: RefObject<number>;
+  setLibraryLoading: Dispatch<SetStateAction<boolean>>;
+  scope: LibraryScope;
+  setSnapshot: Dispatch<SetStateAction<LibrarySnapshot>>;
+  setError: Dispatch<SetStateAction<string>>;
+  assetOperations: RefObject<ProjectAssetOperationGate>;
+  usageRef: RefObject<UsageReport | null>;
+  setUsage: (report: UsageReport | null) => void;
+  closeUsage: () => void;
+  openRef: RefObject<boolean>;
+  snapshot: LibrarySnapshot;
+  setDeleting: Dispatch<SetStateAction<string>>;
+  setAddingItemID: Dispatch<SetStateAction<string>>;
+  setApplyingPrompt: Dispatch<SetStateAction<string>>;
+  setSelection: Dispatch<SetStateAction<SelectionState | null>>;
+  setInlineEdit: Dispatch<SetStateAction<InlineEditState | null>>;
+  setCreatingFolderParent: Dispatch<SetStateAction<string | null>>;
+  setClipboard: Dispatch<SetStateAction<ClipboardItem | null>>;
+  setBlankMenuAnchor: Dispatch<SetStateAction<MenuAnchor | null>>;
+  blankMenuReturnFocusRef: RefObject<HTMLElement | null>;
+  setMoveTarget: Dispatch<SetStateAction<MoveTarget | null>>;
+  setMoveError: Dispatch<SetStateAction<string>>;
+  setPendingDelete: Dispatch<SetStateAction<PendingDelete | null>>;
+  setTextPreview: Dispatch<SetStateAction<AssetItem | null>>;
+  setPromptDetail: Dispatch<SetStateAction<SavedPrompt | null>>;
+  setScope: Dispatch<SetStateAction<LibraryScope>>;
+  setAssetFilter: Dispatch<SetStateAction<AssetFilter>>;
+  setItemFilter: Dispatch<SetStateAction<ItemFilter>>;
+  setFolderFilter: Dispatch<SetStateAction<string>>;
+  assetFilter: AssetFilter;
+  assets: Asset[];
+  folderFilter: string;
+  itemFilter: ItemFilter;
+  moveTarget: MoveTarget | null;
+  creatingFolderParent: string | null;
+  selection: SelectionState | null;
+  clipboard: ClipboardItem | null;
+  setChoosingMedia: Dispatch<SetStateAction<boolean>>;
+  setPasting: Dispatch<SetStateAction<boolean>>;
+  setMovingBusy: Dispatch<SetStateAction<boolean>>;
+  pendingDelete: PendingDelete | null;
+  inlineEdit: InlineEditState | null;
+  blankMenuAnchor: MenuAnchor | null;
+  textPreview: AssetItem | null;
+  promptDetail: SavedPrompt | null;
+  usage: UsageReport | null;
+  creatingFocusRef: RefObject<boolean>;
+  assetsLoading: boolean;
+  assetOperationSnapshot: Readonly<Record<string, ProjectAssetOperation>>;
+  deleting: string;
+  choosingMedia: boolean;
+  pasting: boolean;
+  libraryLoading: boolean;
+  addingItemID: string;
+  applyingPrompt: string;
+  error: string;
+  loadError: string;
+  movingBusy: boolean;
+  moveError: string;
 }
 
-export function useLibraryState(context: UseLibraryStateInput): LibraryStateResult {
-  const { open } = context;
-
+export function useLibraryState(open: boolean): LibraryStateResult {
   const [scope, setScope] = useState<LibraryScope>("project-library");
   const [assetFilter, setAssetFilter] = useState<AssetFilter>("all");
   const [itemFilter, setItemFilter] = useState<ItemFilter>("all");
@@ -38,7 +101,7 @@ export function useLibraryState(context: UseLibraryStateInput): LibraryStateResu
   const [deleting, setDeleting] = useState("");
   const [addingItemID, setAddingItemID] = useState("");
   const [applyingPrompt, setApplyingPrompt] = useState("");
-  const [usage, setUsage] = useState<UsageReport | null>(null);
+  const { usage, usageRef, setUsage, closeUsage } = useAssetUsageReport();
   const [selection, setSelection] = useState<SelectionState | null>(null);
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
   const [creatingFolderParent, setCreatingFolderParent] = useState<string | null>(null);
@@ -64,7 +127,6 @@ export function useLibraryState(context: UseLibraryStateInput): LibraryStateResu
     assetOperations.current.getSnapshot,
     assetOperations.current.getSnapshot,
   );
-  const usageRef = useRef<UsageReport | null>(null);
   openRef.current = open;
   return {
     responseVersion,
@@ -78,6 +140,7 @@ export function useLibraryState(context: UseLibraryStateInput): LibraryStateResu
     setSnapshot,
     setError,
     assetOperations,
+    closeUsage,
     usageRef,
     setUsage,
     openRef,
