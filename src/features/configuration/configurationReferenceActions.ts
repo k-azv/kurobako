@@ -29,7 +29,7 @@ import { hasBlockingOverlay } from "@/lib/uiTargets";
 import { quotaKinds } from "./configurationReferences";
 import { type SelectedNodeAnchor } from "./NodeConfiguration";
 import { useConfigurationLayout } from "./configurationPanelState";
-import { createConfigurationUploads } from "./configurationUploads";
+import { useConfigurationUploads } from "./configurationUploads";
 
 function assessAdmissionFromView(
   admission: DraftReferenceAdmission | undefined,
@@ -58,14 +58,12 @@ interface UseConfigurationSlotActionsOptions {
   nodeDeleted: RefObject<boolean>;
   setError: Dispatch<SetStateAction<string>>;
   controller: NodeDraftController;
-  current: RefObject<NodeDraft | undefined>;
   slotTracker: DraftReferenceSlotTracker;
   isTextReference: (slot: ReferenceSlot) => boolean;
   setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
-  snapshotSourceTypes: () => Record<string, string>;
+  sourceTypes: Record<string, string>;
   nodeID: string;
-  setDraft: (value: NodeDraft | undefined) => void;
   reportDraftEditError: (cause: unknown) => void;
 }
 
@@ -78,14 +76,12 @@ function useConfigurationSlotActions({
   nodeDeleted,
   setError,
   controller,
-  current,
   slotTracker,
   isTextReference,
   setSubmitBlockedByDraftFailure,
   setValidationIssues,
-  snapshotSourceTypes,
+  sourceTypes,
   nodeID,
-  setDraft,
   reportDraftEditError,
 }: UseConfigurationSlotActionsOptions) {
   useEffect(() => {
@@ -110,12 +106,11 @@ function useConfigurationSlotActions({
 
   const dispatchSlotEdit = async (command: ReferenceSlotEditCommand) => {
     if (!active.current || nodeDeleted.current || readOnlyRef.current) return;
-    const value = controller.effectiveDraft() ?? current.current;
+    const value = controller.effectiveDraft();
     if (!value || !slotTracker.canApply(value, command, isTextReference)) return;
     setError("");
     setSubmitBlockedByDraftFailure(false);
     setValidationIssues({ errors: [], warnings: [] });
-    const sourceTypes = snapshotSourceTypes();
     try {
       const committed = await controller.applyReferenceSlotEdit(async (base) => {
         const prepared = slotTracker.planEdit(base, command, {
@@ -127,9 +122,7 @@ function useConfigurationSlotActions({
         return { draft: plannedDraft, meta: prepared.nextEntries };
       }, command.kind === "remove_text");
       if (!committed || !active.current || nodeDeleted.current) return;
-      const live = controller.effectiveDraft();
-      if (live) setDraft(live);
-      slotTracker.sync(committed.draft, committed.meta, live);
+      slotTracker.sync(committed.draft, committed.meta, controller.effectiveDraft());
     } catch (cause) {
       reportDraftEditError(cause);
     }
@@ -157,15 +150,13 @@ function useConfigurationSlotActions({
   return { reorder, sensors, changeReferenceRole, removeReferenceSlot, removeTextReference };
 }
 
-interface CreateConfigurationReferenceActionsOptions {
+interface UseConfigurationReferencesOptions {
   mode: InputMode | undefined;
   draft: NodeDraft | undefined;
   sources: Record<string, Node>;
   node: Node | undefined;
   slotTracker: DraftReferenceSlotTracker;
-  modelsRef: RefObject<ModelCapabilities[]>;
   controller: NodeDraftController;
-  current: RefObject<NodeDraft | undefined>;
   readOnlyRef: RefObject<boolean>;
   runDraftEdit: (
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
@@ -177,22 +168,20 @@ interface CreateConfigurationReferenceActionsOptions {
   setError: Dispatch<SetStateAction<string>>;
 }
 
-function createConfigurationReferenceActions({
+function useConfigurationReferences({
   mode,
   draft,
   sources,
   node,
   slotTracker,
-  modelsRef,
   controller,
-  current,
   readOnlyRef,
   runDraftEdit,
   nodeID,
   active,
   nodeDeleted,
   setError,
-}: CreateConfigurationReferenceActionsOptions) {
+}: UseConfigurationReferencesOptions) {
   const roleKinds = mode?.roles ?? {};
   const roles = Object.keys(roleKinds);
   const orderedImageMode = Boolean(draft?.ordered_image_mode);
@@ -207,13 +196,16 @@ function createConfigurationReferenceActions({
     [referenceAdmission],
   );
 
-  const sourceType = (slot: ReferenceSlot) =>
-    sources[slot.source_node_id]?.type ??
-    node?.node_references.find((reference) => reference.source_node_id === slot.source_node_id)
-      ?.source_type;
+  const sourceTypes: Record<string, string> = {};
+  for (const reference of node?.node_references ?? []) {
+    sourceTypes[reference.source_node_id] = reference.source_type;
+  }
+  for (const [sourceID, source] of Object.entries(sources)) {
+    sourceTypes[sourceID] = source.type;
+  }
 
   const isTextReference = (slot: ReferenceSlot) =>
-    slot.kind === "node_reference" && sourceType(slot) === "text";
+    slot.kind === "node_reference" && sourceTypes[slot.source_node_id] === "text";
 
   const keyedDraftReferences = slotTracker.resolve(draft?.references ?? []);
   const textSlots = keyedDraftReferences.filter(({ slot }) => isTextReference(slot));
@@ -224,40 +216,23 @@ function createConfigurationReferenceActions({
     if (mime.startsWith("image/")) return "image";
     if (mime.startsWith("video/")) return "video";
     if (mime.startsWith("audio/")) return "audio";
-    return sourceType(slot) ?? "image";
-  };
-
-  const resolveDraftMode = (targetDraft: NodeDraft) => {
-    const model = modelsRef.current.find(
-      (candidate) =>
-        candidate.provider_id === targetDraft.provider_id && candidate.id === targetDraft.model_id,
-    );
-    const mode = model?.modes.find((candidate) => candidate.id === targetDraft.input_mode);
-    return { model, mode };
-  };
-
-  const snapshotSourceTypes = () => {
-    const sourceTypes: Record<string, string> = {};
-    for (const reference of node?.node_references ?? []) {
-      sourceTypes[reference.source_node_id] = reference.source_type;
-    }
-    for (const [sourceID, source] of Object.entries(sources)) {
-      sourceTypes[sourceID] = source.type;
-    }
-    return sourceTypes;
+    return sourceTypes[slot.source_node_id] ?? "image";
   };
 
   const referenceError = (kind: string): string => {
-    const value = controller.effectiveDraft() ?? current.current;
+    const value = controller.effectiveDraft();
     return assessAdmissionFromView(value?.reference_admission, kind, controller.reservedKinds());
   };
 
-  const remainingAcceptedKinds = [...acceptedKinds].filter((kind) => !referenceError(kind));
+  const reservedKinds = controller.reservedKinds();
+  const remainingAcceptedKinds = [...acceptedKinds].filter(
+    (kind) => !assessAdmissionFromView(referenceAdmission, kind, reservedKinds),
+  );
 
   const { addAsset, addLibraryItem } = createReferenceInsertActions({
     readOnlyRef,
     referenceError,
-    snapshotSourceTypes,
+    sourceTypes,
     runDraftEdit,
     nodeID,
     controller,
@@ -266,10 +241,9 @@ function createConfigurationReferenceActions({
     setError,
   });
   return {
-    snapshotSourceTypes,
+    sourceTypes,
     referenceError,
     isTextReference,
-    resolveDraftMode,
     keyedDraftReferences,
     mediaSlots,
     slotKind,
@@ -300,9 +274,7 @@ interface UseDraftPanelReferenceActionsInput {
   sources: Record<string, Node>;
   node: Node | undefined;
   slotTracker: DraftReferenceSlotTracker;
-  modelsRef: RefObject<ModelCapabilities[]>;
   controller: NodeDraftController;
-  current: RefObject<NodeDraft | undefined>;
   readOnlyRef: RefObject<boolean>;
   runDraftEdit: (
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
@@ -313,16 +285,11 @@ interface UseDraftPanelReferenceActionsInput {
   projectID: string;
   setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
-  setDraft: (value: NodeDraft | undefined) => void;
   reportDraftEditError: (cause: unknown) => void;
 }
 
 interface DraftPanelReferenceActionsResult {
-  snapshotSourceTypes: () => Record<string, string>;
-  resolveDraftMode: (targetDraft: NodeDraft) => {
-    model: ModelCapabilities | undefined;
-    mode: InputMode | undefined;
-  };
+  sourceTypes: Record<string, string>;
   reorder: (fromID: string, toID: string) => void;
   keyedDraftReferences: KeyedReferenceSlot[];
   mediaSlots: KeyedReferenceSlot[];
@@ -363,10 +330,9 @@ export function useDraftPanelReferenceActions(
   const { mode, layout, model, modelDisplay, restoreDockFocus, footerParameters } =
     useConfigurationLayout(context);
   const {
-    snapshotSourceTypes,
+    sourceTypes,
     referenceError,
     isTextReference,
-    resolveDraftMode,
     keyedDraftReferences,
     mediaSlots,
     slotKind,
@@ -379,11 +345,11 @@ export function useDraftPanelReferenceActions(
     textSlots,
     addAsset,
     addLibraryItem,
-  } = createConfigurationReferenceActions({ ...context, mode });
+  } = useConfigurationReferences({ ...context, mode });
 
-  const { addLocalPathRef, addBrowserFile, addLocalPath } = createConfigurationUploads({
+  const { addLocalPathRef, addBrowserFile, addLocalPath } = useConfigurationUploads({
     ...context,
-    snapshotSourceTypes,
+    sourceTypes,
     referenceError,
   });
 
@@ -392,11 +358,10 @@ export function useDraftPanelReferenceActions(
       ...context,
       addLocalPathRef,
       isTextReference,
-      snapshotSourceTypes,
+      sourceTypes,
     });
   return {
-    snapshotSourceTypes,
-    resolveDraftMode,
+    sourceTypes,
     reorder,
     keyedDraftReferences,
     mediaSlots,
@@ -428,7 +393,7 @@ export function useDraftPanelReferenceActions(
 interface CreateReferenceInsertActionsOptions {
   readOnlyRef: RefObject<boolean>;
   referenceError: (kind: string) => string;
-  snapshotSourceTypes: () => Record<string, string>;
+  sourceTypes: Record<string, string>;
   runDraftEdit: (
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
     options?: DraftEditOptions,
@@ -443,7 +408,7 @@ interface CreateReferenceInsertActionsOptions {
 function createReferenceInsertActions({
   readOnlyRef,
   referenceError,
-  snapshotSourceTypes,
+  sourceTypes,
   runDraftEdit,
   nodeID,
   controller,
@@ -455,7 +420,6 @@ function createReferenceInsertActions({
     if (readOnlyRef.current) return;
     const rejection = referenceError(asset.kind);
     if (rejection) throw new Error(rejection);
-    const sourceTypes = snapshotSourceTypes();
     const committed = await runDraftEdit(
       (base) =>
         Nodes.planNodeDraftEdit(nodeID, {
@@ -481,7 +445,6 @@ function createReferenceInsertActions({
     const rejection = referenceError(item.kind);
     if (rejection) throw new Error(rejection);
     await controller.applyServerDraft(async (expectedRevision, baseDraft, signal) => {
-      const sourceTypes = snapshotSourceTypes();
       // 重试不变量：异步准入查询返回后，只有预留计数与查询时一致才可提交；
       // signal 隔离外部重置与冲突，预留的释放和保留由草稿控制器负责
       while (true) {

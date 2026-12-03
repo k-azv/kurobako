@@ -11,6 +11,7 @@ export interface DraftControllerSnapshot {
   version: number;
   confirmedDraft?: NodeDraft;
   pendingDraft?: NodeDraft;
+  effectiveDraft?: NodeDraft;
   failedSave?: DraftSaveFailure;
   failedUndoError?: string;
   readonly hasFailure: boolean;

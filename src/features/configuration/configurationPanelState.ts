@@ -21,6 +21,7 @@ import {
   partitionFooterParametersForViewport,
 } from "./draftHelpers";
 import { isMissingNode } from "@/lib/errorMessages";
+import { matchesDraftModel } from "./configurationModelIdentity";
 import { DraftReferenceSlotTracker } from "./draftReferenceSlots";
 import type { NodeDraftController } from "./nodeDraftController";
 import { type SelectedNodeAnchor } from "./NodeConfiguration";
@@ -159,7 +160,7 @@ export function useConfigurationLayout({
   );
 
   const model = models.find(
-    (value) => value.provider_id === draft?.provider_id && value.id === draft?.model_id,
+    (value) => draft && matchesDraftModel(draft, value.provider_id, value.id),
   );
   const mode = model?.modes.find((value) => value.id === draft?.input_mode);
   const layout = configurationLayout(
@@ -218,9 +219,7 @@ interface UseDraftPanelLifecycleInput {
 }
 
 interface DraftPanelLifecycleResult {
-  modelsRef: RefObject<ModelCapabilities[]>;
   controllerState: DraftControllerSnapshot;
-  current: RefObject<NodeDraft | undefined>;
   active: RefObject<boolean>;
   nodeDeleted: RefObject<boolean>;
   deletedSources: RefObject<Set<string>>;
@@ -244,14 +243,12 @@ export function useDraftPanelLifecycle(
   const { controller, enqueue, close, closeCanvasLayer, suspended } = context;
 
   const dock = useRef<HTMLElement>(null);
-  const current = useRef<NodeDraft | undefined>(undefined);
   const promptEditorRef = useRef<PromptEditorHandle>(null);
   const controllerState = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const handledRefreshEpoch = useRef(controllerState.refreshEpoch);
   const lastConflictNotice = useRef("");
   const providerManager = useProviderManager();
   const providerFocusFrame = useRef<number | null>(null);
-  const modelsRef = useRef<ModelCapabilities[]>([]);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const active = useRef(true);
   const nodeDeleted = useRef(false);
@@ -284,9 +281,7 @@ export function useDraftPanelLifecycle(
     [closeDeletedNode],
   );
   return {
-    modelsRef,
     controllerState,
-    current,
     active,
     nodeDeleted,
     deletedSources,
@@ -306,14 +301,13 @@ export function useDraftPanelLifecycle(
 }
 
 interface UseDraftPanelStateInput {
-  modelsRef: RefObject<ModelCapabilities[]>;
   controllerState: DraftControllerSnapshot;
   anchor: SelectedNodeAnchor;
   activeTask: TaskSummary | undefined;
 }
 
 interface DraftPanelStateResult {
-  setDraftState: Dispatch<SetStateAction<NodeDraft | undefined>>;
+  setDraftReady: (ready: boolean) => void;
   setNode: Dispatch<SetStateAction<Node | undefined>>;
   setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
   setError: Dispatch<SetStateAction<string>>;
@@ -350,12 +344,13 @@ interface DraftPanelStateResult {
 }
 
 export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanelStateResult {
-  const { modelsRef, controllerState, anchor, activeTask } = context;
+  const { controllerState, anchor, activeTask } = context;
 
   const [node, setNode] = useState<Node>();
-  const [draft, setDraftState] = useState<NodeDraft>();
+  // 重开面板时直接显示该节点已有的草稿；更换节点类型期间暂时隐藏旧类型的草稿
+  const [draftReady, setDraftReady] = useState(true);
+  const draft = draftReady ? controllerState.effectiveDraft : undefined;
   const [models, setModels] = useState<ModelCapabilities[]>([]);
-  modelsRef.current = models;
   const [sources, setSources] = useState<Record<string, Node>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
@@ -384,7 +379,7 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly || submittingRef.current;
   return {
-    setDraftState,
+    setDraftReady,
     setNode,
     setModels,
     setError,

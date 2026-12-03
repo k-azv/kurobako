@@ -24,8 +24,6 @@ interface UseConfigurationDraftActionsOptions {
   setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
   controller: NodeDraftController;
-  setDraft: (value: NodeDraft | undefined) => void;
-  current: RefObject<NodeDraft | undefined>;
   setNotice: Dispatch<SetStateAction<string>>;
   noticeTimer: RefObject<number | undefined>;
   controllerState: DraftControllerSnapshot;
@@ -46,8 +44,6 @@ function useConfigurationDraftActions({
   setSubmitBlockedByDraftFailure,
   setValidationIssues,
   controller,
-  setDraft,
-  current,
   setNotice,
   noticeTimer,
   controllerState,
@@ -80,17 +76,11 @@ function useConfigurationDraftActions({
     setError("");
     setSubmitBlockedByDraftFailure(false);
     setValidationIssues({ errors: [], warnings: [] });
-    const applied = await controller.enqueueDraftEdit(plan, options);
-    if (applied && active.current && !nodeDeleted.current) {
-      // 排队期间后台保存或并发编辑可能已推进草稿，回填当前有效草稿以免闪现旧修订或旧诊断
-      const live = controller.effectiveDraft();
-      if (live) setDraft(live);
-    }
-    return applied;
+    return controller.enqueueDraftEdit(plan, options);
   };
 
   const editPrompt = (nextPrompt: string) => {
-    const value = controller.effectiveDraft() ?? current.current;
+    const value = controller.effectiveDraft();
     if (!value || value.prompt === nextPrompt || nodeDeleted.current || readOnlyRef.current) {
       return;
     }
@@ -99,7 +89,6 @@ function useConfigurationDraftActions({
       setError("");
       setSubmitBlockedByDraftFailure(false);
       setValidationIssues({ errors: [], warnings: [] });
-      setDraft(next);
     }
     // 浮舱卸载时子组件 PromptEditor 仍可能同步刷出刚确认的组合文本，控制器跨卸载存活须照常写入
     controller.editDraft(next, false);
@@ -128,8 +117,6 @@ function useConfigurationDraftActions({
   };
 
   useEffect(() => {
-    const next = controllerState.pendingDraft ?? controllerState.confirmedDraft;
-    if (next) setDraft(next);
     if (!controllerState.hasFailure) {
       setSubmitBlockedByDraftFailure(false);
     }
@@ -145,7 +132,7 @@ function useConfigurationDraftActions({
       setValidationIssues({ errors: [], warnings: [] });
       void enqueueRef.current(refreshFromServer).catch(() => {});
     }
-  }, [controller, controllerState, refreshFromServer, setDraft]);
+  }, [controller, controllerState, refreshFromServer]);
   return { runDraftEdit, reportDraftEditError, undo, editPrompt };
 }
 
@@ -156,7 +143,7 @@ interface UseConfigurationRefreshOptions {
   nodeDeleted: RefObject<boolean>;
   setNode: Dispatch<SetStateAction<Node | undefined>>;
   setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
-  setDraft: (value: NodeDraft | undefined) => void;
+  setDraftReady: (ready: boolean) => void;
   setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
   loadSources: (sourceIDs: string[]) => Promise<void>;
   referenceKey: string;
@@ -175,7 +162,7 @@ function useConfigurationRefresh({
   nodeDeleted,
   setNode,
   setModels,
-  setDraft,
+  setDraftReady,
   setValidationIssues,
   loadSources,
   referenceKey,
@@ -205,15 +192,14 @@ function useConfigurationRefresh({
     }
     setNode(nodeRecord);
     setModels(available);
-    const value = controller.effectiveDraft() ?? latest;
-    setDraft(value);
+    setDraftReady(true);
     setValidationIssues({ errors: [], warnings: [] });
     await loadSources(
-      value.references
+      latest.references
         .filter((slot) => slot.kind === "node_reference")
         .map((slot) => slot.source_node_id),
     );
-  }, [controller, loadSources, nodeID, setDraft]);
+  }, [controller, loadSources, nodeID, setDraftReady]);
 
   useEffect(() => {
     const sourceIDs = new Set(referenceKey ? referenceKey.split("|") : []);
@@ -273,8 +259,7 @@ function useConfigurationRefresh({
 }
 
 interface UseConfigurationLoadOptions {
-  current: RefObject<NodeDraft | undefined>;
-  setDraftState: Dispatch<SetStateAction<NodeDraft | undefined>>;
+  setDraftReady: (ready: boolean) => void;
   controller: NodeDraftController;
   nodeID: string;
   active: RefObject<boolean>;
@@ -300,8 +285,7 @@ interface UseConfigurationLoadOptions {
 }
 
 function useConfigurationLoad({
-  current,
-  setDraftState,
+  setDraftReady,
   controller,
   nodeID,
   active,
@@ -325,11 +309,6 @@ function useConfigurationLoad({
   registerPromptEditorFlush,
   promptEditorRef,
 }: UseConfigurationLoadOptions) {
-  const setDraft = useCallback((value: NodeDraft | undefined) => {
-    current.current = value;
-    setDraftState(value);
-  }, []);
-
   const load = useCallback(async () => {
     const token = controller.captureRefreshToken();
     const [nodeRecord, draftValue] = await Promise.all([
@@ -345,9 +324,9 @@ function useConfigurationLoad({
     }
     setNode(nodeRecord);
     setModels(available);
-    setDraft(controller.effectiveDraft() ?? draftValue);
+    setDraftReady(true);
     setError("");
-  }, [controller, nodeID, setDraft]);
+  }, [controller, nodeID, setDraftReady]);
 
   const loadSources = useCallback(async (sourceIDs: string[]) => {
     if (!active.current || nodeDeleted.current) return;
@@ -411,12 +390,11 @@ function useConfigurationLoad({
     registerPromptEditorFlush(() => promptEditorRef.current?.flushPendingComposition());
     return () => registerPromptEditorFlush(null);
   }, [registerPromptEditorFlush]);
-  return { setDraft, loadSources, referenceKey };
+  return { loadSources, referenceKey };
 }
 
 interface UseDraftPanelEditingInput {
-  current: RefObject<NodeDraft | undefined>;
-  setDraftState: Dispatch<SetStateAction<NodeDraft | undefined>>;
+  setDraftReady: (ready: boolean) => void;
   controller: NodeDraftController;
   nodeID: string;
   active: RefObject<boolean>;
@@ -456,16 +434,14 @@ export function useDraftPanelEditing(context: UseDraftPanelEditingInput): {
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
     options?: DraftEditOptions,
   ) => Promise<NodeDraft | undefined>;
-  setDraft: (value: NodeDraft | undefined) => void;
   reportDraftEditError: (cause: unknown) => void;
   undo: () => Promise<void>;
   editPrompt: (nextPrompt: string) => void;
 } {
-  const { setDraft, loadSources, referenceKey } = useConfigurationLoad(context);
+  const { loadSources, referenceKey } = useConfigurationLoad(context);
 
   const { refreshFromServer } = useConfigurationRefresh({
     ...context,
-    setDraft,
     loadSources,
     referenceKey,
   });
@@ -474,10 +450,9 @@ export function useDraftPanelEditing(context: UseDraftPanelEditingInput): {
     ...context,
     referenceKey,
     loadSources,
-    setDraft,
     refreshFromServer,
   });
-  return { runDraftEdit, setDraft, reportDraftEditError, undo, editPrompt };
+  return { runDraftEdit, reportDraftEditError, undo, editPrompt };
 }
 
 interface UseConfigurationFocusOptions {

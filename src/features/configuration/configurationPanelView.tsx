@@ -271,7 +271,7 @@ function createConfigurationKeyHandler({
   };
 }
 
-export interface RenderNodeConfigurationInput {
+interface RenderNodeConfigurationInput {
   dock: RefObject<HTMLElement | null>;
   suspended: boolean;
   nodeID: string;
@@ -468,7 +468,7 @@ export function renderNodeConfiguration(context: RenderNodeConfigurationInput): 
 
       {renderConfigurationWarnings(context)}
 
-      {renderConfigurationFooter({ ...context, context })}
+      {renderConfigurationFooter(context)}
 
       <ReferencePicker
         open={pickerOpen}

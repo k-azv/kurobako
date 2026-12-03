@@ -1,6 +1,5 @@
 import type { KeyedReferenceSlot } from "@/features/configuration/draftReferenceSlots";
 import type { DraftControllerSnapshot } from "@/features/configuration/nodeDraftController";
-import type { InputMode } from "@/mygo";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { formatConfigurationError } from "./ConfigurationControls";
@@ -32,7 +31,6 @@ interface CreateConfigurationSubmitOptions {
   setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
   controller: NodeDraftController;
-  current: RefObject<NodeDraft | undefined>;
   sources: Record<string, Node>;
   nodeID: string;
   closeIfMissingNode: (cause: unknown) => boolean;
@@ -48,7 +46,6 @@ function createConfigurationSubmit({
   setSubmitBlockedByDraftFailure,
   setValidationIssues,
   controller,
-  current,
   sources,
   nodeID,
   closeIfMissingNode,
@@ -73,7 +70,7 @@ function createConfigurationSubmit({
         }
         return;
       }
-      const value = controller.effectiveDraft() ?? current.current;
+      const value = controller.effectiveDraft();
       if (!value) {
         setValidationIssues({
           errors: ["请选择可用的服务商与模型"],
@@ -119,22 +116,17 @@ interface CreateConfigurationModelActionsOptions {
   nodeDeleted: RefObject<boolean>;
   setNode: Dispatch<SetStateAction<Node | undefined>>;
   setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
-  setDraft: (value: NodeDraft | undefined) => void;
+  setDraftReady: (ready: boolean) => void;
   setError: Dispatch<SetStateAction<string>>;
   setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   closeIfMissingNode: (cause: unknown) => boolean;
-  current: RefObject<NodeDraft | undefined>;
-  modelsRef: RefObject<ModelCapabilities[]>;
-  snapshotSourceTypes: () => Record<string, string>;
+  models: ModelCapabilities[];
+  sourceTypes: Record<string, string>;
   runDraftEdit: (
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
     options?: DraftEditOptions,
   ) => Promise<NodeDraft | undefined>;
   reportDraftEditError: (cause: unknown) => void;
-  resolveDraftMode: (targetDraft: NodeDraft) => {
-    model: ModelCapabilities | undefined;
-    mode: InputMode | undefined;
-  };
 }
 
 function createConfigurationModelActions({
@@ -147,16 +139,14 @@ function createConfigurationModelActions({
   nodeDeleted,
   setNode,
   setModels,
-  setDraft,
+  setDraftReady,
   setError,
   setSubmitBlockedByDraftFailure,
   closeIfMissingNode,
-  current,
-  modelsRef,
-  snapshotSourceTypes,
+  models,
+  sourceTypes,
   runDraftEdit,
   reportDraftEditError,
-  resolveDraftMode,
 }: CreateConfigurationModelActionsOptions) {
   const changeNodeType = (kind: string) => {
     if (readOnlyRef.current) return;
@@ -168,7 +158,7 @@ function createConfigurationModelActions({
         if (!active.current || nodeDeleted.current) return;
         setNode(changed);
         setModels([]);
-        setDraft(undefined);
+        setDraftReady(false);
         const [available, nextDraft] = await Promise.all([
           Generation.listModels(changed.type),
           Nodes.getNodeDraft(nodeID),
@@ -176,7 +166,7 @@ function createConfigurationModelActions({
         if (!active.current || nodeDeleted.current) return;
         setModels(available);
         controller.reset(nextDraft);
-        setDraft(nextDraft);
+        setDraftReady(true);
         setError("");
         setSubmitBlockedByDraftFailure(false);
       } catch (cause) {
@@ -188,14 +178,13 @@ function createConfigurationModelActions({
   };
 
   const changeModel = (providerID: string, modelID: string) => {
-    const value = controller.effectiveDraft() ?? current.current;
-    const nextModel = modelsRef.current.find(
+    const value = controller.effectiveDraft();
+    const nextModel = models.find(
       (candidate) => candidate.provider_id === providerID && candidate.id === modelID,
     );
     if (!value || !nextModel || !active.current || nodeDeleted.current || readOnlyRef.current) {
       return;
     }
-    const sourceTypes = snapshotSourceTypes();
     void runDraftEdit(
       (base) =>
         Nodes.planNodeDraftEdit(nodeID, {
@@ -210,14 +199,15 @@ function createConfigurationModelActions({
   };
 
   const changeInputMode = (nextModeID: string) => {
-    const value = controller.effectiveDraft() ?? current.current;
-    const currentModel = value ? resolveDraftMode(value).model : undefined;
+    const value = controller.effectiveDraft();
+    const currentModel =
+      value &&
+      models.find((candidate) => matchesDraftModel(value, candidate.provider_id, candidate.id));
     if (!value || !currentModel || !active.current || nodeDeleted.current || readOnlyRef.current) {
       return;
     }
     const expectedProviderID = value.provider_id;
     const expectedModelID = value.model_id;
-    const sourceTypes = snapshotSourceTypes();
     void runDraftEdit(
       (base) =>
         Nodes.planNodeDraftEdit(nodeID, {
@@ -235,7 +225,7 @@ function createConfigurationModelActions({
   };
 
   const changeParameter = (key: string, value: string) => {
-    const currentDraft = controller.effectiveDraft() ?? current.current;
+    const currentDraft = controller.effectiveDraft();
     if (!currentDraft) return;
     void runDraftEdit(
       (base) => ({
@@ -260,22 +250,17 @@ interface CreateDraftPanelActionsInput {
   nodeDeleted: RefObject<boolean>;
   setNode: Dispatch<SetStateAction<Node | undefined>>;
   setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
-  setDraft: (value: NodeDraft | undefined) => void;
+  setDraftReady: (ready: boolean) => void;
   setError: Dispatch<SetStateAction<string>>;
   setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   closeIfMissingNode: (cause: unknown) => boolean;
-  current: RefObject<NodeDraft | undefined>;
-  modelsRef: RefObject<ModelCapabilities[]>;
-  snapshotSourceTypes: () => Record<string, string>;
+  models: ModelCapabilities[];
+  sourceTypes: Record<string, string>;
   runDraftEdit: (
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
     options?: DraftEditOptions,
   ) => Promise<NodeDraft | undefined>;
   reportDraftEditError: (cause: unknown) => void;
-  resolveDraftMode: (targetDraft: NodeDraft) => {
-    model: ModelCapabilities | undefined;
-    mode: InputMode | undefined;
-  };
   submittingRef: RefObject<boolean>;
   activeTask: TaskSummary | undefined;
   promptEditorRef: RefObject<PromptEditorHandle | null>;

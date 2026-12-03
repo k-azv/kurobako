@@ -1,5 +1,4 @@
 import { cloneDraft } from "./draftHelpers";
-import type { DraftSaveFailure } from "./draftControllerTypes";
 import { staleUndoSkip } from "./draftControllerTypes";
 import type { DraftSession } from "./draftSession";
 
@@ -71,7 +70,7 @@ export async function performRetry(state: DraftSession, epoch?: number): Promise
   if (state.disposed || state.resetEpoch !== retryResetEpoch) {
     return;
   }
-  const failure = state.failedSave as DraftSaveFailure | undefined;
+  const failure = state.snapshot.failedSave;
   if (failure) {
     throw new Error(failure.error);
   }

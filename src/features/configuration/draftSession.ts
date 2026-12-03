@@ -4,7 +4,6 @@ import { cloneDraft } from "./draftHelpers";
 import { DraftUndoHistory } from "./draftUndoHistory";
 import { DraftUploadTracker } from "./draftUploadTracker";
 import type {
-  DraftSaveFailure,
   DraftControllerSnapshot,
   DraftEditOptions,
   DraftRefreshToken,
@@ -58,8 +57,9 @@ export class DraftSession {
 
   readonly dependencies: DraftControllerDependencies;
   confirmedDraft?: NodeDraft;
+  // pendingDraft 是当前可编辑内容，confirmedDraft 保存服务端已确认的基准
   pendingDraft?: NodeDraft;
-  failedSave?: DraftSaveFailure;
+  failedSave?: { error: string };
   private cachedSnapshot?: DraftControllerSnapshot;
   saving = false;
   pendingCount = 0;
@@ -119,7 +119,11 @@ export class DraftSession {
       version: this.version,
       confirmedDraft: this.confirmedDraft,
       pendingDraft: this.pendingDraft,
-      failedSave: this.failedSave,
+      effectiveDraft: this.effectiveDraft(),
+      failedSave:
+        this.failedSave && this.pendingDraft
+          ? { draft: this.pendingDraft, error: this.failedSave.error }
+          : undefined,
       failedUndoError: this.undoHistory.failedUndoError,
       hasFailure,
       failureError,
@@ -149,22 +153,15 @@ export class DraftSession {
   };
 
   hasDraft(): boolean {
-    return Boolean(this.confirmedDraft || this.pendingDraft);
+    return this.pendingDraft !== undefined;
   }
 
   effectiveDraft(): NodeDraft | undefined {
-    return this.failedSave?.draft ?? this.pendingDraft ?? this.confirmedDraft;
+    return this.pendingDraft;
   }
 
   initialize(draft: NodeDraft, token?: DraftRefreshToken): boolean {
-    if (this.confirmedDraft || this.pendingDraft) {
-      if (this.rejectsRefresh(draft, token) || !this.canRefresh()) return false;
-      this.confirmedDraft = cloneDraft(draft);
-      this.pendingDraft = cloneDraft(draft);
-      this.rejectedRefreshToken = undefined;
-      this.notify();
-      return true;
-    }
+    if (this.hasDraft() && (this.rejectsRefresh(draft, token) || !this.canRefresh())) return false;
     this.confirmedDraft = cloneDraft(draft);
     this.pendingDraft = cloneDraft(draft);
     this.rejectedRefreshToken = undefined;
@@ -242,7 +239,7 @@ export class DraftSession {
 
   editDraft(draft: NodeDraft, referencesEdited = false): void {
     if (this.disposed) return;
-    const previousPrompt = (this.pendingDraft ?? this.confirmedDraft)?.prompt;
+    const previousPrompt = this.pendingDraft?.prompt;
     const promptChanged =
       previousPrompt === undefined ? draft.prompt !== "" : draft.prompt !== previousPrompt;
     this.undoHistory.invalidateCoupledLink();
@@ -252,16 +249,8 @@ export class DraftSession {
     this.pendingCount += 1;
     this.pendingDraft = cloneDraft(draft);
     this.conflictNotice = "";
-    if (this.failedSave) {
-      this.failedSave = {
-        draft: cloneDraft(this.pendingDraft),
-        error: this.failedSave.error,
-      };
-      this.notify();
-      return;
-    }
     this.notify();
-    this.startDrain();
+    if (!this.failedSave) this.startDrain();
   }
   enqueueDraftEdit(
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,

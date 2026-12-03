@@ -9,8 +9,8 @@ import {
 } from "@/features/media/mediaAssets";
 import type { NodeDraftController } from "./nodeDraftController";
 
-interface CreateConfigurationUploadsOptions {
-  snapshotSourceTypes: () => Record<string, string>;
+interface UseConfigurationUploadsOptions {
+  sourceTypes: Record<string, string>;
   controller: NodeDraftController;
   nodeID: string;
   readOnlyRef: RefObject<boolean>;
@@ -21,8 +21,8 @@ interface CreateConfigurationUploadsOptions {
   active: RefObject<boolean>;
 }
 
-export function createConfigurationUploads({
-  snapshotSourceTypes,
+export function useConfigurationUploads({
+  sourceTypes,
   controller,
   nodeID,
   readOnlyRef,
@@ -31,13 +31,12 @@ export function createConfigurationUploads({
   projectID,
   setError,
   active,
-}: CreateConfigurationUploadsOptions): {
+}: UseConfigurationUploadsOptions): {
   addLocalPathRef: RefObject<(path: string) => Promise<void>>;
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
 } {
   const authorizeUploadKind = (kind: string, token: string) => {
-    const sourceTypes = snapshotSourceTypes();
     return controller.authorizeUpload(token, (base, reservedKinds) =>
       Nodes.assessDraftReferenceAdmission(nodeID, {
         draft: base,
@@ -49,7 +48,6 @@ export function createConfigurationUploads({
   };
 
   const finishUpload = async (token: string, uploaded: Asset) => {
-    const sourceTypes = snapshotSourceTypes();
     await controller.commitUploadedAsset(token, uploaded, (base, reservedKinds) =>
       Nodes.planNodeDraftEdit(nodeID, {
         operation: "add_independent_asset",

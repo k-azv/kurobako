@@ -10,7 +10,6 @@ import { ConfigurationSelect, MoreParameters, ParameterControl } from "./Configu
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { type ModelCapabilities, type Node, type NodeDraft } from "@/mygo";
 import { modelKey } from "./configurationModelIdentity";
-import { type RenderNodeConfigurationInput } from "./configurationPanelView";
 
 const nodeTypes = [
   { value: "text", label: "文本" },
@@ -122,12 +121,14 @@ function renderConfigurationModelPicker({
   );
 }
 
-interface RenderConfigurationFooterProps {
+interface RenderConfigurationFooterProps extends Omit<
+  RenderConfigurationModelPickerProps,
+  "width"
+> {
   node: Node | undefined;
   suspended: boolean;
   readOnly: boolean;
   changeNodeType: (kind: string) => void;
-  context: RenderNodeConfigurationInput;
   footerParameters: FooterParameterPartition;
   draft: NodeDraft | undefined;
   model: ModelCapabilities | undefined;
@@ -136,19 +137,21 @@ interface RenderConfigurationFooterProps {
   submitting: boolean;
 }
 
-export function renderConfigurationFooter({
-  node,
-  suspended,
-  readOnly,
-  changeNodeType,
-  context,
-  footerParameters,
-  draft,
-  model,
-  changeParameter,
-  generate,
-  submitting,
-}: RenderConfigurationFooterProps): React.JSX.Element {
+export function renderConfigurationFooter(
+  input: RenderConfigurationFooterProps,
+): React.JSX.Element {
+  const {
+    node,
+    suspended,
+    readOnly,
+    changeNodeType,
+    footerParameters,
+    draft,
+    model,
+    changeParameter,
+    generate,
+    submitting,
+  } = input;
   return (
     <div className="configuration-footer">
       {(() => {
@@ -184,7 +187,7 @@ export function renderConfigurationFooter({
       })()}
 
       {renderConfigurationModelPicker({
-        ...context,
+        ...input,
         width: node?.type === "audio" && model ? modelCapsuleWidth(model) : undefined,
       })}
 

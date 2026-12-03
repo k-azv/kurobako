@@ -339,42 +339,8 @@ describe("PromptEditor and NodeDraftController integration", () => {
       on: () => () => {},
     };
 
-    const { createRoot } = await import("react-dom/client");
-    const { NodeConfiguration } = await import("@/features/configuration/NodeConfiguration");
-    const { ProviderManagerProvider } = await import(
-      "@/features/providers/ProviderManagerContext"
-    );
-    const container = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(container);
+    const { container, root } = await mountConfiguration(controller);
     try {
-      await act(async () => {
-        root.render(
-          <ProviderManagerProvider>
-            <NodeConfiguration
-              nodeID="node-unmount"
-              projectID="project"
-              anchor={{
-                nodeID: "node-unmount",
-                type: "video",
-                x: 100,
-                y: 100,
-                width: 240,
-                height: 160,
-                right: 340,
-                bottom: 260,
-                centerX: 220,
-                centerY: 180,
-              }}
-              controller={controller}
-              suspended={false}
-              failureTask={null}
-              enqueue={(work) => work()}
-              close={() => {}}
-              closeCanvasLayer={() => {}}
-            />
-          </ProviderManagerProvider>,
-        );
-      });
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 30));
       });
@@ -406,4 +372,141 @@ describe("PromptEditor and NodeDraftController integration", () => {
       capture.restore();
     }
   });
+});
+
+async function mountConfiguration(controller: NodeDraftController) {
+  const { createRoot } = await import("react-dom/client");
+  const { NodeConfiguration } = await import("@/features/configuration/NodeConfiguration");
+  const { ProviderManagerProvider } = await import(
+    "@/features/providers/ProviderManagerContext"
+  );
+  const { nodeID } = controller;
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID={nodeID}
+          projectID="project"
+          anchor={{
+            nodeID,
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          controller={controller}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+  });
+  return { container, root };
+}
+
+test("configuration keeps edits made during initialization and saves them before generation", async () => {
+  const capture = captureEditorViews();
+  const initialModels = Promise.withResolvers<[]>();
+  const firstSave = Promise.withResolvers<void>();
+  const submitted = Promise.withResolvers<void>();
+  const saved: { prompt: string; expectedRevision: number }[] = [];
+  const calls: string[] = [];
+  let serverDraft = draft(1, "旧提示词");
+  const controller = new NodeDraftController("node-initializing", {
+    load: async () => serverDraft,
+    save: async (_nodeID, request) => {
+      saved.push({ prompt: request.prompt, expectedRevision: request.expected_revision });
+      if (saved.length === 1) await firstSave.promise;
+      const revision = request.expected_revision + 1;
+      serverDraft = { ...request, revision, expected_revision: revision };
+      calls.push(`saved:${revision}`);
+      return serverDraft;
+    },
+    refreshView: async (_nodeID, value) => value,
+    deleteAsset: async () => {},
+    onChange: () => {},
+    isLive: () => true,
+  });
+  controller.initialize(serverDraft);
+
+  const globals = globalThis as Record<string, unknown>;
+  const previousMygo = globals.mygo;
+  globals.mygo = {
+    call: async (method: string, ...args: unknown[]) => {
+      switch (method) {
+        case "Nodes.GetNode":
+          return { id: controller.nodeID, type: "video", node_references: [] };
+        case "Nodes.GetNodeDraft":
+          return serverDraft;
+        case "Generation.ListModels":
+          return initialModels.promise;
+        case "Nodes.ValidateNodeDraft": {
+          const request = args[1] as { draft: NodeDraft };
+          calls.push(`validate:${request.draft.revision}:${request.draft.prompt}`);
+          return { valid: true, errors: [], warnings: [] };
+        }
+        case "Nodes.SubmitNodeTask":
+          calls.push("submit");
+          submitted.resolve();
+          return {};
+        default:
+          throw new Error(`Unexpected call: ${method}`);
+      }
+    },
+    on: () => () => {},
+  };
+
+  const { container, root } = await mountConfiguration(controller);
+  try {
+    const generate = container.querySelector<HTMLButtonElement>(".configuration-generate");
+    const input = container.querySelector<HTMLElement>(".configuration-prompt-input");
+    const view = [...capture.views][0];
+    if (!input || !view || !generate) throw new Error("配置浮舱控件未创建");
+    expect(generate.disabled).toBe(false);
+    expect(input.textContent).toBe("旧提示词");
+
+    await act(async () => {
+      controller.editDraft({ ...serverDraft, prompt: "在途编辑" });
+      initialModels.resolve([]);
+    });
+    expect(input.textContent).toBe("在途编辑");
+    expect(generate.disabled).toBe(false);
+
+    await act(async () => {
+      view.dispatch(view.state.tr.insertText("完成", 5));
+      generate.click();
+    });
+    expect(generate.disabled).toBe(true);
+    expect(saved).toEqual([{ prompt: "在途编辑", expectedRevision: 1 }]);
+    expect(calls).toEqual([]);
+
+    await act(async () => {
+      firstSave.resolve();
+      await submitted.promise;
+    });
+    expect(saved).toEqual([
+      { prompt: "在途编辑", expectedRevision: 1 },
+      { prompt: "在途编辑完成", expectedRevision: 2 },
+    ]);
+    expect(calls).toEqual(["saved:2", "saved:3", "validate:3:在途编辑完成", "submit"]);
+    expect(input.textContent).toBe("在途编辑完成");
+  } finally {
+    firstSave.resolve();
+    await act(async () => root.unmount());
+    container.remove();
+    controller.dispose();
+    if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+    else globals.mygo = previousMygo;
+    capture.restore();
+  }
 });

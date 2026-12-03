@@ -199,7 +199,7 @@ export function applyLoadedDraft(state: DraftSession, loaded: NodeDraft, epoch?:
 
 export function enterServerMutation(state: DraftSession, epoch?: number): ServerMutationLease {
   assertServerFresh(state, epoch);
-  const baseDraft = state.pendingDraft ?? state.confirmedDraft;
+  const baseDraft = state.effectiveDraft();
   if (!baseDraft) throw new Error("节点草稿尚未加载");
   const checkpoint = captureEditCheckpoint(state);
   // serverMutationBarrier 由调用方的 try/finally 独占释放，保证队列内任务与服务端写入互斥
@@ -287,10 +287,7 @@ async function drain(state: DraftSession): Promise<void> {
           await handleConflict(state, error);
           return;
         }
-        state.failedSave = {
-          draft: cloneDraft(state.pendingDraft),
-          error,
-        };
+        state.failedSave = { error };
         return;
       }
       if (epoch !== state.queueEpoch || state.disposed) return;
@@ -365,7 +362,6 @@ async function handleConflict(state: DraftSession, error: string): Promise<boole
     }
     if (state.pendingDraft) {
       state.failedSave = {
-        draft: cloneDraft(state.pendingDraft),
         error: `${error}: ${errorMessage(cause)}`,
       };
     } else {
