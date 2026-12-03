@@ -10,6 +10,8 @@ export interface ActiveDragNodeState {
   readonly zIndex?: number;
 }
 
+export type CanvasReadState = "loading" | "ready" | "error";
+
 export interface CanvasSyncSubscription {
   enqueueInitialLoad(): void;
   handleResourceChange(change: Change): void;
@@ -103,6 +105,8 @@ export function reconcileCanvasNodes(
  */
 export class CanvasSyncCoordinator {
   private readonly dependencies: CanvasSyncCoordinatorDependencies;
+  private readState: CanvasReadState = "loading";
+  private readonly readStateListeners = new Set<(state: CanvasReadState) => void>();
   private loadGeneration = 0;
   // 每次 beginSubscription 递增，旧轮次任务只认领创建时的 epoch
   private subscriptionEpoch = 0;
@@ -113,6 +117,15 @@ export class CanvasSyncCoordinator {
     this.dependencies = dependencies;
   }
 
+  getReadState = (): CanvasReadState => this.readState;
+
+  subscribeReadState = (listener: (state: CanvasReadState) => void): (() => void) => {
+    this.readStateListeners.add(listener);
+    return () => {
+      this.readStateListeners.delete(listener);
+    };
+  };
+
   beginSubscription(): CanvasSyncSubscription {
     this.subscriptionEpoch += 1;
     const epoch = this.subscriptionEpoch;
@@ -121,9 +134,18 @@ export class CanvasSyncCoordinator {
     const isCurrent = () => this.activeEpoch === epoch;
     return {
       enqueueInitialLoad: () => {
-        void this.dependencies.queue.enqueue(async () => {
+        if (this.readState !== "ready") this.setReadState("loading");
+        const load = this.dependencies.queue.enqueue(async () => {
           if (isCurrent()) await this.reload();
         });
+        void load.then(
+          () => {
+            if (isCurrent()) this.setReadState("ready");
+          },
+          () => {
+            if (isCurrent()) this.setReadState("error");
+          },
+        );
       },
       handleResourceChange: (change) => this.handleResourceChange(change, isCurrent),
       dispose: () => {
@@ -135,6 +157,12 @@ export class CanvasSyncCoordinator {
         this.loadGeneration += 1;
       },
     };
+  }
+
+  private setReadState(next: CanvasReadState): void {
+    if (this.readState === next) return;
+    this.readState = next;
+    for (const listener of this.readStateListeners) listener(next);
   }
 
   /**

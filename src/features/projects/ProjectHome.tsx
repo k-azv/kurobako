@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { Layers3, LoaderCircle, Pencil } from "@/components/ui/icons";
+import { Layers3, LoaderCircle, Pencil, Search } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
 import { events, Projects, type Project } from "@/mygo";
@@ -27,11 +27,22 @@ type RenameDraft = {
 
 export function ProjectHome(): React.JSX.Element {
   const home = useProjects();
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const visibleProjects = filterProjects(home.projects, searchQuery);
+  const clearSearch = useCallback(() => {
+    setSearchQuery("");
+    searchInputRef.current?.focus({ preventScroll: true });
+  }, []);
   const cards = useProjectCardActions({
     setProjects: home.setProjects,
     setError: home.setError,
     open: home.open,
     setCardMenu: home.setCardMenu,
+    searchQuery,
+    focusSearch: () => {
+      requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+    },
   });
   const { openProject, projects, cardMenu, createOpen, error } = home;
 
@@ -45,15 +56,24 @@ export function ProjectHome(): React.JSX.Element {
 
   return (
     <main className="project-home">
-      {renderProjectHeader(home.beginCreate)}
+      {renderProjectHeader({
+        beginCreate: home.beginCreate,
+        searchQuery,
+        setSearchQuery,
+        clearSearch,
+        searchInputRef,
+      })}
 
       {error && !createOpen ? <p className="inline-error">{error}</p> : null}
 
       {renderProjectGrid({
-        projects,
+        projects: visibleProjects,
+        totalProjectCount: projects.length,
+        searchQuery,
         loading: home.loading,
         openingID: home.openingID,
         beginCreate: home.beginCreate,
+        clearSearch,
         cards,
       })}
 
@@ -104,14 +124,20 @@ function errorMessage(error: unknown) {
 interface RenderProjectGridProps {
   loading: boolean;
   projects: Project[];
+  totalProjectCount: number;
+  searchQuery: string;
   beginCreate: () => void;
+  clearSearch: () => void;
   openingID: string | null;
   cards: ReturnType<typeof useProjectCardActions>;
 }
 function renderProjectGrid({
   loading,
   projects,
+  totalProjectCount,
+  searchQuery,
   beginCreate,
+  clearSearch,
   openingID,
   cards,
 }: RenderProjectGridProps) {
@@ -124,12 +150,26 @@ function renderProjectGrid({
         </div>
       ) : null}
 
-      {!loading && projects.length === 0 ? (
+      {!loading && totalProjectCount === 0 ? (
         <div className="project-empty">
           <Layers3 size={26} strokeWidth={1.4} />
           <p>还没有项目</p>
           <Button type="button" variant="secondary" size="md" onClick={beginCreate}>
             新建项目
+          </Button>
+        </div>
+      ) : null}
+
+      {!loading && totalProjectCount > 0 && projects.length === 0 && searchQuery.trim() ? (
+        <div
+          className="project-empty project-filter-empty"
+          data-testid="project-filter-empty"
+          role="status"
+        >
+          <Search size={26} strokeWidth={1.4} />
+          <p>没有匹配的项目</p>
+          <Button type="button" variant="secondary" size="md" onClick={clearSearch}>
+            清空搜索
           </Button>
         </div>
       ) : null}
@@ -191,12 +231,16 @@ interface UseProjectCardActionsOptions {
   setError: (message: string) => void;
   open: (id: string) => Promise<void>;
   setCardMenu: Dispatch<SetStateAction<ProjectCardMenuState | null>>;
+  searchQuery: string;
+  focusSearch: () => void;
 }
 function useProjectCardActions({
   setProjects,
   setError,
   open,
   setCardMenu,
+  searchQuery,
+  focusSearch,
 }: UseProjectCardActionsOptions) {
   const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
   const renameCancelled = useRef(false);
@@ -223,6 +267,9 @@ function useProjectCardActions({
         current.map((candidate) => (candidate.id === renamed.id ? renamed : candidate)),
       );
       setError("");
+      if (searchQuery.trim() && !projectMatchesSearch(renamed.name, searchQuery)) {
+        focusSearch();
+      }
     } catch (cause) {
       setError(errorMessage(cause));
       requestAnimationFrame(() => {
@@ -276,6 +323,16 @@ function useProjectCardActions({
     commitRename,
     beginRename,
   };
+}
+
+function filterProjects(projects: Project[], query: string): Project[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return projects;
+  return projects.filter((project) => projectMatchesSearch(project.name, normalized));
+}
+
+function projectMatchesSearch(name: string, query: string): boolean {
+  return name.toLowerCase().includes(query.trim().toLowerCase());
 }
 
 function useProjects() {

@@ -375,7 +375,7 @@ interface CreateCanvasMediaFileActionsOptions {
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<string>;
 }
 
 function createCanvasMediaFileActions({
@@ -412,20 +412,20 @@ function createCanvasMediaFileActions({
     });
   };
 
-  const importLocal = (screenPoint?: { x: number; y: number }) => {
+  const importLocal = (screenPoint?: { x: number; y: number }): Promise<string | null> => {
     setMenu(null);
     const focusTrigger = activeFocusElement();
     const focusFallback = canvas.current;
-    void run(async () => {
+    return run(async () => {
       let path: string;
       try {
         path = await MediaFiles.chooseMedia();
       } finally {
         restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
       }
-      if (!path) return;
-      await createMedia(screenPoint, () => Assets.importMediaFile(projectID, path));
-    });
+      if (!path) return null;
+      return createMedia(screenPoint, () => Assets.importMediaFile(projectID, path));
+    }).catch(() => null);
   };
 
   const exportAsset = async (
@@ -491,7 +491,7 @@ interface CreateCanvasNodeActionsInput {
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<string>;
   cancelConfigurationClick: () => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setEditing: Dispatch<
@@ -536,7 +536,7 @@ interface CanvasNodeActionsResult {
   finishConnection: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => void;
   openTextEditor: (nodeID: string) => void;
   openViewer: (nodeID: string, metadataOpen?: boolean) => void;
-  importLocal: (screenPoint?: { x: number; y: number }) => void;
+  importLocal: (screenPoint?: { x: number; y: number }) => Promise<string | null>;
   openSaveLibrary: (nodeID: string) => void;
   openSavePrompt: (nodeID: string) => void;
   chooseMedia: (nodeID: string) => void;

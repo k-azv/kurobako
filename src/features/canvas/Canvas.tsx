@@ -10,6 +10,8 @@ import { createCanvasNodeActions } from "./canvasNodeActions";
 import { useCanvasInteractions } from "./canvasInteractions";
 import { renderCanvas } from "./canvasSurface";
 import { useDraftOverwriteUi } from "./useDraftOverwriteUi";
+import { useCanvasOnboardingFocus } from "./useCanvasOnboardingFocus";
+import { useCanvasTaskRegistration } from "./useCanvasTaskRegistration";
 
 export type { SelectedNodeAnchor };
 
@@ -47,24 +49,13 @@ export function Canvas({
   children,
 }: CanvasProps): ReactElement {
   const viewState = useCanvasViewState();
-  // 每次失败任务重试递增请求号，配置舱只消费与本节点匹配的最新请求
-  const retryRequestSequence = useRef(0);
   const { setConfigurationNode, setGenerationRetryRequest } = viewState;
-  useEffect(() => {
-    registerTaskDraftOpen((nodeID) => {
-      setConfigurationNode(nodeID);
-    });
-  }, [registerTaskDraftOpen, setConfigurationNode]);
-  useEffect(() => {
-    registerTaskGenerationRetry((nodeID) => {
-      retryRequestSequence.current += 1;
-      setConfigurationNode(nodeID);
-      setGenerationRetryRequest({
-        nodeID,
-        requestID: retryRequestSequence.current,
-      });
-    });
-  }, [registerTaskGenerationRetry, setConfigurationNode, setGenerationRetryRequest]);
+  useCanvasTaskRegistration({
+    setConfigurationNode,
+    setGenerationRetryRequest,
+    registerTaskDraftOpen,
+    registerTaskGenerationRetry,
+  });
   const handleRetryRequestHandled = useCallback(
     (requestID: number) => {
       setGenerationRetryRequest((current) => (current?.requestID === requestID ? null : current));
@@ -120,6 +111,11 @@ export function Canvas({
     ...assetActions,
     projectID,
   });
+  const onboarding = useCanvasOnboardingFocus(
+    graphModel.syncCoordinator,
+    viewState.nodes,
+    viewState.canvas,
+  );
   const interactions = useCanvasInteractions({
     ...viewState,
     ...graphState,
@@ -150,5 +146,7 @@ export function Canvas({
     generationRetryRequest: viewState.generationRetryRequest,
     onRetryRequestHandled: handleRetryRequestHandled,
     draftOverwriteOverlay: draftOverwriteUi.overlay,
+    canvasReadState: onboarding.readState,
+    onOnboardingNodeCreated: onboarding.setFocusNodeID,
   });
 }

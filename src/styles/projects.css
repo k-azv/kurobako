@@ -20,6 +20,77 @@
   letter-spacing: 0.02em;
 }
 
+.project-search {
+  position: relative;
+  display: flex;
+  width: min(250px, 100%);
+  min-width: 150px;
+  align-items: center;
+  margin-left: auto;
+}
+
+.project-search-icon {
+  position: absolute;
+  left: 12px;
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+
+.project-search input {
+  width: 100%;
+  height: 33px;
+  padding: 0 36px 0 34px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  color: var(--ink);
+  font-size: 12px;
+  transition:
+    border-color 160ms var(--ease-optical),
+    background 160ms var(--ease-optical);
+}
+
+.project-search input::placeholder {
+  color: var(--ink-faint);
+}
+
+.project-search input:hover {
+  background: rgba(255, 255, 255, 0.075);
+}
+
+.project-search input:focus {
+  border-color: var(--rim-strong);
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.project-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.project-search-clear {
+  position: absolute;
+  right: 5px;
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+  transition:
+    background 160ms var(--ease-optical),
+    color 160ms var(--ease-optical);
+}
+
+.project-search-clear:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
 .project-create-trigger.ui-button--lg {
   height: 33px;
   gap: 4px;
@@ -211,6 +282,10 @@
   gap: 12px;
   color: var(--ink-faint);
   text-align: center;
+}
+
+.project-filter-empty {
+  min-height: 240px;
 }
 
 .project-loading {

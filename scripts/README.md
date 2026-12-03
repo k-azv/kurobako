@@ -25,6 +25,7 @@
 | [e2e-ticket09.py](e2e-ticket09.py) | Slice 2 / Ticket 05 | 画布任务提交与节点锁定覆盖层、顶栏任务列表与阶段动作、失败原位重试、退出二次确认与跨重启远端任务恢复（`AC-13a` / `AC-13b`） |
 | [e2e-ticket10.py](e2e-ticket10.py) | Slice 2 / Ticket 06 | 节点多版本横向版本条与音频版本抽屉、版本切换内联差异预览、历史配置应用、查看器 `Asset Metadata` 独立应用确认与绑定撤销、画布与浮舱分域 `Ctrl+Z` 撤销 |
 | [e2e-ticket11.py](e2e-ticket11.py) | Slice 2 / Ticket 09 阶段 2 | 生产注册驱动下的官方 MiniMax 预设与四种文本协议全链路、图片/音频/视频真实生成、文本流式改写与写时复制、远端取消及跨重启恢复 |
+| [e2e-empty-canvas-project-search.py](e2e-empty-canvas-project-search.py) | 节点命名与信息清晰度 / 06 | 空画布引导的初始读取、导入与创建焦点交接、删除最后节点与撤销恢复，以及项目首页大小写不敏感搜索、清空、无匹配态、搜索词保留、重命名退出筛选后的搜索焦点和重启恢复 |
 
 ## 桌面端到端验证
 
@@ -36,6 +37,12 @@ Agent 执行桌面自动验收时，只能使用脚本默认的隔离无头 `mut
 
 ```sh
 python3 scripts/e2e-ticket01.py
+```
+
+空画布引导与项目首页搜索：
+
+```sh
+python3 scripts/e2e-empty-canvas-project-search.py --screenshot /tmp/kurobako-empty-canvas-project-search.png
 ```
 
 也可传入已有构建：

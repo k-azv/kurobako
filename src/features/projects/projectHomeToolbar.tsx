@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { type FormEvent } from "react";
-import { LoaderCircle, Plus, Server, XIcon } from "@/components/ui/icons";
+import { LoaderCircle, Plus, Search, Server, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useProviderManager } from "@/features/providers/ProviderManagerContext";
@@ -81,10 +81,58 @@ export function renderProjectCreateDialog({
   );
 }
 
-export function renderProjectHeader(beginCreate: () => void): React.JSX.Element {
+interface RenderProjectHeaderProps {
+  beginCreate: () => void;
+  searchQuery: string;
+  setSearchQuery: (value: string) => void;
+  clearSearch: () => void;
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
+}
+
+export function renderProjectHeader({
+  beginCreate,
+  searchQuery,
+  setSearchQuery,
+  clearSearch,
+  searchInputRef,
+}: RenderProjectHeaderProps): React.JSX.Element {
   return (
     <header className="project-list-header">
       <span className="project-list-brand">Kurobako</span>
+      <search className="project-search" aria-label="搜索项目">
+        <label className="sr-only" htmlFor="project-search-input">
+          搜索项目
+        </label>
+        <Search className="project-search-icon" size={14} aria-hidden="true" />
+        <input
+          ref={searchInputRef}
+          id="project-search-input"
+          data-testid="project-search-input"
+          name="project-search"
+          type="search"
+          value={searchQuery}
+          placeholder="搜索项目名称"
+          autoComplete="off"
+          onChange={(event) => setSearchQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !searchQuery) return;
+            event.preventDefault();
+            clearSearch();
+          }}
+        />
+        {searchQuery ? (
+          <button
+            className="project-search-clear"
+            data-testid="project-search-clear"
+            type="button"
+            aria-label="清空项目搜索"
+            title="清空搜索"
+            onClick={clearSearch}
+          >
+            <XIcon size={13} />
+          </button>
+        ) : null}
+      </search>
       <div className="project-list-actions">
         <ProjectProviderButton />
         <Button

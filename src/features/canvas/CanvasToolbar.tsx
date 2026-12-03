@@ -1,12 +1,6 @@
 import { Library, Plus, Upload } from "@/components/ui/icons";
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
+import type { NodeKind } from "@/components/nodeKinds";
+import { CanvasNodeCreateMenu } from "./CanvasNodeCreateMenu";
 
 export function CanvasToolbar({
   onAdd,
@@ -24,32 +18,12 @@ export function CanvasToolbar({
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
     >
-      <Popover>
-        <PopoverTrigger
-          className="canvas-toolbar-button canvas-toolbar-primary"
-          data-testid="toolbar-add"
-          aria-label="添加节点"
-          title="添加节点"
-        >
-          <Plus size={17} strokeWidth={2.2} />
-        </PopoverTrigger>
-        <PopoverContent side="right" align="start" sideOffset={10} className="canvas-create-menu">
-          <PopoverTitle className="canvas-menu-title">新建节点</PopoverTitle>
-          <div className="canvas-create-options">
-            {nodeKinds.map(({ kind, label, Icon }) => (
-              <PopoverClose
-                key={kind}
-                className="canvas-create-option"
-                data-testid={`add-${kind}`}
-                onClick={() => onAdd(kind)}
-              >
-                <Icon size={16} />
-                <span>{label}</span>
-              </PopoverClose>
-            ))}
-          </div>
-        </PopoverContent>
-      </Popover>
+      <CanvasNodeCreateMenu
+        triggerClassName="canvas-toolbar-button canvas-toolbar-primary"
+        triggerContent={<Plus size={17} strokeWidth={2.2} />}
+        triggerTestID="toolbar-add"
+        onAdd={onAdd}
+      />
 
       <button
         className="canvas-toolbar-button"

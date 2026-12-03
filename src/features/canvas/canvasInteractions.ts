@@ -171,7 +171,7 @@ interface UseCanvasFileDropOptions {
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<string>;
   importBrowserFile: (file: File) => Promise<Asset>;
   projectID: string;
   nodesRef: RefObject<CanvasFlowNode[]>;
@@ -384,7 +384,7 @@ interface UseCanvasInteractionsInput {
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<string>;
   importBrowserFile: (file: File) => Promise<Asset>;
   projectID: string;
   replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
@@ -536,7 +536,7 @@ interface CreateCanvasPasteOptions {
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<string>;
   canvas: RefObject<HTMLDivElement | null>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   projectID: string;

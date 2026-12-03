@@ -5,6 +5,7 @@ import { CanvasSaveCoordinator } from "@/features/canvas/canvasSaveCoordinator";
 import {
   CanvasSyncCoordinator,
   type ActiveDragNodeState,
+  type CanvasReadState,
 } from "@/features/canvas/canvasSyncCoordinator";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import type { CanvasNode, Change, Node, NodeReference, Position } from "@/mygo";
@@ -525,5 +526,46 @@ describe("CanvasSyncCoordinator reload generations", () => {
     expect(harness.calls.discard).toEqual(["node-removed"]);
     expect(harness.calls.disposeDraft).toEqual(["node-removed"]);
     expect(harness.records.map((record) => record.node.id)).toEqual(["node-live"]);
+  });
+});
+
+describe("CanvasSyncCoordinator initial read state", () => {
+  test("moves from loading to ready only after the first snapshot is applied", async () => {
+    const response = defer<{ nodes: CanvasNode[] }>();
+    const harness = createHarness({ fetchCanvas: async () => response.promise });
+    const states: CanvasReadState[] = [];
+    const unsubscribe = harness.coordinator.subscribeReadState((state) => states.push(state));
+    const subscription = harness.coordinator.beginSubscription();
+
+    expect(harness.coordinator.getReadState()).toBe("loading");
+    subscription.enqueueInitialLoad();
+    expect(harness.coordinator.getReadState()).toBe("loading");
+
+    response.resolve({ nodes: [] });
+    await harness.queue.waitTail();
+
+    expect(harness.coordinator.getReadState()).toBe("ready");
+    expect(states).toEqual(["ready"]);
+    unsubscribe();
+    subscription.dispose();
+  });
+
+  test("exposes an initial read failure without treating it as an empty canvas", async () => {
+    const harness = createHarness({
+      fetchCanvas: async () => {
+        throw new Error("canvas unavailable");
+      },
+    });
+    const states: CanvasReadState[] = [];
+    const unsubscribe = harness.coordinator.subscribeReadState((state) => states.push(state));
+    const subscription = harness.coordinator.beginSubscription();
+
+    subscription.enqueueInitialLoad();
+    await harness.queue.waitTail();
+
+    expect(harness.coordinator.getReadState()).toBe("error");
+    expect(states).toEqual(["error"]);
+    unsubscribe();
+    subscription.dispose();
   });
 });

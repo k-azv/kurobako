@@ -17,6 +17,7 @@ import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
 import { CanvasToolbar } from "./CanvasToolbar";
+import { EmptyCanvasGuide } from "./EmptyCanvasGuide";
 import { type ProjectAssetCommit } from "./projectAssetPlacement";
 import { type SaveToLibrarySource } from "@/features/library/SaveToLibraryDialog";
 import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
@@ -41,6 +42,7 @@ import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { renderCanvasFlow, type RenderCanvasFlowInput } from "./canvasFlowSurface";
 import { renderCanvasContextMenu, renderCanvasDialogs, renderCanvasErrors } from "./canvasOverlays";
+import type { CanvasReadState } from "./canvasSyncCoordinator";
 
 interface RenderCanvasInput extends RenderCanvasFlowInput {
   versionSelectorContext: {
@@ -86,8 +88,8 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   paste: (event: React.ClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;
-  add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => void;
-  importLocal: (screenPoint?: { x: number; y: number }) => void;
+  add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => Promise<string | null>;
+  importLocal: (screenPoint?: { x: number; y: number }) => Promise<string | null>;
   setLibraryOpen: Dispatch<SetStateAction<boolean>>;
   menu: CanvasMenu | null;
   nodeMenuRecord: CanvasNode | undefined;
@@ -165,6 +167,8 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   notice: string;
   error: string;
   positionError: string;
+  canvasReadState: CanvasReadState;
+  onOnboardingNodeCreated: (nodeID: string) => void;
   failedDraftControllers: NodeDraftController[];
   draftVersion: number;
   draftOverwriteOverlay: ReactNode;
@@ -183,6 +187,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
     drop,
     add,
     importLocal,
+    nodes,
     setMenu,
     setLibraryOpen,
     viewer,
@@ -192,6 +197,8 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
     notice,
     error,
     positionError,
+    canvasReadState,
+    onOnboardingNodeCreated,
     failedDraftControllers,
     draftOverwriteOverlay,
   } = context;
@@ -218,9 +225,26 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
               >
                 {renderCanvasFlow(context)}
 
+                {canvasReadState === "ready" && nodes.length === 0 ? (
+                  <EmptyCanvasGuide
+                    onAdd={async (kind) => {
+                      const nodeID = await add(kind);
+                      if (nodeID) onOnboardingNodeCreated(nodeID);
+                    }}
+                    onImport={async () => {
+                      const nodeID = await importLocal();
+                      if (nodeID) onOnboardingNodeCreated(nodeID);
+                    }}
+                  />
+                ) : null}
+
                 <CanvasToolbar
-                  onAdd={(kind) => add(kind)}
-                  onImport={() => importLocal()}
+                  onAdd={(kind) => {
+                    void add(kind);
+                  }}
+                  onImport={() => {
+                    void importLocal();
+                  }}
                   onOpenLibrary={() => {
                     setMenu(null);
                     setLibraryOpen(true);

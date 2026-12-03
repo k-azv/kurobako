@@ -348,6 +348,23 @@ interface CreateCanvasMediaActionsOptions {
   ) => Promise<void>;
 }
 
+async function importMediaAndBind(
+  importSource: () => Promise<Asset>,
+  bind: (assetID: string) => Promise<void>,
+  rollback?: () => Promise<void>,
+): Promise<Asset> {
+  let imported: Asset | undefined;
+  try {
+    imported = await importSource();
+    await bind(imported.id);
+    return imported;
+  } catch (cause) {
+    if (rollback) await rollback().catch(() => {});
+    if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
+    throw cause;
+  }
+}
+
 function createCanvasMediaActions({
   isTaskLocked,
   undoHistory,
@@ -361,23 +378,6 @@ function createCanvasMediaActions({
   showNotice,
   placeProjectAsset,
 }: CreateCanvasMediaActionsOptions) {
-  const importMediaAndBind = async (
-    importSource: () => Promise<Asset>,
-    bind: (assetID: string) => Promise<void>,
-    rollback?: () => Promise<void>,
-  ) => {
-    let imported: Asset | undefined;
-    try {
-      imported = await importSource();
-      await bind(imported.id);
-      return imported;
-    } catch (cause) {
-      if (rollback) await rollback().catch(() => {});
-      if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
-      throw cause;
-    }
-  };
-
   const replaceMedia = async (nodeID: string, importSource: () => Promise<Asset>) => {
     if (isTaskLocked(nodeID)) {
       throw new Error(taskLockedContentMessage);
@@ -402,7 +402,7 @@ function createCanvasMediaActions({
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
     offset = { x: 0, y: 0 },
-  ) => {
+  ): Promise<string> => {
     let imported: Asset | undefined;
     let createdID = "";
     try {
@@ -433,6 +433,7 @@ function createCanvasMediaActions({
       await syncCoordinator.reload();
     });
     await syncCoordinator.reload(createdID);
+    return createdID;
   };
 
   const dropLibraryAsset = async (
@@ -497,13 +498,13 @@ interface CanvasAssetActionsResult {
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
-  ) => Promise<void>;
+  ) => Promise<string>;
   importMediaAndBind: (
     importSource: () => Promise<Asset>,
     bind: (assetID: string) => Promise<void>,
     rollback?: () => Promise<void>,
   ) => Promise<Asset>;
-  add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => void;
+  add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => Promise<string | null>;
   dropLibraryAsset: (
     asset: Asset,
     nodeID: string | undefined,
@@ -533,9 +534,9 @@ export function createCanvasAssetActions(
 ): CanvasAssetActionsResult {
   const { setMenu, run, flow, canvas, records, projectID, undoHistory, syncCoordinator } = context;
 
-  const add = (kind: NodeKind, screenPoint?: { x: number; y: number }) => {
+  const add = (kind: NodeKind, screenPoint?: { x: number; y: number }): Promise<string | null> => {
     setMenu(null);
-    void run(async () => {
+    return run(async () => {
       const position = screenPoint
         ? flow.current!.screenToFlowPosition(screenPoint)
         : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
@@ -545,7 +546,8 @@ export function createCanvasAssetActions(
         await syncCoordinator.reload();
       });
       await syncCoordinator.reload();
-    });
+      return value.node.id;
+    }).catch(() => null);
   };
 
   const { placeProjectAsset, dropLibraryItem, addLibraryItemToCanvas, addProjectAssetToCanvas } =

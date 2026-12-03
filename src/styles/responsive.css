@@ -26,7 +26,15 @@
   }
 
   .project-list-header {
+    flex-wrap: wrap;
     margin-bottom: 18px;
+  }
+
+  .project-search {
+    width: 100%;
+    min-width: 0;
+    order: 3;
+    margin-left: 0;
   }
 
   .workspace-hud {
