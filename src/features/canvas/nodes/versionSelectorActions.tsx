@@ -54,14 +54,14 @@ interface CreateVersionActionsOptions {
   onRetryVersionConfig: (
     nodeID: string,
     version: NodeVersion,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   onRequestSwitchVersion: (
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionSwitchResult>;
   onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   versionMenu: VersionContextMenuState | null;
@@ -408,12 +408,10 @@ function renderVersionActionViews({
       version={pendingVersion}
       onClose={closeSwitchDialog}
       onPreviewApply={() => onPreviewVersionConfig(nodeID, pendingVersion.id)}
-      onConfirm={(applyConfig, previewRevision) =>
-        onRequestSwitchVersion(nodeID, pendingVersion, applyConfig, previewRevision)
+      onConfirm={(applyConfig, previewPlan) =>
+        onRequestSwitchVersion(nodeID, pendingVersion, applyConfig, previewPlan)
       }
-      onRetryApply={(version, previewRevision) =>
-        onRetryVersionConfig(nodeID, version, previewRevision)
-      }
+      onRetryApply={(version, previewPlan) => onRetryVersionConfig(nodeID, version, previewPlan)}
       onRetryCanvasReload={() => onRetryVersionCanvasReload(nodeID)}
     />
   ) : null;

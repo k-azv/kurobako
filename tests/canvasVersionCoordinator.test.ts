@@ -61,7 +61,11 @@ describe("CanvasVersionCoordinator applyVersionConfig", () => {
     expect(controller.applyCalls[0]).toEqual({
       expectedRevision: 9,
       notice: "已跳过 1 项已删除参考（旧图）、2 项未连线文本输入（提示 A、提示 B）",
-      options: {},
+      options: {
+        basis: { revision: 9, wires: [] },
+        coupledToken: "node:application:version:123:1",
+        expectedRevision: 9,
+      },
     });
   });
 
@@ -194,8 +198,6 @@ describe("CanvasVersionCoordinator switchVersion with configuration", () => {
     await expect(
       harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version")),
     ).resolves.toEqual({
-      version: versionValue("new-version"),
-      selectionChanged: true,
       apply: { status: "applied", message: "已应用到草稿" },
     });
     const controller = harness.controller as TestVersionDraftController;
@@ -225,8 +227,6 @@ describe("CanvasVersionCoordinator switchVersion with configuration", () => {
     await expect(
       harness.coordinator.switchVersionAndApplyConfig("node", versionValue("new-version")),
     ).resolves.toEqual({
-      version: versionValue("new-version"),
-      selectionChanged: true,
       apply: { status: "write-failed", message: "配置应用失败" },
     });
 

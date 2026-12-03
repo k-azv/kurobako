@@ -1230,6 +1230,7 @@
   margin: 0;
   color: var(--ink);
   font-size: 14px;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -1335,6 +1336,7 @@
   margin: 0;
   color: var(--color-status-failed);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.45;
 }
 
@@ -1482,8 +1484,8 @@
   margin: 0;
   color: var(--ink-soft);
   font-family: var(--font-mono);
-  font-size: 10px;
   font-variant-numeric: tabular-nums;
+  font-size: 10px;
 }
 
 .draft-overwrite-section {
@@ -1671,6 +1673,7 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   color: var(--ink-soft);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
 
@@ -1683,7 +1686,8 @@
 }
 
 .version-apply-feedback.is-write-failed,
-.version-apply-feedback.is-reload-failed {
+.version-apply-feedback.is-reload-failed,
+.version-apply-feedback.is-preview-changed {
   color: var(--color-status-failed);
 }
 

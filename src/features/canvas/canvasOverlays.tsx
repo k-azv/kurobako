@@ -105,6 +105,7 @@ interface RenderCanvasDialogsProps {
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;
+  configurationTaskActionErrorTask: TaskSummary | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   generationRetryRequest: TaskGenerationRetryRequest | null;
@@ -344,6 +345,7 @@ interface RenderCanvasConfigurationProps {
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;
+  configurationTaskActionErrorTask: TaskSummary | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   generationRetryRequest: TaskGenerationRetryRequest | null;
@@ -365,6 +367,7 @@ function renderCanvasConfiguration({
   configurationFailureTask,
   configurationPendingTaskAction,
   configurationTaskActionError,
+  configurationTaskActionErrorTask,
   onTaskAction,
   onDismissTaskActionError,
   generationRetryRequest,
@@ -387,6 +390,7 @@ function renderCanvasConfiguration({
       activeTask={configurationActiveTask}
       failureTask={configurationFailureTask}
       taskActionError={configurationTaskActionError}
+      taskActionErrorTask={configurationTaskActionErrorTask}
       onTaskActionErrorDismiss={onDismissTaskActionError}
       pendingTaskAction={configurationPendingTaskAction}
       onTaskAction={onTaskAction}

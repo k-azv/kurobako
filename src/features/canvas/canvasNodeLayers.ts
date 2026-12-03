@@ -377,9 +377,9 @@ function useCanvasVersions({
   );
 
   const requestSwitchVersion = useCallback(
-    (nodeID: string, version: NodeVersion, applyConfig: boolean, previewRevision?: number) =>
+    (nodeID: string, version: NodeVersion, applyConfig: boolean, previewPlan?: DraftPreviewPlan) =>
       applyConfig
-        ? versionCoordinator.switchVersionAndApplyConfig(nodeID, version, previewRevision)
+        ? versionCoordinator.switchVersionAndApplyConfig(nodeID, version, previewPlan)
         : versionCoordinator.switchVersion(nodeID, version),
     [versionCoordinator],
   );
@@ -396,8 +396,8 @@ function useCanvasVersions({
   );
 
   const retryVersionConfig = useCallback(
-    (nodeID: string, version: NodeVersion, previewRevision?: number) =>
-      versionCoordinator.retryVersionConfig(nodeID, version, previewRevision),
+    (nodeID: string, version: NodeVersion, previewPlan?: DraftPreviewPlan) =>
+      versionCoordinator.retryVersionConfig(nodeID, version, previewPlan),
     [versionCoordinator],
   );
 
@@ -486,7 +486,7 @@ interface CanvasNodeLayersResult {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionSwitchResult>;
   previewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
@@ -494,7 +494,7 @@ interface CanvasNodeLayersResult {
   retryVersionConfig: (
     nodeID: string,
     version: NodeVersion,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;

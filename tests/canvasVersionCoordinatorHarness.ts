@@ -78,9 +78,8 @@ export function applyResult(
   };
 }
 
-export function overwritePreview(draftRevision: number): DraftOverwritePreview {
+export function overwritePreview(_draftRevision: number): DraftOverwritePreview {
   return {
-    draftRevision,
     sourceLabel: "版本 V2",
     beforeModel: {
       providerID: "provider",
@@ -183,6 +182,7 @@ interface HarnessOptions {
   previewVersionConfig?: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   confirmDraftOverwrite?: (preview: DraftOverwritePreview) => Promise<boolean>;
   getNodeDraftRevision?: () => number;
+  getNodeDraft?: () => NodeDraft;
   onDraftApplied?: (receipt: DraftApplicationReceipt) => void;
 }
 
@@ -206,6 +206,7 @@ export function createHarness({
   previewVersionConfig,
   confirmDraftOverwrite,
   getNodeDraftRevision,
+  getNodeDraft,
   onDraftApplied,
 }: HarnessOptions = {}): CanvasVersionHarness {
   const calls = createCalls();
@@ -229,6 +230,7 @@ export function createHarness({
       previewVersionConfig,
       confirmDraftOverwrite,
       getNodeDraftRevision,
+      getNodeDraft,
       onDraftApplied,
     }),
   );
@@ -301,6 +303,7 @@ function createDependencies({
   previewVersionConfig,
   confirmDraftOverwrite,
   getNodeDraftRevision,
+  getNodeDraft,
   onDraftApplied,
 }: {
   calls: ReturnType<typeof createCalls>;
@@ -312,6 +315,7 @@ function createDependencies({
   previewVersionConfig?: HarnessOptions["previewVersionConfig"];
   confirmDraftOverwrite?: HarnessOptions["confirmDraftOverwrite"];
   getNodeDraftRevision?: HarnessOptions["getNodeDraftRevision"];
+  getNodeDraft?: HarnessOptions["getNodeDraft"];
   onDraftApplied?: HarnessOptions["onDraftApplied"];
 }): CanvasVersionCoordinatorDependencies {
   return {
@@ -345,7 +349,8 @@ function createDependencies({
       calls.expectedRevisions.push(expectedRevision);
       return state.applyResult;
     },
-    getNodeDraft: async () => nodeDraft(getNodeDraftRevision?.() ?? state.nodeDraftRevision),
+    getNodeDraft: async () =>
+      getNodeDraft?.() ?? nodeDraft(getNodeDraftRevision?.() ?? state.nodeDraftRevision),
     deleteGenerationVersion: async (nodeID, versionID) => {
       calls.deletes.push({ nodeID, versionID });
       if (state.deleteError) throw state.deleteError;
@@ -374,24 +379,22 @@ function createDependencies({
       calls.events.push(`error:${message}`);
     },
     formatError,
-    previewVersionConfig: previewVersionConfig
-      ? async (nodeID, versionID) => {
-          calls.previews.push(`${nodeID}:${versionID}`);
-          return previewVersionConfig(nodeID, versionID);
-        }
-      : undefined,
-    confirmDraftOverwrite: confirmDraftOverwrite
-      ? async (preview) => {
-          calls.confirmations.push(preview);
-          return confirmDraftOverwrite(preview);
-        }
-      : undefined,
-    onDraftApplied: onDraftApplied
-      ? (receipt) => {
-          calls.appliedReceipts.push(receipt);
-          onDraftApplied(receipt);
-        }
-      : undefined,
+    previewVersionConfig: async (nodeID, versionID) => {
+      calls.previews.push(`${nodeID}:${versionID}`);
+      if (previewVersionConfig) return previewVersionConfig(nodeID, versionID);
+      return {
+        basis: { revision: state.nodeDraftRevision, wires: [] },
+        preview: null,
+      };
+    },
+    confirmDraftOverwrite: async (preview) => {
+      calls.confirmations.push(preview);
+      return confirmDraftOverwrite ? confirmDraftOverwrite(preview) : true;
+    },
+    onDraftApplied: (receipt) => {
+      calls.appliedReceipts.push(receipt);
+      onDraftApplied?.(receipt);
+    },
     now: () => 123,
   };
 }

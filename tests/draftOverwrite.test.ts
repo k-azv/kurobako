@@ -275,7 +275,6 @@ describe("version draft preview", () => {
       },
     });
 
-    expect(preview?.draftRevision).toBe(12);
     expect(preview?.modelChanged).toBe(false);
     expect(preview?.promptChanged).toBe(true);
     expect(preview?.promptBefore).toBe("旧提示词");

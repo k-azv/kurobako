@@ -50,7 +50,7 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
       nodeID: string,
       version: NodeVersion,
       applyConfig: boolean,
-      previewRevision?: number,
+      previewPlan?: DraftPreviewPlan,
     ) => Promise<VersionSwitchResult>;
     onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
     onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
@@ -58,7 +58,7 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
     onRetryVersionConfig: (
       nodeID: string,
       version: NodeVersion,
-      previewRevision?: number,
+      previewPlan?: DraftPreviewPlan,
     ) => Promise<VersionApplyOutcome>;
     onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
     onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
@@ -109,6 +109,7 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;
+  configurationTaskActionErrorTask: TaskSummary | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   generationRetryRequest: TaskGenerationRetryRequest | null;

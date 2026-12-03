@@ -7,6 +7,15 @@ import type { VersionDeleteResult } from "../canvasVersionCoordinator";
 import { VersionDialogShell } from "./VersionDialogShell";
 import { VersionVisual, type VersionKind } from "./versionSelectorViews";
 
+interface VersionDeleteDialogProps {
+  anchorRef: RefObject<HTMLDivElement | null>;
+  version: NodeVersion;
+  kind: VersionKind;
+  blockedReason?: string;
+  onClose: () => void;
+  onConfirm: () => Promise<VersionDeleteResult>;
+}
+
 export function VersionDeleteDialog({
   anchorRef,
   version,
@@ -14,14 +23,7 @@ export function VersionDeleteDialog({
   blockedReason,
   onClose,
   onConfirm,
-}: {
-  anchorRef: RefObject<HTMLDivElement | null>;
-  version: NodeVersion;
-  kind: VersionKind;
-  blockedReason?: string;
-  onClose: () => void;
-  onConfirm: () => Promise<VersionDeleteResult>;
-}): React.JSX.Element {
+}: VersionDeleteDialogProps): React.JSX.Element {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

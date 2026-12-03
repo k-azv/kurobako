@@ -38,6 +38,7 @@ interface NodeConfigurationProps {
   activeTask?: TaskSummary;
   failureTask: TaskSummary | null;
   taskActionError?: TaskActionFailure;
+  taskActionErrorTask?: TaskSummary;
   onTaskActionErrorDismiss?: (taskID: string) => void;
   pendingTaskAction?: TaskAction;
   onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
@@ -60,6 +61,7 @@ export function NodeConfiguration({
   activeTask,
   failureTask,
   taskActionError,
+  taskActionErrorTask,
   onTaskActionErrorDismiss = ignoreTaskActionErrorDismiss,
   pendingTaskAction,
   onTaskAction,
@@ -138,6 +140,7 @@ export function NodeConfiguration({
         activeTask,
         failureTask,
         taskActionError,
+        taskActionErrorTask,
         onTaskActionErrorDismiss,
         pendingTaskAction,
         onTaskAction,

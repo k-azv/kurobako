@@ -33,7 +33,12 @@ import {
   mediaKindFromPath,
 } from "@/features/media/mediaAssets";
 import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/features/media/fileDrop";
-import { type ProjectTaskView, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
+import {
+  configurationTaskActionFeedback,
+  type ProjectTaskView,
+  type TaskAction,
+  type TaskActionFailure,
+} from "@/lib/taskState";
 import { hasBlockingOverlay, isInsideConfigurationDock, isTextEntryTarget } from "@/lib/uiTargets";
 import { taskLockedContentMessage } from "./canvasActionErrors";
 import { mediaNodeOffset, visibleCanvasCenter } from "./canvasPlacement";
@@ -54,7 +59,7 @@ interface UseCanvasVersionContextOptions {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionSwitchResult>;
   previewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
@@ -62,7 +67,7 @@ interface UseCanvasVersionContextOptions {
   retryVersionConfig: (
     nodeID: string,
     version: NodeVersion,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
@@ -103,12 +108,17 @@ function useCanvasVersionContext({
     : undefined;
   const configurationFailureTask =
     configurationDisplayTask?.status === "failed" ? configurationDisplayTask : null;
-  const configurationPendingTaskAction = configurationActiveTask
-    ? pendingTaskActions[configurationActiveTask.id]
+  const configurationTaskFeedback = configurationTaskActionFeedback(
+    configurationNode,
+    taskView,
+    pendingTaskActions,
+    taskActionErrors,
+  );
+  const configurationTaskActionErrorTask = configurationTaskFeedback.error
+    ? configurationTaskFeedback.task
     : undefined;
-  const configurationTaskActionError = configurationActiveTask
-    ? taskActionErrors[configurationActiveTask.id]
-    : undefined;
+  const configurationPendingTaskAction = configurationTaskFeedback.pendingAction;
+  const configurationTaskActionError = configurationTaskFeedback.error;
   const versionSelectorContext = useMemo(
     () => ({
       expandedNodeID: expandedVersionNodeID,
@@ -141,6 +151,7 @@ function useCanvasVersionContext({
     configurationFailureTask,
     configurationPendingTaskAction,
     configurationTaskActionError,
+    configurationTaskActionErrorTask,
     failedDraftControllers,
   };
 }
@@ -397,7 +408,7 @@ interface UseCanvasInteractionsInput {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionSwitchResult>;
   previewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
@@ -405,7 +416,7 @@ interface UseCanvasInteractionsInput {
   retryVersionConfig: (
     nodeID: string,
     version: NodeVersion,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
@@ -419,7 +430,7 @@ interface CanvasInteractionsResult {
       nodeID: string,
       version: NodeVersion,
       applyConfig: boolean,
-      previewRevision?: number,
+      previewPlan?: DraftPreviewPlan,
     ) => Promise<VersionSwitchResult>;
     onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
     onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
@@ -427,7 +438,7 @@ interface CanvasInteractionsResult {
     onRetryVersionConfig: (
       nodeID: string,
       version: NodeVersion,
-      previewRevision?: number,
+      previewPlan?: DraftPreviewPlan,
     ) => Promise<VersionApplyOutcome>;
     onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
     onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
@@ -449,6 +460,7 @@ interface CanvasInteractionsResult {
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;
+  configurationTaskActionErrorTask: TaskSummary | undefined;
   failedDraftControllers: NodeDraftController[];
 }
 
@@ -492,6 +504,7 @@ export function useCanvasInteractions(
     configurationFailureTask,
     configurationPendingTaskAction,
     configurationTaskActionError,
+    configurationTaskActionErrorTask,
     failedDraftControllers,
   } = useCanvasVersionContext(context);
   return {
@@ -509,6 +522,7 @@ export function useCanvasInteractions(
     configurationFailureTask,
     configurationPendingTaskAction,
     configurationTaskActionError,
+    configurationTaskActionErrorTask,
     failedDraftControllers,
   };
 }

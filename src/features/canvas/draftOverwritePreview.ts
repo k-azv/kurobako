@@ -11,9 +11,13 @@ import {
   computeSavedPromptDraftPreview,
   computeVersionDraftPreview,
   defaultDraftSelection,
+  draftPreviewBasis,
+  sameDraftPreviewBasis,
   type DraftPreviewAsset,
+  type DraftPreviewBasis,
   type DraftPreviewPlan,
 } from "@/features/configuration/draftOverwrite";
+import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
 
 export interface DraftPreviewRepository {
   listModels(nodeKind: string): Promise<Awaited<ReturnType<typeof Generation.listModels>>>;
@@ -49,13 +53,21 @@ export async function prepareStableDraft(
   load: (nodeID: string) => Promise<NodeDraft>,
 ): Promise<NodeDraft> {
   await controller.flush();
-  let draft = controller.effectiveDraft();
-  if (!draft) {
-    const loaded = await load(nodeID);
-    controller.initialize(loaded);
-    draft = controller.effectiveDraft() ?? loaded;
-  }
+  // flush 只保证本地编辑已落盘；节点连线会随上游内容变化而不递增草稿 revision
+  const draft = await load(nodeID);
+  controller.initialize(draft);
   return draft;
+}
+
+export async function assertDraftPreviewCurrent(
+  nodeID: string,
+  basis: DraftPreviewBasis,
+  load: (nodeID: string) => Promise<NodeDraft>,
+): Promise<void> {
+  const fresh = await load(nodeID);
+  if (!sameDraftPreviewBasis(basis, draftPreviewBasis(fresh))) {
+    throw new DraftPreviewChangedError();
+  }
 }
 
 export async function loadVersionDraftPreviewPlan({
@@ -83,7 +95,7 @@ export async function loadVersionDraftPreviewPlan({
     .filter(Boolean);
   const assets = await loadAssets(repository, requiredAssetIDs, optionalAssetIDs);
   return {
-    draftRevision: draft.revision,
+    basis: draftPreviewBasis(draft),
     preview: computeVersionDraftPreview({
       draft,
       defaults: defaultDraftSelection(models),
@@ -113,7 +125,7 @@ export async function loadSavedPromptDraftPreviewPlan({
   const requiredAssetIDs = draft.references.map((slot) => slot.asset_id).filter(Boolean);
   const assets = await loadAssets(repository, requiredAssetIDs, []);
   return {
-    draftRevision: draft.revision,
+    basis: draftPreviewBasis(draft),
     preview: computeSavedPromptDraftPreview({
       draft,
       defaults: defaultDraftSelection(models),
@@ -160,7 +172,8 @@ async function loadAssets(
       uniqueOptional.map(async (id) => {
         try {
           return await repository.getAsset(id);
-        } catch {
+        } catch (cause) {
+          if (!isMissingAssetError(cause)) throw cause;
           return null;
         }
       }),
@@ -171,6 +184,10 @@ async function loadAssets(
     if (asset) assets[asset.id] = previewAsset(asset);
   }
   return assets;
+}
+
+function isMissingAssetError(cause: unknown): boolean {
+  return cause instanceof Error && /^asset:\s*not found\b/i.test(cause.message.trim());
 }
 
 function previewAsset(asset: Asset): DraftPreviewAsset {

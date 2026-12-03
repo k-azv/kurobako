@@ -20,7 +20,11 @@ import { isDraftPreviewConflict } from "@/features/configuration/draftController
 import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
 import { type FlowInstance } from "./canvasViewState";
 import { taskLockedContentMessage, errorMessage } from "./canvasActionErrors";
-import { loadSavedPromptDraftPreviewPlan, prepareStableDraft } from "./draftOverwritePreview";
+import {
+  assertDraftPreviewCurrent,
+  loadSavedPromptDraftPreviewPlan,
+  prepareStableDraft,
+} from "./draftOverwritePreview";
 import {
   mediaNodeOffset,
   visibleCanvasCenter,
@@ -60,7 +64,10 @@ function createPromptNodeApplier({
   | "confirmDraftOverwrite"
   | "onDraftApplied"
 >) {
-  return async (nodeID: string, prompt: SavedPrompt): Promise<ApplyPromptOutcome> => {
+  const applyPromptToNode = async (
+    nodeID: string,
+    prompt: SavedPrompt,
+  ): Promise<ApplyPromptOutcome> => {
     if (isTaskLocked(nodeID)) {
       throw new Error(taskLockedContentMessage);
     }
@@ -82,10 +89,11 @@ function createPromptNodeApplier({
       try {
         const applied = await controller.applyVersionConfig(
           async (expectedRevision) => {
+            await assertDraftPreviewCurrent(nodeID, plan.basis, Nodes.getNodeDraft);
             const saved = await Nodes.applySavedPrompt(nodeID, expectedRevision, prompt.id);
             return { draft: saved, notice: "已应用已保存提示词" };
           },
-          { coupledToken: token, expectedRevision: plan.draftRevision },
+          { coupledToken: token, expectedRevision: plan.basis.revision },
         );
         if (applied.coupledTracked) {
           onDraftApplied({
@@ -104,6 +112,45 @@ function createPromptNodeApplier({
       }
     }
   };
+
+  const applyPromptToCreatedNode = async (
+    nodeID: string,
+    nodeKind: string,
+    prompt: SavedPrompt,
+  ): Promise<ApplyPromptOutcome> => {
+    const controller = draftControllerFor(nodeID);
+    const token = promptApplicationToken(nodeID, prompt.id);
+    // 新建节点尚未进入 records.current，预览与写入直接使用创建返回的节点和实时草稿
+    const draft = await prepareStableDraft(nodeID, controller, Nodes.getNodeDraft);
+    const plan = await loadSavedPromptDraftPreviewPlan({
+      nodeKind,
+      draft,
+      prompt,
+    });
+    if (plan.preview) {
+      const confirmed = await confirmDraftOverwrite(plan.preview);
+      if (!confirmed) return "cancelled";
+    }
+    const applied = await controller.applyVersionConfig(
+      async (expectedRevision) => {
+        await assertDraftPreviewCurrent(nodeID, plan.basis, Nodes.getNodeDraft);
+        const saved = await Nodes.applySavedPrompt(nodeID, expectedRevision, prompt.id);
+        return { draft: saved, notice: "已应用已保存提示词" };
+      },
+      { coupledToken: token, expectedRevision: plan.basis.revision },
+    );
+    if (applied.coupledTracked) {
+      onDraftApplied({
+        nodeID,
+        token,
+        label: `已应用提示词「${prompt.name}」到草稿`,
+      });
+    }
+    await syncCoordinator.reload(nodeID);
+    return "applied";
+  };
+
+  return { applyPromptToNode, applyPromptToCreatedNode };
 }
 
 function createCanvasPromptActions({
@@ -121,7 +168,7 @@ function createCanvasPromptActions({
   confirmDraftOverwrite,
   onDraftApplied,
 }: CreateCanvasPromptActionsOptions) {
-  const applyPromptToNode = createPromptNodeApplier({
+  const { applyPromptToNode, applyPromptToCreatedNode } = createPromptNodeApplier({
     isTaskLocked,
     draftControllerFor,
     syncCoordinator,
@@ -156,7 +203,7 @@ function createCanvasPromptActions({
       );
       const createdID = created.node.id;
       try {
-        const outcome = await applyPromptToNode(createdID, prompt);
+        const outcome = await applyPromptToCreatedNode(createdID, created.node.type, prompt);
         if (outcome === "cancelled") {
           draftControllers.current.get(createdID)?.dispose();
           draftControllers.current.delete(createdID);
@@ -548,6 +595,7 @@ export function createCanvasAssetActions(
 let promptApplicationSequence = 0;
 
 function promptApplicationToken(nodeID: string, promptID: string): string {
+  // token 在一次应用内同时绑定撤销记录与回执；同时刻同节点重复应用也必须唯一
   promptApplicationSequence += 1;
   return `${nodeID}:prompt:${promptID}:${Date.now()}:${promptApplicationSequence}`;
 }

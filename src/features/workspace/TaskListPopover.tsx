@@ -154,6 +154,19 @@ export function TaskListPopover({
   );
 }
 
+interface TaskItemProps {
+  task: TaskSummary;
+  pendingAction: TaskAction | undefined;
+  taskActionError: TaskActionFailure | undefined;
+  onAction: (action: TaskAction, taskID: string) => void;
+  onDismissActionError: (taskID: string) => void;
+  onDismiss: (taskID: string) => void;
+  onFocusNode: (nodeID: string) => void;
+  onEditDraft: (nodeID: string) => void;
+  onRetryGeneration: (nodeID: string) => void;
+  onOpenProviders: () => void;
+}
+
 function TaskItem({
   task,
   pendingAction,
@@ -165,18 +178,7 @@ function TaskItem({
   onEditDraft,
   onRetryGeneration,
   onOpenProviders,
-}: {
-  task: TaskSummary;
-  pendingAction: TaskAction | undefined;
-  taskActionError: TaskActionFailure | undefined;
-  onAction: (action: TaskAction, taskID: string) => void;
-  onDismissActionError: (taskID: string) => void;
-  onDismiss: (taskID: string) => void;
-  onFocusNode: (nodeID: string) => void;
-  onEditDraft: (nodeID: string) => void;
-  onRetryGeneration: (nodeID: string) => void;
-  onOpenProviders: () => void;
-}) {
+}: TaskItemProps) {
   const actions = taskAllowedActions(task);
   const percent = taskProgressPercent(task);
   const showProgress = isActiveTaskStatus(task.status);

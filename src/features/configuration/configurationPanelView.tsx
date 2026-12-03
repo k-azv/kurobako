@@ -241,6 +241,7 @@ interface RenderNodeConfigurationInput {
   pendingTaskAction: TaskAction | undefined;
   onTaskAction: ((action: TaskAction, taskID: string) => Promise<void> | void) | undefined;
   taskActionError: TaskActionFailure | undefined;
+  taskActionErrorTask: TaskSummary | undefined;
   onTaskActionErrorDismiss: (taskID: string) => void;
   model: ModelCapabilities | undefined;
   draft: NodeDraft | undefined;
@@ -308,16 +309,18 @@ function renderConfigurationTaskFeedback({
   pendingTaskAction,
   onTaskAction,
   taskActionError,
+  taskActionErrorTask,
   onTaskActionErrorDismiss,
   generate,
   providerManager,
   restoreDockFocus,
 }: RenderNodeConfigurationInput): React.JSX.Element | null {
-  if (activeTask) {
+  const task = taskActionErrorTask ?? activeTask;
+  if (task) {
     return (
       <ConfigurationTaskBar
-        activeTask={activeTask}
-        taskActions={taskActions}
+        task={task}
+        taskActions={task === activeTask ? taskActions : []}
         pendingTaskAction={pendingTaskAction}
         onTaskAction={onTaskAction}
         taskActionError={taskActionError}

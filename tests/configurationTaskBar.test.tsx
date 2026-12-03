@@ -51,7 +51,7 @@ test("the configuration task bar shows its own action failure and retries in pla
     await act(async () =>
       root.render(
         <taskBar.ConfigurationTaskBar
-          activeTask={task()}
+          task={task()}
           taskActions={["refresh", "abandon"]}
           pendingTaskAction={undefined}
           onTaskAction={onTaskAction}
@@ -68,6 +68,38 @@ test("the configuration task bar shows its own action failure and retries in pla
     expect(onTaskAction).toHaveBeenCalledWith("refresh", "task-1");
     await act(async () => byTestID("task-action-error-dismiss-task-1")!.click());
     expect(onDismiss).toHaveBeenCalledWith("task-1");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+test("keeps a terminal task action error visible with dismiss but without an invalid retry", async () => {
+  const onTaskAction = mock(() => {});
+  const onDismiss = mock(() => {});
+  const { createRoot } = await import("react-dom/client");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root: Root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <taskBar.ConfigurationTaskBar
+          task={{ ...task(), status: "cancelled" }}
+          taskActions={[]}
+          pendingTaskAction={undefined}
+          onTaskAction={onTaskAction}
+          taskActionError={{ action: "refresh", message: "远端状态暂不可用" }}
+          onTaskActionErrorDismiss={onDismiss}
+        />,
+      ),
+    );
+    expect(byTestID("task-action-error-task-1")?.textContent).toContain(
+      "重新查询失败：远端状态暂不可用",
+    );
+    expect(byTestID("task-action-error-retry-task-1")).toBeNull();
+    await act(async () => byTestID("task-action-error-dismiss-task-1")!.click());
+    expect(onDismiss).toHaveBeenCalledWith("task-1");
+    expect(onTaskAction).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -2,9 +2,8 @@ import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 
 export function diffPreviewPlan(revision = 9): DraftPreviewPlan {
   return {
-    draftRevision: revision,
+    basis: { revision, wires: [] },
     preview: {
-      draftRevision: revision,
       sourceLabel: "版本 V2",
       beforeModel: {
         providerID: "provider-a",

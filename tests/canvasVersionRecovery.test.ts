@@ -236,6 +236,13 @@ function createHarness({
       calls.events.push(`error:${message}`);
     },
     formatError,
+    previewVersionConfig: async () => ({
+      basis: { revision: 1, wires: [] },
+      preview: null,
+    }),
+    getNodeDraft: async () => nodeDraft(),
+    confirmDraftOverwrite: async () => true,
+    onDraftApplied: () => {},
     now: () => 123,
   });
   return {

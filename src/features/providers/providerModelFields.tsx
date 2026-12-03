@@ -4,17 +4,14 @@ import { Button } from "@/components/ui/button";
 import { type ProviderSummary } from "@/mygo";
 import { type ProviderForm } from "./providerForm";
 
-function ModelGroup({
-  title,
-  values,
-  onRemove,
-  disabled,
-}: {
+interface ModelGroupProps {
   title: string;
   values: string[];
   onRemove?: (value: string) => void;
   disabled: boolean;
-}): React.JSX.Element {
+}
+
+function ModelGroup({ title, values, onRemove, disabled }: ModelGroupProps): React.JSX.Element {
   return (
     <div className="provider-model-group">
       <span>{title}</span>

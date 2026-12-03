@@ -52,7 +52,7 @@ export const VersionSelectorContext = createContext<{
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionSwitchResult>;
   onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
@@ -60,30 +60,20 @@ export const VersionSelectorContext = createContext<{
   onRetryVersionConfig: (
     nodeID: string,
     version: NodeVersion,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
 }>({
   expandedNodeID: null,
   setExpandedNodeID: () => {},
-  onRequestSwitchVersion: async () => ({
-    version: {
-      id: "",
-      project_id: "",
-      node_id: "",
-      task_id: "",
-      version_number: 0,
-      output_asset_id: "",
-      created_at: 0,
-      selected: false,
-    },
-    selectionChanged: false,
-    apply: null,
+  onRequestSwitchVersion: async () => ({ apply: null }),
+  onPreviewVersionConfig: async () => ({
+    basis: { revision: 0, wires: [] },
+    preview: null,
   }),
-  onPreviewVersionConfig: async () => ({ draftRevision: 0, preview: null }),
   onApplyVersionConfig: async () => ({ status: "applied", message: "" }),
-  onDeleteVersion: async () => ({ status: "deleted", remaining: [], collapsed: true }),
+  onDeleteVersion: async () => ({ remaining: [], collapsed: true }),
   onRetryVersionConfig: async () => ({ status: "write-failed", message: "" }),
   onRetryVersionCanvasReload: async () => ({ status: "reload-failed", message: "" }),
   onAudioDrawerResize: () => {},

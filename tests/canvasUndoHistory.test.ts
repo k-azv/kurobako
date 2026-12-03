@@ -216,6 +216,15 @@ describe("CanvasUndoHistory shared canvas operations", () => {
       onNotice: (message) => notices.push(message),
       onError: (message) => errors.push(message),
       formatError,
+      previewVersionConfig: async () => ({
+        basis: { revision: 0, wires: [] },
+        preview: null,
+      }),
+      getNodeDraft: async () => {
+        throw new Error("unexpected draft read");
+      },
+      confirmDraftOverwrite: async () => true,
+      onDraftApplied: () => {},
       now: () => 0,
     });
     await coordinator.switchVersion("version-node", versionValue("version-b"));

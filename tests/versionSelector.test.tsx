@@ -74,24 +74,22 @@ function Harness({
     | { status: "reload-failed"; message: string }
   >;
   onDelete: (versionID: string) => Promise<
-    | { status: "deleted"; remaining: ReturnType<typeof version>[]; collapsed: boolean }
-    | never
+    { remaining: ReturnType<typeof version>[]; collapsed: boolean } | never
   >;
   onSwitch: (
     versionID: string,
     applyConfig: boolean,
-    previewRevision?: number,
+    previewPlan?: DraftPreviewPlan,
   ) => Promise<{
-    version: ReturnType<typeof version>;
-    selectionChanged: boolean;
     apply:
       | { status: "applied"; message: string }
       | { status: "write-failed"; message: string }
       | { status: "reload-failed"; message: string }
+      | { status: "preview-changed"; message: string }
       | null;
   }>;
   onPreview?: (versionID: string) => Promise<DraftPreviewPlan>;
-  onRetryApply?: (versionID: string) => Promise<{
+  onRetryApply?: (versionID: string, previewPlan?: DraftPreviewPlan) => Promise<{
     status: "applied" | "write-failed" | "reload-failed";
     message: string;
   }>;
@@ -103,18 +101,18 @@ function Harness({
       value={{
         expandedNodeID: expanded,
         setExpandedNodeID: setExpanded,
-        onRequestSwitchVersion: async (_nodeID, target, applyConfig, previewRevision) =>
-          onSwitch(target.id, applyConfig, previewRevision),
+        onRequestSwitchVersion: async (_nodeID, target, applyConfig, previewPlan) =>
+          onSwitch(target.id, applyConfig, previewPlan),
         onPreviewVersionConfig: async (_nodeID, versionID) =>
-          onPreview ? onPreview(versionID) : { draftRevision: 0, preview: null },
+          onPreview ? onPreview(versionID) : { basis: { revision: 0, wires: [] }, preview: null },
         onApplyVersionConfig: async (_nodeID, versionID) => onApply(versionID),
         onDeleteVersion: async (_nodeID, versionID) => {
           const result = await onDelete(versionID);
           setVersions(result.remaining);
           return result;
         },
-        onRetryVersionConfig: async (_nodeID, target) =>
-          onRetryApply ? onRetryApply(target.id) : onApply(target.id),
+        onRetryVersionConfig: async (_nodeID, target, previewPlan) =>
+          onRetryApply ? onRetryApply(target.id, previewPlan) : onApply(target.id),
         onRetryVersionCanvasReload: async () => ({ status: "applied", message: "已重新读取画布" }),
         onAudioDrawerResize: () => {},
       }}
@@ -154,13 +152,11 @@ async function render(
         onApply={props.onApply ?? (async () => ({ status: "applied", message: "已应用到草稿" }))}
         onDelete={
           props.onDelete ??
-          (async () => ({ status: "deleted", remaining: initialVersions.slice(0, 1), collapsed: true }))
+          (async () => ({ remaining: initialVersions.slice(0, 1), collapsed: true }))
         }
         onSwitch={
           props.onSwitch ??
-          (async (versionID) => ({
-            version: initialVersions.find((item) => item.id === versionID)!,
-            selectionChanged: true,
+          (async (_versionID) => ({
             apply: null,
           }))
         }
@@ -212,7 +208,7 @@ describe("version selector deletion protection", () => {
       initialVersions: versions,
       kind: "audio",
       placement: "audio",
-      onDelete: async () => ({ status: "deleted", remaining: versions, collapsed: false }),
+      onDelete: async () => ({ remaining: versions, collapsed: false }),
     });
     try {
       await expandVersions();
@@ -256,7 +252,6 @@ describe("version selector deletion protection", () => {
       onDelete: async (versionID) => {
         deleted.push(versionID);
         return {
-          status: "deleted",
           remaining: versions.filter((item) => item.id !== versionID),
           collapsed: false,
         };
@@ -291,7 +286,6 @@ describe("version selector deletion propagation", () => {
       onDelete: async (versionID) => {
         deleted.push(versionID);
         return {
-          status: "deleted",
           remaining: versions.filter((item) => item.id !== versionID),
           collapsed: false,
         };
@@ -330,7 +324,6 @@ describe("version selector deletion propagation", () => {
     const rendered = await render({
       initialVersions: versions,
       onDelete: async () => ({
-        status: "deleted",
         remaining: [versions[0]!],
         collapsed: true,
       }),
@@ -417,17 +410,15 @@ describe("version switch draft preview", () => {
     const switchCalls: Array<{
       versionID: string;
       applyConfig: boolean;
-      previewRevision?: number;
+      previewPlan?: DraftPreviewPlan;
     }> = [];
     const rendered = await render({
       initialVersions: versions,
       selectedVersionID: "v1",
       onPreview: async () => diffPreviewPlan(),
-      onSwitch: async (versionID, applyConfig, previewRevision) => {
-        switchCalls.push({ versionID, applyConfig, previewRevision });
+      onSwitch: async (versionID, applyConfig, previewPlan) => {
+        switchCalls.push({ versionID, applyConfig, previewPlan });
         return {
-          version: versions[1]!,
-          selectionChanged: true,
           apply: null,
         };
       },
@@ -452,7 +443,7 @@ describe("version switch draft preview", () => {
 
       await click(byTestID("version-switch-confirm")!);
       expect(switchCalls).toEqual([
-        { versionID: "v2", applyConfig: true, previewRevision: 9 },
+        { versionID: "v2", applyConfig: true, previewPlan: diffPreviewPlan() },
       ]);
     } finally {
       list.mockRestore();
@@ -466,10 +457,8 @@ describe("version switch draft preview", () => {
     const rendered = await render({
       initialVersions: versions,
       selectedVersionID: "v1",
-      onPreview: async () => ({ draftRevision: 3, preview: null }),
-      onSwitch: async (versionID) => ({
-        version: versions.find((item) => item.id === versionID)!,
-        selectionChanged: true,
+      onPreview: async () => ({ basis: { revision: 3, wires: [] }, preview: null }),
+      onSwitch: async () => ({
         apply: null,
       }),
     });
@@ -498,7 +487,7 @@ describe("version switch revision refresh", () => {
     const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
     const switchCalls: Array<{
       versionID: string;
-      previewRevision?: number;
+      previewPlan?: DraftPreviewPlan;
     }> = [];
     let previewCalls = 0;
     const rendered = await render({
@@ -508,12 +497,10 @@ describe("version switch revision refresh", () => {
         previewCalls += 1;
         return diffPreviewPlan(previewCalls);
       },
-      onSwitch: async (versionID, _applyConfig, previewRevision) => {
-        switchCalls.push({ versionID, previewRevision });
+      onSwitch: async (versionID, _applyConfig, previewPlan) => {
+        switchCalls.push({ versionID, previewPlan });
         if (switchCalls.length === 1) throw new DraftPreviewChangedError();
         return {
-          version: versions[1]!,
-          selectionChanged: true,
           apply: null,
         };
       },
@@ -530,16 +517,13 @@ describe("version switch revision refresh", () => {
       await click(byTestID("version-switch-confirm")!);
 
       expect(byTestID("version-switch-dialog")).not.toBeNull();
-      expect(byTestID("version-switch-dialog")?.textContent).toContain(
-        "草稿已更新，请重新确认覆盖内容",
-      );
       expect(previewCalls).toBe(2);
 
       await click(byTestID("version-switch-confirm")!);
 
       expect(switchCalls).toEqual([
-        { versionID: "v2", previewRevision: 1 },
-        { versionID: "v2", previewRevision: 2 },
+        { versionID: "v2", previewPlan: diffPreviewPlan(1) },
+        { versionID: "v2", previewPlan: diffPreviewPlan(2) },
       ]);
       expect(byTestID("version-switch-dialog")).toBeFalsy();
     } finally {
@@ -550,6 +534,62 @@ describe("version switch revision refresh", () => {
 });
 
 describe("version switch partial failure", () => {
+  test("keeps a preview reread failure in the dialog and gates the draft retry on a successful refresh", async () => {
+    const versions = [version("v1", 1), version("v2", 2)];
+    const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    let previewCalls = 0;
+    const retryPlans: Array<DraftPreviewPlan | undefined> = [];
+    const rendered = await render({
+      initialVersions: versions,
+      selectedVersionID: "v1",
+      onPreview: async () => {
+        previewCalls += 1;
+        if (previewCalls === 2) throw new Error("重读草稿差异失败");
+        return diffPreviewPlan(previewCalls);
+      },
+      onSwitch: async () => ({
+        apply: {
+          status: "preview-changed",
+          message: "草稿已更新，请重新确认覆盖内容",
+        },
+      }),
+      onRetryApply: async (_versionID, previewPlan) => {
+        retryPlans.push(previewPlan);
+        return { status: "applied", message: "已应用到草稿" };
+      },
+    });
+    try {
+      await expandVersions();
+      await click(
+        document.querySelector<HTMLElement>(
+          '[data-version-id="v2"] .version-thumbnail-select',
+        )!,
+      );
+      await click(byTestID("version-switch-apply-checkbox")!);
+      await click(byTestID("version-switch-confirm")!);
+
+      expect(byTestID("version-switch-partial")?.textContent).toContain("已选用 V2");
+      expect(byTestID("version-switch-dialog")?.textContent).toContain("重读草稿差异失败");
+      expect(byTestID("version-switch-retry-preview")).not.toBeNull();
+      expect(byTestID("version-switch-retry-apply")).toBeNull();
+      expect(retryPlans).toEqual([]);
+
+      await click(byTestID("version-switch-retry-preview")!);
+
+      expect(previewCalls).toBe(3);
+      expect(byTestID("version-switch-retry-apply")).not.toBeNull();
+      expect(retryPlans).toEqual([]);
+
+      await click(byTestID("version-switch-retry-apply")!);
+
+      expect(retryPlans).toEqual([diffPreviewPlan(3)]);
+      expect(byTestID("version-switch-dialog")).toBeFalsy();
+    } finally {
+      list.mockRestore();
+      await rendered.unmount();
+    }
+  });
+
   test("keeps the dialog open and retries only the draft application", async () => {
     const versions = [version("v1", 1), version("v2", 2)];
     const list = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
@@ -561,8 +601,6 @@ describe("version switch partial failure", () => {
       onSwitch: async (versionID, applyConfig) => {
         switchCalls.push({ versionID, applyConfig });
         return {
-          version: versions[1]!,
-          selectionChanged: true,
           apply: { status: "write-failed", message: "草稿写入失败" },
         };
       },

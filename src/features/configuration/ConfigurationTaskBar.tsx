@@ -2,6 +2,7 @@ import { TaskActionErrorNotice } from "@/components/tasks/TaskFeedback";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import {
   TASK_ACTION_LABELS,
+  isTerminalTaskStatus,
   taskStatusLabel,
   type TaskAction,
   type TaskActionFailure,
@@ -9,7 +10,7 @@ import {
 import type { TaskSummary } from "@/mygo";
 
 export interface ConfigurationTaskBarProps {
-  activeTask: TaskSummary;
+  task: TaskSummary;
   taskActions: TaskAction[];
   pendingTaskAction: TaskAction | undefined;
   onTaskAction: ((action: TaskAction, taskID: string) => Promise<void> | void) | undefined;
@@ -18,7 +19,7 @@ export interface ConfigurationTaskBarProps {
 }
 
 export function ConfigurationTaskBar({
-  activeTask,
+  task,
   taskActions,
   pendingTaskAction,
   onTaskAction,
@@ -29,20 +30,20 @@ export function ConfigurationTaskBar({
     <div
       className="configuration-task-bar"
       data-testid="configuration-task-bar"
-      data-task-status={activeTask.status}
+      data-task-status={task.status}
       aria-live="polite"
     >
       <div className="configuration-task-row">
         <span className="configuration-task-status">
-          {activeTask.status === "uncertain" ? (
+          {task.status === "uncertain" || isTerminalTaskStatus(task.status) ? (
             <CircleAlert size={13} />
           ) : (
             <LoaderCircle className="spin" size={13} />
           )}
-          <span>{taskStatusLabel(activeTask)}</span>
-          {activeTask.status === "uncertain" && activeTask.error_message ? (
-            <span className="configuration-task-reason" title={activeTask.error_message}>
-              {activeTask.error_message}
+          <span>{taskStatusLabel(task)}</span>
+          {task.status === "uncertain" && task.error_message ? (
+            <span className="configuration-task-reason" title={task.error_message}>
+              {task.error_message}
             </span>
           ) : null}
         </span>
@@ -57,7 +58,7 @@ export function ConfigurationTaskBar({
                   data-testid={`dock-task-action-${action}`}
                   disabled={pendingTaskAction !== undefined || !onTaskAction}
                   onClick={() => {
-                    void onTaskAction?.(action, activeTask.id);
+                    void onTaskAction?.(action, task.id);
                   }}
                 >
                   {pending ? <LoaderCircle className="spin" size={11} /> : null}
@@ -71,7 +72,7 @@ export function ConfigurationTaskBar({
       {taskActionError ? (
         <TaskActionErrorNotice
           compact
-          task={activeTask}
+          task={task}
           failure={taskActionError}
           pendingAction={pendingTaskAction}
           onRetry={(action, taskID) => {

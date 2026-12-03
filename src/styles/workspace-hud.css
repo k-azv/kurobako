@@ -290,6 +290,7 @@
 
 .task-summary-count {
   min-width: 6px;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 

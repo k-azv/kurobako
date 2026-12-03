@@ -116,32 +116,15 @@ export class DraftUndoHistory {
 
   resolveCoupledEntry(lookup: CoupledUndoLookup): DraftUndoEntry | undefined {
     const entry = this.top();
-    if (
-      !entry ||
-      entry.coupledToken !== lookup.coupledToken ||
-      entry.id !== this.lastAppliedEntryID ||
-      lookup.localEditSeq !== entry.editSeqAtApply ||
-      lookup.confirmedRevision !== entry.appliedRevision ||
-      lookup.hasFailedSave ||
-      lookup.pendingCount !== 0
-    ) {
+    if (!entry || entry.coupledToken !== lookup.coupledToken) {
       return undefined;
     }
-    return entry;
+    return this.isUndoableApplication(entry, lookup) ? entry : undefined;
   }
 
   undoableApplicationToken(lookup: Omit<CoupledUndoLookup, "coupledToken">): string | undefined {
     const entry = this.top();
-    if (
-      !entry?.coupledToken ||
-      entry.id !== this.lastAppliedEntryID ||
-      lookup.localEditSeq !== entry.editSeqAtApply ||
-      lookup.confirmedRevision !== entry.appliedRevision ||
-      lookup.hasFailedSave ||
-      lookup.pendingCount !== 0
-    ) {
-      return undefined;
-    }
+    if (!entry?.coupledToken || !this.isUndoableApplication(entry, lookup)) return undefined;
     return entry.coupledToken;
   }
 
@@ -195,5 +178,19 @@ export class DraftUndoHistory {
 
   private nextEntryID(): string {
     return `${this.nodeID}:undo:${++this.nextEntry}`;
+  }
+
+  // 只有仍是顶层、已确认落盘且没有后续编辑或保存失败的服务端应用才可撤销
+  private isUndoableApplication(
+    entry: DraftUndoEntry,
+    lookup: Omit<CoupledUndoLookup, "coupledToken">,
+  ): boolean {
+    return (
+      entry.id === this.lastAppliedEntryID &&
+      lookup.localEditSeq === entry.editSeqAtApply &&
+      lookup.confirmedRevision === entry.appliedRevision &&
+      !lookup.hasFailedSave &&
+      lookup.pendingCount === 0
+    );
   }
 }

@@ -17,17 +17,14 @@ import { AudioVersionTrack, waveformHeights } from "./AudioVersionTrack";
 
 export type VersionKind = Extract<NodeKind, "image" | "video" | "audio">;
 
-function VersionStackTrigger({
-  nodeID,
-  kind,
-  versions,
-  onClick,
-}: {
+interface VersionStackTriggerProps {
   nodeID: string;
   kind: VersionKind;
   versions: NodeVersion[];
   onClick: () => void;
-}) {
+}
+
+function VersionStackTrigger({ nodeID, kind, versions, onClick }: VersionStackTriggerProps) {
   const stack = versions.slice(-3);
   return (
     <button
@@ -70,6 +67,21 @@ function VersionStackTrigger({
   );
 }
 
+interface VersionThumbnailProps {
+  nodeID: string;
+  kind: VersionKind;
+  version: NodeVersion;
+  selected: boolean;
+  taskLocked: boolean;
+  applying: boolean;
+  applyDisabled: boolean;
+  onSwitch: () => void;
+  onApply: () => void;
+  onDelete: () => void;
+  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+}
+
 function VersionThumbnail({
   nodeID,
   kind,
@@ -83,20 +95,7 @@ function VersionThumbnail({
   onDelete,
   onOpenMenu,
   onOpenMenuKeyDown,
-}: {
-  nodeID: string;
-  kind: VersionKind;
-  version: NodeVersion;
-  selected: boolean;
-  taskLocked: boolean;
-  applying: boolean;
-  applyDisabled: boolean;
-  onSwitch: () => void;
-  onApply: () => void;
-  onDelete: () => void;
-  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
-  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
-}) {
+}: VersionThumbnailProps) {
   return (
     <div
       className={`version-thumbnail${selected ? " is-selected" : ""}`}

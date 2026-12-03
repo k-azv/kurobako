@@ -38,6 +38,8 @@ export function AudioVersionTrack(props: AudioVersionTrackProps): ReactElement {
   return <AudioVersionTrackLive {...props} />;
 }
 
+type AudioVersionTrackLiveProps = AudioVersionTrackProps;
+
 function AudioVersionTrackLive({
   nodeID,
   version,
@@ -50,19 +52,7 @@ function AudioVersionTrackLive({
   onDelete,
   onOpenMenu,
   onOpenMenuKeyDown,
-}: {
-  nodeID: string;
-  version: NodeVersion;
-  selected: boolean;
-  taskLocked: boolean;
-  applying: boolean;
-  applyDisabled: boolean;
-  onSwitch: () => void;
-  onApply: () => void;
-  onDelete: () => void;
-  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
-  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
-}) {
+}: AudioVersionTrackLiveProps) {
   const media = version.media!;
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
     nodeID: `${nodeID}:version:${version.id}`,
@@ -95,6 +85,15 @@ function AudioVersionTrackLive({
   );
 }
 
+interface AudioVersionTrackFrameProps extends AudioVersionTrackProps {
+  playing: boolean;
+  paused: boolean;
+  onToggle?: () => void;
+  mediaDuration: number;
+  surfaceRef?: RefObject<HTMLDivElement | null>;
+  audioProps?: AudioElementProps;
+}
+
 function AudioVersionTrackFrame({
   nodeID,
   version,
@@ -113,25 +112,7 @@ function AudioVersionTrackFrame({
   mediaDuration,
   surfaceRef,
   audioProps,
-}: {
-  nodeID: string;
-  version: NodeVersion;
-  selected: boolean;
-  taskLocked: boolean;
-  applying: boolean;
-  applyDisabled: boolean;
-  onSwitch: () => void;
-  onApply: () => void;
-  onDelete: () => void;
-  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
-  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
-  playing: boolean;
-  paused: boolean;
-  onToggle?: () => void;
-  mediaDuration: number;
-  surfaceRef?: RefObject<HTMLDivElement | null>;
-  audioProps?: AudioElementProps;
-}) {
+}: AudioVersionTrackFrameProps) {
   const interactive = !selected && !taskLocked;
   return (
     <div

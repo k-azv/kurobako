@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { XIcon } from "@/components/ui/icons";
-import { mediaKindLabel } from "@/features/media/mediaAssets";
+import { mediaKindLabel, roleLabel } from "@/features/media/mediaAssets";
 import type { DraftPreviewReference, DraftOverwritePreview } from "./draftOverwrite";
 
 interface DraftOverwriteDialogProps {
@@ -162,7 +162,7 @@ function ReferenceChanges({
           <li key={item.key}>
             <strong>{item.name}</strong>
             <span>
-              {[mediaKindLabel(item.kind), roleText(item.role), showReason ? skipText(item) : ""]
+              {[mediaKindLabel(item.kind), roleLabel(item.role), showReason ? skipText(item) : ""]
                 .filter(Boolean)
                 .join(" · ")}
             </span>
@@ -177,19 +177,6 @@ function promptExcerpt(value: string): string {
   const compact = value.trim().replace(/\s+/g, " ");
   if (!compact) return "空提示词";
   return compact.length > 72 ? `${compact.slice(0, 72)}…` : compact;
-}
-
-function roleText(role: string): string {
-  switch (role) {
-    case "first_frame":
-      return "首帧";
-    case "last_frame":
-      return "尾帧";
-    case "reference":
-      return "参考";
-    default:
-      return role;
-  }
 }
 
 function skipText(item: DraftPreviewReference): string {

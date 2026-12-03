@@ -47,6 +47,7 @@ export function Canvas({
   children,
 }: CanvasProps): ReactElement {
   const viewState = useCanvasViewState();
+  // 每次失败任务重试递增请求号，配置舱只消费与本节点匹配的最新请求
   const retryRequestSequence = useRef(0);
   const { setConfigurationNode, setGenerationRetryRequest } = viewState;
   useEffect(() => {

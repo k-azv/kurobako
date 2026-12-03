@@ -63,6 +63,12 @@ export interface ProjectTaskView {
   clearableTerminalIDs: string[];
 }
 
+export interface ConfigurationTaskActionFeedback {
+  task?: TaskSummary;
+  pendingAction?: TaskAction;
+  error?: TaskActionFailure;
+}
+
 export interface NodeTaskOverlayState {
   tone: "active" | "uncertain" | "failed";
   badgeLabel: string;
@@ -269,6 +275,22 @@ export function canRetryTaskAction(
   failure: TaskActionFailure | undefined,
 ): boolean {
   return Boolean(task && failure && taskAllowedActions(task).includes(failure.action));
+}
+
+export function configurationTaskActionFeedback(
+  nodeID: string | null,
+  view: ProjectTaskView,
+  pendingTaskActions: Readonly<Record<string, TaskAction>>,
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>,
+): ConfigurationTaskActionFeedback {
+  if (!nodeID) return {};
+  const task = view.latestTaskByNode.get(nodeID);
+  if (!task) return {};
+  return {
+    task,
+    pendingAction: pendingTaskActions[task.id],
+    error: taskActionErrors[task.id],
+  };
 }
 
 export function executeTaskAction(action: TaskAction, taskID: string): Promise<TaskSummary> {

@@ -36,7 +36,6 @@ export interface DraftPreviewModel {
 }
 
 export interface DraftOverwritePreview {
-  draftRevision: number;
   sourceLabel: string;
   beforeModel: DraftPreviewModel;
   afterModel: DraftPreviewModel;
@@ -51,8 +50,13 @@ export interface DraftOverwritePreview {
   skipped: DraftPreviewReference[];
 }
 
+export interface DraftPreviewBasis {
+  revision: number;
+  wires: string[];
+}
+
 export interface DraftPreviewPlan {
-  draftRevision: number;
+  basis: DraftPreviewBasis;
   preview: DraftOverwritePreview | null;
 }
 
@@ -131,6 +135,24 @@ export function isDraftNonEmpty(
   return !sameParams(draft.params, defaults?.params ?? {});
 }
 
+export function draftPreviewBasis(draft: NodeDraft): DraftPreviewBasis {
+  return {
+    revision: draft.revision,
+    wires: draft.references
+      .filter((slot) => slot.kind === "node_reference")
+      .map((slot) => [slot.source_node_id, slot.asset_id, slot.role].join("\u0000"))
+      .sort(),
+  };
+}
+
+export function sameDraftPreviewBasis(left: DraftPreviewBasis, right: DraftPreviewBasis): boolean {
+  return (
+    left.revision === right.revision &&
+    left.wires.length === right.wires.length &&
+    left.wires.every((wire, index) => wire === right.wires[index])
+  );
+}
+
 export function computeVersionDraftPreview(
   input: VersionDraftPreviewInput,
 ): DraftOverwritePreview | null {
@@ -188,7 +210,6 @@ function buildPreview(
     source.inputMode,
   );
   return {
-    draftRevision: draft.revision,
     sourceLabel: source.sourceLabel,
     beforeModel,
     afterModel,

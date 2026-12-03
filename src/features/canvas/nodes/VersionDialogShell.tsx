@@ -1,6 +1,17 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
+interface VersionDialogShellProps {
+  anchorRef: RefObject<HTMLDivElement | null>;
+  title: string;
+  description?: ReactNode;
+  busy: boolean;
+  onClose: () => void;
+  initialFocus?: RefObject<HTMLElement | null>;
+  testID: string;
+  children: ReactNode;
+}
+
 export function VersionDialogShell({
   anchorRef,
   title,
@@ -10,16 +21,7 @@ export function VersionDialogShell({
   initialFocus,
   testID,
   children,
-}: {
-  anchorRef: RefObject<HTMLDivElement | null>;
-  title: string;
-  description?: ReactNode;
-  busy: boolean;
-  onClose: () => void;
-  initialFocus?: RefObject<HTMLElement | null>;
-  testID: string;
-  children: ReactNode;
-}): React.JSX.Element {
+}: VersionDialogShellProps): React.JSX.Element {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const [placed, setPlaced] = useState(false);

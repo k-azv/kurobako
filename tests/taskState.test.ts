@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { TaskSummary } from "@/mygo";
 import {
   canRetryTaskAction,
+  configurationTaskActionFeedback,
   deriveProjectTaskView,
   hasTaskLockedNode,
   taskAllowedActions,
@@ -137,6 +138,33 @@ describe("taskState node overlays", () => {
 });
 
 describe("taskState action and failure presentation", () => {
+  test("keeps a terminal task action error attached to its own latest task", () => {
+    const terminal = task("terminal", "node-1", "cancelled");
+    const other = task("other", "node-2", "running");
+    const view = deriveProjectTaskView([terminal, other], new Set());
+    const failure = { action: "refresh" as const, message: "远端状态暂不可用" };
+
+    expect(
+      configurationTaskActionFeedback(
+        "node-1",
+        view,
+        {},
+        { terminal: failure },
+      ),
+    ).toEqual({ task: terminal, pendingAction: undefined, error: failure });
+    expect(
+      configurationTaskActionFeedback(
+        "node-2",
+        view,
+        {},
+        { terminal: failure },
+      ).error,
+    ).toBeUndefined();
+    expect(
+      canRetryTaskAction(terminal, failure),
+    ).toBe(false);
+  });
+
   test("offers only the actions valid for each task phase", () => {
     expect(taskAllowedActions(task("local", "node", "local_queued"))).toEqual([
       "withdraw",

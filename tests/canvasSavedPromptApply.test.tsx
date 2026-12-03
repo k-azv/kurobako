@@ -18,6 +18,117 @@ afterAll(async () => {
 });
 
 describe("saved prompt draft application", () => {
+  test("applies directly to the node returned by creation when the canvas projection has not caught up", async () => {
+    const calls: unknown[][] = [];
+    const initializedDrafts: NodeDraft[] = [];
+    const controller = {
+      flush: async () => {},
+      effectiveDraft: () => undefined,
+      initialize: (value: NodeDraft) => {
+        initializedDrafts.push(value);
+      },
+      applyVersionConfig: async (
+        execute: (expectedRevision: number) => Promise<{ draft: NodeDraft; notice: string }>,
+        options?: { expectedRevision?: number },
+      ) => {
+        const result = await execute(7);
+        return {
+          ...result,
+          appliedRevision: result.draft.revision,
+          coupledTracked: Boolean(options?.expectedRevision === 7),
+        };
+      },
+      tryUndoCoupledApply: async () => ({
+        reverted: true,
+        skippedDueToIndependentEdit: false,
+      }),
+      snapshot: {},
+    };
+    const draft = {
+      ...draftValue(),
+      revision: 7,
+      expected_revision: 7,
+      prompt: "",
+    };
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          calls.push([method, ...args]);
+          switch (method) {
+            case "Projects.CreateCanvasNode":
+              return { node: { id: "created-node" } };
+            case "Nodes.GetNodeDraft":
+              return structuredClone(draft);
+            case "Generation.ListModels":
+              return [model()];
+            case "Generation.ResolveProviderModel":
+              return model();
+            case "Nodes.ApplySavedPrompt":
+              return {
+                ...draft,
+                revision: 8,
+                expected_revision: 8,
+                prompt: "保存提示词",
+              };
+            default:
+              throw new Error(`unexpected call ${method}`);
+          }
+        },
+      },
+    });
+    const queue = new CanvasSerialQueue();
+    const undoHistory = new CanvasUndoHistory({
+      queue,
+      formatError: (cause) => String(cause),
+      onNotice: () => {},
+    });
+    let action: ReturnType<typeof createCanvasAssetActions>;
+    action = createCanvasAssetActions({
+      setMenu: () => {},
+      run: (work) => work(),
+      flow: {
+        current: {
+          screenToFlowPosition: ({ x: screenX, y: screenY }: { x: number; y: number }) => ({
+            x: screenX,
+            y: screenY,
+          }),
+        },
+      } as Parameters<typeof createCanvasAssetActions>[0]["flow"],
+      canvas: { current: null },
+      records: { current: [] },
+      projectID: "project",
+      undoHistory,
+      syncCoordinator: { reload: async () => {} },
+      showNotice: () => {},
+      isTaskLocked: () => false,
+      setError: () => {},
+      draftControllerFor: () => controller as unknown as NodeDraftController,
+      draftControllers: {
+        current: new Map([["created-node", controller as unknown as NodeDraftController]]),
+      },
+      confirmDraftOverwrite: async () => {
+        throw new Error("新建节点的空草稿不应请求覆盖确认");
+      },
+      onDraftApplied: () => {},
+    });
+
+    await expect(action.applyLibraryPrompt(prompt(), undefined)).resolves.toBe("applied");
+
+    expect(calls.filter(([method]) => method === "Projects.CreateCanvasNode")).toHaveLength(1);
+    expect(calls.filter(([method]) => method === "Nodes.GetNodeDraft")).toEqual([
+      ["Nodes.GetNodeDraft", "created-node"],
+      ["Nodes.GetNodeDraft", "created-node"],
+    ]);
+    expect(calls.filter(([method]) => method === "Nodes.ApplySavedPrompt")).toEqual([
+      ["Nodes.ApplySavedPrompt", "created-node", 7, "prompt"],
+    ]);
+    expect(calls.some(([method]) => method === "Projects.DeleteCanvasNodes")).toBe(false);
+    expect(initializedDrafts.map((value) => value.revision)).toEqual([7]);
+    expect(undoHistory.size).toBe(1);
+  });
+});
+
+describe("saved prompt application on existing nodes", () => {
   test("cancelling the preview returns without writing", async () => {
     const harness = createHarness();
     harness.accept = false;
@@ -86,6 +197,7 @@ function createHarness() {
         applyCalls.push([method, ...args]);
         if (method === "Generation.ListModels") return [model];
         if (method === "Generation.ResolveProviderModel") return model;
+        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
         if (method === "Nodes.ApplySavedPrompt") {
           draft = {
             ...draft,
@@ -158,6 +270,31 @@ function createHarness() {
     onDraftApplied: (receipt) => receipts.push(receipt),
   } as Parameters<typeof createCanvasAssetActions>[0]);
   return harness;
+}
+
+function model() {
+  return {
+    id: "model",
+    label: "模型",
+    provider_id: "provider",
+    provider_name: "服务商",
+    preset_id: "",
+    protocol: "",
+    node_kind: "video",
+    supports_cancel: false,
+    modes: [
+      {
+        id: "reference",
+        label: "参考",
+        roles: { reference: ["image"] },
+        role_rules: {},
+        limits: {},
+        parameter_overrides: {},
+      },
+    ],
+    parameters: [],
+    constraints: [],
+  };
 }
 
 function draftValue(): NodeDraft {
