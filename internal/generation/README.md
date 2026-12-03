@@ -14,7 +14,7 @@
 
 ## 未终结任务保护
 
-`NonTerminalTaskStatuses` 是 `local_queued`、`submitting`、`queued`、`running`、`downloading_archiving` 与 `uncertain`；`HasNonTerminalProjectTasks` 与 `HasNonTerminalProviderTasks` 共用该集合。服务商存在未终结任务时，`DeleteProvider` 返回 `ErrProviderLocked`；`UpdateProvider` 拒绝修改 `track`、`preset_id`、`site_id`、`protocol` 或有效 `BaseURL`，修改凭据时必须传入 `ConfirmSameAccount`
+未终结任务的状态包括 `local_queued`、`submitting`、`queued`、`running`、`downloading_archiving` 与 `uncertain`；`HasNonTerminalProjectTasks` 与 `HasNonTerminalProviderTasks` 共用该集合。服务商存在未终结任务时，`DeleteProvider` 返回 `ErrProviderLocked`；`UpdateProvider` 拒绝修改 `track`、`preset_id`、`site_id`、`protocol` 或有效 `BaseURL`，修改凭据时必须传入 `ConfirmSameAccount`
 
 ## 官方预设静态目录
 
@@ -136,11 +136,11 @@
 
 归档事务前重新读取任务，任务已终结或不再处于 `downloading_archiving` 时丢弃本次文件。`asset.ErrInvalidMedia` 与不可重试 `TaskError` 进入 `failed`；其他有远端标识的下载、读流或归档错误进入 `uncertain`，没有远端标识的归档失败进入 `failed`。文本流完整结束后若正文经 `TrimSpace` 为空，任务以 `empty_output` 进入 `failed` 且不调用文本归档，已有正文保持不变。成功提交后按成果类型发布素材、节点与任务变化，失败或待确认不发布成功成果
 
-`AssetUsages` 把未终结任务的冻结输入与现存 `generation_versions` 产出报告为一级硬拦截，供 [asset](../asset/README.md#两级删除) 在删除和文本写时分离时统一查询；冻结输入先按素材读取，再按任务 ID 有界批查 `generation_tasks`，并以 `NonTerminalTaskStatuses` 判定未终结状态
+`AssetUsages` 把未终结任务的冻结输入与现存 `generation_versions` 产出报告为一级硬拦截，供 [asset](../asset/README.md#两级删除) 在删除和文本写时分离时统一查询；冻结输入先按素材读取，再按任务 ID 有界批查 `generation_tasks`，并按 [TaskStatus 分类](engine_types.go) 判定未终结状态
 
 ## 任务表与项目删除
 
-`Migrations()` 版本 3 创建 `generation_tasks`、`generation_versions` 与 `generation_task_inputs`。任务记录由 `generation_tasks` 保存，执行期冻结输入由 `generation_task_inputs` 保存，并以 `(task_id,slot_index)` 为主键在任务删除时级联删除。版本 3 同时创建任务索引、冻结输入素材索引、节点未终结任务唯一索引与 `generation_versions.task_id` 唯一索引。`HasNonTerminalProjectTasks` 供 [project](../project/README.md#项目删除) 在删除前查询。`DeleteProjectStatements` 返回先删除版本再删除任务的语句
+`Migrations()` 版本 3 创建 `generation_tasks`、`generation_versions` 与 `generation_task_inputs`。任务记录由 `generation_tasks` 保存，执行期冻结输入由 `generation_task_inputs` 保存，并以 `(task_id,slot_index)` 为主键在任务删除时级联删除。版本 3 同时创建任务索引、冻结输入素材索引、节点未终结任务唯一索引与 `generation_versions.task_id` 唯一索引。`HasNonTerminalProjectTasks` 供 [project](../project/README.md#项目删除) 在删除前查询。状态约束、未终结任务索引和退出计数使用 [TaskStatus 分类](engine_types.go)。`DeleteProjectStatements` 返回先删除版本再删除任务的语句
 
 生成模块通过 [versions.go](versions.go) 向节点模块暴露版本行读取、计数、删除与恢复 SQL。`ListNodeVersionRows` 按 `version_number ASC, created_at ASC` 返回节点版本，`GetNodeVersionRow` 同时限定 `id` 与 `node_id`，`CountNodeVersions` 统计单节点版本数，`CountProjectNodeVersions` 批量返回项目内各节点版本数，`DeleteGenerationVersionStatement` 只删除指定节点拥有的单行。`RestoreVersionStatements` 在写作用域内恢复版本行，仅当 `task_id` 对应的任务仍存在、项目与节点一致且未被现有或其他本批版本占用时保留任务关联，否则写入 `NULL`。版本选取、当前内容切换与 metadata 恢复由 [node](../node/README.md#生成版本历史与配置恢复) 的业务写入口维护
 

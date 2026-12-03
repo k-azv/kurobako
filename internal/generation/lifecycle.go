@@ -3,28 +3,8 @@ package generation
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 )
-
-// ActiveLocalTaskStatuses are the task states that represent work the local
-// application currently owns. An uncertain task waits for an explicit user
-// decision and does not block quitting.
-var ActiveLocalTaskStatuses = []TaskStatus{
-	TaskStatusLocalQueued,
-	TaskStatusSubmitting,
-	TaskStatusQueued,
-	TaskStatusRunning,
-	TaskStatusDownloadingArchiving,
-}
-
-func activeLocalStatusList() string {
-	quoted := make([]string, len(ActiveLocalTaskStatuses))
-	for index, status := range ActiveLocalTaskStatuses {
-		quoted[index] = "'" + string(status) + "'"
-	}
-	return strings.Join(quoted, ",")
-}
 
 // ActiveLocalTaskCount counts tasks that still occupy the local scheduler or
 // a remote execution slot. Uncertain and terminal tasks are excluded.
@@ -33,7 +13,7 @@ func (service *Service) ActiveLocalTaskCount(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("generation: task engine is unavailable")
 	}
 	rows, err := service.store.Query(ctx, `SELECT COUNT(*) FROM generation_tasks
-		WHERE status IN (`+activeLocalStatusList()+`)`)
+		WHERE status IN (`+taskStatusSQL(statusActive)+`)`)
 	if err != nil {
 		return 0, err
 	}

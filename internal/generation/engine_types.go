@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -26,6 +28,64 @@ const (
 	TaskStatusCancelled            TaskStatus = "cancelled"
 	TaskStatusAbandoned            TaskStatus = "abandoned"
 )
+
+type taskStatusClass uint8
+
+const (
+	statusActive taskStatusClass = iota + 1
+	statusUncertain
+	statusTerminal
+)
+
+// A task awaiting reconciliation still holds its locks, but it does not
+// count as active work when the application quits.
+var taskStatuses = [...]struct {
+	status TaskStatus
+	class  taskStatusClass
+}{
+	{TaskStatusLocalQueued, statusActive},
+	{TaskStatusSubmitting, statusActive},
+	{TaskStatusQueued, statusActive},
+	{TaskStatusRunning, statusActive},
+	{TaskStatusDownloadingArchiving, statusActive},
+	{TaskStatusUncertain, statusUncertain},
+	{TaskStatusSucceeded, statusTerminal},
+	{TaskStatusFailed, statusTerminal},
+	{TaskStatusCancelled, statusTerminal},
+	{TaskStatusAbandoned, statusTerminal},
+}
+
+func isTerminalStatus(status TaskStatus) bool {
+	return classifyTaskStatus(status) == statusTerminal
+}
+
+func isNonTerminalTaskStatus(status string) bool {
+	class := classifyTaskStatus(TaskStatus(status))
+	return class == statusActive || class == statusUncertain
+}
+
+func classifyTaskStatus(status TaskStatus) taskStatusClass {
+	for _, entry := range taskStatuses {
+		if entry.status == status {
+			return entry.class
+		}
+	}
+	return 0
+}
+
+func nonTerminalStatusList() string {
+	return taskStatusSQL(statusActive, statusUncertain)
+}
+
+func taskStatusSQL(classes ...taskStatusClass) string {
+	quoted := make([]string, 0, len(taskStatuses))
+	for _, entry := range taskStatuses {
+		if len(classes) == 0 || slices.Contains(classes, entry.class) {
+			quoted = append(quoted, "'"+string(entry.status)+"'")
+		}
+	}
+	return strings.Join(quoted, ",")
+}
 
 // TaskSummary is the public persisted view of one generation task.
 type TaskSummary struct {

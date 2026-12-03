@@ -628,9 +628,7 @@ func TestActiveLocalTaskCountExcludesUncertainAndTerminalTasks(test *testing.T) 
 			string(status), "", "", "", "",
 		)
 	}
-	if len(generation.ActiveLocalTaskStatuses) != 5 {
-		test.Fatalf("ActiveLocalTaskStatuses = %#v", generation.ActiveLocalTaskStatuses)
-	}
+
 	count, err := stack.catalog.ActiveLocalTaskCount(stack.ctx)
 	if err != nil {
 		test.Fatal(err)

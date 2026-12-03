@@ -3,7 +3,6 @@ package generation
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -20,7 +19,7 @@ func Migrations() []platform.Migration {
 				project_id TEXT NOT NULL,
 				node_id TEXT NOT NULL,
 				node_kind TEXT NOT NULL CHECK(node_kind IN ('text','image','video','audio')),
-				status TEXT NOT NULL CHECK(status IN ('local_queued','submitting','queued','running','downloading_archiving','uncertain','succeeded','failed','cancelled','abandoned')),
+				status TEXT NOT NULL CHECK(status IN (` + taskStatusSQL() + `)),
 				provider_id TEXT NOT NULL,
 				model_id TEXT NOT NULL,
 				input_mode TEXT NOT NULL,
@@ -72,30 +71,6 @@ func Migrations() []platform.Migration {
 				ON generation_versions(task_id) WHERE task_id IS NOT NULL`},
 		},
 	}}
-}
-
-// NonTerminalTaskStatuses lists the task states that still hold provider
-// resources or need reconciliation. Provider deletion and connection edits
-// are forbidden while any of them exists.
-var NonTerminalTaskStatuses = []string{
-	"local_queued",
-	"submitting",
-	"queued",
-	"running",
-	"downloading_archiving",
-	"uncertain",
-}
-
-func nonTerminalStatusList() string {
-	quoted := make([]string, len(NonTerminalTaskStatuses))
-	for index, status := range NonTerminalTaskStatuses {
-		quoted[index] = "'" + status + "'"
-	}
-	return strings.Join(quoted, ",")
-}
-
-func isNonTerminalTaskStatus(status string) bool {
-	return slices.Contains(NonTerminalTaskStatuses, status)
 }
 
 func countTasks(ctx context.Context, store *platform.Store, query string, args ...any) (bool, error) {

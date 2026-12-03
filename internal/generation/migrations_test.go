@@ -3,7 +3,6 @@ package generation_test
 import (
 	"context"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -31,34 +30,46 @@ func TestGenerationTaskLifecycleQueries(test *testing.T) {
 	}); err != nil {
 		test.Fatal(err)
 	}
-	active, err := generation.HasNonTerminalProjectTasks(ctx, store, "p")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if !active {
-		test.Fatal("uncertain task was not treated as non-terminal")
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: "UPDATE generation_tasks SET status='succeeded' WHERE id='t'",
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	active, err = generation.HasNonTerminalProjectTasks(ctx, store, "p")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if active {
-		test.Fatal("succeeded task was treated as non-terminal")
+	catalog := generation.New(store, nil, "")
+	for _, state := range []struct {
+		status      generation.TaskStatus
+		holdsLocks  bool
+		activeLocal int
+	}{
+		{generation.TaskStatusLocalQueued, true, 1},
+		{generation.TaskStatusSubmitting, true, 1},
+		{generation.TaskStatusQueued, true, 1},
+		{generation.TaskStatusRunning, true, 1},
+		{generation.TaskStatusDownloadingArchiving, true, 1},
+		{generation.TaskStatusUncertain, true, 0},
+		{generation.TaskStatusSucceeded, false, 0},
+		{generation.TaskStatusFailed, false, 0},
+		{generation.TaskStatusCancelled, false, 0},
+		{generation.TaskStatusAbandoned, false, 0},
+	} {
+		test.Run(string(state.status), func(test *testing.T) {
+			if _, err := store.Transaction(ctx, []sqlite.Statement{{
+				SQL:  "UPDATE generation_tasks SET status=? WHERE id='t'",
+				Args: []any{string(state.status)},
+			}}); err != nil {
+				test.Fatal(err)
+			}
+			projectLocked, err := generation.HasNonTerminalProjectTasks(ctx, store, "p")
+			if err != nil || projectLocked != state.holdsLocks {
+				test.Fatalf("project locked = %v, %v; want %v", projectLocked, err, state.holdsLocks)
+			}
+			providerLocked, err := generation.HasNonTerminalProviderTasks(ctx, store, "provider")
+			if err != nil || providerLocked != state.holdsLocks {
+				test.Fatalf("provider locked = %v, %v; want %v", providerLocked, err, state.holdsLocks)
+			}
+			count, err := catalog.ActiveLocalTaskCount(ctx)
+			if err != nil || count != state.activeLocal {
+				test.Fatalf("active task count = %d, %v; want %d", count, err, state.activeLocal)
+			}
+		})
 	}
 	if statements := generation.DeleteProjectStatements("p"); len(statements) != 2 {
 		test.Fatalf("delete statements = %d, want 2", len(statements))
-	}
-}
-
-func TestNonTerminalTaskStatuses(test *testing.T) {
-	want := []string{"local_queued", "submitting", "queued", "running", "downloading_archiving", "uncertain"}
-	if !slices.Equal(generation.NonTerminalTaskStatuses, want) {
-		test.Fatalf("non-terminal statuses = %v", generation.NonTerminalTaskStatuses)
 	}
 }
 

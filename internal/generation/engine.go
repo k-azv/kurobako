@@ -464,12 +464,3 @@ func (engine *taskEngine) jobFor(id string) *taskJob {
 	defer engine.mu.Unlock()
 	return engine.jobs[id]
 }
-
-func isTerminalStatus(status TaskStatus) bool {
-	switch status {
-	case TaskStatusSucceeded, TaskStatusFailed, TaskStatusCancelled, TaskStatusAbandoned:
-		return true
-	default:
-		return false
-	}
-}
