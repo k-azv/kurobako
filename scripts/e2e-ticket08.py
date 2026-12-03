@@ -158,6 +158,67 @@ def close_library(automation):
     )
 
 
+def wait_draft_overwrite_dialog(automation, label):
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            """
+            const dialog=document.querySelector('[data-testid=draft-overwrite-dialog]');
+            const confirm=document.querySelector('[data-testid=draft-overwrite-confirm]');
+            return Boolean(dialog) && dialog.contains(document.activeElement) &&
+              Boolean(confirm) && !confirm.disabled;
+            """
+        ),
+        label,
+    )
+    state = automation.eval(
+        """
+        const dialog=document.querySelector('[data-testid=draft-overwrite-dialog]');
+        return {
+          title:dialog.querySelector('.draft-overwrite-title')?.textContent?.trim() ?? '',
+          source:dialog.querySelector('.draft-overwrite-source')?.textContent?.trim() ?? '',
+          summary:dialog.querySelector('.draft-overwrite-summary')?.textContent ?? '',
+          wires:dialog.querySelector('.draft-overwrite-wires')?.textContent?.trim() ?? '',
+          activeTestID:document.activeElement?.getAttribute('data-testid') ?? '',
+        }
+        """
+    )
+    assert state["title"] == "覆盖当前草稿？", state
+    assert state["activeTestID"] == "draft-overwrite-cancel", state
+    assert "保留当前画布连线" in state["wires"], state
+    return state
+
+
+def cancel_draft_overwrite(automation):
+    state = wait_draft_overwrite_dialog(automation, "saved prompt overwrite preview")
+    assert "提示词「全局复用提示词」" in state["source"], state
+    assert "保留的本地草稿" in state["summary"], state
+    assert "跨项目复用镜头提示词" in state["summary"], state
+    click(automation, "[data-testid=draft-overwrite-cancel]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !document.querySelector('[data-testid=draft-overwrite-dialog]')"
+        ),
+        "saved prompt overwrite cancel",
+    )
+
+
+def confirm_draft_overwrite(automation):
+    state = wait_draft_overwrite_dialog(automation, "saved prompt overwrite preview again")
+    assert "提示词「全局复用提示词」" in state["source"], state
+    assert "保留的本地草稿" in state["summary"], state
+    assert "跨项目复用镜头提示词" in state["summary"], state
+    click(automation, "[data-testid=draft-overwrite-confirm]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !document.querySelector('[data-testid=draft-overwrite-dialog]')"
+        ),
+        "saved prompt overwrite confirm",
+    )
+
+
 def set_input(automation, test_id, value):
     harness.set_input(automation, test_id, value)
 
@@ -1731,6 +1792,13 @@ def flow(automation, window, pid, screenshot):
         ),
         "prompt target selected",
     )
+    ticket07.set_prompt(automation, "保留的本地草稿")
+    wait_until(
+        automation,
+        lambda: ticket07.get_draft(automation, prompt_target)["prompt"]
+        == "保留的本地草稿",
+        "prompt target local draft",
+    )
     open_library(automation, "global")
     click(automation, "[data-testid=library-folder-all]")
     click(automation, "[data-testid=library-item-filter-prompts]")
@@ -1764,10 +1832,43 @@ def flow(automation, window, pid, screenshot):
         == "应用到选中节点"
     )
     click(automation, "[aria-label=关闭提示词详情]")
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !document.querySelector('[data-testid=saved-prompt-detail-dialog]')"
+        ),
+        "saved prompt detail close",
+    )
     click(
         automation,
         f"[data-testid=library-prompt-apply-{saved_prompt['id']}]",
     )
+    cancel_draft_overwrite(automation)
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !!document.querySelector('[data-testid=library-modal]')"
+        ),
+        "library stays open after saved prompt overwrite cancel",
+    )
+    wait_until(
+        automation,
+        lambda: ticket07.get_draft(automation, prompt_target)["prompt"]
+        == "保留的本地草稿",
+        "saved prompt overwrite cancel preserves draft",
+    )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            f"return !document.querySelector('[data-testid=library-prompt-apply-{saved_prompt['id']}]')?.disabled"
+        ),
+        "saved prompt apply button ready after cancel",
+    )
+    click(
+        automation,
+        f"[data-testid=library-prompt-apply-{saved_prompt['id']}]",
+    )
+    confirm_draft_overwrite(automation)
     wait_until(
         automation,
         lambda: ticket07.get_draft(
@@ -1775,6 +1876,13 @@ def flow(automation, window, pid, screenshot):
         )["prompt"]
         == "跨项目复用镜头提示词",
         "saved prompt apply",
+    )
+    wait_until(
+        automation,
+        lambda: automation.eval(
+            "return !document.querySelector('[data-testid=library-modal]')"
+        ),
+        "library close after saved prompt apply",
     )
     applied_draft = ticket07.get_draft(automation, prompt_target)
     assert applied_draft["provider_id"] == provider_primary

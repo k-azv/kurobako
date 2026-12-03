@@ -280,6 +280,83 @@ def wait_node_unlocked(automation, node_id, timeout=30):
     raise AssertionError(f"node {node_id} stayed task-locked")
 
 
+def draft_overwrite_dialog_state(automation):
+    return automation.eval(
+        """
+        const dialog=document.querySelector('[data-testid=draft-overwrite-dialog]');
+        if(!dialog)return null;
+        const promptRows=[...dialog.querySelectorAll('.draft-overwrite-prompt-pair p')];
+        return {
+          title:dialog.querySelector('.draft-overwrite-title')?.textContent?.trim() ?? '',
+          description:dialog.querySelector('.draft-overwrite-description')?.textContent?.trim() ?? '',
+          source:dialog.querySelector('.draft-overwrite-source')?.textContent?.trim() ?? '',
+          summary:dialog.querySelector('.draft-overwrite-summary')?.textContent ?? '',
+          promptBefore:promptRows[0]?.textContent?.trim() ?? '',
+          promptAfter:promptRows[1]?.textContent?.trim() ?? '',
+          wires:dialog.querySelector('.draft-overwrite-wires')?.textContent?.trim() ?? '',
+          activeTestID:document.activeElement?.getAttribute('data-testid') ?? '',
+          confirmDisabled:document.querySelector('[data-testid=draft-overwrite-confirm]')?.disabled ?? true,
+        }
+        """
+    )
+
+
+def assert_draft_overwrite(automation, source_label, label, fragments=()):
+    harness.wait_for(
+        automation,
+        """
+        const dialog=document.querySelector('[data-testid=draft-overwrite-dialog]');
+        const confirm=document.querySelector('[data-testid=draft-overwrite-confirm]');
+        return Boolean(dialog) && dialog.contains(document.activeElement) &&
+          Boolean(confirm) && !confirm.disabled;
+        """,
+        label,
+        deadline=time.monotonic() + 20,
+    )
+    state = draft_overwrite_dialog_state(automation)
+    assert state["title"] == "覆盖当前草稿？", state
+    assert state["description"], state
+    assert state["activeTestID"] == "draft-overwrite-cancel", state
+    assert source_label in state["source"], state
+    assert "保留当前画布连线" in state["wires"], state
+    for fragment in fragments:
+        assert fragment in state["summary"], (fragment, state)
+    return state
+
+
+def accept_draft_overwrite(automation, source_label, label, fragments=()):
+    state = assert_draft_overwrite(automation, source_label, label, fragments)
+    ui.click(automation, "[data-testid=draft-overwrite-confirm]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=draft-overwrite-dialog]')",
+        f"{label} confirm",
+    )
+    return state
+
+
+def cancel_draft_overwrite(automation, source_label, label, fragments=()):
+    state = assert_draft_overwrite(automation, source_label, label, fragments)
+    ui.click(automation, "[data-testid=draft-overwrite-cancel]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=draft-overwrite-dialog]')",
+        f"{label} cancel",
+    )
+    return state
+
+
+def wait_draft_apply_notice(automation, label):
+    harness.wait_for(
+        automation,
+        """
+        const notice=document.querySelector('[data-testid=draft-apply-notice]');
+        return Boolean(notice) && notice.textContent.includes('已应用生成版本配置');
+        """,
+        label,
+    )
+
+
 def generate_version(automation, node_id, expected_count, label):
     ui.click(automation, "[aria-label=生成]")
     deadline = time.monotonic() + 40
@@ -333,7 +410,14 @@ def ensure_version_strip(automation, node_id):
     )
 
 
-def switch_version(automation, node_id, version, apply_config, label):
+def switch_version(
+    automation,
+    node_id,
+    version,
+    apply_config,
+    label,
+    preview_fragments=(),
+):
     ensure_version_strip(automation, node_id)
     ui.click(
         automation,
@@ -429,6 +513,35 @@ def switch_version(automation, node_id, version, apply_config, label):
         )
     if not apply_config and checked:
         raise AssertionError(f"{label} dialog unexpectedly defaults to applying config")
+    if apply_config:
+        harness.wait_for(
+            automation,
+            """
+            const dialog=document.querySelector('[data-testid=version-switch-dialog]');
+            const summary=dialog?.querySelector('.draft-overwrite-summary');
+            const confirm=document.querySelector('[data-testid=version-switch-confirm]');
+            return Boolean(summary) && Boolean(confirm) && !confirm.disabled &&
+              !document.querySelector('[data-testid=draft-overwrite-dialog]');
+            """,
+            f"{label} inline draft preview",
+            deadline=time.monotonic() + 20,
+        )
+        preview = automation.eval(
+            """
+            const dialog=document.querySelector('[data-testid=version-switch-dialog]');
+            const summary=dialog.querySelector('.draft-overwrite-summary');
+            return {
+              source:summary.querySelector('.draft-overwrite-source')?.textContent?.trim() ?? '',
+              text:summary.textContent ?? '',
+              wires:summary.querySelector('.draft-overwrite-wires')?.textContent?.trim() ?? '',
+            }
+            """
+        )
+        assert f"版本 V{version['version_number']}" in preview["source"], preview
+        assert "当前" in preview["text"] and "应用后" in preview["text"], preview
+        assert "保留当前画布连线" in preview["wires"], preview
+        for fragment in preview_fragments:
+            assert fragment in preview["text"], (fragment, preview)
     ui.click(automation, "[data-testid=version-switch-confirm]")
     harness.wait_for(
         automation,
@@ -445,8 +558,14 @@ def switch_version(automation, node_id, version, apply_config, label):
     )
 
 
-def apply_version_to_draft(automation, version_id):
-    dom_click(automation, f"[data-testid=version-apply-{version_id}]")
+def apply_version_to_draft(automation, version, label, fragments=()):
+    dom_click(automation, f"[data-testid=version-apply-{version['id']}]")
+    accept_draft_overwrite(
+        automation,
+        f"版本 V{version['version_number']}",
+        label,
+        fragments,
+    )
 
 
 def toggle_configuration_parameter(automation, label):
@@ -1335,6 +1454,12 @@ def first_flow(automation, window_id, pid, fake):
         image_v1,
         True,
         "switch image v1 with apply",
+        preview_fragments=(
+            "版本二提示词临时编辑",
+            "版本一提示词",
+            reference_name,
+            "新增独立素材",
+        ),
     )
     applied_draft = node_draft(automation, image_id)
     assert applied_draft["prompt"] == "版本一提示词"
@@ -1381,6 +1506,11 @@ def first_flow(automation, window_id, pid, fake):
         image_v1,
         True,
         "switch image v1 with apply after edit",
+        preview_fragments=(
+            "版本二提示词临时编辑",
+            "版本一提示词",
+            reference_name,
+        ),
     )
     ui.set_prompt(automation, "版本一提示词后续本地修改")
     ui.wait_draft(
@@ -1415,7 +1545,12 @@ def first_flow(automation, window_id, pid, fake):
         )
 
     ensure_version_strip(automation, image_id)
-    apply_version_to_draft(automation, image_v2["id"])
+    apply_version_to_draft(
+        automation,
+        image_v2,
+        "reset draft to v2 config",
+        ("版本一提示词后续本地修改", "版本二提示词"),
+    )
     ui.wait_draft(
         automation,
         image_id,
@@ -1426,7 +1561,12 @@ def first_flow(automation, window_id, pid, fake):
     )
     assert ui.prompt_text(automation) == "版本二提示词"
     ensure_version_strip(automation, image_id)
-    apply_version_to_draft(automation, image_v1["id"])
+    apply_version_to_draft(
+        automation,
+        image_v1,
+        "apply v1 config from strip",
+        ("版本二提示词", "版本一提示词", reference_name),
+    )
     ui.wait_draft(
         automation,
         image_id,
@@ -1489,7 +1629,50 @@ def first_flow(automation, window_id, pid, fake):
         "return !!document.querySelector("
         "'[data-testid^=metadata-input-removed-]')"
     )
+    viewer_draft_before = node_draft(automation, image_id)
+    assert viewer_draft_before["prompt"] == "版本二提示词", viewer_draft_before
+    assert viewer_draft_before["params"]["prompt_optimizer"] == "true", viewer_draft_before
+    assert node_record(automation, image_id)["selected_version_id"] == image_v1["id"]
     ui.click(automation, "[data-testid=viewer-apply-config]")
+    cancel_draft_overwrite(
+        automation,
+        "版本 V1",
+        "viewer apply preview cancel",
+        (
+            "版本二提示词",
+            "版本一提示词",
+            reference_name,
+            "已删除",
+        ),
+    )
+    assert automation.eval(
+        "return !!document.querySelector('[aria-label=媒体查看器]')"
+    ), "viewer closed with cancelled draft overwrite"
+    assert not automation.eval(
+        "return !!document.querySelector('[data-testid=viewer-apply-feedback]')"
+    ), "cancelled viewer apply produced feedback"
+    cancelled_draft = node_draft(automation, image_id)
+    assert cancelled_draft["revision"] == viewer_draft_before["revision"], cancelled_draft
+    assert cancelled_draft["prompt"] == viewer_draft_before["prompt"], cancelled_draft
+    assert node_record(automation, image_id)["selected_version_id"] == image_v1["id"]
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=viewer-apply-config]')?.disabled",
+        "viewer apply button ready after cancel",
+    )
+
+    ui.click(automation, "[data-testid=viewer-apply-config]")
+    accept_draft_overwrite(
+        automation,
+        "版本 V1",
+        "viewer apply preview confirm",
+        (
+            "版本二提示词",
+            "版本一提示词",
+            reference_name,
+            "已删除",
+        ),
+    )
     harness.wait_for(
         automation,
         "const feedback=document.querySelector("
@@ -1497,6 +1680,50 @@ def first_flow(automation, window_id, pid, fake):
         "return Boolean(feedback) && feedback.textContent.includes('已应用到草稿');",
         "viewer apply config feedback",
     )
+    wait_draft_apply_notice(automation, "viewer draft apply notice")
+    ui.click(automation, "[data-testid=undo-draft-apply]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=draft-apply-notice]')",
+        "viewer draft apply notice cleared",
+    )
+    ui.wait_draft(
+        automation,
+        image_id,
+        lambda value: "value['prompt']=='版本二提示词' && "
+        "value['params']['prompt_optimizer']=='true'",
+        "viewer draft apply undo",
+    )
+    assert node_record(automation, image_id)["selected_version_id"] == image_v1["id"]
+    wait_canvas_notice(automation, "已撤销本次应用", "viewer draft apply undo notice")
+    assert automation.eval(
+        "return !!document.querySelector('[aria-label=媒体查看器]')"
+    ), "viewer closed with draft-only undo"
+    harness.wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=viewer-apply-config]')?.disabled",
+        "viewer apply button ready after undo",
+    )
+
+    ui.click(automation, "[data-testid=viewer-apply-config]")
+    accept_draft_overwrite(
+        automation,
+        "版本 V1",
+        "viewer apply preview reapply",
+        (
+            "版本二提示词",
+            "版本一提示词",
+            reference_name,
+            "已删除",
+        ),
+    )
+    ui.wait_draft(
+        automation,
+        image_id,
+        lambda value: "value['prompt']=='版本一提示词'",
+        "viewer apply config reapply",
+    )
+    wait_draft_apply_notice(automation, "viewer draft apply notice reapply")
     screenshot(automation, window_id, "03-viewer-metadata-apply.png")
     close_viewer(automation)
     open_config(automation, image_id)
@@ -1638,6 +1865,11 @@ def first_flow(automation, window_id, pid, fake):
             f"delete image v{version['version_number']} confirmation",
         )
         ui.click(automation, "[data-testid=version-delete-confirm]")
+        harness.wait_for(
+            automation,
+            "return !document.querySelector('[data-testid=version-delete-dialog]')",
+            f"delete image v{version['version_number']} dialog closed",
+        )
         wait_versions(
             automation,
             image_id,

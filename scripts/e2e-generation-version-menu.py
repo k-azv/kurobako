@@ -523,6 +523,12 @@ def flow(automation, _window, _pid, fake):
     assert result["prevented"], result
     wait_version_menu(automation, "version-context-switch")
     ui.click(automation, "[data-testid=version-context-apply]")
+    ticket10.accept_draft_overwrite(
+        automation,
+        "版本 V2",
+        "version menu apply overwrite confirm",
+        ("切换后保留的草稿", "图片版本二"),
+    )
     harness.wait_for(
         automation,
         f"""
