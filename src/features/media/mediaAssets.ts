@@ -126,10 +126,19 @@ export function assetPreview(asset: Asset): MediaPreview {
   };
 }
 
-export async function uploadBrowserMedia(projectID: string, file: File): Promise<Asset> {
+export function clipboardMediaFileName(file: File): string {
+  const extension = file.name.match(/\.[A-Za-z0-9]+$/)?.[0] ?? "";
+  return `kurobako-clipboard-${Date.now()}${extension}`;
+}
+
+export async function uploadBrowserMedia(
+  projectID: string,
+  file: File,
+  fileName = file.name || `media-${Date.now()}`,
+): Promise<Asset> {
   const url = new URL(await Assets.imageUploadURL(window.location.origin));
   url.searchParams.set("project_id", projectID);
-  url.searchParams.set("name", file.name || `media-${Date.now()}`);
+  url.searchParams.set("name", fileName);
   const response = await fetch(url, { method: "POST", body: file });
   if (!response.ok) throw new Error(await response.text());
   return (await response.json()) as Asset;

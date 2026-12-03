@@ -13,6 +13,7 @@ export function VideoNode({
   id: string;
   data: {
     media?: MediaPreview | null;
+    name: string;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
@@ -24,6 +25,7 @@ export function VideoNode({
     return (
       <NodeFrame
         nodeID={id}
+        name={data.name}
         variant="video"
         taskLocked={data.taskLocked}
         displayTask={data.displayTask}
@@ -49,6 +51,7 @@ function VideoPlayer({
   id: string;
   data: {
     media: MediaPreview;
+    name: string;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
@@ -67,6 +70,7 @@ function VideoPlayer({
   return (
     <NodeFrame
       nodeID={id}
+      name={data.name}
       variant="video"
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}

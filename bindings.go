@@ -76,9 +76,19 @@ func (api nodesAPI) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, it
 	return api.service.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID)
 }
 
+// FillEmptyNodeFromAsset 仅在目标媒体节点内容为空时绑定已有项目素材，并按素材来源同步自动名称
+func (api nodesAPI) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID string) (node.Node, error) {
+	return api.service.FillEmptyNodeFromAsset(ctx, nodeID, assetID)
+}
+
 // FillEmptyTextNode 仅在文本节点尚无当前素材时创建并设置正文内容
 func (api nodesAPI) FillEmptyTextNode(ctx context.Context, nodeID, body string) (node.Node, error) {
 	return api.service.FillEmptyTextNode(ctx, nodeID, body)
+}
+
+// FillEmptyTextNodeFromLibraryItem 仅在文本节点为空时写入已授权资源库文本条目，并沿用条目名称
+func (api nodesAPI) FillEmptyTextNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
+	return api.service.FillEmptyTextNodeFromLibraryItem(ctx, nodeID, itemID)
 }
 
 // GetNode 读取节点、草稿、引用关系与当前媒体展示信息
@@ -124,6 +134,12 @@ func (api nodesAPI) ProjectSummary(ctx context.Context, projectID string) (node.
 // RemoveNodeReference 删除引用关系与对应草稿槽位，关系不存在时幂等成功且不发布通知
 func (api nodesAPI) RemoveNodeReference(ctx context.Context, sourceID, targetID string) error {
 	return api.service.RemoveNodeReference(ctx, sourceID, targetID)
+}
+
+// RenameNode 独立于生成任务锁与草稿 revision 更新节点名称
+// 非空名称去首尾空白后作为手动名称，空名称回退为当前类型的最小未占用默认名
+func (api nodesAPI) RenameNode(ctx context.Context, nodeID, name string) (node.Node, error) {
+	return api.service.RenameNode(ctx, nodeID, name)
 }
 
 // RestoreNode 恢复节点快照，选用版本不存在时清空，保留当前素材与下一版本号
@@ -298,9 +314,19 @@ func (api projectsAPI) CreateCanvasNode(ctx context.Context, projectID, kind str
 	return api.service.CreateCanvasNode(ctx, projectID, kind, positionX, positionY)
 }
 
+// CreateCanvasNodeFromAsset 在同一事务中绑定已有项目素材、分配节点名称并创建画布布局
+func (api projectsAPI) CreateCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, positionX, positionY float64) (project.CanvasNode, error) {
+	return api.service.CreateCanvasNodeFromAsset(ctx, projectID, assetID, positionX, positionY)
+}
+
 // CreateCanvasNodeFromLibraryItem 在同一事务中校验资源库媒体条目、复用共享 Blob 并创建画布节点
 func (api projectsAPI) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (project.CanvasNode, error) {
 	return api.service.CreateCanvasNodeFromLibraryItem(ctx, projectID, itemID, positionX, positionY)
+}
+
+// CreateCanvasNodeFromLibraryTextItem 在同一事务中登记资源库文本正文并创建沿用条目名的画布节点
+func (api projectsAPI) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (project.CanvasNode, error) {
+	return api.service.CreateCanvasNodeFromLibraryTextItem(ctx, projectID, itemID, positionX, positionY)
 }
 
 // CreateCanvasNodeWithText 在同一事务中创建带正文素材的文本节点并放入画布

@@ -31,8 +31,10 @@ function canvasNode(id = "node-created"): CanvasNode {
       id,
       project_id: "project",
       type: "image",
+      name: "参考图",
+      name_is_auto: true,
       type_locked: true,
-      current_asset_id: "",
+      current_asset_id: "asset-image",
       selected_version_id: "",
       next_version_number: 1,
       version_count: 0,
@@ -47,7 +49,7 @@ function canvasNode(id = "node-created"): CanvasNode {
 }
 
 describe("createCanvasNodeFromProjectAsset", () => {
-  test("creates and binds a same-kind node, then registers node-only undo", async () => {
+  test("creates the asset-bound node in one call, then registers node-only undo", async () => {
     const events: string[] = [];
     let undo: (() => Promise<void>) | undefined;
     const result = await createCanvasNodeFromProjectAsset(
@@ -59,12 +61,9 @@ describe("createCanvasNodeFromProjectAsset", () => {
           events.push(`position:${point.x},${point.y}`);
           return { x: 320, y: 215 };
         },
-        createCanvasNode: async (kind, positionX, positionY) => {
+        createCanvasNodeFromAsset: async (kind, positionX, positionY) => {
           events.push(`create:${kind}:${positionX},${positionY}`);
           return canvasNode();
-        },
-        bindNodeContent: async (nodeID, assetID) => {
-          events.push(`bind:${nodeID}:${assetID}`);
         },
         deleteNodes: async (ids) => {
           events.push(`delete:${ids.join(",")}`);
@@ -86,7 +85,6 @@ describe("createCanvasNodeFromProjectAsset", () => {
     expect(events).toEqual([
       "position:640,430",
       "create:image:208,152",
-      "bind:node-created:asset-image",
       "push-undo",
       "committed:node-created",
       "reload:node-created",
@@ -96,7 +94,6 @@ describe("createCanvasNodeFromProjectAsset", () => {
     expect(events).toEqual([
       "position:640,430",
       "create:image:208,152",
-      "bind:node-created:asset-image",
       "push-undo",
       "committed:node-created",
       "reload:node-created",
@@ -105,9 +102,9 @@ describe("createCanvasNodeFromProjectAsset", () => {
     ]);
   });
 
-  test("removes the incomplete node and rethrows a binding failure", async () => {
+  test("propagates an atomic creation failure without registering undo", async () => {
     const events: string[] = [];
-    const failure = new Error("bind failed");
+    const failure = new Error("create failed");
 
     await expect(
       createCanvasNodeFromProjectAsset(
@@ -116,8 +113,7 @@ describe("createCanvasNodeFromProjectAsset", () => {
         { x: 0, y: 0 },
         {
           screenToFlowPosition: (point) => point,
-          createCanvasNode: async () => canvasNode(),
-          bindNodeContent: async () => {
+          createCanvasNodeFromAsset: async () => {
             throw failure;
           },
           deleteNodes: async (ids) => {
@@ -127,50 +123,15 @@ describe("createCanvasNodeFromProjectAsset", () => {
           pushUndo: () => {
             events.push("push-undo");
           },
-          onCommitted: () => {},
+          onCommitted: () => {
+            events.push("committed");
+          },
         },
       ),
     ).rejects.toBe(failure);
 
-    expect(events).toEqual(["delete:node-created"]);
+    expect(events).toEqual([]);
   });
-
-  test("reports cleanup failure while keeping the binding failure as the cause", async () => {
-    const bindFailure = new Error("bind failed");
-    const cleanupFailure = new Error("delete failed");
-
-    let thrown: unknown;
-    try {
-      await createCanvasNodeFromProjectAsset(
-        asset(),
-        { x: 100, y: 100 },
-        { x: 0, y: 0 },
-        {
-          screenToFlowPosition: (point) => point,
-          createCanvasNode: async () => canvasNode(),
-          bindNodeContent: async () => {
-            throw bindFailure;
-          },
-          deleteNodes: async () => {
-            throw cleanupFailure;
-          },
-          reloadCanvas: async () => {},
-          pushUndo: () => {},
-          onCommitted: () => {},
-        },
-      );
-    } catch (cause) {
-      thrown = cause;
-    }
-
-    expect(thrown).toBeInstanceOf(Error);
-    expect((thrown as Error).message).toContain("bind failed");
-    expect((thrown as Error).message).toContain("delete failed");
-    expect((thrown as Error).cause).toBe(bindFailure);
-  });
-});
-
-describe("createCanvasNodeFromProjectAsset", () => {
 
   test("keeps the completed node and undo when only the canvas reload fails", async () => {
     const refreshFailure = new Error("reload failed");
@@ -182,8 +143,7 @@ describe("createCanvasNodeFromProjectAsset", () => {
       { x: 0, y: 0 },
       {
         screenToFlowPosition: (point) => point,
-        createCanvasNode: async () => canvasNode(),
-        bindNodeContent: async () => {},
+        createCanvasNodeFromAsset: async () => canvasNode(),
         deleteNodes: async () => {},
         reloadCanvas: async () => {
           throw refreshFailure;

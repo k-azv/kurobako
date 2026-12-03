@@ -4,6 +4,7 @@ import type { TaskSummary } from "@/mygo";
 import { taskNodeOverlayState } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { NodeResizeContext } from "@/features/canvas/contexts";
+import { NodeNameControl } from "./NodeNameControl";
 
 function useNodeInternals(nodeID: string, target: RefObject<HTMLElement | null>) {
   const updateNodeInternals = useUpdateNodeInternals();
@@ -31,6 +32,7 @@ function useNodeInternals(nodeID: string, target: RefObject<HTMLElement | null>)
 
 export function NodeFrame({
   nodeID,
+  name,
   variant,
   mainCardClassName = "",
   hidden = false,
@@ -40,6 +42,7 @@ export function NodeFrame({
   children,
 }: {
   nodeID: string;
+  name: string;
   variant: "text" | "image" | "video" | "audio";
   mainCardClassName?: string;
   hidden?: boolean;
@@ -60,6 +63,7 @@ export function NodeFrame({
       aria-busy={taskLocked ? "true" : undefined}
     >
       <div className="node-main-anchor">
+        <NodeNameControl nodeID={nodeID} name={name} surface="floating" />
         <Handle
           type="target"
           position={Position.Left}

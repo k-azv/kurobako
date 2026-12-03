@@ -11,8 +11,9 @@
 | [e2e-single-instance.py](e2e-single-instance.py) | Slice 2 / Ticket 01 | 单实例文件锁、二次启动激活既有窗口、退出落盘屏障与同数据目录视口重启恢复 |
 | [e2e-ticket01.py](e2e-ticket01.py) | Slice 1 / Ticket 01；桌面右键菜单 / 03 | 项目列表网格、项目卡片右键/键盘菜单与内联重命名、顶栏 HUD 保存状态、任务列表空态、缩放控件与托盘恢复 |
 | [e2e-ticket02.py](e2e-ticket02.py) | Slice 1 / Ticket 02 | 画布左栏工具栏、四类节点创建与拖拽置顶、Tiptap 文本编辑、画布选区批量删除与撤销、`z_index` 持久化 |
+| [e2e-node-naming.py](e2e-node-naming.py) | 节点命名与画布重命名 / 01 | 节点自动名称、空节点素材命名分流、双击/配置浮舱/右键三种重命名入口、IME 与取消焦点、资源库默认名及跨重启保留 |
 | [e2e-desktop-context-menu.py](e2e-desktop-context-menu.py) | 桌面右键菜单 / 01 | 桌面 DOM 兜底、文本编辑与同段字符选区边界、画布空白/节点/连线菜单、节点与连线焦点键盘分派、边缘避让、创建落点与 Escape/焦点分层 |
-| [e2e-resource-library-menu.py](e2e-resource-library-menu.py) | 桌面右键菜单 / 02 | 资源库卡片菜单与 Escape 分层、本项目素材菜单动作、同素材画布创建与落点、关闭重开在途门、撤销、绑定失败与重读失败区分 |
+| [e2e-resource-library-menu.py](e2e-resource-library-menu.py) | 桌面右键菜单 / 02 | 资源库卡片菜单与 Escape 分层、本项目素材菜单动作、同素材画布原子创建与落点、关闭重开在途门、撤销、创建失败无残留节点与重读失败区分 |
 | [e2e-canvas-selection-menu.py](e2e-canvas-selection-menu.py) | 桌面右键菜单 / 04 | 框选矩形、选中节点与画布键盘菜单、节点/独立连线计数、任务锁定禁用、一次撤销及重启恢复 |
 | [e2e-generation-version-menu.py](e2e-generation-version-menu.py) | 桌面右键菜单 / 05 | 图片/视频叠片与音频抽屉版本菜单、精确版本动作、选中与任务锁定禁用、全禁用焦点、确认弹层隔离、版本删除确认、草稿覆盖确认与配置应用 |
 | [e2e-media-viewer-stage-menu.py](e2e-media-viewer-stage-menu.py) | 桌面右键菜单 / 06 | 查看器舞台另存为与生成信息、视口避让、播放控件与波形右键拦截、文本选区放行、Escape 分层及项目素材/资源库导出 |
@@ -119,7 +120,7 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 | 切片 | 入口命令 | 脚本覆盖 |
 | --- | --- | --- |
 | 01 | `python3 scripts/e2e-desktop-context-menu.py --screenshot /tmp/kurobako-desktop-context-menu.png` | 桌面壳体取消、文本编辑与画布 Markdown 同段选区边界、画布空白/节点/连线菜单、节点与连线焦点键盘分派、视口边缘避让、菜单创建落点不受视觉避让影响，以及菜单与配置浮舱之间的 Escape 和焦点顺序 |
-| 02 | `python3 scripts/e2e-resource-library-menu.py --screenshot /tmp/kurobako-resource-library-menu.png` | 资源库目录卡片与项目素材卡片的菜单内容、键盘召唤、菜单按键隔离和逐层 Escape；项目素材预览、另存、添加及失败后重试；延迟首次绑定后关闭重开资源库，同一素材仍保持忙碌且只创建一个节点，旧结果不关闭新会话；新节点复用原素材标识、落在可见画布中心，撤销只删除新节点；绑定失败保留资源库，重读失败关闭资源库并显示已添加提示 |
+| 02 | `python3 scripts/e2e-resource-library-menu.py --screenshot /tmp/kurobako-resource-library-menu.png` | 资源库目录卡片与项目素材卡片的菜单内容、键盘召唤、菜单按键隔离和逐层 Escape；项目素材预览、另存、添加及失败后重试；延迟首次原子创建后关闭重开资源库，同一素材仍保持忙碌且只创建一个节点，旧结果不关闭新会话；新节点复用原素材标识、落在可见画布中心，撤销只删除新节点；创建失败保留资源库且无残留节点，重读失败关闭资源库并显示已添加提示 |
 | 03 | `python3 scripts/e2e-ticket01.py` | 项目卡片指针与键盘菜单、首个可用项焦点、Escape 后卡片焦点恢复、打开动作在途守卫、重命名焦点移交与 Escape 取消，以及重命名输入保留平台编辑菜单 |
 | 04 | `python3 scripts/e2e-canvas-selection-menu.py --screenshot /tmp/kurobako-canvas-selection-menu.png` | 框选矩形与画布键盘入口显示同一组节点和独立连线计数，节点指针右键保持实体菜单；节点任务锁定时删除禁用；一次删除及一次撤销同时恢复节点、关联连线和独立选中连线，并核对重启后的恢复结果 |
 | 05 | `python3 scripts/e2e-generation-version-menu.py` | 图片/视频版本叠片与音频抽屉的指针和键盘菜单、动作作用于触发版本、当前选用版本与任务锁定的禁用组合、全部禁用时菜单本体持焦；切换确认框默认不应用配置，Tab 留在弹层，遮罩与确认框隔离父级右键和菜单快捷键，Escape 保留画布层，关闭后焦点回到版本条目；菜单应用配置经共享草稿覆盖确认，版本删除经锚定确认，Escape 取消后焦点回到触发版本，确认后删除并落到剩余版本或节点主卡 |
@@ -134,6 +135,16 @@ python3 scripts/e2e-ticket02.py --screenshot /tmp/kurobako-stage1b-02.png
 复用桌面启动与独立 mutter 环境，通过窗口页面事件验证左栏创建菜单、三标签资源库弹窗、四类节点、右键坐标创建、Tiptap 正文编辑与 Markdown 形变、编辑器局部撤销、文本框选、单引用正文原位更新、空节点类型切换、嵌套及有序列表标记、批量移动、画布选区批量删除与撤销、拖动实时置顶、`z_index` 落盘及重启恢复。拖拽专项对 `text`、`image`、`video`、`audio` 四类节点执行多步 `mousemove` 与逐帧采样，验证拖拽中配置浮舱暂隐、释放后回中锚定、无回弹及 `x`/`y`/`z_index` 持久化，并核对拖动与撤销的布局通知以及资源库打开时的外部位置同步。资源库与配置浮舱通过 `Escape` 收起；文本变化通过 `window.kurobakoFlushPending()` 落盘，后台主动推送用例单独调用 `Nodes.UpdateTextNodeBody` 触发 `resourceChanged` 同步
 
 截图默认写入临时目录下带进程 ID 的文件，例如 `/tmp/kurobako-ticket02-e2e-<pid>.png`；`--screenshot PATH` 可指定输出路径
+
+## 节点命名验证
+
+```sh
+python3 scripts/e2e-node-naming.py --screenshot /tmp/kurobako-node-naming.png
+```
+
+在隔离无头桌面中创建两个图片节点，验证机械默认名、外置名称的 `11px`、`6px` 间距与静息透明度；通过真实右键导入把空节点名称切换为去扩展名素材名，再依次验证双击外置名称、配置浮舱模式行名称和节点右键「重命名」三个入口。脚本覆盖中文输入提交、Escape 取消后的名称不写入与焦点回到触发名称、保存到资源库的默认名称，以及退出重启后名称与自动标记一致保留
+
+`--screenshot` 指定的最终截图在首次运行与重启验证后写入同一路径
 
 ## Ticket 03 节点引用验证
 

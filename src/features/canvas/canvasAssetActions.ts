@@ -249,9 +249,8 @@ function createCanvasLibraryAssetActions({
   ) => {
     const placed = await createCanvasNodeFromProjectAsset(asset, point, mediaNodeOffset, {
       screenToFlowPosition: (screenPoint) => flow.current!.screenToFlowPosition(screenPoint),
-      createCanvasNode: (kind, flowX, flowY) =>
-        Projects.createCanvasNode(projectID, kind, flowX, flowY),
-      bindNodeContent: (nodeID, assetID) => Nodes.setNodeContent(nodeID, assetID),
+      createCanvasNodeFromAsset: (_kind, flowX, flowY) =>
+        Projects.createCanvasNodeFromAsset(projectID, asset.id, flowX, flowY),
       deleteNodes: (nodeIDs) => Projects.deleteCanvasNodes(projectID, nodeIDs),
       reloadCanvas: (nodeID) => syncCoordinator.reload(nodeID),
       pushUndo: (entry) => undoHistory.push(entry),
@@ -284,7 +283,7 @@ function createCanvasLibraryAssetActions({
       }
       await run(async () => {
         if (item.kind === "text") {
-          await Nodes.fillEmptyTextNode(nodeID, item.text_body ?? "");
+          await Nodes.fillEmptyTextNodeFromLibraryItem(nodeID, item.id);
         } else {
           if (!item.blob_id) throw new Error("媒体条目缺少可用文件");
           await Nodes.fillEmptyNodeFromLibraryItem(nodeID, item.id);
@@ -298,9 +297,9 @@ function createCanvasLibraryAssetActions({
       const position = flow.current!.screenToFlowPosition(point);
       const created =
         item.kind === "text"
-          ? await Projects.createCanvasNodeWithText(
+          ? await Projects.createCanvasNodeFromLibraryTextItem(
               projectID,
-              item.text_body ?? "",
+              item.id,
               position.x + mediaNodeOffset.x,
               position.y + mediaNodeOffset.y,
             )
@@ -387,7 +386,11 @@ function createCanvasMediaActions({
       throw new Error("请选择对应类型的媒体");
     }
     await importMediaAndBind(importSource, async (assetID) => {
-      await Nodes.setNodeContent(nodeID, assetID);
+      if (before.current_asset_id) {
+        await Nodes.setNodeContent(nodeID, assetID);
+      } else {
+        await Nodes.fillEmptyNodeFromAsset(nodeID, assetID);
+      }
     });
     if (before.current_asset_id) {
       undoHistory.push(async () => {
@@ -397,7 +400,6 @@ function createCanvasMediaActions({
     }
     await syncCoordinator.reload(nodeID);
   };
-
   const createMedia = async (
     screenPoint: { x: number; y: number } | undefined,
     importSource: () => Promise<Asset>,
@@ -413,14 +415,13 @@ function createCanvasMediaActions({
       const position = screenPoint
         ? flow.current!.screenToFlowPosition(screenPoint)
         : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
-      const canvasNode = await Projects.createCanvasNode(
+      const canvasNode = await Projects.createCanvasNodeFromAsset(
         projectID,
-        imported.kind,
+        imported.id,
         position.x + offset.x,
         position.y + offset.y,
       );
       createdID = canvasNode.node.id;
-      await Nodes.setNodeContent(createdID, imported.id);
     } catch (cause) {
       if (createdID) {
         await Projects.deleteCanvasNodes(projectID, [createdID]).catch(() => {});
@@ -435,7 +436,6 @@ function createCanvasMediaActions({
     await syncCoordinator.reload(createdID);
     return createdID;
   };
-
   const dropLibraryAsset = async (
     asset: Asset,
     nodeID: string | undefined,
@@ -458,7 +458,7 @@ function createCanvasMediaActions({
         throw new Error("请拖入兼容类型的空节点");
       }
       await run(async () => {
-        await Nodes.setNodeContent(nodeID, asset.id);
+        await Nodes.fillEmptyNodeFromAsset(nodeID, asset.id);
         onCommitted?.(nodeID);
         try {
           await syncCoordinator.reload(nodeID);
@@ -468,7 +468,6 @@ function createCanvasMediaActions({
       }, false);
       return;
     }
-
     await run(() => placeProjectAsset(asset, point, onCommitted), false);
   };
   return { replaceMedia, createMedia, importMediaAndBind, dropLibraryAsset };

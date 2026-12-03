@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import type { Edge } from "@xyflow/react";
+import type { CanvasNode } from "@/mygo";
 
 let canvasContextMenu: typeof import("@/features/canvas/CanvasContextMenu");
 let menuHelpers: typeof import("@/components/ui/menu");
@@ -60,6 +61,7 @@ async function renderSelectionMenu({
         onSaveLibrary={() => {}}
         onSavePrompt={() => {}}
         onEditText={() => {}}
+        onRename={() => {}}
         onDeleteNodes={() => {}}
         onDeleteSelection={onDeleteSelection}
         onDisconnect={() => {}}
@@ -122,4 +124,95 @@ describe("canvas selection menu", () => {
       await rendered.unmount();
     }
   });
+});
+
+async function renderNodeMenu({
+  taskLocked,
+  onRename,
+}: {
+  taskLocked: boolean;
+  onRename: (nodeID: string) => void;
+}) {
+  const { createRoot } = await import("react-dom/client");
+  const { CanvasContextMenu } = canvasContextMenu;
+  const container = document.body.appendChild(document.createElement("div"));
+  const root: Root = createRoot(container);
+  const record: CanvasNode = {
+    node: {
+      node_references: [],
+      draft_assets: [],
+      id: "node-a",
+      project_id: "project",
+      type: "image",
+      name: "雨夜街道",
+      name_is_auto: false,
+      type_locked: true,
+      current_asset_id: "",
+      selected_version_id: "",
+      next_version_number: 1,
+      version_count: 0,
+      text_body: "",
+    },
+    x: 0,
+    y: 0,
+    width: 224,
+    height: 126,
+    z_index: 1,
+  };
+  await act(async () => {
+    root.render(
+      <CanvasContextMenu
+        menu={{
+          kind: "node",
+          anchor: menuHelpers.menuPointAnchor(12, 18),
+          returnFocus: null,
+          nodeID: "node-a",
+          selectedIDs: ["node-a"],
+          taskLocked,
+        }}
+        record={record}
+        onClose={() => {}}
+        onAdd={() => {}}
+        onImportLocal={() => {}}
+        onFitView={() => {}}
+        onPreview={() => {}}
+        onMetadata={() => {}}
+        onReplace={() => {}}
+        onExport={() => {}}
+        onSaveLibrary={() => {}}
+        onSavePrompt={() => {}}
+        onEditText={() => {}}
+        onRename={onRename}
+        onDeleteNodes={() => {}}
+        onDeleteSelection={() => {}}
+        onDisconnect={() => {}}
+      />,
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+  return {
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
+test("node rename stays available while a generation task locks the node", async () => {
+  const calls: string[] = [];
+  const rendered = await renderNodeMenu({
+    taskLocked: true,
+    onRename: (nodeID) => calls.push(nodeID),
+  });
+  try {
+    const item = document.querySelector<HTMLElement>('[data-testid="node-context-rename"]');
+    expect(item?.textContent).toContain("重命名");
+    expect(item?.hasAttribute("data-disabled")).toBe(false);
+    await act(async () => item!.click());
+    expect(calls).toEqual(["node-a"]);
+  } finally {
+    await rendered.unmount();
+  }
 });

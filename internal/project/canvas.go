@@ -135,8 +135,37 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 		if operationErr != nil {
 			return operationErr
 		}
-		nodeRecord := node.NewNode(projectID, kind)
-		statements, operationErr := service.nodes.CreateNodeStatements(nodeRecord)
+		var statements []sqlite.Statement
+		var nodeRecord node.Node
+		nodeRecord, statements, operationErr = service.nodes.PrepareNewNodeStatements(ctx, projectID, kind)
+		if operationErr != nil {
+			return operationErr
+		}
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 224, Height: 126, ZIndex: zIndex}
+		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
+		return operationErr
+	})
+	if err == nil {
+		service.publishCanvas(projectID)
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
+	}
+	return
+}
+
+// CreateCanvasNodeFromAsset binds one existing project asset and places it on
+// the canvas with automatic naming in the same transaction.
+func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, positionX, positionY float64) (value CanvasNode, err error) {
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		var statements []sqlite.Statement
+		var nodeRecord node.Node
+		nodeRecord, statements, operationErr = service.nodes.PrepareNodeFromAssetStatements(ctx, projectID, assetID)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -178,6 +207,39 @@ func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, pro
 		if assetCreated {
 			service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: value.Node.CurrentAssetID, Kind: "created"})
 		}
+		service.publishCanvas(projectID)
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
+	}
+	return
+}
+
+// CreateCanvasNodeFromLibraryTextItem materializes an authorized library text
+// entry with its own name and places the text node on the canvas atomically.
+func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		var statements []sqlite.Statement
+		var nodeRecord node.Node
+		var assetID string
+		nodeRecord, statements, assetID, operationErr = service.nodes.PrepareNodeFromLibraryTextItemStatements(ctx, projectID, itemID)
+		if operationErr != nil {
+			return operationErr
+		}
+		if assetID == "" {
+			return fmt.Errorf("project: library text node is missing its asset")
+		}
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 224, Height: 126, ZIndex: zIndex}
+		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
+		return operationErr
+	})
+	if err == nil {
+		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: value.Node.CurrentAssetID, Kind: "created"})
 		service.publishCanvas(projectID)
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
 	}

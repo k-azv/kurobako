@@ -15,6 +15,7 @@ export function AudioNode({
   id: string;
   data: {
     media?: MediaPreview | null;
+    name: string;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
@@ -26,6 +27,7 @@ export function AudioNode({
     return (
       <NodeFrame
         nodeID={id}
+        name={data.name}
         variant="audio"
         taskLocked={data.taskLocked}
         displayTask={data.displayTask}
@@ -54,6 +56,7 @@ function AudioPlayer({
   id: string;
   data: {
     media: MediaPreview;
+    name: string;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
@@ -71,6 +74,7 @@ function AudioPlayer({
   return (
     <NodeFrame
       nodeID={id}
+      name={data.name}
       variant="audio"
       mainCardClassName={playback.paused ? "" : "is-expanded"}
       taskLocked={data.taskLocked}

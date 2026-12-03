@@ -270,6 +270,8 @@ export interface Node {
   id: string;
   project_id: string;
   type: string;
+  name: string;
+  name_is_auto: boolean;
   type_locked: boolean;
   current_asset_id: string;
   selected_version_id: string;
@@ -662,6 +664,10 @@ export const Nodes = {
   deleteNode(id: string): Promise<void> {
     return call("Nodes.DeleteNode", id);
   },
+  /** FillEmptyNodeFromAsset 仅在目标媒体节点内容为空时绑定已有项目素材，并按素材来源同步自动名称 */
+  fillEmptyNodeFromAsset(nodeID: string, assetID: string): Promise<Node> {
+    return call("Nodes.FillEmptyNodeFromAsset", nodeID, assetID);
+  },
   /** FillEmptyNodeFromLibraryItem 授权资源库媒体条目并仅在目标节点内容为空时写入节点内容 */
   fillEmptyNodeFromLibraryItem(nodeID: string, itemID: string): Promise<Node> {
     return call("Nodes.FillEmptyNodeFromLibraryItem", nodeID, itemID);
@@ -669,6 +675,10 @@ export const Nodes = {
   /** FillEmptyTextNode 仅在文本节点尚无当前素材时创建并设置正文内容 */
   fillEmptyTextNode(nodeID: string, body: string): Promise<Node> {
     return call("Nodes.FillEmptyTextNode", nodeID, body);
+  },
+  /** FillEmptyTextNodeFromLibraryItem 仅在文本节点为空时写入已授权资源库文本条目，并沿用条目名称 */
+  fillEmptyTextNodeFromLibraryItem(nodeID: string, itemID: string): Promise<Node> {
+    return call("Nodes.FillEmptyTextNodeFromLibraryItem", nodeID, itemID);
   },
   /** GetNode 读取节点、草稿、引用关系与当前媒体展示信息 */
   getNode(id: string): Promise<Node> {
@@ -705,6 +715,13 @@ export const Nodes = {
   /** RemoveNodeReference 删除引用关系与对应草稿槽位，关系不存在时幂等成功且不发布通知 */
   removeNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.RemoveNodeReference", sourceID, targetID);
+  },
+  /**
+   * RenameNode 独立于生成任务锁与草稿 revision 更新节点名称
+   * 非空名称去首尾空白后作为手动名称，空名称回退为当前类型的最小未占用默认名
+   */
+  renameNode(nodeID: string, name: string): Promise<Node> {
+    return call("Nodes.RenameNode", nodeID, name);
   },
   /** RestoreNode 恢复节点快照，选用版本不存在时清空，保留当前素材与下一版本号 */
   restoreNode(nodeRecord: Node): Promise<void> {
@@ -930,9 +947,17 @@ export const Projects = {
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
+  /** CreateCanvasNodeFromAsset 在同一事务中绑定已有项目素材、分配节点名称并创建画布布局 */
+  createCanvasNodeFromAsset(projectID: string, assetID: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeFromAsset", projectID, assetID, positionX, positionY);
+  },
   /** CreateCanvasNodeFromLibraryItem 在同一事务中校验资源库媒体条目、复用共享 Blob 并创建画布节点 */
   createCanvasNodeFromLibraryItem(projectID: string, itemID: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromLibraryItem", projectID, itemID, positionX, positionY);
+  },
+  /** CreateCanvasNodeFromLibraryTextItem 在同一事务中登记资源库文本正文并创建沿用条目名的画布节点 */
+  createCanvasNodeFromLibraryTextItem(projectID: string, itemID: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeFromLibraryTextItem", projectID, itemID, positionX, positionY);
   },
   /** CreateCanvasNodeWithText 在同一事务中创建带正文素材的文本节点并放入画布 */
   createCanvasNodeWithText(projectID: string, textBody: string, positionX: number, positionY: number): Promise<CanvasNode> {

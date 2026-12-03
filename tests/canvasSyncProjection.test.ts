@@ -32,6 +32,8 @@ function nodeValue(
     id: nodeID,
     project_id: "project",
     type,
+    name: `${type} 1`,
+    name_is_auto: true,
     type_locked: false,
     current_asset_id: currentAssetID,
     selected_version_id: "",
@@ -87,6 +89,7 @@ function flowNode(
     zIndex,
     selected,
     data: {
+      name: `${type} 1`,
       currentAssetID: "old-asset",
       media: null,
       revision,

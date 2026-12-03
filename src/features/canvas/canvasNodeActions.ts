@@ -25,7 +25,12 @@ import {
   type AssetItem,
   type CanvasNode,
 } from "@/mygo";
-import { assetPreview, isMediaKind, uploadBrowserMedia } from "@/features/media/mediaAssets";
+import {
+  assetPreview,
+  clipboardMediaFileName,
+  isMediaKind,
+  uploadBrowserMedia,
+} from "@/features/media/mediaAssets";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import { taskLockedDeleteMessage, errorMessage } from "./canvasActionErrors";
 
@@ -314,7 +319,7 @@ function createCanvasLibraryDialogs({
           setSaveLibrarySource({
             kind: "text",
             nodeID,
-            name: latest.text_body.trim().slice(0, 24) || "剧本文本",
+            name: latest.name || latest.text_body.trim().slice(0, 24) || "剧本文本",
             body: latest.text_body,
           });
           return;
@@ -325,7 +330,7 @@ function createCanvasLibraryDialogs({
         setSaveLibrarySource({
           kind: "asset",
           assetID: record.current_asset_id,
-          name: record.media.name || `${record.type} 素材`,
+          name: record.name || record.media.name || `${record.type} 素材`,
         });
       } catch (cause) {
         setError(errorMessage(cause));
@@ -388,7 +393,8 @@ function createCanvasMediaFileActions({
   setMenu,
   createMedia,
 }: CreateCanvasMediaFileActionsOptions) {
-  const importBrowserFile = (file: File) => uploadBrowserMedia(projectID, file);
+  const importBrowserFile = (file: File, clipboard = false) =>
+    uploadBrowserMedia(projectID, file, clipboard ? clipboardMediaFileName(file) : undefined);
 
   const chooseMedia = (nodeID: string) => {
     if (rejectTaskLockedContentChange(nodeID)) {
@@ -531,7 +537,7 @@ interface CreateCanvasNodeActionsInput {
 
 interface CanvasNodeActionsResult {
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
-  importBrowserFile: (file: File) => Promise<Asset>;
+  importBrowserFile: (file: File, clipboard?: boolean) => Promise<Asset>;
   changeReference: (source: string, target: string, connect: boolean) => Promise<void>;
   finishConnection: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => void;
   openTextEditor: (nodeID: string) => void;

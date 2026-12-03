@@ -17,6 +17,7 @@ export interface CanvasCaptureShortcutFacts {
   readonly insideBlockingOverlayTextEntry: FactValue;
   readonly hasOpenEscapeLayer: FactValue;
   readonly insideConfigurationDock: FactValue;
+  readonly insideNodeNameEditor: FactValue;
   readonly hasCanvasLayer: FactValue;
 }
 
@@ -73,7 +74,11 @@ export function decideCanvasCaptureShortcut(
   if (isolation === "delegate_to_editor") return { kind: "delegate_to_editor" };
   if (isolation === "block_penetration") return { kind: "block_penetration" };
   if (facts.keyEvent.key === "Escape" && !facts.keyEvent.defaultPrevented) {
-    if (readFact(facts.hasOpenEscapeLayer) || readFact(facts.insideConfigurationDock)) {
+    if (
+      readFact(facts.hasOpenEscapeLayer) ||
+      readFact(facts.insideConfigurationDock) ||
+      readFact(facts.insideNodeNameEditor)
+    ) {
       return { kind: "delegate_to_editor" };
     }
     if (readFact(facts.hasCanvasLayer)) {

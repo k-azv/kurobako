@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { useCallback, type ReactElement, type ReactNode } from "react";
 import { type Viewport } from "@xyflow/react";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import { type ProjectTaskView, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
@@ -12,6 +12,8 @@ import { renderCanvas } from "./canvasSurface";
 import { useDraftOverwriteUi } from "./useDraftOverwriteUi";
 import { useCanvasOnboardingFocus } from "./useCanvasOnboardingFocus";
 import { useCanvasTaskRegistration } from "./useCanvasTaskRegistration";
+import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
+import { useCanvasRuntimeRegistrations } from "./useCanvasRuntimeRegistrations";
 
 export type { SelectedNodeAnchor };
 
@@ -79,20 +81,13 @@ export function Canvas({
     registerTaskNodeFocus,
     viewport,
   });
-  const promptEditorFlush = useRef<(() => void) | null>(null);
   const { textEditorRef } = graphState;
   const { saveCoordinator } = graphModel;
-  const registerPromptEditorFlush = useCallback((flush: (() => void) | null) => {
-    promptEditorFlush.current = flush;
-  }, []);
-  useEffect(() => {
-    registerFlush(async () => {
-      // 编辑器先提交仍在输入中的内容，保存协调器才能读取最新值
-      promptEditorFlush.current?.();
-      textEditorRef.current?.flushPendingComposition();
-      await saveCoordinator.flushPending();
-    });
-  }, [registerFlush, textEditorRef, saveCoordinator]);
+  const registerPromptEditorFlush = useCanvasRuntimeRegistrations({
+    registerFlush,
+    textEditorRef,
+    saveCoordinator,
+  });
 
   const assetActions = createCanvasAssetActions({
     ...viewState,
@@ -116,6 +111,13 @@ export function Canvas({
     viewState.nodes,
     viewState.canvas,
   );
+  const nodeNaming = useCanvasNodeNaming({
+    canvas: viewState.canvas,
+    records: graphState.records,
+    nodes: viewState.nodes,
+    reloadCanvas: (changedNodeID) => graphModel.syncCoordinator.reload(changedNodeID),
+    run: nodeLayers.run,
+  });
   const interactions = useCanvasInteractions({
     ...viewState,
     ...graphState,
@@ -148,5 +150,7 @@ export function Canvas({
     draftOverwriteOverlay: draftOverwriteUi.overlay,
     canvasReadState: onboarding.readState,
     onOnboardingNodeCreated: onboarding.setFocusNodeID,
+    nodeNameContext: nodeNaming.context,
+    renameNodeFromMenu: nodeNaming.renameNodeFromMenu,
   });
 }

@@ -45,6 +45,7 @@ function captureFacts(
     insideBlockingOverlayTextEntry: false,
     hasOpenEscapeLayer: false,
     insideConfigurationDock: false,
+    insideNodeNameEditor: false,
     hasCanvasLayer: false,
     ...overrides,
   };
@@ -164,6 +165,18 @@ describe("decideCanvasCaptureShortcut Escape", () => {
         captureFacts({
           keyEvent: keyEvent({ key: "Escape" }),
           insideConfigurationDock: true,
+          hasCanvasLayer: true,
+        }),
+      ),
+    ).toEqual(captureDelegate());
+  });
+
+  test("delegates Escape inside the canvas node name editor", () => {
+    expect(
+      decideCanvasCaptureShortcut(
+        captureFacts({
+          keyEvent: keyEvent({ key: "Escape" }),
+          insideNodeNameEditor: true,
           hasCanvasLayer: true,
         }),
       ),

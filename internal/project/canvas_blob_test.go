@@ -73,6 +73,7 @@ func TestCreateCanvasNodeFromLibraryItemSharesBlobAndEnforcesScope(test *testing
 	}
 
 	nodes.AttachLibraryItems(testLibraryItemReader{library: libraries})
+	nodes.AttachLibraryTextItems(testLibraryTextItemReader{library: libraries})
 
 	// Reject cross-project project-scoped library items.
 	if _, err := projects.CreateCanvasNodeFromLibraryItem(ctx, targetProject.ID, projectItem.ID, 12, 34); !errors.Is(err, library.ErrScopeMismatch) {
@@ -97,6 +98,7 @@ func TestCreateCanvasNodeFromLibraryItemSharesBlobAndEnforcesScope(test *testing
 	}
 	if ownedNode.Node.ProjectID != sourceProject.ID || ownedNode.Node.Type != "image" ||
 		ownedNode.Node.CurrentAssetID != source.ID || !ownedNode.Node.TypeLocked ||
+		ownedNode.Node.Name != "来源项目图片" ||
 		ownedNode.Node.Media == nil || ownedNode.Node.Media.Width != 11 || ownedNode.Node.Media.Height != 6 {
 		test.Fatalf("created owned project library node = %#v", ownedNode)
 	}
@@ -112,6 +114,7 @@ func TestCreateCanvasNodeFromLibraryItemSharesBlobAndEnforcesScope(test *testing
 	}
 	if first.Node.ProjectID != targetProject.ID || first.Node.Type != "image" ||
 		first.Node.CurrentAssetID == "" || !first.Node.TypeLocked ||
+		first.Node.Name != "共享图片" || second.Node.Name != "共享图片 2" ||
 		first.Node.Media == nil || first.Node.Media.Width != 11 || first.Node.Media.Height != 6 {
 		test.Fatalf("created library node = %#v", first)
 	}

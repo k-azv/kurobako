@@ -68,6 +68,30 @@
   gap: 10px;
 }
 
+.node-name-control[data-surface="dock"] {
+  position: static;
+  max-width: 148px;
+  flex: 0 1 auto;
+}
+
+.node-name-control[data-surface="dock"] .node-name-trigger {
+  min-height: 24px;
+  padding: 2px 5px;
+  opacity: 0.82;
+}
+
+.node-name-control[data-surface="dock"] .node-name-trigger:hover,
+.node-name-control[data-surface="dock"] .node-name-trigger:focus-visible {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.node-name-control[data-surface="dock"] .node-name-editor {
+  width: 148px;
+  min-height: 24px;
+  padding: 2px 6px;
+}
+
 .configuration-task-bar {
   display: flex;
   min-width: 0;
@@ -164,6 +188,7 @@
 .configuration-mode-tabs {
   display: flex;
   min-width: 0;
+  flex: 1 1 auto;
   align-items: center;
   gap: 4px;
   overflow-x: auto;

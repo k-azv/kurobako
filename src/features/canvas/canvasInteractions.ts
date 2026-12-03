@@ -172,7 +172,7 @@ interface UseCanvasFileDropOptions {
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
   ) => Promise<string>;
-  importBrowserFile: (file: File) => Promise<Asset>;
+  importBrowserFile: (file: File, clipboard?: boolean) => Promise<Asset>;
   projectID: string;
   nodesRef: RefObject<CanvasFlowNode[]>;
   replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
@@ -217,7 +217,7 @@ function useCanvasFileDrop(options: UseCanvasFileDropOptions) {
   const applyDroppedAssetToCanvasNode = (nodeID: string, importSource: () => Promise<Asset>) => {
     void run(async () => {
       await importMediaAndBind(importSource, async (assetID) => {
-        await Nodes.setNodeContent(nodeID, assetID);
+        await Nodes.fillEmptyNodeFromAsset(nodeID, assetID);
       });
       await syncCoordinator.reload(nodeID);
     });
@@ -385,7 +385,7 @@ interface UseCanvasInteractionsInput {
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
   ) => Promise<string>;
-  importBrowserFile: (file: File) => Promise<Asset>;
+  importBrowserFile: (file: File, clipboard?: boolean) => Promise<Asset>;
   projectID: string;
   replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
   canvas: RefObject<HTMLDivElement | null>;
@@ -541,7 +541,7 @@ interface CreateCanvasPasteOptions {
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   projectID: string;
   setError: Dispatch<SetStateAction<string>>;
-  importBrowserFile: (file: File) => Promise<Asset>;
+  importBrowserFile: (file: File, clipboard?: boolean) => Promise<Asset>;
 }
 
 function createCanvasPaste({
@@ -595,7 +595,7 @@ function createCanvasPaste({
     if (hasBlockingOverlay() || !claimDomFileDrop(undefined, [file.name])) {
       return;
     }
-    void run(() => pasteMedia(kind, () => importBrowserFile(file)));
+    void run(() => pasteMedia(kind, () => importBrowserFile(file, true)));
   };
   return { paste };
 }

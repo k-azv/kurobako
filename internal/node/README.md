@@ -1,12 +1,22 @@
 # node
 
-管理节点身份、类型与当前素材关联，公开契约见 [service.go](service.go)；生成配置草稿见 [draft.go](draft.go)，只读推演见 [draft_plan.go](draft_plan.go)，资源库参考选入与校验见 [draft_library.go](draft_library.go)；画布引用写入见 [references.go](references.go)，角色与准入规则见 [reference_rules.go](reference_rules.go)；删除与恢复快照见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
+管理节点身份、类型、名称与当前素材关联，公开契约见 [service.go](service.go)，名称分配与重命名见 [naming.go](naming.go)；生成配置草稿见 [draft.go](draft.go)，只读推演见 [draft_plan.go](draft_plan.go)，资源库参考选入与校验见 [draft_library.go](draft_library.go)；画布引用写入见 [references.go](references.go)，角色与准入规则见 [reference_rules.go](reference_rules.go)；删除与恢复快照见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
 
-`Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_drafts` 与 `node_references`。`nodes` 保存当前素材、可空 `selected_version_id` 与单调递增的 `next_version_number`；`node_config` 保存草稿 JSON 与单调递增的 `revision`
+`Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_drafts` 与 `node_references`；版本 7 为 `nodes` 增加 `name TEXT NOT NULL DEFAULT ''` 与 `name_is_auto INTEGER NOT NULL DEFAULT 1 CHECK(name_is_auto IN (0, 1))`。`nodes` 保存当前素材、节点名称与自动标记、可空 `selected_version_id` 与单调递增的 `next_version_number`；`node_config` 保存草稿 JSON 与单调递增的 `revision`
 
 业务类型显式登记为 `text`、`image`、`video`、`audio`，`SetNodeContent` 按素材种类与项目归属校验并固定节点类型，`ChangeNodeType` 只允许修改尚未固定的节点。类型实际变化时，同一事务内删除该节点的 `node_drafts` 独立素材槽位、把 `node_config` 重置为新类型的默认配置并递增 `revision`，保留 `node_references` 连线；返回的草稿包含新类型的默认服务商、模型与参数
 
 `SetNodeContent` 将 `selected_version_id` 置空，保留既有生成版本。`GetNode` 与 `ListProjectNodeSummaries` 返回 `selected_version_id` 与 `next_version_number`
+
+## 节点名称与自动命名
+
+`Node` 公开 `name` 与 `name_is_auto`。`CreateNode`、`PrepareNewNodeStatements` 及所有创建画布节点的入口在同一 `Store.WithWrite` 内扫描当前项目名称并分配最小未占用的 `<类型前缀> <序号>`，前缀固定为 `文本`、`图片`、`视频`、`音频`。名称查询和插入之间不释放写作用域，因此并发创建不会产生相同的自动名称
+
+素材驱动的空节点首填按来源分流。`FillEmptyNodeFromAsset` 与 `PrepareNodeFromAssetStatements` 对本地文件、本项目非 AI 上传素材使用去除扩展名后的素材名，对 `has_metadata = true` 的生成成果、`media-<时间戳>` 无名上传和 `kurobako-clipboard-*` 临时位图回退为类型默认名；同一自动名称已占用时顺序追加 ` 2`、` 3`。`FillEmptyNodeFromLibraryItem` 与 `PrepareNodeFromLibraryItemStatements` 使用资源库媒体条目自身名称，同一 Blob 的不同条目不会共享名称；文本对应入口为 `FillEmptyTextNodeFromLibraryItem` 与 `PrepareNodeFromLibraryTextItemStatements`。普通 `FillEmptyTextNode`、`PrepareNodeWithTextStatements` 和已保存提示词新建节点只使用机械默认名
+
+只有 `name_is_auto = 1` 且当前内容为空的节点会在首次填入素材或 `ChangeNodeType` 时重新分配名称。手动名称在生成、版本切换、`SetNodeContent` 显式替换和首次填入文本后保持原值。`RenameNode` 在独立写作用域读取节点，非空名称去首尾空白后写入并置 `name_is_auto = 0`，空名称按当前类型重新分配最小未占用默认名并置 `name_is_auto = 1`；该入口不检查未终结任务锁，也不依赖草稿 revision，提交后发布 `NodeResource` 的 `renamed`
+
+删除快照与单节点、批量撤销恢复完整保存 `name` 与 `name_is_auto`。自动命名只避开当时已占用的名称；手动重命名和撤销恢复允许与后来创建的节点重名
 
 ## 生成版本历史与配置恢复
 
@@ -54,17 +64,17 @@
 
 引用只包含直接来源，建立引用只保存关系。画布节点删除撤销的恢复时序见 [project](../project/README.md#画布节点)
 
-空媒体节点首次设置内容时，`replaceMedia` 直接绑定内容，不清空画布撤销栈，也不推入替换撤销条目；仅当设置前 `current_asset_id` 非空时才记录可撤销的替换
+空媒体节点首次填入内容时使用 `FillEmptyNodeFromAsset` 或资源库填充入口，内容与自动名称在同一写作用域提交，不清空画布撤销栈，也不推入替换撤销条目；仅当设置前 `current_asset_id` 非空时才走显式替换并记录可撤销的替换
 
 ## 跨项目 Blob 复用与资源库授权
 
-`AttachLibraryItems` 注入 `LibraryItemReader`。桌面入口将该接口委托给 [library](../library/README.md#素材条目) 的 `GetAuthorizedMediaItem`，由资源库按 `targetProjectID` 完成作用域与非媒体校验，适配器与项目测试连接替身只做字段映射；跨项目访问返回 `library.ErrScopeMismatch`。`FillEmptyNodeFromLibraryItem`、`PrepareNodeFromLibraryItemStatements` 与 `AddDraftLibraryReference` 在未注入 `LibraryItemReader` 时拒绝执行
+`AttachLibraryItems` 注入 `LibraryItemReader`，`AttachLibraryTextItems` 注入 `LibraryTextItemReader`。桌面入口分别委托给 [library](../library/README.md#素材条目) 的 `GetAuthorizedMediaItem` 与 `GetAuthorizedTextItem`，由资源库按 `targetProjectID` 完成作用域与条目类型校验，适配器与项目测试连接替身只做字段映射；跨项目访问返回 `library.ErrScopeMismatch`。媒体填充与新建入口在未注入 `LibraryItemReader` 时拒绝执行，文本填充与新建入口在未注入 `LibraryTextItemReader` 时拒绝执行
 
-`FillEmptyNodeFromLibraryItem` 在 `Store.WithWrite` 内读取节点，始终拒绝已有内容的节点并返回 `ErrNodeNotEmpty`，随后通过 `LibraryItemReader.GetLibraryMediaItem` 读取已由资源库授权的媒体条目，并通过 [asset](../asset/README.md) 的 `ReuseBlobInProjectStatements` 为目标项目登记或复用共享同一 `blob_id` 的 `ProjectAsset`。项目归属、节点类型与素材种类校验完成后，素材语句与 `nodes.current_asset_id` 更新在同一 `store.Transaction` 提交；提交成功后只在新建素材时发布 `AssetResource` 的 `created`，并发布 `NodeResource` 的 `updated`
+`FillEmptyNodeFromLibraryItem` 在 `Store.WithWrite` 内读取节点，始终拒绝已有内容的节点并返回 `ErrNodeNotEmpty`，随后通过 `LibraryItemReader.GetLibraryMediaItem` 读取已由资源库授权的媒体条目，并通过 [asset](../asset/README.md) 的 `ReuseBlobInProjectStatements` 为目标项目登记或复用共享同一 `blob_id` 的 `ProjectAsset`。项目归属、节点类型与素材种类校验完成后，自动名称按资源库条目名称分配，素材语句、节点内容与名称在同一 `store.Transaction` 提交；提交成功后只在新建素材时发布 `AssetResource` 的 `created`，并发布 `NodeResource` 的 `updated`
 
-`FillEmptyTextNode` 只接受当前内容为空的文本节点，并在自身的 `withWritableNode` 写锁与未终结任务锁内先校验 `text` 类型，再以 `ErrNodeNotEmpty` 拒绝已有内容。它保留自身独立的校验与仅创建空节点正文的独立事务入口，只通过 `CreateTextStatements` 生成正文素材，并在自己的事务中写入素材与节点关联，提交后依次发布 `AssetResource` 的 `created` 与 `NodeResource` 的 `updated`，返回更新后的节点视图
+`FillEmptyTextNode` 只接受当前内容为空的文本节点，并在自身的 `withWritableNode` 写锁与未终结任务锁内先校验 `text` 类型，再以 `ErrNodeNotEmpty` 拒绝已有内容。它保留自身独立的校验与仅创建空节点正文的独立事务入口，只通过 `CreateTextStatements` 生成正文素材，并在自己的事务中写入素材、机械默认名与节点关联，提交后依次发布 `AssetResource` 的 `created` 与 `NodeResource` 的 `updated`，返回更新后的节点视图
 
-`PrepareNodeFromLibraryItemStatements` 与 `PrepareNodeWithTextStatements` 供 [project](../project/README.md#画布节点) 组合节点、素材与画布布局的单事务批次。前者通过 `LibraryItemReader` 读取已由资源库授权的媒体条目并固定媒体节点类型与当前内容，后者创建正文素材并固定文本节点与正文；两者都返回已准备好的节点视图、完整 SQL 批次与素材标识，自身不提交事务或发布通知
+`PrepareNodeFromAssetStatements`、`PrepareNodeFromLibraryItemStatements`、`PrepareNodeFromLibraryTextItemStatements` 与 `PrepareNodeWithTextStatements` 供 [project](../project/README.md#画布节点) 组合节点、素材与画布布局的单事务批次。它们分别绑定既有项目素材、资源库媒体条目、资源库文本条目或新建普通文本正文，并在同一写作用域分配名称；全部返回已准备好的节点视图、完整 SQL 批次与所需素材标识，自身不提交事务或发布通知
 
 ## 已保存提示词应用
 
@@ -76,11 +86,11 @@
 
 `VerifyCurrentNodeContent` 供 `library.NodeContentChecker` 在同一写作用域内校验来源节点仍存在、类型匹配且当前 `Node Content` 仍为指定成果，防止保存已被替换或非当前节点选用的历史版本
 
-MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐藏多返回值的 `PrepareNodeFromLibraryItemStatements`、`PrepareNodeWithTextStatements` 与内部校验方法 `VerifyCurrentNodeContent`
+MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyTextNodeFromLibraryItem` 等公开业务方法，并隐藏多返回值的 `PrepareNodeFromAssetStatements`、`PrepareNodeFromLibraryItemStatements`、`PrepareNodeFromLibraryTextItemStatements`、`PrepareNodeWithTextStatements` 与内部校验方法 `VerifyCurrentNodeContent`
 
 ## 音视频预览生命周期
 
-画布视频和音频播放器通过受控回环 URL 加载，视频按探测宽高比展示，节点操作支持选择媒体与另存为。拖入或粘贴媒体到画布时通过流式 HTTP 上传并调用 `SetNodeContent`；兼容类型且当前无内容的空节点接受填充，已有内容的节点保留原内容并提示拖入兼容空节点，画布空白处创建对应类型节点。工具栏与节点右键菜单的本地导入同样先完成素材归档，再创建对应类型节点并设置内容
+画布视频和音频播放器通过受控回环 URL 加载，视频按探测宽高比展示，节点操作支持选择媒体与另存为。拖入或粘贴媒体到画布时通过流式 HTTP 上传；兼容类型且当前无内容的空节点通过 `FillEmptyNodeFromAsset` 在同一写作用域写入内容与自动名称，已有内容的显式替换继续调用 `SetNodeContent` 且不改名，画布空白处通过 `Projects.CreateCanvasNodeFromAsset` 原子创建节点、内容与布局。工具栏与节点右键菜单的本地导入同样先完成素材归档，再走对应的原子创建或空节点填充入口
 
 音频节点以纯白动态指示器表达活跃播放，底部只保留唯一进度与 Seek 条并在右侧显示已播时间；具体视觉和交互契约由 [DESIGN.md](../../DESIGN.md) 与 [画布 Surface Brief](../../.impeccable/surfaces/canvas-workspace.md) 维护。共用查看器使用 Wavesurfer 从受控回环 URL 解码柱状波形。Workspace 挂载时登记当前页面 origin，CORS 契约见 [platform](../platform/README.md#回环媒体服务)，查看器中的 Wavesurfer 因而可以跨源读取本地回环音频
 
@@ -126,6 +136,6 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露上述公开业务方法并隐�
 
 提交成功后 generation 返回提交后回调，节点外层写作用域退出后同步调用一次。回调依次发布 `task/created`、`node/updated`，然后唤醒调度器，通知与调度器都不会在写锁内执行。提交失败不发布节点或任务通知，也不入队
 
-`SaveNodeDraft`、`SetDraftAsset`、`AddDraftLibraryReference`、`ApplySavedPrompt`、`ChangeNodeType`、`SetNodeContent`、`FillEmptyNodeFromLibraryItem`、`FillEmptyTextNode`、`UpdateTextNodeBody`、`SubmitNodeTask` 与单节点删除共用未终结任务锁。`AddNodeReference` 与 `RemoveNodeReference` 不受该锁限制，任务期间仍可修改画布连线与草稿修订号。`DeleteCanvasNodes` 在整批节点删除前复用同一 batch guard，任一目标节点有任务时整批保持原状。节点锁错误为 `generation.ErrNodeLocked`
+`SaveNodeDraft`、`SetDraftAsset`、`AddDraftLibraryReference`、`ApplySavedPrompt`、`ChangeNodeType`、`SetNodeContent`、`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyTextNode`、`FillEmptyTextNodeFromLibraryItem`、`UpdateTextNodeBody`、`SubmitNodeTask` 与单节点删除共用未终结任务锁。`AddNodeReference`、`RemoveNodeReference` 与 `RenameNode` 不受该锁限制，任务期间仍可修改画布连线、草稿修订号与节点名称。`DeleteCanvasNodes` 在整批节点删除前复用同一 batch guard，任一目标节点有任务时整批保持原状。节点锁错误为 `generation.ErrNodeLocked`
 
-任务成功、失败、取消或放弃后 generation 清理冻结行，上述节点写入口和再次提交恢复可用。`SaveNodeDraft`、`SetDraftAsset`、`AddDraftLibraryReference`、`ApplySavedPrompt`、`ChangeNodeType`、`SetNodeContent`、`FillEmptyNodeFromLibraryItem`、`FillEmptyTextNode`、`UpdateTextNodeBody` 与 `SubmitNodeTask` 共用 `withWritableNode` 的先读节点再校验写锁边界，提交成功后才发布节点变化
+任务成功、失败、取消或放弃后 generation 清理冻结行，上述受锁节点写入口和再次提交恢复可用。`SaveNodeDraft`、`SetDraftAsset`、`AddDraftLibraryReference`、`ApplySavedPrompt`、`ChangeNodeType`、`SetNodeContent`、`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyTextNode`、`FillEmptyTextNodeFromLibraryItem`、`UpdateTextNodeBody` 与 `SubmitNodeTask` 共用 `withWritableNode` 的先读节点再校验写锁边界，提交成功后才发布节点变化；`RenameNode` 只使用常规 `Store.WithWrite`

@@ -72,6 +72,7 @@ export interface CanvasContextMenuProps {
   onSaveLibrary: (nodeID: string) => void;
   onSavePrompt: (nodeID: string) => void;
   onEditText: (nodeID: string) => void;
+  onRename: (nodeID: string) => void;
   onDeleteNodes: (nodeIDs: string[]) => void;
   onDeleteSelection: (nodeIDs: string[], edges: SelectionMenuEdge[]) => void;
   onDisconnect: (source: string, target: string) => void;
@@ -91,6 +92,7 @@ export function CanvasContextMenu({
   onSaveLibrary,
   onSavePrompt,
   onEditText,
+  onRename,
   onDeleteNodes,
   onDeleteSelection,
   onDisconnect,
@@ -178,6 +180,13 @@ export function CanvasContextMenu({
       testID="node-context-menu"
       finalFocus={focusReturn.finalFocus}
     >
+      <MenuItem
+        testID="node-context-rename"
+        icon={<Pencil size={15} />}
+        onClick={() => runAction(true, () => onRename(node.id))}
+      >
+        重命名
+      </MenuItem>
       {nodeItems}
       <MenuSeparator />
       <MenuItem

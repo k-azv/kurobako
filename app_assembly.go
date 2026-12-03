@@ -85,6 +85,21 @@ func (adapter libraryItemAdapter) GetLibraryMediaItem(ctx context.Context, id, t
 	}, nil
 }
 
+func (adapter libraryItemAdapter) GetLibraryTextItem(ctx context.Context, id, targetProjectID string) (node.LibraryTextItem, error) {
+	item, err := adapter.library.GetAuthorizedTextItem(ctx, id, targetProjectID)
+	if err != nil {
+		return node.LibraryTextItem{}, err
+	}
+	return node.LibraryTextItem{
+		ID:        item.ID,
+		Scope:     item.Scope,
+		ProjectID: item.ProjectID,
+		Kind:      item.Kind,
+		Name:      item.Name,
+		TextBody:  item.TextBody,
+	}, nil
+}
+
 type projectDeletion struct {
 	store     *platform.Store
 	libraries *library.Service
@@ -158,6 +173,7 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	})
 	nodes.AttachSavedPrompts(savedPromptAdapter{library: libraries})
 	nodes.AttachLibraryItems(libraryItemAdapter{library: libraries})
+	nodes.AttachLibraryTextItems(libraryItemAdapter{library: libraries})
 	libraries.AttachNodeContent(nodes)
 	catalog.AttachAssets(assets)
 	catalog.AttachOutcomeStatementBuilder(node.NewOutcomeStatementBuilder(nodes))

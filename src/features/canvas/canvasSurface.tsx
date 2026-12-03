@@ -24,6 +24,8 @@ import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
 import { type TextEditorHandle, type TextEditorSourceRect } from "./TextEditor";
 import {
   EditingTextContext,
+  NodeNameContext,
+  type NodeNameContextValue,
   NodeResizeContext,
   PlaybackSuspensionContext,
   TextDocumentContext,
@@ -86,6 +88,8 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   };
   notifyNodeResize: (nodeID: string) => void;
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
+  nodeNameContext: NodeNameContextValue;
+  renameNodeFromMenu: (nodeID: string) => void;
   paste: (event: React.ClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;
   add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => Promise<string | null>;
@@ -183,6 +187,8 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
     notifyNodeResize,
     canvas,
     openContextMenuFromKeyboard,
+    nodeNameContext,
+    renameNodeFromMenu,
     paste,
     drop,
     add,
@@ -204,80 +210,82 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
   } = context;
 
   return (
-    <VersionSelectorContext value={versionSelectorContext}>
-      <TextDocumentContext value={textDocuments}>
-        <EditingTextContext value={editing?.id ?? null}>
-          <PlaybackSuspensionContext value={playbackSuspension}>
-            <NodeResizeContext value={notifyNodeResize}>
-              <div
-                ref={canvas}
-                className="ticket-canvas"
-                tabIndex={0}
-                onKeyDown={openContextMenuFromKeyboard}
-                onPaste={paste}
-                onDragOver={(event) => {
-                  if (hasDraggedFiles(event.dataTransfer)) {
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "copy";
-                  }
-                }}
-                onDrop={drop}
-              >
-                {renderCanvasFlow(context)}
-
-                {canvasReadState === "ready" && nodes.length === 0 ? (
-                  <EmptyCanvasGuide
-                    onAdd={async (kind) => {
-                      const nodeID = await add(kind);
-                      if (nodeID) onOnboardingNodeCreated(nodeID);
-                    }}
-                    onImport={async () => {
-                      const nodeID = await importLocal();
-                      if (nodeID) onOnboardingNodeCreated(nodeID);
-                    }}
-                  />
-                ) : null}
-
-                <CanvasToolbar
-                  onAdd={(kind) => {
-                    void add(kind);
-                  }}
-                  onImport={() => {
-                    void importLocal();
-                  }}
-                  onOpenLibrary={() => {
-                    setMenu(null);
-                    setLibraryOpen(true);
-                  }}
-                />
-
-                {renderCanvasContextMenu(context)}
-
-                {viewer ? (
-                  <MediaViewer
-                    value={viewer}
-                    close={() => setViewer(null)}
-                    exportMedia={() => exportViewerMedia(viewer)}
-                    onApplyConfigToDraft={
-                      viewer.nodeID && viewer.versionID
-                        ? (versionID) => applyVersionConfig(viewer.nodeID!, versionID)
-                        : undefined
+    <NodeNameContext value={nodeNameContext}>
+      <VersionSelectorContext value={versionSelectorContext}>
+        <TextDocumentContext value={textDocuments}>
+          <EditingTextContext value={editing?.id ?? null}>
+            <PlaybackSuspensionContext value={playbackSuspension}>
+              <NodeResizeContext value={notifyNodeResize}>
+                <div
+                  ref={canvas}
+                  className="ticket-canvas"
+                  tabIndex={0}
+                  onKeyDown={openContextMenuFromKeyboard}
+                  onPaste={paste}
+                  onDragOver={(event) => {
+                    if (hasDraggedFiles(event.dataTransfer)) {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "copy";
                     }
+                  }}
+                  onDrop={drop}
+                >
+                  {renderCanvasFlow(context)}
+
+                  {canvasReadState === "ready" && nodes.length === 0 ? (
+                    <EmptyCanvasGuide
+                      onAdd={async (kind) => {
+                        const nodeID = await add(kind);
+                        if (nodeID) onOnboardingNodeCreated(nodeID);
+                      }}
+                      onImport={async () => {
+                        const nodeID = await importLocal();
+                        if (nodeID) onOnboardingNodeCreated(nodeID);
+                      }}
+                    />
+                  ) : null}
+
+                  <CanvasToolbar
+                    onAdd={(kind) => {
+                      void add(kind);
+                    }}
+                    onImport={() => {
+                      void importLocal();
+                    }}
+                    onOpenLibrary={() => {
+                      setMenu(null);
+                      setLibraryOpen(true);
+                    }}
                   />
-                ) : null}
-                {renderCanvasDialogs(context)}
-                {draftOverwriteOverlay}
-                {notice && !error && !positionError && !failedDraftControllers.length ? (
-                  <div className="canvas-notice" role="status" data-testid="canvas-notice">
-                    {notice}
-                  </div>
-                ) : null}
-                {renderCanvasErrors(context)}
-              </div>
-            </NodeResizeContext>
-          </PlaybackSuspensionContext>
-        </EditingTextContext>
-      </TextDocumentContext>
-    </VersionSelectorContext>
+
+                  {renderCanvasContextMenu({ ...context, renameNodeFromMenu })}
+
+                  {viewer ? (
+                    <MediaViewer
+                      value={viewer}
+                      close={() => setViewer(null)}
+                      exportMedia={() => exportViewerMedia(viewer)}
+                      onApplyConfigToDraft={
+                        viewer.nodeID && viewer.versionID
+                          ? (versionID) => applyVersionConfig(viewer.nodeID!, versionID)
+                          : undefined
+                      }
+                    />
+                  ) : null}
+                  {renderCanvasDialogs(context)}
+                  {draftOverwriteOverlay}
+                  {notice && !error && !positionError && !failedDraftControllers.length ? (
+                    <div className="canvas-notice" role="status" data-testid="canvas-notice">
+                      {notice}
+                    </div>
+                  ) : null}
+                  {renderCanvasErrors(context)}
+                </div>
+              </NodeResizeContext>
+            </PlaybackSuspensionContext>
+          </EditingTextContext>
+        </TextDocumentContext>
+      </VersionSelectorContext>
+    </NodeNameContext>
   );
 }

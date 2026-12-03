@@ -49,6 +49,8 @@
 
 一个项目围绕一块无限画布组织创作，用户通过画布节点组织输入、发起生成并使用成果。本项目素材承担内容保留与管理，资源库承担主动收藏与复用。节点及其草稿与实际成果分别存在：节点当前输入和选用内容可以变化，已有成果的生成依据不因此改变。删除节点保留素材及其已有 metadata，不自动将素材收藏到资源库；从资源库取出带有生成配置的成果建立节点时，可以带出对应配置
 
+节点具有持久化的[节点名称](../GLOSSARY.md#创作内容)。后端在节点创建、空节点首次填入素材和空节点切换类型时按确定性规则分配自动名称；本地文件、资源库条目和本项目非 AI 上传素材可沿用用户素材名，本项目 AI 产物、剪贴板临时位图与无名上传回退为 `<类型前缀> <序号>`。自动名称在当前项目内避开已占用名称，手动改名和删除撤销允许保留重名。`RenameNode` 使用独立写作用域，不受生成任务锁与草稿 revision 阻塞；成功改名后发布节点变更通知。手动名称在素材替换、生成版本新增或切换时保持不变
+
 画布允许节点自由摆放与重叠；节点发生重叠时，正在拖动中的节点实时置于最上层，并在释放后保持其置于被压叠节点之上的堆叠层级。节点叠放层级随项目持久化
 
 ### 节点内容与生成输入
@@ -313,8 +315,8 @@ flowchart TD
 
 | 菜单表面 | 当前实现 |
 | --- | --- |
-| 桌面壳与画布 | 非文本区域静默取消；[CanvasContextMenu](../src/features/canvas/CanvasContextMenu.tsx) 为画布空白提供四类节点创建、导入本地媒体和适应画布，创建与导入使用原始事件坐标；节点按类型、当前内容、`Asset Metadata` 与任务锁定提供预览、生成信息、替换、另存、保存资源库或提示词、编辑正文与删除；连线提供断开。节点上的指针右键保持节点实体菜单；画布本体、空白 pane 与框选矩形按当前选区生成多对象菜单，键盘入口对实际节点、连线焦点对象优先，子对象焦点保留自身处理 |
-| 资源库与本项目素材 | 目录树、文件夹、素材条目、已保存提示词与内容空白沿用原有菜单；[ProjectAssetCard](../src/features/library/ProjectAssetCard.tsx) 与 [libraryCardMenu](../src/features/library/libraryCardMenu.ts) 为本项目素材提供预览、添加到画布、保存到资源库与删除素材，空白区静默。添加、拖放、删除与解除历史引用共用 [ProjectAssetOperationGate](../src/features/library/projectAssetOperations.ts) 的素材标识在途门，门快照是卡片忙碌态的唯一事实，打开关闭或切换范围只失效旧界面结果而不释放实际命令。解除历史引用提交从已显示的报告读取影响范围，只有该报告仍显示时，返回结果才可以关闭或更新确认框；[projectAssetPlacement](../src/features/canvas/projectAssetPlacement.ts) 在可见画布中心创建同类型节点并绑定原素材，绑定成功发出当前会话完成信号，后续重读失败单独提示已添加且保留撤销，撤销只删除新节点。用户在可见层面的操作与失败行为见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md#桌面右键菜单交互) |
+| 桌面壳与画布 | 非文本区域静默取消；[CanvasContextMenu](../src/features/canvas/CanvasContextMenu.tsx) 为画布空白提供四类节点创建、导入本地媒体和适应画布，创建与导入使用原始事件坐标；节点按类型、当前内容、`Asset Metadata` 与任务锁定提供重命名、预览、生成信息、替换、另存、保存资源库或提示词、编辑正文与删除，重命名在任务锁定期间仍可用；连线提供断开。节点上的指针右键保持节点实体菜单；画布本体、空白 pane 与框选矩形按当前选区生成多对象菜单，键盘入口对实际节点、连线焦点对象优先，子对象焦点保留自身处理 |
+| 资源库与本项目素材 | 目录树、文件夹、素材条目、已保存提示词与内容空白沿用原有菜单；[ProjectAssetCard](../src/features/library/ProjectAssetCard.tsx) 与 [libraryCardMenu](../src/features/library/libraryCardMenu.ts) 为本项目素材提供预览、添加到画布、保存到资源库与删除素材，空白区静默。添加、拖放、删除与解除历史引用共用 [ProjectAssetOperationGate](../src/features/library/projectAssetOperations.ts) 的素材标识在途门，门快照是卡片忙碌态的唯一事实，打开关闭或切换范围只失效旧界面结果而不释放实际命令。解除历史引用提交从已显示的报告读取影响范围，只有该报告仍显示时，返回结果才可以关闭或更新确认框；[projectAssetPlacement](../src/features/canvas/projectAssetPlacement.ts) 在可见画布中心调用原子创建入口，同时写入节点、原素材内容、名称与布局；创建失败不留下节点，成功后发出当前会话完成信号，后续重读失败单独提示已添加且保留撤销，撤销只删除新节点。用户在可见层面的操作与失败行为见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md#桌面右键菜单交互) |
 | 项目卡片 | [ProjectCardMenu](../src/features/projects/ProjectCardMenu.tsx) 为鼠标右键与 `ContextMenu`/`Shift+F10` 提供打开和重命名；打开复用既有在途守卫，重命名沿用卡片内联输入 |
 | 画布多对象选择 | [canvasSelectionMenu](../src/features/canvas/canvasSelectionMenu.ts) 生成同一组目标：选中节点及两端均不属于选中节点的选中连线；任一选中节点任务锁定时整项禁用，执行复用实时锁定检查，数量文案与删除动作消费同一目标集合 |
 | 生成版本 | [VersionContextMenu](../src/features/canvas/nodes/VersionContextMenu.tsx) 为图片/视频版本叠片与音频版本抽屉提供切换、应用配置与删除，动作只作用于触发的版本；任务锁定时三项均禁用，未锁定时当前选用版本额外禁用切换与删除。删除统一进入 [VersionDeleteDialog](../src/features/canvas/nodes/VersionDeleteDialog.tsx)，展示版本号与媒体预览或时长，确认时重新校验任务锁、选用版本与目标存在性。[VersionSwitchDialog](../src/features/canvas/nodes/VersionSwitchDialog.tsx) 默认不同步应用配置；勾选同步应用时，非空草稿在弹窗内展开覆盖差异，预览在 flush 后重读实时草稿，并在实际写入前复核 revision 与有效连线，变化时刷新差异并要求重新确认。切换成功但草稿应用失败时保留弹窗并提供仅重试应用或重新读取画布的动作；预览发生变化且重读失败时原位显示错误并提供重新读取差异，读取成功后才开放草稿写入重试。遮罩与确认框隔离父级右键和菜单快捷键，取消或 Escape 后焦点回到仍存在的触发版本，删除后焦点落在相邻版本，选择器因仅剩一个版本而卸载时回到节点主卡 |
@@ -374,10 +376,12 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `focus` | 原生命令返回后的焦点所有者判定、连接状态检查、触发控件恢复与画布兜底 |
 | `CanvasToolbar` | 左栏居中工具栏，提供统一 `+` 创建菜单、资源库弹窗和本地媒体导入；与空画布引导共用节点创建菜单 |
 | `EmptyCanvasGuide` | 空画布中央的轻量起步条，提供添加节点与导入本地媒体，并在首节点创建后移交焦点 |
-| `CanvasContextMenu` | 画布空白、实体节点、实体连线与多对象选择的右键与键盘菜单，统一 Base UI `ContextMenu`、点/对象矩形锚点、业务动作与焦点恢复 |
+| `CanvasContextMenu` | 画布空白、实体节点、实体连线与多对象选择的右键与键盘菜单，统一 Base UI `ContextMenu`、点/对象矩形锚点、业务动作与焦点恢复；节点菜单提供不因任务锁禁用的重命名入口 |
 | `ProjectCardMenu` | 项目卡片的打开与重命名菜单，指针使用点锚、键盘使用卡片矩形锚并在进入内联重命名时移交焦点 |
 | `ProjectAssetCard` | 本项目素材卡片及预览、添加到画布、保存到资源库和删除菜单，与 `libraryCardMenu` 共用指针/键盘入口与焦点恢复 |
-| `NodeFrame` | 224px 节点主卡、左右居中 Handle、单节点 ResizeObserver 与不改变几何尺寸的任务状态覆盖层 |
+| `NodeFrame` | 224px 节点主卡、左右居中 Handle、单节点 ResizeObserver、不改变几何尺寸的任务状态覆盖层与主卡上方 `6px` 常驻节点名称 |
+| `NodeNameControl` | 画布外置名称与配置浮舱模式行的共用内联重命名控件，隔离 IME 组合确认，处理 Enter/失焦提交、Escape 取消与触发控件焦点恢复 |
+| `useCanvasNodeNaming` | 画布节点名称编辑状态、独立写调用、同步重读、节点删除收拢与右键入口焦点归还 |
 | `TextNode` | 限高 Markdown 预览与按需正文读取 |
 | `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、播放态视频进度条、音频纯白动态指示器与底部进度条、资源生命周期 |
 | `VersionSelector` | 图片/视频右下角条形版本历史列表、音频主卡下方抽屉、版本切换与删除确认、独立试听、带原位状态的「应用配置到草稿」入口 |
@@ -435,7 +439,7 @@ MyGo 主线程负责原生窗口、菜单、托盘与系统事件循环；绑定
 
 ### 启动、关闭与外部入口
 
-桌面入口启动时按用户数据目录先执行 fail-closed 单实例所有权获取与激活端点绑定，再依次执行旧库重置检查、SQLite 打开与 Schema 迁移、未完成媒体归档清理。`main.go` 完成数据库检查并交由应用装配入口初始化业务服务；[`app_assembly.go`](../app_assembly.go) 装配业务服务，在媒体归档清理成功后设置回环上传处理器、注册驱动并启动调度器，装配返回后由 [`bindings.go`](../bindings.go) 绑定业务操作。启动清理的持有者判定、事务与文件错误边界见 [asset Blob 回收](../internal/asset/README.md#blob-回收)。清理错误中止启动；同一数据目录已有实例时向其发送激活请求并立即退出，不打开数据库或媒体服务；所有权检查或端点校验失败时直接中止启动。不同用户数据目录各自持有独立锁与数据库，具体所有权契约见 [`internal/platform`](../internal/platform/README.md#单实例所有权)。界面按当前工作区加载内容，不以全量项目、全部历史或全部媒体扫描作为可交互前提
+桌面入口启动时按用户数据目录先执行 fail-closed 单实例所有权获取与激活端点绑定，再依次执行旧库重置检查、SQLite 打开与 Schema 迁移、未完成媒体归档清理。当前全局 Schema 版本为 `v7`：从 `v6` 或更早结构启动时，`RebuildDatabaseOnSchemaMismatch` 按完整迁移集检测 schema 与版本集合不匹配，删除旧 SQLite 并重建当前结构；旧库登记过的受管媒体文件此时已无新库持有者，由随后装配期的 `CleanupIncompleteArchives` 物理清理。已处于 `v7` 的数据再次启动时 schema 精确匹配，不重建数据库，受管媒体与节点名称完整保留。`main.go` 完成数据库检查并交由应用装配入口初始化业务服务；[`app_assembly.go`](../app_assembly.go) 装配业务服务，在媒体归档清理成功后设置回环上传处理器、注册驱动并启动调度器，装配返回后由 [`bindings.go`](../bindings.go) 绑定业务操作。启动清理的持有者判定、事务与文件错误边界见 [asset Blob 回收](../internal/asset/README.md#blob-回收)。清理错误中止启动；同一数据目录已有实例时向其发送激活请求并立即退出，不打开数据库或媒体服务；所有权检查或端点校验失败时直接中止启动。不同用户数据目录各自持有独立锁与数据库，具体所有权契约见 [`internal/platform`](../internal/platform/README.md#单实例所有权)。界面按当前工作区加载内容，不以全量项目、全部历史或全部媒体扫描作为可交互前提
 
 已确认桌面应用区分关闭窗口与退出应用：关闭窗口后保留托盘入口，后台继续执行任务；从托盘可重新打开窗口，重复启动同目录桌面实例时在主线程创建或拉起并聚焦窗口。桌面应用在托盘中继续保持运行，直到用户明确退出
 

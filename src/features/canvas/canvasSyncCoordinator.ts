@@ -84,6 +84,7 @@ export function reconcileCanvasNodes(
       position: local ? local.position : { x: value.x, y: value.y },
       zIndex: local ? local.zIndex : value.z_index,
       data: {
+        name: value.node.name,
         currentAssetID: value.node.current_asset_id,
         media: value.node.media ?? null,
         versionCount: value.node.version_count,

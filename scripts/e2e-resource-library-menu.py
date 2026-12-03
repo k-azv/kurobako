@@ -381,29 +381,29 @@ def verify_normal_asset_add(automation, project_id, asset_id):
     return created["node"]["id"]
 
 
-def verify_binding_failure(automation, project_id, asset_id):
+def verify_atomic_create_failure(automation, project_id, asset_id):
     before_ids = {
         value["node"]["id"] for value in canvas_snapshot(automation, project_id)["nodes"]
     }
     install_call_failure(
         automation,
-        "Nodes.SetNodeContent",
-        "e2e 绑定失败",
+        "Projects.CreateCanvasNodeFromAsset",
+        "e2e 创建失败",
     )
     menu_test_id = open_asset_menu(automation, asset_id)
     click(automation, f"[data-testid=library-asset-context-add-{asset_id}]")
     wait_for(
         automation,
         "return document.querySelector('.library-error')"
-        "?.textContent.includes('e2e 绑定失败') && "
+        "?.textContent.includes('e2e 创建失败') && "
         "!!document.querySelector('[data-testid=library-modal]')",
-        "binding failure remains in library",
+        "create failure remains in library",
     )
     wait_for(
         automation,
         f"return !document.querySelector("
         f"'[data-testid=library-asset-add-{asset_id}]').disabled",
-        "binding failure releases asset operation",
+        "create failure releases asset operation",
     )
     state = release_call_failure(automation)
     assert state["failed"], state
@@ -416,30 +416,30 @@ def verify_binding_failure(automation, project_id, asset_id):
     wait_menu_closed(automation, menu_test_id)
 
 
-def verify_close_reopen_during_binding(automation, project_id, asset_id):
+def verify_close_reopen_during_create(automation, project_id, asset_id):
     before_ids = set(ticket07.previous.node_ids(automation))
     ticket08.open_library(automation, "assets")
     wait_for(
         automation,
         f"return !!document.querySelector("
         f"'[data-testid=library-asset-{asset_id}]')",
-        "asset card before delayed binding",
+        "asset card before delayed create",
     )
-    hold_next_call(automation, "Nodes.SetNodeContent")
+    hold_next_call(automation, "Projects.CreateCanvasNodeFromAsset")
     menu_test_id = open_asset_menu(automation, asset_id)
     click(automation, f"[data-testid=library-asset-context-add-{asset_id}]")
     wait_menu_closed(automation, menu_test_id)
     wait_for(
         automation,
         "return window.__kurobakoHeldCall?.held===true",
-        "first binding held",
+        "first atomic create held",
     )
     wait_for(
         automation,
         f"return (await window.mygo.call("
         f"'Projects.GetCanvas',{json.dumps(project_id)})).nodes.length==="
-        f"{len(before_ids) + 1}",
-        "first add created exactly one persisted node",
+        f"{len(before_ids)}",
+        "held create has not persisted a node",
     )
 
     ticket08.close_library(automation)
@@ -456,8 +456,8 @@ def verify_close_reopen_during_binding(automation, project_id, asset_id):
         automation,
         f"return (await window.mygo.call("
         f"'Projects.GetCanvas',{json.dumps(project_id)})).nodes.length==="
-        f"{len(before_ids) + 1}",
-        "second add is blocked while first binding settles",
+        f"{len(before_ids)}",
+        "second add does not persist while first create is held",
     )
 
     released = release_held_call(automation)
@@ -690,16 +690,16 @@ def flow(automation, window, _pid, screenshot):
         "normal asset add undo in DOM",
     )
 
-    verify_close_reopen_during_binding(automation, project_id, asset_id)
+    verify_close_reopen_during_create(automation, project_id, asset_id)
 
     ticket08.open_library(automation, "assets")
     wait_for(
         automation,
         f"return !!document.querySelector("
         f"'[data-testid=library-asset-{asset_id}]')",
-        "asset card before binding failure",
+        "asset card before create failure",
     )
-    verify_binding_failure(automation, project_id, asset_id)
+    verify_atomic_create_failure(automation, project_id, asset_id)
     ticket08.close_library(automation)
 
     ticket08.open_library(automation, "assets")

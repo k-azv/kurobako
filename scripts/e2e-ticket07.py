@@ -1308,8 +1308,17 @@ def flow(automation, window, _pid, screenshot):
     harness.wait_for(
         automation,
         "return !!document.querySelector('[data-testid=node-context-menu]') && "
-        "document.activeElement?.getAttribute('data-testid')==='node-context-preview'",
+        "document.activeElement?.getAttribute('data-testid')==='node-context-rename'",
         "keyboard node menu focus",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-preview'",
+        "keyboard node menu preview",
     )
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
@@ -1344,7 +1353,7 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        "return document.activeElement?.getAttribute('data-testid')==='node-context-preview'",
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-rename'",
         "keyboard node menu home",
     )
     automation.eval(

@@ -65,6 +65,19 @@ type LibraryItemReader interface {
 	GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (LibraryItemMedia, error)
 }
 
+type LibraryTextItem struct {
+	ID        string
+	Scope     string
+	ProjectID string
+	Kind      string
+	Name      string
+	TextBody  string
+}
+
+type LibraryTextItemReader interface {
+	GetLibraryTextItem(ctx context.Context, id, targetProjectID string) (LibraryTextItem, error)
+}
+
 type NodeReference struct {
 	SourceNodeID   string              `json:"source_node_id"`
 	SourceType     string              `json:"source_type"`
@@ -79,6 +92,8 @@ type Node struct {
 	ID                string              `json:"id"`
 	ProjectID         string              `json:"project_id"`
 	Type              string              `json:"type"`
+	Name              string              `json:"name"`
+	NameIsAuto        bool                `json:"name_is_auto"`
 	TypeLocked        bool                `json:"type_locked"`
 	CurrentAssetID    string              `json:"current_asset_id"`
 	SelectedVersionID string              `json:"selected_version_id"`
@@ -95,6 +110,7 @@ type Service struct {
 
 	savedPrompts SavedPromptReader
 	libraryItems LibraryItemReader
+	libraryText  LibraryTextItemReader
 }
 
 func New(store *platform.Store, assetRecord *asset.Service, changes *platform.Changes, catalog *generation.Service) *Service {
@@ -121,11 +137,17 @@ func (service *Service) AttachSavedPrompts(reader SavedPromptReader) {
 func (service *Service) AttachLibraryItems(reader LibraryItemReader) {
 	service.libraryItems = reader
 }
+
+func (service *Service) AttachLibraryTextItems(reader LibraryTextItemReader) {
+	service.libraryText = reader
+}
+
 func Migrations() []platform.Migration {
-	return []platform.Migration{{
-		Version: 4,
-		Statements: []sqlite.Statement{
-			{SQL: `CREATE TABLE nodes(
+	return []platform.Migration{
+		{
+			Version: 4,
+			Statements: []sqlite.Statement{
+				{SQL: `CREATE TABLE nodes(
 				id TEXT PRIMARY KEY,
 				project_id TEXT NOT NULL,
 				type TEXT NOT NULL CHECK(type IN ('text','image','video','audio')),
@@ -135,28 +157,37 @@ func Migrations() []platform.Migration {
 				next_version_number INTEGER NOT NULL DEFAULT 1 CHECK(next_version_number >= 1),
 				UNIQUE(project_id,id)
 			)`},
-			{SQL: `CREATE INDEX nodes_project ON nodes(project_id)`},
-			{SQL: `CREATE TABLE node_config(
+				{SQL: `CREATE INDEX nodes_project ON nodes(project_id)`},
+				{SQL: `CREATE TABLE node_config(
 				node_id TEXT PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
 				config TEXT NOT NULL,
 				revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)
 			)`},
-			{SQL: `CREATE TABLE node_drafts(
+				{SQL: `CREATE TABLE node_drafts(
 				node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
 				slot TEXT NOT NULL,
 				asset_id TEXT NOT NULL REFERENCES project_assets(id),
 				PRIMARY KEY(node_id,slot)
 			)`},
-			{SQL: `CREATE INDEX node_drafts_asset ON node_drafts(asset_id)`},
-			{SQL: `CREATE TABLE node_references(
+				{SQL: `CREATE INDEX node_drafts_asset ON node_drafts(asset_id)`},
+				{SQL: `CREATE TABLE node_references(
 				source_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
 				target_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
 				PRIMARY KEY(source_node_id,target_node_id),
 				CHECK(source_node_id<>target_node_id)
 			)`},
-			{SQL: `CREATE INDEX node_references_target ON node_references(target_node_id)`},
+				{SQL: `CREATE INDEX node_references_target ON node_references(target_node_id)`},
+			},
 		},
-	}}
+		{
+			Version: 7,
+			Statements: []sqlite.Statement{
+				{SQL: `ALTER TABLE nodes ADD COLUMN name TEXT NOT NULL DEFAULT ''`},
+				{SQL: `ALTER TABLE nodes ADD COLUMN name_is_auto INTEGER NOT NULL DEFAULT 1
+					CHECK(name_is_auto IN (0, 1))`},
+			},
+		},
+	}
 }
 
 func NewNode(projectID, kind string) Node {
@@ -166,7 +197,8 @@ func NewNode(projectID, kind string) Node {
 	}
 }
 
-// CreateNodeStatements builds a node insert for a caller-owned atomic batch
+// CreateNodeStatements builds a node insert for a caller-owned atomic batch.
+// The caller must have allocated Name inside the same write scope.
 func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, error) {
 	if _, ok := rules[created.Type]; !ok {
 		return nil, fmt.Errorf("node: invalid type")
@@ -181,13 +213,19 @@ func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, 
 	}
 	return append(statements, draftStatements...), nil
 }
+
 func (service *Service) CreateNode(ctx context.Context, projectID, kind string) (Node, error) {
-	created := NewNode(projectID, kind)
-	statements, err := service.CreateNodeStatements(created)
-	if err != nil {
-		return Node{}, err
-	}
-	_, err = service.store.Transaction(ctx, statements)
+	var created Node
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		var statements []sqlite.Statement
+		var operationErr error
+		created, statements, operationErr = service.PrepareNewNodeStatements(ctx, projectID, kind)
+		if operationErr != nil {
+			return operationErr
+		}
+		_, operationErr = service.store.Transaction(ctx, statements)
+		return operationErr
+	})
 	if err == nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: created.ID, Kind: "created"})
 	}
@@ -210,7 +248,7 @@ func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID 
 
 func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID string) ([]Node, error) {
 	rows, err := service.store.Query(ctx, `SELECT
-		id,project_id,type,type_locked,COALESCE(current_asset_id,''),
+		id,project_id,type,name,name_is_auto,type_locked,COALESCE(current_asset_id,''),
 		COALESCE(selected_version_id,''),next_version_number
 		FROM nodes WHERE project_id=? ORDER BY rowid`, projectID)
 	if err != nil {
@@ -223,10 +261,12 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 			ID:                row[0].(string),
 			ProjectID:         row[1].(string),
 			Type:              row[2].(string),
-			TypeLocked:        row[3].(int64) != 0,
-			CurrentAssetID:    row[4].(string),
-			SelectedVersionID: row[5].(string),
-			NextVersionNumber: int(row[6].(int64)),
+			Name:              row[3].(string),
+			NameIsAuto:        row[4].(int64) != 0,
+			TypeLocked:        row[5].(int64) != 0,
+			CurrentAssetID:    row[6].(string),
+			SelectedVersionID: row[7].(string),
+			NextVersionNumber: int(row[8].(int64)),
 		})
 	}
 	indices := make(map[string]int, len(summaries))
@@ -331,7 +371,7 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 
 func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 	rows, operationErr := service.store.Query(ctx, `SELECT
-		id,project_id,type,type_locked,COALESCE(current_asset_id,''),
+		id,project_id,type,name,name_is_auto,type_locked,COALESCE(current_asset_id,''),
 		COALESCE(selected_version_id,''),next_version_number
 		FROM nodes WHERE id=?`, id)
 	if operationErr != nil {
@@ -343,9 +383,10 @@ func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 	value := rows.Values[0]
 	nodeRecord := Node{
 		ID: value[0].(string), ProjectID: value[1].(string),
-		Type: value[2].(string), TypeLocked: value[3].(int64) != 0,
-		CurrentAssetID: value[4].(string), SelectedVersionID: value[5].(string),
-		NextVersionNumber: int(value[6].(int64)),
+		Type: value[2].(string), Name: value[3].(string),
+		NameIsAuto: value[4].(int64) != 0, TypeLocked: value[5].(int64) != 0,
+		CurrentAssetID: value[6].(string), SelectedVersionID: value[7].(string),
+		NextVersionNumber: int(value[8].(int64)),
 	}
 	nodeRecord.VersionCount, operationErr = generation.CountNodeVersions(ctx, service.store, id)
 	if operationErr != nil {
@@ -491,6 +532,16 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 		}
 		statements := []sqlite.Statement{
 			{SQL: "UPDATE nodes SET type=? WHERE id=?", Args: []any{kind, id}},
+		}
+		if nodeRecord.NameIsAuto && nodeRecord.CurrentAssetID == "" {
+			name, nameErr := service.allocateAutomaticNodeName(ctx, nodeRecord.ProjectID, kind, "", id)
+			if nameErr != nil {
+				return nameErr
+			}
+			statements[0] = sqlite.Statement{
+				SQL:  "UPDATE nodes SET type=?,name=?,name_is_auto=1 WHERE id=?",
+				Args: []any{kind, name, id},
+			}
 		}
 		if _, operationErr = service.store.Transaction(ctx, append(statements, draftStatements...)); operationErr != nil {
 			return operationErr

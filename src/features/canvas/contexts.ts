@@ -9,6 +9,30 @@ import type {
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import type { NodeVersion } from "@/mygo";
 
+export type NodeNameSurface = "floating" | "dock";
+
+export interface NodeNameEditorState {
+  nodeID: string;
+  surface: NodeNameSurface;
+  returnFocus: HTMLElement | null;
+}
+
+export interface NodeNameContextValue {
+  editor: NodeNameEditorState | null;
+  nameFor: (nodeID: string) => string | undefined;
+  beginRename: (nodeID: string, surface: NodeNameSurface, returnFocus: HTMLElement | null) => void;
+  closeRename: (restoreFocus: boolean) => void;
+  saveRename: (nodeID: string, name: string, restoreFocus: boolean) => Promise<boolean>;
+}
+
+export const NodeNameContext = createContext<NodeNameContextValue>({
+  editor: null,
+  nameFor: () => undefined,
+  beginRename: () => {},
+  closeRename: () => {},
+  saveRename: async () => false,
+});
+
 export const TextDocumentContext = createContext<{
   body: (nodeID: string) => string | undefined;
   change: (nodeID: string, body: string) => void;

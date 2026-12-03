@@ -104,6 +104,20 @@ func (service *Service) GetAuthorizedMediaItem(ctx context.Context, id, targetPr
 	return item, nil
 }
 
+func (service *Service) GetAuthorizedTextItem(ctx context.Context, id, targetProjectID string) (AssetItem, error) {
+	item, err := service.GetAssetItem(ctx, id)
+	if err != nil {
+		return AssetItem{}, err
+	}
+	if err := authorizeScope(item.Scope, item.ProjectID, targetProjectID); err != nil {
+		return AssetItem{}, err
+	}
+	if item.Kind != "text" {
+		return AssetItem{}, errors.New("library: 非文本条目不能复用")
+	}
+	return item, nil
+}
+
 func (service *Service) ListLibrary(ctx context.Context, scope, projectID string) (LibrarySnapshot, error) {
 	if err := service.validateScope(ctx, scope, projectID); err != nil {
 		return LibrarySnapshot{}, err

@@ -85,6 +85,8 @@ function useCanvasPlaybackContext({
           isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
         hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
         insideConfigurationDock: () => isInsideConfigurationDock(event.target),
+        insideNodeNameEditor: () =>
+          event.target instanceof Element && Boolean(event.target.closest(".node-name-editor")),
         hasCanvasLayer: () => Boolean(configurationNode || expandedVersionNodeID),
       });
       switch (decision.kind) {

@@ -7,6 +7,7 @@ import { VideoNode } from "./VideoNode";
 import type { NodeKind } from "@/components/nodeKinds";
 
 export interface CanvasNodeData extends Record<string, unknown> {
+  name: string;
   currentAssetID: string;
   media: MediaPreview | null;
   revision: number;

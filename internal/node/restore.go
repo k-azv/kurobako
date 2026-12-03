@@ -309,10 +309,12 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			nodeRecord := candidate.snapshot.Node
 			nodeStatements = append(nodeStatements, sqlite.Statement{
 				SQL: `INSERT INTO nodes(
-					id,project_id,type,type_locked,current_asset_id,selected_version_id,next_version_number
-				) VALUES(?,?,?,?,NULLIF(?,''),NULL,?)`,
+					id,project_id,type,name,name_is_auto,type_locked,
+					current_asset_id,selected_version_id,next_version_number
+				) VALUES(?,?,?,?,?,?,NULLIF(?,''),NULL,?)`,
 				Args: []any{
-					nodeRecord.ID, projectID, nodeRecord.Type, nodeRecord.TypeLocked,
+					nodeRecord.ID, projectID, nodeRecord.Type, nodeRecord.Name,
+					nodeRecord.NameIsAuto, nodeRecord.TypeLocked,
 					candidate.currentAssetID, nodeRecord.NextVersionNumber,
 				},
 			})
@@ -493,13 +495,15 @@ func insertNodeStatement(nodeRecord Node) sqlite.Statement {
 	}
 	return sqlite.Statement{
 		SQL: `INSERT INTO nodes(
-			id,project_id,type,type_locked,current_asset_id,selected_version_id,next_version_number
-		) VALUES(?,?,?,?,NULLIF(?,''),
+			id,project_id,type,name,name_is_auto,type_locked,
+			current_asset_id,selected_version_id,next_version_number
+		) VALUES(?,?,?,?,?,?,NULLIF(?,''),
 			CASE WHEN ?='' THEN NULL
 				WHEN EXISTS(SELECT 1 FROM generation_versions WHERE id=? AND node_id=?)
 				THEN ? ELSE NULL END,?)`,
 		Args: []any{
-			nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.TypeLocked,
+			nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.Name,
+			nodeRecord.NameIsAuto, nodeRecord.TypeLocked,
 			nodeRecord.CurrentAssetID, nodeRecord.SelectedVersionID,
 			nodeRecord.SelectedVersionID, nodeRecord.SelectedVersionID,
 			nodeRecord.SelectedVersionID, nextVersion,

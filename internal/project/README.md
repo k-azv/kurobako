@@ -52,13 +52,13 @@ CGO_ENABLED=0 go test ./internal/project
 
 执行 `CanvasMigrations()` 后构造项目服务时接入 [node](../node/README.md) 模块。迁移版本 6 创建 `canvas_nodes` 与 `(project_id, z_index)` 索引
 
-`GetCanvas` 返回项目视口与全部节点布局、类型、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列。画布节点参考候选直接由该读模型提供：按返回顺序筛选非文本且具备 `current_asset_id` 的节点，直接消费 `type`、`current_asset_id` 与 `media`，无需逐节点读取素材
+`GetCanvas` 返回项目视口与全部节点布局、类型、名称、自动命名标记、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列。画布节点参考候选直接由该读模型提供：按返回顺序筛选非文本且具备 `current_asset_id` 的节点，直接消费 `type`、`current_asset_id`、名称与 `media`，无需逐节点读取素材
 
-`CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index`，使新节点位于当前项目已有节点之上。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`。事务提交后发布 `canvas-layout` 资源的 `updated` 通知，`id` 为项目 ID，`layout.node_ids` 为已更新的节点 ID。`GetCanvasPositions` 只读取该项目下指定节点的坐标与层级，忽略已删除或不属于该项目的节点
+`CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index` 与当前类型的最小未占用默认名称，使新节点位于当前项目已有节点之上。`CreateCanvasNodeFromAsset` 绑定已有项目素材并原子分配名称、内容与布局。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`。事务提交后发布 `canvas-layout` 资源的 `updated` 通知，`id` 为项目 ID，`layout.node_ids` 为已更新的节点 ID。`GetCanvasPositions` 只读取该项目下指定节点的坐标与层级，忽略已删除或不属于该项目的节点
 
-`CreateCanvasNodeFromLibraryItem` 从已授权的资源库媒体条目创建媒体节点，经 node 模块取用已由 [library](../library/README.md#素材条目) 授权的媒体条目并复用共享 `Blob`；目标项目中没有该 `blob_id` 的素材时登记新的 `ProjectAsset`，已有则直接复用且不复制物理文件。`CreateCanvasNodeWithText` 创建带正文的文本节点。两者都通过 node 模块的准备方法组合素材、节点与 `canvas_nodes` 语句，并在同一写作用域提交；提交后按需发布 `AssetResource` 的 `created`，并发布 `canvas-updated` 与 `NodeResource` 的 `created`
+`CreateCanvasNodeFromLibraryItem` 从已授权的资源库媒体条目创建媒体节点，经 node 模块取用已由 [library](../library/README.md#素材条目) 授权的媒体条目并复用共享 `Blob`；目标项目中没有该 `blob_id` 的素材时登记新的 `ProjectAsset`，已有则直接复用且不复制物理文件，节点名称始终取当前资源库条目自身名称。`CreateCanvasNodeFromLibraryTextItem` 从已授权文本条目创建带正文的文本节点并沿用条目名称。`CreateCanvasNodeWithText` 为普通文本正文创建机械默认名称。三种入口都通过 node 模块的准备方法组合素材、节点与 `canvas_nodes` 语句，并在同一写作用域提交；提交后按需发布 `AssetResource` 的 `created`，并发布 `canvas-updated` 与 `NodeResource` 的 `created`
 
-创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知
+创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。删除快照携带节点名称与自动命名标记，恢复语句原样写回；撤销允许与删除后新建的节点重名
 
 `DeleteCanvasSelection` 在同一写作用域内校验并读取待删节点的 `canvas_nodes` 几何布局，调用 [node](../node/README.md#生成任务与锁) 的 `DeleteSelectionStatements` 复用 generation 未终结任务 batch guard，任一目标节点有任务时整批失败并保持节点与布局。通过后它把布局删除、节点与版本删除、下游 `node_config` 修复以及选中连线删除合并到单次事务，成功后发布 `canvas-updated`、被删节点的 `deleted` 与受影响下游的 `updated` 通知，并返回包含布局、节点、版本与连线的 `RestoreCanvasSnapshot`。`DeleteCanvasNodes` 委托该入口并丢弃快照
 

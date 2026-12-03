@@ -11,6 +11,7 @@ export function ImageNode({
   id: string;
   data: {
     media?: MediaPreview | null;
+    name: string;
     revision?: number;
     versionCount: number;
     selectedVersionID: string;
@@ -22,6 +23,7 @@ export function ImageNode({
   return (
     <NodeFrame
       nodeID={id}
+      name={data.name}
       variant="image"
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}

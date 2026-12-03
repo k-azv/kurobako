@@ -13,6 +13,7 @@ export function TextNode({
   data: {
     revision?: number;
     textBody?: string;
+    name: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
   };
@@ -58,6 +59,7 @@ export function TextNode({
   return (
     <NodeFrame
       nodeID={id}
+      name={data.name}
       variant="text"
       hidden={editing === id}
       taskLocked={data.taskLocked}

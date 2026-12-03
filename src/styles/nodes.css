@@ -4,6 +4,84 @@
   color: var(--ink);
 }
 
+.node-name-control {
+  position: absolute;
+  z-index: 7;
+  left: 2px;
+  bottom: calc(100% + 6px);
+  max-width: calc(100% - 4px);
+  min-width: 0;
+}
+
+.node-name-trigger {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: text;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.35;
+  opacity: 0.72;
+  text-align: left;
+  text-overflow: ellipsis;
+  transition:
+    background-color 160ms var(--ease-optical),
+    color 160ms var(--ease-optical),
+    opacity 160ms var(--ease-optical);
+  white-space: nowrap;
+}
+
+.node-name-trigger:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.node-name-trigger[hidden] {
+  display: none;
+}
+
+.react-flow__node:hover .node-name-trigger,
+.react-flow__node.selected .node-name-trigger,
+.node-name-control.is-editing .node-name-trigger {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.node-name-editor {
+  width: 180px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 6px;
+  border: 1px solid var(--rim-strong);
+  border-radius: var(--radius-xs);
+  outline: none;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.node-name-editor:focus-visible {
+  border-color: rgba(244, 246, 250, 0.4);
+  outline: 1px solid rgba(244, 246, 250, 0.24);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node-name-trigger {
+    transition: none;
+  }
+}
+
 .canvas-node.is-editor-source {
   opacity: 0 !important;
   visibility: hidden;

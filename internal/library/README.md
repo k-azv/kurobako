@@ -18,6 +18,8 @@
 
 `GetAuthorizedMediaItem` 供 Go 后端取用链路按目标项目授权读取媒体条目。它先复用 `GetAssetItem` 的服务可用性检查、记录查询与水合顺序，再执行共享作用域规则：`ScopeGlobal` 放行任意目标项目，`ScopeProject` 仅当 `targetProjectID` 非空且等于条目 `project_id` 时放行，其余返回 `ErrScopeMismatch`；最后拒绝 `kind='text'` 或空 `blob_id` 并返回 `library: 非媒体条目不能复用`
 
+`GetAuthorizedTextItem` 使用同一目标项目作用域规则读取文本条目，拒绝非 `text` 类型并返回条目名称与正文供节点模块创建或填充文本节点
+
 `RenameAssetItem` 与 `MoveAssetItem` 校验目标目录同 `scope` 与 `project_id`。`DeleteAssetItem` 先在 `Store.WithWrite` 内提交条目删除，提交后发布 `platform.LibraryResource` 的 `deleted` 变化，再调用 `asset.ReclaimUnreferencedBlobs` 回收归零 `Blob`，并向上返回回收错误；回收的事务阶段、缺行容忍与文件错误边界见 [asset Blob 回收](../asset/README.md#blob-回收)
 
 ## 已保存提示词
@@ -40,7 +42,7 @@
 
 ## MyGo 绑定
 
-桌面入口以 `Library` 名称绑定 `libraryAPI`，仅暴露文件夹、素材条目与已保存提示词的公开业务方法，不暴露 `GetAuthorizedMediaItem`、`GetAuthorizedSavedPrompt`、`BlobHolders` 与 `DeleteProjectStatements`。输入类型使用 snake_case JSON 字段，生成的 TypeScript 契约位于 [src/mygo.ts](../../src/mygo.ts)
+桌面入口以 `Library` 名称绑定 `libraryAPI`，仅暴露文件夹、素材条目与已保存提示词的公开业务方法，不暴露 `GetAuthorizedMediaItem`、`GetAuthorizedTextItem`、`GetAuthorizedSavedPrompt`、`BlobHolders` 与 `DeleteProjectStatements`。输入类型使用 snake_case JSON 字段，生成的 TypeScript 契约位于 [src/mygo.ts](../../src/mygo.ts)
 
 ## 验证
 

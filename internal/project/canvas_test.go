@@ -38,6 +38,25 @@ func (reader testLibraryItemReader) GetLibraryMediaItem(ctx context.Context, id,
 	}, nil
 }
 
+type testLibraryTextItemReader struct {
+	library *library.Service
+}
+
+func (reader testLibraryTextItemReader) GetLibraryTextItem(ctx context.Context, id, targetProjectID string) (node.LibraryTextItem, error) {
+	item, err := reader.library.GetAuthorizedTextItem(ctx, id, targetProjectID)
+	if err != nil {
+		return node.LibraryTextItem{}, err
+	}
+	return node.LibraryTextItem{
+		ID:        item.ID,
+		Scope:     item.Scope,
+		ProjectID: item.ProjectID,
+		Kind:      item.Kind,
+		Name:      item.Name,
+		TextBody:  item.TextBody,
+	}, nil
+}
+
 func TestProjectSummariesIncludeMediaCountsAndCovers(test *testing.T) {
 	ctx := context.Background()
 	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "project-summaries.db"))

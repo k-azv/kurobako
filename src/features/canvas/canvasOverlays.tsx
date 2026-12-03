@@ -281,6 +281,7 @@ interface RenderCanvasContextMenuProps {
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
   openTextEditor: (nodeID: string) => void;
+  renameNodeFromMenu: (nodeID: string) => void;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
   changeReference: (source: string, target: string, connect: boolean) => Promise<void>;
 }
@@ -298,6 +299,7 @@ export function renderCanvasContextMenu({
   chooseMedia,
   exportMedia,
   openTextEditor,
+  renameNodeFromMenu,
   deleteNodes,
   changeReference,
 }: RenderCanvasContextMenuProps): React.JSX.Element | null {
@@ -325,6 +327,7 @@ export function renderCanvasContextMenu({
       onReplace={chooseMedia}
       onExport={exportMedia}
       onEditText={openTextEditor}
+      onRename={renameNodeFromMenu}
       onDeleteNodes={(ids) => deleteNodes(ids)}
       onDeleteSelection={(ids, selectedEdges) => deleteNodes(ids, selectedEdges)}
       onDisconnect={(source, target) => {

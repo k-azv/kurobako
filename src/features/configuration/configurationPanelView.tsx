@@ -3,7 +3,7 @@ import type { KeyedReferenceSlot } from "@/features/configuration/draftReference
 import type { DraftControllerSnapshot } from "@/features/configuration/nodeDraftController";
 import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
 import type { SensorDescriptor, SensorOptions } from "@dnd-kit/core";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useContext, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { type ClipboardEvent as ReactClipboardEvent } from "react";
 import { XIcon } from "@/components/ui/icons";
@@ -34,6 +34,8 @@ import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { quotaIcons, quotaLabels, renderConfigurationReferences } from "./configurationReferences";
 import { renderConfigurationFooter } from "./configurationFooter";
 import { ConfigurationTextReferences } from "./ConfigurationTextReferences";
+import { NodeNameContext } from "@/features/canvas/contexts";
+import { NodeNameControl } from "@/features/canvas/nodes/NodeNameControl";
 
 interface RenderConfigurationWarningsProps {
   draft: NodeDraft | undefined;
@@ -85,6 +87,7 @@ function renderConfigurationWarnings({
 }
 
 interface RenderConfigurationModeProps {
+  nodeID: string;
   model: ModelCapabilities | undefined;
   draft: NodeDraft | undefined;
   readOnly: boolean;
@@ -92,15 +95,18 @@ interface RenderConfigurationModeProps {
   quotaEntries: { kind: "image" | "video" | "audio"; used: number; maximum: number }[];
 }
 
-function renderConfigurationMode({
+function ConfigurationModeRow({
+  nodeID,
   model,
   draft,
   readOnly,
   changeInputMode,
   quotaEntries,
 }: RenderConfigurationModeProps) {
+  const { nameFor } = useContext(NodeNameContext);
   return (
     <div className="configuration-mode-row">
+      <NodeNameControl nodeID={nodeID} name={nameFor(nodeID) ?? ""} surface="dock" />
       <div className="configuration-mode-tabs" role="group" aria-label="输入模式">
         {model?.modes.map((value) => (
           <button
@@ -414,7 +420,14 @@ export function renderNodeConfiguration(context: RenderNodeConfigurationInput): 
     >
       {renderConfigurationTaskFeedback(context)}
 
-      {renderConfigurationMode(context)}
+      <ConfigurationModeRow
+        nodeID={nodeID}
+        model={context.model}
+        draft={context.draft}
+        readOnly={readOnly}
+        changeInputMode={context.changeInputMode}
+        quotaEntries={context.quotaEntries}
+      />
 
       {renderConfigurationReferences(context)}
 
