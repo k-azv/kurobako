@@ -486,6 +486,62 @@ def wait_task_action_absent(automation, task_id, action, label):
     )
 
 
+def wait_abandon_dialog(automation, meta, status_text, can_query, label):
+    query_condition = "!!refresh" if can_query else "!refresh"
+    harness.wait_for(
+        automation,
+        f"""
+        const dialog=document.querySelector(
+          '[data-testid=task-abandon-dialog]'
+        );
+        if(!dialog)return false;
+        const meta=dialog.querySelector('.task-abandon-meta');
+        const status=dialog.querySelector(
+          '[data-testid=task-abandon-status]'
+        );
+        const refresh=dialog.querySelector(
+          '[data-testid=task-abandon-refresh]'
+        );
+        const confirm=dialog.querySelector(
+          '[data-testid=task-abandon-confirm]'
+        );
+        return !!meta &&
+          meta.textContent.trim()==={json.dumps(meta)} &&
+          !!status &&
+          status.textContent.includes({json.dumps(status_text)}) &&
+          dialog.textContent.includes(
+            '仅解除当前节点锁定并停止本地跟踪，'+
+            '远端任务可能仍在继续运行与计费'
+          ) &&
+          {query_condition} &&
+          !!confirm && !confirm.disabled
+        """,
+        label,
+    )
+
+
+def open_abandon_dialog(
+    automation,
+    task_id,
+    meta,
+    status_text,
+    can_query,
+    label,
+):
+    open_task_list(automation)
+    ui.click(automation, f"[data-testid=task-action-abandon-{task_id}]")
+    wait_abandon_dialog(automation, meta, status_text, can_query, label)
+
+
+def wait_abandon_dialog_closed(automation, label):
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=task-abandon-dialog]')",
+        label,
+    )
+
+
 def drag_node(automation, node_id, dx, dy):
     automation.eval(
         f"""
@@ -494,8 +550,24 @@ def drag_node(automation, node_id, dx, dy):
         );
         if(!card)throw new Error('missing draggable node');
         const rect=card.getBoundingClientRect();
-        const startX=rect.left+32,startY=rect.top+30;
-        const hit=document.elementFromPoint(startX,startY);
+        let startX,startY,hit;
+        for(const [xRatio,yRatio] of [
+          [0.5,0.5],[0.5,0.3],[0.3,0.5],[0.7,0.5],[0.5,0.7],
+        ]){{
+          const x=rect.left+rect.width*xRatio;
+          const y=rect.top+rect.height*yRatio;
+          const candidate=document.elementFromPoint(x,y);
+          if(!candidate)continue;
+          if(candidate.closest('button,a,input,textarea,select,[role=button]')){{
+            continue;
+          }}
+          if(candidate.closest('[data-id="{node_id}"] .node-main-card')){{
+            startX=x;
+            startY=y;
+            hit=candidate;
+            break;
+          }}
+        }}
         if(!hit||!hit.closest('[data-id="{node_id}"] .node-main-card')){{
           throw new Error('drag target obscured');
         }}
@@ -1058,7 +1130,8 @@ def first_flow(automation, window_id, pid, fake):
     )
     harness.wait_for(
         automation,
-        "return document.querySelector('.configuration-feedback')"
+        f"return document.querySelector("
+        f"'[data-testid=task-failure-guidance-{failed_id}]')"
         ".textContent.includes('测试服务商拒绝了本次生成')",
         "failure feedback",
     )
@@ -1088,7 +1161,8 @@ def first_flow(automation, window_id, pid, fake):
     )
     harness.wait_for(
         automation,
-        "return document.querySelector('.configuration-feedback')"
+        f"return document.querySelector("
+        f"'[data-testid=task-failure-guidance-{failed_id}]')"
         ".textContent.includes('测试服务商拒绝了本次生成')",
         "dismissed failure keeps configuration feedback",
     )
@@ -1163,7 +1237,8 @@ def first_flow(automation, window_id, pid, fake):
     ui.open_config(automation, retry_target)
     harness.wait_for(
         automation,
-        "return document.querySelector('.configuration-feedback')"
+        f"return document.querySelector("
+        f"'[data-testid=task-failure-guidance-{failed_id}]')"
         ".textContent.includes('测试服务商拒绝了本次生成')",
         "failure feedback after canceled quit",
     )
@@ -1432,29 +1507,131 @@ def first_flow(automation, window_id, pid, fake):
         lambda task: task["status"] == "running" and task["progress"] >= 0.6,
         "refresh running task",
     )
-    ui.click(automation, f"[data-testid=task-action-abandon-{seed_running}]")
+    open_abandon_dialog(
+        automation,
+        seed_running,
+        "视频节点 · MiniMax-H3",
+        "生成中",
+        True,
+        "running task abandon dialog",
+    )
+    running_before_dialog_query = wait_task_id(
+        automation,
+        seed_running,
+        lambda task: task["status"] == "running",
+        "running task remains active before query",
+    )
+    with fake.lock:
+        running_status_hits = fake.status_hits["remote-seed-running"]
+    ui.click(automation, "[data-testid=task-abandon-refresh]")
+    harness.wait_for(
+        automation,
+        "const dialog=document.querySelector("
+        "'[data-testid=task-abandon-dialog]');"
+        "return !!dialog && dialog.querySelector("
+        "'[data-testid=task-abandon-status]')"
+        ".textContent.includes('已重新查询')",
+        "abandon dialog query result",
+    )
+    with fake.lock:
+        assert fake.status_hits["remote-seed-running"] > running_status_hits
+    queried_running = wait_task_id(
+        automation,
+        seed_running,
+        lambda task: task["status"] == "running"
+        and task["progress"] >= running_before_dialog_query["progress"],
+        "running task updated by dialog query",
+    )
+    assert queried_running["status"] != "abandoned"
+    ui.click_text(
+        automation,
+        "[data-testid=task-abandon-dialog] button",
+        "返回",
+    )
+    wait_abandon_dialog_closed(automation, "abandon dialog canceled")
+    wait_task_id(
+        automation,
+        seed_running,
+        lambda task: task["status"] == "running",
+        "running task unchanged after canceled confirmation",
+    )
+
+    open_abandon_dialog(
+        automation,
+        seed_running,
+        "视频节点 · MiniMax-H3",
+        "生成中",
+        True,
+        "reopened running abandon dialog",
+    )
+    wait_task_id(
+        automation,
+        seed_running,
+        lambda task: task["status"] == "running",
+        "running task active until confirmation",
+    )
+    ui.click(automation, "[data-testid=task-abandon-confirm]")
     wait_task_id(
         automation,
         seed_running,
         lambda task: task["status"] == "abandoned",
         "abandon running task",
     )
-    ui.click(automation, f"[data-testid=task-action-abandon-{seed_uncertain}]")
+    wait_abandon_dialog_closed(
+        automation,
+        "running abandon dialog closes after confirmation",
+    )
+
+    open_abandon_dialog(
+        automation,
+        seed_uncertain,
+        "图片节点 · image-01",
+        "待确认",
+        True,
+        "uncertain task abandon dialog",
+    )
+    wait_task_id(
+        automation,
+        seed_uncertain,
+        lambda task: task["status"] == "uncertain",
+        "uncertain task active until confirmation",
+    )
+    ui.click(automation, "[data-testid=task-abandon-confirm]")
     wait_task_id(
         automation,
         seed_uncertain,
         lambda task: task["status"] == "abandoned",
         "abandon uncertain task",
     )
-    ui.click(
+    wait_abandon_dialog_closed(
         automation,
-        f"[data-testid=task-action-abandon-{seed_uncertain_no_remote}]",
+        "uncertain abandon dialog closes after confirmation",
     )
+
+    open_abandon_dialog(
+        automation,
+        seed_uncertain_no_remote,
+        "图片节点 · image-01",
+        "待确认",
+        False,
+        "uncertain task without remote id abandon dialog",
+    )
+    wait_task_id(
+        automation,
+        seed_uncertain_no_remote,
+        lambda task: task["status"] == "uncertain",
+        "uncertain task without remote id active until confirmation",
+    )
+    ui.click(automation, "[data-testid=task-abandon-confirm]")
     wait_task_id(
         automation,
         seed_uncertain_no_remote,
         lambda task: task["status"] == "abandoned",
         "abandon uncertain task without remote id",
+    )
+    wait_abandon_dialog_closed(
+        automation,
+        "uncertain abandon dialog without remote id closes",
     )
     harness.wait_for(
         automation,
@@ -1592,7 +1769,8 @@ def second_flow(automation, window_id, pid, state, fake):
     harness.wait_for(
         automation,
         "const feedback=document.querySelector("
-        "'[data-testid=configuration-feedback]');"
+        f"'[data-testid=task-failure-guidance-"
+        f"{state['restart_expired_task']}]');"
         "return feedback&&feedback.textContent.includes("
         "'远端任务已过期或不存在')",
         "expired task feedback",
