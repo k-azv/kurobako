@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import { ProviderManagerDialog } from "./ProviderManagerDialog";
+import { ProviderManagerDialog, type ProviderSessionGuard } from "./ProviderManagerDialog";
 
 export interface OpenProviderManagerOptions {
   onClose?: () => void;
@@ -47,8 +47,9 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
   const activeOwnerRef = useRef<symbol | null>(null);
   const lastOwnerRef = useRef<symbol | null>(null);
   const onCloseRef = useRef<(() => void) | undefined>(undefined);
+  const sessionGuardRef = useRef<ProviderSessionGuard | null>(null);
 
-  const handleOpenChange = useCallback((nextOpen: boolean) => {
+  const commitOpenChange = useCallback((nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) {
       activeOwnerRef.current = null;
@@ -58,16 +59,48 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
     }
   }, []);
 
-  const openForOwner = useCallback((owner: symbol, options?: OpenProviderManagerOptions) => {
-    // 切换入口时重置表单会话，Dialog Root 继续处理打开与关闭过渡
-    if (lastOwnerRef.current !== null && lastOwnerRef.current !== owner) {
-      setSessionEpoch((current) => current + 1);
-    }
-    activeOwnerRef.current = owner;
-    lastOwnerRef.current = owner;
-    onCloseRef.current = options?.onClose;
-    setOpen(true);
+  const registerSessionGuard = useCallback((guard: ProviderSessionGuard) => {
+    sessionGuardRef.current = guard;
+    return () => {
+      if (sessionGuardRef.current === guard) sessionGuardRef.current = null;
+    };
   }, []);
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) {
+        commitOpenChange(true);
+        return;
+      }
+      if (sessionGuardRef.current) {
+        sessionGuardRef.current.requestClose();
+        return;
+      }
+      commitOpenChange(false);
+    },
+    [commitOpenChange],
+  );
+
+  const openForOwner = useCallback(
+    (owner: symbol, options?: OpenProviderManagerOptions) => {
+      const show = () => {
+        // 切换入口时重置表单会话，Dialog Root 继续处理打开与关闭过渡
+        if (lastOwnerRef.current !== null && lastOwnerRef.current !== owner) {
+          setSessionEpoch((current) => current + 1);
+        }
+        activeOwnerRef.current = owner;
+        lastOwnerRef.current = owner;
+        onCloseRef.current = options?.onClose;
+        setOpen(true);
+      };
+      if (open && activeOwnerRef.current !== owner && sessionGuardRef.current) {
+        sessionGuardRef.current.requestSessionChange(show);
+        return;
+      }
+      show();
+    },
+    [open],
+  );
 
   const closeForOwner = useCallback(
     (owner: symbol) => {
@@ -105,7 +138,12 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
     <ProviderManagerContext.Provider value={value}>
       {children}
       <Dialog key={dialogEpoch} open={open} onOpenChange={handleOpenChange}>
-        <ProviderManagerDialog key={sessionEpoch} open={open} onOpenChange={handleOpenChange} />
+        <ProviderManagerDialog
+          key={sessionEpoch}
+          open={open}
+          onClose={() => commitOpenChange(false)}
+          registerSessionGuard={registerSessionGuard}
+        />
       </Dialog>
     </ProviderManagerContext.Provider>
   );

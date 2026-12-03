@@ -326,7 +326,7 @@ flowchart TD
 
 [项目首页](../src/features/projects/ProjectHome.tsx)在顶部展示产品名称、服务商入口与新建按钮，正文使用 `.project-grid` 卡片网格。每张卡片以 16:9 区域展示项目首个图片或视频封面，无媒体时显示暗室占位，并展示 `节点 · 素材` 计数。重命名图标进入卡片内联输入，按 Enter 提交并就地刷新名称；保存失败时保留当前输入草稿与错误提示，用户可修正后重试，Escape 取消编辑。点击输入框、重命名按钮或表单控件不会触发进入画布。工作区顶栏任务列表无记录时显示「暂无任务记录」
 
-[ProviderManagerDialog](../src/features/providers/ProviderManagerDialog.tsx) 由应用顶层 [ProviderManagerContext](../src/features/providers/ProviderManagerContext.tsx) 单实例挂载，从项目首页、工作区 HUD 与配置浮舱模型弹出层通过 `useProviderManager()` 统一唤起，维护官方媒体预设与文本服务商。主动关闭时执行入口的 `onClose`，配置浮舱借此恢复焦点。当前入口卸载时立即移除弹层。切换入口时重置表单会话，保留 Dialog Root 以执行入场过渡。表单区分 MiniMax 站点、四种文本协议、自定义 `Base URL`、凭据替换或清除、手填模型与远端发现模型；文本轨道的服务类型紧接轨道切换栏，站点仅在 MiniMax 官方预设下显示，连接字段未保存时禁用发现。存在未终结任务时连接字段与删除操作禁用，轮换密钥要求确认仍属同一账号，删除按钮在二次确认时切换为高对比危险态。接口与错误契约见 [generation](../internal/generation/README.md#服务商配置)
+[ProviderManagerDialog](../src/features/providers/ProviderManagerDialog.tsx) 由应用顶层 [ProviderManagerContext](../src/features/providers/ProviderManagerContext.tsx) 单实例挂载，从项目首页、工作区 HUD 与配置浮舱模型弹出层通过 `useProviderManager()` 统一唤起，维护官方媒体预设与文本服务商。主动关闭时执行入口的 `onClose`，配置浮舱借此恢复焦点。当前入口卸载时立即移除弹层。切换入口时重置表单会话，保留 Dialog Root 以执行入场过渡。编辑会话以载入或成功保存时的字段作为脏状态比较基线，目录刷新和焦点刷新不推进该基线；基线覆盖新建会话、名称、站点与协议、`Base URL`、手填模型、待清除密钥及尚未保存的密钥输入。存在未保存修改时，切换或重新点击服务商、重新载入已保存字段、切换入口、新建与关闭都会先显示「继续编辑 / 放弃修改」确认框，子确认框按 `Esc` 只关闭自身并保留外层编辑器及全部输入，放弃后执行目标重置，删除当前服务商成功则直接清理该会话。保存请求在途期间禁用侧栏切换、新建、关闭以及会被保存回包覆写的表单字段。表单区分 MiniMax 站点、四种文本协议、自定义 `Base URL`、凭据替换或清除、手填模型与远端发现模型；文本轨道的服务类型紧接轨道切换栏，站点仅在 MiniMax 官方预设下显示，连接字段未保存时禁用发现。存在未终结任务时连接字段与删除操作禁用，轮换密钥要求确认仍属同一账号，删除按钮在二次确认时切换为高对比危险态。接口与错误契约见 [generation](../internal/generation/README.md#服务商配置)
 
 ### 画布交互与媒体查看器
 

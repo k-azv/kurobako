@@ -47,9 +47,14 @@
   cursor: pointer;
 }
 
-.provider-icon-button:hover {
+.provider-icon-button:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
   color: var(--ink);
+}
+
+.provider-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .provider-manager-layout {
@@ -96,9 +101,16 @@
   font-size: 12px;
 }
 
-.provider-add-button:hover {
+.provider-add-button:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
   color: var(--ink);
+}
+
+.provider-add-button:disabled,
+.provider-list-item:disabled,
+.provider-edit-shortcut:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .provider-list-item {
@@ -114,7 +126,7 @@
   text-align: left;
 }
 
-.provider-list-item:hover {
+.provider-list-item:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.045);
   color: var(--ink);
 }
@@ -406,6 +418,11 @@
   accent-color: var(--accent);
 }
 
+.provider-check input:disabled {
+  cursor: not-allowed;
+  opacity: 0.46;
+}
+
 .provider-check--warning {
   color: var(--danger);
 }
@@ -468,6 +485,11 @@
   border-color: rgba(255, 255, 255, 0.2);
 }
 
+.provider-model-compose input:disabled {
+  cursor: not-allowed;
+  opacity: 0.46;
+}
+
 .provider-model-group {
   display: grid;
   gap: 6px;
@@ -522,9 +544,14 @@
   cursor: pointer;
 }
 
-.provider-model-chip button:hover {
+.provider-model-chip button:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
   color: var(--ink);
+}
+
+.provider-model-chip button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .provider-edit-shortcut {
@@ -540,8 +567,57 @@
   font-size: 12px;
 }
 
-.provider-edit-shortcut:hover {
+.provider-edit-shortcut:hover:not(:disabled) {
   color: var(--ink-soft);
+}
+
+.ui-dialog.provider-dirty-dialog {
+  width: min(400px, 100%);
+  padding: 20px;
+  border-radius: var(--radius-xl);
+}
+
+.provider-dirty-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.provider-dirty-heading > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--danger);
+}
+
+.provider-dirty-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.provider-dirty-heading p {
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.provider-dirty-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.provider-dirty-discard.ui-button {
+  background: var(--danger-strong);
+  color: #fff;
+}
+
+.provider-dirty-discard.ui-button:hover:not(:disabled) {
+  background: var(--danger-strong-hover);
+  color: #fff;
 }
 
 .provider-feedback {

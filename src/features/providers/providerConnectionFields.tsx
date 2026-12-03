@@ -173,6 +173,7 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
 interface ProviderConnectionFieldsProps {
   form: ProviderForm;
   locked: boolean;
+  busy: boolean;
   setForm: Dispatch<SetStateAction<ProviderForm>>;
   effectiveBaseURL: string;
   editing: ProviderSummary | null;
@@ -188,6 +189,7 @@ interface ProviderConnectionFieldsProps {
 export function ProviderConnectionFields({
   form,
   locked,
+  busy,
   setForm,
   effectiveBaseURL,
   editing,
@@ -201,7 +203,12 @@ export function ProviderConnectionFields({
 }: ProviderConnectionFieldsProps): React.JSX.Element {
   return (
     <>
-      <ProviderTrackSwitch form={form} locked={locked} setForm={setForm} editing={editing} />
+      <ProviderTrackSwitch
+        form={form}
+        locked={locked || busy}
+        setForm={setForm}
+        editing={editing}
+      />
 
       {form.track === "media" ? (
         <>
@@ -215,12 +222,12 @@ export function ProviderConnectionFields({
         </>
       ) : null}
 
-      <TextProviderPreset form={form} locked={locked} setForm={setForm} />
+      <TextProviderPreset form={form} locked={locked || busy} setForm={setForm} />
 
       {form.track === "media" ? (
         <ProviderSiteSwitch
           value={form.siteID}
-          disabled={locked}
+          disabled={locked || busy}
           onChange={(siteID) =>
             setForm({
               ...form,
@@ -244,7 +251,7 @@ export function ProviderConnectionFields({
             placeholder={
               form.presetID === presetID ? siteBaseURL(form.siteID) : "https://example.com/v1"
             }
-            disabled={locked}
+            disabled={locked || busy}
             onChange={(event) => setForm({ ...form, baseURL: event.target.value })}
           />
           <small>留空时使用预设站点 {effectiveBaseURL || "尚未配置"}</small>
@@ -266,6 +273,7 @@ export function ProviderConnectionFields({
           autoComplete="off"
           value={apiKey}
           placeholder={editing?.has_api_key ? "留空保持已保存密钥" : "输入 API Key"}
+          disabled={busy}
           onChange={(event) => {
             setApiKey(event.target.value);
             if (event.target.value.trim()) setClearAPIKey(false);
@@ -278,6 +286,7 @@ export function ProviderConnectionFields({
             data-testid="provider-clear-key"
             type="checkbox"
             checked={clearAPIKey}
+            disabled={busy}
             onChange={(event) => {
               setClearAPIKey(event.target.checked);
               if (event.target.checked) setApiKey("");
@@ -292,6 +301,7 @@ export function ProviderConnectionFields({
             data-testid="provider-confirm-same-account"
             type="checkbox"
             checked={confirmSameAccount}
+            disabled={busy}
             onChange={(event) => setConfirmSameAccount(event.target.checked)}
           />
           <span>确认新密钥仍属于同一账号</span>

@@ -40,6 +40,19 @@ export function formFromProvider(provider: ProviderSummary): ProviderForm {
   };
 }
 
+export function providerFormsEqual(left: ProviderForm, right: ProviderForm): boolean {
+  return (
+    left.name === right.name &&
+    left.track === right.track &&
+    left.presetID === right.presetID &&
+    left.siteID === right.siteID &&
+    left.protocol === right.protocol &&
+    left.baseURL === right.baseURL &&
+    left.manualModels.length === right.manualModels.length &&
+    left.manualModels.every((model, index) => model === right.manualModels[index])
+  );
+}
+
 export function providerEffectiveBaseURL(form: ProviderForm): string {
   const explicit = form.baseURL.trim();
   if (explicit) return normalizeBaseURL(explicit);

@@ -6,12 +6,14 @@ import {
   formFromProvider,
   message,
   providerEffectiveBaseURL,
+  providerFormsEqual,
   normalizeBaseURL,
   emptyForm,
 } from "./providerForm";
 
 function useProviderDraft(editing: ProviderSummary | null) {
   const [form, setForm] = useState<ProviderForm>(emptyForm);
+  const [baseline, setBaseline] = useState<ProviderForm>(emptyForm);
   const [apiKey, setApiKey] = useState("");
   const [clearAPIKey, setClearAPIKey] = useState(false);
   const [manualModel, setManualModel] = useState("");
@@ -22,6 +24,11 @@ function useProviderDraft(editing: ProviderSummary | null) {
   }, [form.baseURL, form.presetID, form.siteID, form.track, editing?.id]);
 
   const locked = Boolean(editing?.locked_by_tasks);
+  const dirty =
+    !providerFormsEqual(form, baseline) ||
+    Boolean(apiKey.trim()) ||
+    clearAPIKey ||
+    Boolean(manualModel.trim());
   const willReuseStoredKey = Boolean(editing?.has_api_key) && !clearAPIKey && apiKey.trim() === "";
   const effectiveBaseURL = providerEffectiveBaseURL(form);
   const connectionDirty =
@@ -41,7 +48,18 @@ function useProviderDraft(editing: ProviderSummary | null) {
   };
 
   const load = (provider: ProviderSummary | null) => {
-    setForm(provider ? formFromProvider(provider) : emptyForm);
+    const next = provider ? formFromProvider(provider) : emptyForm;
+    setForm(next);
+    setBaseline(next);
+    clearCredentials();
+    setManualModel("");
+    setConfirmDelete(false);
+  };
+
+  const markSaved = (provider: ProviderSummary) => {
+    const next = formFromProvider(provider);
+    setForm(next);
+    setBaseline(next);
     clearCredentials();
     setManualModel("");
     setConfirmDelete(false);
@@ -71,11 +89,14 @@ function useProviderDraft(editing: ProviderSummary | null) {
     setManualModel,
     addManualModel,
     locked,
+    dirty,
     keyChanged,
     willReuseStoredKey,
     effectiveBaseURL,
     discoverDisabled,
     load,
+    reloadSaved: () => load(editing),
+    markSaved,
     clearCredentials,
   };
 }
@@ -171,7 +192,7 @@ function writeProvider(
 
 interface ProviderEditor extends Omit<
   ReturnType<typeof useProviderDraft>,
-  "load" | "clearCredentials"
+  "load" | "markSaved" | "clearCredentials"
 > {
   providers: ProviderSummary[];
   editing: ProviderSummary | null;
@@ -194,7 +215,7 @@ export function useProviderEditor(open: boolean): ProviderEditor {
     open,
     setError,
   );
-  const { load, clearCredentials, ...draft } = useProviderDraft(editing);
+  const { load, ...draft } = useProviderDraft(editing);
   const { form, locked, keyChanged, confirmSameAccount } = draft;
 
   const selectProvider = (provider: ProviderSummary | null) => {
@@ -219,8 +240,7 @@ export function useProviderEditor(open: boolean): ProviderEditor {
     try {
       const saved = await writeProvider(editing, draft);
       setEditing(saved);
-      draft.setForm(formFromProvider(saved));
-      clearCredentials();
+      draft.markSaved(saved);
       setNotice("服务商已保存");
       await refresh();
     } catch (cause) {

@@ -8,10 +8,12 @@ function ModelGroup({
   title,
   values,
   onRemove,
+  disabled,
 }: {
   title: string;
   values: string[];
   onRemove?: (value: string) => void;
+  disabled: boolean;
 }): React.JSX.Element {
   return (
     <div className="provider-model-group">
@@ -26,6 +28,7 @@ function ModelGroup({
                   type="button"
                   aria-label={`移除模型 ${value}`}
                   title="移除"
+                  disabled={disabled}
                   onClick={() => onRemove(value)}
                 >
                   <XIcon size={10} />
@@ -86,6 +89,7 @@ export function ProviderModels({
           data-testid="provider-manual-model-input"
           value={manualModel}
           placeholder="手动填写模型标识"
+          disabled={busy}
           onChange={(event) => setManualModel(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -99,6 +103,7 @@ export function ProviderModels({
           type="button"
           size="sm"
           variant="secondary"
+          disabled={busy}
           onClick={addManualModel}
         >
           <Plus size={12} />
@@ -108,6 +113,7 @@ export function ProviderModels({
       <ModelGroup
         title="手动模型"
         values={form.manualModels}
+        disabled={busy}
         onRemove={(value) =>
           setForm({
             ...form,
@@ -115,7 +121,7 @@ export function ProviderModels({
           })
         }
       />
-      <ModelGroup title="远端发现" values={editing?.discovered_models ?? []} />
+      <ModelGroup title="远端发现" values={editing?.discovered_models ?? []} disabled={busy} />
     </section>
   ) : null;
 }
