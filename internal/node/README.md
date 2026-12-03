@@ -12,7 +12,7 @@
 
 `Node` 公开 `name` 与 `name_is_auto`。`CreateNode`、`PrepareNewNodeStatements` 及所有创建画布节点的入口在同一 `Store.WithWrite` 内扫描当前项目名称并分配最小未占用的 `<类型前缀> <序号>`，前缀固定为 `文本`、`图片`、`视频`、`音频`。名称查询和插入之间不释放写作用域，因此并发创建不会产生相同的自动名称
 
-素材驱动的空节点首填按来源分流。`FillEmptyNodeFromAsset` 与 `PrepareNodeFromAssetStatements` 对本地文件、本项目非 AI 上传素材使用去除扩展名后的素材名，对 `has_metadata = true` 的生成成果、`media-<时间戳>` 无名上传和 `kurobako-clipboard-*` 临时位图回退为类型默认名；同一自动名称已占用时顺序追加 ` 2`、` 3`。`FillEmptyNodeFromLibraryItem` 与 `PrepareNodeFromLibraryItemStatements` 使用资源库媒体条目自身名称，同一 Blob 的不同条目不会共享名称；文本对应入口为 `FillEmptyTextNodeFromLibraryItem` 与 `PrepareNodeFromLibraryTextItemStatements`。普通 `FillEmptyTextNode`、`PrepareNodeWithTextStatements` 和已保存提示词新建节点只使用机械默认名
+素材驱动的空节点首填按来源分流。`FillEmptyNodeFromAsset` 与 `PrepareNodeFromAssetStatements` 对本地文件、本项目非 AI 上传素材使用去除扩展名后的素材名，对 `has_metadata = true` 的生成成果、`media-<时间戳>` 无名上传和 `kurobako-clipboard-*` 临时位图回退为类型默认名；同一自动名称已占用时顺序追加 ` 2`、` 3`。`FillEmptyNodeFromLibraryItem` 与 `PrepareNodeFromLibraryItemStatements` 使用资源库媒体条目去除扩展名后的名称，同一 Blob 的不同条目不会共享名称；文本对应入口为 `FillEmptyTextNodeFromLibraryItem` 与 `PrepareNodeFromLibraryTextItemStatements`。普通 `FillEmptyTextNode` 保留原节点名称，`PrepareNodeWithTextStatements` 和已保存提示词新建节点使用机械默认名
 
 只有 `name_is_auto = 1` 且当前内容为空的节点会在首次填入素材或 `ChangeNodeType` 时重新分配名称。手动名称在生成、版本切换、`SetNodeContent` 显式替换和首次填入文本后保持原值。`RenameNode` 在独立写作用域读取节点，非空名称去首尾空白后写入并置 `name_is_auto = 0`，空名称按当前类型重新分配最小未占用默认名并置 `name_is_auto = 1`；该入口不检查未终结任务锁，也不依赖草稿 revision，提交后发布 `NodeResource` 的 `renamed`
 

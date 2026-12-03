@@ -72,14 +72,17 @@ func assetNodeName(record asset.Asset) string {
 	if record.HasMetadata {
 		return ""
 	}
-	name := strings.TrimSpace(filepath.Base(record.Name))
-	extension := filepath.Ext(name)
-	stem := strings.TrimSpace(strings.TrimSuffix(name, extension))
+	stem := nodeNameWithoutExtension(filepath.Base(record.Name))
 	if stem == "" || generatedMediaName.MatchString(stem) ||
 		strings.HasPrefix(strings.ToLower(stem), "kurobako-clipboard-") {
 		return ""
 	}
 	return stem
+}
+
+func nodeNameWithoutExtension(name string) string {
+	name = strings.TrimSpace(name)
+	return strings.TrimSpace(strings.TrimSuffix(name, filepath.Ext(name)))
 }
 
 // PrepareNewNodeStatements allocates a kind default inside the current write scope.

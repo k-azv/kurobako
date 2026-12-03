@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -46,7 +45,7 @@ func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID
 		name, nameIsAuto := nodeRecord.Name, nodeRecord.NameIsAuto
 		if nameIsAuto {
 			name, operationErr = service.allocateAutomaticNodeName(
-				ctx, nodeRecord.ProjectID, nodeRecord.Type, strings.TrimSpace(item.Name), nodeID)
+				ctx, nodeRecord.ProjectID, nodeRecord.Type, nodeNameWithoutExtension(item.Name), nodeID)
 			if operationErr != nil {
 				return operationErr
 			}
@@ -123,14 +122,6 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 		if nodeRecord.CurrentAssetID != "" {
 			return ErrNodeNotEmpty
 		}
-		name, nameIsAuto := nodeRecord.Name, nodeRecord.NameIsAuto
-		if nameIsAuto {
-			name, operationErr = service.allocateAutomaticNodeName(
-				ctx, nodeRecord.ProjectID, nodeRecord.Type, "", nodeID)
-			if operationErr != nil {
-				return operationErr
-			}
-		}
 		var textStatements []sqlite.Statement
 		assetRecord, textStatements, operationErr = service.assets.CreateTextStatements(ctx, nodeRecord.ProjectID, body)
 		if operationErr != nil {
@@ -138,9 +129,8 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 		}
 		statements := append([]sqlite.Statement{}, textStatements...)
 		statements = append(statements, sqlite.Statement{
-			SQL: `UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1,
-				name=?,name_is_auto=? WHERE id=?`,
-			Args: []any{assetRecord.ID, name, nameIsAuto, nodeID},
+			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?",
+			Args: []any{assetRecord.ID, nodeID},
 		})
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
@@ -148,8 +138,6 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 		nodeRecord.CurrentAssetID = assetRecord.ID
 		nodeRecord.SelectedVersionID = ""
 		nodeRecord.TypeLocked = true
-		nodeRecord.Name = name
-		nodeRecord.NameIsAuto = nameIsAuto
 		nodeRecord.TextBody = body
 		nodeRecord.Media = nil
 		return nil
@@ -187,7 +175,7 @@ func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context
 			return fmt.Errorf("node: 素材类型与节点不兼容")
 		}
 		name, nameErr := service.allocateAutomaticNodeName(
-			ctx, projectID, assetRecord.Kind, strings.TrimSpace(item.Name), "")
+			ctx, projectID, assetRecord.Kind, nodeNameWithoutExtension(item.Name), "")
 		if nameErr != nil {
 			return nameErr
 		}
@@ -272,7 +260,7 @@ func (service *Service) FillEmptyTextNodeFromLibraryItem(
 		name, nameIsAuto := nodeRecord.Name, nodeRecord.NameIsAuto
 		if nameIsAuto {
 			name, operationErr = service.allocateAutomaticNodeName(
-				ctx, nodeRecord.ProjectID, nodeRecord.Type, strings.TrimSpace(item.Name), nodeID)
+				ctx, nodeRecord.ProjectID, nodeRecord.Type, nodeNameWithoutExtension(item.Name), nodeID)
 			if operationErr != nil {
 				return operationErr
 			}
@@ -330,7 +318,7 @@ func (service *Service) PrepareNodeFromLibraryTextItemStatements(
 			return operationErr
 		}
 		name, operationErr := service.allocateAutomaticNodeName(
-			ctx, projectID, "text", strings.TrimSpace(item.Name), "")
+			ctx, projectID, "text", nodeNameWithoutExtension(item.Name), "")
 		if operationErr != nil {
 			return operationErr
 		}

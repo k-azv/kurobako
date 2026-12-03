@@ -282,17 +282,17 @@ func TestLibraryEntriesUseTheirOwnNamesAcrossSharedBlobsAndText(test *testing.T)
 	attachTestLibraryItems(nodes, map[string]node.LibraryItemMedia{
 		"character": {
 			ID: "character", Scope: "global", Kind: "image",
-			Name: "女主立绘", BlobID: source.BlobID,
+			Name: "女主立绘.png", BlobID: source.BlobID,
 		},
 		"scene": {
 			ID: "scene", Scope: "global", Kind: "image",
-			Name: "雨夜街道", BlobID: source.BlobID,
+			Name: "雨夜街道.png", BlobID: source.BlobID,
 		},
 	}, errors.New("scope mismatch"))
 	attachTestLibraryTextItems(nodes, map[string]node.LibraryTextItem{
 		"script": {
 			ID: "script", Scope: "global", Kind: "text",
-			Name: "第一场对白", TextBody: "雨落在远处的灯上",
+			Name: "第一场对白.txt", TextBody: "雨落在远处的灯上",
 		},
 	}, errors.New("scope mismatch"))
 
@@ -306,6 +306,14 @@ func TestLibraryEntriesUseTheirOwnNamesAcrossSharedBlobsAndText(test *testing.T)
 	}
 	if character.Name != "女主立绘" || scene.Name != "雨夜街道" {
 		test.Fatalf("shared blob item names = %q, %q", character.Name, scene.Name)
+	}
+	emptyImage, err := nodes.CreateNode(ctx, "target-project", "image")
+	if err != nil {
+		test.Fatal(err)
+	}
+	filledImage, err := nodes.FillEmptyNodeFromLibraryItem(ctx, emptyImage.ID, "scene")
+	if err != nil || filledImage.Name != "雨夜街道" {
+		test.Fatalf("filled library image node = %#v, %v", filledImage, err)
 	}
 
 	text, err := nodes.CreateNode(ctx, "target-project", "text")
@@ -325,6 +333,26 @@ func TestLibraryEntriesUseTheirOwnNamesAcrossSharedBlobsAndText(test *testing.T)
 	}
 	if preparedText.Name != "第一场对白 2" || preparedText.TextBody != "雨落在远处的灯上" {
 		test.Fatalf("prepared library text node = %#v", preparedText)
+	}
+}
+
+func TestFillEmptyTextKeepsPreviouslyAllocatedName(test *testing.T) {
+	ctx := context.Background()
+	_, _, _, nodes, _ := newTestNodeStore(test)
+	first, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	second, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := nodes.RenameNode(ctx, first.ID, "场景提纲"); err != nil {
+		test.Fatal(err)
+	}
+	filled, err := nodes.FillEmptyTextNode(ctx, second.ID, "第一场正文")
+	if err != nil || filled.Name != "文本 2" || !filled.NameIsAuto {
+		test.Fatalf("filled text node = %#v, %v", filled, err)
 	}
 }
 
