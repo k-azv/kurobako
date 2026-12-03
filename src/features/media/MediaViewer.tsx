@@ -1,27 +1,12 @@
-import type { UseMediaPlaybackResult } from "@/features/media/useMediaPlayback";
-import type { Dispatch, RefObject, SetStateAction } from "react";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
+import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Download, Info, XIcon } from "@/components/ui/icons";
-import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
-import {
-  shouldPreserveNativeContextMenu,
-  shouldPreserveNativeContextMenuForKeyboard,
-} from "@/lib/desktopContextMenu";
 import { registerMediaConsumer, useManagedMediaElement } from "./managedMedia";
-import { isMediaViewerStageControlTarget } from "./mediaViewerStage";
 import { MediaViewerStageMenu, type ViewerStageMenuState } from "./MediaViewerStageMenu";
 import { useMediaPlayback } from "./useMediaPlayback";
-import { type AssetMetadata, type MediaPreview } from "@/mygo";
+import { type MediaPreview } from "@/mygo";
 import { useMediaViewerMetadata, MetadataPanel } from "./mediaViewerMetadata";
-import { renderMediaViewerStage, viewerSpecs } from "./mediaViewerSurface";
+import { MediaViewerStage, viewerSpecs } from "./MediaViewerStage";
 
 export interface ViewerMedia {
   nodeID?: string;
@@ -35,121 +20,23 @@ export interface ViewerMedia {
   taskLocked?: boolean;
 }
 
+interface MediaViewerProps {
+  value: ViewerMedia;
+  close: () => void;
+  exportMedia: () => void;
+  onApplyConfigToDraft?: (versionID: string) => Promise<string>;
+}
+
 export function MediaViewer({
   value,
   close,
   exportMedia,
   onApplyConfigToDraft,
-}: {
-  value: ViewerMedia;
-  close: () => void;
-  exportMedia: () => void;
-  onApplyConfigToDraft?: (versionID: string) => Promise<string>;
-}): React.JSX.Element {
-  const state = useMediaViewerState({ value });
-  const actions = useMediaViewerActions({ ...state, value, onApplyConfigToDraft });
-  return renderMediaViewer({ ...state, ...actions, close, value, exportMedia });
-}
-
-interface CreateMediaStageActionsOptions {
-  player: RefObject<HTMLMediaElement | null>;
-  setElement: Dispatch<SetStateAction<HTMLMediaElement | null>>;
-  value: ViewerMedia;
-  onApplyConfigToDraft: ((versionID: string) => Promise<string>) | undefined;
-  metadataOpen: boolean;
-  metadata: AssetMetadata | null;
-  metadataError: string;
-  setStageMenu: Dispatch<SetStateAction<ViewerStageMenuState | null>>;
-  stage: RefObject<HTMLDivElement | null>;
-}
-
-function useMediaStageActions({
-  player,
-  setElement,
-  value,
-  onApplyConfigToDraft,
-  metadataOpen,
-  metadata,
-  metadataError,
-  setStageMenu,
-  stage,
-}: CreateMediaStageActionsOptions) {
-  const setMediaElement = useCallback(
-    (next: HTMLMediaElement | null) => {
-      player.current = next;
-      setElement(next);
-    },
-    [player],
-  );
-
-  const canApplyConfig = Boolean(value.nodeID && value.versionID && onApplyConfigToDraft);
-  const showMetadataPanel = Boolean(metadataOpen && (metadata || metadataError || canApplyConfig));
-  const metadataAvailable = Boolean(metadata || metadataError);
-
-  const openStageMenuAtPoint = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (isMediaViewerStageControlTarget(event.target)) {
-      event.preventDefault();
-      event.stopPropagation();
-      setStageMenu(null);
-      return;
-    }
-    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    stage.current?.focus({ preventScroll: true });
-    setStageMenu({
-      anchor: menuPointAnchor(event.clientX, event.clientY),
-      returnFocus: stage.current,
-    });
-  };
-
-  const openStageMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-    if (isMediaViewerStageControlTarget(event.target)) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const bounds = stage.current?.getBoundingClientRect();
-    setStageMenu({
-      anchor: bounds ? menuRectAnchor(bounds) : menuPointAnchor(0, 0),
-      returnFocus: stage.current,
-    });
-  };
-  return {
-    showMetadataPanel,
-    openStageMenuAtPoint,
-    openStageMenuFromKeyboard,
-    setMediaElement,
-    canApplyConfig,
-    metadataAvailable,
-  };
-}
-
-interface UseMediaViewerStateInput {
-  value: ViewerMedia;
-}
-
-function useMediaViewerState(context: UseMediaViewerStateInput) {
-  const { value } = context;
-
+}: MediaViewerProps): React.JSX.Element {
   const { media } = value;
   const [element, setElement] = useState<HTMLMediaElement | null>(null);
-  const player = useManagedMediaElement(media.media_url, value.kind !== "image", element);
-  const [originReady, setOriginReady] = useState(false);
-  const [metadata, setMetadata] = useState<AssetMetadata | null>(null);
-  const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
-  const [metadataPreviews, setMetadataPreviews] = useState<Record<string, MediaPreview>>({});
-  const [metadataError, setMetadataError] = useState("");
-  const [applyingConfig, setApplyingConfig] = useState(false);
-  const [applyFeedback, setApplyFeedback] = useState("");
-  const [applyFailed, setApplyFailed] = useState(false);
+  useManagedMediaElement(media.media_url, value.kind !== "image", element);
   const [stageMenu, setStageMenu] = useState<ViewerStageMenuState | null>(null);
-  const stage = useRef<HTMLDivElement>(null);
-  const metadataRequest = useRef(0);
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
 
@@ -160,144 +47,35 @@ function useMediaViewerState(context: UseMediaViewerStateInput) {
     durationMs: media.duration_ms,
     failureMessage: "媒体播放失败",
   });
-  return {
-    metadataRequest,
-    setMetadataOpen,
-    setApplyingConfig,
-    setApplyFeedback,
-    setApplyFailed,
-    setMetadata,
-    setMetadataPreviews,
-    setMetadataError,
-    applyingConfig,
-    setOriginReady,
-    player,
-    setElement,
+  const {
+    metadata,
     metadataOpen,
-    metadata,
-    metadataError,
-    setStageMenu,
-    stage,
-    media,
-    playback,
-    originReady,
-    element,
-    metadataPreviews,
-    applyFeedback,
-    applyFailed,
-    stageMenu,
-  };
-}
-
-interface UseMediaViewerActionsInput {
-  metadataRequest: RefObject<number>;
-  setMetadataOpen: Dispatch<SetStateAction<boolean>>;
-  value: ViewerMedia;
-  setApplyingConfig: Dispatch<SetStateAction<boolean>>;
-  setApplyFeedback: Dispatch<SetStateAction<string>>;
-  setApplyFailed: Dispatch<SetStateAction<boolean>>;
-  setMetadata: Dispatch<SetStateAction<AssetMetadata | null>>;
-  setMetadataPreviews: Dispatch<SetStateAction<Record<string, MediaPreview>>>;
-  setMetadataError: Dispatch<SetStateAction<string>>;
-  onApplyConfigToDraft: ((versionID: string) => Promise<string>) | undefined;
-  applyingConfig: boolean;
-  setOriginReady: Dispatch<SetStateAction<boolean>>;
-  player: RefObject<HTMLMediaElement | null>;
-  setElement: Dispatch<SetStateAction<HTMLMediaElement | null>>;
-  metadataOpen: boolean;
-  metadata: AssetMetadata | null;
-  metadataError: string;
-  setStageMenu: Dispatch<SetStateAction<ViewerStageMenuState | null>>;
-  stage: RefObject<HTMLDivElement | null>;
-}
-
-function useMediaViewerActions(context: UseMediaViewerActionsInput) {
-  const { applyConfig } = useMediaViewerMetadata(context);
-
-  const {
-    showMetadataPanel,
-    openStageMenuAtPoint,
-    openStageMenuFromKeyboard,
-    setMediaElement,
-    canApplyConfig,
-    metadataAvailable,
-  } = useMediaStageActions(context);
-  return {
-    showMetadataPanel,
-    openStageMenuAtPoint,
-    openStageMenuFromKeyboard,
-    setMediaElement,
-    canApplyConfig,
-    applyConfig,
-    metadataAvailable,
-  };
-}
-
-export interface RenderMediaViewerInput {
-  showMetadataPanel: boolean;
-  setMetadataOpen: Dispatch<SetStateAction<boolean>>;
-  close: () => void;
-  media: MediaPreview;
-  stage: RefObject<HTMLDivElement | null>;
-  value: ViewerMedia;
-  openStageMenuAtPoint: (event: ReactMouseEvent<HTMLDivElement>) => void;
-  openStageMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
-  playback: UseMediaPlaybackResult;
-  setMediaElement: (next: HTMLMediaElement | null) => void;
-  originReady: boolean;
-  element: HTMLMediaElement | null;
-  metadata: AssetMetadata | null;
-  metadataPreviews: Record<string, MediaPreview>;
-  metadataError: string;
-  canApplyConfig: boolean;
-  applyingConfig: boolean;
-  applyFeedback: string;
-  applyFailed: boolean;
-  applyConfig: () => Promise<void>;
-  metadataOpen: boolean;
-  exportMedia: () => void;
-  stageMenu: ViewerStageMenuState | null;
-  metadataAvailable: boolean;
-  setStageMenu: Dispatch<SetStateAction<ViewerStageMenuState | null>>;
-}
-
-function renderMediaViewer(context: RenderMediaViewerInput) {
-  const {
-    showMetadataPanel,
     setMetadataOpen,
-    close,
-    media,
-    stage,
-    value,
-    openStageMenuAtPoint,
-    openStageMenuFromKeyboard,
-    playback,
-    setMediaElement,
-    metadata,
     metadataPreviews,
     metadataError,
-    canApplyConfig,
     applyingConfig,
     applyFeedback,
     applyFailed,
     applyConfig,
-    metadataOpen,
-    exportMedia,
-    stageMenu,
-    metadataAvailable,
-    setStageMenu,
-  } = context;
+  } = useMediaViewerMetadata(value, onApplyConfigToDraft);
+
+  const canApplyConfig = Boolean(value.nodeID && value.versionID && onApplyConfigToDraft);
+  const showMetadataPanel = Boolean(metadataOpen && (metadata || metadataError || canApplyConfig));
+  const metadataAvailable = Boolean(metadata || metadataError);
+  const toggleMetadata = () => setMetadataOpen((current) => !current);
+  const dismiss = () => {
+    if (showMetadataPanel) {
+      setMetadataOpen(false);
+      return;
+    }
+    close();
+  };
 
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (open) return;
-        if (showMetadataPanel) {
-          setMetadataOpen(false);
-          return;
-        }
-        close();
+        if (!open) dismiss();
       }}
     >
       <DialogContent
@@ -307,26 +85,20 @@ function renderMediaViewer(context: RenderMediaViewerInput) {
           if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
-            if (showMetadataPanel) {
-              setMetadataOpen(false);
-              return;
-            }
-            close();
+            dismiss();
           }
         }}
       >
         <DialogTitle className="sr-only">{media.name || "媒体素材"}</DialogTitle>
 
-        {renderMediaViewerStage({
-          stage,
-          value,
-          openStageMenuAtPoint,
-          openStageMenuFromKeyboard,
-          media,
-          playback,
-          setMediaElement,
-          context,
-        })}
+        <MediaViewerStage
+          kind={value.kind}
+          onMenuChange={setStageMenu}
+          media={media}
+          playback={playback}
+          setMediaElement={setElement}
+          element={element}
+        />
 
         {showMetadataPanel ? (
           <MetadataPanel
@@ -355,7 +127,7 @@ function renderMediaViewer(context: RenderMediaViewerInput) {
                 title="生成信息"
                 aria-pressed={metadataOpen}
                 data-testid="viewer-metadata-toggle"
-                onClick={() => setMetadataOpen((current) => !current)}
+                onClick={toggleMetadata}
               >
                 <Info size={17} />
               </button>
@@ -376,7 +148,7 @@ function renderMediaViewer(context: RenderMediaViewerInput) {
             metadataOpen={showMetadataPanel}
             onClose={() => setStageMenu(null)}
             onExport={exportMedia}
-            onToggleMetadata={() => setMetadataOpen((current) => !current)}
+            onToggleMetadata={toggleMetadata}
           />
         ) : null}
       </DialogContent>

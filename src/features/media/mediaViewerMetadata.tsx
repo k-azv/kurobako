@@ -1,8 +1,6 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useEffect } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { CircleSlash2, FileText, LoaderCircle } from "@/components/ui/icons";
 import { MediaAssetVisual } from "./MediaAssetVisual";
-import { ensureMediaOrigin } from "./mediaOrigin";
 import { mediaKindLabel, roleLabel } from "./mediaAssets";
 import { Assets, type AssetMetadata, type MediaPreview } from "@/mygo";
 import { type ViewerMedia } from "./MediaViewer";
@@ -160,36 +158,33 @@ function renderMetadataInputs(metadata: AssetMetadata, previews: Record<string, 
   );
 }
 
-interface UseMediaViewerMetadataOptions {
-  metadataRequest: RefObject<number>;
+interface ViewerMetadataState {
+  metadata: AssetMetadata | null;
+  metadataOpen: boolean;
   setMetadataOpen: Dispatch<SetStateAction<boolean>>;
-  value: ViewerMedia;
-  setApplyingConfig: Dispatch<SetStateAction<boolean>>;
-  setApplyFeedback: Dispatch<SetStateAction<string>>;
-  setApplyFailed: Dispatch<SetStateAction<boolean>>;
-  setMetadata: Dispatch<SetStateAction<AssetMetadata | null>>;
-  setMetadataPreviews: Dispatch<SetStateAction<Record<string, MediaPreview>>>;
-  setMetadataError: Dispatch<SetStateAction<string>>;
-  onApplyConfigToDraft: ((versionID: string) => Promise<string>) | undefined;
+  metadataPreviews: Record<string, MediaPreview>;
+  metadataError: string;
   applyingConfig: boolean;
-  setOriginReady: Dispatch<SetStateAction<boolean>>;
+  applyFeedback: string;
+  applyFailed: boolean;
+  applyConfig: () => Promise<void>;
 }
 
-export function useMediaViewerMetadata({
-  metadataRequest,
-  setMetadataOpen,
-  value,
-  setApplyingConfig,
-  setApplyFeedback,
-  setApplyFailed,
-  setMetadata,
-  setMetadataPreviews,
-  setMetadataError,
-  onApplyConfigToDraft,
-  applyingConfig,
-  setOriginReady,
-}: UseMediaViewerMetadataOptions): { applyConfig: () => Promise<void> } {
+export function useMediaViewerMetadata(
+  value: ViewerMedia,
+  onApplyConfigToDraft?: (versionID: string) => Promise<string>,
+): ViewerMetadataState {
+  const [metadata, setMetadata] = useState<AssetMetadata | null>(null);
+  const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
+  const [metadataPreviews, setMetadataPreviews] = useState<Record<string, MediaPreview>>({});
+  const [metadataError, setMetadataError] = useState("");
+  const [applyingConfig, setApplyingConfig] = useState(false);
+  const [applyFeedback, setApplyFeedback] = useState("");
+  const [applyFailed, setApplyFailed] = useState(false);
+  const metadataRequest = useRef(0);
+
   useEffect(() => {
+    // 只接受当前素材和版本的查询结果，包括参考素材预览
     const request = ++metadataRequest.current;
     setMetadataOpen(Boolean(value.metadataOpen));
     setApplyingConfig(false);
@@ -198,10 +193,11 @@ export function useMediaViewerMetadata({
     setMetadata(null);
     setMetadataPreviews({});
     setMetadataError("");
-    if (value.source === "library-item" || !value.assetID) return;
+    const { assetID, source } = value;
+    if (source === "library-item" || !assetID) return;
     void (async () => {
       try {
-        const next = await Assets.getAssetMetadata(value.assetID!);
+        const next = await Assets.getAssetMetadata(assetID);
         if (request !== metadataRequest.current) return;
         setMetadata(next);
         if (!next) return;
@@ -239,17 +235,15 @@ export function useMediaViewerMetadata({
     }
   };
 
-  useEffect(() => {
-    if (value.kind !== "audio") return;
-    let active = true;
-    void ensureMediaOrigin()
-      .then(() => {
-        if (active) setOriginReady(true);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [value.kind]);
-  return { applyConfig };
+  return {
+    metadata,
+    metadataOpen,
+    setMetadataOpen,
+    metadataPreviews,
+    metadataError,
+    applyingConfig,
+    applyFeedback,
+    applyFailed,
+    applyConfig,
+  };
 }

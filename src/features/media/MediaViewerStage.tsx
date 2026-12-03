@@ -1,8 +1,9 @@
 import type { UseMediaPlaybackResult } from "@/features/media/useMediaPlayback";
-import type { RefObject } from "react";
 import { useWavesurfer } from "@wavesurfer/react";
 import {
+  useEffect,
   useRef,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
@@ -11,7 +12,16 @@ import { VolumeControl } from "./VolumeControl";
 import { MediaScrubber, seekFromElementPointer } from "./MediaScrubber";
 import { formatBytes, formatDuration } from "./mediaAssets";
 import { type MediaPreview } from "@/mygo";
-import { type ViewerMedia, type RenderMediaViewerInput } from "./MediaViewer";
+import type { MediaKind } from "./mediaAssets";
+
+import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
+
+import type { ViewerStageMenuState } from "./MediaViewerStageMenu";
+import { ensureMediaOrigin } from "./mediaOrigin";
 
 function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: MediaPreview }) {
   const container = useRef<HTMLDivElement>(null);
@@ -41,7 +51,7 @@ function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: 
   );
 }
 
-export function viewerSpecs(kind: ViewerMedia["kind"], media: MediaPreview): string {
+export function viewerSpecs(kind: MediaKind, media: MediaPreview): string {
   const fps = formatFrameRate(media.fps);
   return [
     media.width > 0 && media.height > 0 ? `${media.width}×${media.height}` : "",
@@ -63,8 +73,7 @@ function cssColorToken(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-interface RenderMediaViewerVisualProps {
-  value: ViewerMedia;
+interface ViewerAudioProps {
   setMediaElement: (next: HTMLMediaElement | null) => void;
   playback: UseMediaPlaybackResult;
   originReady: boolean;
@@ -72,15 +81,8 @@ interface RenderMediaViewerVisualProps {
   media: MediaPreview;
 }
 
-function renderMediaViewerVisual({
-  value,
-  setMediaElement,
-  playback,
-  originReady,
-  element,
-  media,
-}: RenderMediaViewerVisualProps) {
-  return value.kind === "audio" ? (
+function ViewerAudio({ setMediaElement, playback, originReady, element, media }: ViewerAudioProps) {
+  return (
     <div className="media-viewer-audio">
       <audio
         className="native-media-element"
@@ -145,34 +147,82 @@ function renderMediaViewerVisual({
         <VolumeControl variant="vertical" testID="viewer-volume" />
       </div>
     </div>
-  ) : null;
+  );
 }
 
-interface RenderMediaViewerStageProps {
-  stage: RefObject<HTMLDivElement | null>;
-  value: ViewerMedia;
-  openStageMenuAtPoint: (event: ReactMouseEvent<HTMLDivElement>) => void;
-  openStageMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+/**
+ * Player controls own their pointer gestures. Their context menus must not reach the stage menu
+ * or change playback position.
+ */
+function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        ".media-viewer-video-controls, .media-viewer-audio-controls, .media-viewer-play, .media-viewer-waveform",
+      ),
+    )
+  );
+}
+
+interface MediaViewerStageProps {
+  kind: MediaKind;
+  onMenuChange: (menu: ViewerStageMenuState | null) => void;
   media: MediaPreview;
   playback: UseMediaPlaybackResult;
   setMediaElement: (next: HTMLMediaElement | null) => void;
-  context: RenderMediaViewerInput;
+  element: HTMLMediaElement | null;
 }
 
-export function renderMediaViewerStage({
-  stage,
-  value,
-  openStageMenuAtPoint,
-  openStageMenuFromKeyboard,
+export function MediaViewerStage({
+  kind,
+  onMenuChange,
   media,
   playback,
   setMediaElement,
-  context,
-}: RenderMediaViewerStageProps): React.JSX.Element {
+  element,
+}: MediaViewerStageProps): React.JSX.Element {
+  const stage = useRef<HTMLDivElement>(null);
+  const originReady = useAudioWaveformOrigin(kind);
+
+  const openStageMenuAtPoint = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isMediaViewerStageControlTarget(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      onMenuChange(null);
+      return;
+    }
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stage.current?.focus({ preventScroll: true });
+    onMenuChange({
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: stage.current,
+    });
+  };
+
+  const openStageMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    if (isMediaViewerStageControlTarget(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = stage.current?.getBoundingClientRect();
+    onMenuChange({
+      anchor: bounds ? menuRectAnchor(bounds) : menuPointAnchor(0, 0),
+      returnFocus: stage.current,
+    });
+  };
+
   return (
     <div
       ref={stage}
-      className={`media-viewer-stage is-${value.kind}`}
+      className={`media-viewer-stage is-${kind}`}
       role="group"
       aria-label="媒体查看器舞台"
       aria-keyshortcuts="Shift+F10"
@@ -181,14 +231,14 @@ export function renderMediaViewerStage({
       onContextMenu={openStageMenuAtPoint}
       onKeyDown={openStageMenuFromKeyboard}
     >
-      {value.kind === "image" ? (
+      {kind === "image" ? (
         <img
           src={media.media_url}
           alt={media.name || "图片素材"}
           onError={() => playback.setError("图片加载失败")}
         />
       ) : null}
-      {value.kind === "video" ? (
+      {kind === "video" ? (
         <video
           ref={setMediaElement}
           aria-label={media.name || "视频素材"}
@@ -197,8 +247,16 @@ export function renderMediaViewerStage({
           {...playback.handlers}
         />
       ) : null}
-      {renderMediaViewerVisual(context)}
-      {value.kind === "video" ? (
+      {kind === "audio" ? (
+        <ViewerAudio
+          media={media}
+          playback={playback}
+          setMediaElement={setMediaElement}
+          originReady={originReady}
+          element={element}
+        />
+      ) : null}
+      {kind === "video" ? (
         <div className="media-viewer-video-controls">
           <button
             type="button"
@@ -230,4 +288,23 @@ export function renderMediaViewerStage({
       ) : null}
     </div>
   );
+}
+
+function useAudioWaveformOrigin(kind: MediaKind): boolean {
+  const [originReady, setOriginReady] = useState(false);
+
+  useEffect(() => {
+    if (kind !== "audio") return;
+    let active = true;
+    void ensureMediaOrigin()
+      .then(() => {
+        if (active) setOriginReady(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [kind]);
+
+  return originReady;
 }

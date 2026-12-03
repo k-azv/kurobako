@@ -318,7 +318,7 @@ flowchart TD
 | 项目卡片 | [ProjectCardMenu](../src/features/projects/ProjectCardMenu.tsx) 为鼠标右键与 `ContextMenu`/`Shift+F10` 提供打开和重命名；打开复用既有在途守卫，重命名沿用卡片内联输入 |
 | 画布多对象选择 | [canvasSelectionMenu](../src/features/canvas/canvasSelectionMenu.ts) 生成同一组目标：选中节点及两端均不属于选中节点的选中连线；任一选中节点任务锁定时整项禁用，执行复用实时锁定检查，数量文案与删除动作消费同一目标集合 |
 | 生成版本 | [VersionContextMenu](../src/features/canvas/nodes/VersionContextMenu.tsx) 为图片/视频版本叠片与音频版本抽屉提供切换、应用配置与删除，动作只作用于触发的版本；任务锁定时三项均禁用，未锁定时当前选用版本额外禁用切换与删除。[VersionSwitchDialog](../src/features/canvas/nodes/VersionSwitchDialog.tsx) 默认不同步应用配置，遮罩与确认框隔离父级右键和菜单快捷键，关闭后焦点回到仍存在的版本条目 |
-| 媒体查看器舞台 | [MediaViewerStageMenu](../src/features/media/MediaViewerStageMenu.tsx) 提供另存为，并在生成信息可读取或查询出错时切换显示/隐藏生成信息；[mediaViewerStage](../src/features/media/mediaViewerStage.ts) 排除播放器控制与音频波形，右键波形不改变播放进度；舞台具有独立的键盘召唤入口 |
+| 媒体查看器舞台 | [MediaViewerStageMenu](../src/features/media/MediaViewerStageMenu.tsx) 提供另存为，并在生成信息可读取或查询出错时切换显示/隐藏生成信息；[MediaViewerStage](../src/features/media/MediaViewerStage.tsx) 排除播放器控制与音频波形，右键波形不改变播放进度；舞台具有独立的键盘召唤入口 |
 
 逐表面的可见交互与视觉呈现见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md#桌面右键菜单交互)
 
