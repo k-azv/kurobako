@@ -33,8 +33,7 @@ const defaultDebounceMs = 260;
 const unsavedTextMessage = "文本内容仍有未保存的变更";
 
 /**
- * 画布文本正文与位置持久化协调器
- * 文本保存、位置补存与草稿排空由调用方按严格阶段顺序触发
+ * 画布文本正文的日常保存，以及退出前文本、位置与草稿的保存顺序
  */
 export class CanvasSaveCoordinator {
   private readonly dependencies: CanvasSaveCoordinatorDependencies;

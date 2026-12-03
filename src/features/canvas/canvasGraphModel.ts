@@ -150,6 +150,7 @@ function useCanvasCoordinators(options: UseCanvasCoordinatorsOptions) {
     replaceNodes,
     undoHistory,
   ]);
+  useEffect(() => () => saveCoordinator.clearTimers(), [saveCoordinator]);
   return {
     syncCoordinator,
     cancelConfigurationClick,

@@ -143,13 +143,10 @@ export class WorkspaceSaveCoordinator {
 
   async flushForQuit(): Promise<void> {
     try {
-      await this.dependencies.flushCanvas();
-      const saved = await this.flushNow();
+      const saved = await this.flushBeforeLeaving();
       if (!saved) throw new Error(unsavedProjectMessage);
     } catch (cause) {
-      this.saveError = this.dependencies.formatError(cause);
-      this.status = "error";
-      this.publish();
+      this.reportSaveError(cause);
       throw cause;
     }
   }
@@ -158,13 +155,10 @@ export class WorkspaceSaveCoordinator {
     this.leaving = true;
     this.publish();
     try {
-      await this.dependencies.flushCanvas();
-      const saved = await this.flushNow();
+      const saved = await this.flushBeforeLeaving();
       if (saved) this.dependencies.onBack();
     } catch (cause) {
-      this.saveError = this.dependencies.formatError(cause);
-      this.status = "error";
-      this.publish();
+      this.reportSaveError(cause);
     } finally {
       this.leaving = false;
       this.publish();
@@ -175,6 +169,17 @@ export class WorkspaceSaveCoordinator {
     if (!this.saveTimer) return;
     clearTimeout(this.saveTimer);
     this.saveTimer = null;
+  }
+
+  private async flushBeforeLeaving(): Promise<boolean> {
+    await this.dependencies.flushCanvas();
+    return this.flushNow();
+  }
+
+  private reportSaveError(cause: unknown): void {
+    this.saveError = this.dependencies.formatError(cause);
+    this.status = "error";
+    this.publish();
   }
 
   private markDirty(): void {
@@ -226,9 +231,7 @@ export class WorkspaceSaveCoordinator {
       this.publish();
       return true;
     } catch (cause) {
-      this.saveError = this.dependencies.formatError(cause);
-      this.status = "error";
-      this.publish();
+      this.reportSaveError(cause);
       return false;
     }
   }

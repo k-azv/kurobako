@@ -719,8 +719,19 @@ def flow(automation, window, _pid, screenshot):
     assert automation.eval(
         "return document.querySelectorAll('.react-flow__node').length===5"
     )
-    type_in_editor(automation, "剧本初稿")
-    automation.eval("await window.kurobakoFlushPending();return true")
+    # 组合结束与桌面退出发生在同一轮事件中，保存要读取已确认的正文
+    saved = automation.eval(
+        f"""
+        const editor = document.querySelector('.text-editor-window .tiptap');
+        editor.focus();
+        editor.dispatchEvent(new CompositionEvent('compositionstart', {{bubbles: true}}));
+        document.execCommand('insertText', false, '剧本初稿');
+        editor.dispatchEvent(new CompositionEvent('compositionend', {{bubbles: true, data: '剧本初稿'}}));
+        await window.kurobakoFlushPending();
+        return (await window.mygo.call('Nodes.GetNode', {json.dumps(first_text)})).text_body;
+        """
+    )
+    assert saved == "剧本初稿", saved
     support.wait_for(
         automation,
         f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(first_text)})).text_body.includes('剧本初稿')",

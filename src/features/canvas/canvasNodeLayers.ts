@@ -12,7 +12,7 @@ import { CanvasSyncCoordinator } from "./canvasSyncCoordinator";
 import { CanvasUndoHistory } from "./canvasUndoHistory";
 import { CanvasVersionCoordinator } from "./canvasVersionCoordinator";
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
-import { type TextEditorHandle, type TextEditorSourceRect } from "./TextEditor";
+import { type TextEditorSourceRect } from "./TextEditor";
 import { type ConnectionDragState } from "./canvasConnection";
 import type { NodeKind } from "@/components/nodeKinds";
 import { Nodes, events, type NodeVersion } from "@/mygo";
@@ -151,7 +151,6 @@ interface UseCanvasAnchorOptions {
   audioDrawerBottoms: RefObject<Map<string, number>>;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
-  promptEditorFlush: RefObject<(() => void) | null>;
   nodes: CanvasFlowNode[];
   setSelectedNodeID: Dispatch<SetStateAction<string | null>>;
   viewport: Viewport;
@@ -169,7 +168,6 @@ function useCanvasAnchor({
   audioDrawerBottoms,
   setExpandedVersionNodeID,
   setConfigurationNode,
-  promptEditorFlush,
   nodes,
   setSelectedNodeID,
   viewport,
@@ -241,10 +239,6 @@ function useCanvasAnchor({
     setConfigurationNode(null);
   }, []);
 
-  const registerPromptEditorFlush = useCallback((flush: (() => void) | null) => {
-    promptEditorFlush.current = flush;
-  }, []);
-
   useEffect(() => {
     const selected = nodes.filter((node) => node.selected);
     selectedID.current = selected.length === 1 ? selected[0]!.id : null;
@@ -274,7 +268,6 @@ function useCanvasAnchor({
     setExpandedVersion,
     resizeAudioDrawer,
     closeCanvasLayer,
-    registerPromptEditorFlush,
   };
 }
 
@@ -291,10 +284,6 @@ interface UseCanvasVersionsOptions {
   cancelConfigurationClick: () => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   queue: CanvasSerialQueue;
-  registerFlush: (fn: () => Promise<void>) => void;
-  promptEditorFlush: RefObject<(() => void) | null>;
-  textEditorRef: RefObject<TextEditorHandle | null>;
-  saveCoordinator: CanvasSaveCoordinator;
 }
 
 function useCanvasVersions({
@@ -310,10 +299,6 @@ function useCanvasVersions({
   cancelConfigurationClick,
   setConfigurationNode,
   queue,
-  registerFlush,
-  promptEditorFlush,
-  textEditorRef,
-  saveCoordinator,
 }: UseCanvasVersionsOptions) {
   const versionCoordinator = useMemo(
     () =>
@@ -371,19 +356,13 @@ function useCanvasVersions({
   useEffect(() => {
     const subscription = syncCoordinator.beginSubscription();
     subscription.enqueueInitialLoad();
-    registerFlush(async () => {
-      promptEditorFlush.current?.();
-      textEditorRef.current?.flushPendingComposition();
-      await saveCoordinator.flushPending();
-    });
     const unsubscribe = events.resourceChanged.on(subscription.handleResourceChange);
     return () => {
       subscription.dispose();
       unsubscribe();
-      saveCoordinator.clearTimers();
       cancelConfigurationClick();
     };
-  }, [cancelConfigurationClick, saveCoordinator, syncCoordinator]);
+  }, [cancelConfigurationClick, syncCoordinator]);
   return { run, requestSwitchVersion, applyVersionConfig, deleteGenerationVersion };
 }
 
@@ -400,9 +379,6 @@ interface UseCanvasNodeLayersInput {
   cancelConfigurationClick: () => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   queue: CanvasSerialQueue;
-  registerFlush: (fn: () => Promise<void>) => void;
-  promptEditorFlush: RefObject<(() => void) | null>;
-  textEditorRef: RefObject<TextEditorHandle | null>;
   saveCoordinator: CanvasSaveCoordinator;
   dragSessions: RefObject<Map<string, DragSession>>;
   anchorCallback: RefObject<((anchor: SelectedNodeAnchor | null) => void) | undefined>;
@@ -457,20 +433,14 @@ interface CanvasNodeLayersResult {
   notifyNodeResize: (nodeID: string) => void;
   scheduleAnchor: () => void;
   closeCanvasLayer: () => void;
-  registerPromptEditorFlush: (flush: (() => void) | null) => void;
 }
 
 export function useCanvasNodeLayers(context: UseCanvasNodeLayersInput): CanvasNodeLayersResult {
   const { run, requestSwitchVersion, applyVersionConfig, deleteGenerationVersion } =
     useCanvasVersions(context);
 
-  const {
-    scheduleAnchor,
-    setExpandedVersion,
-    resizeAudioDrawer,
-    closeCanvasLayer,
-    registerPromptEditorFlush,
-  } = useCanvasAnchor(context);
+  const { scheduleAnchor, setExpandedVersion, resizeAudioDrawer, closeCanvasLayer } =
+    useCanvasAnchor(context);
 
   const { textDocuments, playbackSuspension, notifyNodeResize } = useCanvasPlaybackContext({
     ...context,
@@ -488,6 +458,5 @@ export function useCanvasNodeLayers(context: UseCanvasNodeLayersInput): CanvasNo
     notifyNodeResize,
     scheduleAnchor,
     closeCanvasLayer,
-    registerPromptEditorFlush,
   };
 }

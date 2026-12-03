@@ -1,7 +1,7 @@
 import type { OpenProviderManagerOptions } from "@/features/providers/ProviderManagerContext";
 import type { WorkspaceSaveStatus } from "@/features/workspace/workspaceSaveCoordinator";
 import type { ProjectTaskView, TaskAction } from "@/lib/taskState";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowLeft,
@@ -87,6 +87,10 @@ export function Workspace({
     focusNodeRef.current?.(nodeID);
   }, []);
 
+  const registerCanvasFlush = useCallback((flush: () => Promise<void>) => {
+    canvasFlush.current = flush;
+  }, []);
+
   const registerNodeFocus = useCallback((fn: (nodeID: string) => void) => {
     focusNodeRef.current = fn;
   }, []);
@@ -96,6 +100,14 @@ export function Workspace({
   }, []);
 
   useWorkspaceSubscriptions(taskCoordinator, project, saveCoordinator);
+
+  useEffect(() => {
+    window.kurobakoFlushPending = () => saveCoordinator.flushForQuit();
+    return () => {
+      delete window.kurobakoFlushPending;
+      saveCoordinator.dispose();
+    };
+  }, [saveCoordinator]);
 
   return (
     <main
@@ -122,75 +134,32 @@ export function Workspace({
         focusTaskNode,
       })}
 
-      {renderWorkspaceCanvas({
-        project,
-        taskView,
-        pendingTaskActions,
-        taskCoordinator,
-        saveCoordinator,
-        canvasFlush,
-        registerTaskNodeFocus,
-        viewport,
-        applyViewportRef,
-        registerNodeFocus,
-      })}
+      <section className="canvas-frame">
+        <Canvas
+          projectID={project.id}
+          viewport={project.viewport}
+          taskView={taskView}
+          pendingTaskActions={pendingTaskActions}
+          onTaskAction={(action, taskID) => taskCoordinator.runTaskAction(action, taskID)}
+          onMove={(_event, next) => saveCoordinator.updateViewport(next)}
+          registerFlush={registerCanvasFlush}
+          registerTaskNodeFocus={registerTaskNodeFocus}
+        >
+          <CanvasZoomControls
+            zoom={viewport.zoom}
+            onRegisterViewportSync={(fn) => {
+              applyViewportRef.current = fn;
+            }}
+            onRegisterNodeFocus={registerNodeFocus}
+          />
+        </Canvas>
+      </section>
     </main>
   );
 }
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "保存失败，请重试";
-}
-
-interface RenderWorkspaceCanvasProps {
-  project: Project;
-  taskView: ProjectTaskView;
-  pendingTaskActions: Readonly<Record<string, TaskAction>>;
-  taskCoordinator: WorkspaceTaskCoordinator;
-  saveCoordinator: WorkspaceSaveCoordinator;
-  canvasFlush: RefObject<() => Promise<void>>;
-  registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
-  viewport: Viewport;
-  applyViewportRef: RefObject<((next: Viewport) => void) | null>;
-  registerNodeFocus: (fn: (nodeID: string) => void) => void;
-}
-
-function renderWorkspaceCanvas({
-  project,
-  taskView,
-  pendingTaskActions,
-  taskCoordinator,
-  saveCoordinator,
-  canvasFlush,
-  registerTaskNodeFocus,
-  viewport,
-  applyViewportRef,
-  registerNodeFocus,
-}: RenderWorkspaceCanvasProps) {
-  return (
-    <section className="canvas-frame">
-      <Canvas
-        projectID={project.id}
-        viewport={project.viewport}
-        taskView={taskView}
-        pendingTaskActions={pendingTaskActions}
-        onTaskAction={(action, taskID) => taskCoordinator.runTaskAction(action, taskID)}
-        onMove={(_event, next) => saveCoordinator.updateViewport(next)}
-        registerFlush={(fn) => {
-          canvasFlush.current = fn;
-        }}
-        registerTaskNodeFocus={registerTaskNodeFocus}
-      >
-        <CanvasZoomControls
-          zoom={viewport.zoom}
-          onRegisterViewportSync={(fn) => {
-            applyViewportRef.current = fn;
-          }}
-          onRegisterNodeFocus={registerNodeFocus}
-        />
-      </Canvas>
-    </section>
-  );
 }
 
 interface RenderWorkspaceHUDProps {
@@ -354,12 +323,4 @@ function useWorkspaceSubscriptions(
       void syncWorkspaceProjectChange(change, project.id, saveCoordinator, Projects.getProject);
     });
   }, [project.id, saveCoordinator]);
-
-  useEffect(() => {
-    window.kurobakoFlushPending = () => saveCoordinator.flushForQuit();
-    return () => {
-      delete window.kurobakoFlushPending;
-      saveCoordinator.dispose();
-    };
-  }, [saveCoordinator]);
 }

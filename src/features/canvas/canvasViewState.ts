@@ -243,7 +243,6 @@ interface CanvasGraphStateResult {
   editingID: RefObject<string | null>;
   editorRequest: RefObject<number>;
   nextZIndex: RefObject<number>;
-  promptEditorFlush: RefObject<(() => void) | null>;
   textEditorRef: RefObject<TextEditorHandle | null>;
   anchorCallback: RefObject<((anchor: SelectedNodeAnchor | null) => void) | undefined>;
   anchorFrame: RefObject<number | null>;
@@ -272,7 +271,6 @@ export function useCanvasGraphState(context: UseCanvasGraphStateInput): CanvasGr
   const editorSession = useRef(0);
   const editingID = useRef<string | null>(null);
   const textEditorRef = useRef<TextEditorHandle | null>(null);
-  const promptEditorFlush = useRef<(() => void) | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
   const noticeTimer = useRef<number | undefined>(undefined);
   const audioDrawerBottoms = useRef(new Map<string, number>());
@@ -295,7 +293,6 @@ export function useCanvasGraphState(context: UseCanvasGraphStateInput): CanvasGr
     editingID,
     editorRequest,
     nextZIndex,
-    promptEditorFlush,
     textEditorRef,
     anchorCallback,
     anchorFrame,

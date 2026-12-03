@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { type Viewport } from "@xyflow/react";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import { type ProjectTaskView, type TaskAction } from "@/lib/taskState";
@@ -45,9 +45,23 @@ export function Canvas({
     ...graphState,
     ...graphModel,
     registerTaskNodeFocus,
-    registerFlush,
     viewport,
   });
+  const promptEditorFlush = useRef<(() => void) | null>(null);
+  const { textEditorRef } = graphState;
+  const { saveCoordinator } = graphModel;
+  const registerPromptEditorFlush = useCallback((flush: (() => void) | null) => {
+    promptEditorFlush.current = flush;
+  }, []);
+  useEffect(() => {
+    registerFlush(async () => {
+      // 编辑器先提交仍在输入中的内容，保存协调器才能读取最新值
+      promptEditorFlush.current?.();
+      textEditorRef.current?.flushPendingComposition();
+      await saveCoordinator.flushPending();
+    });
+  }, [registerFlush, textEditorRef, saveCoordinator]);
+
   const assetActions = createCanvasAssetActions({
     ...viewState,
     ...graphState,
@@ -82,6 +96,7 @@ export function Canvas({
     ...assetActions,
     ...nodeActions,
     ...interactions,
+    registerPromptEditorFlush,
     viewport,
     onMove,
     children,

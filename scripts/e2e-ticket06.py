@@ -4141,7 +4141,7 @@ def flow(automation, window, _pid, screenshot):
     harness.wait_for(
         automation,
         "return document.querySelectorAll('.configuration-text-pill').length===1 && "
-        "document.querySelector('.configuration-text-pill span')"
+        "document.querySelector('.configuration-text-pill')"
         "?.textContent.includes('文本节点')",
         "generation blank text slot",
     )
@@ -4427,7 +4427,20 @@ def flow(automation, window, _pid, screenshot):
     capture = automation.call("capture", {"window": window})
     Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
     Path(screenshot).write_bytes(base64.b64decode(capture["png"]))
-    automation.eval("await window.kurobakoFlushPending();return true")
+    # 输入法已确认、编辑器的收尾微任务尚未运行时，请求桌面保存
+    expected["prompt"] += "退出前确认"
+    saved_prompt = automation.eval(
+        f"""
+        const input = document.querySelector('.configuration-prompt-input');
+        input.focus();
+        input.dispatchEvent(new CompositionEvent('compositionstart', {{bubbles: true}}));
+        input.editor.commands.insertContentAt(input.editor.state.doc.content.size - 1, '退出前确认');
+        input.dispatchEvent(new CompositionEvent('compositionend', {{bubbles: true, data: '退出前确认'}}));
+        await window.kurobakoFlushPending();
+        return (await window.mygo.call('Nodes.GetNodeDraft', {json.dumps(video)})).prompt;
+        """
+    )
+    assert saved_prompt == expected["prompt"], (saved_prompt, expected["prompt"])
     automation.menu("文件", "退出 Kurobako")
     return project, video, expected
 
