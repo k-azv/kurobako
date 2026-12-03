@@ -113,31 +113,17 @@ function createPromptNodeApplier({
     }
   };
 
-  const applyPromptToCreatedNode = async (
-    nodeID: string,
-    nodeKind: string,
-    prompt: SavedPrompt,
-  ): Promise<ApplyPromptOutcome> => {
+  const applyPromptToCreatedNode = async (nodeID: string, prompt: SavedPrompt): Promise<void> => {
     const controller = draftControllerFor(nodeID);
     const token = promptApplicationToken(nodeID, prompt.id);
-    // 新建节点尚未进入 records.current，预览与写入直接使用创建返回的节点和实时草稿
+    // 新建节点尚未进入 records.current，直接使用创建返回的节点和实时草稿修订号
     const draft = await prepareStableDraft(nodeID, controller, Nodes.getNodeDraft);
-    const plan = await loadSavedPromptDraftPreviewPlan({
-      nodeKind,
-      draft,
-      prompt,
-    });
-    if (plan.preview) {
-      const confirmed = await confirmDraftOverwrite(plan.preview);
-      if (!confirmed) return "cancelled";
-    }
     const applied = await controller.applyVersionConfig(
       async (expectedRevision) => {
-        await assertDraftPreviewCurrent(nodeID, plan.basis, Nodes.getNodeDraft);
         const saved = await Nodes.applySavedPrompt(nodeID, expectedRevision, prompt.id);
         return { draft: saved, notice: "已应用已保存提示词" };
       },
-      { coupledToken: token, expectedRevision: plan.basis.revision },
+      { coupledToken: token, expectedRevision: draft.revision },
     );
     if (applied.coupledTracked) {
       onDraftApplied({
@@ -146,8 +132,6 @@ function createPromptNodeApplier({
         label: `已应用提示词「${prompt.name}」到草稿`,
       });
     }
-    await syncCoordinator.reload(nodeID);
-    return "applied";
   };
 
   return { applyPromptToNode, applyPromptToCreatedNode };
@@ -203,14 +187,7 @@ function createCanvasPromptActions({
       );
       const createdID = created.node.id;
       try {
-        const outcome = await applyPromptToCreatedNode(createdID, created.node.type, prompt);
-        if (outcome === "cancelled") {
-          draftControllers.current.get(createdID)?.dispose();
-          draftControllers.current.delete(createdID);
-          await Projects.deleteCanvasNodes(projectID, [createdID]);
-          await syncCoordinator.reload();
-          return "cancelled";
-        }
+        await applyPromptToCreatedNode(createdID, prompt);
       } catch (cause) {
         draftControllers.current.get(createdID)?.dispose();
         draftControllers.current.delete(createdID);

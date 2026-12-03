@@ -59,10 +59,6 @@ describe("saved prompt draft application", () => {
               return { node: { id: "created-node" } };
             case "Nodes.GetNodeDraft":
               return structuredClone(draft);
-            case "Generation.ListModels":
-              return [model()];
-            case "Generation.ResolveProviderModel":
-              return model();
             case "Nodes.ApplySavedPrompt":
               return {
                 ...draft,
@@ -116,7 +112,6 @@ describe("saved prompt draft application", () => {
 
     expect(calls.filter(([method]) => method === "Projects.CreateCanvasNode")).toHaveLength(1);
     expect(calls.filter(([method]) => method === "Nodes.GetNodeDraft")).toEqual([
-      ["Nodes.GetNodeDraft", "created-node"],
       ["Nodes.GetNodeDraft", "created-node"],
     ]);
     expect(calls.filter(([method]) => method === "Nodes.ApplySavedPrompt")).toEqual([
@@ -270,31 +265,6 @@ function createHarness() {
     onDraftApplied: (receipt) => receipts.push(receipt),
   } as Parameters<typeof createCanvasAssetActions>[0]);
   return harness;
-}
-
-function model() {
-  return {
-    id: "model",
-    label: "模型",
-    provider_id: "provider",
-    provider_name: "服务商",
-    preset_id: "",
-    protocol: "",
-    node_kind: "video",
-    supports_cancel: false,
-    modes: [
-      {
-        id: "reference",
-        label: "参考",
-        roles: { reference: ["image"] },
-        role_rules: {},
-        limits: {},
-        parameter_overrides: {},
-      },
-    ],
-    parameters: [],
-    constraints: [],
-  };
 }
 
 function draftValue(): NodeDraft {
