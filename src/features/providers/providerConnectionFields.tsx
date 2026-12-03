@@ -11,7 +11,6 @@ import {
   siteBaseURL,
 } from "@/lib/presetCatalog";
 import { type ProviderForm } from "./providerForm";
-import { type RenderProviderManagerInput } from "./providerEditorView";
 
 function ProviderSiteSwitch({
   value,
@@ -44,27 +43,13 @@ function ProviderSiteSwitch({
   );
 }
 
-interface RenderTextProviderPresetProps {
+interface TextProviderPresetProps {
   form: ProviderForm;
   locked: boolean;
   setForm: Dispatch<SetStateAction<ProviderForm>>;
-  ProviderSiteSwitch: ({
-    value,
-    disabled,
-    onChange,
-  }: {
-    value: ProviderForm["siteID"];
-    disabled: boolean;
-    onChange: (site: ProviderForm["siteID"]) => void;
-  }) => React.JSX.Element;
 }
 
-function renderTextProviderPreset({
-  form,
-  locked,
-  setForm,
-  ProviderSiteSwitch,
-}: RenderTextProviderPresetProps) {
+function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) {
   return form.track === "text" ? (
     <>
       <div className="provider-field">
@@ -137,19 +122,14 @@ function renderTextProviderPreset({
   ) : null;
 }
 
-interface RenderProviderTrackSwitchProps {
+interface ProviderTrackSwitchProps {
   form: ProviderForm;
   locked: boolean;
   setForm: Dispatch<SetStateAction<ProviderForm>>;
   editing: ProviderSummary | null;
 }
 
-function renderProviderTrackSwitch({
-  form,
-  locked,
-  setForm,
-  editing,
-}: RenderProviderTrackSwitchProps) {
+function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSwitchProps) {
   return (
     <div className="provider-track-switch" role="group" aria-label="服务商轨道">
       <button
@@ -190,8 +170,7 @@ function renderProviderTrackSwitch({
   );
 }
 
-interface RenderProviderConnectionFieldsProps {
-  context: RenderProviderManagerInput;
+interface ProviderConnectionFieldsProps {
   form: ProviderForm;
   locked: boolean;
   setForm: Dispatch<SetStateAction<ProviderForm>>;
@@ -206,8 +185,7 @@ interface RenderProviderConnectionFieldsProps {
   setConfirmSameAccount: Dispatch<SetStateAction<boolean>>;
 }
 
-export function renderProviderConnectionFields({
-  context,
+export function ProviderConnectionFields({
   form,
   locked,
   setForm,
@@ -220,10 +198,10 @@ export function renderProviderConnectionFields({
   keyChanged,
   confirmSameAccount,
   setConfirmSameAccount,
-}: RenderProviderConnectionFieldsProps): React.JSX.Element {
+}: ProviderConnectionFieldsProps): React.JSX.Element {
   return (
     <>
-      {renderProviderTrackSwitch(context)}
+      <ProviderTrackSwitch form={form} locked={locked} setForm={setForm} editing={editing} />
 
       {form.track === "media" ? (
         <>
@@ -237,7 +215,7 @@ export function renderProviderConnectionFields({
         </>
       ) : null}
 
-      {renderTextProviderPreset({ ...context, ProviderSiteSwitch })}
+      <TextProviderPreset form={form} locked={locked} setForm={setForm} />
 
       {form.track === "media" ? (
         <ProviderSiteSwitch

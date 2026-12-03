@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { type ProviderSummary } from "@/mygo";
 import { type ProviderForm } from "./providerForm";
 
-export function ModelGroup({
+function ModelGroup({
   title,
   values,
   onRemove,
@@ -41,7 +41,7 @@ export function ModelGroup({
   );
 }
 
-interface RenderProviderModelsProps {
+interface ProviderModelsProps {
   form: ProviderForm;
   busy: boolean;
   discoverDisabled: boolean;
@@ -49,20 +49,11 @@ interface RenderProviderModelsProps {
   manualModel: string;
   setManualModel: Dispatch<SetStateAction<string>>;
   addManualModel: () => void;
-  ModelGroup: ({
-    title,
-    values,
-    onRemove,
-  }: {
-    title: string;
-    values: string[];
-    onRemove?: (value: string) => void;
-  }) => React.JSX.Element;
   setForm: Dispatch<SetStateAction<ProviderForm>>;
   editing: ProviderSummary | null;
 }
 
-export function renderProviderModels({
+export function ProviderModels({
   form,
   busy,
   discoverDisabled,
@@ -70,10 +61,9 @@ export function renderProviderModels({
   manualModel,
   setManualModel,
   addManualModel,
-  ModelGroup,
   setForm,
   editing,
-}: RenderProviderModelsProps): React.JSX.Element | null {
+}: ProviderModelsProps): React.JSX.Element | null {
   return form.track === "text" ? (
     <section className="provider-models">
       <header>
