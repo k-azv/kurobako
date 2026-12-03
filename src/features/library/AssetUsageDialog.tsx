@@ -6,6 +6,7 @@ import type { UsageReport } from "./libraryTypes";
 
 export interface AssetUsageDialogProps {
   usage: UsageReport | null;
+  error: string;
   deleting: string;
   onClose: () => void;
   onConfirmDetach: () => void;
@@ -20,6 +21,7 @@ export interface UsageOutputGroup {
 /** Two-tier asset usage warning / detach confirmation dialog */
 export function AssetUsageDialog({
   usage,
+  error,
   deleting,
   onClose,
   onConfirmDetach,
@@ -75,11 +77,17 @@ export function AssetUsageDialog({
                 </div>
               ))}
         </div>
+        {error ? (
+          <p id="asset-usage-error" className="library-form-error asset-usage-error" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div className="asset-usage-actions">
           {isTier2 ? (
             <button
               className="is-secondary"
               type="button"
+              data-testid="cancel-detach-delete"
               disabled={deleting === usage.asset.id}
               onClick={onClose}
             >
@@ -90,6 +98,7 @@ export function AssetUsageDialog({
             type="button"
             data-testid={isTier2 ? "confirm-detach-delete" : undefined}
             disabled={isTier2 && deleting === usage.asset.id}
+            aria-describedby={error ? "asset-usage-error" : undefined}
             onClick={() => (isTier2 ? onConfirmDetach() : onClose())}
           >
             {isTier2 ? "解除历史参考关联并彻底删除" : "知道了"}

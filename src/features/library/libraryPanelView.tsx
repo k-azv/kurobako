@@ -260,6 +260,7 @@ export interface RenderLibraryInput {
   error: string;
   loadError: string;
   usage: UsageReport | null;
+  usageError: string;
   assetOperationSnapshot: Readonly<Record<string, ProjectAssetOperation>>;
   closeUsage: () => void;
   confirmDetach: () => Promise<void>;
@@ -285,6 +286,7 @@ export function renderLibrary(context: RenderLibraryInput): React.JSX.Element {
     error,
     loadError,
     usage,
+    usageError,
     assetOperationSnapshot,
     closeUsage,
     confirmDetach,
@@ -328,6 +330,7 @@ export function renderLibrary(context: RenderLibraryInput): React.JSX.Element {
 
       <AssetUsageDialog
         usage={usage}
+        error={usageError}
         deleting={
           usage && assetOperationSnapshot[usage.asset.id] === "delete" ? usage.asset.id : ""
         }

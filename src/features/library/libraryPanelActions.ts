@@ -214,6 +214,7 @@ interface CreateLibraryActionsInput {
   setPendingDelete: Dispatch<SetStateAction<PendingDelete | null>>;
   usageRef: RefObject<UsageReport | null>;
   setUsage: (report: UsageReport | null) => void;
+  setUsageError: (error: string) => void;
   refreshAssets: () => Promise<void>;
   closeUsage: () => void;
 }

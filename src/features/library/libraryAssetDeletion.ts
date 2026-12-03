@@ -8,18 +8,22 @@ import type { UsageReport } from "./libraryTypes";
 export function useAssetUsageReport(): {
   usage: UsageReport | null;
   usageRef: RefObject<UsageReport | null>;
+  usageError: string;
   setUsage: (report: UsageReport | null) => void;
+  setUsageError: (error: string) => void;
   closeUsage: () => void;
 } {
   const [usage, renderUsage] = useState<UsageReport | null>(null);
+  const [usageError, setUsageError] = useState("");
   const usageRef = useRef<UsageReport | null>(null);
   // 在 React 更新界面前，异步删除结果也必须能识别已关闭或替换的报告
   const setUsage = useCallback((report: UsageReport | null) => {
     usageRef.current = report;
+    setUsageError("");
     renderUsage(report);
   }, []);
   const closeUsage = useCallback(() => setUsage(null), [setUsage]);
-  return { usage, usageRef, setUsage, closeUsage };
+  return { usage, usageRef, usageError, setUsage, setUsageError, closeUsage };
 }
 
 interface CreateLibraryAssetUsageActionsOptions {
@@ -28,6 +32,7 @@ interface CreateLibraryAssetUsageActionsOptions {
   openRef: RefObject<boolean>;
   usageRef: RefObject<UsageReport | null>;
   setUsage: (report: UsageReport | null) => void;
+  setUsageError: (error: string) => void;
   beginProjectAssetOperation: (assetID: string, operation: "add" | "delete") => (() => void) | null;
   setError: Dispatch<SetStateAction<string>>;
   refreshAssets: () => Promise<void>;
@@ -40,6 +45,7 @@ export function createLibraryAssetUsageActions({
   openRef,
   usageRef,
   setUsage,
+  setUsageError,
   beginProjectAssetOperation,
   setError,
   refreshAssets,
@@ -107,6 +113,7 @@ export function createLibraryAssetUsageActions({
     // displayed report may consume the result to close or replace a dialog.
     const release = beginProjectAssetOperation(asset.id, "delete");
     if (!release) return;
+    setUsageError("");
     try {
       const result = await Assets.deleteProjectAsset(
         asset.id,
@@ -131,7 +138,7 @@ export function createLibraryAssetUsageActions({
       if (version !== responseVersion.current || !openRef.current || usageRef.current !== report) {
         return;
       }
-      setError(translateLibraryError(cause));
+      setUsageError(translateLibraryError(cause));
     } finally {
       release();
     }

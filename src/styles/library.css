@@ -1942,6 +1942,10 @@ body.library-dragging .library-modal {
   overflow-y: auto;
 }
 
+.asset-usage-dialog .asset-usage-error {
+  margin-top: 12px;
+}
+
 .asset-usage-expanded {
   margin: 10px 0 0 !important;
   padding: 8px 10px;

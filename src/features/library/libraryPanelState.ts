@@ -32,7 +32,9 @@ interface LibraryStateResult {
   setError: Dispatch<SetStateAction<string>>;
   assetOperations: RefObject<ProjectAssetOperationGate>;
   usageRef: RefObject<UsageReport | null>;
+  usageError: string;
   setUsage: (report: UsageReport | null) => void;
+  setUsageError: (error: string) => void;
   closeUsage: () => void;
   openRef: RefObject<boolean>;
   snapshot: LibrarySnapshot;
@@ -101,7 +103,8 @@ export function useLibraryState(open: boolean): LibraryStateResult {
   const [deleting, setDeleting] = useState("");
   const [addingItemID, setAddingItemID] = useState("");
   const [applyingPrompt, setApplyingPrompt] = useState("");
-  const { usage, usageRef, setUsage, closeUsage } = useAssetUsageReport();
+  const { usage, usageRef, usageError, setUsage, setUsageError, closeUsage } =
+    useAssetUsageReport();
   const [selection, setSelection] = useState<SelectionState | null>(null);
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
   const [creatingFolderParent, setCreatingFolderParent] = useState<string | null>(null);
@@ -142,7 +145,9 @@ export function useLibraryState(open: boolean): LibraryStateResult {
     assetOperations,
     closeUsage,
     usageRef,
+    usageError,
     setUsage,
+    setUsageError,
     openRef,
     snapshot,
     setDeleting,
