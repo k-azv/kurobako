@@ -147,7 +147,7 @@ func (engine *taskEngine) runRefreshJob(job *taskJob) {
 	engine.replyRefresh(job, summary, nil)
 	switch summary.Status {
 	case TaskStatusQueued, TaskStatusRunning:
-		service.pollTask(job, summaryRecord(summary, task), summary.Progress)
+		service.pollTask(job)
 	case TaskStatusDownloadingArchiving:
 		service.drainPendingRefreshBeforeArchive(job)
 		service.downloadAndArchive(job, summaryRecord(summary, task), summary.RemoteTaskID, remote.Output)

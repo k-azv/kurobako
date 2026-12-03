@@ -123,7 +123,7 @@ func (engine *taskEngine) runRecoveryJob(job *taskJob) {
 	}
 	switch summary.Status {
 	case TaskStatusQueued, TaskStatusRunning:
-		service.pollTask(job, summaryRecord(summary, task), summary.Progress)
+		service.pollTask(job)
 	case TaskStatusDownloadingArchiving:
 		service.downloadAndArchive(job, summaryRecord(summary, task), summary.RemoteTaskID, remote.Output)
 	}

@@ -111,17 +111,12 @@ func (engine *taskEngine) runCancelOnlyJob(job *taskJob) {
 	case <-job.ctx.Done():
 		return
 	}
-	task, err := service.loadTaskRecord(job.ctx, job.id)
-	if err != nil {
-		service.replyCommand(job, command, TaskSummary{}, err)
-		return
-	}
 	if service.handleCancelCommand(job, command) {
-		service.pollTask(job, task, task.Progress)
+		service.pollTask(job)
 	}
 }
 
-func (engine *taskEngine) replyCommand(job *taskJob, command taskCommand, summary TaskSummary, err error) {
+func (command taskCommand) respond(summary TaskSummary, err error) {
 	if command.reply == nil {
 		return
 	}
@@ -129,10 +124,6 @@ func (engine *taskEngine) replyCommand(job *taskJob, command taskCommand, summar
 	case command.reply <- taskCommandReply{task: summary, err: err}:
 	default:
 	}
-}
-
-func (service *Service) replyCommand(job *taskJob, command taskCommand, summary TaskSummary, err error) {
-	service.tasks.replyCommand(job, command, summary, err)
 }
 
 // handleCancelCommand returns whether ordinary polling should continue.
@@ -143,21 +134,21 @@ func (service *Service) handleCancelCommand(job *taskJob, command taskCommand) b
 func (service *Service) handleCancelCommandWith(job *taskJob, command taskCommand, resolve connectionResolver) bool {
 	current, err := service.loadTaskRecord(job.ctx, job.id)
 	if err != nil {
-		service.replyCommand(job, command, TaskSummary{}, err)
+		command.respond(TaskSummary{}, err)
 		return false
 	}
 	if current.Status == TaskStatusRunning {
-		service.replyCommand(job, command, current.TaskSummary,
+		command.respond(current.TaskSummary,
 			fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, job.id, current.Status))
 		return true
 	}
 	if current.Status != TaskStatusQueued {
-		service.replyCommand(job, command, current.TaskSummary,
+		command.respond(current.TaskSummary,
 			fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, job.id, current.Status))
 		return false
 	}
 	if !current.SupportsCancel || current.RemoteTaskID == "" {
-		service.replyCommand(job, command, current.TaskSummary, ErrTaskCannotCancel)
+		command.respond(current.TaskSummary, ErrTaskCannotCancel)
 		return true
 	}
 	deadline := command.deadline
@@ -174,7 +165,7 @@ func (service *Service) handleCancelCommandWith(job *taskJob, command taskComman
 	if err != nil {
 		service.settleTaskFailure(job, current, TaskStatusUncertain, current.RemoteTaskID, current.Progress, err)
 		summary, _ := service.GetTask(job.ctx, current.ID)
-		service.replyCommand(job, command, summary, nil)
+		command.respond(summary, nil)
 		return false
 	}
 	cancelCtx, cancel := context.WithDeadline(job.ctx, deadline)
@@ -187,7 +178,7 @@ func (service *Service) handleCancelCommandWith(job *taskJob, command taskComman
 		service.settleTaskFailure(job, current, TaskStatusUncertain, current.RemoteTaskID, current.Progress,
 			cancelMessage(err, deadline))
 		summary, _ := service.GetTask(job.ctx, current.ID)
-		service.replyCommand(job, command, summary, nil)
+		command.respond(summary, nil)
 		return false
 	}
 	if !result.Accepted {
@@ -196,7 +187,7 @@ func (service *Service) handleCancelCommandWith(job *taskJob, command taskComman
 		}, current.RemoteTaskID); handled {
 			return keepPolling
 		}
-		service.replyCommand(job, command, current.TaskSummary, ErrTaskCannotCancel)
+		command.respond(current.TaskSummary, ErrTaskCannotCancel)
 		return true
 	}
 	return service.confirmCancellation(job, command, current, deadline, resolve)
@@ -215,7 +206,7 @@ func (service *Service) confirmCancellation(job *taskJob, command taskCommand, t
 		if err != nil {
 			service.settleTaskFailure(job, task, TaskStatusUncertain, task.RemoteTaskID, task.Progress, err)
 			summary, _ := service.GetTask(job.ctx, task.ID)
-			service.replyCommand(job, command, summary, nil)
+			command.respond(summary, nil)
 			return false
 		}
 		callCtx, cancel := context.WithDeadline(job.ctx, deadline)
@@ -256,11 +247,11 @@ func (service *Service) applyCancelRemoteStatus(job *taskJob, command taskComman
 	case RemoteStatusRunning:
 		if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusQueued},
 			TaskStatusRunning, remoteTaskID, "", task.OutputAssetID, remote.Progress); err != nil {
-			service.replyCommand(job, command, TaskSummary{}, err)
+			command.respond(TaskSummary{}, err)
 			return true, false
 		}
 		summary, _ := service.GetTask(job.ctx, task.ID)
-		service.replyCommand(job, command, summary, nil)
+		command.respond(summary, nil)
 		return true, true
 	case RemoteStatusCancelled:
 		return true, service.finishCancel(job, command, task, TaskStatusCancelled, "", remoteTaskID, remote.Progress)
@@ -285,10 +276,10 @@ func (service *Service) markCancelTimeout(job *taskJob, command taskCommand, tas
 	summary, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusQueued},
 		TaskStatusUncertain, task.RemoteTaskID, "等待远端取消确认超时", task.OutputAssetID, task.Progress)
 	if err != nil {
-		service.replyCommand(job, command, TaskSummary{}, err)
+		command.respond(TaskSummary{}, err)
 		return false
 	}
-	service.replyCommand(job, command, summary, err)
+	command.respond(summary, err)
 	return false
 }
 
@@ -310,11 +301,11 @@ func (service *Service) finishCancel(job *taskJob, command taskCommand, task tas
 	_, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusQueued},
 		status, remoteTaskID, message, task.OutputAssetID, progress)
 	if err != nil {
-		service.replyCommand(job, command, TaskSummary{}, err)
+		command.respond(TaskSummary{}, err)
 		return false
 	}
 	summary, err := service.GetTask(job.ctx, task.ID)
-	service.replyCommand(job, command, summary, err)
+	command.respond(summary, err)
 	return false
 }
 
@@ -322,10 +313,10 @@ func (service *Service) finishCancelDownload(job *taskJob, command taskCommand, 
 	next, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusQueued},
 		TaskStatusDownloadingArchiving, remoteTaskID, "", task.OutputAssetID, progress)
 	if err != nil {
-		service.replyCommand(job, command, TaskSummary{}, err)
+		command.respond(TaskSummary{}, err)
 		return false
 	}
-	service.replyCommand(job, command, next, nil)
+	command.respond(next, nil)
 	service.downloadAndArchive(job, summaryRecord(next, task), remoteTaskID, output)
 	return false
 }

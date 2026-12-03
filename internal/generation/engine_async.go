@@ -55,14 +55,14 @@ func (service *Service) handleAsyncSubmit(job *taskJob, task taskRecord, result 
 		if result.Status == RemoteStatusRunning {
 			next = TaskStatusRunning
 		}
-		accepted, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
+		_, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
 			next, remoteTaskID, "", "", result.Progress)
 		if err != nil {
 			engine.finishSubmittingPhase(job)
 			return
 		}
 		engine.finishSubmittingPhase(job)
-		service.pollTask(job, summaryRecord(accepted, task), result.Progress)
+		service.pollTask(job)
 		return
 	default:
 		closeMediaOutput(result.Output)
@@ -72,14 +72,14 @@ func (service *Service) handleAsyncSubmit(job *taskJob, task taskRecord, result 
 			return
 		}
 		if result.Status == "" && remoteTaskID != "" {
-			accepted, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
+			_, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
 				TaskStatusQueued, remoteTaskID, "", "", result.Progress)
 			if err != nil {
 				engine.finishSubmittingPhase(job)
 				return
 			}
 			engine.finishSubmittingPhase(job)
-			service.pollTask(job, summaryRecord(accepted, task), result.Progress)
+			service.pollTask(job)
 			return
 		}
 		service.settleTaskFailure(job, task, TaskStatusUncertain, remoteTaskID, result.Progress,
@@ -130,7 +130,7 @@ func (service *Service) applyRemoteStatus(ctx context.Context, current taskRecor
 		remoteTaskID, message, current.OutputAssetID, progress)
 }
 
-func (service *Service) pollTask(job *taskJob, task taskRecord, _ float64) {
+func (service *Service) pollTask(job *taskJob) {
 	engine := service.tasks
 	for {
 		if job.ctx.Err() != nil {
@@ -152,7 +152,7 @@ func (service *Service) pollTask(job *taskJob, task taskRecord, _ float64) {
 			return
 		default:
 		}
-		current, err := service.loadTaskRecord(job.ctx, task.ID)
+		current, err := service.loadTaskRecord(job.ctx, job.id)
 		if err != nil || isTerminalStatus(current.Status) || current.Status == TaskStatusUncertain {
 			return
 		}
@@ -221,19 +221,19 @@ func (service *Service) pollTask(job *taskJob, task taskRecord, _ float64) {
 func (service *Service) handleRefreshCommand(job *taskJob, command taskCommand) bool {
 	current, err := service.loadTaskRecord(job.ctx, job.id)
 	if err != nil {
-		service.replyCommand(job, command, TaskSummary{}, err)
+		command.respond(TaskSummary{}, err)
 		return false
 	}
 	if current.Status == TaskStatusDownloadingArchiving {
-		service.replyCommand(job, command, TaskSummary{}, ErrTaskBusy)
+		command.respond(TaskSummary{}, ErrTaskBusy)
 		return true
 	}
 	if isTerminalStatus(current.Status) || current.Status == TaskStatusUncertain {
-		service.replyCommand(job, command, current.TaskSummary, nil)
+		command.respond(current.TaskSummary, nil)
 		return false
 	}
 	if current.Status != TaskStatusQueued && current.Status != TaskStatusRunning {
-		service.replyCommand(job, command, current.TaskSummary,
+		command.respond(current.TaskSummary,
 			fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, job.id, current.Status))
 		return false
 	}
@@ -257,10 +257,10 @@ func (service *Service) handleRefreshCommand(job *taskJob, command taskCommand) 
 	}
 	summary, err := service.applyRemoteStatus(job.ctx, current, remote)
 	if err != nil {
-		service.replyCommand(job, command, TaskSummary{}, err)
+		command.respond(TaskSummary{}, err)
 		return false
 	}
-	service.replyCommand(job, command, summary, nil)
+	command.respond(summary, nil)
 	switch summary.Status {
 	case TaskStatusQueued, TaskStatusRunning:
 		return true
@@ -276,14 +276,14 @@ func (service *Service) handleRefreshCommand(job *taskJob, command taskCommand) 
 func (service *Service) drainPendingRefreshBeforeArchive(job *taskJob) {
 	select {
 	case command := <-job.refreshCh:
-		service.replyCommand(job, command, TaskSummary{}, ErrTaskBusy)
+		command.respond(TaskSummary{}, ErrTaskBusy)
 	default:
 	}
 }
 
 func (service *Service) replyCurrentCommand(job *taskJob, command taskCommand, task taskRecord) {
 	summary, err := service.GetTask(job.ctx, task.ID)
-	service.replyCommand(job, command, summary, err)
+	command.respond(summary, err)
 }
 
 func summaryRecord(summary TaskSummary, current taskRecord) taskRecord {
