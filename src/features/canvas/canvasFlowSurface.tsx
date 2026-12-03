@@ -16,13 +16,13 @@ import {
 } from "@xyflow/react";
 import { CanvasPositionCoordinator } from "./canvasPositionCoordinator";
 import { canvasNodeTypes, type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
-import { type CanvasMenu } from "./CanvasContextMenu";
 import { connectionAllowed, type ConnectionDragState } from "./canvasConnection";
 import { type CanvasNode } from "@/mygo";
 import { type DragSession, type FlowInstance } from "./canvasViewState";
-import { type RenderCanvasInput } from "./canvasSurface";
 import {
   createNodeMenuHandler,
+  type CreateNodeMenuHandlerProps,
+  type CreateSelectionMenuHandlerProps,
   createEdgeMenuHandler,
   createSelectionMenuHandler,
   createPaneMenuHandler,
@@ -120,13 +120,16 @@ function createNodeClickHandler({
   };
 }
 
-interface RenderCanvasFlowProps {
+export interface RenderCanvasFlowInput
+  extends
+    CreateNodeClickHandlerProps,
+    CreateNodeDragStopHandlerProps,
+    CreateNodeMenuHandlerProps,
+    CreateSelectionMenuHandlerProps {
   nodes: CanvasFlowNode[];
   edges: Edge[];
   viewport: Viewport;
   flow: RefObject<FlowInstance | null>;
-  scheduleAnchor: () => void;
-  replaceNodes: (update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   setEdges: Dispatch<SetStateAction<Edge[]>>;
   connectionLineComponent: (
     props: ConnectionLineComponentProps<CanvasFlowNode>,
@@ -135,54 +138,44 @@ interface RenderCanvasFlowProps {
   connectionDrag: RefObject<ConnectionDragState | null>;
   changeReference: (source: string, target: string, connect: boolean) => Promise<void>;
   finishConnection: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => void;
-  context: RenderCanvasInput;
-  cancelConfigurationClick: () => void;
-  openTextEditor: (nodeID: string) => void;
-  openViewer: (nodeID: string, metadataOpen?: boolean) => void;
-  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   edgeElement: (edgeID: string) => SVGGElement | null;
-  canvas: RefObject<HTMLDivElement | null>;
-  setConfigurationNode: Dispatch<SetStateAction<string | null>>;
-  setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
   anchorFrame: RefObject<number | null>;
   promoteDraggedNodes: (nodeID: string) => Map<string, number>;
-  dragSessions: RefObject<Map<string, DragSession>>;
   setConfigurationAnchorPending: Dispatch<SetStateAction<boolean>>;
-  setDragging: Dispatch<SetStateAction<boolean>>;
   children: ReactNode;
 }
 
-export function renderCanvasFlow({
-  nodes,
-  edges,
-  viewport,
-  flow,
-  scheduleAnchor,
-  replaceNodes,
-  setEdges,
-  connectionLineComponent,
-  edgesRef,
-  connectionDrag,
-  changeReference,
-  finishConnection,
-  context,
-  cancelConfigurationClick,
-  openTextEditor,
-  openViewer,
-  setMenu,
-  edgeElement,
-  canvas,
-  setConfigurationNode,
-  setExpandedVersionNodeID,
-  onMove,
-  anchorFrame,
-  promoteDraggedNodes,
-  dragSessions,
-  setConfigurationAnchorPending,
-  setDragging,
-  children,
-}: RenderCanvasFlowProps): React.JSX.Element {
+export function renderCanvasFlow(input: RenderCanvasFlowInput): React.JSX.Element {
+  const {
+    nodes,
+    edges,
+    viewport,
+    flow,
+    scheduleAnchor,
+    replaceNodes,
+    setEdges,
+    connectionLineComponent,
+    edgesRef,
+    connectionDrag,
+    changeReference,
+    finishConnection,
+    cancelConfigurationClick,
+    openTextEditor,
+    openViewer,
+    setMenu,
+    edgeElement,
+    canvas,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+    onMove,
+    anchorFrame,
+    promoteDraggedNodes,
+    dragSessions,
+    setConfigurationAnchorPending,
+    setDragging,
+    children,
+  } = input;
   return (
     <ReactFlow<CanvasFlowNode, Edge>
       nodes={nodes}
@@ -210,7 +203,7 @@ export function renderCanvasFlow({
         void changeReference(connection.source, connection.target, true);
       }}
       onConnectEnd={finishConnection}
-      onNodeClick={createNodeClickHandler(context)}
+      onNodeClick={createNodeClickHandler(input)}
       onNodeDoubleClick={(event, node) => {
         cancelConfigurationClick();
         if (isInteractiveNodeControl(event.target)) return;
@@ -220,9 +213,9 @@ export function renderCanvasFlow({
         }
         openViewer(node.id);
       }}
-      onNodeContextMenu={createNodeMenuHandler(context)}
+      onNodeContextMenu={createNodeMenuHandler(input)}
       onEdgeContextMenu={createEdgeMenuHandler(setMenu, edgeElement, canvas)}
-      onSelectionContextMenu={createSelectionMenuHandler(context)}
+      onSelectionContextMenu={createSelectionMenuHandler(input)}
       onPaneContextMenu={createPaneMenuHandler(setMenu, canvas)}
       onPaneClick={() => {
         setMenu(null);
@@ -251,7 +244,7 @@ export function renderCanvasFlow({
         setConfigurationAnchorPending(true);
         setDragging(true);
       }}
-      onNodeDragStop={createNodeDragStopHandler(context)}
+      onNodeDragStop={createNodeDragStopHandler(input)}
       selectionOnDrag
       panOnDrag={[0, 1]}
       multiSelectionKeyCode={["Shift", "Control", "Meta"]}

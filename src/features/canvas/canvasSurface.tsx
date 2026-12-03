@@ -1,24 +1,14 @@
 import type { CanvasPlaybackArbitrator } from "./canvasPlaybackCoordinator";
-import type { ConnectionLineComponentProps } from "@xyflow/react";
 import type { TaskSummary } from "@/mygo";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import {
-  type DragEvent as ReactDragEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react";
-import { type Edge, type FinalConnectionState, type Viewport } from "@xyflow/react";
+import { type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
-import { CanvasPositionCoordinator } from "./canvasPositionCoordinator";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
-import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
 import { CanvasToolbar } from "./CanvasToolbar";
 import { type ProjectAssetCommit } from "./projectAssetPlacement";
-import { type MenuAnchor } from "@/components/ui/menu";
 import { type SaveToLibrarySource } from "@/features/library/SaveToLibraryDialog";
 import { type TextEditorHandle, type TextEditorSourceRect } from "./TextEditor";
 import {
@@ -28,7 +18,6 @@ import {
   TextDocumentContext,
   VersionSelectorContext,
 } from "./contexts";
-import { type ConnectionDragState } from "./canvasConnection";
 import type { NodeKind } from "@/components/nodeKinds";
 import {
   type Asset,
@@ -40,11 +29,10 @@ import {
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { type TaskAction } from "@/lib/taskState";
-import { type FlowInstance, type DragSession } from "./canvasViewState";
-import { renderCanvasFlow } from "./canvasFlowSurface";
+import { renderCanvasFlow, type RenderCanvasFlowInput } from "./canvasFlowSurface";
 import { renderCanvasContextMenu, renderCanvasDialogs, renderCanvasErrors } from "./canvasOverlays";
 
-export interface RenderCanvasInput {
+interface RenderCanvasInput extends RenderCanvasFlowInput {
   versionSelectorContext: {
     expandedNodeID: string | null;
     setExpandedNodeID: (nodeID: string | null) => void;
@@ -77,50 +65,9 @@ export interface RenderCanvasInput {
     registerPauseHandler: (pause: () => void) => () => void;
   };
   notifyNodeResize: (nodeID: string) => void;
-  canvas: RefObject<HTMLDivElement | null>;
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   paste: (event: React.ClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;
-  nodes: CanvasFlowNode[];
-  edges: Edge[];
-  viewport: Viewport;
-  flow: RefObject<FlowInstance | null>;
-  scheduleAnchor: () => void;
-  replaceNodes: (update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
-  setEdges: Dispatch<SetStateAction<Edge[]>>;
-  connectionLineComponent: (
-    props: ConnectionLineComponentProps<CanvasFlowNode>,
-  ) => ReactElement | null;
-  edgesRef: RefObject<Edge[]>;
-  connectionDrag: RefObject<ConnectionDragState | null>;
-  changeReference: (source: string, target: string, connect: boolean) => Promise<void>;
-  finishConnection: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => void;
-  cancelConfigurationClick: () => void;
-  expandedVersionNodeID: string | null;
-  setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
-  openTextEditor: (nodeID: string) => void;
-  openViewer: (nodeID: string, metadataOpen?: boolean) => void;
-  configurationNode: string | null;
-  setConfigurationNode: Dispatch<SetStateAction<string | null>>;
-  configurationClick: RefObject<number | undefined>;
-  nodesRef: RefObject<CanvasFlowNode[]>;
-  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
-  nodeElement: (nodeID: string) => HTMLElement | null;
-  edgeElement: (edgeID: string) => SVGGElement | null;
-  selectionMenu: (
-    selectedNodes: readonly { id: string }[],
-    anchor: MenuAnchor,
-    returnFocus: Element | null,
-  ) => CanvasMenu;
-  onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
-  anchorFrame: RefObject<number | null>;
-  promoteDraggedNodes: (nodeID: string) => Map<string, number>;
-  dragSessions: RefObject<Map<string, DragSession>>;
-  setConfigurationAnchorPending: Dispatch<SetStateAction<boolean>>;
-  setDragging: Dispatch<SetStateAction<boolean>>;
-  records: RefObject<CanvasNode[]>;
-  positionCoordinator: CanvasPositionCoordinator;
-  children: ReactNode;
   add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => void;
   importLocal: (screenPoint?: { x: number; y: number }) => void;
   setLibraryOpen: Dispatch<SetStateAction<boolean>>;
@@ -241,7 +188,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
                 }}
                 onDrop={drop}
               >
-                {renderCanvasFlow({ ...context, context })}
+                {renderCanvasFlow(context)}
 
                 <CanvasToolbar
                   onAdd={(kind) => add(kind)}

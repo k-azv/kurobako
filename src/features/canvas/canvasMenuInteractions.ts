@@ -34,7 +34,7 @@ export function createPaneMenuHandler(
   };
 }
 
-interface CreateSelectionMenuHandlerProps {
+export interface CreateSelectionMenuHandlerProps {
   cancelConfigurationClick: () => void;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   selectionMenu: (
@@ -98,7 +98,7 @@ export function createEdgeMenuHandler(
   };
 }
 
-interface CreateNodeMenuHandlerProps {
+export interface CreateNodeMenuHandlerProps {
   cancelConfigurationClick: () => void;
   nodesRef: RefObject<CanvasFlowNode[]>;
   replaceNodes: (update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
