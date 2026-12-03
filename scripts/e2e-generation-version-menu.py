@@ -152,6 +152,31 @@ def assert_menu_disabled(automation, expected):
     return items
 
 
+def open_version_delete_from_menu(automation, version):
+    version_id = version["id"]
+    focus_version(automation, version_id)
+    result = press_shift_f10(automation, f'[data-version-id="{version_id}"]')
+    assert result["prevented"], result
+    wait_version_menu(automation, "version-context-switch")
+    ui.click(automation, "[data-testid=version-context-delete]")
+    harness.wait_for(
+        automation,
+        "const dialog=document.querySelector('[data-testid=version-delete-dialog]');"
+        "return Boolean(dialog) && Boolean(dialog.contains(document.activeElement))",
+        f"version V{version['version_number']} delete dialog",
+    )
+    return automation.eval(
+        """
+        const dialog=document.querySelector('[data-testid=version-delete-dialog]');
+        return {
+          title:dialog.querySelector('.version-dialog-title')?.textContent?.trim() ?? '',
+          description:dialog.querySelector('.version-dialog-description')?.textContent?.trim() ?? '',
+          preview:Boolean(dialog.querySelector('[data-testid=version-delete-preview]')),
+        }
+        """
+    )
+
+
 def open_version_switch_from_menu(automation, version_id):
     focus_version(automation, version_id)
     result = press_shift_f10(automation, f'[data-version-id="{version_id}"]')
@@ -161,7 +186,7 @@ def open_version_switch_from_menu(automation, version_id):
     harness.wait_for(
         automation,
         "return !!document.querySelector('[data-testid=version-switch-apply-checkbox]') && "
-        "Boolean(document.activeElement?.closest('.version-switch-dialog'))",
+        "Boolean(document.activeElement?.closest('[data-testid=version-switch-dialog]'))",
         "version switch dialog focus",
     )
 
@@ -169,13 +194,25 @@ def open_version_switch_from_menu(automation, version_id):
 def dialog_focus_state(automation):
     return automation.eval(
         """
-        const dialog=document.querySelector('.version-switch-dialog');
+        const dialog=document.querySelector('[data-testid=version-switch-dialog]');
+        const viewport=dialog?.closest('.version-dialog-viewport');
         const active=document.activeElement;
         return {
           activeTestID:active?.getAttribute('data-testid') ?? '',
           activeTag:active?.tagName ?? '',
           inside:Boolean(active && dialog && dialog.contains(active)),
           dialogFocused:active===dialog,
+          viewport:Boolean(viewport),
+          focusGuardCount:viewport?.querySelectorAll(
+            '[data-base-ui-focus-guard]'
+          ).length ?? 0,
+          focusables:[...dialog.querySelectorAll(
+            'button:not([disabled]),input:not([disabled]),' +
+            'select:not([disabled]),textarea:not([disabled]),' +
+            'a[href],[tabindex]:not([tabindex="-1"])'
+          )].map(element=>
+            element.getAttribute('data-testid') || element.tagName
+          ),
           strip:Boolean(document.querySelector('[data-testid^=version-strip-]')),
           configuration:Boolean(document.querySelector(
             '[data-testid=node-configuration-dock]'
@@ -185,21 +222,54 @@ def dialog_focus_state(automation):
     )
 
 
-def press_tab(automation, shift=False):
+def press_tab(automation, test_id, shift=False):
     return automation.eval(
         f"""
-        const before=document.activeElement;
+        const dialog=document.querySelector('[data-testid=version-switch-dialog]');
+        const target=dialog.querySelector(
+          '[data-testid={test_id}]'
+        );
+        if(!target)throw new Error('missing tab target {test_id}');
+        target.focus();
+        let documentReceived=false;
+        const listener=()=>{{documentReceived=true}};
+        document.addEventListener('keydown',listener);
         const event=new KeyboardEvent('keydown',{{
           key:'Tab',code:'Tab',shiftKey:{str(shift).lower()},
           bubbles:true,cancelable:true,
         }});
-        before.dispatchEvent(event);
+        target.dispatchEvent(event);
+        document.removeEventListener('keydown',listener);
         await new Promise(resolve=>requestAnimationFrame(resolve));
-        const dialog=document.querySelector('.version-switch-dialog');
         const active=document.activeElement;
         return {{
           prevented:event.defaultPrevented,
+          documentReceived,
           inside:Boolean(active && dialog && dialog.contains(active)),
+          activeTestID:active?.getAttribute('data-testid') ?? '',
+          activeTag:active?.tagName ?? '',
+        }}
+        """
+    )
+
+
+def focus_guard_boundary(automation, forward):
+    return automation.eval(
+        f"""
+        const dialog=document.querySelector('[data-testid=version-switch-dialog]');
+        const viewport=dialog.closest('.version-dialog-viewport');
+        const guards=[...viewport.querySelectorAll(
+          '[data-base-ui-focus-guard]'
+        )];
+        if(guards.length!==2)throw new Error(
+          'expected two version dialog focus guards, got '+guards.length
+        );
+        const guard={"guards[1]" if forward else "guards[0]"};
+        guard.focus();
+        await new Promise(resolve=>setTimeout(resolve,100));
+        const active=document.activeElement;
+        return {{
+          inside:Boolean(active && dialog.contains(active)),
           activeTestID:active?.getAttribute('data-testid') ?? '',
           activeTag:active?.tagName ?? '',
         }}
@@ -211,38 +281,45 @@ def verify_dialog_isolation(automation, version_id):
     initial = dialog_focus_state(automation)
     assert initial["inside"], initial
     assert initial["dialogFocused"], initial
-    assert initial["strip"], initial
-    assert initial["configuration"], initial
-
-    seen = set()
-    for _ in range(4):
-        state = press_tab(automation)
-        assert state["prevented"], state
-        assert state["inside"], state
-        seen.add(state["activeTestID"] or state["activeTag"])
-    assert {
+    assert initial["viewport"], initial
+    assert initial["focusGuardCount"] == 2, initial
+    assert initial["focusables"] == [
         "version-switch-apply-checkbox",
         "version-switch-cancel",
         "version-switch-confirm",
-    }.issubset(seen), seen
-    state = press_tab(automation, shift=True)
-    assert state["prevented"] and state["inside"], state
+    ], initial
+    assert initial["strip"], initial
+    assert initial["configuration"], initial
+
+    for test_id in initial["focusables"]:
+        state = press_tab(automation, test_id)
+        assert not state["documentReceived"], state
+        assert state["inside"], state
+        assert state["activeTestID"] == test_id, state
+    state = focus_guard_boundary(automation, True)
+    assert state["inside"] and state["activeTestID"] == "version-switch-apply-checkbox", state
+    state = focus_guard_boundary(automation, False)
+    assert state["inside"] and state["activeTestID"] == "version-switch-confirm", state
 
     shortcut = automation.eval(
         """
-        const dialog=document.querySelector('.version-switch-dialog');
+        const dialog=document.querySelector('[data-testid=version-switch-dialog]');
         dialog.focus();
+        let documentReceived=false;
+        const listener=()=>{documentReceived=true};
+        document.addEventListener('keydown',listener);
         const event=new KeyboardEvent('keydown',{
           key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
         });
         dialog.dispatchEvent(event);
+        document.removeEventListener('keydown',listener);
         return {
-          prevented:event.defaultPrevented,
+          documentReceived,
           menu:Boolean(document.querySelector('[data-testid=version-context-menu]')),
         }
         """
     )
-    assert shortcut == {"prevented": True, "menu": False}, shortcut
+    assert shortcut == {"documentReceived": False, "menu": False}, shortcut
 
     mask = automation.eval(
         f"""
@@ -261,7 +338,7 @@ def verify_dialog_isolation(automation, version_id):
         return {{
           prevented:event.defaultPrevented,
           target:target.className,
-          dialog:!!document.querySelector('.version-switch-dialog'),
+          dialog:!!document.querySelector('[data-testid=version-switch-dialog]'),
           menus:document.querySelectorAll(
             '[data-testid=version-context-menu],[data-testid=node-context-menu]'
           ).length,
@@ -269,12 +346,12 @@ def verify_dialog_isolation(automation, version_id):
         """
     )
     assert mask["prevented"] and not mask["menus"] and mask["dialog"], mask
-    assert "version-switch-layer" in mask["target"], mask
+    assert "version-dialog-viewport" in mask["target"], mask
 
     inside_dialog = automation.eval(
         """
-        const dialog=document.querySelector('.version-switch-dialog');
-        const title=dialog.querySelector('.version-switch-title');
+        const dialog=document.querySelector('[data-testid=version-switch-dialog]');
+        const title=dialog.querySelector('.version-dialog-title');
         const event=new MouseEvent('contextmenu',{
           bubbles:true,cancelable:true,view:window,
           button:2,buttons:2,clientX:0,clientY:0,
@@ -282,7 +359,7 @@ def verify_dialog_isolation(automation, version_id):
         title.dispatchEvent(event);
         return {
           prevented:event.defaultPrevented,
-          dialog:!!document.querySelector('.version-switch-dialog'),
+          dialog:!!document.querySelector('[data-testid=version-switch-dialog]'),
           menu:Boolean(document.querySelector('[data-testid=version-context-menu]')),
         }
         """
@@ -412,11 +489,11 @@ def flow(automation, _window, _pid, fake):
 
     open_version_switch_from_menu(automation, image_v1["id"])
     verify_dialog_isolation(automation, image_v1["id"])
-    escaped = press_escape(automation, ".version-switch-dialog")
+    escaped = press_escape(automation, "[data-testid=version-switch-dialog]")
     assert escaped["prevented"], escaped
     harness.wait_for(
         automation,
-        "return !document.querySelector('.version-switch-dialog') && "
+        "return !document.querySelector('[data-testid=version-switch-dialog]') && "
         "!!document.querySelector('[data-testid^=version-strip-]') && "
         "!!document.querySelector('[data-testid=node-configuration-dock]') && "
         f"Boolean(document.activeElement?.closest('[data-version-id=\"{image_v1['id']}\"]'))",
@@ -558,8 +635,8 @@ def flow(automation, _window, _pid, fake):
     ui.click(automation, "[data-testid=version-context-switch]")
     harness.wait_for(
         automation,
-        "return !!document.querySelector('.version-switch-dialog') && "
-        "Boolean(document.activeElement?.closest('.version-switch-dialog'))",
+        "return !!document.querySelector('[data-testid=version-switch-dialog]') && "
+        "Boolean(document.activeElement?.closest('[data-testid=version-switch-dialog]'))",
         "audio version switch dialog",
     )
     ui.click(automation, "[data-testid=version-switch-confirm]")
@@ -593,14 +670,25 @@ def flow(automation, _window, _pid, fake):
     )
     press_escape(automation, "[data-testid=version-context-menu]")
 
-    focus_version(automation, audio_v2["id"])
-    result = press_shift_f10(
+    delete_dialog = open_version_delete_from_menu(automation, audio_v2)
+    assert delete_dialog["title"] == f"删除版本 V{audio_v2['version_number']}", delete_dialog
+    assert (
+        delete_dialog["description"]
+        == "仅移除此生成版本记录，本项目素材本体仍会保留"
+    ), delete_dialog
+    assert delete_dialog["preview"], delete_dialog
+    escaped = press_escape(automation, "[data-testid=version-delete-dialog]")
+    assert escaped["prevented"], escaped
+    harness.wait_for(
         automation,
-        f'[data-version-id="{audio_v2["id"]}"]',
+        "return !document.querySelector('[data-testid=version-delete-dialog]') && "
+        f"Boolean(document.activeElement?.closest('[data-version-id=\"{audio_v2['id']}\"]'))",
+        "version delete escape focus return",
     )
-    assert result["prevented"], result
-    wait_version_menu(automation, "version-context-switch")
-    ui.click(automation, "[data-testid=version-context-delete]")
+    assert len(ticket10.node_versions(automation, audio_id)) == 2
+
+    open_version_delete_from_menu(automation, audio_v2)
+    ui.click(automation, "[data-testid=version-delete-confirm]")
     harness.wait_for(
         automation,
         f"return (await window.mygo.call('Nodes.ListNodeVersions',"
@@ -609,6 +697,12 @@ def flow(automation, _window, _pid, fake):
     )
     remaining = ticket10.node_versions(automation, audio_id)
     assert remaining[0]["id"] == audio_v1["id"], remaining
+    harness.wait_for(
+        automation,
+        f"return document.activeElement?.getAttribute('data-canvas-main-card')"
+        f"==={json.dumps(audio_id)}",
+        "last version delete focus fallback",
+    )
 
     automation.eval("await window.kurobakoFlushPending();return true")
     automation.eval("window.__kurobakoE2EConfirmQuit=()=>true;return true")

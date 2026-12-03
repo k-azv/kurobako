@@ -347,7 +347,13 @@ def switch_version(automation, node_id, version, apply_config, label):
     )
     dialog_state = automation.eval(
         f"""
-        const dialog=document.querySelector('.version-switch-dialog');
+        const dialog=document.querySelector('[data-testid=version-switch-dialog]');
+        const viewport=dialog.closest('.version-dialog-viewport');
+        const backdrop=document.querySelector(
+          '.ui-dialog-backdrop.version-dialog-backdrop'
+        );
+        const backdropStyle=backdrop ? getComputedStyle(backdrop) : null;
+        const backdropRect=backdrop?.getBoundingClientRect();
         const selector=document.querySelector(
           '[data-id="{node_id}"] [data-version-selector]'
         );
@@ -355,8 +361,24 @@ def switch_version(automation, node_id, version, apply_config, label):
         const anchor=selector.getBoundingClientRect();
         return {{
           role:dialog.getAttribute('role'),
-          ariaModal:dialog.getAttribute('aria-modal'),
-          backdrop:!!document.querySelector('.ui-dialog-backdrop'),
+          labelledBy:dialog.getAttribute('aria-labelledby'),
+          title:dialog.querySelector('.version-dialog-title')?.textContent ?? '',
+          viewport:!!viewport,
+          focusGuardCount:viewport.querySelectorAll(
+            '[data-base-ui-focus-guard]'
+          ).length,
+          dialogContainsActive:Boolean(dialog.contains(document.activeElement)),
+          backdrop:Boolean(backdrop),
+          backdropClass:backdrop?.className ?? '',
+          backdropBackground:backdropStyle?.backgroundColor ?? '',
+          backdropFilter:backdropStyle?.backdropFilter ?? '',
+          backdropPointerEvents:backdropStyle?.pointerEvents ?? '',
+          backdropRect:backdropRect ? {{
+            left:backdropRect.left,
+            top:backdropRect.top,
+            right:backdropRect.right,
+            bottom:backdropRect.bottom,
+          }} : null,
           width:rect.width,
           left:rect.left,
           top:rect.top,
@@ -372,8 +394,22 @@ def switch_version(automation, node_id, version, apply_config, label):
         """
     )
     assert dialog_state["role"] == "dialog", dialog_state
-    assert dialog_state["ariaModal"] == "true", dialog_state
-    assert not dialog_state["backdrop"], dialog_state
+    assert dialog_state["labelledBy"], dialog_state
+    assert dialog_state["title"] == f"切换至版本 V{version['version_number']}", dialog_state
+    assert dialog_state["viewport"], dialog_state
+    assert dialog_state["focusGuardCount"] == 2, dialog_state
+    assert dialog_state["dialogContainsActive"], dialog_state
+    assert dialog_state["backdrop"], dialog_state
+    assert dialog_state["backdropClass"] == "ui-dialog-backdrop version-dialog-backdrop", dialog_state
+    assert dialog_state["backdropBackground"] == "rgba(0, 0, 0, 0)", dialog_state
+    assert dialog_state["backdropFilter"] in ("none", ""), dialog_state
+    assert dialog_state["backdropPointerEvents"] == "auto", dialog_state
+    assert dialog_state["backdropRect"] == {
+        "left": 0,
+        "top": 0,
+        "right": dialog_state["viewportWidth"],
+        "bottom": dialog_state["viewportHeight"],
+    }, dialog_state
     assert dialog_state["width"] <= 360, dialog_state
     assert dialog_state["left"] >= 0 and dialog_state["top"] >= 0, dialog_state
     assert dialog_state["right"] <= dialog_state["viewportWidth"], dialog_state
@@ -1499,6 +1535,12 @@ def first_flow(automation, window_id, pid, fake):
     )
     ensure_version_strip(automation, image_id)
     ui.click(automation, f"[data-testid=version-delete-{image_v1['id']}]")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=version-delete-dialog]')",
+        "delete image v1 confirmation",
+    )
+    ui.click(automation, "[data-testid=version-delete-confirm]")
     wait_versions(automation, image_id, 1, "delete image v1")
     assert node_record(automation, image_id)["version_count"] == 1
     remaining = node_versions(automation, image_id)
@@ -1590,6 +1632,12 @@ def first_flow(automation, window_id, pid, fake):
 
     for index, version in enumerate((image_v2, image_v3, image_v4)):
         dom_click(automation, f"[data-testid=version-delete-{version['id']}]")
+        harness.wait_for(
+            automation,
+            "return !!document.querySelector('[data-testid=version-delete-dialog]')",
+            f"delete image v{version['version_number']} confirmation",
+        )
+        ui.click(automation, "[data-testid=version-delete-confirm]")
         wait_versions(
             automation,
             image_id,
