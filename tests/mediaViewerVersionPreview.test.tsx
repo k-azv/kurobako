@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import type { AssetMetadata, MediaPreview, NodeVersion } from "@/mygo";
+import type { VersionApplyOutcome } from "@/features/canvas/canvasVersionCoordinator";
 
 let MediaViewer: typeof import("@/features/media/MediaViewer").MediaViewer;
 let Assets: typeof import("@/mygo").Assets;
@@ -186,6 +187,42 @@ describe("media viewer version preview", () => {
       expect(metadataSpy.mock.calls.map(([assetID]) => assetID)).toEqual(["asset-v1", "asset-v2"]);
     } finally {
       metadataSpy.mockRestore();
+      await rendered.unmount();
+    }
+  });
+
+  test("keeps an in-flight config application owned by the version that started it", async () => {
+    const apply = Promise.withResolvers<VersionApplyOutcome>();
+    const requested: string[] = [];
+    const rendered = await renderViewer({
+      value: {
+        nodeID: "node",
+        source: "project-asset",
+        assetID: "asset-v1",
+        kind: "image",
+        media: preview("版本 1"),
+        metadataOpen: true,
+        versionID: "v1",
+        versions: [version("v1", 1), version("v2", 2)],
+      },
+      onApplyConfigToDraft: async (versionID) => {
+        requested.push(versionID);
+        return apply.promise;
+      },
+    });
+    try {
+      await act(async () => byTestID("viewer-apply-config")!.click());
+      await press(byTestID("media-viewer-stage")!, "ArrowRight");
+      const nextApply = byTestID("viewer-apply-config")!;
+      const disabledWhilePending = (nextApply as HTMLButtonElement).disabled;
+      await act(async () => nextApply.click());
+      await act(async () => apply.resolve({ status: "applied", message: "已应用第一版配置" }));
+
+      expect(byTestID("viewer-apply-feedback")?.textContent ?? "").toBe("");
+      expect(disabledWhilePending).toBe(true);
+      expect(requested).toEqual(["v1"]);
+      expect(nextApply).toHaveProperty("disabled", false);
+    } finally {
       await rendered.unmount();
     }
   });

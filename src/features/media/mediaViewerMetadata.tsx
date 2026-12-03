@@ -340,15 +340,14 @@ export function useMediaViewerMetadata(
   useEffect(() => {
     // 只接受当前素材和版本的查询结果，包括参考素材预览
     const request = ++metadataRequest.current;
-    setApplyingConfig(false);
     setApplyFeedback("");
     setApplyFailed(false);
     setMetadata(null);
     setMetadataPreviews({});
     setMetadataError("");
     const { assetID, source } = value;
-    if (source === "library-item" || !assetID) return;
     void (async () => {
+      if (source === "library-item" || !assetID) return;
       try {
         const next = await Assets.getAssetMetadata(assetID);
         if (request !== metadataRequest.current) return;
@@ -370,15 +369,21 @@ export function useMediaViewerMetadata(
         }
       }
     })();
+    return () => {
+      metadataRequest.current += 1;
+    };
   }, [value.assetID, value.source, value.versionID]);
 
   const applyConfig = async () => {
     if (!value.versionID || !onApplyConfigToDraft || applyingConfig) return;
+    // 应用配置只允许一个在途请求，回执归发起操作的版本
+    const request = metadataRequest.current;
     setApplyingConfig(true);
     setApplyFeedback("");
     setApplyFailed(false);
     try {
       const outcome = await onApplyConfigToDraft(value.versionID);
+      if (request !== metadataRequest.current) return;
       if (outcome.status === "cancelled") {
         setApplyFeedback("");
         return;
@@ -386,6 +391,7 @@ export function useMediaViewerMetadata(
       setApplyFailed(outcome.status !== "applied");
       setApplyFeedback(outcome.message || "已应用到草稿");
     } catch (cause) {
+      if (request !== metadataRequest.current) return;
       setApplyFailed(true);
       setApplyFeedback(cause instanceof Error ? cause.message : "应用配置失败");
     } finally {
