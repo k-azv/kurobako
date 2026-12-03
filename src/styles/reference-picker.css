@@ -51,6 +51,159 @@
   color: var(--ink);
 }
 
+.reference-picker-context {
+  display: grid;
+  flex: none;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.reference-picker-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 7px;
+  margin: 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+.reference-picker-target strong {
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-picker-target strong:last-child {
+  max-width: 320px;
+}
+
+.reference-picker-context-divider {
+  width: 1px;
+  height: 10px;
+  margin: 0 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.reference-picker-quota-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.reference-picker-quota {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.reference-picker-quota > span:first-child {
+  color: var(--ink-faint);
+}
+
+.reference-picker-quota b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.reference-picker-quota[data-state="full"] {
+  background: rgba(217, 108, 108, 0.1);
+  color: var(--danger);
+}
+
+.reference-picker-quota[data-state="no-role"] {
+  background: rgba(202, 158, 92, 0.1);
+  color: var(--warning);
+}
+
+.reference-picker-quota-note,
+.reference-picker-reserved {
+  color: var(--ink-faint);
+  font-size: 11px;
+}
+
+.reference-picker-role-summary {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.reference-picker-search {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.reference-picker-search > svg {
+  position: absolute;
+  left: 11px;
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+
+.reference-picker-search input {
+  width: 100%;
+  height: 34px;
+  padding: 0 38px 0 34px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  outline: none;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--ink);
+  font-size: 12px;
+  transition: border-color 160ms var(--ease-optical);
+}
+
+.reference-picker-search input:focus-visible {
+  border-color: rgba(255, 255, 255, 0.28);
+  outline: 1px solid rgba(255, 255, 255, 0.18);
+  outline-offset: 1px;
+}
+
+.reference-picker-search input::placeholder {
+  color: var(--ink-faint);
+}
+
+.reference-picker-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.reference-picker-search-clear {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+
+.reference-picker-search-clear:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
 .reference-picker-dialog .reference-picker-sources {
   display: flex;
   min-height: 0;
@@ -163,8 +316,13 @@
 
 .reference-picker-item[data-blocked="true"] {
   border-color: rgba(229, 148, 148, 0.16);
-  opacity: 0.56;
+  opacity: 0.72;
   cursor: not-allowed;
+}
+
+.reference-picker-item[aria-disabled="true"]:focus-visible {
+  outline: 1px solid rgba(229, 148, 148, 0.56);
+  outline-offset: 2px;
 }
 
 .reference-picker-visual {
@@ -261,6 +419,38 @@
 .library-empty span {
   color: var(--ink-faint);
   font-size: 12px;
+}
+
+.reference-picker-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.reference-picker-empty-actions button {
+  height: 30px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-soft);
+  cursor: pointer;
+  font-size: 12px;
+  transition:
+    background 160ms var(--ease-optical),
+    color 160ms var(--ease-optical);
+}
+
+.reference-picker-empty-actions button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+}
+
+.reference-picker-empty-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .reference-local-upload {

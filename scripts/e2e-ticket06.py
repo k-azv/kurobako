@@ -1014,6 +1014,22 @@ def open_reference_picker(automation):
     )
 
 
+def set_reference_search(automation, value):
+    automation.eval(
+        f"""
+        const input=document.querySelector('[data-testid=reference-search-input]');
+        if(!input)throw new Error('missing reference search input');
+        const setter=Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,'value'
+        ).set;
+        setter.call(input,{json.dumps(value)});
+        input.dispatchEvent(new Event('input',{{bubbles:true}}));
+        return true
+        """
+    )
+    time.sleep(0.15)
+
+
 def choose_picker_asset(automation, asset_id):
     click(automation, f"[data-testid=reference-asset-{asset_id}]")
     harness.wait_for(
@@ -3317,8 +3333,10 @@ def flow(automation, window, _pid, screenshot):
         "empty reference mode",
     )
     assert automation.eval(
-        "return document.querySelectorAll('[data-testid^=reference-asset-]').length===0"
-    )
+        "const cards=[...document.querySelectorAll('[data-testid^=reference-asset-]')];"
+        "return cards.length>0 && "
+        "cards.every(card=>card.getAttribute('aria-disabled')==='true')"
+    ), "incompatible cards stay visible but disabled"
     press_escape(automation, "[data-testid=reference-picker-dialog]")
     harness.wait_for(
         automation,
@@ -3912,6 +3930,63 @@ def flow(automation, window, _pid, screenshot):
         "quota first frame mode",
     )
     open_reference_picker(automation)
+    quota_name = get_node(automation, quota_video)["name"]
+    source_name = get_node(automation, image)["name"]
+    harness.wait_for(
+        automation,
+        "const context=document.querySelector('[data-testid=reference-picker-context]');"
+        f"return context.textContent.includes({json.dumps(quota_name)}) && "
+        "context.textContent.includes('首帧图生视频')",
+        "reference picker target context",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=reference-role-summary]')"
+        ".textContent==='待补首帧'",
+        "reference role slot context",
+    )
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=reference-quota-image]')"
+        ".textContent.includes('剩余 1')",
+        "reference remaining quota",
+    )
+    set_reference_search(automation, source_name)
+    harness.wait_for(
+        automation,
+        f"return !!document.querySelector('[data-testid=reference-asset-{source_asset}]')",
+        "reference search canvas match",
+    )
+    click(automation, "[data-testid=reference-tab-project]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=reference-search-input]')"
+        f".value==={json.dumps(source_name)}",
+        "reference search retained across sources",
+    )
+    set_reference_search(automation, "不存在的参考")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=reference-filter-empty]') && "
+        "document.querySelector('[data-testid=reference-filter-local]')"
+        ".disabled===false",
+        "reference filter empty actions",
+    )
+    click(automation, "[data-testid=reference-filter-clear]")
+    harness.wait_for(
+        automation,
+        "return document.querySelector('[data-testid=reference-search-input]').value==='' && "
+        "!document.querySelector('[data-testid=reference-filter-empty]')",
+        "reference filter clear",
+    )
+    click(automation, "[data-testid=reference-tab-canvas]")
+    set_reference_search(automation, "不存在的参考")
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=reference-filter-empty]')",
+        "reference canvas filter empty",
+    )
+    click(automation, "[data-testid=reference-filter-clear]")
     click(automation, "[data-testid=reference-tab-local]")
     harness.wait_for(
         automation,

@@ -537,11 +537,13 @@ def verify_mixed_reference_quota(
     click(automation, f"[data-testid=reference-asset-{image_asset}]")
     harness.wait_for(
         automation,
+        f"const card=document.querySelector('[data-testid=reference-asset-{image_asset}]');"
         "return !!document.querySelector('[data-testid=reference-picker-dialog]') && "
-        "document.querySelector('.reference-picker-error')"
-        "?.textContent.includes('最多支持 10 个图片参考')",
-        "mixed quota picker image rejection",
+        "card?.getAttribute('aria-disabled')==='true' && "
+        "card.textContent.includes('最多支持 10 个图片参考')",
+        "mixed quota picker image disabled",
     )
+    assert len(get_draft(automation, quota_video)["references"]) == 10
     choose_picker_asset(automation, source_video_asset)
     wait_draft(
         automation,
@@ -1112,8 +1114,10 @@ def flow(automation, window, _pid, screenshot):
         "empty reference mode",
     )
     assert automation.eval(
-        "return document.querySelectorAll('[data-testid^=reference-asset-]').length===0"
-    )
+        "const cards=[...document.querySelectorAll('[data-testid^=reference-asset-]')];"
+        "return cards.length>0 && "
+        "cards.every(card=>card.getAttribute('aria-disabled')==='true')"
+    ), "incompatible cards stay visible but disabled"
     press_escape(automation, "[data-testid=reference-picker-dialog]")
     harness.wait_for(
         automation,
@@ -1137,10 +1141,21 @@ def flow(automation, window, _pid, screenshot):
         f"return !!document.querySelector('[data-testid=reference-asset-{image_asset}]')",
         "compatible canvas asset",
     )
-    assert not automation.eval(
-        f"return !!document.querySelector('[data-testid=reference-asset-{video_asset}]') || "
-        f"!!document.querySelector('[data-testid=reference-asset-{audio_asset}]')"
-    )
+    assert automation.eval(
+        f"return document.querySelector('[data-testid=reference-asset-{video_asset}]')"
+        ".getAttribute('aria-disabled')==='true' && "
+        f"document.querySelector('[data-testid=reference-asset-{audio_asset}]')"
+        ".getAttribute('aria-disabled')==='true'"
+    ), "incompatible canvas cards stay focusable and disabled"
+    references_before_disabled = len(get_draft(automation, image)["references"])
+    click(automation, f"[data-testid=reference-asset-{video_asset}]")
+    time.sleep(0.15)
+    assert automation.eval(
+        "return !!document.querySelector('[data-testid=reference-picker-dialog]')"
+    ), "disabled reference card closed the picker"
+    assert (
+        len(get_draft(automation, image)["references"]) == references_before_disabled
+    ), "disabled reference card changed the draft"
     assert_layer_keys_isolated(
         automation,
         project,
@@ -1153,10 +1168,12 @@ def flow(automation, window, _pid, screenshot):
         f"return !!document.querySelector('[data-testid=reference-asset-{image_asset}]')",
         "compatible project asset",
     )
-    assert not automation.eval(
-        f"return !!document.querySelector('[data-testid=reference-asset-{video_asset}]') || "
-        f"!!document.querySelector('[data-testid=reference-asset-{audio_asset}]')"
-    )
+    assert automation.eval(
+        f"return document.querySelector('[data-testid=reference-asset-{video_asset}]')"
+        ".getAttribute('aria-disabled')==='true' && "
+        f"document.querySelector('[data-testid=reference-asset-{audio_asset}]')"
+        ".getAttribute('aria-disabled')==='true'"
+    ), "incompatible project cards stay focusable and disabled"
     press_escape(automation, "[data-testid=reference-picker-dialog]")
     harness.wait_for(
         automation,

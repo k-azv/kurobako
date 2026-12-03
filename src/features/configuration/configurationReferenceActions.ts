@@ -5,7 +5,7 @@ import type { SensorDescriptor, SensorOptions } from "@dnd-kit/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { onFileDrop } from "mygo-runtime";
 import { formatConfigurationError } from "./ConfigurationControls";
 import {
@@ -17,7 +17,8 @@ import {
   type NodeDraft,
   type ReferenceSlot,
 } from "@/mygo";
-import { isMediaKind, mediaKindLabel } from "@/features/media/mediaAssets";
+import { isMediaKind } from "@/features/media/mediaAssets";
+import { inputModeLabel } from "@/lib/presetCatalog";
 import {
   claimDesktopFileDrop,
   firstMediaPath,
@@ -26,28 +27,16 @@ import {
 import { DraftReferenceSlotTracker, type ReferenceSlotEditCommand } from "./draftReferenceSlots";
 import type { DraftEditOptions, NodeDraftController } from "./nodeDraftController";
 import { hasBlockingOverlay } from "@/lib/uiTargets";
-import { quotaKinds } from "./configurationReferences";
+import {
+  referenceKindAdmission,
+  referenceKindRejection,
+  referenceMediaKinds,
+  referenceRoleSlots,
+  type ReferenceRoleSlot,
+} from "./referenceAdmission";
 import { type SelectedNodeAnchor } from "./NodeConfiguration";
 import { useConfigurationLayout } from "./configurationPanelState";
 import { useConfigurationUploads } from "./configurationUploads";
-
-function assessAdmissionFromView(
-  admission: DraftReferenceAdmission | undefined,
-  kind: string,
-  reservedPendingKinds: Record<string, number>,
-): string {
-  if (!admission?.ready) return "节点草稿尚未加载";
-  const kindAdmission = admission.kinds[kind];
-  if (!kindAdmission?.accepted) return "当前输入模式不接受该媒体类型";
-  if (
-    kindAdmission.has_limit &&
-    kindAdmission.used + (reservedPendingKinds[kind] ?? 0) + 1 > kindAdmission.limit
-  ) {
-    return `该输入模式最多支持 ${kindAdmission.limit} 个${mediaKindLabel(kind)}参考`;
-  }
-  if (!kindAdmission.role_available) return "没有可用的参考角色";
-  return "";
-}
 
 interface UseConfigurationSlotActionsOptions {
   readOnlyRef: RefObject<boolean>;
@@ -186,14 +175,12 @@ function useConfigurationReferences({
   const roles = Object.keys(roleKinds);
   const orderedImageMode = Boolean(draft?.ordered_image_mode);
   const referenceAdmission = draft?.reference_admission;
-  const acceptedKinds = useMemo(
-    () =>
-      referenceAdmission?.ready
-        ? new Set<string>(
-            quotaKinds.filter((kind) => referenceAdmission.kinds[kind]?.accepted === true),
-          )
-        : new Set<string>(),
-    [referenceAdmission],
+  const reservedKinds = controller.reservedKinds();
+  const kindAdmissions = referenceMediaKinds.map((kind) =>
+    referenceKindAdmission(referenceAdmission, kind, reservedKinds[kind] ?? 0),
+  );
+  const acceptedKinds = new Set(
+    kindAdmissions.filter((kind) => kind.accepted).map((kind) => kind.kind),
   );
 
   const sourceTypes: Record<string, string> = {};
@@ -221,13 +208,18 @@ function useConfigurationReferences({
 
   const referenceError = (kind: string): string => {
     const value = controller.effectiveDraft();
-    return assessAdmissionFromView(value?.reference_admission, kind, controller.reservedKinds());
+    return referenceKindRejection(value?.reference_admission, kind, controller.reservedKinds());
   };
 
-  const reservedKinds = controller.reservedKinds();
-  const remainingAcceptedKinds = [...acceptedKinds].filter(
-    (kind) => !assessAdmissionFromView(referenceAdmission, kind, reservedKinds),
+  const remainingAcceptedKinds = kindAdmissions
+    .filter((kind) => kind.canAdd)
+    .map((kind) => kind.kind);
+  const resolvedRoleSlots = referenceRoleSlots(
+    mode,
+    mediaSlots.map(({ slot }) => ({ role: slot.role, kind: slotKind(slot) })),
+    reservedKinds,
   );
+  const modeLabel = mode?.label || inputModeLabel(draft?.input_mode ?? "");
 
   const { addAsset, addLibraryItem } = createReferenceInsertActions({
     readOnlyRef,
@@ -250,6 +242,9 @@ function useConfigurationReferences({
     referenceAdmission,
     acceptedKinds,
     remainingAcceptedKinds,
+    reservedKinds,
+    referenceRoleSlots: resolvedRoleSlots,
+    modeLabel,
     roles,
     roleKinds,
     orderedImageMode,
@@ -308,6 +303,9 @@ interface DraftPanelReferenceActionsResult {
   model: ModelCapabilities | undefined;
   acceptedKinds: Set<string>;
   remainingAcceptedKinds: string[];
+  reservedKinds: Record<string, number>;
+  referenceRoleSlots: ReferenceRoleSlot[];
+  modeLabel: string;
   referenceError: (kind: string) => string;
   sensors: SensorDescriptor<SensorOptions>[];
   roles: string[];
@@ -339,6 +337,9 @@ export function useDraftPanelReferenceActions(
     referenceAdmission,
     acceptedKinds,
     remainingAcceptedKinds,
+    reservedKinds,
+    referenceRoleSlots,
+    modeLabel,
     roles,
     roleKinds,
     orderedImageMode,
@@ -373,6 +374,9 @@ export function useDraftPanelReferenceActions(
     model,
     acceptedKinds,
     remainingAcceptedKinds,
+    reservedKinds,
+    referenceRoleSlots,
+    modeLabel,
     referenceError,
     sensors,
     roles,

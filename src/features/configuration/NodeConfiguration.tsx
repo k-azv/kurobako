@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useContext, useEffect, useRef, type ReactElement } from "react";
 import type { NodeKind } from "@/components/nodeKinds";
 import { type TaskSummary } from "@/mygo";
+import { NodeNameContext } from "@/features/canvas/contexts";
 import type { NodeDraftController } from "./nodeDraftController";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { useDraftPanelLifecycle, useDraftPanelState } from "./configurationPanelState";
@@ -72,6 +73,7 @@ export function NodeConfiguration({
   closeCanvasLayer,
   registerPromptEditorFlush,
 }: NodeConfigurationProps): ReactElement {
+  const nodeNames = useContext(NodeNameContext);
   const lifecycle = useDraftPanelLifecycle({
     controller,
     enqueue,
@@ -80,6 +82,7 @@ export function NodeConfiguration({
     suspended,
   });
   const panelState = useDraftPanelState({ ...lifecycle, anchor, activeTask });
+  const targetNodeName = nodeNames.nameFor(nodeID) ?? panelState.node?.name ?? "";
   const editing = useDraftPanelEditing({
     ...lifecycle,
     ...panelState,
@@ -137,6 +140,7 @@ export function NodeConfiguration({
         anchorCenterX: anchor.centerX,
         suspended,
         nodeID,
+        targetNodeName,
         activeTask,
         failureTask,
         taskActionError,

@@ -15,6 +15,7 @@ import { ReferencePicker } from "./ReferencePicker";
 import {
   MediaFiles,
   type AssetItem,
+  type DraftReferenceAdmission,
   type ModelCapabilities,
   type Node,
   type NodeDraft,
@@ -36,6 +37,7 @@ import { renderConfigurationFooter } from "./configurationFooter";
 import { ConfigurationTextReferences } from "./ConfigurationTextReferences";
 import { NodeNameContext } from "@/features/canvas/contexts";
 import { NodeNameControl } from "@/features/canvas/nodes/NodeNameControl";
+import type { ReferenceRoleSlot } from "./referenceAdmission";
 
 interface RenderConfigurationWarningsProps {
   draft: NodeDraft | undefined;
@@ -257,6 +259,11 @@ interface RenderNodeConfigurationInput {
   setDropHover: Dispatch<SetStateAction<boolean>>;
   acceptedKinds: Set<string>;
   remainingAcceptedKinds: string[];
+  reservedKinds: Record<string, number>;
+  referenceRoleSlots: ReferenceRoleSlot[];
+  targetNodeName: string;
+  modeLabel: string;
+  referenceAdmission: DraftReferenceAdmission | undefined;
   referenceError: (kind: string) => string;
   mediaSlots: KeyedReferenceSlot[];
   sensors: SensorDescriptor<SensorOptions>[];
@@ -358,14 +365,6 @@ export function renderNodeConfiguration(context: RenderNodeConfigurationInput): 
     noticeTimer,
     setNotice,
     controller,
-    pickerOpen,
-    projectID,
-    acceptedKinds,
-    referenceError,
-    setPickerOpen,
-    addAsset,
-    addLibraryItem,
-    addLocalPath,
   } = context;
 
   const audio = context.node?.type === "audio";
@@ -459,18 +458,40 @@ export function renderNodeConfiguration(context: RenderNodeConfigurationInput): 
 
       {renderConfigurationFooter(context)}
 
-      <ReferencePicker
-        open={pickerOpen}
-        suspended={suspended}
-        projectID={projectID}
-        acceptedKinds={acceptedKinds}
-        kindError={referenceError}
-        onOpenChange={setPickerOpen}
-        onChoose={addAsset}
-        onChooseLibraryItem={addLibraryItem}
-        onChoosePath={addLocalPath}
-      />
+      {renderReferencePicker(context)}
     </aside>
+  );
+}
+
+function renderReferencePicker({
+  pickerOpen,
+  suspended,
+  projectID,
+  targetNodeName,
+  modeLabel,
+  referenceAdmission,
+  reservedKinds,
+  referenceRoleSlots,
+  setPickerOpen,
+  addAsset,
+  addLibraryItem,
+  addLocalPath,
+}: RenderNodeConfigurationInput): React.JSX.Element {
+  return (
+    <ReferencePicker
+      open={pickerOpen}
+      suspended={suspended}
+      projectID={projectID}
+      targetNodeName={targetNodeName}
+      modeLabel={modeLabel}
+      referenceAdmission={referenceAdmission}
+      reservedKinds={reservedKinds}
+      referenceRoleSlots={referenceRoleSlots}
+      onOpenChange={setPickerOpen}
+      onChoose={addAsset}
+      onChooseLibraryItem={addLibraryItem}
+      onChoosePath={addLocalPath}
+    />
   );
 }
 

@@ -19,7 +19,7 @@ import { translateSubmitError } from "@/lib/errorMessages";
 import type { DraftEditOptions, NodeDraftController } from "./nodeDraftController";
 import { taskAllowedActions, type TaskAction } from "@/lib/taskState";
 import { matchesDraftModel } from "./configurationModelIdentity";
-import { quotaKinds } from "./configurationReferences";
+import { referenceQuotaEntries } from "./referenceAdmission";
 
 interface CreateConfigurationSubmitOptions {
   submittingRef: RefObject<boolean>;
@@ -334,19 +334,7 @@ export function createDraftPanelActions(
       : keyedDraftReferences.find(({ id }) => id === activeSlot)?.slot;
   const imageSlots = mediaSlots.filter(({ slot }) => slotKind(slot) === "image");
   const reservedKinds = controller.reservedKinds();
-  const quotaEntries = quotaKinds.flatMap((kind) => {
-    const kindAdmission = referenceAdmission?.kinds[kind];
-    if (!referenceAdmission?.ready || !kindAdmission?.has_limit || kindAdmission.limit <= 0) {
-      return [];
-    }
-    return [
-      {
-        kind,
-        used: kindAdmission.used + (reservedKinds[kind] ?? 0),
-        maximum: kindAdmission.limit,
-      },
-    ];
-  });
+  const quotaEntries = referenceQuotaEntries(referenceAdmission, reservedKinds);
   const taskActions = activeTask ? taskAllowedActions(activeTask) : [];
   const noticeText = notice || controllerState.applyNotice;
   return {
