@@ -7,55 +7,38 @@ import type {
   ReferenceSlot,
 } from "@/mygo";
 
-export interface FooterParameterPartition {
-  inlineParams: Parameter[];
-  moreParams: Parameter[];
+export interface FooterParameterGroup {
+  label: string;
+  parameters: Parameter[];
 }
 
-export const footerMinimumWidth = 556;
-const footerDockChromeWidth = 34;
-const footerCompactDockChromeWidth = 26;
-const footerNodeTypeChromeWidth = 34;
-const footerModelMinimumWidth = 140;
-const footerModelChromeWidth = 37;
-const footerSubmitWidth = 34;
-const footerGap = 5;
-const footerCompactGap = 4;
-const footerCompactMaxViewportWidth = 760;
-const footerMoreWidth = 35;
+export interface FooterParameterPartition {
+  inlineParams: Parameter[];
+  moreGroups: FooterParameterGroup[];
+}
 
+/** 底栏稳定基准宽度；模型名与常规参数数量不改变该宽度 */
+export const footerBaseWidth = 640;
+export const footerCompactMaxViewportWidth = 760;
+
+const footerCommonGroupLabel = "常用参数";
+
+/**
+ * Partitions footer parameters by capability declarations. Above the compact
+ * breakpoint `Parameter.Advanced` is the only boundary; at or below it every
+ * regular parameter moves into the leading common group of the more popover.
+ */
 export function partitionFooterParameters(
   model: ModelCapabilities,
   mode: InputMode,
-  maxInlineWidthPx: number,
+  compact: boolean,
 ): FooterParameterPartition {
-  return partitionFooterParametersWithGap(model, mode, maxInlineWidthPx, footerGap);
-}
-
-function partitionFooterParametersWithGap(
-  model: ModelCapabilities,
-  mode: InputMode,
-  maxInlineWidthPx: number,
-  gap: number,
-): FooterParameterPartition {
-  const { regular, advanced, effective } = footerParameterGroups(model, mode);
-  const fits = (count: number) => {
-    const withMore = advanced.length > 0 || count < regular.length;
-    return footerRowWidth(model, regular.slice(0, count), withMore, gap) <= maxInlineWidthPx;
-  };
-
-  let inlineCount = regular.length;
-  if (!fits(inlineCount)) {
-    inlineCount = 0;
-    while (inlineCount < regular.length - 1 && fits(inlineCount + 1)) {
-      inlineCount += 1;
-    }
-  }
-  const inline = regular.slice(0, inlineCount);
-  const inlineKeys = new Set(inline.map((parameter) => parameter.key));
+  const effective = effectiveParameters(model, mode);
+  const regular = effective.filter((parameter) => !parameter.advanced);
+  const advanced = effective.filter((parameter) => parameter.advanced);
   return {
-    inlineParams: inline,
-    moreParams: effective.filter((parameter) => !inlineKeys.has(parameter.key)),
+    inlineParams: compact ? [] : regular,
+    moreGroups: groupMoreParameters(compact ? regular : [], advanced),
   };
 }
 
@@ -64,60 +47,35 @@ export function footerMaxWidth(viewportWidth: number, margin = 16): number {
   return Math.max(1, viewportWidth - margin * 2);
 }
 
-/**
- * Partitions footer parameters for a viewport using `footerMaxWidth` minus the
- * responsive dock chrome (`26px` and `4px` gap at `<= 760px`, else `34px` and
- * `5px`), clamped to at least `1px`.
- */
+/** Returns the stable dock width under the current viewport constraint. */
+export function footerDockWidth(viewportWidth: number, margin = 16): number {
+  return Math.min(footerMaxWidth(viewportWidth, margin), footerBaseWidth);
+}
+
 export function partitionFooterParametersForViewport(
   model: ModelCapabilities,
   mode: InputMode,
   viewportWidth: number,
-  margin = 16,
 ): FooterParameterPartition {
-  const compact = viewportWidth <= footerCompactMaxViewportWidth;
-  return partitionFooterParametersWithGap(
-    model,
-    mode,
-    Math.max(
-      1,
-      footerMaxWidth(viewportWidth, margin) -
-        (compact ? footerCompactDockChromeWidth : footerDockChromeWidth),
-    ),
-    compact ? footerCompactGap : footerGap,
-  );
+  return partitionFooterParameters(model, mode, viewportWidth <= footerCompactMaxViewportWidth);
 }
 
-/**
- * Estimates the dock width needed to keep every regular parameter on one
- * line. Advanced parameters only contribute the "more" trigger.
- */
-export function footerDesiredWidth(model: ModelCapabilities, mode: InputMode): number {
-  const { regular, advanced } = footerParameterGroups(model, mode);
-  return Math.max(
-    footerMinimumWidth,
-    footerRowWidth(model, regular, advanced.length > 0) + footerDockChromeWidth,
-  );
+function groupMoreParameters(common: Parameter[], advanced: Parameter[]): FooterParameterGroup[] {
+  const groups: FooterParameterGroup[] = [];
+  const push = (label: string, parameters: Parameter[]) => {
+    if (!parameters.length) return;
+    const existing = groups.find((group) => group.label === label);
+    if (existing) existing.parameters.push(...parameters);
+    else groups.push({ label, parameters: [...parameters] });
+  };
+  push(footerCommonGroupLabel, common);
+  for (const parameter of advanced) {
+    push(parameter.group?.trim() || footerCommonGroupLabel, [parameter]);
+  }
+  return groups;
 }
 
-function footerRowWidth(
-  model: ModelCapabilities,
-  parameters: Parameter[],
-  withMore: boolean,
-  gap = footerGap,
-) {
-  const itemCount = 2 + parameters.length + (withMore ? 1 : 0) + 1;
-  return (
-    nodeTypeCapsuleWidth(model.node_kind) +
-    modelCapsuleWidth(model) +
-    parameters.reduce((total, parameter) => total + parameterCapsuleWidth(parameter), 0) +
-    (withMore ? footerMoreWidth : 0) +
-    gap * (itemCount - 1) +
-    footerSubmitWidth
-  );
-}
-
-function footerParameterGroups(model: ModelCapabilities, mode: InputMode) {
+function effectiveParameters(model: ModelCapabilities, mode: InputMode): Parameter[] {
   const effective: Parameter[] = [];
   for (const parameter of model.parameters) {
     const override = mode.parameter_overrides[parameter.key];
@@ -128,11 +86,7 @@ function footerParameterGroups(model: ModelCapabilities, mode: InputMode) {
       default: override?.default || parameter.default,
     });
   }
-  return {
-    regular: effective.filter((parameter) => !parameter.advanced),
-    advanced: effective.filter((parameter) => parameter.advanced),
-    effective,
-  };
+  return effective;
 }
 
 function cloneStash(stash: Record<string, Record<string, string>> | undefined) {
@@ -298,46 +252,4 @@ function referenceFieldsDiffer(left: ReferenceSlot, right: ReferenceSlot) {
     return left.asset_id !== right.asset_id;
   }
   return left.source_node_id !== right.source_node_id || left.asset_id !== right.asset_id;
-}
-
-function parameterCapsuleWidth(parameter: Parameter) {
-  const value =
-    parameter.options.find((option) => option.value === parameter.default)?.label ??
-    (parameter.default || parameter.label);
-  const label = parameter.kind === "toggle" ? `${parameter.label} · ${value}` : value;
-  const labelWidth = Array.from(label).reduce(
-    (width, character) => width + ((character.codePointAt(0) ?? 0) <= 0xff ? 7 : 12),
-    0,
-  );
-  const chromeWidth = parameterChromeWidth(parameter.kind);
-  const maximumWidth = parameter.kind === "dynamic_option" ? 112 : 160;
-  return Math.min(maximumWidth, Math.max(38, labelWidth + chromeWidth));
-}
-
-function parameterChromeWidth(kind: string) {
-  if (kind === "dynamic_option") return 48;
-  if (kind === "toggle") return 34;
-  return 42;
-}
-
-function nodeTypeCapsuleWidth(nodeKind: string) {
-  const label = { text: "文本", image: "图片", video: "视频", audio: "音频" }[nodeKind] ?? "节点";
-  return textWidth(label) + footerNodeTypeChromeWidth;
-}
-
-export function modelCapsuleWidth(model: ModelCapabilities): number {
-  return Math.max(
-    footerModelMinimumWidth,
-    textWidth(`${model.label} · ${model.provider_name}`) + footerModelChromeWidth,
-  );
-}
-
-function textWidth(value: string) {
-  const narrowLatin = "iIlftr1 .-:";
-  const wideLatin = "MWmw";
-  return Array.from(value).reduce((width, character) => {
-    if (wideLatin.includes(character)) return width + 9;
-    if (narrowLatin.includes(character)) return width + 4;
-    return width + ((character.codePointAt(0) ?? 0) <= 0xff ? 8 : 12);
-  }, 0);
 }

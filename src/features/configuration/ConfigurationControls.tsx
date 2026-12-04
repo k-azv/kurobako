@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -26,6 +27,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import type { FooterParameterGroup } from "@/features/configuration/draftHelpers";
 import type { Parameter, ParameterConstraint, ParameterOption } from "@/mygo";
 import { useConfigurationOptions } from "./configurationOptions";
 
@@ -38,24 +41,26 @@ export interface ParameterControlProps {
   modelID: string;
   suspended: boolean;
   readOnly: boolean;
-  compact?: boolean;
   onChange: (value: string) => void;
 }
 
 interface MoreParametersProps extends Omit<
   ParameterControlProps,
-  "parameter" | "value" | "compact" | "onChange"
+  "parameter" | "value" | "onChange"
 > {
-  parameters: Parameter[];
+  groups: FooterParameterGroup[];
+  modelName: string;
   onChange: (key: string, value: string) => void;
 }
 
 export function MoreParameters({
-  parameters,
+  groups,
+  modelName,
   onChange,
   ...controlProps
 }: MoreParametersProps): ReactElement | null {
-  if (!parameters.length) return null;
+  if (!groups.length) return null;
+  const showGroupTitles = groups.length > 1;
 
   return (
     <Popover>
@@ -77,33 +82,92 @@ export function MoreParameters({
       >
         <header>
           <span>更多参数</span>
+          <small>{modelName}</small>
         </header>
-        <div className="configuration-more-list">
-          {parameters.map((parameter) => {
-            const isToggle = parameter.kind === "toggle";
-            return (
-              <div
-                key={parameter.key}
-                className={isToggle ? "configuration-more-toggle" : "configuration-more-row"}
-                data-parameter-key={parameter.key}
-              >
-                {isToggle ? null : (
-                  <span className="configuration-more-label">{parameter.label}</span>
-                )}
-                <ParameterControl
-                  key={`${controlProps.providerID}:${controlProps.modelID}:${parameter.key}`}
-                  {...controlProps}
-                  parameter={parameter}
-                  value={controlProps.params[parameter.key] ?? parameter.default}
-                  compact
-                  onChange={(value) => onChange(parameter.key, value)}
-                />
-              </div>
-            );
-          })}
+        <div className="configuration-more-groups">
+          {groups.map((group) => (
+            <div key={group.label} className="configuration-more-group">
+              {showGroupTitles ? (
+                <div className="configuration-more-group-title">{group.label}</div>
+              ) : null}
+              {group.parameters.map((parameter) =>
+                parameter.kind === "toggle" ? (
+                  <MoreParameterSwitch
+                    key={parameter.key}
+                    parameter={parameter}
+                    value={controlProps.params[parameter.key] ?? parameter.default}
+                    constraints={controlProps.constraints}
+                    params={controlProps.params}
+                    readOnly={controlProps.readOnly}
+                    onChange={(value) => onChange(parameter.key, value)}
+                  />
+                ) : (
+                  <div
+                    key={parameter.key}
+                    className="configuration-more-row"
+                    data-parameter-key={parameter.key}
+                  >
+                    <span className="configuration-more-label">{parameter.label}</span>
+                    <ParameterControl
+                      {...controlProps}
+                      parameter={parameter}
+                      value={controlProps.params[parameter.key] ?? parameter.default}
+                      onChange={(value) => onChange(parameter.key, value)}
+                    />
+                  </div>
+                ),
+              )}
+            </div>
+          ))}
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+interface MoreParameterSwitchProps {
+  parameter: Parameter;
+  value: string;
+  constraints: ParameterConstraint[];
+  params: Record<string, string>;
+  readOnly: boolean;
+  onChange: (value: string) => void;
+}
+
+function MoreParameterSwitch({
+  parameter,
+  value,
+  constraints,
+  params,
+  readOnly,
+  onChange,
+}: MoreParameterSwitchProps): ReactElement {
+  const id = useId();
+  const { options, constraint, disabled } = resolveParameterOptions({
+    constraints,
+    parameter,
+    params,
+    parameterOptionLabel,
+    readOnly,
+  });
+  const next = options.find((option) => option.value !== value);
+  return (
+    <div className="configuration-more-row" data-parameter-key={parameter.key}>
+      <label className="configuration-more-label" htmlFor={id}>
+        {parameter.label}
+        {constraint ? <CircleAlert size={11} aria-hidden="true" /> : null}
+      </label>
+      <Switch
+        id={id}
+        aria-label={parameter.label}
+        checked={value === "true"}
+        disabled={disabled || !next}
+        title={constraint?.message || parameter.label}
+        onCheckedChange={() => {
+          if (next) onChange(next.value);
+        }}
+      />
+    </div>
   );
 }
 
@@ -115,7 +179,6 @@ export function ParameterControl({
   providerID,
   suspended,
   readOnly,
-  compact = false,
   onChange,
 }: ParameterControlProps): ReactElement {
   const { options, constraint, disabled } = resolveParameterOptions({
@@ -134,25 +197,21 @@ export function ParameterControl({
         providerID={providerID}
         suspended={suspended}
         readOnly={readOnly}
-        compact={compact}
         onChange={onChange}
       />
     );
   }
 
   if (parameter.kind === "toggle") {
-    const selected = compact
-      ? undefined
-      : (options.find((option) => option.value === value) ??
-        parameter.options.find((option) => option.value === value) ??
-        options[0] ??
-        parameter.options[0]);
+    const selected =
+      options.find((option) => option.value === value) ??
+      parameter.options.find((option) => option.value === value) ??
+      options[0] ??
+      parameter.options[0];
     const next = options.find((option) => option.value !== value);
     return (
       <button
-        className={`configuration-toggle${compact ? " is-compact" : ""}${
-          constraint ? " is-constrained" : ""
-        }`}
+        className={`configuration-toggle${constraint ? " is-constrained" : ""}`}
         type="button"
         aria-label={parameter.label}
         aria-pressed={value === "true"}
@@ -162,9 +221,7 @@ export function ParameterControl({
           if (next) onChange(next.value);
         }}
       >
-        <span>
-          {compact ? parameter.label : `${parameter.label} · ${selected?.label ?? value}`}
-        </span>
+        <span>{`${parameter.label} · ${selected?.label ?? value}`}</span>
         {constraint ? <CircleAlert size={11} /> : null}
       </button>
     );
@@ -204,8 +261,8 @@ export function ParameterControl({
     >
       <SelectTrigger
         className={`configuration-select configuration-parameter${
-          compact ? " is-compact" : ""
-        }${constraint ? " is-constrained" : ""}`}
+          constraint ? " is-constrained" : ""
+        }`}
         aria-label={parameter.label}
         title={constraint?.message || parameter.label}
       >
@@ -236,7 +293,6 @@ interface DynamicOptionControlProps {
   providerID: string;
   suspended: boolean;
   readOnly: boolean;
-  compact: boolean;
   onChange: (value: string) => void;
 }
 
@@ -326,7 +382,6 @@ function DynamicOptionControl({
   providerID,
   suspended,
   readOnly,
-  compact,
   onChange,
 }: DynamicOptionControlProps) {
   const [open, setOpen] = useState(false);
@@ -390,7 +445,7 @@ function DynamicOptionControl({
       }}
     >
       <ComboboxTrigger
-        className={`configuration-dynamic-trigger${compact ? " is-compact" : ""}`}
+        className="configuration-dynamic-trigger"
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"
         aria-label={`${parameter.label} ${label}`}

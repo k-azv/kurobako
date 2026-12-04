@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   cloneDraft,
-  footerDesiredWidth,
+  footerBaseWidth,
+  footerDockWidth,
   footerMaxWidth,
   mergeConcurrentDraft,
   mergeConcurrentNodeReferences,
@@ -363,9 +364,15 @@ function footerFixture() {
     {
       ...parameter("emotion", "calm", option("calm")),
       advanced: true,
+      group: "表达与优化",
     },
     parameter("h3", "d", option("d")),
     parameter("h4", "f", option("f")),
+    {
+      ...parameter("format", "mp3", option("mp3")),
+      advanced: true,
+      group: "输出规格",
+    },
     parameter("gone", "x", option("x")),
   ];
   const target = model("minimax", "MiniMax", "video", parameters, [
@@ -396,97 +403,73 @@ function footerFixture() {
   return target;
 }
 
+function groupKeys({ moreGroups }: ReturnType<typeof partitionFooterParameters>) {
+  return moreGroups.map((group) => ({
+    label: group.label,
+    keys: group.parameters.map((value) => value.key),
+  }));
+}
 
 describe("draftHelpers footer partitioning", () => {
-  test("keeps every regular parameter inline within the expanded width", () => {
+  test("keeps every regular parameter inline above the compact breakpoint", () => {
     const target = footerFixture();
-    const { inlineParams, moreParams } = partitionFooterParameters(target, target.modes[0]!, 760);
+    const { inlineParams, moreGroups } = partitionFooterParametersForViewport(
+      target,
+      target.modes[0]!,
+      761,
+    );
     expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
     expect(inlineParams[1]?.default).toBe("y");
     expect(inlineParams[1]?.options.map((option) => option.value)).toEqual(["x", "y"]);
     expect(inlineParams[2]?.default).toBe("z");
-    expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
+    expect(groupKeys({ inlineParams, moreGroups })).toEqual([
+      { label: "表达与优化", keys: ["emotion"] },
+      { label: "输出规格", keys: ["format"] },
+    ]);
   });
 
-  test("keeps advanced parameters in more when the footer has room", () => {
+  test("moves every regular parameter into the leading common group at 760px", () => {
     const target = footerFixture();
-    const { inlineParams, moreParams } = partitionFooterParameters(target, target.modes[0]!, 620);
-    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
-    expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
-  });
-
-  test("moves regular overflow into more on narrow footers", () => {
-    const target = footerFixture();
-    const { inlineParams, moreParams } = partitionFooterParameters(target, target.modes[0]!, 380);
-    expect(inlineParams.map((value) => value.key)).toEqual(["h1"]);
-    expect(moreParams.map((value) => value.key)).toEqual(["h2", "emotion", "h3", "h4"]);
-  });
-
-  test("expands past 760px for long model and provider names", () => {
-    const target = footerFixture();
-    target.label = "manual-model-with-a-long-readable-name";
-    target.provider_name = "跨区域低延迟文本服务商长名称";
-    const desiredWidth = footerDesiredWidth(target, target.modes[0]!);
-    expect(desiredWidth).toBeGreaterThan(760);
-    expect(desiredWidth).toBeLessThanOrEqual(footerMaxWidth(1280));
-
-    const { inlineParams, moreParams } = partitionFooterParametersForViewport(
+    const { inlineParams, moreGroups } = partitionFooterParametersForViewport(
       target,
       target.modes[0]!,
-      1280,
+      760,
     );
-    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
-    expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
+    expect(inlineParams).toEqual([]);
+    expect(groupKeys({ inlineParams, moreGroups })).toEqual([
+      { label: "常用参数", keys: ["h1", "h2", "h3", "h4"] },
+      { label: "表达与优化", keys: ["emotion"] },
+      { label: "输出规格", keys: ["format"] },
+    ]);
+    expect(moreGroups[0]?.parameters[1]?.default).toBe("y");
+    expect(moreGroups[0]?.parameters[1]?.options.map((option) => option.value)).toEqual([
+      "x",
+      "y",
+    ]);
   });
 
-  test("uses the viewport width below the footer minimum", () => {
+  test("falls back to the common group for advanced parameters without a group", () => {
+    const target = footerFixture();
+    target.parameters.push({ ...parameter("temperature", "0.7"), advanced: true });
+    const { inlineParams, moreGroups } = partitionFooterParameters(target, target.modes[0]!, false);
+    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
+    expect(groupKeys({ inlineParams, moreGroups })).toEqual([
+      { label: "表达与优化", keys: ["emotion"] },
+      { label: "输出规格", keys: ["format"] },
+      { label: "常用参数", keys: ["temperature"] },
+    ]);
+  });
+
+  test("keeps the dock width independent of model and parameter labels", () => {
+    expect(footerDockWidth(1280)).toBe(footerBaseWidth);
+    expect(footerDockWidth(761)).toBe(footerBaseWidth);
+    expect(footerDockWidth(760)).toBe(footerBaseWidth);
+    expect(footerDockWidth(640)).toBe(608);
+    expect(footerDockWidth(500)).toBe(468);
+    expect(footerDockWidth(20, 16)).toBe(1);
+    expect(footerMaxWidth(1280)).toBe(1248);
     expect(footerMaxWidth(500)).toBe(468);
     expect(footerMaxWidth(20, 16)).toBe(1);
-  });
-
-  test("uses the compact shell and gap at the 760px breakpoint", () => {
-    const target = footerFixture();
-    target.provider_name = "跨区域低延迟文本服务商完整名称验收账号";
-
-    const compact = partitionFooterParametersForViewport(target, target.modes[0]!, 760);
-    expect(compact.inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
-    expect(compact.moreParams.map((value) => value.key)).toEqual(["emotion"]);
-
-    const regular = partitionFooterParametersForViewport(target, target.modes[0]!, 761);
-    expect(regular.inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3"]);
-    expect(regular.moreParams.map((value) => value.key)).toEqual(["emotion", "h4"]);
-  });
-
-  test("uses the compact shell and gap below the 588px shrink point", () => {
-    const target = footerFixture();
-    target.provider_name = "跨区域低延迟文本服务商长名称账";
-    const { inlineParams, moreParams } = partitionFooterParametersForViewport(
-      target,
-      target.modes[0]!,
-      587,
-    );
-    expect(inlineParams.map((value) => value.key)).toEqual(["h1"]);
-    expect(moreParams.map((value) => value.key)).toEqual(["h2", "emotion", "h3", "h4"]);
-  });
-
-  test("keeps regular parameters inline for long narrow ASCII names", () => {
-    const target = footerFixture();
-    target.label = "manual-e2e-model-with-a-deliberately-long-identifier-for-footer";
-    target.provider_name = "iiiiiiiiii llllllllll";
-    const { inlineParams, moreParams } = partitionFooterParametersForViewport(
-      target,
-      target.modes[0]!,
-      1000,
-    );
-    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
-    expect(moreParams.map((value) => value.key)).toEqual(["emotion"]);
-
-    const wide = footerFixture();
-    wide.label = "M".repeat(target.label.length);
-    wide.provider_name = "W".repeat(target.provider_name.length);
-    expect(footerDesiredWidth(wide, wide.modes[0]!)).toBeGreaterThan(
-      footerDesiredWidth(target, target.modes[0]!),
-    );
   });
 });
 

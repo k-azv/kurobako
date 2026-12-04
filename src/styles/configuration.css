@@ -752,7 +752,7 @@
   white-space: nowrap;
 }
 
-.configuration-footer .configuration-node-type {
+.configuration-footer .configuration-node-type.ui-select-trigger {
   width: auto;
   max-width: none;
   flex: none;
@@ -804,7 +804,7 @@
 }
 
 .configuration-model-name {
-  min-width: 0;
+  min-width: 48px;
   flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -835,7 +835,7 @@
   min-width: 38px;
   max-width: 160px;
   width: auto;
-  flex: none;
+  flex: 0 1 auto;
   gap: 3px;
   padding: 0 8px;
 }
@@ -857,7 +857,7 @@
   min-height: 30px;
   height: 30px;
   width: auto;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
   justify-content: center;
   gap: 4px;
@@ -956,70 +956,105 @@
 }
 
 .configuration-more-popover {
-  width: min(286px, calc(100vw - 24px));
-  padding: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  width: min(288px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border: 1px solid var(--rim-strong);
   border-radius: var(--radius-lg);
-  background: rgba(18, 21, 28, 0.97);
+  background: var(--color-obsidian);
   box-shadow: var(--shadow-floating-composer);
-  backdrop-filter: blur(20px);
 }
 
 .configuration-more-popover > header {
-  padding: 2px 3px 9px;
-  color: var(--ink-faint);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-.configuration-more-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  padding-inline: 3px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  color: var(--color-ink-primary);
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.configuration-more-toggle {
-  max-width: 100%;
+.configuration-more-popover > header small {
+  max-width: 55%;
+  overflow: hidden;
+  color: var(--color-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.configuration-more-toggle .configuration-toggle {
-  max-width: 100%;
+.configuration-more-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.configuration-more-toggle .configuration-toggle[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+.configuration-more-group + .configuration-more-group {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.configuration-more-group-title {
+  color: var(--color-ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .configuration-more-row {
-  display: grid;
+  display: flex;
   min-width: 0;
-  flex: 0 0 100%;
-  grid-template-columns: minmax(0, 1fr) minmax(96px, 160px);
+  min-height: 30px;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding-block: 1px;
 }
 
 .configuration-more-label {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
   overflow: hidden;
-  color: var(--ink-soft);
+  color: var(--color-ink-secondary);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.configuration-more-label > svg {
+  flex: none;
+  color: var(--danger);
+}
+
 .configuration-more-row .configuration-parameter.ui-select-trigger,
 .configuration-more-row .configuration-dynamic-trigger {
-  width: 100%;
-  max-width: none;
-  min-height: 32px;
-  height: 32px;
+  width: auto;
+  min-width: 112px;
+  max-width: 60%;
+  min-height: 28px;
+  height: 28px;
   flex: none;
   justify-content: space-between;
-  padding: 0 11px;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--color-ink-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.configuration-more-row .configuration-parameter.ui-select-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .configuration-model-popover {
@@ -1184,19 +1219,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .node-configuration[data-audio="true"] {
-    transition: --configuration-audio-width 180ms var(--ease-optical);
-  }
-
   .node-configuration[data-audio="true"][data-drawer-transition="true"] {
     transition:
-      --configuration-audio-width 180ms var(--ease-optical),
       top 320ms var(--ease-optical),
       bottom 320ms var(--ease-optical);
-  }
-
-  .node-configuration[data-audio="true"] .configuration-model-trigger {
-    transition: width 180ms var(--ease-optical);
   }
 
   .node-configuration[data-audio="true"]

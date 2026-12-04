@@ -133,7 +133,6 @@ async function renderModelPicker({
           name: currentModel?.label ?? current.model_id,
           provider: currentModel?.provider_name ?? "",
         }}
-        width={undefined}
         providerManager={providerManager}
         restoreDockFocus={() => {}}
         models={models}

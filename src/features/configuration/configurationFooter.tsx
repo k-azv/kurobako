@@ -1,7 +1,4 @@
-import {
-  modelCapsuleWidth,
-  type FooterParameterPartition,
-} from "@/features/configuration/draftHelpers";
+import { type FooterParameterPartition } from "@/features/configuration/draftHelpers";
 import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
 import {
   useLayoutEffect,
@@ -57,7 +54,6 @@ interface ConfigurationModelPickerProps {
   readOnly: boolean;
   suspended: boolean;
   modelDisplay: { name: string; provider: string };
-  width: number | undefined;
   providerManager: ProviderManagerHandle;
   restoreDockFocus: () => void;
   models: ModelCapabilities[];
@@ -172,7 +168,6 @@ export function ConfigurationModelPicker({
   readOnly,
   suspended,
   modelDisplay,
-  width,
   providerManager,
   restoreDockFocus,
   models,
@@ -234,7 +229,6 @@ export function ConfigurationModelPicker({
     >
       <ComboboxTrigger
         className="configuration-model-trigger"
-        style={{ width }}
         data-testid="configuration-model-trigger"
         aria-label={`模型 ${modelDisplay.name}${
           modelDisplay.provider ? ` · ${modelDisplay.provider}` : ""
@@ -343,7 +337,6 @@ export function renderConfigurationFooter(
         readOnly={readOnly}
         suspended={suspended}
         modelDisplay={input.modelDisplay}
-        width={node?.type === "audio" && model ? modelCapsuleWidth(model) : undefined}
         providerManager={input.providerManager}
         restoreDockFocus={input.restoreDockFocus}
         models={input.models}
@@ -367,7 +360,8 @@ export function renderConfigurationFooter(
       ))}
 
       <MoreParameters
-        parameters={footerParameters.moreParams}
+        groups={footerParameters.moreGroups}
+        modelName={input.modelDisplay.name}
         constraints={model?.constraints ?? []}
         params={draft?.params ?? {}}
         providerID={draft?.provider_id ?? ""}

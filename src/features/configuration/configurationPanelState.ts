@@ -14,12 +14,7 @@ import {
 import { type PromptEditorHandle } from "./PromptEditor";
 import { useProviderManager } from "@/features/providers/ProviderManagerContext";
 import { type ModelCapabilities, type Node, type NodeDraft, type TaskSummary } from "@/mygo";
-import {
-  footerDesiredWidth,
-  footerMaxWidth,
-  footerMinimumWidth,
-  partitionFooterParametersForViewport,
-} from "./draftHelpers";
+import { footerDockWidth, partitionFooterParametersForViewport } from "./draftHelpers";
 import { isMissingNode } from "@/lib/errorMessages";
 import { matchesDraftModel } from "./configurationModelIdentity";
 import { DraftReferenceSlotTracker } from "./draftReferenceSlots";
@@ -30,10 +25,7 @@ const configurationGap = 12;
 const configurationMargin = 16;
 const configurationMinimumHeight = 220;
 
-function configurationLayout(
-  anchor: SelectedNodeAnchor,
-  minDesiredWidth = footerMinimumWidth,
-): {
+function configurationLayout(anchor: SelectedNodeAnchor): {
   left: number;
   top?: number;
   bottom?: number;
@@ -43,10 +35,7 @@ function configurationLayout(
 } {
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
-  const width = Math.min(
-    footerMaxWidth(viewportWidth, configurationMargin),
-    Math.max(footerMinimumWidth, minDesiredWidth),
-  );
+  const width = footerDockWidth(viewportWidth, configurationMargin);
   const halfWidth = width / 2;
   const maximumLeft = Math.max(
     configurationMargin + halfWidth,
@@ -163,10 +152,7 @@ export function useConfigurationLayout({
     (value) => draft && matchesDraftModel(draft, value.provider_id, value.id),
   );
   const mode = model?.modes.find((value) => value.id === draft?.input_mode);
-  const layout = configurationLayout(
-    anchor,
-    model && mode ? footerDesiredWidth(model, mode) : footerMinimumWidth,
-  );
+  const layout = configurationLayout(anchor);
   useLayoutEffect(() => {
     const previous = previousAnchorBounds.current;
     previousAnchorBounds.current = {
@@ -184,8 +170,8 @@ export function useConfigurationLayout({
   }, [anchor.bottom, anchor.drawerBottom]);
   const footerParameters =
     model && mode
-      ? partitionFooterParametersForViewport(model, mode, window.innerWidth, configurationMargin)
-      : { inlineParams: [], moreParams: [] };
+      ? partitionFooterParametersForViewport(model, mode, window.innerWidth)
+      : { inlineParams: [], moreGroups: [] };
   const modelDisplay = (() => {
     if (!draft || (!draft.model_id && !draft.provider_id)) {
       return { name: "选择模型", provider: "" };
