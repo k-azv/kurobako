@@ -3092,8 +3092,9 @@ def assert_more_parameter_toggles(automation, expected, label):
         "const entries=[...popover.querySelectorAll('[data-parameter-key]')];"
         f"const expected=new Map({expected_js});"
         "return entries.length===expected.size && entries.every(entry=>{"
-        "const button=entry.querySelector('button[type=button][aria-pressed=false]');"
-        "return !!button && expected.get(entry.dataset.parameterKey)"
+        "const control=entry.querySelector('[role=switch]');"
+        "return !!control && control.getAttribute('aria-checked')==='false' && "
+        "expected.get(entry.dataset.parameterKey)"
         "===entry.textContent.trim();"
         "})",
         label,
@@ -3101,6 +3102,9 @@ def assert_more_parameter_toggles(automation, expected, label):
 
 
 def assert_footer_layout(metrics, expect_more):
+    assert abs(
+        metrics["dockWidth"] - min(640, metrics["viewportWidth"] - 32)
+    ) <= 1, metrics
     assert metrics["modelNameWidth"] >= 40, metrics
     assert metrics["providerWidth"] >= 40, metrics
     assert metrics["footerScrollHeight"] <= metrics["footerClientHeight"] + 1, metrics
@@ -3111,6 +3115,12 @@ def assert_footer_layout(metrics, expect_more):
     assert metrics["singleLine"], metrics
     assert metrics["controlsWithinFooter"], metrics
     assert metrics["moreVisible"] == expect_more, metrics
+
+
+def assert_stable_footer_anchors(before, after, label):
+    assert before["viewportWidth"] == after["viewportWidth"], (label, before, after)
+    for field in ("dockWidth", "dockLeft", "modelTriggerLeft", "generateLeft"):
+        assert abs(after[field] - before[field]) <= 1, (label, field, before, after)
 
 
 def verify_media_footer(automation, provider_id, expected_provider_name=None):
@@ -3125,10 +3135,37 @@ def verify_media_footer(automation, provider_id, expected_provider_name=None):
     assert_footer_layout(metrics, True)
     assert metrics["inlineParameterCount"] == 3, metrics
     assert metrics["modelNameText"] == "MiniMax-H3", metrics
-    assert metrics["modelNameFullyVisible"], metrics
-    assert metrics["providerFullyVisible"], metrics
     if expected_provider_name is not None:
-        assert metrics["providerText"] == expected_provider_name, metrics
+        assert expected_provider_name in automation.eval(
+            "return document.querySelector("
+            "'[data-testid=configuration-model-trigger]')"
+            ".getAttribute('aria-label')"
+        ), "model trigger lost the full provider name"
+    else:
+        assert metrics["modelNameFullyVisible"], metrics
+        assert metrics["providerFullyVisible"], metrics
+    anchors = metrics
+    choose_model(automation, provider_id, "MiniMax-Hailuo-02")
+    wait_configuration_idle(automation)
+    assert_stable_footer_anchors(
+        anchors,
+        measure_footer_width(automation),
+        "model switch",
+    )
+    choose_model(automation, provider_id, "MiniMax-H3")
+    wait_configuration_idle(automation)
+    click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    wait_configuration_idle(automation)
+    mode_anchors = measure_footer_width(automation)
+    click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+    wait_configuration_idle(automation)
+    assert_stable_footer_anchors(
+        mode_anchors,
+        measure_footer_width(automation),
+        "input mode switch",
+    )
+    click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    wait_configuration_idle(automation)
     click(automation, "[data-testid=configuration-model-trigger]")
     harness.wait_for(
         automation,
@@ -3270,7 +3307,15 @@ def verify_media_footer(automation, provider_id, expected_provider_name=None):
         },
         "media footer more parameters",
     )
-    optimizer = '[data-parameter-key="prompt_optimizer"] button'
+    assert (
+        automation.eval(
+            "return document.querySelectorAll("
+            "'[data-testid=configuration-more-popover] "
+            ".configuration-more-group-title').length"
+        )
+        == 0
+    ), "single-group more parameters must omit group titles"
+    optimizer = '[data-parameter-key="prompt_optimizer"] [role="switch"]'
     optimizer_js = json.dumps(optimizer)
     idle_color = automation.eval(
         f"return getComputedStyle(document.querySelector({optimizer_js})).backgroundColor"
@@ -3280,8 +3325,8 @@ def verify_media_footer(automation, provider_id, expected_provider_name=None):
         harness.wait_for(
             automation,
             f"return document.querySelector({optimizer_js})"
-            f".getAttribute('aria-pressed')==={json.dumps(value)}",
-            f"prompt optimizer pressed {value}",
+            f".getAttribute('aria-checked')==={json.dumps(value)}",
+            f"prompt optimizer checked {value}",
         )
         wait_configuration_idle(automation)
         assert get_draft(automation, video)["params"]["prompt_optimizer"] == value
@@ -3299,6 +3344,13 @@ def verify_media_footer(automation, provider_id, expected_provider_name=None):
         "'[data-testid=configuration-more-popover]')",
         "media footer more close",
     )
+    if metrics["viewportWidth"] >= 1000:
+        verify_compact_more_groups(
+            automation,
+            regular_count=3,
+            advanced_count=2,
+            expected_titles=["常用参数", "生成优化"],
+        )
     close_config(automation)
     previous.node_context(automation, video, "node-context-delete")
     harness.wait_for(
@@ -3307,6 +3359,70 @@ def verify_media_footer(automation, provider_id, expected_provider_name=None):
         "media footer node cleanup",
     )
     return metrics
+
+
+def verify_compact_more_groups(
+    automation,
+    regular_count,
+    advanced_count,
+    expected_titles,
+):
+    original = automation.eval("return {width:innerWidth,height:innerHeight}")
+    try:
+        for _ in range(8):
+            if automation.eval("return innerWidth <= 760"):
+                break
+            automation.menu("View", "Zoom In")
+            time.sleep(0.12)
+        harness.wait_for(
+            automation,
+            "return innerWidth <= 760",
+            "compact footer viewport",
+        )
+        harness.wait_for(
+            automation,
+            "const dock=document.querySelector("
+            "'[data-testid=node-configuration-dock]');"
+            "return dock && Math.abs(dock.getBoundingClientRect().width"
+            "-Math.min(640,innerWidth-32))<=1",
+            "compact footer dock width",
+        )
+        metrics = measure_footer_width(automation)
+        assert metrics["inlineParameterCount"] == 0, metrics
+        assert metrics["moreVisible"], metrics
+        assert metrics["singleLine"], metrics
+        click(automation, "[data-testid=configuration-more-trigger]")
+        harness.wait_for(
+            automation,
+            "return !!document.querySelector("
+            "'[data-testid=configuration-more-popover]')",
+            "compact more popover",
+        )
+        assert automation.eval(
+            "return [...document.querySelectorAll("
+            "'[data-testid=configuration-more-popover] "
+            ".configuration-more-group-title')].map(title=>title.textContent)"
+        ) == expected_titles, "compact more parameter groups"
+        assert automation.eval(
+            "return document.querySelectorAll("
+            "'[data-testid=configuration-more-popover] "
+            "[data-parameter-key]').length"
+        ) == regular_count + advanced_count, "compact more parameter rows"
+        press_escape(automation, "[data-testid=configuration-more-popover]")
+        harness.wait_for(
+            automation,
+            "return !document.querySelector("
+            "'[data-testid=configuration-more-popover]')",
+            "compact more close",
+        )
+    finally:
+        automation.menu("View", "Actual Size")
+        harness.wait_for(
+            automation,
+            f"return innerWidth === {original['width']} && "
+            f"innerHeight === {original['height']}",
+            "compact footer viewport restore",
+        )
 
 
 def verify_image_advanced_parameters(automation, provider_id):
@@ -3329,6 +3445,11 @@ def verify_image_advanced_parameters(automation, provider_id):
         },
         "image footer advanced parameters",
     )
+    assert automation.eval(
+        "return [...document.querySelectorAll("
+        "'[data-testid=configuration-more-popover] "
+        ".configuration-more-group-title')].map(title=>title.textContent)"
+    ) == ["生成优化", "输出规格"], "image advanced parameters lost their groups"
     press_escape(
         automation,
         "[data-testid=configuration-more-popover]",
@@ -3394,16 +3515,20 @@ def verify_footer_width(automation, provider, model_id, media_provider_id):
         model_id,
         "text",
     ), metrics
-    assert metrics["dockWidth"] > 760, metrics
-    assert metrics["modelNameFullyVisible"], metrics
-    assert metrics["providerFullyVisible"], metrics
+    assert metrics["modelNameText"] == model_id, metrics
+    trigger_label = automation.eval(
+        "return document.querySelector("
+        "'[data-testid=configuration-model-trigger]')"
+        ".getAttribute('aria-label')"
+    )
+    assert model_id in trigger_label, trigger_label
+    assert provider["name"] in trigger_label, trigger_label
     close_config(automation)
     result = verify_media_footer(
         automation,
         media_provider_id,
         LONG_MEDIA_PROVIDER_NAME,
     )
-    assert result["dockWidth"] > 760, result
     verify_image_advanced_parameters(automation, media_provider_id)
     return result
 
@@ -3432,10 +3557,14 @@ def measure_footer_width(automation):
         const rect=element=>element.getBoundingClientRect();
         const controls=[...footer.children].map(element=>element.getBoundingClientRect());
         const footerRect=rect(footer);
+        const generate=footer.querySelector('.configuration-generate');
         return {
           viewportWidth:innerWidth,
           viewportHeight:innerHeight,
           dockWidth:rect(dock).width,
+          dockLeft:rect(dock).left,
+          modelTriggerLeft:rect(trigger).left,
+          generateLeft:generate ? rect(generate).left : 0,
           footerWidth:footerRect.width,
           footerClientWidth:footer.clientWidth,
           footerScrollWidth:footer.scrollWidth,

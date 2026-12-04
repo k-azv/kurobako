@@ -1224,8 +1224,15 @@ def flow(automation, window, _pid, screenshot):
             f"'[data-id=\"{node_id}\"]').getBoundingClientRect();"
             "return bounds.left+bounds.width/2"
         )
-        safe_min = 330
-        safe_max = automation.eval("return innerWidth") - 350
+        dock_width = automation.eval(
+            "return document.querySelector("
+            "'[data-testid=node-configuration-dock]')"
+            ".getBoundingClientRect().width"
+        )
+        # Keep the dock center unclamped: React Flow consumes part of the first
+        # move as the drag threshold, so inset the safe center range.
+        safe_min = 16 + dock_width / 2 + 32
+        safe_max = automation.eval("return innerWidth") - safe_min
         target_center = min(
             max(center + requested_x, safe_min),
             safe_max,
