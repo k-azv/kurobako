@@ -152,8 +152,8 @@ function ViewerAudio({ setMediaElement, playback, originReady, element, media }:
 }
 
 /**
- * Player controls own their pointer gestures. Their context menus must not reach the stage menu
- * or change playback position.
+ * Stage tools and player controls handle secondary clicks without opening the stage menu.
+ * A secondary click on the waveform also leaves the playback position unchanged.
  */
 function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
   return (

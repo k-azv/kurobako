@@ -320,7 +320,7 @@ flowchart TD
 | 项目卡片 | [ProjectCardMenu](../src/features/projects/ProjectCardMenu.tsx) 为鼠标右键与 `ContextMenu`/`Shift+F10` 提供打开和重命名；打开复用既有在途守卫，重命名沿用卡片内联输入，普通关闭与键盘菜单的焦点归还目标为卡片主打开按钮 |
 | 画布多对象选择 | [canvasSelectionMenu](../src/features/canvas/canvasSelectionMenu.ts) 生成同一组目标：选中节点及两端均不属于选中节点的选中连线；任一选中节点任务锁定时整项禁用，执行复用实时锁定检查，数量文案与删除动作消费同一目标集合 |
 | 生成版本 | [VersionContextMenu](../src/features/canvas/nodes/VersionContextMenu.tsx) 为图片/视频版本叠片与音频版本抽屉提供预览、切换、应用配置与删除，动作只作用于触发的版本；媒体可用时预览忽略当前选用与任务锁定，双击版本条目进入同一预览路径，指针单击等待双击判定后进入切换确认，键盘确认保持即时。任务锁定时切换、应用配置与删除禁用，未锁定时当前选用版本额外禁用切换与删除。删除统一进入 [VersionDeleteDialog](../src/features/canvas/nodes/VersionDeleteDialog.tsx)，展示版本号与媒体预览或时长，确认时重新校验任务锁、选用版本与目标存在性。[VersionSwitchDialog](../src/features/canvas/nodes/VersionSwitchDialog.tsx) 默认不同步应用配置；勾选同步应用时，非空草稿在弹窗内展开覆盖差异，预览在 flush 后重读实时草稿，并在实际写入前复核 revision 与有效连线，变化时刷新差异并要求重新确认。切换成功但草稿应用失败时保留弹窗并提供仅重试应用或重新读取画布的动作；预览发生变化且重读失败时原位显示错误并提供重新读取差异，读取成功后才开放草稿写入重试。遮罩与确认框隔离父级右键和菜单快捷键，取消或 Escape 后焦点回到仍存在的触发版本，删除后焦点落在相邻版本，选择器因仅剩一个版本而卸载时回到节点主卡 |
-| 媒体查看器舞台 | [MediaViewerStageMenu](../src/features/media/MediaViewerStageMenu.tsx) 提供另存为，并在生成信息可读取或查询出错时切换显示/隐藏生成信息；[MediaViewerStage](../src/features/media/MediaViewerStage.tsx) 排除播放器控制与音频波形，右键波形不改变播放进度；舞台具有独立的键盘召唤入口 |
+| 媒体查看器舞台 | [MediaViewerStageMenu](../src/features/media/MediaViewerStageMenu.tsx) 提供另存为，并在生成信息可读取或查询出错时切换显示/隐藏生成信息；[MediaViewerStage](../src/features/media/MediaViewerStage.tsx) 排除叠层工具键、播放器控制与音频波形，右键波形不改变播放进度；舞台具有独立的键盘召唤入口 |
 
 逐表面的可见交互与视觉呈现见 [canvas-workspace](../.impeccable/surfaces/canvas-workspace.md#桌面右键菜单交互)
 
@@ -406,7 +406,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `LibraryModal` | 三标签资源库、资源管理器式目录树与路径栏、剪切粘贴/移动、智能应用提示词、双模式拖拽（目录整理与入画布）、预览与占用保护删除 |
 | `MediaViewer` | 图片、视频、音频共用大查看器、无顶部栏 stage/footer 布局、图片与视频舞台右上角的生成信息与另存为叠层工具键、音频底栏工具、可复制规格、可读生成信息与原始 JSON、单跳 `Asset Metadata` 查看与应用配置入口、节点历史版本的跨版预览与选用确认、`useMediaPlayback`（`standalone` 模式）、受管媒体生命周期与共享另存状态 |
 | `MediaExportCoordinator`、`MediaExportFeedback` | 跨查看器舞台叠层、音频底栏、舞台菜单与画布节点菜单的另存为状态机，固定发起时媒体快照，并提供写入态、成功回执、失败与取消状态 |
-| `MediaViewerStageMenu` | 查看器舞台的另存为与生成信息菜单，排除播放器控制与波形右键，按共享导出状态禁用重复触发并恢复舞台焦点 |
+| `MediaViewerStageMenu` | 查看器舞台的另存为与生成信息菜单，排除叠层工具键、播放器控制与波形右键，按共享导出状态禁用重复触发并恢复舞台焦点 |
 | [draftOverwrite](../src/features/configuration/draftOverwrite.ts)、[draftOverwritePreview](../src/features/canvas/draftOverwritePreview.ts) | 判定节点草稿是否非空，按版本 `Asset Metadata` 与已保存提示词两种既有写入规则计算模型、提示词、参数、保留连线及独立素材差异，并加载预览所需的草稿、模型与素材事实 |
 | [DraftOverwriteDialog](../src/features/configuration/DraftOverwriteDialog.tsx)、[DraftApplyNotice](../src/features/configuration/DraftApplyNotice.tsx) | 共用覆盖差异确认框及绑定本次服务端应用的画布原位撤销条；后续草稿编辑使撤销条失效 |
 

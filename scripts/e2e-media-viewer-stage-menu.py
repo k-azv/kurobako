@@ -455,6 +455,34 @@ def flow(automation, window, _pid, screenshot):
         "viewer metadata toggle",
     )
 
+    tool_menus = automation.eval(
+        """
+        const tools = [...document.querySelectorAll('.viewer-stage-tools button')];
+        const results = [];
+        for (const tool of tools) {
+          tool.focus();
+          const bounds = tool.getBoundingClientRect();
+          const event = new MouseEvent('contextmenu', {
+            bubbles: true, cancelable: true, button: 2,
+            clientX: bounds.x + bounds.width / 2, clientY: bounds.y + bounds.height / 2,
+          });
+          tool.dispatchEvent(event);
+          await new Promise(requestAnimationFrame);
+          results.push({
+            label: tool.getAttribute('aria-label'),
+            prevented: event.defaultPrevented,
+            focused: document.activeElement === tool,
+            menuOpen: Boolean(document.querySelector('[data-testid=viewer-stage-menu]')),
+          });
+        }
+        return results;
+        """
+    )
+    assert tool_menus == [
+        {"label": "另存为", "prevented": True, "focused": True, "menuOpen": False},
+        {"label": "生成信息", "prevented": True, "focused": True, "menuOpen": False},
+    ], tool_menus
+
     event = contextmenu_stage(automation)
     assert event == {"dispatched": False, "prevented": True}, event
     wait_stage_menu(automation)
