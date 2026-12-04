@@ -271,7 +271,7 @@ export function ConfigurationModelPicker({
   );
 }
 
-interface RenderConfigurationFooterProps extends Omit<ConfigurationModelPickerProps, "width"> {
+interface RenderConfigurationFooterProps extends ConfigurationModelPickerProps {
   node: Node | undefined;
   changeNodeType: (kind: string) => void;
   footerParameters: FooterParameterPartition;

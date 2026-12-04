@@ -242,6 +242,22 @@ function MenuSection({ children }: { children: ReactNode }): ReactElement {
   );
 }
 
+function renameMenuItem(
+  nodeID: string,
+  runAction: (handoffFocus: boolean, action: () => void) => void,
+  onRename: (nodeID: string) => void,
+): ReactElement {
+  return (
+    <MenuItem
+      testID="node-context-rename"
+      icon={<Pencil size={15} />}
+      onClick={() => runAction(true, () => onRename(nodeID))}
+    >
+      重命名
+    </MenuItem>
+  );
+}
+
 interface RenderSelectionMenuProps {
   MediaIcon: LucideIcon;
   runAction: (handoffFocus: boolean, action: () => void) => void;
@@ -290,13 +306,7 @@ function renderSelectionMenu({
         </MenuItem>
       ) : null}
       <MenuSeparator />
-      <MenuItem
-        testID="node-context-rename"
-        icon={<Pencil size={15} />}
-        onClick={() => runAction(true, () => onRename(node.id))}
-      >
-        重命名
-      </MenuItem>
+      {renameMenuItem(node.id, runAction, onRename)}
       <MenuItem
         testID="node-context-replace"
         icon={<Upload size={15} />}
@@ -432,13 +442,7 @@ function renderNodeMenuItems({
         >
           编辑正文
         </MenuItem>
-        <MenuItem
-          testID="node-context-rename"
-          icon={<Pencil size={15} />}
-          onClick={() => runAction(true, () => onRename(node.id))}
-        >
-          重命名
-        </MenuItem>
+        {renameMenuItem(node.id, runAction, onRename)}
         <MenuSeparator />
         <MenuItem
           testID="node-context-save-library"
@@ -476,13 +480,7 @@ function renderNodeMenuItems({
       >
         导入本地媒体
       </MenuItem>
-      <MenuItem
-        testID="node-context-rename"
-        icon={<Pencil size={15} />}
-        onClick={() => runAction(true, () => onRename(node.id))}
-      >
-        重命名
-      </MenuItem>
+      {renameMenuItem(node.id, runAction, onRename)}
     </>
   );
 }

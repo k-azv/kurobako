@@ -143,29 +143,27 @@ function MoreParameterSwitch({
   onChange,
 }: MoreParameterSwitchProps): ReactElement {
   const id = useId();
-  const { options, constraint, disabled } = resolveParameterOptions({
+  const resolved = resolveParameterOptions({
     constraints,
     parameter,
     params,
     parameterOptionLabel,
     readOnly,
   });
-  const next = options.find((option) => option.value !== value);
+  const { disabled, title, toggle } = resolveToggleAction(resolved, parameter, value, onChange);
   return (
     <div className="configuration-more-row" data-parameter-key={parameter.key}>
       <label className="configuration-more-label" htmlFor={id}>
         {parameter.label}
-        {constraint ? <CircleAlert size={11} aria-hidden="true" /> : null}
+        {resolved.constraint ? <CircleAlert size={11} aria-hidden="true" /> : null}
       </label>
       <Switch
         id={id}
         aria-label={parameter.label}
         checked={value === "true"}
-        disabled={disabled || !next}
-        title={constraint?.message || parameter.label}
-        onCheckedChange={() => {
-          if (next) onChange(next.value);
-        }}
+        disabled={disabled}
+        title={title}
+        onCheckedChange={toggle}
       />
     </div>
   );
@@ -208,18 +206,20 @@ export function ParameterControl({
       parameter.options.find((option) => option.value === value) ??
       options[0] ??
       parameter.options[0];
-    const next = options.find((option) => option.value !== value);
+    const {
+      disabled: toggleDisabled,
+      title,
+      toggle,
+    } = resolveToggleAction({ options, constraint, disabled }, parameter, value, onChange);
     return (
       <button
         className={`configuration-toggle${constraint ? " is-constrained" : ""}`}
         type="button"
         aria-label={parameter.label}
         aria-pressed={value === "true"}
-        title={constraint?.message || parameter.label}
-        disabled={disabled || !next}
-        onClick={() => {
-          if (next) onChange(next.value);
-        }}
+        title={title}
+        disabled={toggleDisabled}
+        onClick={toggle}
       >
         <span>{`${parameter.label} · ${selected?.label ?? value}`}</span>
         {constraint ? <CircleAlert size={11} /> : null}
@@ -556,4 +556,22 @@ function resolveParameterOptions({
   }));
   const disabled = Boolean(constraint?.disabled) || readOnly;
   return { options, constraint, disabled };
+}
+
+type ResolvedParameterOptions = ReturnType<typeof resolveParameterOptions>;
+
+function resolveToggleAction(
+  resolved: ResolvedParameterOptions,
+  parameter: Parameter,
+  value: string,
+  onChange: (value: string) => void,
+) {
+  const next = resolved.options.find((option) => option.value !== value);
+  return {
+    disabled: resolved.disabled || !next,
+    title: resolved.constraint?.message || parameter.label,
+    toggle: () => {
+      if (next) onChange(next.value);
+    },
+  };
 }
