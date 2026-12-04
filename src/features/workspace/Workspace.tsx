@@ -57,11 +57,9 @@ export function Workspace({
     taskListError,
     registerTaskNodeFocus,
     registerTaskDraftOpen,
-    registerTaskGenerationRetry,
     requestTaskAction,
     focusTaskNode: focusTaskNodeInCanvas,
     openTaskDraft: openTaskDraftInCanvas,
-    retryTaskGeneration: retryTaskGenerationInCanvas,
     openProvidersFromTask,
     dismissTaskActionError,
     dismissTask,
@@ -92,13 +90,6 @@ export function Workspace({
       focusCanvasNode(nodeID);
     },
     [focusCanvasNode, openTaskDraftInCanvas],
-  );
-  const retryTaskGeneration = useCallback(
-    (nodeID: string) => {
-      retryTaskGenerationInCanvas(nodeID);
-      focusCanvasNode(nodeID);
-    },
-    [focusCanvasNode, retryTaskGenerationInCanvas],
   );
 
   const registerNodeFocus = useCallback((fn: (nodeID: string) => void) => {
@@ -134,14 +125,12 @@ export function Workspace({
       clearFinishedTasks={clearFinishedTasks}
       focusTaskNode={focusTaskNode}
       openTaskDraft={openTaskDraft}
-      retryTaskGeneration={retryTaskGeneration}
       openProvidersFromTask={openProvidersFromTask}
       saveCoordinator={saveCoordinator}
       registerCanvasFlush={registerCanvasFlush}
       registerNodeFocus={registerNodeFocus}
       registerTaskNodeFocus={registerTaskNodeFocus}
       registerTaskDraftOpen={registerTaskDraftOpen}
-      registerTaskGenerationRetry={registerTaskGenerationRetry}
       registerViewportSync={registerViewportSync}
       abandonTask={abandonTask}
       abandonTaskAction={abandonTaskAction}
@@ -175,14 +164,12 @@ interface WorkspaceViewProps {
   clearFinishedTasks: () => void;
   focusTaskNode: (nodeID: string) => void;
   openTaskDraft: (nodeID: string) => void;
-  retryTaskGeneration: (nodeID: string) => void;
   openProvidersFromTask: () => void;
   saveCoordinator: WorkspaceSaveCoordinator;
   registerCanvasFlush: (fn: () => Promise<void>) => void;
   registerNodeFocus: (fn: (nodeID: string) => void) => void;
   registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
   registerTaskDraftOpen: (fn: (nodeID: string) => void) => void;
-  registerTaskGenerationRetry: (fn: (nodeID: string) => void) => void;
   registerViewportSync: (fn: (next: Viewport) => void) => void;
   abandonTask: TaskSummary | null;
   abandonTaskAction: TaskAction | undefined;
@@ -214,14 +201,12 @@ function WorkspaceView({
   clearFinishedTasks,
   focusTaskNode,
   openTaskDraft,
-  retryTaskGeneration,
   openProvidersFromTask,
   saveCoordinator,
   registerCanvasFlush,
   registerNodeFocus,
   registerTaskNodeFocus,
   registerTaskDraftOpen,
-  registerTaskGenerationRetry,
   registerViewportSync,
   abandonTask,
   abandonTaskAction,
@@ -258,7 +243,6 @@ function WorkspaceView({
         clearFinishedTasks,
         focusTaskNode,
         openTaskDraft,
-        retryTaskGeneration,
         openProvidersFromTask,
       })}
 
@@ -277,7 +261,6 @@ function WorkspaceView({
           registerFlush={registerCanvasFlush}
           registerTaskNodeFocus={registerTaskNodeFocus}
           registerTaskDraftOpen={registerTaskDraftOpen}
-          registerTaskGenerationRetry={registerTaskGenerationRetry}
         >
           <CanvasZoomControls
             zoom={viewport.zoom}
@@ -319,7 +302,6 @@ interface RenderWorkspaceHUDProps {
   clearFinishedTasks: () => void;
   focusTaskNode: (nodeID: string) => void;
   openTaskDraft: (nodeID: string) => void;
-  retryTaskGeneration: (nodeID: string) => void;
   openProvidersFromTask: () => void;
 }
 
@@ -343,7 +325,6 @@ function renderWorkspaceHUD({
   clearFinishedTasks,
   focusTaskNode,
   openTaskDraft,
-  retryTaskGeneration,
   openProvidersFromTask,
 }: RenderWorkspaceHUDProps) {
   return (
@@ -440,7 +421,6 @@ function renderWorkspaceHUD({
           clearFinishedTasks,
           focusTaskNode,
           openTaskDraft,
-          retryTaskGeneration,
           openProvidersFromTask,
         })}
       </div>
@@ -462,7 +442,6 @@ interface RenderTaskHUDProps {
   clearFinishedTasks: () => void;
   focusTaskNode: (nodeID: string) => void;
   openTaskDraft: (nodeID: string) => void;
-  retryTaskGeneration: (nodeID: string) => void;
   openProvidersFromTask: () => void;
 }
 
@@ -480,7 +459,6 @@ function renderTaskHUD({
   clearFinishedTasks,
   focusTaskNode,
   openTaskDraft,
-  retryTaskGeneration,
   openProvidersFromTask,
 }: RenderTaskHUDProps): React.JSX.Element {
   return (
@@ -499,7 +477,6 @@ function renderTaskHUD({
         onFocusNode={focusTaskNode}
         nodeProjection={nodeProjection}
         onEditDraft={openTaskDraft}
-        onRetryGeneration={retryTaskGeneration}
         onOpenProviders={openProvidersFromTask}
       />
     </div>

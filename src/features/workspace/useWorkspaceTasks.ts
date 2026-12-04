@@ -66,11 +66,9 @@ export interface WorkspaceTasksResult {
   taskListError: string;
   registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
   registerTaskDraftOpen: (fn: (nodeID: string) => void) => void;
-  registerTaskGenerationRetry: (fn: (nodeID: string) => void) => void;
   requestTaskAction: (action: TaskAction, taskID: string) => void;
   focusTaskNode: (nodeID: string) => void;
   openTaskDraft: (nodeID: string) => void;
-  retryTaskGeneration: (nodeID: string) => void;
   openProvidersFromTask: () => void;
   dismissTaskActionError: (taskID: string) => void;
   dismissTask: (taskID: string) => void;
@@ -89,7 +87,6 @@ export function useWorkspaceTasks({
 }: UseWorkspaceTasksOptions): WorkspaceTasksResult {
   const canvasTaskFocus = useRef<((nodeID: string) => void) | null>(null);
   const taskDraftOpen = useRef<((nodeID: string) => void) | null>(null);
-  const taskGenerationRetry = useRef<((nodeID: string) => void) | null>(null);
   const taskCoordinator = useMemo(
     () =>
       new WorkspaceTaskCoordinator({
@@ -121,21 +118,11 @@ export function useWorkspaceTasks({
     },
     [revealTaskNode],
   );
-  const retryTaskGeneration = useCallback(
-    (nodeID: string) => {
-      revealTaskNode(nodeID);
-      taskGenerationRetry.current?.(nodeID);
-    },
-    [revealTaskNode],
-  );
   const registerTaskNodeFocus = useCallback((fn: (nodeID: string) => void) => {
     canvasTaskFocus.current = fn;
   }, []);
   const registerTaskDraftOpen = useCallback((fn: (nodeID: string) => void) => {
     taskDraftOpen.current = fn;
-  }, []);
-  const registerTaskGenerationRetry = useCallback((fn: (nodeID: string) => void) => {
-    taskGenerationRetry.current = fn;
   }, []);
   const requestTaskAction = useCallback(
     (action: TaskAction, taskID: string) => {
@@ -175,11 +162,9 @@ export function useWorkspaceTasks({
     taskListError,
     registerTaskNodeFocus,
     registerTaskDraftOpen,
-    registerTaskGenerationRetry,
     requestTaskAction,
     focusTaskNode: revealTaskNode,
     openTaskDraft,
-    retryTaskGeneration,
     openProvidersFromTask,
     dismissTaskActionError,
     dismissTask,

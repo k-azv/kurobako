@@ -40,7 +40,6 @@ export interface TaskListPopoverProps {
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
   onEditDraft: (nodeID: string) => void;
-  onRetryGeneration: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
 
@@ -58,7 +57,6 @@ export function TaskListPopover({
   onFocusNode,
   nodeProjection,
   onEditDraft,
-  onRetryGeneration,
   onOpenProviders,
 }: TaskListPopoverProps): ReactElement {
   const hasVisibleTerminal =
@@ -147,7 +145,6 @@ export function TaskListPopover({
           onFocusNode,
           nodeProjection,
           onEditDraft,
-          onRetryGeneration,
           onOpenProviders,
         })}
       </PopoverContent>
@@ -165,7 +162,6 @@ interface TaskItemProps {
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
   onEditDraft: (nodeID: string) => void;
-  onRetryGeneration: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
 
@@ -179,7 +175,6 @@ function TaskItem({
   onFocusNode,
   nodeProjection,
   onEditDraft,
-  onRetryGeneration,
   onOpenProviders,
 }: TaskItemProps) {
   const actions = taskAllowedActions(task);
@@ -262,7 +257,6 @@ function TaskItem({
         onAction={onAction}
         onDismissActionError={onDismissActionError}
         onEditDraft={onEditDraft}
-        onRetryGeneration={onRetryGeneration}
         onOpenProviders={onOpenProviders}
       />
 
@@ -343,7 +337,6 @@ interface TaskItemFeedbackProps {
   onAction: (action: TaskAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
   onEditDraft: (nodeID: string) => void;
-  onRetryGeneration: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
 
@@ -354,7 +347,6 @@ function TaskItemFeedback({
   onAction,
   onDismissActionError,
   onEditDraft,
-  onRetryGeneration,
   onOpenProviders,
 }: TaskItemFeedbackProps): React.JSX.Element | null {
   if (!taskActionError && task.status !== "failed") return null;
@@ -378,7 +370,6 @@ function TaskItemFeedback({
             compact
             task={task}
             onEditDraft={onEditDraft}
-            onResubmit={onRetryGeneration}
             onOpenProviders={onOpenProviders}
           />
         </div>
@@ -423,7 +414,6 @@ interface RenderTaskListBodyProps {
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
   onEditDraft: (nodeID: string) => void;
-  onRetryGeneration: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
 
@@ -438,7 +428,6 @@ function renderTaskListBody({
   onFocusNode,
   nodeProjection,
   onEditDraft,
-  onRetryGeneration,
   onOpenProviders,
 }: RenderTaskListBodyProps) {
   return (
@@ -466,7 +455,6 @@ function renderTaskListBody({
                   onFocusNode={onFocusNode}
                   nodeProjection={nodeProjection}
                   onEditDraft={onEditDraft}
-                  onRetryGeneration={onRetryGeneration}
                   onOpenProviders={onOpenProviders}
                 />
               ))}
@@ -503,7 +491,6 @@ function renderTaskListBody({
                       onFocusNode={onFocusNode}
                       nodeProjection={nodeProjection}
                       onEditDraft={onEditDraft}
-                      onRetryGeneration={onRetryGeneration}
                       onOpenProviders={onOpenProviders}
                     />
                   ))}

@@ -5,10 +5,7 @@ import { type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEv
 import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
 import { MediaExportFeedback } from "@/features/media/MediaExportFeedback";
 import type { MediaExportSnapshot } from "@/features/media/mediaExportCoordinator";
-import {
-  type SelectedNodeAnchor,
-  type TaskGenerationRetryRequest,
-} from "@/features/configuration/NodeConfiguration";
+import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import type { VersionApplyOutcome } from "./canvasVersionCoordinator";
 import { type CanvasMenu } from "./CanvasContextMenu";
@@ -95,8 +92,6 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   configurationTaskActionErrorTask: TaskSummary | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
-  generationRetryRequest: TaskGenerationRetryRequest | null;
-  onRetryRequestHandled: (requestID: number) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;

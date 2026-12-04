@@ -33,7 +33,7 @@ function draft(): NodeDraft {
   };
 }
 
-test("configuration failure guidance submits again through the existing panel", async () => {
+test("configuration failure guidance waits for the explicit generate button", async () => {
   const calls: string[] = [];
   const initial = draft();
   const controller = new NodeDraftController("node-failed-task", {
@@ -95,6 +95,11 @@ test("configuration failure guidance submits again through the existing panel", 
   const { ProviderManagerProvider } = await import("@/features/providers/ProviderManagerContext");
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
+  const settle = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  };
   try {
     await act(async () =>
       root.render(
@@ -124,16 +129,16 @@ test("configuration failure guidance submits again through the existing panel", 
         </ProviderManagerProvider>,
       ),
     );
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
+    await settle();
     expect(container.querySelector('[data-testid="task-failure-guidance-failed-task"]')?.textContent)
       .toContain("检查提示词、输入模式与参考素材配额后重新提交");
+    expect(
+      container.querySelector('[data-testid="task-failure-resubmit-failed-task"]'),
+    ).toBeNull();
+    expect(calls).toEqual([]);
 
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="task-failure-resubmit-failed-task"]')!
-        .click();
+      container.querySelector<HTMLButtonElement>(".configuration-generate")!.click();
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
     expect(calls).toEqual(["validate:1:失败后重试", "submit"]);

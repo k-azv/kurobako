@@ -11,7 +11,7 @@ import { useCanvasInteractions } from "./canvasInteractions";
 import { renderCanvas } from "./canvasSurface";
 import { useDraftOverwriteUi } from "./useDraftOverwriteUi";
 import { useCanvasOnboardingFocus } from "./useCanvasOnboardingFocus";
-import { useCanvasTaskRegistration, useTaskRetryRequestHandled } from "./useCanvasTaskRegistration";
+import { useCanvasTaskRegistration } from "./useCanvasTaskRegistration";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
 import { useCanvasRuntimeRegistrations } from "./useCanvasRuntimeRegistrations";
 import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
@@ -35,24 +35,8 @@ export interface CanvasProps {
   registerFlush: (fn: () => Promise<void>) => void;
   registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
   registerTaskDraftOpen: (fn: (nodeID: string) => void) => void;
-  registerTaskGenerationRetry: (fn: (nodeID: string) => void) => void;
   onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
   children: ReactNode;
-}
-
-function useCanvasTaskSetup(
-  viewState: ReturnType<typeof useCanvasViewState>,
-  registerTaskDraftOpen: CanvasProps["registerTaskDraftOpen"],
-  registerTaskGenerationRetry: CanvasProps["registerTaskGenerationRetry"],
-) {
-  const { setConfigurationNode, setGenerationRetryRequest } = viewState;
-  useCanvasTaskRegistration({
-    setConfigurationNode,
-    setGenerationRetryRequest,
-    registerTaskDraftOpen,
-    registerTaskGenerationRetry,
-  });
-  return useTaskRetryRequestHandled(setGenerationRetryRequest);
 }
 
 export function Canvas({
@@ -69,17 +53,15 @@ export function Canvas({
   registerFlush,
   registerTaskNodeFocus,
   registerTaskDraftOpen,
-  registerTaskGenerationRetry,
   onSelectionAnchorChange,
   children,
 }: CanvasProps): ReactElement {
   const viewState = useCanvasViewState();
   const nodeProjection = useCanvasNodeProjection(viewState.nodes, onNodeProjectionChange);
-  const handleRetryRequestHandled = useCanvasTaskSetup(
-    viewState,
+  useCanvasTaskRegistration({
+    setConfigurationNode: viewState.setConfigurationNode,
     registerTaskDraftOpen,
-    registerTaskGenerationRetry,
-  );
+  });
   const graphState = useCanvasGraphState({ ...viewState, onSelectionAnchorChange, taskView });
   const graphModel = useCanvasGraphModel({ ...viewState, ...graphState, taskView, projectID });
   const mediaExport = useMediaExport();
@@ -161,8 +143,6 @@ export function Canvas({
     projectID,
     onTaskAction,
     onDismissTaskActionError,
-    generationRetryRequest: viewState.generationRetryRequest,
-    onRetryRequestHandled: handleRetryRequestHandled,
     nodeProjection,
     onFocusNode,
     draftOverwriteOverlay: draftOverwriteUi.overlay,

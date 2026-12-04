@@ -201,7 +201,7 @@ describe("taskState action and failure presentation", () => {
     ).toEqual({
       kind: "input",
       message: "检查提示词、输入模式与参考素材配额后重新提交",
-      actions: ["edit-draft", "resubmit"],
+      actions: ["edit-draft"],
     });
     expect(
       taskFailureGuidance(
@@ -212,7 +212,7 @@ describe("taskState action and failure presentation", () => {
     ).toEqual({
       kind: "credential",
       message: "检查服务商的 API Key 与连接信息后重新提交",
-      actions: ["providers", "resubmit"],
+      actions: ["providers", "edit-draft"],
     });
     expect(
       taskFailureGuidance(
@@ -223,7 +223,7 @@ describe("taskState action and failure presentation", () => {
     ).toEqual({
       kind: "connection",
       message: "检查服务商连接或稍后重新提交",
-      actions: ["resubmit"],
+      actions: ["edit-draft"],
     });
     expect(
       taskFailureGuidance(
@@ -234,7 +234,7 @@ describe("taskState action and failure presentation", () => {
     ).toEqual({
       kind: "unknown",
       message: "检查当前草稿后重新提交",
-      actions: ["edit-draft", "resubmit"],
+      actions: ["edit-draft"],
     });
     expect(taskFailureGuidance(task("running", "node", "running"))).toBeNull();
   });

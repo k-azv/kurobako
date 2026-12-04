@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, type ReactElement } from "react";
+import { useContext, type ReactElement } from "react";
 import type { NodeKind } from "@/components/nodeKinds";
 import { type TaskSummary } from "@/mygo";
 import { NodeNameContext } from "@/features/canvas/contexts";
@@ -25,11 +25,6 @@ export interface SelectedNodeAnchor {
   drawerBottom?: number;
 }
 
-export interface TaskGenerationRetryRequest {
-  nodeID: string;
-  requestID: number;
-}
-
 interface NodeConfigurationProps {
   nodeID: string;
   projectID: string;
@@ -43,8 +38,6 @@ interface NodeConfigurationProps {
   onTaskActionErrorDismiss?: (taskID: string) => void;
   pendingTaskAction?: TaskAction;
   onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
-  retryRequest?: TaskGenerationRetryRequest;
-  onRetryRequestHandled?: (requestID: number) => void;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
   closeCanvasLayer: () => void;
@@ -66,8 +59,6 @@ export function NodeConfiguration({
   onTaskActionErrorDismiss = ignoreTaskActionErrorDismiss,
   pendingTaskAction,
   onTaskAction,
-  retryRequest,
-  onRetryRequestHandled,
   enqueue,
   close,
   closeCanvasLayer,
@@ -110,25 +101,6 @@ export function NodeConfiguration({
     nodeID,
     activeTask,
   });
-  const handledRetryRequest = useRef<number | null>(null);
-  useEffect(() => {
-    if (!retryRequest || retryRequest.nodeID !== nodeID) return;
-    if (handledRetryRequest.current === retryRequest.requestID) return;
-    if (!panelState.node || !panelState.draft || panelState.submitting || activeTask) return;
-    // 请求只消费一次并立即回传清理，关闭后重开配置舱不能再次自动提交
-    handledRetryRequest.current = retryRequest.requestID;
-    onRetryRequestHandled?.(retryRequest.requestID);
-    void actions.generate();
-  }, [
-    actions.generate,
-    activeTask,
-    nodeID,
-    panelState.draft,
-    panelState.node,
-    panelState.submitting,
-    retryRequest,
-    onRetryRequestHandled,
-  ]);
   return (
     <ConfigurationOptionsProvider>
       {renderNodeConfiguration({

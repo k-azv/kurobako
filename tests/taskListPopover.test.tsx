@@ -54,7 +54,7 @@ async function settle() {
   });
 }
 
-test("the task list shows per-task action errors and failed-task recovery entry points", async () => {
+test("the task list shows per-task action errors and failed-task draft entry points", async () => {
   const active = task("active", "queued", 200);
   const failed = task("failed", "failed", 100, {
     node_id: "node-failed",
@@ -64,12 +64,18 @@ test("the task list shows per-task action errors and failed-task recovery entry 
     node_id: "node-input-failed",
     error_message: "参考图数量超出上限",
   });
-  const view = deriveProjectTaskView([active, failed, inputFailed], new Set());
+  const connectionFailed = task("connection-failed", "failed", 25, {
+    node_id: "node-connection-failed",
+    error_message: "网络连接超时",
+  });
+  const view = deriveProjectTaskView(
+    [active, failed, inputFailed, connectionFailed],
+    new Set(),
+  );
   const onAction = mock(() => {});
   const onDismissActionError = mock(() => {});
   const onFocusNode = mock(() => {});
   const onEditDraft = mock(() => {});
-  const onRetryGeneration = mock(() => {});
   const onOpenProviders = mock(() => {});
   const { createRoot } = await import("react-dom/client");
   const container = document.body.appendChild(document.createElement("div"));
@@ -93,7 +99,6 @@ test("the task list shows per-task action errors and failed-task recovery entry 
           onFocusNode={onFocusNode}
           nodeProjection={new Map()}
           onEditDraft={onEditDraft}
-          onRetryGeneration={onRetryGeneration}
           onOpenProviders={onOpenProviders}
         />,
       ),
@@ -114,10 +119,15 @@ test("the task list shows per-task action errors and failed-task recovery entry 
     );
     await act(async () => byTestID("task-failure-providers-failed")!.click());
     expect(onOpenProviders).toHaveBeenCalledTimes(1);
+    await act(async () => byTestID("task-failure-edit-draft-failed")!.click());
+    expect(onEditDraft).toHaveBeenLastCalledWith("node-failed");
     await act(async () => byTestID("task-failure-edit-draft-input-failed")!.click());
-    expect(onEditDraft).toHaveBeenCalledWith("node-input-failed");
-    await act(async () => byTestID("task-failure-resubmit-failed")!.click());
-    expect(onRetryGeneration).toHaveBeenCalledWith("node-failed");
+    expect(onEditDraft).toHaveBeenLastCalledWith("node-input-failed");
+    await act(async () => byTestID("task-failure-edit-draft-connection-failed")!.click());
+    expect(onEditDraft).toHaveBeenLastCalledWith("node-connection-failed");
+    expect(byTestID("task-failure-resubmit-failed")).toBeNull();
+    expect(byTestID("task-failure-resubmit-input-failed")).toBeNull();
+    expect(byTestID("task-failure-resubmit-connection-failed")).toBeNull();
     expect(onFocusNode).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
@@ -182,7 +192,6 @@ test("task rows show live node identity, media, model and local submission time"
             ])
           }
           onEditDraft={() => {}}
-          onRetryGeneration={() => {}}
           onOpenProviders={() => {}}
         />,
       ),

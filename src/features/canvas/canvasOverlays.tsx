@@ -23,7 +23,6 @@ import { type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@
 import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
-import type { TaskGenerationRetryRequest } from "@/features/configuration/NodeConfiguration";
 import { type FlowInstance } from "./canvasViewState";
 import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
 
@@ -109,8 +108,6 @@ interface RenderCanvasDialogsProps {
   configurationTaskActionErrorTask: TaskSummary | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
-  generationRetryRequest: TaskGenerationRetryRequest | null;
-  onRetryRequestHandled: (requestID: number) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   closeCanvasLayer: () => void;
@@ -361,8 +358,6 @@ interface RenderCanvasConfigurationProps {
   configurationTaskActionErrorTask: TaskSummary | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
-  generationRetryRequest: TaskGenerationRetryRequest | null;
-  onRetryRequestHandled: (requestID: number) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   closeCanvasLayer: () => void;
@@ -383,8 +378,6 @@ function renderCanvasConfiguration({
   configurationTaskActionErrorTask,
   onTaskAction,
   onDismissTaskActionError,
-  generationRetryRequest,
-  onRetryRequestHandled,
   run,
   setConfigurationNode,
   closeCanvasLayer,
@@ -407,10 +400,6 @@ function renderCanvasConfiguration({
       onTaskActionErrorDismiss={onDismissTaskActionError}
       pendingTaskAction={configurationPendingTaskAction}
       onTaskAction={onTaskAction}
-      retryRequest={
-        generationRetryRequest?.nodeID === configurationNode ? generationRetryRequest : undefined
-      }
-      onRetryRequestHandled={onRetryRequestHandled}
       enqueue={(work) => run(work, false)}
       close={() => setConfigurationNode(null)}
       closeCanvasLayer={closeCanvasLayer}

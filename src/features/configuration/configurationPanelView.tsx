@@ -324,7 +324,6 @@ function renderConfigurationTaskFeedback({
   taskActionError,
   taskActionErrorTask,
   onTaskActionErrorDismiss,
-  generate,
   providerManager,
   restoreDockFocus,
 }: RenderNodeConfigurationInput): React.JSX.Element | null {
@@ -346,7 +345,6 @@ function renderConfigurationTaskFeedback({
     <TaskFailureGuidance
       compact
       task={failureTask}
-      onResubmit={() => void generate()}
       onOpenProviders={() => providerManager.openProviderManager({ onClose: restoreDockFocus })}
     />
   );

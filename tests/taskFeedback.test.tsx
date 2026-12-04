@@ -102,14 +102,12 @@ test("task action errors stop offering retry once the task phase no longer allow
   }
 });
 
-test("input failures expose draft and resubmit entry points with collapsed technical details", async () => {
+test("input failures open the draft without a resubmit action", async () => {
   const onEditDraft = mock(() => {});
-  const onResubmit = mock(() => {});
   const rendered = await render(
     <feedback.TaskFailureGuidance
       task={task("failed", { error_message: "参考图数量超出上限" })}
       onEditDraft={onEditDraft}
-      onResubmit={onResubmit}
       onOpenProviders={() => {}}
     />,
   );
@@ -118,15 +116,50 @@ test("input failures expose draft and resubmit entry points with collapsed techn
       "检查提示词、输入模式与参考素材配额后重新提交",
     );
     expect(byTestID("task-failure-providers-task-1")).toBeNull();
+    expect(byTestID("task-failure-resubmit-task-1")).toBeNull();
     expect(byTestID("task-failure-details-task-1")?.textContent).toContain(
       "参考图数量超出上限",
     );
     await act(async () => byTestID("task-failure-edit-draft-task-1")!.click());
     expect(onEditDraft).toHaveBeenCalledWith("node-1");
-    await act(async () => byTestID("task-failure-resubmit-task-1")!.click());
-    expect(onResubmit).toHaveBeenCalledWith("node-1");
   } finally {
     await unmount(rendered.container, rendered.root);
+  }
+});
+
+test("credential and connection failures also open the draft", async () => {
+  const credentialDraft = mock(() => {});
+  const credential = await render(
+    <feedback.TaskFailureGuidance
+      task={task("failed", { error_message: "服务商 API Key 无效" })}
+      onEditDraft={credentialDraft}
+      onOpenProviders={() => {}}
+    />,
+  );
+  const connectionDraft = mock(() => {});
+  const connection = await render(
+    <feedback.TaskFailureGuidance
+      task={task("failed", { error_message: "网络连接超时" })}
+      onEditDraft={connectionDraft}
+    />,
+  );
+  try {
+    const credentialButton = credential.container.querySelector<HTMLButtonElement>(
+      '[data-testid="task-failure-edit-draft-task-1"]',
+    );
+    const connectionButton = connection.container.querySelector<HTMLButtonElement>(
+      '[data-testid="task-failure-edit-draft-task-1"]',
+    );
+    expect(credential.container.querySelector('[data-testid="task-failure-resubmit-task-1"]'))
+      .toBeNull();
+    expect(connectionButton).not.toBeNull();
+    await act(async () => credentialButton!.click());
+    await act(async () => connectionButton!.click());
+    expect(credentialDraft).toHaveBeenCalledWith("node-1");
+    expect(connectionDraft).toHaveBeenCalledWith("node-1");
+  } finally {
+    await unmount(credential.container, credential.root);
+    await unmount(connection.container, connection.root);
   }
 });
 
@@ -136,7 +169,6 @@ test("credential failures link to provider management", async () => {
     <feedback.TaskFailureGuidance
       task={task("failed", { error_message: "服务商 API Key 无效" })}
       onEditDraft={() => {}}
-      onResubmit={() => {}}
       onOpenProviders={onOpenProviders}
     />,
   );
@@ -144,8 +176,28 @@ test("credential failures link to provider management", async () => {
     expect(byTestID("task-failure-guidance-task-1")?.textContent).toContain(
       "检查服务商的 API Key 与连接信息后重新提交",
     );
+    expect(byTestID("task-failure-edit-draft-task-1")).not.toBeNull();
     await act(async () => byTestID("task-failure-providers-task-1")!.click());
     expect(onOpenProviders).toHaveBeenCalledTimes(1);
+  } finally {
+    await unmount(rendered.container, rendered.root);
+  }
+});
+
+test("the configuration dock shows failure guidance without draft or resubmit actions", async () => {
+  const rendered = await render(
+    <feedback.TaskFailureGuidance
+      task={task("failed", { error_message: "服务商 API Key 无效" })}
+      onOpenProviders={() => {}}
+    />,
+  );
+  try {
+    expect(byTestID("task-failure-guidance-task-1")?.textContent).toContain(
+      "检查服务商的 API Key 与连接信息后重新提交",
+    );
+    expect(byTestID("task-failure-edit-draft-task-1")).toBeNull();
+    expect(byTestID("task-failure-resubmit-task-1")).toBeNull();
+    expect(byTestID("task-failure-providers-task-1")).not.toBeNull();
   } finally {
     await unmount(rendered.container, rendered.root);
   }
