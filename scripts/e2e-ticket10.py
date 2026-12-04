@@ -945,7 +945,7 @@ def first_flow(automation, window_id, pid, fake):
     assert audio_drawer_style["padding"] == "0px", audio_drawer_style
     assert len(audio_drawer_style["tracks"]) == 2, audio_drawer_style
     for index, track in enumerate(audio_drawer_style["tracks"]):
-        assert track["radius"] == "13px", track
+        assert track["radius"] == "12px", track
         expected_backgrounds = (
             "rgba(20, 23, 30, 0.96)",
             "rgba(30, 34, 44, 0.98)",

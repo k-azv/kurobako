@@ -205,21 +205,21 @@
 }
 
 .provider-delete-button.ui-button {
-  border: 1px solid rgba(229, 148, 148, 0.24);
-  background: rgba(217, 108, 108, 0.09);
+  border: 1px solid var(--danger-line);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
 .provider-delete-button.ui-button:hover:not(:disabled) {
   border-color: rgba(229, 148, 148, 0.4);
-  background: rgba(217, 108, 108, 0.16);
-  color: #f2aaaa;
+  background: var(--danger-soft-strong);
+  color: var(--danger);
 }
 
 .provider-delete-button.ui-button.is-confirming {
   border-color: rgba(255, 190, 190, 0.72);
   background: var(--danger-strong);
-  box-shadow: 0 0 0 1px rgba(217, 108, 108, 0.28);
+  box-shadow: 0 0 0 1px var(--danger-line);
   color: #fff;
   font-weight: 650;
 }

@@ -106,7 +106,7 @@
 .inline-error {
   margin: 0 0 16px;
   padding: 10px 12px;
-  border: 1px solid rgba(229, 148, 148, 0.24);
+  border: 1px solid var(--danger-line);
   border-radius: var(--radius-sm);
   background: rgba(229, 148, 148, 0.08);
   color: var(--danger);
@@ -125,7 +125,7 @@
   position: relative;
   min-width: 0;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: rgba(20, 23, 30, 0.92);
   box-shadow:
     0 12px 32px rgba(0, 0, 0, 0.55),
@@ -227,7 +227,7 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-faint);
   cursor: pointer;
@@ -257,7 +257,7 @@
   flex: 1;
   padding: 0 7px;
   border: 1px solid var(--rim-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: rgba(0, 0, 0, 0.38);
   color: var(--ink);
   font-size: 13px;
@@ -272,7 +272,7 @@
 .project-card-meta {
   color: var(--ink-faint);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
 }

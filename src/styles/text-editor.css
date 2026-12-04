@@ -16,7 +16,7 @@
   height: min(620px, 72vh);
   flex-direction: column;
   overflow: hidden;
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   background: #161922;
   box-shadow:
     0 32px 90px rgba(0, 0, 0, 0.86),

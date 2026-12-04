@@ -411,7 +411,7 @@
   align-items: center;
   gap: 8px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   color: var(--ink-soft);
   cursor: pointer;
   font-size: 12px;
@@ -438,8 +438,8 @@
 }
 
 .ui-menu-item.is-danger[data-highlighted]:not([data-disabled]) {
-  background: rgba(229, 148, 148, 0.12);
-  color: #f3aaaa;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .ui-menu-item.is-confirming,
@@ -459,7 +459,7 @@
   display: block;
   padding: 5px 9px 4px;
   color: var(--ink-faint);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -483,7 +483,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   color: var(--ink-soft);
   cursor: pointer;
   font-size: 11.5px;
@@ -667,4 +667,66 @@
 .ui-switch[data-checked] .ui-switch-thumb {
   transform: translateX(14px);
   background: var(--color-canvas-pitch);
+}
+
+/* Media overlay focus：中性双层环。亮环在暗帧上可见，深色衬边把亮环与高亮画面分开；
+   位于 overflow: hidden 容器内或贴边的控件把两层都画在内侧，避免被裁切 */
+.video-inline-play:focus-visible,
+.audio-play-circle:focus-visible,
+.media-viewer-play:focus-visible,
+.media-viewer-video-controls > button:focus-visible,
+.media-viewer-stage .volume-mute-button:focus-visible,
+.media-scrubber-track:focus-visible,
+.media-viewer-stage .volume-track:has(:focus-visible),
+.audio-version-play:focus-visible,
+.audio-version-action:focus-visible,
+.audio-version-collapse:focus-visible,
+.version-collapse:focus-visible,
+.audio-version-track[role="button"]:focus-visible,
+.audio-version-track[role="group"]:focus-visible {
+  outline: 2px solid var(--focus-media-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--focus-media-backdrop);
+}
+
+.video-inline-play:focus-visible {
+  box-shadow:
+    0 0 0 4px var(--focus-media-backdrop),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.version-delete:focus-visible,
+.version-apply:focus-visible {
+  outline: 2px solid var(--focus-media-ring);
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 4px var(--focus-media-backdrop);
+}
+
+/* 满幅媒体容器无法用元素自身的 inset outline 覆盖子画面，改用覆盖层绘制 */
+.media-viewer-stage::after {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px var(--focus-media-backdrop),
+    inset 0 0 0 4px var(--focus-media-ring);
+}
+
+.media-viewer-stage:focus-visible::after {
+  opacity: 1;
+}
+
+.media-viewer-stage:focus-visible {
+  outline: none;
+}
+
+.version-thumbnail:focus-within::before {
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 2px var(--focus-media-backdrop),
+    inset 0 0 0 4px var(--focus-media-ring);
 }

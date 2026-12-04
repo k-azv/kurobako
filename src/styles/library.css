@@ -22,7 +22,7 @@
   width: fit-content;
   gap: 4px;
   padding: 4px;
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: rgba(0, 0, 0, 0.36);
 }
 
@@ -97,7 +97,7 @@
   align-items: center;
   gap: 2px;
   padding-right: 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-xs);
   transition: background 140ms var(--ease-optical);
 }
 
@@ -113,7 +113,7 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-faint);
 }
@@ -137,7 +137,7 @@ button.library-tree-chevron:hover {
   gap: 6px;
   padding: 0 7px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-soft);
   cursor: pointer;
@@ -187,7 +187,7 @@ button.library-tree-chevron:hover {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-faint);
   cursor: pointer;
@@ -217,7 +217,7 @@ button.library-tree-chevron:hover {
   flex: 1;
   padding: 0 7px;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: rgba(0, 0, 0, 0.44);
   color: var(--ink);
   font-size: 12px;
@@ -248,7 +248,7 @@ button.library-tree-chevron:hover {
   place-items: center;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-xs);
   background: rgba(255, 255, 255, 0.045);
   color: var(--ink-soft);
   cursor: pointer;
@@ -305,7 +305,7 @@ button.library-tree-chevron:hover {
   padding: 0 7px;
   overflow: hidden;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-soft);
   font-size: 12px;
@@ -466,7 +466,7 @@ button.library-breadcrumb:hover {
   align-items: center;
   gap: 9px;
   padding: 9px 10px;
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: #14171f;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   cursor: grab;
@@ -503,7 +503,7 @@ button.library-breadcrumb:hover {
   height: 30px;
   flex: none;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius-xs);
   background: rgba(255, 255, 255, 0.05);
   color: var(--ink-soft);
 }
@@ -545,7 +545,7 @@ button.library-breadcrumb:hover {
   min-width: 0;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--radius-node);
+  border-radius: var(--radius-sm);
   background: #14171f;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   cursor: grab;
@@ -762,7 +762,7 @@ button.library-breadcrumb:hover {
   height: 24px;
   padding: 0 7px;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: rgba(8, 9, 12, 0.88);
   color: var(--ink);
   font-size: 12px;
@@ -784,7 +784,7 @@ button.library-breadcrumb:hover {
   height: 28px;
   flex: none;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius-xs);
   background: rgba(255, 255, 255, 0.06);
 }
 
@@ -849,7 +849,7 @@ button.library-breadcrumb:hover {
   height: 24px;
   flex: none;
   overflow: hidden;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: #101319;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
@@ -871,7 +871,7 @@ button.library-breadcrumb:hover {
   height: 24px;
   align-items: center;
   padding: 0 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: rgba(255, 255, 255, 0.06);
   color: var(--ink-soft);
   font-family: var(--font-mono);
@@ -1098,7 +1098,7 @@ button.library-breadcrumb:hover {
   height: 34px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.3);
   color: var(--ink);
   font-size: 12px;
@@ -1114,7 +1114,7 @@ button.library-breadcrumb:hover {
   min-height: 34px;
   padding: 0 11px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.3);
   color: var(--ink);
   font-size: 12px;
@@ -1136,7 +1136,7 @@ button.library-breadcrumb:hover {
   flex: 1;
   padding: 0 10px;
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.36);
   color: var(--ink);
   font-size: 12px;
@@ -1150,7 +1150,7 @@ button.library-breadcrumb:hover {
   place-items: center;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-xs);
   background: rgba(255, 255, 255, 0.06);
   color: var(--ink-soft);
   cursor: pointer;
@@ -1172,7 +1172,7 @@ button.library-breadcrumb:hover {
   width: fit-content;
   gap: 3px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.3);
 }
 
@@ -1180,7 +1180,7 @@ button.library-breadcrumb:hover {
   height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-faint);
   cursor: pointer;
@@ -1196,9 +1196,9 @@ button.library-breadcrumb:hover {
 .library-form-error {
   margin: 0;
   padding: 8px 10px;
-  border-radius: 9px;
-  background: rgba(217, 108, 108, 0.12);
-  color: #eb9c9c;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -1276,7 +1276,7 @@ button.library-breadcrumb:hover {
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: rgba(0, 0, 0, 0.28);
 }
 
@@ -1367,7 +1367,7 @@ button.library-breadcrumb:hover {
   gap: 9px;
   padding: 6px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.025);
   cursor: pointer;
 }
@@ -1389,7 +1389,7 @@ button.library-breadcrumb:hover {
   flex: none;
   place-items: center;
   overflow: hidden;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   background: #101319;
   color: var(--ink-faint);
 }
@@ -1445,7 +1445,7 @@ button.library-breadcrumb:hover {
   margin: 0;
   padding: 11px;
   border: 1px dashed var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   color: var(--ink-faint);
   font-size: 12px;
 }
@@ -1456,7 +1456,7 @@ button.library-breadcrumb:hover {
   overflow: auto;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: rgba(0, 0, 0, 0.3);
   color: var(--ink-soft);
   font-family: var(--font-sans);
@@ -1500,8 +1500,8 @@ button.library-breadcrumb:hover {
 }
 
 .saved-prompt-facts span.is-warning {
-  border: 1px solid rgba(229, 148, 148, 0.24);
-  background: rgba(229, 148, 148, 0.12);
+  border: 1px solid var(--danger-line);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -1535,7 +1535,7 @@ button.library-breadcrumb:hover {
   gap: 2px;
   padding: 7px 9px;
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.035);
 }
 
@@ -1563,7 +1563,7 @@ button.library-breadcrumb:hover {
   padding: 5px;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.3);
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
@@ -1577,7 +1577,7 @@ button.library-breadcrumb:hover {
   gap: 8px;
   padding: 6px 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-soft);
   cursor: pointer;
@@ -1618,7 +1618,7 @@ button.library-breadcrumb:hover {
   margin: 0;
   overflow: auto;
   padding: 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.3);
   color: var(--ink-soft);
   font-family: var(--font-mono);
@@ -1640,7 +1640,7 @@ button.library-breadcrumb:hover {
   align-items: center;
   gap: 6px;
   padding: 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.045);
 }
 
@@ -1651,7 +1651,7 @@ button.library-breadcrumb:hover {
   height: 32px;
   flex: none;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   object-fit: cover;
 }
 
@@ -1737,7 +1737,7 @@ button.library-breadcrumb:hover {
   height: 146px;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: #14171f;
   box-shadow: 0 5px 16px rgba(0, 0, 0, 0.42);
   cursor: grab;
@@ -1861,7 +1861,7 @@ button.library-breadcrumb:hover {
 }
 
 .library-asset-delete:hover:not(:disabled) {
-  background: rgba(180, 62, 62, 0.85);
+  background: var(--danger-strong);
   color: #fff;
 }
 
@@ -1949,9 +1949,9 @@ body.library-dragging .library-modal {
 .asset-usage-expanded {
   margin: 10px 0 0 !important;
   padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(196, 147, 72, 0.12);
-  color: #d9bd8f !important;
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning) !important;
 }
 
 .asset-usage-item {
@@ -1960,7 +1960,7 @@ body.library-dragging .library-modal {
   gap: 2px;
   padding: 8px 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.04);
   color: inherit;
   font: inherit;

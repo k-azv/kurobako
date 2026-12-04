@@ -115,7 +115,7 @@
 
   .project-hud {
     flex: 1 1 100%;
-    border-radius: 16px;
+    border-radius: var(--radius-lg);
   }
 
   .project-name-input {

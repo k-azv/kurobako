@@ -5,7 +5,7 @@
   gap: 6px;
   padding: 7px 8px;
   border-radius: var(--radius-sm);
-  background: rgba(217, 108, 108, 0.12);
+  background: var(--danger-soft);
   color: var(--danger);
   font-size: 11px;
   line-height: 1.45;
@@ -18,8 +18,8 @@
 
 .task-action-error--compact {
   padding: 6px 7px;
-  border-radius: 8px;
-  font-size: 10.5px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
 }
 
 .task-action-error-message {
@@ -47,7 +47,7 @@
   background: transparent;
   color: var(--ink-soft);
   cursor: pointer;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -102,7 +102,7 @@
 
 .task-failure-guidance-copy p {
   margin: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -122,7 +122,7 @@
   background: rgba(255, 255, 255, 0.07);
   color: var(--ink-soft);
   cursor: pointer;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -133,7 +133,7 @@
 
 .task-failure-details {
   color: var(--ink-faint);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -180,7 +180,7 @@
   margin: 0;
   color: var(--ink-faint);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
@@ -192,7 +192,7 @@
   flex: none;
   place-items: center;
   border-radius: 50%;
-  background: rgba(216, 176, 122, 0.1);
+  background: var(--warning-soft);
   color: var(--warning);
 }
 
@@ -214,7 +214,7 @@
   gap: 8px;
   margin-top: 12px;
   color: var(--ink-faint);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .task-abandon-status strong {
@@ -235,7 +235,7 @@
 .task-abandon-error {
   padding: 7px 8px;
   border-radius: var(--radius-sm);
-  background: rgba(217, 108, 108, 0.12);
+  background: var(--danger-soft);
 }
 
 .task-abandon-actions {

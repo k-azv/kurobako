@@ -52,7 +52,14 @@
   --warning: var(--color-status-uncertain);
   --danger-strong: var(--color-danger-strong);
   --danger-strong-hover: var(--color-danger-strong-hover);
-  --focus: rgba(255, 255, 255, 0.32);
+  --danger-soft: rgba(229, 148, 148, 0.12);
+  --danger-soft-strong: rgba(229, 148, 148, 0.18);
+  --danger-line: rgba(229, 148, 148, 0.24);
+  --danger-muted: rgba(229, 148, 148, 0.76);
+  --warning-soft: rgba(216, 176, 122, 0.1);
+  --focus: rgba(244, 246, 250, 0.56);
+  --focus-media-ring: rgba(244, 246, 250, 0.92);
+  --focus-media-backdrop: rgba(8, 9, 12, 0.85);
   --canvas: var(--color-canvas-pitch);
   --canvas-dot: rgba(255, 255, 255, 0.06);
   --surface: var(--color-obsidian);
@@ -61,9 +68,6 @@
   --rim-strong: rgba(255, 255, 255, 0.18);
   --wave-unplayed: #4a4f5a;
   --wave-played: #f4f6fa;
-  --radius-node: var(--radius-sm);
-  --radius-composer: var(--radius-2xl);
-  --radius-slot: var(--radius-md);
 }
 
 * {
