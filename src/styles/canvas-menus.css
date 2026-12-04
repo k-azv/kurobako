@@ -9,9 +9,9 @@
   bottom: 72px;
   max-width: min(640px, calc(100% - 48px));
   padding: 9px 13px;
-  border: 1px solid rgba(229, 148, 148, 0.22);
+  border: 1px solid color-mix(in srgb, var(--danger) 22%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(36, 16, 18, 0.94);
+  background: color-mix(in srgb, var(--danger-strong) 20%, var(--color-canvas-pitch));
   box-shadow: var(--shadow-hud-pill);
   color: var(--danger);
   font-size: 11px;

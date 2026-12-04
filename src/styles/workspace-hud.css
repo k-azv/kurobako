@@ -278,7 +278,7 @@
 }
 
 .task-summary--failed {
-  background: rgba(229, 148, 148, 0.1);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
 }
 
@@ -430,11 +430,11 @@
 }
 
 .task-item[data-task-status="failed"] {
-  background: rgba(229, 148, 148, 0.035);
+  background: color-mix(in srgb, var(--danger) 3.5%, transparent);
 }
 
 .task-item[data-task-status="failed"]:hover {
-  background: rgba(229, 148, 148, 0.055);
+  background: color-mix(in srgb, var(--danger) 5.5%, transparent);
 }
 
 .task-item-main {
@@ -562,7 +562,7 @@
 }
 
 .task-item[data-task-status="failed"] .task-item-status {
-  background: rgba(229, 148, 148, 0.1);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
 }
 

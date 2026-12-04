@@ -108,7 +108,7 @@
   padding: 10px 12px;
   border: 1px solid var(--danger-line);
   border-radius: var(--radius-sm);
-  background: rgba(229, 148, 148, 0.08);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
   color: var(--danger);
   font-size: 0.78rem;
   line-height: 1.5;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 const SRC = join(ROOT, "src");
 
-const DEPRECATED_COLORS = [
+const DEPRECATED_HEX_COLORS = [
   "#eb9c9c",
   "#f0b2b2",
   "#e5a8a8",
@@ -16,18 +16,27 @@ const DEPRECATED_COLORS = [
   "#d8b07a",
   "#b91c1c",
   "#991b1b",
+];
+
+const DEPRECATED_RGB_COLORS = [
+  "rgba(229,148,148,",
+  "rgba(216,176,122,",
+  "rgba(147,196,174,",
   "rgba(217,108,108",
   "rgba(196,147,72",
   "rgba(202,158,92",
   "rgba(217,176,122",
   "rgba(240,178,178",
   "rgba(180,62,62",
-  "rgba(229,148,148,0.12)",
-  "rgba(229,148,148,0.24)",
-  "rgba(216,176,122,0.1)",
+  "rgba(43,16,16,",
+  "rgba(36,16,18,",
+  "rgba(255,190,190,",
 ];
 
-const WAVE_SELECTOR = /(?:audio-wave|waveform-placeholder|audio-version-wave|version-audio-preview)/;
+const DEPRECATED_COLORS = [...DEPRECATED_HEX_COLORS, ...DEPRECATED_RGB_COLORS];
+
+const WAVE_SELECTOR =
+  /(?:audio-wave|waveform-placeholder|audio-version-wave|version-audio-preview)/;
 const ALLOWED_RADIUS = /^var\(--radius-(?:xs|sm|md|lg|xl|2xl|pill)\)$/;
 
 function normalized(text: string): string {
@@ -35,9 +44,7 @@ function normalized(text: string): string {
 }
 
 function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
-    comment.replace(/[^\n]/g, " "),
-  );
+  return source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
 }
 
 function pxValue(value: string, unit: string): number {
@@ -82,7 +89,9 @@ export function findStylesheetViolations(source: string, file = "fixture.css"): 
       const selector = stack[stack.length - 1] ?? "";
       const normalizedLine = normalized(line);
 
-      for (const color of file.endsWith("tokens-base.css") ? [] : DEPRECATED_COLORS) {
+      for (const color of file.endsWith("tokens-base.css")
+        ? DEPRECATED_RGB_COLORS
+        : DEPRECATED_COLORS) {
         if (normalizedLine.includes(color)) {
           violations.push(`${file}:${lineNumber}: deprecated semantic color ${color}`);
         }
@@ -92,7 +101,9 @@ export function findStylesheetViolations(source: string, file = "fixture.css"): 
       if (fontMatch) {
         const amount = pxValue(fontMatch[1]!, fontMatch[2]!);
         if (amount < 11) {
-          violations.push(`${file}:${lineNumber}: font-size ${fontMatch[1]}${fontMatch[2]} is below 11px`);
+          violations.push(
+            `${file}:${lineNumber}: font-size ${fontMatch[1]}${fontMatch[2]} is below 11px`,
+          );
         }
       }
 
@@ -154,7 +165,11 @@ export function findInlineStyleViolations(source: string, file = "fixture.tsx"):
   return violations;
 }
 
-function walk(directory: string, extensions: string[], skip = new Set([".git", "node_modules", "build", ".mygo"])): string[] {
+function walk(
+  directory: string,
+  extensions: string[],
+  skip = new Set([".git", "node_modules", "build", ".mygo"]),
+): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) {
@@ -212,6 +227,42 @@ describe("style token guard", () => {
       "fixture.css:4: unregistered border-radius 7px",
       "fixture.css:7: unregistered border-radius 2px",
     ]);
+  });
+
+  test("rejects baseline semantic colors expressed as RGB alpha literals", () => {
+    const violations = findStylesheetViolations(
+      `.bad {
+        background: rgba(229, 148, 148, 0.08);
+        border-color: rgba(216, 176, 122, 0.2);
+        order-color: rgba(147, 196, 174, 0.3);
+        outline-color: rgba(43, 16, 16, 0.92);
+      }`,
+      "fixture.css",
+    );
+    expect(violations).toEqual([
+      "fixture.css:2: deprecated semantic color rgba(229,148,148,",
+      "fixture.css:3: deprecated semantic color rgba(216,176,122,",
+      "fixture.css:4: deprecated semantic color rgba(147,196,174,",
+      "fixture.css:5: deprecated semantic color rgba(43,16,16,",
+    ]);
+  });
+
+  test("allows token definitions in tokens-base but not RGB alpha literals", () => {
+    const allowed = findStylesheetViolations(
+      `:root {
+        --color-status-failed: #e59494;
+        --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+      }`,
+      "tokens-base.css",
+    );
+    expect(allowed).toEqual([]);
+    const rejected = findStylesheetViolations(
+      `:root {
+        --danger-soft: rgba(229, 148, 148, 0.12);
+      }`,
+      "tokens-base.css",
+    );
+    expect(rejected).toEqual(["tokens-base.css:2: deprecated semantic color rgba(229,148,148,"]);
   });
 
   test("rejects inline style values expressed in source", () => {

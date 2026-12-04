@@ -315,13 +315,13 @@
 }
 
 .reference-picker-item[data-blocked="true"] {
-  border-color: rgba(229, 148, 148, 0.16);
+  border-color: color-mix(in srgb, var(--danger) 16%, transparent);
   opacity: 0.72;
   cursor: not-allowed;
 }
 
 .reference-picker-item[aria-disabled="true"]:focus-visible {
-  outline: 1px solid rgba(229, 148, 148, 0.56);
+  outline: 1px solid color-mix(in srgb, var(--danger) 56%, transparent);
   outline-offset: 2px;
 }
 

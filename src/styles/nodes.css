@@ -195,12 +195,12 @@
 
 .node-task-overlay[data-task-tone="uncertain"] .node-task-badge {
   color: var(--color-status-uncertain);
-  box-shadow: inset 0 0 0 1px rgba(216, 176, 122, 0.2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 20%, transparent);
 }
 
 .node-task-overlay[data-task-tone="failed"] .node-task-badge {
   color: var(--color-status-failed);
-  box-shadow: inset 0 0 0 1px rgba(229, 148, 148, 0.2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 20%, transparent);
 }
 
 .canvas-node-handle {
@@ -653,7 +653,7 @@
   bottom: 8px;
   padding: 4px 7px;
   border-radius: var(--radius-xs);
-  background: rgba(43, 16, 16, 0.88);
+  background: color-mix(in srgb, var(--danger-strong) 20%, var(--color-canvas-pitch));
   color: var(--danger);
   font-size: 11px;
 }
@@ -1411,8 +1411,8 @@
 .version-dialog-partial {
   padding: 7px 8px;
   border-radius: var(--radius-sm);
-  background: rgba(229, 148, 148, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(229, 148, 148, 0.18);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 18%, transparent);
 }
 
 .version-dialog-partial strong {
@@ -1668,7 +1668,7 @@
   align-items: center;
   gap: 8px;
   padding: 7px 9px 7px 13px;
-  border: 1px solid rgba(147, 196, 174, 0.28);
+  border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
   border-radius: var(--radius-pill);
   background: rgba(18, 21, 28, 0.94);
   box-shadow:
@@ -1695,7 +1695,7 @@
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: rgba(147, 196, 174, 0.14);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
   color: var(--color-status-done);
   cursor: pointer;
   font-size: 11px;
@@ -1703,7 +1703,7 @@
 }
 
 .draft-apply-notice > button:not(.draft-apply-notice-close):hover {
-  background: rgba(147, 196, 174, 0.22);
+  background: color-mix(in srgb, var(--success) 22%, transparent);
 }
 
 .draft-apply-notice-close {

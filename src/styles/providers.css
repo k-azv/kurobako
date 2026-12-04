@@ -159,7 +159,7 @@
   flex: none;
   place-items: center;
   border-radius: 50%;
-  background: rgba(229, 148, 148, 0.14);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger);
 }
 
@@ -211,13 +211,13 @@
 }
 
 .provider-delete-button.ui-button:hover:not(:disabled) {
-  border-color: rgba(229, 148, 148, 0.4);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
   background: var(--danger-soft-strong);
   color: var(--danger);
 }
 
 .provider-delete-button.ui-button.is-confirming {
-  border-color: rgba(255, 190, 190, 0.72);
+  border-color: color-mix(in srgb, var(--danger) 72%, var(--color-ink-primary));
   background: var(--danger-strong);
   box-shadow: 0 0 0 1px var(--danger-line);
   color: #fff;
