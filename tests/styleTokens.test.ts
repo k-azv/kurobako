@@ -68,6 +68,9 @@ function selectorAllowsWave(selector: string): boolean {
 export function findStylesheetViolations(source: string, file = "fixture.css"): string[] {
   const violations: string[] = [];
   const lines = stripComments(source).split("\n");
+  const deprecatedColors = file.endsWith("tokens-base.css")
+    ? DEPRECATED_RGB_COLORS
+    : DEPRECATED_COLORS;
   const stack: string[] = [];
   let selectorBuffer = "";
 
@@ -75,6 +78,13 @@ export function findStylesheetViolations(source: string, file = "fixture.css"): 
     const lineNumber = index + 1;
     const trimmed = line.trim();
     if (!trimmed) return;
+
+    const normalizedLine = normalized(line);
+    for (const color of deprecatedColors) {
+      if (normalizedLine.includes(color)) {
+        violations.push(`${file}:${lineNumber}: deprecated semantic color ${color}`);
+      }
+    }
 
     const open = line.indexOf("{");
     const close = line.indexOf("}");
@@ -87,16 +97,6 @@ export function findStylesheetViolations(source: string, file = "fixture.css"): 
       selectorBuffer = "";
     } else if (trimmed.endsWith(";")) {
       const selector = stack[stack.length - 1] ?? "";
-      const normalizedLine = normalized(line);
-
-      for (const color of file.endsWith("tokens-base.css")
-        ? DEPRECATED_RGB_COLORS
-        : DEPRECATED_COLORS) {
-        if (normalizedLine.includes(color)) {
-          violations.push(`${file}:${lineNumber}: deprecated semantic color ${color}`);
-        }
-      }
-
       const fontMatch = /font-size:\s*([0-9.]+)(px|rem|em|%)/.exec(line);
       if (fontMatch) {
         const amount = pxValue(fontMatch[1]!, fontMatch[2]!);
@@ -245,6 +245,15 @@ describe("style token guard", () => {
       "fixture.css:4: deprecated semantic color rgba(147,196,174,",
       "fixture.css:5: deprecated semantic color rgba(43,16,16,",
     ]);
+  });
+
+  test("rejects a deprecated color in a multiline shadow declaration", () => {
+    const violations = findStylesheetViolations(`.bad {
+      box-shadow:
+        0 0 0 1px rgba(229, 148, 148, .08),
+        0 1px 2px var(--danger-soft);
+    }`);
+    expect(violations).toEqual(["fixture.css:3: deprecated semantic color rgba(229,148,148,"]);
   });
 
   test("allows token definitions in tokens-base but not RGB alpha literals", () => {
