@@ -22,9 +22,9 @@ from pathlib import Path
 import e2e_harness as harness
 
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUT_DIR = Path("/tmp/kurobako-focus-rings-e2e")
+OUTPUT_DIR = None
 SCREENSHOTS = []
-COMMAND_LOG = OUTPUT_DIR / "commands.log"
+COMMAND_LOG = None
 REMOTE = None
 ENV = None
 
@@ -718,12 +718,13 @@ def verify_restart(_automation, _project_id, _name, _state):
 
 
 def main():
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    COMMAND_LOG.write_text("")
+    global OUTPUT_DIR, COMMAND_LOG
     parser = __import__("argparse").ArgumentParser()
     parser.add_argument("app", nargs="?")
     parser.add_argument("--screenshot", default=None)
     args = parser.parse_args()
+    OUTPUT_DIR = Path(tempfile.mkdtemp(prefix="kurobako-focus-rings-e2e-", dir="/tmp"))
+    COMMAND_LOG = OUTPUT_DIR / "commands.log"
 
     fake = FakeProvider()
     thread = threading.Thread(target=fake.serve_forever, daemon=True)
@@ -793,6 +794,7 @@ def main():
     for path in SCREENSHOTS:
         print(f"screenshot: {path.resolve()}")
     print(f"command log: {COMMAND_LOG.resolve()}")
+    print(f"artifacts: {OUTPUT_DIR.resolve()}")
     return 0
 
 
