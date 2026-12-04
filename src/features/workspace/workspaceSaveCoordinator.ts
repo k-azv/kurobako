@@ -34,6 +34,7 @@ const unsavedProjectMessage = "项目仍有未保存的变更";
 /**
  * 工作区项目名称与视口保存协调器
  * 退出门禁严格先等待画布排空，再按名称、视口顺序合并保存项目状态
+ * 返回或退出保存失败后保留完整路径失败范围，直到排空与项目保存全部成功
  */
 export class WorkspaceSaveCoordinator {
   private readonly dependencies: WorkspaceSaveCoordinatorDependencies;
@@ -51,6 +52,8 @@ export class WorkspaceSaveCoordinator {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSave: Promise<boolean> | null = null;
   private rerun = false;
+  // 返回或退出保存失败后，项目层写入成功也不能解除完整路径的失败状态
+  private fullSaveFailed = false;
   private snapshot: WorkspaceSaveSnapshot;
 
   constructor(dependencies: WorkspaceSaveCoordinatorDependencies) {
@@ -141,6 +144,22 @@ export class WorkspaceSaveCoordinator {
     }
   }
 
+  /**
+   * HUD 保存重试：返回或退出保存失败时重跑排空与项目保存，其余失败只重试项目层
+   * 成功不返回项目列表
+   */
+  async retrySave(): Promise<void> {
+    if (!this.fullSaveFailed) {
+      await this.flushNow();
+      return;
+    }
+    try {
+      await this.flushBeforeLeaving();
+    } catch (cause) {
+      this.reportSaveError(cause);
+    }
+  }
+
   async flushForQuit(): Promise<void> {
     try {
       const saved = await this.flushBeforeLeaving();
@@ -172,8 +191,23 @@ export class WorkspaceSaveCoordinator {
   }
 
   private async flushBeforeLeaving(): Promise<boolean> {
-    await this.dependencies.flushCanvas();
-    return this.flushNow();
+    try {
+      await this.dependencies.flushCanvas();
+    } catch (cause) {
+      this.fullSaveFailed = true;
+      throw cause;
+    }
+    const saved = await this.flushNow();
+    if (!saved) {
+      this.fullSaveFailed = true;
+    } else if (this.fullSaveFailed) {
+      // 完整路径成功后才解除失败状态
+      this.fullSaveFailed = false;
+      this.saveError = "";
+      this.status = "saved";
+      this.publish();
+    }
+    return saved;
   }
 
   private reportSaveError(cause: unknown): void {
@@ -184,7 +218,9 @@ export class WorkspaceSaveCoordinator {
 
   private markDirty(): void {
     this.revision += 1;
-    this.status = "pending";
+    if (!this.fullSaveFailed) {
+      this.status = "pending";
+    }
     this.publish();
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
@@ -198,8 +234,10 @@ export class WorkspaceSaveCoordinator {
     const currentRevision = this.revision;
     const nextName = this.name;
     const nextViewport = this.viewport;
-    this.status = "pending";
-    this.publish();
+    if (!this.fullSaveFailed) {
+      this.status = "pending";
+      this.publish();
+    }
     try {
       if (nextName !== this.persistedName) {
         const renamed = await this.dependencies.renameProject(
@@ -226,6 +264,9 @@ export class WorkspaceSaveCoordinator {
         this.rerun = true;
       }
       this.savedRevision = currentRevision;
+      if (this.fullSaveFailed) {
+        return true;
+      }
       this.saveError = "";
       this.status = this.revision === currentRevision && !this.rerun ? "saved" : "pending";
       this.publish();

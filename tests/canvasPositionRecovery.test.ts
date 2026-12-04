@@ -81,6 +81,7 @@ function createCanvasHarness({
     isTaskLocked: (nodeID) => lockedNodes.has(nodeID),
     formatError,
     onError: (message) => errors.push(message),
+    clearErrorIfCurrent: () => {},
     onTextSaved: (node) => savedNodes.push(node),
     onTextRevisionChange: (nodeID) => textRevisions.push(nodeID),
     debounceMs,

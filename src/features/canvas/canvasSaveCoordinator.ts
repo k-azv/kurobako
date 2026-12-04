@@ -19,6 +19,7 @@ export interface CanvasSaveCoordinatorDependencies {
   isTaskLocked: (nodeID: string) => boolean;
   formatError: (cause: unknown) => string;
   onError: (message: string) => void;
+  clearErrorIfCurrent: (message: string) => void;
   onTextSaved: (node: Node) => void;
   onTextRevisionChange: (nodeID: string) => void;
   debounceMs?: number;
@@ -42,6 +43,7 @@ export class CanvasSaveCoordinator {
   private readonly dirtyText = new Map<string, string>();
   private readonly textBodies = new Map<string, string>();
   private readonly textSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private textSaveError = "";
 
   constructor(dependencies: CanvasSaveCoordinatorDependencies) {
     this.dependencies = dependencies;
@@ -75,7 +77,7 @@ export class CanvasSaveCoordinator {
 
   flushText(nodeID: string): void {
     void this.flushTextAndWait(nodeID).catch((cause) => {
-      this.dependencies.onError(this.dependencies.formatError(cause));
+      this.reportTextSaveError(cause);
     });
   }
 
@@ -117,8 +119,12 @@ export class CanvasSaveCoordinator {
       const failure = await this.flushTextBatch(pending);
       if (!failure.failed) continue;
       const cause = failure.cause ?? new Error(unsavedTextMessage);
-      this.dependencies.onError(this.dependencies.formatError(cause));
+      this.reportTextSaveError(cause);
       throw cause;
+    }
+    if (this.textSaveError) {
+      this.dependencies.clearErrorIfCurrent(this.textSaveError);
+      this.textSaveError = "";
     }
     await this.queue.waitTail();
     const positionFlush = this.dependencies.flushPositions();
@@ -151,6 +157,11 @@ export class CanvasSaveCoordinator {
     const failed = this.draftControllers().filter((controller) => controller.snapshot.hasFailure);
     await Promise.allSettled(failed.map((controller) => controller.discard()));
     this.dependencies.onError("");
+  }
+
+  private reportTextSaveError(cause: unknown): void {
+    this.textSaveError = this.dependencies.formatError(cause);
+    this.dependencies.onError(this.textSaveError);
   }
 
   private async saveText(nodeID: string, body: string): Promise<void> {

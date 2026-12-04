@@ -94,6 +94,7 @@ function useCanvasCoordinators(options: UseCanvasCoordinatorsOptions) {
       isTaskLocked,
       formatError: errorMessage,
       onError: setError,
+      clearErrorIfCurrent: (message) => setError((current) => (current === message ? "" : current)),
       onTextSaved: (node) => {
         records.current = records.current.map((value) =>
           value.node.id === node.id ? { ...value, node } : value,

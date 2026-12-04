@@ -137,6 +137,9 @@ function createCanvasHarness({
     isTaskLocked: (nodeID) => lockedNodes.has(nodeID),
     formatError,
     onError: (message) => errors.push(message),
+    clearErrorIfCurrent: (message) => {
+      if (errors.at(-1) === message) errors.push("");
+    },
     onTextSaved: (node) => savedNodes.push(node),
     onTextRevisionChange: (nodeID) => textRevisions.push(nodeID),
     debounceMs,
@@ -396,6 +399,7 @@ describe("CanvasSaveCoordinator text saves", () => {
     failFirst = false;
     await harness.coordinator.flushPending();
     expect(harness.textSaves.map((save) => save.nodeID)).toEqual(["first", "second", "first"]);
+    expect(harness.errors).toEqual(["first failed", ""]);
   });
 
   test("uses the unsaved-text fallback for a non-Error failure", async () => {

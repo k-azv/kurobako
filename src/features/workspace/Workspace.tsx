@@ -405,7 +405,7 @@ function renderWorkspaceHUD({
                 data-testid="retry-save"
                 variant="ghost"
                 size="sm"
-                onClick={() => void saveCoordinator.flushNow()}
+                onClick={() => void saveCoordinator.retrySave()}
               >
                 <RotateCcw size={12} />
                 重试

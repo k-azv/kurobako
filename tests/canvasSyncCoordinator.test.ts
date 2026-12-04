@@ -331,6 +331,7 @@ describe("CanvasSyncCoordinator notification filtering", () => {
       isTaskLocked: () => false,
       formatError: (cause) => (cause instanceof Error ? cause.message : "未知错误"),
       onError: () => {},
+      clearErrorIfCurrent: () => {},
       onTextSaved: () => {},
       onTextRevisionChange: (nodeID) => revisions.push(nodeID),
       debounceMs: 100_000,

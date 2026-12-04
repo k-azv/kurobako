@@ -422,6 +422,133 @@ describe("WorkspaceSaveCoordinator", () => {
   });
 });
 
+describe("WorkspaceSaveCoordinator canvas retry", () => {
+  test("re-runs the canvas flush and stays failed until the full path succeeds", async () => {
+    let blocked = true;
+    const harness = createWorkspaceHarness({
+      debounceMs: 60_000,
+      flushCanvas: async () => {
+        if (blocked) throw new Error("canvas blocked");
+      },
+    });
+    harness.coordinator.updateName("Next");
+    await harness.coordinator.leaveToProjects();
+    expect(harness.calls).toEqual(["canvas"]);
+    expect(harness.coordinator.getSnapshot().status).toBe("error");
+    expect(harness.coordinator.getSnapshot().saveError).toBe("canvas blocked");
+
+    await harness.coordinator.retrySave();
+    expect(harness.calls).toEqual(["canvas", "canvas"]);
+    expect(harness.coordinator.getSnapshot().status).toBe("error");
+
+    blocked = false;
+    await harness.coordinator.retrySave();
+    expect(harness.calls).toEqual(["canvas", "canvas", "canvas", "rename"]);
+    expect(harness.backCalls).toBe(0);
+    expect(harness.coordinator.getSnapshot().status).toBe("saved");
+    expect(harness.coordinator.getSnapshot().name).toBe("Next");
+    harness.coordinator.dispose();
+  });
+
+  test("a project-layer failure retries without re-running the canvas flush", async () => {
+    let fail = true;
+    const harness = createWorkspaceHarness({ debounceMs: 60_000 });
+    harness.handlers.renameProject = async (_projectID, name) => {
+      if (fail) throw new Error("disk full");
+      return { name };
+    };
+    harness.coordinator.updateName("Next");
+    await harness.coordinator.retrySave();
+    expect(harness.calls).toEqual(["rename"]);
+    expect(harness.coordinator.getSnapshot()).toMatchObject({
+      status: "error",
+      saveError: "disk full",
+    });
+
+    fail = false;
+    await harness.coordinator.retrySave();
+    expect(harness.calls).toEqual(["rename", "rename"]);
+    expect(harness.coordinator.getSnapshot().status).toBe("saved");
+    harness.coordinator.dispose();
+  });
+});
+
+describe("WorkspaceSaveCoordinator stale project saves", () => {
+  test("an in-flight project save resolving after the canvas failure cannot report saved", async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let blocked = true;
+    const harness = createWorkspaceHarness({
+      debounceMs: 60_000,
+      flushCanvas: async () => {
+        if (blocked) throw new Error("canvas blocked");
+      },
+    });
+    harness.handlers.renameProject = async (_projectID, name) => {
+      started.resolve();
+      await release.promise;
+      return { name };
+    };
+
+    harness.coordinator.updateName("First");
+    const saving = harness.coordinator.flushNow();
+    await started.promise;
+    await harness.coordinator.leaveToProjects();
+    expect(harness.coordinator.getSnapshot().status).toBe("error");
+    expect(harness.coordinator.getSnapshot().saveError).toBe("canvas blocked");
+
+    release.resolve();
+    expect(await saving).toBe(true);
+    expect(harness.coordinator.getSnapshot().name).toBe("First");
+    expect(harness.coordinator.getSnapshot().status).toBe("error");
+    expect(harness.coordinator.getSnapshot().saveError).toBe("canvas blocked");
+
+    blocked = false;
+    await harness.coordinator.retrySave();
+    expect(harness.backCalls).toBe(0);
+    expect(harness.coordinator.getSnapshot().status).toBe("saved");
+    harness.coordinator.dispose();
+  });
+
+  test("viewport debounce and name blur cannot clear the canvas failure", async () => {
+    let blocked = true;
+    const harness = createWorkspaceHarness({
+      debounceMs: 10,
+      flushCanvas: async () => {
+        if (blocked) throw new Error("canvas blocked");
+      },
+    });
+    harness.coordinator.updateName("Next");
+    await harness.coordinator.leaveToProjects();
+
+    harness.coordinator.updateViewport({ x: 5, y: 6, zoom: 1.5 });
+    await waitUntil(() => harness.calls.includes("viewport"));
+    expect(harness.coordinator.getSnapshot()).toMatchObject({
+      status: "error",
+      saveError: "canvas blocked",
+      viewport: { x: 5, y: 6, zoom: 1.5 },
+    });
+
+    harness.coordinator.updateName("Renamed");
+    harness.coordinator.commitName();
+    await waitUntil(() => harness.renameArguments.includes("Renamed"));
+    expect(harness.coordinator.getSnapshot()).toMatchObject({
+      name: "Renamed",
+      status: "error",
+      saveError: "canvas blocked",
+    });
+
+    blocked = false;
+    await harness.coordinator.retrySave();
+    expect(harness.coordinator.getSnapshot()).toMatchObject({
+      name: "Renamed",
+      status: "saved",
+      saveError: "",
+    });
+    harness.coordinator.dispose();
+  });
+});
+
 describe("sameViewport", () => {
   test("uses the persistence tolerances for coordinates and zoom", () => {
     expect(sameViewport({ x: 0, y: 0, zoom: 1 }, { x: 0.0009, y: -0.0009, zoom: 1.00009 })).toBe(
