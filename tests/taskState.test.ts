@@ -85,6 +85,60 @@ describe("taskState node task projection", () => {
   });
 });
 
+describe("taskState task list clearing", () => {
+  test("derives batch-clear candidates from undismissed completed tasks only", () => {
+    const view = deriveProjectTaskView(
+      [
+        task("running", "node-active", "running", { created_at: 60 }),
+        task("failed-latest", "node-failed", "failed", { created_at: 55 }),
+        task("succeeded-superseded", "node-superseded", "succeeded", {
+          created_at: 50,
+        }),
+        task("failed-superseded", "node-superseded", "failed", {
+          created_at: 40,
+        }),
+        task("succeeded", "node-done", "succeeded", { created_at: 30 }),
+        task("cancelled", "node-cancelled", "cancelled", { created_at: 20 }),
+        task("abandoned", "node-abandoned", "abandoned", { created_at: 10 }),
+        task("dismissed", "node-dismissed", "succeeded", { created_at: 5 }),
+      ],
+      new Set(["dismissed"]),
+    );
+
+    expect(view.unhandledFailedCount).toBe(1);
+    expect(view.clearableCompletedIDs).toEqual([
+      "succeeded-superseded",
+      "succeeded",
+      "cancelled",
+      "abandoned",
+    ]);
+    expect(view.recentCompletedTasks.map((task) => task.id)).toEqual(
+      view.clearableCompletedIDs,
+    );
+    expect(view.pinnedTasks.map((task) => task.id)).toEqual([
+      "running",
+      "failed-latest",
+    ]);
+  });
+
+  test("keeps clearable records beyond the ten visible recent completions", () => {
+    const completed = Array.from({ length: 12 }, (unusedValue, index) =>
+      task(`completed-${index}`, `node-${index}`, "succeeded", {
+        created_at: 100 - index,
+      }),
+    );
+    const view = deriveProjectTaskView(
+      [...completed, task("failed", "node-failed", "failed", { created_at: 1 })],
+      new Set(),
+    );
+
+    expect(view.recentCompletedTasks).toHaveLength(10);
+    expect(view.clearableCompletedIDs).toHaveLength(12);
+    expect(view.clearableCompletedIDs[11]).toBe("completed-11");
+    expect(view.unhandledFailedCount).toBe(1);
+  });
+});
+
 describe("taskState node overlays", () => {
   test("maps running progress into a determinate active overlay", () => {
     expect(

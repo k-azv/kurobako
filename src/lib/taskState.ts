@@ -60,7 +60,8 @@ export interface ProjectTaskView {
   unhandledFailedCount: number;
   pinnedTasks: TaskSummary[];
   recentCompletedTasks: TaskSummary[];
-  clearableTerminalIDs: string[];
+  // 无需再处理且尚未清除的全部已完成记录；不受「最近完成」10 条截断影响，failed 不在其中
+  clearableCompletedIDs: string[];
 }
 
 export interface ConfigurationTaskActionFeedback {
@@ -356,18 +357,13 @@ export function deriveProjectTaskView(
   const pinnedTasks = orderedTasks.filter(
     (task) => isNonTerminalTaskStatus(task.status) || unhandledFailedIDs.has(task.id),
   );
-  const recentCompletedTasks = orderedTasks
-    .filter(
-      (task) =>
-        (task.status === "succeeded" ||
-          task.status === "cancelled" ||
-          task.status === "abandoned") &&
-        !dismissedTaskIDs.has(task.id),
-    )
-    .slice(0, 10);
-  const clearableTerminalIDs = orderedTasks
-    .filter((task) => isTerminalTaskStatus(task.status))
-    .map((task) => task.id);
+  const completedTasks = orderedTasks.filter(
+    (task) =>
+      (task.status === "succeeded" || task.status === "cancelled" || task.status === "abandoned") &&
+      !dismissedTaskIDs.has(task.id),
+  );
+  const recentCompletedTasks = completedTasks.slice(0, 10);
+  const clearableCompletedIDs = completedTasks.map((task) => task.id);
   const lockedNodeIDs = new Set(activeTaskByNode.keys());
   const nodeDisplayTaskByNode = new Map<string, TaskSummary>();
 
@@ -391,7 +387,7 @@ export function deriveProjectTaskView(
     unhandledFailedCount,
     pinnedTasks,
     recentCompletedTasks,
-    clearableTerminalIDs,
+    clearableCompletedIDs,
   };
 }
 

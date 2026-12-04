@@ -59,9 +59,7 @@ export function TaskListPopover({
   onEditDraft,
   onOpenProviders,
 }: TaskListPopoverProps): ReactElement {
-  const hasVisibleTerminal =
-    view.pinnedTasks.some((task) => isTerminalTaskStatus(task.status)) ||
-    view.recentCompletedTasks.length > 0;
+  const canClearFinished = view.clearableCompletedIDs.length > 0;
   const empty = view.pinnedTasks.length === 0 && view.recentCompletedTasks.length === 0;
 
   return (
@@ -115,7 +113,7 @@ export function TaskListPopover({
       >
         <header className="task-list-header">
           <PopoverTitle>任务列表</PopoverTitle>
-          {hasVisibleTerminal ? (
+          {canClearFinished ? (
             <button
               className="task-clear-all"
               data-testid="task-clear-all-finished"

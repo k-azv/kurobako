@@ -148,7 +148,7 @@ export class WorkspaceTaskCoordinator {
   clearFinishedTasks(): void {
     const next = new Set(this.dismissedTaskIDs);
     let changed = false;
-    for (const taskID of this.taskView.clearableTerminalIDs) {
+    for (const taskID of this.taskView.clearableCompletedIDs) {
       if (next.has(taskID)) continue;
       next.add(taskID);
       changed = true;

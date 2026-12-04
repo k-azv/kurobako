@@ -135,6 +135,90 @@ test("the task list shows per-task action errors and failed-task draft entry poi
   }
 });
 
+test("the batch clear action follows clearable completed records only", async () => {
+  const succeeded = task("succeeded", "succeeded", 200);
+  const failed = task("failed", "failed", 100);
+  const view = deriveProjectTaskView([succeeded, failed], new Set());
+  const onClearFinished = mock(() => {});
+  const { createRoot } = await import("react-dom/client");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root: Root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <taskList.TaskListPopover
+          open
+          onOpenChange={() => {}}
+          view={view}
+          pendingTaskActions={{}}
+          taskActionErrors={{}}
+          taskListError=""
+          onAction={() => {}}
+          onDismissActionError={() => {}}
+          onDismiss={() => {}}
+          onClearFinished={onClearFinished}
+          onFocusNode={() => {}}
+          nodeProjection={new Map()}
+          onEditDraft={() => {}}
+          onOpenProviders={() => {}}
+        />,
+      ),
+    );
+    await settle();
+
+    const clearButton = byTestID("task-clear-all-finished");
+    expect(clearButton).not.toBeNull();
+    await act(async () => clearButton!.click());
+    expect(onClearFinished).toHaveBeenCalledTimes(1);
+    expect(byTestID("task-dismiss-failed")).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+test("keeps per-task dismissal for failures without offering batch clear", async () => {
+  const failed = task("failed", "failed", 100);
+  const view = deriveProjectTaskView([failed], new Set());
+  const onDismiss = mock((_taskID: string) => {});
+  const { createRoot } = await import("react-dom/client");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root: Root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <taskList.TaskListPopover
+          open
+          onOpenChange={() => {}}
+          view={view}
+          pendingTaskActions={{}}
+          taskActionErrors={{}}
+          taskListError=""
+          onAction={() => {}}
+          onDismissActionError={() => {}}
+          onDismiss={onDismiss}
+          onClearFinished={() => {}}
+          onFocusNode={() => {}}
+          nodeProjection={new Map()}
+          onEditDraft={() => {}}
+          onOpenProviders={() => {}}
+        />,
+      ),
+    );
+    await settle();
+
+    expect(byTestID("task-clear-all-finished")).toBeNull();
+    expect(byTestID("task-summary-failed")?.textContent).toContain("1");
+    const dismiss = byTestID("task-dismiss-failed");
+    expect(dismiss).not.toBeNull();
+    await act(async () => dismiss!.click());
+    expect(onDismiss).toHaveBeenCalledWith("failed");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 function mediaPreview(name: string): MediaPreview {
   return {
     duration_ms: 0,

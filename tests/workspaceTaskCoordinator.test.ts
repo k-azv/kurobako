@@ -375,10 +375,42 @@ describe("WorkspaceTaskCoordinator dismissal snapshots", () => {
     harness.coordinator.clearFinishedTasks();
     const cleared = harness.coordinator.getSnapshot();
     expect(cleared).not.toBe(dismissed);
-    expect(cleared.taskView.unhandledFailedCount).toBe(0);
+    expect(cleared.taskView.unhandledFailedCount).toBe(1);
+    expect(cleared.taskView.clearableCompletedIDs).toEqual([]);
     expect(cleared.taskView.recentCompletedTasks).toEqual([]);
-    expect(cleared.taskView.pinnedTasks.map((task) => task.id)).toEqual(["task-running"]);
+    expect(cleared.taskView.pinnedTasks.map((task) => task.id)).toEqual([
+      "task-running",
+      "task-failed",
+    ]);
     harness.coordinator.clearFinishedTasks();
     expect(harness.coordinator.getSnapshot()).toBe(cleared);
+
+    harness.coordinator.dismissTask("task-failed");
+    const failureDismissed = harness.coordinator.getSnapshot();
+    expect(failureDismissed.taskView.unhandledFailedCount).toBe(0);
+    expect(failureDismissed.taskView.pinnedTasks.map((task) => task.id)).toEqual([
+      "task-running",
+    ]);
+  });
+
+  test("keeps batch clear a no-op while only failed tasks remain", async () => {
+    const harness = createHarness();
+    harness.listHandler = async () => [
+      taskSummary("task-failed", "node-failed", "failed", 100),
+    ];
+    await harness.coordinator.loadTasks();
+
+    const initial = harness.coordinator.getSnapshot();
+    expect(initial.taskView.clearableCompletedIDs).toEqual([]);
+    expect(initial.taskView.unhandledFailedCount).toBe(1);
+
+    harness.coordinator.clearFinishedTasks();
+    expect(harness.coordinator.getSnapshot()).toBe(initial);
+    expect(harness.coordinator.getSnapshot().taskView.pinnedTasks.map((task) => task.id)).toEqual([
+      "task-failed",
+    ]);
+
+    harness.coordinator.dismissTask("task-failed");
+    expect(harness.coordinator.getSnapshot().taskView.unhandledFailedCount).toBe(0);
   });
 });
