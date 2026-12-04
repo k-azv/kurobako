@@ -106,6 +106,7 @@ Rules:
 - The Specular Rim Rule. 深色容器与满幅画面采用 `1px` 的微弱高光内描边（`rgba(255, 255, 255, 0.08)`）界定边界
 - The Tabular Timecode Rule. 所有涉及时长、帧率、分辨率、进度与版本号的文本统一启用 `font-variant-numeric: tabular-nums`
 - The Progressive Disclosure Rule. 悬停控件与常规浮层采用 `160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)` 渐进显隐，折叠版照片叠片与音频抽屉边沿常驻露出触发口，展开过程采用 `280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)` 物理过渡
+- The Reduced Motion Rule. 系统开启减弱动态效果时，应用根部 `MotionConfig reducedMotion="user"` 为全应用跳过位移与缩放过渡；文本节点编辑器的遮罩与窗口将过渡时长归零并跳过淡出，关闭后立即从 DOM 卸载
 Elevation:
 - Aperture Resting: 0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.08)
 - Aperture Focused: 0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px rgba(255, 255, 255, 0.18)

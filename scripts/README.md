@@ -27,6 +27,7 @@
 | [e2e-ticket10.py](e2e-ticket10.py) | Slice 2 / Ticket 06 | 节点多版本横向版本条与音频版本抽屉、版本切换内联差异预览、历史配置应用、查看器 `Asset Metadata` 独立应用确认与绑定撤销、画布与浮舱分域 `Ctrl+Z` 撤销 |
 | [e2e-ticket11.py](e2e-ticket11.py) | Slice 2 / Ticket 09 阶段 2 | 生产注册驱动下的官方 MiniMax 预设与四种文本协议全链路、图片/音频/视频真实生成、文本流式改写与写时复制、远端取消及跨重启恢复 |
 | [e2e-empty-canvas-project-search.py](e2e-empty-canvas-project-search.py) | 节点命名与信息清晰度 / 06 | 空画布引导的初始读取、导入与创建焦点交接、删除最后节点与撤销恢复，以及项目首页大小写不敏感搜索、清空、无匹配态、搜索词保留、重命名退出筛选后的搜索焦点和重启恢复 |
+| [e2e-reduced-motion-editor.py](e2e-reduced-motion-editor.py) | 控件规范 / 03 | 隔离 GSettings 下的系统减弱动态效果偏好、真实画布入口打开文本编辑器、关闭即时卸载与焦点释放、正文保存与立即重开、跨重启恢复，以及可信 Tab 的项目卡片焦点顺序 |
 
 ## 桌面端到端验证
 
@@ -73,7 +74,7 @@ scripts/e2e-ticket01.py "$out/linux-amd64/kurobako"
 
 桌面测试使用自己的临时目录，避免测试退出时卸掉桌面上 Flatpak 共用的文件入口。测试结束后，脚本等自己挂载的 `runtime/doc` 卸载，再清理本次测试的临时目录
 
-各 Ticket 脚本维护自己的验收流程，通过 `main(script_name, run_flow, verify_restart, after_run=None)` 显式传入首次运行与重启回调；入口继续接受可选二进制路径、`--screenshot` 和 `--headed`，Ticket 09 使用独立的多进程编排入口
+各 Ticket 脚本维护自己的验收流程，通过 `main(script_name, run_flow, verify_restart, after_run=None)` 显式传入首次运行与重启回调；入口继续接受可选二进制路径、`--screenshot` 和 `--headed`，Ticket 09 使用独立的多进程编排入口。需要修改隔离环境的脚本可传入 `prepare_environment` 回调，它在隔离 D-Bus 与无头显示器启动前执行，使经总线激活的服务与随后启动的应用继承同一设置后端
 
 ## Slice 2 单实例验证
 
@@ -125,6 +126,14 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 | 04 | `python3 scripts/e2e-canvas-selection-menu.py --screenshot /tmp/kurobako-canvas-selection-menu.png` | 框选矩形与画布键盘入口显示同一组节点和独立连线计数，节点指针右键保持实体菜单；节点任务锁定时删除禁用；一次删除及一次撤销同时恢复节点、关联连线和独立选中连线，并核对重启后的恢复结果 |
 | 05 | `python3 scripts/e2e-generation-version-menu.py` | 图片/视频版本叠片与音频抽屉的指针和键盘菜单、版本菜单分组与分隔线、动作作用于触发版本、当前选用版本与任务锁定的禁用组合、菜单首项预览在锁定状态下可用；图片、视频、音频条目通过真实指针序列区分单击与双击，双击打开共用查看器，左右方向键按可用媒体跨版并更新「Vn / 共 M 版」与「当前选用」，信息面板跨版保持，底栏选用复用切换确认；查看器关闭后焦点回到触发版本；切换确认框默认不应用配置，Tab 留在弹层，遮罩与确认框隔离父级右键和菜单快捷键，Escape 保留画布层；菜单应用配置经共享草稿覆盖确认，版本删除经锚定确认，确认后删除并落到剩余版本或节点主卡 |
 | 06 | `python3 scripts/e2e-media-viewer-stage-menu.py --screenshot /tmp/kurobako-media-viewer-stage-menu.png` | 查看器舞台菜单的焦点、视口边界、可读服务商/模型/参数表、原始 JSON 折叠与 Escape 分层；项目素材和资源库 Blob 分别经共享导出状态落盘，验证选择路径时禁用重复触发、切版后仍导出点击时版本、查看器内文件名/路径回执、关闭后画布承接回执及取消静默；查看器规格文本选区保留原生菜单；播放器控制区与音频波形右键不打开舞台菜单且不改变播放进度 |
+
+## 文本编辑器减弱动态效果验证
+
+```sh
+python3 scripts/e2e-reduced-motion-editor.py --screenshot /tmp/kurobako-reduced-motion-editor.png
+```
+
+在隔离无头 mutter 会话中设置 `GSETTINGS_BACKEND=keyfile`，并通过隔离 `XDG_CONFIG_HOME` 执行 `gsettings set org.gnome.desktop.interface enable-animations false` 后启动应用，真实 WebView 内 `prefers-reduced-motion` 为 `reduce`。脚本从画布双击文本节点打开编辑器，断言首帧没有源矩形位移、关闭在正常 `320ms` 过渡时长内完成 DOM 卸载、焦点释放且正文已保存并可立即重开；返回项目首页后通过 Mutter RemoteDesktop 注入可信 Tab，验证焦点从卡片主打开按钮移动到重命名按钮；重启后再次确认偏好与正文
 
 ## Ticket 02 画布验证
 

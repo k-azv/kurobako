@@ -293,3 +293,23 @@ describe("TextEditor IME composition", () => {
     }
   });
 });
+
+describe("textEditorMotion", () => {
+  const sourceRect = { left: 100, top: 50, width: 224, height: 126 };
+
+  test("skips the source transform and uses zero-duration transitions under reduced motion", () => {
+    const reduced = textEditor.textEditorMotion(true, sourceRect);
+    expect(reduced.backdropDuration).toBe(0);
+    expect(reduced.windowDuration).toBe(0);
+    expect(reduced.windowInitial).toBe(false);
+    expect(reduced.windowExit).toEqual({ opacity: 0 });
+  });
+
+  test("keeps the source-node transition when motion is allowed", () => {
+    const full = textEditor.textEditorMotion(false, sourceRect);
+    expect(full.backdropDuration).toBe(0.22);
+    expect(full.windowDuration).toBe(0.32);
+    expect(full.windowInitial).toMatchObject({ opacity: 0.35 });
+    expect(full.windowExit).toEqual(full.windowInitial);
+  });
+});

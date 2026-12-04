@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { MotionConfig } from "motion/react";
 import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
 import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { installDesktopContextMenuFallback } from "@/lib/desktopContextMenu";
@@ -29,8 +30,10 @@ export function App(): React.JSX.Element {
   }, []);
 
   return (
-    <ProviderManagerProvider>
-      <ProjectHome />
-    </ProviderManagerProvider>
+    <MotionConfig reducedMotion="user">
+      <ProviderManagerProvider>
+        <ProjectHome />
+      </ProviderManagerProvider>
+    </MotionConfig>
   );
 }

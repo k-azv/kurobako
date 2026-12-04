@@ -283,7 +283,13 @@ def serve_status_notifier_watcher():
     GLib.MainLoop().run()
 
 
-def main(script_name: str, run_flow, verify_restart, after_run=None) -> int:
+def main(
+    script_name: str,
+    run_flow,
+    verify_restart,
+    after_run=None,
+    prepare_environment=None,
+) -> int:
     if os.environ.get("KUROBAKO_E2E_SNI_WATCHER") == "1":
         serve_status_notifier_watcher()
         return 0
@@ -338,6 +344,10 @@ def main(script_name: str, run_flow, verify_restart, after_run=None) -> int:
                 "KUROBAKO_LOOPBACK_ONLY": "1",
             }
         )
+        # Runs before the isolated bus and display start so services activated by them inherit
+        # any seeded settings backend and config home.
+        if prepare_environment is not None:
+            prepare_environment(temp_path, env)
 
         with isolated_session_bus(temp_path, env):
             with status_notifier_watcher(temp_path, env):

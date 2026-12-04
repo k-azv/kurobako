@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { motion, useIsPresent } from "motion/react";
+import { motion, useIsPresent, useReducedMotion, type TargetAndTransition } from "motion/react";
 import {
   forwardRef,
   useEffect,
@@ -41,6 +41,40 @@ export interface TextEditorProps {
 }
 
 type EditorInstance = NonNullable<ReturnType<typeof useEditor>>;
+
+const EDITOR_WINDOW_EASE = [0.22, 1, 0.36, 1] as const;
+
+export interface TextEditorMotion {
+  backdropDuration: number;
+  windowInitial: false | TargetAndTransition;
+  windowExit: TargetAndTransition;
+  windowDuration: number;
+}
+
+/**
+ * Reduced motion keeps both surfaces mounted with zero-duration transitions and skips the
+ * source-node transform exit so the dialog settles in its final layout immediately.
+ */
+export function textEditorMotion(
+  reducedMotion: boolean,
+  sourceRect: TextEditorSourceRect | null,
+): TextEditorMotion {
+  const sourceFrame = editorInitialFrame(sourceRect);
+  if (reducedMotion) {
+    return {
+      backdropDuration: 0,
+      windowInitial: false,
+      windowExit: { opacity: 0 },
+      windowDuration: 0,
+    };
+  }
+  return {
+    backdropDuration: 0.22,
+    windowInitial: sourceFrame,
+    windowExit: sourceFrame,
+    windowDuration: 0.32,
+  };
+}
 
 function editorMarkdown(instance: EditorInstance): string {
   const storage = instance.storage as unknown as {
@@ -110,7 +144,8 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
   const compositionRef = useRef<ImeComposition | null>(null);
   const lastReported = useRef(initialBody);
   const isPresent = useIsPresent();
-  const initialFrame = editorInitialFrame(sourceRect);
+  const reducedMotion = useReducedMotion() === true;
+  const surfaceMotion = textEditorMotion(reducedMotion, sourceRect);
   handlers.current = { onChange, onFlush, onClose, nodeID };
 
   const reportMarkdown = (instance: EditorInstance) => {
@@ -214,7 +249,7 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
       isPresent,
       closeEditor,
       windowRef,
-      initialFrame,
+      surfaceMotion,
       nodeID,
       editor,
       readOnly,
@@ -430,9 +465,7 @@ interface RenderTextEditorSurfaceProps {
   isPresent: boolean;
   closeEditor: () => void;
   windowRef: RefObject<HTMLElement | null>;
-  initialFrame:
-    | { opacity: number; scaleX: number; scaleY: number; x?: undefined; y?: undefined }
-    | { x: number; y: number; scaleX: number; scaleY: number; opacity: number };
+  surfaceMotion: ReturnType<typeof textEditorMotion>;
   nodeID: string;
   editor: Editor;
   readOnly: boolean;
@@ -442,7 +475,7 @@ function renderTextEditorSurface({
   isPresent,
   closeEditor,
   windowRef,
-  initialFrame,
+  surfaceMotion,
   nodeID,
   editor,
   readOnly,
@@ -453,17 +486,17 @@ function renderTextEditorSurface({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.22 }}
+      transition={{ duration: surfaceMotion.backdropDuration }}
       style={{ pointerEvents: isPresent ? "auto" : "none" }}
       onPointerDown={closeEditor}
     >
       <motion.section
         ref={windowRef}
         className="text-editor-window"
-        initial={initialFrame}
+        initial={surfaceMotion.windowInitial}
         animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
-        exit={initialFrame}
-        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        exit={surfaceMotion.windowExit}
+        transition={{ duration: surfaceMotion.windowDuration, ease: EDITOR_WINDOW_EASE }}
         style={{ pointerEvents: isPresent ? "auto" : "none" }}
         role="dialog"
         aria-modal="true"
