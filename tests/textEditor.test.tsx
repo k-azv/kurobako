@@ -294,6 +294,34 @@ describe("TextEditor IME composition", () => {
   });
 });
 
+describe("TextEditor format toolbar", () => {
+  test("groups inline formatting before paragraph formatting with a divider", async () => {
+    const capture = captureEditorViews();
+    const rendered = await renderTextEditor(capture);
+    try {
+      const groups = [...document.querySelectorAll<HTMLElement>(".text-editor-format-group")];
+      expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
+        "行内格式",
+        "段落格式",
+      ]);
+      expect(groups.map((group) => group.getAttribute("role"))).toEqual(["group", "group"]);
+      expect(
+        [...document.querySelectorAll(".text-editor-format-button")].map((button) =>
+          button.getAttribute("aria-label"),
+        ),
+      ).toEqual(["加粗", "斜体", "标题", "引用", "项目列表", "有序列表"]);
+      expect(document.querySelector(".text-editor-format > .text-editor-format-divider")).not.toBeNull();
+      expect(document.querySelector(".text-editor-format .text-editor-close")).toBeNull();
+      expect(document.querySelector(".text-editor-toolbar .text-editor-close")?.textContent).toBe(
+        "完成",
+      );
+    } finally {
+      await rendered.unmount();
+      capture.restore();
+    }
+  });
+});
+
 describe("textEditorMotion", () => {
   const sourceRect = { left: 100, top: 50, width: 224, height: 126 };
 

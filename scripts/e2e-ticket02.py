@@ -701,9 +701,9 @@ def flow(automation, window, _pid, screenshot):
         ".map(button=>button.getAttribute('aria-label'))"
     )
     assert format_labels == [
-        "标题",
         "加粗",
         "斜体",
+        "标题",
         "引用",
         "项目列表",
         "有序列表",

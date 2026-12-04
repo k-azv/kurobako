@@ -343,54 +343,59 @@ function FormatButton({
 function renderTextEditorFormatting(editor: Editor, readOnly: boolean) {
   return (
     <div className="text-editor-format">
-      <FormatButton
-        label="标题"
-        active={editor.isActive("heading", { level: 1 })}
-        disabled={readOnly}
-        onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-      >
-        <Heading1 size={15} />
-      </FormatButton>
-      <FormatButton
-        label="加粗"
-        active={editor.isActive("bold")}
-        disabled={readOnly}
-        onClick={() => editor.chain().focus().toggleBold().run()}
-      >
-        <Bold size={15} />
-      </FormatButton>
-      <FormatButton
-        label="斜体"
-        active={editor.isActive("italic")}
-        disabled={readOnly}
-        onClick={() => editor.chain().focus().toggleItalic().run()}
-      >
-        <Italic size={15} />
-      </FormatButton>
-      <FormatButton
-        label="引用"
-        active={editor.isActive("blockquote")}
-        disabled={readOnly}
-        onClick={() => editor.chain().focus().toggleBlockquote().run()}
-      >
-        <Quote size={15} />
-      </FormatButton>
-      <FormatButton
-        label="项目列表"
-        active={editor.isActive("bulletList")}
-        disabled={readOnly}
-        onClick={() => editor.chain().focus().toggleBulletList().run()}
-      >
-        <List size={15} />
-      </FormatButton>
-      <FormatButton
-        label="有序列表"
-        active={editor.isActive("orderedList")}
-        disabled={readOnly}
-        onClick={() => editor.chain().focus().toggleOrderedList().run()}
-      >
-        <ListOrdered size={15} />
-      </FormatButton>
+      <div className="text-editor-format-group" role="group" aria-label="行内格式">
+        <FormatButton
+          label="加粗"
+          active={editor.isActive("bold")}
+          disabled={readOnly}
+          onClick={() => editor.chain().focus().toggleBold().run()}
+        >
+          <Bold size={15} />
+        </FormatButton>
+        <FormatButton
+          label="斜体"
+          active={editor.isActive("italic")}
+          disabled={readOnly}
+          onClick={() => editor.chain().focus().toggleItalic().run()}
+        >
+          <Italic size={15} />
+        </FormatButton>
+      </div>
+      <span className="text-editor-format-divider" aria-hidden="true" />
+      <div className="text-editor-format-group" role="group" aria-label="段落格式">
+        <FormatButton
+          label="标题"
+          active={editor.isActive("heading", { level: 1 })}
+          disabled={readOnly}
+          onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+        >
+          <Heading1 size={15} />
+        </FormatButton>
+        <FormatButton
+          label="引用"
+          active={editor.isActive("blockquote")}
+          disabled={readOnly}
+          onClick={() => editor.chain().focus().toggleBlockquote().run()}
+        >
+          <Quote size={15} />
+        </FormatButton>
+        <FormatButton
+          label="项目列表"
+          active={editor.isActive("bulletList")}
+          disabled={readOnly}
+          onClick={() => editor.chain().focus().toggleBulletList().run()}
+        >
+          <List size={15} />
+        </FormatButton>
+        <FormatButton
+          label="有序列表"
+          active={editor.isActive("orderedList")}
+          disabled={readOnly}
+          onClick={() => editor.chain().focus().toggleOrderedList().run()}
+        >
+          <ListOrdered size={15} />
+        </FormatButton>
+      </div>
     </div>
   );
 }

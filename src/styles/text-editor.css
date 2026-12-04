@@ -40,26 +40,40 @@
   gap: 5px;
 }
 
+.text-editor-format-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.text-editor-format-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--line-strong);
+}
+
 .text-editor-format-button {
   display: grid;
   width: 30px;
   height: 28px;
   place-items: center;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.055);
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
   color: var(--ink-secondary);
   cursor: pointer;
   transition:
     background 160ms var(--ease-optical),
+    border-color 160ms var(--ease-optical),
     color 160ms var(--ease-optical);
 }
 
 .text-editor-format-button:hover,
 .text-editor-format-button[aria-pressed="true"] {
-  border-color: rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.13);
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.1);
   color: var(--ink);
 }
 

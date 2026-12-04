@@ -399,7 +399,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `VersionDeleteDialog`、`VersionSwitchDialog` | 锚定于版本选择器的确认界面；删除展示版本身份与媒体预览并支持原位失败重试，切换在部分失败时展示已选用版本与后续恢复动作 |
 | `useCanvasPlayback` | 画布级播放器生命周期适配器：组装单一 `CanvasPlaybackCoordinator` 实例与集中式 `canvasPlaybackFocus` 全局监听 |
 | `usePlaybackLifecycle` | 画布节点与音频版本试听轨共用的可见性、选区挂起、集中焦点/一次性暂停订阅与协同播放控制适配器 |
-| `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、IME 组合态隔离、格式化工具栏、基于源节点 `getBoundingClientRect()` 的入场与退场过渡（系统减弱动态效果时为零时长并跳过源矩形位移），以及退场期间立即释放焦点和指针拦截 |
+| `TextEditor` | Tiptap 所见即所得 Markdown 编辑器、IME 组合态隔离、行内/段落分组的格式化工具栏、基于源节点 `getBoundingClientRect()` 的入场与退场过渡（系统减弱动态效果时为零时长并跳过源矩形位移），以及退场期间立即释放焦点和指针拦截 |
 | `MediaScrubber` | 视频与音频进度条的统一点击、拖拽与键盘 Seek |
 | `NodeConfiguration` | 目标最小 `556px`、视口内自适应居中毛玻璃配置浮舱、模式标签、能力配额、委托 [draftReferenceSlots](../src/features/configuration/draftReferenceSlots.ts) 维护的稳定槽位排序、纯文本提示词编辑器、参数底栏、任务状态条与只读锁定态 |
 | `ReferencePicker` | 画布节点、本项目素材、资源库、本地上传四来源独立媒体选入，资源库合并项目与全局范围 |
