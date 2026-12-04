@@ -404,6 +404,7 @@ function ViewerDialogContent({
   dismiss,
   closePendingSelection,
 }: ViewerDialogContentProps) {
+  const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
   return (
     <DialogContent
       className="media-viewer"
@@ -425,7 +426,7 @@ function ViewerDialogContent({
             <ViewerStageTools
               metadataAvailable={metadataAvailable}
               metadataOpen={metadataState.metadataOpen}
-              exportBusy={exportState.status === "choosing" || exportState.status === "writing"}
+              exportBusy={exportBusy}
               onToggleMetadata={toggleMetadata}
               onExport={exportMedia}
             />
@@ -462,7 +463,7 @@ function ViewerDialogContent({
         }
         metadataAvailable={metadataAvailable}
         metadataOpen={metadataState.metadataOpen}
-        exportBusy={exportState.status === "choosing" || exportState.status === "writing"}
+        exportBusy={exportBusy}
         selectionAnchor={selectionAnchor}
         onNavigate={navigateVersion}
         onSelectVersion={() => {
@@ -477,7 +478,7 @@ function ViewerDialogContent({
           menu={stageMenu}
           metadataAvailable={metadataAvailable}
           metadataOpen={showMetadataPanel}
-          exportBusy={exportState.status === "choosing" || exportState.status === "writing"}
+          exportBusy={exportBusy}
           onClose={() => setStageMenu(null)}
           onExport={exportMedia}
           onToggleMetadata={toggleMetadata}
