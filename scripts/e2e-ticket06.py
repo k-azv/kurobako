@@ -1506,6 +1506,15 @@ def verify_voice_options(automation, stub):
         ".some(option=>option.textContent.includes('Alice Stub Voice'))",
         "remote voice options",
     )
+    harness.wait_for(
+        automation,
+        "const status=document.querySelector("
+        "'.configuration-dynamic-status');"
+        "return !!status && status.getAttribute('role')==='status' && "
+        "status.getAttribute('aria-live')==='polite' && "
+        "status.textContent.includes('个可用音色')",
+        "voice status count",
+    )
     assert stub.voice_refreshes >= 1
     automation.eval(
         """
@@ -1519,16 +1528,71 @@ def verify_voice_options(automation, stub):
     )
     harness.wait_for(
         automation,
-        "return [...document.querySelectorAll("
-        "'.configuration-dynamic-options [role=option]')]"
-        ".every(option=>option.textContent.includes('Alice'))",
+        "const options=[...document.querySelectorAll("
+        "'.configuration-dynamic-options [role=option]')];"
+        "const status=document.querySelector("
+        "'.configuration-dynamic-status');"
+        "return options.length>0 && "
+        "options.every(option=>option.textContent.includes('Alice')) && "
+        "status.textContent.includes('个匹配音色')",
         "voice search",
+    )
+    press_escape(automation, "[aria-label=搜索音色]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=dynamic-option-popover]') && "
+        "document.activeElement?.dataset.testid==="
+        "'configuration-dynamic-voice_id'",
+        "voice escape focus return",
+    )
+    click(automation, "[data-testid=configuration-dynamic-voice_id]")
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('aria-label')"
+        "==='搜索音色'",
+        "voice popup reopen focus",
     )
     automation.eval(
         """
-        document.querySelector(
-          '.configuration-dynamic-options [role=option]'
-        ).click();
+        const input=document.querySelector('[aria-label=搜索音色]');
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,'value'
+        ).set.call(input,'Alice');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "const options=[...document.querySelectorAll("
+        "'.configuration-dynamic-options [role=option]')];"
+        "return options.length>0 && "
+        "options.every(option=>option.textContent.includes('Alice'))",
+        "voice keyboard filter",
+    )
+    automation.eval(
+        """
+        const input=document.querySelector('[aria-label=搜索音色]');
+        input.dispatchEvent(new KeyboardEvent('keydown',{
+          bubbles:true,cancelable:true,key:'ArrowDown',
+        }));
+        return true
+        """
+    )
+    harness.wait_for(
+        automation,
+        "return !!document.querySelector('[aria-label=搜索音色]')"
+        ".getAttribute('aria-activedescendant')",
+        "voice keyboard highlight",
+    )
+    automation.eval(
+        """
+        document.querySelector('[aria-label=搜索音色]').dispatchEvent(
+          new KeyboardEvent('keydown',{
+            bubbles:true,cancelable:true,key:'Enter',
+          })
+        );
         return true
         """
     )
@@ -1537,6 +1601,14 @@ def verify_voice_options(automation, stub):
         audio,
         lambda value: "value['params']['voice_id']=='stub-voice-alice'",
         "voice selection",
+    )
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=dynamic-option-popover]') && "
+        "document.activeElement?.dataset.testid==="
+        "'configuration-dynamic-voice_id'",
+        "voice selection focus return",
     )
     second_provider = create_provider_ui(
         automation,

@@ -1,6 +1,23 @@
-import { useLayoutEffect, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject,
+} from "react";
 import type { SelectRootProps } from "@base-ui/react/select";
-import { ChevronDown, CircleAlert, Ellipsis, RefreshCw, Search } from "@/components/ui/icons";
+import { ChevronDown, CircleAlert, Ellipsis, RefreshCw } from "@/components/ui/icons";
+import {
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxRoot,
+  ComboboxSearch,
+  ComboboxStatus,
+  ComboboxTrigger,
+} from "@/components/ui/combobox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
@@ -223,6 +240,86 @@ interface DynamicOptionControlProps {
   onChange: (value: string) => void;
 }
 
+interface DynamicOptionPopupProps {
+  parameter: Parameter;
+  value: string;
+  searchRef: RefObject<HTMLInputElement | null>;
+  loading: boolean;
+  providerAvailable: boolean;
+  statusText: string;
+  error: string;
+  refreshError: string | undefined;
+  readOnly: boolean;
+  onRefresh: () => void;
+}
+
+function DynamicOptionPopup({
+  parameter,
+  value,
+  searchRef,
+  loading,
+  providerAvailable,
+  statusText,
+  error,
+  refreshError,
+  readOnly,
+  onRefresh,
+}: DynamicOptionPopupProps): ReactElement {
+  return (
+    <>
+      <ComboboxSearch
+        ref={searchRef}
+        aria-label={parameter.key === "voice_id" ? "搜索音色" : `搜索${parameter.label}`}
+        placeholder="搜索"
+        disabled={readOnly}
+      >
+        <button
+          data-testid="refresh-options-button"
+          type="button"
+          aria-label={`刷新${parameter.label}`}
+          title="刷新"
+          disabled={loading || readOnly || !providerAvailable}
+          onClick={onRefresh}
+        >
+          <RefreshCw className={loading ? "spin" : ""} size={12} />
+        </button>
+      </ComboboxSearch>
+      <ComboboxStatus className="configuration-dynamic-status">{statusText}</ComboboxStatus>
+      <ComboboxList className="configuration-dynamic-options">
+        {(option: ParameterOption) => (
+          <ComboboxItem
+            key={option.value}
+            value={option}
+            className={option.value === value ? "is-active" : ""}
+            disabled={readOnly}
+          >
+            <span>{option.label}</span>
+            <small>{option.value}</small>
+          </ComboboxItem>
+        )}
+      </ComboboxList>
+      <ComboboxEmpty className="configuration-dynamic-empty">
+        {loading ? null : "没有匹配的选项"}
+      </ComboboxEmpty>
+      {error ? <p className="configuration-option-error">{error}</p> : null}
+      {refreshError ? <p className="configuration-option-note">刷新失败，已使用缓存音色</p> : null}
+    </>
+  );
+}
+
+function dynamicOptionStatusText(
+  loading: boolean,
+  refreshPhase: "idle" | "loading" | "done",
+  count: number,
+  label: string,
+  query: string,
+): string {
+  if (loading) return "加载中";
+  if (refreshPhase === "done") return `刷新完成，${count} 个可用${label}`;
+  if (query.trim()) return `找到 ${count} 个匹配${label}`;
+  return `${count} 个可用${label}`;
+}
+
 function DynamicOptionControl({
   parameter,
   value,
@@ -234,6 +331,8 @@ function DynamicOptionControl({
 }: DynamicOptionControlProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [refreshPhase, setRefreshPhase] = useState<"idle" | "loading" | "done">("idle");
+  const searchRef = useRef<HTMLInputElement>(null);
   const { list, refresh } = useConfigurationOptions(providerID, parameter.key);
   const options = list?.options?.length ? list.options : parameter.options;
   const loading = Boolean(providerID) && (list?.loading ?? true);
@@ -241,81 +340,91 @@ function DynamicOptionControl({
   useLayoutEffect(() => {
     if (suspended || readOnly) setOpen(false);
   }, [readOnly, suspended]);
+  useEffect(() => {
+    if (refreshPhase === "loading" && !loading) setRefreshPhase("done");
+  }, [loading, refreshPhase]);
 
   const selected = options.find((option) => option.value === value);
   const label =
     loading && !list?.options ? "加载中" : (selected?.label ?? value ?? parameter.label);
+  const normalizedQuery = search.trim().toLocaleLowerCase();
   const filtered = options.filter((option) =>
-    `${option.label} ${option.value}`
-      .toLocaleLowerCase()
-      .includes(search.trim().toLocaleLowerCase()),
+    `${option.label} ${option.value}`.toLocaleLowerCase().includes(normalizedQuery),
+  );
+  const statusText = dynamicOptionStatusText(
+    loading,
+    refreshPhase,
+    filtered.length,
+    parameter.label,
+    search,
   );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
+    <ComboboxRoot<ParameterOption>
+      items={filtered}
+      filter={null}
+      value={selected ?? null}
+      onValueChange={(option) => {
+        if (!option) return;
+        onChange(option.value);
+        setOpen(false);
+      }}
+      isItemEqualToValue={(left, right) => left.value === right.value}
+      itemToStringLabel={(option) => option.label}
+      inputValue={search}
+      onInputValueChange={(nextSearch) => {
+        setSearch(nextSearch);
+        if (refreshPhase === "done") setRefreshPhase("idle");
+      }}
+      open={suspended ? false : open}
+      onOpenChange={(nextOpen) => {
+        if (suspended) {
+          setOpen(false);
+          return;
+        }
+        if (nextOpen) {
+          setSearch("");
+          setRefreshPhase("idle");
+        }
+        setOpen(nextOpen);
+      }}
+    >
+      <ComboboxTrigger
         className={`configuration-dynamic-trigger${compact ? " is-compact" : ""}`}
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"
-        aria-label={parameter.label}
+        aria-label={`${parameter.label} ${label}`}
         title={parameter.label}
-        disabled={readOnly}
+        disabled={readOnly || suspended}
       >
         <span data-dynamic-value={value}>{label}</span>
-        <ChevronDown size={11} />
-      </PopoverTrigger>
-      <PopoverContent
+        <ChevronDown size={11} aria-hidden="true" />
+      </ComboboxTrigger>
+      <ComboboxPopup
         className="configuration-dynamic-popover"
         data-testid="dynamic-option-popover"
         align="start"
         sideOffset={8}
+        initialFocus={searchRef}
+        finalFocus={() => !readOnly && !suspended}
       >
-        <div className="configuration-dynamic-search">
-          <Search size={12} />
-          <input
-            aria-label={parameter.key === "voice_id" ? "搜索音色" : `搜索${parameter.label}`}
-            value={search}
-            placeholder="搜索"
-            disabled={readOnly}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <button
-            data-testid="refresh-options-button"
-            type="button"
-            aria-label={`刷新${parameter.label}`}
-            title="刷新"
-            disabled={loading || readOnly || !providerID}
-            onClick={refresh}
-          >
-            <RefreshCw className={loading ? "spin" : ""} size={12} />
-          </button>
-        </div>
-        <div className="configuration-dynamic-options" role="listbox">
-          {filtered.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="option"
-              aria-selected={option.value === value}
-              className={option.value === value ? "is-active" : ""}
-              disabled={readOnly}
-              onClick={() => {
-                onChange(option.value);
-                setOpen(false);
-              }}
-            >
-              <span>{option.label}</span>
-              <small>{option.value}</small>
-            </button>
-          ))}
-          {!filtered.length && !loading ? <p>没有匹配的选项</p> : null}
-        </div>
-        {error ? <p className="configuration-option-error">{error}</p> : null}
-        {list?.refreshError ? (
-          <p className="configuration-option-note">刷新失败，已使用缓存音色</p>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+        <DynamicOptionPopup
+          parameter={parameter}
+          value={value}
+          searchRef={searchRef}
+          loading={loading}
+          providerAvailable={Boolean(providerID)}
+          statusText={statusText}
+          error={error}
+          refreshError={list?.refreshError}
+          readOnly={readOnly}
+          onRefresh={() => {
+            setRefreshPhase("loading");
+            refresh();
+          }}
+        />
+      </ComboboxPopup>
+    </ComboboxRoot>
   );
 }
 
