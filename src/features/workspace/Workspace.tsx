@@ -18,6 +18,7 @@ import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
 import { useProviderManager } from "@/features/providers/ProviderManagerContext";
 import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
 import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
+import type { CanvasReadState } from "@/features/canvas/canvasSyncCoordinator";
 import { CanvasZoomControls } from "./CanvasZoomControls";
 import { TaskListPopover } from "./TaskListPopover";
 import { WorkspaceSaveCoordinator, syncWorkspaceProjectChange } from "./workspaceSaveCoordinator";
@@ -38,7 +39,8 @@ export function Workspace({
   const { openProviderManager } = useProviderManager();
   const [taskListOpen, setTaskListOpen] = useState(false);
   const [nodeProjection, setNodeProjection] = useState<CanvasNodeProjectionMap>(() => new Map());
-  const focusNodeRef = useRef<((nodeID: string) => void) | null>(null);
+  const [canvasReadState, setCanvasReadState] = useState<CanvasReadState>("loading");
+  const focusNodeRef = useRef<((nodeID: string) => boolean) | null>(null);
   const {
     saveCoordinator,
     name,
@@ -74,25 +76,26 @@ export function Workspace({
     setTaskListOpen,
     openProviderManager,
   });
-  const focusCanvasNode = useCallback((nodeID: string) => {
-    focusNodeRef.current?.(nodeID);
-  }, []);
+  const focusCanvasNode = useCallback(
+    (nodeID: string): boolean => focusNodeRef.current?.(nodeID) ?? false,
+    [],
+  );
   const focusTaskNode = useCallback(
     (nodeID: string) => {
+      if (!focusCanvasNode(nodeID)) return;
       focusTaskNodeInCanvas(nodeID);
-      focusCanvasNode(nodeID);
     },
     [focusCanvasNode, focusTaskNodeInCanvas],
   );
   const openTaskDraft = useCallback(
     (nodeID: string) => {
+      if (!focusCanvasNode(nodeID)) return;
       openTaskDraftInCanvas(nodeID);
-      focusCanvasNode(nodeID);
     },
     [focusCanvasNode, openTaskDraftInCanvas],
   );
 
-  const registerNodeFocus = useCallback((fn: (nodeID: string) => void) => {
+  const registerNodeFocus = useCallback((fn: (nodeID: string) => boolean) => {
     focusNodeRef.current = fn;
   }, []);
 
@@ -115,6 +118,8 @@ export function Workspace({
       taskView={taskView}
       nodeProjection={nodeProjection}
       onNodeProjectionChange={setNodeProjection}
+      canvasReadState={canvasReadState}
+      onCanvasReadStateChange={setCanvasReadState}
       onFocusCanvasNode={focusCanvasNode}
       pendingTaskActions={pendingTaskActions}
       taskActionErrors={taskActionErrors}
@@ -154,6 +159,8 @@ interface WorkspaceViewProps {
   taskView: ProjectTaskView;
   nodeProjection: CanvasNodeProjectionMap;
   onNodeProjectionChange: (projection: CanvasNodeProjectionMap) => void;
+  canvasReadState: CanvasReadState;
+  onCanvasReadStateChange: (state: CanvasReadState) => void;
   onFocusCanvasNode: (nodeID: string) => void;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
@@ -167,7 +174,7 @@ interface WorkspaceViewProps {
   openProvidersFromTask: () => void;
   saveCoordinator: WorkspaceSaveCoordinator;
   registerCanvasFlush: (fn: () => Promise<void>) => void;
-  registerNodeFocus: (fn: (nodeID: string) => void) => void;
+  registerNodeFocus: (fn: (nodeID: string) => boolean) => void;
   registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
   registerTaskDraftOpen: (fn: (nodeID: string) => void) => void;
   registerViewportSync: (fn: (next: Viewport) => void) => void;
@@ -191,6 +198,8 @@ function WorkspaceView({
   taskView,
   nodeProjection,
   onNodeProjectionChange,
+  canvasReadState,
+  onCanvasReadStateChange,
   onFocusCanvasNode,
   pendingTaskActions,
   taskActionErrors,
@@ -234,6 +243,7 @@ function WorkspaceView({
         onTaskListOpenChange,
         taskView,
         nodeProjection,
+        canvasReadState,
         pendingTaskActions,
         taskActionErrors,
         taskListError,
@@ -252,6 +262,7 @@ function WorkspaceView({
           viewport={project.viewport}
           taskView={taskView}
           onNodeProjectionChange={onNodeProjectionChange}
+          onCanvasReadStateChange={onCanvasReadStateChange}
           onFocusNode={onFocusCanvasNode}
           pendingTaskActions={pendingTaskActions}
           taskActionErrors={taskActionErrors}
@@ -293,6 +304,7 @@ interface RenderWorkspaceHUDProps {
   onTaskListOpenChange: (open: boolean) => void;
   taskView: ProjectTaskView;
   nodeProjection: CanvasNodeProjectionMap;
+  canvasReadState: CanvasReadState;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskListError: string;
@@ -316,6 +328,7 @@ function renderWorkspaceHUD({
   onTaskListOpenChange,
   taskView,
   nodeProjection,
+  canvasReadState,
   pendingTaskActions,
   taskActionErrors,
   taskListError,
@@ -412,6 +425,7 @@ function renderWorkspaceHUD({
           onTaskListOpenChange,
           taskView,
           nodeProjection,
+          canvasReadState,
           pendingTaskActions,
           taskActionErrors,
           taskListError,
@@ -433,6 +447,7 @@ interface RenderTaskHUDProps {
   onTaskListOpenChange: (open: boolean) => void;
   taskView: ProjectTaskView;
   nodeProjection: CanvasNodeProjectionMap;
+  canvasReadState: CanvasReadState;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskListError: string;
@@ -450,6 +465,7 @@ function renderTaskHUD({
   onTaskListOpenChange,
   taskView,
   nodeProjection,
+  canvasReadState,
   pendingTaskActions,
   taskActionErrors,
   taskListError,
@@ -476,6 +492,7 @@ function renderTaskHUD({
         onClearFinished={clearFinishedTasks}
         onFocusNode={focusTaskNode}
         nodeProjection={nodeProjection}
+        canvasReadState={canvasReadState}
         onEditDraft={openTaskDraft}
         onOpenProviders={openProvidersFromTask}
       />

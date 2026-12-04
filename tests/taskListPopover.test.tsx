@@ -98,6 +98,7 @@ test("the task list shows per-task action errors and failed-task draft entry poi
           onClearFinished={() => {}}
           onFocusNode={onFocusNode}
           nodeProjection={new Map()}
+          canvasReadState="loading"
           onEditDraft={onEditDraft}
           onOpenProviders={onOpenProviders}
         />,
@@ -159,6 +160,7 @@ test("the batch clear action follows clearable completed records only", async ()
           onClearFinished={onClearFinished}
           onFocusNode={() => {}}
           nodeProjection={new Map()}
+          canvasReadState="loading"
           onEditDraft={() => {}}
           onOpenProviders={() => {}}
         />,
@@ -200,6 +202,7 @@ test("keeps per-task dismissal for failures without offering batch clear", async
           onClearFinished={() => {}}
           onFocusNode={() => {}}
           nodeProjection={new Map()}
+          canvasReadState="loading"
           onEditDraft={() => {}}
           onOpenProviders={() => {}}
         />,
@@ -275,6 +278,7 @@ test("task rows show live node identity, media, model and local submission time"
               ],
             ])
           }
+          canvasReadState="ready"
           onEditDraft={() => {}}
           onOpenProviders={() => {}}
         />,
@@ -302,6 +306,125 @@ test("task rows show live node identity, media, model and local submission time"
     const deletedRow = byTestID("task-item-deleted-node");
     expect(deletedRow?.querySelector(".task-item-title")?.textContent).toBe("图片节点");
     expect(deletedRow?.querySelector(".task-node-thumbnail")).not.toBeNull();
+    expect(deletedRow?.querySelector(".task-item-removed")?.textContent).toBe("节点已移除");
+    expect(deletedRow?.querySelector("button.task-item-main")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+test("removed nodes become read-only rows once the canvas projection is ready", async () => {
+  const failed = task("failed", "failed", 100, {
+    node_id: "node-gone",
+    error_message: "服务商 API Key 无效",
+  });
+  const active = task("active", "queued", 200, {
+    node_id: "node-gone-active",
+    supports_cancel: true,
+  });
+  const view = deriveProjectTaskView([failed, active], new Set());
+  const onFocusNode = mock(() => {});
+  const onEditDraft = mock(() => {});
+  const onOpenProviders = mock(() => {});
+  const onDismiss = mock(() => {});
+  const { createRoot } = await import("react-dom/client");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root: Root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <taskList.TaskListPopover
+          open
+          onOpenChange={() => {}}
+          view={view}
+          pendingTaskActions={{}}
+          taskActionErrors={{}}
+          taskListError=""
+          onAction={() => {}}
+          onDismissActionError={() => {}}
+          onDismiss={onDismiss}
+          onClearFinished={() => {}}
+          onFocusNode={onFocusNode}
+          nodeProjection={new Map()}
+          canvasReadState="ready"
+          onEditDraft={onEditDraft}
+          onOpenProviders={onOpenProviders}
+        />,
+      ),
+    );
+    await settle();
+
+    const failedRow = byTestID("task-item-failed")!;
+    const main = failedRow.querySelector(".task-item-main");
+    expect(main?.tagName).toBe("DIV");
+    expect(main?.textContent).toContain("节点已移除");
+    expect(failedRow.querySelector(".task-item-status")?.textContent).toBe("失败");
+    expect(failedRow.querySelector("button.task-item-main")).toBeNull();
+    expect(byTestID("task-failure-guidance-failed")).not.toBeNull();
+    expect(byTestID("task-failure-details-failed")?.textContent).toContain("服务商 API Key 无效");
+    expect(byTestID("task-failure-edit-draft-failed")).toBeNull();
+    expect(byTestID("task-failure-providers-failed")).not.toBeNull();
+    expect(byTestID("task-action-cancel-active")).not.toBeNull();
+    expect(byTestID("task-dismiss-failed")).not.toBeNull();
+
+    await act(async () => failedRow.click());
+    expect(onFocusNode).not.toHaveBeenCalled();
+    expect(onEditDraft).not.toHaveBeenCalled();
+
+    await act(async () => byTestID("task-failure-providers-failed")!.click());
+    expect(onOpenProviders).toHaveBeenCalledTimes(1);
+    await act(async () => byTestID("task-dismiss-failed")!.click());
+    expect(onDismiss).toHaveBeenCalledWith("failed");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+test("an unready projection keeps locate and draft entry available", async () => {
+  const failed = task("failed", "failed", 100, {
+    node_id: "node-pending",
+    error_message: "参考图数量超出上限",
+  });
+  const view = deriveProjectTaskView([failed], new Set());
+  const onFocusNode = mock(() => {});
+  const onEditDraft = mock(() => {});
+  const { createRoot } = await import("react-dom/client");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root: Root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <taskList.TaskListPopover
+          open
+          onOpenChange={() => {}}
+          view={view}
+          pendingTaskActions={{}}
+          taskActionErrors={{}}
+          taskListError=""
+          onAction={() => {}}
+          onDismissActionError={() => {}}
+          onDismiss={() => {}}
+          onClearFinished={() => {}}
+          onFocusNode={onFocusNode}
+          nodeProjection={new Map()}
+          canvasReadState="loading"
+          onEditDraft={onEditDraft}
+          onOpenProviders={() => {}}
+        />,
+      ),
+    );
+    await settle();
+
+    const row = byTestID("task-item-failed")!;
+    expect(row.querySelector(".task-item-removed")).toBeNull();
+    const locate = row.querySelector<HTMLButtonElement>("button.task-item-main");
+    expect(locate).not.toBeNull();
+    await act(async () => locate!.click());
+    expect(onFocusNode).toHaveBeenCalledWith("node-pending");
+    await act(async () => byTestID("task-failure-edit-draft-failed")!.click());
+    expect(onEditDraft).toHaveBeenCalledWith("node-pending");
   } finally {
     await act(async () => root.unmount());
     container.remove();

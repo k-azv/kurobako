@@ -25,6 +25,7 @@ import {
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/mygo";
 import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
+import type { CanvasReadState } from "@/features/canvas/canvasSyncCoordinator";
 
 export interface TaskListPopoverProps {
   open: boolean;
@@ -39,6 +40,7 @@ export interface TaskListPopoverProps {
   onClearFinished: () => void;
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
+  canvasReadState: CanvasReadState;
   onEditDraft: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
@@ -56,6 +58,7 @@ export function TaskListPopover({
   onClearFinished,
   onFocusNode,
   nodeProjection,
+  canvasReadState,
   onEditDraft,
   onOpenProviders,
 }: TaskListPopoverProps): ReactElement {
@@ -142,6 +145,7 @@ export function TaskListPopover({
           onDismiss,
           onFocusNode,
           nodeProjection,
+          canvasReadState,
           onEditDraft,
           onOpenProviders,
         })}
@@ -159,6 +163,7 @@ interface TaskItemProps {
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
+  canvasReadState: CanvasReadState;
   onEditDraft: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
@@ -172,6 +177,7 @@ function TaskItem({
   onDismiss,
   onFocusNode,
   nodeProjection,
+  canvasReadState,
   onEditDraft,
   onOpenProviders,
 }: TaskItemProps) {
@@ -181,10 +187,61 @@ function TaskItem({
   const showUncertainError = task.status === "uncertain" && Boolean(task.error_message);
   const terminal = isTerminalTaskStatus(task.status);
   const node = nodeProjection.get(task.node_id);
+  const nodeRemoved = canvasReadState === "ready" && !node;
   const nodeName = node?.name.trim() || nodeKindTaskTitle(task.node_kind);
   const nodeKind = node?.kind ?? task.node_kind;
   const submittedAt = formatTaskSubmittedAt(task.created_at);
   const submittedDateTime = taskSubmittedDateTime(task.created_at);
+
+  const body = (
+    <>
+      <span className="task-item-heading">
+        <NodeThumbnail className="task-node-thumbnail" kind={nodeKind} media={node?.media} />
+        <span className="task-item-identity">
+          <span className="task-item-title" title={nodeName}>
+            {nodeName}
+          </span>
+          <span className="task-item-meta">
+            <span className="task-item-model" title={task.model_id}>
+              {task.model_id}
+            </span>
+            <span className="task-item-meta-separator" aria-hidden="true">
+              ·
+            </span>
+            <time className="task-item-time" dateTime={submittedDateTime}>
+              {submittedAt}
+            </time>
+          </span>
+        </span>
+        <span className="task-item-status">{taskStatusLabel(task)}</span>
+      </span>
+
+      {nodeRemoved ? <span className="task-item-removed">节点已移除</span> : null}
+
+      {showProgress ? (
+        <span
+          className="task-progress"
+          role="progressbar"
+          aria-label="任务进度"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          data-indeterminate={percent === undefined}
+        >
+          <span
+            className="task-progress-fill"
+            style={percent === undefined ? undefined : { width: `${percent}%` }}
+          />
+        </span>
+      ) : null}
+
+      {showUncertainError ? (
+        <span className="task-item-error" title={task.error_message}>
+          {task.error_message}
+        </span>
+      ) : null}
+    </>
+  );
 
   return (
     <article
@@ -192,61 +249,23 @@ function TaskItem({
       data-testid={`task-item-${task.id}`}
       data-node-id={task.node_id}
       data-task-status={task.status}
-      onClick={() => onFocusNode(task.node_id)}
+      onClick={nodeRemoved ? undefined : () => onFocusNode(task.node_id)}
     >
-      <button
-        className="task-item-main"
-        type="button"
-        aria-label={`定位到${nodeName}，${taskStatusLabel(task)}，${task.model_id}，提交于${submittedAt}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onFocusNode(task.node_id);
-        }}
-      >
-        <span className="task-item-heading">
-          <NodeThumbnail className="task-node-thumbnail" kind={nodeKind} media={node?.media} />
-          <span className="task-item-identity">
-            <span className="task-item-title" title={nodeName}>
-              {nodeName}
-            </span>
-            <span className="task-item-meta">
-              <span className="task-item-model" title={task.model_id}>
-                {task.model_id}
-              </span>
-              <span className="task-item-meta-separator" aria-hidden="true">
-                ·
-              </span>
-              <time className="task-item-time" dateTime={submittedDateTime}>
-                {submittedAt}
-              </time>
-            </span>
-          </span>
-          <span className="task-item-status">{taskStatusLabel(task)}</span>
-        </span>
-
-        {showProgress ? (
-          <span
-            className="task-progress"
-            role="progressbar"
-            aria-label="任务进度"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            data-indeterminate={percent === undefined}
-          >
-            <span
-              className="task-progress-fill"
-              style={percent === undefined ? undefined : { width: `${percent}%` }}
-            />
-          </span>
-        ) : null}
-
-        {showUncertainError ? (
-          <span className="task-item-error" title={task.error_message}>
-            {task.error_message}
-          </span>
-        ) : null}
-      </button>
+      {nodeRemoved ? (
+        <div className="task-item-main task-item-main--removed">{body}</div>
+      ) : (
+        <button
+          className="task-item-main"
+          type="button"
+          aria-label={`定位到${nodeName}，${taskStatusLabel(task)}，${task.model_id}，提交于${submittedAt}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onFocusNode(task.node_id);
+          }}
+        >
+          {body}
+        </button>
+      )}
 
       <TaskItemFeedback
         task={task}
@@ -254,7 +273,7 @@ function TaskItem({
         taskActionError={taskActionError}
         onAction={onAction}
         onDismissActionError={onDismissActionError}
-        onEditDraft={onEditDraft}
+        onEditDraft={nodeRemoved ? undefined : onEditDraft}
         onOpenProviders={onOpenProviders}
       />
 
@@ -334,7 +353,7 @@ interface TaskItemFeedbackProps {
   taskActionError: TaskActionFailure | undefined;
   onAction: (action: TaskAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
-  onEditDraft: (nodeID: string) => void;
+  onEditDraft: ((nodeID: string) => void) | undefined;
   onOpenProviders: () => void;
 }
 
@@ -411,6 +430,7 @@ interface RenderTaskListBodyProps {
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
+  canvasReadState: CanvasReadState;
   onEditDraft: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
@@ -425,6 +445,7 @@ function renderTaskListBody({
   onDismiss,
   onFocusNode,
   nodeProjection,
+  canvasReadState,
   onEditDraft,
   onOpenProviders,
 }: RenderTaskListBodyProps) {
@@ -452,6 +473,7 @@ function renderTaskListBody({
                   onDismiss={onDismiss}
                   onFocusNode={onFocusNode}
                   nodeProjection={nodeProjection}
+                  canvasReadState={canvasReadState}
                   onEditDraft={onEditDraft}
                   onOpenProviders={onOpenProviders}
                 />
@@ -488,6 +510,7 @@ function renderTaskListBody({
                       onDismiss={onDismiss}
                       onFocusNode={onFocusNode}
                       nodeProjection={nodeProjection}
+                      canvasReadState={canvasReadState}
                       onEditDraft={onEditDraft}
                       onOpenProviders={onOpenProviders}
                     />

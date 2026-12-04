@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useEffect, type ReactElement, type ReactNode } from "react";
 import { type Viewport } from "@xyflow/react";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import { type ProjectTaskView, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
@@ -14,6 +14,7 @@ import { useCanvasOnboardingFocus } from "./useCanvasOnboardingFocus";
 import { useCanvasTaskRegistration } from "./useCanvasTaskRegistration";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
 import { useCanvasRuntimeRegistrations } from "./useCanvasRuntimeRegistrations";
+import type { CanvasReadState } from "./canvasSyncCoordinator";
 import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
 import { useCanvasNodeProjection } from "./useCanvasNodeProjection";
 import { useMediaExport } from "@/features/media/useMediaExport";
@@ -31,6 +32,7 @@ export interface CanvasProps {
   onDismissTaskActionError: (taskID: string) => void;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
   onNodeProjectionChange: (projection: CanvasNodeProjectionMap) => void;
+  onCanvasReadStateChange: (state: CanvasReadState) => void;
   onFocusNode: (nodeID: string) => void;
   registerFlush: (fn: () => Promise<void>) => void;
   registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
@@ -49,6 +51,7 @@ export function Canvas({
   onDismissTaskActionError,
   onMove,
   onNodeProjectionChange,
+  onCanvasReadStateChange,
   onFocusNode,
   registerFlush,
   registerTaskNodeFocus,
@@ -108,6 +111,9 @@ export function Canvas({
     viewState.nodes,
     viewState.canvas,
   );
+  useEffect(() => {
+    onCanvasReadStateChange(onboarding.readState);
+  }, [onCanvasReadStateChange, onboarding.readState]);
   const nodeNaming = useCanvasNodeNaming({
     canvas: viewState.canvas,
     records: graphState.records,

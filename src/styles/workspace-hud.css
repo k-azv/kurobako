@@ -456,6 +456,17 @@
   outline-offset: -2px;
 }
 
+.task-item-main--removed {
+  cursor: default;
+}
+
+.task-item-removed {
+  align-self: flex-start;
+  color: var(--ink-faint);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .task-item-heading {
   display: flex;
   min-width: 0;

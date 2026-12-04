@@ -7,7 +7,7 @@ import { focusConnectedElement } from "@/lib/focus";
 export interface CanvasZoomControlsProps {
   zoom: number;
   onRegisterViewportSync: (fn: (next: Viewport) => void) => void;
-  onRegisterNodeFocus: (fn: (nodeID: string) => void) => void;
+  onRegisterNodeFocus: (fn: (nodeID: string) => boolean) => void;
 }
 
 export function CanvasZoomControls({
@@ -28,7 +28,7 @@ export function CanvasZoomControls({
     onRegisterNodeFocus((nodeID) => {
       const node = getNode(nodeID);
       if (!node) {
-        return;
+        return false;
       }
       const width = node.measured?.width ?? node.width ?? 224;
       const height = node.measured?.height ?? node.height ?? 126;
@@ -49,6 +49,7 @@ export function CanvasZoomControls({
         );
         focusConnectedElement(card ?? null);
       });
+      return true;
     });
   }, [getNode, getZoom, onRegisterNodeFocus, setCenter, setNodes]);
 
