@@ -1671,6 +1671,14 @@ def verify_voice_options(automation, stub):
         ".textContent.includes('已使用缓存音色')",
         "voice cache fallback",
     )
+    press_escape(automation, "[aria-label=搜索音色]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=dynamic-option-popover]')",
+        "voice popover close before footer viewport check",
+    )
+    verify_more_popover_short_viewport(automation)
     close_config(automation)
 
 
@@ -3423,6 +3431,106 @@ def verify_compact_more_groups(
             f"innerHeight === {original['height']}",
             "compact footer viewport restore",
         )
+
+
+def verify_more_popover_short_viewport(automation):
+    original = automation.eval("return {width:innerWidth,height:innerHeight}")
+    try:
+        for _ in range(14):
+            if automation.eval("return innerWidth <= 426"):
+                break
+            automation.menu("View", "Zoom In")
+            time.sleep(0.12)
+        harness.wait_for(
+            automation,
+            "return innerWidth <= 426",
+            "300% more popover viewport",
+        )
+        click(automation, "[data-testid=configuration-more-trigger]")
+        harness.wait_for(
+            automation,
+            "const popover=document.querySelector("
+            "'[data-testid=configuration-more-popover]');"
+            "return !!popover && getComputedStyle(popover)"
+            ".maxHeight.endsWith('px')",
+            "short viewport more popover",
+        )
+        short = automation.eval(
+            """
+            const popover=document.querySelector(
+              '[data-testid=configuration-more-popover]');
+            const style=getComputedStyle(popover);
+            const rows=[...popover.querySelectorAll('[data-parameter-key]')];
+            const last=rows[rows.length-1];
+            last.scrollIntoView({block:'nearest'});
+            const p=popover.getBoundingClientRect();
+            const l=last.getBoundingClientRect();
+            return {
+              scrollHeight:popover.scrollHeight,
+              clientHeight:popover.clientHeight,
+              overflowY:style.overflowY,
+              lastKey:last.dataset.parameterKey,
+              lastInside:l.top>=p.top-0.5&&l.bottom<=p.bottom+0.5,
+              lastVisible:l.top>=0&&l.bottom<=innerHeight,
+            };
+            """
+        )
+        assert short["overflowY"] == "auto", short
+        assert short["scrollHeight"] > short["clientHeight"], short
+        assert short["lastKey"] == "format", short
+        assert short["lastInside"] and short["lastVisible"], short
+        press_escape(automation, "[data-testid=configuration-more-popover]")
+        harness.wait_for(
+            automation,
+            "return !document.querySelector("
+            "'[data-testid=configuration-more-popover]')",
+            "short viewport more close",
+        )
+    finally:
+        automation.menu("View", "Actual Size")
+        harness.wait_for(
+            automation,
+            f"return innerWidth === {original['width']} && "
+            f"innerHeight === {original['height']}",
+            "more popover viewport restore",
+        )
+    click(automation, "[data-testid=configuration-more-trigger]")
+    harness.wait_for(
+        automation,
+        "const popover=document.querySelector("
+        "'[data-testid=configuration-more-popover]');"
+        "return !!popover && getComputedStyle(popover)"
+        ".maxHeight.endsWith('px')",
+        "normal viewport more popover",
+    )
+    normal = automation.eval(
+        """
+        const popover=document.querySelector(
+          '[data-testid=configuration-more-popover]');
+        return {
+          scrollHeight:popover.scrollHeight,
+          clientHeight:popover.clientHeight,
+          titles:[...popover.querySelectorAll(
+            '.configuration-more-group-title')].map(node=>node.textContent),
+          rows:[...popover.querySelectorAll(
+            '[data-parameter-key]')].map(row=>row.dataset.parameterKey),
+        };
+        """
+    )
+    assert normal["scrollHeight"] <= normal["clientHeight"], normal
+    assert normal["titles"] == ["表达与优化", "输出规格"], normal
+    assert normal["rows"] == [
+        "emotion",
+        "english_normalization",
+        "format",
+    ], normal
+    press_escape(automation, "[data-testid=configuration-more-popover]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=configuration-more-popover]')",
+        "normal viewport more close",
+    )
 
 
 def verify_image_advanced_parameters(automation, provider_id):

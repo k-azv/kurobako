@@ -957,11 +957,16 @@
 
 .configuration-more-popover {
   width: min(288px, calc(100vw - 24px));
+  max-height: var(--available-height, calc(100vh - 16px));
   padding: 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--rim-strong);
   border-radius: var(--radius-lg);
   background: var(--color-obsidian);
   box-shadow: var(--shadow-floating-composer);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }
 
 .configuration-more-popover > header {
