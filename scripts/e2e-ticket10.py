@@ -2088,7 +2088,7 @@ def second_flow(automation, window_id, state, screenshot_path):
         f"'[data-testid=project-card-{project_id}]')",
         "restart project card",
     )
-    ui.click(automation, f"[data-testid=project-card-{project_id}]")
+    ui.click(automation, f"[data-testid=open-project-{project_id}]")
     harness.wait_for(
         automation,
         "return !!document.querySelector('.ticket-canvas')",

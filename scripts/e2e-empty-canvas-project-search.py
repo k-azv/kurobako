@@ -374,7 +374,7 @@ def verify_restart(automation, project_id, name, _pending_viewport):
         f"!!document.querySelector('[data-testid=project-card-{project_id}]')",
         "restarted project home",
     )
-    click(automation, f"[data-testid=project-card-{project_id}]")
+    click(automation, f"[data-testid=open-project-{project_id}]")
     wait_for_workspace(automation)
     wait_for_node(automation)
     harness.wait_for(

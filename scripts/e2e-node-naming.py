@@ -367,7 +367,7 @@ def restart(automation, project, expected, _pending_viewport):
         "project list after restart",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();return true"
     )
     support.wait_for(
         automation,

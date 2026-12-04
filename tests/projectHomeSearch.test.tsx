@@ -247,3 +247,146 @@ describe("project home search", () => {
     }
   });
 });
+
+describe("project card controls", () => {
+  test("keeps the card free of nested interactive controls with open before rename", async () => {
+    const mounted = await mountProjectHome([project("alpha", "Alpha 街道")]);
+    try {
+      const card = document.querySelector<HTMLElement>('[data-testid="project-card-alpha"]');
+      if (!card) throw new Error("missing project card");
+      expect(card.getAttribute("role")).toBeNull();
+      expect(card.getAttribute("tabindex")).toBeNull();
+      expect(card.querySelector("button button, button input, button a, button [role=button]"))
+        .toBeNull();
+
+      const controls = [...card.querySelectorAll<HTMLElement>("button, input")].map(
+        (element) => element.dataset.testid,
+      );
+      expect(controls).toEqual(["open-project-alpha", "rename-project-alpha"]);
+      const open = card.querySelector<HTMLElement>('[data-testid="open-project-alpha"]');
+      const rename = card.querySelector<HTMLElement>('[data-testid="rename-project-alpha"]');
+      if (!open || !rename) throw new Error("missing project card controls");
+      expect(open.tagName).toBe("BUTTON");
+      expect(open.getAttribute("aria-label")).toBe("打开项目 Alpha 街道");
+      expect(open.contains(rename)).toBe(false);
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
+  test("opens the project from the card main button", async () => {
+    const mounted = await mountProjectHome([project("alpha", "Alpha 街道")]);
+    try {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="open-project-alpha"]')?.click();
+      });
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="workspace"]')),
+        "workspace",
+      );
+    } finally {
+      await mounted.unmount();
+    }
+  });
+});
+
+describe("project card rename focus", () => {
+  test("returns focus to the card main button after renaming with Enter", async () => {
+    const mounted = await mountProjectHome([project("alpha", "Alpha 街道")]);
+    try {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="rename-project-alpha"]')?.click();
+      });
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="rename-project-input-alpha"]')),
+        "rename input",
+      );
+      await setInput("rename-project-input-alpha", "Beta 街道");
+      await act(async () => {
+        document
+          .querySelector<HTMLInputElement>('[data-testid="rename-project-input-alpha"]')
+          ?.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+          );
+      });
+
+      await waitFor(
+        () => !document.querySelector('[data-testid="rename-project-input-alpha"]'),
+        "rename input closed",
+      );
+      await waitFor(
+        () => document.activeElement?.getAttribute("data-testid") === "open-project-alpha",
+        "card main focus",
+      );
+      expect(
+        document.querySelector('[data-testid="project-card-alpha"] .project-card-title')
+          ?.textContent,
+      ).toBe("Beta 街道");
+      expect(mounted.projects[0]?.name).toBe("Beta 街道");
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
+  test("returns focus to the card main button when renaming is cancelled with Escape", async () => {
+    const mounted = await mountProjectHome([project("alpha", "Alpha 街道")]);
+    try {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="rename-project-alpha"]')?.click();
+      });
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="rename-project-input-alpha"]')),
+        "rename input",
+      );
+      await setInput("rename-project-input-alpha", "丢弃的名称");
+      await act(async () => {
+        document
+          .querySelector<HTMLInputElement>('[data-testid="rename-project-input-alpha"]')
+          ?.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+          );
+      });
+
+      await waitFor(
+        () => !document.querySelector('[data-testid="rename-project-input-alpha"]'),
+        "rename input closed",
+      );
+      await waitFor(
+        () => document.activeElement?.getAttribute("data-testid") === "open-project-alpha",
+        "card main focus",
+      );
+      expect(
+        document.querySelector('[data-testid="project-card-alpha"] .project-card-title')
+          ?.textContent,
+      ).toBe("Alpha 街道");
+      expect(mounted.projects[0]?.name).toBe("Alpha 街道");
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
+  test("keeps the destination control focused when renaming blurs away", async () => {
+    const mounted = await mountProjectHome([project("alpha", "Alpha 街道")]);
+    try {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="rename-project-alpha"]')?.click();
+      });
+      await waitFor(
+        () => Boolean(document.querySelector('[data-testid="rename-project-input-alpha"]')),
+        "rename input",
+      );
+      const search = document.querySelector<HTMLInputElement>(
+        '[data-testid="project-search-input"]',
+      );
+      if (!search) throw new Error("missing search input");
+      await act(async () => {
+        search.focus();
+      });
+      await flush();
+      expect(document.activeElement).toBe(search);
+      expect(document.querySelector('[data-testid="rename-project-input-alpha"]')).toBeNull();
+    } finally {
+      await mounted.unmount();
+    }
+  });
+});

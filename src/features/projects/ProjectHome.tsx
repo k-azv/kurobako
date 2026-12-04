@@ -113,12 +113,16 @@ function ProjectCover({ project }: { project: Project }) {
   return <img className="project-card-cover" src={project.cover_media_url} alt="" loading="lazy" />;
 }
 
-function isProjectCardControl(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest("button,input,textarea,select,a"));
-}
-
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试";
+}
+
+function restoreCardFocus(target: HTMLElement | null) {
+  requestAnimationFrame(() => {
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true });
+    }
+  });
 }
 
 interface RenderProjectGridProps {
@@ -181,13 +185,19 @@ function renderProjectGrid({
             key={project.id}
             className="project-card"
             data-testid={`project-card-${project.id}`}
-            role="button"
-            tabIndex={0}
             aria-busy={openingID === project.id}
-            onClick={(event) => cards.openCard(event, project)}
             onContextMenu={(event) => cards.openCardContextMenu(event, project)}
-            onKeyDown={(event) => cards.openCardWithKeyboard(event, project)}
           >
+            <button
+              className="project-card-open"
+              data-testid={`open-project-${project.id}`}
+              type="button"
+              aria-label={`打开项目 ${project.name}`}
+              title={project.name}
+              onClick={() => cards.openCard(project)}
+              onKeyDown={(event) => cards.openCardMenuWithKeyboard(event, project)}
+            />
+
             <ProjectCover project={project} />
 
             <div className="project-card-body">
@@ -200,10 +210,7 @@ function renderProjectGrid({
                     type="button"
                     aria-label={`重命名项目 ${project.name}`}
                     title="重命名项目"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      cards.beginRename(project);
-                    }}
+                    onClick={() => cards.beginRename(project)}
                   >
                     <Pencil size={12} />
                   </button>
@@ -244,13 +251,16 @@ function useProjectCardActions({
 }: UseProjectCardActionsOptions) {
   const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
   const renameCancelled = useRef(false);
+  const renameRestoreFocus = useRef(false);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const beginRename = (project: Project) => {
     renameCancelled.current = false;
+    renameRestoreFocus.current = false;
     setRenameDraft({ id: project.id, value: project.name });
   };
 
-  const commitRename = async (project: Project, nextName: string) => {
+  const commitRename = async (project: Project, nextName: string, restoreFocus: boolean) => {
+    const openButton = cardOpenButton(renameInputRef.current);
     if (renameCancelled.current) {
       renameCancelled.current = false;
       setRenameDraft(null);
@@ -259,6 +269,7 @@ function useProjectCardActions({
     const trimmed = nextName.trim();
     if (!trimmed || trimmed === project.name) {
       setRenameDraft(null);
+      if (restoreFocus) restoreCardFocus(openButton);
       return;
     }
     try {
@@ -269,6 +280,8 @@ function useProjectCardActions({
       setError("");
       if (searchQuery.trim() && !projectMatchesSearch(renamed.name, searchQuery)) {
         focusSearch();
+      } else if (restoreFocus) {
+        restoreCardFocus(openButton);
       }
     } catch (cause) {
       setError(errorMessage(cause));
@@ -280,8 +293,14 @@ function useProjectCardActions({
     setRenameDraft(null);
   };
 
-  const openCard = (event: MouseEvent, project: Project) => {
-    if (isProjectCardControl(event.target)) return;
+  const cancelRename = () => {
+    const openButton = cardOpenButton(renameInputRef.current);
+    renameCancelled.current = true;
+    setRenameDraft(null);
+    restoreCardFocus(openButton);
+  };
+
+  const openCard = (project: Project) => {
     void open(project.id);
   };
 
@@ -291,38 +310,38 @@ function useProjectCardActions({
     setCardMenu({
       projectID: project.id,
       anchor: menuPointAnchor(event.clientX, event.clientY),
-      returnFocus: event.currentTarget,
+      returnFocus: event.currentTarget.querySelector<HTMLElement>(".project-card-open"),
     });
   };
 
-  const openCardWithKeyboard = (event: KeyboardEvent<HTMLElement>, project: Project) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-      if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setCardMenu({
-        projectID: project.id,
-        anchor: menuRectAnchor(event.currentTarget.getBoundingClientRect()),
-        returnFocus: event.currentTarget,
-      });
-      return;
-    }
-    if (event.key !== "Enter" && event.key !== " ") return;
+  const openCardMenuWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>, project: Project) => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
     event.preventDefault();
-    void open(project.id);
+    event.stopPropagation();
+    setCardMenu({
+      projectID: project.id,
+      anchor: menuRectAnchor(event.currentTarget.getBoundingClientRect()),
+      returnFocus: event.currentTarget,
+    });
   };
   return {
     renameDraft,
     setRenameDraft,
     renameCancelled,
+    renameRestoreFocus,
     renameInputRef,
     openCard,
     openCardContextMenu,
-    openCardWithKeyboard,
+    openCardMenuWithKeyboard,
     commitRename,
+    cancelRename,
     beginRename,
   };
+}
+
+function cardOpenButton(input: HTMLInputElement | null): HTMLElement | null {
+  return input?.closest(".project-card")?.querySelector<HTMLElement>(".project-card-open") ?? null;
 }
 
 function filterProjects(projects: Project[], query: string): Project[] {
@@ -446,7 +465,14 @@ function renderProjectName(
   cards: ReturnType<typeof useProjectCardActions>,
   renaming: boolean,
 ) {
-  const { renameInputRef, renameDraft, setRenameDraft, commitRename, renameCancelled } = cards;
+  const {
+    renameInputRef,
+    renameDraft,
+    setRenameDraft,
+    renameRestoreFocus,
+    commitRename,
+    cancelRename,
+  } = cards;
   return renaming ? (
     <input
       ref={renameInputRef}
@@ -464,17 +490,19 @@ function renderProjectName(
         })
       }
       onBlur={(event) => {
-        void commitRename(project, event.currentTarget.value);
+        const restoreFocus = renameRestoreFocus.current;
+        renameRestoreFocus.current = false;
+        void commitRename(project, event.currentTarget.value, restoreFocus);
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();
+          renameRestoreFocus.current = true;
           event.currentTarget.blur();
         }
         if (event.key === "Escape") {
           event.preventDefault();
-          renameCancelled.current = true;
-          setRenameDraft(null);
+          cancelRename();
         }
       }}
     />

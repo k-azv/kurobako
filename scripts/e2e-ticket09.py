@@ -657,7 +657,7 @@ def reload_project(automation, project_id):
     )
     automation.eval(
         f"document.querySelector("
-        f"'[data-testid=project-card-{project_id}]').click();return true"
+        f"'[data-testid=open-project-{project_id}]').click();return true"
     )
     harness.wait_for(
         automation,
@@ -1766,7 +1766,7 @@ def second_flow(automation, window_id, pid, state, fake):
     )
     automation.eval(
         f"document.querySelector("
-        f"'[data-testid=project-card-{project_id}]').click();return true"
+        f"'[data-testid=open-project-{project_id}]').click();return true"
     )
     harness.wait_for(
         automation,

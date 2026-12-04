@@ -235,6 +235,25 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
     assert 75 <= home_layout["buttonWidth"] <= 95, home_layout
     assert abs(home_layout["cardLeft"] - 34) < 1, home_layout
     assert abs(home_layout["cardTop"] - 83) < 1, home_layout
+    card_hits = automation.eval(
+        f"""
+        const card=document.querySelector(
+          '[data-testid="project-card-{project_id}"]'
+        );
+        const bounds=card.getBoundingClientRect();
+        const cover=card.querySelector('.project-card-cover').getBoundingClientRect();
+        const coverTarget=document.elementFromPoint(
+          cover.left+cover.width/2, cover.top+cover.height/2
+        );
+        const bodyTarget=document.elementFromPoint(bounds.left+10, bounds.bottom-10);
+        return [
+          coverTarget?.getAttribute('data-testid') ?? '',
+          bodyTarget?.getAttribute('data-testid') ?? '',
+        ]
+        """
+    )
+    expected_open = f"open-project-{project_id}"
+    assert card_hits == [expected_open, expected_open], card_hits
     capture_scene(
         automation,
         window,
@@ -242,7 +261,7 @@ def run_flow(automation: Automation, window: int, pid: int, screenshot: Path):
     )
 
     automation.eval(
-        f"document.querySelector('[data-testid=\"project-card-{project_id}\"]')"
+        f"document.querySelector('[data-testid=\"open-project-{project_id}\"]')"
         ".click(); return true;"
     )
     wait_for(
@@ -338,7 +357,8 @@ def verify_task_popover(automation: Automation):
 
 def verify_project_card_menu(automation: Automation, project_id: str, name: str) -> str:
     card_selector = f'[data-testid="project-card-{project_id}"]'
-    card_test_id = f"project-card-{project_id}"
+    open_selector = f'[data-testid="open-project-{project_id}"]'
+    open_test_id = f"open-project-{project_id}"
     pointer = automation.eval(
         f"""
         const card=document.querySelector({json.dumps(card_selector)});
@@ -376,15 +396,15 @@ def verify_project_card_menu(automation: Automation, project_id: str, name: str)
     )
     wait_for(
         automation,
-        f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(card_test_id)}",
+        f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(open_test_id)}",
         "project card pointer focus restore",
     )
 
     automation.eval(
         f"""
-        const card=document.querySelector({json.dumps(card_selector)});
-        card.focus();
-        card.dispatchEvent(new KeyboardEvent('keydown',{{
+        const open=document.querySelector({json.dumps(open_selector)});
+        open.focus();
+        open.dispatchEvent(new KeyboardEvent('keydown',{{
           key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true,
         }}));
         return true
@@ -810,7 +830,7 @@ def verify_restart(automation: Automation, project_id: str, name: str, viewport)
         "persisted project after restart",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=\"project-card-{project_id}\"]')"
+        f"document.querySelector('[data-testid=\"open-project-{project_id}\"]')"
         ".click(); return true;"
     )
     wait_for(

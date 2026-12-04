@@ -727,7 +727,7 @@ def verify_restart(automation, project_id, _name, state):
         f"'[data-testid=project-card-{project_id}]')",
         "resource asset project after restart",
     )
-    click(automation, f"[data-testid=project-card-{project_id}]")
+    click(automation, f"[data-testid=open-project-{project_id}]")
     wait_for(
         automation,
         "return !!document.querySelector('[data-testid=workspace]')",

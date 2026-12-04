@@ -328,7 +328,7 @@ def _create_persisted_workspace(automation: Automation, config: Path):
     )
     automation.eval(
         "document.querySelector("
-        f"'[data-testid=\"project-card-{persisted['project']}\"]'"
+        f"'[data-testid=\"open-project-{persisted['project']}\"]'"
         ").click(); return true;"
     )
     wait_for(
@@ -603,7 +603,7 @@ def _verify_restart(
         )
         restart_automation.eval(
             "document.querySelector("
-            f"'[data-testid=\"project-card-{persisted['project']}\"]'"
+            f"'[data-testid=\"open-project-{persisted['project']}\"]'"
             ").click(); return true;"
         )
         wait_for(

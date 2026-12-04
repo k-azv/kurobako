@@ -57,7 +57,7 @@ test("the open workspace and library only read positions for a layout notificati
       expect(button).not.toBeNull();
       await act(async () => button?.click());
     };
-    await click("project-card-project");
+    await click("open-project-project");
     await click("toolbar-library");
     expect(calls).toContain("Library.ListLibrary");
     const publish = (change: Change) =>

@@ -969,7 +969,7 @@ def flow(automation, window, _pid, screenshot):
         "project close release",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();return true"
     )
     harness.wait_for(
         automation,
@@ -1303,7 +1303,7 @@ def flow(automation, window, _pid, screenshot):
         "kurobako-scene-01-projects.png",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();"
         "return true"
     )
     harness.wait_for(
@@ -1336,7 +1336,7 @@ def restart(automation, project, _name, expected_nodes):
         "persisted project",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();return true"
     )
     harness.wait_for(
         automation,

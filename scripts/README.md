@@ -121,7 +121,7 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 | --- | --- | --- |
 | 01 | `python3 scripts/e2e-desktop-context-menu.py --screenshot /tmp/kurobako-desktop-context-menu.png` | 桌面壳体取消、文本编辑与画布 Markdown 同段选区边界、画布空白/节点/连线菜单、画布空白与节点菜单分组及分隔线、节点与连线焦点键盘分派、视口边缘避让、菜单创建落点不受视觉避让影响，以及菜单与配置浮舱之间的 Escape 和焦点顺序 |
 | 02 | `python3 scripts/e2e-resource-library-menu.py --screenshot /tmp/kurobako-resource-library-menu.png` | 资源库目录卡片与项目素材卡片的菜单内容、键盘召唤、菜单按键隔离和逐层 Escape；项目素材预览、另存、添加及失败后重试；延迟首次原子创建后关闭重开资源库，同一素材仍保持忙碌且只创建一个节点，旧结果不关闭新会话；新节点复用原素材标识、落在可见画布中心，撤销只删除新节点；创建失败保留资源库且无残留节点，重读失败关闭资源库并显示已添加提示 |
-| 03 | `python3 scripts/e2e-ticket01.py` | 项目卡片指针与键盘菜单、首个可用项焦点、Escape 后卡片焦点恢复、打开动作在途守卫、重命名焦点移交与 Escape 取消，以及重命名输入保留平台编辑菜单 |
+| 03 | `python3 scripts/e2e-ticket01.py` | 项目卡片指针与键盘菜单、首个可用项焦点、Escape 后主打开按钮焦点恢复、打开动作在途守卫、重命名焦点移交与 Escape 取消，以及重命名输入保留平台编辑菜单 |
 | 04 | `python3 scripts/e2e-canvas-selection-menu.py --screenshot /tmp/kurobako-canvas-selection-menu.png` | 框选矩形与画布键盘入口显示同一组节点和独立连线计数，节点指针右键保持实体菜单；节点任务锁定时删除禁用；一次删除及一次撤销同时恢复节点、关联连线和独立选中连线，并核对重启后的恢复结果 |
 | 05 | `python3 scripts/e2e-generation-version-menu.py` | 图片/视频版本叠片与音频抽屉的指针和键盘菜单、版本菜单分组与分隔线、动作作用于触发版本、当前选用版本与任务锁定的禁用组合、菜单首项预览在锁定状态下可用；图片、视频、音频条目通过真实指针序列区分单击与双击，双击打开共用查看器，左右方向键按可用媒体跨版并更新「Vn / 共 M 版」与「当前选用」，信息面板跨版保持，底栏选用复用切换确认；查看器关闭后焦点回到触发版本；切换确认框默认不应用配置，Tab 留在弹层，遮罩与确认框隔离父级右键和菜单快捷键，Escape 保留画布层；菜单应用配置经共享草稿覆盖确认，版本删除经锚定确认，确认后删除并落到剩余版本或节点主卡 |
 | 06 | `python3 scripts/e2e-media-viewer-stage-menu.py --screenshot /tmp/kurobako-media-viewer-stage-menu.png` | 查看器舞台菜单的焦点、视口边界、可读服务商/模型/参数表、原始 JSON 折叠与 Escape 分层；项目素材和资源库 Blob 分别经共享导出状态落盘，验证选择路径时禁用重复触发、切版后仍导出点击时版本、查看器内文件名/路径回执、关闭后画布承接回执及取消静默；查看器规格文本选区保留原生菜单；播放器控制区与音频波形右键不打开舞台菜单且不改变播放进度 |

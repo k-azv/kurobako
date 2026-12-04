@@ -4578,7 +4578,7 @@ def flow(automation, window, _pid, screenshot):
         "project close",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();return true"
     )
     harness.wait_for(
         automation, "return !!document.querySelector('.ticket-canvas')", "project reopen"
@@ -4674,7 +4674,7 @@ def restart(automation, project, target, expected):
         "restart",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();return true"
     )
     harness.wait_for(
         automation, "return !!document.querySelector('.ticket-canvas')", "project reopen"

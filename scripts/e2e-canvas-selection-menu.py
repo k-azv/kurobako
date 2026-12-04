@@ -395,7 +395,7 @@ def restart(automation, project, _renamed, _pending):
         "project after restart",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();return true"
     )
     harness.wait_for(
         automation,

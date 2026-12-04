@@ -720,7 +720,7 @@ def verify_restart(automation, project, primary_path, expected_ratio):
         "persisted project",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();return true"
     )
     harness.wait_for(
         automation,

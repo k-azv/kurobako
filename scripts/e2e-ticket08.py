@@ -95,7 +95,7 @@ def open_project(automation, project_id):
         ),
         f"project card {project_id}",
     )
-    click(automation, f"[data-testid=project-card-{project_id}]")
+    click(automation, f"[data-testid=open-project-{project_id}]")
     wait_until(
         automation,
         lambda: automation.eval(

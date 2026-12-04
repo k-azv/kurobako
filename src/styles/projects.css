@@ -144,9 +144,20 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
-.project-card:focus-visible {
+.project-card-open {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.project-card-open:focus-visible {
   outline: 1.5px solid var(--rim-strong);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .project-card-cover {
@@ -207,6 +218,8 @@
 }
 
 .project-card-rename {
+  position: relative;
+  z-index: 2;
   display: grid;
   width: 18px;
   height: 18px;
@@ -236,6 +249,8 @@
 }
 
 .project-card-rename-input {
+  position: relative;
+  z-index: 2;
   width: 100%;
   min-width: 0;
   height: 24px;
@@ -264,6 +279,7 @@
 
 .project-card-loading {
   position: absolute;
+  z-index: 3;
   inset: 0;
   display: grid;
   place-items: center;

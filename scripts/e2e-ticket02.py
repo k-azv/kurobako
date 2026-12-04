@@ -1312,7 +1312,7 @@ def restart(automation, project, _name, snapshot):
         "restart",
     )
     automation.eval(
-        f"document.querySelector('[data-testid=project-card-{project}]').click();return true"
+        f"document.querySelector('[data-testid=open-project-{project}]').click();return true"
     )
     support.wait_for(
         automation,
