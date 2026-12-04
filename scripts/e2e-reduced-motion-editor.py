@@ -101,12 +101,20 @@ def run_flow(automation, window, _pid, screenshot):
           clientX:bounds.left+24,clientY:bounds.top+24,
         }}));
         const transforms=[];
-        for(let index=0;index<3;index+=1){{
+        let surface=null;
+        const deadline=performance.now()+1000;
+        while(!(surface=document.querySelector('.text-editor-window'))&&
+          performance.now()<deadline){{
           await new Promise(requestAnimationFrame);
-          const surface=document.querySelector('.text-editor-window');
-          transforms.push(surface ? getComputedStyle(surface).transform : 'missing');
         }}
-        return transforms
+        if(!surface)return {{mounted:false,transforms}};
+        for(let index=0;index<3;index+=1){{
+          transforms.push(getComputedStyle(surface).transform);
+          await new Promise(requestAnimationFrame);
+          surface=document.querySelector('.text-editor-window');
+          if(!surface)break;
+        }}
+        return {{mounted:true,transforms}};
         """
     )
     harness.wait_for(
@@ -114,7 +122,40 @@ def run_flow(automation, window, _pid, screenshot):
         "return !!document.querySelector('.text-editor-window .tiptap')",
         "Tiptap editor",
     )
-    assert frames[0] in ("none", "matrix(1, 0, 0, 1, 0, 0)"), frames
+    assert frames["mounted"], frames
+    assert frames["transforms"], frames
+    assert all(
+        transform in ("none", "matrix(1, 0, 0, 1, 0, 0)")
+        for transform in frames["transforms"]
+    ), frames
+
+    editor_style = automation.eval(
+        """
+        const button=document.querySelector('[data-testid=close-text-editor]');
+        if(!button)throw new Error('missing done button');
+        const style=getComputedStyle(button);
+        return {
+          borderStyle:style.borderTopStyle,
+          borderWidth:style.borderTopWidth,
+          borderColor:style.borderTopColor,
+          backgroundColor:style.backgroundColor,
+          color:style.color,
+          fontSize:style.fontSize,
+          fontWeight:style.fontWeight,
+          height:style.height,
+          borderRadius:style.borderRadius,
+          padding:style.padding,
+        };
+        """
+    )
+    assert editor_style["borderStyle"] == "solid", editor_style
+    assert editor_style["borderWidth"] == "1px", editor_style
+    assert editor_style["backgroundColor"] == "rgba(255, 255, 255, 0.06)", editor_style
+    assert editor_style["color"] == "rgb(244, 246, 250)", editor_style
+    assert editor_style["fontSize"] == "11px", editor_style
+    assert editor_style["fontWeight"] == "700", editor_style
+    assert editor_style["height"] == "28px", editor_style
+    assert editor_style["borderRadius"] == "999px", editor_style
 
     canvas.type_in_editor(automation, "减弱动态效果正文")
     timing = automation.eval(

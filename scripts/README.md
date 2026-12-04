@@ -134,7 +134,7 @@ ocr_home=$(mktemp -d /tmp/kurobako-ocr.XXXXXX)
 python3 scripts/e2e-reduced-motion-editor.py --screenshot /tmp/kurobako-reduced-motion-editor.png
 ```
 
-在隔离无头 mutter 会话中设置 `GSETTINGS_BACKEND=keyfile`，并通过隔离 `XDG_CONFIG_HOME` 执行 `gsettings set org.gnome.desktop.interface enable-animations false` 后启动应用，真实 WebView 内 `prefers-reduced-motion` 为 `reduce`。脚本从画布双击文本节点打开编辑器，断言首帧没有源矩形位移、关闭在正常 `320ms` 过渡时长内完成 DOM 卸载、焦点释放且正文已保存并可立即重开；返回项目首页后通过 Mutter RemoteDesktop 注入可信 Tab，验证焦点从卡片主打开按钮移动到重命名按钮；重启后再次确认偏好与正文
+在隔离无头 mutter 会话中设置 `GSETTINGS_BACKEND=keyfile`，并通过隔离 `XDG_CONFIG_HOME` 执行 `gsettings set org.gnome.desktop.interface enable-animations false` 后启动应用，真实 WebView 内 `prefers-reduced-motion` 为 `reduce`。脚本从画布双击文本节点打开编辑器，以编辑器窗口首次挂载为采样起点，断言挂载后的每一帧都没有源矩形位移、完成按钮为暗底描边 `11px` 样式、关闭在正常 `320ms` 过渡时长内完成 DOM 卸载、焦点释放且正文已保存并可立即重开；返回项目首页后通过 Mutter RemoteDesktop 注入可信 Tab，验证焦点从卡片主打开按钮移动到重命名按钮；重启后再次确认偏好与正文
 
 ## 媒体双层焦点环验证
 
