@@ -6,8 +6,13 @@ colors:
   status-done: "#93C4AE"
   status-running: "#F4F6FA"
   status-failed: "#E59494"
+  danger: "#E59494"
+  warning: "#D8B07A"
   danger-strong: "#B91C1C"
   danger-strong-hover: "#991B1B"
+  focus: "rgba(244, 246, 250, 0.56)"
+  focus-media-ring: "rgba(244, 246, 250, 0.92)"
+  focus-media-backdrop: "rgba(8, 9, 12, 0.85)"
   canvas-pitch: "#08090C"
   surface-obsidian: "#12151C"
   surface-slate: "#1B202B"
@@ -41,6 +46,11 @@ typography:
     fontSize: "0.75rem"
     fontWeight: 600
     lineHeight: 1.35
+  control:
+    fontFamily: "Inter, PingFang SC, Noto Sans SC, system-ui, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 500
+    lineHeight: 1.4
   mono:
     fontFamily: "JetBrains Mono, SFMono-Regular, monospace"
     fontSize: "0.6875rem"
@@ -72,6 +82,11 @@ components:
   button-primary-hover:
     backgroundColor: "#FFFFFF"
     textColor: "{colors.canvas-pitch}"
+  button-generate-circle:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.canvas-pitch}"
+    rounded: "{rounded.pill}"
+    padding: "0"
   chip-parameter:
     backgroundColor: "{colors.surface-slate}"
     textColor: "{colors.ink-primary}"
@@ -119,6 +134,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 - **Restrained Sage** (`#93C4AE`): 用于全部任务完成摘要与就绪标识（无晕光）
 - **Specular Progress** (`#F4F6FA`): 用于进行中任务进度环、活跃计数与音频主波形
 - **Muted Alert Rose** (`#E59494`): 用于生成异常提示、失败徽标与不可逆删除确认
+- **Semantic Surfaces** (`--danger-soft`、`--danger-soft-strong`、`--danger-line`、`--danger-muted`、`--warning-soft`): 由语义色派生的透明底色、描边与弱化文字，供错误、警告与任务异常状态统一复用
 - **Destructive Confirmation** (`#B91C1C` / hover `#991B1B`): 用于不可逆删除的二次确认底色，配白色文字提供高对比度
 
 ### Neutral
@@ -132,6 +148,13 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 ### Named Rules
 **The Neutral Darkroom Rule.** 画布与浮层底色严格保持中性冷灰黑阶，保护创作者对画面冷暖色温的感知
 **The Specular Rim Rule.** 深色容器与满幅画面采用 `1px` 的微弱高光内描边（`rgba(255, 255, 255, 0.08)`）界定边界
+
+### Focus
+- **Darkroom Focus** (`--focus: rgba(244, 246, 250, 0.56)`): 常规暗房面板中的按钮、输入框与可聚焦控件使用 `2px` 中性亮白轮廓，保持暗底上的焦点可见性
+- **Media Overlay Focus** (`--focus-media-ring: rgba(244, 246, 250, 0.92)` / `--focus-media-backdrop: rgba(8, 9, 12, 0.85)`): 叠在媒体画面上的播放键、查看器舞台与控制条、版本操作键使用 `2px` 高明度亮环加 `4px` 深色衬边的中性双层焦点环；亮帧靠深色衬边显形，暗帧靠亮环显形，不引入彩色发光环
+- **Clipped Surfaces**: 位于 `overflow: hidden` 容器内或贴边的控件（查看器舞台、版本缩略图与操作键）将双层焦点环绘制在内侧，避免被容器裁切
+
+**The Media Overlay Focus Rule.** 媒体叠层控件必须同时绘制亮环与深色衬边，任何一层都不能单独作为焦点提示
 
 ## Typography
 
@@ -147,7 +170,8 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 - **Title** (600, `0.875rem` / `14px`, line-height `1.4`): 用于画面内浮层标题与面板区段标题
 - **Body** (400, `0.8125rem–0.875rem` / `13px–14px`, line-height `1.55–1.6`, max `68ch`): 用于提示词输入井（`13px / 1.55`）、脚本正文与详情说明（`14px / 1.6`）
 - **Label** (600, `0.75rem` / `12px`, line-height `1.35`): 用于按钮文案、模型参数胶囊与参考图芯片
-- **Mono** (600, `0.6875rem` / `11px`, line-height `1.35`, `tabular-nums`): 用于版本号（`V1` / `V2`）、时长（`00:05`）、分辨率（`1080P`）与进度百分比
+- **Control** (500, `0.8125rem` / `13px`, line-height `1.4`): 用于底栏控件、参数选择器、输入井正文与查看器常规操作文字
+- **Mono** (600, `0.6875rem` / `11px`, line-height `1.35`, `tabular-nums`): 用于版本号（`V1` / `V2`）、时长（`00:05`）、分辨率（`1080P`）与进度百分比，是全部微型元数据的字号下限
 
 ### Named Rules
 **The Tabular Timecode Rule.** 所有涉及时长、帧率、分辨率、进度与版本号的文本统一启用 `font-variant-numeric: tabular-nums`
@@ -174,18 +198,26 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 
 ## Shapes
 
-采用同心圆角阶梯（Concentric Radii）与胶囊控件结合的几何语言：
-- **画布节点容器**：`10px` 微倒角（`--radius-node: 10px`），降低四角画面遮挡同时保持克制圆润；内部照片叠片采用 `5px` 圆角
+采用同心圆角阶梯（Concentric Radii）与胶囊控件结合的几何语言，组件圆角仅使用 `--radius-xs`（`5px`）、`--radius-sm`（`10px`）、`--radius-md`（`12px`）、`--radius-lg`（`14px`）、`--radius-xl`（`20px`）、`--radius-2xl`（`22px`）与 `--radius-pill`（`999px`）：
+- **画布节点容器**：`10px` 微倒角（`--radius-sm`），降低四角画面遮挡同时保持克制圆润；内部照片叠片采用 `5px` 圆角
 - **悬浮毛玻璃编辑舱**：外框 `22px` 圆角，内部嵌套 `14px` 圆角的深色提示词输入井与 `12px` 圆角的方形参考槽位，保持内外边距与圆角曲率同心匹配
 - **交互控件与标签**：按钮、模型参数项、参考图芯片与顶部导航栏统一采用全圆角胶囊（`999px`）
+- **微图形例外**：音频波形条使用 `2px` 圆角；圆形图标与圆形按钮使用 `50%`。除此之外不使用阶梯外的圆角字面值
 
 ## Components
 
 ### Buttons
 - **Shape:** 全圆角胶囊形态（`999px` radius）
 - **Primary:** 纯白高对比底色（`#F8FAFC`）配深炭黑文字（`#08090C`），字号 `13px`、字重 `700`，内边距 `8px 24px`
-- **Hover / Focus:** 悬停时亮度提升至 `#FFFFFF` 并微幅缩放，焦点态使用高对比中性内描边（`rgba(255, 255, 255, 0.32)`）
+- **Generate Circle:** 画布底栏最右侧生成按钮为 `34×34px` 纯白圆形（`999px`），箭头图标居中，不使用文字标签
+- **Hover / Focus:** 悬停时亮度提升至 `#FFFFFF` 并微幅缩放；暗房面板焦点态使用提亮后的全局中性焦点轮廓 `--focus`（`rgba(244, 246, 250, 0.56)`），媒体叠层按钮使用双层焦点环
 - **Secondary / Ghost:** 半透明深灰底色（`rgba(255, 255, 255, 0.12)`）配亮白文字（`#F4F6FA`），内边距 `5px 12px`
+
+### Switches
+- **Darkroom Switch:** `34×20px` 胶囊轨道与 `14×14px` 圆形拨珠，复用 `@base-ui/react/switch` 并通过 `role="switch"` 与 `aria-checked` 暴露状态
+- **Off:** 轨道 `--line`、描边 `--line-strong`、拨珠 `--color-ink-secondary`
+- **On:** 轨道与描边 `--color-ink-primary`、拨珠 `--color-canvas-pitch`，拨珠位移 `14px`
+- **Motion:** 背景色、描边色与拨珠位移使用 `180ms --ease-optical`；禁用态降低不透明度且不可切换
 
 ### Chips
 - **Style:** 用于承载参考缩略图与模型参数选项，背景采用 `rgba(255, 255, 255, 0.06)`，边框 `1px solid rgba(255, 255, 255, 0.10)`，圆角 `999px`
@@ -200,7 +232,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 ### Inputs / Fields
 - **Style:** 采用内嵌暗井式设计（Prompt Well），背景 `rgba(0, 0, 0, 0.36)`，无多余内边框，圆角 `14px`，内边距 `10px 12px`
 - **Focus:** 背景微加深至 `rgba(0, 0, 0, 0.46)`，通过明度阶梯区分边界，不滥用内部元素边框
-- **Error:** 在输入井与底栏之间内嵌浅红提示条（`#EB9C9C` on `rgba(217, 108, 108, 0.12)`），完整保留用户已输入的文本与参考项
+- **Error:** 在输入井与底栏之间内嵌浅红提示条（`var(--danger)` on `var(--danger-soft)`），完整保留用户已输入的文本与参考项
 
 ### Navigation
 - **Top HUD Pills:** 左右分置的悬浮毛玻璃胶囊（`999px` radius，`6px 14px` padding），左侧承载项目返回、名称编辑与保存状态，右侧承载全局音量入口与任务列表，左下角提供独立缩放控制栏；具体布局与控件形态以 [.impeccable/surfaces/canvas-workspace.md](.impeccable/surfaces/canvas-workspace.md) 为准

@@ -6,8 +6,13 @@ colors:
   status-done: "#93C4AE"
   status-running: "#F4F6FA"
   status-failed: "#E59494"
+  danger: "#E59494"
+  warning: "#D8B07A"
   danger-strong: "#B91C1C"
   danger-strong-hover: "#991B1B"
+  focus: "rgba(244, 246, 250, 0.56)"
+  focus-media-ring: "rgba(244, 246, 250, 0.92)"
+  focus-media-backdrop: "rgba(8, 9, 12, 0.85)"
   canvas-pitch: "#08090C"
   surface-obsidian: "#12151C"
   surface-slate: "#1B202B"
@@ -41,6 +46,11 @@ typography:
     fontSize: "0.75rem"
     fontWeight: 600
     lineHeight: 1.35
+  control:
+    fontFamily: "Inter, PingFang SC, Noto Sans SC, system-ui, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 500
+    lineHeight: 1.4
   mono:
     fontFamily: "JetBrains Mono, SFMono-Regular, monospace"
     fontSize: "0.6875rem"
@@ -72,6 +82,11 @@ components:
   button-primary-hover:
     backgroundColor: "#FFFFFF"
     textColor: "{colors.canvas-pitch}"
+  button-generate-circle:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.canvas-pitch}"
+    rounded: "{rounded.pill}"
+    padding: "0"
   chip-parameter:
     backgroundColor: "{colors.surface-slate}"
     textColor: "{colors.ink-primary}"
@@ -107,6 +122,8 @@ Rules:
 - The Tabular Timecode Rule. 所有涉及时长、帧率、分辨率、进度与版本号的文本统一启用 `font-variant-numeric: tabular-nums`
 - The Progressive Disclosure Rule. 悬停控件与常规浮层采用 `160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)` 渐进显隐，折叠版照片叠片与音频抽屉边沿常驻露出触发口，展开过程采用 `280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)` 物理过渡
 - The Reduced Motion Rule. 系统开启减弱动态效果时，应用根部 `MotionConfig reducedMotion="user"` 为全应用跳过位移与缩放过渡；文本节点编辑器的遮罩与窗口将过渡时长归零并跳过淡出，关闭后立即从 DOM 卸载
+- The Media Overlay Focus Rule. 全局暗底焦点环 `--focus` 为 `rgba(244, 246, 250, 0.56)`；叠在媒体画面上的控件使用 `--focus-media-ring`（`rgba(244, 246, 250, 0.92)`）与 `--focus-media-backdrop`（`rgba(8, 9, 12, 0.85)`）组成的中性双层焦点环，亮帧靠深色衬边显形、暗帧靠亮环显形；`overflow: hidden` 或贴边控件将两层画在内侧，不引入彩色发光环
+- The Optical Switch Rule. 「更多参数」开关为 `34×20px` 胶囊轨道与 `14×14px` 圆珠；关闭态轨道 `--line`、描边 `--line-strong`、圆珠 `--color-ink-secondary`，开启态轨道与描边 `--color-ink-primary`、圆珠 `--color-canvas-pitch`，状态切换使用 `180ms --ease-optical`
 Elevation:
 - Aperture Resting: 0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.08)
 - Aperture Focused: 0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px rgba(255, 255, 255, 0.18)
@@ -120,6 +137,8 @@ Don't:
 Do:
 - Do 让图片与视频直接撑满 `10px` 微倒角容器边界，不叠加装饰性文字或发光状态点
 - Do 在悬浮编辑舱内部使用清晰的明度阶梯（`#13151B` 面板底 → `rgba(0,0,0,0.36)` 输入井 → `rgba(255,255,255,0.06)` 参数胶囊）来建立视觉分区
+- Do 将画布底栏最右侧生成按钮渲染为 `34×34px` 纯白圆形（`999px`），箭头图标居中
+- Do 将组件圆角限定在 `--radius-xs / sm / md / lg / xl / 2xl / pill` 阶梯；音频波形条使用 `2px` 微图形圆角，圆形图标使用 `50%`
 - (+2 more)
 Map: .impeccable/surfaces/canvas-workspace.md
 Full: .impeccable/design-full.md (read a section when you need its detail)
