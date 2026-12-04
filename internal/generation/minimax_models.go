@@ -14,6 +14,14 @@ type presetModel struct {
 	Constraints    []ParameterConstraint
 }
 
+// 参数分组用于「更多参数」弹层按用途分节展示，仅对进阶参数声明
+const (
+	parameterGroupExpression           = "表达与优化"
+	parameterGroupGenerateOptimization = "生成优化"
+	parameterGroupOutputSpec           = "输出规格"
+	parameterGroupGeneration           = "生成参数"
+)
+
 var minimaxTextModelIDs = []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}
 
 type miniMaxMediaModelSpec struct {
@@ -180,8 +188,8 @@ func videoV2Model(id string) presetModel {
 			selectParameter("duration", "时长", []string{"5", "8", "10", "15"}, "5", false),
 			selectParameter("resolution", "分辨率", resolutions, "768P", false),
 			aspectRatioParameter("宽高比", []string{"adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, "16:9"),
-			toggleParameter("prompt_optimizer", "提示词优化", "false", true),
-			toggleParameter("fast_pretreatment", "快速预处理", "false", true),
+			groupedParameter(toggleParameter("prompt_optimizer", "提示词优化", "false", true), parameterGroupGenerateOptimization),
+			groupedParameter(toggleParameter("fast_pretreatment", "快速预处理", "false", true), parameterGroupGenerateOptimization),
 		},
 		Constraints: constraints,
 	}
@@ -201,8 +209,8 @@ func videoV1Model(id string, resolutions []string, firstLastFrame bool) presetMo
 		Parameters: []Parameter{
 			selectParameter("duration", "时长", []string{"6", "10"}, "6", false),
 			selectParameter("resolution", "分辨率", resolutions, "768P", false),
-			toggleParameter("prompt_optimizer", "提示词优化", "false", true),
-			toggleParameter("fast_pretreatment", "快速预处理", "false", true),
+			groupedParameter(toggleParameter("prompt_optimizer", "提示词优化", "false", true), parameterGroupGenerateOptimization),
+			groupedParameter(toggleParameter("fast_pretreatment", "快速预处理", "false", true), parameterGroupGenerateOptimization),
 		},
 		Constraints: []ParameterConstraint{
 			{
@@ -231,8 +239,8 @@ func imageH3Model(id string) presetModel {
 		Parameters: []Parameter{
 			aspectRatioParameter("宽高比", []string{"auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, "16:9"),
 			selectParameter("resolution", "分辨率", []string{"1K", "2K", "4K"}, "2K", false),
-			toggleParameter("prompt_optimizer", "提示词优化", "false", true),
-			toggleParameter("aigc_watermark", "AIGC 水印", "false", true),
+			groupedParameter(toggleParameter("prompt_optimizer", "提示词优化", "false", true), parameterGroupGenerateOptimization),
+			groupedParameter(toggleParameter("aigc_watermark", "AIGC 水印", "false", true), parameterGroupOutputSpec),
 		},
 	}
 }
@@ -249,8 +257,8 @@ func image01Model(id string) presetModel {
 		},
 		Parameters: []Parameter{
 			aspectRatioParameter("宽高比", []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "3:2", "2:3"}, "16:9"),
-			toggleParameter("prompt_optimizer", "提示词优化", "false", true),
-			toggleParameter("aigc_watermark", "AIGC 水印", "false", true),
+			groupedParameter(toggleParameter("prompt_optimizer", "提示词优化", "false", true), parameterGroupGenerateOptimization),
+			groupedParameter(toggleParameter("aigc_watermark", "AIGC 水印", "false", true), parameterGroupOutputSpec),
 		},
 	}
 }
@@ -265,9 +273,9 @@ func ttsModel(id string) presetModel {
 		Parameters: []Parameter{
 			dynamicParameter("voice_id", "音色", "male-qn-qingse"),
 			selectParameter("speed", "语速", []string{"0.5", "0.75", "1", "1.25", "1.5", "2"}, "1", false),
-			selectParameter("emotion", "情感", []string{"auto", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "calm", "fluent", "whisper"}, "auto", true),
-			selectParameter("format", "格式", []string{"mp3", "wav", "flac"}, "mp3", true),
-			toggleParameter("english_normalization", "英文规范化", "false", true),
+			groupedParameter(selectParameter("emotion", "情感", []string{"auto", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "calm", "fluent", "whisper"}, "auto", true), parameterGroupExpression),
+			groupedParameter(selectParameter("format", "格式", []string{"mp3", "wav", "flac"}, "mp3", true), parameterGroupOutputSpec),
+			groupedParameter(toggleParameter("english_normalization", "英文规范化", "false", true), parameterGroupExpression),
 		},
 	}
 }
@@ -281,9 +289,9 @@ func musicModel(id string) presetModel {
 		},
 		Parameters: []Parameter{
 			toggleParameter("instrumental", "纯音乐", "false", false),
-			selectParameter("format", "格式", []string{"mp3", "wav"}, "mp3", true),
-			selectParameter("sample_rate", "采样率", []string{"44100", "32000", "24000", "16000"}, "44100", true),
-			selectParameter("bitrate", "比特率", []string{"256000", "128000", "64000", "32000"}, "256000", true),
+			groupedParameter(selectParameter("format", "格式", []string{"mp3", "wav"}, "mp3", true), parameterGroupOutputSpec),
+			groupedParameter(selectParameter("sample_rate", "采样率", []string{"44100", "32000", "24000", "16000"}, "44100", true), parameterGroupOutputSpec),
+			groupedParameter(selectParameter("bitrate", "比特率", []string{"256000", "128000", "64000", "32000"}, "256000", true), parameterGroupOutputSpec),
 		},
 	}
 }
@@ -296,7 +304,7 @@ func textPresetModel(id string) presetModel {
 			inputMode("script", textImageRoles(), nil, map[string]int{"image": 5}, nil),
 		},
 		Parameters: []Parameter{
-			selectParameter("temperature", "温度", []string{"0.3", "0.7", "1.0"}, "0.7", true),
+			groupedParameter(selectParameter("temperature", "温度", []string{"0.3", "0.7", "1.0"}, "0.7", true), parameterGroupGeneration),
 		},
 	}
 }
@@ -440,6 +448,11 @@ func toggleParameter(key, label, defaultValue string, advanced bool) Parameter {
 		Default:  defaultValue,
 		Advanced: advanced,
 	}
+}
+
+func groupedParameter(parameter Parameter, group string) Parameter {
+	parameter.Group = group
+	return parameter
 }
 
 func dynamicParameter(key, label, defaultValue string) Parameter {

@@ -32,7 +32,7 @@
 
 媒体轨道使用 [minimax_models.go](minimax_models.go) 中的 MiniMax 静态型号矩阵，覆盖 H3 V2 视频、Hailuo V1 视频、H3 与 image-01 系列图片、TTS 与音乐型号。V2 视频模式依次为 `omni-reference`、`first-frame`、`first-last-frame`、`text-to-video`，`SupportsCancel` 为真。V1 视频模式依次为 `first-frame`、`first-last-frame`（仅 `MiniMax-Hailuo-02` 支持）、`text-to-video`，不支持取消。`MiniMax-H3` 与 `MiniMax-H3-Max` 支持 `480P`、`768P`、`1080P` 与 `2K`，默认 `768P`。图片与音频型号覆盖各自输入模式，TTS `voice_id` 为动态选项。MiniMax 官方预设同时为 `text` 节点提供 `MiniMax-M3.1-Flash` 与 `MiniMax-M3`
 
-`Parameter.Advanced` 标记前端固定收纳到「更多参数」的进阶参数。V2 视频、V1 视频、H3 图片与 image-01 图片的 `prompt_optimizer` 默认值均为 `false` 且 `Advanced` 为真；`fast_pretreatment` 与 `aigc_watermark` 同样为进阶参数
+`Parameter.Advanced` 标记前端固定收纳到「更多参数」的进阶参数，`Parameter.Group` 声明其用途分组，前端只按该字段分节展示，`Group` 为空时 JSON 省略该字段。V2 视频与 V1 视频的 `prompt_optimizer`、`fast_pretreatment` 归入「生成优化」；H3 图片与 image-01 图片的 `prompt_optimizer` 归入「生成优化」、`aigc_watermark` 归入「输出规格」；TTS 的 `emotion` 与 `english_normalization` 归入「表达与优化」、`format` 归入「输出规格」；音乐模型的 `format`、`sample_rate`、`bitrate` 归入「输出规格」；文本模型的 `temperature` 归入「生成参数」
 
 文本轨道的模型列表由预设内置型号、`ManualModels` 与 `DiscoveredModels` 非破坏性合并去重。所有文本模型使用 `script` 输入模式，图片参考上限为 5。`InputMode.Limits` 始终序列化为空对象而非 `null`；`Roles`、`RoleRules` 与 `ParameterOverrides` 同样保持非空
 

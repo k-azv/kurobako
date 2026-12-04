@@ -39,7 +39,9 @@ type ParameterOption struct {
 	Label string `json:"label"`
 }
 
-// Parameter describes one generation parameter of a model.
+// Parameter describes one generation parameter of a model. Group names the
+// advanced-parameter section in the footer popover and is omitted from JSON
+// when empty.
 type Parameter struct {
 	Key            string            `json:"key"`
 	Label          string            `json:"label"`
@@ -47,6 +49,7 @@ type Parameter struct {
 	Options        []ParameterOption `json:"options"`
 	Default        string            `json:"default"`
 	Advanced       bool              `json:"advanced"`
+	Group          string            `json:"group,omitempty"`
 	DynamicOptions bool              `json:"dynamic_options"`
 }
 

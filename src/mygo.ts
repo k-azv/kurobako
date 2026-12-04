@@ -325,7 +325,11 @@ export interface NodeVersion {
   media?: MediaPreview;
 }
 
-/** Parameter describes one generation parameter of a model. */
+/**
+ * Parameter describes one generation parameter of a model. Group names the
+ * advanced-parameter section in the footer popover and is omitted from JSON
+ * when empty.
+ */
 export interface Parameter {
   key: string;
   label: string;
@@ -333,6 +337,7 @@ export interface Parameter {
   options: ParameterOption[];
   default: string;
   advanced: boolean;
+  group?: string;
   dynamic_options: boolean;
 }
 

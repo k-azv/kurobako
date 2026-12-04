@@ -93,10 +93,10 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if !slices.Equal(parameterKeys, []string{"duration", "resolution", "aspect_ratio", "prompt_optimizer", "fast_pretreatment"}) {
 		test.Fatalf("H3 parameters = %v", parameterKeys)
 	}
-	if promptOptimizer, ok := parameter(h3, "prompt_optimizer"); !ok || promptOptimizer.Default != "false" || !promptOptimizer.Advanced {
+	if promptOptimizer, ok := parameter(h3, "prompt_optimizer"); !ok || promptOptimizer.Default != "false" || !promptOptimizer.Advanced || promptOptimizer.Group != "生成优化" {
 		test.Fatalf("H3 prompt optimizer = %#v", promptOptimizer)
 	}
-	if fastPretreatment, ok := parameter(h3, "fast_pretreatment"); !ok || fastPretreatment.Default != "false" || !fastPretreatment.Advanced {
+	if fastPretreatment, ok := parameter(h3, "fast_pretreatment"); !ok || fastPretreatment.Default != "false" || !fastPretreatment.Advanced || fastPretreatment.Group != "生成优化" {
 		test.Fatalf("H3 fast pretreatment = %#v", fastPretreatment)
 	}
 	if values := optionValues(h3, "resolution"); !slices.Equal(values, []string{"480P", "768P", "1080P", "2K"}) {
@@ -137,6 +137,9 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if values := optionValues(hailuo, "resolution"); !slices.Equal(values, []string{"512P", "768P", "1080P"}) {
 		test.Fatalf("Hailuo resolutions = %v", values)
 	}
+	if promptOptimizer, ok := parameter(hailuo, "prompt_optimizer"); !ok || !promptOptimizer.Advanced || promptOptimizer.Group != "生成优化" {
+		test.Fatalf("Hailuo prompt optimizer = %#v", promptOptimizer)
+	}
 	if constraint := hailuo.Constraints[0]; !slices.Equal(constraint.WhenValues, []string{"1080P"}) || !slices.Equal(constraint.AllowedValues, []string{"6"}) {
 		test.Fatalf("Hailuo 1080P constraint = %#v", constraint)
 	}
@@ -158,10 +161,10 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if values := optionValues(h3Image, "aspect_ratio"); !slices.Equal(values, []string{"auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}) {
 		test.Fatalf("H3 image aspects = %v", values)
 	}
-	if promptOptimizer, ok := parameter(h3Image, "prompt_optimizer"); !ok || promptOptimizer.Default != "false" || !promptOptimizer.Advanced {
+	if promptOptimizer, ok := parameter(h3Image, "prompt_optimizer"); !ok || promptOptimizer.Default != "false" || !promptOptimizer.Advanced || promptOptimizer.Group != "生成优化" {
 		test.Fatalf("H3 image prompt optimizer = %#v", promptOptimizer)
 	}
-	if watermark, ok := parameter(h3Image, "aigc_watermark"); !ok || watermark.Default != "false" || !watermark.Advanced {
+	if watermark, ok := parameter(h3Image, "aigc_watermark"); !ok || watermark.Default != "false" || !watermark.Advanced || watermark.Group != "输出规格" {
 		test.Fatalf("H3 image watermark = %#v", watermark)
 	}
 	image01 := mustModel(test, service, provider.ID, "image-01", generation.NodeKindImage)
@@ -171,8 +174,11 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if values := optionValues(image01, "aspect_ratio"); !slices.Equal(values, []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "3:2", "2:3"}) {
 		test.Fatalf("image-01 aspects = %v", values)
 	}
-	if promptOptimizer, ok := parameter(image01, "prompt_optimizer"); !ok || promptOptimizer.Default != "false" || !promptOptimizer.Advanced {
+	if promptOptimizer, ok := parameter(image01, "prompt_optimizer"); !ok || promptOptimizer.Default != "false" || !promptOptimizer.Advanced || promptOptimizer.Group != "生成优化" {
 		test.Fatalf("image-01 prompt optimizer = %#v", promptOptimizer)
+	}
+	if watermark, ok := parameter(image01, "aigc_watermark"); !ok || !watermark.Advanced || watermark.Group != "输出规格" {
+		test.Fatalf("image-01 watermark = %#v", watermark)
 	}
 
 	audio, err := service.ListModels(ctx, generation.NodeKindAudio)
@@ -195,8 +201,14 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if !ok || voice.Kind != "dynamic_option" || !voice.DynamicOptions || voice.Default != "male-qn-qingse" {
 		test.Fatalf("voice parameter = %#v", voice)
 	}
-	if parameter, ok := parameter(tts, "emotion"); !ok || len(parameter.Options) != 10 || !parameter.Advanced {
+	if parameter, ok := parameter(tts, "emotion"); !ok || len(parameter.Options) != 10 || !parameter.Advanced || parameter.Group != "表达与优化" {
 		test.Fatalf("emotion parameter = %#v", parameter)
+	}
+	if parameter, ok := parameter(tts, "format"); !ok || !parameter.Advanced || parameter.Group != "输出规格" {
+		test.Fatalf("TTS format parameter = %#v", parameter)
+	}
+	if parameter, ok := parameter(tts, "english_normalization"); !ok || !parameter.Advanced || parameter.Group != "表达与优化" {
+		test.Fatalf("TTS english normalization parameter = %#v", parameter)
 	}
 	music := mustModel(test, service, provider.ID, "music-3.0", generation.NodeKindAudio)
 	if len(music.Modes) != 1 || music.Modes[0].ID != "music" || music.Modes[0].Label != "音乐生成" {
@@ -207,6 +219,11 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	}
 	if values := optionValues(music, "sample_rate"); !slices.Equal(values, []string{"44100", "32000", "24000", "16000"}) {
 		test.Fatalf("music sample rates = %v", values)
+	}
+	for _, key := range []string{"format", "sample_rate", "bitrate"} {
+		if value, ok := parameter(music, key); !ok || value.Group != "输出规格" {
+			test.Fatalf("music %s group = %#v", key, value)
+		}
 	}
 
 	textModels, err := service.ListModels(ctx, generation.NodeKindText)
@@ -223,7 +240,7 @@ func TestMiniMaxCatalogMatrix(test *testing.T) {
 	if !ok || !slices.Equal(script.Roles["reference"], []string{"text", "image"}) || script.Limits["image"] != 5 {
 		test.Fatalf("script mode = %#v", script)
 	}
-	if temperature, ok := parameter(textModels[0], "temperature"); !ok || temperature.Default != "0.7" || !temperature.Advanced {
+	if temperature, ok := parameter(textModels[0], "temperature"); !ok || temperature.Default != "0.7" || !temperature.Advanced || temperature.Group != "生成参数" {
 		test.Fatalf("temperature parameter = %#v", temperature)
 	}
 
