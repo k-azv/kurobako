@@ -398,13 +398,17 @@ describe("version selector preview menu", () => {
       await settle();
       const menu = byTestID("version-context-menu")!;
       expect(
-        Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
-          (entry) => entry.dataset.testid,
+        Array.from(
+          menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="separator"]'),
+        ).map((entry) =>
+          entry.getAttribute("role") === "separator" ? "separator" : entry.dataset.testid,
         ),
       ).toEqual([
         "version-context-preview",
+        "separator",
         "version-context-switch",
         "version-context-apply",
+        "separator",
         "version-context-delete",
       ]);
       expect(byTestID("version-context-preview")!.getAttribute("aria-disabled")).not.toBe("true");

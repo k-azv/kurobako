@@ -1,6 +1,12 @@
 import type { ReactElement } from "react";
 import { Eye, RotateCcw, SlidersHorizontal, Trash2 } from "@/components/ui/icons";
-import { ContextMenu, MenuItem, useMenuFocusReturn, type MenuAnchor } from "@/components/ui/menu";
+import {
+  ContextMenu,
+  MenuItem,
+  MenuSeparator,
+  useMenuFocusReturn,
+  type MenuAnchor,
+} from "@/components/ui/menu";
 import type { NodeVersion } from "@/mygo";
 
 export interface VersionContextMenuState {
@@ -65,6 +71,7 @@ export function VersionContextMenu({
       >
         预览此版本
       </MenuItem>
+      <MenuSeparator />
       <MenuItem
         testID="version-context-switch"
         icon={<RotateCcw size={15} />}
@@ -81,6 +88,7 @@ export function VersionContextMenu({
       >
         应用配置到草稿
       </MenuItem>
+      <MenuSeparator />
       <MenuItem
         testID="version-context-delete"
         icon={<Trash2 size={15} />}

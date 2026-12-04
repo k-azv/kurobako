@@ -162,7 +162,7 @@ export function CanvasContextMenu({
   const taskLocked = menu.taskLocked;
   const deleting = menu.selectedIDs.length > 1;
   const MediaIcon = nodeKinds.find(({ kind }) => kind === node.type)?.Icon ?? nodeKinds[1].Icon;
-  const { nodeItems } = renderNodeMenuItems({
+  const nodeItems = renderNodeMenuItems({
     node,
     runAction,
     onEditText,
@@ -175,6 +175,7 @@ export function CanvasContextMenu({
     onSavePrompt,
     onExport,
     exportBusy,
+    onRename,
   });
   return (
     <CanvasMenuSurface
@@ -183,13 +184,6 @@ export function CanvasContextMenu({
       testID="node-context-menu"
       finalFocus={focusReturn.finalFocus}
     >
-      <MenuItem
-        testID="node-context-rename"
-        icon={<Pencil size={15} />}
-        onClick={() => runAction(true, () => onRename(node.id))}
-      >
-        重命名
-      </MenuItem>
       {nodeItems}
       <MenuSeparator />
       <MenuItem
@@ -256,6 +250,7 @@ interface RenderSelectionMenuProps {
   onMetadata: (nodeID: string) => void;
   taskLocked: boolean;
   onReplace: (nodeID: string) => void;
+  onRename: (nodeID: string) => void;
   onSavePrompt: (nodeID: string) => void;
   onSaveLibrary: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
@@ -270,6 +265,7 @@ function renderSelectionMenu({
   onMetadata,
   taskLocked,
   onReplace,
+  onRename,
   onSavePrompt,
   onSaveLibrary,
   onExport,
@@ -293,6 +289,14 @@ function renderSelectionMenu({
           生成信息
         </MenuItem>
       ) : null}
+      <MenuSeparator />
+      <MenuItem
+        testID="node-context-rename"
+        icon={<Pencil size={15} />}
+        onClick={() => runAction(true, () => onRename(node.id))}
+      >
+        重命名
+      </MenuItem>
       <MenuItem
         testID="node-context-replace"
         icon={<Upload size={15} />}
@@ -301,6 +305,7 @@ function renderSelectionMenu({
       >
         替换本地媒体
       </MenuItem>
+      <MenuSeparator />
       {node.media?.has_metadata ? (
         <MenuItem
           testID="node-context-save-prompt"
@@ -374,6 +379,7 @@ function renderPaneMenu({
       >
         导入本地媒体
       </MenuItem>
+      <MenuSeparator />
       <MenuItem
         testID="context-fit-view"
         icon={<Scan size={15} />}
@@ -395,6 +401,7 @@ interface RenderNodeMenuItemsOptions {
   onMetadata: (nodeID: string) => void;
   taskLocked: boolean;
   onReplace: (nodeID: string) => void;
+  onRename: (nodeID: string) => void;
   onSavePrompt: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
   exportBusy: boolean;
@@ -410,13 +417,13 @@ function renderNodeMenuItems({
   onMetadata,
   taskLocked,
   onReplace,
+  onRename,
   onSavePrompt,
   onExport,
   exportBusy,
-}: RenderNodeMenuItemsOptions) {
-  let nodeItems: ReactNode;
+}: RenderNodeMenuItemsOptions): ReactNode {
   if (node.type === "text") {
-    nodeItems = (
+    return (
       <>
         <MenuItem
           testID="node-context-edit"
@@ -426,6 +433,14 @@ function renderNodeMenuItems({
           编辑正文
         </MenuItem>
         <MenuItem
+          testID="node-context-rename"
+          icon={<Pencil size={15} />}
+          onClick={() => runAction(true, () => onRename(node.id))}
+        >
+          重命名
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem
           testID="node-context-save-library"
           icon={<Library size={15} />}
           onClick={() => runAction(true, () => onSaveLibrary(node.id))}
@@ -434,8 +449,9 @@ function renderNodeMenuItems({
         </MenuItem>
       </>
     );
-  } else if (node.media) {
-    nodeItems = renderSelectionMenu({
+  }
+  if (node.media) {
+    return renderSelectionMenu({
       MediaIcon,
       runAction,
       onPreview,
@@ -443,13 +459,15 @@ function renderNodeMenuItems({
       onMetadata,
       taskLocked,
       onReplace,
+      onRename,
       onSavePrompt,
       onSaveLibrary,
       onExport,
       exportBusy,
     });
-  } else {
-    nodeItems = (
+  }
+  return (
+    <>
       <MenuItem
         testID="node-context-import"
         icon={<Upload size={15} />}
@@ -458,9 +476,15 @@ function renderNodeMenuItems({
       >
         导入本地媒体
       </MenuItem>
-    );
-  }
-  return { nodeItems };
+      <MenuItem
+        testID="node-context-rename"
+        icon={<Pencil size={15} />}
+        onClick={() => runAction(true, () => onRename(node.id))}
+      >
+        重命名
+      </MenuItem>
+    </>
+  );
 }
 
 interface RenderCanvasEdgeMenuProps {

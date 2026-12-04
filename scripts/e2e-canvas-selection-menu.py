@@ -340,7 +340,7 @@ def flow(automation, window, pid, screenshot):
     harness.wait_for(
         automation,
         "return !!document.querySelector('[data-testid=node-context-menu]') && "
-        "document.activeElement?.getAttribute('data-testid')==='node-context-rename'",
+        "document.activeElement?.getAttribute('data-testid')==='node-context-edit'",
         "selected node keeps node menu",
     )
     assert not automation.eval(

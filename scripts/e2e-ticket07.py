@@ -1336,18 +1336,32 @@ def flow(automation, window, _pid, screenshot):
     harness.wait_for(
         automation,
         "return !!document.querySelector('[data-testid=node-context-menu]') && "
-        "document.activeElement?.getAttribute('data-testid')==='node-context-rename'",
+        "document.activeElement?.getAttribute('data-testid')==='node-context-preview'",
         "keyboard node menu focus",
     )
-    automation.eval(
-        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
-        "{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true"
+    sequence = automation.eval(
+        """
+        return [...document.querySelectorAll(
+          '[data-testid=node-context-menu] [role=menuitem],'
+          + ' [data-testid=node-context-menu] [role=separator]'
+        )].map(item=>item.getAttribute('role')==='separator'
+          ? 'separator'
+          : item.getAttribute('data-testid'))
+        """
     )
-    harness.wait_for(
-        automation,
-        "return document.activeElement?.getAttribute('data-testid')==='node-context-preview'",
-        "keyboard node menu preview",
-    )
+    assert sequence == [
+        "node-context-preview",
+        "node-context-metadata",
+        "separator",
+        "node-context-rename",
+        "node-context-replace",
+        "separator",
+        "node-context-save-prompt",
+        "node-context-save-library",
+        "node-context-export",
+        "separator",
+        "node-context-delete",
+    ], sequence
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
         "{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true"
@@ -1356,6 +1370,15 @@ def flow(automation, window, _pid, screenshot):
         automation,
         "return document.activeElement?.getAttribute('data-testid')==='node-context-metadata'",
         "keyboard node menu metadata",
+    )
+    automation.eval(
+        "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
+        "{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true"
+    )
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-rename'",
+        "keyboard node menu rename",
     )
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
@@ -1381,7 +1404,7 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        "return document.activeElement?.getAttribute('data-testid')==='node-context-rename'",
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-preview'",
         "keyboard node menu home",
     )
     automation.eval(

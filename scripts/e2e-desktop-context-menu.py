@@ -56,6 +56,18 @@ def wait_menu_closed(automation, test_id):
     )
 
 
+def menu_sequence(automation, test_id):
+    return automation.eval(
+        f"""
+        return [...document.querySelectorAll(
+          '[data-testid={test_id}] [role=menuitem], [data-testid={test_id}] [role=separator]'
+        )].map(item=>item.getAttribute('role')==='separator'
+          ? 'separator'
+          : item.getAttribute('data-testid'))
+        """
+    )
+
+
 def flow(automation, window, _pid, screenshot):
     project = harness.create_project(automation, "Desktop Context Menu")
     harness.wait_for(
@@ -207,7 +219,7 @@ def flow(automation, window, _pid, screenshot):
         "unselectedDispatched": False,
         "unselectedPrevented": True,
     }, partial
-    wait_menu(automation, "node-context-menu", "node-context-rename")
+    wait_menu(automation, "node-context-menu", "node-context-edit")
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
         "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
@@ -233,7 +245,7 @@ def flow(automation, window, _pid, screenshot):
         """
     )
     assert canvas_key == {"text": "复制选区正", "prevented": True}, canvas_key
-    wait_menu(automation, "node-context-menu", "node-context-rename")
+    wait_menu(automation, "node-context-menu", "node-context-edit")
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
         "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
@@ -270,6 +282,16 @@ def flow(automation, window, _pid, screenshot):
     )
     contextmenu(automation, ".react-flow__pane", edge_x, edge_y)
     wait_menu(automation, "canvas-context-menu", "context-add-text")
+    assert menu_sequence(automation, "canvas-context-menu") == [
+        "context-add-text",
+        "context-add-image",
+        "context-add-video",
+        "context-add-audio",
+        "separator",
+        "context-import-media",
+        "separator",
+        "context-fit-view",
+    ]
     menu_bounds = automation.eval(
         """
         const popup=document.querySelector('[data-testid=canvas-context-menu]');
@@ -363,7 +385,15 @@ def flow(automation, window, _pid, screenshot):
         return true
         """
     )
-    wait_menu(automation, "node-context-menu", "node-context-rename")
+    wait_menu(automation, "node-context-menu", "node-context-edit")
+    assert menu_sequence(automation, "node-context-menu") == [
+        "node-context-edit",
+        "node-context-rename",
+        "separator",
+        "node-context-save-library",
+        "separator",
+        "node-context-delete",
+    ]
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
         "{key:'End',code:'End',bubbles:true,cancelable:true}));return true"
@@ -379,7 +409,7 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        "return document.activeElement?.getAttribute('data-testid')==='node-context-rename'",
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-edit'",
         "node menu home",
     )
     automation.eval(
@@ -388,8 +418,8 @@ def flow(automation, window, _pid, screenshot):
     )
     harness.wait_for(
         automation,
-        "return document.activeElement?.getAttribute('data-testid')==='node-context-edit'",
-        "node menu rename to edit",
+        "return document.activeElement?.getAttribute('data-testid')==='node-context-rename'",
+        "node menu edit to rename",
     )
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
@@ -504,7 +534,7 @@ def flow(automation, window, _pid, screenshot):
         return true
         """
     )
-    wait_menu(automation, "node-context-menu", "node-context-rename")
+    wait_menu(automation, "node-context-menu", "node-context-edit")
     automation.eval(
         "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
         "{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true"
@@ -528,7 +558,7 @@ def flow(automation, window, _pid, screenshot):
         return true
         """
     )
-    wait_menu(automation, "node-context-menu", "node-context-rename")
+    wait_menu(automation, "node-context-menu", "node-context-edit")
     ticket02.click(automation, "[data-testid=node-context-edit]")
     harness.wait_for(
         automation,

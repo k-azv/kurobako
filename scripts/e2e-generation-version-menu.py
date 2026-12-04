@@ -61,6 +61,19 @@ def menu_items(automation):
     )
 
 
+def menu_sequence(automation):
+    return automation.eval(
+        """
+        return [...document.querySelectorAll(
+          '[data-testid=version-context-menu] [role=menuitem],'
+          + ' [data-testid=version-context-menu] [role=separator]'
+        )].map(item=>item.getAttribute('role')==='separator'
+          ? 'separator'
+          : item.getAttribute('data-testid'))
+        """
+    )
+
+
 def wait_version_menu(automation, first_test_id=None):
     expected_focus = (
         f"document.activeElement?.getAttribute('data-testid')==={json.dumps(first_test_id)}"
@@ -714,6 +727,14 @@ def flow(automation, _window, _pid, fake):
             "version-context-delete": False,
         },
     )
+    assert menu_sequence(automation) == [
+        "version-context-preview",
+        "separator",
+        "version-context-switch",
+        "version-context-apply",
+        "separator",
+        "version-context-delete",
+    ]
     escaped = press_escape(automation, "[data-testid=version-context-menu]")
     assert escaped["prevented"], escaped
     harness.wait_for(

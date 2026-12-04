@@ -110,6 +110,9 @@ describe("media viewer stage menu", () => {
           byTestID("viewer-stage-menu")!.querySelectorAll<HTMLElement>('[role="menuitem"]'),
         ).map((item) => item.dataset.testid),
       ).toEqual(["viewer-stage-export", "viewer-stage-metadata"]);
+      expect(
+        byTestID("viewer-stage-menu")!.querySelectorAll('[role="separator"]').length,
+      ).toBe(0);
       expect(byTestID("viewer-stage-metadata")!.textContent).toContain("显示生成信息");
     } finally {
       await rendered.unmount();
