@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { Pause, Play } from "@/components/ui/icons";
 import { VolumeControl } from "./VolumeControl";
@@ -159,7 +160,7 @@ function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
     target instanceof Element &&
     Boolean(
       target.closest(
-        ".media-viewer-video-controls, .media-viewer-audio-controls, .media-viewer-play, .media-viewer-waveform",
+        ".media-viewer-video-controls, .media-viewer-audio-controls, .media-viewer-play, .media-viewer-waveform, .viewer-stage-tools",
       ),
     )
   );
@@ -172,6 +173,7 @@ interface MediaViewerStageProps {
   playback: UseMediaPlaybackResult;
   setMediaElement: (next: HTMLMediaElement | null) => void;
   element: HTMLMediaElement | null;
+  tools?: ReactNode;
 }
 
 export function MediaViewerStage({
@@ -181,6 +183,7 @@ export function MediaViewerStage({
   playback,
   setMediaElement,
   element,
+  tools,
 }: MediaViewerStageProps): React.JSX.Element {
   const stage = useRef<HTMLDivElement>(null);
   const originReady = useAudioWaveformOrigin(kind);
@@ -256,6 +259,7 @@ export function MediaViewerStage({
           element={element}
         />
       ) : null}
+      {tools}
       {kind === "video" ? (
         <div className="media-viewer-video-controls">
           <button

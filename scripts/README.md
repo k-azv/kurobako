@@ -28,7 +28,7 @@
 | [e2e-ticket11.py](e2e-ticket11.py) | Slice 2 / Ticket 09 阶段 2 | 生产注册驱动下的官方 MiniMax 预设与四种文本协议全链路、图片/音频/视频真实生成、文本流式改写与写时复制、远端取消及跨重启恢复 |
 | [e2e-empty-canvas-project-search.py](e2e-empty-canvas-project-search.py) | 节点命名与信息清晰度 / 06 | 空画布引导的初始读取、导入与创建焦点交接、删除最后节点与撤销恢复，以及项目首页大小写不敏感搜索、清空、无匹配态、搜索词保留、重命名退出筛选后的搜索焦点和重启恢复 |
 | [e2e-reduced-motion-editor.py](e2e-reduced-motion-editor.py) | 控件规范 / 03 | 隔离 GSettings 下的系统减弱动态效果偏好、真实画布入口打开文本编辑器、关闭即时卸载与焦点释放、正文保存与立即重开、跨重启恢复，以及可信 Tab 的项目卡片焦点顺序 |
-| [e2e-media-focus-rings.py](e2e-media-focus-rings.py) | 控件规范 / 05 | 隔离 Mutter RemoteDesktop 真实 Tab 驱动的画布音视频播放键、查看器舞台与播放控件、音量与进度滑轨、版本操作键双层焦点环；亮白/暗黑媒体帧像素对比、`keydown.isTrusted` 与 `:focus-visible` 断言及贴边控件不裁切 |
+| [e2e-media-focus-rings.py](e2e-media-focus-rings.py) | 控件规范 / 05 | 隔离 Mutter RemoteDesktop 真实 Tab 驱动的画布音视频播放键、查看器舞台与播放控件、音量与进度滑轨、查看器右上叠层工具键、版本操作键双层焦点环；亮白/暗黑媒体帧像素对比、`keydown.isTrusted` 与 `:focus-visible` 断言及贴边控件不裁切 |
 
 ## 桌面端到端验证
 
@@ -142,7 +142,7 @@ python3 scripts/e2e-reduced-motion-editor.py --screenshot /tmp/kurobako-reduced-
 python3 scripts/e2e-media-focus-rings.py
 ```
 
-脚本在隔离无头 mutter 会话中通过 `org.gnome.Mutter.RemoteDesktop` 注入可信 Tab，核验画布音视频播放键、查看器舞台与播放控件、音量与进度滑轨以及版本操作键的 `:focus-visible` 双层焦点环，断言 `keydown.isTrusted`、亮白与暗黑媒体帧的舞台边缘像素对比，以及 `overflow: hidden` 容器内版本操作键的内侧绘制不裁切；截图与结果写入 `/tmp/kurobako-focus-rings-e2e/`
+脚本在隔离无头 mutter 会话中通过 `org.gnome.Mutter.RemoteDesktop` 注入可信 Tab，核验画布音视频播放键、查看器舞台与播放控件、音量与进度滑轨、查看器右上叠层工具键以及版本操作键的 `:focus-visible` 双层焦点环，断言 `keydown.isTrusted`、亮白与暗黑媒体帧的舞台边缘像素对比，以及 `overflow: hidden` 容器内版本操作键的内侧绘制不裁切；截图与结果写入 `/tmp/kurobako-focus-rings-e2e/`
 
 ## Ticket 02 画布验证
 

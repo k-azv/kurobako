@@ -675,6 +675,7 @@
 .audio-play-circle:focus-visible,
 .media-viewer-play:focus-visible,
 .media-viewer-video-controls > button:focus-visible,
+.viewer-stage-tools button:focus-visible,
 .media-viewer-stage .volume-mute-button:focus-visible,
 .media-scrubber-track:focus-visible,
 .media-viewer-stage .volume-track:has(:focus-visible),

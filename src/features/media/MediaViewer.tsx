@@ -23,6 +23,7 @@ import { MediaViewerStage, viewerSpecs } from "./MediaViewerStage";
 import { MediaExportFeedback } from "./MediaExportFeedback";
 import type { MediaExportSnapshot } from "./mediaExportCoordinator";
 import { ViewerVersionNavigation } from "./ViewerVersionNavigation";
+import { ViewerStageTools } from "./ViewerStageTools";
 import { VersionSwitchDialog } from "@/features/canvas/nodes/VersionSwitchDialog";
 import { isConnectedFocusable } from "@/lib/focus";
 
@@ -226,7 +227,7 @@ function ViewerFooter({
           </div>
         ) : null}
         <div className="viewer-actions">
-          {metadataAvailable ? (
+          {kind === "audio" && metadataAvailable ? (
             <button
               type="button"
               aria-label="生成信息"
@@ -238,16 +239,18 @@ function ViewerFooter({
               <Info size={17} />
             </button>
           ) : null}
-          <button
-            type="button"
-            aria-label="另存为"
-            title={exportBusy ? "正在保存" : "另存为"}
-            aria-busy={exportBusy}
-            disabled={exportBusy}
-            onClick={onExport}
-          >
-            {exportBusy ? <LoaderCircle className="spin" size={17} /> : <Download size={17} />}
-          </button>
+          {kind === "audio" ? (
+            <button
+              type="button"
+              aria-label="另存为"
+              title={exportBusy ? "正在保存" : "另存为"}
+              aria-busy={exportBusy}
+              disabled={exportBusy}
+              onClick={onExport}
+            >
+              {exportBusy ? <LoaderCircle className="spin" size={17} /> : <Download size={17} />}
+            </button>
+          ) : null}
           <button type="button" aria-label="关闭" title="关闭" onClick={onClose}>
             <XIcon size={18} />
           </button>
@@ -298,6 +301,7 @@ interface ViewerMediaSurfaceProps {
   setElement: (element: HTMLMediaElement | null) => void;
   exportState: MediaExportSnapshot;
   setStageMenu: (menu: ViewerStageMenuState | null) => void;
+  tools: React.ReactNode;
 }
 
 function ViewerMediaSurface({
@@ -308,6 +312,7 @@ function ViewerMediaSurface({
   setElement,
   exportState,
   setStageMenu,
+  tools,
 }: ViewerMediaSurfaceProps) {
   return (
     <>
@@ -318,6 +323,7 @@ function ViewerMediaSurface({
         playback={playback}
         setMediaElement={setElement}
         element={element}
+        tools={tools}
       />
       <MediaExportFeedback state={exportState} placement="viewer" />
     </>
@@ -414,6 +420,17 @@ function ViewerDialogContent({
         setElement={setElement}
         exportState={exportState}
         setStageMenu={setStageMenu}
+        tools={
+          value.kind === "audio" ? null : (
+            <ViewerStageTools
+              metadataAvailable={metadataAvailable}
+              metadataOpen={metadataState.metadataOpen}
+              exportBusy={exportState.status === "choosing" || exportState.status === "writing"}
+              onToggleMetadata={toggleMetadata}
+              onExport={exportMedia}
+            />
+          )
+        }
       />
       {showMetadataPanel ? (
         <MetadataPanel

@@ -345,6 +345,49 @@
   gap: 8px;
 }
 
+.viewer-stage-tools {
+  position: absolute;
+  z-index: 2;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  gap: 8px;
+}
+
+.viewer-stage-tools button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: var(--radius-pill);
+  background: rgba(18, 21, 28, 0.58);
+  color: var(--color-ink-primary);
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition:
+    background 160ms var(--ease-optical),
+    border-color 160ms var(--ease-optical),
+    color 160ms var(--ease-optical);
+}
+
+.viewer-stage-tools button:hover {
+  border-color: var(--rim-strong);
+  background: rgba(18, 21, 28, 0.78);
+}
+
+.viewer-stage-tools button:disabled {
+  opacity: 0.58;
+  cursor: wait;
+}
+
+.viewer-stage-tools button[aria-pressed="true"] {
+  background: rgba(244, 246, 250, 0.2);
+  border-color: rgba(244, 246, 250, 0.4);
+  color: var(--color-ink-primary);
+}
+
 .viewer-actions button {
   display: grid;
   width: 32px;

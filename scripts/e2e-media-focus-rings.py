@@ -546,6 +546,11 @@ def run_flow(automation, window, _pid, _screenshot):
             f"{key}-stage-focus.png",
             bright=bright,
         )
+        export_tool = ".viewer-stage-tools button[aria-label=另存为]"
+        tab_roundtrip(automation, REMOTE[1], export_tool, f"{key} stage export tool")
+        results[f"{key}_stage_export"] = computed_style(automation, export_tool)
+        assert_ring(results[f"{key}_stage_export"], f"{key} stage export tool")
+        screenshot(automation, window, f"{key}-stage-tool-focus.png")
         ticket10.close_viewer(automation)
 
     # 查看器视频播放键、进度条与音量滑轨
@@ -576,6 +581,23 @@ def run_flow(automation, window, _pid, _screenshot):
     )
     assert_ring(results["viewer_volume_track"], "viewer volume track")
     screenshot(automation, window, "viewer-volume-focus.png")
+    ticket10.close_viewer(automation)
+
+    # 生成媒体查看器右上的生成信息与另存为叠层工具键
+    open_viewer(automation, nodes["version_image"])
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=viewer-metadata-toggle]')",
+        "version image metadata tool",
+    )
+    for tool, label in (
+        ("[data-testid=viewer-metadata-toggle]", "viewer stage metadata tool"),
+        (".viewer-stage-tools button[aria-label=另存为]", "viewer stage export tool"),
+    ):
+        tab_roundtrip(automation, REMOTE[1], tool, label)
+        results[label.replace(" ", "_")] = computed_style(automation, tool)
+        assert_ring(results[label.replace(" ", "_")], label)
+    screenshot(automation, window, "viewer-stage-tools-focus.png")
     ticket10.close_viewer(automation)
 
     # 图片版本叠片：缩略图、删除与应用键（内置双层，不裁切）

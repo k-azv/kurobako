@@ -1749,6 +1749,10 @@ def flow(automation, window, _pid, screenshot):
         const title=footer?.querySelector('.viewer-title');
         const specs=footer?.querySelector('.viewer-specs');
         const actions=[...footer.querySelectorAll('.viewer-actions button')];
+        const stageToolsGroup=stage.querySelector('.viewer-stage-tools');
+        const stageTools=[...stage.querySelectorAll('.viewer-stage-tools button')];
+        const stageRect=stage.getBoundingClientRect();
+        const toolsRect=stageToolsGroup?.getBoundingClientRect();
         const selectOf=(element)=>{
           if(!element)return '';
           const style=getComputedStyle(element);
@@ -1768,6 +1772,16 @@ def flow(automation, window, _pid, screenshot):
             text:button.textContent.trim(),
             icon:!!button.querySelector('svg'),
           })),
+          stageTools:stageTools.map(button=>{
+            const b=button.getBoundingClientRect();
+            return {
+              label:button.getAttribute('aria-label'),
+              icon:!!button.querySelector('svg'),
+              insetTop:b.top-stageRect.top,
+            };
+          }),
+          stageToolsInsetTop:toolsRect?.top-stageRect.top??null,
+          stageToolsInsetRight:toolsRect?stageRect.right-toolsRect.right:null,
         }
         """
     )
@@ -1786,14 +1800,22 @@ def flow(automation, window, _pid, screenshot):
     )
     assert viewer_layout["titleSelect"] == "text", viewer_layout
     assert viewer_layout["specsSelect"] == "text", viewer_layout
-    assert len(viewer_layout["actions"]) == 3, viewer_layout
+    assert len(viewer_layout["actions"]) == 1, viewer_layout
+    assert viewer_layout["actions"][0]["text"] == "", viewer_layout
+    assert viewer_layout["actions"][0]["icon"], viewer_layout
+    assert [tool["label"] for tool in viewer_layout["stageTools"]] == [
+        "另存为",
+        "生成信息",
+    ], viewer_layout
+    assert all(tool["icon"] and tool["insetTop"] < 20 for tool in viewer_layout["stageTools"]), (
+        viewer_layout
+    )
+    assert viewer_layout["stageToolsInsetTop"] < 20, viewer_layout
+    assert viewer_layout["stageToolsInsetRight"] < 20, viewer_layout
     assert automation.eval(
         "return !!document.querySelector('[data-testid=viewer-metadata-toggle]')"
+        "?.closest('[data-testid=media-viewer-stage]')"
     )
-    assert all(
-        not action["text"] and action["icon"]
-        for action in viewer_layout["actions"]
-    ), viewer_layout
     copied_specs = automation.eval(
         """
         const specs=document.querySelector('.media-viewer .viewer-specs');
