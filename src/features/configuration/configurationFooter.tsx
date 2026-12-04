@@ -3,11 +3,31 @@ import {
   type FooterParameterPartition,
 } from "@/features/configuration/draftHelpers";
 import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
-import type { Dispatch, SetStateAction } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import { ArrowUp, ChevronDown, LoaderCircle, Server } from "@/components/ui/icons";
+import {
+  ComboboxCollection,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxGroupLabel,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxRoot,
+  ComboboxSearch,
+  ComboboxStatus,
+  ComboboxTrigger,
+} from "@/components/ui/combobox";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfigurationSelect, MoreParameters, ParameterControl } from "./ConfigurationControls";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { type ModelCapabilities, type Node, type NodeDraft } from "@/mygo";
 import { modelKey } from "./configurationModelIdentity";
 
@@ -18,10 +38,24 @@ const nodeTypes = [
   { value: "audio", label: "音频" },
 ];
 
-interface RenderConfigurationModelPickerProps {
+interface ModelOption {
+  key: string;
+  label: string;
+  providerID: string;
+  providerName: string;
+  modelID: string;
+}
+
+interface ModelGroup {
+  label: string;
+  items: ModelOption[];
+}
+
+interface ConfigurationModelPickerProps {
   modelPopoverOpen: boolean;
   setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
   readOnly: boolean;
+  suspended: boolean;
   modelDisplay: { name: string; provider: string };
   width: number | undefined;
   providerManager: ProviderManagerHandle;
@@ -31,10 +65,112 @@ interface RenderConfigurationModelPickerProps {
   changeModel: (providerID: string, modelID: string) => void;
 }
 
-function renderConfigurationModelPicker({
+function modelMatches(option: ModelOption, query: string): boolean {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  return (
+    !normalizedQuery ||
+    `${option.label} ${option.providerName}`.toLocaleLowerCase().includes(normalizedQuery)
+  );
+}
+
+function buildModelGroups(
+  options: ModelOption[],
+  selected: ModelOption | null,
+  query: string,
+): { visible: ModelOption[]; groups: ModelGroup[] } {
+  const visible = options.filter((option) => modelMatches(option, query));
+  const pinned = selected && modelMatches(selected, query) ? selected : undefined;
+  const groups: ModelGroup[] = pinned ? [{ label: "当前使用", items: [pinned] }] : [];
+  const providerGroups = new Map<string, ModelOption[]>();
+  for (const option of visible) {
+    // 当前模型置顶后必须从原服务商分组移除，否则同一 listbox 内会出现重复选项
+    if (pinned && option.key === pinned.key) continue;
+    const group = providerGroups.get(option.providerName);
+    if (group) group.push(option);
+    else providerGroups.set(option.providerName, [option]);
+  }
+  for (const [label, items] of providerGroups) groups.push({ label, items });
+  return { visible, groups };
+}
+
+function modelStatusText(modelsLength: number, visibleLength: number, query: string): string {
+  if (modelsLength === 0) return "没有可用的模型";
+  if (query.trim()) return `找到 ${visibleLength} 个模型`;
+  return `${visibleLength} 个可用模型`;
+}
+
+interface ModelPopupContentProps {
+  searchRef: RefObject<HTMLInputElement | null>;
+  selectedKey: string | undefined;
+  statusText: string;
+  emptyText: string;
+  onManageProviders: () => void;
+}
+
+function ModelPopupContent({
+  searchRef,
+  selectedKey,
+  statusText,
+  emptyText,
+  onManageProviders,
+}: ModelPopupContentProps): React.JSX.Element {
+  return (
+    <>
+      <header className="configuration-model-popover-header">
+        <span>选择模型</span>
+        <button data-testid="config-manage-providers" type="button" onClick={onManageProviders}>
+          <Server size={12} />
+          管理服务商
+        </button>
+      </header>
+      <ComboboxSearch ref={searchRef} aria-label="搜索模型" placeholder="搜索模型或服务商" />
+      <ComboboxStatus
+        className="configuration-model-status"
+        data-testid="configuration-model-status"
+      >
+        {statusText}
+      </ComboboxStatus>
+      <ComboboxEmpty className="configuration-model-empty">{emptyText}</ComboboxEmpty>
+      <ComboboxList className="configuration-model-options">
+        {(group: ModelGroup) => (
+          <ComboboxGroup
+            key={group.label}
+            items={group.items}
+            className="configuration-model-group"
+          >
+            <ComboboxGroupLabel className="configuration-model-group-label">
+              {group.label}
+            </ComboboxGroupLabel>
+            <ComboboxCollection>
+              {(option: ModelOption) => (
+                <ComboboxItem
+                  key={option.key}
+                  value={option}
+                  className={`configuration-model-option${
+                    selectedKey === option.key ? " is-active" : ""
+                  }`}
+                  data-provider-id={option.providerID}
+                  data-model-id={option.modelID}
+                >
+                  <span className="configuration-model-option-name">{option.label}</span>
+                  <span className="configuration-model-option-provider">
+                    · {option.providerName}
+                  </span>
+                </ComboboxItem>
+              )}
+            </ComboboxCollection>
+          </ComboboxGroup>
+        )}
+      </ComboboxList>
+    </>
+  );
+}
+
+export function ConfigurationModelPicker({
   modelPopoverOpen,
   setModelPopoverOpen,
   readOnly,
+  suspended,
   modelDisplay,
   width,
   providerManager,
@@ -42,16 +178,69 @@ function renderConfigurationModelPicker({
   models,
   draft,
   changeModel,
-}: RenderConfigurationModelPickerProps) {
+}: ConfigurationModelPickerProps): React.JSX.Element {
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const providerHandoff = useRef(false);
+  useLayoutEffect(() => {
+    if (readOnly || suspended) setModelPopoverOpen(false);
+  }, [readOnly, setModelPopoverOpen, suspended]);
+
+  const options = useMemo(
+    () =>
+      models.map((model) => ({
+        key: modelKey(model),
+        label: model.label,
+        providerID: model.provider_id,
+        providerName: model.provider_name,
+        modelID: model.id,
+      })),
+    [models],
+  );
+  const selected =
+    options.find(
+      (option) => option.providerID === draft?.provider_id && option.modelID === draft?.model_id,
+    ) ?? null;
+  const { visible, groups } = buildModelGroups(options, selected, query);
+  const statusText = modelStatusText(models.length, visible.length, query);
+  const emptyText = models.length === 0 ? "还没有可用的模型" : "没有匹配的搜索结果";
+
   return (
-    <Popover open={modelPopoverOpen} onOpenChange={setModelPopoverOpen}>
-      <PopoverTrigger
+    <ComboboxRoot<ModelOption>
+      items={groups}
+      filter={null}
+      value={selected}
+      onValueChange={(option) => {
+        if (!option) return;
+        changeModel(option.providerID, option.modelID);
+        setModelPopoverOpen(false);
+      }}
+      isItemEqualToValue={(left, right) => left.key === right.key}
+      itemToStringLabel={(option) => option.label}
+      inputValue={query}
+      onInputValueChange={(value) => setQuery(value)}
+      open={suspended ? false : modelPopoverOpen}
+      onOpenChange={(nextOpen) => {
+        if (suspended) {
+          setModelPopoverOpen(false);
+          return;
+        }
+        if (nextOpen) {
+          setQuery("");
+          providerHandoff.current = false;
+        }
+        setModelPopoverOpen(nextOpen);
+      }}
+    >
+      <ComboboxTrigger
         className="configuration-model-trigger"
         style={{ width }}
         data-testid="configuration-model-trigger"
-        aria-label="模型"
+        aria-label={`模型 ${modelDisplay.name}${
+          modelDisplay.provider ? ` · ${modelDisplay.provider}` : ""
+        }`}
         type="button"
-        disabled={readOnly}
+        disabled={readOnly || suspended}
       >
         <span className="configuration-model-name">{modelDisplay.name}</span>
         {modelDisplay.provider ? (
@@ -63,71 +252,33 @@ function renderConfigurationModelPicker({
           </>
         ) : null}
         <ChevronDown className="configuration-model-chevron" size={12} aria-hidden="true" />
-      </PopoverTrigger>
-      <PopoverContent
+      </ComboboxTrigger>
+      <ComboboxPopup
         className="configuration-model-popover"
         data-testid="configuration-model-popover"
         align="start"
         sideOffset={8}
+        initialFocus={searchRef}
+        finalFocus={() => !readOnly && !suspended && !providerHandoff.current}
       >
-        <header className="configuration-model-popover-header">
-          <span>选择模型</span>
-          <button
-            data-testid="config-manage-providers"
-            type="button"
-            onClick={() => {
-              setModelPopoverOpen(false);
-              providerManager.openProviderManager({ onClose: restoreDockFocus });
-            }}
-          >
-            <Server size={12} />
-            管理服务商
-          </button>
-        </header>
-        {models.length ? (
-          <div className="configuration-model-options">
-            {models.map((candidate) => (
-              <button
-                key={modelKey(candidate)}
-                className={`configuration-model-option${
-                  candidate.provider_id === draft?.provider_id && candidate.id === draft?.model_id
-                    ? " is-active"
-                    : ""
-                }`}
-                type="button"
-                role="option"
-                data-provider-id={candidate.provider_id}
-                data-model-id={candidate.id}
-                aria-selected={
-                  candidate.provider_id === draft?.provider_id && candidate.id === draft?.model_id
-                }
-                onClick={() => {
-                  changeModel(candidate.provider_id, candidate.id);
-                  setModelPopoverOpen(false);
-                }}
-              >
-                <span className="configuration-model-option-name">{candidate.label}</span>
-                <span className="configuration-model-option-provider">
-                  · {candidate.provider_name}
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="configuration-model-empty">还没有可用的模型</p>
-        )}
-      </PopoverContent>
-    </Popover>
+        <ModelPopupContent
+          searchRef={searchRef}
+          selectedKey={selected?.key}
+          statusText={statusText}
+          emptyText={emptyText}
+          onManageProviders={() => {
+            providerHandoff.current = true;
+            setModelPopoverOpen(false);
+            providerManager.openProviderManager({ onClose: restoreDockFocus });
+          }}
+        />
+      </ComboboxPopup>
+    </ComboboxRoot>
   );
 }
 
-interface RenderConfigurationFooterProps extends Omit<
-  RenderConfigurationModelPickerProps,
-  "width"
-> {
+interface RenderConfigurationFooterProps extends Omit<ConfigurationModelPickerProps, "width"> {
   node: Node | undefined;
-  suspended: boolean;
-  readOnly: boolean;
   changeNodeType: (kind: string) => void;
   footerParameters: FooterParameterPartition;
   draft: NodeDraft | undefined;
@@ -186,10 +337,19 @@ export function renderConfigurationFooter(
         );
       })()}
 
-      {renderConfigurationModelPicker({
-        ...input,
-        width: node?.type === "audio" && model ? modelCapsuleWidth(model) : undefined,
-      })}
+      <ConfigurationModelPicker
+        modelPopoverOpen={input.modelPopoverOpen}
+        setModelPopoverOpen={input.setModelPopoverOpen}
+        readOnly={readOnly}
+        suspended={suspended}
+        modelDisplay={input.modelDisplay}
+        width={node?.type === "audio" && model ? modelCapsuleWidth(model) : undefined}
+        providerManager={input.providerManager}
+        restoreDockFocus={input.restoreDockFocus}
+        models={input.models}
+        draft={draft}
+        changeModel={input.changeModel}
+      />
 
       {footerParameters.inlineParams.map((parameter) => (
         <ParameterControl

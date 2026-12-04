@@ -1901,13 +1901,13 @@ def flow(automation, window, pid, screenshot):
     wait_until(
         automation,
         lambda: automation.eval(
-            f"return !!document.querySelector('button[data-provider-id={json.dumps(second_provider['id'])}][data-model-id={json.dumps(second_model['id'])}]')"
+            f"return !!document.querySelector('[data-provider-id={json.dumps(second_provider['id'])}][data-model-id={json.dumps(second_model['id'])}]')"
         ),
         "available provider model",
     )
     click(
         automation,
-        f"button[data-provider-id={json.dumps(second_provider['id'])}][data-model-id={json.dumps(second_model['id'])}]",
+        f"[data-provider-id={json.dumps(second_provider['id'])}][data-model-id={json.dumps(second_model['id'])}]",
     )
     wait_until(
         automation,

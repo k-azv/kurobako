@@ -449,13 +449,13 @@ def choose_model(automation, provider_id, model_id):
     harness.wait_for(
         automation,
         f"return !!document.querySelector("
-        f"'button[data-provider-id={json.dumps(provider_id)}]"
+        f"'[data-provider-id={json.dumps(provider_id)}]"
         f"[data-model-id={json.dumps(model_id)}]')",
         "model option",
     )
     automation.eval(
         f"document.querySelector("
-        f"'button[data-provider-id={json.dumps(provider_id)}]"
+        f"'[data-provider-id={json.dumps(provider_id)}]"
         f"[data-model-id={json.dumps(model_id)}]').click();return true"
     )
     wait_draft(
@@ -2001,7 +2001,40 @@ def verify_save_gates(automation, pid, project, image_asset, replacement):
         "generation save gate feedback",
     )
     set_save_failure(pid, False)
-    click(automation, "[aria-label=生成]")
+    click(automation, "[data-testid=configuration-model-trigger]")
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('aria-label')"
+        "==='搜索模型'",
+        "task lock model popup open",
+    )
+    lock_submit_key = "__ticket06LockSubmitHold"
+    install_mygo_interceptor(
+        automation,
+        lock_submit_key,
+        "Nodes.SubmitNodeTask",
+    )
+    try:
+        click(automation, "[aria-label=生成]")
+        harness.wait_for(
+            automation,
+            f"return window[{json.dumps(lock_submit_key)}].held.length===1",
+            "task lock submit held",
+        )
+        harness.wait_for(
+            automation,
+            "const dock=document.querySelector("
+            "'[data-testid=node-configuration-dock]');"
+            "const trigger=document.querySelector("
+            "'[data-testid=configuration-model-trigger]');"
+            "return dock?.dataset.readOnly==='true' && "
+            "trigger?.disabled===true && "
+            "!document.querySelector("
+            "'[data-testid=configuration-model-popover]')",
+            "task lock closes the model popup",
+        )
+    finally:
+        release_mygo_interceptor(automation, lock_submit_key)
     wait_for_generation_failure(automation, "generation after save retry")
     assert save_attempts(automation) == attempts_before_gate + 3
 
@@ -3032,25 +3065,130 @@ def verify_media_footer(automation, provider_id, expected_provider_name=None):
         "model options popover",
     )
     assert automation.eval(
-        """
-        const options=[...document.querySelectorAll(
-          '.configuration-model-option[role=option]'
+        f"""
+        const groups=[...document.querySelectorAll(
+          '.configuration-model-group'
         )];
-        return options.length>0 &&
-          options.every(option=>option.textContent.includes('·')) &&
-          !document.querySelector('.configuration-model-group')
+        const currentRows=[...document.querySelectorAll(
+          '.configuration-model-option[role=option]'
+        )].filter(row=>
+          row.dataset.providerId==={json.dumps(provider_id)} &&
+          row.dataset.modelId==='MiniMax-H3');
+        const search=document.querySelector('[aria-label=搜索模型]');
+        const status=document.querySelector(
+          '[data-testid=configuration-model-status]'
+        );
+        return groups.length>=2 &&
+          groups[0].querySelector(
+            '.configuration-model-group-label'
+          ).textContent==='当前使用' &&
+          currentRows.length===1 &&
+          currentRows[0].closest('.configuration-model-group')===groups[0] &&
+          groups.slice(1).every(group=>group.textContent.includes('·')) &&
+          !!search && search===document.activeElement &&
+          !!status && status.getAttribute('role')==='status' &&
+          status.textContent.includes('个可用模型')
         """
-    ), "model options are not flat model/provider rows"
-    press_escape(
+    ), "model combobox is missing pinning, provider groups, search or status"
+    automation.eval(
+        """
+        const input=document.querySelector('[aria-label=搜索模型]');
+        const base={bubbles:true,cancelable:true};
+        input.dispatchEvent(new KeyboardEvent('keydown',{...base,key:'ArrowDown'}));
+        return true
+        """
+    )
+    first_highlight = automation.eval(
+        "return document.querySelector('[aria-label=搜索模型]')"
+        ".getAttribute('aria-activedescendant')"
+    )
+    assert first_highlight, "model combobox did not highlight on ArrowDown"
+    automation.eval(
+        """
+        const input=document.querySelector('[aria-label=搜索模型]');
+        const base={bubbles:true,cancelable:true};
+        input.dispatchEvent(new KeyboardEvent('keydown',{...base,key:'ArrowDown'}));
+        return true
+        """
+    )
+    second_highlight = automation.eval(
+        "return document.querySelector('[aria-label=搜索模型]')"
+        ".getAttribute('aria-activedescendant')"
+    )
+    assert (
+        second_highlight and second_highlight != first_highlight
+    ), "model combobox did not move the highlight"
+    highlighted_model = automation.eval(
+        "const id=document.querySelector('[aria-label=搜索模型]')"
+        ".getAttribute('aria-activedescendant');"
+        "const row=document.getElementById(id);"
+        "return row?{provider:row.dataset.providerId,model:row.dataset.modelId}:null"
+    )
+    assert highlighted_model, "model combobox lost the highlighted option"
+    automation.eval(
+        """
+        document.querySelector('[aria-label=搜索模型]').dispatchEvent(
+          new KeyboardEvent('keydown',{
+            bubbles:true,cancelable:true,key:'Enter',
+          })
+        );
+        return true
+        """
+    )
+    wait_draft(
         automation,
-        "[data-testid=configuration-model-popover]",
+        video,
+        lambda value: "value['provider_id']=="
+        + json.dumps(highlighted_model["provider"])
+        + " && value['model_id']=="
+        + json.dumps(highlighted_model["model"]),
+        "model combobox keyboard selection",
     )
     harness.wait_for(
         automation,
         "return !document.querySelector("
-        "'[data-testid=configuration-model-popover]')",
-        "model options popover close",
+        "'[data-testid=configuration-model-popover]') && "
+        "document.activeElement?.dataset.testid==="
+        "'configuration-model-trigger'",
+        "model combobox selection focus return",
     )
+    if highlighted_model["model"] != "MiniMax-H3":
+        choose_model(automation, provider_id, "MiniMax-H3")
+        wait_configuration_idle(automation)
+    click(automation, "[data-testid=configuration-model-trigger]")
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('aria-label')"
+        "==='搜索模型'",
+        "model combobox reopen focus",
+    )
+    press_escape(automation, "[aria-label=搜索模型]")
+    harness.wait_for(
+        automation,
+        "return !document.querySelector("
+        "'[data-testid=configuration-model-popover]') && "
+        "document.activeElement?.dataset.testid==="
+        "'configuration-model-trigger'",
+        "model combobox escape focus return",
+    )
+    click(automation, "[data-testid=configuration-model-trigger]")
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('aria-label')"
+        "==='搜索模型'",
+        "model combobox provider handoff open",
+    )
+    click(automation, "[data-testid=config-manage-providers]")
+    harness.wait_for(
+        automation,
+        "const dialog=document.querySelector("
+        "'[data-testid=provider-manager-dialog]');"
+        "return !!dialog && "
+        "!!document.activeElement?.closest("
+        "'[data-testid=provider-manager-dialog]')",
+        "model combobox provider manager focus handoff",
+    )
+    close_provider_manager(automation)
     click(automation, "[data-testid=configuration-more-trigger]")
     assert_more_parameter_toggles(
         automation,
@@ -4319,7 +4457,7 @@ def flow(automation, window, _pid, screenshot):
         f"{before_model_draft['provider_id']}|"
         f"{before_model_draft['model_id']}"
     )
-    select_option(automation, "[aria-label=模型]", "MiniMax-Hailuo-02")
+    select_option(automation, "[data-testid=configuration-model-trigger]", "MiniMax-Hailuo-02")
     wait_draft(
         automation,
         video,
@@ -4337,7 +4475,7 @@ def flow(automation, window, _pid, screenshot):
         "model compatibility feedback",
     )
     assert reference_signature(get_draft(automation, video)) == before_model_switch
-    select_option(automation, "[aria-label=模型]", "MiniMax-H3")
+    select_option(automation, "[data-testid=configuration-model-trigger]", "MiniMax-H3")
     wait_draft(
         automation,
         video,
@@ -4482,7 +4620,7 @@ def flow(automation, window, _pid, screenshot):
     open_config(automation, text)
     harness.wait_for(
         automation,
-        "return document.querySelector('[aria-label=模型]')?.textContent.includes('MiniMax-M3.1-Flash')",
+        "return document.querySelector('[data-testid=configuration-model-trigger]')?.textContent.includes('MiniMax-M3.1-Flash')",
         "text model",
     )
     set_prompt(automation, "扩写第三镜")

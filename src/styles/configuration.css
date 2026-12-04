@@ -1027,10 +1027,6 @@
   max-height: min(420px, calc(100vh - 96px));
   padding: 9px;
   overflow-y: auto;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--radius-lg);
-  background: rgba(18, 21, 28, 0.98);
-  box-shadow: var(--shadow-floating-composer);
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }
@@ -1069,37 +1065,21 @@
   color: var(--ink);
 }
 
-.configuration-model-options {
+.configuration-model-options.ui-combobox-list {
+  display: grid;
+  max-height: none;
+  gap: 2px;
+  margin-top: 7px;
+  overflow: visible;
+}
+
+.configuration-model-group {
   display: grid;
   gap: 2px;
 }
 
-.configuration-model-option {
-  display: flex;
-  min-width: 0;
-  height: 31px;
-  align-items: center;
-  gap: 6px;
-  padding: 0 9px;
-  overflow: hidden;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ink-soft);
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 12px;
-  text-align: left;
-}
-
-.configuration-model-option:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--ink);
-}
-
-.configuration-model-option.is-active {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--ink);
+.configuration-model-group + .configuration-model-group {
+  margin-top: 4px;
 }
 
 .configuration-model-option-name {
