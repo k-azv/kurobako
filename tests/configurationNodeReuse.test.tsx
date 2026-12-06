@@ -84,6 +84,7 @@ function makeController(
 
 describe("NodeConfiguration node reuse and debounced prompt persistence", () => {
   test("reuses one TipTap EditorView across node switches and flushes previous node prompt", async () => {
+    resetConfigurationCaches();
     const capture = captureEditorViews();
     const saved: Record<string, string[]> = { "node-a": [], "node-b": [] };
     const drafts: Record<string, NodeDraft> = {

@@ -8,7 +8,7 @@
 
 `Blob` 保存不可变媒体字节流的技术规格与受管相对路径，不归属单个项目。`ProjectAsset` 保存项目归属、名称、文本正文或 `blob_id`。同一 `blob_id` 可由多个项目素材显式持有
 
-`Asset` 返回 `blob_id`、技术规格、当前进程的 `media_url` 与 `has_metadata`。`MediaPreview` 同步返回 `has_metadata`，供节点右键菜单判断是否提供「生成信息」入口
+`Asset` 返回 `blob_id`、技术规格、当前进程的 `media_url`、可选的 `thumbnail_url` 与 `has_metadata`。`MediaPreview` 同步返回可选的 `thumbnail_url` 与 `has_metadata`，供缩略图预览与节点右键菜单判断是否提供「生成信息」入口
 
 `ListProjectAssets` 返回图片、视频和音频素材，不包含文本。文本正文通过 `CreateText`、`GetAsset` 与 `EditText` 管理
 
@@ -34,7 +34,7 @@
 
 `ffmpeg` 成功退出后只接受可解析且非负的 `out_time_us`：正进度确认已解码，完整结束且明确为零进度判为空输出，`N/A`、乱码、负值或缺少有效进度按工具协议错误处理。generation 任务引擎依据 `errors.Is(err, asset.ErrInvalidMedia)` 将确定损坏产出归入 `failed`；其余错误是否进入 `failed` 或 `uncertain` 由 [generation](../generation/README.md#成果归档) 的任务状态契约维护
 
-`GetAsset` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 计算当前进程的 `media_url`，不持久化访问 token。`GetAsset`、`ListProjectAssets` 与 `GetMediaPreviews` 在 `Store.WithRead` 内读取 `project_assets`，再按 `blob_id` 有界批查 `blobs` 并按原顺序组装；单条与列表读取保留缺失 Blob 的零值字段，预览读取省略没有 Blob 的素材。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`。`GetAssetSummaries` 批量返回 `id`、`project_id` 与 `kind`，供节点恢复校验存活素材，缺失标识不出现在结果中
+`GetAsset`、`GetAssets` 与 `ListProjectAssets` 根据 `relative_path` 通过 `platform.MediaServer.URL` 与 `ThumbnailURL` 计算当前进程的 `media_url` 与 `thumbnail_url`，不持久化访问 token。`GetAsset`、`GetAssets`、`ListProjectAssets` 与 `GetMediaPreviews` 在 `Store.WithRead` 内读取 `project_assets`，再按 `blob_id` 有界批查 `blobs` 并按原顺序组装；单条与列表读取保留缺失 Blob 的零值字段，预览读取省略没有 Blob 的素材。`GetMediaPreviews` 按 `asset_id` 批量查询本体表，返回非文本受管素材的轻量媒体信息；`Preview` 从已读取的素材返回同一结构，文本或无受管文件的素材返回 `nil`。`GetAssetSummaries` 批量返回 `id`、`project_id` 与 `kind`，供节点恢复校验存活素材，缺失标识不出现在结果中
 
 `RegisterMediaOrigin` 将当前前端 origin 交给 `platform.MediaServer` 登记，使已授权来源可以跨源读取受管媒体并为共用查看器中的 Wavesurfer 提供 CORS 响应头
 
@@ -60,7 +60,7 @@
 
 `DeleteProjectAsset`、`ReclaimUnreferencedBlobs` 与 `CleanupIncompleteArchives` 统一按显式持有者判定回收条件：先查询 `project_assets` 中指向该 `Blob` 的素材记录，再按注册顺序调用 `RegisterBlobHolderChecker` 注册的检查器，按 `(scope, holder_id, project_id)` 去重；`DeleteProjectAsset` 在判定时排除当前正在删除的素材自身。归零删除通过参数化 `DELETE FROM blobs WHERE id=?` 完成
 
-`DeleteProjectAsset` 与 `ReclaimUnreferencedBlobs` 在事务已提交后尽力删除受管文件，忽略 `fs.ErrNotExist`，其他错误记录为 `asset: remove managed blob` 的 zerolog JSON 事件，并带 `context`、`path` 与 `error` 字段。`DeleteProjectAsset` 仅在 `relative_path` 非空时尝试删除文件；`ReclaimUnreferencedBlobs` 对空 `relative_path` 也按受管根目录执行删除尝试。`CleanupIncompleteArchives` 使用独立的递归目录扫描，并在文件删除失败时向上返回错误
+`DeleteProjectAsset` 与 `ReclaimUnreferencedBlobs` 在事务已提交后尽力删除受管文件及其关联缩略图缓存文件（`platform.ThumbnailPaths`），忽略 `fs.ErrNotExist`，其他错误记录为 `asset: remove managed blob` 的 zerolog JSON 事件，并带 `context`、`path` 与 `error` 字段。`DeleteProjectAsset` 仅在 `relative_path` 非空时尝试删除文件；`ReclaimUnreferencedBlobs` 对空 `relative_path` 也按受管根目录执行删除尝试。`CleanupIncompleteArchives` 使用独立的递归目录扫描，保留存活 Blob 对应的缩略图缓存文件并清理孤立缩略图，在文件删除失败时向上返回错误
 
 `DeleteProjectAsset` 在同一个 `Store.WithWrite` 与单次 `store.Transaction` 内完成确认删除：更新 `asset_metadata_inputs` 的 `removed`、`input_asset_id` 与 `input_blob_id`，删除 `project_assets`，并在 `blob_id` 非空时调用 `GetBlob`，排除当前素材自身的持有记录后仍无其他显式持有者时追加 `blobs` 删除语句。`GetBlob` 找不到对应行时返回 `ErrBlobNotFound`，阻止事务提交。事务提交后仍在同一写作用域内尽力删除受管文件；退出写作用域后先发布该素材的 `deleted`，再按受影响产出 ID 升序发布 `updated`
 

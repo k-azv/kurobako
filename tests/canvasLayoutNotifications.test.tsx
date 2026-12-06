@@ -76,12 +76,12 @@ test("the open workspace and library only read positions for a layout notificati
 
     calls.length = 0;
     await publish({ resource: "project", kind: "canvas-updated", id: project.id });
+    // 打开工作区期间 ProjectHome 不再在后台轮询 Projects.ListProjects
     expect(calls.sort()).toEqual([
       "Generation.ListProjectTasks",
       "Library.ListLibrary",
       "Projects.GetCanvas",
       "Projects.GetProject",
-      "Projects.ListProjects",
     ]);
   } finally {
     try {

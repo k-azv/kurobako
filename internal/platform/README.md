@@ -4,11 +4,11 @@
 
 ## 存储
 
-`OpenStore` 直接用 MyGo 官方 SQLite 插件打开 Go 连接，不需要注册页面插件。`Store.Query` 执行参数化查询，`Store.Transaction` 在同一把写锁下调用 `db.Transaction`，`Store.Migrate` 按版本记录 Schema 迁移
+`OpenStore` 直接用 MyGo 官方 SQLite 插件打开 Go 连接，不需要注册页面插件。文件库初始化启用 `PRAGMA journal_mode=WAL`、`synchronous=NORMAL`、`temp_store=MEMORY`、`cache_size=-32000` 并开启独立只读连接 `reader`（`:memory:` 回退单连接）。写作用域外的 `Store.Query` 与 `Store.WithRead` 优先走只读连接，不抢占写锁；`Store.Transaction` 在同一把写锁下调用 `db.Transaction`，`Store.Migrate` 按版本记录 Schema 迁移
 
 `Store.WithWrite` 为跨模块读取、检查与写入提供统一写锁作用域，回调将所获 context 传入嵌套写操作，事务沿用该作用域
 
-`Store.WithRead` 为短的多步读取取得与写事务相同的互斥锁，避免读取期间插入写事务；它可在 `Store.StopWrites` 后继续使用，并在 `Store.WithWrite` 作用域内直接复用写入上下文。由 `Store.WithRead` 新建的独立读作用域调用 `Store.Transaction` 或 `Store.WithWrite` 返回 `ErrReadOnlyScope`，复用的外层写作用域保持写入能力
+`Store.WithRead` 为短的多步读取提供只读作用域：文件库在独立读连接上串行执行而不阻塞或等待 `Store.WithWrite`，`:memory:` 回退使用写锁；它可在 `Store.StopWrites` 后继续使用，并在 `Store.WithWrite` 作用域内直接复用写入上下文。由 `Store.WithRead` 新建的独立读作用域调用 `Store.Transaction` 或 `Store.WithWrite` 返回 `ErrReadOnlyScope`，复用的外层写作用域保持写入能力
 
 `platform.EachIDBatch` 以 `IDBatchSize = 256` 为上限遍历 ID，保持批次内顺序；`platform.SQLPlaceholders` 生成与 ID 批次长度对应的参数占位符
 
@@ -36,7 +36,7 @@ Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固�
 
 ## 资源变化
 
-`Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish`。项目记录使用 `ProjectResource`，位置变化使用 `CanvasLayoutResource`（见 [画布节点](../project/README.md#画布节点)），节点使用 `NodeResource`，素材使用 `AssetResource`，资源库使用 `LibraryResource`，生成任务使用 `TaskResource`；任务更新的 `ID` 为任务 ID，状态变化使用 `created` 或 `updated`
+`Changes` 同时向进程内订阅者和前端 MyGo 事件 `resourceChanged` 发布 `Change`。业务操作在持久化成功后才调用 `Publish` 或 `PublishBatch`（单次加锁并去重批量变更）。项目记录使用 `ProjectResource`，位置变化使用 `CanvasLayoutResource`（见 [画布节点](../project/README.md#画布节点)），节点使用 `NodeResource`，素材使用 `AssetResource`，资源库使用 `LibraryResource`，生成任务使用 `TaskResource`；任务更新的 `ID` 为任务 ID，状态变化使用 `created` 或 `updated`
 
 ## 退出协调
 
@@ -48,7 +48,9 @@ Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固�
 
 `NewMediaServer(root)` 创建受管媒体目录，绑定 `127.0.0.1:0` 取得系统分配的端口，并为当前进程生成随机访问 token。`URL(relativePath)` 返回带 token 的受控预览地址，token 不写入数据库
 
-服务只接受带有效 token 的 `GET`、`HEAD` 和 `OPTIONS` 请求。文件路径必须位于 `Root()` 内并通过 `os.Root` 打开；缺少或错误 token 返回 `401`，不存在或越出根目录的路径返回 `404`。响应使用 `http.ServeContent`，带 Content-Type、Content-Length 与 Range 支持，单段与偏移请求返回 `206`、`Accept-Ranges: bytes` 和 `Content-Range`，多段请求使用 `multipart/byteranges`
+服务只接受带有效 token 的 `GET`、`HEAD` 和 `OPTIONS` 请求。文件路径必须位于 `Root()` 内并通过 `os.Root` 打开；缺少或错误 token 返回 `401`，不存在或越出根目录的路径返回 `404`。响应使用 `http.ServeContent`，对不可变受管文件与缩略图附带 `Cache-Control: private, max-age=31536000, immutable` 与 `ETag`（支持 `If-None-Match` 304），并支持 Content-Type、Content-Length 与 Range 请求（单段返回 `206`、`Accept-Ranges: bytes` 和 `Content-Range`，多段返回 `multipart/byteranges`）
+
+`ThumbnailURL(relativePath, mimeType, width, height)` 为最长边超过 512 像素的 JPEG/PNG 受管图片返回 `/thumb/<relativePath>` 地址，请求时在纯 Go 中按需生成并落盘缓存为 `.thumb.jpg` / `.thumb.png`（同 key 并发去重，不支持格式或非标准方向时安全回退原图）；`ThumbnailSource` 与 `ThumbnailPaths` 供素材回收流程识别并清理关联缩略图缓存
 
 `RegisterOrigin(origin)` 登记可信前端 origin。已登记 origin 的媒体 `GET`、`HEAD` 与预检响应包含 `Access-Control-Allow-Origin`、`Vary: Origin` 及 Range 相关暴露头，未登记 origin 不获得 CORS 授权。`Assets.RegisterMediaOrigin` 通过业务绑定登记当前 Workspace origin，供共用查看器中的 Wavesurfer 以 `fetch` 解码回环音频
 

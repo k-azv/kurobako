@@ -60,7 +60,7 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
   }, [entered]);
 
   const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 16 / 9;
-  const previewURL = (media as { thumbnail_url?: string }).thumbnail_url || media.media_url;
+  const previewURL = media.thumbnail_url || media.media_url;
   return (
     <div
       ref={holder}

@@ -201,26 +201,24 @@ export function renderCanvasDialogs(options: RenderCanvasDialogsProps): React.JS
   return (
     <>
       {renderCanvasConfiguration(options)}
-      {libraryOpen ? (
-        <LibraryModal
-          open={libraryOpen}
-          projectID={projectID}
-          selectedNode={selectedLibraryNode}
-          canvasNodes={libraryCanvasNodes}
-          nodeProjection={nodeProjection}
-          onFocusNode={onFocusNode}
-          onOpenChange={setLibraryOpen}
-          onDropAsset={dropLibraryAsset}
-          onDropLibraryItem={dropLibraryItem}
-          onDropPrompt={dropSavedPrompt}
-          onAddLibraryItem={addLibraryItemToCanvas}
-          onAddProjectAsset={addProjectAssetToCanvas}
-          onApplyPrompt={applyLibraryPrompt}
-          onPreview={openLibraryViewer}
-          onPreviewLibraryItem={openLibraryItemViewer}
-          onSaveAsset={openSaveAsset}
-        />
-      ) : null}
+      <LibraryModal
+        open={libraryOpen}
+        projectID={projectID}
+        selectedNode={selectedLibraryNode}
+        canvasNodes={libraryCanvasNodes}
+        nodeProjection={nodeProjection}
+        onFocusNode={onFocusNode}
+        onOpenChange={setLibraryOpen}
+        onDropAsset={dropLibraryAsset}
+        onDropLibraryItem={dropLibraryItem}
+        onDropPrompt={dropSavedPrompt}
+        onAddLibraryItem={addLibraryItemToCanvas}
+        onAddProjectAsset={addProjectAssetToCanvas}
+        onApplyPrompt={applyLibraryPrompt}
+        onPreview={openLibraryViewer}
+        onPreviewLibraryItem={openLibraryItemViewer}
+        onSaveAsset={openSaveAsset}
+      />
       <SaveToLibraryDialog
         open={Boolean(saveLibrarySource)}
         projectID={projectID}

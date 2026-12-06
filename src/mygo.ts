@@ -38,6 +38,8 @@ export interface Asset {
   width: number;
   height: number;
   media_url: string;
+  /** ThumbnailURL is empty unless a downscaled copy is available. */
+  thumbnail_url?: string;
   has_metadata: boolean;
 }
 
@@ -242,6 +244,11 @@ export interface MediaPreview {
   name: string;
   mime_type: string;
   media_url: string;
+  /**
+   * ThumbnailURL is empty unless a downscaled copy is available; consumers
+   * fall back to MediaURL.
+   */
+  thumbnail_url?: string;
   size_bytes: number;
   width: number;
   height: number;

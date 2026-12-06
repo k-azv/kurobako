@@ -13,7 +13,7 @@ import { VolumeControl } from "@/features/media/VolumeControl";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
 import { events, Projects, type Project, type Viewport } from "@/mygo";
 import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
-import { useProviderManager } from "@/features/providers/ProviderManagerContext";
+import { useProviderManagerActions } from "@/features/providers/ProviderManagerContext";
 import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
 import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
 import type { CanvasReadState } from "@/features/canvas/canvasSyncCoordinator";
@@ -31,7 +31,7 @@ export function Workspace({
   project: Project;
   onBack: () => void;
 }): React.JSX.Element {
-  const { openProviderManager } = useProviderManager();
+  const { openProviderManager } = useProviderManagerActions();
   const [taskListOpen, setTaskListOpen] = useState(false);
   const [nodeProjection, setNodeProjection] = useState<CanvasNodeProjectionMap>(() => new Map());
   const [canvasReadState, setCanvasReadState] = useState<CanvasReadState>("loading");

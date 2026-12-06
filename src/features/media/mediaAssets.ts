@@ -112,18 +112,16 @@ function decodeFileURIPath(path: string) {
   }
 }
 
-type MediaPreviewWithThumbnail = MediaPreview & { thumbnail_url?: string };
-
 export function mediaThumbnailURL(media: MediaPreview | null | undefined): string | undefined {
   if (!media) return undefined;
-  return (media as MediaPreviewWithThumbnail).thumbnail_url || media.media_url || undefined;
+  return media.thumbnail_url || media.media_url || undefined;
 }
 
 export function mediaPosterThumbnailURL(
   media: MediaPreview | null | undefined,
 ): string | undefined {
   if (!media) return undefined;
-  return (media as MediaPreviewWithThumbnail).thumbnail_url || undefined;
+  return media.thumbnail_url || undefined;
 }
 
 export function assetPreview(asset: Asset): MediaPreview {
@@ -133,6 +131,7 @@ export function assetPreview(asset: Asset): MediaPreview {
     name: asset.name,
     mime_type: asset.mime_type,
     media_url: asset.media_url,
+    thumbnail_url: asset.thumbnail_url,
     size_bytes: asset.size_bytes,
     width: asset.width,
     height: asset.height,
