@@ -3,10 +3,10 @@ import { type FormEvent } from "react";
 import { LoaderCircle, Plus, Search, Server, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { useProviderManager } from "@/features/providers/ProviderManagerContext";
+import { useProviderManagerActions } from "@/features/providers/ProviderManagerContext";
 
 function ProjectProviderButton() {
-  const { openProviderManager } = useProviderManager();
+  const { openProviderManager } = useProviderManagerActions();
   return (
     <button
       className="project-provider-trigger"

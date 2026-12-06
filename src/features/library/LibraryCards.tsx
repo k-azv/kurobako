@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import { memo, useRef, type PointerEvent, type ReactElement, type ReactNode } from "react";
 import {
   Ellipsis,
   Eye,
@@ -141,7 +141,7 @@ export interface LibraryFolderCardProps extends CommonCardProps {
 }
 
 /** 3-column folder card supporting drag-drop, inline rename, and context menu */
-export function LibraryFolderCard({
+export const LibraryFolderCard = memo(function LibraryFolderCard({
   folder,
   itemCount,
   selected = false,
@@ -215,7 +215,7 @@ export function LibraryFolderCard({
       />
     </article>
   );
-}
+});
 
 function assetItemMetricText(item: AssetItem) {
   if (item.kind === "text") return "剧本片段";
@@ -239,7 +239,7 @@ export interface LibraryAssetItemCardProps extends CommonCardProps {
 }
 
 /** 16:9 full-bleed asset item card with hover add-to-canvas and context menu */
-export function LibraryAssetItemCard({
+export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
   item,
   selected = false,
   cut = false,
@@ -357,7 +357,7 @@ export function LibraryAssetItemCard({
       </div>
     </article>
   );
-}
+});
 
 export interface SavedPromptCardProps extends CommonCardProps {
   prompt: SavedPrompt;
@@ -369,7 +369,7 @@ export interface SavedPromptCardProps extends CommonCardProps {
 }
 
 /** Saved prompt card with up to 3 attachment thumbnails and smart apply button */
-export function SavedPromptCard({
+export const SavedPromptCard = memo(function SavedPromptCard({
   prompt,
   canApplyToSelected,
   selected = false,
@@ -469,7 +469,7 @@ export function SavedPromptCard({
       </div>
     </article>
   );
-}
+});
 
 export interface DragGhostProps {
   payload: DragPayload;

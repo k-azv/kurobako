@@ -2,6 +2,7 @@ import { AudioLines, FileText, Film, ImageIcon } from "@/components/ui/icons";
 import type { ReactElement } from "react";
 import type { MediaPreview } from "@/mygo";
 import type { NodeKind } from "@/components/nodeKinds";
+import { mediaPosterThumbnailURL, mediaThumbnailURL } from "@/features/media/mediaAssets";
 import { cn } from "@/lib/utils";
 
 export interface NodeThumbnailProps {
@@ -22,11 +23,17 @@ function nodeThumbnailVisual(
   kind: NodeKind | string,
   media: MediaPreview | null | undefined,
 ): ReactElement {
-  if (kind === "image" && media?.media_url) {
-    return <img src={media.media_url} alt="" draggable={false} />;
+  if (kind === "image") {
+    const src = mediaThumbnailURL(media);
+    if (src) {
+      return <img src={src} alt="" draggable={false} decoding="async" loading="lazy" />;
+    }
   }
-  if (kind === "video" && media?.media_url) {
-    return <video src={media.media_url} muted playsInline preload="metadata" />;
+  if (kind === "video") {
+    const poster = mediaPosterThumbnailURL(media);
+    if (poster) {
+      return <img src={poster} alt="" draggable={false} decoding="async" loading="lazy" />;
+    }
   }
   let Icon = ImageIcon;
   if (kind === "text") Icon = FileText;

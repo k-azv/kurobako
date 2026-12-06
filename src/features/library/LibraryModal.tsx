@@ -1,10 +1,11 @@
-import { type ReactElement } from "react";
+import { useRef, useState, type ReactElement, type RefObject } from "react";
 import { type Asset, type AssetItem, type SavedPrompt } from "@/mygo";
 import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement";
 import { type LibraryDragCanvasNode } from "./useLibraryDrag";
 import { type SelectedNodeInfo, type ProjectAssetDropHandler } from "./libraryPanelTypes";
 import type { ApplyPromptOutcome } from "./libraryTypes";
 import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
+import { ProjectAssetOperationGate } from "./projectAssetOperations";
 import {
   useLibraryQueries,
   useLibrarySubscriptions,
@@ -44,7 +45,31 @@ export interface LibraryModalProps {
 }
 
 /** Explorer-style modal for browsing project/global libraries and dragging items to canvas */
-export function LibraryModal({
+export function LibraryModal(props: LibraryModalProps): ReactElement | null {
+  // 保存在途素材删除/添加锁，避免弹窗关闭后丢失互斥保护
+  const assetOperations = useRef(new ProjectAssetOperationGate());
+  const [rendered, setRendered] = useState(props.open);
+  if (props.open && !rendered) {
+    setRendered(true);
+  }
+  if (!rendered) return null;
+  return (
+    <LibraryModalBody
+      {...props}
+      assetOperations={assetOperations}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRendered(false);
+      }}
+    />
+  );
+}
+
+interface LibraryModalBodyProps extends LibraryModalProps {
+  assetOperations: RefObject<ProjectAssetOperationGate>;
+  onOpenChangeComplete: (open: boolean) => void;
+}
+
+function LibraryModalBody({
   open,
   projectID,
   selectedNode,
@@ -52,6 +77,8 @@ export function LibraryModal({
   nodeProjection,
   onFocusNode,
   onOpenChange,
+  onOpenChangeComplete,
+  assetOperations,
   onDropAsset,
   onDropLibraryItem,
   onDropPrompt,
@@ -61,8 +88,8 @@ export function LibraryModal({
   onPreview,
   onPreviewLibraryItem,
   onSaveAsset,
-}: LibraryModalProps): ReactElement {
-  const state = useLibraryState(open);
+}: LibraryModalBodyProps): ReactElement {
+  const state = useLibraryState(open, assetOperations);
   const queries = useLibraryQueries({ ...state, projectID });
   const drag = useLibraryDragActions({
     refreshLibrary: queries.refreshLibrary,
@@ -74,7 +101,7 @@ export function LibraryModal({
     onDropPrompt,
     onOpenChange,
   });
-  useLibrarySubscriptions({ ...state, ...queries, ...drag, projectID, open });
+  useLibrarySubscriptions({ ...state, ...queries, ...drag, open });
   const listing = useLibraryFiltering(state);
   const actions = createLibraryActions({
     ...state,
@@ -106,6 +133,7 @@ export function LibraryModal({
     nodeProjection,
     onFocusNode,
     open,
+    onOpenChangeComplete,
     onAddLibraryItem,
   });
 }

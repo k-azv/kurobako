@@ -2,6 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -29,7 +30,10 @@ export function ProjectHome(): React.JSX.Element {
   const home = useProjects();
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const visibleProjects = filterProjects(home.projects, searchQuery);
+  const visibleProjects = useMemo(
+    () => filterProjects(home.projects, searchQuery),
+    [home.projects, searchQuery],
+  );
   const clearSearch = useCallback(() => {
     setSearchQuery("");
     searchInputRef.current?.focus({ preventScroll: true });
@@ -95,10 +99,23 @@ export function ProjectHome(): React.JSX.Element {
 }
 
 function ProjectCover({ project }: { project: Project }) {
-  if (!project.cover_media_url) {
+  const coverThumbnail = (project as Project & { cover_thumbnail_url?: string })
+    .cover_thumbnail_url;
+  if (!project.cover_media_url && !coverThumbnail) {
     return <div className="project-card-cover project-card-cover-placeholder" aria-hidden="true" />;
   }
   if (project.cover_media_kind === "video") {
+    if (coverThumbnail) {
+      return (
+        <img
+          className="project-card-cover"
+          src={coverThumbnail}
+          alt=""
+          decoding="async"
+          loading="lazy"
+        />
+      );
+    }
     return (
       <video
         className="project-card-cover"
@@ -110,7 +127,15 @@ function ProjectCover({ project }: { project: Project }) {
       />
     );
   }
-  return <img className="project-card-cover" src={project.cover_media_url} alt="" loading="lazy" />;
+  return (
+    <img
+      className="project-card-cover"
+      src={coverThumbnail || project.cover_media_url}
+      alt=""
+      decoding="async"
+      loading="lazy"
+    />
+  );
 }
 
 function errorMessage(error: unknown) {
@@ -381,14 +406,20 @@ function useProjects() {
     }
   }, []);
 
+  const isHomeVisible = openProject === null;
+  const initialLoadDone = useRef(false);
+
   useEffect(() => {
-    void refresh(true);
+    if (!isHomeVisible) return;
+    const showLoading = !initialLoadDone.current;
+    initialLoadDone.current = true;
+    void refresh(showLoading);
     return events.resourceChanged.on((change) => {
       if (change.resource === "project") {
         void refresh();
       }
     });
-  }, [refresh]);
+  }, [isHomeVisible, refresh]);
 
   const createProject = async (event: FormEvent) => {
     event.preventDefault();
@@ -429,7 +460,6 @@ function useProjects() {
   function returnToProjects() {
     setCardMenu(null);
     setOpenProject(null);
-    void refresh();
   }
 
   function beginCreate() {

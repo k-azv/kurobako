@@ -1,5 +1,5 @@
 import type { CardMenu } from "@/features/library/libraryCardMenu";
-import { useRef, type PointerEvent, type ReactElement } from "react";
+import { memo, useRef, type PointerEvent, type ReactElement } from "react";
 import { Ellipsis, Eye, LoaderCircle, Plus, Save, Trash2 } from "@/components/ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { formatBytes, formatDuration, mediaKindLabel } from "@/features/media/mediaAssets";
@@ -22,7 +22,7 @@ export interface ProjectAssetCardProps {
 }
 
 /** Project media asset card with drag, preview, add-to-canvas, save, and deletion actions */
-export function ProjectAssetCard({
+export const ProjectAssetCard = memo(function ProjectAssetCard({
   asset,
   selected = false,
   busy = false,
@@ -138,7 +138,7 @@ export function ProjectAssetCard({
       </div>
     </article>
   );
-}
+});
 
 interface RenderProjectAssetMenuProps {
   menu: CardMenu;

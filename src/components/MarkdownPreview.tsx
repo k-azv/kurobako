@@ -1,5 +1,5 @@
 import MarkdownIt from "markdown-it";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
 
 const markdown = new MarkdownIt({
   html: false,
@@ -10,20 +10,25 @@ const markdown = new MarkdownIt({
 
 type MarkdownToken = ReturnType<typeof markdown.parse>[number];
 
-export function MarkdownPreview({ source }: { source: string }): React.JSX.Element {
-  if (!source.trim()) {
+export const MarkdownPreview = memo(function MarkdownPreview({
+  source,
+}: {
+  source: string;
+}): React.JSX.Element {
+  const empty = !source.trim();
+  const content = useMemo(
+    () => (empty ? null : renderTokenSequence(markdown.parse(source, {}), "root")),
+    [empty, source],
+  );
+  if (empty) {
     return (
       <div className="text-node-empty">
         <span>双击编辑正文</span>
       </div>
     );
   }
-  return (
-    <div className="markdown-preview">
-      {renderTokenSequence(markdown.parse(source, {}), "root")}
-    </div>
-  );
-}
+  return <div className="markdown-preview">{content}</div>;
+});
 
 function renderTokenSequence(tokens: MarkdownToken[], keyPrefix: string): ReactNode[] {
   const rendered: ReactNode[] = [];
@@ -152,6 +157,7 @@ function renderStandaloneToken(token: MarkdownToken, key: string): ReactNode {
           alt={token.content}
           title={token.attrGet("title") ?? undefined}
           loading="lazy"
+          decoding="async"
         />
       );
     default:

@@ -112,6 +112,20 @@ function decodeFileURIPath(path: string) {
   }
 }
 
+type MediaPreviewWithThumbnail = MediaPreview & { thumbnail_url?: string };
+
+export function mediaThumbnailURL(media: MediaPreview | null | undefined): string | undefined {
+  if (!media) return undefined;
+  return (media as MediaPreviewWithThumbnail).thumbnail_url || media.media_url || undefined;
+}
+
+export function mediaPosterThumbnailURL(
+  media: MediaPreview | null | undefined,
+): string | undefined {
+  if (!media) return undefined;
+  return (media as MediaPreviewWithThumbnail).thumbnail_url || undefined;
+}
+
 export function assetPreview(asset: Asset): MediaPreview {
   return {
     duration_ms: asset.duration_ms,

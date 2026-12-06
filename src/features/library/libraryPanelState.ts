@@ -88,7 +88,10 @@ interface LibraryStateResult {
   moveError: string;
 }
 
-export function useLibraryState(open: boolean): LibraryStateResult {
+export function useLibraryState(
+  open: boolean,
+  assetOperations: RefObject<ProjectAssetOperationGate>,
+): LibraryStateResult {
   const [scope, setScope] = useState<LibraryScope>("project-library");
   const [assetFilter, setAssetFilter] = useState<AssetFilter>("all");
   const [itemFilter, setItemFilter] = useState<ItemFilter>("all");
@@ -124,7 +127,6 @@ export function useLibraryState(open: boolean): LibraryStateResult {
   const openRef = useRef(open);
   const creatingFocusRef = useRef(false);
   const blankMenuReturnFocusRef = useRef<HTMLElement | null>(null);
-  const assetOperations = useRef(new ProjectAssetOperationGate());
   const assetOperationSnapshot = useSyncExternalStore(
     assetOperations.current.subscribe,
     assetOperations.current.getSnapshot,

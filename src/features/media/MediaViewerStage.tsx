@@ -2,6 +2,7 @@ import type { UseMediaPlaybackResult } from "@/features/media/useMediaPlayback";
 import { useWavesurfer } from "@wavesurfer/react";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -26,8 +27,13 @@ import { ensureMediaOrigin } from "./mediaOrigin";
 
 function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: MediaPreview }) {
   const container = useRef<HTMLDivElement>(null);
-  const waveColor = cssColorToken("--wave-unplayed");
-  const progressColor = cssColorToken("--wave-played");
+  const { waveColor, progressColor } = useMemo(
+    () => ({
+      waveColor: cssColorToken("--wave-unplayed"),
+      progressColor: cssColorToken("--wave-played"),
+    }),
+    [],
+  );
   const { isReady } = useWavesurfer({
     container,
     media: element,
@@ -238,6 +244,7 @@ export function MediaViewerStage({
         <img
           src={media.media_url}
           alt={media.name || "图片素材"}
+          decoding="async"
           onError={() => playback.setError("图片加载失败")}
         />
       ) : null}

@@ -469,6 +469,8 @@ button.library-breadcrumb:hover {
   border-radius: var(--radius-md);
   background: #14171f;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  contain-intrinsic-size: auto 48px;
+  content-visibility: auto;
   cursor: grab;
   touch-action: none;
   transition:
@@ -548,6 +550,8 @@ button.library-breadcrumb:hover {
   border-radius: var(--radius-sm);
   background: #14171f;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  contain-intrinsic-size: auto 48px;
+  content-visibility: auto;
   cursor: grab;
   touch-action: none;
   transition:
@@ -559,6 +563,8 @@ button.library-breadcrumb:hover {
 .library-item-card {
   aspect-ratio: 16 / 9;
   background: #101319;
+  contain-intrinsic-size: auto 130px;
+  content-visibility: auto;
 }
 
 .library-prompt-card {
@@ -566,6 +572,8 @@ button.library-breadcrumb:hover {
   gap: 6px;
   padding: 10px;
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 46%), #14171f;
+  contain-intrinsic-size: auto 152px;
+  content-visibility: auto;
 }
 
 .library-folder-card.is-selected,
@@ -653,13 +661,12 @@ button.library-breadcrumb:hover {
   padding: 0 9px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: rgba(10, 12, 16, 0.82);
+  background: rgba(10, 12, 16, 0.88);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
   color: var(--ink);
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
-  backdrop-filter: blur(8px);
   transition:
     background 160ms var(--ease-optical),
     color 160ms var(--ease-optical);
@@ -684,11 +691,10 @@ button.library-breadcrumb:hover {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: rgba(10, 12, 16, 0.78);
+  background: rgba(10, 12, 16, 0.88);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   color: var(--ink-soft);
   cursor: pointer;
-  backdrop-filter: blur(8px);
   transition:
     opacity 160ms var(--ease-optical),
     background 160ms var(--ease-optical),
@@ -1740,6 +1746,8 @@ button.library-breadcrumb:hover {
   border-radius: var(--radius-md);
   background: #14171f;
   box-shadow: 0 5px 16px rgba(0, 0, 0, 0.42);
+  contain-intrinsic-size: auto 146px;
+  content-visibility: auto;
   cursor: grab;
   touch-action: none;
 }
@@ -1829,10 +1837,9 @@ button.library-breadcrumb:hover {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: rgba(10, 12, 16, 0.78);
+  background: rgba(10, 12, 16, 0.88);
   color: var(--ink-soft);
   cursor: pointer;
-  backdrop-filter: blur(8px);
   transition:
     background 160ms var(--ease-optical),
     color 160ms var(--ease-optical);

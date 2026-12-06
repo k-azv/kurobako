@@ -1,5 +1,6 @@
 import { AudioLines, Film, ImageIcon } from "@/components/ui/icons";
 import type { MediaPreview } from "@/mygo";
+import { mediaPosterThumbnailURL, mediaThumbnailURL } from "./mediaAssets";
 
 const visualByKind = {
   image: { Icon: ImageIcon, label: "空媒体" },
@@ -18,19 +19,44 @@ export function MediaAssetVisual({
   name?: string;
   mode?: "thumbnail" | "icon";
 }): React.JSX.Element {
-  if (kind === "image" && media?.media_url && mode === "thumbnail") {
-    return <img src={media.media_url} alt={name || media.name || "图片素材"} draggable={false} />;
+  if (kind === "image" && mode === "thumbnail") {
+    const src = mediaThumbnailURL(media);
+    if (src) {
+      return (
+        <img
+          src={src}
+          alt={name || media?.name || "图片素材"}
+          draggable={false}
+          decoding="async"
+          loading="lazy"
+        />
+      );
+    }
   }
-  if (kind === "video" && media?.media_url && mode === "thumbnail") {
-    return (
-      <video
-        src={media.media_url}
-        aria-label={name || media.name || "视频素材"}
-        muted
-        playsInline
-        preload="metadata"
-      />
-    );
+  if (kind === "video" && mode === "thumbnail") {
+    const poster = mediaPosterThumbnailURL(media);
+    if (poster) {
+      return (
+        <img
+          src={poster}
+          alt={name || media?.name || "视频素材"}
+          draggable={false}
+          decoding="async"
+          loading="lazy"
+        />
+      );
+    }
+    if (media?.media_url) {
+      return (
+        <video
+          src={media.media_url}
+          aria-label={name || media.name || "视频素材"}
+          muted
+          playsInline
+          preload="metadata"
+        />
+      );
+    }
   }
   const visual = visualByKind[kind as keyof typeof visualByKind] ?? {
     Icon: ImageIcon,

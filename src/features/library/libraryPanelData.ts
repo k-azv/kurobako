@@ -71,10 +71,20 @@ export function useLibraryFiltering({
     () => (folderFilter === "all" ? [] : folderBreadcrumbChain(snapshot.folders, selectedFolderID)),
     [folderFilter, selectedFolderID, snapshot.folders],
   );
-  const inCurrentFolder = (entry: { folder_id?: string }) =>
-    folderFilter === "all" || (entry.folder_id ?? "") === selectedFolderID;
-  const visibleAssetItems = snapshot.asset_items.filter(inCurrentFolder);
-  const visiblePrompts = snapshot.prompts.filter(inCurrentFolder);
+  const visibleAssetItems = useMemo(
+    () =>
+      folderFilter === "all"
+        ? snapshot.asset_items
+        : snapshot.asset_items.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
+    [folderFilter, selectedFolderID, snapshot.asset_items],
+  );
+  const visiblePrompts = useMemo(
+    () =>
+      folderFilter === "all"
+        ? snapshot.prompts
+        : snapshot.prompts.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
+    [folderFilter, selectedFolderID, snapshot.prompts],
+  );
   const itemCount =
     (itemFilter === "prompts" ? 0 : visibleAssetItems.length) +
     (itemFilter === "assets" ? 0 : visiblePrompts.length);
@@ -99,13 +109,6 @@ export function useLibraryFiltering({
 }
 
 interface UseLibrarySubscriptionsOptions {
-  responseVersion: RefObject<number>;
-  assetsRequest: RefObject<number>;
-  libraryRequest: RefObject<number>;
-  closeUsage: () => void;
-  setDeleting: Dispatch<SetStateAction<string>>;
-  setAddingItemID: Dispatch<SetStateAction<string>>;
-  setApplyingPrompt: Dispatch<SetStateAction<string>>;
   setSelection: Dispatch<SetStateAction<SelectionState | null>>;
   setInlineEdit: Dispatch<SetStateAction<InlineEditState | null>>;
   setCreatingFolderParent: Dispatch<SetStateAction<string | null>>;
@@ -115,17 +118,9 @@ interface UseLibrarySubscriptionsOptions {
   setMoveTarget: Dispatch<SetStateAction<MoveTarget | null>>;
   setMoveError: Dispatch<SetStateAction<string>>;
   setPendingDelete: Dispatch<SetStateAction<PendingDelete | null>>;
-  setTextPreview: Dispatch<SetStateAction<AssetItem | null>>;
-  setPromptDetail: Dispatch<SetStateAction<SavedPrompt | null>>;
   open: boolean;
-  projectID: string;
   cancelDrag: () => void;
-  setScope: Dispatch<SetStateAction<LibraryScope>>;
-  setAssetFilter: Dispatch<SetStateAction<AssetFilter>>;
-  setItemFilter: Dispatch<SetStateAction<ItemFilter>>;
   setFolderFilter: Dispatch<SetStateAction<string>>;
-  setError: Dispatch<SetStateAction<string>>;
-  setLoadError: Dispatch<SetStateAction<string>>;
   scope: LibraryScope;
   refreshAssets: () => Promise<void>;
   refreshLibrary: () => Promise<void>;
@@ -134,13 +129,6 @@ interface UseLibrarySubscriptionsOptions {
 }
 
 export function useLibrarySubscriptions({
-  responseVersion,
-  assetsRequest,
-  libraryRequest,
-  closeUsage,
-  setDeleting,
-  setAddingItemID,
-  setApplyingPrompt,
   setSelection,
   setInlineEdit,
   setCreatingFolderParent,
@@ -150,17 +138,9 @@ export function useLibrarySubscriptions({
   setMoveTarget,
   setMoveError,
   setPendingDelete,
-  setTextPreview,
-  setPromptDetail,
   open,
-  projectID,
   cancelDrag,
-  setScope,
-  setAssetFilter,
-  setItemFilter,
   setFolderFilter,
-  setError,
-  setLoadError,
   scope,
   refreshAssets,
   refreshLibrary,
@@ -168,37 +148,10 @@ export function useLibrarySubscriptions({
   requestOpenChange,
 }: UseLibrarySubscriptionsOptions): void {
   useEffect(() => {
-    responseVersion.current += 1;
-    assetsRequest.current += 1;
-    libraryRequest.current += 1;
-    closeUsage();
-    setDeleting("");
-    setAddingItemID("");
-    setApplyingPrompt("");
-    setSelection(null);
-    setInlineEdit(null);
-    setCreatingFolderParent(null);
-    setClipboard(null);
-    setBlankMenuAnchor(null);
-    blankMenuReturnFocusRef.current = null;
-    setMoveTarget(null);
-    setMoveError("");
-    setPendingDelete(null);
-    setTextPreview(null);
-    setPromptDetail(null);
-  }, [open, projectID, closeUsage]);
-
-  useEffect(() => {
     if (!open) {
       cancelDrag();
       return;
     }
-    setScope("project-library");
-    setAssetFilter("all");
-    setItemFilter("all");
-    setFolderFilter("");
-    setError("");
-    setLoadError("");
   }, [cancelDrag, open]);
 
   useEffect(() => {

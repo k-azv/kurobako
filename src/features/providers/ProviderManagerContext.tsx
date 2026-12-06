@@ -26,24 +26,28 @@ export interface ProviderManagerProviderProps {
   children: ReactNode;
 }
 
-interface ProviderManagerContextValue {
-  isOpen: boolean;
+export type ProviderManagerActions = Omit<ProviderManagerHandle, "isOpen">;
+
+interface ProviderManagerActionsContextValue {
   openForOwner: (owner: symbol, options?: OpenProviderManagerOptions) => void;
   closeForOwner: (owner: symbol) => void;
   releaseOwner: (owner: symbol) => void;
 }
 
-const ProviderManagerContext = createContext<ProviderManagerContextValue>({
-  isOpen: false,
+const ProviderManagerActionsContext = createContext<ProviderManagerActionsContextValue>({
   openForOwner: () => {},
   closeForOwner: () => {},
   releaseOwner: () => {},
 });
 
+const ProviderManagerOpenContext = createContext(false);
+
 export function ProviderManagerProvider({ children }: ProviderManagerProviderProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [dialogEpoch, setDialogEpoch] = useState(0);
   const [sessionEpoch, setSessionEpoch] = useState(0);
+  const openRef = useRef(open);
+  openRef.current = open;
   const activeOwnerRef = useRef<symbol | null>(null);
   const lastOwnerRef = useRef<symbol | null>(null);
   const onCloseRef = useRef<(() => void) | undefined>(undefined);
@@ -81,26 +85,23 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
     [commitOpenChange],
   );
 
-  const openForOwner = useCallback(
-    (owner: symbol, options?: OpenProviderManagerOptions) => {
-      const show = () => {
-        // 切换入口时重置表单会话，Dialog Root 继续处理打开与关闭过渡
-        if (lastOwnerRef.current !== null && lastOwnerRef.current !== owner) {
-          setSessionEpoch((current) => current + 1);
-        }
-        activeOwnerRef.current = owner;
-        lastOwnerRef.current = owner;
-        onCloseRef.current = options?.onClose;
-        setOpen(true);
-      };
-      if (open && activeOwnerRef.current !== owner && sessionGuardRef.current) {
-        sessionGuardRef.current.requestSessionChange(show);
-        return;
+  const openForOwner = useCallback((owner: symbol, options?: OpenProviderManagerOptions) => {
+    const show = () => {
+      // 切换入口时重置表单会话，Dialog Root 继续处理打开与关闭过渡
+      if (lastOwnerRef.current !== null && lastOwnerRef.current !== owner) {
+        setSessionEpoch((current) => current + 1);
       }
-      show();
-    },
-    [open],
-  );
+      activeOwnerRef.current = owner;
+      lastOwnerRef.current = owner;
+      onCloseRef.current = options?.onClose;
+      setOpen(true);
+    };
+    if (openRef.current && activeOwnerRef.current !== owner && sessionGuardRef.current) {
+      sessionGuardRef.current.requestSessionChange(show);
+      return;
+    }
+    show();
+  }, []);
 
   const closeForOwner = useCallback(
     (owner: symbol) => {
@@ -124,33 +125,35 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
     }
   }, []);
 
-  const value = useMemo(
+  const actions = useMemo(
     () => ({
-      isOpen: open,
       openForOwner,
       closeForOwner,
       releaseOwner,
     }),
-    [closeForOwner, open, openForOwner, releaseOwner],
+    [closeForOwner, openForOwner, releaseOwner],
   );
 
   return (
-    <ProviderManagerContext.Provider value={value}>
-      {children}
-      <Dialog key={dialogEpoch} open={open} onOpenChange={handleOpenChange}>
-        <ProviderManagerDialog
-          key={sessionEpoch}
-          open={open}
-          onClose={() => commitOpenChange(false)}
-          registerSessionGuard={registerSessionGuard}
-        />
-      </Dialog>
-    </ProviderManagerContext.Provider>
+    <ProviderManagerActionsContext.Provider value={actions}>
+      <ProviderManagerOpenContext.Provider value={open}>
+        {children}
+        <Dialog key={dialogEpoch} open={open} onOpenChange={handleOpenChange}>
+          <ProviderManagerDialog
+            key={sessionEpoch}
+            open={open}
+            onClose={() => commitOpenChange(false)}
+            registerSessionGuard={registerSessionGuard}
+          />
+        </Dialog>
+      </ProviderManagerOpenContext.Provider>
+    </ProviderManagerActionsContext.Provider>
   );
 }
 
-export function useProviderManager(): ProviderManagerHandle {
-  const { isOpen, openForOwner, closeForOwner, releaseOwner } = useContext(ProviderManagerContext);
+/** 仅订阅稳定操作句柄，避免弹窗开关触发宿主重渲染 */
+export function useProviderManagerActions(): ProviderManagerActions {
+  const { openForOwner, closeForOwner, releaseOwner } = useContext(ProviderManagerActionsContext);
   const owner = useMemo(() => Symbol("provider-manager-owner"), []);
 
   // 弹窗可见状态独立于入口的挂载周期
@@ -169,10 +172,21 @@ export function useProviderManager(): ProviderManagerHandle {
 
   return useMemo(
     () => ({
-      isOpen,
       openProviderManager,
       closeProviderManager,
     }),
-    [closeProviderManager, isOpen, openProviderManager],
+    [closeProviderManager, openProviderManager],
+  );
+}
+
+export function useProviderManager(): ProviderManagerHandle {
+  const isOpen = useContext(ProviderManagerOpenContext);
+  const actions = useProviderManagerActions();
+  return useMemo(
+    () => ({
+      isOpen,
+      ...actions,
+    }),
+    [actions, isOpen],
   );
 }

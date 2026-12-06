@@ -253,6 +253,7 @@ export interface RenderLibraryInput {
   creatingFocusRef: RefObject<boolean>;
   open: boolean;
   requestOpenChange: (next: boolean) => void;
+  onOpenChangeComplete: (open: boolean) => void;
   drag: DragState | null;
   handleModalKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   responseVersion: RefObject<number>;
@@ -285,6 +286,7 @@ export function renderLibrary(context: RenderLibraryInput): React.JSX.Element {
   const {
     open,
     requestOpenChange,
+    onOpenChangeComplete,
     drag,
     handleModalKeyDown,
     error,
@@ -317,7 +319,11 @@ export function renderLibrary(context: RenderLibraryInput): React.JSX.Element {
   const libraryPanel = context.scope === "project-assets" ? null : renderLibraryPanel(context);
 
   return (
-    <Dialog open={open} onOpenChange={requestOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={requestOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+    >
       <DialogContent
         className="library-modal"
         backdropClassName={
