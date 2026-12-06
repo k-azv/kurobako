@@ -63,7 +63,7 @@ func TestStoreMigratesAndCommitsAtomically(test *testing.T) {
 	}
 }
 
-func TestStoreWithReadSerializesWithWrites(test *testing.T) {
+func TestStoreWithReadDoesNotWaitForWrites(test *testing.T) {
 	ctx := context.Background()
 	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "app.db"))
 	if err != nil {
@@ -74,53 +74,63 @@ func TestStoreWithReadSerializesWithWrites(test *testing.T) {
 		Version: 1,
 		Statements: []sqlite.Statement{
 			{SQL: "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"},
+			{SQL: "INSERT INTO notes(title) VALUES ('committed')"},
 		},
 	}); err != nil {
 		test.Fatal(err)
 	}
 
-	readStarted := make(chan struct{})
-	releaseRead := make(chan struct{})
-	readReleased := false
-	defer func() {
-		if !readReleased {
-			close(releaseRead)
-		}
-	}()
-	readDone := make(chan error, 1)
-	go func() {
-		readDone <- store.WithRead(ctx, func(ctx context.Context) error {
-			close(readStarted)
-			<-releaseRead
-			_, err := store.Query(ctx, "SELECT COUNT(*) FROM notes")
-			return err
-		})
-	}()
-	<-readStarted
-
 	writeStarted := make(chan struct{})
+	releaseWrite := make(chan struct{})
 	writeDone := make(chan error, 1)
 	go func() {
 		writeDone <- store.WithWrite(ctx, func(ctx context.Context) error {
 			close(writeStarted)
-			_, err := store.Transaction(ctx, []sqlite.Statement{{
-				SQL: "INSERT INTO notes(title) VALUES ('written')",
-			}})
-			return err
+			<-releaseWrite
+			return nil
 		})
 	}()
+	<-writeStarted
+
+	readDone := make(chan int64, 1)
+	go func() {
+		var count int64
+		_ = store.WithRead(ctx, func(ctx context.Context) error {
+			rows, err := store.Query(ctx, "SELECT COUNT(*) FROM notes")
+			if err == nil {
+				count, _ = rows.Values[0][0].(int64)
+			}
+			return err
+		})
+		readDone <- count
+	}()
 	select {
-	case <-writeStarted:
-		test.Fatal("write started while the read scope was active")
-	case <-time.After(50 * time.Millisecond):
+	case count := <-readDone:
+		if count != 1 {
+			test.Fatalf("read during write scope saw %d rows, want 1", count)
+		}
+	case <-time.After(2 * time.Second):
+		test.Fatal("read blocked while a write scope was active")
 	}
-	close(releaseRead)
-	readReleased = true
-	if err := <-readDone; err != nil {
-		test.Fatal(err)
-	}
+	close(releaseWrite)
 	if err := <-writeDone; err != nil {
 		test.Fatal(err)
+	}
+}
+
+func TestStoreFileDatabaseUsesWAL(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "app.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = store.Close() })
+	rows, err := store.Query(ctx, "PRAGMA journal_mode")
+	if err != nil {
+		test.Fatal(err)
+	}
+	if mode, _ := rows.Values[0][0].(string); mode != "wal" {
+		test.Fatalf("journal_mode = %q, want wal", mode)
 	}
 }
 

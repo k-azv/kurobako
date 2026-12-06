@@ -181,18 +181,12 @@ func (service *Service) ProjectExists(ctx context.Context, id string) (bool, err
 	return len(rows.Values) > 0, nil
 }
 
+// GetProject returns the project with node and asset summaries.
 func (service *Service) GetProject(ctx context.Context, id string) (project Project, err error) {
 	ctx, finish := service.tracer.Start(ctx, "get-project")
 	defer func() { finish(err) }()
 
-	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects WHERE id = ?", id)
-	if err != nil {
-		return Project{}, err
-	}
-	if len(rows.Values) == 0 {
-		return Project{}, fmt.Errorf("%w: %s", ErrProjectNotFound, id)
-	}
-	project, err = projectFromRow(rows.Values[0])
+	project, err = service.getProjectRow(ctx, id)
 	if err != nil {
 		return Project{}, err
 	}
@@ -202,6 +196,20 @@ func (service *Service) GetProject(ctx context.Context, id string) (project Proj
 	}
 	applyProjectSummary(&project, summaries[id])
 	return project, nil
+}
+
+// getProjectRow reads only the stored project columns. Summary fields stay
+// zero; callers that only need existence, name or viewport use it to avoid
+// the node and asset scans behind GetProject.
+func (service *Service) getProjectRow(ctx context.Context, id string) (Project, error) {
+	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects WHERE id = ?", id)
+	if err != nil {
+		return Project{}, err
+	}
+	if len(rows.Values) == 0 {
+		return Project{}, fmt.Errorf("%w: %s", ErrProjectNotFound, id)
+	}
+	return projectFromRow(rows.Values[0])
 }
 
 func (service *Service) projectSummaries(ctx context.Context, projectIDs []string) (map[string]node.ProjectSummary, error) {
@@ -222,6 +230,8 @@ func applyProjectSummary(project *Project, summary node.ProjectSummary) {
 	project.CoverMediaKind = summary.CoverMediaKind
 }
 
+// UpdateViewport stores the viewport and returns the project row without node
+// and asset summaries.
 func (service *Service) UpdateViewport(ctx context.Context, id string, viewport Viewport) (updated Project, err error) {
 	ctx, finish := service.tracer.Start(ctx, "update-viewport")
 	defer func() { finish(err) }()
@@ -237,7 +247,7 @@ func (service *Service) UpdateViewport(ctx context.Context, id string, viewport 
 	); err != nil {
 		return Project{}, err
 	}
-	updated, err = service.GetProject(ctx, id)
+	updated, err = service.getProjectRow(ctx, id)
 	if err != nil {
 		return Project{}, err
 	}

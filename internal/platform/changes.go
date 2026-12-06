@@ -66,6 +66,15 @@ func (changes *Changes) Subscribe(fn func(Change)) func() {
 }
 
 func (changes *Changes) Publish(change Change) {
+	changes.PublishBatch(change)
+}
+
+// PublishBatch snapshots subscribers once and delivers each distinct change in
+// order, coalescing duplicates produced within the same operation.
+func (changes *Changes) PublishBatch(batch ...Change) {
+	if len(batch) == 0 {
+		return
+	}
 	changes.mu.Lock()
 	subs := make([]func(Change), 0, len(changes.subs))
 	for _, fn := range changes.subs {
@@ -73,10 +82,25 @@ func (changes *Changes) Publish(change Change) {
 	}
 	changes.mu.Unlock()
 
-	for _, fn := range subs {
-		fn(change)
+	type changeKey struct {
+		resource string
+		id       string
+		kind     string
 	}
-	_ = ResourceChanged.Broadcast(change)
+	seen := make(map[changeKey]struct{}, len(batch))
+	for _, change := range batch {
+		if change.Layout == nil {
+			key := changeKey{resource: change.Resource, id: change.ID, kind: change.Kind}
+			if _, duplicate := seen[key]; duplicate {
+				continue
+			}
+			seen[key] = struct{}{}
+		}
+		for _, fn := range subs {
+			fn(change)
+		}
+		_ = ResourceChanged.Broadcast(change)
+	}
 }
 
 // Close releases subscribers. Later publishes have no listeners.

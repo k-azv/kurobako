@@ -30,6 +30,8 @@ type MediaServer struct {
 	uploadHandler http.Handler
 	origins       map[string]bool
 
+	thumbnails thumbnailGenerations
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -72,6 +74,10 @@ func (media *MediaServer) Root() string {
 // URL returns a preview URL for a path relative to Root. An invalid path
 // yields an empty URL.
 func (media *MediaServer) URL(relativePath string) string {
+	return media.managedURL(mediaPathPrefix, relativePath)
+}
+
+func (media *MediaServer) managedURL(pathPrefix, relativePath string) string {
 	cleaned := cleanManagedPath(relativePath)
 	if cleaned == "" {
 		return ""
@@ -80,7 +86,7 @@ func (media *MediaServer) URL(relativePath string) string {
 	return (&url.URL{
 		Scheme:   "http",
 		Host:     address,
-		Path:     mediaPathPrefix + cleaned,
+		Path:     pathPrefix + cleaned,
 		RawQuery: url.Values{"token": {media.token}}.Encode(),
 	}).String()
 }
@@ -172,11 +178,18 @@ func (media *MediaServer) serve(response http.ResponseWriter, request *http.Requ
 		http.Error(response, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !strings.HasPrefix(request.URL.Path, mediaPathPrefix) {
+	var relativePath string
+	thumbnail := false
+	switch {
+	case strings.HasPrefix(request.URL.Path, mediaPathPrefix):
+		relativePath = strings.TrimPrefix(request.URL.Path, mediaPathPrefix)
+	case strings.HasPrefix(request.URL.Path, thumbnailPathPrefix):
+		relativePath = strings.TrimPrefix(request.URL.Path, thumbnailPathPrefix)
+		thumbnail = true
+	default:
 		http.NotFound(response, request)
 		return
 	}
-	relativePath := strings.TrimPrefix(request.URL.Path, mediaPathPrefix)
 	if cleanManagedPath(relativePath) != relativePath {
 		http.NotFound(response, request)
 		return
@@ -192,7 +205,20 @@ func (media *MediaServer) serve(response http.ResponseWriter, request *http.Requ
 		http.NotFound(response, request)
 		return
 	}
-	response.Header().Set("Cache-Control", "private, no-store")
+	if thumbnail {
+		if thumbnailPath := media.thumbnail(relativePath, info); thumbnailPath != "" {
+			if thumbnailFile, openErr := media.rootFS.Open(thumbnailPath); openErr == nil {
+				defer thumbnailFile.Close()
+				if thumbnailInfo, statErr := thumbnailFile.Stat(); statErr == nil {
+					file, info = thumbnailFile, thumbnailInfo
+				}
+			}
+		}
+	}
+	// Managed files are immutable once archived, so the browser may reuse them
+	// for the lifetime of this process's token.
+	response.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	response.Header().Set("ETag", fmt.Sprintf("\"%x-%x\"", info.ModTime().UnixNano(), info.Size()))
 	http.ServeContent(response, request, info.Name(), info.ModTime(), file)
 }
 

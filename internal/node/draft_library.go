@@ -52,7 +52,7 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 		config.References = append(config.References, ReferenceSlot{
 			Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
 		})
-		service.normalizeDedicatedImageRoleOrder(ctx, record, &config)
+		service.normalizeDedicatedImageRoleOrder(ctx, record, &config, nil)
 		draftStatements, err := draftConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err

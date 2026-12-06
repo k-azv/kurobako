@@ -58,10 +58,10 @@ type ApplyVersionConfigResult struct {
 }
 
 // ListNodeVersions returns all versions for read-only browsing. It deliberately
-// ignores the node task lock while holding one write scope for a stable read.
+// ignores the node task lock.
 func (service *Service) ListNodeVersions(ctx context.Context, nodeID string) ([]NodeVersion, error) {
 	versions := []NodeVersion{}
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx,
 			"SELECT COALESCE(selected_version_id,'') FROM nodes WHERE id=?", nodeID)
 		if err != nil {

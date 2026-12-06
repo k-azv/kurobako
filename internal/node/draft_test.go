@@ -268,7 +268,7 @@ func TestNodeDraftReferenceAdmissionRefreshesAcrossReadViews(test *testing.T) {
 	assertImageAdmission("version", appliedVersion.Draft.ReferenceAdmission, 0, 2, "first_frame")
 }
 
-func TestGetNodeDraftWaitsForWriteScope(test *testing.T) {
+func TestGetNodeDraftReadsConcurrentlyDuringWriteScope(test *testing.T) {
 	ctx := context.Background()
 	store, _, _, nodes, _ := newTestNodeStore(test)
 	video, err := nodes.CreateNode(ctx, "project", "video")
@@ -294,16 +294,18 @@ func TestGetNodeDraftWaitsForWriteScope(test *testing.T) {
 	}()
 	select {
 	case readErr := <-result:
+		if readErr != nil {
+			close(release)
+			<-writerDone
+			test.Fatal(readErr)
+		}
+	case <-time.After(2 * time.Second):
 		close(release)
 		<-writerDone
-		test.Fatalf("GetNodeDraft completed inside an active write scope: %v", readErr)
-	case <-time.After(150 * time.Millisecond):
+		test.Fatal("GetNodeDraft blocked while a write scope was active")
 	}
 	close(release)
 	<-writerDone
-	if readErr := <-result; readErr != nil {
-		test.Fatal(readErr)
-	}
 }
 
 func TestDraftSaveDoesNotCommitWhenViewPreparationFails(test *testing.T) {

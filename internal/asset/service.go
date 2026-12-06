@@ -27,7 +27,9 @@ type Asset struct {
 	Width        int     `json:"width"`
 	Height       int     `json:"height"`
 	MediaURL     string  `json:"media_url"`
-	HasMetadata  bool    `json:"has_metadata"`
+	// ThumbnailURL is empty unless a downscaled copy is available.
+	ThumbnailURL string `json:"thumbnail_url,omitempty"`
+	HasMetadata  bool   `json:"has_metadata"`
 }
 
 // AssetSummary carries the identity fields other modules need to validate
@@ -51,18 +53,22 @@ type Blob struct {
 	FPS          float64 `json:"fps"`
 	CreatedAt    int64   `json:"created_at"`
 	MediaURL     string  `json:"media_url"`
+	ThumbnailURL string  `json:"thumbnail_url,omitempty"`
 }
 
 type MediaPreview struct {
-	DurationMS  int64   `json:"duration_ms"`
-	FPS         float64 `json:"fps"`
-	Name        string  `json:"name"`
-	MIMEType    string  `json:"mime_type"`
-	MediaURL    string  `json:"media_url"`
-	SizeBytes   int64   `json:"size_bytes"`
-	Width       int     `json:"width"`
-	Height      int     `json:"height"`
-	HasMetadata bool    `json:"has_metadata"`
+	DurationMS int64   `json:"duration_ms"`
+	FPS        float64 `json:"fps"`
+	Name       string  `json:"name"`
+	MIMEType   string  `json:"mime_type"`
+	MediaURL   string  `json:"media_url"`
+	// ThumbnailURL is empty unless a downscaled copy is available; consumers
+	// fall back to MediaURL.
+	ThumbnailURL string `json:"thumbnail_url,omitempty"`
+	SizeBytes    int64  `json:"size_bytes"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	HasMetadata  bool   `json:"has_metadata"`
 }
 
 const (
@@ -217,6 +223,55 @@ func Migrations() []platform.Migration {
 	}}
 }
 
+// GetAssets returns the requested assets, including text assets, in one
+// batch. Missing IDs are omitted from the result.
+func (service *Service) GetAssets(ctx context.Context, assetIDs []string) (map[string]Asset, error) {
+	assets := map[string]Asset{}
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		var rows [][]any
+		blobIDs := []string{}
+		err := platform.EachIDBatch(uniqueAssetIDs(assetIDs), func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, id := range batch {
+				args[index] = id
+			}
+			result, err := service.store.Query(ctx, `SELECT `+projectAssetColumns+`
+				FROM project_assets pa WHERE pa.id IN (`+platform.SQLPlaceholders(len(batch))+`)`, args...)
+			if err != nil {
+				return err
+			}
+			for _, row := range result.Values {
+				if len(row) != 7 {
+					return fmt.Errorf("asset: expected 7 asset columns, got %d", len(row))
+				}
+				blobID, ok := row[3].(string)
+				if !ok {
+					return fmt.Errorf("asset: stored row has unexpected column types")
+				}
+				rows = append(rows, row)
+				blobIDs = append(blobIDs, blobID)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		blobs, err := service.GetBlobs(ctx, blobIDs)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			record, err := service.assetFromRow(row, blobs)
+			if err != nil {
+				return err
+			}
+			assets[record.ID] = record
+		}
+		return nil
+	})
+	return assets, err
+}
+
 func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) {
 	var record Asset
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
@@ -331,6 +386,79 @@ func (service *Service) ListProjectAssets(ctx context.Context, projectID string)
 	return out, nil
 }
 
+// CountProjectMediaAssets counts the non-text assets of each project in one
+// query. Projects without media are absent from the result.
+func (service *Service) CountProjectMediaAssets(ctx context.Context, projectIDs []string) (map[string]int, error) {
+	counts := make(map[string]int, len(projectIDs))
+	err := platform.EachIDBatch(uniqueAssetIDs(projectIDs), func(batch []string) error {
+		args := make([]any, len(batch))
+		for index, id := range batch {
+			args[index] = id
+		}
+		rows, err := service.store.Query(ctx, `SELECT project_id,COUNT(*) FROM project_assets
+			WHERE kind!='text' AND project_id IN (`+platform.SQLPlaceholders(len(batch))+`)
+			GROUP BY project_id`, args...)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Values {
+			projectID, idOK := row[0].(string)
+			count, countOK := row[1].(int64)
+			if !idOK || !countOK {
+				return fmt.Errorf("asset: stored media count has unexpected column types")
+			}
+			counts[projectID] = int(count)
+		}
+		return nil
+	})
+	return counts, err
+}
+
+// ProjectCover is the first image of a project, or its first video when it
+// has no image, ordered by asset ID.
+type ProjectCover struct {
+	Kind    string
+	Preview MediaPreview
+}
+
+// FirstProjectCovers finds the cover of each requested project. Projects
+// without an image or video asset are absent from the result.
+func (service *Service) FirstProjectCovers(ctx context.Context, projectIDs []string) (map[string]ProjectCover, error) {
+	covers := make(map[string]ProjectCover, len(projectIDs))
+	coverAssets := make(map[string]string, len(projectIDs))
+	coverKinds := make(map[string]string, len(projectIDs))
+	assetIDs := make([]string, 0, len(projectIDs))
+	for _, projectID := range uniqueAssetIDs(projectIDs) {
+		for _, kind := range []string{"image", "video"} {
+			rows, err := service.store.Query(ctx,
+				"SELECT id FROM project_assets WHERE project_id=? AND kind=? ORDER BY id LIMIT 1", projectID, kind)
+			if err != nil {
+				return nil, err
+			}
+			if len(rows.Values) == 0 {
+				continue
+			}
+			assetID, ok := rows.Values[0][0].(string)
+			if !ok {
+				return nil, fmt.Errorf("asset: stored asset id has unexpected type")
+			}
+			coverAssets[projectID], coverKinds[projectID] = assetID, kind
+			assetIDs = append(assetIDs, assetID)
+			break
+		}
+	}
+	previews, err := service.GetMediaPreviews(ctx, assetIDs)
+	if err != nil {
+		return nil, err
+	}
+	for projectID, assetID := range coverAssets {
+		if preview, ok := previews[assetID]; ok && preview.MediaURL != "" {
+			covers[projectID] = ProjectCover{Kind: coverKinds[projectID], Preview: preview}
+		}
+	}
+	return covers, nil
+}
+
 // Preview returns display metadata for a media asset, or nil for text and
 // assets without a managed file.
 func (service *Service) Preview(assetRecord Asset) *MediaPreview {
@@ -342,15 +470,16 @@ func (service *Service) Preview(assetRecord Asset) *MediaPreview {
 		mediaURL = service.media.URL(assetRecord.RelativePath)
 	}
 	return &MediaPreview{
-		DurationMS:  assetRecord.DurationMS,
-		FPS:         assetRecord.FPS,
-		Name:        assetRecord.Name,
-		MIMEType:    assetRecord.MIMEType,
-		MediaURL:    mediaURL,
-		SizeBytes:   assetRecord.SizeBytes,
-		Width:       assetRecord.Width,
-		Height:      assetRecord.Height,
-		HasMetadata: assetRecord.HasMetadata,
+		ThumbnailURL: assetRecord.ThumbnailURL,
+		DurationMS:   assetRecord.DurationMS,
+		FPS:          assetRecord.FPS,
+		Name:         assetRecord.Name,
+		MIMEType:     assetRecord.MIMEType,
+		MediaURL:     mediaURL,
+		SizeBytes:    assetRecord.SizeBytes,
+		Width:        assetRecord.Width,
+		Height:       assetRecord.Height,
+		HasMetadata:  assetRecord.HasMetadata,
 	}
 }
 
@@ -464,6 +593,7 @@ func (service *Service) assetFromRow(row []any, blobs map[string]Blob) (Asset, e
 		assetRecord.FPS = blob.FPS
 		if blob.RelativePath != "" {
 			assetRecord.MediaURL = blob.MediaURL
+			assetRecord.ThumbnailURL = blob.ThumbnailURL
 		}
 	}
 	return assetRecord, nil

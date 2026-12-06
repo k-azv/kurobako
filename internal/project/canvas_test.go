@@ -242,7 +242,9 @@ func TestProjectSummariesIncludeMediaCountsAndCovers(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	assertProjectSummary(test, updated, 4, 4, secondImageAsset.MediaURL, "image")
+	if updated.Viewport != (project.Viewport{X: 12, Y: -8, Zoom: 1.25}) {
+		test.Fatalf("updated viewport = %+v", updated.Viewport)
+	}
 }
 
 func TestProjectSummariesWithoutCanvasOrder(test *testing.T) {

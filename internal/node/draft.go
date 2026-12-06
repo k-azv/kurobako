@@ -385,7 +385,7 @@ func (service *Service) defaultDraft(ctx context.Context, kind string) NodeDraft
 
 func (service *Service) GetNodeDraft(ctx context.Context, id string) (NodeDraft, error) {
 	var draft NodeDraft
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
 		target, err := service.loadDraftTarget(ctx, id)
 		if err != nil {
 			return err
@@ -398,17 +398,13 @@ func (service *Service) GetNodeDraft(ctx context.Context, id string) (NodeDraft,
 		if err := service.attachMediaPreviews(ctx, []*Node{&record}); err != nil {
 			return err
 		}
-		draft, err = service.completeDraftView(ctx, record, config, revision, exists)
+		draft, err = service.completeDraftViewWithAssets(ctx, record, config, revision, exists, nil)
 		return err
 	})
 	if err != nil {
 		return NodeDraft{}, err
 	}
 	return draft, nil
-}
-
-func (service *Service) completeDraftView(ctx context.Context, record Node, config draftConfig, revision int, exists bool) (NodeDraft, error) {
-	return service.completeDraftViewWithAssets(ctx, record, config, revision, exists, nil)
 }
 
 func (service *Service) completeDraftViewWithAssets(ctx context.Context, record Node, config draftConfig, revision int, exists bool, pendingAssets map[string]asset.Asset) (NodeDraft, error) {
@@ -421,6 +417,23 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 	draft.Revision = revision
 	draft.ExpectedRevision = revision
 	normalizeDraft(&draft)
+
+	missingAssetIDs := []string{}
+	for _, slot := range draft.References {
+		if slot.Kind == "independent_asset" && slot.AssetID != "" {
+			if _, ok := pendingAssets[slot.AssetID]; !ok {
+				missingAssetIDs = append(missingAssetIDs, slot.AssetID)
+			}
+		}
+	}
+	loadedAssets := map[string]asset.Asset{}
+	if len(missingAssetIDs) > 0 {
+		var err error
+		loadedAssets, err = service.assets.GetAssets(ctx, missingAssetIDs)
+		if err != nil {
+			return NodeDraft{}, err
+		}
+	}
 
 	linked := map[string]NodeReference{}
 	for _, reference := range record.NodeReferences {
@@ -445,9 +458,8 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 		case "independent_asset":
 			assetRecord, ok := pendingAssets[slot.AssetID]
 			if !ok {
-				var err error
-				assetRecord, err = service.assets.GetAsset(ctx, slot.AssetID)
-				if err != nil {
+				assetRecord, ok = loadedAssets[slot.AssetID]
+				if !ok {
 					continue
 				}
 			}
@@ -495,11 +507,41 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 	return draft, nil
 }
 
+func (service *Service) loadDraftRevision(ctx context.Context, nodeID string) (int, error) {
+	rows, err := service.store.Query(ctx, "SELECT revision FROM node_config WHERE node_id=?", nodeID)
+	if err != nil {
+		return 0, err
+	}
+	if len(rows.Values) == 0 {
+		return 0, nil
+	}
+	revision, ok := rows.Values[0][0].(int64)
+	if !ok {
+		return 0, fmt.Errorf("node: stored config revision has unexpected type")
+	}
+	return int(revision), nil
+}
+
 func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft NodeDraft) (NodeDraft, error) {
 	var saved NodeDraft
 	committed := false
-	err := service.withWritableNode(ctx, id, func(ctx context.Context, record Node) error {
-		_, currentRevision, _, err := service.loadDraftConfig(ctx, id)
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		rows, err := service.store.Query(ctx, "SELECT project_id,type FROM nodes WHERE id=?", id)
+		if err != nil {
+			return err
+		}
+		if len(rows.Values) == 0 {
+			return fmt.Errorf("node: not found: %s", id)
+		}
+		projectID, projectOK := rows.Values[0][0].(string)
+		nodeType, typeOK := rows.Values[0][1].(string)
+		if !projectOK || !typeOK {
+			return fmt.Errorf("node: stored node metadata has unexpected column types")
+		}
+		if err := generation.EnsureNodeWritable(ctx, service.store, id); err != nil {
+			return err
+		}
+		currentRevision, err := service.loadDraftRevision(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -510,7 +552,7 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 			model, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, "")
 			switch {
 			case resolveErr == nil:
-				if model.NodeKind != record.Type {
+				if model.NodeKind != nodeType {
 					return fmt.Errorf("node: 模型与节点类型不兼容")
 				}
 			case errors.Is(resolveErr, generation.ErrProviderNotFound), errors.Is(resolveErr, generation.ErrModelNotFound):
@@ -519,10 +561,49 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 				return resolveErr
 			}
 		}
+
+		// Batch-load all referenced assets and source nodes once before validating.
+		independentAssetIDs := make([]string, 0, len(draft.References))
+		sourceNodeIDs := make([]string, 0, len(draft.References))
+		for _, slot := range draft.References {
+			switch slot.Kind {
+			case "independent_asset":
+				if slot.AssetID != "" {
+					independentAssetIDs = append(independentAssetIDs, slot.AssetID)
+				}
+			case "node_reference":
+				if slot.SourceNodeID != "" {
+					sourceNodeIDs = append(sourceNodeIDs, slot.SourceNodeID)
+				}
+			}
+		}
+		assetsByID, err := service.assets.GetAssets(ctx, independentAssetIDs)
+		if err != nil {
+			return err
+		}
+		sourcesByID, err := service.nodeReferenceSources(ctx, sourceNodeIDs)
+		if err != nil {
+			return err
+		}
+		sourceAssetIDs := make([]string, 0, len(sourcesByID))
+		for _, source := range sourcesByID {
+			if source.sourceType != "text" && source.currentAssetID != "" {
+				sourceAssetIDs = append(sourceAssetIDs, source.currentAssetID)
+			}
+		}
+		sourcePreviews, err := service.assets.GetMediaPreviews(ctx, sourceAssetIDs)
+		if err != nil {
+			return err
+		}
+
 		config := configFromDraft(draft)
 		config.References = make([]ReferenceSlot, 0, len(draft.References))
-		preparedRecord := record
-		preparedRecord.NodeReferences = []NodeReference{}
+		preparedRecord := Node{
+			ID:             id,
+			ProjectID:      projectID,
+			Type:           nodeType,
+			NodeReferences: []NodeReference{},
+		}
 		statements := []sqlite.Statement{
 			{SQL: "DELETE FROM node_references WHERE target_node_id=?", Args: []any{id}},
 		}
@@ -533,46 +614,51 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 				if slot.SourceNodeID != "" {
 					return fmt.Errorf("node: independent assets only reference an asset id")
 				}
-				assetRecord, lookupErr := service.assets.GetAsset(ctx, slot.AssetID)
-				if lookupErr != nil {
-					return lookupErr
+				assetRecord, ok := assetsByID[slot.AssetID]
+				if !ok {
+					return fmt.Errorf("%w: %s", asset.ErrAssetNotFound, slot.AssetID)
 				}
-				if assetRecord.Kind == "text" || assetRecord.ProjectID != record.ProjectID {
+				if assetRecord.Kind == "text" || assetRecord.ProjectID != projectID {
 					return fmt.Errorf("node: 请选择本项目媒体素材")
 				}
 			case "node_reference":
-				source, lookupErr := service.GetNode(ctx, slot.SourceNodeID)
-				if lookupErr != nil {
-					return lookupErr
+				source, ok := sourcesByID[slot.SourceNodeID]
+				if !ok {
+					return fmt.Errorf("node: not found: %s", slot.SourceNodeID)
 				}
-				if source.ID == id || source.ProjectID != record.ProjectID {
+				if slot.SourceNodeID == id || source.projectID != projectID {
 					return fmt.Errorf("node: 节点引用不兼容")
 				}
 				slot.AssetID = ""
+				var sourceMedia *asset.MediaPreview
+				if source.sourceType != "text" && source.currentAssetID != "" {
+					if preview, exists := sourcePreviews[source.currentAssetID]; exists {
+						copyPreview := preview
+						sourceMedia = &copyPreview
+					}
+				}
 				preparedRecord.NodeReferences = append(preparedRecord.NodeReferences, NodeReference{
-					SourceNodeID:   source.ID,
-					SourceType:     source.Type,
-					CurrentAssetID: source.CurrentAssetID,
-					SourceMedia:    source.Media,
+					SourceNodeID:   slot.SourceNodeID,
+					SourceType:     source.sourceType,
+					CurrentAssetID: source.currentAssetID,
+					SourceMedia:    sourceMedia,
 				})
 				statements = append(statements, sqlite.Statement{
 					SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
-					Args: []any{source.ID, id},
+					Args: []any{slot.SourceNodeID, id},
 				})
 			default:
 				return fmt.Errorf("node: 未知参考素材类型")
 			}
 			config.References = append(config.References, slot)
 		}
-		normalizingRecord := record
-		normalizingRecord.NodeReferences = preparedRecord.NodeReferences
-		service.normalizeDedicatedImageRoleOrder(ctx, normalizingRecord, &config)
+		service.normalizeDedicatedImageRoleOrder(ctx, preparedRecord, &config, assetsByID)
 		draftStatements, err := draftConfigStatements(id, config, currentRevision+1)
 		if err != nil {
 			return err
 		}
 		statements = append(statements, draftStatements...)
-		prepared, err := service.completeDraftView(ctx, preparedRecord, config, currentRevision+1, true)
+		prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, config, currentRevision+1, true, assetsByID)
 		if err != nil {
 			return err
 		}

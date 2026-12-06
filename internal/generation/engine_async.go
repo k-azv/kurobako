@@ -126,6 +126,12 @@ func (service *Service) applyRemoteStatus(ctx context.Context, current taskRecor
 	if progress == 0 {
 		progress = current.Progress
 	}
+	// An unchanged poll result skips the write scope; current was loaded by the
+	// caller, and a concurrent change is picked up by the next poll.
+	if current.Status == next && current.RemoteTaskID == remoteTaskID &&
+		current.Progress == progress && current.ErrorMessage == message {
+		return current.TaskSummary, nil
+	}
 	return service.setTaskStatus(ctx, current.ID, []TaskStatus{current.Status}, next,
 		remoteTaskID, message, current.OutputAssetID, progress)
 }

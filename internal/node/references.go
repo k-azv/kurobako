@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -16,6 +17,7 @@ type nodeReferenceLink struct {
 }
 
 type nodeReferenceSource struct {
+	projectID      string
 	sourceType     string
 	currentAssetID string
 }
@@ -106,23 +108,24 @@ func (service *Service) nodeReferenceSources(ctx context.Context, sourceIDs []st
 		for index, sourceID := range batch {
 			args[index] = sourceID
 		}
-		rows, err := service.store.Query(ctx, `SELECT id,type,COALESCE(current_asset_id,'')
+		rows, err := service.store.Query(ctx, `SELECT id,project_id,type,COALESCE(current_asset_id,'')
 			FROM nodes WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`, args...)
 		if err != nil {
 			return err
 		}
 		for _, row := range rows.Values {
-			if len(row) != 3 {
-				return fmt.Errorf("node: expected 3 reference source columns")
+			if len(row) != 4 {
+				return fmt.Errorf("node: expected 4 reference source columns")
 			}
 			id, idOK := row[0].(string)
-			sourceType, typeOK := row[1].(string)
-			currentAssetID, assetOK := row[2].(string)
-			if !idOK || !typeOK || !assetOK {
+			projectID, projectOK := row[1].(string)
+			sourceType, typeOK := row[2].(string)
+			currentAssetID, assetOK := row[3].(string)
+			if !idOK || !projectOK || !typeOK || !assetOK {
 				return fmt.Errorf("node: stored reference source has unexpected column types")
 			}
 			sources[id] = nodeReferenceSource{
-				sourceType: sourceType, currentAssetID: currentAssetID,
+				projectID: projectID, sourceType: sourceType, currentAssetID: currentAssetID,
 			}
 		}
 		return nil
@@ -168,7 +171,7 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 				Role:         role,
 			})
 		}
-		service.normalizeDedicatedImageRoleOrder(ctx, target, &config)
+		service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
 		draftStatements, err := draftConfigStatements(targetID, config, revision+1)
 		if err != nil {
 			return err
@@ -262,7 +265,7 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 			if err != nil {
 				return err
 			}
-			service.normalizeDedicatedImageRoleOrder(ctx, target, &config)
+			service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
 			draftStatements, err := draftConfigStatements(targetID, config, revision+1)
 			if err != nil {
 				return err
@@ -278,7 +281,10 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 	return err
 }
 
-func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *draftConfig) {
+// normalizeDedicatedImageRoleOrder reorders reference slots for models with a
+// dedicated image role order. knownAssets supplies already loaded independent
+// assets; the others are read from the store.
+func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *draftConfig, knownAssets map[string]asset.Asset) {
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return
 	}
@@ -304,9 +310,14 @@ func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, re
 		case "node_reference":
 			kind = sourceKinds[slot.SourceNodeID]
 		case "independent_asset":
-			if assetRecord, lookupErr := service.assets.GetAsset(ctx, slot.AssetID); lookupErr == nil {
-				kind = assetRecord.Kind
+			assetRecord, known := knownAssets[slot.AssetID]
+			if !known {
+				var lookupErr error
+				if assetRecord, lookupErr = service.assets.GetAsset(ctx, slot.AssetID); lookupErr != nil {
+					break
+				}
 			}
+			kind = assetRecord.Kind
 		}
 		kinds[index] = kind
 	}

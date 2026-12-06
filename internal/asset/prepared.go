@@ -64,6 +64,7 @@ func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, d
 		Width:        blob.Width,
 		Height:       blob.Height,
 		MediaURL:     blob.MediaURL,
+		ThumbnailURL: blob.ThumbnailURL,
 	}
 	return &PreparedMedia{
 		Asset:       record,

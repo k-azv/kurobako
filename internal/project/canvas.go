@@ -93,7 +93,7 @@ func CanvasMigrations() []platform.Migration {
 	}}
 }
 func (service *Service) GetCanvas(ctx context.Context, id string) (Canvas, error) {
-	projectRecord, operationErr := service.GetProject(ctx, id)
+	projectRecord, operationErr := service.getProjectRow(ctx, id)
 	if operationErr != nil {
 		return Canvas{}, operationErr
 	}
@@ -128,7 +128,7 @@ func (service *Service) GetCanvas(ctx context.Context, id string) (Canvas, error
 }
 func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind string, positionX, positionY float64) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
 		}
 		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
@@ -156,7 +156,7 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 // the canvas with automatic naming in the same transaction.
 func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, positionX, positionY float64) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
 		}
 		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
@@ -186,7 +186,7 @@ func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID
 func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
 	assetCreated := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
 		}
 		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
@@ -217,7 +217,7 @@ func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, pro
 // entry with its own name and places the text node on the canvas atomically.
 func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
 		}
 		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
@@ -250,7 +250,7 @@ func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context,
 // on the canvas in one transaction.
 func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if _, operationErr := service.GetProject(ctx, projectID); operationErr != nil {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
 		}
 		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
@@ -448,13 +448,15 @@ func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID str
 	if err != nil {
 		return RestoreCanvasSnapshot{}, err
 	}
-	service.publishCanvas(projectID)
+	batch := make([]platform.Change, 0, 1+len(uniqueIDs)+len(affected))
+	batch = append(batch, platform.Change{Resource: platform.ProjectResource, ID: projectID, Kind: "canvas-updated"})
 	for _, id := range uniqueIDs {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
+		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: id, Kind: "deleted"})
 	}
 	for _, id := range affected {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 	}
+	service.changes.PublishBatch(batch...)
 	return snapshot, nil
 }
 
@@ -507,13 +509,15 @@ func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string
 	if err != nil {
 		return result, err
 	}
-	service.publishCanvas(projectID)
+	batch := make([]platform.Change, 0, 1+len(result.RestoredNodeIDs)+len(result.UpdatedNodeIDs))
+	batch = append(batch, platform.Change{Resource: platform.ProjectResource, ID: projectID, Kind: "canvas-updated"})
 	for _, id := range result.RestoredNodeIDs {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "restored"})
+		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: id, Kind: "restored"})
 	}
 	for _, id := range result.UpdatedNodeIDs {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 	}
+	service.changes.PublishBatch(batch...)
 	return result, nil
 }
 

@@ -107,13 +107,15 @@ func (service *Service) managedFilePath(relativePath string) string {
 }
 
 func (service *Service) removeManagedBlobBestEffort(relativePath, contextLabel string) {
-	managedPath := service.managedFilePath(relativePath)
-	if removeErr := os.Remove(managedPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-		log.Error().
-			Err(removeErr).
-			Str("context", contextLabel).
-			Str("path", managedPath).
-			Msg("asset: remove managed blob")
+	for _, path := range append([]string{relativePath}, platform.ThumbnailPaths(relativePath)...) {
+		managedPath := service.managedFilePath(path)
+		if removeErr := os.Remove(managedPath); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			log.Error().
+				Err(removeErr).
+				Str("context", contextLabel).
+				Str("path", managedPath).
+				Msg("asset: remove managed blob")
+		}
 	}
 }
 
@@ -225,6 +227,7 @@ func (service *Service) blobFromRow(row []any) (Blob, error) {
 		FPS:          fps,
 		CreatedAt:    createdAt,
 		MediaURL:     service.media.URL(relativePath),
+		ThumbnailURL: service.media.ThumbnailURL(relativePath, mimeType, int(width), int(height)),
 	}, nil
 }
 
@@ -351,6 +354,7 @@ func (service *Service) ReuseBlobInProjectStatements(ctx context.Context, projec
 		DurationMS:   blob.DurationMS,
 		FPS:          blob.FPS,
 		MediaURL:     blob.MediaURL,
+		ThumbnailURL: blob.ThumbnailURL,
 	}
 	statements = []sqlite.Statement{{
 		SQL: `INSERT INTO project_assets(
@@ -480,7 +484,11 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if registered[filepath.ToSlash(relativePath)] {
+		slashPath := filepath.ToSlash(relativePath)
+		if registered[slashPath] {
+			return nil
+		}
+		if source, isThumbnail := platform.ThumbnailSource(slashPath); isThumbnail && registered[source] {
 			return nil
 		}
 		if err := os.Remove(currentPath); err != nil && !errors.Is(err, fs.ErrNotExist) {

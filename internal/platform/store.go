@@ -25,13 +25,33 @@ type Migration struct {
 	Statements []sqlite.Statement
 }
 
-// Store owns the application's SQLite connection. Transactions serialize on
-// one write lock, while reads use SQLite's own connection serialization.
+// Store owns the application's SQLite connections. Transactions serialize on
+// one write lock over the writer connection. A file-backed database runs in
+// WAL mode with a second read-only connection, so reads outside a write scope
+// never wait for a write transaction. An in-memory database has no second
+// connection and reads share the writer.
 type Store struct {
-	db *sqlite.DB
+	db     *sqlite.DB
+	reader *sqlite.DB
 
 	writeMu       sync.Mutex
 	writesStopped bool
+}
+
+// connectionPragmas apply to every connection. cache_size is in KiB.
+var connectionPragmas = []string{
+	"PRAGMA synchronous=NORMAL",
+	"PRAGMA temp_store=MEMORY",
+	"PRAGMA cache_size=-32000",
+}
+
+func applyPragmas(ctx context.Context, db *sqlite.DB, pragmas ...string) error {
+	for _, pragma := range pragmas {
+		if _, err := db.Query(ctx, pragma); err != nil {
+			return fmt.Errorf("platform: %s: %w", pragma, err)
+		}
+	}
+	return nil
 }
 
 // OpenStore requires the parent directory of path to exist.
@@ -40,7 +60,31 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	memory := path == ":memory:"
+	pragmas := connectionPragmas
+	if !memory {
+		pragmas = append([]string{"PRAGMA journal_mode=WAL"}, pragmas...)
+	}
+	if err := applyPragmas(ctx, db, pragmas...); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	store := &Store{db: db}
+	if memory {
+		return store, nil
+	}
+	reader, err := sqlite.Open(ctx, path, sqlite.OpenOptions{ReadOnly: true})
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := applyPragmas(ctx, reader, connectionPragmas...); err != nil {
+		_ = reader.Close()
+		_ = db.Close()
+		return nil, err
+	}
+	store.reader = reader
+	return store, nil
 }
 
 type schemaObject struct {
@@ -58,8 +102,14 @@ type schemaDatabase interface {
 	Close() error
 }
 
+// openSchemaDatabase opens a single SQLite connection without WAL or a reader
+// handle so startup schema inspection stays lightweight.
 var openSchemaDatabase = func(ctx context.Context, path string) (schemaDatabase, error) {
-	return OpenStore(ctx, path)
+	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return &Store{db: db}, nil
 }
 
 // RebuildDatabaseOnSchemaMismatch rebuilds a database unless its application
@@ -172,7 +222,12 @@ func readSchemaSnapshot(ctx context.Context, db schemaDatabase) (schemaSnapshot,
 	return snapshot, nil
 }
 
+// Query reads on the reader connection unless ctx is inside a write scope,
+// where it must see the scope's own transactions on the writer connection.
 func (store *Store) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
+	if store.reader != nil && ctx.Value(writeScopeKey{}) != store {
+		return store.reader.Query(ctx, sql, args...)
+	}
 	return store.db.Query(ctx, sql, args...)
 }
 
@@ -247,7 +302,11 @@ func (store *Store) Close() error {
 }
 
 func (store *Store) closeDB() error {
-	return store.db.Close()
+	var readerErr error
+	if store.reader != nil {
+		readerErr = store.reader.Close()
+	}
+	return errors.Join(readerErr, store.db.Close())
 }
 
 // WithWrite serializes a complete read/check/write operation across modules.
@@ -269,15 +328,15 @@ func (store *Store) WithWrite(ctx context.Context, fn func(context.Context) erro
 	return fn(context.WithValue(ctx, writeScopeKey{}, store))
 }
 
-// WithRead serializes a short multi-query read against writes on the same
-// Store. It remains usable after StopWrites and re-enters an existing write
-// scope. A read scope entered outside WithWrite cannot start a write.
+// WithRead groups queries that must not write. It does not wait for writes:
+// each query sees the latest committed state of its own statement, so a write
+// committed between two queries is visible to the later one. It remains usable
+// after StopWrites and re-enters an existing write scope. A read scope entered
+// outside WithWrite cannot start a write.
 func (store *Store) WithRead(ctx context.Context, fn func(context.Context) error) error {
 	if ctx.Value(writeScopeKey{}) == store || ctx.Value(readScopeKey{}) == store {
 		return fn(ctx)
 	}
-	store.writeMu.Lock()
-	defer store.writeMu.Unlock()
 	return fn(context.WithValue(ctx, readScopeKey{}, store))
 }
 

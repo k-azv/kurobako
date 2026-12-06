@@ -164,6 +164,7 @@ func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME 
 		FPS:          fps,
 		CreatedAt:    time.Now().UnixMilli(),
 		MediaURL:     service.media.URL(relativePath),
+		ThumbnailURL: service.media.ThumbnailURL(relativePath, detectedMIME, width, height),
 	}, managedPath, nil
 }
 

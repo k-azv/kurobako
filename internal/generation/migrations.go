@@ -36,6 +36,7 @@ func Migrations() []platform.Migration {
 				UNIQUE(project_id,id)
 			)`},
 			{SQL: `CREATE INDEX generation_tasks_project_status ON generation_tasks(project_id,status)`},
+			{SQL: `CREATE INDEX generation_tasks_project_created ON generation_tasks(project_id,created_at DESC,id DESC)`},
 			{SQL: `CREATE INDEX generation_tasks_node_status ON generation_tasks(node_id,status)`},
 			{SQL: `CREATE INDEX generation_tasks_provider_status ON generation_tasks(provider_id,status)`},
 			{SQL: `CREATE TABLE generation_versions(

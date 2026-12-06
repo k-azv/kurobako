@@ -4,8 +4,6 @@ import (
 	"context"
 	"sort"
 	"strings"
-
-	"github.com/k-azv/kurobako/internal/asset"
 )
 
 // ProjectSummary describes the node and media totals of one project and its cover.
@@ -135,32 +133,27 @@ func (service *Service) ProjectSummariesWithNodeOrder(ctx context.Context, proje
 		summaries[candidate.projectID] = summary
 	}
 
+	assetCounts, err := service.assets.CountProjectMediaAssets(ctx, uniqueIDs)
+	if err != nil {
+		return nil, err
+	}
+	uncovered := make([]string, 0, len(uniqueIDs))
 	for _, projectID := range uniqueIDs {
-		assets, err := service.assets.ListProjectAssets(ctx, projectID)
-		if err != nil {
-			return nil, err
-		}
 		summary := summaries[projectID]
-		summary.AssetCount = len(assets)
-		if summary.CoverMediaURL == "" {
-			summary.CoverMediaURL, summary.CoverMediaKind = mediaCover(service.assets, assets)
+		summary.AssetCount = assetCounts[projectID]
+		summaries[projectID] = summary
+		if summary.CoverMediaURL == "" && summary.AssetCount > 0 {
+			uncovered = append(uncovered, projectID)
 		}
+	}
+	covers, err := service.assets.FirstProjectCovers(ctx, uncovered)
+	if err != nil {
+		return nil, err
+	}
+	for projectID, cover := range covers {
+		summary := summaries[projectID]
+		summary.CoverMediaURL, summary.CoverMediaKind = cover.Preview.MediaURL, cover.Kind
 		summaries[projectID] = summary
 	}
 	return summaries, nil
-}
-
-func mediaCover(assetService *asset.Service, assets []asset.Asset) (string, string) {
-	for _, kind := range []string{"image", "video"} {
-		for _, assetRecord := range assets {
-			if assetRecord.Kind != kind {
-				continue
-			}
-			preview := assetService.Preview(assetRecord)
-			if preview != nil && preview.MediaURL != "" {
-				return preview.MediaURL, kind
-			}
-		}
-	}
-	return "", ""
 }
