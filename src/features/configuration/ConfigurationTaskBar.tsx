@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { TaskActionErrorNotice } from "@/components/tasks/TaskFeedback";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import {
@@ -18,7 +19,7 @@ export interface ConfigurationTaskBarProps {
   onTaskActionErrorDismiss: (taskID: string) => void;
 }
 
-export function ConfigurationTaskBar({
+export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
   task,
   taskActions,
   pendingTaskAction,
@@ -83,4 +84,4 @@ export function ConfigurationTaskBar({
       ) : null}
     </div>
   );
-}
+});

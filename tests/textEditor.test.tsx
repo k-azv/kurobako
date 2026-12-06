@@ -320,6 +320,35 @@ describe("TextEditor format toolbar", () => {
       capture.restore();
     }
   });
+
+  test("tracks active formatting state via useEditorState and debounces typing until blur", async () => {
+    const capture = captureEditorViews();
+    const rendered = await renderTextEditor(capture);
+    try {
+      const boldButton = document.querySelector<HTMLButtonElement>('[aria-label="加粗"]')!;
+      expect(boldButton.getAttribute("aria-pressed")).toBe("false");
+      await act(async () => {
+        boldButton.click();
+      });
+      expect(boldButton.getAttribute("aria-pressed")).toBe("true");
+
+      await act(async () => {
+        rendered.view.dispatch(
+          rendered.view.state.tr.insertText("补充", rendered.view.state.doc.content.size - 1),
+        );
+      });
+      // 普通键入先防抖，未到阈值前不立即序列化上报
+      expect(rendered.events).toEqual([]);
+
+      await act(async () => {
+        rendered.dom.dispatchEvent(new FocusEvent("blur"));
+      });
+      expect(rendered.events).toEqual(["change:正文**补充**", "flush"]);
+    } finally {
+      await rendered.unmount();
+      capture.restore();
+    }
+  });
 });
 
 describe("textEditorMotion", () => {

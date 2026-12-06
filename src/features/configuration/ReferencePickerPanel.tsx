@@ -1,5 +1,5 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { LoaderCircle, Upload, XIcon } from "@/components/ui/icons";
 import {
@@ -31,6 +31,15 @@ import {
 } from "./referencePickerChoices";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";
+
+const REFERENCE_SOURCES = [
+  { value: "canvas", label: "画布节点" },
+  { value: "project", label: "本项目素材" },
+  { value: "library", label: "资源库" },
+  { value: "local", label: "本地上传" },
+] as const;
+
+const RESOURCE_REFRESH_DEBOUNCE_MS = 100;
 
 export interface ReferencePickerProps {
   open: boolean;
@@ -78,7 +87,7 @@ export function ReferencePickerPanel({
   const [refreshTick, setRefreshTick] = useState(0);
   const [error, setError] = useState("");
 
-  const { sources } = useReferenceSources({
+  useReferenceSources({
     open,
     setSource,
     setLibraryScope,
@@ -122,41 +131,164 @@ export function ReferencePickerPanel({
     setLibraryScope("all");
   };
 
-  const localUploadContent = renderLocalUploadContent({
-    ready: referenceAdmission?.ready === true,
-    kinds,
-    choosing,
-    upload,
-  });
+  return (
+    <>
+      <header className="reference-picker-header">
+        <div>
+          {title}
+          {description}
+        </div>
+        <button type="button" aria-label="关闭参考素材窗口" onClick={() => onOpenChange(false)}>
+          <XIcon size={17} />
+        </button>
+      </header>
 
-  return renderReferencePickerContent({
-    title,
-    description,
-    onOpenChange,
-    source,
-    setSource,
-    sources,
-    choices,
-    loading,
-    query,
-    setQuery,
-    kinds,
-    rejectionForKind,
-    referenceRoleSlots,
-    targetNodeName,
-    modeLabel,
-    reservedTotal,
-    canSwitchLocal,
-    clearFilters,
-    choosing,
-    choose,
-    libraryItems,
-    libraryScope,
-    setLibraryScope,
-    chooseLibraryItem,
-    localUploadContent,
-    error,
-  });
+      <ReferenceContextSummary
+        targetNodeName={targetNodeName}
+        modeLabel={modeLabel}
+        kinds={kinds}
+        roleSlots={referenceRoleSlots}
+        reservedTotal={reservedTotal}
+      />
+
+      {source !== "local" ? (
+        <ReferenceSearch query={query} onChange={setQuery} onClear={() => setQuery("")} />
+      ) : null}
+
+      <ReferencePickerTabs
+        source={source}
+        onSourceChange={setSource}
+        choices={choices}
+        libraryItems={libraryItems}
+        libraryScope={libraryScope}
+        onLibraryScopeChange={setLibraryScope}
+        loading={loading}
+        query={query}
+        rejectionForKind={rejectionForKind}
+        choosing={choosing}
+        canSwitchLocal={canSwitchLocal}
+        onClearFilters={clearFilters}
+        onChoose={choose}
+        onChooseLibraryItem={chooseLibraryItem}
+        localReady={referenceAdmission?.ready === true}
+        kinds={kinds}
+        onUpload={upload}
+      />
+      {error ? (
+        <p className="reference-picker-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+interface ReferencePickerTabsProps {
+  source: ReferenceSource;
+  onSourceChange: Dispatch<SetStateAction<ReferenceSource>>;
+  choices: ReferenceAssetChoice[];
+  libraryItems: AssetItem[];
+  libraryScope: LibraryScopeFilter;
+  onLibraryScopeChange: Dispatch<SetStateAction<LibraryScopeFilter>>;
+  loading: boolean;
+  query: string;
+  rejectionForKind: (kind: string) => string;
+  choosing: boolean;
+  canSwitchLocal: boolean;
+  onClearFilters: () => void;
+  onChoose: (asset: { id: string; kind: string }) => Promise<boolean>;
+  onChooseLibraryItem: (item: AssetItem) => Promise<void>;
+  localReady: boolean;
+  kinds: readonly ReferenceKindAdmission[];
+  onUpload: () => Promise<void>;
+}
+
+function ReferencePickerTabs({
+  source,
+  onSourceChange,
+  choices,
+  libraryItems,
+  libraryScope,
+  onLibraryScopeChange,
+  loading,
+  query,
+  rejectionForKind,
+  choosing,
+  canSwitchLocal,
+  onClearFilters,
+  onChoose,
+  onChooseLibraryItem,
+  localReady,
+  kinds,
+  onUpload,
+}: ReferencePickerTabsProps) {
+  return (
+    <Tabs
+      className="reference-picker-sources"
+      value={source}
+      onValueChange={(value) => onSourceChange(value as ReferenceSource)}
+    >
+      <TabsList className="reference-picker-tabs" aria-label="参考素材来源">
+        {REFERENCE_SOURCES.map((item) => (
+          <TabsTab key={item.value} value={item.value} data-testid={`reference-tab-${item.value}`}>
+            {item.label}
+          </TabsTab>
+        ))}
+      </TabsList>
+
+      <TabsPanel value="canvas" className="reference-picker-panel">
+        <AssetChoices
+          choices={choices}
+          loading={loading}
+          query={query}
+          rejectionForKind={rejectionForKind}
+          choosing={choosing}
+          canSwitchLocal={canSwitchLocal}
+          empty="画布上暂无媒体节点"
+          onClearFilter={onClearFilters}
+          onSwitchLocal={() => onSourceChange("local")}
+          onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
+        />
+      </TabsPanel>
+      <TabsPanel value="project" className="reference-picker-panel">
+        <AssetChoices
+          choices={choices}
+          loading={loading}
+          query={query}
+          rejectionForKind={rejectionForKind}
+          choosing={choosing}
+          canSwitchLocal={canSwitchLocal}
+          empty="项目内暂无媒体素材"
+          onClearFilter={onClearFilters}
+          onSwitchLocal={() => onSourceChange("local")}
+          onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
+        />
+      </TabsPanel>
+      <TabsPanel value="library" className="reference-picker-panel">
+        <LibraryChoices
+          items={libraryItems}
+          scopeFilter={libraryScope}
+          onScopeFilterChange={onLibraryScopeChange}
+          loading={loading}
+          query={query}
+          rejectionForKind={rejectionForKind}
+          choosing={choosing}
+          canSwitchLocal={canSwitchLocal}
+          onClearFilter={onClearFilters}
+          onSwitchLocal={() => onSourceChange("local")}
+          onChoose={onChooseLibraryItem}
+        />
+      </TabsPanel>
+      <TabsPanel value="local" className="reference-picker-panel">
+        {renderLocalUploadContent({
+          ready: localReady,
+          kinds,
+          choosing,
+          upload: onUpload,
+        })}
+      </TabsPanel>
+    </Tabs>
+  );
 }
 
 interface RenderLocalUploadContentOptions {
@@ -207,220 +339,6 @@ function renderLocalUploadContent({
       <span>选择本地媒体文件</span>
       <small>{supportedMediaText(kinds)}</small>
     </button>
-  );
-}
-
-interface RenderReferencePickerContentProps {
-  title: ReactNode;
-  description: ReactNode;
-  onOpenChange: (open: boolean) => void;
-  source: ReferenceSource;
-  setSource: Dispatch<SetStateAction<ReferenceSource>>;
-  sources: readonly [
-    { readonly value: "canvas"; readonly label: "画布节点" },
-    { readonly value: "project"; readonly label: "本项目素材" },
-    { readonly value: "library"; readonly label: "资源库" },
-    { readonly value: "local"; readonly label: "本地上传" },
-  ];
-  choices: ReferenceAssetChoice[];
-  loading: boolean;
-  query: string;
-  setQuery: Dispatch<SetStateAction<string>>;
-  kinds: readonly ReferenceKindAdmission[];
-  rejectionForKind: (kind: string) => string;
-  referenceRoleSlots: readonly ReferenceRoleSlot[];
-  targetNodeName: string;
-  modeLabel: string;
-  reservedTotal: number;
-  canSwitchLocal: boolean;
-  clearFilters: () => void;
-  choosing: boolean;
-  choose: (asset: { id: string; kind: string }) => Promise<boolean>;
-  libraryItems: AssetItem[];
-  libraryScope: LibraryScopeFilter;
-  setLibraryScope: Dispatch<SetStateAction<LibraryScopeFilter>>;
-  chooseLibraryItem: (item: AssetItem) => Promise<void>;
-  localUploadContent: ReactNode;
-  error: string;
-}
-
-function renderReferencePickerContent({
-  title,
-  description,
-  onOpenChange,
-  source,
-  setSource,
-  sources,
-  choices,
-  loading,
-  query,
-  setQuery,
-  kinds,
-  rejectionForKind,
-  referenceRoleSlots,
-  targetNodeName,
-  modeLabel,
-  reservedTotal,
-  canSwitchLocal,
-  clearFilters,
-  choosing,
-  choose,
-  libraryItems,
-  libraryScope,
-  setLibraryScope,
-  chooseLibraryItem,
-  localUploadContent,
-  error,
-}: RenderReferencePickerContentProps) {
-  return (
-    <>
-      <header className="reference-picker-header">
-        <div>
-          {title}
-          {description}
-        </div>
-        <button type="button" aria-label="关闭参考素材窗口" onClick={() => onOpenChange(false)}>
-          <XIcon size={17} />
-        </button>
-      </header>
-
-      <ReferenceContextSummary
-        targetNodeName={targetNodeName}
-        modeLabel={modeLabel}
-        kinds={kinds}
-        roleSlots={referenceRoleSlots}
-        reservedTotal={reservedTotal}
-      />
-
-      {source !== "local" ? (
-        <ReferenceSearch query={query} onChange={setQuery} onClear={() => setQuery("")} />
-      ) : null}
-
-      {renderReferencePickerTabs({
-        source,
-        setSource,
-        sources,
-        choices,
-        loading,
-        query,
-        rejectionForKind,
-        choosing,
-        canSwitchLocal,
-        clearFilters,
-        choose,
-        libraryItems,
-        libraryScope,
-        setLibraryScope,
-        chooseLibraryItem,
-        localUploadContent,
-      })}
-      {error ? (
-        <p className="reference-picker-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </>
-  );
-}
-
-interface RenderReferencePickerTabsProps {
-  source: ReferenceSource;
-  setSource: Dispatch<SetStateAction<ReferenceSource>>;
-  sources: RenderReferencePickerContentProps["sources"];
-  choices: ReferenceAssetChoice[];
-  loading: boolean;
-  query: string;
-  rejectionForKind: (kind: string) => string;
-  choosing: boolean;
-  canSwitchLocal: boolean;
-  clearFilters: () => void;
-  choose: (asset: { id: string; kind: string }) => Promise<boolean>;
-  libraryItems: AssetItem[];
-  libraryScope: LibraryScopeFilter;
-  setLibraryScope: Dispatch<SetStateAction<LibraryScopeFilter>>;
-  chooseLibraryItem: (item: AssetItem) => Promise<void>;
-  localUploadContent: ReactNode;
-}
-
-function renderReferencePickerTabs({
-  source,
-  setSource,
-  sources,
-  choices,
-  loading,
-  query,
-  rejectionForKind,
-  choosing,
-  canSwitchLocal,
-  clearFilters,
-  choose,
-  libraryItems,
-  libraryScope,
-  setLibraryScope,
-  chooseLibraryItem,
-  localUploadContent,
-}: RenderReferencePickerTabsProps) {
-  return (
-    <Tabs
-      className="reference-picker-sources"
-      value={source}
-      onValueChange={(value) => setSource(value as ReferenceSource)}
-    >
-      <TabsList className="reference-picker-tabs" aria-label="参考素材来源">
-        {sources.map((item) => (
-          <TabsTab key={item.value} value={item.value} data-testid={`reference-tab-${item.value}`}>
-            {item.label}
-          </TabsTab>
-        ))}
-      </TabsList>
-
-      <TabsPanel value="canvas" className="reference-picker-panel">
-        <AssetChoices
-          choices={choices}
-          loading={loading}
-          query={query}
-          rejectionForKind={rejectionForKind}
-          choosing={choosing}
-          canSwitchLocal={canSwitchLocal}
-          empty="画布上暂无媒体节点"
-          onClearFilter={clearFilters}
-          onSwitchLocal={() => setSource("local")}
-          onChoose={(choice) => choose({ id: choice.assetID, kind: choice.kind })}
-        />
-      </TabsPanel>
-      <TabsPanel value="project" className="reference-picker-panel">
-        <AssetChoices
-          choices={choices}
-          loading={loading}
-          query={query}
-          rejectionForKind={rejectionForKind}
-          choosing={choosing}
-          canSwitchLocal={canSwitchLocal}
-          empty="项目内暂无媒体素材"
-          onClearFilter={clearFilters}
-          onSwitchLocal={() => setSource("local")}
-          onChoose={(choice) => choose({ id: choice.assetID, kind: choice.kind })}
-        />
-      </TabsPanel>
-      <TabsPanel value="library" className="reference-picker-panel">
-        <LibraryChoices
-          items={libraryItems}
-          scopeFilter={libraryScope}
-          onScopeFilterChange={setLibraryScope}
-          loading={loading}
-          query={query}
-          rejectionForKind={rejectionForKind}
-          choosing={choosing}
-          canSwitchLocal={canSwitchLocal}
-          onClearFilter={clearFilters}
-          onSwitchLocal={() => setSource("local")}
-          onChoose={chooseLibraryItem}
-        />
-      </TabsPanel>
-      <TabsPanel value="local" className="reference-picker-panel">
-        {localUploadContent}
-      </TabsPanel>
-    </Tabs>
   );
 }
 
@@ -486,6 +404,13 @@ function createReferencePickerActions({
   return { upload, choose, chooseLibraryItem };
 }
 
+interface SourceSessionCache {
+  projectID: string;
+  canvas?: ReferenceAssetChoice[];
+  project?: ReferenceAssetChoice[];
+  library?: AssetItem[];
+}
+
 interface UseReferenceSourcesOptions {
   open: boolean;
   setSource: Dispatch<SetStateAction<ReferenceSource>>;
@@ -519,24 +444,44 @@ function useReferenceSources({
   projectID,
   refreshTick,
 }: UseReferenceSourcesOptions) {
+  const cacheRef = useRef<SourceSessionCache>({ projectID });
+
   useEffect(() => {
     if (!open) return;
+    cacheRef.current = { projectID };
     setSource("canvas");
     setLibraryScope("all");
     setQuery("");
     setError("");
-  }, [open]);
+  }, [open, projectID, setError, setLibraryScope, setQuery, setSource]);
 
   useEffect(() => {
-    if (!open || source === "local") return;
-    let resource = "library";
-    if (source === "canvas") resource = "node";
-    else if (source === "project") resource = "asset";
-    return events.resourceChanged.on((change) => {
-      if (change.resource !== resource) return;
-      setRefreshTick((current) => current + 1);
+    if (!open) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = events.resourceChanged.on((change) => {
+      let relevant = false;
+      if (change.resource === "node") {
+        cacheRef.current.canvas = undefined;
+        relevant = source === "canvas";
+      } else if (change.resource === "asset") {
+        cacheRef.current.project = undefined;
+        relevant = source === "project";
+      } else if (change.resource === "library") {
+        cacheRef.current.library = undefined;
+        relevant = source === "library";
+      }
+      if (!relevant) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        setRefreshTick((current) => current + 1);
+      }, RESOURCE_REFRESH_DEBOUNCE_MS);
     });
-  }, [open, source]);
+    return () => {
+      unsubscribe();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [open, setRefreshTick, source]);
 
   useEffect(() => {
     if (suspended && open) onOpenChange(false);
@@ -549,32 +494,25 @@ function useReferenceSources({
       setLoading(false);
       return;
     }
+    if (cacheRef.current.projectID !== projectID) {
+      cacheRef.current = { projectID };
+    }
+    const cached = readCachedSource(cacheRef.current, source);
+    if (cached) {
+      setChoices(cached.choices);
+      setLibraryItems(cached.libraryItems);
+      setLoading(false);
+      return;
+    }
+
     let active = true;
     setLoading(true);
-    void (async () => {
-      let nextChoices: ReferenceAssetChoice[] = [];
-      let libraryValues: AssetItem[] = [];
-      if (source === "project") {
-        const values = await Assets.listProjectAssets(projectID);
-        nextChoices = values
-          .filter((asset) => isMediaKind(asset.kind))
-          .map((asset) => ({
-            assetID: asset.id,
-            kind: asset.kind,
-            name: asset.name,
-            media: assetPreview(asset),
-          }));
-      } else if (source === "canvas") {
-        const canvas = await Projects.getCanvas(projectID);
-        nextChoices = canvasNodeReferenceChoices(canvas.nodes);
-      } else {
-        libraryValues = await LibraryService.listMediaItems(projectID);
-      }
-      if (active) {
-        setChoices(nextChoices);
-        setLibraryItems(libraryValues.filter((item) => isMediaKind(item.kind)));
-      }
-    })()
+    void fetchReferenceSource(source, projectID, cacheRef.current)
+      .then((loaded) => {
+        if (!active) return;
+        setChoices(loaded.choices);
+        setLibraryItems(loaded.libraryItems);
+      })
       .catch((cause) => {
         if (active) setError(referencePickerErrorMessage(cause));
       })
@@ -584,17 +522,45 @@ function useReferenceSources({
     return () => {
       active = false;
     };
-  }, [open, projectID, refreshTick, source]);
+  }, [open, projectID, refreshTick, setChoices, setError, setLibraryItems, setLoading, source]);
+}
 
-  const sources = useMemo(
-    () =>
-      [
-        { value: "canvas", label: "画布节点" },
-        { value: "project", label: "本项目素材" },
-        { value: "library", label: "资源库" },
-        { value: "local", label: "本地上传" },
-      ] as const,
-    [],
-  );
-  return { sources };
+function readCachedSource(
+  cache: SourceSessionCache,
+  source: Exclude<ReferenceSource, "local">,
+): { choices: ReferenceAssetChoice[]; libraryItems: AssetItem[] } | undefined {
+  if (source === "canvas" && cache.canvas) return { choices: cache.canvas, libraryItems: [] };
+  if (source === "project" && cache.project) return { choices: cache.project, libraryItems: [] };
+  if (source === "library" && cache.library) return { choices: [], libraryItems: cache.library };
+  return undefined;
+}
+
+async function fetchReferenceSource(
+  source: Exclude<ReferenceSource, "local">,
+  projectID: string,
+  cache: SourceSessionCache,
+): Promise<{ choices: ReferenceAssetChoice[]; libraryItems: AssetItem[] }> {
+  if (source === "project") {
+    const values = await Assets.listProjectAssets(projectID);
+    const nextChoices = values
+      .filter((asset) => isMediaKind(asset.kind))
+      .map((asset) => ({
+        assetID: asset.id,
+        kind: asset.kind,
+        name: asset.name,
+        media: assetPreview(asset),
+      }));
+    cache.project = nextChoices;
+    return { choices: nextChoices, libraryItems: [] };
+  }
+  if (source === "canvas") {
+    const canvas = await Projects.getCanvas(projectID);
+    const nextChoices = canvasNodeReferenceChoices(canvas.nodes);
+    cache.canvas = nextChoices;
+    return { choices: nextChoices, libraryItems: [] };
+  }
+  const items = await LibraryService.listMediaItems(projectID);
+  const libraryValues = items.filter((item) => isMediaKind(item.kind));
+  cache.library = libraryValues;
+  return { choices: [], libraryItems: libraryValues };
 }

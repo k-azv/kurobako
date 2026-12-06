@@ -1,38 +1,50 @@
 import type { FooterParameterPartition } from "@/features/configuration/draftHelpers";
-import type { DraftControllerSnapshot } from "@/features/configuration/nodeDraftController";
+import type { DraftControllerSnapshot, NodeDraftController } from "./nodeDraftController";
 import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
-import type { InputMode } from "@/mygo";
+import type { InputMode, ModelCapabilities, Node, NodeDraft, TaskSummary } from "@/mygo";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { type PromptEditorHandle } from "./PromptEditor";
 import { useProviderManager } from "@/features/providers/ProviderManagerContext";
-import { type ModelCapabilities, type Node, type NodeDraft, type TaskSummary } from "@/mygo";
-import { footerDockWidth, partitionFooterParametersForViewport } from "./draftHelpers";
+import {
+  footerDockWidth,
+  matchesDraftModel,
+  partitionFooterParametersForViewport,
+} from "./draftHelpers";
 import { isMissingNode } from "@/lib/errorMessages";
-import { matchesDraftModel } from "./configurationModelIdentity";
+import { getCachedModels } from "./configurationOptions";
 import { DraftReferenceSlotTracker } from "./draftReferenceSlots";
-import type { NodeDraftController } from "./nodeDraftController";
 import { type SelectedNodeAnchor } from "./NodeConfiguration";
+
+export interface ValidationIssues {
+  errors: string[];
+  warnings: string[];
+}
+
+export const EMPTY_VALIDATION_ISSUES: ValidationIssues = { errors: [], warnings: [] };
 
 const configurationGap = 12;
 const configurationMargin = 16;
 const configurationMinimumHeight = 220;
 
-function configurationLayout(anchor: SelectedNodeAnchor): {
+export interface ConfigurationDockLayout {
   left: number;
   top?: number;
   bottom?: number;
   width: number;
   maxHeight: number;
   placement: "above" | "below" | "viewport";
-} {
+}
+
+function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDockLayout {
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
   const width = footerDockWidth(viewportWidth, configurationMargin);
@@ -97,7 +109,12 @@ interface UseConfigurationLayoutOptions {
   dock: RefObject<HTMLElement | null>;
   noticeTimer: RefObject<number | undefined>;
   models: ModelCapabilities[];
-  draft: NodeDraft | undefined;
+  providerID: string;
+  modelID: string;
+  providerAvailable: boolean;
+  modelAvailable: boolean;
+  inputMode: string;
+  hasDraft: boolean;
   anchor: SelectedNodeAnchor;
   previousAnchorBounds: RefObject<{ bottom: number; drawerBottom: number | undefined }>;
   setDrawerTransition: Dispatch<SetStateAction<boolean>>;
@@ -111,20 +128,18 @@ export function useConfigurationLayout({
   dock,
   noticeTimer,
   models,
-  draft,
+  providerID,
+  modelID,
+  providerAvailable,
+  modelAvailable,
+  inputMode,
+  hasDraft,
   anchor,
   previousAnchorBounds,
   setDrawerTransition,
 }: UseConfigurationLayoutOptions): {
   mode: InputMode | undefined;
-  layout: {
-    left: number;
-    top?: number;
-    bottom?: number;
-    width: number;
-    maxHeight: number;
-    placement: "above" | "below" | "viewport";
-  };
+  layout: ConfigurationDockLayout;
   model: ModelCapabilities | undefined;
   modelDisplay: { name: string; provider: string };
   restoreDockFocus: () => void;
@@ -148,11 +163,28 @@ export function useConfigurationLayout({
     [],
   );
 
-  const model = models.find(
-    (value) => draft && matchesDraftModel(draft, value.provider_id, value.id),
+  const model = useMemo(
+    () =>
+      hasDraft
+        ? models.find((value) =>
+            matchesDraftModel(
+              { provider_id: providerID, model_id: modelID } as NodeDraft,
+              value.provider_id,
+              value.id,
+            ),
+          )
+        : undefined,
+    [hasDraft, modelID, models, providerID],
   );
-  const mode = model?.modes.find((value) => value.id === draft?.input_mode);
-  const layout = configurationLayout(anchor);
+  const mode = useMemo(
+    () => model?.modes.find((value) => value.id === inputMode),
+    [inputMode, model],
+  );
+  const layout = useMemo(
+    () => configurationLayout(anchor),
+    [anchor.bottom, anchor.centerX, anchor.drawerBottom, anchor.y],
+  );
+
   useLayoutEffect(() => {
     const previous = previousAnchorBounds.current;
     previousAnchorBounds.current = {
@@ -167,24 +199,30 @@ export function useConfigurationLayout({
     setDrawerTransition(true);
     const timer = setTimeout(() => setDrawerTransition(false), 340);
     return () => clearTimeout(timer);
-  }, [anchor.bottom, anchor.drawerBottom]);
-  const footerParameters =
-    model && mode
-      ? partitionFooterParametersForViewport(model, mode, window.innerWidth)
-      : { inlineParams: [], moreGroups: [] };
-  const modelDisplay = (() => {
-    if (!draft || (!draft.model_id && !draft.provider_id)) {
+  }, [anchor.bottom, anchor.drawerBottom, setDrawerTransition]);
+
+  const viewportWidth = window.innerWidth;
+  const footerParameters = useMemo(
+    () =>
+      model && mode
+        ? partitionFooterParametersForViewport(model, mode, viewportWidth)
+        : { inlineParams: [], moreGroups: [] },
+    [mode, model, viewportWidth],
+  );
+
+  const modelDisplay = useMemo(() => {
+    if (!hasDraft || (!modelID && !providerID)) {
       return { name: "选择模型", provider: "" };
     }
-    if (!draft.provider_available) {
+    if (!providerAvailable) {
       return {
-        name: draft.model_id || "选择模型",
+        name: modelID || "选择模型",
         provider: "服务商不可用",
       };
     }
-    if (!model || !draft.model_available) {
+    if (!model || !modelAvailable) {
       return {
-        name: draft.model_id || "选择模型",
+        name: modelID || "选择模型",
         provider: "模型不可用",
       };
     }
@@ -192,11 +230,13 @@ export function useConfigurationLayout({
       name: model.label,
       provider: model.provider_name,
     };
-  })();
+  }, [hasDraft, model, modelAvailable, modelID, providerAvailable, providerID]);
+
   return { mode, layout, model, modelDisplay, restoreDockFocus, footerParameters };
 }
 
 interface UseDraftPanelLifecycleInput {
+  nodeID: string;
   controller: NodeDraftController;
   enqueue: (work: () => Promise<void>) => Promise<void>;
   close: () => void;
@@ -204,9 +244,11 @@ interface UseDraftPanelLifecycleInput {
   suspended: boolean;
 }
 
-interface DraftPanelLifecycleResult {
+export interface DraftPanelLifecycleResult {
   controllerState: DraftControllerSnapshot;
   active: RefObject<boolean>;
+  sessionID: RefObject<number>;
+  isCurrentSession: (session: number) => boolean;
   nodeDeleted: RefObject<boolean>;
   deletedSources: RefObject<Set<string>>;
   closeIfMissingNode: (cause: unknown) => boolean;
@@ -226,13 +268,14 @@ interface DraftPanelLifecycleResult {
 export function useDraftPanelLifecycle(
   context: UseDraftPanelLifecycleInput,
 ): DraftPanelLifecycleResult {
-  const { controller, enqueue, close, closeCanvasLayer, suspended } = context;
+  const { nodeID, controller, enqueue, close, closeCanvasLayer, suspended } = context;
 
   const dock = useRef<HTMLElement>(null);
   const promptEditorRef = useRef<PromptEditorHandle>(null);
   const controllerState = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const sessionID = useRef(0);
   const handledRefreshEpoch = useRef(controllerState.refreshEpoch);
-  const lastConflictNotice = useRef("");
+  const lastConflictNotice = useRef(controllerState.conflictNotice);
   const providerManager = useProviderManager();
   const providerFocusFrame = useRef<number | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -243,10 +286,46 @@ export function useDraftPanelLifecycle(
   const closeRef = useRef(close);
   const closeCanvasLayerRef = useRef(closeCanvasLayer);
   const suspendedRef = useRef(suspended);
+  const controllerRef = useRef(controller);
   enqueueRef.current = enqueue;
   closeRef.current = close;
   closeCanvasLayerRef.current = closeCanvasLayer;
   suspendedRef.current = suspended;
+  controllerRef.current = controller;
+
+  // 节点切换或面板卸载时推进会话序号隔离过期回调，并同步触发上一节点防抖草稿落盘
+  useLayoutEffect(() => {
+    sessionID.current += 1;
+    nodeDeleted.current = false;
+    deletedSources.current.clear();
+    lastConflictNotice.current = controller.snapshot.conflictNotice;
+    handledRefreshEpoch.current = controller.snapshot.refreshEpoch;
+    if (noticeTimer.current) {
+      clearTimeout(noticeTimer.current);
+      noticeTimer.current = undefined;
+    }
+    const activeController = controller;
+    return () => {
+      activeController.flushDebounced();
+    };
+  }, [controller, nodeID]);
+
+  useEffect(() => {
+    const flushBeforeUnload = () => {
+      controllerRef.current.flushDebounced();
+    };
+    window.addEventListener("beforeunload", flushBeforeUnload);
+    window.addEventListener("pagehide", flushBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", flushBeforeUnload);
+      window.removeEventListener("pagehide", flushBeforeUnload);
+    };
+  }, []);
+
+  const isCurrentSession = useCallback(
+    (session: number) => active.current && !nodeDeleted.current && sessionID.current === session,
+    [],
+  );
 
   const closeDeletedNode = useCallback(() => {
     if (nodeDeleted.current) return;
@@ -266,9 +345,12 @@ export function useDraftPanelLifecycle(
     },
     [closeDeletedNode],
   );
+
   return {
     controllerState,
     active,
+    sessionID,
+    isCurrentSession,
     nodeDeleted,
     deletedSources,
     closeIfMissingNode,
@@ -287,12 +369,13 @@ export function useDraftPanelLifecycle(
 }
 
 interface UseDraftPanelStateInput {
+  nodeID: string;
   controllerState: DraftControllerSnapshot;
   anchor: SelectedNodeAnchor;
   activeTask: TaskSummary | undefined;
 }
 
-interface DraftPanelStateResult {
+export interface DraftPanelStateResult {
   setDraftReady: (ready: boolean) => void;
   setNode: Dispatch<SetStateAction<Node | undefined>>;
   setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
@@ -305,7 +388,8 @@ interface DraftPanelStateResult {
   resumedFromSuspension: RefObject<boolean>;
   readOnly: boolean;
   setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
-  setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
+  setValidationIssues: Dispatch<SetStateAction<ValidationIssues>>;
+  clearValidationIssues: () => void;
   readOnlyRef: RefObject<boolean>;
   setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   setNotice: Dispatch<SetStateAction<string>>;
@@ -323,32 +407,29 @@ interface DraftPanelStateResult {
   pickerOpen: boolean;
   modelPopoverOpen: boolean;
   dropHover: boolean;
-  validationIssues: { errors: string[]; warnings: string[] };
+  validationIssues: ValidationIssues;
   error: string;
   draftGateMessage: string;
   submitting: boolean;
 }
 
 export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanelStateResult {
-  const { controllerState, anchor, activeTask } = context;
+  const { nodeID, controllerState, anchor, activeTask } = context;
 
+  const [trackedNodeID, setTrackedNodeID] = useState(nodeID);
   const [node, setNode] = useState<Node>();
   // 重开面板时直接显示该节点已有的草稿；更换节点类型期间暂时隐藏旧类型的草稿
   const [draftReady, setDraftReady] = useState(true);
-  const draft = draftReady ? controllerState.effectiveDraft : undefined;
-  const [models, setModels] = useState<ModelCapabilities[]>([]);
+  const [models, setModels] = useState<ModelCapabilities[]>(
+    () => getCachedModels(anchor.type) ?? [],
+  );
   const [sources, setSources] = useState<Record<string, Node>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [error, setError] = useState("");
   const [submitBlockedByDraftFailure, setSubmitBlockedByDraftFailure] = useState(false);
-  const hasDraftFailure = controllerState.hasFailure;
-  const draftGateMessage =
-    submitBlockedByDraftFailure && hasDraftFailure ? "草稿保存失败，无法生成" : "";
-  const [validationIssues, setValidationIssues] = useState<{
-    errors: string[];
-    warnings: string[];
-  }>({ errors: [], warnings: [] });
+  const [validationIssues, setValidationIssues] =
+    useState<ValidationIssues>(EMPTY_VALIDATION_ISSUES);
   const [notice, setNotice] = useState("");
   const [drawerTransition, setDrawerTransition] = useState(false);
   const previousAnchorBounds = useRef({
@@ -357,13 +438,53 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
   });
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
-  const [slotTracker] = useState(() => new DraftReferenceSlotTracker());
+  const [slotTracker, setSlotTracker] = useState(() => new DraftReferenceSlotTracker());
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const resumedFromSuspension = useRef(false);
+
+  // 复用已挂载的 NodeConfiguration 切换节点时，在渲染阶段同步清空上一节点的瞬态 UI 状态并命中模型缓存
+  if (trackedNodeID !== nodeID) {
+    setTrackedNodeID(nodeID);
+    setNode(undefined);
+    setDraftReady(true);
+    setModels(getCachedModels(anchor.type) ?? []);
+    setSources({});
+    setPickerOpen(false);
+    setModelPopoverOpen(false);
+    setError("");
+    setSubmitBlockedByDraftFailure(false);
+    setValidationIssues(EMPTY_VALIDATION_ISSUES);
+    setNotice("");
+    setDrawerTransition(false);
+    setDropHover(false);
+    setActiveSlot(null);
+    setSubmitting(false);
+    setSlotTracker(new DraftReferenceSlotTracker());
+  }
+
+  useLayoutEffect(() => {
+    submittingRef.current = false;
+    previousAnchorBounds.current = {
+      bottom: anchor.bottom,
+      drawerBottom: anchor.drawerBottom,
+    };
+  }, [nodeID]);
+
+  const clearValidationIssues = useCallback(() => {
+    setValidationIssues((current) =>
+      current.errors.length || current.warnings.length ? EMPTY_VALIDATION_ISSUES : current,
+    );
+  }, []);
+
+  const draft = draftReady ? controllerState.effectiveDraft : undefined;
+  const hasDraftFailure = controllerState.hasFailure;
+  const draftGateMessage =
+    submitBlockedByDraftFailure && hasDraftFailure ? "草稿保存失败，无法生成" : "";
   const readOnly = Boolean(activeTask) || submitting;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly || submittingRef.current;
+
   return {
     setDraftReady,
     setNode,
@@ -378,6 +499,7 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
     readOnly,
     setModelPopoverOpen,
     setValidationIssues,
+    clearValidationIssues,
     readOnlyRef,
     setSubmitBlockedByDraftFailure,
     setNotice,

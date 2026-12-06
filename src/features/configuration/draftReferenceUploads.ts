@@ -1,6 +1,7 @@
 import type { Asset, NodeDraft } from "@/mygo";
 import { cloneDraft } from "./draftHelpers";
-import type { DraftSession } from "./draftSession";
+import { enqueueOperation, isEpochStale, waitForBackgroundBarriers } from "./draftControllerQueue";
+import type { DraftSession } from "./nodeDraftController";
 
 export function beginUpload(state: DraftSession, kind: string): string {
   // 令牌登记时捕获 queueEpoch；reset/discard/冲突只退役预留并保留该纪元，
@@ -33,13 +34,14 @@ export function authorizeUpload(
     return Promise.reject(staleDraftError(state));
   }
   const uploadEpoch = state.uploads.epochOf(token);
-  return state.enqueueOperation(
+  return enqueueOperation(
+    state,
     async (epoch) => {
       try {
         while (true) {
           const { base, seqBefore } = await awaitStableUploadBase(state, epoch, uploadEpoch);
           const result = await assess(base, state.uploads.reservedKinds(token));
-          await state.waitForBackgroundBarriers();
+          await waitForBackgroundBarriers(state);
           if (!verifyUploadCommitReady(state, epoch, uploadEpoch, seqBefore)) continue;
           if (!result.allowed) {
             throw new Error(result.reason || "没有可用的参考角色");
@@ -65,13 +67,14 @@ export async function commitUploadedAsset(
   plan: (base: NodeDraft, reservedKinds: Record<string, number>) => NodeDraft | Promise<NodeDraft>,
 ): Promise<void> {
   const uploadEpoch = state.uploads.epochOf(token);
-  await state.enqueueOperation(
+  await enqueueOperation(
+    state,
     async (epoch) => {
       try {
         while (true) {
           const { base, seqBefore } = await awaitStableUploadBase(state, epoch, uploadEpoch);
           const planned = await plan(base, state.uploads.reservedKinds(token));
-          await state.waitForBackgroundBarriers();
+          await waitForBackgroundBarriers(state);
           // 以下检查、读取最新草稿、清理预留、登记待确认素材与写入待保存草稿全程同步无 await，
           // 保证过期重置不能在预留已解除但素材尚未纳入草稿的间隙插入
           const latest = verifyUploadCommitReady(state, epoch, uploadEpoch, seqBefore);
@@ -104,7 +107,7 @@ async function awaitStableUploadBase(
   epoch: number,
   uploadEpoch: number | undefined,
 ): Promise<{ base: NodeDraft; seqBefore: number }> {
-  await state.waitForBackgroundBarriers();
+  await waitForBackgroundBarriers(state);
   if (isUploadStale(state, epoch, uploadEpoch)) throw staleDraftError(state);
   if (!state.dependencies.isLive()) throw new Error("节点已删除");
   const base = state.effectiveDraft();
@@ -128,7 +131,8 @@ function verifyUploadCommitReady(
 
 function isUploadStale(state: DraftSession, queueEpoch: number, uploadEpoch?: number): boolean {
   return (
-    state.isEpochStale(queueEpoch) || (uploadEpoch !== undefined && state.isEpochStale(uploadEpoch))
+    isEpochStale(state, queueEpoch) ||
+    (uploadEpoch !== undefined && isEpochStale(state, uploadEpoch))
   );
 }
 

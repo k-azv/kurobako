@@ -8,16 +8,15 @@
   overflow: auto;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-2xl);
-  background: rgba(19, 21, 27, 0.94);
+  background: rgba(18, 21, 28, 0.97);
   box-shadow:
     var(--shadow-floating-composer),
     inset 0 0 0 1px var(--rim);
   color: var(--ink);
   outline: none;
-  backdrop-filter: blur(24px);
   transform: translateX(-50%);
   transform-origin: top center;
-  animation: composer-in 180ms var(--ease-optical);
+  animation: composer-in 140ms var(--ease-optical);
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
@@ -36,11 +35,11 @@
 @keyframes composer-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(-8px) scale(0.98);
+    transform: translateX(-50%) translateY(-6px);
   }
   to {
     opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
+    transform: translateX(-50%) translateY(0);
   }
 }
 
@@ -52,11 +51,11 @@
 @keyframes composer-in-above {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(8px) scale(0.98);
+    transform: translateX(-50%) translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateX(-50%) translateY(0) scale(1);
+    transform: translateX(-50%) translateY(0);
   }
 }
 

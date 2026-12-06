@@ -253,3 +253,11 @@ function referenceFieldsDiffer(left: ReferenceSlot, right: ReferenceSlot) {
   }
   return left.source_node_id !== right.source_node_id || left.asset_id !== right.asset_id;
 }
+
+export function modelKey(model: ModelCapabilities): string {
+  return `${model.provider_id}\u0000${model.id}`;
+}
+
+export function matchesDraftModel(draft: NodeDraft, providerID: string, modelID: string): boolean {
+  return draft.provider_id === providerID && draft.model_id === modelID;
+}

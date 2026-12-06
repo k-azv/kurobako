@@ -5,9 +5,7 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(6, 7, 10, 0.62);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(6, 7, 10, 0.76);
 }
 
 .text-editor-window {

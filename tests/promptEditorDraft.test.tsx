@@ -369,6 +369,10 @@ describe("PromptEditor and NodeDraftController integration", () => {
       });
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
+      const { resetConfigurationCaches } = await import(
+        "@/features/configuration/configurationOptions"
+      );
+      resetConfigurationCaches();
       capture.restore();
     }
   });
@@ -506,6 +510,10 @@ test("configuration keeps edits made during initialization and saves them before
     controller.dispose();
     if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
     else globals.mygo = previousMygo;
+    const { resetConfigurationCaches } = await import(
+      "@/features/configuration/configurationOptions"
+    );
+    resetConfigurationCaches();
     capture.restore();
   }
 });

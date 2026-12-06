@@ -1,7 +1,14 @@
 import type { NodeDraft } from "@/mygo";
 import { cloneDraft, referencesDiffer } from "./draftHelpers";
 import type { DraftEditMergeStrategy, DraftEditOptions } from "./draftControllerTypes";
-import type { DraftSession } from "./draftSession";
+import {
+  beginPlanningOperation,
+  finishTrackedEdit,
+  isEpochStale,
+  registerTrackedEdit,
+  waitForBackgroundBarriers,
+} from "./draftControllerQueue";
+import type { DraftSession } from "./nodeDraftController";
 
 export function enqueueDraftEdit(
   state: DraftSession,
@@ -9,15 +16,15 @@ export function enqueueDraftEdit(
   options: DraftEditOptions = {},
 ): Promise<NodeDraft | undefined> {
   if (state.disposed) return Promise.resolve(undefined);
-  const epoch = state.beginPlanningOperation();
+  const epoch = beginPlanningOperation(state);
   const result = state.operationQueue.enqueue(async () => {
     try {
       return await runDraftEditLoop(state, epoch, plan, options);
     } finally {
-      state.finishTrackedEdit(result);
+      finishTrackedEdit(state, result);
     }
   });
-  return state.registerTrackedEdit(result);
+  return registerTrackedEdit(state, result);
 }
 
 /**
@@ -30,15 +37,15 @@ export function applyReferenceSlotEdit<Meta>(
   restoreNodeReferences = false,
 ): Promise<{ draft: NodeDraft; meta: Meta } | undefined> {
   if (state.disposed) return Promise.resolve(undefined);
-  const epoch = state.beginPlanningOperation();
+  const epoch = beginPlanningOperation(state);
   const result = state.operationQueue.enqueue(async () => {
     try {
       return await runReferenceSlotEditLoop(state, epoch, plan, restoreNodeReferences);
     } finally {
-      state.finishTrackedEdit(result);
+      finishTrackedEdit(state, result);
     }
   });
-  return state.registerTrackedEdit(result);
+  return registerTrackedEdit(state, result);
 }
 
 // 必须在无后续 await 的同步路径上调用，保证校验与 plan()/提交 之间不会被 reset() 插队
@@ -46,7 +53,7 @@ function captureEditAttempt(
   state: DraftSession,
   epoch: number,
 ): { base: NodeDraft; seqBefore: number; refSeqBefore: number } | undefined {
-  if (state.isEpochStale(epoch)) return undefined;
+  if (isEpochStale(state, epoch)) return undefined;
   const base = state.effectiveDraft();
   if (!base) return undefined;
   return {
@@ -82,7 +89,7 @@ async function runDraftEditLoop(
   const mergeStrategy = options.mergeStrategy ?? "replace";
   const restoreNodeReferences = options.restoreNodeReferences ?? false;
   while (true) {
-    await state.waitForBackgroundBarriers();
+    await waitForBackgroundBarriers(state);
     const attempt = captureEditAttempt(state, epoch);
     if (!attempt) return undefined;
     if (options.accepts && !options.accepts(attempt.base)) {
@@ -92,15 +99,15 @@ async function runDraftEditLoop(
     try {
       planned = await plan(attempt.base);
     } catch (cause) {
-      await state.waitForBackgroundBarriers();
-      if (state.isEpochStale(epoch)) return undefined;
+      await waitForBackgroundBarriers(state);
+      if (isEpochStale(state, epoch)) return undefined;
       throw cause;
     }
-    await state.waitForBackgroundBarriers();
+    await waitForBackgroundBarriers(state);
     // 以下纪元复核、serverApplySeq 校验到 commitPlannedDraft 全程同步无 await，覆盖从推演恢复到写入待保存草稿的全过程，
     // 防止微任务 reset() 插队污染重置后状态。serverApplySeq 仅在服务端提交后递增；未发生服务端提交时，
     // 由 mergePlannedDraft 按策略合入本地并发变更（replace 保留最新提示词与修订号，input_mode_switch 额外保留最新 params 与 param_stash）
-    if (state.isEpochStale(epoch)) return undefined;
+    if (isEpochStale(state, epoch)) return undefined;
     if (state.serverApplySeq !== attempt.seqBefore) {
       continue;
     }
@@ -124,21 +131,21 @@ async function runReferenceSlotEditLoop<Meta>(
   restoreNodeReferences: boolean,
 ): Promise<{ draft: NodeDraft; meta: Meta } | undefined> {
   while (true) {
-    await state.waitForBackgroundBarriers();
+    await waitForBackgroundBarriers(state);
     const attempt = captureEditAttempt(state, epoch);
     if (!attempt) return undefined;
     let planned: { draft: NodeDraft; meta: Meta } | undefined;
     try {
       planned = await plan(attempt.base);
     } catch (cause) {
-      await state.waitForBackgroundBarriers();
-      if (state.isEpochStale(epoch)) return undefined;
+      await waitForBackgroundBarriers(state);
+      if (isEpochStale(state, epoch)) return undefined;
       throw cause;
     }
-    await state.waitForBackgroundBarriers();
+    await waitForBackgroundBarriers(state);
     // 以下纪元复核、序号校验到 commitPlannedDraft 全程同步无 await，覆盖从推演恢复到写入槽位变更的全过程：
     // serverApplySeq（服务端写入）或 referenceEditSeq（本地增删改槽位及连线）任一推进都可能使槽位下标失效，必须重算
-    if (state.isEpochStale(epoch)) return undefined;
+    if (isEpochStale(state, epoch)) return undefined;
     if (
       state.serverApplySeq !== attempt.seqBefore ||
       state.referenceEditSeq !== attempt.refSeqBefore

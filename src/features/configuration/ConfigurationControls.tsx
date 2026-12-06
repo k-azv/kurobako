@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useId,
   useLayoutEffect,
@@ -53,7 +54,7 @@ interface MoreParametersProps extends Omit<
   onChange: (key: string, value: string) => void;
 }
 
-export function MoreParameters({
+export const MoreParameters = memo(function MoreParameters({
   groups,
   modelName,
   onChange,
@@ -123,7 +124,7 @@ export function MoreParameters({
       </PopoverContent>
     </Popover>
   );
-}
+});
 
 interface MoreParameterSwitchProps {
   parameter: Parameter;
@@ -169,7 +170,7 @@ function MoreParameterSwitch({
   );
 }
 
-export function ParameterControl({
+export const ParameterControl = memo(function ParameterControl({
   parameter,
   value,
   constraints,
@@ -278,7 +279,7 @@ export function ParameterControl({
       </SelectContent>
     </ConfigurationSelect>
   );
-}
+});
 
 function parameterOptionLabel(parameter: Parameter, option: ParameterOption) {
   if (parameter.key === "duration" && /^\d+$/.test(option.value) && !option.label.includes("秒")) {

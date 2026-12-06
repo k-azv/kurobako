@@ -18,7 +18,8 @@ interface UseConfigurationUploadsOptions {
   nodeDeleted: RefObject<boolean>;
   projectID: string;
   setError: Dispatch<SetStateAction<string>>;
-  active: RefObject<boolean>;
+  sessionID: RefObject<number>;
+  isCurrentSession: (session: number) => boolean;
 }
 
 export function useConfigurationUploads({
@@ -30,7 +31,8 @@ export function useConfigurationUploads({
   nodeDeleted,
   projectID,
   setError,
-  active,
+  sessionID,
+  isCurrentSession,
 }: UseConfigurationUploadsOptions): {
   addLocalPathRef: RefObject<(path: string) => Promise<void>>;
   addBrowserFile: (file: File) => Promise<void>;
@@ -108,6 +110,7 @@ export function useConfigurationUploads({
 
   const addBrowserFile = async (file: File) => {
     if (readOnlyRef.current) return;
+    const session = sessionID.current;
     const kind = mediaKindFromFile(file);
     if (!kind) {
       setError("无法识别媒体类型");
@@ -126,7 +129,7 @@ export function useConfigurationUploads({
         return uploadBrowserMedia(projectID, file);
       });
     } catch (cause) {
-      if (active.current && !nodeDeleted.current) {
+      if (isCurrentSession(session)) {
         setError(formatConfigurationError(cause));
       }
     }

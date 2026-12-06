@@ -1,6 +1,7 @@
-import { type FooterParameterPartition } from "@/features/configuration/draftHelpers";
+import { modelKey, type FooterParameterPartition } from "@/features/configuration/draftHelpers";
 import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
 import {
+  memo,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,7 +27,6 @@ import {
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ConfigurationSelect, MoreParameters, ParameterControl } from "./ConfigurationControls";
 import { type ModelCapabilities, type Node, type NodeDraft } from "@/mygo";
-import { modelKey } from "./configurationModelIdentity";
 
 const nodeTypes = [
   { value: "text", label: "文本" },
@@ -57,7 +57,9 @@ interface ConfigurationModelPickerProps {
   providerManager: ProviderManagerHandle;
   restoreDockFocus: () => void;
   models: ModelCapabilities[];
-  draft: NodeDraft | undefined;
+  draft?: NodeDraft;
+  providerID?: string;
+  modelID?: string;
   changeModel: (providerID: string, modelID: string) => void;
 }
 
@@ -162,7 +164,7 @@ function ModelPopupContent({
   );
 }
 
-export function ConfigurationModelPicker({
+export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   modelPopoverOpen,
   setModelPopoverOpen,
   readOnly,
@@ -172,6 +174,8 @@ export function ConfigurationModelPicker({
   restoreDockFocus,
   models,
   draft,
+  providerID,
+  modelID,
   changeModel,
 }: ConfigurationModelPickerProps): React.JSX.Element {
   const [query, setQuery] = useState("");
@@ -181,6 +185,8 @@ export function ConfigurationModelPicker({
     if (readOnly || suspended) setModelPopoverOpen(false);
   }, [readOnly, setModelPopoverOpen, suspended]);
 
+  const currentProviderID = providerID ?? draft?.provider_id ?? "";
+  const currentModelID = modelID ?? draft?.model_id ?? "";
   const options = useMemo(
     () =>
       models.map((model) => ({
@@ -194,7 +200,7 @@ export function ConfigurationModelPicker({
   );
   const selected =
     options.find(
-      (option) => option.providerID === draft?.provider_id && option.modelID === draft?.model_id,
+      (option) => option.providerID === currentProviderID && option.modelID === currentModelID,
     ) ?? null;
   const { visible, groups } = buildModelGroups(options, selected, query);
   const statusText = modelStatusText(models.length, visible.length, query);
@@ -269,90 +275,109 @@ export function ConfigurationModelPicker({
       </ComboboxPopup>
     </ComboboxRoot>
   );
-}
+});
 
-interface RenderConfigurationFooterProps extends ConfigurationModelPickerProps {
+export interface ConfigurationFooterProps {
+  modelPopoverOpen: boolean;
+  setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
+  readOnly: boolean;
+  suspended: boolean;
+  modelDisplay: { name: string; provider: string };
+  providerManager: ProviderManagerHandle;
+  restoreDockFocus: () => void;
+  models: ModelCapabilities[];
+  changeModel: (providerID: string, modelID: string) => void;
   node: Node | undefined;
   changeNodeType: (kind: string) => void;
   footerParameters: FooterParameterPartition;
-  draft: NodeDraft | undefined;
+  hasDraft: boolean;
+  providerID: string;
+  modelID: string;
+  params: Record<string, string>;
   model: ModelCapabilities | undefined;
   changeParameter: (key: string, value: string) => void;
   generate: () => Promise<void>;
   submitting: boolean;
 }
 
-export function renderConfigurationFooter(
-  input: RenderConfigurationFooterProps,
-): React.JSX.Element {
-  const {
-    node,
-    suspended,
-    readOnly,
-    changeNodeType,
-    footerParameters,
-    draft,
-    model,
-    changeParameter,
-    generate,
-    submitting,
-  } = input;
+const EMPTY_CONSTRAINTS: ModelCapabilities["constraints"] = [];
+
+export const ConfigurationFooter = memo(function ConfigurationFooter({
+  modelPopoverOpen,
+  setModelPopoverOpen,
+  readOnly,
+  suspended,
+  modelDisplay,
+  providerManager,
+  restoreDockFocus,
+  models,
+  changeModel,
+  node,
+  changeNodeType,
+  footerParameters,
+  hasDraft,
+  providerID,
+  modelID,
+  params,
+  model,
+  changeParameter,
+  generate,
+  submitting,
+}: ConfigurationFooterProps): React.JSX.Element {
+  const constraints = model?.constraints ?? EMPTY_CONSTRAINTS;
+  const nodeTypeItems = node?.type_locked
+    ? nodeTypes.filter((item) => item.value === node.type)
+    : nodeTypes;
   return (
     <div className="configuration-footer">
-      {(() => {
-        const nodeTypeItems = node?.type_locked
-          ? nodeTypes.filter((item) => item.value === node.type)
-          : nodeTypes;
-        return (
-          <ConfigurationSelect
-            suspended={suspended}
-            items={nodeTypeItems}
-            value={node?.type ?? ""}
-            disabled={!node || readOnly}
-            onValueChange={(value) => {
-              if (typeof value === "string") changeNodeType(value);
-            }}
-          >
-            <SelectTrigger
-              className="configuration-select configuration-node-type"
-              aria-label="节点类型"
-              title={node?.type_locked ? "节点类型已锁定" : "节点类型"}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent finalFocus={!suspended}>
-              {nodeTypeItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </ConfigurationSelect>
-        );
-      })()}
+      <ConfigurationSelect
+        suspended={suspended}
+        items={nodeTypeItems}
+        value={node?.type ?? ""}
+        disabled={!node || readOnly}
+        onValueChange={(value) => {
+          if (typeof value === "string") changeNodeType(value);
+        }}
+      >
+        <SelectTrigger
+          className="configuration-select configuration-node-type"
+          aria-label="节点类型"
+          title={node?.type_locked ? "节点类型已锁定" : "节点类型"}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent finalFocus={!suspended}>
+          {nodeTypeItems.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </ConfigurationSelect>
 
       <ConfigurationModelPicker
-        modelPopoverOpen={input.modelPopoverOpen}
-        setModelPopoverOpen={input.setModelPopoverOpen}
+        modelPopoverOpen={modelPopoverOpen}
+        setModelPopoverOpen={setModelPopoverOpen}
         readOnly={readOnly}
         suspended={suspended}
-        modelDisplay={input.modelDisplay}
-        providerManager={input.providerManager}
-        restoreDockFocus={input.restoreDockFocus}
-        models={input.models}
-        draft={draft}
-        changeModel={input.changeModel}
+        modelDisplay={modelDisplay}
+        providerManager={providerManager}
+        restoreDockFocus={restoreDockFocus}
+        models={models}
+        providerID={providerID}
+        modelID={modelID}
+        changeModel={changeModel}
       />
 
       {footerParameters.inlineParams.map((parameter) => (
         <ParameterControl
-          key={`${draft?.provider_id ?? ""}:${draft?.model_id ?? ""}:${parameter.key}`}
+          key={`${providerID}:${modelID}:${parameter.key}`}
           parameter={parameter}
-          value={draft?.params[parameter.key] ?? parameter.default}
-          constraints={model?.constraints ?? []}
-          params={draft?.params ?? {}}
-          providerID={draft?.provider_id ?? ""}
-          modelID={draft?.model_id ?? ""}
+          value={params[parameter.key] ?? parameter.default}
+          constraints={constraints}
+          params={params}
+          providerID={providerID}
+          modelID={modelID}
           suspended={suspended}
           readOnly={readOnly}
           onChange={(value) => changeParameter(parameter.key, value)}
@@ -361,11 +386,11 @@ export function renderConfigurationFooter(
 
       <MoreParameters
         groups={footerParameters.moreGroups}
-        modelName={input.modelDisplay.name}
-        constraints={model?.constraints ?? []}
-        params={draft?.params ?? {}}
-        providerID={draft?.provider_id ?? ""}
-        modelID={draft?.model_id ?? ""}
+        modelName={modelDisplay.name}
+        constraints={constraints}
+        params={params}
+        providerID={providerID}
+        modelID={modelID}
         suspended={suspended}
         readOnly={readOnly}
         onChange={changeParameter}
@@ -376,7 +401,7 @@ export function renderConfigurationFooter(
         type="button"
         aria-label="生成"
         title="生成"
-        disabled={readOnly || !draft}
+        disabled={readOnly || !hasDraft}
         onClick={() => void generate()}
       >
         {submitting ? (
@@ -387,4 +412,4 @@ export function renderConfigurationFooter(
       </button>
     </div>
   );
-}
+});

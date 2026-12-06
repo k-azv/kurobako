@@ -1,349 +1,441 @@
-import type { DraftControllerSnapshot } from "@/features/configuration/nodeDraftController";
-import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo } from "react";
-import { formatConfigurationError } from "./ConfigurationControls";
-import { type PromptEditorHandle } from "./PromptEditor";
-import {
-  events,
-  Generation,
-  Nodes,
-  type ModelCapabilities,
-  type Node,
-  type NodeDraft,
-} from "@/mygo";
 import type { DraftEditOptions, NodeDraftController } from "./nodeDraftController";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { formatConfigurationError } from "./ConfigurationControls";
+import { events, Nodes, type Node, type NodeDraft } from "@/mygo";
+import type { NodeKind } from "@/components/nodeKinds";
+import { loadModelsCached } from "./configurationOptions";
+import type { DraftPanelLifecycleResult, DraftPanelStateResult } from "./configurationPanelState";
 
-interface UseConfigurationDraftActionsOptions {
-  active: RefObject<boolean>;
-  nodeDeleted: RefObject<boolean>;
-  referenceKey: string;
-  loadSources: (sourceIDs: string[]) => Promise<void>;
-  closeIfMissingNode: (cause: unknown) => boolean;
-  setError: Dispatch<SetStateAction<string>>;
-  readOnlyRef: RefObject<boolean>;
-  setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
-  setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
-  controller: NodeDraftController;
-  setNotice: Dispatch<SetStateAction<string>>;
-  noticeTimer: RefObject<number | undefined>;
-  controllerState: DraftControllerSnapshot;
-  lastConflictNotice: RefObject<string>;
-  handledRefreshEpoch: RefObject<number>;
-  enqueueRef: RefObject<(work: () => Promise<void>) => Promise<void>>;
-  refreshFromServer: () => Promise<void>;
+export type UseDraftPanelEditingInput = DraftPanelLifecycleResult &
+  DraftPanelStateResult & {
+    controller: NodeDraftController;
+    nodeID: string;
+    anchorType: NodeKind;
+    suspended: boolean;
+    registerPromptEditorFlush: ((flush: (() => void) | null) => void) | undefined;
+  };
+
+function collectReferencedAssetKey(
+  node: Node | undefined,
+  draft: NodeDraft | undefined,
+  sources: Record<string, Node>,
+): string {
+  const ids = new Set<string>();
+  if (node?.current_asset_id) ids.add(node.current_asset_id);
+  for (const slot of draft?.references ?? []) {
+    if (slot.asset_id) ids.add(slot.asset_id);
+  }
+  for (const source of Object.values(sources)) {
+    if (source.current_asset_id) ids.add(source.current_asset_id);
+  }
+  return [...ids].sort().join("|");
 }
 
-function useConfigurationDraftActions({
-  active,
-  nodeDeleted,
-  referenceKey,
-  loadSources,
-  closeIfMissingNode,
-  setError,
-  readOnlyRef,
-  setSubmitBlockedByDraftFailure,
-  setValidationIssues,
-  controller,
-  setNotice,
-  noticeTimer,
-  controllerState,
-  lastConflictNotice,
-  handledRefreshEpoch,
-  enqueueRef,
-  refreshFromServer,
-}: UseConfigurationDraftActionsOptions) {
+function shouldRefreshForChange(
+  change: { resource: string; kind?: string; id?: string },
+  nodeID: string,
+  sourceIDs: Set<string>,
+  assetIDs: Set<string>,
+): boolean {
+  if (change.resource !== "node" && change.resource !== "asset" && change.resource !== "provider") {
+    return false;
+  }
+  if (change.resource === "asset" && change.id && !assetIDs.has(change.id)) {
+    return false;
+  }
+  if (
+    change.resource === "node" &&
+    change.id &&
+    change.id !== nodeID &&
+    !sourceIDs.has(change.id)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function useDraftControllerSync(
+  context: UseDraftPanelEditingInput,
+  refreshFromServer: (forceModels?: boolean) => Promise<void>,
+) {
+  const {
+    clearValidationIssues,
+    controller,
+    controllerState,
+    enqueueRef,
+    handledRefreshEpoch,
+    lastConflictNotice,
+    noticeTimer,
+    setNotice,
+    setSubmitBlockedByDraftFailure,
+  } = context;
   useEffect(() => {
-    if (!active.current || nodeDeleted.current) return;
-    const ids = [...new Set(referenceKey ? referenceKey.split("|") : [])];
-    void loadSources(ids);
-  }, [loadSources, referenceKey]);
-
-  const reportDraftEditError = (cause: unknown) => {
-    if (!active.current || nodeDeleted.current) {
-      return;
-    }
-    if (closeIfMissingNode(cause)) return;
-    setError(formatConfigurationError(cause));
-  };
-
-  const runDraftEdit = async (
-    plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
-    options: DraftEditOptions = {},
-  ): Promise<NodeDraft | undefined> => {
-    if (!active.current || nodeDeleted.current || readOnlyRef.current) {
-      return undefined;
-    }
-    setError("");
-    setSubmitBlockedByDraftFailure(false);
-    setValidationIssues({ errors: [], warnings: [] });
-    return controller.enqueueDraftEdit(plan, options);
-  };
-
-  const editPrompt = (nextPrompt: string) => {
-    const value = controller.effectiveDraft();
-    if (!value || value.prompt === nextPrompt || nodeDeleted.current || readOnlyRef.current) {
-      return;
-    }
-    const next = { ...value, prompt: nextPrompt };
-    if (active.current) {
-      setError("");
-      setSubmitBlockedByDraftFailure(false);
-      setValidationIssues({ errors: [], warnings: [] });
-    }
-    // 浮舱卸载时子组件 PromptEditor 仍可能同步刷出刚确认的组合文本，控制器跨卸载存活须照常写入
-    controller.editDraft(next, false);
-  };
-
-  const undo = async () => {
-    if (readOnlyRef.current) return;
-    setError("");
-    setSubmitBlockedByDraftFailure(false);
-    try {
-      const result = await controller.undoDockEdit();
-      if (result.error && controller.snapshot.failedUndoError !== result.error) {
-        setError(result.error);
-      } else if (result.undone) {
-        setValidationIssues({ errors: [], warnings: [] });
-      }
-    } catch (cause) {
-      setError(formatConfigurationError(cause));
-    }
-  };
-
-  const showNotice = (value: string) => {
-    setNotice(value);
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(""), 2600);
-  };
-
-  useEffect(() => {
-    if (!controllerState.hasFailure) {
-      setSubmitBlockedByDraftFailure(false);
-    }
+    if (!controllerState.hasFailure) setSubmitBlockedByDraftFailure(false);
     if (
       controllerState.conflictNotice &&
       controllerState.conflictNotice !== lastConflictNotice.current
     ) {
       lastConflictNotice.current = controllerState.conflictNotice;
-      showNotice(controllerState.conflictNotice);
+      setNotice(controllerState.conflictNotice);
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      noticeTimer.current = setTimeout(() => setNotice(""), 2600);
     }
     if (handledRefreshEpoch.current !== controllerState.refreshEpoch && controller.canRefresh()) {
       handledRefreshEpoch.current = controllerState.refreshEpoch;
-      setValidationIssues({ errors: [], warnings: [] });
-      void enqueueRef.current(refreshFromServer).catch(() => {});
+      clearValidationIssues();
+      void enqueueRef.current(() => refreshFromServer()).catch(() => {});
     }
-  }, [controller, controllerState, refreshFromServer]);
-  return { runDraftEdit, reportDraftEditError, undo, editPrompt };
+  }, [
+    clearValidationIssues,
+    controller,
+    controllerState,
+    enqueueRef,
+    handledRefreshEpoch,
+    lastConflictNotice,
+    noticeTimer,
+    refreshFromServer,
+    setNotice,
+    setSubmitBlockedByDraftFailure,
+  ]);
 }
 
-interface UseConfigurationRefreshOptions {
-  controller: NodeDraftController;
-  nodeID: string;
-  active: RefObject<boolean>;
-  nodeDeleted: RefObject<boolean>;
-  setNode: Dispatch<SetStateAction<Node | undefined>>;
-  setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
-  setDraftReady: (ready: boolean) => void;
-  setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
-  loadSources: (sourceIDs: string[]) => Promise<void>;
-  referenceKey: string;
-  closeDeletedNode: () => void;
-  deletedSources: RefObject<Set<string>>;
-  setSources: Dispatch<SetStateAction<Record<string, Node>>>;
-  enqueueRef: RefObject<(work: () => Promise<void>) => Promise<void>>;
-  closeIfMissingNode: (cause: unknown) => boolean;
-  setError: Dispatch<SetStateAction<string>>;
-}
-
-function useConfigurationRefresh({
-  controller,
-  nodeID,
-  active,
-  nodeDeleted,
-  setNode,
-  setModels,
-  setDraftReady,
-  setValidationIssues,
-  loadSources,
-  referenceKey,
-  closeDeletedNode,
-  deletedSources,
-  setSources,
-  enqueueRef,
-  closeIfMissingNode,
-  setError,
-}: UseConfigurationRefreshOptions) {
-  const refreshFromServer = useCallback(async () => {
-    if (!controller.canRefresh()) {
-      controller.deferRefresh();
-      return;
-    }
-    const token = controller.captureRefreshToken();
-    const [nodeRecord, latest] = await Promise.all([
-      Nodes.getNode(nodeID),
-      Nodes.getNodeDraft(nodeID),
-    ]);
-    if (!active.current || nodeDeleted.current) return;
-    const available = await Generation.listModels(nodeRecord.type);
-    if (!active.current || nodeDeleted.current) return;
-    if (!controller.syncFromServer(latest, token)) {
-      controller.scheduleRefreshRetry(token);
-      return;
-    }
-    setNode(nodeRecord);
-    setModels(available);
-    setDraftReady(true);
-    setValidationIssues({ errors: [], warnings: [] });
-    await loadSources(
-      latest.references
-        .filter((slot) => slot.kind === "node_reference")
-        .map((slot) => slot.source_node_id),
-    );
-  }, [controller, loadSources, nodeID, setDraftReady]);
+function useConfigurationDraftActions(
+  context: UseDraftPanelEditingInput,
+  referenceKey: string,
+  loadSources: (sourceIDs: string[], session: number) => Promise<void>,
+  refreshFromServer: (forceModels?: boolean) => Promise<void>,
+) {
+  const {
+    active,
+    sessionID,
+    isCurrentSession,
+    nodeDeleted,
+    closeIfMissingNode,
+    setError,
+    readOnlyRef,
+    setSubmitBlockedByDraftFailure,
+    clearValidationIssues,
+    controller,
+  } = context;
 
   useEffect(() => {
+    const session = sessionID.current;
+    if (!isCurrentSession(session)) return;
+    const ids = [...new Set(referenceKey ? referenceKey.split("|") : [])];
+    void loadSources(ids, session);
+  }, [isCurrentSession, loadSources, referenceKey, sessionID]);
+
+  const reportDraftEditError = useCallback(
+    (cause: unknown, expectedSession?: number) => {
+      const alive =
+        expectedSession !== undefined
+          ? isCurrentSession(expectedSession)
+          : active.current && !nodeDeleted.current;
+      if (!alive || closeIfMissingNode(cause)) return;
+      setError(formatConfigurationError(cause));
+    },
+    [active, closeIfMissingNode, isCurrentSession, nodeDeleted, setError],
+  );
+
+  const runDraftEdit = useCallback(
+    async (
+      plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
+      options: DraftEditOptions = {},
+    ): Promise<NodeDraft | undefined> => {
+      if (!active.current || nodeDeleted.current || readOnlyRef.current) return undefined;
+      setError("");
+      setSubmitBlockedByDraftFailure(false);
+      clearValidationIssues();
+      return controller.enqueueDraftEdit(plan, options);
+    },
+    [
+      active,
+      clearValidationIssues,
+      controller,
+      nodeDeleted,
+      readOnlyRef,
+      setError,
+      setSubmitBlockedByDraftFailure,
+    ],
+  );
+
+  const editPrompt = useCallback(
+    (nextPrompt: string) => {
+      const value = controller.effectiveDraft();
+      if (!value || value.prompt === nextPrompt || nodeDeleted.current || readOnlyRef.current) {
+        return;
+      }
+      if (active.current) {
+        setError("");
+        setSubmitBlockedByDraftFailure(false);
+        clearValidationIssues();
+      }
+      // 浮舱卸载或切换节点时子组件 PromptEditor 仍可能同步刷出刚确认的组合文本，控制器跨卸载存活须照常写入
+      controller.editPrompt(nextPrompt);
+    },
+    [
+      active,
+      clearValidationIssues,
+      controller,
+      nodeDeleted,
+      readOnlyRef,
+      setError,
+      setSubmitBlockedByDraftFailure,
+    ],
+  );
+
+  const flushPrompt = useCallback(() => {
+    controller.flushDebounced();
+  }, [controller]);
+
+  const undo = useCallback(async () => {
+    if (readOnlyRef.current) return;
+    const session = sessionID.current;
+    setError("");
+    setSubmitBlockedByDraftFailure(false);
+    try {
+      const result = await controller.undoDockEdit();
+      if (!isCurrentSession(session)) return;
+      if (result.error && controller.snapshot.failedUndoError !== result.error) {
+        setError(result.error);
+      } else if (result.undone) {
+        clearValidationIssues();
+      }
+    } catch (cause) {
+      if (isCurrentSession(session)) setError(formatConfigurationError(cause));
+    }
+  }, [
+    clearValidationIssues,
+    controller,
+    isCurrentSession,
+    readOnlyRef,
+    sessionID,
+    setError,
+    setSubmitBlockedByDraftFailure,
+  ]);
+
+  useDraftControllerSync(context, refreshFromServer);
+
+  return { runDraftEdit, reportDraftEditError, undo, editPrompt, flushPrompt };
+}
+
+function removeDeletedSourceNode(
+  deletedSources: UseDraftPanelEditingInput["deletedSources"],
+  setSources: UseDraftPanelEditingInput["setSources"],
+  deletedID: string,
+): void {
+  deletedSources.current.add(deletedID);
+  setSources((current) => {
+    const next = { ...current };
+    delete next[deletedID];
+    return next;
+  });
+}
+
+async function fetchConfigurationRefresh(
+  context: UseDraftPanelEditingInput,
+  loadSources: (sourceIDs: string[], session: number) => Promise<void>,
+  forceModels: boolean,
+): Promise<void> {
+  const {
+    anchorType,
+    clearValidationIssues,
+    controller,
+    isCurrentSession,
+    nodeID,
+    sessionID,
+    setDraftReady,
+    setModels,
+    setNode,
+  } = context;
+  const session = sessionID.current;
+  if (!controller.canRefresh()) {
+    controller.deferRefresh();
+    return;
+  }
+  const token = controller.captureRefreshToken();
+  const [nodeRecord, latest, initialModels] = await Promise.all([
+    Nodes.getNode(nodeID),
+    Nodes.getNodeDraft(nodeID),
+    loadModelsCached(anchorType, forceModels),
+  ]);
+  if (!isCurrentSession(session)) return;
+  const available =
+    nodeRecord.type === anchorType
+      ? initialModels
+      : await loadModelsCached(nodeRecord.type, forceModels);
+  if (!isCurrentSession(session)) return;
+  if (!controller.syncFromServer(latest, token)) {
+    controller.scheduleRefreshRetry(token);
+    return;
+  }
+  setNode(nodeRecord);
+  setModels(available);
+  setDraftReady(true);
+  clearValidationIssues();
+  await loadSources(
+    latest.references
+      .filter((slot) => slot.kind === "node_reference")
+      .map((slot) => slot.source_node_id),
+    session,
+  );
+}
+
+function useConfigurationRefresh(
+  context: UseDraftPanelEditingInput,
+  referenceKey: string,
+  loadSources: (sourceIDs: string[], session: number) => Promise<void>,
+) {
+  const {
+    controller,
+    nodeID,
+    node,
+    draft,
+    sources,
+    sessionID,
+    isCurrentSession,
+    closeDeletedNode,
+    deletedSources,
+    setSources,
+    enqueueRef,
+    closeIfMissingNode,
+    setError,
+  } = context;
+
+  const referencedAssetKey = useMemo(
+    () => collectReferencedAssetKey(node, draft, sources),
+    [draft, node, sources],
+  );
+
+  const contextRef = useRef(context);
+  contextRef.current = context;
+  const refreshFromServer = useCallback(
+    (forceModels = false) =>
+      fetchConfigurationRefresh(contextRef.current, loadSources, forceModels),
+    [loadSources],
+  );
+
+  useEffect(() => {
+    const session = sessionID.current;
     const sourceIDs = new Set(referenceKey ? referenceKey.split("|") : []);
+    const assetIDs = new Set(referencedAssetKey ? referencedAssetKey.split("|") : []);
     return events.resourceChanged.on((change) => {
-      if (!active.current || nodeDeleted.current) return;
+      if (!isCurrentSession(session)) return;
       if (change.resource === "node" && change.kind === "deleted" && change.id === nodeID) {
         closeDeletedNode();
         return;
       }
-      if (
-        change.resource !== "node" &&
-        change.resource !== "asset" &&
-        change.resource !== "provider"
-      ) {
-        return;
-      }
+      if (!shouldRefreshForChange(change, nodeID, sourceIDs, assetIDs)) return;
       if (
         change.resource === "node" &&
         change.kind === "deleted" &&
         change.id &&
         sourceIDs.has(change.id)
       ) {
-        const deletedID = change.id;
-        deletedSources.current.add(deletedID);
-        setSources((current) => {
-          const next = { ...current };
-          delete next[deletedID];
-          return next;
-        });
-      }
-      if (
-        change.resource === "node" &&
-        change.id &&
-        change.id !== nodeID &&
-        !sourceIDs.has(change.id)
-      ) {
-        return;
+        removeDeletedSourceNode(deletedSources, setSources, change.id);
       }
       if (!controller.canRefresh()) {
         controller.deferRefresh();
         return;
       }
+      const forceModels = change.resource === "provider";
       void enqueueRef
         .current(async () => {
           try {
-            await refreshFromServer();
+            await refreshFromServer(forceModels);
           } catch (cause) {
-            if (!active.current || nodeDeleted.current) return;
-            if (closeIfMissingNode(cause)) return;
+            if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
             setError(formatConfigurationError(cause));
           }
         })
         .catch(() => {});
     });
-  }, [closeDeletedNode, closeIfMissingNode, controller, nodeID, referenceKey, refreshFromServer]);
+  }, [
+    closeDeletedNode,
+    closeIfMissingNode,
+    controller,
+    deletedSources,
+    enqueueRef,
+    isCurrentSession,
+    nodeID,
+    referenceKey,
+    referencedAssetKey,
+    refreshFromServer,
+    sessionID,
+    setError,
+    setSources,
+  ]);
   return { refreshFromServer };
 }
 
-interface UseConfigurationLoadOptions {
-  setDraftReady: (ready: boolean) => void;
-  controller: NodeDraftController;
-  nodeID: string;
-  active: RefObject<boolean>;
-  nodeDeleted: RefObject<boolean>;
-  setNode: Dispatch<SetStateAction<Node | undefined>>;
-  setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
-  setError: Dispatch<SetStateAction<string>>;
-  deletedSources: RefObject<Set<string>>;
-  setSources: Dispatch<SetStateAction<Record<string, Node>>>;
-  draft: NodeDraft | undefined;
-  closeIfMissingNode: (cause: unknown) => boolean;
-  suspendedRef: RefObject<boolean>;
-  dock: RefObject<HTMLElement | null>;
-  suspended: boolean;
-  setPickerOpen: Dispatch<SetStateAction<boolean>>;
-  setDropHover: Dispatch<SetStateAction<boolean>>;
-  setActiveSlot: Dispatch<SetStateAction<string | null>>;
-  resumedFromSuspension: RefObject<boolean>;
-  readOnly: boolean;
-  setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
-  registerPromptEditorFlush: ((flush: (() => void) | null) => void) | undefined;
-  promptEditorRef: RefObject<PromptEditorHandle | null>;
-}
+function useConfigurationLoad(context: UseDraftPanelEditingInput) {
+  const {
+    setDraftReady,
+    controller,
+    nodeID,
+    anchorType,
+    active,
+    sessionID,
+    isCurrentSession,
+    setNode,
+    setModels,
+    setError,
+    deletedSources,
+    setSources,
+    draft,
+    closeIfMissingNode,
+    readOnly,
+    setPickerOpen,
+    setDropHover,
+    setActiveSlot,
+    setModelPopoverOpen,
+    registerPromptEditorFlush,
+    promptEditorRef,
+  } = context;
 
-function useConfigurationLoad({
-  setDraftReady,
-  controller,
-  nodeID,
-  active,
-  nodeDeleted,
-  setNode,
-  setModels,
-  setError,
-  deletedSources,
-  setSources,
-  draft,
-  closeIfMissingNode,
-  suspendedRef,
-  dock,
-  suspended,
-  setPickerOpen,
-  setDropHover,
-  setActiveSlot,
-  resumedFromSuspension,
-  readOnly,
-  setModelPopoverOpen,
-  registerPromptEditorFlush,
-  promptEditorRef,
-}: UseConfigurationLoadOptions) {
-  const load = useCallback(async () => {
-    const token = controller.captureRefreshToken();
-    const [nodeRecord, draftValue] = await Promise.all([
-      Nodes.getNode(nodeID),
-      Nodes.getNodeDraft(nodeID),
-    ]);
-    if (!active.current || nodeDeleted.current) return;
-    const available = await Generation.listModels(nodeRecord.type);
-    if (!active.current || nodeDeleted.current) return;
-    const initialized = controller.initialize(draftValue, token);
-    if (!initialized) {
-      controller.scheduleRefreshRetry(token);
-    }
-    setNode(nodeRecord);
-    setModels(available);
-    setDraftReady(true);
-    setError("");
-  }, [controller, nodeID, setDraftReady]);
+  const load = useCallback(
+    async (session: number) => {
+      const token = controller.captureRefreshToken();
+      // 利用已知 anchorType 并行请求节点、草稿与模型目录，消除串行等待
+      const [nodeRecord, draftValue, initialModels] = await Promise.all([
+        Nodes.getNode(nodeID),
+        Nodes.getNodeDraft(nodeID),
+        loadModelsCached(anchorType),
+      ]);
+      if (!isCurrentSession(session)) return;
+      const available =
+        nodeRecord.type === anchorType ? initialModels : await loadModelsCached(nodeRecord.type);
+      if (!isCurrentSession(session)) return;
+      if (!controller.initialize(draftValue, token)) {
+        controller.scheduleRefreshRetry(token);
+      }
+      setNode(nodeRecord);
+      setModels(available);
+      setDraftReady(true);
+      setError("");
+    },
+    [anchorType, controller, isCurrentSession, nodeID, setDraftReady, setError, setModels, setNode],
+  );
 
-  const loadSources = useCallback(async (sourceIDs: string[]) => {
-    if (!active.current || nodeDeleted.current) return;
-    const liveIDs = sourceIDs.filter((sourceID) => !deletedSources.current.has(sourceID));
-    if (!liveIDs.length) {
-      setSources({});
-      return;
-    }
-    const settled = await Promise.allSettled(liveIDs.map((sourceID) => Nodes.getNode(sourceID)));
-    if (!active.current || nodeDeleted.current) return;
-    const records = settled.flatMap((result) =>
-      result.status === "fulfilled" && !deletedSources.current.has(result.value.id)
-        ? [result.value]
-        : [],
-    );
-    setSources(Object.fromEntries(records.map((record) => [record.id, record])));
-  }, []);
+  const loadSources = useCallback(
+    async (sourceIDs: string[], session: number) => {
+      if (!isCurrentSession(session)) return;
+      const liveIDs = sourceIDs.filter((sourceID) => !deletedSources.current.has(sourceID));
+      if (!liveIDs.length) {
+        setSources((current) => (Object.keys(current).length ? {} : current));
+        return;
+      }
+      const settled = await Promise.allSettled(liveIDs.map((sourceID) => Nodes.getNode(sourceID)));
+      if (!isCurrentSession(session)) return;
+      const records = settled.flatMap((result) =>
+        result.status === "fulfilled" && !deletedSources.current.has(result.value.id)
+          ? [result.value]
+          : [],
+      );
+      setSources(Object.fromEntries(records.map((record) => [record.id, record])));
+    },
+    [deletedSources, isCurrentSession, setSources],
+  );
 
   const referenceKey = useMemo(
     () =>
@@ -357,25 +449,17 @@ function useConfigurationLoad({
 
   useEffect(() => {
     active.current = true;
-    void load().catch((cause) => {
-      if (!active.current || nodeDeleted.current) return;
-      if (closeIfMissingNode(cause)) return;
+    const session = sessionID.current;
+    void load(session).catch((cause) => {
+      if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
       setError(formatConfigurationError(cause));
     });
     return () => {
       active.current = false;
     };
-  }, [closeIfMissingNode, load]);
+  }, [active, closeIfMissingNode, isCurrentSession, load, sessionID, setError]);
 
-  useConfigurationFocus({
-    suspendedRef,
-    dock,
-    suspended,
-    setPickerOpen,
-    setDropHover,
-    setActiveSlot,
-    resumedFromSuspension,
-  });
+  useConfigurationFocus(context);
 
   useEffect(() => {
     if (!readOnly) return;
@@ -383,50 +467,18 @@ function useConfigurationLoad({
     setModelPopoverOpen(false);
     setActiveSlot(null);
     setDropHover(false);
-  }, [readOnly]);
+  }, [readOnly, setActiveSlot, setDropHover, setModelPopoverOpen, setPickerOpen]);
 
   useEffect(() => {
     if (!registerPromptEditorFlush) return;
-    registerPromptEditorFlush(() => promptEditorRef.current?.flushPendingComposition());
+    registerPromptEditorFlush(() => {
+      promptEditorRef.current?.flushPendingComposition();
+      controller.flushDebounced();
+    });
     return () => registerPromptEditorFlush(null);
-  }, [registerPromptEditorFlush]);
-  return { loadSources, referenceKey };
-}
+  }, [controller, promptEditorRef, registerPromptEditorFlush]);
 
-interface UseDraftPanelEditingInput {
-  setDraftReady: (ready: boolean) => void;
-  controller: NodeDraftController;
-  nodeID: string;
-  active: RefObject<boolean>;
-  nodeDeleted: RefObject<boolean>;
-  setNode: Dispatch<SetStateAction<Node | undefined>>;
-  setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
-  setError: Dispatch<SetStateAction<string>>;
-  deletedSources: RefObject<Set<string>>;
-  setSources: Dispatch<SetStateAction<Record<string, Node>>>;
-  draft: NodeDraft | undefined;
-  closeIfMissingNode: (cause: unknown) => boolean;
-  suspendedRef: RefObject<boolean>;
-  dock: RefObject<HTMLElement | null>;
-  suspended: boolean;
-  setPickerOpen: Dispatch<SetStateAction<boolean>>;
-  setDropHover: Dispatch<SetStateAction<boolean>>;
-  setActiveSlot: Dispatch<SetStateAction<string | null>>;
-  resumedFromSuspension: RefObject<boolean>;
-  readOnly: boolean;
-  setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
-  registerPromptEditorFlush: ((flush: (() => void) | null) => void) | undefined;
-  promptEditorRef: RefObject<PromptEditorHandle | null>;
-  setValidationIssues: Dispatch<SetStateAction<{ errors: string[]; warnings: string[] }>>;
-  closeDeletedNode: () => void;
-  enqueueRef: RefObject<(work: () => Promise<void>) => Promise<void>>;
-  readOnlyRef: RefObject<boolean>;
-  setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
-  setNotice: Dispatch<SetStateAction<string>>;
-  noticeTimer: RefObject<number | undefined>;
-  controllerState: DraftControllerSnapshot;
-  lastConflictNotice: RefObject<string>;
-  handledRefreshEpoch: RefObject<number>;
+  return { loadSources, referenceKey };
 }
 
 export function useDraftPanelEditing(context: UseDraftPanelEditingInput): {
@@ -434,38 +486,18 @@ export function useDraftPanelEditing(context: UseDraftPanelEditingInput): {
     plan: (base: NodeDraft) => NodeDraft | Promise<NodeDraft>,
     options?: DraftEditOptions,
   ) => Promise<NodeDraft | undefined>;
-  reportDraftEditError: (cause: unknown) => void;
+  reportDraftEditError: (cause: unknown, expectedSession?: number) => void;
   undo: () => Promise<void>;
   editPrompt: (nextPrompt: string) => void;
+  flushPrompt: () => void;
 } {
   const { loadSources, referenceKey } = useConfigurationLoad(context);
-
-  const { refreshFromServer } = useConfigurationRefresh({
-    ...context,
-    loadSources,
-    referenceKey,
-  });
-
-  const { runDraftEdit, reportDraftEditError, undo, editPrompt } = useConfigurationDraftActions({
-    ...context,
-    referenceKey,
-    loadSources,
-    refreshFromServer,
-  });
-  return { runDraftEdit, reportDraftEditError, undo, editPrompt };
-}
-
-interface UseConfigurationFocusOptions {
-  suspendedRef: RefObject<boolean>;
-  dock: RefObject<HTMLElement | null>;
-  suspended: boolean;
-  setPickerOpen: Dispatch<SetStateAction<boolean>>;
-  setDropHover: Dispatch<SetStateAction<boolean>>;
-  setActiveSlot: Dispatch<SetStateAction<string | null>>;
-  resumedFromSuspension: RefObject<boolean>;
+  const { refreshFromServer } = useConfigurationRefresh(context, referenceKey, loadSources);
+  return useConfigurationDraftActions(context, referenceKey, loadSources, refreshFromServer);
 }
 
 function useConfigurationFocus({
+  nodeID,
   suspendedRef,
   dock,
   suspended,
@@ -473,7 +505,7 @@ function useConfigurationFocus({
   setDropHover,
   setActiveSlot,
   resumedFromSuspension,
-}: UseConfigurationFocusOptions) {
+}: UseDraftPanelEditingInput) {
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       if (!suspendedRef.current) {
@@ -481,7 +513,7 @@ function useConfigurationFocus({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [dock, nodeID, suspendedRef]);
 
   useLayoutEffect(() => {
     if (suspended) {
@@ -503,5 +535,13 @@ function useConfigurationFocus({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [suspended]);
+  }, [
+    dock,
+    resumedFromSuspension,
+    setActiveSlot,
+    setDropHover,
+    setPickerOpen,
+    suspended,
+    suspendedRef,
+  ]);
 }

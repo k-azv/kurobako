@@ -9,7 +9,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
-import { type DragEvent as ReactDragEvent } from "react";
+import { memo, type DragEvent as ReactDragEvent } from "react";
 import { createPortal } from "react-dom";
 import { AudioLines, Film, ImageIcon, Plus } from "@/components/ui/icons";
 import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
@@ -33,7 +33,7 @@ export const quotaLabels: Record<QuotaKind, string> = {
   audio: "音频参考",
 };
 
-interface RenderConfigurationReferencesProps {
+export interface ConfigurationReferencesProps {
   dropHover: boolean;
   readOnly: boolean;
   setDropHover: Dispatch<SetStateAction<boolean>>;
@@ -42,9 +42,6 @@ interface RenderConfigurationReferencesProps {
   active: RefObject<boolean>;
   nodeDeleted: RefObject<boolean>;
   setError: Dispatch<SetStateAction<string>>;
-  acceptedKinds: Set<string>;
-  remainingAcceptedKinds: string[];
-  referenceError: (kind: string) => string;
   setPickerOpen: Dispatch<SetStateAction<boolean>>;
   mediaSlots: KeyedReferenceSlot[];
   sensors: SensorDescriptor<SensorOptions>[];
@@ -57,12 +54,12 @@ interface RenderConfigurationReferencesProps {
   roles: string[];
   roleKinds: Record<string, string[]>;
   orderedImageMode: boolean;
-  changeReferenceRole: (id: string, role: string) => undefined;
-  removeReferenceSlot: (id: string) => undefined;
+  changeReferenceRole: (id: string, role: string) => void;
+  removeReferenceSlot: (id: string) => void;
   activeSlotValue: ReferenceSlot | undefined;
 }
 
-export function renderConfigurationReferences({
+export const ConfigurationReferences = memo(function ConfigurationReferences({
   dropHover,
   readOnly,
   setDropHover,
@@ -86,7 +83,7 @@ export function renderConfigurationReferences({
   changeReferenceRole,
   removeReferenceSlot,
   activeSlotValue,
-}: RenderConfigurationReferencesProps): React.JSX.Element {
+}: ConfigurationReferencesProps): React.JSX.Element {
   return (
     <div
       className={`configuration-slots${dropHover ? " is-drop-hover" : ""}`}
@@ -172,7 +169,7 @@ export function renderConfigurationReferences({
       })}
     </div>
   );
-}
+});
 
 interface RenderSortableReferenceSlotsProps {
   sensors: SensorDescriptor<SensorOptions>[];
@@ -187,8 +184,8 @@ interface RenderSortableReferenceSlotsProps {
   roles: string[];
   roleKinds: Record<string, string[]>;
   orderedImageMode: boolean;
-  changeReferenceRole: (id: string, role: string) => undefined;
-  removeReferenceSlot: (id: string) => undefined;
+  changeReferenceRole: (id: string, role: string) => void;
+  removeReferenceSlot: (id: string) => void;
   activeSlotValue: ReferenceSlot | undefined;
 }
 

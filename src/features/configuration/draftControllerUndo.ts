@@ -7,11 +7,27 @@ import {
   errorMessage,
   DraftPreviewChangedError,
 } from "./draftControllerTypes";
-import type { DraftSession } from "./draftSession";
+import {
+  enqueueOperation,
+  isEpochStale,
+  rethrowFirstRejection,
+  waitForBackgroundBarriers,
+} from "./draftControllerQueue";
+import {
+  applyLoadedDraft,
+  assertServerFresh,
+  commitServerMutation,
+  enterServerMutation,
+  exitServerMutation,
+  flushLocal,
+  handleServerDraftError,
+  prepareServerDispatch,
+} from "./draftPersistence";
+import type { DraftSession } from "./nodeDraftController";
 
 export async function performRetryUndo(state: DraftSession, epoch: number): Promise<void> {
   const failed = state.undoHistory.failedUndo;
-  if (!failed || state.isEpochStale(epoch)) return;
+  if (!failed || isEpochStale(state, epoch)) return;
   const retryResetEpoch = state.resetEpoch;
   if (failed.coupledToken) {
     const result = await performCoupledUndo(state, failed.coupledToken, epoch);
@@ -20,7 +36,7 @@ export async function performRetryUndo(state: DraftSession, epoch: number): Prom
       throw new Error(result.error);
     }
     if (
-      !state.isEpochStale(epoch) &&
+      !isEpochStale(state, epoch) &&
       result.skippedDueToIndependentEdit &&
       state.undoHistory.clearFailure()
     ) {
@@ -53,17 +69,18 @@ export function applyVersionConfig(
   notice: string;
   coupledTracked: boolean;
 }> {
+  state.clearPromptDebounce();
   // 在入队瞬间捕获 queueEpoch，确保 reset/discard/dispose 后排队中的旧操作自动失效
   const epoch = state.queueEpoch;
   const priorEdits = [...state.pendingEdits];
   return state.operationQueue.enqueue(async () => {
-    await state.waitForBackgroundBarriers();
-    state.assertServerFresh(epoch);
-    await state.rethrowFirstRejection(priorEdits, epoch);
-    await state.flushLocal(state.conflictEpoch, epoch);
-    state.assertServerFresh(epoch);
+    await waitForBackgroundBarriers(state);
+    assertServerFresh(state, epoch);
+    await rethrowFirstRejection(state, priorEdits, epoch);
+    await flushLocal(state, state.conflictEpoch, epoch);
+    assertServerFresh(state, epoch);
     if (!state.confirmedDraft) {
-      state.applyLoadedDraft(await state.dependencies.load(state.nodeID), epoch);
+      applyLoadedDraft(state, await state.dependencies.load(state.nodeID), epoch);
     }
     if (
       options.expectedRevision !== undefined &&
@@ -74,18 +91,18 @@ export function applyVersionConfig(
     state.undoHistory.invalidateCoupledLink();
     // 读取 baseDraft、捕获 checkpoint、进入屏障到派发服务端写入全程同步无 await，
     // 防止微任务 editDraft()/reset() 插入造成旧修订并发保存或吞掉并发输入
-    const lease = state.enterServerMutation(epoch);
+    const lease = enterServerMutation(state, epoch);
     let result: { draft: NodeDraft; notice: string };
     try {
-      state.prepareServerDispatch(lease.baseDraft, epoch);
+      prepareServerDispatch(state, lease.baseDraft, epoch);
       result = await execute(lease.baseDraft.revision, cloneDraft(lease.baseDraft));
-      state.commitServerMutation(result.draft, lease, epoch);
+      commitServerMutation(state, result.draft, lease, epoch);
     } catch (cause) {
-      return await state.handleServerDraftError(cause, epoch);
+      return await handleServerDraftError(state, cause, epoch);
     } finally {
-      state.exitServerMutation(lease);
+      exitServerMutation(state, lease);
     }
-    if (state.isEpochStale(epoch)) {
+    if (isEpochStale(state, epoch)) {
       throw staleUndoSkip;
     }
     let coupledTracked = false;
@@ -111,13 +128,15 @@ export function applyVersionConfig(
 
 export function undoDockEdit(state: DraftSession): Promise<{ undone: boolean; error?: string }> {
   if (state.disposed) return Promise.resolve({ undone: false });
+  state.clearPromptDebounce();
   const priorEdits = [...state.pendingEdits];
-  return state.enqueueOperation(
+  return enqueueOperation(
+    state,
     async (epoch) => {
       // 先检查入队时已在途的前序推演/撤销结果，失败时中止本次撤销并保留当前草稿与撤销栈
-      await state.rethrowFirstRejection(priorEdits, epoch);
-      await state.waitForBackgroundBarriers();
-      if (state.isEpochStale(epoch)) return { undone: false };
+      await rethrowFirstRejection(state, priorEdits, epoch);
+      await waitForBackgroundBarriers(state);
+      if (isEpochStale(state, epoch)) return { undone: false };
       const entry = state.undoHistory.top();
       if (!entry) return { undone: false };
       if (entry.fromServerApply) {
@@ -152,26 +171,26 @@ async function commitServerUndoMutation(
   entry: DraftUndoEntry,
   epoch: number,
 ): Promise<NodeDraft> {
-  state.assertServerFresh(epoch);
-  await state.flushLocal(state.conflictEpoch, epoch);
-  state.assertServerFresh(epoch);
+  assertServerFresh(state, epoch);
+  await flushLocal(state, state.conflictEpoch, epoch);
+  assertServerFresh(state, epoch);
   if (!state.confirmedDraft) {
-    state.applyLoadedDraft(await state.dependencies.load(state.nodeID), epoch);
+    applyLoadedDraft(state, await state.dependencies.load(state.nodeID), epoch);
   }
   // 同步捕获基准与编辑序号并立即派发保存，防止微任务插入竞争旧修订
-  const lease = state.enterServerMutation(epoch);
+  const lease = enterServerMutation(state, epoch);
   try {
-    state.prepareServerDispatch(lease.baseDraft, epoch);
+    prepareServerDispatch(state, lease.baseDraft, epoch);
     if (state.undoHistory.top()?.id !== entry.id) {
       throw staleUndoSkip;
     }
     const saved = await saveUndoEntry(state, lease.baseDraft.revision, lease.baseDraft, entry);
-    state.commitServerMutation(saved, lease, epoch);
+    commitServerMutation(state, saved, lease, epoch);
     return saved;
   } catch (cause) {
-    return await state.handleServerDraftError(cause, epoch);
+    return await handleServerDraftError(state, cause, epoch);
   } finally {
-    state.exitServerMutation(lease);
+    exitServerMutation(state, lease);
   }
 }
 
@@ -194,7 +213,7 @@ async function performServerUndo(
     }
     return { undone: false, error };
   }
-  if (state.isEpochStale(epoch)) return { undone: false };
+  if (isEpochStale(state, epoch)) return { undone: false };
   state.undoHistory.clearFailure();
   state.undoHistory.popIfTop(entry.id);
   state.undoHistory.clearApplyNotice();
@@ -208,8 +227,8 @@ async function performLocalUndo(
   epoch: number,
 ): Promise<{ undone: boolean; error?: string }> {
   while (true) {
-    await state.waitForBackgroundBarriers();
-    if (state.isEpochStale(epoch)) return { undone: false };
+    await waitForBackgroundBarriers(state);
+    if (isEpochStale(state, epoch)) return { undone: false };
     const currentEntry = state.undoHistory.top();
     if (currentEntry?.id !== entry.id) {
       return { undone: false };
@@ -230,15 +249,15 @@ async function performLocalUndo(
     try {
       refreshed = await state.dependencies.refreshView(state.nodeID, cloneDraft(mergedDraft));
     } catch (cause) {
-      await state.waitForBackgroundBarriers();
-      if (state.isEpochStale(epoch)) return { undone: false };
+      await waitForBackgroundBarriers(state);
+      if (isEpochStale(state, epoch)) return { undone: false };
       return {
         undone: false,
         error: errorMessage(cause),
       };
     }
-    await state.waitForBackgroundBarriers();
-    if (state.isEpochStale(epoch)) return { undone: false };
+    await waitForBackgroundBarriers(state);
+    if (isEpochStale(state, epoch)) return { undone: false };
     if (state.serverApplySeq !== seqBefore) continue;
     if (!state.undoHistory.popIfTop(currentEntry.id)) {
       return { undone: false };
@@ -279,11 +298,13 @@ export function tryUndoCoupledApply(
     });
   }
 
+  state.clearPromptDebounce();
   const priorEdits = [...state.pendingEdits];
-  return state.enqueueOperation(
+  return enqueueOperation(
+    state,
     async (epoch) => {
       // 先检查入队时已在途的前序编辑结果，避免推演失败后仍回退前序历史状态
-      await state.rethrowFirstRejection(priorEdits, epoch);
+      await rethrowFirstRejection(state, priorEdits, epoch);
       return performCoupledUndo(state, coupledToken, epoch);
     },
     { trackEdit: true },
@@ -296,24 +317,24 @@ async function commitCoupledUndoMutation(
   epoch: number,
   resolved: { entry?: DraftUndoEntry },
 ): Promise<NodeDraft> {
-  state.assertServerFresh(epoch);
+  assertServerFresh(state, epoch);
   if (!state.confirmedDraft) {
-    state.applyLoadedDraft(await state.dependencies.load(state.nodeID), epoch);
+    applyLoadedDraft(state, await state.dependencies.load(state.nodeID), epoch);
   }
   // 同步捕获基准与编辑序号并立即派发保存，防止微任务插入竞争旧修订
-  const lease = state.enterServerMutation(epoch);
+  const lease = enterServerMutation(state, epoch);
   try {
-    state.prepareServerDispatch(lease.baseDraft, epoch);
+    prepareServerDispatch(state, lease.baseDraft, epoch);
     const entry = coupledUndoEntry(state, coupledToken);
     if (!entry) throw coupledUndoSkip;
     resolved.entry = entry;
     const saved = await saveUndoEntry(state, lease.baseDraft.revision, lease.baseDraft, entry);
-    state.commitServerMutation(saved, lease, epoch);
+    commitServerMutation(state, saved, lease, epoch);
     return saved;
   } catch (cause) {
-    return await state.handleServerDraftError(cause, epoch);
+    return await handleServerDraftError(state, cause, epoch);
   } finally {
-    state.exitServerMutation(lease);
+    exitServerMutation(state, lease);
   }
 }
 
@@ -327,7 +348,7 @@ async function performCoupledUndo(
   error?: string;
 }> {
   const targetEntry = coupledUndoEntry(state, coupledToken);
-  if (state.isEpochStale(epoch) || !targetEntry) {
+  if (isEpochStale(state, epoch) || !targetEntry) {
     return {
       reverted: false,
       skippedDueToIndependentEdit: true,
@@ -358,7 +379,7 @@ async function performCoupledUndo(
       error,
     };
   }
-  if (state.isEpochStale(epoch)) {
+  if (isEpochStale(state, epoch)) {
     return {
       reverted: false,
       skippedDueToIndependentEdit: true,

@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import { XIcon } from "@/components/ui/icons";
 import type { Node } from "@/mygo";
 import type { KeyedReferenceSlot } from "./draftReferenceSlots";
@@ -11,7 +11,7 @@ interface ConfigurationTextReferencesProps {
   onRemove: (sourceNodeID: string) => void;
 }
 
-export function ConfigurationTextReferences({
+export const ConfigurationTextReferences = memo(function ConfigurationTextReferences({
   slots,
   sources,
   readOnly,
@@ -39,7 +39,7 @@ export function ConfigurationTextReferences({
       ))}
     </div>
   );
-}
+});
 
 function summary(value?: string) {
   const text = (value ?? "").replace(/\s+/g, " ").trim();

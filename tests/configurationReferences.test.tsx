@@ -3,13 +3,13 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 
-let renderConfigurationReferences: typeof import("@/features/configuration/configurationReferences").renderConfigurationReferences;
-type RenderConfigurationReferencesProps = Parameters<typeof renderConfigurationReferences>[0];
+let ConfigurationReferences: typeof import("@/features/configuration/configurationReferences").ConfigurationReferences;
+type ConfigurationReferencesProps = import("@/features/configuration/configurationReferences").ConfigurationReferencesProps;
 
 beforeAll(async () => {
   GlobalRegistrator.register();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  ({ renderConfigurationReferences } = await import(
+  ({ ConfigurationReferences } = await import(
     "@/features/configuration/configurationReferences"
   ));
 });
@@ -20,8 +20,8 @@ afterAll(async () => {
 });
 
 function referenceProps(
-  overrides: Partial<RenderConfigurationReferencesProps> = {},
-): RenderConfigurationReferencesProps {
+  overrides: Partial<ConfigurationReferencesProps> = {},
+): ConfigurationReferencesProps {
   return {
     dropHover: false,
     readOnly: false,
@@ -31,9 +31,6 @@ function referenceProps(
     active: { current: true },
     nodeDeleted: { current: false },
     setError: () => {},
-    acceptedKinds: new Set(["image"]),
-    remainingAcceptedKinds: [],
-    referenceError: () => "该输入模式最多支持 1 个图片参考",
     setPickerOpen: () => {},
     mediaSlots: [],
     sensors: [],
@@ -46,18 +43,18 @@ function referenceProps(
     roles: ["first_frame"],
     roleKinds: {},
     orderedImageMode: false,
-    changeReferenceRole: () => undefined,
-    removeReferenceSlot: () => undefined,
+    changeReferenceRole: () => {},
+    removeReferenceSlot: () => {},
     activeSlotValue: undefined,
     ...overrides,
   };
 }
 
-async function renderProps(props: RenderConfigurationReferencesProps) {
+async function renderProps(props: ConfigurationReferencesProps) {
   const { createRoot } = await import("react-dom/client");
   const container = document.body.appendChild(document.createElement("div"));
   let root: Root | undefined = createRoot(container);
-  await act(async () => root!.render(renderConfigurationReferences(props)));
+  await act(async () => root!.render(<ConfigurationReferences {...props} />));
   return {
     unmount: async () => {
       await act(async () => root?.unmount());

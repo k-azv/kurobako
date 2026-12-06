@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { RefObject } from "react";
 import Placeholder from "@tiptap/extension-placeholder";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { motion, useIsPresent, useReducedMotion, type TargetAndTransition } from "motion/react";
 import {
@@ -43,6 +43,7 @@ export interface TextEditorProps {
 type EditorInstance = NonNullable<ReturnType<typeof useEditor>>;
 
 const EDITOR_WINDOW_EASE = [0.22, 1, 0.36, 1] as const;
+const MARKDOWN_REPORT_DEBOUNCE_MS = 250;
 
 export interface TextEditorMotion {
   backdropDuration: number;
@@ -142,23 +143,45 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
   const sessionToken = useRef(Symbol("text-editor"));
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
   const compositionRef = useRef<ImeComposition | null>(null);
+  const reportTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastReported = useRef(initialBody);
   const isPresent = useIsPresent();
   const reducedMotion = useReducedMotion() === true;
   const surfaceMotion = textEditorMotion(reducedMotion, sourceRect);
   handlers.current = { onChange, onFlush, onClose, nodeID };
 
+  const clearScheduledReport = () => {
+    if (reportTimerRef.current === undefined) return;
+    clearTimeout(reportTimerRef.current);
+    reportTimerRef.current = undefined;
+  };
+
   const reportMarkdown = (instance: EditorInstance) => {
+    clearScheduledReport();
     const markdown = editorMarkdown(instance);
     if (markdown === lastReported.current) return;
     lastReported.current = markdown;
     handlers.current.onChange(markdown);
   };
 
+  // 普通键入防抖序列化 Markdown，避免每次按键全量遍历文档；IME 确认、失焦、关闭与卸载前同步刷出
+  const scheduleMarkdownReport = (instance: EditorInstance) => {
+    clearScheduledReport();
+    reportTimerRef.current = setTimeout(() => {
+      reportTimerRef.current = undefined;
+      if (!instance.isDestroyed && !compositionRef.current?.isActive) {
+        reportMarkdown(instance);
+      }
+    }, MARKDOWN_REPORT_DEBOUNCE_MS);
+  };
+
   const flushEdits = () => {
     const instance = editorRef.current;
     if (!instance || instance.isDestroyed) return;
     compositionRef.current?.flushPending();
+    if (reportTimerRef.current !== undefined && !compositionRef.current?.isActive) {
+      reportMarkdown(instance);
+    }
   };
 
   const closeEditor = () => {
@@ -166,45 +189,15 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
     handlers.current.onClose();
   };
 
-  const editor = useEditor(
-    {
-      editable: !readOnly,
-      content: initialBody,
-      extensions: [
-        StarterKit,
-        Markdown.configure({
-          html: false,
-          linkify: true,
-          breaks: false,
-          transformPastedText: true,
-          transformCopiedText: true,
-        }),
-        Placeholder.configure({ placeholder: "编写剧本正文" }),
-      ],
-      editorProps: {
-        attributes: {
-          class: "markdown-editor-content",
-          role: "textbox",
-          "aria-label": "文本正文",
-          "aria-multiline": "true",
-        },
-      },
-      onUpdate: ({ editor: instance }) => {
-        if (
-          compositionRef.current?.isActive ||
-          (instance.view.composing && instance.view.hasFocus())
-        ) {
-          return;
-        }
-        reportMarkdown(instance);
-      },
-      onBlur: () => {
-        flushEdits();
-        handlers.current.onFlush();
-      },
-    },
-    [nodeID],
-  );
+  const editor = useTextEditorInstance({
+    nodeID,
+    initialBody,
+    readOnly,
+    compositionRef,
+    scheduleMarkdownReport,
+    flushEdits,
+    handlers,
+  });
   editorRef.current = editor;
 
   useImperativeHandle(
@@ -228,6 +221,8 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
     editor,
     lastReported,
     reportMarkdown,
+    flushEdits,
+    clearScheduledReport,
     compositionRef,
     sessionToken,
     isPresent,
@@ -257,6 +252,71 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
     document.body,
   );
 });
+
+interface UseTextEditorInstanceOptions {
+  nodeID: string;
+  initialBody: string;
+  readOnly: boolean;
+  compositionRef: RefObject<ImeComposition | null>;
+  scheduleMarkdownReport: (instance: EditorInstance) => void;
+  flushEdits: () => void;
+  handlers: RefObject<{
+    onChange: (body: string) => void;
+    onFlush: () => void;
+    onClose: () => void;
+    nodeID: string;
+  }>;
+}
+
+function useTextEditorInstance({
+  nodeID,
+  initialBody,
+  readOnly,
+  compositionRef,
+  scheduleMarkdownReport,
+  flushEdits,
+  handlers,
+}: UseTextEditorInstanceOptions) {
+  return useEditor(
+    {
+      editable: !readOnly,
+      content: initialBody,
+      extensions: [
+        StarterKit,
+        Markdown.configure({
+          html: false,
+          linkify: true,
+          breaks: false,
+          transformPastedText: true,
+          transformCopiedText: true,
+        }),
+        Placeholder.configure({ placeholder: "编写剧本正文" }),
+      ],
+      editorProps: {
+        attributes: {
+          class: "markdown-editor-content",
+          role: "textbox",
+          "aria-label": "文本正文",
+          "aria-multiline": "true",
+        },
+      },
+      onUpdate: ({ editor: instance }) => {
+        if (
+          compositionRef.current?.isActive ||
+          (instance.view.composing && instance.view.hasFocus())
+        ) {
+          return;
+        }
+        scheduleMarkdownReport(instance);
+      },
+      onBlur: () => {
+        flushEdits();
+        handlers.current.onFlush();
+      },
+    },
+    [nodeID],
+  );
+}
 
 function editorInitialFrame(sourceRect: TextEditorSourceRect | null) {
   const viewportWidth = window.innerWidth;
@@ -340,13 +400,30 @@ function FormatButton({
   );
 }
 
-function renderTextEditorFormatting(editor: Editor, readOnly: boolean) {
+function TextEditorFormatToolbar({
+  editor,
+  readOnly,
+}: {
+  editor: Editor;
+  readOnly: boolean;
+}): React.JSX.Element {
+  const active = useEditorState({
+    editor,
+    selector: ({ editor: instance }) => ({
+      bold: instance.isActive("bold"),
+      italic: instance.isActive("italic"),
+      heading: instance.isActive("heading", { level: 1 }),
+      blockquote: instance.isActive("blockquote"),
+      bulletList: instance.isActive("bulletList"),
+      orderedList: instance.isActive("orderedList"),
+    }),
+  });
   return (
     <div className="text-editor-format">
       <div className="text-editor-format-group" role="group" aria-label="行内格式">
         <FormatButton
           label="加粗"
-          active={editor.isActive("bold")}
+          active={active.bold}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleBold().run()}
         >
@@ -354,7 +431,7 @@ function renderTextEditorFormatting(editor: Editor, readOnly: boolean) {
         </FormatButton>
         <FormatButton
           label="斜体"
-          active={editor.isActive("italic")}
+          active={active.italic}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleItalic().run()}
         >
@@ -365,7 +442,7 @@ function renderTextEditorFormatting(editor: Editor, readOnly: boolean) {
       <div className="text-editor-format-group" role="group" aria-label="段落格式">
         <FormatButton
           label="标题"
-          active={editor.isActive("heading", { level: 1 })}
+          active={active.heading}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
         >
@@ -373,7 +450,7 @@ function renderTextEditorFormatting(editor: Editor, readOnly: boolean) {
         </FormatButton>
         <FormatButton
           label="引用"
-          active={editor.isActive("blockquote")}
+          active={active.blockquote}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
         >
@@ -381,7 +458,7 @@ function renderTextEditorFormatting(editor: Editor, readOnly: boolean) {
         </FormatButton>
         <FormatButton
           label="项目列表"
-          active={editor.isActive("bulletList")}
+          active={active.bulletList}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleBulletList().run()}
         >
@@ -389,7 +466,7 @@ function renderTextEditorFormatting(editor: Editor, readOnly: boolean) {
         </FormatButton>
         <FormatButton
           label="有序列表"
-          active={editor.isActive("orderedList")}
+          active={active.orderedList}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
         >
@@ -404,6 +481,8 @@ interface UseTextEditorSyncOptions {
   editor: Editor;
   lastReported: RefObject<string>;
   reportMarkdown: (instance: EditorInstance) => void;
+  flushEdits: () => void;
+  clearScheduledReport: () => void;
   compositionRef: RefObject<ImeComposition | null>;
   sessionToken: RefObject<symbol>;
   isPresent: boolean;
@@ -414,6 +493,8 @@ function useTextEditorSync({
   editor,
   lastReported,
   reportMarkdown,
+  flushEdits,
+  clearScheduledReport,
   compositionRef,
   sessionToken,
   isPresent,
@@ -423,12 +504,16 @@ function useTextEditorSync({
     if (!editor) return;
     lastReported.current = editorMarkdown(editor);
     const gate = new ImeComposition(editor.view, {
-      onStart: () => {},
+      onStart: () => {
+        clearScheduledReport();
+      },
       onSettle: () => reportMarkdown(editor),
     });
     compositionRef.current = gate;
     gate.attach();
     return () => {
+      flushEdits();
+      clearScheduledReport();
       gate.dispose();
       if (compositionRef.current === gate) compositionRef.current = null;
     };
@@ -524,7 +609,7 @@ function renderTextEditorSurface({
         }}
       >
         <header className="text-editor-toolbar">
-          {renderTextEditorFormatting(editor, readOnly)}
+          <TextEditorFormatToolbar editor={editor} readOnly={readOnly} />
           <button
             className="text-editor-close"
             type="button"

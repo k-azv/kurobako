@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { events, Generation, type ParameterOption } from "@/mygo";
+import { events, Generation, type ModelCapabilities, type ParameterOption } from "@/mygo";
 
-interface OptionList {
+export interface OptionList {
   providerID: string;
   options?: ParameterOption[];
   loading: boolean;
@@ -10,70 +10,146 @@ interface OptionList {
   refreshError?: string;
 }
 
-interface ConfigurationOptions {
-  lists: Map<string, OptionList>;
-  load: (providerID: string, parameterKey: string, refresh: boolean) => Promise<void>;
-}
+const optionLists = new Map<string, OptionList>();
+const optionRequests = new Map<string, { providerID: string }>();
+const optionListeners = new Set<() => void>();
 
-const OptionsContext = createContext<ConfigurationOptions | null>(null);
+const modelCache = new Map<string, ModelCapabilities[]>();
+const modelInFlight = new Map<string, Promise<ModelCapabilities[]>>();
+let modelCacheEpoch = 0;
 
-function optionKey(providerID: string, parameterKey: string) {
+let unsubscribeProviderEvents: (() => void) | null = null;
+
+function optionKey(providerID: string, parameterKey: string): string {
   return JSON.stringify([providerID, parameterKey]);
 }
 
-export function ConfigurationOptionsProvider({ children }: { children: ReactNode }): ReactElement {
-  const [lists, setLists] = useState(new Map<string, OptionList>());
-  const requests = useRef(new Map<string, { providerID: string }>());
-  const load = useCallback(async (providerID: string, parameterKey: string, refresh: boolean) => {
-    const key = optionKey(providerID, parameterKey);
-    if (!refresh && requests.current.has(key)) return;
+function notifyOptionListeners(): void {
+  for (const listener of optionListeners) listener();
+}
 
-    // 每个选项列表只接受最后发起的请求，服务商变更时使对应的在途结果失效
-    const request = { providerID };
-    requests.current.set(key, request);
-    setLists((current) =>
-      new Map(current).set(key, { providerID, options: current.get(key)?.options, loading: true }),
-    );
-    let result: OptionList;
-    try {
-      const response = await Generation.listOptions(providerID, parameterKey, refresh);
-      result = {
-        providerID,
-        loading: false,
-        options: response.options,
-        refreshError: response.refresh_error,
-      };
-    } catch (error) {
-      result = { providerID, loading: false, error };
+function subscribeOptionStore(listener: () => void): () => void {
+  optionListeners.add(listener);
+  return () => {
+    optionListeners.delete(listener);
+  };
+}
+
+function invalidateProviderCaches(providerID?: string): void {
+  modelCacheEpoch += 1;
+  modelCache.clear();
+  modelInFlight.clear();
+
+  for (const [key, request] of optionRequests) {
+    if (!providerID || request.providerID === providerID) {
+      optionRequests.delete(key);
     }
-    if (requests.current.get(key) !== request) return;
-    requests.current.delete(key);
-    setLists((current) =>
-      new Map(current).set(key, {
-        ...result,
-        options: result.options ?? current.get(key)?.options,
-      }),
-    );
-  }, []);
+  }
+  let changed = false;
+  for (const [key, list] of optionLists) {
+    if (!providerID || list.providerID === providerID) {
+      optionLists.delete(key);
+      changed = true;
+    }
+  }
+  if (changed) notifyOptionListeners();
+}
 
-  useEffect(() => {
-    const inFlight = requests.current;
-    const unsubscribe = events.resourceChanged.on(({ resource, id }) => {
-      if (resource !== "provider") return;
-      for (const [key, request] of inFlight) {
-        if (!id || request.providerID === id) inFlight.delete(key);
-      }
-      setLists(
-        (current) => new Map([...current].filter(([, list]) => id && list.providerID !== id)),
-      );
-    });
-    return () => {
-      unsubscribe();
-      inFlight.clear();
+function ensureProviderSubscription(): void {
+  if (unsubscribeProviderEvents) return;
+  unsubscribeProviderEvents = events.resourceChanged.on(({ resource, id }) => {
+    if (resource !== "provider") return;
+    invalidateProviderCaches(id);
+  });
+}
+
+async function loadOptionList(
+  providerID: string,
+  parameterKey: string,
+  refresh: boolean,
+): Promise<void> {
+  ensureProviderSubscription();
+  const key = optionKey(providerID, parameterKey);
+  if (!refresh && optionRequests.has(key)) return;
+
+  // 每个选项列表只接受最后发起的请求，服务商变更时使对应的在途结果失效
+  const request = { providerID };
+  optionRequests.set(key, request);
+  const existing = optionLists.get(key);
+  optionLists.set(key, { providerID, options: existing?.options, loading: true });
+  notifyOptionListeners();
+
+  let result: OptionList;
+  try {
+    const response = await Generation.listOptions(providerID, parameterKey, refresh);
+    result = {
+      providerID,
+      loading: false,
+      options: response.options,
+      refreshError: response.refresh_error,
     };
-  }, []);
+  } catch (error) {
+    result = { providerID, loading: false, error };
+  }
+  if (optionRequests.get(key) !== request) return;
+  optionRequests.delete(key);
+  optionLists.set(key, {
+    ...result,
+    options: result.options ?? optionLists.get(key)?.options,
+  });
+  notifyOptionListeners();
+}
 
-  return <OptionsContext.Provider value={{ lists, load }}>{children}</OptionsContext.Provider>;
+export function getCachedModels(nodeKind: string): ModelCapabilities[] | undefined {
+  return modelCache.get(nodeKind);
+}
+
+export function loadModelsCached(
+  nodeKind: string,
+  forceRefresh = false,
+): Promise<ModelCapabilities[]> {
+  ensureProviderSubscription();
+  if (!forceRefresh) {
+    const cached = modelCache.get(nodeKind);
+    if (cached) return Promise.resolve(cached);
+    const pending = modelInFlight.get(nodeKind);
+    if (pending) return pending;
+  }
+  const epoch = modelCacheEpoch;
+  const request = Generation.listModels(nodeKind).then((models) => {
+    if (modelInFlight.get(nodeKind) === request) {
+      modelInFlight.delete(nodeKind);
+    }
+    if (epoch === modelCacheEpoch) {
+      modelCache.set(nodeKind, models);
+    }
+    return models;
+  });
+  request.catch(() => {
+    if (modelInFlight.get(nodeKind) === request) {
+      modelInFlight.delete(nodeKind);
+    }
+  });
+  modelInFlight.set(nodeKind, request);
+  return request;
+}
+
+export function resetConfigurationCaches(): void {
+  unsubscribeProviderEvents?.();
+  unsubscribeProviderEvents = null;
+  modelCacheEpoch += 1;
+  modelCache.clear();
+  modelInFlight.clear();
+  optionRequests.clear();
+  optionLists.clear();
+  notifyOptionListeners();
+}
+
+export function ConfigurationOptionsProvider({ children }: { children: ReactNode }): ReactElement {
+  useEffect(() => {
+    ensureProviderSubscription();
+  }, []);
+  return <>{children}</>;
 }
 
 export function useConfigurationOptions(
@@ -83,13 +159,18 @@ export function useConfigurationOptions(
   list: OptionList | undefined;
   refresh: () => void;
 } {
-  const context = useContext(OptionsContext);
-  if (!context) throw new Error("Dynamic parameters require ConfigurationOptionsProvider");
-  const { lists, load } = context;
-  const list = lists.get(optionKey(providerID, parameterKey));
+  const key = optionKey(providerID, parameterKey);
+  const list = useSyncExternalStore(
+    subscribeOptionStore,
+    () => optionLists.get(key),
+    () => optionLists.get(key),
+  );
   const needsLoad = !list;
   useEffect(() => {
-    if (providerID && needsLoad) void load(providerID, parameterKey, false);
-  }, [needsLoad, load, parameterKey, providerID]);
-  return { list, refresh: () => void load(providerID, parameterKey, true) };
+    if (providerID && needsLoad) void loadOptionList(providerID, parameterKey, false);
+  }, [needsLoad, parameterKey, providerID]);
+  const refresh = useCallback(() => {
+    if (providerID) void loadOptionList(providerID, parameterKey, true);
+  }, [parameterKey, providerID]);
+  return { list, refresh };
 }

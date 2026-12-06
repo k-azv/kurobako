@@ -1,18 +1,20 @@
+import { memo } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { shouldIsolateOverlayUndo } from "@/lib/uiTargets";
 import { ReferencePickerPanel, type ReferencePickerProps } from "./ReferencePickerPanel";
 
 export type { ReferencePickerProps } from "./ReferencePickerPanel";
 
-export function ReferencePicker({
+export const ReferencePicker = memo(function ReferencePicker({
   open,
   suspended = false,
   onOpenChange,
   ...panelProps
 }: ReferencePickerProps): React.JSX.Element {
+  const visible = open && !suspended;
   return (
     <Dialog
-      open={open && !suspended}
+      open={visible}
       onOpenChange={(nextOpen) => {
         if (!suspended) onOpenChange(nextOpen);
       }}
@@ -34,15 +36,17 @@ export function ReferencePicker({
           }
         }}
       >
-        <ReferencePickerPanel
-          {...panelProps}
-          open={open}
-          suspended={suspended}
-          onOpenChange={onOpenChange}
-          title={<DialogTitle>添加参考素材</DialogTitle>}
-          description={<DialogDescription>选择用于当前输入模式的媒体参考</DialogDescription>}
-        />
+        {visible ? (
+          <ReferencePickerPanel
+            {...panelProps}
+            open={visible}
+            suspended={suspended}
+            onOpenChange={onOpenChange}
+            title={<DialogTitle>添加参考素材</DialogTitle>}
+            description={<DialogDescription>选择用于当前输入模式的媒体参考</DialogDescription>}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
-}
+});

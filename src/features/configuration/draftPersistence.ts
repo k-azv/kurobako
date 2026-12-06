@@ -3,24 +3,94 @@ import { cloneDraft, mergeConcurrentDraft } from "./draftHelpers";
 import { isRevisionConflict } from "@/lib/errorMessages";
 import type { EditCheckpoint, ServerMutationLease } from "./draftControllerTypes";
 import { coupledUndoSkip, staleUndoSkip, errorMessage } from "./draftControllerTypes";
-import type { DraftSession } from "./draftSession";
+import {
+  advanceQueueEpoch,
+  enqueueOperation,
+  isEpochStale,
+  rethrowFirstRejection,
+  waitForBackgroundBarriers,
+} from "./draftControllerQueue";
+import type { DraftSession } from "./nodeDraftController";
+
+export async function performRetry(state: DraftSession, epoch?: number): Promise<void> {
+  if (!state.failedSave || isEpochStale(state, epoch)) {
+    return;
+  }
+
+  const retryResetEpoch = state.resetEpoch;
+  state.clearPromptDebounce();
+  state.failedSave = undefined;
+  state.pendingCount = Math.max(1, state.pendingCount);
+  state.notify();
+  // 仅以 resetEpoch 校验外部生命周期重置，保留本轮重试内部冲突读回写入的 failedSave 与报错传播
+  if (state.disposed || state.resetEpoch !== retryResetEpoch) {
+    return;
+  }
+  await startDrain(state);
+  if (state.disposed || state.resetEpoch !== retryResetEpoch) {
+    return;
+  }
+  const failure = state.snapshot.failedSave;
+  if (failure) {
+    throw new Error(failure.error);
+  }
+}
+
+export async function discard(state: DraftSession): Promise<void> {
+  if (state.disposed) return;
+  state.clearPromptDebounce();
+  state.resetEpoch += 1;
+  advanceQueueEpoch(state);
+  state.uploads.retireInFlight();
+  const discardResetEpoch = state.resetEpoch;
+  state.pendingCount = 0;
+  state.failedSave = undefined;
+  state.conflictNotice = "";
+  state.rejectedRefreshToken = undefined;
+  state.confirmedReferenceEditSeq = state.referenceEditSeq;
+  state.undoHistory.reset();
+  state.pendingDraft = state.confirmedDraft ? cloneDraft(state.confirmedDraft) : undefined;
+  state.invalidateSnapshot();
+  await state.uploads.cleanupUnretained(state.confirmedDraft);
+  // cleanupUnretained() 等待期间若发生 reset()/dispose()，不得再由旧 discard(state) 推进 refreshEpoch
+  if (state.disposed || state.resetEpoch !== discardResetEpoch) return;
+  state.skippedRefresh = false;
+  state.refreshEpoch += 1;
+  state.notify();
+}
+
+export async function flush(state: DraftSession): Promise<void> {
+  state.clearPromptDebounce();
+  const conflictBefore = state.conflictEpoch;
+  const flushResetEpoch = state.resetEpoch;
+  const priorEdits = [...state.pendingEdits];
+  return enqueueOperation(state, async (epoch) => {
+    await rethrowFirstRejection(state, priorEdits, epoch);
+    if (state.disposed || state.resetEpoch !== flushResetEpoch) return;
+    state.undoHistory.throwIfFailed();
+    await flushLocal(state, conflictBefore);
+    if (state.disposed || state.resetEpoch !== flushResetEpoch) return;
+    state.undoHistory.throwIfFailed();
+  });
+}
 
 export async function flushLocal(
   state: DraftSession,
   conflictBefore = state.conflictEpoch,
   epoch?: number,
 ): Promise<void> {
+  state.clearPromptDebounce();
   const flushResetEpoch = state.resetEpoch;
   const checkActive = (): boolean => {
     if (state.disposed || state.resetEpoch !== flushResetEpoch) {
-      if (epoch !== undefined && state.isEpochStale(epoch)) throw staleUndoSkip;
+      if (epoch !== undefined && isEpochStale(state, epoch)) throw staleUndoSkip;
       return false;
     }
     if (state.conflictEpoch !== conflictBefore) {
       if (state.failedSave) throw new Error(state.failedSave.error);
       throw new Error(state.conflictNotice || "检测到草稿版本冲突，已刷新为最新保存版本");
     }
-    if (epoch !== undefined && state.isEpochStale(epoch)) throw staleUndoSkip;
+    if (epoch !== undefined && isEpochStale(state, epoch)) throw staleUndoSkip;
     return true;
   };
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -28,7 +98,7 @@ export async function flushLocal(
     await state.activeDrain;
     if (!checkActive()) return;
     if (state.failedSave) {
-      await state.performRetry(epoch);
+      await performRetry(state, epoch);
     }
     if (!checkActive()) return;
     if (!state.failedSave && state.pendingCount === 0 && !state.saving) {
@@ -51,14 +121,15 @@ export function applyServerDraft(
     signal: AbortSignal,
   ) => Promise<NodeDraft>,
 ): Promise<NodeDraft> {
+  state.clearPromptDebounce();
   // 在入队瞬间捕获 queueEpoch，确保 reset/discard/dispose 后排队中的旧操作自动失效
   const epoch = state.queueEpoch;
   const signal = state.epochAbort.signal;
   const priorEdits = [...state.pendingEdits];
   return state.operationQueue.enqueue(async () => {
-    await state.waitForBackgroundBarriers();
+    await waitForBackgroundBarriers(state);
     assertServerFresh(state, epoch);
-    await state.rethrowFirstRejection(priorEdits, epoch);
+    await rethrowFirstRejection(state, priorEdits, epoch);
     await flushLocal(state, state.conflictEpoch, epoch);
     assertServerFresh(state, epoch);
     // 仅在轮到当前任务且前置本地变更已排空后才清除关联撤销标记，避免后发入队抢先失效先发撤销
@@ -83,6 +154,7 @@ export function applyServerDraft(
 }
 
 export function startDrain(state: DraftSession): Promise<void> {
+  state.clearPromptDebounce();
   // 冲突读回与服务端写入期间禁止启动后台保存，避免基于过期 revision 重复派发
   if (state.conflictBarrier.isActive) {
     return state.conflictBarrier.current ?? Promise.resolve();
@@ -93,8 +165,13 @@ export function startDrain(state: DraftSession): Promise<void> {
   if (state.activeDrain || state.disposed) return state.activeDrain ?? Promise.resolve();
   state.activeDrain = drain(state).finally(() => {
     state.activeDrain = null;
-    if (!state.disposed && !state.failedSave && state.pendingCount > 0) {
-      startDrain(state);
+    if (
+      !state.disposed &&
+      !state.failedSave &&
+      state.pendingCount > 0 &&
+      !state.hasPendingDebounce()
+    ) {
+      void startDrain(state);
     }
   });
   return state.activeDrain;
@@ -102,12 +179,17 @@ export function startDrain(state: DraftSession): Promise<void> {
 
 export function assertServerFresh(state: DraftSession, epoch?: number): void {
   if (state.disposed) throw new Error("节点草稿已释放");
-  if (state.isEpochStale(epoch)) throw staleUndoSkip;
+  if (isEpochStale(state, epoch)) throw staleUndoSkip;
 }
 
 function resumeDrainIfNeeded(state: DraftSession): void {
-  if (!state.disposed && !state.failedSave && state.pendingCount > 0) {
-    startDrain(state);
+  if (
+    !state.disposed &&
+    !state.failedSave &&
+    state.pendingCount > 0 &&
+    !state.hasPendingDebounce()
+  ) {
+    void startDrain(state);
   }
 }
 
@@ -158,7 +240,7 @@ export async function handleServerDraftError(
   const error = errorMessage(cause);
   state.serverMutation = false;
   state.saving = false;
-  if (cause === coupledUndoSkip || cause === staleUndoSkip || state.isEpochStale(epoch)) {
+  if (cause === coupledUndoSkip || cause === staleUndoSkip || isEpochStale(state, epoch)) {
     state.notify();
     resumeDrainIfNeeded(state);
     if (state.disposed) throw new Error("节点草稿已释放");
@@ -247,8 +329,11 @@ export function commitServerMutation(
     state.refreshEpoch += 1;
   }
   state.uploads.releaseConfirmed(saved);
-  if (reconcileServerSnapshot(state, saved, lease.baseDraft.references, lease.checkpoint)) {
-    startDrain(state);
+  if (
+    reconcileServerSnapshot(state, saved, lease.baseDraft.references, lease.checkpoint) &&
+    !state.hasPendingDebounce()
+  ) {
+    void startDrain(state);
   }
   state.notify();
 }
@@ -260,10 +345,16 @@ export function exitServerMutation(state: DraftSession, lease: ServerMutationLea
 
 async function drain(state: DraftSession): Promise<void> {
   if (state.saving || state.failedSave || state.disposed) return;
+  if (!state.pendingDraft || state.pendingCount <= 0) return;
   state.saving = true;
-  state.notify();
   try {
-    while (!state.disposed && !state.failedSave && state.pendingDraft && state.pendingCount > 0) {
+    while (
+      !state.disposed &&
+      !state.failedSave &&
+      state.pendingDraft &&
+      state.pendingCount > 0 &&
+      !state.hasPendingDebounce()
+    ) {
       const epoch = state.queueEpoch;
       const editSeq = state.localEditSeq;
       const base = state.confirmedDraft;
@@ -313,7 +404,10 @@ async function drain(state: DraftSession): Promise<void> {
         state.skippedRefresh = false;
         state.refreshEpoch += 1;
       }
-      state.notify();
+      // 若后续仍有待排空变更则先广播当前进度；否则交由 finally 合并 saving=false 一次通知
+      if (state.pendingCount > 0 && !state.hasPendingDebounce()) {
+        state.notify();
+      }
     }
   } finally {
     state.saving = false;
@@ -322,8 +416,9 @@ async function drain(state: DraftSession): Promise<void> {
 }
 
 async function handleConflict(state: DraftSession, error: string): Promise<boolean> {
+  state.clearPromptDebounce();
   state.conflictEpoch += 1;
-  state.advanceQueueEpoch();
+  advanceQueueEpoch(state);
   state.uploads.retireInFlight();
   const conflictResetEpoch = state.resetEpoch;
   const checkpoint = captureEditCheckpoint(state);
@@ -341,7 +436,7 @@ async function handleConflict(state: DraftSession, error: string): Promise<boole
     if (state.disposed || state.resetEpoch !== conflictResetEpoch) {
       return false;
     }
-    state.advanceQueueEpoch();
+    advanceQueueEpoch(state);
     state.uploads.retireInFlight();
     state.confirmedDraft = cloneDraft(latest);
     reconcileServerSnapshot(state, latest, preConflictReferences, checkpoint);
