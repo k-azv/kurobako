@@ -30,7 +30,7 @@ export interface CanvasBubbleShortcutFacts {
   readonly hasSelection: FactValue;
 }
 
-export type CanvasCaptureAction = "close_canvas_layer" | "cancel_pending_configuration_click";
+export type CanvasCaptureAction = "close_canvas_layer";
 
 export type CanvasBubbleAction = "undo" | "delete_selection";
 
@@ -84,10 +84,7 @@ export function decideCanvasCaptureShortcut(
     if (readFact(facts.hasCanvasLayer)) {
       return { kind: "execute_canvas_action", action: "close_canvas_layer" };
     }
-    return {
-      kind: "execute_canvas_action",
-      action: "cancel_pending_configuration_click",
-    };
+    return { kind: "delegate_to_editor" };
   }
   return { kind: "delegate_to_editor" };
 }

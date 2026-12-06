@@ -99,7 +99,13 @@ export class WorkspaceSaveCoordinator {
   updateViewport(next: Viewport): void {
     if (sameViewport(next, this.viewport)) return;
     this.viewport = { x: next.x, y: next.y, zoom: next.zoom };
-    this.markDirty();
+    this.revision += 1;
+    // 视口平移/缩放期间每帧只更新内部坐标并重置防抖，仅在状态初次切换为 pending 时通知 React
+    if (!this.fullSaveFailed && this.status !== "pending") {
+      this.status = "pending";
+      this.publish();
+    }
+    this.scheduleSave();
   }
 
   canSyncExternal(): boolean {
@@ -222,6 +228,10 @@ export class WorkspaceSaveCoordinator {
       this.status = "pending";
     }
     this.publish();
+    this.scheduleSave();
+  }
+
+  private scheduleSave(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
@@ -265,6 +275,7 @@ export class WorkspaceSaveCoordinator {
       }
       this.savedRevision = currentRevision;
       if (this.fullSaveFailed) {
+        this.publish();
         return true;
       }
       this.saveError = "";

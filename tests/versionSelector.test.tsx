@@ -4,7 +4,7 @@ import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
-import { diffPreviewPlan } from "./versionSelectorFixtures";
+import { diffPreviewPlan, useTestExpandedVersionStore } from "./versionSelectorFixtures";
 let VersionSelector: typeof import("@/features/canvas/nodes/VersionSelector").VersionSelector;
 let VersionSelectorContext: typeof import("@/features/canvas/contexts").VersionSelectorContext;
 let Nodes: typeof import("@/mygo").Nodes;
@@ -104,12 +104,11 @@ function Harness({
   ) => void;
 }) {
   const [versions, setVersions] = useState(initialVersions);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const expandedStore = useTestExpandedVersionStore();
   return (
     <VersionSelectorContext
       value={{
-        expandedNodeID: expanded,
-        setExpandedNodeID: setExpanded,
+        ...expandedStore,
         onRequestSwitchVersion: async (_nodeID, target, applyConfig, previewPlan) =>
           onSwitch(target.id, applyConfig, previewPlan),
         onPreviewVersionConfig: async (_nodeID, versionID) =>

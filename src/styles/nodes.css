@@ -101,7 +101,6 @@
   border-radius: var(--radius-sm);
   background: #13161c;
   box-shadow: var(--shadow-aperture-resting);
-  transform: translateZ(0);
   transition:
     box-shadow 180ms var(--ease-optical),
     height 300ms var(--ease-optical);
@@ -400,12 +399,11 @@
   place-items: center;
   border: 0;
   border-radius: 50%;
-  background: rgba(10, 12, 16, 0.68);
+  background: rgba(10, 12, 16, 0.84);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   color: var(--ink);
   cursor: pointer;
   transform: translate(-50%, -50%);
-  backdrop-filter: blur(10px);
   transition:
     background 180ms var(--ease-optical),
     transform 180ms var(--ease-optical);
@@ -424,8 +422,7 @@
   width: 142px;
   padding: 5px 8px;
   border-radius: var(--radius-pill);
-  background: rgba(10, 12, 16, 0.76);
-  backdrop-filter: blur(10px);
+  background: rgba(10, 12, 16, 0.88);
   transform: translateX(-50%);
 }
 
@@ -720,11 +717,10 @@
   gap: 4px;
   padding: 2px;
   border-radius: var(--radius-sm);
-  background: rgba(10, 12, 16, 0.9);
+  background: rgba(12, 14, 19, 0.96);
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.56),
     inset 0 0 0 1px rgba(255, 255, 255, 0.09);
-  backdrop-filter: blur(16px);
   animation: versionStripIn 280ms var(--ease-optical);
 }
 
@@ -1670,11 +1666,10 @@
   padding: 7px 9px 7px 13px;
   border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
   border-radius: var(--radius-pill);
-  background: rgba(18, 21, 28, 0.94);
+  background: rgba(18, 21, 28, 0.97);
   box-shadow:
     var(--shadow-hud-pill),
     inset 0 0 0 1px var(--rim);
-  backdrop-filter: blur(20px);
   color: var(--ink);
   font-size: 12px;
   transform: translateX(-50%);

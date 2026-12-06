@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, useState } from "react";
+import { act, useRef } from "react";
 import type { Root } from "react-dom/client";
-import type { NodeNameContextValue } from "@/features/canvas/contexts";
+import type { NodeNameContextValue, NodeNameEditorState } from "@/features/canvas/contexts";
 
 let NodeNameControl: typeof import("@/features/canvas/nodes/NodeNameControl").NodeNameControl;
 let NodeNameContext: typeof import("@/features/canvas/contexts").NodeNameContext;
@@ -36,16 +36,25 @@ function Harness({
   saves: Array<{ nodeID: string; name: string; restoreFocus: boolean }>;
   closes: Array<boolean>;
 }) {
-  const [editor, setEditor] = useState<NodeNameContextValue["editor"]>(null);
+  const editorRef = useRef<NodeNameEditorState | null>(null);
+  const listenersRef = useRef(new Set<() => void>());
+  const setEditor = (next: NodeNameEditorState | null) => {
+    editorRef.current = next;
+    for (const listener of Array.from(listenersRef.current)) listener();
+  };
   const value: NodeNameContextValue = {
-    editor,
+    subscribeEditor: (listener) => {
+      listenersRef.current.add(listener);
+      return () => listenersRef.current.delete(listener);
+    },
+    getEditor: () => editorRef.current,
     nameFor: () => initialName,
     beginRename: (nodeID, nextSurface, returnFocus) => {
       setEditor({ nodeID, surface: nextSurface, returnFocus });
     },
     closeRename: (restoreFocus) => {
       closes.push(restoreFocus);
-      const returnFocus = editor?.returnFocus ?? null;
+      const returnFocus = editorRef.current?.returnFocus ?? null;
       setEditor(null);
       if (restoreFocus) {
         requestAnimationFrame(() => returnFocus?.focus({ preventScroll: true }));

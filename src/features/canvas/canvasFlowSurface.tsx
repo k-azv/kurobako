@@ -1,7 +1,7 @@
 import type { OnConnectStartParams } from "@xyflow/react";
 import type { ConnectionLineComponentProps } from "@xyflow/react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
-import { type ReactElement, type ReactNode } from "react";
+import type { Dispatch, MouseEvent as ReactMouseEvent, RefObject, SetStateAction } from "react";
+import { useMemo, useRef, type ReactElement, type ReactNode } from "react";
 import {
   Background,
   ReactFlow,
@@ -29,13 +29,13 @@ import {
 } from "./canvasMenuInteractions";
 
 function isInteractiveNodeControl(target: EventTarget | null) {
-  return (
-    target instanceof Element &&
-    Boolean(
-      target.closest(
-        "button,input,textarea,select,[role='slider'],[contenteditable='true'],.react-flow__handle,.react-flow__node .nodrag,.version-selector,.version-switch-dialog",
-      ),
-    )
+  if (!(target instanceof Element)) return false;
+  // 画布外置节点名称按钮允许单击穿透选中并展开配置舱，双击则由 NodeNameControl 拦截进入重命名
+  if (target.closest(".node-name-trigger")) return false;
+  return Boolean(
+    target.closest(
+      "button,input,textarea,select,[role='slider'],[contenteditable='true'],.react-flow__handle,.react-flow__node .nodrag,.version-selector,.version-switch-dialog",
+    ),
   );
 }
 
@@ -47,82 +47,70 @@ interface CreateNodeDragStopHandlerProps {
   positionCoordinator: CanvasPositionCoordinator;
 }
 
-function createNodeDragStopHandler({
-  dragSessions,
-  setDragging,
-  scheduleAnchor,
-  records,
-  positionCoordinator,
-}: CreateNodeDragStopHandlerProps) {
-  return (_event: MouseEvent | TouchEvent, node: CanvasFlowNode, moved: CanvasFlowNode[]) => {
-    const session = dragSessions.current.get(node.id);
-    dragSessions.current.delete(node.id);
-    if (dragSessions.current.size === 0) {
-      setDragging(false);
-      scheduleAnchor();
-    }
-    const positions = moved.map((value) => ({
-      id: value.id,
-      x: value.position.x,
-      y: value.position.y,
-      z_index:
-        session?.promoted.get(value.id) ??
-        records.current.find((record) => record.node.id === value.id)?.z_index ??
-        value.zIndex ??
-        0,
-    }));
-    if (!positions.length) return;
-    void positionCoordinator.enqueueMove(positions).catch(() => {});
-  };
+function handleNodeDragStop(
+  {
+    dragSessions,
+    setDragging,
+    scheduleAnchor,
+    records,
+    positionCoordinator,
+  }: CreateNodeDragStopHandlerProps,
+  node: CanvasFlowNode,
+  moved: CanvasFlowNode[],
+) {
+  const session = dragSessions.current.get(node.id);
+  dragSessions.current.delete(node.id);
+  if (dragSessions.current.size === 0) {
+    setDragging(false);
+    scheduleAnchor();
+  }
+  const positions = moved.map((value) => ({
+    id: value.id,
+    x: value.position.x,
+    y: value.position.y,
+    z_index:
+      session?.promoted.get(value.id) ??
+      records.current.find((record) => record.node.id === value.id)?.z_index ??
+      value.zIndex ??
+      0,
+  }));
+  if (!positions.length) return;
+  void positionCoordinator.enqueueMove(positions).catch(() => {});
 }
 
-interface CreateNodeClickHandlerProps {
-  cancelConfigurationClick: () => void;
+interface NodeClickProps {
   expandedVersionNodeID: string | null;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   openTextEditor: (nodeID: string) => void;
   openViewer: (nodeID: string, metadataOpen?: boolean) => void;
   configurationNode: string | null;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
-  configurationClick: RefObject<number | undefined>;
+  openConfigurationNode: (nodeID: string) => void;
   scheduleAnchor: () => void;
 }
 
-function createNodeClickHandler({
-  cancelConfigurationClick,
-  expandedVersionNodeID,
-  setExpandedVersionNodeID,
-  openTextEditor,
-  openViewer,
-  configurationNode,
-  setConfigurationNode,
-  configurationClick,
-  scheduleAnchor,
-}: CreateNodeClickHandlerProps) {
-  return (event: React.MouseEvent<Element, MouseEvent>, node: CanvasFlowNode) => {
-    cancelConfigurationClick();
-    if (isInteractiveNodeControl(event.target)) return;
-    if (expandedVersionNodeID) {
-      setExpandedVersionNodeID(null);
-    }
-    if (event.detail >= 2) {
-      if (node.type === "text") openTextEditor(node.id);
-      else openViewer(node.id);
-      return;
-    }
-    if (configurationNode === node.id) return;
-    setConfigurationNode(null);
-    configurationClick.current = setTimeout(() => {
-      configurationClick.current = undefined;
-      setConfigurationNode(node.id);
-      scheduleAnchor();
-    }, 240);
-  };
+function handleNodeClick(
+  input: NodeClickProps,
+  event: ReactMouseEvent<Element>,
+  node: CanvasFlowNode,
+) {
+  if (isInteractiveNodeControl(event.target)) return;
+  if (input.expandedVersionNodeID) {
+    input.setExpandedVersionNodeID(null);
+  }
+  if (event.detail >= 2) {
+    input.setConfigurationNode(null);
+    if (node.type === "text") input.openTextEditor(node.id);
+    else input.openViewer(node.id);
+    return;
+  }
+  if (input.configurationNode === node.id) return;
+  input.openConfigurationNode(node.id);
 }
 
 export interface RenderCanvasFlowInput
   extends
-    CreateNodeClickHandlerProps,
+    NodeClickProps,
     CreateNodeDragStopHandlerProps,
     CreateNodeMenuHandlerProps,
     CreateSelectionMenuHandlerProps {
@@ -146,133 +134,159 @@ export interface RenderCanvasFlowInput
   children: ReactNode;
 }
 
-export function renderCanvasFlow(input: RenderCanvasFlowInput): React.JSX.Element {
-  const {
-    nodes,
-    edges,
-    viewport,
-    flow,
-    scheduleAnchor,
-    replaceNodes,
-    setEdges,
-    connectionLineComponent,
-    edgesRef,
-    connectionDrag,
-    changeReference,
-    finishConnection,
-    cancelConfigurationClick,
-    openTextEditor,
-    openViewer,
-    setMenu,
-    edgeElement,
-    canvas,
-    setConfigurationNode,
-    setExpandedVersionNodeID,
-    onMove,
-    anchorFrame,
-    promoteDraggedNodes,
-    dragSessions,
-    setConfigurationAnchorPending,
-    setDragging,
-    children,
-  } = input;
-  return (
-    <ReactFlow<CanvasFlowNode, Edge>
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={canvasNodeTypes}
-      defaultViewport={viewport}
-      onInit={(instance) => {
-        flow.current = instance;
-        scheduleAnchor();
-      }}
-      onNodesChange={(changes: NodeChange<CanvasFlowNode>[]) => {
-        replaceNodes((current) => applyNodeChanges(changes, current));
-      }}
-      onEdgesChange={(changes: EdgeChange[]) =>
-        setEdges((current) => applyEdgeChanges(changes, current))
-      }
-      connectionRadius={0}
-      connectionLineComponent={connectionLineComponent}
-      isValidConnection={(connection: Connection | Edge) =>
-        connectionAllowed(connection, edgesRef.current)
-      }
-      onConnectStart={createConnectionDragStart(connectionDrag)}
-      onConnect={(connection: Connection) => {
-        if (connectionDrag.current) return;
-        void changeReference(connection.source, connection.target, true);
-      }}
-      onConnectEnd={finishConnection}
-      onNodeClick={createNodeClickHandler(input)}
-      onNodeDoubleClick={(event, node) => {
-        cancelConfigurationClick();
+const PRO_OPTIONS = { hideAttribution: true };
+const PAN_ON_DRAG: number[] = [0, 1];
+const MULTI_SELECTION_KEY_CODE = ["Shift", "Control", "Meta"];
+
+function useStableFlowHandlers(inputRef: RefObject<RenderCanvasFlowInput>) {
+  return useMemo(
+    () => ({
+      onInit: (instance: FlowInstance) => {
+        inputRef.current.flow.current = instance;
+        inputRef.current.scheduleAnchor();
+      },
+      onNodesChange: (changes: NodeChange<CanvasFlowNode>[]) => {
+        inputRef.current.replaceNodes((current) => applyNodeChanges(changes, current));
+      },
+      onEdgesChange: (changes: EdgeChange[]) => {
+        inputRef.current.setEdges((current) => applyEdgeChanges(changes, current));
+      },
+      isValidConnection: (connection: Connection | Edge) =>
+        connectionAllowed(connection, inputRef.current.edgesRef.current),
+      onConnectStart: (_event: MouseEvent | TouchEvent, params: OnConnectStartParams) => {
+        inputRef.current.connectionDrag.current =
+          params.nodeId && (params.handleType === "source" || params.handleType === "target")
+            ? {
+                nodeID: params.nodeId,
+                handleType: params.handleType,
+                cancelled: false,
+              }
+            : null;
+      },
+      onConnect: (connection: Connection) => {
+        if (inputRef.current.connectionDrag.current) return;
+        void inputRef.current.changeReference(connection.source, connection.target, true);
+      },
+      onConnectEnd: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+        inputRef.current.finishConnection(event, state);
+      },
+      onNodeClick: (event: ReactMouseEvent<Element>, node: CanvasFlowNode) => {
+        handleNodeClick(inputRef.current, event, node);
+      },
+      onNodeDoubleClick: (event: ReactMouseEvent<Element>, node: CanvasFlowNode) => {
         if (isInteractiveNodeControl(event.target)) return;
+        inputRef.current.setConfigurationNode(null);
         if (node.type === "text") {
-          openTextEditor(node.id);
+          inputRef.current.openTextEditor(node.id);
           return;
         }
-        openViewer(node.id);
-      }}
-      onNodeContextMenu={createNodeMenuHandler(input)}
-      onEdgeContextMenu={createEdgeMenuHandler(setMenu, edgeElement, canvas)}
-      onSelectionContextMenu={createSelectionMenuHandler(input)}
-      onPaneContextMenu={createPaneMenuHandler(setMenu, canvas)}
-      onPaneClick={() => {
-        setMenu(null);
-        setConfigurationNode(null);
-        setExpandedVersionNodeID(null);
-      }}
-      onMoveStart={(event, value) => {
+        inputRef.current.openViewer(node.id);
+      },
+      onNodeContextMenu: (event: ReactMouseEvent<Element>, node: CanvasFlowNode) => {
+        createNodeMenuHandler(inputRef.current)(event, node);
+      },
+      onEdgeContextMenu: (event: ReactMouseEvent<Element>, edge: Edge) => {
+        const current = inputRef.current;
+        createEdgeMenuHandler(current.setMenu, current.edgeElement, current.canvas)(event, edge);
+      },
+      onSelectionContextMenu: (
+        event: ReactMouseEvent<Element>,
+        selectedNodes: CanvasFlowNode[],
+      ) => {
+        createSelectionMenuHandler(inputRef.current)(event, selectedNodes);
+      },
+      onPaneContextMenu: (event: MouseEvent | ReactMouseEvent<Element>) => {
+        const current = inputRef.current;
+        createPaneMenuHandler(current.setMenu, current.canvas)(event);
+      },
+      onPaneClick: () => {
+        const current = inputRef.current;
+        current.setMenu(null);
+        current.setConfigurationNode(null);
+        current.setExpandedVersionNodeID(null);
+      },
+      onMoveStart: (event: MouseEvent | TouchEvent | null, value: Viewport) => {
         // React Flow reports the first pan-on-scroll tick only as a move start.
         if (event?.type === "wheel") {
-          onMove(event, value);
-          scheduleAnchor();
+          inputRef.current.onMove(event, value);
+          inputRef.current.scheduleAnchor();
         }
-      }}
-      onMove={(event, value) => {
-        onMove(event, value);
-        scheduleAnchor();
-      }}
-      onNodeDragStart={(_event, node) => {
-        cancelConfigurationClick();
-        if (anchorFrame.current !== null) {
-          cancelAnimationFrame(anchorFrame.current);
-          anchorFrame.current = null;
+      },
+      onMove: (event: MouseEvent | TouchEvent | null, value: Viewport) => {
+        inputRef.current.onMove(event, value);
+        inputRef.current.scheduleAnchor();
+      },
+      onNodeDragStart: (_event: MouseEvent | TouchEvent, node: CanvasFlowNode) => {
+        const current = inputRef.current;
+        if (current.anchorFrame.current !== null) {
+          cancelAnimationFrame(current.anchorFrame.current);
+          current.anchorFrame.current = null;
         }
-        const promoted = promoteDraggedNodes(node.id);
-        dragSessions.current.set(node.id, { promoted });
-        setConfigurationAnchorPending(true);
-        setDragging(true);
-      }}
-      onNodeDragStop={createNodeDragStopHandler(input)}
+        const promoted = current.promoteDraggedNodes(node.id);
+        current.dragSessions.current.set(node.id, { promoted });
+        current.setConfigurationAnchorPending(true);
+        current.setDragging(true);
+      },
+      onNodeDragStop: (
+        _event: MouseEvent | TouchEvent,
+        node: CanvasFlowNode,
+        moved: CanvasFlowNode[],
+      ) => {
+        handleNodeDragStop(inputRef.current, node, moved);
+      },
+    }),
+    [inputRef],
+  );
+}
+
+export function CanvasFlowSurface(input: RenderCanvasFlowInput): React.JSX.Element {
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  const handlers = useStableFlowHandlers(inputRef);
+
+  return (
+    <ReactFlow<CanvasFlowNode, Edge>
+      nodes={input.nodes}
+      edges={input.edges}
+      nodeTypes={canvasNodeTypes}
+      defaultViewport={input.viewport}
+      onInit={handlers.onInit}
+      onNodesChange={handlers.onNodesChange}
+      onEdgesChange={handlers.onEdgesChange}
+      connectionRadius={0}
+      connectionLineComponent={input.connectionLineComponent}
+      isValidConnection={handlers.isValidConnection}
+      onConnectStart={handlers.onConnectStart}
+      onConnect={handlers.onConnect}
+      onConnectEnd={handlers.onConnectEnd}
+      onNodeClick={handlers.onNodeClick}
+      onNodeDoubleClick={handlers.onNodeDoubleClick}
+      onNodeContextMenu={handlers.onNodeContextMenu}
+      onEdgeContextMenu={handlers.onEdgeContextMenu}
+      onSelectionContextMenu={handlers.onSelectionContextMenu}
+      onPaneContextMenu={handlers.onPaneContextMenu}
+      onPaneClick={handlers.onPaneClick}
+      onMoveStart={handlers.onMoveStart}
+      onMove={handlers.onMove}
+      onNodeDragStart={handlers.onNodeDragStart}
+      onNodeDragStop={handlers.onNodeDragStop}
+      nodeDragThreshold={5}
+      nodeClickDistance={6}
       selectionOnDrag
-      panOnDrag={[0, 1]}
-      multiSelectionKeyCode={["Shift", "Control", "Meta"]}
+      panOnDrag={PAN_ON_DRAG}
+      multiSelectionKeyCode={MULTI_SELECTION_KEY_CODE}
       deleteKeyCode={null}
       minZoom={0.15}
       maxZoom={2.5}
       panOnScroll
       zoomOnScroll
       zoomOnDoubleClick={false}
-      proOptions={{ hideAttribution: true }}
+      proOptions={PRO_OPTIONS}
       className="flow-canvas"
       data-testid="flow-canvas"
     >
       <Background gap={24} color="rgba(255, 255, 255, 0.06)" bgColor="#08090C" />
-      {children}
+      {input.children}
     </ReactFlow>
   );
-}
-
-function createConnectionDragStart(connectionDrag: RefObject<ConnectionDragState | null>) {
-  return (_event: MouseEvent | TouchEvent, params: OnConnectStartParams) => {
-    connectionDrag.current =
-      params.nodeId && (params.handleType === "source" || params.handleType === "target")
-        ? {
-            nodeID: params.nodeId,
-            handleType: params.handleType,
-            cancelled: false,
-          }
-        : null;
-  };
 }

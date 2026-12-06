@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, useState } from "react";
+import { act, useRef, useState } from "react";
 import type { Root } from "react-dom/client";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 
@@ -83,11 +83,21 @@ function Harness({
   onOpenViewer,
 }: HarnessProps) {
   const [versions] = useState(initialVersions);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const expandedRef = useRef<string | null>(null);
+  const listenersRef = useRef(new Set<() => void>());
+  const setExpanded = (next: string | null) => {
+    if (expandedRef.current === next) return;
+    expandedRef.current = next;
+    for (const listener of Array.from(listenersRef.current)) listener();
+  };
   return (
     <VersionSelectorContext
       value={{
-        expandedNodeID: expanded,
+        subscribeExpanded: (listener) => {
+          listenersRef.current.add(listener);
+          return () => listenersRef.current.delete(listener);
+        },
+        getExpandedNodeID: () => expandedRef.current,
         setExpandedNodeID: setExpanded,
         onRequestSwitchVersion: async (_nodeID, target, applyConfig, previewPlan) =>
           onSwitch(target.id, applyConfig, previewPlan),

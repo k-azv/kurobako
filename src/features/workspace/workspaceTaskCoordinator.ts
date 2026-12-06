@@ -69,8 +69,13 @@ export class WorkspaceTaskCoordinator {
     try {
       const latest = await this.dependencies.listTasks(this.dependencies.projectID);
       if (sequence !== this.taskLoadSequence) return;
+      const tasksChanged = !sameTaskList(this.tasks, latest);
+      const errorChanged = this.taskListError !== "";
+      if (!tasksChanged && !errorChanged) return;
       this.tasks = latest;
-      this.refreshTaskView();
+      if (tasksChanged) {
+        this.refreshTaskView();
+      }
       this.taskListError = "";
       this.publish();
     } catch (cause) {
@@ -88,7 +93,11 @@ export class WorkspaceTaskCoordinator {
     switch (change.resource) {
       case "task":
       case "node":
+        void this.loadTasks();
+        return;
       case "project":
+        // 视口保存等非任务相关项目变更不重拉任务列表
+        if (change.kind === "viewport-updated") return;
         void this.loadTasks();
         return;
       default:
@@ -199,4 +208,31 @@ export class WorkspaceTaskCoordinator {
       listener();
     }
   }
+}
+
+function sameTaskList(left: readonly TaskSummary[], right: readonly TaskSummary[]): boolean {
+  if (left.length !== right.length) return false;
+  const byID = new Map(left.map((task) => [task.id, task]));
+  for (const second of right) {
+    const first = byID.get(second.id);
+    if (
+      !first ||
+      first.node_id !== second.node_id ||
+      first.node_kind !== second.node_kind ||
+      first.provider_id !== second.provider_id ||
+      first.model_id !== second.model_id ||
+      first.status !== second.status ||
+      first.remote_task_id !== second.remote_task_id ||
+      first.supports_cancel !== second.supports_cancel ||
+      first.progress !== second.progress ||
+      first.error_message !== second.error_message ||
+      first.output_asset_id !== second.output_asset_id ||
+      first.created_at !== second.created_at ||
+      first.updated_at !== second.updated_at ||
+      first.finished_at !== second.finished_at
+    ) {
+      return false;
+    }
+  }
+  return true;
 }

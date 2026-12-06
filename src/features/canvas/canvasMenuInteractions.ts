@@ -35,7 +35,6 @@ export function createPaneMenuHandler(
 }
 
 export interface CreateSelectionMenuHandlerProps {
-  cancelConfigurationClick: () => void;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   selectionMenu: (
     selectedNodes: readonly { id: string }[],
@@ -46,7 +45,6 @@ export interface CreateSelectionMenuHandlerProps {
 }
 
 export function createSelectionMenuHandler({
-  cancelConfigurationClick,
   setMenu,
   selectionMenu,
   canvas,
@@ -62,7 +60,6 @@ export function createSelectionMenuHandler({
     }
     event.preventDefault();
     event.stopPropagation();
-    cancelConfigurationClick();
     setMenu(
       selectionMenu(
         selectedNodes,
@@ -99,7 +96,6 @@ export function createEdgeMenuHandler(
 }
 
 export interface CreateNodeMenuHandlerProps {
-  cancelConfigurationClick: () => void;
   nodesRef: RefObject<CanvasFlowNode[]>;
   replaceNodes: (update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
@@ -108,7 +104,6 @@ export interface CreateNodeMenuHandlerProps {
 }
 
 export function createNodeMenuHandler({
-  cancelConfigurationClick,
   nodesRef,
   replaceNodes,
   setMenu,
@@ -126,7 +121,6 @@ export function createNodeMenuHandler({
     }
     event.preventDefault();
     event.stopPropagation();
-    cancelConfigurationClick();
     if (!nodesRef.current.find((value) => value.id === node.id)?.selected) {
       replaceNodes((current) =>
         current.map((value) => ({
@@ -152,7 +146,6 @@ interface CreateCanvasKeyboardMenuOptions {
   edges: Edge[];
   taskViewRef: RefObject<ProjectTaskView>;
   nodesRef: RefObject<CanvasFlowNode[]>;
-  cancelConfigurationClick: () => void;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
 }
 
@@ -161,7 +154,6 @@ export function createCanvasKeyboardMenu({
   edges,
   taskViewRef,
   nodesRef,
-  cancelConfigurationClick,
   setMenu,
 }: CreateCanvasKeyboardMenuOptions): {
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
@@ -184,7 +176,6 @@ export function createCanvasKeyboardMenu({
 
   const { openContextMenuFromKeyboard } = createCanvasKeyboardMenuAction({
     nodesRef,
-    cancelConfigurationClick,
     setMenu,
     canvas,
     edges,
@@ -289,7 +280,6 @@ function createCanvasMenuAnchors(
 
 interface CreateCanvasKeyboardMenuActionOptions {
   nodesRef: RefObject<CanvasFlowNode[]>;
-  cancelConfigurationClick: () => void;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   canvas: RefObject<HTMLDivElement | null>;
   edges: Edge[];
@@ -305,7 +295,6 @@ interface CreateCanvasKeyboardMenuActionOptions {
 
 function createCanvasKeyboardMenuAction({
   nodesRef,
-  cancelConfigurationClick,
   setMenu,
   canvas,
   edges,
@@ -335,7 +324,6 @@ function createCanvasKeyboardMenuAction({
       if (!nodeID || !node) return false;
       event.preventDefault();
       event.stopPropagation();
-      cancelConfigurationClick();
       setMenu({
         kind: "node",
         anchor: menuRectAnchor(nodeTarget.getBoundingClientRect()),
@@ -354,7 +342,6 @@ function createCanvasKeyboardMenuAction({
       if (!edgeID || !edge) return false;
       event.preventDefault();
       event.stopPropagation();
-      cancelConfigurationClick();
       setMenu({
         kind: "edge",
         anchor: menuRectAnchor(edgeTarget.getBoundingClientRect()),
@@ -369,7 +356,6 @@ function createCanvasKeyboardMenuAction({
     if (!onCanvasBody) return false;
     event.preventDefault();
     event.stopPropagation();
-    cancelConfigurationClick();
     const returnFocus = focusTarget ?? canvas.current;
     const selectedNodes = nodesRef.current.filter((node) => node.selected);
     const targets = collectSelectionMenuTargets(selectedNodes, edges);

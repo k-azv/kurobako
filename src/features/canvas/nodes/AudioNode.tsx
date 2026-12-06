@@ -46,16 +46,17 @@ export function AudioNode({
       </NodeFrame>
     );
   }
-  return <AudioPlayer id={id} data={{ ...data, media: data.media }} />;
+  return <AudioPlayer id={id} media={data.media} data={data} />;
 }
 
 function AudioPlayer({
   id,
+  media,
   data,
 }: {
   id: string;
+  media: MediaPreview;
   data: {
-    media: MediaPreview;
     name: string;
     revision?: number;
     versionCount: number;
@@ -64,7 +65,6 @@ function AudioPlayer({
     displayTask?: TaskSummary | null;
   };
 }) {
-  const { media } = data;
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
     nodeID: id,
     media,

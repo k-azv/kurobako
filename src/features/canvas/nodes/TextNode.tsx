@@ -21,7 +21,7 @@ export function TextNode({
   const documents = useContext(TextDocumentContext);
   const editing = useContext(EditingTextContext);
   const holder = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+  const [entered, setEntered] = useState(false);
   const [remoteBody, setRemoteBody] = useState("");
   const [readError, setReadError] = useState("");
   const stagedBody = documents.body(id);
@@ -29,15 +29,22 @@ export function TextNode({
   const body = stagedBody ?? remoteBody;
 
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => {
-      setVisible(entry?.isIntersecting ?? false);
-    });
+    if (entered) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setEntered(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "300px" },
+    );
     if (holder.current) observer.observe(holder.current);
     return () => observer.disconnect();
-  }, []);
+  }, [entered]);
 
   useEffect(() => {
-    if (!visible || stagedBody !== undefined) return;
+    if (!entered || stagedBody !== undefined) return;
     let active = true;
     void Nodes.getNode(id)
       .then((nodeRecord) => {
@@ -54,7 +61,7 @@ export function TextNode({
     return () => {
       active = false;
     };
-  }, [data.revision, documentRevision, id, stagedBody, visible]);
+  }, [data.revision, documentRevision, entered, id, stagedBody]);
 
   return (
     <NodeFrame

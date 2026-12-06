@@ -1,4 +1,11 @@
-import { useMemo, type Dispatch, type RefObject, type SetStateAction } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import type { ViewerMedia, ViewerVersionOpen } from "@/features/media/MediaViewer";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import type { CanvasMenu } from "./CanvasContextMenu";
@@ -61,27 +68,34 @@ export interface CanvasVersionContextState {
   failedDraftControllers: NodeDraftController[];
 }
 
-export function useCanvasVersionContext({
-  menu,
-  records,
-  draftControllers,
-  configurationNode,
-  draftControllerFor,
-  taskView,
-  pendingTaskActions,
-  taskActionErrors,
-  expandedVersionNodeID,
-  setExpandedVersion,
-  requestSwitchVersion,
-  previewVersionConfig,
-  applyVersionConfig,
-  deleteGenerationVersion,
-  retryVersionConfig,
-  retryVersionCanvasReload,
-  openViewer,
-  setViewer,
-  resizeAudioDrawer,
-}: UseCanvasVersionContextOptions): CanvasVersionContextState {
+export function useCanvasVersionContext(
+  options: UseCanvasVersionContextOptions,
+): CanvasVersionContextState {
+  const {
+    menu,
+    records,
+    draftControllers,
+    configurationNode,
+    draftControllerFor,
+    taskView,
+    pendingTaskActions,
+    taskActionErrors,
+    expandedVersionNodeID,
+  } = options;
+
+  const actionsRef = useRef(options);
+  actionsRef.current = options;
+
+  const expandedRef = useRef(expandedVersionNodeID);
+  const expandedListenersRef = useRef(new Set<() => void>());
+  useEffect(() => {
+    if (expandedRef.current === expandedVersionNodeID) return;
+    expandedRef.current = expandedVersionNodeID;
+    for (const listener of Array.from(expandedListenersRef.current)) {
+      listener();
+    }
+  }, [expandedVersionNodeID]);
+
   const nodeMenuRecord =
     menu?.kind === "node"
       ? records.current.find((record) => record.node.id === menu.nodeID)
@@ -109,42 +123,44 @@ export function useCanvasVersionContext({
     : undefined;
   const configurationPendingTaskAction = configurationTaskFeedback.pendingAction;
   const configurationTaskActionError = configurationTaskFeedback.error;
-  const versionSelectorContext = useMemo(
+
+  // Context 值在画布生命周期内保持恒定引用，展开态由节点级 useSyncExternalStore 细粒度订阅
+  const versionSelectorContext = useMemo<VersionSelectorContextValue>(
     () => ({
-      expandedNodeID: expandedVersionNodeID,
-      setExpandedNodeID: setExpandedVersion,
-      onRequestSwitchVersion: requestSwitchVersion,
-      onPreviewVersionConfig: previewVersionConfig,
-      onApplyVersionConfig: applyVersionConfig,
-      onDeleteVersion: deleteGenerationVersion,
-      onRetryVersionConfig: retryVersionConfig,
-      onRetryVersionCanvasReload: retryVersionCanvasReload,
-      onOpenVersionViewer: (
-        nodeID: string,
-        versionID: string,
-        versions: NodeVersion[],
-        selectedVersionID: string,
-        returnFocus: HTMLElement | null,
-      ) => openViewer(nodeID, false, { versionID, versions, selectedVersionID, returnFocus }),
-      onVersionListChange: (nodeID: string, versions: NodeVersion[]) => {
-        setViewer((current) => projectViewerVersions(current, nodeID, versions));
+      subscribeExpanded: (listener) => {
+        expandedListenersRef.current.add(listener);
+        return () => {
+          expandedListenersRef.current.delete(listener);
+        };
       },
-      onAudioDrawerResize: resizeAudioDrawer,
+      getExpandedNodeID: () => expandedRef.current,
+      setExpandedNodeID: (nodeID) => actionsRef.current.setExpandedVersion(nodeID),
+      onRequestSwitchVersion: (nodeID, version, applyConfig, previewPlan) =>
+        actionsRef.current.requestSwitchVersion(nodeID, version, applyConfig, previewPlan),
+      onPreviewVersionConfig: (nodeID, versionID) =>
+        actionsRef.current.previewVersionConfig(nodeID, versionID),
+      onApplyVersionConfig: (nodeID, versionID) =>
+        actionsRef.current.applyVersionConfig(nodeID, versionID),
+      onDeleteVersion: (nodeID, versionID) =>
+        actionsRef.current.deleteGenerationVersion(nodeID, versionID),
+      onRetryVersionConfig: (nodeID, version, previewPlan) =>
+        actionsRef.current.retryVersionConfig(nodeID, version, previewPlan),
+      onRetryVersionCanvasReload: (nodeID) => actionsRef.current.retryVersionCanvasReload(nodeID),
+      onOpenVersionViewer: (nodeID, versionID, versions, selectedVersionID, returnFocus) =>
+        actionsRef.current.openViewer(nodeID, false, {
+          versionID,
+          versions,
+          selectedVersionID,
+          returnFocus,
+        }),
+      onVersionListChange: (nodeID, versions) => {
+        actionsRef.current.setViewer((current) => projectViewerVersions(current, nodeID, versions));
+      },
+      onAudioDrawerResize: (nodeID, bottom) => actionsRef.current.resizeAudioDrawer(nodeID, bottom),
     }),
-    [
-      applyVersionConfig,
-      deleteGenerationVersion,
-      expandedVersionNodeID,
-      openViewer,
-      previewVersionConfig,
-      requestSwitchVersion,
-      retryVersionCanvasReload,
-      retryVersionConfig,
-      resizeAudioDrawer,
-      setViewer,
-      setExpandedVersion,
-    ],
+    [],
   );
+
   return {
     versionSelectorContext,
     nodeMenuRecord,

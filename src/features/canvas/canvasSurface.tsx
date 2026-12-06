@@ -32,7 +32,7 @@ import { type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
-import { renderCanvasFlow, type RenderCanvasFlowInput } from "./canvasFlowSurface";
+import { CanvasFlowSurface, type RenderCanvasFlowInput } from "./canvasFlowSurface";
 import { renderCanvasContextMenu, renderCanvasDialogs, renderCanvasErrors } from "./canvasOverlays";
 import type { CanvasReadState } from "./canvasSyncCoordinator";
 
@@ -203,7 +203,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
                   }}
                   onDrop={drop}
                 >
-                  {renderCanvasFlow(context)}
+                  <CanvasFlowSurface {...context} />
 
                   {canvasReadState === "ready" && nodes.length === 0 ? (
                     <EmptyCanvasGuide

@@ -19,7 +19,6 @@ import {
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type TextEditorSourceRect } from "./TextEditor";
 import { type ConnectionDragState } from "./canvasConnection";
-import type { NodeKind } from "@/components/nodeKinds";
 import { Nodes, events, type NodeVersion } from "@/mygo";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import type { DraftApplicationReceipt } from "@/features/configuration/DraftApplyNotice";
@@ -34,14 +33,14 @@ import {
   isInsideConfigurationDock,
   isTextEntryTarget,
 } from "@/lib/uiTargets";
-import { type DragSession } from "./canvasViewState";
+import { type DragSession, type FlowInstance } from "./canvasViewState";
+import { useCanvasAnchor } from "./useCanvasAnchor";
 import { errorMessage } from "./canvasActionErrors";
 
 interface UseCanvasPlaybackContextOptions {
   connectionDrag: RefObject<ConnectionDragState | null>;
   configurationNode: string | null;
   expandedVersionNodeID: string | null;
-  cancelConfigurationClick: () => void;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   selectedID: RefObject<string | null>;
@@ -63,7 +62,6 @@ function useCanvasPlaybackContext({
   connectionDrag,
   configurationNode,
   expandedVersionNodeID,
-  cancelConfigurationClick,
   setExpandedVersionNodeID,
   setConfigurationNode,
   selectedID,
@@ -97,23 +95,18 @@ function useCanvasPlaybackContext({
           event.stopPropagation();
           return;
         case "execute_canvas_action":
-          switch (decision.action) {
-            case "close_canvas_layer":
-              event.preventDefault();
-              event.stopPropagation();
-              cancelConfigurationClick();
-              setExpandedVersionNodeID(null);
-              setConfigurationNode(null);
-              return;
-            case "cancel_pending_configuration_click":
-              cancelConfigurationClick();
-              return;
+          if (decision.action === "close_canvas_layer") {
+            event.preventDefault();
+            event.stopPropagation();
+            setExpandedVersionNodeID(null);
+            setConfigurationNode(null);
           }
+          return;
       }
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [cancelConfigurationClick, configurationNode, expandedVersionNodeID]);
+  }, [configurationNode, expandedVersionNodeID]);
 
   const notifyNodeResize = useCallback(
     (nodeID: string) => {
@@ -152,138 +145,6 @@ function useCanvasPlaybackContext({
   return { textDocuments, playbackSuspension, notifyNodeResize };
 }
 
-interface UseCanvasAnchorOptions {
-  dragSessions: RefObject<Map<string, DragSession>>;
-  anchorCallback: RefObject<((anchor: SelectedNodeAnchor | null) => void) | undefined>;
-  anchorFrame: RefObject<number | null>;
-  setConfigurationAnchorPending: Dispatch<SetStateAction<boolean>>;
-  selectedID: RefObject<string | null>;
-  selectedType: RefObject<"text" | "image" | "video" | "audio" | null>;
-  canvas: RefObject<HTMLDivElement | null>;
-  setSelectedAnchor: Dispatch<SetStateAction<SelectedNodeAnchor | null>>;
-  audioDrawerBottoms: RefObject<Map<string, number>>;
-  setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
-  setConfigurationNode: Dispatch<SetStateAction<string | null>>;
-  nodes: CanvasFlowNode[];
-  setSelectedNodeID: Dispatch<SetStateAction<string | null>>;
-  viewport: Viewport;
-}
-
-function useCanvasAnchor({
-  dragSessions,
-  anchorCallback,
-  anchorFrame,
-  setConfigurationAnchorPending,
-  selectedID,
-  selectedType,
-  canvas,
-  setSelectedAnchor,
-  audioDrawerBottoms,
-  setExpandedVersionNodeID,
-  setConfigurationNode,
-  nodes,
-  setSelectedNodeID,
-  viewport,
-}: UseCanvasAnchorOptions) {
-  const scheduleAnchor = useCallback(() => {
-    if (dragSessions.current.size > 0) return;
-    const callback = anchorCallback.current;
-    if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
-    anchorFrame.current = requestAnimationFrame(() => {
-      anchorFrame.current = null;
-      if (dragSessions.current.size > 0) return;
-      setConfigurationAnchorPending(false);
-      const nodeID = selectedID.current;
-      const type = selectedType.current;
-      if (!nodeID || !type || !canvas.current) {
-        setSelectedAnchor(null);
-        callback?.(null);
-        return;
-      }
-      const element = canvas.current.querySelector<HTMLElement>(
-        `.react-flow__node[data-id="${nodeID}"]`,
-      );
-      if (!element) {
-        setSelectedAnchor(null);
-        callback?.(null);
-        return;
-      }
-      const rect = element.getBoundingClientRect();
-      const drawer = canvas.current.querySelector<HTMLElement>(
-        `[data-testid="audio-version-drawer-${nodeID}"]`,
-      );
-      const drawerBottom = drawer?.getBoundingClientRect().bottom;
-      if (drawerBottom !== undefined) {
-        audioDrawerBottoms.current.set(nodeID, drawerBottom);
-      }
-      const next = {
-        nodeID,
-        type,
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
-        right: rect.right,
-        bottom: rect.bottom,
-        centerX: rect.left + rect.width / 2,
-        centerY: rect.top + rect.height / 2,
-        ...(drawerBottom !== undefined ? { drawerBottom } : {}),
-      };
-      setSelectedAnchor(next);
-      callback?.(next);
-    });
-  }, []);
-
-  const resizeAudioDrawer = useCallback(
-    (nodeID: string, bottom: number | null) => {
-      if (bottom === null) audioDrawerBottoms.current.delete(nodeID);
-      else audioDrawerBottoms.current.set(nodeID, bottom);
-      scheduleAnchor();
-    },
-    [scheduleAnchor],
-  );
-
-  const setExpandedVersion = useCallback((nodeID: string | null) => {
-    setExpandedVersionNodeID(nodeID);
-  }, []);
-
-  const closeCanvasLayer = useCallback(() => {
-    setExpandedVersionNodeID(null);
-    setConfigurationNode(null);
-  }, []);
-
-  useEffect(() => {
-    const selected = nodes.filter((node) => node.selected);
-    selectedID.current = selected.length === 1 ? selected[0]!.id : null;
-    selectedType.current = selected.length === 1 ? (selected[0]!.type as NodeKind) : null;
-    setSelectedNodeID(selectedID.current);
-    scheduleAnchor();
-  }, [nodes, scheduleAnchor]);
-
-  useEffect(() => {
-    scheduleAnchor();
-  }, [scheduleAnchor, viewport]);
-
-  useEffect(() => {
-    const resize = () => scheduleAnchor();
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, [scheduleAnchor]);
-
-  useEffect(() => {
-    return () => {
-      if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
-      anchorCallback.current?.(null);
-    };
-  }, []);
-  return {
-    scheduleAnchor,
-    setExpandedVersion,
-    resizeAudioDrawer,
-    closeCanvasLayer,
-  };
-}
-
 interface UseCanvasVersionsOptions {
   undoHistory: CanvasUndoHistory;
   draftControllerFor: (nodeID: string) => NodeDraftController;
@@ -293,9 +154,6 @@ interface UseCanvasVersionsOptions {
   audioDrawerBottoms: RefObject<Map<string, number>>;
   showNotice: (text: string) => void;
   setError: Dispatch<SetStateAction<string>>;
-  registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
-  cancelConfigurationClick: () => void;
-  setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   queue: CanvasSerialQueue;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
@@ -331,9 +189,6 @@ function useCanvasVersions({
   audioDrawerBottoms,
   showNotice,
   setError,
-  registerTaskNodeFocus,
-  cancelConfigurationClick,
-  setConfigurationNode,
   queue,
   confirmDraftOverwrite,
   onDraftApplied,
@@ -408,15 +263,11 @@ function useCanvasVersions({
     [versionCoordinator],
   );
 
-  useEffect(() => {
-    registerTaskNodeFocus((nodeID) => {
-      cancelConfigurationClick();
-      setConfigurationNode((current) => (current === nodeID ? current : null));
-    });
-  }, [cancelConfigurationClick, registerTaskNodeFocus]);
-
-  const run = <Value>(work: () => Promise<Value>, reportError = true): Promise<Value> =>
-    queue.enqueue(work, reportError);
+  const run = useCallback(
+    <Value>(work: () => Promise<Value>, reportError = true): Promise<Value> =>
+      queue.enqueue(work, reportError),
+    [queue],
+  );
 
   useEffect(() => {
     const subscription = syncCoordinator.beginSubscription();
@@ -425,9 +276,8 @@ function useCanvasVersions({
     return () => {
       subscription.dispose();
       unsubscribe();
-      cancelConfigurationClick();
     };
-  }, [cancelConfigurationClick, syncCoordinator]);
+  }, [syncCoordinator]);
   return {
     run,
     requestSwitchVersion,
@@ -448,8 +298,6 @@ interface UseCanvasNodeLayersInput {
   audioDrawerBottoms: RefObject<Map<string, number>>;
   showNotice: (text: string) => void;
   setError: Dispatch<SetStateAction<string>>;
-  registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
-  cancelConfigurationClick: () => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   queue: CanvasSerialQueue;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
@@ -462,8 +310,10 @@ interface UseCanvasNodeLayersInput {
   selectedID: RefObject<string | null>;
   selectedType: RefObject<"text" | "image" | "video" | "audio" | null>;
   canvas: RefObject<HTMLDivElement | null>;
+  flow: RefObject<FlowInstance | null>;
   setSelectedAnchor: Dispatch<SetStateAction<SelectedNodeAnchor | null>>;
   nodes: CanvasFlowNode[];
+  nodesRef: RefObject<CanvasFlowNode[]>;
   setSelectedNodeID: Dispatch<SetStateAction<string | null>>;
   viewport: Viewport;
   connectionDrag: RefObject<ConnectionDragState | null>;
@@ -515,6 +365,7 @@ interface CanvasNodeLayersResult {
   };
   notifyNodeResize: (nodeID: string) => void;
   scheduleAnchor: () => void;
+  openConfigurationNode: (nodeID: string) => void;
   closeCanvasLayer: () => void;
 }
 
@@ -529,8 +380,13 @@ export function useCanvasNodeLayers(context: UseCanvasNodeLayersInput): CanvasNo
     retryVersionCanvasReload,
   } = useCanvasVersions(context);
 
-  const { scheduleAnchor, setExpandedVersion, resizeAudioDrawer, closeCanvasLayer } =
-    useCanvasAnchor(context);
+  const {
+    scheduleAnchor,
+    openConfigurationNode,
+    setExpandedVersion,
+    resizeAudioDrawer,
+    closeCanvasLayer,
+  } = useCanvasAnchor(context);
 
   const { textDocuments, playbackSuspension, notifyNodeResize } = useCanvasPlaybackContext({
     ...context,
@@ -550,6 +406,7 @@ export function useCanvasNodeLayers(context: UseCanvasNodeLayersInput): CanvasNo
     playbackSuspension,
     notifyNodeResize,
     scheduleAnchor,
+    openConfigurationNode,
     closeCanvasLayer,
   };
 }

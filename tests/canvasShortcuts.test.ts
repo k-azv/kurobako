@@ -195,10 +195,10 @@ describe("decideCanvasCaptureShortcut Escape", () => {
     ).toEqual(captureExecute("close_canvas_layer"));
   });
 
-  test("cancels a pending configuration click when no layer is open", () => {
+  test("delegates Escape when no canvas layer is open", () => {
     expect(
       decideCanvasCaptureShortcut(captureFacts({ keyEvent: keyEvent({ key: "Escape" }) })),
-    ).toEqual(captureExecute("cancel_pending_configuration_click"));
+    ).toEqual(captureDelegate());
   });
 });
 

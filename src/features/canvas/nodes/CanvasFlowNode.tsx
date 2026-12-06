@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { Node as FlowNode, NodeProps } from "@xyflow/react";
 import type { MediaPreview, TaskSummary } from "@/mygo";
 import { AudioNode } from "./AudioNode";
@@ -19,7 +20,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
 
 export type CanvasFlowNode = FlowNode<CanvasNodeData, NodeKind>;
 
-export function CanvasFlowNodeView({
+export const CanvasFlowNodeView = memo(function CanvasFlowNodeView({
   id,
   type,
   data,
@@ -34,7 +35,7 @@ export function CanvasFlowNodeView({
     case "audio":
       return <AudioNode id={id} data={data} />;
   }
-}
+});
 
 export const canvasNodeTypes = {
   text: CanvasFlowNodeView,

@@ -2,7 +2,7 @@ import type { OpenProviderManagerOptions } from "@/features/providers/ProviderMa
 import type { ProjectTaskView, TaskAction, TaskActionFailure } from "@/lib/taskState";
 import { executeTaskAction } from "@/lib/taskState";
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Generation, type TaskSummary } from "@/mygo";
 import { translateTaskActionError } from "@/lib/errorMessages";
 import {
@@ -14,6 +14,7 @@ interface UseWorkspaceTasksOptions {
   projectID: string;
   setTaskListOpen: Dispatch<SetStateAction<boolean>>;
   openProviderManager: (options?: OpenProviderManagerOptions) => void;
+  focusCanvasNode: (nodeID: string, options?: { openDraft?: boolean }) => boolean;
 }
 
 interface TaskAbandonGuard {
@@ -64,8 +65,6 @@ export interface WorkspaceTasksResult {
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskListError: string;
-  registerTaskNodeFocus: (fn: (nodeID: string) => void) => void;
-  registerTaskDraftOpen: (fn: (nodeID: string) => void) => void;
   requestTaskAction: (action: TaskAction, taskID: string) => void;
   focusTaskNode: (nodeID: string) => void;
   openTaskDraft: (nodeID: string) => void;
@@ -84,9 +83,8 @@ export function useWorkspaceTasks({
   projectID,
   setTaskListOpen,
   openProviderManager,
+  focusCanvasNode,
 }: UseWorkspaceTasksOptions): WorkspaceTasksResult {
-  const canvasTaskFocus = useRef<((nodeID: string) => void) | null>(null);
-  const taskDraftOpen = useRef<((nodeID: string) => void) | null>(null);
   const taskCoordinator = useMemo(
     () =>
       new WorkspaceTaskCoordinator({
@@ -104,26 +102,20 @@ export function useWorkspaceTasks({
   const abandon = useTaskAbandonGuard(taskView, pendingTaskActions, taskCoordinator);
   const openAbandon = abandon.open;
 
-  const revealTaskNode = useCallback(
+  const focusTaskNode = useCallback(
     (nodeID: string) => {
+      if (!focusCanvasNode(nodeID)) return;
       setTaskListOpen(false);
-      canvasTaskFocus.current?.(nodeID);
     },
-    [setTaskListOpen],
+    [focusCanvasNode, setTaskListOpen],
   );
   const openTaskDraft = useCallback(
     (nodeID: string) => {
-      revealTaskNode(nodeID);
-      taskDraftOpen.current?.(nodeID);
+      if (!focusCanvasNode(nodeID, { openDraft: true })) return;
+      setTaskListOpen(false);
     },
-    [revealTaskNode],
+    [focusCanvasNode, setTaskListOpen],
   );
-  const registerTaskNodeFocus = useCallback((fn: (nodeID: string) => void) => {
-    canvasTaskFocus.current = fn;
-  }, []);
-  const registerTaskDraftOpen = useCallback((fn: (nodeID: string) => void) => {
-    taskDraftOpen.current = fn;
-  }, []);
   const requestTaskAction = useCallback(
     (action: TaskAction, taskID: string) => {
       if (action === "abandon") {
@@ -160,10 +152,8 @@ export function useWorkspaceTasks({
     pendingTaskActions,
     taskActionErrors,
     taskListError,
-    registerTaskNodeFocus,
-    registerTaskDraftOpen,
     requestTaskAction,
-    focusTaskNode: revealTaskNode,
+    focusTaskNode,
     openTaskDraft,
     openProvidersFromTask,
     dismissTaskActionError,

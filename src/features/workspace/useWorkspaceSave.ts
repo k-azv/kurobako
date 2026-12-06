@@ -11,6 +11,7 @@ declare global {
 interface UseWorkspaceSaveOptions {
   project: Project;
   onBack: () => void;
+  flushCanvas: () => Promise<void>;
 }
 
 interface WorkspaceSaveState {
@@ -20,7 +21,6 @@ interface WorkspaceSaveState {
   status: WorkspaceSaveStatus;
   saveError: string;
   leaving: boolean;
-  registerCanvasFlush: (flush: () => Promise<void>) => void;
   registerViewportSync: (fn: (next: Viewport) => void) => void;
 }
 
@@ -28,10 +28,15 @@ function formatSaveError(error: unknown): string {
   return error instanceof Error ? error.message : "保存失败，请重试";
 }
 
-export function useWorkspaceSave({ project, onBack }: UseWorkspaceSaveOptions): WorkspaceSaveState {
-  const canvasFlush = useRef<() => Promise<void>>(async () => {});
+export function useWorkspaceSave({
+  project,
+  onBack,
+  flushCanvas,
+}: UseWorkspaceSaveOptions): WorkspaceSaveState {
+  const flushCanvasRef = useRef(flushCanvas);
   const onBackRef = useRef(onBack);
   const applyViewportRef = useRef<((next: Viewport) => void) | null>(null);
+  flushCanvasRef.current = flushCanvas;
   onBackRef.current = onBack;
   const saveCoordinator = useMemo(
     () =>
@@ -41,7 +46,7 @@ export function useWorkspaceSave({ project, onBack }: UseWorkspaceSaveOptions): 
         initialViewport: project.viewport,
         renameProject: Projects.renameProject,
         updateViewport: Projects.updateViewport,
-        flushCanvas: () => canvasFlush.current(),
+        flushCanvas: () => flushCanvasRef.current(),
         onBack: () => onBackRef.current(),
         onExternalViewport: (next) => applyViewportRef.current?.(next),
         formatError: formatSaveError,
@@ -61,9 +66,6 @@ export function useWorkspaceSave({ project, onBack }: UseWorkspaceSaveOptions): 
     };
   }, [saveCoordinator]);
 
-  const registerCanvasFlush = useCallback((flush: () => Promise<void>) => {
-    canvasFlush.current = flush;
-  }, []);
   const registerViewportSync = useCallback((fn: (next: Viewport) => void) => {
     applyViewportRef.current = fn;
   }, []);
@@ -74,7 +76,6 @@ export function useWorkspaceSave({ project, onBack }: UseWorkspaceSaveOptions): 
     status,
     saveError,
     leaving,
-    registerCanvasFlush,
     registerViewportSync,
   };
 }

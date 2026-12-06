@@ -42,17 +42,25 @@ export function ImageNode({
 
 function LazyImagePreview({ media }: { media: MediaPreview }) {
   const holder = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+  const [entered, setEntered] = useState(false);
 
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry) setVisible(entry.isIntersecting);
-    });
+    if (entered) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setEntered(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "300px" },
+    );
     if (holder.current) observer.observe(holder.current);
     return () => observer.disconnect();
-  }, []);
+  }, [entered]);
 
   const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 16 / 9;
+  const previewURL = (media as { thumbnail_url?: string }).thumbnail_url || media.media_url;
   return (
     <div
       ref={holder}
@@ -62,8 +70,8 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
       data-media-height={media.height}
       data-media-ratio={ratio}
     >
-      {visible ? (
-        <img src={media.media_url} alt={media.name || "图片内容"} draggable={false} />
+      {entered ? (
+        <img src={previewURL} alt={media.name || "图片内容"} draggable={false} decoding="async" />
       ) : (
         <span className="image-preview-placeholder">图片预览</span>
       )}

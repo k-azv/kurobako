@@ -34,11 +34,10 @@
   gap: 8px;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
-  background: rgba(18, 21, 28, 0.84);
+  background: rgba(16, 19, 25, 0.95);
   box-shadow:
     var(--shadow-hud-pill),
     inset 0 0 0 1px var(--rim);
-  backdrop-filter: blur(20px);
   pointer-events: auto;
 }
 
@@ -69,11 +68,10 @@
   border: 0;
   border-radius: 50%;
   place-items: center;
-  background: rgba(18, 21, 28, 0.84);
+  background: rgba(16, 19, 25, 0.95);
   box-shadow:
     var(--shadow-hud-pill),
     inset 0 0 0 1px var(--rim);
-  backdrop-filter: blur(20px);
   color: var(--ink-secondary);
   cursor: pointer;
   transition:
@@ -95,11 +93,10 @@
   gap: 10px;
   padding: 0 13px;
   border-radius: var(--radius-pill);
-  background: rgba(18, 21, 28, 0.84);
+  background: rgba(16, 19, 25, 0.95);
   box-shadow:
     var(--shadow-hud-pill),
     inset 0 0 0 1px var(--rim);
-  backdrop-filter: blur(20px);
   transform: translateX(-50%) translateY(-4px) scale(0.97);
   transform-origin: top center;
 }
@@ -236,11 +233,10 @@
   padding: 0 13px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: rgba(18, 21, 28, 0.84);
+  background: rgba(16, 19, 25, 0.95);
   box-shadow:
     var(--shadow-hud-pill),
     inset 0 0 0 1px var(--rim);
-  backdrop-filter: blur(20px);
   color: var(--ink-secondary);
   cursor: pointer;
   font-size: 11.5px;
@@ -305,7 +301,6 @@
     var(--shadow-floating-composer),
     inset 0 0 0 1px var(--rim);
   color: var(--ink);
-  backdrop-filter: blur(24px);
   transform-origin: var(--transform-origin);
   transition:
     opacity 160ms var(--ease-optical),

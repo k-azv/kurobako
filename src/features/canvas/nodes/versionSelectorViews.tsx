@@ -22,9 +22,16 @@ interface VersionStackTriggerProps {
   kind: VersionKind;
   versions: NodeVersion[];
   onClick: () => void;
+  onPrefetch: () => void;
 }
 
-function VersionStackTrigger({ nodeID, kind, versions, onClick }: VersionStackTriggerProps) {
+function VersionStackTrigger({
+  nodeID,
+  kind,
+  versions,
+  onClick,
+  onPrefetch,
+}: VersionStackTriggerProps) {
   const stack = versions.slice(-3);
   return (
     <button
@@ -33,6 +40,8 @@ function VersionStackTrigger({ nodeID, kind, versions, onClick }: VersionStackTr
       data-testid={`version-trigger-${nodeID}`}
       aria-label="版本历史"
       aria-expanded="false"
+      onPointerEnter={onPrefetch}
+      onFocus={onPrefetch}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
@@ -240,6 +249,7 @@ interface RenderFloatingVersionStackProps {
     event: ReactKeyboardEvent<HTMLElement>,
   ) => void;
   toggle: () => void;
+  prefetchVersions: () => void;
   dialog: React.JSX.Element | null;
   menu: React.JSX.Element | null;
   deleteDialog: React.JSX.Element | null;
@@ -264,6 +274,7 @@ export function renderFloatingVersionStack({
   openVersionMenu,
   openVersionMenuFromKeyboard,
   toggle,
+  prefetchVersions,
   dialog,
   menu,
   deleteDialog,
@@ -334,6 +345,7 @@ export function renderFloatingVersionStack({
           kind={kind}
           versions={orderedVersions}
           onClick={toggle}
+          onPrefetch={prefetchVersions}
         />
       )}
       {dialog}
@@ -363,6 +375,7 @@ interface RenderAudioVersionStackProps {
     event: ReactKeyboardEvent<HTMLElement>,
   ) => void;
   toggle: () => void;
+  prefetchVersions: () => void;
   dialog: React.JSX.Element | null;
   menu: React.JSX.Element | null;
   deleteDialog: React.JSX.Element | null;
@@ -386,6 +399,7 @@ export function renderAudioVersionStack({
   openVersionMenu,
   openVersionMenuFromKeyboard,
   toggle,
+  prefetchVersions,
   dialog,
   menu,
   deleteDialog,
@@ -458,6 +472,8 @@ export function renderAudioVersionStack({
           data-testid={`version-trigger-${nodeID}`}
           aria-label="版本历史"
           aria-expanded="false"
+          onPointerEnter={prefetchVersions}
+          onFocus={prefetchVersions}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();

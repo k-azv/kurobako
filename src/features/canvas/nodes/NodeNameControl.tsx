@@ -1,4 +1,11 @@
-import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+} from "react";
 import { NodeNameContext, type NodeNameSurface } from "@/features/canvas/contexts";
 
 export interface NodeNameControlProps {
@@ -10,20 +17,22 @@ export interface NodeNameControlProps {
 export function NodeNameControl({ nodeID, name, surface }: NodeNameControlProps): ReactElement {
   const context = useContext(NodeNameContext);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const editing =
-    context.editor?.nodeID === nodeID && context.editor.surface === surface ? context.editor : null;
+  const isEditing = useSyncExternalStore(context.subscribeEditor, () => {
+    const editor = context.getEditor();
+    return editor?.nodeID === nodeID && editor.surface === surface;
+  });
 
   const begin = () => {
     context.beginRename(nodeID, surface, triggerRef.current);
   };
 
   return (
-    <span className={`node-name-control${editing ? " is-editing" : ""}`} data-surface={surface}>
+    <span className={`node-name-control${isEditing ? " is-editing" : ""}`} data-surface={surface}>
       <button
         ref={triggerRef}
         type="button"
         className="node-name-trigger nodrag"
-        hidden={Boolean(editing)}
+        hidden={isEditing}
         data-testid={`node-name-label-${surface}-${nodeID}`}
         data-node-name={nodeID}
         title={name}
@@ -59,7 +68,7 @@ export function NodeNameControl({ nodeID, name, surface }: NodeNameControlProps)
       >
         {name}
       </button>
-      {editing ? <NodeNameEditor nodeID={nodeID} initialValue={name} surface={surface} /> : null}
+      {isEditing ? <NodeNameEditor nodeID={nodeID} initialValue={name} surface={surface} /> : null}
     </span>
   );
 }

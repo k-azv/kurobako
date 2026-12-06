@@ -44,26 +44,62 @@ export function reconcileCanvasEdges(
   records: readonly CanvasNode[],
   currentEdges: readonly Edge[],
 ): Edge[] {
-  const selectedByConnection = new Map<string, boolean>();
+  const existingByConnection = new Map<string, Edge>();
   for (const edge of currentEdges) {
     const connection = `${edge.source}->${edge.target}`;
-    if (!selectedByConnection.has(connection)) {
-      selectedByConnection.set(connection, edge.selected ?? false);
+    if (!existingByConnection.has(connection)) {
+      existingByConnection.set(connection, edge);
     }
   }
   const nextEdges: Edge[] = [];
+  let changed = false;
   for (const value of records) {
     for (const reference of value.node.node_references ?? []) {
       const connection = `${reference.source_node_id}->${value.node.id}`;
-      nextEdges.push({
-        id: connection,
-        source: reference.source_node_id,
-        target: value.node.id,
-        selected: selectedByConnection.get(connection) ?? false,
-      });
+      const existing = existingByConnection.get(connection);
+      if (existing && existing.id === connection) {
+        nextEdges.push(existing);
+      } else {
+        changed = true;
+        nextEdges.push({
+          id: connection,
+          source: reference.source_node_id,
+          target: value.node.id,
+          selected: existing?.selected ?? false,
+        });
+      }
     }
   }
+  if (!changed && nextEdges.length === currentEdges.length) {
+    let sameOrder = true;
+    for (let index = 0; index < nextEdges.length; index += 1) {
+      if (nextEdges[index] !== currentEdges[index]) {
+        sameOrder = false;
+        break;
+      }
+    }
+    if (sameOrder) return currentEdges as Edge[];
+  }
   return nextEdges;
+}
+
+function sameMediaPreview(
+  left: CanvasFlowNode["data"]["media"],
+  right: CanvasFlowNode["data"]["media"],
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.media_url === right.media_url &&
+    left.name === right.name &&
+    left.mime_type === right.mime_type &&
+    left.width === right.width &&
+    left.height === right.height &&
+    left.duration_ms === right.duration_ms &&
+    left.fps === right.fps &&
+    left.size_bytes === right.size_bytes &&
+    left.has_metadata === right.has_metadata
+  );
 }
 
 export function reconcileCanvasNodes(
@@ -73,28 +109,78 @@ export function reconcileCanvasNodes(
   taskView: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode">,
   changedNodeID?: string,
 ): CanvasFlowNode[] {
+  const existingByID = new Map(currentNodes.map((candidate) => [candidate.id, candidate]));
   const nextNodes: CanvasFlowNode[] = [];
+  let changed = false;
   for (const value of records) {
-    const existing = currentNodes.find((candidate) => candidate.id === value.node.id);
+    const existing = existingByID.get(value.node.id);
     const local = getLocalPosition(value.node.id);
+    const nextX = local ? local.position.x : value.x;
+    const nextY = local ? local.position.y : value.y;
+    const nextZIndex = local ? local.zIndex : value.z_index;
+    const nextType = value.node.type as NodeKind;
+    const nextMedia = value.node.media ?? null;
+    const nextRevision = (existing?.data.revision ?? 0) + (changedNodeID === value.node.id ? 1 : 0);
+    const nextTaskLocked = taskView.lockedNodeIDs.has(value.node.id);
+    const nextDisplayTask = taskView.nodeDisplayTaskByNode.get(value.node.id) ?? null;
+
+    const dataUnchanged =
+      existing !== undefined &&
+      existing.data.name === value.node.name &&
+      existing.data.currentAssetID === value.node.current_asset_id &&
+      sameMediaPreview(existing.data.media, nextMedia) &&
+      existing.data.versionCount === value.node.version_count &&
+      existing.data.selectedVersionID === value.node.selected_version_id &&
+      existing.data.revision === nextRevision &&
+      Boolean(existing.data.taskLocked) === nextTaskLocked &&
+      (existing.data.displayTask ?? null) === nextDisplayTask;
+
+    const positionUnchanged =
+      existing !== undefined &&
+      existing.type === nextType &&
+      existing.position.x === nextX &&
+      existing.position.y === nextY &&
+      existing.zIndex === nextZIndex;
+
+    if (existing && dataUnchanged && positionUnchanged) {
+      nextNodes.push(existing);
+      continue;
+    }
+
+    changed = true;
     nextNodes.push({
       ...existing,
       id: value.node.id,
-      type: value.node.type as NodeKind,
-      position: local ? local.position : { x: value.x, y: value.y },
-      zIndex: local ? local.zIndex : value.z_index,
-      data: {
-        name: value.node.name,
-        currentAssetID: value.node.current_asset_id,
-        media: value.node.media ?? null,
-        versionCount: value.node.version_count,
-        selectedVersionID: value.node.selected_version_id,
-        revision: (existing?.data.revision ?? 0) + (changedNodeID === value.node.id ? 1 : 0),
-        taskLocked: taskView.lockedNodeIDs.has(value.node.id),
-        displayTask: taskView.nodeDisplayTaskByNode.get(value.node.id) ?? null,
-      },
+      type: nextType,
+      position:
+        existing && existing.position.x === nextX && existing.position.y === nextY
+          ? existing.position
+          : { x: nextX, y: nextY },
+      zIndex: nextZIndex,
+      data: dataUnchanged
+        ? existing.data
+        : {
+            name: value.node.name,
+            currentAssetID: value.node.current_asset_id,
+            media: nextMedia,
+            versionCount: value.node.version_count,
+            selectedVersionID: value.node.selected_version_id,
+            revision: nextRevision,
+            taskLocked: nextTaskLocked,
+            displayTask: nextDisplayTask,
+          },
       selected: existing?.selected ?? false,
     });
+  }
+  if (!changed && nextNodes.length === currentNodes.length) {
+    let sameOrder = true;
+    for (let index = 0; index < nextNodes.length; index += 1) {
+      if (nextNodes[index] !== currentNodes[index]) {
+        sameOrder = false;
+        break;
+      }
+    }
+    if (sameOrder) return currentNodes as CanvasFlowNode[];
   }
   return nextNodes;
 }

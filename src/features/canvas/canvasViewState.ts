@@ -237,7 +237,6 @@ interface CanvasGraphStateResult {
   taskViewRef: RefObject<ProjectTaskView>;
   draftControllers: RefObject<Map<string, NodeDraftController>>;
   records: RefObject<CanvasNode[]>;
-  configurationClick: RefObject<number | undefined>;
   dragSessions: RefObject<Map<string, DragSession>>;
   audioDrawerBottoms: RefObject<Map<string, number>>;
   editingID: RefObject<string | null>;
@@ -261,7 +260,6 @@ export function useCanvasGraphState(context: UseCanvasGraphStateInput): CanvasGr
 
   const records = useRef<CanvasNode[]>([]);
   const draftControllers = useRef(new Map<string, NodeDraftController>());
-  const configurationClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const dragSessions = useRef(new Map<string, DragSession>());
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
@@ -287,7 +285,6 @@ export function useCanvasGraphState(context: UseCanvasGraphStateInput): CanvasGr
     taskViewRef,
     draftControllers,
     records,
-    configurationClick,
     dragSessions,
     audioDrawerBottoms,
     editingID,

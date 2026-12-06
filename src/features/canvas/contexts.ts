@@ -18,15 +18,19 @@ export interface NodeNameEditorState {
 }
 
 export interface NodeNameContextValue {
-  editor: NodeNameEditorState | null;
+  subscribeEditor: (listener: () => void) => () => void;
+  getEditor: () => NodeNameEditorState | null;
   nameFor: (nodeID: string) => string | undefined;
   beginRename: (nodeID: string, surface: NodeNameSurface, returnFocus: HTMLElement | null) => void;
   closeRename: (restoreFocus: boolean) => void;
   saveRename: (nodeID: string, name: string, restoreFocus: boolean) => Promise<boolean>;
 }
 
+const noopSubscribe = () => () => {};
+
 export const NodeNameContext = createContext<NodeNameContextValue>({
-  editor: null,
+  subscribeEditor: noopSubscribe,
+  getEditor: () => null,
   nameFor: () => undefined,
   beginRename: () => {},
   closeRename: () => {},
@@ -70,7 +74,8 @@ export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContext
 export const NodeResizeContext = createContext<(nodeID: string) => void>(() => {});
 
 export interface VersionSelectorContextValue {
-  expandedNodeID: string | null;
+  subscribeExpanded: (listener: () => void) => () => void;
+  getExpandedNodeID: () => string | null;
   setExpandedNodeID: (nodeID: string | null) => void;
   onRequestSwitchVersion: (
     nodeID: string,
@@ -99,7 +104,8 @@ export interface VersionSelectorContextValue {
 }
 
 export const VersionSelectorContext = createContext<VersionSelectorContextValue>({
-  expandedNodeID: null,
+  subscribeExpanded: noopSubscribe,
+  getExpandedNodeID: () => null,
   setExpandedNodeID: () => {},
   onRequestSwitchVersion: async () => ({ apply: null }),
   onPreviewVersionConfig: async () => ({

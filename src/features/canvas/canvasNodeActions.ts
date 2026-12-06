@@ -38,7 +38,6 @@ import type { MediaExportCoordinator } from "@/features/media/mediaExportCoordin
 interface CreateCanvasGraphActionsOptions {
   taskViewRef: RefObject<ProjectTaskView>;
   setError: Dispatch<SetStateAction<string>>;
-  cancelConfigurationClick: () => void;
   audioDrawerBottoms: RefObject<Map<string, number>>;
   closeMatchingNodeUI: (shouldClose: (nodeID: string) => boolean) => void;
   saveCoordinator: CanvasSaveCoordinator;
@@ -55,7 +54,6 @@ interface CreateCanvasGraphActionsOptions {
 function createCanvasGraphActions({
   taskViewRef,
   setError,
-  cancelConfigurationClick,
   audioDrawerBottoms,
   closeMatchingNodeUI,
   saveCoordinator,
@@ -74,7 +72,6 @@ function createCanvasGraphActions({
       setError(taskLockedDeleteMessage);
       return;
     }
-    cancelConfigurationClick();
     for (const id of ids) audioDrawerBottoms.current.delete(id);
     closeMatchingNodeUI((candidate) => ids.includes(candidate));
     for (const id of ids) saveCoordinator.discardTextState(id);
@@ -140,7 +137,6 @@ function createCanvasGraphActions({
 interface CreateCanvasEditorActionsOptions {
   editorRequest: RefObject<number>;
   canvas: RefObject<HTMLDivElement | null>;
-  cancelConfigurationClick: () => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
@@ -166,7 +162,6 @@ interface CreateCanvasEditorActionsOptions {
 function createCanvasEditorActions({
   editorRequest,
   canvas,
-  cancelConfigurationClick,
   setConfigurationNode,
   setViewer,
   run,
@@ -191,7 +186,6 @@ function createCanvasEditorActions({
           height: bounds.height,
         }
       : null;
-    cancelConfigurationClick();
     setConfigurationNode(null);
     setViewer(null);
     void run(async () => {
@@ -225,7 +219,6 @@ function createCanvasEditorActions({
 }
 
 interface CreateCanvasLibraryDialogsOptions {
-  cancelConfigurationClick: () => void;
   records: RefObject<CanvasNode[]>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setEditing: Dispatch<
@@ -247,7 +240,6 @@ interface CreateCanvasLibraryDialogsOptions {
 }
 
 function createCanvasViewerActions({
-  cancelConfigurationClick,
   records,
   setConfigurationNode,
   setEditing,
@@ -255,15 +247,9 @@ function createCanvasViewerActions({
   isTaskLocked,
 }: Pick<
   CreateCanvasLibraryDialogsOptions,
-  | "cancelConfigurationClick"
-  | "records"
-  | "setConfigurationNode"
-  | "setEditing"
-  | "setViewer"
-  | "isTaskLocked"
+  "records" | "setConfigurationNode" | "setEditing" | "setViewer" | "isTaskLocked"
 >) {
   const openViewer = (nodeID: string, metadataOpen = false, versionOpen?: ViewerVersionOpen) => {
-    cancelConfigurationClick();
     const record = records.current.find((value) => value.node.id === nodeID)?.node;
     if (
       !record ||
@@ -296,7 +282,6 @@ function createCanvasViewerActions({
 
   const openLibraryViewer = (asset: Asset) => {
     if (!isMediaKind(asset.kind)) return;
-    cancelConfigurationClick();
     setConfigurationNode(null);
     setEditing(null);
     setViewer({
@@ -311,7 +296,6 @@ function createCanvasViewerActions({
     if (!isMediaKind(item.kind) || !item.blob_id || !item.media) {
       return;
     }
-    cancelConfigurationClick();
     setConfigurationNode(null);
     setEditing(null);
     setViewer({
@@ -325,7 +309,6 @@ function createCanvasViewerActions({
 }
 
 function createCanvasLibraryDialogs({
-  cancelConfigurationClick,
   records,
   setConfigurationNode,
   setEditing,
@@ -337,7 +320,6 @@ function createCanvasLibraryDialogs({
   setSavePromptSource,
 }: CreateCanvasLibraryDialogsOptions) {
   const { openViewer, openLibraryViewer, openLibraryItemViewer } = createCanvasViewerActions({
-    cancelConfigurationClick,
     records,
     setConfigurationNode,
     setEditing,
@@ -516,7 +498,6 @@ interface CreateCanvasNodeActionsInput {
     importSource: () => Promise<Asset>,
     offset?: { x: number; y: number },
   ) => Promise<string>;
-  cancelConfigurationClick: () => void;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setEditing: Dispatch<
     SetStateAction<{

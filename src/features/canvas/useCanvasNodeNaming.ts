@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import { Nodes, type CanvasNode } from "@/mygo";
 import { focusConnectedElement } from "@/lib/focus";
@@ -27,12 +27,30 @@ export function useCanvasNodeNaming({
   context: NodeNameContextValue;
   renameNodeFromMenu: (nodeID: string) => void;
 } {
-  const [editor, setEditor] = useState<NodeNameEditorState | null>(null);
   const editorRef = useRef<NodeNameEditorState | null>(null);
+  const listenersRef = useRef(new Set<() => void>());
+  const reloadCanvasRef = useRef(reloadCanvas);
+  const runRef = useRef(run);
+  reloadCanvasRef.current = reloadCanvas;
+  runRef.current = run;
+
   const setActiveEditor = useCallback((next: NodeNameEditorState | null) => {
+    if (editorRef.current === next) return;
     editorRef.current = next;
-    setEditor(next);
+    for (const listener of Array.from(listenersRef.current)) {
+      listener();
+    }
   }, []);
+
+  const subscribeEditor = useCallback((listener: () => void) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const getEditor = useCallback(() => editorRef.current, []);
+
   const closeRename = useCallback(
     (restoreFocus: boolean) => {
       const current = editorRef.current;
@@ -42,12 +60,14 @@ export function useCanvasNodeNaming({
     },
     [setActiveEditor],
   );
+
   const beginRename = useCallback(
     (nodeID: string, surface: NodeNameSurface, returnFocus: HTMLElement | null) => {
       setActiveEditor({ nodeID, surface, returnFocus });
     },
     [setActiveEditor],
   );
+
   useEffect(() => {
     const current = editorRef.current;
     if (!current) return;
@@ -59,10 +79,10 @@ export function useCanvasNodeNaming({
     async (nodeID: string, name: string, restoreFocus: boolean): Promise<boolean> => {
       let saved = false;
       try {
-        await run(async () => {
+        await runRef.current(async () => {
           await Nodes.renameNode(nodeID, name);
           saved = true;
-          await reloadCanvas(nodeID);
+          await reloadCanvasRef.current(nodeID);
         });
       } catch {
         if (!saved) return false;
@@ -70,22 +90,27 @@ export function useCanvasNodeNaming({
       closeRename(restoreFocus);
       return true;
     },
-    [closeRename, reloadCanvas, run],
+    [closeRename],
   );
+
   const nameFor = useCallback(
     (nodeID: string) => records.current.find((record) => record.node.id === nodeID)?.node.name,
     [records],
   );
-  const context = useMemo(
+
+  // 所有回调通过 ref 持有最新实现，context 引用在画布生命周期内保持恒定，避免拖拽每帧触发全量节点重渲染
+  const context = useMemo<NodeNameContextValue>(
     () => ({
-      editor,
+      subscribeEditor,
+      getEditor,
       nameFor,
       beginRename,
       closeRename,
       saveRename,
     }),
-    [beginRename, closeRename, editor, nameFor, saveRename],
+    [beginRename, closeRename, getEditor, nameFor, saveRename, subscribeEditor],
   );
+
   const renameNodeFromMenu = useCallback(
     (nodeID: string) => {
       const trigger =
@@ -98,5 +123,6 @@ export function useCanvasNodeNaming({
     },
     [beginRename, canvas],
   );
+
   return { context, renameNodeFromMenu };
 }

@@ -1,5 +1,13 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { VersionSelectorContext } from "@/features/canvas/contexts";
 import type { VersionContextMenuState } from "./VersionContextMenu";
@@ -32,7 +40,8 @@ function useVersionSelectorModel({
   placement = "inline",
 }: VersionSelectorProps) {
   const {
-    expandedNodeID,
+    subscribeExpanded,
+    getExpandedNodeID,
     setExpandedNodeID,
     onRequestSwitchVersion,
     onPreviewVersionConfig,
@@ -44,7 +53,8 @@ function useVersionSelectorModel({
     onVersionListChange,
     onAudioDrawerResize,
   } = useContext(VersionSelectorContext);
-  const expanded = expandedNodeID === nodeID;
+  const expanded = useSyncExternalStore(subscribeExpanded, () => getExpandedNodeID() === nodeID);
+  const [prefetched, setPrefetched] = useState(false);
   const [versions, setVersions] = useState<NodeVersion[]>([]);
   const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(null);
   const [pendingDelete, setPendingDelete] = useState<NodeVersion | null>(null);
@@ -55,7 +65,11 @@ function useVersionSelectorModel({
   const strip = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const switchTimer = useRef<number | null>(null);
-  const shouldLoad = versionCount >= 2 && (placement === "inline" || expanded);
+  // 延迟到悬停/聚焦预取或实际展开后再请求版本列表，避免画布挂载时并发拉取全部多版本节点
+  const shouldLoad = versionCount >= 2 && (expanded || prefetched);
+  const prefetchVersions = useCallback(() => {
+    setPrefetched(true);
+  }, []);
 
   useEffect(
     () => () => {
@@ -126,6 +140,7 @@ function useVersionSelectorModel({
     latestFirst,
     orderedVersions,
     applyingVersionID,
+    prefetchVersions,
     ...actions,
   };
 }
@@ -167,6 +182,7 @@ export function VersionSelector({
     menu,
     applyFeedbackElement,
     applyingVersionID,
+    prefetchVersions,
   } = model;
 
   if (placement === "audio") {
@@ -187,6 +203,7 @@ export function VersionSelector({
       openVersionMenu,
       openVersionMenuFromKeyboard,
       toggle,
+      prefetchVersions,
       dialog,
       deleteDialog,
       menu,
@@ -212,6 +229,7 @@ export function VersionSelector({
     openVersionMenu,
     openVersionMenuFromKeyboard,
     toggle,
+    prefetchVersions,
     dialog,
     deleteDialog,
     menu,

@@ -1,4 +1,26 @@
+import { useRef } from "react";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
+
+export function useTestExpandedVersionStore(): {
+  subscribeExpanded: (listener: () => void) => () => void;
+  getExpandedNodeID: () => string | null;
+  setExpandedNodeID: (next: string | null) => void;
+} {
+  const expandedRef = useRef<string | null>(null);
+  const listenersRef = useRef(new Set<() => void>());
+  return {
+    subscribeExpanded: (listener) => {
+      listenersRef.current.add(listener);
+      return () => listenersRef.current.delete(listener);
+    },
+    getExpandedNodeID: () => expandedRef.current,
+    setExpandedNodeID: (next) => {
+      if (expandedRef.current === next) return;
+      expandedRef.current = next;
+      for (const listener of Array.from(listenersRef.current)) listener();
+    },
+  };
+}
 
 export function diffPreviewPlan(revision = 9): DraftPreviewPlan {
   return {

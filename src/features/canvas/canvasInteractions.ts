@@ -278,7 +278,6 @@ interface UseCanvasInteractionsInput {
   nextZIndex: RefObject<number>;
   replaceNodes: (update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   taskViewRef: RefObject<ProjectTaskView>;
-  cancelConfigurationClick: () => void;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   menu: CanvasMenu | null;
   draftControllers: RefObject<Map<string, NodeDraftController>>;

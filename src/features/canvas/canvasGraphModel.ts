@@ -16,7 +16,6 @@ import { type DragSession } from "./canvasViewState";
 import { errorMessage, taskLockedContentMessage } from "./canvasActionErrors";
 
 interface UseCanvasCoordinatorsOptions {
-  configurationClick: RefObject<number | undefined>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   setEditing: Dispatch<
@@ -67,13 +66,8 @@ function useCanvasCoordinators(options: UseCanvasCoordinatorsOptions) {
     replaceNodes,
     setEdges,
   } = options;
-  const {
-    disposeDraftController,
-    cancelConfigurationClick,
-    closeMatchingNodeUI,
-    pruneNodeUI,
-    getActiveDragNodes,
-  } = useCanvasNodeCleanup(options);
+  const { disposeDraftController, closeMatchingNodeUI, pruneNodeUI, getActiveDragNodes } =
+    useCanvasNodeCleanup(options);
 
   const { positionCoordinator, saveCoordinator, syncCoordinator } = useMemo(() => {
     const positionCoordinator = new CanvasPositionCoordinator({
@@ -112,7 +106,6 @@ function useCanvasCoordinators(options: UseCanvasCoordinatorsOptions) {
       discardPosition: (nodeID) => positionCoordinator.discardPosition(nodeID),
       disposeDraftController,
       onNodeDeleted: (nodeID) => {
-        cancelConfigurationClick();
         audioDrawerBottoms.current.delete(nodeID);
         if (editingID.current === nodeID) {
           editorRequest.current += 1;
@@ -140,7 +133,6 @@ function useCanvasCoordinators(options: UseCanvasCoordinatorsOptions) {
     return { positionCoordinator, saveCoordinator, syncCoordinator };
   }, [
     bumpTextRevision,
-    cancelConfigurationClick,
     closeMatchingNodeUI,
     disposeDraftController,
     getActiveDragNodes,
@@ -154,7 +146,6 @@ function useCanvasCoordinators(options: UseCanvasCoordinatorsOptions) {
   useEffect(() => () => saveCoordinator.clearTimers(), [saveCoordinator]);
   return {
     syncCoordinator,
-    cancelConfigurationClick,
     saveCoordinator,
     closeMatchingNodeUI,
     positionCoordinator,
@@ -183,6 +174,7 @@ function useCanvasDraftControllers({
   const draftControllerFor = useCallback((nodeID: string) => {
     const existing = draftControllers.current.get(nodeID);
     if (existing) return existing;
+    let lastFailureKey = "";
     const controller = new NodeDraftController(nodeID, {
       load: (id) => Nodes.getNodeDraft(id),
       save: (id, draft) => Nodes.saveNodeDraft(id, draft),
@@ -204,7 +196,18 @@ function useCanvasDraftControllers({
         });
       },
       deleteAsset: (assetID) => Assets.deleteAsset(assetID),
-      onChange: () => setDraftVersion((value) => value + 1),
+      onChange: () => {
+        // 仅在草稿保存失败摘要发生变化时通知 Canvas 重渲染错误条，避免每次键入触发全画布重渲染
+        const snapshot = controller.snapshot;
+        const failedAssets = (snapshot.failedSave?.draft.references ?? [])
+          .filter((slot) => slot.kind === "independent_asset")
+          .map((slot) => slot.asset_id)
+          .join(",");
+        const nextFailureKey = `${snapshot.hasFailure ? 1 : 0}:${snapshot.failureError}:${failedAssets}`;
+        if (nextFailureKey === lastFailureKey) return;
+        lastFailureKey = nextFailureKey;
+        setDraftVersion((value) => value + 1);
+      },
       isLive: () => records.current.some((record) => record.node.id === nodeID),
     });
     draftControllers.current.set(nodeID, controller);
@@ -330,6 +333,7 @@ interface UseCanvasGraphModelInput {
   setNotice: Dispatch<SetStateAction<string>>;
   noticeTimer: RefObject<number | undefined>;
   selectedNodeID: string | null;
+  libraryOpen: boolean;
   nodes: CanvasFlowNode[];
   setNodes: Dispatch<SetStateAction<CanvasFlowNode[]>>;
   nodesRef: RefObject<CanvasFlowNode[]>;
@@ -340,7 +344,6 @@ interface UseCanvasGraphModelInput {
   setDraftVersion: Dispatch<SetStateAction<number>>;
   setTextRevisions: Dispatch<SetStateAction<Record<string, number>>>;
   projectID: string;
-  configurationClick: RefObject<number | undefined>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   setEditing: Dispatch<
@@ -367,7 +370,6 @@ interface CanvasGraphModelResult {
   isTaskLocked: (nodeID: string) => boolean;
   syncCoordinator: CanvasSyncCoordinator;
   showNotice: (text: string) => void;
-  cancelConfigurationClick: () => void;
   queue: CanvasSerialQueue;
   saveCoordinator: CanvasSaveCoordinator;
   rejectTaskLockedContentChange: (nodeID: string) => boolean;
@@ -386,13 +388,15 @@ interface CanvasGraphModelResult {
   }[];
 }
 
+const EMPTY_LIBRARY_NODES: CanvasGraphModelResult["libraryCanvasNodes"] = [];
+
 export function useCanvasGraphModel(context: UseCanvasGraphModelInput): CanvasGraphModelResult {
-  const { setError, setNotice, noticeTimer, selectedNodeID, nodes } = context;
+  const { setError, setNotice, noticeTimer, selectedNodeID, libraryOpen, nodes } = context;
 
   const { showNotice } = useCanvasNotice(setError, setNotice, noticeTimer);
 
   const selectedLibraryNode = useMemo(() => {
-    if (!selectedNodeID) return undefined;
+    if (!libraryOpen || !selectedNodeID) return undefined;
     const match = nodes.find((candidate) => candidate.id === selectedNodeID);
     if (!match) return undefined;
     return {
@@ -400,17 +404,19 @@ export function useCanvasGraphModel(context: UseCanvasGraphModelInput): CanvasGr
       type: match.type ?? "image",
       taskLocked: Boolean(match.data.taskLocked),
     };
-  }, [nodes, selectedNodeID]);
+  }, [libraryOpen, nodes, selectedNodeID]);
 
   const libraryCanvasNodes = useMemo(
     () =>
-      nodes.map((candidate) => ({
-        id: candidate.id,
-        type: candidate.type ?? "image",
-        hasContent: Boolean(candidate.data.currentAssetID || candidate.data.media),
-        taskLocked: Boolean(candidate.data.taskLocked),
-      })),
-    [nodes],
+      libraryOpen
+        ? nodes.map((candidate) => ({
+            id: candidate.id,
+            type: candidate.type ?? "image",
+            hasContent: Boolean(candidate.data.currentAssetID || candidate.data.media),
+            taskLocked: Boolean(candidate.data.taskLocked),
+          }))
+        : EMPTY_LIBRARY_NODES,
+    [libraryOpen, nodes],
   );
 
   const { isTaskLocked, replaceNodes, rejectTaskLockedContentChange } = useCanvasTaskLocks(context);
@@ -419,27 +425,21 @@ export function useCanvasGraphModel(context: UseCanvasGraphModelInput): CanvasGr
     ...context,
     showNotice,
   });
-  const {
-    syncCoordinator,
-    cancelConfigurationClick,
-    saveCoordinator,
-    closeMatchingNodeUI,
-    positionCoordinator,
-  } = useCanvasCoordinators({
-    ...context,
-    queue,
-    undoHistory,
-    isTaskLocked,
-    bumpTextRevision,
-    replaceNodes,
-  });
+  const { syncCoordinator, saveCoordinator, closeMatchingNodeUI, positionCoordinator } =
+    useCanvasCoordinators({
+      ...context,
+      queue,
+      undoHistory,
+      isTaskLocked,
+      bumpTextRevision,
+      replaceNodes,
+    });
   return {
     undoHistory,
     draftControllerFor,
     isTaskLocked,
     syncCoordinator,
     showNotice,
-    cancelConfigurationClick,
     queue,
     saveCoordinator,
     rejectTaskLockedContentChange,
@@ -453,7 +453,6 @@ export function useCanvasGraphModel(context: UseCanvasGraphModelInput): CanvasGr
 }
 
 interface UseCanvasNodeCleanupOptions {
-  configurationClick: RefObject<number | undefined>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   setEditing: Dispatch<
@@ -471,7 +470,6 @@ interface UseCanvasNodeCleanupOptions {
 }
 
 function useCanvasNodeCleanup({
-  configurationClick,
   setConfigurationNode,
   setExpandedVersionNodeID,
   setEditing,
@@ -480,11 +478,6 @@ function useCanvasNodeCleanup({
   dragSessions,
   nodesRef,
 }: UseCanvasNodeCleanupOptions) {
-  const cancelConfigurationClick = useCallback(() => {
-    clearTimeout(configurationClick.current);
-    configurationClick.current = undefined;
-  }, []);
-
   const closeMatchingNodeUI = useCallback((shouldClose: (nodeID: string) => boolean) => {
     setConfigurationNode((current) => (current && shouldClose(current) ? null : current));
     setExpandedVersionNodeID((current) => (current && shouldClose(current) ? null : current));
@@ -523,7 +516,6 @@ function useCanvasNodeCleanup({
   }, []);
   return {
     disposeDraftController,
-    cancelConfigurationClick,
     closeMatchingNodeUI,
     pruneNodeUI,
     getActiveDragNodes,

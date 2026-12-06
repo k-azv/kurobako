@@ -105,13 +105,25 @@ describe("WorkspaceTaskCoordinator loading", () => {
       expect(harness.listCalls).toHaveLength(1);
     }
 
+    harness.coordinator.handleResourceChange({ resource: "project", kind: "viewport-updated" });
+    expect(harness.listCalls).toHaveLength(1);
+
     for (const [index, resource] of ["task", "node", "project"].entries()) {
       const snapshotCount = harness.snapshots.length;
+      harness.listHandler = async () => [
+        taskSummary("task-1", "node-1", "running", 100 + index + 1),
+      ];
       harness.coordinator.handleResourceChange({ resource, kind: "updated" });
       expect(harness.listCalls).toHaveLength(index + 2);
       await waitUntil(() => harness.snapshots.length > snapshotCount);
     }
     expect(harness.listCalls).toEqual(["project", "project", "project", "project"]);
+
+    const beforeUnchanged = harness.coordinator.getSnapshot();
+    const snapshotsBeforeUnchanged = harness.snapshots.length;
+    await harness.coordinator.loadTasks();
+    expect(harness.coordinator.getSnapshot()).toBe(beforeUnchanged);
+    expect(harness.snapshots.length).toBe(snapshotsBeforeUnchanged);
   });
 
   test("discards late list responses and reads still pending at dispose", async () => {
@@ -291,9 +303,10 @@ describe("WorkspaceTaskCoordinator actions", () => {
     ).toBe("succeeded");
     expect(harness.listCalls).toHaveLength(2);
 
-    const snapshotCount = harness.snapshots.length;
+    const beforeReload = harness.coordinator.getSnapshot();
     finalReload.resolve([taskSummary("task-1", "node-1", "succeeded", 100)]);
-    await waitUntil(() => harness.snapshots.length > snapshotCount);
+    await sleep(20);
+    expect(harness.coordinator.getSnapshot()).toBe(beforeReload);
   });
 
   test("runs different task IDs concurrently, updates in place, prepends, and reloads", async () => {
@@ -335,12 +348,13 @@ describe("WorkspaceTaskCoordinator actions", () => {
     expect(harness.coordinator.getSnapshot().pendingTaskActions).toEqual({});
     expect(harness.listCalls).toHaveLength(3);
 
-    const snapshotCount = harness.snapshots.length;
+    const beforeReload = harness.coordinator.getSnapshot();
     finalReload.resolve([
       taskSummary("task-1", "node-1", "succeeded", 100),
       taskSummary("task-2", "node-2", "cancelled", 200),
     ]);
-    await waitUntil(() => harness.snapshots.length > snapshotCount);
+    await sleep(20);
+    expect(harness.coordinator.getSnapshot()).toBe(beforeReload);
   });
 });
 
