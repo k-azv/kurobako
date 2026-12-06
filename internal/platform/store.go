@@ -329,10 +329,11 @@ func (store *Store) WithWrite(ctx context.Context, fn func(context.Context) erro
 }
 
 // WithRead groups queries that must not write. It does not wait for writes:
-// each query sees the latest committed state of its own statement, so a write
-// committed between two queries is visible to the later one. It remains usable
-// after StopWrites and re-enters an existing write scope. A read scope entered
-// outside WithWrite cannot start a write.
+// each query sees the latest committed WAL snapshot of its own statement, so a
+// write committed between two queries is visible to the later one (callers that
+// need cross-table snapshot atomicity use a single joined SELECT). It remains
+// usable after StopWrites and re-enters an existing write or read scope. A read
+// scope entered outside WithWrite cannot start a write.
 func (store *Store) WithRead(ctx context.Context, fn func(context.Context) error) error {
 	if ctx.Value(writeScopeKey{}) == store || ctx.Value(readScopeKey{}) == store {
 		return fn(ctx)

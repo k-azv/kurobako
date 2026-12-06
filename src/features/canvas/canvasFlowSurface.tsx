@@ -89,23 +89,37 @@ interface NodeClickProps {
   scheduleAnchor: () => void;
 }
 
-function handleNodeClick(
+export function handleNodeClick(
   input: NodeClickProps,
   event: ReactMouseEvent<Element>,
   node: CanvasFlowNode,
-) {
+): void {
   if (isInteractiveNodeControl(event.target)) return;
   if (input.expandedVersionNodeID) {
     input.setExpandedVersionNodeID(null);
   }
-  if (event.detail >= 2) {
-    input.setConfigurationNode(null);
-    if (node.type === "text") input.openTextEditor(node.id);
-    else input.openViewer(node.id);
-    return;
-  }
+  if (event.detail >= 2) return;
   if (input.configurationNode === node.id) return;
   input.openConfigurationNode(node.id);
+}
+
+export function handleNodeDoubleClick(
+  input: Pick<NodeClickProps, "setConfigurationNode" | "openTextEditor" | "openViewer">,
+  event: ReactMouseEvent<Element>,
+  node: CanvasFlowNode,
+): void {
+  if (
+    isInteractiveNodeControl(event.target) ||
+    (event.target instanceof Element && event.target.closest(".node-name-trigger"))
+  ) {
+    return;
+  }
+  input.setConfigurationNode(null);
+  if (node.type === "text") {
+    input.openTextEditor(node.id);
+    return;
+  }
+  input.openViewer(node.id);
 }
 
 export interface RenderCanvasFlowInput
@@ -174,13 +188,7 @@ function useStableFlowHandlers(inputRef: RefObject<RenderCanvasFlowInput>) {
         handleNodeClick(inputRef.current, event, node);
       },
       onNodeDoubleClick: (event: ReactMouseEvent<Element>, node: CanvasFlowNode) => {
-        if (isInteractiveNodeControl(event.target)) return;
-        inputRef.current.setConfigurationNode(null);
-        if (node.type === "text") {
-          inputRef.current.openTextEditor(node.id);
-          return;
-        }
-        inputRef.current.openViewer(node.id);
+        handleNodeDoubleClick(inputRef.current, event, node);
       },
       onNodeContextMenu: (event: ReactMouseEvent<Element>, node: CanvasFlowNode) => {
         createNodeMenuHandler(inputRef.current)(event, node);

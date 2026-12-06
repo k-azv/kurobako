@@ -99,23 +99,10 @@ export function ProjectHome(): React.JSX.Element {
 }
 
 function ProjectCover({ project }: { project: Project }) {
-  const coverThumbnail = (project as Project & { cover_thumbnail_url?: string })
-    .cover_thumbnail_url;
-  if (!project.cover_media_url && !coverThumbnail) {
+  if (!project.cover_media_url) {
     return <div className="project-card-cover project-card-cover-placeholder" aria-hidden="true" />;
   }
   if (project.cover_media_kind === "video") {
-    if (coverThumbnail) {
-      return (
-        <img
-          className="project-card-cover"
-          src={coverThumbnail}
-          alt=""
-          decoding="async"
-          loading="lazy"
-        />
-      );
-    }
     return (
       <video
         className="project-card-cover"
@@ -130,7 +117,7 @@ function ProjectCover({ project }: { project: Project }) {
   return (
     <img
       className="project-card-cover"
-      src={coverThumbnail || project.cover_media_url}
+      src={project.cover_media_url}
       alt=""
       decoding="async"
       loading="lazy"

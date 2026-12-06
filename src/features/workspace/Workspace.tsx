@@ -50,6 +50,12 @@ export function Workspace({
 
   const { saveCoordinator, name, viewport, status, saveError, leaving, registerViewportSync } =
     useWorkspaceSave({ project, onBack, flushCanvas });
+  const committedViewportRef = useRef(viewport);
+  const liveViewportRef = useRef(viewport);
+  if (committedViewportRef.current !== viewport) {
+    committedViewportRef.current = viewport;
+    liveViewportRef.current = viewport;
+  }
   const tasks = useWorkspaceTasks({
     projectID: project.id,
     setTaskListOpen,
@@ -59,6 +65,7 @@ export function Workspace({
 
   const handleViewportMove = useCallback(
     (_event: MouseEvent | TouchEvent | null, next: Viewport) => {
+      liveViewportRef.current = next;
       const element = workspaceRef.current;
       if (element) {
         element.dataset.viewportX = next.x.toFixed(4);
@@ -79,15 +86,16 @@ export function Workspace({
 
   useWorkspaceSubscriptions(tasks.taskCoordinator, project, saveCoordinator);
 
+  const displayedViewport = liveViewportRef.current;
   return (
     <main
       ref={workspaceRef}
       className="workspace"
       data-testid="workspace"
       data-project-id={project.id}
-      data-viewport-x={viewport.x.toFixed(4)}
-      data-viewport-y={viewport.y.toFixed(4)}
-      data-viewport-zoom={viewport.zoom.toFixed(4)}
+      data-viewport-x={displayedViewport.x.toFixed(4)}
+      data-viewport-y={displayedViewport.y.toFixed(4)}
+      data-viewport-zoom={displayedViewport.zoom.toFixed(4)}
     >
       <div className="workspace-hud">
         <WorkspaceProjectPill

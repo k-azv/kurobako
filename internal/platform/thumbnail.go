@@ -197,16 +197,30 @@ func jpegOrientationIsNormal(reader io.Reader) bool {
 	if _, err := io.ReadFull(reader, header); err != nil || header[0] != 0xFF || header[1] != 0xD8 {
 		return true
 	}
+	var b [1]byte
+	var lenBuf [2]byte
 	for {
-		marker := make([]byte, 4)
-		if _, err := io.ReadFull(reader, marker); err != nil || marker[0] != 0xFF {
+		if _, err := io.ReadFull(reader, b[:]); err != nil || b[0] != 0xFF {
 			return true
 		}
+		// Skip repeated 0xFF fill bytes before the marker type.
+		for b[0] == 0xFF {
+			if _, err := io.ReadFull(reader, b[:]); err != nil {
+				return true
+			}
+		}
+		marker := b[0]
 		// SOS and EOI end the metadata segments.
-		if marker[1] == 0xDA || marker[1] == 0xD9 {
+		if marker == 0xDA || marker == 0xD9 {
 			return true
 		}
-		length := int(binary.BigEndian.Uint16(marker[2:])) - 2
+		if (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01 {
+			continue
+		}
+		if _, err := io.ReadFull(reader, lenBuf[:]); err != nil {
+			return true
+		}
+		length := int(binary.BigEndian.Uint16(lenBuf[:])) - 2
 		if length < 0 {
 			return true
 		}
@@ -214,7 +228,7 @@ func jpegOrientationIsNormal(reader io.Reader) bool {
 		if _, err := io.ReadFull(reader, segment); err != nil {
 			return true
 		}
-		if marker[1] == 0xE1 {
+		if marker == 0xE1 {
 			if orientation, ok := exifOrientation(segment); ok {
 				return orientation <= 1
 			}

@@ -635,3 +635,72 @@ func TestTextDraftSupportsPromptAndIndependentImage(test *testing.T) {
 		test.Fatalf("text draft warnings = %#v", saved.Warnings)
 	}
 }
+
+func TestGetNodeDraftConcurrentReferenceMutationsKeepConsistentSnapshot(test *testing.T) {
+	ctx := context.Background()
+	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "draft-snapshot.db"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer store.Close()
+	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	if err = store.Migrate(ctx, migrations...); err != nil {
+		test.Fatal(err)
+	}
+	changes := platform.NewChanges()
+	assets := asset.New(store, changes, testMediaServer(test))
+	nodes := node.New(store, assets, changes, newTestGeneration(test))
+
+	source, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+	target, err := nodes.CreateNode(ctx, "project", "text")
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	errCh := make(chan error, 1)
+	go func() {
+		defer close(done)
+		for range 15 {
+			if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+				errCh <- err
+				return
+			}
+			if err := nodes.RemoveNodeReference(ctx, source.ID, target.ID); err != nil {
+				errCh <- err
+				return
+			}
+		}
+	}()
+
+	for {
+		select {
+		case <-done:
+			select {
+			case err := <-errCh:
+				test.Fatal(err)
+			default:
+				return
+			}
+		default:
+			draft, err := nodes.GetNodeDraft(ctx, target.ID)
+			if err != nil {
+				test.Fatal(err)
+			}
+			linked := 0
+			for _, slot := range draft.References {
+				if slot.Kind == "node_reference" && slot.SourceNodeID == source.ID {
+					linked++
+				}
+			}
+			wantLinked := draft.Revision % 2
+			if linked != wantLinked {
+				test.Fatalf("torn draft snapshot: revision=%d has %d linked references, want %d", draft.Revision, linked, wantLinked)
+			}
+		}
+	}
+}

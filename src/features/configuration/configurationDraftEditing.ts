@@ -161,8 +161,9 @@ function useConfigurationDraftActions(
 
   const editPrompt = useCallback(
     (nextPrompt: string) => {
+      // 捕获当前节点的 readOnly 闭包态，避免切到只读节点时共享 readOnlyRef 提前覆写导致旧节点 IME 刷出被丢弃
       const value = controller.effectiveDraft();
-      if (!value || value.prompt === nextPrompt || nodeDeleted.current || readOnlyRef.current) {
+      if (!value || value.prompt === nextPrompt || nodeDeleted.current || context.readOnly) {
         return;
       }
       if (active.current) {
@@ -176,9 +177,9 @@ function useConfigurationDraftActions(
     [
       active,
       clearValidationIssues,
+      context.readOnly,
       controller,
       nodeDeleted,
-      readOnlyRef,
       setError,
       setSubmitBlockedByDraftFailure,
     ],

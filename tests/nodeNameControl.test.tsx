@@ -233,3 +233,42 @@ test("Enter saves an unchanged name as an explicit rename", async () => {
     await rendered.close();
   }
 });
+
+test("floating name trigger allows single-click configuration open but blocks double-click viewer/editor", async () => {
+  const { handleNodeClick, handleNodeDoubleClick } = await import(
+    "@/features/canvas/canvasFlowSurface"
+  );
+  const trigger = document.createElement("button");
+  trigger.className = "node-name-trigger";
+  const body = document.createElement("div");
+  const openedConfigs: string[] = [];
+  const openedViewers: string[] = [];
+  const openedEditors: string[] = [];
+  const clearedConfigs: Array<string | null> = [];
+  const props = {
+    expandedVersionNodeID: null,
+    setExpandedVersionNodeID: () => {},
+    openTextEditor: (id: string) => openedEditors.push(id),
+    openViewer: (id: string) => openedViewers.push(id),
+    configurationNode: null,
+    setConfigurationNode: (value: string | null | ((current: string | null) => string | null)) => {
+      clearedConfigs.push(typeof value === "function" ? value(null) : value);
+    },
+    openConfigurationNode: (id: string) => openedConfigs.push(id),
+    scheduleAnchor: () => {},
+  };
+  const node = { id: "node-a", type: "text" } as never;
+
+  handleNodeClick(props, { target: trigger, detail: 1 } as never, node);
+  expect(openedConfigs).toEqual(["node-a"]);
+
+  handleNodeClick(props, { target: trigger, detail: 2 } as never, node);
+  handleNodeDoubleClick(props, { target: trigger, detail: 2 } as never, node);
+  expect(openedEditors).toEqual([]);
+  expect(openedViewers).toEqual([]);
+
+  handleNodeClick(props, { target: body, detail: 2 } as never, node);
+  handleNodeDoubleClick(props, { target: body, detail: 2 } as never, node);
+  expect(openedEditors).toEqual(["node-a"]);
+  expect(clearedConfigs).toEqual([null]);
+});

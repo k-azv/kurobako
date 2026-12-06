@@ -195,6 +195,11 @@ export function useCanvasAnchor(options: UseCanvasAnchorOptions): CanvasAnchorRe
       if (container && (!canvasRectRef.current || canvasRectRef.current.width === 0)) {
         canvasRectRef.current = container.getBoundingClientRect();
       }
+      const drawerBottom = audioDrawerBottoms.current.has(nodeID)
+        ? (container
+            ?.querySelector<HTMLElement>(`[data-testid="audio-version-drawer-${nodeID}"]`)
+            ?.getBoundingClientRect().bottom ?? audioDrawerBottoms.current.get(nodeID))
+        : undefined;
       return computeAnchor({
         nodeID,
         container,
@@ -202,7 +207,7 @@ export function useCanvasAnchor(options: UseCanvasAnchorOptions): CanvasAnchorRe
         nodes: nodesRef.current,
         fallbackType: selectedType.current,
         canvasRect: canvasRectRef.current,
-        drawerBottom: audioDrawerBottoms.current.get(nodeID),
+        drawerBottom,
       });
     },
     [audioDrawerBottoms, canvas, flow, nodesRef, selectedType],

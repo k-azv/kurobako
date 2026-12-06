@@ -91,6 +91,7 @@ function sameMediaPreview(
   if (!left || !right) return false;
   return (
     left.media_url === right.media_url &&
+    left.thumbnail_url === right.thumbnail_url &&
     left.name === right.name &&
     left.mime_type === right.mime_type &&
     left.width === right.width &&

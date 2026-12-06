@@ -409,6 +409,11 @@ interface SourceSessionCache {
   canvas?: ReferenceAssetChoice[];
   project?: ReferenceAssetChoice[];
   library?: AssetItem[];
+  generations: { canvas: number; project: number; library: number };
+}
+
+function createSourceSessionCache(projectID: string): SourceSessionCache {
+  return { projectID, generations: { canvas: 0, project: 0, library: 0 } };
 }
 
 interface UseReferenceSourcesOptions {
@@ -444,11 +449,11 @@ function useReferenceSources({
   projectID,
   refreshTick,
 }: UseReferenceSourcesOptions) {
-  const cacheRef = useRef<SourceSessionCache>({ projectID });
+  const cacheRef = useRef<SourceSessionCache>(createSourceSessionCache(projectID));
 
   useEffect(() => {
     if (!open) return;
-    cacheRef.current = { projectID };
+    cacheRef.current = createSourceSessionCache(projectID);
     setSource("canvas");
     setLibraryScope("all");
     setQuery("");
@@ -462,12 +467,15 @@ function useReferenceSources({
       let relevant = false;
       if (change.resource === "node") {
         cacheRef.current.canvas = undefined;
+        cacheRef.current.generations.canvas += 1;
         relevant = source === "canvas";
       } else if (change.resource === "asset") {
         cacheRef.current.project = undefined;
+        cacheRef.current.generations.project += 1;
         relevant = source === "project";
       } else if (change.resource === "library") {
         cacheRef.current.library = undefined;
+        cacheRef.current.generations.library += 1;
         relevant = source === "library";
       }
       if (!relevant) return;
@@ -495,9 +503,10 @@ function useReferenceSources({
       return;
     }
     if (cacheRef.current.projectID !== projectID) {
-      cacheRef.current = { projectID };
+      cacheRef.current = createSourceSessionCache(projectID);
     }
-    const cached = readCachedSource(cacheRef.current, source);
+    const cache = cacheRef.current;
+    const cached = readCachedSource(cache, source);
     if (cached) {
       setChoices(cached.choices);
       setLibraryItems(cached.libraryItems);
@@ -506,10 +515,15 @@ function useReferenceSources({
     }
 
     let active = true;
+    const generation = cache.generations[source];
     setLoading(true);
-    void fetchReferenceSource(source, projectID, cacheRef.current)
+    void fetchReferenceSource(source, projectID)
       .then((loaded) => {
         if (!active) return;
+        // 仅在所属缓存会话与 tab 失效代际未变时回写缓存，防止过期在途响应污染新失效的 tab
+        if (cacheRef.current === cache && cache.generations[source] === generation) {
+          writeCachedSource(cache, source, loaded);
+        }
         setChoices(loaded.choices);
         setLibraryItems(loaded.libraryItems);
       })
@@ -535,10 +549,19 @@ function readCachedSource(
   return undefined;
 }
 
+function writeCachedSource(
+  cache: SourceSessionCache,
+  source: Exclude<ReferenceSource, "local">,
+  loaded: { choices: ReferenceAssetChoice[]; libraryItems: AssetItem[] },
+): void {
+  if (source === "canvas") cache.canvas = loaded.choices;
+  else if (source === "project") cache.project = loaded.choices;
+  else cache.library = loaded.libraryItems;
+}
+
 async function fetchReferenceSource(
   source: Exclude<ReferenceSource, "local">,
   projectID: string,
-  cache: SourceSessionCache,
 ): Promise<{ choices: ReferenceAssetChoice[]; libraryItems: AssetItem[] }> {
   if (source === "project") {
     const values = await Assets.listProjectAssets(projectID);
@@ -550,17 +573,14 @@ async function fetchReferenceSource(
         name: asset.name,
         media: assetPreview(asset),
       }));
-    cache.project = nextChoices;
     return { choices: nextChoices, libraryItems: [] };
   }
   if (source === "canvas") {
     const canvas = await Projects.getCanvas(projectID);
     const nextChoices = canvasNodeReferenceChoices(canvas.nodes);
-    cache.canvas = nextChoices;
     return { choices: nextChoices, libraryItems: [] };
   }
   const items = await LibraryService.listMediaItems(projectID);
   const libraryValues = items.filter((item) => isMediaKind(item.kind));
-  cache.library = libraryValues;
   return { choices: [], libraryItems: libraryValues };
 }

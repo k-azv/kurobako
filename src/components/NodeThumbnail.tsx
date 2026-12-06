@@ -34,6 +34,9 @@ function nodeThumbnailVisual(
     if (poster) {
       return <img src={poster} alt="" draggable={false} decoding="async" loading="lazy" />;
     }
+    if (media?.media_url) {
+      return <video src={media.media_url} muted playsInline preload="metadata" />;
+    }
   }
   let Icon = ImageIcon;
   if (kind === "text") Icon = FileText;

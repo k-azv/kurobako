@@ -171,10 +171,11 @@ function ConfigurationDockContent({
   onTaskActionErrorDismiss,
   lifecycle,
   panelState,
+  targetNodeName,
   editing,
   references,
   actions,
-}: Omit<ConfigurationDockContentProps, "targetNodeName">): ReactElement {
+}: ConfigurationDockContentProps): ReactElement {
   const { nodeID, controller, suspended, activeTask, failureTask } = props;
   const { controllerState } = lifecycle;
   const { draft, readOnly } = panelState;
@@ -195,6 +196,7 @@ function ConfigurationDockContent({
 
       <ConfigurationModeRow
         nodeID={nodeID}
+        nodeName={targetNodeName}
         model={references.model}
         inputMode={draft?.input_mode}
         hasDraft={Boolean(draft)}
@@ -402,6 +404,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           onTaskActionErrorDismiss={onTaskActionErrorDismiss}
           lifecycle={lifecycle}
           panelState={panelState}
+          targetNodeName={targetNodeName}
           editing={editing}
           references={references}
           actions={actions}

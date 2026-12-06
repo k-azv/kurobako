@@ -247,4 +247,55 @@ describe("NodeDraftController debounced prompt persistence", () => {
     expect(externalNotifications).toBe(2);
     controller.dispose();
   });
+
+  test("ConfigurationModeRow updates displayed node name when nodeName prop changes under React.memo", async () => {
+    const { createRoot } = await import("react-dom/client");
+    const { ConfigurationModeRow } = await import(
+      "@/features/configuration/configurationPanelView"
+    );
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const changeInputMode = () => {};
+    const quotaEntries: { kind: "image" | "video" | "audio"; used: number; maximum: number }[] = [];
+    try {
+      await act(async () =>
+        root.render(
+          <ConfigurationModeRow
+            nodeID="node-rename"
+            nodeName="旧名称"
+            model={undefined}
+            inputMode="text-to-image"
+            hasDraft
+            readOnly={false}
+            changeInputMode={changeInputMode}
+            quotaEntries={quotaEntries}
+          />,
+        ),
+      );
+      expect(
+        container.querySelector('[data-testid="node-name-label-dock-node-rename"]')?.textContent,
+      ).toBe("旧名称");
+
+      await act(async () =>
+        root.render(
+          <ConfigurationModeRow
+            nodeID="node-rename"
+            nodeName="新名称"
+            model={undefined}
+            inputMode="text-to-image"
+            hasDraft
+            readOnly={false}
+            changeInputMode={changeInputMode}
+            quotaEntries={quotaEntries}
+          />,
+        ),
+      );
+      expect(
+        container.querySelector('[data-testid="node-name-label-dock-node-rename"]')?.textContent,
+      ).toBe("新名称");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

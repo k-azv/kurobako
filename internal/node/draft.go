@@ -383,18 +383,81 @@ func (service *Service) defaultDraft(ctx context.Context, kind string) NodeDraft
 	return draft
 }
 
+// loadDraftSnapshot reads the node type, stored draft config/revision, and
+// linked node references in one SELECT so WAL readers observe a single atomic
+// snapshot without torn reads between node_config and node_references.
+func (service *Service) loadDraftSnapshot(ctx context.Context, id string) (Node, draftConfig, int, bool, error) {
+	rows, err := service.store.Query(ctx, `SELECT n.type, c.config, c.revision, s.id, s.type, s.current_asset_id
+		FROM nodes n
+		LEFT JOIN node_config c ON c.node_id = n.id
+		LEFT JOIN node_references r ON r.target_node_id = n.id
+		LEFT JOIN nodes s ON s.id = r.source_node_id
+		WHERE n.id = ?
+		ORDER BY r.source_node_id`, id)
+	if err != nil {
+		return Node{}, draftConfig{}, 0, false, err
+	}
+	if len(rows.Values) == 0 {
+		return Node{}, draftConfig{}, 0, false, fmt.Errorf("node: not found: %s", id)
+	}
+	nodeType, ok := rows.Values[0][0].(string)
+	if !ok {
+		return Node{}, draftConfig{}, 0, false, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][0])
+	}
+	var config draftConfig
+	var revision int
+	var exists bool
+	if rows.Values[0][1] != nil {
+		raw, ok := rows.Values[0][1].(string)
+		if !ok {
+			return Node{}, draftConfig{}, 0, false, fmt.Errorf("node: stored config has type %T", rows.Values[0][1])
+		}
+		rev, ok := rows.Values[0][2].(int64)
+		if !ok {
+			return Node{}, draftConfig{}, 0, false, fmt.Errorf("node: stored config revision has unexpected type")
+		}
+		decoded, err := decodeDraftConfig(raw)
+		if err != nil {
+			return Node{}, draftConfig{}, 0, false, err
+		}
+		config = decoded
+		revision = int(rev)
+		exists = true
+	}
+	references := []NodeReference{}
+	for _, row := range rows.Values {
+		if row[3] == nil {
+			continue
+		}
+		sourceID, sourceIDOK := row[3].(string)
+		sourceType, sourceTypeOK := row[4].(string)
+		if !sourceIDOK || !sourceTypeOK {
+			return Node{}, draftConfig{}, 0, false, fmt.Errorf("node: stored reference source has unexpected column types")
+		}
+		assetID := ""
+		if row[5] != nil {
+			value, assetOK := row[5].(string)
+			if !assetOK {
+				return Node{}, draftConfig{}, 0, false, fmt.Errorf("node: stored reference asset has unexpected type %T", row[5])
+			}
+			assetID = value
+		}
+		references = append(references, NodeReference{
+			SourceNodeID:   sourceID,
+			SourceType:     sourceType,
+			CurrentAssetID: assetID,
+		})
+	}
+	return Node{Type: nodeType, NodeReferences: references}, config, revision, exists, nil
+}
+
 func (service *Service) GetNodeDraft(ctx context.Context, id string) (NodeDraft, error) {
 	var draft NodeDraft
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
-		target, err := service.loadDraftTarget(ctx, id)
+		record, config, revision, exists, err := service.loadDraftSnapshot(ctx, id)
 		if err != nil {
 			return err
 		}
-		config, revision, exists, err := service.loadDraftConfig(ctx, id)
-		if err != nil {
-			return err
-		}
-		record := Node{Type: target.nodeType, NodeReferences: target.linkedReferences}
 		if err := service.attachMediaPreviews(ctx, []*Node{&record}); err != nil {
 			return err
 		}

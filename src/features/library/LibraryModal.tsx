@@ -46,17 +46,27 @@ export interface LibraryModalProps {
 
 /** Explorer-style modal for browsing project/global libraries and dragging items to canvas */
 export function LibraryModal(props: LibraryModalProps): ReactElement | null {
-  // 保存在途素材删除/添加锁，避免弹窗关闭后丢失互斥保护
-  const assetOperations = useRef(new ProjectAssetOperationGate());
+  // 保存在途素材删除/添加锁，避免弹窗关闭后丢失互斥保护；延迟初始化避免关闭态每次渲染构造临时对象
+  const assetOperations = useRef<ProjectAssetOperationGate | null>(null);
   const [rendered, setRendered] = useState(props.open);
+  const [session, setSession] = useState(0);
+  const prevOpen = useRef(props.open);
+  if (props.open && !prevOpen.current) {
+    setSession((current) => current + 1);
+  }
+  prevOpen.current = props.open;
   if (props.open && !rendered) {
     setRendered(true);
   }
   if (!rendered) return null;
+  if (!assetOperations.current) {
+    assetOperations.current = new ProjectAssetOperationGate();
+  }
   return (
     <LibraryModalBody
+      key={session}
       {...props}
-      assetOperations={assetOperations}
+      assetOperations={assetOperations as RefObject<ProjectAssetOperationGate>}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) setRendered(false);
       }}

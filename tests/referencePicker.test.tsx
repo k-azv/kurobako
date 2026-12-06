@@ -514,4 +514,74 @@ describe("reference picker live rename", () => {
       await mounted.unmount();
     }
   });
+
+  test("does not pollute cache when an in-flight fetch resolves after a resourceChanged invalidation", async () => {
+    let resolveFirstFetch!: (value: { nodes: CanvasNode[] }) => void;
+    let fetchCount = 0;
+    let resourceListener: ((change: { resource: string }) => void) | undefined;
+    const globals = Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method !== "Projects.GetCanvas") return [];
+          fetchCount += 1;
+          if (fetchCount === 1) {
+            return await new Promise<{ nodes: CanvasNode[] }>((resolve) => {
+              resolveFirstFetch = resolve;
+            });
+          }
+          return {
+            nodes: [canvasNode("node-fresh", "image", "fresh-asset", "最新节点", "fresh.png")],
+          };
+        },
+        on: (name: string, listener: (change: { resource: string }) => void) => {
+          if (name === "resourceChanged") resourceListener = listener;
+          return () => {};
+        },
+      },
+    });
+    const { createRoot } = await import("react-dom/client");
+    const container = document.body.appendChild(document.createElement("div"));
+    const root: Root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <ReferencePickerPanel
+            open
+            projectID="project"
+            targetNodeName="目标节点"
+            modeLabel="图生视频"
+            referenceAdmission={admission()}
+            reservedKinds={{}}
+            referenceRoleSlots={[]}
+            onOpenChange={() => {}}
+            onChoose={async () => {}}
+            onChooseLibraryItem={async () => {}}
+            onChoosePath={async () => {}}
+            title={<h2>添加参考素材</h2>}
+            description={<p>选择用于当前输入模式的媒体参考</p>}
+          />,
+        ),
+      );
+      expect(fetchCount).toBe(1);
+
+      // 在首次请求尚未返回时触发 node 失效，随后旧请求在防抖窗口内返回，不得污染缓存
+      await act(async () => resourceListener?.({ resource: "node" }));
+      await act(async () => {
+        resolveFirstFetch({
+          nodes: [canvasNode("node-stale", "image", "stale-asset", "陈旧节点", "stale.png")],
+        });
+      });
+
+      await waitFor(() => Boolean(card("reference-asset-fresh-asset")), "fresh canvas choices");
+      expect(fetchCount).toBe(2);
+      expect(card("reference-asset-stale-asset")).toBeNull();
+    } finally {
+      try {
+        await act(async () => root.unmount());
+      } finally {
+        container.remove();
+        Reflect.deleteProperty(globals, "mygo");
+      }
+    }
+  });
 });

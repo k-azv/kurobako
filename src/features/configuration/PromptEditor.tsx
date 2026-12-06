@@ -253,6 +253,7 @@ function usePromptNodeSwitch(options: UsePromptNodeSwitchOptions) {
   useLayoutEffect(() => {
     if (appliedNodeID.current === nodeID) return;
     compositionRef.current?.flushPending();
+    handlers.current.onBlur?.();
     handlers.current = {
       nodeID,
       onChange,

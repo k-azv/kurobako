@@ -1,8 +1,6 @@
-import type { DraftControllerSnapshot } from "./nodeDraftController";
 import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
 import {
   memo,
-  useContext,
   type ClipboardEvent as ReactClipboardEvent,
   type Dispatch,
   type RefObject,
@@ -11,7 +9,7 @@ import {
 import { TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { ConfigurationTaskBar } from "./ConfigurationTaskBar";
 import { formatConfigurationError } from "./ConfigurationControls";
-import { MediaFiles, type ModelCapabilities, type NodeDraft, type TaskSummary } from "@/mygo";
+import { MediaFiles, type ModelCapabilities, type TaskSummary } from "@/mygo";
 import { hasDraggedFiles, mediaFileFrom } from "@/features/media/mediaAssets";
 import { claimDomFileDrop, firstMediaPath } from "@/features/media/fileDrop";
 import {
@@ -22,7 +20,6 @@ import {
 } from "@/lib/uiTargets";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { quotaIcons, quotaLabels } from "./configurationReferences";
-import { NodeNameContext } from "@/features/canvas/contexts";
 import { NodeNameControl } from "@/features/canvas/nodes/NodeNameControl";
 import type { ConfigurationDockLayout, ValidationIssues } from "./configurationPanelState";
 
@@ -85,6 +82,7 @@ export const ConfigurationWarnings = memo(function ConfigurationWarnings({
 
 export interface ConfigurationModeRowProps {
   nodeID: string;
+  nodeName: string;
   model: ModelCapabilities | undefined;
   inputMode: string | undefined;
   hasDraft: boolean;
@@ -95,6 +93,7 @@ export interface ConfigurationModeRowProps {
 
 export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   nodeID,
+  nodeName,
   model,
   inputMode,
   hasDraft,
@@ -102,10 +101,9 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   changeInputMode,
   quotaEntries,
 }: ConfigurationModeRowProps): React.JSX.Element {
-  const { nameFor } = useContext(NodeNameContext);
   return (
     <div className="configuration-mode-row">
-      <NodeNameControl nodeID={nodeID} name={nameFor(nodeID) ?? ""} surface="dock" />
+      <NodeNameControl nodeID={nodeID} name={nodeName} surface="dock" />
       <div className="configuration-mode-tabs" role="group" aria-label="输入模式">
         {model?.modes.map((value) => (
           <button
@@ -346,10 +344,3 @@ export function handleDockDrop(event: React.DragEvent<HTMLElement>, readOnly: bo
   event.preventDefault();
   event.stopPropagation();
 }
-
-export type DockDraftStatusAttributes = Pick<
-  DraftControllerSnapshot,
-  "pendingCount" | "planning" | "saving" | "hasFailure" | "saveAttempts" | "lastExpectedRevision"
->;
-
-export type DraftErrorsSlice = Pick<NodeDraft, "errors" | "warnings">;

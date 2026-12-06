@@ -174,7 +174,6 @@ function useCanvasDraftControllers({
   const draftControllerFor = useCallback((nodeID: string) => {
     const existing = draftControllers.current.get(nodeID);
     if (existing) return existing;
-    let lastFailureKey = "";
     const controller = new NodeDraftController(nodeID, {
       load: (id) => Nodes.getNodeDraft(id),
       save: (id, draft) => Nodes.saveNodeDraft(id, draft),
@@ -196,18 +195,7 @@ function useCanvasDraftControllers({
         });
       },
       deleteAsset: (assetID) => Assets.deleteAsset(assetID),
-      onChange: () => {
-        // 仅在草稿保存失败摘要发生变化时通知 Canvas 重渲染错误条，避免每次键入触发全画布重渲染
-        const snapshot = controller.snapshot;
-        const failedAssets = (snapshot.failedSave?.draft.references ?? [])
-          .filter((slot) => slot.kind === "independent_asset")
-          .map((slot) => slot.asset_id)
-          .join(",");
-        const nextFailureKey = `${snapshot.hasFailure ? 1 : 0}:${snapshot.failureError}:${failedAssets}`;
-        if (nextFailureKey === lastFailureKey) return;
-        lastFailureKey = nextFailureKey;
-        setDraftVersion((value) => value + 1);
-      },
+      onChange: () => setDraftVersion((value) => value + 1),
       isLive: () => records.current.some((record) => record.node.id === nodeID),
     });
     draftControllers.current.set(nodeID, controller);

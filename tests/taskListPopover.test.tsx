@@ -440,3 +440,37 @@ test("formats task submission time with a same-day or cross-day local pattern", 
     "05-01 23:59",
   );
 });
+
+test("video node thumbnail falls back to a metadata video preview when no poster URL is present", async () => {
+  const { NodeThumbnail } = await import("@/components/NodeThumbnail");
+  const { createRoot } = await import("react-dom/client");
+  const container = document.body.appendChild(document.createElement("div"));
+  const root: Root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <NodeThumbnail
+          kind="video"
+          media={{
+            name: "clip.mp4",
+            mime_type: "video/mp4",
+            media_url: "http://127.0.0.1:41000/media/clip.mp4",
+            size_bytes: 1024,
+            width: 1280,
+            height: 720,
+            duration_ms: 4000,
+            fps: 24,
+            has_metadata: false,
+          }}
+        />,
+      ),
+    );
+    const video = container.querySelector<HTMLVideoElement>("video");
+    expect(video).not.toBeNull();
+    expect(video?.getAttribute("src")).toBe("http://127.0.0.1:41000/media/clip.mp4");
+    expect(video?.getAttribute("preload")).toBe("metadata");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
