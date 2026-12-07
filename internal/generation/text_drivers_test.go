@@ -210,7 +210,7 @@ func TestTextProtocolsStreamTextAndImages(t *testing.T) {
 }
 
 func TestOpenAIChatMiniMaxPresetAndMaxTokens(t *testing.T) {
-	// 修改全局环境变量 KUROBAKO_LIVE_MINIMAX，必须串行执行
+	// serial: 修改全局环境变量 KUROBAKO_LIVE_MINIMAX，必须串行执行
 	t.Run("minimax preset versioned endpoint", func(t *testing.T) {
 		for _, id := range []string{"MiniMax-M3.1-Flash", "MiniMax-M3"} {
 			srv, reqs := newSSEServer(t, http.StatusOK, "text/event-stream",

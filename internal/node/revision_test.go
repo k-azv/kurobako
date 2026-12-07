@@ -171,7 +171,9 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	img := importTestImage(t, assets, "project", "draft.png", 4, 3)
 	vd.Prompt, vd.Params["duration"] = "旧视频草稿", "10"
 	vd.References = append(vd.References, node.ReferenceSlot{Kind: "independent_asset", AssetID: img.ID, Role: "reference"})
-	_, _ = nodes.SaveNodeDraft(ctx, vTarget.ID, vd)
+	if _, err := nodes.SaveNodeDraft(ctx, vTarget.ID, vd); err != nil {
+		t.Fatal(err)
+	}
 	changed, _ := nodes.ChangeNodeType(ctx, vTarget.ID, "audio")
 	reset, _ := nodes.GetNodeDraft(ctx, vTarget.ID)
 	if changed.Type != "audio" || changed.Draft.ModelID != "speech-2.8-turbo" || len(changed.DraftAssets) != 0 ||
@@ -197,7 +199,9 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 		t.Fatalf("slot draft = %#v", sd)
 	}
 	sd.References = sd.References[1:]
-	_, _ = nodes.SaveNodeDraft(ctx, slotNode.ID, sd)
+	if _, err := nodes.SaveNodeDraft(ctx, slotNode.ID, sd); err != nil {
+		t.Fatal(err)
+	}
 	rows, _ := store.Query(ctx, "SELECT config FROM node_config WHERE node_id=?", slotNode.ID)
 	var cfg struct{ References []node.ReferenceSlot }
 	_ = json.Unmarshal([]byte(rows.Values[0][0].(string)), &cfg)

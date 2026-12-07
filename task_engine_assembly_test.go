@@ -458,7 +458,9 @@ func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
 	target, _ := s.projects.CreateCanvasNode(ctx, proj.ID, "image", 240, 0)
 	in := mustImportPNG(t, s, proj.ID, "locked.png", 6, 4, 1)
 	rep := mustImportPNG(t, s, proj.ID, "rep.png", 6, 4, 2)
-	_, _ = s.nodes.SetNodeContent(ctx, source.Node.ID, in.ID)
+	if _, err := s.nodes.SetNodeContent(ctx, source.Node.ID, in.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	prov, _ := s.catalog.CreateProvider(ctx, generation.CreateProviderInput{
 		Name: "装配锁账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "original-assembled-key",
@@ -533,7 +535,7 @@ func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
 	testkit.AssertForeignKeys(t, s.store)
 }
 
-// 修改全局回环守卫状态，以下三个文本装配测试不启用 t.Parallel()
+// serial: 修改全局回环守卫状态，以下三个文本装配测试不启用 t.Parallel()
 func TestAssembledTextStreamOutlastsMediaRequestTimeout(t *testing.T) {
 	setLoopbackGuard(t, true)
 	const mediaTimeout = 100 * time.Millisecond
@@ -571,6 +573,7 @@ func TestAssembledTextStreamOutlastsMediaRequestTimeout(t *testing.T) {
 }
 
 func TestAssembledTextRevisionPersistsAndDownstreamFollowsAcrossReopen(t *testing.T) {
+	// serial: 修改全局回环守卫状态
 	setLoopbackGuard(t, true)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSEChatStream(w, "修订后正文")
@@ -619,6 +622,7 @@ func TestAssembledTextRevisionPersistsAndDownstreamFollowsAcrossReopen(t *testin
 }
 
 func TestAssembledTextRestartConvergesUncommittedStreamToFailed(t *testing.T) {
+	// serial: 修改全局回环守卫状态
 	setLoopbackGuard(t, true)
 	started, gate := make(chan struct{}), make(chan struct{})
 	var startOnce, gateOnce sync.Once
@@ -675,7 +679,7 @@ func TestAssembledTextRestartConvergesUncommittedStreamToFailed(t *testing.T) {
 }
 
 func TestAssembledArchiveFailureRollsBackAndResumes(t *testing.T) {
-	// 子测试 2 修改全局回环守卫，整个父测试不并行
+	// serial: 子测试 2 修改全局回环守卫，整个父测试不并行
 	ctx := context.Background()
 
 	t.Run("media rollback to uncertain and refresh recovery", func(t *testing.T) {
@@ -825,10 +829,14 @@ func TestAssembledDraftValidateAndFreezeSmoke(t *testing.T) {
 	_ = s.nodes.RemoveNodeReference(ctx, txtSrc.ID, target.ID)
 	a1 := mustImportPNG(t, s, proj.ID, "a1.png", 5, 3, 40)
 	a2 := mustImportPNG(t, s, proj.ID, "a2.png", 7, 2, 200)
-	_, _ = nAPI.SetNodeContent(ctx, imgSrc.ID, a1.ID)
+	if _, err := nAPI.SetNodeContent(ctx, imgSrc.ID, a1.ID); err != nil {
+		t.Fatal(err)
+	}
 	saveDraft(t, s, target.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "first-frame", "沿用最新首帧", nil)
 	_ = nAPI.AddNodeReference(ctx, imgSrc.ID, target.ID)
-	_, _ = nAPI.SetNodeContent(ctx, imgSrc.ID, a2.ID)
+	if _, err := nAPI.SetNodeContent(ctx, imgSrc.ID, a2.ID); err != nil {
+		t.Fatal(err)
+	}
 	sub, err := nAPI.SubmitNodeTask(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)

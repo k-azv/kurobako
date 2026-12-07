@@ -265,7 +265,7 @@ func TestMediaContainerAudioCoverRotationAndFLAC(t *testing.T) {
 }
 
 func TestMediaToolExitAndProgressClassification(t *testing.T) {
-	// Mutates PATH; keep serial
+	// serial: mutates PATH; keep serial
 	f := openMediaFixture(t)
 	unknown := filepath.Join(t.TempDir(), "unknown.bin")
 	_ = os.WriteFile(unknown, []byte("not a media container"), 0o600)

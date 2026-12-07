@@ -37,7 +37,9 @@ func TestNodeReferences(t *testing.T) {
 		}
 	}
 	first, _ := assets.CreateText(ctx, "project", "first")
-	_, _ = nodes.SetNodeContent(ctx, source.ID, first.ID)
+	if _, err := nodes.SetNodeContent(ctx, source.ID, first.ID); err != nil {
+		t.Fatal(err)
+	}
 	second, _ := assets.CreateText(ctx, "project", "second")
 	if _, err := nodes.SetNodeContent(ctx, source.ID, second.ID); err != nil {
 		t.Fatal(err)
@@ -119,13 +121,17 @@ func TestDraftReferencesKeepDuplicateAssetsAndWireRolesStable(t *testing.T) {
 	target, _ := nodes.CreateNode(ctx, "project", "video")
 	draft, _ := nodes.GetNodeDraft(ctx, target.ID)
 	draft.InputMode, draft.Prompt = "first-last-frame", "混排参考"
-	_, _ = nodes.SaveNodeDraft(ctx, target.ID, draft)
+	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		t.Fatal(err)
+	}
 
 	textSrc, _ := nodes.CreateNode(ctx, "project", "text")
 	textSrc, _ = nodes.UpdateTextNodeBody(ctx, textSrc.ID, "旁白")
 	imgSrc, _ := nodes.CreateNode(ctx, "project", "image")
 	shared := importTestImage(t, assets, "project", "shared-reference.png", 9, 6)
-	_, _ = nodes.SetNodeContent(ctx, imgSrc.ID, shared.ID)
+	if _, err := nodes.SetNodeContent(ctx, imgSrc.ID, shared.ID); err != nil {
+		t.Fatal(err)
+	}
 	_ = nodes.AddNodeReference(ctx, textSrc.ID, target.ID)
 	_ = nodes.AddNodeReference(ctx, imgSrc.ID, target.ID)
 

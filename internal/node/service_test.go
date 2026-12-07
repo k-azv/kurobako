@@ -146,7 +146,9 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = nodes.SetNodeContent(ctx, created.ID, imp.ID)
+		if _, err := nodes.SetNodeContent(ctx, created.ID, imp.ID); err != nil {
+			t.Fatal(err)
+		}
 		return created.ID, imp
 	}
 	n1, a1 := createImage("project-a")

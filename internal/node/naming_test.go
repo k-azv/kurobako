@@ -45,10 +45,12 @@ func TestRenameNodeIgnoresTaskLockAndConcurrentCreationIsUnique(t *testing.T) {
 	ctx := context.Background()
 	store, _, _, nodes, _ := newTestNodeStore(t)
 	created, _ := nodes.CreateNode(ctx, "naming", "image")
-	_, _ = store.Transaction(ctx, []sqlite.Statement{{
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
 		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES(?,?,?,?,'running','provider','model','mode',1,1)`,
 		Args: []any{"task-naming", "naming", created.ID, created.Type},
-	}})
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	if renamed, err := nodes.RenameNode(ctx, created.ID, "生成中的镜头"); err != nil || renamed.Name != "生成中的镜头" || renamed.NameIsAuto {
 		t.Fatalf("locked rename = %#v, err=%v", renamed, err)
 	}
@@ -163,7 +165,9 @@ func TestNamingPreservedAcrossTextFillRestoreAndVersionSwitch(t *testing.T) {
 	vNode, _ := nodes.CreateNode(ctx, "naming", "video")
 	renamed, _ := nodes.RenameNode(ctx, vNode.ID, "主镜头")
 	del, _ := nodes.DeleteSelectionStatements(ctx, []string{vNode.ID}, nil)
-	_, _ = store.Transaction(ctx, del.Statements)
+	if _, err := store.Transaction(ctx, del.Statements); err != nil {
+		t.Fatal(err)
+	}
 	_ = nodes.RestoreNode(ctx, renamed)
 	if restored, _ := nodes.GetNode(ctx, vNode.ID); restored.Name != "主镜头" || restored.NameIsAuto {
 		t.Fatalf("restored name = %#v", restored)
@@ -178,10 +182,12 @@ func TestNamingPreservedAcrossTextFillRestoreAndVersionSwitch(t *testing.T) {
 	if imgN.Name != "主镜头" || imgN.NameIsAuto {
 		t.Fatalf("replacement changed name = %#v", imgN)
 	}
-	_, _ = store.Transaction(ctx, []sqlite.Statement{{
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
 		SQL:  `INSERT INTO generation_versions(id,project_id,node_id,version_number,output_asset_id,created_at) VALUES('version-main','naming',?,1,?,1)`,
 		Args: []any{imgN.ID, a1.ID},
-	}})
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	if switched, err := nodes.SelectNodeVersion(ctx, imgN.ID, "version-main"); err != nil ||
 		switched.Name != "主镜头" || switched.NameIsAuto || switched.SelectedVersionID != "version-main" {
 		t.Fatalf("version switch = %#v, err=%v", switched, err)

@@ -174,12 +174,16 @@ func TestDeleteRestoreClearsMissingSelectedVersion(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "恢复项目")
 	nv, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
 	out := importTestImage(t, f.assets, proj.ID, "version.png", 5, 5)
-	_, _ = f.nodes.SetNodeContent(f.ctx, nv.Node.ID, out.ID)
-	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{
+	if _, err := f.nodes.SetNodeContent(f.ctx, nv.Node.ID, out.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
 		{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,remote_task_id,created_at,updated_at,finished_at) VALUES('terminal',?,?,'image','succeeded','provider','image-01','text-to-image','remote',1,1,1)`, Args: []any{proj.ID, nv.Node.ID}},
 		{SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('version-1',?,?,'terminal',1,?,1)`, Args: []any{proj.ID, nv.Node.ID, out.ID}},
 		{SQL: "UPDATE nodes SET selected_version_id='version-1',next_version_number=5 WHERE id=?", Args: []any{nv.Node.ID}},
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID)
 	_ = f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{nv.Node.ID})
 	if countRows(t, f, "generation_versions") != 0 {
@@ -200,19 +204,23 @@ func TestFrozenInputsAndVersionOutputsBlockAssetDeletion(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "占用项目")
 	nv, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
 	in := importTestImage(t, f.assets, proj.ID, "usage.png", 4, 4)
-	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
 		{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('usage-task',?,?,'image','queued','provider','image-01','reference',1,1)`, Args: []any{proj.ID, nv.Node.ID}},
 		{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('usage-task',0,'reference','image','usage.png',?,?)`, Args: []any{in.ID, in.BlobID}},
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if r, _ := f.assets.DeleteProjectAsset(f.ctx, in.ID, nil, false); r.Deleted || r.BlockedTier != asset.UsageTierBlocking || r.Usages[0].Kind != "generation_task_input" {
 		t.Fatalf("frozen usage = %#v", r)
 	}
-	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
 		{SQL: "UPDATE generation_tasks SET status='failed',finished_at=2 WHERE id='usage-task'"},
 		{SQL: "DELETE FROM generation_task_inputs WHERE task_id='usage-task'"},
 		{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at,finished_at) VALUES('version-task',?,?,'image','succeeded','provider','image-01','reference',1,1,1)`, Args: []any{proj.ID, nv.Node.ID}},
 		{SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('usage-version',?,?,'version-task',1,?,1)`, Args: []any{proj.ID, nv.Node.ID, in.ID}},
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if r, _ := f.assets.DeleteProjectAsset(f.ctx, in.ID, nil, false); r.Deleted || r.BlockedTier != asset.UsageTierBlocking || r.Usages[0].Kind != "generation_version_output" {
 		t.Fatalf("version output usage = %#v", r)
 	}

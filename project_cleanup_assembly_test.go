@@ -179,7 +179,9 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 	}))(t)
 	projOnlyAsset := mustImportPNG(t, s, srcProj.ID, "po.png", 4, 3, 10)
 	pIn, pOut, pNodeID, pPrompt := seedCleanupPrompt(t, s, srcProj.ID, library.ScopeProject, childF.ID, "项目提示词", "项目配方", 20)
-	_, _ = s.assets.DeleteProjectAsset(ctx, pIn.ID, []string{pOut.ID}, true)
+	if _, err := s.assets.DeleteProjectAsset(ctx, pIn.ID, []string{pOut.ID}, true); err != nil {
+		t.Fatal(err)
+	}
 	gIn, gOut, gNodeID, gPrompt := seedCleanupPrompt(t, s, srcProj.ID, library.ScopeGlobal, "", "全局提示词", "全局配方", 30)
 	gSharedItem := must(s.libraries.SaveProjectAssetToLibrary(ctx, library.SaveAssetToLibraryInput{Scope: library.ScopeGlobal, AssetID: gIn.ID, Name: "共享全局"}))(t)
 
@@ -214,8 +216,12 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 
 	mustExec(t, s.store, sqlite.Statement{SQL: "UPDATE generation_tasks SET status='succeeded',updated_at=2 WHERE id='cleanup-task'"})
 	mustOK(t, s.projects.DeleteCanvasNodes(ctx, srcProj.ID, []string{gNodeID}))
-	_, _ = s.assets.DeleteProjectAsset(ctx, gIn.ID, []string{gOut.ID}, true)
-	_, _ = s.assets.DeleteProjectAsset(ctx, gOut.ID, nil, true)
+	if _, err := s.assets.DeleteProjectAsset(ctx, gIn.ID, []string{gOut.ID}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.assets.DeleteProjectAsset(ctx, gOut.ID, nil, true); err != nil {
+		t.Fatal(err)
+	}
 
 	projItemBlob := must(s.assets.GetBlob(ctx, projItem.BlobID))(t)
 	mustOK(t, s.projects.DeleteProject(ctx, srcProj.ID))
@@ -246,8 +252,12 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 
 	placed := must(s.projects.CreateCanvasNodeFromLibraryItem(ctx, tgtProj.ID, globalItem.ID, 300, 100))(t)
 	mustOK(t, s.projects.DeleteCanvasNodes(ctx, tgtProj.ID, []string{tgtNode.Node.ID, placed.Node.ID}))
-	_, _ = s.assets.DeleteProjectAsset(ctx, applied.References[0].AssetID, nil, true)
-	_, _ = s.assets.DeleteProjectAsset(ctx, placed.Node.CurrentAssetID, nil, true)
+	if _, err := s.assets.DeleteProjectAsset(ctx, applied.References[0].AssetID, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.assets.DeleteProjectAsset(ctx, placed.Node.CurrentAssetID, nil, true); err != nil {
+		t.Fatal(err)
+	}
 	assertCleanupHolders(t, s, gIn.BlobID, 0, 1, 1)
 	mustOK(t, s.libraries.DeleteAssetItem(ctx, gSharedItem.ID))
 	assertCleanupFile(t, s, gInBlob.RelativePath, true)

@@ -106,9 +106,11 @@ func TestImportImageValidationAndRollback(t *testing.T) {
 	}
 
 	src := testkit.WritePNG(t, "", "image.png", 4, 6)
-	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 		SQL: "CREATE TRIGGER reject_image BEFORE INSERT ON project_assets WHEN NEW.kind='image' BEGIN SELECT RAISE(ABORT,'rejected'); END",
-	}})
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.service.ImportImageFile(f.ctx, "project", src); err == nil {
 		t.Fatal("import succeeded despite DB failure")
 	}
@@ -121,7 +123,7 @@ func TestImportImageValidationAndRollback(t *testing.T) {
 }
 
 func TestImageFailuresClassifyAsInvalidWithoutProbingTools(t *testing.T) {
-	// Mutates PATH; keep serial
+	// serial: mutates PATH; keep serial
 	f := openMediaFixture(t)
 	t.Setenv("PATH", t.TempDir())
 	valid := testkit.PNG(12, 12)

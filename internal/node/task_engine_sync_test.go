@@ -105,7 +105,9 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 		_ = f.nodes.AddNodeReference(f.ctx, src.ID, dst.ID)
 		d, _ := f.nodes.GetNodeDraft(f.ctx, dst.ID)
 		d.ProviderID, d.ModelID, d.InputMode, d.Prompt = p.ID, "image-01", "reference", "使用空参考"
-		_, _ = f.nodes.SaveNodeDraft(f.ctx, dst.ID, d)
+		if _, err := f.nodes.SaveNodeDraft(f.ctx, dst.ID, d); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := f.nodes.SubmitNodeTask(f.ctx, dst.ID); err == nil || !strings.Contains(err.Error(), "提交前需要至少 1 个参考") {
 			t.Fatalf("empty ref err = %v", err)
 		}
@@ -138,7 +140,7 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 
 const submitCallbackChildEnv = "KUROBAKO_SUBMIT_CALLBACK_CHILD"
 
-// 子进程重入读取环境变量分支，禁止并行执行
+// serial: 子进程重入读取环境变量分支，禁止并行执行
 func TestSubmitCallbackRunsOutsideWriteScope(t *testing.T) {
 	if os.Getenv(submitCallbackChildEnv) != "1" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -157,10 +159,12 @@ func TestSubmitCallbackRunsOutsideWriteScope(t *testing.T) {
 	in := importTestImage(t, f.assets, proj.ID, "input.png", 2, 2)
 	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "回调", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
-	_, _ = f.nodes.SaveNodeDraft(f.ctx, target.Node.ID, node.NodeDraft{
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.Node.ID, node.NodeDraft{
 		ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: "回调顺序",
 		Params: generation.DefaultParams(m, "reference"), References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: in.ID, Role: "reference"}},
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	events := make(chan platform.Change, 8)
 	var cbMu sync.Mutex
 	var cbErr error
@@ -226,11 +230,15 @@ func TestSubmitFailureDoesNotNotifyOrDispatch(t *testing.T) {
 	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "失败", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	for _, it := range []struct{ id, prompt string }{{target.Node.ID, "失败"}, {sentinel.Node.ID, "哨兵"}} {
-		_, _ = f.nodes.SaveNodeDraft(f.ctx, it.id, node.NodeDraft{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: it.prompt, Params: generation.DefaultParams(m, "text-to-image")})
+		if _, err := f.nodes.SaveNodeDraft(f.ctx, it.id, node.NodeDraft{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: it.prompt, Params: generation.DefaultParams(m, "text-to-image")}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 		SQL: fmt.Sprintf(`CREATE TRIGGER reject_task BEFORE INSERT ON generation_tasks WHEN NEW.node_id='%s' BEGIN SELECT RAISE(ABORT,'reject task'); END`, target.Node.ID),
-	}})
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	rec := testkit.NewChangeRecorder(t, f.changes)
 	if _, err := f.nodes.SubmitNodeTask(f.ctx, target.Node.ID); err == nil {
 		t.Fatal("submit succeeded despite trigger")

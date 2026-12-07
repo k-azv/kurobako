@@ -90,10 +90,12 @@ func TestDeleteProjectPreconditionsAndGuards(t *testing.T) {
 		store, rec, projects := openCleanupFixture(t)
 		created, _ := projects.CreateProject(ctx, "活跃任务")
 		rec.Reset()
-		_, _ = store.Transaction(ctx, []sqlite.Statement{{
+		if _, err := store.Transaction(ctx, []sqlite.Statement{{
 			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task',?,'node','image','uncertain','provider','model','text-to-image',1,1)`,
 			Args: []any{created.ID},
-		}})
+		}}); err != nil {
+			t.Fatal(err)
+		}
 		if err := projects.DeleteProject(ctx, created.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) {
 			t.Fatalf("active task deletion = %v", err)
 		}
@@ -110,10 +112,12 @@ func TestDeleteProjectPreconditionsAndGuards(t *testing.T) {
 		store, rec, projects := openCleanupFixture(t)
 		created, _ := projects.CreateProject(ctx, "未接节点")
 		rec.Reset()
-		_, _ = store.Transaction(ctx, []sqlite.Statement{
+		if _, err := store.Transaction(ctx, []sqlite.Statement{
 			{SQL: "INSERT INTO nodes(id,project_id,type,type_locked,next_version_number) VALUES('n1',?,'text',0,1)", Args: []any{created.ID}},
 			{SQL: "INSERT INTO canvas_nodes(node_id,project_id,x,y,width,height,z_index) VALUES('n1',?,0,0,224,126,0)", Args: []any{created.ID}},
-		})
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if err := projects.DeleteProject(ctx, created.ID); err == nil || err.Error() != "project: nodes service is not attached" {
 			t.Fatalf("missing nodes deletion = %v", err)
 		}

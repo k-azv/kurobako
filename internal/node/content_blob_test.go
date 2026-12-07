@@ -19,10 +19,12 @@ func TestTextBodyWritersKeepDistinctErrorPriorityAndResult(t *testing.T) {
 	store, assets, _, nodes, _ := newTestNodeStore(t)
 	insertTask := func(taskID, nodeID, kind string) {
 		t.Helper()
-		_, _ = store.Transaction(ctx, []sqlite.Statement{{
+		if _, err := store.Transaction(ctx, []sqlite.Statement{{
 			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES(?,?,?,?,'queued','provider','model','mode',1,1)`,
 			Args: []any{taskID, "project", nodeID, kind},
-		}})
+		}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	assertZero := func(label string, v node.Node) {
 		t.Helper()
@@ -41,7 +43,9 @@ func TestTextBodyWritersKeepDistinctErrorPriorityAndResult(t *testing.T) {
 
 	img := importTestImage(t, assets, "project", "content.png", 2, 2)
 	imgNode, _ := nodes.CreateNode(ctx, "project", "image")
-	_, _ = nodes.SetNodeContent(ctx, imgNode.ID, img.ID)
+	if _, err := nodes.SetNodeContent(ctx, imgNode.ID, img.ID); err != nil {
+		t.Fatal(err)
+	}
 	view, err := nodes.UpdateTextNodeBody(ctx, imgNode.ID, "正文")
 	if err == nil || err.Error() != "node: expected text" || view.ID != imgNode.ID || view.CurrentAssetID != img.ID {
 		t.Fatalf("non-text update view=%#v err=%v", view, err)

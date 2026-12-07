@@ -34,10 +34,12 @@ func TestAsyncTaskFreezesOrderedInputsIntoMetadata(t *testing.T) {
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3-Image", generation.NodeKindImage)
 	params := generation.DefaultParams(m, "reference")
 	params["resolution"] = "2K"
-	_, _ = f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{
 		ProviderID: p.ID, ModelID: "MiniMax-H3-Image", InputMode: "reference", Prompt: "两张参考图", Params: params,
 		References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: in1.ID, Role: "reference"}, {Kind: "independent_asset", AssetID: in2.ID, Role: "reference"}},
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	task, _ := f.nodes.SubmitNodeTask(f.ctx, c.ID)
 	waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
 	d.setStatus(generation.RemoteStatusCompleted)
@@ -238,7 +240,9 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 	rec, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	wantParams := generation.DefaultParams(m, "text-to-image")
-	_, _ = f.nodes.SaveNodeDraft(f.ctx, rec.ID, node.NodeDraft{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: "两个版本", Params: wantParams})
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, rec.ID, node.NodeDraft{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: "两个版本", Params: wantParams}); err != nil {
+		t.Fatal(err)
+	}
 
 	s1, _ := f.nodes.SubmitNodeTask(f.ctx, rec.ID)
 	waitForTask(t, f.catalog, s1.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
@@ -271,7 +275,9 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 		}
 	}
 	rep := importTestImage(t, f.assets, "project", "replacement.png", 4, 4)
-	_, _ = f.nodes.SetNodeContent(f.ctx, rec.ID, rep.ID)
+	if _, err := f.nodes.SetNodeContent(f.ctx, rec.ID, rep.ID); err != nil {
+		t.Fatal(err)
+	}
 	if after, _ := f.nodes.GetNode(f.ctx, rec.ID); after.SelectedVersionID != "" || after.CurrentAssetID != rep.ID ||
 		countRows(t, f, "generation_versions") != 2 || len(d.submittedIDs()) != 2 {
 		t.Fatalf("after replacement = %#v ids=%v", after, d.submittedIDs())
@@ -358,7 +364,9 @@ func TestArchiveFailureRollsBackAndRefreshReusesRemoteTask(t *testing.T) {
 	})
 	f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
 	p, input, model := setupReferenceFixture(t, f)
-	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: `CREATE TEMP TRIGGER reject_success BEFORE UPDATE OF status ON generation_tasks WHEN NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'reject'); END`}})
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: `CREATE TEMP TRIGGER reject_success BEFORE UPDATE OF status ON generation_tasks WHEN NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'reject'); END`}}); err != nil {
+		t.Fatal(err)
+	}
 	rec := testkit.NewChangeRecorder(t, f.changes)
 	task := submitReferenceTask(t, f, p.ID, model, input.ID, "归档失败")
 	bNode, bFiles, bRows := rawNodeSnapshot(t, f, task.NodeID), mediaFileNames(t, f), rawBusinessRows(t, f)
@@ -377,7 +385,9 @@ func TestArchiveFailureRollsBackAndRefreshReusesRemoteTask(t *testing.T) {
 			t.Fatalf("failed archive published asset: %#v", ev)
 		}
 	}
-	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "DROP TRIGGER reject_success"}})
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "DROP TRIGGER reject_success"}}); err != nil {
+		t.Fatal(err)
+	}
 	_, _ = f.catalog.RefreshTask(f.ctx, task.ID)
 	fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
 	meta, _ := f.assets.GetAssetMetadata(f.ctx, fin.OutputAssetID)
@@ -535,7 +545,7 @@ func TestWithdrawAndLimitsLifecycle(t *testing.T) {
 	})
 }
 
-// tool_failure 子测试修改全局 PATH 环境变量，父测试与该子测试禁止并行运行
+// serial: tool_failure 子测试修改全局 PATH 环境变量，父测试与该子测试禁止并行运行
 func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 	t.Run("invalid_media_fails_and_releases", func(t *testing.T) {
 		d := &asyncMediaDriver{status: generation.RemoteStatusQueued, output: []byte("not a png"), outputName: "broken.png", outputMIME: "image/png"}
@@ -562,10 +572,12 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 		in := importTestImage(t, f.assets, "project", "archive-video-input.png", 2, 2)
 		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "视频归档", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
 		task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
-		_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{
+		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 			SQL:  `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES(?,0,'reference','image','archive-video-input.png',?,?)`,
 			Args: []any{task.ID, in.ID, in.BlobID},
-		}})
+		}}); err != nil {
+			t.Fatal(err)
+		}
 		waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
 		origPath, toolDir := os.Getenv("PATH"), t.TempDir()
 		_ = os.WriteFile(filepath.Join(toolDir, "ffprobe"), []byte("#!/bin/sh\necho 'permission denied' >&2\nexit 1\n"), 0o700)

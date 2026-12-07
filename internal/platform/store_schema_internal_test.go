@@ -29,7 +29,7 @@ func (db *fakeSchemaDB) Query(_ context.Context, sql string, _ ...any) (sqlite.R
 }
 
 func TestRebuildDatabaseOnSchemaMismatchPropagatesInspectionFailures(t *testing.T) {
-	// Mutates package-level openSchemaDatabase hook; keep serial
+	// serial: mutates package-level openSchemaDatabase hook; keep serial
 	objects := [][]any{{"table", "schema_migrations", "schema_migrations", "CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY)"}}
 	versions := [][]any{{int64(1)}}
 	cases := []struct {

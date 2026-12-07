@@ -20,7 +20,8 @@
     "test:e2e": "python3 scripts/run_e2e.py",
     "vet:mygo": "mygo vet .",
     "check:docs": "bun scripts/check-doc-links.mjs",
-    "check": "bun run typecheck && bun run lint && bun run format:check && CGO_ENABLED=0 go vet ./... && bun run vet:mygo && test -z \"$(gofmt -l .)\" && bun run check:docs"
+    "check:tests": "bun scripts/check-test-hygiene.mjs",
+    "check": "bun run typecheck && bun run lint && bun run format:check && CGO_ENABLED=0 go vet ./... && bun run vet:mygo && test -z \"$(gofmt -l .)\" && bun run check:docs && bun run check:tests"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

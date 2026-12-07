@@ -471,7 +471,7 @@ func TestReclaimAndDeleteErrorRollbacks(t *testing.T) {
 }
 
 func TestManagedRemovalErrorsAndCleanupBoundaries(t *testing.T) {
-	// Mutates global log.Logger; keep serial
+	// serial: mutates global log.Logger; keep serial
 	f := openMediaFixture(t)
 	blocked := uploadOrphanBlob(t, f, "blocked.png", 61)
 	healthy := uploadOrphanBlob(t, f, "healthy.png", 62)

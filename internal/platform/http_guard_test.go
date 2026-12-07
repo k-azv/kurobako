@@ -63,7 +63,7 @@ func TestLoopbackClientAllowsAndBlocksTargets(t *testing.T) {
 }
 
 func TestHTTPClientsStripSensitiveHeadersOnRedirects(t *testing.T) {
-	// Mutates global loopback guard and env; keep serial
+	// serial: mutates global loopback guard and env; keep serial
 	t.Setenv("KUROBAKO_LOOPBACK_ONLY", "")
 	platform.SetLoopbackGuard(false)
 	t.Cleanup(func() { platform.SetLoopbackGuard(false) })
@@ -187,7 +187,7 @@ func TestWrappedLoopbackTransport(t *testing.T) {
 }
 
 func TestLoopbackGuardEnvAndInstall(t *testing.T) {
-	// Mutates global env, loopback guard, and http.DefaultTransport/Client; keep serial
+	// serial: mutates global env, loopback guard, and http.DefaultTransport/Client; keep serial
 	origT, origR := http.DefaultTransport, http.DefaultClient.CheckRedirect
 	t.Cleanup(func() {
 		http.DefaultTransport, http.DefaultClient.CheckRedirect = origT, origR

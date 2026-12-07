@@ -44,8 +44,12 @@ func TestImageMediaMetadataReuseAndReopen(t *testing.T) {
 
 	pngData := testkit.PNG(11, 5)
 	imgAsset := importTestImage(t, assets, proj.ID, "shared.png", 11, 5)
-	_, _ = nodes.SetNodeContent(ctx, src.Node.ID, imgAsset.ID)
-	_, _ = nodes.SetNodeContent(ctx, peer.Node.ID, imgAsset.ID)
+	if _, err := nodes.SetNodeContent(ctx, src.Node.ID, imgAsset.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nodes.SetNodeContent(ctx, peer.Node.ID, imgAsset.ID); err != nil {
+		t.Fatal(err)
+	}
 	_ = nodes.AddNodeReference(ctx, src.Node.ID, target.Node.ID)
 
 	detail, _ := nodes.GetNode(ctx, src.Node.ID)
@@ -95,7 +99,9 @@ func TestImageMediaMetadataReuseAndReopen(t *testing.T) {
 	if _, err := assets.GetAsset(ctx, imgAsset.ID); err != nil {
 		t.Fatalf("asset disappeared with nodes: %v", err)
 	}
-	_ = assets.DeleteAsset(ctx, imgAsset.ID)
+	if err := assets.DeleteAsset(ctx, imgAsset.ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(filepath.Join(mediaRoot, filepath.FromSlash(imgAsset.RelativePath))); !os.IsNotExist(err) {
 		t.Fatalf("managed file remains: %v", err)
 	}
@@ -117,7 +123,9 @@ func TestAudioContentReuseAndReference(t *testing.T) {
 	peer, _ := nodes.CreateNode(ctx, "project", "audio")
 	target, _ := nodes.CreateNode(ctx, "project", "video")
 	for _, id := range []string{src.ID, peer.ID} {
-		_, _ = nodes.SetNodeContent(ctx, id, rec.ID)
+		if _, err := nodes.SetNodeContent(ctx, id, rec.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	_ = nodes.AddNodeReference(ctx, src.ID, target.ID)
 	detail, _ := nodes.GetNode(ctx, target.ID)
@@ -147,7 +155,9 @@ func TestVideoFPSPropagatesToNodeAndReference(t *testing.T) {
 	}
 	src, _ := nodes.CreateNode(ctx, "project", "video")
 	target, _ := nodes.CreateNode(ctx, "project", "video")
-	_, _ = nodes.SetNodeContent(ctx, src.ID, rec.ID)
+	if _, err := nodes.SetNodeContent(ctx, src.ID, rec.ID); err != nil {
+		t.Fatal(err)
+	}
 	_ = nodes.AddNodeReference(ctx, src.ID, target.ID)
 	detail, _ := nodes.GetNode(ctx, target.ID)
 	if len(detail.NodeReferences) != 1 || detail.NodeReferences[0].SourceMedia == nil || detail.NodeReferences[0].SourceMedia.FPS != 24 {

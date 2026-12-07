@@ -60,7 +60,9 @@ func TestTextOutcomeStatementsCreateUpdateAndCopyOnWrite(t *testing.T) {
 	}
 
 	holder, _ := nodes.CreateNode(ctx, "project", "text")
-	_, _ = nodes.SetNodeContent(ctx, holder.ID, created.OutputAssetID)
+	if _, err := nodes.SetNodeContent(ctx, holder.ID, created.OutputAssetID); err != nil {
+		t.Fatal(err)
+	}
 	separated := archive("分离正文")
 	if separated.OutputAssetID == created.OutputAssetID || len(separated.Changes) != 2 ||
 		separated.Changes[0] != (platform.Change{Resource: platform.AssetResource, ID: separated.OutputAssetID, Kind: "created"}) ||
@@ -95,7 +97,9 @@ func TestOutcomeStatementsRejectAndAdvanceVersion(t *testing.T) {
 		t.Fatalf("non-text target error = %v", err)
 	}
 
-	_, _ = store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET next_version_number=4 WHERE id=?", Args: []any{target.ID}}})
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET next_version_number=4 WHERE id=?", Args: []any{target.ID}}}); err != nil {
+		t.Fatal(err)
+	}
 	valid := func() generation.MediaOutcome {
 		return generation.MediaOutcome{
 			ProjectID: "project", NodeID: target.ID, NodeKind: "image",

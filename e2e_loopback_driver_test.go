@@ -106,7 +106,7 @@ func TestRegisterE2ELoopbackDriversStopsAtFirstConflictAndKeepsPrefix(t *testing
 	})
 }
 
-// 修改环境变量 KUROBAKO_E2E_PROVIDER_URL，不启用 t.Parallel()
+// serial: 修改环境变量 KUROBAKO_E2E_PROVIDER_URL，不启用 t.Parallel()
 func TestE2ELoopbackDriverCarriesFrozenInputsAndProtocolResults(t *testing.T) {
 	png := testkit.PNG(6, 4)
 	var mu sync.Mutex
@@ -201,7 +201,7 @@ func TestE2ELoopbackDriverCarriesFrozenInputsAndProtocolResults(t *testing.T) {
 	}
 }
 
-// 修改环境变量 KUROBAKO_E2E_PROVIDER_URL，不启用 t.Parallel()
+// serial: 修改环境变量 KUROBAKO_E2E_PROVIDER_URL，不启用 t.Parallel()
 func TestE2ELoopbackDriverRejectsNonLoopbackTargets(t *testing.T) {
 	t.Setenv("KUROBAKO_E2E_PROVIDER_URL", "")
 	_, err := (&e2eLoopbackDriver{}).Submit(context.Background(), generation.Connection{BaseURL: "http://192.0.2.1"}, generation.ExecutionRequest{
@@ -212,7 +212,7 @@ func TestE2ELoopbackDriverRejectsNonLoopbackTargets(t *testing.T) {
 	}
 }
 
-// 子进程内部修改 KUROBAKO_E2E_PROVIDER_URL，不启用 t.Parallel()
+// serial: 子进程内部修改 KUROBAKO_E2E_PROVIDER_URL，不启用 t.Parallel()
 func TestE2ELoopbackDriversSubmitPollCancelAndRestartRecovery(t *testing.T) {
 	if runAssemblyChild(t, "TestE2ELoopbackDriversSubmitPollCancelAndRestartRecovery") {
 		return

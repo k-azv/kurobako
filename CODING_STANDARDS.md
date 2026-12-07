@@ -37,9 +37,9 @@
 
 ## 测试结构与工程约束
 
-仓库测试划分为三层，各自承担明确边界，禁止在高层重复穷举底层已覆盖的排列组合：
+仓库测试划分为三层，各自承担明确边界，禁止在高层重复穷举底层已覆盖的排列组合；核心业务不变量抽检清单见 [docs/agents/test-invariants.md](docs/agents/test-invariants.md)，测试命名、禁用反模式、硬睡眠与单文件行数门禁由 `bun run check:tests`、[.oxlintrc.json](.oxlintrc.json) 与 [hygiene_test.go](internal/testkit/hygiene_test.go) 自动强制执行：
 
-- **Go 服务与存储层（`internal/*_test.go`）**：验证 SQLite 迁移、事务原子性、服务契约、并发状态机、HTTP 驱动适配与回环守卫；共用 [internal/testkit](internal/testkit/) 提供的 `OpenStore`、`NewMediaServer`、`NewChanges`、`MiniMaxFakeServer`、`Eventually` 与媒体夹具；测试及辅助函数须使用 `t.Helper()`、`t.Cleanup()` 自动回收资源，不修改进程级环境变量的测试启用 `t.Parallel()`
+- **Go 服务与存储层（`internal/*_test.go`）**：验证 SQLite 迁移、事务原子性、服务契约、并发状态机、HTTP 驱动适配与回环守卫；共用 [internal/testkit](internal/testkit/) 提供的 `OpenStore`、`NewMediaServer`、`NewChanges`、`MiniMaxFakeServer`、`Eventually` 与媒体夹具；测试及辅助函数须使用 `t.Helper()`、`t.Cleanup()` 自动回收资源，禁止对关键写操作静默 `_ =` / `_, _ =` 吞错，不修改进程级全局状态的测试启用 `t.Parallel()`（串行测试须标注 `// serial:` 说明原因）
 - **前端状态与组件层（`tests/*.test.{ts,tsx}`）**：验证纯 TypeScript 状态机、协调器、Hook、组件交互、配额/校验边界与无障碍属性；通过 [bunfig.toml](bunfig.toml) 预加载 [tests/setup.ts](tests/setup.ts)（注册 Happy-DOM、挂载 `nodejs.util.inspect.custom` 单行摘要防止循环 DOM/React Fiber 展开阻塞、收敛 Happy-DOM `Element.prototype.animate` 异常并在 `afterEach` 重置 DOM 与存储），复用 [tests/helpers/](tests/helpers/)（`dom.ts`、`factories.ts`、`coordinators.ts`、`draftController.ts`）构建夹具与渲染；测试代码类型检查纳入 [tsconfig.test.json](tsconfig.test.json)（随 `bun run typecheck` 执行）
 - **无头桌面 E2E 层（`scripts/e2e/suites/*.py`）**：只验证 Go/Bun 无法替代的真实 Linux GTK/WebKitGTK 渲染、MyGo IPC 序列化、单实例进程锁与退出屏障、D-Bus 托盘、PipeWire 音视频解码播放、GSettings/RemoteDesktop 可信输入及生产装配链路；套件按业务能力域命名并归入 [scripts/e2e/suites/](scripts/e2e/suites/)，复用 [scripts/e2e/](scripts/e2e/) 基座并由 [scripts/run_e2e.py](scripts/run_e2e.py) 统一调度，禁止以阶段 Ticket 编号命名脚本或跨套件动态导入耦合
 

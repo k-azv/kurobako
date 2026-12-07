@@ -165,13 +165,17 @@ func TestRestoreCanvasNodesRejectsMediaDeletedAndRestoresMixedBatch(t *testing.T
 	rf.insertVersion(t, promptN.Node.ID, "prompt-version-1", 1, prmVer, "")
 	pDraft, _ := rf.nodes.GetNodeDraft(rf.ctx, promptN.Node.ID)
 	pDraft.Prompt = "删除后仍保留的提示词"
-	_, _ = rf.nodes.SaveNodeDraft(rf.ctx, promptN.Node.ID, pDraft)
+	if _, err := rf.nodes.SaveNodeDraft(rf.ctx, promptN.Node.ID, pDraft); err != nil {
+		t.Fatal(err)
+	}
 
 	paramsN := rf.createNode(t, "image", 480, 0)
 	parCur := rf.setImageContent(t, paramsN.Node.ID)
 	parDraft, _ := rf.nodes.GetNodeDraft(rf.ctx, paramsN.Node.ID)
 	parDraft.Params["restore_custom_param"] = "kept"
-	_, _ = rf.nodes.SaveNodeDraft(rf.ctx, paramsN.Node.ID, parDraft)
+	if _, err := rf.nodes.SaveNodeDraft(rf.ctx, paramsN.Node.ID, parDraft); err != nil {
+		t.Fatal(err)
+	}
 
 	emptyN := rf.createNode(t, "image", 720, 0)
 
@@ -217,7 +221,9 @@ func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) 
 		snap, _ := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{src.Node.ID}, nil)
 		draft, _ := rf.nodes.GetNodeDraft(rf.ctx, dst.Node.ID)
 		draft.Prompt = "删除后新增编辑"
-		_, _ = rf.nodes.SaveNodeDraft(rf.ctx, dst.Node.ID, draft)
+		if _, err := rf.nodes.SaveNodeDraft(rf.ctx, dst.Node.ID, draft); err != nil {
+			t.Fatal(err)
+		}
 
 		res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snap)
 		if err != nil || len(res.RestoredNodeIDs) != 1 || len(res.UpdatedNodeIDs) != 1 {
@@ -243,17 +249,23 @@ func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) 
 		rf.insertVersion(t, n1.Node.ID, "first-1", 1, n1V1, "")
 		rf.insertVersion(t, n1.Node.ID, "first-2", 2, n1Cur, "first-task")
 		rf.insertVersion(t, n1.Node.ID, "first-3", 3, n1V3, "missing-task")
-		_, _ = rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET selected_version_id='first-2',next_version_number=7 WHERE id=?", Args: []any{n1.Node.ID}}})
+		if _, err := rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET selected_version_id='first-2',next_version_number=7 WHERE id=?", Args: []any{n1.Node.ID}}}); err != nil {
+			t.Fatal(err)
+		}
 
 		n2 := rf.createNode(t, "image", 240, 0)
 		n2Cur := rf.setImageContent(t, n2.Node.ID)
 		n2V1 := rf.importPNG(t, rf.projectID, "n2v1.png", 6, 4).ID
 		rf.insertVersion(t, n2.Node.ID, "second-1", 1, n2V1, "")
 		rf.insertVersion(t, n2.Node.ID, "second-2", 2, n2Cur, "")
-		_, _ = rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET selected_version_id='second-2',next_version_number=5 WHERE id=?", Args: []any{n2.Node.ID}}})
+		if _, err := rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET selected_version_id='second-2',next_version_number=5 WHERE id=?", Args: []any{n2.Node.ID}}}); err != nil {
+			t.Fatal(err)
+		}
 
 		snap, _ := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{n1.Node.ID, n2.Node.ID}, nil)
-		_, _ = rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "DELETE FROM generation_tasks WHERE id='missing-task'"}})
+		if _, err := rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "DELETE FROM generation_tasks WHERE id='missing-task'"}}); err != nil {
+			t.Fatal(err)
+		}
 		rf.deleteAsset(t, n1V1)
 		rf.deleteAsset(t, n2Cur)
 

@@ -235,7 +235,9 @@ func TestTextLoopbackFourProtocolsReviseBodyInPlace(t *testing.T) {
 			_ = f.nodes.AddNodeReference(f.ctx, upstream.ID, target.ID)
 			img := importTestImage(t, f.assets, "project", "reference.png", 3, 2)
 			imgNode, _ := f.nodes.CreateNode(f.ctx, "project", "image")
-			_, _ = f.nodes.SetNodeContent(f.ctx, imgNode.ID, img.ID)
+			if _, err := f.nodes.SetNodeContent(f.ctx, imgNode.ID, img.ID); err != nil {
+				t.Fatal(err)
+			}
 			_ = f.nodes.AddNodeReference(f.ctx, imgNode.ID, target.ID)
 			imgB64 := base64.StdEncoding.EncodeToString(testkit.PNG(3, 2))
 
@@ -271,10 +273,12 @@ func (c textAssetUsageChecker) AssetUsages(_ context.Context, id string) ([]asse
 
 func holdFrozenTextInput(t *testing.T, f *taskEngineFixture, holderID, assetID string) {
 	t.Helper()
-	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
 		{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('loopback-hold',?,?,'text','queued','provider','text','script',1,1)`, Args: []any{"project", holderID}},
 		{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('loopback-hold',0,'reference','text','冻结正文',?,NULL)`, Args: []any{assetID}},
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestTextCopyOnWriteAndDownstreamFollow(t *testing.T) {
@@ -500,7 +504,7 @@ func TestTextAbandonPreservesBodyAndRejectsLateChunks(t *testing.T) {
 	})
 }
 
-// 修改全局 platform.SetLoopbackGuard 状态，禁止并行运行
+// serial: 修改全局 platform.SetLoopbackGuard 状态，禁止并行运行
 func TestTextLoopbackGuardRejectsNonLoopbackProvider(t *testing.T) {
 	orig := platform.LoopbackGuardEnabled()
 	platform.SetLoopbackGuard(true)

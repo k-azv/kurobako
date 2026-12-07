@@ -75,7 +75,54 @@
         "max-lines": "off",
         "max-lines-per-function": "off",
         "typescript/explicit-module-boundary-types": "off",
-        "max-params": "off"
+        "max-params": "off",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@happy-dom/global-registrator",
+                "message": "Happy-DOM 已由 tests/setup.ts 统一注册，禁止在测试文件中重复导入"
+              },
+              {
+                "name": "react-dom/client",
+                "message": "请统一使用 tests/helpers/dom.ts 的 render()，以便在 afterEach 自动清理 DOM"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["tests/setup.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react-dom/client",
+                "message": "请统一使用 tests/helpers/dom.ts 的 render()，以便在 afterEach 自动清理 DOM"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["tests/helpers/dom.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@happy-dom/global-registrator",
+                "message": "Happy-DOM 已由 tests/setup.ts 统一注册，禁止在测试文件中重复导入"
+              }
+            ]
+          }
+        ]
       }
     }
   ]

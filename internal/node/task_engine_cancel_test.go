@@ -86,10 +86,12 @@ func TestCancelStageBoundaries(t *testing.T) {
 			p, input, _ := setupReferenceFixture(t, f)
 			task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
 			waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
-			_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{
+			if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 				SQL:  `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES(?,0,'reference','image','cancel-input.png',?,?)`,
 				Args: []any{task.ID, input.ID, input.BlobID},
-			}})
+			}}); err != nil {
+				t.Fatal(err)
+			}
 			summary, err := f.catalog.CancelTask(f.ctx, task.ID)
 			switch mode {
 			case "cancelled":

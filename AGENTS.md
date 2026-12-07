@@ -19,7 +19,7 @@
 ## Local Verification
 
 - 根据实际变更范围选择最小且充分的本地分层验证，不默认每次运行全部无头桌面 E2E
-- **静态检查与文档链接**：涉及代码或文档改动时运行 `bun run check`（依次执行 `typecheck`、`lint`、`format:check`、`go vet`、`vet:mygo`、`gofmt` 与 `check:docs`，具体定义以 `package.json` 为准）
+- **静态检查与文档链接**：涉及代码或文档改动时运行 `bun run check`（依次执行 `typecheck`、`lint`、`format:check`、`go vet`、`vet:mygo`、`gofmt`、`check:docs` 与 `check:tests`，具体定义以 `package.json` 为准）
 - **绑定生成**：修改 Go 暴露给前端的服务方法或绑定类型后，运行 `bun run generate` 更新 `src/mygo.ts`
 - **前端单元测试与组件集成**：修改 `src/` 或前端状态/UI 逻辑后运行 `bun test`（通过 `bunfig.toml` 预加载 Happy-DOM 与 `tests/setup.ts`）
 - **Go 单元与集成测试**（源码与发布产物严禁引入任何 CGO 依赖）：
@@ -32,6 +32,9 @@
 - 获取端口、文件、进程或其他外部资源的测试必须可靠释放资源，并支持与其他测试并发执行
 - 没有实际执行的检查，不得声称已经通过
 - 不为了使测试通过而绕过应用原有的安全机制
+- 执行测试、构建、脚本验证等可能挂死或产生巨量输出的命令时，必须加硬超时（如 `timeout --kill-after=5s <N>s ...`）并限制输出体积或启用早停（如 `--bail`、`head -c` / `tail -n`），避免进程失控写爆日志或耗尽内存与 swap
+- 进行临时故障注入或对照探针改动时，每次仅改单点并在同一命令或 `finally` 路径中立即 `git checkout -- <file>` 还原，严禁残留未恢复的生产代码修改
+- 三层测试保护的 19 项核心业务不变量抽检清单见 [docs/agents/test-invariants.md](docs/agents/test-invariants.md)
 
 ## 注释与接口契约
 

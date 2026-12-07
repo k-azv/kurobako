@@ -158,6 +158,7 @@ func runChecked(t *testing.T, timeout time.Duration, dir, name string, env []str
 	}
 }
 
+// serial: 启动隔离无头桌面单实例多进程验收
 func TestSingleInstanceDesktopProcesses(test *testing.T) {
 	if testing.Short() {
 		test.Skip("skipping desktop E2E in -short mode")
@@ -185,7 +186,7 @@ func TestSingleInstanceDesktopProcesses(test *testing.T) {
 	}
 }
 
-// 修改环境变量 XDG_CONFIG_HOME，不启用 t.Parallel()
+// serial: 修改环境变量 XDG_CONFIG_HOME，不启用 t.Parallel()
 func TestSecondInstanceBinaryExitsBeforeOpeningDatabase(test *testing.T) {
 	if runtime.GOOS != "linux" {
 		test.Skip("XDG_CONFIG_HOME data directory override targets Linux")

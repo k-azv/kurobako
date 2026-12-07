@@ -219,7 +219,9 @@ func TestValidateNodeDraftAndSubmitInputRules(t *testing.T) {
 		}()
 		aA := importTestImage(t, f.assets, "project", "val-a.png", 5, 3)
 		aB := importTestImage(t, f.assets, "project", "val-b.png", 7, 2)
-		_, _ = f.nodes.SetNodeContent(f.ctx, src.ID, aA.ID)
+		if _, err := f.nodes.SetNodeContent(f.ctx, src.ID, aA.ID); err != nil {
+			t.Fatal(err)
+		}
 		saveValVideoDraft(t, f.nodes, f.catalog, target.ID, p.ID, "first-frame", "沿用最新首帧")
 		_ = f.nodes.AddNodeReference(f.ctx, src.ID, target.ID)
 		d, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
@@ -229,7 +231,9 @@ func TestValidateNodeDraftAndSubmitInputRules(t *testing.T) {
 		if !res.Valid {
 			t.Fatalf("preflight = %#v", res)
 		}
-		_, _ = f.nodes.SetNodeContent(f.ctx, src.ID, aB.ID)
+		if _, err := f.nodes.SetNodeContent(f.ctx, src.ID, aB.ID); err != nil {
+			t.Fatal(err)
+		}
 		sub1, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 		rows, _ := f.store.Query(f.ctx, `SELECT slot_index,role,kind,input_asset_id,COALESCE(input_blob_id,'') FROM generation_task_inputs WHERE task_id=? ORDER BY slot_index`, sub1.ID)
 		if len(rows.Values) != 1 || rows.Values[0][1] != "first_frame" || rows.Values[0][3] != aB.ID || rows.Values[0][4] != aB.BlobID {
@@ -245,7 +249,9 @@ func TestValidateNodeDraftAndSubmitInputRules(t *testing.T) {
 			{Kind: "node_reference", SourceNodeID: emptySrc.ID, Role: "reference"},
 			{Kind: "node_reference", SourceNodeID: src.ID, Role: "reference"},
 		}
-		_, _ = f.nodes.SaveNodeDraft(f.ctx, target.ID, d2)
+		if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, d2); err != nil {
+			t.Fatal(err)
+		}
 		driver.release = make(chan struct{})
 		release2 := gateReleaser(t, driver.release)
 		sub2, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
@@ -276,7 +282,9 @@ func TestValidateNodeDraftReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 			Params:     generation.DefaultParams(model, "reference"),
 			References: []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: src.ID, Role: "reference"}},
 		})
-		_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "UPDATE project_assets SET text_body=x'00' WHERE id=?", Args: []any{ref.CurrentAssetID}}})
+		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "UPDATE project_assets SET text_body=x'00' WHERE id=?", Args: []any{ref.CurrentAssetID}}}); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := f.nodes.ValidateNodeDraft(f.ctx, target.ID, node.ValidateNodeDraftRequest{Draft: saved}); err == nil ||
 			!strings.Contains(err.Error(), "stored row has unexpected column types") {
 			t.Fatalf("preflight read err = %v", err)
@@ -301,10 +309,12 @@ func TestValidateNodeDraftReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		var published atomic.Int32
 		unsub := f.changes.Subscribe(func(platform.Change) { published.Add(1) })
 		defer unsub()
-		_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{
+		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('validation-locked',?,?,'video','local_queued',?,'MiniMax-H3','text-to-video',1,1)`,
 			Args: []any{"project", target.ID, p.ID},
-		}})
+		}}); err != nil {
+			t.Fatal(err)
+		}
 		res, err := f.nodes.ValidateNodeDraft(f.ctx, target.ID, node.ValidateNodeDraftRequest{Draft: d})
 		afterRows, _ := f.store.Query(f.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
 		if err != nil || !res.Valid || !reflect.DeepEqual(beforeRows.Values, afterRows.Values) || published.Load() != 0 {

@@ -23,7 +23,7 @@ func mustOK(t *testing.T, err error) {
 	}
 }
 
-// TestTextResponseHeaderTimeout 调用 t.Setenv 修改进程环境变量，必须串行执行
+// serial: TestTextResponseHeaderTimeout 调用 t.Setenv 修改进程环境变量，必须串行执行
 func TestTextResponseHeaderTimeout(t *testing.T) {
 	t.Setenv("KUROBAKO_LOOPBACK_ONLY", "1")
 	client := platform.NewHTTPClientWithResponseHeaderTimeout(150 * time.Millisecond)

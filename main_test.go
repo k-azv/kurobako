@@ -15,7 +15,7 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-// 修改环境变量，不启用 t.Parallel()
+// serial: 修改环境变量，不启用 t.Parallel()
 func TestGenerateClientWithoutPackagedResources(t *testing.T) {
 	root := must(os.Getwd())(t)
 	binDir := t.TempDir()

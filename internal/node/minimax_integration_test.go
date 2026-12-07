@@ -154,7 +154,9 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 		AssetID: gp.ID, ProjectID: proj.ID, ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: "上游",
 	})
 	refImg := importTestImage(t, f.assets, proj.ID, "char.png", 5, 5)
-	_, _ = f.nodes.SetNodeContent(f.ctx, upNode.ID, refImg.ID)
+	if _, err := f.nodes.SetNodeContent(f.ctx, upNode.ID, refImg.ID); err != nil {
+		t.Fatal(err)
+	}
 	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "补充文字参考")
 	_, refDone := submitDraftAndWait(t, f, proj.ID, "image", p.ID, "image-01", "reference", "海边肖像", nil,
@@ -544,10 +546,12 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 				mode, refs = "first-frame", []node.ReferenceSlot{{Kind: "independent_asset", AssetID: refImg.ID, Role: "first_frame"}}
 			}
 			n, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
-			_, _ = f.nodes.SaveNodeDraft(f.ctx, n.ID, node.NodeDraft{
+			if _, err := f.nodes.SaveNodeDraft(f.ctx, n.ID, node.NodeDraft{
 				ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: mode, Prompt: "取消",
 				Params: paramsWith(t, f, p.ID, "MiniMax-H3", "video", mode), References: refs,
-			})
+			}); err != nil {
+				t.Fatal(err)
+			}
 			task, _ := f.nodes.SubmitNodeTask(f.ctx, n.ID)
 			return n.ID, waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
 				return s.Status == generation.TaskStatusQueued && s.RemoteTaskID != ""
@@ -613,10 +617,12 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 		proj, _ := f.projects.CreateProject(f.ctx, "过期恢复")
 		p := createMiniMaxProvider(t, f, "Recovery", fake.URL(), "recover-secret")
 		v2Node, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
-		_, _ = f.nodes.SaveNodeDraft(f.ctx, v2Node.ID, node.NodeDraft{
+		if _, err := f.nodes.SaveNodeDraft(f.ctx, v2Node.ID, node.NodeDraft{
 			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: "保留草稿提示词",
 			Params: paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video"),
-		})
+		}); err != nil {
+			t.Fatal(err)
+		}
 		for _, flt := range []testkit.MiniMaxFault{
 			{Status: http.StatusNotFound, Body: `{"error":{"message":"task not found"}}`},
 			{Status: http.StatusOK, Body: `{"error":{"message":"invalid task_id","code":"invalid_task_id"}}`},
