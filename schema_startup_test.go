@@ -2,217 +2,174 @@ package main
 
 import (
 	"context"
-	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func closeAssembledServices(services *appServices) error {
-	if services == nil {
-		return nil
-	}
-	services.changes.Close()
-	return errors.Join(
-		services.catalog.Close(),
-		services.store.Close(),
-		services.media.Close(),
-	)
+type namingStartupProjectChecker struct{}
+
+func (namingStartupProjectChecker) ProjectExists(context.Context, string) (bool, error) {
+	return true, nil
 }
 
 func TestStartupSchemaCheckUsesAssemblyMigrations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
+	migrations := appMigrations()
+
 	t.Run("exact schema survives restart", func(t *testing.T) {
+		t.Parallel()
 		dataDir := t.TempDir()
 		dbPath := filepath.Join(dataDir, "kurobako.db")
-		services, err := assembleAppServices(ctx, appServiceOptions{DataDir: dataDir, DBPath: dbPath})
-		if err != nil {
-			t.Fatal(err)
-		}
-		created, err := services.projects.CreateProject(ctx, "保留项目")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := closeAssembledServices(services); err != nil {
-			t.Fatal(err)
-		}
-		if err := platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, appMigrations()); err != nil {
-			t.Fatal(err)
-		}
-		services, err = assembleAppServices(ctx, appServiceOptions{DataDir: dataDir, DBPath: dbPath})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer closeAssembledServices(services)
-		restored, err := services.projects.GetProject(ctx, created.ID)
-		if err != nil || restored.Name != "保留项目" {
-			t.Fatalf("restored project = %#v, %v", restored, err)
+		s := openAppServicesAt(t, dataDir, dbPath)
+		created := must(s.projects.CreateProject(ctx, "保留项目"))(t)
+		mustOK(t, closeAssembledServices(s))
+		mustOK(t, platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, migrations))
+		restarted := openAppServicesAt(t, dataDir, dbPath)
+		if restored := must(restarted.projects.GetProject(ctx, created.ID))(t); restored.Name != "保留项目" {
+			t.Fatalf("restored project = %#v", restored)
 		}
 	})
 
 	t.Run("version mismatch rebuilds and restarts", func(t *testing.T) {
+		t.Parallel()
 		dataDir := t.TempDir()
 		dbPath := filepath.Join(dataDir, "kurobako.db")
-		migrations := appMigrations()
-		services, err := assembleAppServices(ctx, appServiceOptions{DataDir: dataDir, DBPath: dbPath})
-		if err != nil {
-			t.Fatal(err)
+		s := openAppServicesAt(t, dataDir, dbPath)
+		must(s.projects.CreateProject(ctx, "旧项目"))(t)
+		mustOK(t, closeAssembledServices(s))
+		versions := appMigrationVersions(migrations)
+		extraVersion := int64(1)
+		if len(versions) > 0 {
+			extraVersion = versions[len(versions)-1] + 1
 		}
-		if _, err := services.projects.CreateProject(ctx, "旧项目"); err != nil {
-			t.Fatal(err)
+		setupStore := testkit.OpenStoreAt(t, dbPath)
+		mustExec(t, setupStore, sqlite.Statement{SQL: "INSERT INTO schema_migrations(version) VALUES(?)", Args: []any{extraVersion}})
+		_ = setupStore.Close()
+
+		mustOK(t, platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, migrations))
+		restarted := openAppServicesAt(t, dataDir, dbPath)
+		rows := must(restarted.store.Query(ctx, "SELECT version FROM schema_migrations ORDER BY version"))(t)
+		got := make([]int64, len(rows.Values))
+		for i, row := range rows.Values {
+			got[i] = row[0].(int64)
 		}
-		if err := closeAssembledServices(services); err != nil {
-			t.Fatal(err)
+		if !slices.Equal(got, versions) {
+			t.Fatalf("versions = %v, want %v", got, versions)
 		}
-		extraVersion := nextAppMigrationVersion(migrations)
-		setup := func(t *testing.T) {
-			t.Helper()
-			store, err := platform.OpenStore(ctx, dbPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() {
-				if err := store.Close(); err != nil {
-					t.Errorf("close schema setup store: %v", err)
-				}
-			}()
-			if _, err := store.Transaction(ctx, []sqlite.Statement{{
-				SQL:  "INSERT INTO schema_migrations(version) VALUES(?)",
-				Args: []any{extraVersion},
-			}}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		setup(t)
-		if err := platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, migrations); err != nil {
-			t.Fatal(err)
-		}
-		services, err = assembleAppServices(ctx, appServiceOptions{DataDir: dataDir, DBPath: dbPath})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer closeAssembledServices(services)
-		rows, err := services.store.Query(ctx, "SELECT version FROM schema_migrations ORDER BY version")
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := make([]int64, 0, len(rows.Values))
-		for _, row := range rows.Values {
-			version, ok := row[0].(int64)
-			if !ok {
-				t.Fatalf("stored migration version has type %T", row[0])
-			}
-			got = append(got, version)
-		}
-		want := appMigrationVersions(migrations)
-		if len(got) != len(want) {
-			t.Fatalf("versions = %v, want %v", got, want)
-		}
-		for index := range want {
-			if got[index] != want[index] {
-				t.Fatalf("versions = %v, want %v", got, want)
-			}
-		}
-		projects, err := services.projects.ListProjects(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(projects) != 0 {
-			t.Fatalf("rebuilt database retained projects: %#v", projects)
+		if projects := must(restarted.projects.ListProjects(ctx))(t); len(projects) != 0 {
+			t.Fatalf("rebuilt projects = %#v", projects)
 		}
 	})
 }
 
 func TestStartupRestoresDraftAssetDeletionProtection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
-	options := appServiceOptions{DataDir: dataDir, DBPath: filepath.Join(dataDir, "kurobako.db")}
-	services, err := assembleAppServices(ctx, options)
-	if err != nil {
-		t.Fatal(err)
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	s := openAppServicesAt(t, dataDir, dbPath)
+	proj := must(s.projects.CreateProject(ctx, "草稿引用"))(t)
+	target := must(s.nodes.CreateNode(ctx, proj.ID, "image"))(t)
+	source := must(s.nodes.CreateNode(ctx, proj.ID, "text"))(t)
+	first := mustImportPNG(t, s, proj.ID, "draft-first.png", 4, 4, 10)
+	second := mustImportPNG(t, s, proj.ID, "draft-second.png", 4, 4, 20)
+	deleted := mustImportPNG(t, s, proj.ID, "draft-deleted.png", 4, 4, 30)
+	for _, id := range []string{first.ID, second.ID, deleted.ID} {
+		mustOK(t, s.nodes.SetDraftAsset(ctx, target.ID, "reference", id))
 	}
-	t.Cleanup(func() { _ = closeAssembledServices(services) })
-	project, err := services.projects.CreateProject(ctx, "草稿引用")
-	if err != nil {
-		t.Fatal(err)
+	// 模拟索引漂移：保留有效引用并移除已删引用
+	mustExec(t, s.store, sqlite.Statement{
+		SQL: "DELETE FROM node_drafts WHERE node_id=? AND asset_id IN (?,?)", Args: []any{target.ID, first.ID, deleted.ID},
+	})
+	if res := must(s.assets.DeleteProjectAsset(ctx, deleted.ID, nil, false))(t); !res.Deleted {
+		t.Fatalf("seed deleted draft asset = %+v", res)
 	}
-	target, err := services.nodes.CreateNode(ctx, project.ID, "image")
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := services.nodes.CreateNode(ctx, project.ID, "text")
-	if err != nil {
-		t.Fatal(err)
-	}
-	importAsset := func(name string) string {
-		t.Helper()
-		record, err := services.assets.ImportImageFile(ctx, project.ID,
-			writeProjectCleanupPNG(t, dataDir, name, 4, 4))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return record.ID
-	}
-	first := importAsset("draft-first.png")
-	second := importAsset("draft-second.png")
-	deleted := importAsset("draft-deleted.png")
-	for _, id := range []string{first, second, deleted} {
-		if err := services.nodes.SetDraftAsset(ctx, target.ID, "reference", id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Reproduce a drifted index with a live reference and an already-deleted one.
-	if _, err := services.store.Transaction(ctx, []sqlite.Statement{{
-		SQL:  "DELETE FROM node_drafts WHERE node_id=? AND asset_id IN (?,?)",
-		Args: []any{target.ID, first, deleted},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	if deletion, err := services.assets.DeleteProjectAsset(ctx, deleted, nil, false); err != nil || !deletion.Deleted {
-		t.Fatalf("seed deleted draft asset: %+v, %v", deletion, err)
-	}
-	if err := closeAssembledServices(services); err != nil {
-		t.Fatal(err)
-	}
-	restarted, err := assembleAppServices(ctx, options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = closeAssembledServices(restarted) })
+	mustOK(t, closeAssembledServices(s))
 
-	deletion, err := restarted.assets.DeleteProjectAsset(ctx, first, nil, false)
-	if err != nil || deletion.Deleted || deletion.BlockedTier != asset.UsageTierBlocking {
-		t.Fatalf("draft reference deletion after restart = %+v, %v", deletion, err)
+	restarted := openAppServicesAt(t, dataDir, dbPath)
+	if res := must(restarted.assets.DeleteProjectAsset(ctx, first.ID, nil, false))(t); res.Deleted || res.BlockedTier != asset.UsageTierBlocking {
+		t.Fatalf("draft reference deletion after restart = %+v", res)
 	}
-	if err := restarted.nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
-		t.Fatal(err)
+	mustOK(t, restarted.nodes.AddNodeReference(ctx, source.ID, target.ID))
+	draft := must(restarted.nodes.GetNodeDraft(ctx, target.ID))(t)
+	if draft.Revision != 5 || len(draft.References) != 3 || draft.References[0].AssetID != first.ID ||
+		draft.References[1].AssetID != second.ID || draft.References[2].SourceNodeID != source.ID {
+		t.Fatalf("draft after restart = %+v", draft)
 	}
-	draft, err := restarted.nodes.GetNodeDraft(ctx, target.ID)
-	if err != nil || draft.Revision != 5 || len(draft.References) != 3 || draft.References[0].AssetID != first ||
-		draft.References[1].AssetID != second || draft.References[2].SourceNodeID != source.ID {
-		t.Fatalf("draft after restart and link editing = %+v, %v", draft, err)
+}
+
+func TestNodeNameV7StartupRebuildAndPreserve(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	mediaRoot := filepath.Join(dataDir, "media")
+
+	var legacyMigrations []platform.Migration
+	for _, m := range appMigrations() {
+		if m.Version < 7 {
+			legacyMigrations = append(legacyMigrations, m)
+		}
+	}
+	legacyStore := testkit.OpenStoreAt(t, dbPath, legacyMigrations...)
+	legacyMedia := must(platform.NewMediaServer(mediaRoot))(t)
+	legacyAssets := asset.New(legacyStore, testkit.NewChanges(t), legacyMedia)
+	legacyAssets.RegisterProjectChecker(namingStartupProjectChecker{})
+	legacyAsset := must(legacyAssets.ImportImageFile(ctx, "legacy-project", testkit.WritePNG(t, dataDir, "legacy-managed.png", 5, 4)))(t)
+	legacyPath := filepath.Join(mediaRoot, filepath.FromSlash(legacyAsset.RelativePath))
+	if _, err := os.Stat(legacyPath); err != nil {
+		t.Fatalf("legacy managed file: %v", err)
+	}
+	_ = legacyMedia.Close()
+	_ = legacyStore.Close()
+
+	mustOK(t, platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, appMigrations()))
+	s := openAppServicesAt(t, dataDir, dbPath, func(o *appServiceOptions) { o.MediaRoot = mediaRoot })
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("legacy managed file survived v6->v7 startup: %v", err)
+	}
+
+	proj := must(s.projects.CreateProject(ctx, "v7 节点名称"))(t)
+	created := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 12, 34))(t)
+	if created.Node.Name != "图片 1" {
+		t.Fatalf("v7 automatic name = %#v", created.Node)
+	}
+	if renamed := must(s.nodes.RenameNode(ctx, created.Node.ID, "重启保留镜头"))(t); renamed.Name != "重启保留镜头" || renamed.NameIsAuto {
+		t.Fatalf("renamed node = %#v", renamed)
+	}
+	currentAsset := mustImportPNG(t, s, proj.ID, "v7-kept.png", 7, 6, 0)
+	must(s.nodes.SetNodeContent(ctx, created.Node.ID, currentAsset.ID))(t)
+	currentPath := filepath.Join(mediaRoot, filepath.FromSlash(currentAsset.RelativePath))
+	mustOK(t, closeAssembledServices(s))
+
+	mustOK(t, platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, appMigrations()))
+	restarted := openAppServicesAt(t, dataDir, dbPath, func(o *appServiceOptions) { o.MediaRoot = mediaRoot })
+	canvas := must(restarted.projects.GetCanvas(ctx, proj.ID))(t)
+	if len(canvas.Nodes) != 1 {
+		t.Fatalf("restarted canvas = %#v", canvas.Nodes)
+	}
+	if n := canvas.Nodes[0].Node; n.Name != "重启保留镜头" || n.NameIsAuto || n.CurrentAssetID != currentAsset.ID {
+		t.Fatalf("restarted node = %#v", n)
+	}
+	if _, err := os.Stat(currentPath); err != nil {
+		t.Fatalf("v7 managed file after restart: %v", err)
 	}
 }
 
 func appMigrationVersions(migrations []platform.Migration) []int64 {
-	versions := make([]int64, 0, len(migrations))
-	for _, migration := range migrations {
-		versions = append(versions, migration.Version)
+	versions := make([]int64, len(migrations))
+	for i, m := range migrations {
+		versions[i] = m.Version
 	}
-	sort.Slice(versions, func(left, right int) bool {
-		return versions[left] < versions[right]
-	})
+	sort.Slice(versions, func(i, j int) bool { return versions[i] < versions[j] })
 	return versions
-}
-
-func nextAppMigrationVersion(migrations []platform.Migration) int64 {
-	versions := appMigrationVersions(migrations)
-	if len(versions) == 0 {
-		return 1
-	}
-	return versions[len(versions)-1] + 1
 }

@@ -3,7 +3,6 @@ package generation_test
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -11,6 +10,7 @@ import (
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 func TestMain(main *testing.M) {
@@ -18,70 +18,74 @@ func TestMain(main *testing.M) {
 	os.Exit(main.Run())
 }
 
-func newTestService(test *testing.T, store *platform.Store, dataDir string) *generation.Service {
-	test.Helper()
-	return generation.New(store, platform.NewChanges(), dataDir)
+func noErr(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
-func newTaskStore(test *testing.T) *platform.Store {
-	test.Helper()
-	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, filepath.Join(test.TempDir(), "tasks.db"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = store.Close() })
+func newTestService(t *testing.T, store *platform.Store, dataDir string) *generation.Service {
+	t.Helper()
+	return generation.New(store, testkit.NewChanges(t), dataDir)
+}
+
+func newTaskStore(t *testing.T) *platform.Store {
+	t.Helper()
 	migrations := append(project.Migrations(), asset.Migrations()...)
 	migrations = append(migrations, generation.Migrations()...)
-	if err := store.Migrate(ctx, migrations...); err != nil {
-		test.Fatal(err)
-	}
-	return store
+	return testkit.OpenStore(t, migrations...)
 }
 
-func insertTask(test *testing.T, store *platform.Store, taskID, providerID, status string) {
-	test.Helper()
-	if _, err := store.Transaction(context.Background(), []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at
-		) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+func mustExec(t *testing.T, store *platform.Store, statements ...sqlite.Statement) {
+	t.Helper()
+	_, err := store.Transaction(context.Background(), statements)
+	noErr(t, err)
+}
+
+func mustQuery(t *testing.T, store *platform.Store, sql string, args ...any) sqlite.Rows {
+	t.Helper()
+	res, err := store.Query(context.Background(), sql, args...)
+	noErr(t, err)
+	return res
+}
+
+func insertTask(t *testing.T, store *platform.Store, taskID, providerID, status string) {
+	t.Helper()
+	mustExec(t, store, sqlite.Statement{
+		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		Args: []any{taskID, "project", "node", "video", status, providerID, "model", "text-to-video", 1, 1},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-}
-
-func mediaProvider(test *testing.T, service *generation.Service) generation.ProviderSummary {
-	test.Helper()
-	summary, err := service.CreateProvider(context.Background(), generation.CreateProviderInput{
-		Name:     "MiniMax 主账号",
-		Track:    generation.TrackMedia,
-		PresetID: "minimax",
-		SiteID:   "cn",
-		APIKey:   "test-api-key-0123456789",
 	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	return summary
 }
 
-func textProvider(test *testing.T, service *generation.Service, name, presetID, protocol, baseURL string) generation.ProviderSummary {
-	test.Helper()
-	input := generation.CreateProviderInput{
-		Name:     name,
-		Track:    generation.TrackText,
-		PresetID: presetID,
-		Protocol: protocol,
-		BaseURL:  baseURL,
-		APIKey:   "text-api-key-0123456789",
+func mustCreateProvider(t *testing.T, s *generation.Service, in generation.CreateProviderInput) generation.ProviderSummary {
+	t.Helper()
+	out, err := s.CreateProvider(context.Background(), in)
+	noErr(t, err)
+	return out
+}
+
+func mustUpdateProvider(t *testing.T, s *generation.Service, in generation.UpdateProviderInput) generation.ProviderSummary {
+	t.Helper()
+	out, err := s.UpdateProvider(context.Background(), in)
+	noErr(t, err)
+	return out
+}
+
+func mediaProvider(t *testing.T, s *generation.Service) generation.ProviderSummary {
+	t.Helper()
+	return mustCreateProvider(t, s, generation.CreateProviderInput{
+		Name: "MiniMax 主账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "test-api-key-0123456789",
+	})
+}
+
+func textProvider(t *testing.T, s *generation.Service, name, presetID, protocol, baseURL string) generation.ProviderSummary {
+	t.Helper()
+	in := generation.CreateProviderInput{
+		Name: name, Track: generation.TrackText, PresetID: presetID, Protocol: protocol, BaseURL: baseURL, APIKey: "text-api-key-0123456789",
 	}
 	if presetID == "minimax" {
-		input.SiteID = "cn"
+		in.SiteID = "cn"
 	}
-	summary, err := service.CreateProvider(context.Background(), input)
-	if err != nil {
-		test.Fatal(err)
-	}
-	return summary
+	return mustCreateProvider(t, s, in)
 }

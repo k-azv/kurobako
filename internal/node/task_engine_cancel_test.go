@@ -1,305 +1,497 @@
 package node_test
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
-	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func TestCancelRejectsUnsupportedAndRunningTasksWithoutRemoteCall(test *testing.T) {
-	unsupportedDriver := &asyncMediaDriver{
-		status: generation.RemoteStatusQueued,
-		output: testMP4(test),
-	}
-	unsupportedFixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-		if err := catalog.RegisterMediaDriver("minimax", "MiniMax-Hailuo-02", unsupportedDriver); err != nil {
-			return err
-		}
-		return nil
-	})
-	unsupportedProvider, err := unsupportedFixture.catalog.CreateProvider(unsupportedFixture.ctx, generation.CreateProviderInput{
-		Name: "不支持取消账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	unsupported := submitVideoTask(test, unsupportedFixture, unsupportedProvider.ID, "MiniMax-Hailuo-02")
-	waitForTask(test, unsupportedFixture.catalog, unsupported.ID, func(task generation.TaskSummary) bool {
-		return task.Status == generation.TaskStatusQueued
-	})
-	if _, err := unsupportedFixture.catalog.CancelTask(unsupportedFixture.ctx, unsupported.ID); !errors.Is(err, generation.ErrTaskCannotCancel) {
-		test.Fatalf("unsupported cancel = %v", err)
-	}
-	if unsupportedDriver.cancelCount.Load() != 0 {
-		test.Fatal("unsupported cancel reached the provider")
-	}
-
-	runningDriver := &asyncMediaDriver{
-		status: generation.RemoteStatusQueued,
-		output: testMP4(test),
-	}
-	runningFixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "MiniMax-H3", runningDriver)
-	})
-	runningProvider, err := runningFixture.catalog.CreateProvider(runningFixture.ctx, generation.CreateProviderInput{
-		Name: "执行中账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	running := submitVideoTask(test, runningFixture, runningProvider.ID, "MiniMax-H3")
-	waitForTask(test, runningFixture.catalog, running.ID, func(task generation.TaskSummary) bool {
-		return task.Status == generation.TaskStatusQueued
-	})
-	runningDriver.setStatus(generation.RemoteStatusRunning)
-	waitForTask(test, runningFixture.catalog, running.ID, func(task generation.TaskSummary) bool {
-		return task.Status == generation.TaskStatusRunning
-	})
-	if _, err := runningFixture.catalog.CancelTask(runningFixture.ctx, running.ID); !errors.Is(err, generation.ErrTaskCannotCancel) {
-		test.Fatalf("running cancel = %v", err)
-	}
-	if runningDriver.cancelCount.Load() != 0 {
-		test.Fatal("running cancel reached the provider")
+func TestCancelRejectsUnsupportedAndRunningTasksWithoutRemoteCall(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, modelID string
+		running       bool
+	}{
+		{"unsupported_model", "MiniMax-Hailuo-02", false},
+		{"running_status", "MiniMax-H3", true},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := &asyncMediaDriver{status: generation.RemoteStatusQueued, output: cachedTestMP4(t)}
+			f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", tc.modelID, d) })
+			p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "禁取消", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+			task := submitVideoTask(t, f, p.ID, tc.modelID)
+			waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
+			if tc.running {
+				d.setStatus(generation.RemoteStatusRunning)
+				waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusRunning })
+			}
+			if _, err := f.catalog.CancelTask(f.ctx, task.ID); !errors.Is(err, generation.ErrTaskCannotCancel) || d.cancelCount.Load() != 0 {
+				t.Fatalf("cancel=%v count=%d", err, d.cancelCount.Load())
+			}
+		})
 	}
 }
 
-func TestCancelCallerCancellationKeepsWorkerConfirming(test *testing.T) {
-	driver := &asyncMediaDriver{
-		status:         generation.RemoteStatusQueued,
-		output:         testMP4(test),
-		cancelAccepted: true,
-		cancelReady:    make(chan struct{}, 1),
-		cancelGate:     make(chan struct{}),
-	}
-	fixture := newTaskEngineFixtureOptions(test, generation.TaskEngineOptions{
-		MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
-		RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
-	}, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "MiniMax-H3", driver)
-	})
-	releaseCancelGate := gateReleaser(test, driver.cancelGate)
-	provider, err := fixture.catalog.CreateProvider(fixture.ctx, generation.CreateProviderInput{
-		Name: "取消等待账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	task := submitVideoTask(test, fixture, provider.ID, "MiniMax-H3")
-	waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusQueued
-	})
-	callerCtx, cancelCaller := context.WithCancel(fixture.ctx)
-	result := make(chan error, 1)
-	go func() {
-		_, err := fixture.catalog.CancelTask(callerCtx, task.ID)
-		result <- err
-	}()
-	select {
-	case <-driver.cancelReady:
-	case <-waitDeadline(test):
-		test.Fatal("timed out waiting for cancel request")
-	}
-	cancelCaller()
-	select {
-	case err := <-result:
-		if !errors.Is(err, context.Canceled) {
-			test.Fatalf("caller cancellation result = %v", err)
-		}
-	case <-waitDeadline(test):
-		test.Fatal("CancelTask did not stop waiting for the cancelled caller")
-	}
-	releaseCancelGate()
-	driver.setStatus(generation.RemoteStatusCancelled)
-	finished := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusCancelled
-	})
-	if finished.FinishedAt == 0 || driver.cancelCount.Load() != 1 {
-		test.Fatalf("cancelled task = %#v cancel=%d", finished, driver.cancelCount.Load())
+func TestCancelStageBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"cancelled", "completed", "queued_timeout"} {
+		mode := mode
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			output := cachedTestMP4(t)
+			var cancelIssued atomic.Bool
+			var statusAfterCancel atomic.Int64
+			d := newHTTPMediaDriver(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/submit":
+					_ = json.NewEncoder(w).Encode(map[string]string{"id": "cancel-loopback", "status": "queued"})
+				case "/status":
+					st := generation.RemoteStatusQueued
+					if mode == "completed" && cancelIssued.Load() {
+						st = generation.RemoteStatusCompleted
+					} else if mode == "cancelled" && cancelIssued.Load() && statusAfterCancel.Add(1) >= 2 {
+						st = generation.RemoteStatusCancelled
+					}
+					_ = json.NewEncoder(w).Encode(map[string]string{"id": "cancel-loopback", "status": string(st)})
+				case "/download":
+					w.Header().Set("Content-Type", "video/mp4")
+					_, _ = w.Write(output)
+				case "/cancel":
+					cancelIssued.Store(true)
+					_ = json.NewEncoder(w).Encode(map[string]any{"accepted": true, "status": "queued"})
+				}
+			})
+			opts := generation.TaskEngineOptions{
+				MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 20 * time.Millisecond,
+				RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+			}
+			if mode == "queued_timeout" {
+				opts.CancelTimeout = 80 * time.Millisecond
+			}
+			f := newTaskEngineFixtureOptions(t, opts, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3", d) })
+			p, input, _ := setupReferenceFixture(t, f)
+			task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
+			waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
+			_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{{
+				SQL:  `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES(?,0,'reference','image','cancel-input.png',?,?)`,
+				Args: []any{task.ID, input.ID, input.BlobID},
+			}})
+			summary, err := f.catalog.CancelTask(f.ctx, task.ID)
+			switch mode {
+			case "cancelled":
+				if err != nil || summary.Status != generation.TaskStatusCancelled || d.cancelCount.Load() != 1 || countRows(t, f, "generation_task_inputs") != 0 {
+					t.Fatalf("cancelled = %#v, err=%v", summary, err)
+				}
+			case "completed":
+				if fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded }); fin.OutputAssetID == "" || d.cancelCount.Load() != 1 || d.downloadCount.Load() != 1 || countRows(t, f, "generation_versions") != 1 {
+					t.Fatalf("completed boundary = %#v", fin)
+				}
+			case "queued_timeout":
+				if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("queued cancel err = %v", err)
+				}
+				u := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
+				if u.RemoteTaskID != "cancel-loopback" || u.ErrorMessage != "等待远端取消确认超时" || d.cancelCount.Load() != 1 || countRows(t, f, "generation_task_inputs") != 1 {
+					t.Fatalf("timeout state = %#v", u)
+				}
+				if _, err := f.nodes.SetNodeContent(f.ctx, task.NodeID, input.ID); err == nil {
+					t.Fatal("timed-out cancel released node")
+				}
+				_, _ = f.catalog.AbandonTask(f.ctx, task.ID)
+			}
+		})
 	}
 }
 
-func TestCancelQueuedUntilDeadlineBecomesUncertain(test *testing.T) {
-	driver := &asyncMediaDriver{
-		status: generation.RemoteStatusQueued, output: testMP4(test), cancelAccepted: true,
-		getTaskWaitShort: 500 * time.Millisecond,
-	}
-	fixture := newTaskEngineFixtureOptions(test, generation.TaskEngineOptions{
+func TestCancelCallerCancellationAndTimeoutKeepWorker(t *testing.T) {
+	t.Parallel()
+	t.Run("caller_cancel_keeps_confirming", func(t *testing.T) {
+		t.Parallel()
+		d := &asyncMediaDriver{status: generation.RemoteStatusQueued, output: cachedTestMP4(t), cancelAccepted: true, cancelReady: make(chan struct{}, 1), cancelGate: make(chan struct{})}
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
+			RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3", d) })
+		rel := gateReleaser(t, d.cancelGate)
+		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "等待", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
+		waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
+		cCtx, cancelCaller := context.WithCancel(f.ctx)
+		res := make(chan error, 1)
+		go func() { _, err := f.catalog.CancelTask(cCtx, task.ID); res <- err }()
+		<-d.cancelReady
+		cancelCaller()
+		if err := <-res; !errors.Is(err, context.Canceled) {
+			t.Fatalf("caller cancel = %v", err)
+		}
+		rel()
+		d.setStatus(generation.RemoteStatusCancelled)
+		if fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusCancelled }); fin.FinishedAt == 0 || d.cancelCount.Load() != 1 {
+			t.Fatalf("cancelled = %#v", fin)
+		}
+	})
+
+	t.Run("caller_timeout_keeps_confirmation_worker", func(t *testing.T) {
+		t.Parallel()
+		d := &asyncMediaDriver{status: generation.RemoteStatusQueued, output: cachedTestMP4(t), cancelAccepted: true}
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
+			RequestTimeout: time.Second, CancelTimeout: 250 * time.Millisecond, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3", d) })
+		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "超时", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
+		queued := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
+		cCtx, cancel := context.WithTimeout(f.ctx, 30*time.Millisecond)
+		defer cancel()
+		if s, err := f.catalog.CancelTask(cCtx, task.ID); !errors.Is(err, context.DeadlineExceeded) || s.ID != "" {
+			t.Fatalf("caller timeout = %#v, %v", s, err)
+		}
+		if u := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain }); u.RemoteTaskID != queued.RemoteTaskID || u.ErrorMessage != "等待远端取消确认超时" || d.cancelCount.Load() != 1 {
+			t.Fatalf("uncertain = %#v", u)
+		}
+	})
+}
+
+func TestExpiredCancelDoesNotInterruptInFlightStatusQuery(t *testing.T) {
+	t.Parallel()
+	output := cachedTestMP4(t)
+	firstEntered, firstGate := make(chan struct{}, 1), make(chan struct{})
+	secondEntered, secondGate := make(chan struct{}, 1), make(chan struct{})
+	var calls atomic.Int64
+	d := newHTTPMediaDriver(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/submit":
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "cross-deadline", "status": "queued"})
+		case "/status":
+			entered, gate, st := secondEntered, secondGate, "completed"
+			if calls.Add(1) == 1 {
+				entered, gate, st = firstEntered, firstGate, "queued"
+			}
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "cross-deadline", "status": st})
+		case "/download":
+			w.Header().Set("Content-Type", "video/mp4")
+			_, _ = w.Write(output)
+		case "/cancel":
+			http.Error(w, "expired cancel reached provider", http.StatusInternalServerError)
+		}
+	})
+	f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
 		MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
 		RequestTimeout: time.Second, CancelTimeout: 80 * time.Millisecond, DownloadTimeout: time.Second,
-	}, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "MiniMax-H3", driver)
-	})
-	provider, err := fixture.catalog.CreateProvider(fixture.ctx, generation.CreateProviderInput{
-		Name: "取消超时账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
-	})
-	if err != nil {
-		test.Fatal(err)
+	}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3", d) })
+	rel1, rel2 := gateReleaser(t, firstGate), gateReleaser(t, secondGate)
+	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "过期取消", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+	task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
+	<-firstEntered
+	if s, err := f.catalog.CancelTask(f.ctx, task.ID); !errors.Is(err, context.DeadlineExceeded) || s.ID != "" || d.cancelCount.Load() != 0 {
+		t.Fatalf("cancel across query = %#v, %v", s, err)
 	}
-	task := submitVideoTask(test, fixture, provider.ID, "MiniMax-H3")
-	queued := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusQueued
-	})
-	result, err := fixture.catalog.CancelTask(fixture.ctx, task.ID)
-	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		test.Fatalf("cancel = %#v, %v", result, err)
+	rel1()
+	<-secondEntered
+	if cur, _ := f.catalog.GetTask(f.ctx, task.ID); cur.Status != generation.TaskStatusQueued || d.cancelCount.Load() != 0 {
+		t.Fatalf("before second query = %#v", cur)
 	}
-	if err == nil && (result.Status != generation.TaskStatusUncertain || result.RemoteTaskID == "") {
-		test.Fatalf("buffered timeout cancel result = %#v", result)
-	}
-	uncertain := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusUncertain
-	})
-	if uncertain.RemoteTaskID != queued.RemoteTaskID || uncertain.ErrorMessage != "等待远端取消确认超时" {
-		test.Fatalf("persisted timeout cancel = %#v", uncertain)
-	}
-	if driver.cancelCount.Load() != 1 {
-		test.Fatalf("remote cancel count = %d", driver.cancelCount.Load())
-	}
-	if _, err := fixture.nodes.SetNodeContent(fixture.ctx, task.NodeID, "missing"); err == nil {
-		test.Fatal("uncertain task released the node")
+	rel2()
+	if fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded }); fin.OutputAssetID == "" || d.cancelCount.Load() != 0 || countRows(t, f, "generation_versions") != 1 {
+		t.Fatalf("after expired cancel = %#v", fin)
 	}
 }
 
-func TestCancelBoundaryCompletedArchivesExactlyOnce(test *testing.T) {
-	driver := &asyncMediaDriver{
-		status: generation.RemoteStatusQueued, output: testMP4(test),
-		outputName: "cancelled.mp4", outputMIME: "video/mp4", cancelAccepted: true,
-		getTaskWaitShort: 1500 * time.Millisecond,
-	}
-	fixture := newTaskEngineFixtureOptions(test, generation.TaskEngineOptions{
-		MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 200 * time.Millisecond,
-		RequestTimeout: 2 * time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
-	}, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "MiniMax-H3", driver)
-	})
-	provider, err := fixture.catalog.CreateProvider(fixture.ctx, generation.CreateProviderInput{
-		Name: "取消交界账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	task := submitVideoTask(test, fixture, provider.ID, "MiniMax-H3")
-	waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusQueued
-	})
-	driver.setStatus(generation.RemoteStatusCompleted)
-	if _, err := fixture.catalog.CancelTask(fixture.ctx, task.ID); err != nil &&
-		!errors.Is(err, context.DeadlineExceeded) {
-		test.Fatal(err)
-	}
-	finished := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusSucceeded
-	})
-	if finished.OutputAssetID == "" || countRows(test, fixture, "generation_versions") != 1 ||
-		driver.downloadCount.Load() != 1 {
-		test.Fatalf("completed boundary = %#v downloads=%d", finished, driver.downloadCount.Load())
-	}
+type partialSubmitLoopbackDriver struct {
+	*httpMediaDriver
+	attempts atomic.Int64
 }
 
-func TestExpiredCancelDoesNotInterruptInFlightStatusQuery(test *testing.T) {
-	driver := &asyncMediaDriver{
-		status: generation.RemoteStatusQueued, output: testMP4(test),
-		outputName: "cancel-timeout.mp4", outputMIME: "video/mp4",
-		getTaskReady: make(chan struct{}, 2), getTaskGate: make(chan struct{}),
-	}
-	fixture := newTaskEngineFixtureOptions(test, generation.TaskEngineOptions{
-		MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
-		RequestTimeout: time.Second, CancelTimeout: 50 * time.Millisecond, DownloadTimeout: time.Second,
-	}, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "MiniMax-H3", driver)
-	})
-	releaseGetTaskGate := gateReleaser(test, driver.getTaskGate)
-	provider, err := fixture.catalog.CreateProvider(fixture.ctx, generation.CreateProviderInput{
-		Name: "过期取消账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
-	})
+func (d *partialSubmitLoopbackDriver) Submit(ctx context.Context, _ generation.Connection, _ generation.ExecutionRequest) (generation.SubmitResult, error) {
+	d.attempts.Add(1)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, d.server.URL+"/submit", nil)
+	resp, err := d.client.Do(req)
 	if err != nil {
-		test.Fatal(err)
+		return generation.SubmitResult{}, err
 	}
-	task := submitVideoTask(test, fixture, provider.ID, "MiniMax-H3")
-	select {
-	case <-driver.getTaskReady:
-	case <-waitDeadline(test):
-		test.Fatal("timed out waiting for the status query")
+	defer resp.Body.Close()
+	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	if err != nil {
+		return generation.SubmitResult{}, err
 	}
-	summary, err := fixture.catalog.CancelTask(fixture.ctx, task.ID)
-	if !errors.Is(err, context.DeadlineExceeded) || summary.ID != "" {
-		test.Fatalf("cancel timeout = %#v, %v", summary, err)
+	var payload struct{ ID string }
+	if err := json.Unmarshal([]byte(line), &payload); err != nil {
+		return generation.SubmitResult{}, err
 	}
-	if driver.cancelCount.Load() != 0 {
-		test.Fatal("expired cancel reached the provider")
-	}
-	driver.setStatus(generation.RemoteStatusCompleted)
-	releaseGetTaskGate()
-	finished := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusSucceeded
-	})
-	if finished.OutputAssetID == "" || driver.cancelCount.Load() != 0 ||
-		driver.downloadCount.Load() != 1 || countRows(test, fixture, "generation_versions") != 1 {
-		test.Fatalf("task after expired cancel = %#v cancel=%d downloads=%d",
-			finished, driver.cancelCount.Load(), driver.downloadCount.Load())
-	}
+	<-ctx.Done()
+	return generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: payload.ID}, ctx.Err()
 }
 
-func TestCancelCallerTimeoutKeepsConfirmationWorker(test *testing.T) {
-	driver := &asyncMediaDriver{
-		status: generation.RemoteStatusQueued, output: testMP4(test),
-		outputName: "confirm-timeout.mp4", outputMIME: "video/mp4", cancelAccepted: true,
-	}
-	fixture := newTaskEngineFixtureOptions(test, generation.TaskEngineOptions{
-		MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
-		RequestTimeout: time.Second, CancelTimeout: 250 * time.Millisecond, DownloadTimeout: time.Second,
-	}, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "MiniMax-H3", driver)
+func TestUncertainSubmitAndBodyTimeoutCases(t *testing.T) {
+	t.Parallel()
+	t.Run("submit_timeout_without_remote_id_abandons", func(t *testing.T) {
+		t.Parallel()
+		var once sync.Once
+		reqCanceled := make(chan struct{})
+		d := newHTTPMediaDriver(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			once.Do(func() { close(reqCanceled) })
+		})
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
+			RequestTimeout: 60 * time.Millisecond, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+		p, in, model := setupReferenceFixture(t, f)
+		task := submitReferenceTask(t, f, p.ID, model, in.ID, "无标识")
+		u := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
+		<-reqCanceled
+		if u.RemoteTaskID != "" || u.FinishedAt != 0 || countRows(t, f, "generation_task_inputs") != 1 {
+			t.Fatalf("uncertain = %#v", u)
+		}
+		if _, err := f.catalog.RefreshTask(f.ctx, task.ID); !errors.Is(err, generation.ErrTaskStateConflict) {
+			t.Fatalf("refresh without id = %v", err)
+		}
+		ab, _ := f.catalog.AbandonTask(f.ctx, task.ID)
+		draft, _ := f.nodes.GetNodeDraft(f.ctx, task.NodeID)
+		if ab.Status != generation.TaskStatusAbandoned || ab.FinishedAt == 0 || countRows(t, f, "generation_task_inputs") != 0 {
+			t.Fatalf("abandon = %#v", ab)
+		}
+		if _, err := f.nodes.SaveNodeDraft(f.ctx, task.NodeID, draft); err != nil {
+			t.Fatalf("abandon kept lock: %v", err)
+		}
 	})
-	provider, err := fixture.catalog.CreateProvider(fixture.ctx, generation.CreateProviderInput{
-		Name: "调用方取消账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+
+	t.Run("submit_timeout_with_parsed_id_refreshes", func(t *testing.T) {
+		t.Parallel()
+		var once sync.Once
+		reqCanceled := make(chan struct{})
+		base := newHTTPMediaDriver(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/submit":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, "{\"id\":\"partial-loopback\"}\n")
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				once.Do(func() { close(reqCanceled) })
+			case "/status":
+				_ = json.NewEncoder(w).Encode(map[string]string{"id": "partial-loopback", "status": "completed"})
+			case "/download":
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(testkit.PNG(8, 4))
+			}
+		})
+		drv := &partialSubmitLoopbackDriver{httpMediaDriver: base}
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
+			RequestTimeout: 60 * time.Millisecond, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", drv) })
+		p, in, model := setupReferenceFixture(t, f)
+		task := submitReferenceTask(t, f, p.ID, model, in.ID, "部分标识")
+		u := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
+		<-reqCanceled
+		if u.RemoteTaskID != "partial-loopback" || countRows(t, f, "generation_task_inputs") != 1 {
+			t.Fatalf("partial = %#v", u)
+		}
+		refreshUncertainTask(t, f, task.ID)
+		if fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded }); fin.OutputAssetID == "" || drv.attempts.Load() != 1 || drv.downloadCount.Load() != 1 {
+			t.Fatalf("recovery = %#v", fin)
+		}
 	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	task := submitVideoTask(test, fixture, provider.ID, "MiniMax-H3")
-	queued := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusQueued
+
+	t.Run("sync_media_body_timeout_fails", func(t *testing.T) {
+		t.Parallel()
+		rel := make(chan struct{})
+		close(rel)
+		d := &syncMediaDriver{release: rel, blockBody: true}
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 5 * time.Millisecond,
+			RequestTimeout: 40 * time.Millisecond, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+		task := submitImageTask(t, f, "", "同步超时")
+		if failed := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed }); failed.RemoteTaskID != "" || failed.OutputAssetID != "" || countRows(t, f, "project_assets") != 0 {
+			t.Fatalf("sync body timeout = %#v", failed)
+		}
 	})
-	callerCtx, cancel := context.WithTimeout(fixture.ctx, 30*time.Millisecond)
-	defer cancel()
-	summary, err := fixture.catalog.CancelTask(callerCtx, task.ID)
-	if !errors.Is(err, context.DeadlineExceeded) || summary.ID != "" {
-		test.Fatalf("caller timeout = %#v, %v", summary, err)
-	}
-	uncertain := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusUncertain
+
+	t.Run("download_body_timeout_keeps_id_and_recovers", func(t *testing.T) {
+		t.Parallel()
+		var block atomic.Bool
+		block.Store(true)
+		var once sync.Once
+		reqCanceled := make(chan struct{})
+		d := newHTTPMediaDriver(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/submit":
+				_ = json.NewEncoder(w).Encode(map[string]string{"id": "body-timeout", "status": "queued"})
+			case "/status":
+				_ = json.NewEncoder(w).Encode(map[string]string{"id": "body-timeout", "status": "completed"})
+			case "/download":
+				w.Header().Set("Content-Type", "image/png")
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+				if block.Load() {
+					<-r.Context().Done()
+					once.Do(func() { close(reqCanceled) })
+					return
+				}
+				_, _ = w.Write(testkit.PNG(6, 4))
+			}
+		})
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
+			RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: 80 * time.Millisecond,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+		p, in, model := setupReferenceFixture(t, f)
+		task := submitReferenceTask(t, f, p.ID, model, in.ID, "下载超时")
+		u := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
+		<-reqCanceled
+		if u.RemoteTaskID != "body-timeout" || countRows(t, f, "generation_task_inputs") != 1 || countRows(t, f, "generation_versions") != 0 {
+			t.Fatalf("body timeout = %#v", u)
+		}
+		if _, err := f.nodes.SetNodeContent(f.ctx, task.NodeID, in.ID); err == nil {
+			t.Fatal("body timeout released node")
+		}
+		block.Store(false)
+		refreshUncertainTask(t, f, task.ID)
+		if fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded }); fin.OutputAssetID == "" || d.submitCount.Load() != 1 || d.downloadCount.Load() != 2 || countRows(t, f, "generation_versions") != 1 {
+			t.Fatalf("recovery = %#v", fin)
+		}
 	})
-	if uncertain.RemoteTaskID != queued.RemoteTaskID ||
-		uncertain.ErrorMessage != "等待远端取消确认超时" || driver.cancelCount.Load() != 1 {
-		test.Fatalf("confirmation result = %#v cancel=%d", uncertain, driver.cancelCount.Load())
-	}
 }
 
-func submitVideoTask(test *testing.T, fixture *taskEngineFixture, providerID, modelID string) generation.TaskSummary {
-	test.Helper()
-	created, err := fixture.nodes.CreateNode(fixture.ctx, "project", "video")
-	if err != nil {
-		test.Fatal(err)
+func refreshUncertainTask(t *testing.T, f *taskEngineFixture, taskID string) {
+	t.Helper()
+	testkit.Eventually(t, 5*time.Second, "refresh uncertain task "+taskID, func() bool {
+		_, err := f.catalog.RefreshTask(f.ctx, taskID)
+		if err == nil {
+			return true
+		}
+		if errors.Is(err, generation.ErrTaskBusy) {
+			return false
+		}
+		if errors.Is(err, generation.ErrTaskStateConflict) {
+			cur, getErr := f.catalog.GetTask(f.ctx, taskID)
+			return getErr == nil && cur.Status == generation.TaskStatusSucceeded
+		}
+		t.Fatalf("RefreshTask(%s): %v", taskID, err)
+		return false
+	})
+}
+
+func TestAbandonCancelsInFlightAndSerializesSameNode(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"query", "download"} {
+		phase := phase
+		t.Run("cancel_"+phase, func(t *testing.T) {
+			t.Parallel()
+			var once sync.Once
+			reqCanceled, ready := make(chan struct{}), make(chan struct{}, 1)
+			d := newHTTPMediaDriver(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/submit":
+					_ = json.NewEncoder(w).Encode(map[string]string{"id": "abandon-" + phase, "status": "queued"})
+				case "/status":
+					if phase == "download" {
+						_ = json.NewEncoder(w).Encode(map[string]string{"id": "abandon-" + phase, "status": "completed"})
+						return
+					}
+					select {
+					case ready <- struct{}{}:
+					default:
+					}
+					<-r.Context().Done()
+					once.Do(func() { close(reqCanceled) })
+				case "/download":
+					select {
+					case ready <- struct{}{}:
+					default:
+					}
+					<-r.Context().Done()
+					once.Do(func() { close(reqCanceled) })
+				}
+			})
+			f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+				MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
+				RequestTimeout: 3 * time.Second, CancelTimeout: time.Second, DownloadTimeout: 3 * time.Second,
+			}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+			p, in, model := setupReferenceFixture(t, f)
+			task := submitReferenceTask(t, f, p.ID, model, in.ID, "放弃"+phase)
+			<-ready
+			_, _ = f.catalog.AbandonTask(f.ctx, task.ID)
+			<-reqCanceled
+			cur, _ := f.catalog.GetTask(f.ctx, task.ID)
+			draft, _ := f.nodes.GetNodeDraft(f.ctx, task.NodeID)
+			if cur.Status != generation.TaskStatusAbandoned || countRows(t, f, "generation_task_inputs") != 0 {
+				t.Fatalf("abandoned %s = %#v", phase, cur)
+			}
+			if _, err := f.nodes.SaveNodeDraft(f.ctx, task.NodeID, draft); err != nil {
+				t.Fatalf("abandon kept lock: %v", err)
+			}
+		})
 	}
-	model, err := fixture.catalog.ResolveProviderModel(fixture.ctx, providerID, modelID, generation.NodeKindVideo)
-	if err != nil {
-		test.Fatal(err)
-	}
-	draft := node.NodeDraft{
-		ProviderID: providerID, ModelID: modelID, InputMode: "text-to-video",
-		Prompt: "取消测试", Params: generation.DefaultParams(model, "text-to-video"),
-	}
-	if _, err := fixture.nodes.SaveNodeDraft(fixture.ctx, created.ID, draft); err != nil {
-		test.Fatal(err)
-	}
-	task, err := fixture.nodes.SubmitNodeTask(fixture.ctx, created.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	return task
+
+	t.Run("serializes_same_node_and_discards_late_file", func(t *testing.T) {
+		t.Parallel()
+		d1 := &asyncMediaDriver{status: generation.RemoteStatusQueued, output: testkit.PNG(3, 2), getTaskReady: make(chan struct{}, 2), getTaskGate: make(chan struct{}), getTaskIgnoreCancel: true}
+		f1 := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: 5 * time.Millisecond,
+			RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d1) })
+		rel1 := gateReleaser(t, d1.getTaskGate)
+		t1 := submitImageTask(t, f1, "", "串行")
+		<-d1.getTaskReady
+		_, _ = f1.catalog.AbandonTask(f1.ctx, t1.ID)
+		t2, _ := f1.nodes.SubmitNodeTask(f1.ctx, t1.NodeID)
+		if t2.Status != generation.TaskStatusLocalQueued || d1.submitCount.Load() != 1 {
+			t.Fatalf("second = %#v submit=%d", t2, d1.submitCount.Load())
+		}
+		d1.setStatus(generation.RemoteStatusCompleted)
+		rel1()
+		fin := waitForTask(t, f1.catalog, t2.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+		if old, _ := f1.catalog.GetTask(f1.ctx, t1.ID); old.Status != generation.TaskStatusAbandoned || fin.OutputAssetID == "" ||
+			testkit.RowCount(t, f1.store, "SELECT COUNT(*) FROM generation_versions WHERE task_id=?", t1.ID) != 0 {
+			t.Fatalf("old=%#v fin=%#v", old, fin)
+		}
+
+		d2 := &asyncMediaDriver{status: generation.RemoteStatusQueued, output: testkit.PNG(3, 3), downloadReady: make(chan struct{}, 1), downloadGate: make(chan struct{}), downloadIgnoreCancel: true}
+		f2 := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: 5 * time.Millisecond,
+			RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d2) })
+		rel2 := gateReleaser(t, d2.downloadGate)
+		t3 := submitImageTask(t, f2, "", "丢弃")
+		waitForTask(t, f2.catalog, t3.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
+		d2.setStatus(generation.RemoteStatusCompleted)
+		<-d2.downloadReady
+		_, _ = f2.catalog.AbandonTask(f2.ctx, t3.ID)
+		rel2()
+		testkit.Eventually(t, 3*time.Second, "media empty", func() bool {
+			entries, err := os.ReadDir(f2.media.Root())
+			return err == nil && len(entries) == 0
+		})
+		if old, _ := f2.catalog.GetTask(f2.ctx, t3.ID); old.Status != generation.TaskStatusAbandoned || countRows(t, f2, "generation_versions") != 0 || countRows(t, f2, "project_assets") != 0 {
+			t.Fatalf("late download = %#v", old)
+		}
+	})
 }

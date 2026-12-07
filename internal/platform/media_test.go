@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -11,257 +15,230 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func TestMediaServerServesManagedFilesWithToken(test *testing.T) {
-	root := test.TempDir()
-	content := []byte("\x89PNG\r\n\x1a\nmanaged image")
-	if err := os.WriteFile(filepath.Join(root, "sample.png"), content, 0o600); err != nil {
-		test.Fatal(err)
-	}
-	server, err := platform.NewMediaServer(root)
+func fetchMedia(t *testing.T, target string) (*http.Response, []byte) {
+	t.Helper()
+	resp, err := http.Get(target)
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	test.Cleanup(func() { _ = server.Close() })
-
-	response, err := http.Get(server.URL("sample.png"))
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		test.Fatal(err)
-	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusOK || !bytes.Equal(body, content) {
-		test.Fatalf("GET = %d %q, want 200 with managed content", response.StatusCode, body)
-	}
-	if contentType := response.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "image/png") {
-		test.Fatalf("Content-Type = %q, want image/png", contentType)
-	}
-
-	head, err := http.Head(server.URL("sample.png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	head.Body.Close()
-	if head.StatusCode != http.StatusOK || head.ContentLength != int64(len(content)) {
-		test.Fatalf("HEAD = %d length %d", head.StatusCode, head.ContentLength)
-	}
-
-	request, err := http.NewRequest(http.MethodGet, server.URL("sample.png"), nil)
-	if err != nil {
-		test.Fatal(err)
-	}
-	request.Header.Set("Range", "bytes=0-3")
-	ranged, err := http.DefaultClient.Do(request)
-	if err != nil {
-		test.Fatal(err)
-	}
-	rangedBody, err := io.ReadAll(ranged.Body)
-	if err != nil {
-		test.Fatal(err)
-	}
-	ranged.Body.Close()
-	if ranged.StatusCode != http.StatusPartialContent || !bytes.Equal(rangedBody, content[:4]) {
-		test.Fatalf("range GET = %d %q", ranged.StatusCode, rangedBody)
-	}
+	return resp, body
 }
 
-func TestMediaServerRejectsMissingTokenAndEscapingPaths(test *testing.T) {
-	root := test.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "sample.png"), []byte("managed"), 0o600); err != nil {
-		test.Fatal(err)
+func writeNRGBA(t *testing.T, path string, w, h int, transparent bool) {
+	t.Helper()
+	canvas := image.NewNRGBA(image.Rect(0, 0, w, h))
+	alpha := uint8(255)
+	if transparent {
+		alpha = 128
 	}
-	secret := filepath.Join(filepath.Dir(root), "secret.txt")
-	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
-		test.Fatal(err)
-	}
-
-	server, err := platform.NewMediaServer(root)
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = server.Close() })
-	valid, err := url.Parse(server.URL("sample.png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	base := valid.Scheme + "://" + valid.Host
-
-	for _, target := range []string{
-		base + "/media/sample.png",
-		base + "/media/sample.png?token=wrong",
-	} {
-		response, err := http.Get(target)
-		if err != nil {
-			test.Fatal(err)
-		}
-		response.Body.Close()
-		if response.StatusCode != http.StatusUnauthorized {
-			test.Fatalf("%s = %d, want 401", target, response.StatusCode)
+	for y := range h {
+		for x := range w {
+			canvas.Set(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: 90, A: alpha})
 		}
 	}
-
-	traversal := *valid
-	traversal.Path = "/media/../secret.txt"
-	response, err := http.Get(traversal.String())
+	var buf bytes.Buffer
+	var err error
+	if filepath.Ext(path) == ".png" {
+		err = png.Encode(&buf, canvas)
+	} else {
+		err = jpeg.Encode(&buf, canvas, nil)
+	}
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusNotFound && response.StatusCode != http.StatusForbidden {
-		test.Fatalf("traversal = %d, want 403 or 404", response.StatusCode)
-	}
+	_ = os.WriteFile(path, buf.Bytes(), 0o600)
 }
 
-func TestMediaServerCloseReleasesPort(test *testing.T) {
-	server, err := platform.NewMediaServer(test.TempDir())
-	if err != nil {
-		test.Fatal(err)
-	}
-	mediaURL, err := url.Parse(server.URL("sample.png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	if err := server.Close(); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := http.Get(server.URL("sample.png")); err == nil {
-		test.Fatal("request succeeded after close")
-	}
-	listener, err := net.Listen("tcp", mediaURL.Host)
-	if err != nil {
-		test.Fatalf("port %s not released: %v", mediaURL.Host, err)
-	}
-	listener.Close()
+func TestMediaServerFilesRangesCachingAndCORS(t *testing.T) {
+	t.Parallel()
+	srv := testkit.NewMediaServer(t)
+	pngContent := testkit.PNG(4, 4)
+	_ = os.WriteFile(filepath.Join(srv.Root(), "sample.png"), pngContent, 0o600)
+	wavContent := bytes.Repeat([]byte("0123456789abcdef"), 16)
+	_ = os.WriteFile(filepath.Join(srv.Root(), "stream.wav"), wavContent, 0o600)
+	_ = os.WriteFile(filepath.Join(filepath.Dir(srv.Root()), "secret.txt"), []byte("secret"), 0o600)
 
-	store, err := platform.OpenStore(context.Background(), filepath.Join(test.TempDir(), "app.db"))
-	if err != nil {
-		test.Fatal(err)
+	resp, body := fetchMedia(t, srv.URL("sample.png"))
+	etag := resp.Header.Get("ETag")
+	if resp.StatusCode != 200 || !bytes.Equal(body, pngContent) || !strings.HasPrefix(resp.Header.Get("Content-Type"), "image/png") ||
+		resp.Header.Get("Cache-Control") != "private, max-age=31536000, immutable" || etag == "" {
+		t.Fatalf("GET = %d ct=%q cache=%q etag=%q", resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Cache-Control"), etag)
 	}
-	shutdownServer, err := platform.NewMediaServer(test.TempDir())
-	if err != nil {
-		test.Fatal(err)
+	if head, err := http.Head(srv.URL("sample.png")); err != nil || head.StatusCode != 200 || head.ContentLength != int64(len(pngContent)) {
+		t.Fatalf("HEAD = %#v, err=%v", head, err)
+	} else {
+		head.Body.Close()
 	}
-	shutdownURL, err := url.Parse(shutdownServer.URL("sample.png"))
-	if err != nil {
-		test.Fatal(err)
+	condReq, _ := http.NewRequest(http.MethodGet, srv.URL("sample.png"), nil)
+	condReq.Header.Set("If-None-Match", etag)
+	if cr, err := http.DefaultClient.Do(condReq); err != nil || cr.StatusCode != http.StatusNotModified {
+		t.Fatalf("conditional GET = %v, err=%v", cr, err)
+	} else {
+		cr.Body.Close()
 	}
-	coordinator := platform.NewQuitCoordinator(store, platform.NewChanges(), nil, shutdownServer)
-	if err := coordinator.Shutdown(context.Background()); err != nil {
-		test.Fatal(err)
-	}
-	listener, err = net.Listen("tcp", shutdownURL.Host)
-	if err != nil {
-		test.Fatalf("quit coordinator did not release %s: %v", shutdownURL.Host, err)
-	}
-	listener.Close()
-}
 
-func TestMediaServerRangeSeek(test *testing.T) {
-	root := test.TempDir()
-	content := bytes.Repeat([]byte("0123456789abcdef"), 16)
-	if err := os.WriteFile(filepath.Join(root, "stream.wav"), content, 0600); err != nil {
-		test.Fatal(err)
-	}
-	server, err := platform.NewMediaServer(root)
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = server.Close() })
-	for _, segment := range []struct {
+	for _, seg := range []struct {
 		header     string
 		start, end int
 	}{{"bytes=0-31", 0, 32}, {"bytes=16-", 16, 256}, {"bytes=-8", 248, 256}} {
-		request, _ := http.NewRequest("GET", server.URL("stream.wav"), nil)
-		request.Header.Set("Range", segment.header)
-		response, err := http.DefaultClient.Do(request)
+		req, _ := http.NewRequest(http.MethodGet, srv.URL("stream.wav"), nil)
+		req.Header.Set("Range", seg.header)
+		r, err := http.DefaultClient.Do(req)
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
-		body, err := io.ReadAll(response.Body)
-		response.Body.Close()
-		if err != nil || response.StatusCode != 206 || response.Header.Get("Accept-Ranges") != "bytes" || response.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/256", segment.start, segment.end-1) || !bytes.Equal(body, content[segment.start:segment.end]) {
-			test.Fatalf("range: %s %d %v", segment.header, response.StatusCode, err)
+		segBody, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode != 206 || r.Header.Get("Accept-Ranges") != "bytes" ||
+			r.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/256", seg.start, seg.end-1) || !bytes.Equal(segBody, wavContent[seg.start:seg.end]) {
+			t.Fatalf("range %s = %d %q", seg.header, r.StatusCode, r.Header.Get("Content-Range"))
+		}
+	}
+
+	// Token & traversal rejection.
+	valid, _ := url.Parse(srv.URL("sample.png"))
+	base := valid.Scheme + "://" + valid.Host
+	for _, target := range []string{base + "/media/sample.png", base + "/media/sample.png?token=wrong"} {
+		if r, _ := fetchMedia(t, target); r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s = %d, want 401", target, r.StatusCode)
+		}
+	}
+	trav := *valid
+	trav.Path = "/media/../secret.txt"
+	if r, _ := fetchMedia(t, trav.String()); r.StatusCode != http.StatusNotFound && r.StatusCode != http.StatusForbidden {
+		t.Fatalf("traversal = %d", r.StatusCode)
+	}
+
+	// CORS for registered origin & rejection for unregistered origin.
+	const origin = "mygo://kurobako"
+	if err := srv.RegisterOrigin(origin); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL("stream.wav"), nil)
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Range", "bytes=0-6")
+	if r, err := http.DefaultClient.Do(req); err != nil {
+		t.Fatal(err)
+	} else {
+		r.Body.Close()
+		if r.StatusCode != 206 || r.Header.Get("Access-Control-Allow-Origin") != origin ||
+			!strings.Contains(r.Header.Get("Access-Control-Expose-Headers"), "Content-Range") || !strings.Contains(r.Header.Get("Vary"), "Origin") {
+			t.Fatalf("CORS GET = %d %v", r.StatusCode, r.Header)
+		}
+	}
+	pre, _ := http.NewRequest(http.MethodOptions, srv.URL("stream.wav"), nil)
+	pre.Header.Set("Origin", origin)
+	pre.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	pre.Header.Set("Access-Control-Request-Headers", "Range")
+	if pr, err := http.DefaultClient.Do(pre); err != nil {
+		t.Fatal(err)
+	} else {
+		pr.Body.Close()
+		if pr.StatusCode != http.StatusNoContent || !strings.Contains(pr.Header.Get("Access-Control-Allow-Headers"), "Range") {
+			t.Fatalf("OPTIONS = %d %v", pr.StatusCode, pr.Header)
+		}
+	}
+	unreg, _ := http.NewRequest(http.MethodGet, srv.URL("stream.wav"), nil)
+	unreg.Header.Set("Origin", "https://example.invalid")
+	if ur, err := http.DefaultClient.Do(unreg); err != nil {
+		t.Fatal(err)
+	} else {
+		ur.Body.Close()
+		if ur.Header.Get("Access-Control-Allow-Origin") != "" {
+			t.Fatalf("unregistered origin allowed: %q", ur.Header.Get("Access-Control-Allow-Origin"))
 		}
 	}
 }
 
-func TestMediaServerAllowsRegisteredMediaOrigin(test *testing.T) {
-	root := test.TempDir()
-	content := []byte("managed audio")
-	if err := os.WriteFile(filepath.Join(root, "stream.wav"), content, 0o600); err != nil {
-		test.Fatal(err)
-	}
-	server, err := platform.NewMediaServer(root)
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = server.Close() })
-	const origin = "mygo://kurobako"
-	if err := server.RegisterOrigin(origin); err != nil {
-		test.Fatal(err)
-	}
+func TestMediaServerCloseAndThumbnails(t *testing.T) {
+	t.Parallel()
+	t.Run("close_releases_port", func(t *testing.T) {
+		t.Parallel()
+		srv, _ := platform.NewMediaServer(t.TempDir())
+		u, _ := url.Parse(srv.URL("sample.png"))
+		if err := srv.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := http.Get(srv.URL("sample.png")); err == nil {
+			t.Fatal("request succeeded after close")
+		}
+		ln, err := net.Listen("tcp", u.Host)
+		if err != nil {
+			t.Fatalf("port %s not released: %v", u.Host, err)
+		}
+		ln.Close()
 
-	request, err := http.NewRequest(http.MethodGet, server.URL("stream.wav"), nil)
-	if err != nil {
-		test.Fatal(err)
-	}
-	request.Header.Set("Origin", origin)
-	request.Header.Set("Range", "bytes=0-6")
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusPartialContent {
-		test.Fatalf("GET status = %d, want 206", response.StatusCode)
-	}
-	if got := response.Header.Get("Access-Control-Allow-Origin"); got != origin {
-		test.Fatalf("Access-Control-Allow-Origin = %q, want %q", got, origin)
-	}
-	if got := response.Header.Get("Access-Control-Expose-Headers"); !strings.Contains(got, "Content-Range") {
-		test.Fatalf("Access-Control-Expose-Headers = %q, want Content-Range", got)
-	}
-	if !strings.Contains(response.Header.Get("Vary"), "Origin") {
-		test.Fatalf("Vary = %q, want Origin", response.Header.Get("Vary"))
-	}
+		shutdownSrv, _ := platform.NewMediaServer(t.TempDir())
+		su, _ := url.Parse(shutdownSrv.URL("sample.png"))
+		if err := platform.NewQuitCoordinator(testkit.OpenStore(t), platform.NewChanges(), nil, shutdownSrv).Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		ln, err = net.Listen("tcp", su.Host)
+		if err != nil {
+			t.Fatalf("quit coordinator did not release %s: %v", su.Host, err)
+		}
+		ln.Close()
+	})
 
-	preflight, err := http.NewRequest(http.MethodOptions, server.URL("stream.wav"), nil)
-	if err != nil {
-		test.Fatal(err)
-	}
-	preflight.Header.Set("Origin", origin)
-	preflight.Header.Set("Access-Control-Request-Method", http.MethodGet)
-	preflight.Header.Set("Access-Control-Request-Headers", "Range")
-	optionsResponse, err := http.DefaultClient.Do(preflight)
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer optionsResponse.Body.Close()
-	if optionsResponse.StatusCode != http.StatusNoContent {
-		test.Fatalf("OPTIONS status = %d, want 204", optionsResponse.StatusCode)
-	}
-	if got := optionsResponse.Header.Get("Access-Control-Allow-Headers"); !strings.Contains(got, "Range") {
-		test.Fatalf("Access-Control-Allow-Headers = %q, want Range", got)
-	}
+	t.Run("thumbnails", func(t *testing.T) {
+		t.Parallel()
+		srv := testkit.NewMediaServer(t)
+		writeNRGBA(t, filepath.Join(srv.Root(), "large.jpg"), 1600, 800, false)
+		writeNRGBA(t, filepath.Join(srv.Root(), "alpha.png"), 1024, 1024, true)
+		_ = os.WriteFile(filepath.Join(srv.Root(), "broken.png"), []byte("not an image"), 0o600)
 
-	unregistered, err := http.NewRequest(http.MethodGet, server.URL("stream.wav"), nil)
-	if err != nil {
-		test.Fatal(err)
-	}
-	unregistered.Header.Set("Origin", "https://example.invalid")
-	unregisteredResponse, err := http.DefaultClient.Do(unregistered)
-	if err != nil {
-		test.Fatal(err)
-	}
-	unregisteredResponse.Body.Close()
-	if got := unregisteredResponse.Header.Get("Access-Control-Allow-Origin"); got != "" {
-		test.Fatalf("unregistered origin header = %q, want empty", got)
-	}
+		jpgURL := srv.ThumbnailURL("large.jpg", "image/jpeg", 1600, 800)
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				resp, body := fetchMedia(t, jpgURL)
+				dec, _, err := image.Decode(bytes.NewReader(body))
+				if err != nil || resp.StatusCode != 200 || dec.Bounds().Dx() != 512 || dec.Bounds().Dy() != 256 {
+					t.Errorf("jpeg thumb = %d %v", resp.StatusCode, err)
+				}
+			}()
+		}
+		wg.Wait()
+		if _, err := os.Stat(filepath.Join(srv.Root(), "large.jpg.thumb.jpg")); err != nil {
+			t.Fatalf("jpeg cache missing: %v", err)
+		}
+		_, body := fetchMedia(t, srv.ThumbnailURL("alpha.png", "image/png", 1024, 1024))
+		dec, format, err := image.Decode(bytes.NewReader(body))
+		if err != nil || format != "png" || dec.Bounds().Dx() != 512 || dec.Bounds().Dy() != 512 {
+			t.Fatalf("png thumb = %q %v", format, err)
+		}
+		for _, skip := range []struct {
+			name, mime string
+			w, h       int
+		}{{"small.png", "image/png", 512, 300}, {"anim.gif", "image/gif", 2000, 2000}, {"clip.mp4", "video/mp4", 1920, 1080}} {
+			if got := srv.ThumbnailURL(skip.name, skip.mime, skip.w, skip.h); got != "" {
+				t.Errorf("ThumbnailURL(%s) = %q", skip.name, got)
+			}
+		}
+		if resp, fb := fetchMedia(t, srv.ThumbnailURL("broken.png", "image/png", 2000, 2000)); resp.StatusCode != 200 || string(fb) != "not an image" {
+			t.Fatalf("fallback = %d %q", resp.StatusCode, fb)
+		}
+		for _, p := range platform.ThumbnailPaths("blob.png") {
+			if src, ok := platform.ThumbnailSource(p); !ok || src != "blob.png" {
+				t.Errorf("ThumbnailSource(%q) = %q, %v", p, src, ok)
+			}
+		}
+		if _, ok := platform.ThumbnailSource("blob.png"); ok {
+			t.Error("ThumbnailSource accepted managed file")
+		}
+	})
 }

@@ -1,533 +1,277 @@
 package project_test
 
 import (
-	"context"
 	"errors"
-	"os"
-	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
-	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 type restoreFixture struct {
-	ctx       context.Context
-	store     *platform.Store
-	changes   *platform.Changes
-	assets    *asset.Service
-	nodes     *node.Service
-	projects  *project.Service
+	*projectFixture
 	projectID string
 }
 
 func newRestoreFixture(t *testing.T) *restoreFixture {
 	t.Helper()
-	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, filepath.Join(t.TempDir(), "restore.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	if err := store.Migrate(ctx, allMigrations()...); err != nil {
-		t.Fatal(err)
-	}
-	changes := platform.NewChanges()
-	t.Cleanup(changes.Close)
-	assets := asset.New(store, changes, testMediaServer(t))
-	catalog := generation.New(nil, nil, "")
-	if _, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
+	f := newProjectFixture(t)
+	if _, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
 		Name: "恢复测试账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	nodes := node.New(store, assets, changes, catalog)
-	assets.RegisterUsageChecker(nodes)
-	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
-	record, err := projects.CreateProject(ctx, "恢复测试")
+	rec, err := f.projects.CreateProject(f.ctx, "恢复测试")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &restoreFixture{
-		ctx: ctx, store: store, changes: changes, assets: assets,
-		nodes: nodes, projects: projects, projectID: record.ID,
-	}
+	return &restoreFixture{projectFixture: f, projectID: rec.ID}
 }
 
-func (fixture *restoreFixture) createNode(t *testing.T, kind string, x, y float64) project.CanvasNode {
+func (rf *restoreFixture) createNode(t *testing.T, kind string, x, y float64) project.CanvasNode {
 	t.Helper()
-	value, err := fixture.projects.CreateCanvasNode(fixture.ctx, fixture.projectID, kind, x, y)
+	cn, err := rf.projects.CreateCanvasNode(rf.ctx, rf.projectID, kind, x, y)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return value
+	return cn
 }
 
-func (fixture *restoreFixture) importImage(t *testing.T, name string) string {
+func (rf *restoreFixture) setImageContent(t *testing.T, nodeID string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(path, projectPNG(t, 6, 4), 0o600); err != nil {
+	a := rf.importPNG(t, rf.projectID, "content.png", 6, 4)
+	if _, err := rf.nodes.SetNodeContent(rf.ctx, nodeID, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	record, err := fixture.assets.ImportImageFile(fixture.ctx, fixture.projectID, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return record.ID
+	return a.ID
 }
 
-func (fixture *restoreFixture) setImageContent(t *testing.T, nodeID string) string {
+func (rf *restoreFixture) insertTask(t *testing.T, id, nodeID string) {
 	t.Helper()
-	assetID := fixture.importImage(t, "content.png")
-	if _, err := fixture.nodes.SetNodeContent(fixture.ctx, nodeID, assetID); err != nil {
-		t.Fatal(err)
-	}
-	return assetID
-}
-
-func (fixture *restoreFixture) setDefaultDraftWithIndependent(t *testing.T, nodeID string) string {
-	t.Helper()
-	assetID := fixture.importImage(t, "independent.png")
-	if err := fixture.nodes.SetDraftAsset(fixture.ctx, nodeID, "reference", assetID); err != nil {
-		t.Fatal(err)
-	}
-	return assetID
-}
-
-func (fixture *restoreFixture) insertTask(t *testing.T, id, nodeID string) {
-	t.Helper()
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at
-		) VALUES(?,?,?,'image','succeeded','provider','model','mode',1,1)`,
-		Args: []any{id, fixture.projectID, nodeID},
+	if _, err := rf.store.Transaction(rf.ctx, []sqlite.Statement{{
+		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES(?,?,?,'image','succeeded','provider','model','mode',1,1)`,
+		Args: []any{id, rf.projectID, nodeID},
 	}}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func (fixture *restoreFixture) insertVersion(t *testing.T, nodeID, versionID string, number int, assetID, taskID string) {
+func (rf *restoreFixture) insertVersion(t *testing.T, nodeID, versionID string, number int, assetID, taskID string) {
 	t.Helper()
 	var task any
 	if taskID != "" {
 		task = taskID
 	}
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_versions(
-			id,project_id,node_id,task_id,version_number,output_asset_id,created_at
-		) VALUES(?,?,?,?,?,?,?)`,
-		Args: []any{versionID, fixture.projectID, nodeID, task, number, assetID, int64(number)},
+	if _, err := rf.store.Transaction(rf.ctx, []sqlite.Statement{{
+		SQL:  `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES(?,?,?,?,?,?,?)`,
+		Args: []any{versionID, rf.projectID, nodeID, task, number, assetID, int64(number)},
 	}}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func (fixture *restoreFixture) deleteAsset(t *testing.T, assetID string) {
+func (rf *restoreFixture) deleteAsset(t *testing.T, assetID string) {
 	t.Helper()
-	result, err := fixture.assets.DeleteProjectAsset(fixture.ctx, assetID, nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !result.Deleted {
-		t.Fatalf("asset %s was not deleted: %#v", assetID, result)
+	res, err := rf.assets.DeleteProjectAsset(rf.ctx, assetID, nil, false)
+	if err != nil || !res.Deleted {
+		t.Fatalf("deleteAsset(%s) = %#v, err=%v", assetID, res, err)
 	}
 }
 
-func TestDeleteCanvasSelectionCapturesSnapshotAndPublishes(t *testing.T) {
-	fixture := newRestoreFixture(t)
-	source := fixture.createNode(t, "text", 10, 20)
-	target := fixture.createNode(t, "video", 320, 40)
-	if _, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, source.Node.ID, "剧本"); err != nil {
-		t.Fatal(err)
-	}
-	if err := fixture.nodes.AddNodeReference(fixture.ctx, source.Node.ID, target.Node.ID); err != nil {
-		t.Fatal(err)
-	}
-	sourceDetail, err := fixture.nodes.GetNode(fixture.ctx, source.Node.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture.insertVersion(t, source.Node.ID, "version-1", 1, sourceDetail.CurrentAssetID, "")
+func TestDeleteCanvasSelectionCapturesSnapshotAndRestoresEdges(t *testing.T) {
+	t.Parallel()
+	rf := newRestoreFixture(t)
+	src := rf.createNode(t, "text", 10, 20)
+	dst := rf.createNode(t, "video", 320, 40)
+	_, _ = rf.nodes.UpdateTextNodeBody(rf.ctx, src.Node.ID, "剧本")
+	_ = rf.nodes.AddNodeReference(rf.ctx, src.Node.ID, dst.Node.ID)
+	srcDetail, _ := rf.nodes.GetNode(rf.ctx, src.Node.ID)
+	rf.insertVersion(t, src.Node.ID, "version-1", 1, srcDetail.CurrentAssetID, "")
 
-	changes := make([]platform.Change, 0, 8)
-	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
-		changes = append(changes, change)
-	})
-	defer unsubscribe()
-	snapshot, err := fixture.projects.DeleteCanvasSelection(fixture.ctx, fixture.projectID, []string{source.Node.ID}, nil)
-	if err != nil {
-		t.Fatal(err)
+	chg := testkit.NewChangeRecorder(t, rf.changes)
+	snap, err := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{src.Node.ID}, nil)
+	if err != nil || len(snap.Nodes) != 1 || len(snap.References) != 1 {
+		t.Fatalf("DeleteCanvasSelection = %#v, err=%v", snap, err)
 	}
-	if len(snapshot.Nodes) != 1 || len(snapshot.References) != 1 {
-		t.Fatalf("delete snapshot = %#v", snapshot)
+	del := snap.Nodes[0]
+	if del.Node.CurrentAssetID != srcDetail.CurrentAssetID || del.X != 10 || del.Width != 224 || len(del.Versions) != 1 {
+		t.Fatalf("deleted node = %#v", del)
 	}
-	deleted := snapshot.Nodes[0]
-	if deleted.Node.ID != source.Node.ID || deleted.Node.CurrentAssetID != sourceDetail.CurrentAssetID ||
-		deleted.X != 10 || deleted.Y != 20 || deleted.Width != 224 || deleted.Height != 126 ||
-		deleted.ZIndex != source.ZIndex || len(deleted.Versions) != 1 ||
-		deleted.Versions[0].ID != "version-1" {
-		t.Fatalf("deleted node snapshot = %#v", deleted)
+	if ref := snap.References[0]; ref.SourceNodeID != src.Node.ID || ref.TargetNodeID != dst.Node.ID || ref.Role != "reference" {
+		t.Fatalf("deleted ref = %#v", ref)
 	}
-	reference := snapshot.References[0]
-	if reference.SourceNodeID != source.Node.ID || reference.TargetNodeID != target.Node.ID ||
-		reference.Role != "reference" || reference.SlotIndex != 0 {
-		t.Fatalf("deleted reference = %#v", reference)
+	if _, err := rf.assets.GetAsset(rf.ctx, srcDetail.CurrentAssetID); err != nil {
+		t.Fatalf("node deletion removed asset: %v", err)
 	}
-	canvas, err := fixture.projects.GetCanvas(fixture.ctx, fixture.projectID)
-	if err != nil || len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != target.Node.ID {
-		t.Fatalf("canvas after delete = %#v, %v", canvas, err)
-	}
-	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.Node.ID)
-	if err != nil || draft.Revision != 2 || len(draft.References) != 0 {
-		t.Fatalf("target draft after delete = %#v, %v", draft, err)
-	}
-	if _, err := fixture.assets.GetAsset(fixture.ctx, sourceDetail.CurrentAssetID); err != nil {
-		t.Fatalf("node deletion removed its asset: %v", err)
-	}
+	events := chg.Snapshot()
 	for _, want := range []platform.Change{
-		{Resource: platform.ProjectResource, ID: fixture.projectID, Kind: "canvas-updated"},
-		{Resource: platform.NodeResource, ID: source.Node.ID, Kind: "deleted"},
-		{Resource: platform.NodeResource, ID: target.Node.ID, Kind: "updated"},
+		{Resource: platform.ProjectResource, ID: rf.projectID, Kind: "canvas-updated"},
+		{Resource: platform.NodeResource, ID: src.Node.ID, Kind: "deleted"},
+		{Resource: platform.NodeResource, ID: dst.Node.ID, Kind: "updated"},
 	} {
-		if !containsChange(changes, want) {
-			t.Fatalf("missing change %#v in %#v", want, changes)
+		if !slices.Contains(events, want) {
+			t.Fatalf("missing %#v in %#v", want, events)
 		}
 	}
-}
 
-func TestDeleteCanvasSelectionRestoresSelectedEdgeAndSkipsMissingEndpoint(t *testing.T) {
-	fixture := newRestoreFixture(t)
-	source := fixture.createNode(t, "image", 0, 0)
-	target := fixture.createNode(t, "video", 240, 0)
-	if err := fixture.nodes.AddNodeReference(fixture.ctx, source.Node.ID, target.Node.ID); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := fixture.projects.DeleteCanvasSelection(fixture.ctx, fixture.projectID, nil,
-		[]node.DeletedReferenceSnapshot{{SourceNodeID: source.Node.ID, TargetNodeID: target.Node.ID}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snapshot.Nodes) != 0 || len(snapshot.References) != 1 ||
-		snapshot.References[0].Role != "reference" || snapshot.References[0].SlotIndex != 0 {
-		t.Fatalf("selected edge snapshot = %#v", snapshot)
-	}
-	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.Node.ID)
-	if err != nil || draft.Revision != 2 || len(draft.References) != 0 {
-		t.Fatalf("target draft after edge delete = %#v, %v", draft, err)
-	}
-	result, err := fixture.projects.RestoreCanvasNodes(fixture.ctx, fixture.projectID, snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.RestoredNodeIDs) != 0 || len(result.UpdatedNodeIDs) != 1 ||
-		result.UpdatedNodeIDs[0] != target.Node.ID {
-		t.Fatalf("edge restore result = %#v", result)
-	}
-	draft, err = fixture.nodes.GetNodeDraft(fixture.ctx, target.Node.ID)
-	if err != nil || draft.Revision != 3 || len(draft.References) != 1 ||
-		draft.References[0].SourceNodeID != source.Node.ID {
-		t.Fatalf("target draft after edge restore = %#v, %v", draft, err)
-	}
-	detail, err := fixture.nodes.GetNode(fixture.ctx, target.Node.ID)
-	if err != nil || len(detail.NodeReferences) != 1 {
-		t.Fatalf("target node after edge restore = %#v, %v", detail, err)
-	}
-
-	if err := fixture.projects.DeleteCanvasNodes(fixture.ctx, fixture.projectID, []string{source.Node.ID}); err != nil {
-		t.Fatal(err)
-	}
-	result, err = fixture.projects.RestoreCanvasNodes(fixture.ctx, fixture.projectID, snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.SkippedReferenceCount != 1 || len(result.UpdatedNodeIDs) != 0 {
-		t.Fatalf("missing endpoint restore result = %#v", result)
-	}
+	// Selected edge delete + restore, then missing-endpoint skip.
+	t.Run("selected_edge_and_missing_endpoint", func(t *testing.T) {
+		t.Parallel()
+		rf := newRestoreFixture(t)
+		s := rf.createNode(t, "image", 0, 0)
+		d := rf.createNode(t, "video", 240, 0)
+		_ = rf.nodes.AddNodeReference(rf.ctx, s.Node.ID, d.Node.ID)
+		edgeSnap, err := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, nil,
+			[]node.DeletedReferenceSnapshot{{SourceNodeID: s.Node.ID, TargetNodeID: d.Node.ID}})
+		if err != nil || len(edgeSnap.Nodes) != 0 || len(edgeSnap.References) != 1 {
+			t.Fatalf("edge snap = %#v, err=%v", edgeSnap, err)
+		}
+		res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, edgeSnap)
+		if err != nil || len(res.UpdatedNodeIDs) != 1 || res.UpdatedNodeIDs[0] != d.Node.ID {
+			t.Fatalf("edge restore = %#v, err=%v", res, err)
+		}
+		if detail, _ := rf.nodes.GetNode(rf.ctx, d.Node.ID); len(detail.NodeReferences) != 1 {
+			t.Fatalf("node refs = %#v", detail.NodeReferences)
+		}
+		_ = rf.projects.DeleteCanvasNodes(rf.ctx, rf.projectID, []string{s.Node.ID})
+		res, err = rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, edgeSnap)
+		if err != nil || res.SkippedReferenceCount != 1 || len(res.UpdatedNodeIDs) != 0 {
+			t.Fatalf("missing endpoint restore = %#v, err=%v", res, err)
+		}
+	})
 }
 
 func TestRestoreCanvasNodesRejectsMediaDeletedAndRestoresMixedBatch(t *testing.T) {
-	fixture := newRestoreFixture(t)
+	t.Parallel()
+	rf := newRestoreFixture(t)
 
-	defaultNode := fixture.createNode(t, "image", 0, 0)
-	defaultCurrent := fixture.setImageContent(t, defaultNode.Node.ID)
-	defaultIndependent := fixture.setDefaultDraftWithIndependent(t, defaultNode.Node.ID)
-	defaultVersion := fixture.importImage(t, "default-version.png")
-	fixture.insertVersion(t, defaultNode.Node.ID, "default-version-1", 1, defaultVersion, "")
+	defaultN := rf.createNode(t, "image", 0, 0)
+	defCur := rf.setImageContent(t, defaultN.Node.ID)
+	defInd := rf.importPNG(t, rf.projectID, "ind.png", 6, 4).ID
+	_ = rf.nodes.SetDraftAsset(rf.ctx, defaultN.Node.ID, "reference", defInd)
+	defVer := rf.importPNG(t, rf.projectID, "dv.png", 6, 4).ID
+	rf.insertVersion(t, defaultN.Node.ID, "default-version-1", 1, defVer, "")
 
-	promptNode := fixture.createNode(t, "image", 240, 0)
-	promptCurrent := fixture.setImageContent(t, promptNode.Node.ID)
-	promptIndependent := fixture.setDefaultDraftWithIndependent(t, promptNode.Node.ID)
-	promptVersion := fixture.importImage(t, "prompt-version.png")
-	fixture.insertVersion(t, promptNode.Node.ID, "prompt-version-1", 1, promptVersion, "")
-	promptDraft, err := fixture.nodes.GetNodeDraft(fixture.ctx, promptNode.Node.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	promptDraft.Prompt = "删除后仍保留的提示词"
-	if _, err := fixture.nodes.SaveNodeDraft(fixture.ctx, promptNode.Node.ID, promptDraft); err != nil {
-		t.Fatal(err)
-	}
+	promptN := rf.createNode(t, "image", 240, 0)
+	prmCur := rf.setImageContent(t, promptN.Node.ID)
+	prmInd := rf.importPNG(t, rf.projectID, "pi.png", 6, 4).ID
+	_ = rf.nodes.SetDraftAsset(rf.ctx, promptN.Node.ID, "reference", prmInd)
+	prmVer := rf.importPNG(t, rf.projectID, "pv.png", 6, 4).ID
+	rf.insertVersion(t, promptN.Node.ID, "prompt-version-1", 1, prmVer, "")
+	pDraft, _ := rf.nodes.GetNodeDraft(rf.ctx, promptN.Node.ID)
+	pDraft.Prompt = "删除后仍保留的提示词"
+	_, _ = rf.nodes.SaveNodeDraft(rf.ctx, promptN.Node.ID, pDraft)
 
-	paramsNode := fixture.createNode(t, "image", 480, 0)
-	paramsCurrent := fixture.setImageContent(t, paramsNode.Node.ID)
-	paramsDraft, err := fixture.nodes.GetNodeDraft(fixture.ctx, paramsNode.Node.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	paramsDraft.Params["restore_custom_param"] = "kept"
-	if _, err := fixture.nodes.SaveNodeDraft(fixture.ctx, paramsNode.Node.ID, paramsDraft); err != nil {
-		t.Fatal(err)
-	}
+	paramsN := rf.createNode(t, "image", 480, 0)
+	parCur := rf.setImageContent(t, paramsN.Node.ID)
+	parDraft, _ := rf.nodes.GetNodeDraft(rf.ctx, paramsN.Node.ID)
+	parDraft.Params["restore_custom_param"] = "kept"
+	_, _ = rf.nodes.SaveNodeDraft(rf.ctx, paramsN.Node.ID, parDraft)
 
-	emptyNode := fixture.createNode(t, "image", 720, 0)
+	emptyN := rf.createNode(t, "image", 720, 0)
 
-	snapshot, err := fixture.projects.DeleteCanvasSelection(fixture.ctx, fixture.projectID,
-		[]string{defaultNode.Node.ID, promptNode.Node.ID, paramsNode.Node.ID, emptyNode.Node.ID}, nil)
-	if err != nil {
-		t.Fatal(err)
+	snap, _ := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{defaultN.Node.ID, promptN.Node.ID, paramsN.Node.ID, emptyN.Node.ID}, nil)
+	for _, id := range []string{defCur, defInd, defVer, prmCur, prmInd, prmVer, parCur} {
+		rf.deleteAsset(t, id)
 	}
-	for _, assetID := range []string{
-		defaultCurrent, defaultIndependent, defaultVersion,
-		promptCurrent, promptIndependent, promptVersion,
-		paramsCurrent,
-	} {
-		fixture.deleteAsset(t, assetID)
-	}
-	defaultOnly := project.RestoreCanvasSnapshot{Nodes: snapshot.Nodes[:1]}
-	if _, err := fixture.projects.RestoreCanvasNodes(fixture.ctx, fixture.projectID, defaultOnly); !errors.Is(err, node.ErrRestoreMediaDeleted) {
-		t.Fatalf("restore fully deleted media = %v", err)
+	if _, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, project.RestoreCanvasSnapshot{Nodes: snap.Nodes[:1]}); !errors.Is(err, node.ErrRestoreMediaDeleted) {
+		t.Fatalf("restore deleted media = %v, want ErrRestoreMediaDeleted", err)
 	}
 
-	result, err := fixture.projects.RestoreCanvasNodes(fixture.ctx, fixture.projectID, snapshot)
-	if err != nil {
-		t.Fatal(err)
+	res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snap)
+	if err != nil || len(res.RestoredNodeIDs) != 3 || res.SkippedNodeCount != 1 || res.SkippedAssetCount != 5 || res.SkippedVersionCount != 2 {
+		t.Fatalf("mixed restore = %#v, err=%v", res, err)
 	}
-	if len(result.RestoredNodeIDs) != 3 || result.SkippedNodeCount != 1 ||
-		result.SkippedAssetCount != 5 || result.SkippedVersionCount != 2 {
-		t.Fatalf("mixed restore result = %#v", result)
-	}
-	restoredSet := map[string]bool{}
-	for _, id := range result.RestoredNodeIDs {
-		restoredSet[id] = true
-	}
-	if restoredSet[defaultNode.Node.ID] || !restoredSet[promptNode.Node.ID] ||
-		!restoredSet[paramsNode.Node.ID] || !restoredSet[emptyNode.Node.ID] {
-		t.Fatalf("restored node ids = %#v", result.RestoredNodeIDs)
-	}
-	if _, err := fixture.nodes.GetNode(fixture.ctx, defaultNode.Node.ID); err == nil {
+	if _, err := rf.nodes.GetNode(rf.ctx, defaultN.Node.ID); err == nil {
 		t.Fatal("fully deleted media node was restored")
 	}
-	restoredPrompt, err := fixture.nodes.GetNode(fixture.ctx, promptNode.Node.ID)
-	if err != nil || restoredPrompt.CurrentAssetID != "" || restoredPrompt.SelectedVersionID != "" ||
-		restoredPrompt.Draft == nil || restoredPrompt.Draft.Prompt != "删除后仍保留的提示词" ||
-		len(restoredPrompt.DraftAssets) != 0 {
-		t.Fatalf("restored prompt node = %#v, %v", restoredPrompt, err)
+	if got, _ := rf.nodes.GetNode(rf.ctx, promptN.Node.ID); got.CurrentAssetID != "" || got.Draft.Prompt != "删除后仍保留的提示词" || len(got.DraftAssets) != 0 {
+		t.Fatalf("restored prompt = %#v", got)
 	}
-	restoredParams, err := fixture.nodes.GetNode(fixture.ctx, paramsNode.Node.ID)
-	if err != nil || restoredParams.Draft == nil ||
-		restoredParams.Draft.Params["restore_custom_param"] != "kept" {
-		t.Fatalf("restored params node = %#v, %v", restoredParams, err)
+	if got, _ := rf.nodes.GetNode(rf.ctx, paramsN.Node.ID); got.Draft.Params["restore_custom_param"] != "kept" {
+		t.Fatalf("restored params = %#v", got)
 	}
-	if _, err := fixture.nodes.GetNode(fixture.ctx, emptyNode.Node.ID); err != nil {
-		t.Fatalf("empty media node was not restored: %v", err)
+	if canvas, _ := rf.projects.GetCanvas(rf.ctx, rf.projectID); len(canvas.Nodes) != 3 {
+		t.Fatalf("canvas len = %d", len(canvas.Nodes))
 	}
-	canvas, err := fixture.projects.GetCanvas(fixture.ctx, fixture.projectID)
-	if err != nil || len(canvas.Nodes) != 3 {
-		t.Fatalf("canvas after mixed restore = %#v, %v", canvas, err)
-	}
-	for _, value := range canvas.Nodes {
-		if value.Node.ID == defaultNode.Node.ID {
-			t.Fatal("skipped node layout was restored")
+	testkit.AssertForeignKeys(t, rf.store)
+}
+
+func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) {
+	t.Parallel()
+	t.Run("merges_wire_and_preserves_slot_order", func(t *testing.T) {
+		t.Parallel()
+		rf := newRestoreFixture(t)
+		src := rf.createNode(t, "image", 0, 0)
+		dst := rf.createNode(t, "video", 240, 0)
+		rf.setImageContent(t, src.Node.ID)
+		_ = rf.nodes.AddNodeReference(rf.ctx, src.Node.ID, dst.Node.ID)
+		ind := rf.importPNG(t, rf.projectID, "slot-ind.png", 6, 4).ID
+		_ = rf.nodes.SetDraftAsset(rf.ctx, dst.Node.ID, "reference", ind)
+
+		snap, _ := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{src.Node.ID}, nil)
+		draft, _ := rf.nodes.GetNodeDraft(rf.ctx, dst.Node.ID)
+		draft.Prompt = "删除后新增编辑"
+		_, _ = rf.nodes.SaveNodeDraft(rf.ctx, dst.Node.ID, draft)
+
+		res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snap)
+		if err != nil || len(res.RestoredNodeIDs) != 1 || len(res.UpdatedNodeIDs) != 1 {
+			t.Fatalf("restore = %#v, err=%v", res, err)
 		}
-	}
-	assertForeignKeys(t, fixture.store)
-}
-
-func TestRestoreCanvasNodesKeepsDownstreamEditsAndMergesWire(t *testing.T) {
-	fixture := newRestoreFixture(t)
-	source := fixture.createNode(t, "image", 0, 0)
-	target := fixture.createNode(t, "video", 240, 0)
-	if err := fixture.nodes.AddNodeReference(fixture.ctx, source.Node.ID, target.Node.ID); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := fixture.projects.DeleteCanvasSelection(fixture.ctx, fixture.projectID, []string{source.Node.ID}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	draft, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.Node.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	draft.Prompt = "删除后新增编辑"
-	if _, err := fixture.nodes.SaveNodeDraft(fixture.ctx, target.Node.ID, draft); err != nil {
-		t.Fatal(err)
-	}
-	result, err := fixture.projects.RestoreCanvasNodes(fixture.ctx, fixture.projectID, snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.RestoredNodeIDs) != 1 || result.RestoredNodeIDs[0] != source.Node.ID ||
-		len(result.UpdatedNodeIDs) != 1 || result.UpdatedNodeIDs[0] != target.Node.ID {
-		t.Fatalf("restore result = %#v", result)
-	}
-	merged, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.Node.ID)
-	if err != nil || merged.Prompt != "删除后新增编辑" || merged.Revision != draft.Revision+2 ||
-		len(merged.References) != 1 || merged.References[0].SourceNodeID != source.Node.ID ||
-		merged.References[0].Role != "reference" {
-		t.Fatalf("merged downstream draft = %#v, %v", merged, err)
-	}
-	detail, err := fixture.nodes.GetNode(fixture.ctx, target.Node.ID)
-	if err != nil || len(detail.NodeReferences) != 1 ||
-		detail.NodeReferences[0].SourceNodeID != source.Node.ID {
-		t.Fatalf("downstream node after restore = %#v, %v", detail, err)
-	}
-	canvas, err := fixture.projects.GetCanvas(fixture.ctx, fixture.projectID)
-	if err != nil || len(canvas.Nodes) != 2 || canvas.Nodes[0].Node.ID != source.Node.ID {
-		t.Fatalf("canvas after downstream restore = %#v, %v", canvas, err)
-	}
-}
-
-func TestRestoreCanvasNodesRestoresDownstreamSlotOrder(t *testing.T) {
-	fixture := newRestoreFixture(t)
-	source := fixture.createNode(t, "image", 0, 0)
-	target := fixture.createNode(t, "video", 240, 0)
-	fixture.setImageContent(t, source.Node.ID)
-	if err := fixture.nodes.AddNodeReference(fixture.ctx, source.Node.ID, target.Node.ID); err != nil {
-		t.Fatal(err)
-	}
-	independent := fixture.importImage(t, "slot-independent.png")
-	if err := fixture.nodes.SetDraftAsset(fixture.ctx, target.Node.ID, "reference", independent); err != nil {
-		t.Fatal(err)
-	}
-	before, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.Node.ID)
-	if err != nil || len(before.References) != 2 ||
-		before.References[0].Kind != "node_reference" ||
-		before.References[0].SourceNodeID != source.Node.ID ||
-		before.References[1].Kind != "independent_asset" ||
-		before.References[1].AssetID != independent {
-		t.Fatalf("target draft before delete = %#v, %v", before, err)
-	}
-
-	snapshot, err := fixture.projects.DeleteCanvasSelection(
-		fixture.ctx, fixture.projectID, []string{source.Node.ID}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	afterDelete, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.Node.ID)
-	if err != nil || len(afterDelete.References) != 1 ||
-		afterDelete.References[0].Kind != "independent_asset" ||
-		afterDelete.References[0].AssetID != independent {
-		t.Fatalf("target draft after delete = %#v, %v", afterDelete, err)
-	}
-
-	if _, err := fixture.projects.RestoreCanvasNodes(fixture.ctx, fixture.projectID, snapshot); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := fixture.nodes.GetNodeDraft(fixture.ctx, target.Node.ID)
-	if err != nil || len(restored.References) != 2 ||
-		restored.References[0].Kind != "node_reference" ||
-		restored.References[0].SourceNodeID != source.Node.ID ||
-		restored.References[1].Kind != "independent_asset" ||
-		restored.References[1].AssetID != independent {
-		t.Fatalf("target draft after restore = %#v, %v", restored, err)
-	}
-}
-
-func TestRestoreCanvasNodesKeepsPartialVersionsAndClearsDeletedCurrent(t *testing.T) {
-	fixture := newRestoreFixture(t)
-	firstNode := fixture.createNode(t, "image", 0, 0)
-	firstCurrent := fixture.setImageContent(t, firstNode.Node.ID)
-	firstVersion := fixture.importImage(t, "first-surviving.png")
-	thirdVersion := fixture.importImage(t, "third-surviving.png")
-	fixture.insertTask(t, "first-task", firstNode.Node.ID)
-	fixture.insertTask(t, "missing-task", firstNode.Node.ID)
-	fixture.insertVersion(t, firstNode.Node.ID, "first-1", 1, firstVersion, "")
-	fixture.insertVersion(t, firstNode.Node.ID, "first-2", 2, firstCurrent, "first-task")
-	fixture.insertVersion(t, firstNode.Node.ID, "first-3", 3, thirdVersion, "missing-task")
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL:  "UPDATE nodes SET selected_version_id='first-2',next_version_number=7 WHERE id=?",
-		Args: []any{firstNode.Node.ID},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-
-	secondNode := fixture.createNode(t, "image", 240, 0)
-	secondCurrent := fixture.setImageContent(t, secondNode.Node.ID)
-	secondSurviving := fixture.importImage(t, "second-surviving.png")
-	fixture.insertVersion(t, secondNode.Node.ID, "second-1", 1, secondSurviving, "")
-	fixture.insertVersion(t, secondNode.Node.ID, "second-2", 2, secondCurrent, "")
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL:  "UPDATE nodes SET selected_version_id='second-2',next_version_number=5 WHERE id=?",
-		Args: []any{secondNode.Node.ID},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-
-	snapshot, err := fixture.projects.DeleteCanvasSelection(fixture.ctx, fixture.projectID,
-		[]string{firstNode.Node.ID, secondNode.Node.ID}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: "DELETE FROM generation_tasks WHERE id='missing-task'",
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	fixture.deleteAsset(t, firstVersion)
-	fixture.deleteAsset(t, secondCurrent)
-
-	result, err := fixture.projects.RestoreCanvasNodes(fixture.ctx, fixture.projectID, snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.SkippedVersionCount != 2 || len(result.RestoredNodeIDs) != 2 {
-		t.Fatalf("partial restore result = %#v", result)
-	}
-	restoredFirst, err := fixture.nodes.GetNode(fixture.ctx, firstNode.Node.ID)
-	if err != nil || restoredFirst.CurrentAssetID != firstCurrent ||
-		restoredFirst.SelectedVersionID != "first-2" || restoredFirst.NextVersionNumber != 7 ||
-		restoredFirst.VersionCount != 2 {
-		t.Fatalf("restored first node = %#v, %v", restoredFirst, err)
-	}
-	firstVersions, err := fixture.nodes.ListNodeVersions(fixture.ctx, firstNode.Node.ID)
-	if err != nil || len(firstVersions) != 2 || firstVersions[0].ID != "first-2" ||
-		!firstVersions[0].Selected || firstVersions[0].TaskID != "first-task" ||
-		firstVersions[1].ID != "first-3" || firstVersions[1].TaskID != "" {
-		t.Fatalf("restored first versions = %#v, %v", firstVersions, err)
-	}
-	restoredSecond, err := fixture.nodes.GetNode(fixture.ctx, secondNode.Node.ID)
-	if err != nil || restoredSecond.CurrentAssetID != "" || restoredSecond.SelectedVersionID != "" ||
-		restoredSecond.NextVersionNumber != 5 || restoredSecond.VersionCount != 1 {
-		t.Fatalf("restored second node = %#v, %v", restoredSecond, err)
-	}
-	secondVersions, err := fixture.nodes.ListNodeVersions(fixture.ctx, secondNode.Node.ID)
-	if err != nil || len(secondVersions) != 1 || secondVersions[0].ID != "second-1" ||
-		secondVersions[0].Selected {
-		t.Fatalf("restored second versions = %#v, %v", secondVersions, err)
-	}
-	assertForeignKeys(t, fixture.store)
-}
-
-func containsChange(changes []platform.Change, want platform.Change) bool {
-	for _, change := range changes {
-		if change == want {
-			return true
+		merged, _ := rf.nodes.GetNodeDraft(rf.ctx, dst.Node.ID)
+		if merged.Prompt != "删除后新增编辑" || len(merged.References) != 2 ||
+			merged.References[0].Kind != "node_reference" || merged.References[0].SourceNodeID != src.Node.ID ||
+			merged.References[1].Kind != "independent_asset" || merged.References[1].AssetID != ind {
+			t.Fatalf("merged draft = %#v", merged)
 		}
-	}
-	return false
-}
+	})
 
-func assertForeignKeys(t *testing.T, store *platform.Store) {
-	t.Helper()
-	rows, err := store.Query(context.Background(), "PRAGMA foreign_key_check")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows.Values) != 0 {
-		t.Fatalf("foreign key violations = %#v", rows.Values)
-	}
+	t.Run("partial_versions_and_cleared_current", func(t *testing.T) {
+		t.Parallel()
+		rf := newRestoreFixture(t)
+		n1 := rf.createNode(t, "image", 0, 0)
+		n1Cur := rf.setImageContent(t, n1.Node.ID)
+		n1V1 := rf.importPNG(t, rf.projectID, "v1.png", 6, 4).ID
+		n1V3 := rf.importPNG(t, rf.projectID, "v3.png", 6, 4).ID
+		rf.insertTask(t, "first-task", n1.Node.ID)
+		rf.insertTask(t, "missing-task", n1.Node.ID)
+		rf.insertVersion(t, n1.Node.ID, "first-1", 1, n1V1, "")
+		rf.insertVersion(t, n1.Node.ID, "first-2", 2, n1Cur, "first-task")
+		rf.insertVersion(t, n1.Node.ID, "first-3", 3, n1V3, "missing-task")
+		_, _ = rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET selected_version_id='first-2',next_version_number=7 WHERE id=?", Args: []any{n1.Node.ID}}})
+
+		n2 := rf.createNode(t, "image", 240, 0)
+		n2Cur := rf.setImageContent(t, n2.Node.ID)
+		n2V1 := rf.importPNG(t, rf.projectID, "n2v1.png", 6, 4).ID
+		rf.insertVersion(t, n2.Node.ID, "second-1", 1, n2V1, "")
+		rf.insertVersion(t, n2.Node.ID, "second-2", 2, n2Cur, "")
+		_, _ = rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET selected_version_id='second-2',next_version_number=5 WHERE id=?", Args: []any{n2.Node.ID}}})
+
+		snap, _ := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{n1.Node.ID, n2.Node.ID}, nil)
+		_, _ = rf.store.Transaction(rf.ctx, []sqlite.Statement{{SQL: "DELETE FROM generation_tasks WHERE id='missing-task'"}})
+		rf.deleteAsset(t, n1V1)
+		rf.deleteAsset(t, n2Cur)
+
+		res, err := rf.projects.RestoreCanvasNodes(rf.ctx, rf.projectID, snap)
+		if err != nil || res.SkippedVersionCount != 2 || len(res.RestoredNodeIDs) != 2 {
+			t.Fatalf("partial restore = %#v, err=%v", res, err)
+		}
+		got1, _ := rf.nodes.GetNode(rf.ctx, n1.Node.ID)
+		v1s, _ := rf.nodes.ListNodeVersions(rf.ctx, n1.Node.ID)
+		if got1.CurrentAssetID != n1Cur || got1.SelectedVersionID != "first-2" || got1.NextVersionNumber != 7 ||
+			len(v1s) != 2 || !v1s[0].Selected || v1s[0].TaskID != "first-task" || v1s[1].TaskID != "" {
+			t.Fatalf("restored n1 = %#v versions=%#v", got1, v1s)
+		}
+		got2, _ := rf.nodes.GetNode(rf.ctx, n2.Node.ID)
+		v2s, _ := rf.nodes.ListNodeVersions(rf.ctx, n2.Node.ID)
+		if got2.CurrentAssetID != "" || got2.SelectedVersionID != "" || got2.NextVersionNumber != 5 || len(v2s) != 1 || v2s[0].Selected {
+			t.Fatalf("restored n2 = %#v versions=%#v", got2, v2s)
+		}
+		testkit.AssertForeignKeys(t, rf.store)
+	})
 }

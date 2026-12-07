@@ -2,60 +2,53 @@ package node_test
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 type textDriver struct {
+	stubDriver
 	mu           sync.Mutex
 	chunks       []string
 	err          error
-	gate         chan struct{}
+	gate, ready  chan struct{}
 	ignoreCancel bool
-	ready        chan struct{}
-	request      generation.ExecutionRequest
 	streamCount  atomic.Int64
 }
 
-func (driver *textDriver) Submit(context.Context, generation.Connection, generation.ExecutionRequest) (generation.SubmitResult, error) {
+func (d *textDriver) Submit(context.Context, generation.Connection, generation.ExecutionRequest) (generation.SubmitResult, error) {
 	return generation.SubmitResult{Mode: generation.SubmitModeText}, nil
 }
-
-func (driver *textDriver) GetTask(context.Context, generation.Connection, string) (generation.RemoteTask, error) {
-	return generation.RemoteTask{}, nil
-}
-
-func (driver *textDriver) Download(context.Context, generation.Connection, string, *generation.RemoteOutput) (*generation.MediaOutput, error) {
-	return nil, nil
-}
-
-func (driver *textDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
-	return generation.CancelResult{}, nil
-}
-
-func (driver *textDriver) StreamText(ctx context.Context, _ generation.Connection, request generation.ExecutionRequest, emit func(string) error) error {
-	driver.streamCount.Add(1)
-	driver.mu.Lock()
-	driver.request = request
-	chunks := append([]string(nil), driver.chunks...)
-	gate := driver.gate
-	ignoreCancel := driver.ignoreCancel
-	driver.mu.Unlock()
-	for _, chunk := range chunks {
-		if err := emit(chunk); err != nil {
+func (d *textDriver) StreamText(ctx context.Context, _ generation.Connection, _ generation.ExecutionRequest, emit func(string) error) error {
+	d.streamCount.Add(1)
+	d.mu.Lock()
+	chunks, gate, ignore := append([]string(nil), d.chunks...), d.gate, d.ignoreCancel
+	d.mu.Unlock()
+	for _, c := range chunks {
+		if err := emit(c); err != nil {
 			return err
 		}
 	}
-	if driver.ready != nil {
+	if d.ready != nil {
 		select {
-		case driver.ready <- struct{}{}:
+		case d.ready <- struct{}{}:
 		default:
 		}
 	}
@@ -63,279 +56,464 @@ func (driver *textDriver) StreamText(ctx context.Context, _ generation.Connectio
 		select {
 		case <-gate:
 		case <-ctx.Done():
-			if ignoreCancel {
+			if ignore {
 				<-gate
 			} else {
 				return ctx.Err()
 			}
 		}
 	}
-	return driver.err
+	return d.err
 }
 
-func TestTextStreamCreatesBodyWithoutVersionOrMetadata(test *testing.T) {
-	driver := &textDriver{chunks: []string{"第一段，", "第二段"}}
-	fixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-		return catalog.RegisterTextDriver(generation.ProtocolOpenAIChat, driver)
-	})
-	provider := createTextProvider(test, fixture, "文本成功账号")
-	target, err := fixture.nodes.CreateNode(fixture.ctx, "project", "text")
-	if err != nil {
-		test.Fatal(err)
-	}
-	downstream, err := fixture.nodes.CreateNode(fixture.ctx, "project", "text")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if err := fixture.nodes.AddNodeReference(fixture.ctx, target.ID, downstream.ID); err != nil {
-		test.Fatal(err)
-	}
-	saveTextDraft(test, fixture, target.ID, provider.ID)
-	task, err := fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	finished := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusSucceeded
-	})
-	detail, err := fixture.nodes.GetNode(fixture.ctx, target.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if detail.TextBody != "第一段，第二段" || detail.CurrentAssetID != finished.OutputAssetID {
-		test.Fatalf("text target = %#v", detail)
-	}
-	if countRows(test, fixture, "generation_versions") != 0 ||
-		countRows(test, fixture, "asset_metadata") != 0 {
-		test.Fatal("text path created a version or metadata")
-	}
-	downstreamDetail, err := fixture.nodes.GetNode(fixture.ctx, downstream.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(downstreamDetail.NodeReferences) != 1 ||
-		downstreamDetail.NodeReferences[0].CurrentAssetID != finished.OutputAssetID {
-		test.Fatalf("downstream reference = %#v", downstreamDetail.NodeReferences)
-	}
+type loopbackTextRequest struct {
+	Method, Path, Alt string
+	Header            http.Header
+	Body              []byte
 }
 
-func TestTextStreamFailurePreservesOldBody(test *testing.T) {
-	driver := &textDriver{
-		chunks: []string{"不应提交"},
-		err:    &generation.TaskError{Code: "stream", Message: "流中断"},
-	}
-	fixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-		return catalog.RegisterTextDriver(generation.ProtocolOpenAIChat, driver)
-	})
-	provider := createTextProvider(test, fixture, "文本失败账号")
-	target, err := fixture.nodes.CreateNode(fixture.ctx, "project", "text")
-	if err != nil {
-		test.Fatal(err)
-	}
-	updated, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, target.ID, "旧正文")
-	if err != nil {
-		test.Fatal(err)
-	}
-	oldAssetID := updated.CurrentAssetID
-	saveTextDraft(test, fixture, target.ID, provider.ID)
-	task, err := fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	failed := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusFailed
-	})
-	if failed.ErrorMessage != "流中断" {
-		test.Fatalf("failed task = %#v", failed)
-	}
-	detail, err := fixture.nodes.GetNode(fixture.ctx, target.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if detail.TextBody != "旧正文" || detail.CurrentAssetID != oldAssetID {
-		test.Fatalf("failed text update = %#v", detail)
-	}
+func newLoopbackTextServer(t *testing.T, protocol string, bodies ...string) (*httptest.Server, chan loopbackTextRequest) {
+	t.Helper()
+	reqs := make(chan loopbackTextRequest, 8)
+	var count atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		idx := min(int(count.Add(1))-1, len(bodies)-1)
+		reqs <- loopbackTextRequest{Method: r.Method, Path: r.URL.Path, Alt: r.URL.Query().Get("alt"), Header: r.Header.Clone(), Body: body}
+		w.Header().Set("Content-Type", "text/event-stream")
+		writeProtocolSSE(w, protocol, bodies[idx])
+	}))
+	t.Cleanup(srv.Close)
+	return srv, reqs
 }
 
-func TestTextBodyWriteStaysLockedWhileStreamIsActive(test *testing.T) {
-	driver := &textDriver{
-		chunks: []string{"进行中"}, gate: make(chan struct{}),
-		ready: make(chan struct{}, 1),
+func writeProtocolSSE(w http.ResponseWriter, protocol, body string) {
+	fl, _ := w.(http.Flusher)
+	send := func(ev string, p any) {
+		if ev != "" {
+			_, _ = fmt.Fprintf(w, "event: %s\n", ev)
+		}
+		enc, _ := json.Marshal(p)
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", enc)
+		if fl != nil {
+			fl.Flush()
+		}
 	}
-	fixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-		return catalog.RegisterTextDriver(generation.ProtocolOpenAIChat, driver)
-	})
-	releaseStream := gateReleaser(test, driver.gate)
-	provider := createTextProvider(test, fixture, "文本锁账号")
-	target, err := fixture.nodes.CreateNode(fixture.ctx, "project", "text")
+	runes := []rune(body)
+	chunks := []string{body}
+	if len(runes) >= 2 {
+		mid := len(runes) / 2
+		chunks = []string{string(runes[:mid]), string(runes[mid:])}
+	}
+	for _, c := range chunks {
+		switch protocol {
+		case generation.ProtocolOpenAIChat:
+			send("", map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": c}}}})
+		case generation.ProtocolOpenAIResponses:
+			send("response.output_text.delta", map[string]any{"type": "response.output_text.delta", "delta": c})
+		case generation.ProtocolAnthropicMessages:
+			send("content_block_delta", map[string]any{"type": "content_block_delta", "delta": map[string]string{"type": "text_delta", "text": c}})
+		case generation.ProtocolGoogleGemini:
+			send("", map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]string{"text": c}}}}}})
+		}
+	}
+	end := map[string]struct {
+		ev string
+		p  any
+	}{
+		generation.ProtocolOpenAIChat:        {"", map[string]any{"choices": []any{map[string]any{"delta": map[string]string{}, "finish_reason": "stop"}}}},
+		generation.ProtocolOpenAIResponses:   {"response.completed", map[string]string{"type": "response.completed"}},
+		generation.ProtocolAnthropicMessages: {"message_stop", map[string]string{"type": "message_stop"}},
+		generation.ProtocolGoogleGemini:      {"", map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{}}, "finishReason": "STOP"}}}},
+	}[protocol]
+	send(end.ev, end.p)
+}
+
+func newTextFixture(t *testing.T, url, protocol, modelID string, preset bool) (*taskEngineFixture, generation.ProviderSummary) {
+	t.Helper()
+	f := newTaskEngineFixtureBase(t, generation.RegisterTextDrivers)
+	in := generation.CreateProviderInput{Name: modelID, Track: generation.TrackText, Protocol: protocol, BaseURL: url, APIKey: "loopback-key", ManualModels: []string{modelID}}
+	if preset {
+		in.PresetID, in.SiteID, in.APIKey, in.ManualModels = "minimax", "cn", "minimax-loopback-key", nil
+	}
+	p, err := f.catalog.CreateProvider(f.ctx, in)
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	if _, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, target.ID, "旧正文"); err != nil {
-		test.Fatal(err)
-	}
-	saveTextDraft(test, fixture, target.ID, provider.ID)
-	task, err := fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	select {
-	case <-driver.ready:
-	case <-waitDeadline(test):
-		test.Fatal("text stream did not start")
-	}
-	if _, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, target.ID, "进行中修改"); !errors.Is(err, generation.ErrNodeLocked) {
-		test.Fatalf("text body write during stream = %v", err)
-	}
-	if _, err := fixture.catalog.AbandonTask(fixture.ctx, task.ID); err != nil {
-		test.Fatal(err)
-	}
-	releaseStream()
-	waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusAbandoned
-	})
-	if _, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, target.ID, "放弃后修改"); err != nil {
-		test.Fatalf("abandon did not release text body: %v", err)
+	return f, p
+}
+
+func saveTextDraftFor(t *testing.T, f *taskEngineFixture, nodeID, providerID, modelID string) {
+	t.Helper()
+	m, _ := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, generation.NodeKindText)
+	params := generation.DefaultParams(m, "script")
+	params["temperature"] = "0.3"
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, nodeID, node.NodeDraft{ProviderID: providerID, ModelID: modelID, InputMode: "script", Prompt: "生成旁白", Params: params}); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestTextStreamCopiesSharedBodyAndAbandonRejectsLateChunks(test *testing.T) {
-	test.Run("copy on write", func(test *testing.T) {
-		driver := &textDriver{chunks: []string{"新正文"}}
-		fixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-			return catalog.RegisterTextDriver(generation.ProtocolOpenAIChat, driver)
+func assertTextPayload(t *testing.T, protocol string, req loopbackTextRequest, apiKey, wantPath, wantModel, wantText, imgB64 string) {
+	t.Helper()
+	if req.Method != http.MethodPost || req.Path != wantPath {
+		t.Fatalf("req = %s %s, want POST %s", req.Method, req.Path, wantPath)
+	}
+	switch protocol {
+	case generation.ProtocolOpenAIChat, generation.ProtocolOpenAIResponses:
+		if req.Header.Get("Authorization") != "Bearer "+apiKey {
+			t.Fatalf("auth = %q", req.Header.Get("Authorization"))
+		}
+	case generation.ProtocolAnthropicMessages:
+		if req.Header.Get("x-api-key") != apiKey || req.Header.Get("anthropic-version") != "2023-06-01" {
+			t.Fatalf("anthropic headers = %#v", req.Header)
+		}
+	case generation.ProtocolGoogleGemini:
+		if req.Header.Get("x-goog-api-key") != apiKey || req.Alt != "sse" {
+			t.Fatalf("gemini headers=%#v alt=%q", req.Header, req.Alt)
+		}
+	}
+	var root map[string]any
+	_ = json.Unmarshal(req.Body, &root)
+	if protocol == generation.ProtocolGoogleGemini {
+		parts := root["contents"].([]any)[0].(map[string]any)["parts"].([]any)
+		in := parts[1].(map[string]any)["inlineData"].(map[string]any)
+		if root["generationConfig"].(map[string]any)["temperature"] != 0.3 || parts[0].(map[string]any)["text"] != wantText ||
+			in["mimeType"] != "image/png" || in["data"] != imgB64 {
+			t.Fatalf("gemini payload = %s", req.Body)
+		}
+		return
+	}
+	if root["model"] != wantModel || root["stream"] != true || root["temperature"] != 0.3 {
+		t.Fatalf("%s envelope = %s", protocol, req.Body)
+	}
+	var parts []any
+	if protocol == generation.ProtocolOpenAIResponses {
+		parts = root["input"].([]any)[0].(map[string]any)["content"].([]any)
+	} else {
+		parts = root["messages"].([]any)[0].(map[string]any)["content"].([]any)
+	}
+	p0, p1, wantURI := parts[0].(map[string]any), parts[1].(map[string]any), "data:image/png;base64,"+imgB64
+	switch protocol {
+	case generation.ProtocolOpenAIChat:
+		if p0["type"] != "text" || p0["text"] != wantText || p1["image_url"].(map[string]any)["url"] != wantURI {
+			t.Fatalf("openai chat content = %s", req.Body)
+		}
+	case generation.ProtocolOpenAIResponses:
+		if p0["type"] != "input_text" || p0["text"] != wantText || p1["type"] != "input_image" || p1["image_url"] != wantURI {
+			t.Fatalf("responses content = %s", req.Body)
+		}
+	case generation.ProtocolAnthropicMessages:
+		src := p1["source"].(map[string]any)
+		if p0["type"] != "text" || p0["text"] != wantText || p1["type"] != "image" || src["media_type"] != "image/png" || src["data"] != imgB64 {
+			t.Fatalf("anthropic content = %s", req.Body)
+		}
+	}
+}
+
+func TestTextLoopbackFourProtocolsReviseBodyInPlace(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, protocol, modelID, apiKey, path string
+		preset                                bool
+	}{
+		{"openai_chat_custom", generation.ProtocolOpenAIChat, "custom-chat", "loopback-key", "/chat/completions", false},
+		{"openai_chat_minimax_m3_1_flash", generation.ProtocolOpenAIChat, "MiniMax-M3.1-Flash", "minimax-loopback-key", "/v1/chat/completions", true},
+		{"openai_chat_minimax_m3", generation.ProtocolOpenAIChat, "MiniMax-M3", "minimax-loopback-key", "/v1/chat/completions", true},
+		{"openai_responses_custom", generation.ProtocolOpenAIResponses, "responses-loopback", "loopback-key", "/responses", false},
+		{"anthropic_messages_custom", generation.ProtocolAnthropicMessages, "claude-loopback", "loopback-key", "/v1/messages", false},
+		{"google_gemini_custom", generation.ProtocolGoogleGemini, "gemini-loopback", "loopback-key", "/v1beta/models/gemini-loopback:streamGenerateContent", false},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, reqs := newLoopbackTextServer(t, tc.protocol, "第一版正文", "第二版正文")
+			f, p := newTextFixture(t, srv.URL, tc.protocol, tc.modelID, tc.preset)
+			target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+			saveTextDraftFor(t, f, target.ID, p.ID, tc.modelID)
+			upstream, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+			_, _ = f.nodes.UpdateTextNodeBody(f.ctx, upstream.ID, "上游正文")
+			_ = f.nodes.AddNodeReference(f.ctx, upstream.ID, target.ID)
+			img := importTestImage(t, f.assets, "project", "reference.png", 3, 2)
+			imgNode, _ := f.nodes.CreateNode(f.ctx, "project", "image")
+			_, _ = f.nodes.SetNodeContent(f.ctx, imgNode.ID, img.ID)
+			_ = f.nodes.AddNodeReference(f.ctx, imgNode.ID, target.ID)
+			imgB64 := base64.StdEncoding.EncodeToString(testkit.PNG(3, 2))
+
+			s1, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+			s1 = waitForTask(t, f.catalog, s1.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+			assertTextPayload(t, tc.protocol, <-reqs, tc.apiKey, tc.path, tc.modelID, "上游正文\n\n生成旁白", imgB64)
+			d1, _ := f.nodes.GetNode(f.ctx, target.ID)
+			if d1.TextBody != "第一版正文" || d1.CurrentAssetID != s1.OutputAssetID || !d1.TypeLocked ||
+				countRows(t, f, "generation_versions") != 0 || countRows(t, f, "asset_metadata") != 0 {
+				t.Fatalf("first revision = %#v", d1)
+			}
+
+			s2, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+			s2 = waitForTask(t, f.catalog, s2.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+			assertTextPayload(t, tc.protocol, <-reqs, tc.apiKey, tc.path, tc.modelID, "上游正文\n\n生成旁白", imgB64)
+			d2, _ := f.nodes.GetNode(f.ctx, target.ID)
+			if d2.TextBody != "第二版正文" || d2.CurrentAssetID != d1.CurrentAssetID || d2.CurrentAssetID != s2.OutputAssetID ||
+				countRows(t, f, "generation_versions") != 0 || countRows(t, f, "asset_metadata") != 0 {
+				t.Fatalf("in-place revision = %#v", d2)
+			}
 		})
-		provider := createTextProvider(test, fixture, "文本共享账号")
-		target, err := fixture.nodes.CreateNode(fixture.ctx, "project", "text")
-		if err != nil {
-			test.Fatal(err)
-		}
-		updated, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, target.ID, "旧共享正文")
-		if err != nil {
-			test.Fatal(err)
-		}
-		oldAssetID := updated.CurrentAssetID
-		holder, err := fixture.nodes.CreateNode(fixture.ctx, "project", "text")
-		if err != nil {
-			test.Fatal(err)
-		}
-		if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{
-			{SQL: `INSERT INTO generation_tasks(
-				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at
-			) VALUES('hold-text',?,?,'text','queued','provider','text','script',1,1)`,
-				Args: []any{"project", holder.ID}},
-			{SQL: `INSERT INTO generation_task_inputs(
-				task_id,slot_index,role,kind,name,input_asset_id,input_blob_id
-			) VALUES('hold-text',0,'reference','text','旧正文',?,NULL)`, Args: []any{oldAssetID}},
-		}); err != nil {
-			test.Fatal(err)
-		}
-		saveTextDraft(test, fixture, target.ID, provider.ID)
-		task, err := fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
-		if err != nil {
-			test.Fatal(err)
-		}
-		finished := waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-			return current.Status == generation.TaskStatusSucceeded
+	}
+}
+
+type textAssetUsageChecker struct{ assetID, kind string }
+
+func (c textAssetUsageChecker) AssetUsages(_ context.Context, id string) ([]asset.AssetUsage, error) {
+	if id != c.assetID {
+		return nil, nil
+	}
+	return []asset.AssetUsage{{Tier: asset.UsageTierBlocking, Kind: c.kind, Location: "loopback_library_item"}}, nil
+}
+
+func holdFrozenTextInput(t *testing.T, f *taskEngineFixture, holderID, assetID string) {
+	t.Helper()
+	_, _ = f.store.Transaction(f.ctx, []sqlite.Statement{
+		{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('loopback-hold',?,?,'text','queued','provider','text','script',1,1)`, Args: []any{"project", holderID}},
+		{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('loopback-hold',0,'reference','text','冻结正文',?,NULL)`, Args: []any{assetID}},
+	})
+}
+
+func TestTextCopyOnWriteAndDownstreamFollow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		wantMetaRows int64
+		hold         func(*testing.T, *taskEngineFixture, string, string)
+	}{
+		{name: "frozen_generation_input", hold: holdFrozenTextInput},
+		{name: "asset_metadata_input", wantMetaRows: 1, hold: func(_ *testing.T, f *taskEngineFixture, _ string, id string) {
+			out, _ := f.assets.CreateText(f.ctx, "project", "已有成果正文")
+			_ = f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
+				AssetID: out.ID, ProjectID: "project", ProviderID: "provider", ModelID: "text", InputMode: "script", Prompt: "已有成果", ParamsJSON: "{}",
+				Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "text", Name: "共享原正文", InputAssetID: id}},
+			})
+		}},
+		{name: "library_usage_checker", hold: func(_ *testing.T, f *taskEngineFixture, _ string, id string) {
+			f.assets.RegisterUsageChecker(textAssetUsageChecker{assetID: id, kind: "library_text_item"})
+		}},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newLoopbackTextServer(t, generation.ProtocolOpenAIChat, "分离后的正文")
+			f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "copy-on-write", false)
+			target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+			upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "共享原正文")
+			holder, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+			tc.hold(t, f, holder.ID, upd.CurrentAssetID)
+			saveTextDraftFor(t, f, target.ID, p.ID, "copy-on-write")
+			task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+			task = waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+			detail, _ := f.nodes.GetNode(f.ctx, target.ID)
+			oldAsset, _ := f.assets.GetAsset(f.ctx, upd.CurrentAssetID)
+			if detail.TextBody != "分离后的正文" || detail.CurrentAssetID == upd.CurrentAssetID ||
+				detail.CurrentAssetID != task.OutputAssetID || oldAsset.TextBody != "共享原正文" ||
+				countRows(t, f, "generation_versions") != 0 || countRows(t, f, "asset_metadata") != tc.wantMetaRows {
+				t.Fatalf("cow detail=%#v old=%#v", detail, oldAsset)
+			}
 		})
-		detail, err := fixture.nodes.GetNode(fixture.ctx, target.ID)
-		if err != nil {
-			test.Fatal(err)
+	}
+
+	t.Run("downstream_draft_follows_revisions", func(t *testing.T) {
+		t.Parallel()
+		srv, _ := newLoopbackTextServer(t, generation.ProtocolOpenAIChat, "空节点正文", "分离后的正文")
+		f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "downstream-follow", false)
+		upstream, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+		downstream, _ := f.nodes.CreateNode(f.ctx, "project", "image")
+		_ = f.nodes.AddNodeReference(f.ctx, upstream.ID, downstream.ID)
+		saveTextDraftFor(t, f, upstream.ID, p.ID, "downstream-follow")
+		rec := testkit.NewChangeRecorder(t, f.changes)
+		check := func(wantID string) {
+			t.Helper()
+			dn, _ := f.nodes.GetNode(f.ctx, downstream.ID)
+			dd, _ := f.nodes.GetNodeDraft(f.ctx, downstream.ID)
+			if dn.NodeReferences[0].CurrentAssetID != wantID || dd.References[0].AssetID != wantID {
+				t.Fatalf("downstream refs=%#v draft=%#v want=%s", dn.NodeReferences, dd.References, wantID)
+			}
 		}
-		if detail.TextBody != "新正文" || detail.CurrentAssetID == oldAssetID ||
-			detail.CurrentAssetID != finished.OutputAssetID {
-			test.Fatalf("copy-on-write target = %#v", detail)
+		runRev := func(note string) generation.TaskSummary {
+			rec.Reset()
+			s, _ := f.nodes.SubmitNodeTask(f.ctx, upstream.ID)
+			s = waitForTask(t, f.catalog, s.ID, func(st generation.TaskSummary) bool { return st.Status == generation.TaskStatusSucceeded })
+			rec.WaitFor(t, 3*time.Second, note, func(c platform.Change) bool { return c.Resource == platform.NodeResource && c.ID == upstream.ID })
+			return s
 		}
-		oldBody, err := fixture.assets.GetAsset(fixture.ctx, oldAssetID)
-		if err != nil {
-			test.Fatal(err)
+		s1 := runRev("upstream change")
+		check(s1.OutputAssetID)
+		holder, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+		holdFrozenTextInput(t, f, holder.ID, s1.OutputAssetID)
+		s2 := runRev("second upstream change")
+		if s2.OutputAssetID == s1.OutputAssetID {
+			t.Fatal("reused frozen asset")
 		}
-		if oldBody.TextBody != "旧共享正文" {
-			test.Fatalf("shared old body = %#v", oldBody)
+		check(s2.OutputAssetID)
+		if old, _ := f.assets.GetAsset(f.ctx, s1.OutputAssetID); old.TextBody != "空节点正文" {
+			t.Fatalf("historical body = %#v", old)
 		}
 	})
+}
 
-	test.Run("abandon before late completion", func(test *testing.T) {
-		driver := &textDriver{
-			chunks: []string{"迟到正文"}, gate: make(chan struct{}),
-			ignoreCancel: true, ready: make(chan struct{}, 1),
-		}
-		fixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-			return catalog.RegisterTextDriver(generation.ProtocolOpenAIChat, driver)
+func TestTextStreamFailuresAndLocks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, wantMessage string
+		handler           http.HandlerFunc
+	}{
+		{"truncated_stream", "文本流在完成信号前中断", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"不应提交\"}}]}\n\n")
+		}},
+		{"http_400", "HTTP 400", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"message":"服务端拒绝"}}`)
+		}},
+		{"http_500", "HTTP 500", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"error":{"message":"服务端故障"}}`)
+		}},
+		{"stream_error_event", "模型侧失败", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "event: error\ndata: {\"error\":{\"message\":\"模型侧失败\"}}\n\n")
+		}},
+		{"blank_output", "服务商未返回文本内容", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			writeProtocolSSE(w, generation.ProtocolOpenAIChat, "  \n\t ")
+		}},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(tc.handler)
+			t.Cleanup(srv.Close)
+			f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "failure", false)
+			target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+			upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "保留正文")
+			saveTextDraftFor(t, f, target.ID, p.ID, "failure")
+			task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+			failed := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
+			detail, _ := f.nodes.GetNode(f.ctx, target.ID)
+			if !strings.Contains(failed.ErrorMessage, tc.wantMessage) || detail.TextBody != "保留正文" ||
+				detail.CurrentAssetID != upd.CurrentAssetID || countRows(t, f, "generation_versions") != 0 || countRows(t, f, "asset_metadata") != 0 {
+				t.Fatalf("failed=%#v detail=%#v", failed, detail)
+			}
+			if _, err := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "锁已释放"); err != nil {
+				t.Fatalf("retained lock: %v", err)
+			}
 		})
-		releaseLateStream := gateReleaser(test, driver.gate)
-		provider := createTextProvider(test, fixture, "文本放弃账号")
-		target, err := fixture.nodes.CreateNode(fixture.ctx, "project", "text")
-		if err != nil {
-			test.Fatal(err)
+	}
+
+	t.Run("active_stream_write_lock", func(t *testing.T) {
+		t.Parallel()
+		d := &textDriver{chunks: []string{"进行中"}, gate: make(chan struct{}), ready: make(chan struct{}, 1)}
+		f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterTextDriver(generation.ProtocolOpenAIChat, d) })
+		release := gateReleaser(t, d.gate)
+		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "锁", Track: generation.TrackText, PresetID: "minimax", SiteID: "cn", Protocol: generation.ProtocolOpenAIChat})
+		target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+		_, _ = f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "旧正文")
+		saveTextDraftFor(t, f, target.ID, p.ID, "MiniMax-M3.1-Flash")
+		task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+		<-d.ready
+		if _, err := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "进行中修改"); !errors.Is(err, generation.ErrNodeLocked) {
+			t.Fatalf("write during stream = %v", err)
 		}
-		updated, err := fixture.nodes.UpdateTextNodeBody(fixture.ctx, target.ID, "保留正文")
-		if err != nil {
-			test.Fatal(err)
+		_, _ = f.catalog.AbandonTask(f.ctx, task.ID)
+		release()
+		waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusAbandoned })
+		if _, err := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "放弃后修改"); err != nil {
+			t.Fatalf("abandon did not unlock: %v", err)
 		}
-		oldAssetID := updated.CurrentAssetID
-		saveTextDraft(test, fixture, target.ID, provider.ID)
-		task, err := fixture.nodes.SubmitNodeTask(fixture.ctx, target.ID)
-		if err != nil {
-			test.Fatal(err)
+	})
+}
+
+func assertTextPreservedAndUnlocked(t *testing.T, f *taskEngineFixture, nodeID, wantAssetID string) {
+	t.Helper()
+	detail, _ := f.nodes.GetNode(f.ctx, nodeID)
+	if detail.TextBody != "保留正文" || detail.CurrentAssetID != wantAssetID ||
+		countRows(t, f, "generation_versions") != 0 || countRows(t, f, "asset_metadata") != 0 {
+		t.Fatalf("text node mutated: %#v", detail)
+	}
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, nodeID, "解锁后修改"); err != nil {
+		t.Fatalf("text node kept lock: %v", err)
+	}
+}
+
+func TestTextAbandonPreservesBodyAndRejectsLateChunks(t *testing.T) {
+	t.Parallel()
+	t.Run("mock_late_chunks", func(t *testing.T) {
+		t.Parallel()
+		d := &textDriver{chunks: []string{"迟到正文"}, gate: make(chan struct{}), ignoreCancel: true, ready: make(chan struct{}, 1)}
+		f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterTextDriver(generation.ProtocolOpenAIChat, d) })
+		release := gateReleaser(t, d.gate)
+		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "放弃", Track: generation.TrackText, PresetID: "minimax", SiteID: "cn", Protocol: generation.ProtocolOpenAIChat})
+		target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+		upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "保留正文")
+		saveTextDraftFor(t, f, target.ID, p.ID, "MiniMax-M3.1-Flash")
+		task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+		<-d.ready
+		_, _ = f.catalog.AbandonTask(f.ctx, task.ID)
+		release()
+		waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusAbandoned && d.streamCount.Load() == 1
+		})
+		assertTextPreservedAndUnlocked(t, f, target.ID, upd.CurrentAssetID)
+	})
+
+	t.Run("loopback_late_sse", func(t *testing.T) {
+		t.Parallel()
+		entered, finished, gate := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		var eOnce, fOnce sync.Once
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"迟到正文\"}}]}\n\n")
+			if fl, ok := w.(http.Flusher); ok {
+				fl.Flush()
+			}
+			eOnce.Do(func() { close(entered) })
+			<-gate
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+			fOnce.Do(func() { close(finished) })
+		}))
+		t.Cleanup(srv.Close)
+		release := gateReleaser(t, gate)
+		f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "abandon-follow", false)
+		target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+		upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "保留正文")
+		saveTextDraftFor(t, f, target.ID, p.ID, "abandon-follow")
+		task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+		<-entered
+		if ab, err := f.catalog.AbandonTask(f.ctx, task.ID); err != nil || ab.Status != generation.TaskStatusAbandoned {
+			t.Fatalf("abandon = %#v, %v", ab, err)
 		}
+		release()
 		select {
-		case <-driver.ready:
-		case <-waitDeadline(test):
-			test.Fatal("timed out waiting for text stream")
+		case <-finished:
+		case <-waitDeadline(t):
+			t.Fatal("server did not finish late stream")
 		}
-		if _, err := fixture.catalog.AbandonTask(fixture.ctx, task.ID); err != nil {
-			test.Fatal(err)
-		}
-		releaseLateStream()
-		deadline := time.Now().Add(3 * time.Second)
-		for {
-			current, err := fixture.catalog.GetTask(fixture.ctx, task.ID)
-			if err != nil {
-				test.Fatal(err)
-			}
-			if current.Status == generation.TaskStatusAbandoned && driver.streamCount.Load() == 1 {
-				break
-			}
-			if time.Now().After(deadline) {
-				test.Fatalf("abandoned text task = %#v", current)
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		detail, err := fixture.nodes.GetNode(fixture.ctx, target.ID)
-		if err != nil {
-			test.Fatal(err)
-		}
-		if detail.TextBody != "保留正文" || detail.CurrentAssetID != oldAssetID ||
-			countRows(test, fixture, "generation_versions") != 0 {
-			test.Fatalf("late text delivery = %#v", detail)
-		}
+		assertTextPreservedAndUnlocked(t, f, target.ID, upd.CurrentAssetID)
 	})
 }
 
-func createTextProvider(test *testing.T, fixture *taskEngineFixture, name string) generation.ProviderSummary {
-	test.Helper()
-	provider, err := fixture.catalog.CreateProvider(fixture.ctx, generation.CreateProviderInput{
-		Name: name, Track: generation.TrackText, PresetID: "minimax", SiteID: "cn",
-		Protocol: generation.ProtocolOpenAIChat,
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	return provider
-}
+// 修改全局 platform.SetLoopbackGuard 状态，禁止并行运行
+func TestTextLoopbackGuardRejectsNonLoopbackProvider(t *testing.T) {
+	orig := platform.LoopbackGuardEnabled()
+	platform.SetLoopbackGuard(true)
+	t.Cleanup(func() { platform.SetLoopbackGuard(orig) })
 
-func saveTextDraft(test *testing.T, fixture *taskEngineFixture, nodeID, providerID string) {
-	test.Helper()
-	model, err := fixture.catalog.ResolveProviderModel(fixture.ctx, providerID, "MiniMax-M3.1-Flash", generation.NodeKindText)
-	if err != nil {
-		test.Fatal(err)
+	f, p := newTextFixture(t, "https://loopback-guard.invalid", generation.ProtocolOpenAIChat, "guard-follow", false)
+	if _, err := f.catalog.PingProvider(f.ctx, p.ID); !errors.Is(err, platform.ErrLoopbackOnly) {
+		t.Fatalf("guarded ping error = %v", err)
 	}
-	draft := node.NodeDraft{
-		ProviderID: providerID, ModelID: "MiniMax-M3.1-Flash", InputMode: "script",
-		Prompt: "生成旁白", Params: generation.DefaultParams(model, "script"),
-	}
-	if _, err := fixture.nodes.SaveNodeDraft(fixture.ctx, nodeID, draft); err != nil {
-		test.Fatal(err)
-	}
+	target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+	upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "保留正文")
+	saveTextDraftFor(t, f, target.ID, p.ID, "guard-follow")
+	task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+	waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
+	assertTextPreservedAndUnlocked(t, f, target.ID, upd.CurrentAssetID)
 }

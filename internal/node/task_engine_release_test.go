@@ -2,7 +2,10 @@ package node_test
 
 import (
 	"context"
-	"io"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -10,252 +13,271 @@ import (
 
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-type trackedBody struct {
-	reads  atomic.Int64
-	closes atomic.Int64
+type lateMediaDriver struct {
+	stubDriver
+	downloadMode           bool
+	status                 atomic.Value
+	entered, gate, ctxDone chan struct{}
+	body                   *trackedBody
+	releases, downloads    atomic.Int64
+	enterOnce              sync.Once
+	statusReturned         chan struct{}
 }
 
-func (body *trackedBody) Read([]byte) (int, error) {
-	body.reads.Add(1)
-	return 0, io.EOF
-}
-
-func (body *trackedBody) Close() error {
-	body.closes.Add(1)
-	return nil
-}
-
-type lateSubmitDriver struct {
-	entered    chan struct{}
-	gate       chan struct{}
-	ctxDone    chan struct{}
-	body       *trackedBody
-	releases   atomic.Int64
-	submitOnce sync.Once
-}
-
-func (driver *lateSubmitDriver) Submit(ctx context.Context, _ generation.Connection, _ generation.ExecutionRequest) (generation.SubmitResult, error) {
-	driver.submitOnce.Do(func() { close(driver.entered) })
+func (d *lateMediaDriver) Submit(ctx context.Context, _ generation.Connection, _ generation.ExecutionRequest) (generation.SubmitResult, error) {
+	if d.downloadMode {
+		return generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "late-download", Status: generation.RemoteStatusQueued}, nil
+	}
+	d.enterOnce.Do(func() { close(d.entered) })
 	select {
 	case <-ctx.Done():
-		if driver.ctxDone != nil {
-			close(driver.ctxDone)
+		if d.ctxDone != nil {
+			close(d.ctxDone)
 		}
-		<-driver.gate
-	case <-driver.gate:
+		<-d.gate
+	case <-d.gate:
 	}
-	return generation.SubmitResult{
-		Mode: generation.SubmitModeSyncMedia,
-		Output: &generation.MediaOutput{
-			Body: driver.body, Name: "late.png", MIMEType: "image/png",
-			Release: func() { driver.releases.Add(1) },
-		},
-	}, nil
+	return generation.SubmitResult{Mode: generation.SubmitModeSyncMedia, Output: &generation.MediaOutput{Body: d.body, Name: "late.png", MIMEType: "image/png", Release: func() { d.releases.Add(1) }}}, nil
 }
 
-func (driver *lateSubmitDriver) GetTask(context.Context, generation.Connection, string) (generation.RemoteTask, error) {
-	return generation.RemoteTask{}, nil
-}
-
-func (driver *lateSubmitDriver) Download(context.Context, generation.Connection, string, *generation.RemoteOutput) (*generation.MediaOutput, error) {
-	return nil, nil
-}
-
-func (driver *lateSubmitDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
-	return generation.CancelResult{}, nil
-}
-
-func (driver *lateSubmitDriver) StreamText(context.Context, generation.Connection, generation.ExecutionRequest, func(string) error) error {
-	return nil
-}
-
-func TestAbandonClosesLateSubmitMediaOnce(test *testing.T) {
-	driver := &lateSubmitDriver{
-		entered: make(chan struct{}), gate: make(chan struct{}), body: &trackedBody{},
+func (d *lateMediaDriver) GetTask(_ context.Context, _ generation.Connection, remoteID string) (generation.RemoteTask, error) {
+	status, _ := d.status.Load().(generation.RemoteStatus)
+	if status == "" {
+		status = generation.RemoteStatusQueued
 	}
-	fixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "image-01", driver)
-	})
-	release := gateReleaser(test, driver.gate)
-	var successes atomic.Int64
-	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
-		if change.Resource == platform.TaskResource && change.Kind == "updated" {
-			task, err := fixture.catalog.GetTask(context.Background(), change.ID)
-			if err == nil && task.Status == generation.TaskStatusSucceeded {
-				successes.Add(1)
-			}
-		}
-	})
-	defer unsubscribe()
-	task := submitImageTaskWithNode(test, fixture, "project")
-	select {
-	case <-driver.entered:
-	case <-waitDeadline(test):
-		test.Fatal("timed out waiting for submit")
-	}
-	if _, err := fixture.catalog.AbandonTask(fixture.ctx, task.ID); err != nil {
-		test.Fatal(err)
-	}
-	release()
-	deadline := time.Now().Add(3 * time.Second)
-	for driver.body.closes.Load() != 1 || driver.releases.Load() != 1 {
-		if time.Now().After(deadline) {
-			test.Fatalf("body closes=%d releases=%d",
-				driver.body.closes.Load(), driver.releases.Load())
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if driver.body.reads.Load() != 0 || successes.Load() != 0 ||
-		countRows(test, fixture, "generation_versions") != 0 ||
-		countRows(test, fixture, "project_assets") != 0 {
-		test.Fatalf("late submit reads=%d successes=%d versions=%d assets=%d",
-			driver.body.reads.Load(), successes.Load(),
-			countRows(test, fixture, "generation_versions"),
-			countRows(test, fixture, "project_assets"))
-	}
-}
-
-func TestCloseClosesLateSubmitMediaOnce(test *testing.T) {
-	driver := &lateSubmitDriver{
-		entered: make(chan struct{}), gate: make(chan struct{}),
-		ctxDone: make(chan struct{}), body: &trackedBody{},
-	}
-	fixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "image-01", driver)
-	})
-	release := gateReleaser(test, driver.gate)
-	submitImageTaskWithNode(test, fixture, "project")
-	select {
-	case <-driver.entered:
-	case <-waitDeadline(test):
-		test.Fatal("timed out waiting for submit")
-	}
-	closeResult := make(chan error, 1)
-	closeDone := make(chan struct{})
-	go func() {
-		defer close(closeDone)
-		closeResult <- fixture.catalog.Close()
-	}()
-	test.Cleanup(func() {
-		release()
+	if d.statusReturned != nil {
 		select {
-		case <-closeDone:
-		case <-time.After(3 * time.Second):
-			test.Errorf("background task engine close did not finish")
+		case d.statusReturned <- struct{}{}:
+		default:
 		}
-	})
-	select {
-	case <-driver.ctxDone:
-	case <-waitDeadline(test):
-		test.Fatal("task engine close did not cancel the submit request")
-	}
-	release()
-	select {
-	case <-closeDone:
-		err := <-closeResult
-		if err != nil {
-			test.Fatal(err)
-		}
-	case <-waitDeadline(test):
-		test.Fatal("task engine close did not wait for the late submit")
-	}
-	if driver.body.closes.Load() != 1 || driver.releases.Load() != 1 || driver.body.reads.Load() != 0 {
-		test.Fatalf("body closes=%d releases=%d reads=%d",
-			driver.body.closes.Load(), driver.releases.Load(), driver.body.reads.Load())
-	}
-}
-
-type lateDownloadDriver struct {
-	status         atomic.Value
-	entered        chan struct{}
-	gate           chan struct{}
-	body           *trackedBody
-	releases       atomic.Int64
-	downloads      atomic.Int64
-	downloadOnce   sync.Once
-	statusReturned chan struct{}
-}
-
-func (driver *lateDownloadDriver) Submit(context.Context, generation.Connection, generation.ExecutionRequest) (generation.SubmitResult, error) {
-	return generation.SubmitResult{
-		Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "late-download", Status: generation.RemoteStatusQueued,
-	}, nil
-}
-
-func (driver *lateDownloadDriver) GetTask(ctx context.Context, _ generation.Connection, remoteID string) (generation.RemoteTask, error) {
-	status := generation.RemoteStatusQueued
-	if value := driver.status.Load(); value != nil {
-		status = value.(generation.RemoteStatus)
-	}
-	select {
-	case driver.statusReturned <- struct{}{}:
-	default:
 	}
 	return generation.RemoteTask{RemoteTaskID: remoteID, Status: status}, nil
 }
 
-func (driver *lateDownloadDriver) Download(ctx context.Context, _ generation.Connection, _ string, _ *generation.RemoteOutput) (*generation.MediaOutput, error) {
-	driver.downloads.Add(1)
-	driver.downloadOnce.Do(func() { close(driver.entered) })
-	<-driver.gate
-	return &generation.MediaOutput{
-		Body: driver.body, Name: "late.png", MIMEType: "image/png",
-		Release: func() { driver.releases.Add(1) },
-	}, nil
+func (d *lateMediaDriver) Download(_ context.Context, _ generation.Connection, _ string, _ *generation.RemoteOutput) (*generation.MediaOutput, error) {
+	d.downloads.Add(1)
+	d.enterOnce.Do(func() { close(d.entered) })
+	<-d.gate
+	return &generation.MediaOutput{Body: d.body, Name: "late.png", MIMEType: "image/png", Release: func() { d.releases.Add(1) }}, nil
 }
 
-func (driver *lateDownloadDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
-	return generation.CancelResult{}, nil
-}
-
-func (driver *lateDownloadDriver) StreamText(context.Context, generation.Connection, generation.ExecutionRequest, func(string) error) error {
-	return nil
-}
-
-func TestAbandonClosesLateDownloadMediaOnce(test *testing.T) {
-	driver := &lateDownloadDriver{
-		entered: make(chan struct{}), gate: make(chan struct{}),
-		body: &trackedBody{}, statusReturned: make(chan struct{}, 16),
-	}
-	driver.status.Store(generation.RemoteStatusQueued)
-	fixture := newTaskEngineFixtureBase(test, func(catalog *generation.Service) error {
-		return catalog.RegisterMediaDriver("minimax", "image-01", driver)
-	})
-	release := gateReleaser(test, driver.gate)
-	task := submitImageTaskWithNode(test, fixture, "project")
-	waitForTask(test, fixture.catalog, task.ID, func(current generation.TaskSummary) bool {
-		return current.Status == generation.TaskStatusQueued
-	})
-	driver.status.Store(generation.RemoteStatusCompleted)
-	select {
-	case <-driver.entered:
-	case <-waitDeadline(test):
-		test.Fatal("timed out waiting for download")
-	}
-	if _, err := fixture.catalog.AbandonTask(fixture.ctx, task.ID); err != nil {
-		test.Fatal(err)
-	}
-	release()
-	deadline := time.Now().Add(3 * time.Second)
-	for driver.body.closes.Load() != 1 || driver.releases.Load() != 1 {
-		if time.Now().After(deadline) {
-			test.Fatalf("body closes=%d releases=%d",
-				driver.body.closes.Load(), driver.releases.Load())
+func TestAbandonAndCloseReleaseLateMediaOnce(t *testing.T) {
+	t.Parallel()
+	for _, downloadMode := range []bool{false, true} {
+		downloadMode := downloadMode
+		name := "abandon_late_submit"
+		if downloadMode {
+			name = "abandon_late_download"
 		}
-		time.Sleep(5 * time.Millisecond)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := &lateMediaDriver{downloadMode: downloadMode, entered: make(chan struct{}), gate: make(chan struct{}), body: &trackedBody{}, statusReturned: make(chan struct{}, 16)}
+			d.status.Store(generation.RemoteStatusQueued)
+			f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+			release := gateReleaser(t, d.gate)
+			var successes atomic.Int64
+			unsub := f.changes.Subscribe(func(c platform.Change) {
+				if c.Resource == platform.TaskResource && c.Kind == "updated" {
+					if task, err := f.catalog.GetTask(context.Background(), c.ID); err == nil && task.Status == generation.TaskStatusSucceeded {
+						successes.Add(1)
+					}
+				}
+			})
+			defer unsub()
+
+			task := submitImageTask(t, f, "", "释放测试")
+			if downloadMode {
+				waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
+				d.status.Store(generation.RemoteStatusCompleted)
+			}
+			<-d.entered
+			_, _ = f.catalog.AbandonTask(f.ctx, task.ID)
+			release()
+			testkit.Eventually(t, 3*time.Second, "late release", func() bool { return d.body.closes.Load() == 1 && d.releases.Load() == 1 })
+			cur, _ := f.catalog.GetTask(f.ctx, task.ID)
+			if cur.Status != generation.TaskStatusAbandoned || d.body.reads.Load() != 0 || successes.Load() != 0 ||
+				countRows(t, f, "generation_versions") != 0 || countRows(t, f, "project_assets") != 0 || (downloadMode && d.downloads.Load() != 1) {
+				t.Fatalf("late media task=%#v reads=%d successes=%d downloads=%d", cur, d.body.reads.Load(), successes.Load(), d.downloads.Load())
+			}
+		})
 	}
-	current, err := fixture.catalog.GetTask(fixture.ctx, task.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if current.Status != generation.TaskStatusAbandoned || driver.body.reads.Load() != 0 ||
-		driver.downloads.Load() != 1 || countRows(test, fixture, "generation_versions") != 0 ||
-		countRows(test, fixture, "project_assets") != 0 {
-		test.Fatalf("late download task=%#v reads=%d downloads=%d versions=%d assets=%d",
-			current, driver.body.reads.Load(), driver.downloads.Load(),
-			countRows(test, fixture, "generation_versions"),
-			countRows(test, fixture, "project_assets"))
-	}
+
+	t.Run("close_closes_late_submit_once", func(t *testing.T) {
+		t.Parallel()
+		d := &lateMediaDriver{entered: make(chan struct{}), gate: make(chan struct{}), ctxDone: make(chan struct{}), body: &trackedBody{}}
+		f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+		release := gateReleaser(t, d.gate)
+		submitImageTask(t, f, "", "关闭释放")
+		<-d.entered
+		closeRes, closeDone := make(chan error, 1), make(chan struct{})
+		go func() { defer close(closeDone); closeRes <- f.catalog.Close() }()
+		t.Cleanup(func() { release(); <-closeDone })
+		<-d.ctxDone
+		release()
+		select {
+		case <-closeDone:
+			if err := <-closeRes; err != nil {
+				t.Fatal(err)
+			}
+		case <-waitDeadline(t):
+			t.Fatal("engine close did not wait for late submit")
+		}
+		if d.body.closes.Load() != 1 || d.releases.Load() != 1 || d.body.reads.Load() != 0 {
+			t.Fatalf("closes=%d releases=%d reads=%d", d.body.closes.Load(), d.releases.Load(), d.body.reads.Load())
+		}
+	})
+}
+
+func TestRefreshAwakensNonBlockingAndRemoteExpiry(t *testing.T) {
+	t.Parallel()
+	t.Run("awakens_running_polling_task", func(t *testing.T) {
+		t.Parallel()
+		d := &asyncMediaDriver{status: generation.RemoteStatusRunning, output: testkit.PNG(5, 5), downloadReady: make(chan struct{}, 1)}
+		const pollInterval = 5 * time.Second
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: pollInterval,
+			RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+		task := submitImageTask(t, f, "", "唤醒轮询")
+		waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusRunning })
+		d.setStatus(generation.RemoteStatusCompleted)
+		start := time.Now()
+		refreshed, err := f.catalog.RefreshTask(f.ctx, task.ID)
+		if err != nil || time.Since(start) >= pollInterval/2 || refreshed.Status != generation.TaskStatusDownloadingArchiving || d.getTaskCount.Load() != 2 {
+			t.Fatalf("refresh = %#v elapsed=%s queries=%d err=%v", refreshed, time.Since(start), d.getTaskCount.Load(), err)
+		}
+		<-d.downloadReady
+		if fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded }); fin.OutputAssetID == "" || d.downloadCount.Load() != 1 {
+			t.Fatalf("refreshed = %#v", fin)
+		}
+	})
+
+	t.Run("non_blocking_archives_once", func(t *testing.T) {
+		t.Parallel()
+		d := &asyncMediaDriver{
+			submitBlock: true, submitPartial: "refresh-remote", status: generation.RemoteStatusCompleted,
+			output: testkit.PNG(4, 4), downloadReady: make(chan struct{}, 1), downloadGate: make(chan struct{}),
+		}
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: 5 * time.Millisecond,
+			RequestTimeout: 40 * time.Millisecond, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+		rel := gateReleaser(t, d.downloadGate)
+		task := submitImageTask(t, f, "", "并发刷新")
+		waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
+		ref, err := f.catalog.RefreshTask(f.ctx, task.ID)
+		if err != nil || ref.Status != generation.TaskStatusDownloadingArchiving {
+			t.Fatalf("refresh = %#v, %v", ref, err)
+		}
+		<-d.downloadReady
+		if _, err := f.catalog.RefreshTask(f.ctx, task.ID); !errors.Is(err, generation.ErrTaskBusy) {
+			t.Fatalf("overlapping refresh = %v", err)
+		}
+		rel()
+		if fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded }); fin.OutputAssetID == "" || d.downloadCount.Load() != 1 || countRows(t, f, "generation_versions") != 1 {
+			t.Fatalf("fin = %#v", fin)
+		}
+	})
+
+	t.Run("loopback_busy_and_remote_expiry", func(t *testing.T) {
+		t.Parallel()
+		output := testkit.PNG(5, 3)
+		var targetID atomic.Value
+		targetID.Store("")
+		var otherCompleted, targetExpired atomic.Bool
+		otherReady := make(chan struct{}, 1)
+		var mu sync.Mutex
+		statusByID, downloadByID := map[string]int{}, map[string]int{}
+		d := newHTTPMediaDriver(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/submit":
+				rid := "other-remote"
+				if targetID.CompareAndSwap("", "target-remote") {
+					rid = "target-remote"
+				}
+				_ = json.NewEncoder(w).Encode(map[string]string{"id": rid, "status": "queued"})
+			case "/status":
+				id := r.URL.Query().Get("id")
+				mu.Lock()
+				statusByID[id]++
+				mu.Unlock()
+				if id == "target-remote" {
+					if targetExpired.Load() {
+						_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "status": "not_found"})
+						return
+					}
+					http.Error(w, "temporary", http.StatusServiceUnavailable)
+					return
+				}
+				st := "queued"
+				if otherCompleted.Load() {
+					st = "completed"
+				}
+				select {
+				case otherReady <- struct{}{}:
+				default:
+				}
+				_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "status": st})
+			case "/download":
+				mu.Lock()
+				downloadByID[r.URL.Query().Get("id")]++
+				mu.Unlock()
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(output)
+			}
+		})
+		f := newTaskEngineFixtureOptions(t, generation.TaskEngineOptions{
+			MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: 10 * time.Millisecond,
+			RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
+		tp, input, model := setupReferenceFixture(t, f)
+		target := submitReferenceTask(t, f, tp.ID, model, input.ID, "远端过期")
+		waitForTask(t, f.catalog, target.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
+		op, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "占槽", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		other := submitReferenceTask(t, f, op.ID, model, input.ID, "占槽")
+		waitForTask(t, f.catalog, other.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
+		<-otherReady
+		draftBefore, _ := f.nodes.GetNodeDraft(f.ctx, target.NodeID)
+		mu.Lock()
+		stBefore, dlBefore := statusByID["target-remote"], downloadByID["target-remote"]
+		mu.Unlock()
+		if _, err := f.catalog.RefreshTask(f.ctx, target.ID); !errors.Is(err, generation.ErrTaskBusy) {
+			t.Fatalf("busy refresh = %v", err)
+		}
+		mu.Lock()
+		if statusByID["target-remote"] != stBefore || downloadByID["target-remote"] != dlBefore {
+			mu.Unlock()
+			t.Fatal("busy refresh hit remote provider")
+		}
+		mu.Unlock()
+
+		otherCompleted.Store(true)
+		waitForTask(t, f.catalog, other.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+		targetExpired.Store(true)
+		var ref generation.TaskSummary
+		testkit.Eventually(t, 2*time.Second, "refresh after release", func() bool {
+			var err error
+			ref, err = f.catalog.RefreshTask(f.ctx, target.ID)
+			if err != nil && !errors.Is(err, generation.ErrTaskBusy) {
+				t.Fatalf("unexpected refresh err: %v", err)
+			}
+			return err == nil
+		})
+		mu.Lock()
+		stAfter, dlAfter := statusByID["target-remote"], downloadByID["target-remote"]
+		mu.Unlock()
+		failed := waitForTask(t, f.catalog, target.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
+		draft, _ := f.nodes.GetNodeDraft(f.ctx, target.NodeID)
+		if stAfter != stBefore+1 || dlAfter != dlBefore || ref.Status != generation.TaskStatusFailed ||
+			failed.RemoteTaskID != "target-remote" || countRows(t, f, "generation_task_inputs") != 0 ||
+			d.submitCount.Load() != 2 || !reflect.DeepEqual(draft, draftBefore) {
+			t.Fatalf("expired=%#v st=%d->%d", failed, stBefore, stAfter)
+		}
+		if _, err := f.nodes.SaveNodeDraft(f.ctx, target.NodeID, draft); err != nil {
+			t.Fatalf("expired task kept lock: %v", err)
+		}
+	})
 }

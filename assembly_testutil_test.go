@@ -1,0 +1,253 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
+)
+
+const assemblyChildEnv = "KUROBAKO_ASSEMBLY_CHILD"
+
+func must[T any](v T, err error) func(*testing.T) T {
+	return func(t *testing.T) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+}
+
+func mustOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func closeAssembledServices(services *appServices) error {
+	if services == nil {
+		return nil
+	}
+	catalogErr := services.catalog.Close()
+	services.changes.Close()
+	return errors.Join(catalogErr, services.store.Close(), services.media.Close())
+}
+
+func openAppServices(t *testing.T, opts ...func(*appServiceOptions)) *appServices {
+	t.Helper()
+	dataDir := t.TempDir()
+	return openAppServicesAt(t, dataDir, filepath.Join(dataDir, "kurobako.db"), opts...)
+}
+
+func openAppServicesAt(t *testing.T, dataDir, dbPath string, opts ...func(*appServiceOptions)) *appServices {
+	t.Helper()
+	cfg := appServiceOptions{DataDir: dataDir, DBPath: dbPath}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	services := must(assembleAppServices(context.Background(), cfg))(t)
+	var closeOnce sync.Once
+	t.Cleanup(func() {
+		closeOnce.Do(func() { _ = closeAssembledServices(services) })
+	})
+	return services
+}
+
+func withFastEngine(opts *appServiceOptions) {
+	opts.Engine = generation.TaskEngineOptions{
+		MaxProviderTasks: 4, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
+		RequestTimeout: 5 * time.Second, CancelTimeout: 2 * time.Second, DownloadTimeout: 5 * time.Second,
+	}
+}
+
+func withMediaDriver(modelID string, driver generation.Driver) func(*appServiceOptions) {
+	return func(opts *appServiceOptions) {
+		prev := opts.RegisterDrivers
+		opts.RegisterDrivers = func(catalog *generation.Service) error {
+			if prev != nil {
+				if err := prev(catalog); err != nil {
+					return err
+				}
+			}
+			return catalog.RegisterMediaDriver("minimax", modelID, driver)
+		}
+	}
+}
+
+func withTextDrivers(opts *appServiceOptions) {
+	prev := opts.RegisterDrivers
+	opts.RegisterDrivers = func(catalog *generation.Service) error {
+		if prev != nil {
+			if err := prev(catalog); err != nil {
+				return err
+			}
+		}
+		return generation.RegisterTextDrivers(catalog)
+	}
+}
+
+// runAssemblyChild 在独立子进程中隔离会修改 mygo.App 全局钩子的测试
+func runAssemblyChild(t *testing.T, name string) bool {
+	t.Helper()
+	if os.Getenv(assemblyChildEnv) == "1" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+name+"$")
+	command.Env = append(os.Environ(), assemblyChildEnv+"=1")
+	output, err := command.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("%s child hung: %v\n%s", name, ctx.Err(), output)
+	}
+	if err != nil {
+		t.Fatalf("%s child: %v\n%s", name, err, output)
+	}
+	return true
+}
+
+func setLoopbackGuard(t *testing.T, enabled bool) {
+	t.Helper()
+	previous := platform.LoopbackGuardEnabled()
+	platform.SetLoopbackGuard(enabled)
+	t.Cleanup(func() { platform.SetLoopbackGuard(previous) })
+}
+
+func mustExec(t *testing.T, store *platform.Store, stmts ...sqlite.Statement) {
+	t.Helper()
+	if _, err := store.Transaction(context.Background(), stmts); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustImportPNG(t *testing.T, services *appServices, projectID, name string, w, h int, shade uint8) asset.Asset {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	mustOK(t, os.WriteFile(path, testkit.PNGShade(w, h, shade), 0o600))
+	return must(services.assets.ImportImageFile(context.Background(), projectID, path))(t)
+}
+
+func createMediaProvider(t *testing.T, services *appServices, name string) generation.ProviderSummary {
+	t.Helper()
+	return must(services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name: name, Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "assembly-media-key",
+	}))(t)
+}
+
+func createTextProvider(t *testing.T, services *appServices, name, baseURL string) (generation.ProviderSummary, string) {
+	t.Helper()
+	const modelID = "assembly-text"
+	p := must(services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
+		Name: name, Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat,
+		BaseURL: baseURL, APIKey: "assembly-text-key", ManualModels: []string{modelID},
+	}))(t)
+	return p, modelID
+}
+
+func saveDraft(
+	t *testing.T,
+	services *appServices,
+	nodeID, providerID, modelID, kind, mode, prompt string,
+	refs []node.ReferenceSlot,
+	paramOverrides ...map[string]string,
+) node.NodeDraft {
+	t.Helper()
+	ctx := context.Background()
+	model := must(services.catalog.ResolveProviderModel(ctx, providerID, modelID, kind))(t)
+	current := must(services.nodes.GetNodeDraft(ctx, nodeID))(t)
+	current.ProviderID = providerID
+	current.ModelID = modelID
+	current.InputMode = mode
+	current.Prompt = prompt
+	current.Params = generation.DefaultParams(model, mode)
+	for _, ov := range paramOverrides {
+		maps.Copy(current.Params, ov)
+	}
+	if refs != nil {
+		current.References = refs
+	}
+	return must(services.nodes.SaveNodeDraft(ctx, nodeID, current))(t)
+}
+
+func waitTask(t *testing.T, catalog *generation.Service, taskID string, pred func(generation.TaskSummary) bool) generation.TaskSummary {
+	t.Helper()
+	var last generation.TaskSummary
+	testkit.Eventually(t, 5*time.Second, fmt.Sprintf("task %s", taskID), func() bool {
+		last = must(catalog.GetTask(context.Background(), taskID))(t)
+		return pred(last)
+	})
+	return last
+}
+
+func waitStoredTaskStatus(t *testing.T, store *platform.Store, taskID string, want generation.TaskStatus) {
+	t.Helper()
+	testkit.Eventually(t, 5*time.Second, fmt.Sprintf("stored status %s for %s", want, taskID), func() bool {
+		rows := must(store.Query(context.Background(), "SELECT status FROM generation_tasks WHERE id=?", taskID))(t)
+		return len(rows.Values) == 1 && rows.Values[0][0] == string(want)
+	})
+}
+
+func writeSSEChatStream(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	flusher, _ := w.(http.Flusher)
+	delta, _ := json.Marshal(map[string]any{
+		"choices": []any{map[string]any{"delta": map[string]string{"content": body}}},
+	})
+	_, _ = fmt.Fprintf(w, "data: %s\n\n", delta)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+	if flusher != nil {
+		flusher.Flush()
+	}
+}
+
+func managedFiles(t *testing.T, root string) []string {
+	t.Helper()
+	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
+		return []string{}
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	files := []string{}
+	mustOK(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() {
+			return walkErr
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		slash := filepath.ToSlash(rel)
+		if strings.HasSuffix(slash, ".tmp") {
+			t.Fatalf("managed media left temporary file: %s", slash)
+		}
+		files = append(files, slash)
+		return nil
+	}))
+	sort.Strings(files)
+	return files
+}

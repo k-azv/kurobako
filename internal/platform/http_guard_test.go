@@ -16,414 +16,247 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func TestIsLoopbackURL(test *testing.T) {
-	allowed := []string{
-		"http://localhost",
-		"http://LOCALHOST:8080/path",
-		"https://127.0.0.1:4317",
-		"http://127.10.20.30",
-		"http://[::1]/media",
-	}
-	for _, target := range allowed {
-		if !platform.IsLoopbackURL(target) {
-			test.Errorf("%q should be loopback", target)
-		}
-	}
-	blocked := []string{
-		"",
-		"localhost:8080",
-		"ftp://localhost",
-		"http://example.com",
-		"https://1.1.1.1",
-		"http://10.0.0.1",
-		"http://localhost.evil.test",
-		"http://[::2]",
-	}
-	for _, target := range blocked {
-		if platform.IsLoopbackURL(target) {
-			test.Errorf("%q should not be loopback", target)
+func TestIsLoopbackURL(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		target string
+		want   bool
+	}{
+		{"http://localhost", true}, {"http://LOCALHOST:8080/path", true},
+		{"https://127.0.0.1:4317", true}, {"http://127.10.20.30", true}, {"http://[::1]/media", true},
+		{"", false}, {"localhost:8080", false}, {"ftp://localhost", false}, {"http://example.com", false},
+		{"https://1.1.1.1", false}, {"http://10.0.0.1", false}, {"http://localhost.evil.test", false}, {"http://[::2]", false},
+	} {
+		if got := platform.IsLoopbackURL(tc.target); got != tc.want {
+			t.Errorf("IsLoopbackURL(%q) = %v, want %v", tc.target, got, tc.want)
 		}
 	}
 }
 
-func TestLoopbackClientAllowsLoopbackServer(test *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(writer, "ok")
+func TestLoopbackClientAllowsAndBlocksTargets(t *testing.T) {
+	t.Parallel()
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
+	t.Cleanup(okSrv.Close)
+	redirSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://example.com/", http.StatusFound)
 	}))
-	defer server.Close()
+	t.Cleanup(redirSrv.Close)
 
 	client := platform.NewLoopbackHTTPClient(2 * time.Second)
-	response, err := client.Get(server.URL)
+	resp, err := client.Get(okSrv.URL)
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(response.Body)
-	if err != nil || response.StatusCode != http.StatusOK || string(body) != "ok" {
-		test.Fatalf("response = %d %q, err = %v", response.StatusCode, body, err)
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "ok" {
+		t.Fatalf("loopback GET = %d %q", resp.StatusCode, body)
 	}
-}
-
-func TestLoopbackClientRejectsNonLoopbackTargets(test *testing.T) {
-	client := platform.NewLoopbackHTTPClient(2 * time.Second)
-	for _, target := range []string{"https://example.com", "http://1.1.1.1"} {
-		response, err := client.Get(target)
-		if response != nil {
-			response.Body.Close()
-		}
-		if !errors.Is(err, platform.ErrLoopbackOnly) {
-			test.Errorf("%s error = %v, want ErrLoopbackOnly", target, err)
+	for _, target := range []string{"https://example.com", "http://1.1.1.1", redirSrv.URL} {
+		if r, err := client.Get(target); !errors.Is(err, platform.ErrLoopbackOnly) {
+			if r != nil {
+				r.Body.Close()
+			}
+			t.Errorf("Get(%s) err = %v, want ErrLoopbackOnly", target, err)
 		}
 	}
 }
 
-func TestLoopbackClientRejectsNonLoopbackRedirect(test *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		http.Redirect(writer, request, "https://example.com/", http.StatusFound)
-	}))
-	defer server.Close()
-
-	client := platform.NewLoopbackHTTPClient(2 * time.Second)
-	response, err := client.Get(server.URL)
-	if response != nil {
-		response.Body.Close()
-	}
-	if !errors.Is(err, platform.ErrLoopbackOnly) {
-		test.Fatalf("redirect error = %v, want ErrLoopbackOnly", err)
-	}
-}
-
-func TestHTTPClientsStripSensitiveHeadersOnCrossHostRedirect(test *testing.T) {
-	test.Setenv("KUROBAKO_LOOPBACK_ONLY", "")
+func TestHTTPClientsStripSensitiveHeadersOnRedirects(t *testing.T) {
+	// Mutates global loopback guard and env; keep serial
+	t.Setenv("KUROBAKO_LOOPBACK_ONLY", "")
 	platform.SetLoopbackGuard(false)
-	test.Cleanup(func() { platform.SetLoopbackGuard(false) })
-	clients := []struct {
+	t.Cleanup(func() { platform.SetLoopbackGuard(false) })
+
+	for _, c := range []struct {
 		name   string
 		client func() *http.Client
 	}{
 		{"unguarded", func() *http.Client { return platform.NewHTTPClient(2 * time.Second) }},
 		{"loopback", func() *http.Client { return platform.NewLoopbackHTTPClient(2 * time.Second) }},
-	}
-	for _, current := range clients {
-		test.Run(current.name, func(subtest *testing.T) {
-			assertCrossHostRedirectStripsSensitiveHeaders(subtest, current.client())
-		})
+	} {
+		t.Run(c.name+"/cross_host", func(t *testing.T) { assertRedirectStripsHeaders(t, c.client(), false) })
+		t.Run(c.name+"/return_to_origin", func(t *testing.T) { assertRedirectStripsHeaders(t, c.client(), true) })
 	}
 }
 
-func assertCrossHostRedirectStripsSensitiveHeaders(test *testing.T, client *http.Client) {
-	test.Helper()
+func assertRedirectStripsHeaders(t *testing.T, client *http.Client, returnToOrigin bool) {
+	t.Helper()
 	var mu sync.Mutex
 	reached := false
 	received := http.Header{}
-	destination := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		mu.Lock()
-		reached = true
-		received = request.Header.Clone()
-		mu.Unlock()
-		writer.WriteHeader(http.StatusNoContent)
-	}))
-	defer destination.Close()
-	redirect := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		http.Redirect(writer, request, destination.URL+request.URL.RequestURI(), http.StatusFound)
-	}))
-	defer redirect.Close()
 
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, redirect.URL, nil)
+	var origin *httptest.Server
+	dest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if returnToOrigin {
+			http.Redirect(w, r, origin.URL+"/final", http.StatusFound)
+			return
+		}
+		mu.Lock()
+		reached, received = true, r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(dest.Close)
+
+	origin = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/final" {
+			mu.Lock()
+			reached, received = true, r.Header.Clone()
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Redirect(w, r, dest.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	t.Cleanup(origin.Close)
+
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, origin.URL+"/start", nil)
+	for k, v := range map[string]string{"Authorization": "Bearer s", "X-Api-Key": "k1", "X-Goog-Api-Key": "k2", "Cookie": "c=1"} {
+		req.Header.Set(k, v)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	for name, value := range map[string]string{
-		"Authorization":  "Bearer redirect-secret",
-		"X-Api-Key":      "redirect-api-key",
-		"X-Goog-Api-Key": "redirect-google-key",
-		"Cookie":         "session=redirect-cookie",
-	} {
-		request.Header.Set(name, value)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		test.Fatal(err)
-	}
-	response.Body.Close()
+	resp.Body.Close()
 
 	mu.Lock()
-	wasReached := reached
-	headers := received.Clone()
+	wasReached, headers := reached, received.Clone()
 	mu.Unlock()
 	if !wasReached {
-		test.Fatal("redirect destination was not reached")
+		t.Fatal("redirect destination not reached")
 	}
 	for _, name := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "Cookie"} {
-		if value := headers.Get(name); value != "" {
-			test.Errorf("cross-host redirect forwarded %s = %q", name, value)
+		if v := headers.Get(name); v != "" {
+			t.Errorf("redirect forwarded %s = %q", name, v)
 		}
 	}
 }
 
-func TestHTTPClientsStripSensitiveHeadersWhenRedirectReturnsToOrigin(test *testing.T) {
-	test.Setenv("KUROBAKO_LOOPBACK_ONLY", "")
-	platform.SetLoopbackGuard(false)
-	test.Cleanup(func() { platform.SetLoopbackGuard(false) })
-	clients := []struct {
-		name   string
-		client func() *http.Client
-	}{
-		{"unguarded", func() *http.Client { return platform.NewHTTPClient(2 * time.Second) }},
-		{"loopback", func() *http.Client { return platform.NewLoopbackHTTPClient(2 * time.Second) }},
-	}
-	for _, current := range clients {
-		test.Run(current.name, func(subtest *testing.T) {
-			assertReturningRedirectStripsSensitiveHeaders(subtest, current.client())
-		})
-	}
+type recordingTransport struct{ calls int }
+
+func (rt *recordingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	rt.calls++
+	return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Request: r}, nil
 }
 
-func assertReturningRedirectStripsSensitiveHeaders(test *testing.T, client *http.Client) {
-	test.Helper()
-	var mu sync.Mutex
-	reached := false
-	received := http.Header{}
-	var origin *httptest.Server
-	foreign := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		http.Redirect(writer, request, origin.URL+"/final", http.StatusFound)
-	}))
-	defer foreign.Close()
-	origin = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		switch request.URL.Path {
-		case "/start":
-			http.Redirect(writer, request, foreign.URL+"/hop", http.StatusFound)
-		case "/final":
-			mu.Lock()
-			reached = true
-			received = request.Header.Clone()
-			mu.Unlock()
-			writer.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(writer, request)
-		}
-	}))
-	defer origin.Close()
-
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, origin.URL+"/start", nil)
-	if err != nil {
-		test.Fatal(err)
-	}
-	for name, value := range map[string]string{
-		"Authorization":  "Bearer redirect-secret",
-		"X-Api-Key":      "redirect-api-key",
-		"X-Goog-Api-Key": "redirect-google-key",
-	} {
-		request.Header.Set(name, value)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		test.Fatal(err)
-	}
-	response.Body.Close()
-
-	mu.Lock()
-	wasReached := reached
-	headers := received.Clone()
-	mu.Unlock()
-	if !wasReached {
-		test.Fatal("redirect origin was not revisited")
-	}
-	for _, name := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key"} {
-		if value := headers.Get(name); value != "" {
-			test.Errorf("returning redirect forwarded %s = %q", name, value)
-		}
-	}
-}
-
-type recordingTransport struct {
-	calls int
-}
-
-func (transport *recordingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	transport.calls++
-	return &http.Response{
-		StatusCode: http.StatusNoContent,
-		Body:       http.NoBody,
-		Request:    request,
-	}, nil
-}
-
-func TestWrappedLoopbackTransportChecksBeforeBase(test *testing.T) {
+func TestWrappedLoopbackTransport(t *testing.T) {
+	t.Parallel()
 	base := &recordingTransport{}
-	transport := platform.WrapLoopbackTransport(base)
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost:8080/", nil)
-	if err != nil {
-		test.Fatal(err)
+	tr := platform.WrapLoopbackTransport(base)
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost:8080/", nil)
+	if resp, err := tr.RoundTrip(req); err != nil || resp.StatusCode != 204 || base.calls != 1 {
+		t.Fatalf("loopback = %#v, err=%v, calls=%d", resp, err, base.calls)
 	}
-	response, err := transport.RoundTrip(request)
-	if err != nil || response.StatusCode != http.StatusNoContent || base.calls != 1 {
-		test.Fatalf("loopback round trip = %#v, err = %v, calls = %d", response, err, base.calls)
+	req, _ = http.NewRequestWithContext(context.Background(), http.MethodGet, "https://example.com/", nil)
+	if resp, err := tr.RoundTrip(req); resp != nil || !errors.Is(err, platform.ErrLoopbackOnly) || base.calls != 1 {
+		t.Fatalf("blocked = %#v, err=%v, calls=%d", resp, err, base.calls)
 	}
-	request, err = http.NewRequestWithContext(context.Background(), http.MethodGet, "https://example.com/", nil)
-	if err != nil {
-		test.Fatal(err)
-	}
-	response, err = transport.RoundTrip(request)
-	if response != nil || !errors.Is(err, platform.ErrLoopbackOnly) || base.calls != 1 {
-		test.Fatalf("blocked round trip = %#v, err = %v, calls = %d", response, err, base.calls)
-	}
-}
 
-func TestWrappedTransportReplacesEnvironmentProxy(test *testing.T) {
-	var proxyHits atomic.Int32
-	proxy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+	var proxyHits, dialCalls atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		proxyHits.Add(1)
-		writer.WriteHeader(http.StatusNoContent)
+		w.WriteHeader(http.StatusNoContent)
 	}))
-	defer proxy.Close()
-	proxyURL, err := url.Parse(proxy.URL)
-	if err != nil {
-		test.Fatal(err)
-	}
-	base := &http.Transport{
-		Proxy: func(*http.Request) (*url.URL, error) {
-			return proxyURL, nil
-		},
-	}
-	transport := platform.WrapLoopbackTransport(base)
-	client := &http.Client{Transport: transport, Timeout: 2 * time.Second}
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(writer, "direct")
-	}))
-	defer server.Close()
+	t.Cleanup(proxy.Close)
+	proxyURL, _ := url.Parse(proxy.URL)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "direct") }))
+	t.Cleanup(srv.Close)
 
-	response, err := client.Get(server.URL)
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(response.Body)
-	if err != nil || string(body) != "direct" || proxyHits.Load() != 0 {
-		test.Fatalf("response = %q, err = %v, proxy hits = %d", body, err, proxyHits.Load())
-	}
-}
-
-func TestWrappedTransportReplacesCustomDialer(test *testing.T) {
-	var dialCalls atomic.Int32
-	base := &http.Transport{
-		Proxy: nil,
-		DialContext: func(context.Context, string, string) (net.Conn, error) {
+	for _, b := range []*http.Transport{
+		{Proxy: func(*http.Request) (*url.URL, error) { return proxyURL, nil }},
+		{DialContext: func(context.Context, string, string) (net.Conn, error) {
 			dialCalls.Add(1)
 			return nil, errors.New("custom dialer used")
-		},
+		}},
+	} {
+		resp, err := (&http.Client{Transport: platform.WrapLoopbackTransport(b), Timeout: 2 * time.Second}).Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(body) != "direct" {
+			t.Fatalf("resp = %q", body)
+		}
 	}
-	transport := platform.WrapLoopbackTransport(base)
-	client := &http.Client{Transport: transport, Timeout: 2 * time.Second}
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		writer.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-
-	response, err := client.Get(server.URL)
-	if err != nil {
-		test.Fatal(err)
-	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusNoContent || dialCalls.Load() != 0 {
-		test.Fatalf("response = %d, custom dial calls = %d", response.StatusCode, dialCalls.Load())
+	if proxyHits.Load() != 0 || dialCalls.Load() != 0 {
+		t.Fatalf("proxyHits=%d dialCalls=%d", proxyHits.Load(), dialCalls.Load())
 	}
 }
 
-func TestLoopbackGuardSwitchAndEnvironment(test *testing.T) {
-	test.Setenv("KUROBAKO_LOOPBACK_ONLY", "")
-	platform.SetLoopbackGuard(false)
-	test.Cleanup(func() { platform.SetLoopbackGuard(false) })
-	if platform.LoopbackGuardEnabled() {
-		test.Fatal("guard enabled without switch or environment")
-	}
-	test.Setenv("KUROBAKO_LOOPBACK_ONLY", "1")
-	if !platform.LoopbackGuardEnabled() {
-		test.Fatal("guard did not honor KUROBAKO_LOOPBACK_ONLY")
-	}
-	platform.SetLoopbackGuard(false)
-	test.Setenv("KUROBAKO_LOOPBACK_ONLY", "")
-	platform.SetLoopbackGuard(true)
-	if !platform.LoopbackGuardEnabled() {
-		test.Fatal("guard did not honor SetLoopbackGuard")
-	}
-}
-
-func TestNewHTTPClientHonorsGuard(test *testing.T) {
-	platform.SetLoopbackGuard(true)
-	test.Cleanup(func() { platform.SetLoopbackGuard(false) })
-	client := platform.NewHTTPClient(2 * time.Second)
-	response, err := client.Get("https://example.com")
-	if response != nil {
-		response.Body.Close()
-	}
-	if !errors.Is(err, platform.ErrLoopbackOnly) {
-		test.Fatalf("guarded client error = %v, want ErrLoopbackOnly", err)
-	}
-}
-
-func TestInstallLoopbackGuardProtectsDefaultClient(test *testing.T) {
-	originalTransport := http.DefaultTransport
-	originalRedirect := http.DefaultClient.CheckRedirect
-	test.Cleanup(func() {
-		http.DefaultTransport = originalTransport
-		http.DefaultClient.CheckRedirect = originalRedirect
+func TestLoopbackGuardEnvAndInstall(t *testing.T) {
+	// Mutates global env, loopback guard, and http.DefaultTransport/Client; keep serial
+	origT, origR := http.DefaultTransport, http.DefaultClient.CheckRedirect
+	t.Cleanup(func() {
+		http.DefaultTransport, http.DefaultClient.CheckRedirect = origT, origR
 		platform.SetLoopbackGuard(false)
 	})
-	var proxyHits atomic.Int32
-	proxy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		proxyHits.Add(1)
-		writer.WriteHeader(http.StatusNoContent)
-	}))
-	defer proxy.Close()
-	test.Setenv("HTTP_PROXY", proxy.URL)
-	test.Setenv("HTTPS_PROXY", proxy.URL)
-	test.Setenv("ALL_PROXY", proxy.URL)
-	test.Setenv("NO_PROXY", "")
-	platform.InstallLoopbackGuard()
+
+	t.Setenv("KUROBAKO_LOOPBACK_ONLY", "")
+	platform.SetLoopbackGuard(false)
+	if platform.LoopbackGuardEnabled() {
+		t.Fatal("guard enabled without switch or env")
+	}
+	t.Setenv("KUROBAKO_LOOPBACK_ONLY", "1")
 	if !platform.LoopbackGuardEnabled() {
-		test.Fatal("install did not enable the guard")
+		t.Fatal("guard ignored KUROBAKO_LOOPBACK_ONLY")
 	}
-	if http.DefaultClient.CheckRedirect == nil {
-		test.Fatal("install did not configure the default client redirect guard")
+	t.Setenv("KUROBAKO_LOOPBACK_ONLY", "")
+	platform.SetLoopbackGuard(true)
+	if !platform.LoopbackGuardEnabled() {
+		t.Fatal("guard ignored SetLoopbackGuard")
 	}
+	if r, err := platform.NewHTTPClient(2 * time.Second).Get("https://example.com"); !errors.Is(err, platform.ErrLoopbackOnly) {
+		if r != nil {
+			r.Body.Close()
+		}
+		t.Fatalf("guarded client err = %v", err)
+	}
+	platform.SetLoopbackGuard(false)
 
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(writer, "loopback")
+	var proxyHits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		proxyHits.Add(1)
+		w.WriteHeader(http.StatusNoContent)
 	}))
-	defer server.Close()
-	response, err := http.DefaultClient.Get(server.URL)
-	if err != nil {
-		test.Fatal(err)
+	t.Cleanup(proxy.Close)
+	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} {
+		t.Setenv(k, proxy.URL)
 	}
-	body, err := io.ReadAll(response.Body)
-	response.Body.Close()
-	if err != nil || response.StatusCode != http.StatusOK || string(body) != "loopback" || proxyHits.Load() != 0 {
-		test.Fatalf("loopback response = %d %q, err = %v, proxy hits = %d", response.StatusCode, body, err, proxyHits.Load())
+	t.Setenv("NO_PROXY", "")
+	platform.InstallLoopbackGuard()
+	if !platform.LoopbackGuardEnabled() || http.DefaultClient.CheckRedirect == nil {
+		t.Fatal("InstallLoopbackGuard incomplete")
 	}
 
-	response, err = http.DefaultClient.Get("https://example.com")
-	if response != nil {
-		response.Body.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "loopback") }))
+	t.Cleanup(srv.Close)
+	resp, err := http.DefaultClient.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !errors.Is(err, platform.ErrLoopbackOnly) {
-		test.Fatalf("external default client error = %v, want ErrLoopbackOnly", err)
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "loopback" || proxyHits.Load() != 0 {
+		t.Fatalf("default loopback = %d %q proxy=%d", resp.StatusCode, body, proxyHits.Load())
+	}
+
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://example.com/", http.StatusFound)
+	}))
+	t.Cleanup(redir.Close)
+	for _, target := range []string{"https://example.com", redir.URL} {
+		if r, err := http.DefaultClient.Get(target); !errors.Is(err, platform.ErrLoopbackOnly) {
+			if r != nil {
+				r.Body.Close()
+			}
+			t.Fatalf("default client %s err = %v", target, err)
+		}
 	}
 	if proxyHits.Load() != 0 {
-		test.Fatalf("external request reached the environment proxy %d times", proxyHits.Load())
+		t.Fatalf("external reached proxy %d times", proxyHits.Load())
 	}
-
-	redirect := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		http.Redirect(writer, request, "https://example.com/", http.StatusFound)
-	}))
-	defer redirect.Close()
-	response, err = http.DefaultClient.Get(redirect.URL)
-	if response != nil {
-		response.Body.Close()
-	}
-	if !errors.Is(err, platform.ErrLoopbackOnly) {
-		test.Fatalf("default client redirect error = %v, want ErrLoopbackOnly", err)
-	}
-
-	assertCrossHostRedirectStripsSensitiveHeaders(test, http.DefaultClient)
+	assertRedirectStripsHeaders(t, http.DefaultClient, false)
 }

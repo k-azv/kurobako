@@ -1,0 +1,121 @@
+package generation_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/testkit"
+)
+
+func TestGenerationTaskLifecycleQueries(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newTaskStore(t)
+	mustExec(t, store,
+		sqlite.Statement{SQL: "INSERT INTO projects(id,name,viewport_x,viewport_y,viewport_zoom,created_at,updated_at) VALUES('p','P',0,0,1,1,1)"},
+		sqlite.Statement{SQL: "INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('t','p','n','image','uncertain','provider','model','text-to-image',1,1)"},
+	)
+	catalog := generation.New(store, nil, "")
+	for _, st := range []struct {
+		status      generation.TaskStatus
+		holdsLocks  bool
+		activeLocal int
+	}{
+		{generation.TaskStatusLocalQueued, true, 1}, {generation.TaskStatusSubmitting, true, 1},
+		{generation.TaskStatusQueued, true, 1}, {generation.TaskStatusRunning, true, 1},
+		{generation.TaskStatusDownloadingArchiving, true, 1}, {generation.TaskStatusUncertain, true, 0},
+		{generation.TaskStatusSucceeded, false, 0}, {generation.TaskStatusFailed, false, 0},
+		{generation.TaskStatusCancelled, false, 0}, {generation.TaskStatusAbandoned, false, 0},
+	} {
+		t.Run(string(st.status), func(t *testing.T) {
+			mustExec(t, store, sqlite.Statement{SQL: "UPDATE generation_tasks SET status=? WHERE id='t'", Args: []any{string(st.status)}})
+			pLock, err := generation.HasNonTerminalProjectTasks(ctx, store, "p")
+			provLock, pErr := generation.HasNonTerminalProviderTasks(ctx, store, "provider")
+			cnt, cErr := catalog.ActiveLocalTaskCount(ctx)
+			if err != nil || pErr != nil || cErr != nil || pLock != st.holdsLocks || provLock != st.holdsLocks || cnt != st.activeLocal {
+				t.Fatalf("locks=%v/%v cnt=%d errs=%v/%v/%v", pLock, provLock, cnt, err, pErr, cErr)
+			}
+		})
+	}
+	if stmts := generation.DeleteProjectStatements("p"); len(stmts) != 2 {
+		t.Fatalf("delete statements = %d, want 2", len(stmts))
+	}
+}
+
+func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newTaskStore(t)
+	for _, row := range mustQuery(t, store, "PRAGMA table_info(generation_tasks)").Values {
+		if len(row) > 1 && row[1] == "frozen_inputs_json" {
+			t.Fatal("legacy frozen_inputs_json column remains")
+		}
+	}
+	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_tasks_node_nonterminal','generation_versions_task')`); len(objs.Values) != 3 {
+		t.Fatalf("schema objects = %#v", objs.Values)
+	}
+	mustExec(t, store,
+		sqlite.Statement{SQL: "INSERT INTO projects(id,name,viewport_x,viewport_y,viewport_zoom,created_at,updated_at) VALUES('p','P',0,0,1,1,1)"},
+		sqlite.Statement{SQL: `INSERT INTO project_assets(id,project_id,kind,text_body,name,created_at) VALUES('text-asset','p','text','正文','正文',1),('output-asset','p','text','产出','产出',1)`},
+		sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-1','p','node-1','text','queued','provider','model','script',1,1)`},
+	)
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
+		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-2','p','node-1','text','running','provider','model','script',1,1)`,
+	}}); err == nil {
+		t.Fatal("second non-terminal task for one node was accepted")
+	}
+	mustExec(t, store,
+		sqlite.Statement{SQL: "UPDATE generation_tasks SET status='failed',finished_at=2 WHERE id='task-1'"},
+		sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-2','p','node-1','text','queued','provider','model','script',2,2)`},
+		sqlite.Statement{SQL: `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('task-2',0,'reference','text','正文','text-asset',NULL)`},
+		sqlite.Statement{SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('version-1','p','node-1','task-2',1,'output-asset',2)`},
+	)
+	for _, tc := range []struct{ name, sql string }{
+		{"second version for task", `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('version-2','p','node-1','task-2',2,'output-asset',2)`},
+		{"delete frozen input asset", "DELETE FROM project_assets WHERE id='text-asset'"},
+		{"blank frozen input role", `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('task-2',1,'   ','text','正文','text-asset',NULL)`},
+	} {
+		if _, err := store.Transaction(ctx, []sqlite.Statement{{SQL: tc.sql}}); err == nil {
+			t.Fatalf("%s unexpectedly succeeded", tc.name)
+		}
+	}
+	mustExec(t, store, sqlite.Statement{SQL: "DELETE FROM generation_tasks WHERE id='task-2'"})
+	if count := testkit.RowCount(t, store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id='task-2'"); count != 0 {
+		t.Fatalf("frozen inputs after task delete = %d, want 0", count)
+	}
+}
+
+func TestRestoreVersionStatementsKeepsOnlyAvailableTaskIDs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := testkit.OpenStore(t, append(asset.Migrations(), generation.Migrations()...)...)
+	mustExec(t, store,
+		sqlite.Statement{SQL: `INSERT INTO project_assets(id,project_id,kind,text_body,created_at) VALUES('asset-1','project','text','one',1),('asset-2','project','text','two',2),('asset-3','project','text','three',3),('asset-4','project','text','four',4),('asset-5','project','text','five',5),('asset-6','project','text','six',6)`},
+		sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-valid','project','node','image','succeeded','provider','model','mode',1,1),('task-occupied','project','node','image','succeeded','provider','model','mode',1,1),('task-mismatch','project','other-node','image','succeeded','provider','model','mode',1,1)`},
+		sqlite.Statement{SQL: `INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('occupied-version','project','node','task-occupied',99,'asset-5',1)`},
+	)
+	stmts, err := generation.RestoreVersionStatements(ctx, store, []generation.VersionRow{
+		{ID: "version-1", ProjectID: "project", NodeID: "node", TaskID: "task-valid", VersionNumber: 1, OutputAssetID: "asset-1", CreatedAt: 1},
+		{ID: "version-2", ProjectID: "project", NodeID: "node", TaskID: "task-valid", VersionNumber: 2, OutputAssetID: "asset-2", CreatedAt: 2},
+		{ID: "version-3", ProjectID: "project", NodeID: "node", TaskID: "task-missing", VersionNumber: 3, OutputAssetID: "asset-3", CreatedAt: 3},
+		{ID: "version-4", ProjectID: "project", NodeID: "node", TaskID: "task-occupied", VersionNumber: 4, OutputAssetID: "asset-4", CreatedAt: 4},
+		{ID: "version-5", ProjectID: "project", NodeID: "node", TaskID: "task-mismatch", VersionNumber: 5, OutputAssetID: "asset-5", CreatedAt: 5},
+		{ID: "version-6", ProjectID: "project", NodeID: "node", VersionNumber: 6, OutputAssetID: "asset-6", CreatedAt: 6},
+	})
+	noErr(t, err)
+	mustExec(t, store, stmts...)
+
+	rows := mustQuery(t, store, `SELECT id,COALESCE(task_id,'') FROM generation_versions WHERE id LIKE 'version-%' ORDER BY id`)
+	want := map[string]string{"version-1": "task-valid", "version-2": "", "version-3": "", "version-4": "", "version-5": "", "version-6": ""}
+	if len(rows.Values) != len(want) {
+		t.Fatalf("restored = %#v", rows.Values)
+	}
+	for _, row := range rows.Values {
+		if id, taskID := row[0].(string), row[1].(string); taskID != want[id] {
+			t.Fatalf("version %s task_id = %q, want %q", id, taskID, want[id])
+		}
+	}
+}

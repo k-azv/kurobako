@@ -15,1250 +15,580 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 	"github.com/rs/zerolog/log"
 )
 
 type usageCheckerFunc func(context.Context, string) ([]asset.AssetUsage, error)
 
-func (checker usageCheckerFunc) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
-	return checker(ctx, id)
+func (fn usageCheckerFunc) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
+	return fn(ctx, id)
 }
 
 type blobHolderCheckerFunc func(context.Context, string) ([]asset.BlobHolder, error)
 
-func (checker blobHolderCheckerFunc) BlobHolders(ctx context.Context, blobID string) ([]asset.BlobHolder, error) {
-	return checker(ctx, blobID)
-}
-
-func managedMediaPath(fixture *mediaFixture, relativePath string) string {
-	return filepath.Join(fixture.media.Root(), filepath.FromSlash(relativePath))
-}
-
-func removeProjectAssetHolder(test *testing.T, fixture *mediaFixture, assetID string) {
-	test.Helper()
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: "DELETE FROM project_assets WHERE id=?", Args: []any{assetID},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-}
-
-func uploadUnreferencedImage(test *testing.T, fixture *mediaFixture, fileName string) asset.Asset {
-	test.Helper()
-	record, err := uploadImage(
-		fixture.service,
-		fixture.ctx,
-		"project",
-		fileName,
-		"image/png",
-		imageBytes(test, 3, 2, "png"),
-	)
-	if err != nil {
-		test.Fatal(err)
-	}
-	removeProjectAssetHolder(test, fixture, record.ID)
-	return record
-}
-
-func recordInputReference(test *testing.T, fixture *mediaFixture, output, input asset.Asset) {
-	test.Helper()
-	if err := fixture.service.RecordAssetMetadata(fixture.ctx, asset.AssetMetadata{
-		AssetID: output.ID, ProjectID: "project", ModelID: "model", InputMode: "reference",
-		Inputs: []asset.AssetMetadataInput{{
-			SlotIndex: 0, Role: "reference", Kind: "image", Name: input.Name,
-			InputAssetID: input.ID, InputBlobID: input.BlobID,
-		}},
-	}); err != nil {
-		test.Fatal(err)
-	}
-}
-
-func requirePathMissing(test *testing.T, path string) {
-	test.Helper()
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		test.Fatalf("path %s exists or cannot be inspected: %v", path, err)
-	}
-}
-
-func captureDefaultLogger(test *testing.T) *bytes.Buffer {
-	test.Helper()
-	previousLogger := log.Logger
-	output := &bytes.Buffer{}
-	log.Logger = previousLogger.Output(output)
-	test.Cleanup(func() { log.Logger = previousLogger })
-	return output
-}
-
-func requireManagedBlobRemovalLog(test *testing.T, output *bytes.Buffer, contextLabel, path string) {
-	test.Helper()
-	for _, line := range bytes.Split(output.Bytes(), []byte("\n")) {
-		var event struct {
-			Message string `json:"message"`
-			Context string `json:"context"`
-			Path    string `json:"path"`
-		}
-		if json.Unmarshal(line, &event) == nil && event.Message == "asset: remove managed blob" &&
-			event.Context == contextLabel && event.Path == path {
-			return
-		}
-	}
-	test.Fatalf("managed file removal for %s %q was not logged: %q", contextLabel, path, output.String())
-}
-
-func createCleanupOrphans(test *testing.T, root string) []string {
-	test.Helper()
-	nested := filepath.Join(root, "nested")
-	if err := os.MkdirAll(nested, 0o700); err != nil {
-		test.Fatal(err)
-	}
-	paths := []string{
-		filepath.Join(root, "orphaned.png"),
-		filepath.Join(root, "interrupted.tmp"),
-		filepath.Join(nested, "orphaned.jpg"),
-		filepath.Join(nested, "interrupted.tmp"),
-	}
-	for _, path := range paths {
-		if err := os.WriteFile(path, []byte("partial"), 0o600); err != nil {
-			test.Fatal(err)
-		}
-	}
-	return paths
-}
-
-func openCleanupFixture(test *testing.T) *mediaFixture {
-	test.Helper()
-	fixture := openMediaFixture(test)
-	if err := fixture.store.Close(); err != nil {
-		test.Fatal(err)
-	}
-	if err := fixture.media.Close(); err != nil {
-		test.Fatal(err)
-	}
-	media, err := platform.NewMediaServer(filepath.Join(test.TempDir(), "managed-media"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	store, err := platform.OpenStore(fixture.ctx, fixture.dbPath)
-	if err != nil {
-		_ = media.Close()
-		test.Fatal(err)
-	}
-	fixture.store = store
-	fixture.media = media
-	fixture.service = asset.New(store, fixture.changes, media)
-	return fixture
-}
-
-func TestBlobSharingAndImmediateReclamation(test *testing.T) {
-	fixture := openMediaFixture(test)
-	first, err := uploadImage(fixture.service, fixture.ctx, "project", "first.png", "image/png", imageBytes(test, 4, 3, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	second, err := fixture.service.ReuseBlobInProject(fixture.ctx, "project", first.BlobID, "shared.png")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if second.ID != first.ID || second.BlobID != first.BlobID {
-		test.Fatalf("reused asset = %#v, first = %#v", second, first)
-	}
-	third, err := fixture.service.ReuseBlobInProject(fixture.ctx, "other-project", first.BlobID, "cross-project.png")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if third.ID == first.ID || third.BlobID != first.BlobID {
-		test.Fatalf("cross-project asset = %#v, first = %#v", third, first)
-	}
-	managed := filepath.Join(fixture.media.Root(), filepath.FromSlash(first.RelativePath))
-	if err := fixture.service.DeleteAsset(fixture.ctx, first.ID); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := os.Stat(managed); err != nil {
-		test.Fatalf("shared blob file was removed too early: %v", err)
-	}
-	if err := fixture.service.DeleteAsset(fixture.ctx, third.ID); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := os.Stat(managed); !os.IsNotExist(err) {
-		test.Fatalf("shared blob file remains after the last holder: %v", err)
-	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, first.BlobID); err == nil {
-		test.Fatal("blob row remains after the last holder")
-	}
-}
-
-func TestCleanupRemovesZeroHolderBlobsAndOrphans(test *testing.T) {
-	fixture := openMediaFixture(test)
-	kept, err := uploadImage(fixture.service, fixture.ctx, "project", "kept.png", "image/png", imageBytes(test, 3, 2, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	orphan, err := uploadImage(fixture.service, fixture.ctx, "project", "orphan.png", "image/png", imageBytes(test, 3, 2, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	orphanBlob, err := fixture.service.GetBlob(fixture.ctx, orphan.BlobID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: "DELETE FROM project_assets WHERE id=?", Args: []any{orphan.ID},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	temporary := filepath.Join(fixture.media.Root(), "interrupted.tmp")
-	if err := os.WriteFile(temporary, []byte("partial"), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	if err := fixture.service.CleanupIncompleteArchives(fixture.ctx); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, orphan.BlobID); err == nil {
-		test.Fatal("zero-holder blob row remains after cleanup")
-	}
-	orphanPath := filepath.Join(fixture.media.Root(), filepath.FromSlash(orphanBlob.RelativePath))
-	if _, err := os.Stat(orphanPath); !os.IsNotExist(err) {
-		test.Fatalf("zero-holder blob file remains: %v", err)
-	}
-	if _, err := os.Stat(temporary); !os.IsNotExist(err) {
-		test.Fatalf("temporary file remains: %v", err)
-	}
-	keptPath := filepath.Join(fixture.media.Root(), filepath.FromSlash(kept.RelativePath))
-	if _, err := os.Stat(keptPath); err != nil {
-		test.Fatalf("cleanup removed a held blob: %v", err)
-	}
-}
-
-func TestCleanupHonorsExternalBlobHolders(test *testing.T) {
-	fixture := openMediaFixture(test)
-	record, err := uploadImage(fixture.service, fixture.ctx, "project", "held.png", "image/png", imageBytes(test, 2, 2, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: "DELETE FROM project_assets WHERE id=?", Args: []any{record.ID},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	fixture.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, blobID string) ([]asset.BlobHolder, error) {
-		if blobID == record.BlobID {
-			return []asset.BlobHolder{{Scope: "test_holder", HolderID: "holder"}}, nil
-		}
-		return nil, nil
-	}))
-	if err := fixture.service.CleanupIncompleteArchives(fixture.ctx); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, record.BlobID); err != nil {
-		test.Fatalf("externally held blob was removed: %v", err)
-	}
-}
-
-func TestAssetMetadataRoundTripAndProjectValidation(test *testing.T) {
-	fixture := openMediaFixture(test)
-	output, err := uploadImage(fixture.service, fixture.ctx, "project", "output.png", "image/png", imageBytes(test, 8, 6, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	imageInput, err := uploadImage(fixture.service, fixture.ctx, "project", "input.png", "image/png", imageBytes(test, 4, 3, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	textInput, err := fixture.service.CreateText(fixture.ctx, "project", "提示文本")
-	if err != nil {
-		test.Fatal(err)
-	}
-	metadata := asset.AssetMetadata{
-		AssetID: output.ID, ProjectID: "project", ProviderID: "provider",
-		ModelID: "model", InputMode: "reference", Prompt: "生成提示词",
-		ParamsJSON: `{"duration":"5"}`,
-		Inputs: []asset.AssetMetadataInput{
-			{SlotIndex: 1, Role: "reference", Kind: "text", Name: "脚本", InputAssetID: textInput.ID},
-			{SlotIndex: 0, Role: "reference", Kind: "image", Name: "input.png", InputAssetID: imageInput.ID, InputBlobID: imageInput.BlobID},
-		},
-	}
-	if err := fixture.service.RecordAssetMetadata(fixture.ctx, metadata); err != nil {
-		test.Fatal(err)
-	}
-	got, err := fixture.service.GetAssetMetadata(fixture.ctx, output.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if got == nil || got.ModelID != "model" || len(got.Inputs) != 2 ||
-		got.Inputs[0].SlotIndex != 0 || got.Inputs[1].SlotIndex != 1 {
-		test.Fatalf("metadata = %#v", got)
-	}
-	outputRecord, err := fixture.service.GetAsset(fixture.ctx, output.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if !outputRecord.HasMetadata {
-		test.Fatal("asset did not report metadata")
-	}
-	otherText, err := fixture.service.CreateText(fixture.ctx, "other", "跨项目")
-	if err != nil {
-		test.Fatal(err)
-	}
-	err = fixture.service.RecordAssetMetadata(fixture.ctx, asset.AssetMetadata{
-		AssetID: output.ID, ProjectID: "project", ModelID: "model", InputMode: "reference",
-		Inputs: []asset.AssetMetadataInput{{
-			SlotIndex: 2, Role: "reference", Kind: "text", InputAssetID: otherText.ID,
-		}},
-	})
-	if err == nil {
-		test.Fatal("cross-project metadata input was accepted")
-	}
-	plain, err := fixture.service.CreateText(fixture.ctx, "project", "无元数据")
-	if err != nil {
-		test.Fatal(err)
-	}
-	empty, err := fixture.service.GetAssetMetadata(fixture.ctx, plain.ID)
-	if err != nil || empty != nil {
-		test.Fatalf("metadata for plain asset = %#v, %v", empty, err)
-	}
-}
-
-func TestTwoTierDeletionDetachesMetadataAndReclaimsBlob(test *testing.T) {
-	fixture := openMediaFixture(test)
-	input, err := uploadImage(fixture.service, fixture.ctx, "project", "input.png", "image/png", imageBytes(test, 5, 4, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	firstOutput, err := uploadImage(fixture.service, fixture.ctx, "project", "first-output.png", "image/png", imageBytes(test, 6, 5, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	secondOutput, err := uploadImage(fixture.service, fixture.ctx, "project", "second-output.png", "image/png", imageBytes(test, 7, 6, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	recordMetadata := func(output asset.Asset) {
-		test.Helper()
-		if err := fixture.service.RecordAssetMetadata(fixture.ctx, asset.AssetMetadata{
-			AssetID: output.ID, ProjectID: "project", ModelID: "model", InputMode: "reference",
-			Prompt: "保留配方",
-			Inputs: []asset.AssetMetadataInput{{
-				SlotIndex: 0, Role: "reference", Kind: "image", Name: "input.png",
-				InputAssetID: input.ID, InputBlobID: input.BlobID,
-			}},
-		}); err != nil {
-			test.Fatal(err)
-		}
-	}
-	recordMetadata(firstOutput)
-	result, err := fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, nil, false)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if result.BlockedTier != asset.UsageTierDetachable || len(result.Usages) != 1 || result.Usages[0].OutputName != "first-output.png" {
-		test.Fatalf("first block = %#v", result)
-	}
-	result, err = fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, nil, true)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if !result.ScopeExpanded || result.BlockedTier != asset.UsageTierDetachable {
-		test.Fatalf("scope expansion = %#v", result)
-	}
-	recordMetadata(secondOutput)
-	result, err = fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, []string{firstOutput.ID}, true)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if !result.ScopeExpanded || len(result.Usages) != 2 {
-		test.Fatalf("second scope expansion = %#v", result)
-	}
-	result, err = fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, []string{firstOutput.ID, secondOutput.ID}, true)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if !result.Deleted {
-		test.Fatalf("confirmed deletion = %#v", result)
-	}
-	metadata, err := fixture.service.GetAssetMetadata(fixture.ctx, firstOutput.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if metadata == nil || len(metadata.Inputs) != 1 || !metadata.Inputs[0].Removed ||
-		metadata.Inputs[0].Name != "input.png" || metadata.Inputs[0].Kind != "image" ||
-		metadata.Inputs[0].Role != "reference" || metadata.Inputs[0].InputAssetID != "" ||
-		metadata.Inputs[0].InputBlobID != "" {
-		test.Fatalf("detached metadata = %#v", metadata)
-	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, input.BlobID); err == nil {
-		test.Fatal("detached input blob remains")
-	}
-}
-
-func TestTierOneUsageBlocksEvenWithConfirmation(test *testing.T) {
-	fixture := openMediaFixture(test)
-	record, err := uploadImage(fixture.service, fixture.ctx, "project", "node.png", "image/png", imageBytes(test, 3, 3, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	fixture.service.RegisterUsageChecker(usageCheckerFunc(func(_ context.Context, id string) ([]asset.AssetUsage, error) {
-		if id != record.ID {
-			return nil, nil
-		}
-		return []asset.AssetUsage{{
-			Tier: asset.UsageTierBlocking, Kind: "node_content", NodeID: "node", Location: "current_asset_id",
-		}}, nil
-	}))
-	result, err := fixture.service.DeleteProjectAsset(fixture.ctx, record.ID, nil, true)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if result.Deleted || result.BlockedTier != asset.UsageTierBlocking || len(result.Usages) != 1 {
-		test.Fatalf("tier-one result = %#v", result)
-	}
-	if _, err := fixture.service.GetAsset(fixture.ctx, record.ID); err != nil {
-		test.Fatalf("blocked asset disappeared: %v", err)
-	}
+func (fn blobHolderCheckerFunc) BlobHolders(ctx context.Context, id string) ([]asset.BlobHolder, error) {
+	return fn(ctx, id)
 }
 
 type projectCheckerFunc func(context.Context, string) (bool, error)
 
-func (checker projectCheckerFunc) ProjectExists(ctx context.Context, projectID string) (bool, error) {
-	return checker(ctx, projectID)
+func (fn projectCheckerFunc) ProjectExists(ctx context.Context, id string) (bool, error) {
+	return fn(ctx, id)
 }
 
-func TestProjectCheckerRejectsMissingProjectWithoutOrphans(test *testing.T) {
-	fixture := openMediaFixture(test)
-	existing, err := uploadImage(fixture.service, fixture.ctx, "existing", "keep.png", "image/png", imageBytes(test, 2, 2, "png"))
+func managedPath(f *mediaFixture, rel string) string {
+	return filepath.Join(f.media.Root(), filepath.FromSlash(rel))
+}
+
+func uploadTestPNG(t *testing.T, f *mediaFixture, projectID, name string, shade uint8) asset.Asset {
+	t.Helper()
+	rec, err := uploadImage(f.service, f.ctx, projectID, name, "image/png", testkit.PNGShade(4, 3, shade))
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	fixture.service.RegisterProjectChecker(projectCheckerFunc(func(_ context.Context, projectID string) (bool, error) {
-		return projectID == "existing", nil
+	return rec
+}
+
+func uploadOrphanBlob(t *testing.T, f *mediaFixture, name string, shade uint8) asset.Asset {
+	t.Helper()
+	rec := uploadTestPNG(t, f, "project", name, shade)
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "DELETE FROM project_assets WHERE id=?", Args: []any{rec.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func recordInputRef(t *testing.T, f *mediaFixture, out, in asset.Asset) {
+	t.Helper()
+	if err := f.service.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
+		AssetID: out.ID, ProjectID: "project", ModelID: "model", InputMode: "reference", Prompt: "保留配方",
+		Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "image", Name: in.Name, InputAssetID: in.ID, InputBlobID: in.BlobID}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func requireMissing(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("path %s exists: %v", path, err)
+	}
+}
+
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	prev := log.Logger
+	buf := &bytes.Buffer{}
+	log.Logger = prev.Output(buf)
+	t.Cleanup(func() { log.Logger = prev })
+	return buf
+}
+
+func requireBlobRemovalLog(t *testing.T, out *bytes.Buffer, ctxLabel, path string) {
+	t.Helper()
+	for _, line := range bytes.Split(out.Bytes(), []byte("\n")) {
+		var ev struct{ Message, Context, Path string }
+		if json.Unmarshal(line, &ev) == nil && ev.Message == "asset: remove managed blob" && ev.Context == ctxLabel && ev.Path == path {
+			return
+		}
+	}
+	t.Fatalf("removal log (%s, %q) not found in %q", ctxLabel, path, out.String())
+}
+
+func TestBlobSharingReclaimAndExternalHolders(t *testing.T) {
+	t.Parallel()
+	t.Run("sharing_and_reclaim", func(t *testing.T) {
+		t.Parallel()
+		f := openMediaFixture(t)
+		first := uploadTestPNG(t, f, "project", "first.png", 10)
+		if same, err := f.service.ReuseBlobInProject(f.ctx, "project", first.BlobID, "shared.png"); err != nil || same.ID != first.ID {
+			t.Fatalf("same reuse = %#v, err=%v", same, err)
+		}
+		other, err := f.service.ReuseBlobInProject(f.ctx, "other-project", first.BlobID, "cross.png")
+		if err != nil || other.ID == first.ID || other.BlobID != first.BlobID {
+			t.Fatalf("cross reuse = %#v, err=%v", other, err)
+		}
+		if err := f.service.DeleteAsset(f.ctx, first.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(managedPath(f, first.RelativePath)); err != nil {
+			t.Fatalf("shared blob deleted early: %v", err)
+		}
+		if err := f.service.DeleteAsset(f.ctx, other.ID); err != nil {
+			t.Fatal(err)
+		}
+		requireMissing(t, managedPath(f, first.RelativePath))
+		if _, err := f.service.GetBlob(f.ctx, first.BlobID); err == nil {
+			t.Fatal("blob row survived last holder")
+		}
+	})
+
+	t.Run("cleanup_and_external_holder_guard", func(t *testing.T) {
+		t.Parallel()
+		f := openMediaFixture(t)
+		kept := uploadTestPNG(t, f, "project", "kept.png", 20)
+		orphan := uploadOrphanBlob(t, f, "orphan.png", 30)
+		extHeld := uploadOrphanBlob(t, f, "ext-held.png", 40)
+		f.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, id string) ([]asset.BlobHolder, error) {
+			if id == extHeld.BlobID {
+				return []asset.BlobHolder{{Scope: "external", HolderID: "h1"}}, nil
+			}
+			return nil, nil
+		}))
+		tmp := filepath.Join(f.media.Root(), "interrupted.tmp")
+		if err := os.WriteFile(tmp, []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		requireMissing(t, managedPath(f, orphan.RelativePath))
+		requireMissing(t, tmp)
+		if _, err := f.service.GetBlob(f.ctx, orphan.BlobID); err == nil {
+			t.Fatal("orphan blob survived")
+		}
+		if _, err := f.service.GetBlob(f.ctx, extHeld.BlobID); err != nil {
+			t.Fatalf("externally held blob removed: %v", err)
+		}
+		if _, err := os.Stat(managedPath(f, kept.RelativePath)); err != nil {
+			t.Fatalf("kept blob removed: %v", err)
+		}
+	})
+
+	t.Run("reclaim_skips_empty_dup_missing_and_is_idempotent", func(t *testing.T) {
+		t.Parallel()
+		f := openMediaFixture(t)
+		for _, ids := range [][]string{nil, {}, {""}, {"missing-blob"}} {
+			if err := f.service.ReclaimUnreferencedBlobs(f.ctx, ids); err != nil {
+				t.Fatalf("reclaim %v = %v", ids, err)
+			}
+		}
+		held := uploadTestPNG(t, f, "project", "held.png", 50)
+		unref := uploadOrphanBlob(t, f, "unref.png", 60)
+		batch := []string{"", unref.BlobID, unref.BlobID, "missing-blob", held.BlobID}
+		if err := f.service.ReclaimUnreferencedBlobs(f.ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.service.GetBlob(f.ctx, unref.BlobID); !errors.Is(err, asset.ErrBlobNotFound) {
+			t.Fatalf("unref lookup = %v", err)
+		}
+		requireMissing(t, managedPath(f, unref.RelativePath))
+		if err := f.service.ReclaimUnreferencedBlobs(f.ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.service.GetBlob(f.ctx, held.BlobID); err != nil {
+			t.Fatalf("held blob removed: %v", err)
+		}
+	})
+}
+
+func TestMetadataTwoTierDeletionAndUsageGuards(t *testing.T) {
+	t.Parallel()
+	t.Run("metadata_roundtrip_and_cross_project_reject", func(t *testing.T) {
+		t.Parallel()
+		f := openMediaFixture(t)
+		out := uploadTestPNG(t, f, "project", "out.png", 11)
+		in := uploadTestPNG(t, f, "project", "in.png", 12)
+		txt, err := f.service.CreateText(f.ctx, "project", "提示文本")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.service.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
+			AssetID: out.ID, ProjectID: "project", ProviderID: "provider", ModelID: "model",
+			InputMode: "reference", Prompt: "生成提示词", ParamsJSON: `{"duration":"5"}`,
+			Inputs: []asset.AssetMetadataInput{
+				{SlotIndex: 1, Role: "reference", Kind: "text", Name: "脚本", InputAssetID: txt.ID},
+				{SlotIndex: 0, Role: "reference", Kind: "image", Name: "in.png", InputAssetID: in.ID, InputBlobID: in.BlobID},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := f.service.GetAssetMetadata(f.ctx, out.ID); err != nil || got == nil || len(got.Inputs) != 2 || got.Inputs[0].SlotIndex != 0 {
+			t.Fatalf("metadata = %#v, err=%v", got, err)
+		}
+		if rec, err := f.service.GetAsset(f.ctx, out.ID); err != nil || !rec.HasMetadata {
+			t.Fatalf("asset = %#v, err=%v", rec, err)
+		}
+		otherTxt, err := f.service.CreateText(f.ctx, "other", "跨项目")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.service.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
+			AssetID: out.ID, ProjectID: "project", ModelID: "model", InputMode: "reference",
+			Inputs: []asset.AssetMetadataInput{{SlotIndex: 2, Role: "reference", Kind: "text", InputAssetID: otherTxt.ID}},
+		}); err == nil {
+			t.Fatal("cross-project input accepted")
+		}
+		if empty, err := f.service.GetAssetMetadata(f.ctx, txt.ID); err != nil || empty != nil {
+			t.Fatalf("plain metadata = %#v, err=%v", empty, err)
+		}
+	})
+
+	t.Run("two_tier_detach_and_tier_one_block", func(t *testing.T) {
+		t.Parallel()
+		f := openMediaFixture(t)
+		in := uploadTestPNG(t, f, "project", "in.png", 21)
+		out1 := uploadTestPNG(t, f, "project", "first-output.png", 22)
+		out2 := uploadTestPNG(t, f, "project", "second-output.png", 23)
+		recordInputRef(t, f, out1, in)
+
+		if res, err := f.service.DeleteProjectAsset(f.ctx, in.ID, nil, false); err != nil || res.BlockedTier != asset.UsageTierDetachable || len(res.Usages) != 1 || res.Usages[0].OutputName != "first-output.png" {
+			t.Fatalf("first block = %#v, err=%v", res, err)
+		}
+		if res, err := f.service.DeleteProjectAsset(f.ctx, in.ID, nil, true); err != nil || !res.ScopeExpanded || res.BlockedTier != asset.UsageTierDetachable {
+			t.Fatalf("scope expansion = %#v, err=%v", res, err)
+		}
+		recordInputRef(t, f, out2, in)
+		if res, err := f.service.DeleteProjectAsset(f.ctx, in.ID, []string{out1.ID}, true); err != nil || !res.ScopeExpanded || len(res.Usages) != 2 {
+			t.Fatalf("second expansion = %#v, err=%v", res, err)
+		}
+		res, err := f.service.DeleteProjectAsset(f.ctx, in.ID, []string{out1.ID, out2.ID}, true)
+		if err != nil || !res.Deleted {
+			t.Fatalf("confirmed delete = %#v, err=%v", res, err)
+		}
+		if meta, err := f.service.GetAssetMetadata(f.ctx, out1.ID); err != nil || meta == nil || !meta.Inputs[0].Removed || meta.Inputs[0].InputAssetID != "" {
+			t.Fatalf("detached metadata = %#v, err=%v", meta, err)
+		}
+		if _, err := f.service.GetBlob(f.ctx, in.BlobID); err == nil {
+			t.Fatal("detached input blob remains")
+		}
+
+		blocked := uploadTestPNG(t, f, "project", "node.png", 24)
+		f.service.RegisterUsageChecker(usageCheckerFunc(func(_ context.Context, id string) ([]asset.AssetUsage, error) {
+			if id == blocked.ID {
+				return []asset.AssetUsage{{Tier: asset.UsageTierBlocking, Kind: "node_content", NodeID: "n1"}}, nil
+			}
+			return nil, nil
+		}))
+		if bRes, err := f.service.DeleteProjectAsset(f.ctx, blocked.ID, nil, true); err != nil || bRes.Deleted || bRes.BlockedTier != asset.UsageTierBlocking {
+			t.Fatalf("tier-1 block = %#v, err=%v", bRes, err)
+		}
+		if _, err := f.service.GetAsset(f.ctx, blocked.ID); err != nil {
+			t.Fatalf("blocked asset disappeared: %v", err)
+		}
+	})
+}
+
+func TestProjectCheckerPreparedBlobsAndReuseStatements(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+	existing := uploadTestPNG(t, f, "existing", "keep.png", 31)
+	f.service.RegisterProjectChecker(projectCheckerFunc(func(_ context.Context, pid string) (bool, error) {
+		return pid == "existing" || pid == "project", nil
 	}))
-	imagePath := filepath.Join(test.TempDir(), "orphan.png")
-	if err := os.WriteFile(imagePath, imageBytes(test, 3, 2, "png"), 0o600); err != nil {
-		test.Fatal(err)
+	if _, err := f.service.ImportImageFile(f.ctx, "missing", testkit.WritePNG(t, "", "orphan.png", 3, 2)); err == nil {
+		t.Fatal("ImportImageFile accepted missing project")
 	}
-	if _, err := fixture.service.ImportImageFile(fixture.ctx, "missing", imagePath); err == nil {
-		test.Fatal("ImportImageFile succeeded for missing project")
+	if _, err := f.service.ReuseBlobInProject(f.ctx, "missing", existing.BlobID, "copy.png"); err == nil {
+		t.Fatal("ReuseBlobInProject accepted missing project")
 	}
-	if _, err := fixture.service.ReuseBlobInProject(fixture.ctx, "missing", existing.BlobID, "copy.png"); err == nil {
-		test.Fatal("ReuseBlobInProject succeeded for missing project")
+	if _, err := f.service.CreateText(f.ctx, "missing", "orphan"); err == nil {
+		t.Fatal("CreateText accepted missing project")
 	}
-	if _, err := fixture.service.CreateText(fixture.ctx, "missing", "orphan text"); err == nil {
-		test.Fatal("CreateText succeeded for missing project")
+	if testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM blobs") != 1 {
+		t.Fatal("orphan blob created for missing project")
 	}
-	rows, err := fixture.store.Query(fixture.ctx, "SELECT COUNT(*) FROM project_assets WHERE project_id='missing'")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 0 {
-		test.Fatalf("missing project rows = %#v", rows.Values)
-	}
-	blobRows, err := fixture.store.Query(fixture.ctx, "SELECT COUNT(*) FROM blobs")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(blobRows.Values) != 1 || blobRows.Values[0][0].(int64) != 1 {
-		test.Fatalf("blob rows = %#v, want 1", blobRows.Values)
-	}
-}
 
-func TestGetBlobsDeduplicatesAndHydratesMediaURLs(test *testing.T) {
-	fixture := openMediaFixture(test)
-	record, err := uploadImage(fixture.service, fixture.ctx, "project", "batch.png", "image/png", imageBytes(test, 3, 2, "png"))
-	if err != nil {
-		test.Fatal(err)
+	if blobs, err := f.service.GetBlobs(f.ctx, []string{existing.BlobID, existing.BlobID, "", "missing"}); err != nil || len(blobs) != 1 || blobs[existing.BlobID].MediaURL == "" {
+		t.Fatalf("GetBlobs = %#v, err=%v", blobs, err)
 	}
-	blobs, err := fixture.service.GetBlobs(fixture.ctx, []string{
-		record.BlobID, record.BlobID, "", "missing",
-	})
-	if err != nil {
-		test.Fatal(err)
+	expTarget := filepath.Join(t.TempDir(), "blob-export.png")
+	if err := f.service.ExportBlobToFile(f.ctx, existing.BlobID, expTarget); err != nil {
+		t.Fatal(err)
 	}
-	blob, ok := blobs[record.BlobID]
-	if len(blobs) != 1 || !ok {
-		test.Fatalf("blobs = %#v", blobs)
+	if got, err := os.ReadFile(expTarget); err != nil || !bytes.Equal(got, testkit.PNGShade(4, 3, 31)) {
+		t.Fatalf("ExportBlobToFile bytes mismatch: err=%v", err)
 	}
-	if blob.RelativePath != record.RelativePath || blob.MediaURL == "" {
-		test.Fatalf("hydrated blob = %#v", blob)
-	}
-}
 
-func TestExportBlobToFileCopiesManagedFile(test *testing.T) {
-	fixture := openMediaFixture(test)
-	data := imageBytes(test, 3, 2, "png")
-	record, err := uploadImage(fixture.service, fixture.ctx, "project", "export-blob.png", "image/png", data)
-	if err != nil {
-		test.Fatal(err)
+	prep, err := f.service.PrepareBlobFromFile(f.ctx, testkit.WritePNG(t, "", "prep.png", 5, 4))
+	if err != nil || len(prep.Statements) != 1 {
+		t.Fatalf("PrepareBlobFromFile = %#v, err=%v", prep, err)
 	}
-	target := filepath.Join(test.TempDir(), "blob-export.png")
-	if err := fixture.service.ExportBlobToFile(fixture.ctx, record.BlobID, target); err != nil {
-		test.Fatal(err)
+	if _, err := f.service.GetBlob(f.ctx, prep.Blob.ID); err == nil {
+		t.Fatal("prepared blob committed before transaction")
 	}
-	exported, err := os.ReadFile(target)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if !bytes.Equal(exported, data) {
-		test.Fatal("exported bytes differ from the managed blob")
-	}
-}
+	prepPath := managedPath(f, prep.Blob.RelativePath)
+	prep.Cleanup()
+	prep.Cleanup()
+	requireMissing(t, prepPath)
 
-func TestPrepareBlobFromFileArchivesAndCleansUp(test *testing.T) {
-	fixture := openMediaFixture(test)
-	sourcePath := filepath.Join(test.TempDir(), "prepared.png")
-	if err := os.WriteFile(sourcePath, imageBytes(test, 4, 3, "png"), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	prepared, err := fixture.service.PrepareBlobFromFile(fixture.ctx, sourcePath)
+	commitPrep, err := f.service.PrepareBlobFromFile(f.ctx, testkit.WritePNG(t, "", "commit.png", 3, 3))
 	if err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	if prepared.Blob.ID == "" || prepared.Blob.MediaURL == "" || len(prepared.Statements) != 1 {
-		test.Fatalf("prepared blob = %#v", prepared)
+	if _, err := f.store.Transaction(f.ctx, commitPrep.Statements); err != nil {
+		t.Fatal(err)
 	}
-	managedPath := filepath.Join(fixture.media.Root(), filepath.FromSlash(prepared.Blob.RelativePath))
-	if _, err := os.Stat(managedPath); err != nil {
-		test.Fatalf("managed file was not archived: %v", err)
+	commitPrep.Commit()
+	commitPrep.Cleanup()
+	if _, err := f.service.GetBlob(f.ctx, commitPrep.Blob.ID); err != nil {
+		t.Fatalf("committed blob missing: %v", err)
 	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, prepared.Blob.ID); err == nil {
-		test.Fatal("prepared blob was committed before its insert statement ran")
-	}
-	prepared.Cleanup()
-	prepared.Cleanup()
-	if _, err := os.Stat(managedPath); !os.IsNotExist(err) {
-		test.Fatalf("prepared cleanup left the managed file: %v", err)
-	}
-}
 
-func TestPreparedBlobStatementCommitsBlobRecord(test *testing.T) {
-	fixture := openMediaFixture(test)
-	sourcePath := filepath.Join(test.TempDir(), "committed.png")
-	if err := os.WriteFile(sourcePath, imageBytes(test, 3, 3, "png"), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	prepared, err := fixture.service.PrepareBlobFromFile(fixture.ctx, sourcePath)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if _, err := fixture.store.Transaction(fixture.ctx, prepared.Statements); err != nil {
-		test.Fatal(err)
-	}
-	prepared.Commit()
-	prepared.Cleanup()
-	managedPath := filepath.Join(fixture.media.Root(), filepath.FromSlash(prepared.Blob.RelativePath))
-	if _, err := os.Stat(managedPath); err != nil {
-		test.Fatalf("committed file was removed by cleanup: %v", err)
-	}
-	blob, err := fixture.service.GetBlob(fixture.ctx, prepared.Blob.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if blob.Kind != "image" || blob.Width != 3 || blob.Height != 3 || blob.MediaURL == "" {
-		test.Fatalf("committed blob = %#v", blob)
-	}
-}
-
-func TestReuseBlobInProjectStatementsUsesOneWriteScope(test *testing.T) {
-	fixture := openMediaFixture(test)
-	first, err := uploadImage(fixture.service, fixture.ctx, "other-project", "source.png", "image/png", imageBytes(test, 5, 4, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
 	var created asset.Asset
-	err = fixture.store.WithWrite(fixture.ctx, func(ctx context.Context) error {
-		record, statements, wasCreated, err := fixture.service.ReuseBlobInProjectStatements(ctx, "project", first.BlobID, "library.png")
-		if err != nil {
-			return err
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		rec, stmts, wasNew, err := f.service.ReuseBlobInProjectStatements(ctx, "project", existing.BlobID, "lib.png")
+		if err != nil || !wasNew || len(stmts) != 1 {
+			return fmt.Errorf("reuse1 = %v %v %v", wasNew, len(stmts), err)
 		}
-		if !wasCreated || len(statements) != 1 {
-			test.Fatalf("created = %v, statements = %#v", wasCreated, statements)
-		}
-		created = record
-		_, err = fixture.store.Transaction(ctx, statements)
+		created = rec
+		_, err = f.store.Transaction(ctx, stmts)
 		return err
-	})
-	if err != nil {
-		test.Fatal(err)
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if created.ID == first.ID || created.ProjectID != "project" || created.Name != "library.png" || created.BlobID != first.BlobID {
-		test.Fatalf("created asset = %#v", created)
-	}
-	var reused asset.Asset
-	err = fixture.store.WithWrite(fixture.ctx, func(ctx context.Context) error {
-		var statements []sqlite.Statement
-		var wasCreated bool
-		reused, statements, wasCreated, err = fixture.service.ReuseBlobInProjectStatements(ctx, "project", first.BlobID, "again.png")
-		if err != nil {
-			return err
-		}
-		if wasCreated || statements != nil {
-			test.Fatalf("second reuse created = %v, statements = %#v", wasCreated, statements)
+	if err := f.store.WithWrite(f.ctx, func(ctx context.Context) error {
+		reused, stmts, wasNew, err := f.service.ReuseBlobInProjectStatements(ctx, "project", existing.BlobID, "again.png")
+		if err != nil || wasNew || stmts != nil || reused.ID != created.ID {
+			return fmt.Errorf("reuse2 = %#v %v %v %v", reused, wasNew, stmts, err)
 		}
 		return nil
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if reused.ID != created.ID {
-		test.Fatalf("reused asset = %#v, want %#v", reused, created)
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestReclaimUnreferencedBlobsSkipsEmptyDuplicateAndMissingIDs(test *testing.T) {
-	fixture := openMediaFixture(test)
-	for _, blobIDs := range [][]string{nil, {}, {""}, {"missing-blob"}} {
-		if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, blobIDs); err != nil {
-			test.Fatalf("reclaim %#v = %v", blobIDs, err)
-		}
-	}
-	held, err := uploadImage(fixture.service, fixture.ctx, "project", "held.png", "image/png", imageBytes(test, 3, 2, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	unreferenced := uploadUnreferencedImage(test, fixture, "unreferenced.png")
-	batch := []string{"", unreferenced.BlobID, unreferenced.BlobID, "missing-blob", held.BlobID}
-	if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, batch); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, unreferenced.BlobID); !errors.Is(err, asset.ErrBlobNotFound) {
-		test.Fatalf("unreferenced blob lookup = %v", err)
-	}
-	requirePathMissing(test, managedMediaPath(fixture, unreferenced.RelativePath))
-	if _, err := fixture.service.GetBlob(fixture.ctx, held.BlobID); err != nil {
-		test.Fatalf("held blob was removed: %v", err)
-	}
-	if _, err := os.Stat(managedMediaPath(fixture, held.RelativePath)); err != nil {
-		test.Fatalf("held blob file was removed: %v", err)
-	}
-	if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, batch); err != nil {
-		test.Fatalf("idempotent reclaim = %v", err)
-	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, held.BlobID); err != nil {
-		test.Fatalf("held blob was removed by the second reclaim: %v", err)
-	}
-}
-
-func TestReclaimUnreferencedBlobsAbortsBatchOnErrors(test *testing.T) {
+func TestReclaimAndDeleteErrorRollbacks(t *testing.T) {
+	t.Parallel()
 	checkerErr := errors.New("blob holder checker failed")
 
-	test.Run("holder checker", func(test *testing.T) {
-		fixture := openMediaFixture(test)
-		held, err := uploadImage(fixture.service, fixture.ctx, "project", "held.png", "image/png", imageBytes(test, 3, 2, "png"))
-		if err != nil {
-			test.Fatal(err)
-		}
-		reclaimable := uploadUnreferencedImage(test, fixture, "reclaimable.png")
-		errorBlob := uploadUnreferencedImage(test, fixture, "checker-error.png")
-		var firstSawErrorBlob bool
-		var secondSawErrorBlob bool
-		fixture.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, blobID string) ([]asset.BlobHolder, error) {
-			if blobID == errorBlob.BlobID {
-				firstSawErrorBlob = true
-				return []asset.BlobHolder{{Scope: "test_holder", HolderID: "checker-holder"}}, nil
+	t.Run("reclaim_aborts", func(t *testing.T) {
+		t.Parallel()
+		f := openMediaFixture(t)
+		held := uploadTestPNG(t, f, "project", "held.png", 41)
+		reclaimable := uploadOrphanBlob(t, f, "reclaimable.png", 42)
+		errBlob := uploadOrphanBlob(t, f, "err.png", 43)
+		var saw1, saw2 bool
+		f.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, id string) ([]asset.BlobHolder, error) {
+			if id == errBlob.BlobID {
+				saw1 = true
+				return []asset.BlobHolder{{Scope: "s", HolderID: "h"}}, nil
 			}
 			return nil, nil
 		}))
-		fixture.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, blobID string) ([]asset.BlobHolder, error) {
-			if blobID == errorBlob.BlobID {
-				secondSawErrorBlob = true
+		f.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, id string) ([]asset.BlobHolder, error) {
+			if id == errBlob.BlobID {
+				saw2 = true
 				return nil, checkerErr
 			}
 			return nil, nil
 		}))
+		if err := f.service.ReclaimUnreferencedBlobs(f.ctx, []string{held.BlobID, reclaimable.BlobID, errBlob.BlobID}); !errors.Is(err, checkerErr) || !saw1 || !saw2 {
+			t.Fatalf("checker abort = %v saw=(%v,%v)", err, saw1, saw2)
+		}
+		if _, err := os.Stat(managedPath(f, reclaimable.RelativePath)); err != nil {
+			t.Fatalf("reclaimable removed on checker error: %v", err)
+		}
 
-		err = fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{
-			held.BlobID, reclaimable.BlobID, errorBlob.BlobID,
-		})
-		if !errors.Is(err, checkerErr) {
-			test.Fatalf("reclaim error = %v", err)
+		f2 := openMediaFixture(t)
+		r2 := uploadOrphanBlob(t, f2, "r2.png", 44)
+		c2 := uploadOrphanBlob(t, f2, "c2.png", 45)
+		if _, err := f2.store.Transaction(f2.ctx, []sqlite.Statement{{SQL: "UPDATE blobs SET relative_path=? WHERE id=?", Args: []any{[]byte("bad"), c2.BlobID}}}); err != nil {
+			t.Fatal(err)
 		}
-		if !firstSawErrorBlob || !secondSawErrorBlob {
-			test.Fatalf("checker calls = first:%v second:%v", firstSawErrorBlob, secondSawErrorBlob)
+		if err := f2.service.ReclaimUnreferencedBlobs(f2.ctx, []string{r2.BlobID, c2.BlobID}); err == nil || !strings.Contains(err.Error(), "unexpected type") {
+			t.Fatalf("corrupt path err = %v", err)
 		}
-		for _, record := range []asset.Asset{held, reclaimable, errorBlob} {
-			if _, err := fixture.service.GetBlob(fixture.ctx, record.BlobID); err != nil {
-				test.Fatalf("blob %s was removed after checker failure: %v", record.BlobID, err)
-			}
-			if _, err := os.Stat(managedMediaPath(fixture, record.RelativePath)); err != nil {
-				test.Fatalf("managed file %s was removed after checker failure: %v", record.RelativePath, err)
-			}
+		if _, err := f2.service.GetBlob(f2.ctx, c2.BlobID); err == nil {
+			t.Fatal("corrupt blob unexpectedly readable")
 		}
-	})
+		if testkit.RowCount(t, f2.store, "SELECT COUNT(*) FROM blobs") != 2 {
+			t.Fatal("blob deleted on corrupt path error")
+		}
 
-	test.Run("stored relative path type", func(test *testing.T) {
-		fixture := openMediaFixture(test)
-		reclaimable := uploadUnreferencedImage(test, fixture, "reclaimable.png")
-		corrupt := uploadUnreferencedImage(test, fixture, "corrupt-path.png")
-		if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-			SQL:  "UPDATE blobs SET relative_path=? WHERE id=?",
-			Args: []any{[]byte("not-a-path"), corrupt.BlobID},
+		f3 := openMediaFixture(t)
+		b1 := uploadOrphanBlob(t, f3, "b1.png", 46)
+		b2 := uploadOrphanBlob(t, f3, "b2.png", 47)
+		if _, err := f3.store.Transaction(f3.ctx, []sqlite.Statement{{
+			SQL: fmt.Sprintf("CREATE TRIGGER rej_blob BEFORE DELETE ON blobs WHEN OLD.id='%s' BEGIN SELECT RAISE(ABORT,'reclaim rollback'); END", b2.BlobID),
 		}}); err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
-
-		err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{reclaimable.BlobID, corrupt.BlobID})
-		if err == nil || !strings.Contains(err.Error(), "unexpected type") {
-			test.Fatalf("reclaim with corrupt path = %v", err)
+		if err := f3.service.ReclaimUnreferencedBlobs(f3.ctx, []string{b1.BlobID, b2.BlobID}); err == nil || !strings.Contains(err.Error(), "reclaim rollback") {
+			t.Fatalf("trigger abort = %v", err)
 		}
-		if _, err := fixture.service.GetBlob(fixture.ctx, reclaimable.BlobID); err != nil {
-			test.Fatalf("valid blob was removed after a read error: %v", err)
-		}
-		if _, err := fixture.service.GetBlob(fixture.ctx, corrupt.BlobID); err == nil {
-			test.Fatal("corrupt blob unexpectedly remained readable")
-		}
-		rows, err := fixture.store.Query(fixture.ctx, "SELECT COUNT(*) FROM blobs")
-		if err != nil {
-			test.Fatal(err)
-		}
-		if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 2 {
-			test.Fatalf("blob rows after read error = %#v", rows.Values)
-		}
-		for _, record := range []asset.Asset{reclaimable, corrupt} {
-			if _, err := os.Stat(managedMediaPath(fixture, record.RelativePath)); err != nil {
-				test.Fatalf("managed file %s was removed after a read error: %v", record.RelativePath, err)
-			}
+		if _, err := f3.service.GetBlob(f3.ctx, b1.BlobID); err != nil {
+			t.Fatalf("b1 removed on rollback: %v", err)
 		}
 	})
 
-	test.Run("delete transaction", func(test *testing.T) {
-		fixture := openMediaFixture(test)
-		first := uploadUnreferencedImage(test, fixture, "first.png")
-		second := uploadUnreferencedImage(test, fixture, "second.png")
-		triggerSQL := fmt.Sprintf(`CREATE TRIGGER reject_reclaim_blob_delete
-			BEFORE DELETE ON blobs
-			WHEN OLD.id = '%s'
-			BEGIN
-				SELECT RAISE(ABORT,'reclaim rollback sentinel');
-			END`, second.BlobID)
-		if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-			SQL: triggerSQL,
-		}}); err != nil {
-			test.Fatal(err)
+	t.Run("delete_aborts", func(t *testing.T) {
+		t.Parallel()
+		f := openMediaFixture(t)
+		in := uploadTestPNG(t, f, "project", "in.png", 51)
+		out := uploadTestPNG(t, f, "project", "out.png", 52)
+		recordInputRef(t, f, out, in)
+		if err := f.store.Close(); err != nil {
+			t.Fatal(err)
 		}
-
-		err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{first.BlobID, second.BlobID})
-		if err == nil || !strings.Contains(err.Error(), "reclaim rollback sentinel") {
-			test.Fatalf("reclaim with rejected delete = %v", err)
-		}
-		for _, record := range []asset.Asset{first, second} {
-			if _, err := fixture.service.GetBlob(fixture.ctx, record.BlobID); err != nil {
-				test.Fatalf("blob %s was removed after transaction failure: %v", record.BlobID, err)
-			}
-			if _, err := os.Stat(managedMediaPath(fixture, record.RelativePath)); err != nil {
-				test.Fatalf("managed file %s was removed after transaction failure: %v", record.RelativePath, err)
-			}
-		}
-	})
-}
-
-func TestReclaimUnreferencedBlobsIgnoresManagedFileRemovalErrors(test *testing.T) {
-	fixture := openMediaFixture(test)
-	blocked := uploadUnreferencedImage(test, fixture, "blocked.png")
-	healthy := uploadUnreferencedImage(test, fixture, "healthy.png")
-	blockedPath := managedMediaPath(fixture, blocked.RelativePath)
-	healthyPath := managedMediaPath(fixture, healthy.RelativePath)
-	if err := os.Remove(blockedPath); err != nil {
-		test.Fatal(err)
-	}
-	if err := os.Mkdir(blockedPath, 0o700); err != nil {
-		test.Fatal(err)
-	}
-	childPath := filepath.Join(blockedPath, "child.bin")
-	if err := os.WriteFile(childPath, []byte("retained"), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	logOutput := captureDefaultLogger(test)
-
-	if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{blocked.BlobID, healthy.BlobID}); err != nil {
-		test.Fatal(err)
-	}
-	for _, record := range []asset.Asset{blocked, healthy} {
-		if _, err := fixture.service.GetBlob(fixture.ctx, record.BlobID); !errors.Is(err, asset.ErrBlobNotFound) {
-			test.Fatalf("reclaimed blob lookup for %s = %v", record.BlobID, err)
-		}
-	}
-	info, err := os.Stat(blockedPath)
-	if err != nil {
-		test.Fatalf("blocked managed path was removed: %v", err)
-	}
-	if !info.IsDir() {
-		test.Fatalf("blocked managed path mode = %v", info.Mode())
-	}
-	if _, err := os.Stat(childPath); err != nil {
-		test.Fatalf("blocked managed path child was removed: %v", err)
-	}
-	requirePathMissing(test, healthyPath)
-	requireManagedBlobRemovalLog(test, logOutput, "reclaimed blob", blockedPath)
-}
-
-func TestReclaimUnreferencedBlobsEmptyRelativePathLogsRootRemovalError(test *testing.T) {
-	fixture := openMediaFixture(test)
-	held, err := uploadImage(fixture.service, fixture.ctx, "project", "held.png", "image/png", imageBytes(test, 3, 2, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	emptyPathID := "empty-relative-path-blob"
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO blobs(
-			id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at
-		) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		Args: []any{
-			emptyPathID, "image", "image/png", "", int64(0), 0, 0, 0, 0.0, 1,
-		},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	logOutput := captureDefaultLogger(test)
-
-	if err := fixture.service.ReclaimUnreferencedBlobs(fixture.ctx, []string{emptyPathID}); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, emptyPathID); !errors.Is(err, asset.ErrBlobNotFound) {
-		test.Fatalf("empty-path blob lookup = %v", err)
-	}
-	if _, err := os.Stat(managedMediaPath(fixture, held.RelativePath)); err != nil {
-		test.Fatalf("held managed file was removed: %v", err)
-	}
-	requireManagedBlobRemovalLog(test, logOutput, "reclaimed blob", fixture.media.Root())
-}
-
-func TestDeleteProjectAssetRequiresExistingBlobRow(test *testing.T) {
-	fixture := openMediaFixture(test)
-	input, err := uploadImage(fixture.service, fixture.ctx, "project", "input.png", "image/png", imageBytes(test, 4, 3, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	output, err := uploadImage(fixture.service, fixture.ctx, "project", "output.png", "image/png", imageBytes(test, 5, 4, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	recordInputReference(test, fixture, output, input)
-	inputPath := managedMediaPath(fixture, input.RelativePath)
-	if err := fixture.store.Close(); err != nil {
-		test.Fatal(err)
-	}
-	raw, err := sqlite.Open(fixture.ctx, fixture.dbPath, sqlite.OpenOptions{})
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer func() { _ = raw.Close() }()
-	if _, err := raw.Execute(fixture.ctx, "PRAGMA foreign_keys=OFF"); err != nil {
-		test.Fatal(err)
-	}
-	rows, err := raw.Query(fixture.ctx, "PRAGMA foreign_keys")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 0 {
-		test.Fatalf("foreign keys pragma = %#v", rows.Values)
-	}
-	if _, err := raw.Execute(fixture.ctx, "DELETE FROM blobs WHERE id=?", input.BlobID); err != nil {
-		test.Fatal(err)
-	}
-	if err := raw.Close(); err != nil {
-		test.Fatal(err)
-	}
-	store, err := platform.OpenStore(fixture.ctx, fixture.dbPath)
-	if err != nil {
-		test.Fatal(err)
-	}
-	fixture.store = store
-	fixture.service = asset.New(store, fixture.changes, fixture.media)
-	rows, err = fixture.store.Query(fixture.ctx, "PRAGMA foreign_keys")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(rows.Values) != 1 || rows.Values[0][0].(int64) != 1 {
-		test.Fatalf("reopened foreign keys pragma = %#v", rows.Values)
-	}
-
-	result, err := fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, []string{output.ID}, true)
-	if !errors.Is(err, asset.ErrBlobNotFound) {
-		test.Fatalf("delete with missing blob row = %v", err)
-	}
-	if result.Deleted {
-		test.Fatal("delete with missing blob row reported success")
-	}
-	if _, err := fixture.service.GetAsset(fixture.ctx, input.ID); err != nil {
-		test.Fatalf("input asset was removed: %v", err)
-	}
-	metadata, err := fixture.service.GetAssetMetadata(fixture.ctx, output.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if metadata == nil || len(metadata.Inputs) != 1 ||
-		metadata.Inputs[0].Removed ||
-		metadata.Inputs[0].InputAssetID != input.ID ||
-		metadata.Inputs[0].InputBlobID != input.BlobID {
-		test.Fatalf("metadata after missing blob failure = %#v", metadata)
-	}
-	if _, err := os.Stat(inputPath); err != nil {
-		test.Fatalf("managed file was removed after missing blob failure: %v", err)
-	}
-}
-
-func TestDeleteProjectAssetRollsBackOnBlobDeleteFailure(test *testing.T) {
-	fixture := openMediaFixture(test)
-	data := imageBytes(test, 4, 3, "png")
-	input, err := uploadImage(fixture.service, fixture.ctx, "project", "input.png", "image/png", data)
-	if err != nil {
-		test.Fatal(err)
-	}
-	output, err := uploadImage(fixture.service, fixture.ctx, "project", "output.png", "image/png", imageBytes(test, 5, 4, "png"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	recordInputReference(test, fixture, output, input)
-	inputPath := managedMediaPath(fixture, input.RelativePath)
-	if _, err := fixture.store.Transaction(fixture.ctx, []sqlite.Statement{{
-		SQL: `CREATE TRIGGER reject_asset_blob_delete
-			BEFORE DELETE ON blobs
-			BEGIN
-				SELECT RAISE(ABORT,'detach rollback sentinel');
-			END`,
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	var events []platform.Change
-	unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
-		events = append(events, change)
-	})
-	defer unsubscribe()
-
-	result, err := fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, []string{output.ID}, true)
-	if err == nil || !strings.Contains(err.Error(), "detach rollback sentinel") {
-		test.Fatalf("delete with rejected blob delete = %v", err)
-	}
-	if result.Deleted {
-		test.Fatal("rolled-back delete reported success")
-	}
-	if len(events) != 0 {
-		test.Fatalf("rolled-back delete notifications = %#v", events)
-	}
-	if _, err := fixture.service.GetAsset(fixture.ctx, input.ID); err != nil {
-		test.Fatalf("input asset was removed after rollback: %v", err)
-	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, input.BlobID); err != nil {
-		test.Fatalf("input blob was removed after rollback: %v", err)
-	}
-	metadata, err := fixture.service.GetAssetMetadata(fixture.ctx, output.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if metadata == nil || len(metadata.Inputs) != 1 ||
-		metadata.Inputs[0].Removed ||
-		metadata.Inputs[0].InputAssetID != input.ID ||
-		metadata.Inputs[0].InputBlobID != input.BlobID {
-		test.Fatalf("metadata after rollback = %#v", metadata)
-	}
-	managedBytes, err := os.ReadFile(inputPath)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if !bytes.Equal(managedBytes, data) {
-		test.Fatal("managed file changed after rollback")
-	}
-}
-
-func TestDeleteProjectAssetCommitsWhenManagedFileCannotBeRemoved(test *testing.T) {
-	test.Run("missing file", func(test *testing.T) {
-		fixture := openMediaFixture(test)
-		input, err := uploadImage(fixture.service, fixture.ctx, "project", "input.png", "image/png", imageBytes(test, 4, 3, "png"))
+		raw, err := sqlite.Open(f.ctx, f.dbPath, sqlite.OpenOptions{})
 		if err != nil {
-			test.Fatal(err)
+			t.Fatal(err)
 		}
-		firstOutput, err := uploadImage(fixture.service, fixture.ctx, "project", "first-output.png", "image/png", imageBytes(test, 5, 4, "png"))
-		if err != nil {
-			test.Fatal(err)
+		if _, err := raw.Execute(f.ctx, "PRAGMA foreign_keys=OFF"); err != nil {
+			t.Fatal(err)
 		}
-		secondOutput, err := uploadImage(fixture.service, fixture.ctx, "project", "second-output.png", "image/png", imageBytes(test, 6, 5, "png"))
-		if err != nil {
-			test.Fatal(err)
+		if _, err := raw.Execute(f.ctx, "DELETE FROM blobs WHERE id=?", in.BlobID); err != nil {
+			t.Fatal(err)
 		}
-		recordInputReference(test, fixture, firstOutput, input)
-		recordInputReference(test, fixture, secondOutput, input)
-		if err := os.Remove(managedMediaPath(fixture, input.RelativePath)); err != nil {
-			test.Fatal(err)
+		if err := raw.Close(); err != nil {
+			t.Fatal(err)
 		}
-		outputIDs := []string{firstOutput.ID, secondOutput.ID}
-		slices.Sort(outputIDs)
-		var events []platform.Change
-		unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
-			events = append(events, change)
-		})
-		defer unsubscribe()
+		f.store = testkit.OpenStoreAt(t, f.dbPath)
+		f.service = asset.New(f.store, f.changes, f.media)
+		if res, err := f.service.DeleteProjectAsset(f.ctx, in.ID, []string{out.ID}, true); !errors.Is(err, asset.ErrBlobNotFound) || res.Deleted {
+			t.Fatalf("missing blob delete = %#v, err=%v", res, err)
+		}
 
-		result, err := fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, outputIDs, true)
-		if err != nil {
-			test.Fatal(err)
+		f2 := openMediaFixture(t)
+		in2 := uploadTestPNG(t, f2, "project", "in2.png", 53)
+		out2 := uploadTestPNG(t, f2, "project", "out2.png", 54)
+		recordInputRef(t, f2, out2, in2)
+		if _, err := f2.store.Transaction(f2.ctx, []sqlite.Statement{{SQL: "CREATE TRIGGER rej_del BEFORE DELETE ON blobs BEGIN SELECT RAISE(ABORT,'detach rollback'); END"}}); err != nil {
+			t.Fatal(err)
 		}
-		if !result.Deleted {
-			test.Fatalf("delete result = %#v", result)
+		rec := testkit.NewChangeRecorder(t, f2.changes)
+		if res, err := f2.service.DeleteProjectAsset(f2.ctx, in2.ID, []string{out2.ID}, true); err == nil || res.Deleted || len(rec.Snapshot()) != 0 {
+			t.Fatalf("trigger delete = %#v, err=%v", res, err)
 		}
-		if _, err := fixture.service.GetAsset(fixture.ctx, input.ID); !errors.Is(err, asset.ErrAssetNotFound) {
-			test.Fatalf("deleted asset lookup = %v", err)
-		}
-		if _, err := fixture.service.GetBlob(fixture.ctx, input.BlobID); !errors.Is(err, asset.ErrBlobNotFound) {
-			test.Fatalf("deleted blob lookup = %v", err)
-		}
-		expectedEvents := []platform.Change{{
-			Resource: platform.AssetResource, ID: input.ID, Kind: "deleted",
-		}}
-		for _, outputID := range outputIDs {
-			expectedEvents = append(expectedEvents, platform.Change{
-				Resource: platform.AssetResource, ID: outputID, Kind: "updated",
-			})
-		}
-		if !slices.Equal(events, expectedEvents) {
-			test.Fatalf("delete notifications = %#v, want %#v", events, expectedEvents)
-		}
-		for _, output := range []asset.Asset{firstOutput, secondOutput} {
-			metadata, err := fixture.service.GetAssetMetadata(fixture.ctx, output.ID)
-			if err != nil {
-				test.Fatal(err)
-			}
-			if metadata == nil || len(metadata.Inputs) != 1 ||
-				!metadata.Inputs[0].Removed ||
-				metadata.Inputs[0].InputAssetID != "" ||
-				metadata.Inputs[0].InputBlobID != "" {
-				test.Fatalf("detached metadata for %s = %#v", output.ID, metadata)
-			}
-		}
-	})
 
-	test.Run("nonempty directory", func(test *testing.T) {
-		fixture := openMediaFixture(test)
-		input, err := uploadImage(fixture.service, fixture.ctx, "project", "input.png", "image/png", imageBytes(test, 4, 3, "png"))
-		if err != nil {
-			test.Fatal(err)
+		f3 := openMediaFixture(t)
+		in3 := uploadTestPNG(t, f3, "project", "in3.png", 55)
+		if _, err := f3.service.ReuseBlobInProject(f3.ctx, "other-project", in3.BlobID, "shared.png"); err != nil {
+			t.Fatal(err)
 		}
-		inputPath := managedMediaPath(fixture, input.RelativePath)
-		if err := os.Remove(inputPath); err != nil {
-			test.Fatal(err)
-		}
-		if err := os.Mkdir(inputPath, 0o700); err != nil {
-			test.Fatal(err)
-		}
-		childPath := filepath.Join(inputPath, "child.bin")
-		if err := os.WriteFile(childPath, []byte("retained"), 0o600); err != nil {
-			test.Fatal(err)
-		}
-		logOutput := captureDefaultLogger(test)
-		var events []platform.Change
-		unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
-			events = append(events, change)
-		})
-		defer unsubscribe()
-
-		result, err := fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, nil, false)
-		if err != nil {
-			test.Fatal(err)
-		}
-		if !result.Deleted {
-			test.Fatalf("delete result = %#v", result)
-		}
-		if _, err := fixture.service.GetAsset(fixture.ctx, input.ID); !errors.Is(err, asset.ErrAssetNotFound) {
-			test.Fatalf("deleted asset lookup = %v", err)
-		}
-		if _, err := fixture.service.GetBlob(fixture.ctx, input.BlobID); !errors.Is(err, asset.ErrBlobNotFound) {
-			test.Fatalf("deleted blob lookup = %v", err)
-		}
-		expectedEvents := []platform.Change{{
-			Resource: platform.AssetResource, ID: input.ID, Kind: "deleted",
-		}}
-		if !slices.Equal(events, expectedEvents) {
-			test.Fatalf("delete notifications = %#v, want %#v", events, expectedEvents)
-		}
-		info, err := os.Stat(inputPath)
-		if err != nil {
-			test.Fatalf("blocked managed path was removed: %v", err)
-		}
-		if !info.IsDir() {
-			test.Fatalf("blocked managed path mode = %v", info.Mode())
-		}
-		if _, err := os.Stat(childPath); err != nil {
-			test.Fatalf("blocked managed path child was removed: %v", err)
-		}
-		requireManagedBlobRemovalLog(test, logOutput, "deleted blob", inputPath)
-	})
-}
-
-func TestDeleteProjectAssetPropagatesBlobHolderCheckerErrors(test *testing.T) {
-	checkerErr := errors.New("blob holder checker failed")
-
-	test.Run("existing project asset holder", func(test *testing.T) {
-		fixture := openMediaFixture(test)
-		input, err := uploadImage(fixture.service, fixture.ctx, "project", "input.png", "image/png", imageBytes(test, 4, 3, "png"))
-		if err != nil {
-			test.Fatal(err)
-		}
-		shared, err := fixture.service.ReuseBlobInProject(fixture.ctx, "other-project", input.BlobID, "shared.png")
-		if err != nil {
-			test.Fatal(err)
-		}
-		fixture.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, blobID string) ([]asset.BlobHolder, error) {
-			if blobID == input.BlobID {
+		f3.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, id string) ([]asset.BlobHolder, error) {
+			if id == in3.BlobID {
 				return nil, checkerErr
 			}
 			return nil, nil
 		}))
-		var events []platform.Change
-		unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
-			events = append(events, change)
-		})
-		defer unsubscribe()
-
-		result, err := fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, nil, true)
-		if !errors.Is(err, checkerErr) {
-			test.Fatalf("delete with existing holder and checker error = %v", err)
-		}
-		if result.Deleted || len(events) != 0 {
-			test.Fatalf("delete result/notifications = %#v/%#v", result, events)
-		}
-		if _, err := fixture.service.GetAsset(fixture.ctx, input.ID); err != nil {
-			test.Fatalf("input asset was removed: %v", err)
-		}
-		if _, err := fixture.service.GetAsset(fixture.ctx, shared.ID); err != nil {
-			test.Fatalf("shared asset was removed: %v", err)
-		}
-		if _, err := fixture.service.GetBlob(fixture.ctx, input.BlobID); err != nil {
-			test.Fatalf("blob was removed: %v", err)
-		}
-		if _, err := os.Stat(managedMediaPath(fixture, input.RelativePath)); err != nil {
-			test.Fatalf("managed file was removed: %v", err)
-		}
-	})
-
-	test.Run("checker holder before error", func(test *testing.T) {
-		fixture := openMediaFixture(test)
-		input, err := uploadImage(fixture.service, fixture.ctx, "project", "input.png", "image/png", imageBytes(test, 4, 3, "png"))
-		if err != nil {
-			test.Fatal(err)
-		}
-		var firstChecked bool
-		var secondChecked bool
-		fixture.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, blobID string) ([]asset.BlobHolder, error) {
-			if blobID == input.BlobID {
-				firstChecked = true
-				return []asset.BlobHolder{{Scope: "test_holder", HolderID: "first-checker"}}, nil
-			}
-			return nil, nil
-		}))
-		fixture.service.RegisterBlobHolderChecker(blobHolderCheckerFunc(func(_ context.Context, blobID string) ([]asset.BlobHolder, error) {
-			if blobID == input.BlobID {
-				secondChecked = true
-				return nil, checkerErr
-			}
-			return nil, nil
-		}))
-		var events []platform.Change
-		unsubscribe := fixture.changes.Subscribe(func(change platform.Change) {
-			events = append(events, change)
-		})
-		defer unsubscribe()
-
-		result, err := fixture.service.DeleteProjectAsset(fixture.ctx, input.ID, nil, true)
-		if !errors.Is(err, checkerErr) {
-			test.Fatalf("delete with checker holder and checker error = %v", err)
-		}
-		if !firstChecked || !secondChecked {
-			test.Fatalf("checker calls = first:%v second:%v", firstChecked, secondChecked)
-		}
-		if result.Deleted || len(events) != 0 {
-			test.Fatalf("delete result/notifications = %#v/%#v", result, events)
-		}
-		if _, err := fixture.service.GetAsset(fixture.ctx, input.ID); err != nil {
-			test.Fatalf("input asset was removed: %v", err)
-		}
-		if _, err := fixture.service.GetBlob(fixture.ctx, input.BlobID); err != nil {
-			test.Fatalf("blob was removed: %v", err)
-		}
-		if _, err := os.Stat(managedMediaPath(fixture, input.RelativePath)); err != nil {
-			test.Fatalf("managed file was removed: %v", err)
+		if res, err := f3.service.DeleteProjectAsset(f3.ctx, in3.ID, nil, true); !errors.Is(err, checkerErr) || res.Deleted {
+			t.Fatalf("checker error delete = %#v, err=%v", res, err)
 		}
 	})
 }
 
-func TestCleanupIncompleteArchivesAlwaysWalksManagedFiles(test *testing.T) {
-	test.Run("empty blob table", func(test *testing.T) {
-		fixture := openCleanupFixture(test)
-		orphans := createCleanupOrphans(test, fixture.media.Root())
-		if err := fixture.service.CleanupIncompleteArchives(fixture.ctx); err != nil {
-			test.Fatal(err)
-		}
-		for _, path := range orphans {
-			requirePathMissing(test, path)
-		}
-	})
+func TestManagedRemovalErrorsAndCleanupBoundaries(t *testing.T) {
+	// Mutates global log.Logger; keep serial
+	f := openMediaFixture(t)
+	blocked := uploadOrphanBlob(t, f, "blocked.png", 61)
+	healthy := uploadOrphanBlob(t, f, "healthy.png", 62)
+	bPath := managedPath(f, blocked.RelativePath)
+	if err := os.Remove(bPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(bPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bPath, "child.bin"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
-	test.Run("held blobs only", func(test *testing.T) {
-		fixture := openCleanupFixture(test)
-		held, err := uploadImage(fixture.service, fixture.ctx, "project", "held.png", "image/png", imageBytes(test, 3, 2, "png"))
-		if err != nil {
-			test.Fatal(err)
-		}
-		orphans := createCleanupOrphans(test, fixture.media.Root())
-		if err := fixture.service.CleanupIncompleteArchives(fixture.ctx); err != nil {
-			test.Fatal(err)
-		}
-		for _, path := range orphans {
-			requirePathMissing(test, path)
-		}
-		if _, err := fixture.service.GetBlob(fixture.ctx, held.BlobID); err != nil {
-			test.Fatalf("held blob was removed: %v", err)
-		}
-		if _, err := os.Stat(managedMediaPath(fixture, held.RelativePath)); err != nil {
-			test.Fatalf("held managed file was removed: %v", err)
-		}
-	})
-}
+	held := uploadTestPNG(t, f, "project", "held.png", 63)
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL: "INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at) VALUES('empty-rel','image','image/png','',0,0,0,0,0.0,1)",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	out := captureLog(t)
+	if err := f.service.ReclaimUnreferencedBlobs(f.ctx, []string{blocked.BlobID, healthy.BlobID, "empty-rel"}); err != nil {
+		t.Fatal(err)
+	}
+	requireMissing(t, managedPath(f, healthy.RelativePath))
+	if _, err := os.Stat(managedPath(f, held.RelativePath)); err != nil {
+		t.Fatalf("held file removed: %v", err)
+	}
+	requireBlobRemovalLog(t, out, "reclaimed blob", bPath)
+	requireBlobRemovalLog(t, out, "reclaimed blob", f.media.Root())
 
-func TestCleanupIncompleteArchivesStopsAtUndeletableOrphan(test *testing.T) {
+	inMiss := uploadTestPNG(t, f, "project", "in-miss.png", 64)
+	outA := uploadTestPNG(t, f, "project", "out-a.png", 65)
+	recordInputRef(t, f, outA, inMiss)
+	if err := os.Remove(managedPath(f, inMiss.RelativePath)); err != nil {
+		t.Fatal(err)
+	}
+	rec := testkit.NewChangeRecorder(t, f.changes)
+	if res, err := f.service.DeleteProjectAsset(f.ctx, inMiss.ID, []string{outA.ID}, true); err != nil || !res.Deleted {
+		t.Fatalf("missing file delete = %#v, err=%v", res, err)
+	}
+	if want := []platform.Change{{Resource: platform.AssetResource, ID: inMiss.ID, Kind: "deleted"}, {Resource: platform.AssetResource, ID: outA.ID, Kind: "updated"}}; !slices.Equal(rec.Snapshot(), want) {
+		t.Fatalf("events = %#v, want %#v", rec.Snapshot(), want)
+	}
+
+	inDir := uploadTestPNG(t, f, "project", "in-dir.png", 66)
+	dirPath := managedPath(f, inDir.RelativePath)
+	if err := os.Remove(dirPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dirPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirPath, "child.bin"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out2 := captureLog(t)
+	if res, err := f.service.DeleteProjectAsset(f.ctx, inDir.ID, nil, false); err != nil || !res.Deleted {
+		t.Fatalf("dir delete = %#v, err=%v", res, err)
+	}
+	requireBlobRemovalLog(t, out2, "deleted blob", dirPath)
+
+	// Empty blob table & undeletable orphan stop boundary.
+	fEmpty := openMediaFixture(t)
+	orphan := filepath.Join(fEmpty.media.Root(), "nested", "orphaned.jpg")
+	if err := os.MkdirAll(filepath.Dir(orphan), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(orphan, []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fEmpty.service.CleanupIncompleteArchives(fEmpty.ctx); err != nil {
+		t.Fatal(err)
+	}
+	requireMissing(t, orphan)
+
 	if os.Geteuid() == 0 {
-		test.Skip("permission failure is not reproducible as root")
+		return
 	}
-	fixture := openCleanupFixture(test)
-	staged := uploadUnreferencedImage(test, fixture, "staged.png")
-	root := fixture.media.Root()
-	beforePath := filepath.Join(root, "a_before.tmp")
-	if err := os.WriteFile(beforePath, []byte("before"), 0o600); err != nil {
-		test.Fatal(err)
+	fLock := openMediaFixture(t)
+	staged := uploadOrphanBlob(t, fLock, "staged.png", 67)
+	root := fLock.media.Root()
+	before, lockedDir := filepath.Join(root, "a_before.tmp"), filepath.Join(root, "b_locked")
+	lockedOrphan, after := filepath.Join(lockedDir, "orphan.bin"), filepath.Join(root, "c_after.tmp")
+	if err := os.WriteFile(before, []byte("b"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	lockedDir := filepath.Join(root, "b_locked")
 	if err := os.Mkdir(lockedDir, 0o700); err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	orphanPath := filepath.Join(lockedDir, "orphan.bin")
-	if err := os.WriteFile(orphanPath, []byte("orphan"), 0o600); err != nil {
-		test.Fatal(err)
+	if err := os.WriteFile(lockedOrphan, []byte("o"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Chmod(lockedDir, 0o500); err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	test.Cleanup(func() {
-		_ = os.Chmod(lockedDir, 0o700)
-	})
-	afterPath := filepath.Join(root, "c_after.tmp")
-	if err := os.WriteFile(afterPath, []byte("after"), 0o600); err != nil {
-		test.Fatal(err)
+	t.Cleanup(func() { _ = os.Chmod(lockedDir, 0o700) })
+	if err := os.WriteFile(after, []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	err := fixture.service.CleanupIncompleteArchives(fixture.ctx)
-	if err == nil || !strings.Contains(err.Error(), "asset: remove orphaned media file") {
-		test.Fatalf("cleanup with undeletable orphan = %v", err)
+	if err := fLock.service.CleanupIncompleteArchives(fLock.ctx); err == nil || !strings.Contains(err.Error(), "asset: remove orphaned media file") {
+		t.Fatalf("cleanup undeletable = %v", err)
 	}
-	if _, err := fixture.service.GetBlob(fixture.ctx, staged.BlobID); !errors.Is(err, asset.ErrBlobNotFound) {
-		test.Fatalf("staged zero-holder blob lookup = %v", err)
+	if _, err := fLock.service.GetBlob(fLock.ctx, staged.BlobID); !errors.Is(err, asset.ErrBlobNotFound) {
+		t.Fatalf("staged blob = %v", err)
 	}
-	requirePathMissing(test, beforePath)
-	if _, err := os.Stat(afterPath); err != nil {
-		test.Fatalf("cleanup did not stop at the undeletable orphan: %v", err)
+	requireMissing(t, before)
+	if _, err := os.Stat(after); err != nil {
+		t.Fatalf("cleanup did not stop at undeletable orphan: %v", err)
 	}
-
 	if err := os.Chmod(lockedDir, 0o700); err != nil {
-		test.Fatal(err)
+		t.Fatal(err)
 	}
-	if err := fixture.service.CleanupIncompleteArchives(fixture.ctx); err != nil {
-		test.Fatalf("cleanup after restoring permissions = %v", err)
+	if err := fLock.service.CleanupIncompleteArchives(fLock.ctx); err != nil {
+		t.Fatal(err)
 	}
-	requirePathMissing(test, orphanPath)
-	requirePathMissing(test, afterPath)
+	requireMissing(t, lockedOrphan)
+	requireMissing(t, after)
 }

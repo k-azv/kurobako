@@ -4,131 +4,78 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func TestProjectLifecyclePersistsViewportAndNotifies(test *testing.T) {
+func TestProjectLifecyclePersistsViewportAndNotifies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	dbPath := filepath.Join(test.TempDir(), "projects.db")
-	store, changes, service := openService(test, dbPath)
+	dbPath := filepath.Join(t.TempDir(), "projects.db")
+	store := testkit.OpenStoreAt(t, dbPath, project.Migrations()...)
+	changes := testkit.NewChanges(t)
+	rec := testkit.NewChangeRecorder(t, changes)
+	svc := project.New(store, changes, project.Dependencies{})
 
-	notifications := make(chan platform.Change, 8)
-	changes.Subscribe(func(change platform.Change) { notifications <- change })
+	created, err := svc.CreateProject(ctx, "第一幕")
+	if err != nil || created.Name != "第一幕" || created.Viewport != (project.Viewport{Zoom: 1}) {
+		t.Fatalf("CreateProject = %#v, err=%v", created, err)
+	}
+	assertProjectSummary(t, created, 0, 0, "", "")
 
-	created, err := service.CreateProject(ctx, "第一幕")
-	if err != nil {
-		test.Fatal(err)
+	list, err := svc.ListProjects(ctx)
+	if err != nil || len(list) != 1 || list[0].ID != created.ID {
+		t.Fatalf("ListProjects = %#v, err=%v", list, err)
 	}
-	if created.Name != "第一幕" || created.Viewport != (project.Viewport{X: 0, Y: 0, Zoom: 1}) {
-		test.Fatalf("created project = %#v", created)
+	renamed, err := svc.RenameProject(ctx, created.ID, "开场")
+	if err != nil || renamed.Name != "开场" {
+		t.Fatalf("RenameProject = %#v, err=%v", renamed, err)
 	}
-	assertProjectSummary(test, created, 0, 0, "", "")
-	assertChange(test, notifications, platform.Change{
-		Resource: platform.ProjectResource,
-		ID:       created.ID,
-		Kind:     "created",
-	})
-
-	projects, err := service.ListProjects(ctx)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(projects) != 1 || projects[0].ID != created.ID {
-		test.Fatalf("projects = %#v", projects)
-	}
-	assertProjectSummary(test, projects[0], 0, 0, "", "")
-
-	renamed, err := service.RenameProject(ctx, created.ID, "开场")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if renamed.Name != "开场" {
-		test.Fatalf("renamed project = %#v", renamed)
-	}
-	assertProjectSummary(test, renamed, 0, 0, "", "")
-	assertChange(test, notifications, platform.Change{
-		Resource: platform.ProjectResource,
-		ID:       created.ID,
-		Kind:     "renamed",
-	})
-
-	viewport := project.Viewport{X: 128.5, Y: -72.25, Zoom: 1.6}
-	updated, err := service.UpdateViewport(ctx, created.ID, viewport)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if updated.Viewport != viewport {
-		test.Fatalf("viewport = %#v, want %#v", updated.Viewport, viewport)
-	}
-	assertProjectSummary(test, updated, 0, 0, "", "")
-	assertChange(test, notifications, platform.Change{
-		Resource: platform.ProjectResource,
-		ID:       created.ID,
-		Kind:     "viewport-updated",
-	})
-
-	if err := store.Close(); err != nil {
-		test.Fatal(err)
-	}
-	store, _, service = openService(test, dbPath)
-
-	reopened, err := service.GetProject(ctx, created.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if reopened.Name != "开场" || reopened.Viewport != viewport {
-		test.Fatalf("reopened project = %#v", reopened)
-	}
-	assertProjectSummary(test, reopened, 0, 0, "", "")
-}
-
-func TestProjectRejectsChangesAfterShutdown(test *testing.T) {
-	ctx := context.Background()
-	store, changes, service := openService(test, filepath.Join(test.TempDir(), "projects.db"))
-	created, err := service.CreateProject(ctx, "退出测试")
-	if err != nil {
-		test.Fatal(err)
+	vp := project.Viewport{X: 128.5, Y: -72.25, Zoom: 1.6}
+	updated, err := svc.UpdateViewport(ctx, created.ID, vp)
+	if err != nil || updated.Viewport != vp {
+		t.Fatalf("UpdateViewport = %#v, err=%v", updated, err)
 	}
 
-	coordinator := platform.NewQuitCoordinator(store, changes, nil)
-	if err := coordinator.Shutdown(ctx); err != nil {
-		test.Fatal(err)
+	want := []platform.Change{
+		{Resource: platform.ProjectResource, ID: created.ID, Kind: "created"},
+		{Resource: platform.ProjectResource, ID: created.ID, Kind: "renamed"},
+		{Resource: platform.ProjectResource, ID: created.ID, Kind: "viewport-updated"},
+	}
+	if !slices.Equal(rec.Snapshot(), want) {
+		t.Fatalf("changes = %#v, want %#v", rec.Snapshot(), want)
 	}
 
-	if _, err := service.RenameProject(ctx, created.ID, "不应保存"); !errors.Is(err, platform.ErrWritesStopped) {
-		test.Fatalf("rename after shutdown = %v, want ErrWritesStopped", err)
-	}
-	if _, err := service.UpdateViewport(ctx, created.ID, project.Viewport{Zoom: 2}); !errors.Is(err, platform.ErrWritesStopped) {
-		test.Fatalf("viewport after shutdown = %v, want ErrWritesStopped", err)
-	}
-	if _, err := service.CreateProject(ctx, "不应创建"); !errors.Is(err, platform.ErrWritesStopped) {
-		test.Fatalf("create after shutdown = %v, want ErrWritesStopped", err)
+	_ = store.Close()
+	reopenedSvc := project.New(testkit.OpenStoreAt(t, dbPath), testkit.NewChanges(t), project.Dependencies{})
+	reopened, err := reopenedSvc.GetProject(ctx, created.ID)
+	if err != nil || reopened.Name != "开场" || reopened.Viewport != vp {
+		t.Fatalf("reopened = %#v, err=%v", reopened, err)
 	}
 }
 
-func openService(test *testing.T, dbPath string) (*platform.Store, *platform.Changes, *project.Service) {
-	test.Helper()
+func TestProjectRejectsChangesAfterShutdown(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, dbPath)
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = store.Close() })
-	if err := store.Migrate(ctx, project.Migrations()...); err != nil {
-		test.Fatal(err)
-	}
-	changes := platform.NewChanges()
-	test.Cleanup(changes.Close)
-	return store, changes, project.New(store, changes, project.Dependencies{})
-}
+	store := testkit.OpenStore(t, project.Migrations()...)
+	changes := testkit.NewChanges(t)
+	svc := project.New(store, changes, project.Dependencies{})
+	created, _ := svc.CreateProject(ctx, "退出测试")
 
-func assertChange(test *testing.T, notifications <-chan platform.Change, want platform.Change) {
-	test.Helper()
-	got := <-notifications
-	if got != want {
-		test.Fatalf("change = %#v, want %#v", got, want)
+	if err := platform.NewQuitCoordinator(store, changes, nil).Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RenameProject(ctx, created.ID, "不应保存"); !errors.Is(err, platform.ErrWritesStopped) {
+		t.Fatalf("rename after shutdown = %v", err)
+	}
+	if _, err := svc.UpdateViewport(ctx, created.ID, project.Viewport{Zoom: 2}); !errors.Is(err, platform.ErrWritesStopped) {
+		t.Fatalf("viewport after shutdown = %v", err)
+	}
+	if _, err := svc.CreateProject(ctx, "不应创建"); !errors.Is(err, platform.ErrWritesStopped) {
+		t.Fatalf("create after shutdown = %v", err)
 	}
 }

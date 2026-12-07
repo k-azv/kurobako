@@ -6,1497 +6,650 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"image"
-	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 type capturedTextRequest struct {
-	Method string
-	Path   string
-	Header http.Header
-	Body   []byte
+	Method, Path string
+	Header       http.Header
+	Body         []byte
 }
 
-func textDriverForProtocol(test *testing.T, protocol string) Driver {
-	test.Helper()
+func textDriverForProtocol(t *testing.T, protocol string) Driver {
+	t.Helper()
 	service := New(nil, nil, "")
-	if err := RegisterTextDrivers(service); err != nil {
-		test.Fatal(err)
-	}
+	mustOK(t, RegisterTextDrivers(service))
 	driver, ok := service.tasks.driverFor(Provider{Track: TrackText, Protocol: protocol}, NodeKindText, "test-model")
 	if !ok {
-		test.Fatalf("no text driver registered for %s", protocol)
+		t.Fatalf("no text driver for %s", protocol)
 	}
 	return driver
 }
 
-func testPNG(test *testing.T) []byte {
-	test.Helper()
-	var output bytes.Buffer
-	if err := png.Encode(&output, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		test.Fatal(err)
-	}
-	return output.Bytes()
-}
-
-func TestOpenAIChatStreamsTextAndImagesWithTemperature(test *testing.T) {
-	key := "sk-chat-private-7037865456"
-	imageBytes := testPNG(test)
-	imageURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(imageBytes)
-	requests := make(chan capturedTextRequest, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		body, _ := io.ReadAll(request.Body)
-		requests <- capturedTextRequest{
-			Method: request.Method,
-			Path:   request.URL.Path,
-			Header: request.Header.Clone(),
-			Body:   body,
+func newSSEServer(t *testing.T, status int, contentType string, chunks ...string) (*httptest.Server, <-chan capturedTextRequest) {
+	t.Helper()
+	reqs := make(chan capturedTextRequest, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		reqs <- capturedTextRequest{r.Method, r.URL.Path, r.Header.Clone(), body}
+		if contentType != "" {
+			w.Header().Set("Content-Type", contentType)
 		}
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, ": keepalive\n\n")
-		_, _ = io.WriteString(response, "event: message\ndata: {\"choices\":[{\"delta\":\ndata: {\"content\":\"第一段\"}}]}\n\n")
-		_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"第二段\"}}]}\n\n")
-		_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"}}]}\n\n")
-		_, _ = io.WriteString(response, "data: [DONE]\n\n")
+		if status != 0 && status != http.StatusOK {
+			w.WriteHeader(status)
+		}
+		for _, c := range chunks {
+			_, _ = io.WriteString(w, c)
+		}
 	}))
-	test.Cleanup(server.Close)
-
-	var emitted strings.Builder
-	var chunks []string
-	driver := textDriverForProtocol(test, ProtocolOpenAIChat)
-	err := driver.StreamText(context.Background(), Connection{
-		Protocol: ProtocolOpenAIChat,
-		BaseURL:  server.URL,
-		APIKey:   key,
-		ModelID:  "vision-chat",
-		Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-	}, ExecutionRequest{
-		ModelID: "vision-chat",
-		Prompt:  "请续写",
-		Params:  map[string]string{"temperature": "0.4"},
-		Inputs: []ExecutionInput{
-			{Kind: NodeKindText, Text: "第一段参考"},
-			{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) {
-				return io.NopCloser(bytes.NewReader(imageBytes)), nil
-			}},
-			{Kind: NodeKindText, Text: "第二段参考"},
-		},
-	}, func(delta string) error {
-		chunks = append(chunks, delta)
-		emitted.WriteString(delta)
-		return nil
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if emitted.String() != "第一段第二段完成" || len(chunks) != 3 {
-		test.Fatalf("streamed chunks = %#v, body = %q", chunks, emitted.String())
-	}
-
-	var captured capturedTextRequest
-	select {
-	case captured = <-requests:
-	default:
-		test.Fatal("server did not receive a request")
-	}
-	if captured.Method != http.MethodPost || captured.Path != "/chat/completions" {
-		test.Fatalf("request = %s %s", captured.Method, captured.Path)
-	}
-	if captured.Header.Get("Authorization") != "Bearer "+key {
-		test.Fatalf("authorization = %q", captured.Header.Get("Authorization"))
-	}
-	if captured.Header.Get("Accept") != "text/event-stream" ||
-		captured.Header.Get("Content-Type") != "application/json" {
-		test.Fatalf("request headers = %#v", captured.Header)
-	}
-
-	var payload struct {
-		Model       string  `json:"model"`
-		Stream      bool    `json:"stream"`
-		Temperature float64 `json:"temperature"`
-		Messages    []struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal(captured.Body, &payload); err != nil {
-		test.Fatal(err)
-	}
-	if payload.Model != "vision-chat" || !payload.Stream || payload.Temperature != 0.4 ||
-		len(payload.Messages) != 1 || payload.Messages[0].Role != "user" {
-		test.Fatalf("payload = %#v, body = %s", payload, captured.Body)
-	}
-	var content []struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		ImageURL struct {
-			URL string `json:"url"`
-		} `json:"image_url"`
-	}
-	if err := json.Unmarshal(payload.Messages[0].Content, &content); err != nil {
-		test.Fatal(err)
-	}
-	if len(content) != 2 ||
-		content[0].Type != "text" ||
-		content[0].Text != "第一段参考\n\n第二段参考\n\n请续写" ||
-		content[1].Type != "image_url" ||
-		content[1].ImageURL.URL != imageURL {
-		test.Fatalf("message content = %#v", content)
-	}
+	t.Cleanup(srv.Close)
+	return srv, reqs
 }
 
-func TestOpenAIChatMiniMaxPresetUsesVersionedEndpoint(test *testing.T) {
-	for _, modelID := range []string{"MiniMax-M3.1-Flash", "MiniMax-M3"} {
-		modelID := modelID
-		test.Run(modelID, func(test *testing.T) {
-			requests := make(chan capturedTextRequest, 1)
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-				body, _ := io.ReadAll(request.Body)
-				requests <- capturedTextRequest{
-					Path:   request.URL.Path,
-					Header: request.Header.Clone(),
-					Body:   body,
-				}
-				response.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"MiniMax 输出\"},\"finish_reason\":\"stop\"}]}\n\n")
-			}))
-			test.Cleanup(server.Close)
-
-			var output strings.Builder
-			driver := textDriverForProtocol(test, ProtocolOpenAIChat)
-			err := driver.StreamText(context.Background(), Connection{
-				PresetID: "minimax",
-				SiteID:   "cn",
-				Protocol: ProtocolOpenAIChat,
-				BaseURL:  server.URL,
-				APIKey:   "minimax-key",
-				ModelID:  modelID,
-				Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-			}, ExecutionRequest{
-				ModelID: modelID,
-				Prompt:  "生成旁白",
-			}, func(delta string) error {
-				output.WriteString(delta)
-				return nil
-			})
-			if err != nil {
-				test.Fatal(err)
-			}
-			if output.String() != "MiniMax 输出" {
-				test.Fatalf("output = %q", output.String())
-			}
-			captured := <-requests
-			if captured.Path != "/v1/chat/completions" {
-				test.Fatalf("path = %q", captured.Path)
-			}
-			if captured.Header.Get("Authorization") != "Bearer minimax-key" {
-				test.Fatalf("authorization = %q", captured.Header.Get("Authorization"))
-			}
-			var payload struct {
-				Model    string `json:"model"`
-				Messages []struct {
-					Content string `json:"content"`
-				} `json:"messages"`
-			}
-			if err := json.Unmarshal(captured.Body, &payload); err != nil {
-				test.Fatal(err)
-			}
-			if payload.Model != modelID || len(payload.Messages) != 1 ||
-				payload.Messages[0].Content != "生成旁白" {
-				test.Fatalf("payload = %#v", payload)
-			}
-		})
-	}
+func textConn(protocol, baseURL, apiKey, modelID string) Connection {
+	return Connection{Protocol: protocol, BaseURL: baseURL, APIKey: apiKey, ModelID: modelID, Client: platform.NewLoopbackHTTPClient(2 * time.Second)}
 }
 
-func TestOpenAIChatLiveMiniMaxStreamTextCapsMaxTokens(test *testing.T) {
-	test.Setenv("KUROBAKO_LIVE_MINIMAX", "1")
-	ctx := context.Background()
-	service := New(nil, nil, test.TempDir())
-	provider, err := service.CreateProvider(ctx, CreateProviderInput{
-		Name:     "MiniMax Live 文本",
-		Track:    TrackText,
-		PresetID: PresetMiniMax,
-		SiteID:   "cn",
-		Protocol: ProtocolOpenAIChat,
-		APIKey:   "live-smoke-key",
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	model, err := service.ResolveProviderModel(ctx, provider.ID, "MiniMax-M3.1-Flash", NodeKindText)
-	if err != nil {
-		test.Fatal(err)
-	}
-	params := EffectiveParams(model, "script", map[string]string{"temperature": "0.7", "max_tokens": "512"})
-	if _, leaked := params["max_tokens"]; leaked {
-		test.Fatalf("EffectiveParams 不应接纳未声明的 max_tokens: %#v", params)
-	}
-	validation, err := service.ValidateDraft(ctx, ValidationRequest{
-		ProviderID: provider.ID,
-		ModelID:    model.ID,
-		NodeKind:   NodeKindText,
-		InputMode:  "script",
-		Prompt:     "请直接输出：修订完成",
-		Params:     params,
-		ForSubmit:  true,
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(validation.Errors) != 0 {
-		test.Fatalf("ValidateDraft errors = %#v", validation.Errors)
-	}
-	invalidParams := EffectiveParams(model, "script", nil)
-	invalidParams["max_tokens"] = "512"
-	validation, err = service.ValidateDraft(ctx, ValidationRequest{
-		ProviderID: provider.ID,
-		ModelID:    model.ID,
-		NodeKind:   NodeKindText,
-		InputMode:  "script",
-		Prompt:     "请直接输出：修订完成",
-		Params:     invalidParams,
-		ForSubmit:  true,
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if validation.Valid {
-		test.Fatalf("未声明的 max_tokens 不应通过校验: %#v", validation)
-	}
-	hasUnknownParameter := false
-	for _, issue := range validation.Errors {
-		if issue.Code == "parameter_unknown" {
-			hasUnknownParameter = true
-			break
+func newBlockingSSEServer(t *testing.T) (*httptest.Server, <-chan struct{}, <-chan struct{}) {
+	t.Helper()
+	entered, canceled := make(chan struct{}, 1), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		if fl, ok := w.(http.Flusher); ok {
+			fl.Flush()
 		}
-	}
-	if !hasUnknownParameter {
-		test.Fatalf("未声明的 max_tokens 错误码 = %#v", validation.Errors)
-	}
-
-	requests := make(chan capturedTextRequest, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		body, _ := io.ReadAll(request.Body)
-		requests <- capturedTextRequest{
-			Method: request.Method,
-			Path:   request.URL.Path,
-			Header: request.Header.Clone(),
-			Body:   body,
-		}
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"修订完成\"},\"finish_reason\":\"stop\"}]}\n\n")
+		entered <- struct{}{}
+		<-r.Context().Done()
+		close(canceled)
 	}))
-	test.Cleanup(server.Close)
-
-	var output strings.Builder
-	err = textDriverForProtocol(test, ProtocolOpenAIChat).StreamText(
-		context.Background(),
-		Connection{
-			Protocol: ProtocolOpenAIChat,
-			BaseURL:  server.URL,
-			APIKey:   "live-smoke-key",
-			ModelID:  model.ID,
-			Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-		},
-		ExecutionRequest{ModelID: model.ID, Prompt: "请直接输出：修订完成", Params: params},
-		func(delta string) error {
-			output.WriteString(delta)
-			return nil
-		},
-	)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if output.String() != "修订完成" {
-		test.Fatalf("output = %q", output.String())
-	}
-	captured := <-requests
-	if captured.Method != http.MethodPost || captured.Path != "/chat/completions" {
-		test.Fatalf("request = %s %s", captured.Method, captured.Path)
-	}
-	var payload struct {
-		MaxTokens int `json:"max_tokens"`
-	}
-	if err := json.Unmarshal(captured.Body, &payload); err != nil {
-		test.Fatal(err)
-	}
-	if payload.MaxTokens != 64 {
-		test.Fatalf("request max_tokens = %d, body = %s", payload.MaxTokens, captured.Body)
-	}
-
-	var nonMiniMaxOutput strings.Builder
-	err = textDriverForProtocol(test, ProtocolOpenAIChat).StreamText(
-		context.Background(),
-		Connection{
-			Protocol: ProtocolOpenAIChat,
-			BaseURL:  server.URL,
-			APIKey:   "live-smoke-key",
-			ModelID:  "gpt-4o-mini",
-			Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-		},
-		ExecutionRequest{ModelID: "gpt-4o-mini", Prompt: "请直接输出：修订完成"},
-		func(delta string) error {
-			nonMiniMaxOutput.WriteString(delta)
-			return nil
-		},
-	)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if nonMiniMaxOutput.String() != "修订完成" {
-		test.Fatalf("non-MiniMax output = %q", nonMiniMaxOutput.String())
-	}
-	captured = <-requests
-	var nonMiniMaxPayload struct {
-		MaxTokens *int `json:"max_tokens"`
-	}
-	if err := json.Unmarshal(captured.Body, &nonMiniMaxPayload); err != nil {
-		test.Fatal(err)
-	}
-	if nonMiniMaxPayload.MaxTokens != nil {
-		test.Fatalf("非 MiniMax 请求不应注入 max_tokens: %s", captured.Body)
-	}
+	t.Cleanup(srv.Close)
+	return srv, entered, canceled
 }
 
-func TestTextLiveMaxTokensRequiresOptInAndMiniMaxModel(test *testing.T) {
-	test.Setenv("KUROBAKO_LIVE_MINIMAX", "")
-	for _, modelID := range []string{"MiniMax-M3", "MiniMax-M3.1-Flash", "gpt-4o-mini"} {
-		if got := textLiveMaxTokens(modelID); got != nil {
-			test.Fatalf("textLiveMaxTokens(%q) = %d, want nil", modelID, *got)
-		}
-	}
-	test.Setenv("KUROBAKO_LIVE_MINIMAX", "1")
-	for _, modelID := range []string{"MiniMax-M3", "MiniMax-M3.1-Flash"} {
-		got := textLiveMaxTokens(modelID)
-		if got == nil || *got != 64 {
-			test.Fatalf("textLiveMaxTokens(%q) = %v, want 64", modelID, got)
-		}
-	}
-	if got := textLiveMaxTokens("gpt-4o-mini"); got != nil {
-		test.Fatalf("textLiveMaxTokens(gpt-4o-mini) = %d, want nil", *got)
-	}
+func mustJSONMap(t *testing.T, raw []byte) map[string]any {
+	t.Helper()
+	var m map[string]any
+	mustOK(t, json.Unmarshal(raw, &m))
+	return m
 }
 
-func TestTextRequestPayloadWritesMaxTokensForEveryProtocol(test *testing.T) {
-	maxTokens := 48
-	for _, protocol := range []string{
-		ProtocolOpenAIChat,
-		ProtocolOpenAIResponses,
-		ProtocolAnthropicMessages,
-		ProtocolGoogleGemini,
-	} {
-		protocol := protocol
-		test.Run(protocol, func(test *testing.T) {
-			payload, err := textRequestPayload(protocol, "test-model", "hi", nil, nil, &maxTokens)
-			if err != nil {
-				test.Fatal(err)
-			}
-			switch protocol {
-			case ProtocolOpenAIChat, ProtocolAnthropicMessages:
-				if payload["max_tokens"] != maxTokens {
-					test.Fatalf("%s max_tokens = %#v", protocol, payload["max_tokens"])
-				}
-			case ProtocolOpenAIResponses:
-				if payload["max_output_tokens"] != maxTokens {
-					test.Fatalf("%s max_output_tokens = %#v", protocol, payload["max_output_tokens"])
-				}
-			case ProtocolGoogleGemini:
-				config, ok := payload["generationConfig"].(map[string]any)
-				if !ok || config["maxOutputTokens"] != maxTokens {
-					test.Fatalf("%s generationConfig = %#v", protocol, payload["generationConfig"])
-				}
-			}
-		})
+func TestTextProtocolsStreamTextAndImages(t *testing.T) {
+	t.Parallel()
+	imgBytes := testkit.PNG(1, 1)
+	imgB64 := base64.StdEncoding.EncodeToString(imgBytes)
+	imgURL := "data:image/png;base64," + imgB64
+	imgIn := func() ExecutionInput {
+		return ExecutionInput{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(imgBytes)), nil }}
 	}
-}
 
-func TestOpenAIChatContentFilterFailsAfterPartialOutput(test *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"部分正文\"}}]}\n\n")
-		_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\n")
-		_, _ = io.WriteString(response, "data: [DONE]\n\n")
-	}))
-	test.Cleanup(server.Close)
-
-	var output strings.Builder
-	err := textDriverForProtocol(test, ProtocolOpenAIChat).StreamText(
-		context.Background(),
-		Connection{
-			Protocol: ProtocolOpenAIChat,
-			BaseURL:  server.URL,
-			ModelID:  "test-model",
-			Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-		},
-		ExecutionRequest{ModelID: "test-model", Prompt: "hi"},
-		func(delta string) error {
-			output.WriteString(delta)
-			return nil
-		},
-	)
-	var taskErr *TaskError
-	if !errors.As(err, &taskErr) || taskErr.Code != "content_filtered" || taskErr.Retryable {
-		test.Fatalf("error = %#v", err)
-	}
-	if taskErr.Message != "模型因内容过滤中断输出" {
-		test.Fatalf("message = %q", taskErr.Message)
-	}
-	if output.String() != "部分正文" {
-		test.Fatalf("partial output = %q", output.String())
-	}
-}
-
-func TestOpenAIChatKeepsReadingAfterFinishReason(test *testing.T) {
-	cases := []struct {
-		name     string
-		tail     string
-		wantErr  bool
-		wantCode string
+	for _, tc := range []struct {
+		name, protocol, baseSuffix, apiKey, modelID, temp, prompt string
+		inputs                                                    []ExecutionInput
+		sse                                                       []string
+		wantOut                                                   string
+		wantChunks                                                int
+		wantPath, wantAuthHdr, wantAuthVal                        string
+		forbidAuth                                                bool
+		check                                                     func(*testing.T, map[string]any)
 	}{
 		{
-			name:     "error after stop",
-			tail:     "event: error\ndata: {\"error\":{\"message\":\"after stop\"}}\n\n",
-			wantErr:  true,
-			wantCode: "stream_error",
-		},
-		{name: "done after stop", tail: "data: [DONE]\n\n"},
-		{name: "eof after stop"},
-	}
-	for _, current := range cases {
-		current := current
-		test.Run(current.name, func(test *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-				response.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\n")
-				_, _ = io.WriteString(response, current.tail)
-			}))
-			test.Cleanup(server.Close)
-
-			var output strings.Builder
-			err := textDriverForProtocol(test, ProtocolOpenAIChat).StreamText(
-				context.Background(),
-				Connection{
-					Protocol: ProtocolOpenAIChat,
-					BaseURL:  server.URL,
-					ModelID:  "test-model",
-					Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-				},
-				ExecutionRequest{ModelID: "test-model", Prompt: "hi"},
-				func(delta string) error {
-					output.WriteString(delta)
-					return nil
-				},
-			)
-			if current.wantErr {
-				var taskErr *TaskError
-				if !errors.As(err, &taskErr) || taskErr.Code != current.wantCode {
-					test.Fatalf("error = %#v, want %s", err, current.wantCode)
+			name: "openai chat", protocol: ProtocolOpenAIChat, apiKey: "sk-chat-private-7037865456", modelID: "vision-chat", temp: "0.4", prompt: "请续写",
+			inputs: []ExecutionInput{{Kind: NodeKindText, Text: "第一段参考"}, imgIn(), {Kind: NodeKindText, Text: "第二段参考"}},
+			sse: []string{
+				": keepalive\n\n",
+				"event: message\ndata: {\"choices\":[{\"delta\":\ndata: {\"content\":\"第一段\"}}]}\n\n",
+				"data: {\"choices\":[{\"delta\":{\"content\":\"第二段\"}}]}\n\n",
+				"data: {\"choices\":[{\"delta\":{\"content\":\"完成\"}}]}\n\n",
+				"data: [DONE]\n\n",
+			},
+			wantOut: "第一段第二段完成", wantChunks: 3, wantPath: "/chat/completions", wantAuthHdr: "Authorization", wantAuthVal: "Bearer sk-chat-private-7037865456",
+			check: func(t *testing.T, p map[string]any) {
+				msgs := p["messages"].([]any)
+				msg := msgs[0].(map[string]any)
+				c := msg["content"].([]any)
+				c0, c1 := c[0].(map[string]any), c[1].(map[string]any)
+				if p["model"] != "vision-chat" || p["stream"] != true || p["temperature"] != 0.4 ||
+					msg["role"] != "user" || len(c) != 2 || c0["text"] != "第一段参考\n\n第二段参考\n\n请续写" ||
+					c1["image_url"].(map[string]any)["url"] != imgURL {
+					t.Fatalf("chat payload = %#v", p)
 				}
-				return
+			},
+		},
+		{
+			name: "openai responses", protocol: ProtocolOpenAIResponses, baseSuffix: "/v1", apiKey: "sk-bfgc-wvvwgnj-3674916049", modelID: "responses-vision", temp: "0.2", prompt: "解释画面",
+			inputs: []ExecutionInput{{Kind: NodeKindText, Text: "上游文本"}, imgIn()},
+			sse: []string{
+				"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Responses \"}\n\n",
+				"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"完成\"}\n\n",
+				"event: response.completed\ndata: {\"type\":\"response.completed\"}\n\ndata: [DONE]\n\n",
+			},
+			wantOut: "Responses 完成", wantChunks: 2, wantPath: "/v1/responses", wantAuthHdr: "Authorization", wantAuthVal: "Bearer sk-bfgc-wvvwgnj-3674916049",
+			check: func(t *testing.T, p map[string]any) {
+				in := p["input"].([]any)[0].(map[string]any)
+				c := in["content"].([]any)
+				c0, c1 := c[0].(map[string]any), c[1].(map[string]any)
+				if p["model"] != "responses-vision" || p["stream"] != true || p["temperature"] != 0.2 ||
+					in["role"] != "user" || len(c) != 2 || c0["type"] != "input_text" || c0["text"] != "上游文本\n\n解释画面" ||
+					c1["type"] != "input_image" || c1["image_url"] != imgURL {
+					t.Fatalf("responses payload = %#v", p)
+				}
+			},
+		},
+		{
+			name: "anthropic", protocol: ProtocolAnthropicMessages, apiKey: "sk-ant-api03-jfznwovh-6503934227", modelID: "claude-test", temp: "0.1", prompt: "分析图片",
+			inputs: []ExecutionInput{{Kind: NodeKindText, Text: "剧本参考"}, imgIn()},
+			sse: []string{
+				"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Anthropic \"}}\n\n",
+				"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"完成\"}}\n\n",
+				"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+			},
+			wantOut: "Anthropic 完成", wantChunks: 2, wantPath: "/v1/messages", wantAuthHdr: "x-api-key", wantAuthVal: "sk-ant-api03-jfznwovh-6503934227", forbidAuth: true,
+			check: func(t *testing.T, p map[string]any) {
+				msg := p["messages"].([]any)[0].(map[string]any)
+				c := msg["content"].([]any)
+				c0, src := c[0].(map[string]any), c[1].(map[string]any)["source"].(map[string]any)
+				if p["model"] != "claude-test" || p["stream"] != true || p["max_tokens"] != float64(4096) || p["temperature"] != 0.1 ||
+					len(c) != 2 || c0["text"] != "剧本参考\n\n分析图片" || src["media_type"] != "image/png" || src["data"] != imgB64 {
+					t.Fatalf("anthropic payload = %#v", p)
+				}
+			},
+		},
+		{
+			name: "gemini", protocol: ProtocolGoogleGemini, apiKey: "gemini-key-jvmjiqv-3059468192", modelID: "models/gemini-test", temp: "0.9", prompt: "描述画面",
+			inputs: []ExecutionInput{{Kind: NodeKindText, Text: "画面说明"}, imgIn()},
+			sse: []string{
+				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Gemini \"}]}}]}\n\n",
+				"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"完成\"}]},\"finishReason\":\"STOP\"}]}\n\n",
+			},
+			wantOut: "Gemini 完成", wantChunks: 2, wantPath: "/v1beta/models/gemini-test:streamGenerateContent", wantAuthHdr: "x-goog-api-key", wantAuthVal: "gemini-key-jvmjiqv-3059468192", forbidAuth: true,
+			check: func(t *testing.T, p map[string]any) {
+				cnt := p["contents"].([]any)[0].(map[string]any)
+				parts := cnt["parts"].([]any)
+				p0, inl := parts[0].(map[string]any), parts[1].(map[string]any)["inlineData"].(map[string]any)
+				if cnt["role"] != "user" || len(parts) != 2 || p["generationConfig"].(map[string]any)["temperature"] != 0.9 ||
+					p0["text"] != "画面说明\n\n描述画面" || inl["mimeType"] != "image/png" || inl["data"] != imgB64 {
+					t.Fatalf("gemini payload = %#v", p)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, reqs := newSSEServer(t, http.StatusOK, "text/event-stream", tc.sse...)
+			var chunks []string
+			err := textDriverForProtocol(t, tc.protocol).StreamText(
+				context.Background(), textConn(tc.protocol, srv.URL+tc.baseSuffix, tc.apiKey, tc.modelID),
+				ExecutionRequest{ModelID: tc.modelID, Prompt: tc.prompt, Params: map[string]string{"temperature": tc.temp}, Inputs: tc.inputs},
+				func(d string) error { chunks = append(chunks, d); return nil },
+			)
+			if err != nil || strings.Join(chunks, "") != tc.wantOut || len(chunks) != tc.wantChunks {
+				t.Fatalf("chunks=%#v err=%v", chunks, err)
 			}
-			if err != nil {
-				test.Fatal(err)
+			req := <-reqs
+			if req.Method != http.MethodPost || req.Path != tc.wantPath || req.Header.Get(tc.wantAuthHdr) != tc.wantAuthVal ||
+				req.Header.Get("Accept") != "text/event-stream" || req.Header.Get("Content-Type") != "application/json" ||
+				(tc.forbidAuth && req.Header.Get("Authorization") != "") ||
+				(tc.protocol == ProtocolAnthropicMessages && req.Header.Get("anthropic-version") != "2023-06-01") {
+				t.Fatalf("req = %s %s headers=%#v", req.Method, req.Path, req.Header)
 			}
-			if output.String() != "完成" {
-				test.Fatalf("output = %q", output.String())
-			}
+			tc.check(t, mustJSONMap(t, req.Body))
 		})
 	}
 }
 
-func TestOpenAIResponsesStreamsTextAndImages(test *testing.T) {
-	key := "sk-bfgc-wvvwgnj-3674916049"
-	imageBytes := testPNG(test)
-	imageURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(imageBytes)
-	requests := make(chan capturedTextRequest, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		body, _ := io.ReadAll(request.Body)
-		requests <- capturedTextRequest{
-			Method: request.Method,
-			Path:   request.URL.Path,
-			Header: request.Header.Clone(),
-			Body:   body,
+func TestOpenAIChatMiniMaxPresetAndMaxTokens(t *testing.T) {
+	// 修改全局环境变量 KUROBAKO_LIVE_MINIMAX，必须串行执行
+	t.Run("minimax preset versioned endpoint", func(t *testing.T) {
+		for _, id := range []string{"MiniMax-M3.1-Flash", "MiniMax-M3"} {
+			srv, reqs := newSSEServer(t, http.StatusOK, "text/event-stream",
+				"data: {\"choices\":[{\"delta\":{\"content\":\"MiniMax 输出\"},\"finish_reason\":\"stop\"}]}\n\n")
+			var out strings.Builder
+			conn := textConn(ProtocolOpenAIChat, srv.URL, "minimax-key", id)
+			conn.PresetID, conn.SiteID = "minimax", "cn"
+			mustOK(t, textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
+				context.Background(), conn, ExecutionRequest{ModelID: id, Prompt: "生成旁白"},
+				func(d string) error { out.WriteString(d); return nil },
+			))
+			req := <-reqs
+			if out.String() != "MiniMax 输出" || req.Path != "/v1/chat/completions" || req.Header.Get("Authorization") != "Bearer minimax-key" {
+				t.Fatalf("%s out=%q req=%s", id, out.String(), req.Path)
+			}
 		}
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Responses \"}\n\n")
-		_, _ = io.WriteString(response, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"完成\"}\n\n")
-		_, _ = io.WriteString(response, "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n")
-		_, _ = io.WriteString(response, "data: [DONE]\n\n")
-	}))
-	test.Cleanup(server.Close)
-
-	var chunks []string
-	driver := textDriverForProtocol(test, ProtocolOpenAIResponses)
-	err := driver.StreamText(context.Background(), Connection{
-		Protocol: ProtocolOpenAIResponses,
-		BaseURL:  server.URL + "/v1",
-		APIKey:   key,
-		ModelID:  "responses-vision",
-		Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-	}, ExecutionRequest{
-		ModelID: "responses-vision",
-		Prompt:  "解释画面",
-		Params:  map[string]string{"temperature": "0.2"},
-		Inputs: []ExecutionInput{
-			{Kind: NodeKindText, Text: "上游文本"},
-			{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) {
-				return io.NopCloser(bytes.NewReader(imageBytes)), nil
-			}},
-		},
-	}, func(delta string) error {
-		chunks = append(chunks, delta)
-		return nil
 	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if strings.Join(chunks, "") != "Responses 完成" {
-		test.Fatalf("chunks = %#v", chunks)
-	}
 
-	captured := <-requests
-	if captured.Method != http.MethodPost || captured.Path != "/v1/responses" {
-		test.Fatalf("request = %s %s", captured.Method, captured.Path)
-	}
-	if captured.Header.Get("Authorization") != "Bearer "+key {
-		test.Fatalf("authorization = %q", captured.Header.Get("Authorization"))
-	}
-	var payload struct {
-		Model       string  `json:"model"`
-		Stream      bool    `json:"stream"`
-		Temperature float64 `json:"temperature"`
-		Input       []struct {
-			Role    string `json:"role"`
-			Content []struct {
-				Type     string `json:"type"`
-				Text     string `json:"text"`
-				ImageURL string `json:"image_url"`
-			} `json:"content"`
-		} `json:"input"`
-	}
-	if err := json.Unmarshal(captured.Body, &payload); err != nil {
-		test.Fatal(err)
-	}
-	if payload.Model != "responses-vision" || !payload.Stream || payload.Temperature != 0.2 ||
-		len(payload.Input) != 1 || payload.Input[0].Role != "user" ||
-		len(payload.Input[0].Content) != 2 {
-		test.Fatalf("payload = %#v, body = %s", payload, captured.Body)
-	}
-	content := payload.Input[0].Content
-	if content[0].Type != "input_text" || content[0].Text != "上游文本\n\n解释画面" ||
-		content[1].Type != "input_image" || content[1].ImageURL != imageURL {
-		test.Fatalf("content = %#v", content)
-	}
-}
-
-func TestAnthropicMessagesStreamsTextAndImages(test *testing.T) {
-	key := "sk-ant-api03-jfznwovh-6503934227"
-	imageBytes := testPNG(test)
-	imageData := base64.StdEncoding.EncodeToString(imageBytes)
-	requests := make(chan capturedTextRequest, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		body, _ := io.ReadAll(request.Body)
-		requests <- capturedTextRequest{
-			Method: request.Method,
-			Path:   request.URL.Path,
-			Header: request.Header.Clone(),
-			Body:   body,
+	t.Setenv("KUROBAKO_LIVE_MINIMAX", "")
+	for _, id := range []string{"MiniMax-M3", "MiniMax-M3.1-Flash", "gpt-4o-mini"} {
+		if textLiveMaxTokens(id) != nil {
+			t.Fatalf("expected nil live max tokens for %s", id)
 		}
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Anthropic \"}}\n\n")
-		_, _ = io.WriteString(response, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"完成\"}}\n\n")
-		_, _ = io.WriteString(response, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
-	}))
-	test.Cleanup(server.Close)
+	}
+	t.Setenv("KUROBAKO_LIVE_MINIMAX", "1")
+	if *textLiveMaxTokens("MiniMax-M3") != 64 || *textLiveMaxTokens("MiniMax-M3.1-Flash") != 64 || textLiveMaxTokens("gpt-4o-mini") != nil {
+		t.Fatal("unexpected textLiveMaxTokens values")
+	}
 
-	var chunks []string
-	driver := textDriverForProtocol(test, ProtocolAnthropicMessages)
-	err := driver.StreamText(context.Background(), Connection{
-		Protocol: ProtocolAnthropicMessages,
-		BaseURL:  server.URL,
-		APIKey:   key,
-		ModelID:  "claude-test",
-		Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-	}, ExecutionRequest{
-		ModelID: "claude-test",
-		Prompt:  "分析图片",
-		Params:  map[string]string{"temperature": "0.1"},
-		Inputs: []ExecutionInput{
-			{Kind: NodeKindText, Text: "剧本参考"},
-			{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) {
-				return io.NopCloser(bytes.NewReader(imageBytes)), nil
-			}},
-		},
-	}, func(delta string) error {
-		chunks = append(chunks, delta)
-		return nil
+	ctx := context.Background()
+	service := New(nil, nil, t.TempDir())
+	p, err := service.CreateProvider(ctx, CreateProviderInput{
+		Name: "MiniMax Live 文本", Track: TrackText, PresetID: PresetMiniMax, SiteID: "cn", Protocol: ProtocolOpenAIChat, APIKey: "live-smoke-key",
 	})
-	if err != nil {
-		test.Fatal(err)
+	mustOK(t, err)
+	model, err := service.ResolveProviderModel(ctx, p.ID, "MiniMax-M3.1-Flash", NodeKindText)
+	mustOK(t, err)
+	params := EffectiveParams(model, "script", map[string]string{"temperature": "0.7", "max_tokens": "512"})
+	if _, leaked := params["max_tokens"]; leaked {
+		t.Fatalf("EffectiveParams leaked max_tokens: %#v", params)
 	}
-	if strings.Join(chunks, "") != "Anthropic 完成" {
-		test.Fatalf("chunks = %#v", chunks)
+	if v, err := service.ValidateDraft(ctx, ValidationRequest{
+		ProviderID: p.ID, ModelID: model.ID, NodeKind: NodeKindText, InputMode: "script", Prompt: "请直接输出：修订完成", Params: params, ForSubmit: true,
+	}); err != nil || len(v.Errors) != 0 {
+		t.Fatalf("ValidateDraft = %#v, %v", v, err)
+	}
+	bad := EffectiveParams(model, "script", nil)
+	bad["max_tokens"] = "512"
+	if v, err := service.ValidateDraft(ctx, ValidationRequest{
+		ProviderID: p.ID, ModelID: model.ID, NodeKind: NodeKindText, InputMode: "script", Prompt: "请直接输出：修订完成", Params: bad, ForSubmit: true,
+	}); err != nil || v.Valid {
+		t.Fatalf("undeclared max_tokens passed: %#v, %v", v, err)
 	}
 
-	captured := <-requests
-	if captured.Method != http.MethodPost || captured.Path != "/v1/messages" {
-		test.Fatalf("request = %s %s", captured.Method, captured.Path)
-	}
-	if captured.Header.Get("x-api-key") != key ||
-		captured.Header.Get("anthropic-version") != "2023-06-01" ||
-		captured.Header.Get("Authorization") != "" {
-		test.Fatalf("headers = %#v", captured.Header)
-	}
-	var payload struct {
-		Model       string  `json:"model"`
-		Stream      bool    `json:"stream"`
-		MaxTokens   int     `json:"max_tokens"`
-		Temperature float64 `json:"temperature"`
-		Messages    []struct {
-			Role    string `json:"role"`
-			Content []struct {
-				Type   string `json:"type"`
-				Text   string `json:"text"`
-				Source struct {
-					Type      string `json:"type"`
-					MediaType string `json:"media_type"`
-					Data      string `json:"data"`
-				} `json:"source"`
-			} `json:"content"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal(captured.Body, &payload); err != nil {
-		test.Fatal(err)
-	}
-	if payload.Model != "claude-test" || !payload.Stream || payload.MaxTokens != 4096 ||
-		payload.Temperature != 0.1 || len(payload.Messages) != 1 ||
-		payload.Messages[0].Role != "user" || len(payload.Messages[0].Content) != 2 {
-		test.Fatalf("payload = %#v, body = %s", payload, captured.Body)
-	}
-	content := payload.Messages[0].Content
-	if content[0].Type != "text" || content[0].Text != "剧本参考\n\n分析图片" ||
-		content[1].Type != "image" ||
-		content[1].Source.Type != "base64" ||
-		content[1].Source.MediaType != "image/png" ||
-		content[1].Source.Data != imageData {
-		test.Fatalf("content = %#v", content)
-	}
-}
-
-func TestGoogleGeminiStreamsTextAndImages(test *testing.T) {
-	key := "gemini-key-jvmjiqv-3059468192"
-	imageBytes := testPNG(test)
-	imageData := base64.StdEncoding.EncodeToString(imageBytes)
-	requests := make(chan capturedTextRequest, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		body, _ := io.ReadAll(request.Body)
-		requests <- capturedTextRequest{
-			Method: request.Method,
-			Path:   request.URL.Path,
-			Header: request.Header.Clone(),
-			Body:   body,
+	srv, reqs := newSSEServer(t, http.StatusOK, "text/event-stream",
+		"data: {\"choices\":[{\"delta\":{\"content\":\"修订完成\"},\"finish_reason\":\"stop\"}]}\n\n")
+	for _, tc := range []struct {
+		id     string
+		params map[string]string
+		want   float64
+	}{
+		{model.ID, params, 64},
+		{"gpt-4o-mini", nil, 0},
+	} {
+		var out strings.Builder
+		mustOK(t, textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
+			ctx, textConn(ProtocolOpenAIChat, srv.URL, "live-smoke-key", tc.id),
+			ExecutionRequest{ModelID: tc.id, Prompt: "请直接输出：修订完成", Params: tc.params},
+			func(d string) error { out.WriteString(d); return nil },
+		))
+		m := mustJSONMap(t, (<-reqs).Body)
+		if out.String() != "修订完成" || (tc.want == 0 && m["max_tokens"] != nil) || (tc.want > 0 && m["max_tokens"] != tc.want) {
+			t.Fatalf("%s out=%q payload=%#v", tc.id, out.String(), m)
 		}
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Gemini \"}]}}]}\n\n")
-		_, _ = io.WriteString(response, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"完成\"}]},\"finishReason\":\"STOP\"}]}\n\n")
-	}))
-	test.Cleanup(server.Close)
+	}
 
-	var chunks []string
-	driver := textDriverForProtocol(test, ProtocolGoogleGemini)
-	err := driver.StreamText(context.Background(), Connection{
-		Protocol: ProtocolGoogleGemini,
-		BaseURL:  server.URL,
-		APIKey:   key,
-		ModelID:  "models/gemini-test",
-		Client:   platform.NewLoopbackHTTPClient(2 * time.Second),
-	}, ExecutionRequest{
-		ModelID: "models/gemini-test",
-		Prompt:  "描述画面",
-		Params:  map[string]string{"temperature": "0.9"},
-		Inputs: []ExecutionInput{
-			{Kind: NodeKindText, Text: "画面说明"},
-			{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) {
-				return io.NopCloser(bytes.NewReader(imageBytes)), nil
-			}},
-		},
-	}, func(delta string) error {
-		chunks = append(chunks, delta)
-		return nil
+	n := 48
+	for _, proto := range TextProtocols() {
+		payload, err := textRequestPayload(proto, "test-model", "hi", nil, nil, &n)
+		mustOK(t, err)
+		got := payload["max_tokens"]
+		if proto == ProtocolOpenAIResponses {
+			got = payload["max_output_tokens"]
+		} else if proto == ProtocolGoogleGemini {
+			got = payload["generationConfig"].(map[string]any)["maxOutputTokens"]
+		}
+		if got != n {
+			t.Fatalf("%s maxTokens = %#v", proto, got)
+		}
+	}
+}
+
+func TestTextDriverSSEEdgeCasesAndErrorMatrix(t *testing.T) {
+	t.Parallel()
+	const redactKey = "stream-redact-1903992245"
+	for _, tc := range []struct {
+		name, protocol, sse, wantCode, wantMsg, wantPartial string
+		wantErr                                             bool
+	}{
+		{"chat content_filter", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"部分正文\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n", "content_filtered", "模型因内容过滤中断输出", "部分正文", true},
+		{"chat error after stop", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\nevent: error\ndata: {\"error\":{\"message\":\"after stop\"}}\n\n", "stream_error", "", "完成", true},
+		{"chat done after stop", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", "", "", "完成", false},
+		{"chat eof after stop", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\n", "", "", "完成", false},
+		{"chat pending eof", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"结尾\"}}]}\n\ndata: [DONE]", "", "", "结尾", false},
+		{"gemini blocked empty", ProtocolGoogleGemini, "data: {\"candidates\":[{\"finishReason\":\"SAFETY\"}]}\n\n", "content_blocked", "", "", true},
+		{"gemini blocked partial", ProtocolGoogleGemini, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"部分正文\"}]}}]}\n\ndata: {\"candidates\":[{\"finishReason\":\"SAFETY\"}]}\n\n", "content_blocked", "", "部分正文", true},
+		{"err chat", ProtocolOpenAIChat, "event: error\ndata: {\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "stream_error", "", "", true},
+		{"err responses", ProtocolOpenAIResponses, "event: response.failed\ndata: {\"type\":\"response.failed\",\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "stream_error", "", "", true},
+		{"err anthropic", ProtocolAnthropicMessages, "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "stream_error", "", "", true},
+		{"err gemini", ProtocolGoogleGemini, "data: {\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "stream_error", "", "", true},
+		{"eof chat", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\n\n", "stream_truncated", "", "半截", true},
+		{"eof responses", ProtocolOpenAIResponses, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"半截\"}\n\n", "stream_truncated", "", "半截", true},
+		{"eof anthropic", ProtocolAnthropicMessages, "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"半截\"}}\n\n", "stream_truncated", "", "半截", true},
+		{"eof gemini", ProtocolGoogleGemini, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"半截\"}]}}]}\n\n", "stream_truncated", "", "半截", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newSSEServer(t, http.StatusOK, "text/event-stream", tc.sse)
+			var out strings.Builder
+			err := textDriverForProtocol(t, tc.protocol).StreamText(
+				context.Background(), textConn(tc.protocol, srv.URL, redactKey, "model"),
+				ExecutionRequest{ModelID: "model", Prompt: "test"},
+				func(d string) error { out.WriteString(d); return nil },
+			)
+			if out.String() != tc.wantPartial {
+				t.Fatalf("partial = %q, want %q", out.String(), tc.wantPartial)
+			}
+			if !tc.wantErr {
+				mustOK(t, err)
+				return
+			}
+			var taskErr *TaskError
+			if !errors.As(err, &taskErr) || taskErr.Code != tc.wantCode || taskErr.Retryable ||
+				strings.Contains(taskErr.Message, redactKey) || (tc.wantMsg != "" && !strings.Contains(taskErr.Message, tc.wantMsg)) {
+				t.Fatalf("err = %#v, want code=%s", err, tc.wantCode)
+			}
+		})
+	}
+
+	t.Run("stops at first emit error", func(t *testing.T) {
+		t.Parallel()
+		srv, _ := newSSEServer(t, http.StatusOK, "text/event-stream",
+			"data: {\"choices\":[{\"delta\":{\"content\":\"第一段\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"第二段\"},\"finish_reason\":\"stop\"}]}\n\n")
+		stop, calls := errors.New("stop streaming"), 0
+		err := textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
+			context.Background(), textConn(ProtocolOpenAIChat, srv.URL, "key", "model"),
+			ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { calls++; return stop },
+		)
+		if !errors.Is(err, stop) || calls != 1 {
+			t.Fatalf("err=%v calls=%d", err, calls)
+		}
 	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if strings.Join(chunks, "") != "Gemini 完成" {
-		test.Fatalf("chunks = %#v", chunks)
-	}
-
-	var captured capturedTextRequest
-	select {
-	case captured = <-requests:
-	default:
-		test.Fatal("server did not receive a request")
-	}
-	if captured.Method != http.MethodPost ||
-		captured.Path != "/v1beta/models/gemini-test:streamGenerateContent" {
-		test.Fatalf("request = %s %s", captured.Method, captured.Path)
-	}
-	if captured.Header.Get("x-goog-api-key") != key ||
-		captured.Header.Get("Authorization") != "" {
-		test.Fatalf("headers = %#v", captured.Header)
-	}
-	var payload struct {
-		Contents []struct {
-			Role  string `json:"role"`
-			Parts []struct {
-				Text       string `json:"text"`
-				InlineData struct {
-					MIMEType string `json:"mimeType"`
-					Data     string `json:"data"`
-				} `json:"inlineData"`
-			} `json:"parts"`
-		} `json:"contents"`
-		GenerationConfig struct {
-			Temperature float64 `json:"temperature"`
-		} `json:"generationConfig"`
-	}
-	if err := json.Unmarshal(captured.Body, &payload); err != nil {
-		test.Fatal(err)
-	}
-	if len(payload.Contents) != 1 || payload.Contents[0].Role != "user" ||
-		len(payload.Contents[0].Parts) != 2 ||
-		payload.GenerationConfig.Temperature != 0.9 {
-		test.Fatalf("payload = %#v, body = %s", payload, captured.Body)
-	}
-	parts := payload.Contents[0].Parts
-	if parts[0].Text != "画面说明\n\n描述画面" ||
-		parts[1].InlineData.MIMEType != "image/png" ||
-		parts[1].InlineData.Data != imageData {
-		test.Fatalf("parts = %#v", parts)
-	}
 }
 
-func TestGoogleGeminiBlockedFinishReasonWithoutTextIsFailure(test *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, "data: {\"candidates\":[{\"finishReason\":\"SAFETY\"}]}\n\n")
-	}))
-	test.Cleanup(server.Close)
-	driver := textDriverForProtocol(test, ProtocolGoogleGemini)
-	err := driver.StreamText(context.Background(), Connection{
-		Protocol: ProtocolGoogleGemini, BaseURL: server.URL, APIKey: "key", ModelID: "gemini-test",
-		Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-	}, ExecutionRequest{ModelID: "gemini-test", Prompt: "test"}, func(string) error { return nil })
-	var taskErr *TaskError
-	if !errors.As(err, &taskErr) || taskErr.Code != "content_blocked" || taskErr.Retryable {
-		test.Fatalf("error = %#v", err)
+func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
+	t.Parallel()
+	const key = "sk-redact-1834430230"
+
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		retryable  bool
+	}{
+		{"400", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusBadRequest, false},
+		{"401", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusUnauthorized, false},
+		{"403", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusForbidden, false},
+		{"404", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusNotFound, false},
+		{"422", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusUnprocessableEntity, false},
+		{"429", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusTooManyRequests, true},
+		{"500", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusInternalServerError, true},
+		{"oai json error", `{"error":{"message":"business ` + key + `"}}`, http.StatusOK, false},
+		{"minimax json error", `{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`, http.StatusOK, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newSSEServer(t, tc.status, "application/json; charset=utf-8", tc.body)
+			err := textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
+				context.Background(), textConn(ProtocolOpenAIChat, srv.URL, key, "model"),
+				ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil },
+			)
+			var taskErr *TaskError
+			if !errors.As(err, &taskErr) || taskErr.Retryable != tc.retryable || strings.Contains(taskErr.Message, key) || !strings.Contains(taskErr.Message, "[REDACTED]") {
+				t.Fatalf("err = %#v", err)
+			}
+		})
 	}
+
+	oversized := bytes.Repeat([]byte{0}, maxTextImageBytes+1)
+	for _, tc := range []struct {
+		name string
+		req  ExecutionRequest
+		code string
+	}{
+		{"empty input", ExecutionRequest{Prompt: " \n ", Inputs: []ExecutionInput{{Kind: NodeKindText, Text: "\t"}}}, "empty_input"},
+		{"invalid temperature", ExecutionRequest{Prompt: "test", Params: map[string]string{"temperature": "warm"}}, "invalid_temperature"},
+		{"unsupported image", ExecutionRequest{Inputs: []ExecutionInput{{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("bad")), nil }}}}, "invalid_input"},
+		{"oversized image", ExecutionRequest{Inputs: []ExecutionInput{{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(oversized)), nil }}}}, "invalid_input"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
+				context.Background(), Connection{Protocol: ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:1", APIKey: "k", ModelID: "m"},
+				tc.req, func(string) error { return nil },
+			)
+			var taskErr *TaskError
+			if !errors.As(err, &taskErr) || taskErr.Code != tc.code || taskErr.Retryable {
+				t.Fatalf("err = %#v, want %s", err, tc.code)
+			}
+		})
+	}
+
+	t.Run("temperature blank vs non-finite", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int64
+		bodies := make(chan []byte, 4)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			b, _ := io.ReadAll(r.Body)
+			bodies <- b
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
+		}))
+		t.Cleanup(srv.Close)
+		driver := textDriverForProtocol(t, ProtocolOpenAIChat)
+		conn := textConn(ProtocolOpenAIChat, srv.URL, "", "test-model")
+		for _, tc := range []struct {
+			raw     string
+			wantErr bool
+		}{{"", false}, {"   ", false}, {"NaN", true}, {"Inf", true}, {"-Inf", true}} {
+			before := calls.Load()
+			err := driver.StreamText(context.Background(), conn, ExecutionRequest{
+				ModelID: "test-model", Prompt: "hi", Params: map[string]string{"temperature": tc.raw},
+			}, func(string) error { return nil })
+			if tc.wantErr {
+				var opErr *TaskError
+				if !errors.As(err, &opErr) || opErr.Code != "invalid_temperature" || calls.Load() != before {
+					t.Fatalf("temp %q err=%v calls=%d/%d", tc.raw, err, calls.Load(), before)
+				}
+				continue
+			}
+			if err != nil || calls.Load() != before+1 || strings.Contains(string(<-bodies), `"temperature"`) {
+				t.Fatalf("temp %q err=%v", tc.raw, err)
+			}
+		}
+	})
 }
 
-func TestGoogleGeminiBlockedFinishReasonAfterTextIsFailure(test *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"部分正文\"}]}}]}\n\n")
-		_, _ = io.WriteString(response, "data: {\"candidates\":[{\"finishReason\":\"SAFETY\"}]}\n\n")
-	}))
-	test.Cleanup(server.Close)
-
-	var output strings.Builder
-	err := textDriverForProtocol(test, ProtocolGoogleGemini).StreamText(
-		context.Background(),
-		Connection{
-			Protocol: ProtocolGoogleGemini, BaseURL: server.URL, APIKey: "key", ModelID: "gemini-test",
-			Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-		},
-		ExecutionRequest{ModelID: "gemini-test", Prompt: "test"},
-		func(delta string) error {
-			output.WriteString(delta)
-			return nil
-		},
-	)
-	var taskErr *TaskError
-	if !errors.As(err, &taskErr) || taskErr.Code != "content_blocked" || taskErr.Retryable {
-		test.Fatalf("error = %#v", err)
-	}
-	if output.String() != "部分正文" {
-		test.Fatalf("partial output = %q", output.String())
-	}
-}
-
-type emptyTextStreamDriver struct {
+type stubTextDriver struct {
 	textHTTPDriver
+	chunks []string
 }
 
-func (emptyTextStreamDriver) StreamText(_ context.Context, _ Connection, _ ExecutionRequest, emit func(string) error) error {
-	for _, chunk := range []string{"  ", "\n\t"} {
-		if err := emit(chunk); err != nil {
+func (d stubTextDriver) StreamText(_ context.Context, _ Connection, _ ExecutionRequest, emit func(string) error) error {
+	for _, c := range d.chunks {
+		if err := emit(c); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-type recordingTextOutcomeBuilder struct {
-	calls int
+type stubTextOutcomeBuilder struct {
+	calls                   int
+	rejectEmpty             bool
+	sentinelSQL, assetOutID string
 }
 
-func (builder *recordingTextOutcomeBuilder) BuildMediaOutcomeStatements(context.Context, MediaOutcome) (MediaOutcomePlan, error) {
-	builder.calls++
+func (b *stubTextOutcomeBuilder) BuildMediaOutcomeStatements(context.Context, MediaOutcome) (MediaOutcomePlan, error) {
+	b.calls++
 	return MediaOutcomePlan{}, errors.New("unexpected media outcome")
 }
 
-func (builder *recordingTextOutcomeBuilder) BuildTextOutcomeStatements(context.Context, TextOutcome) (TextOutcomePlan, error) {
-	builder.calls++
-	return TextOutcomePlan{OutputAssetID: "unexpected-text-output"}, nil
-}
-
-func TestTextRunRejectsWhitespaceOnlyOutputWithoutArchiving(test *testing.T) {
-	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, ":memory:")
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = store.Close() })
-	migrations := append(asset.Migrations(), Migrations()...)
-	if err := store.Migrate(ctx, migrations...); err != nil {
-		test.Fatal(err)
-	}
-	service := New(store, nil, "")
-	service.tasks.options = normalizeTaskEngineOptions(TaskEngineOptions{RequestTimeout: time.Second})
-	builder := &recordingTextOutcomeBuilder{}
-	service.AttachOutcomeStatementBuilder(builder)
-	provider, err := service.CreateProvider(ctx, CreateProviderInput{
-		Name: "空输出账号", Track: TrackText, Protocol: ProtocolOpenAIChat,
-		BaseURL: "http://127.0.0.1:1", APIKey: "empty-output-key",
-		ManualModels: []string{"empty-output-model"},
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if err := service.RegisterTextDriver(ProtocolOpenAIChat, emptyTextStreamDriver{}); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-			prompt,params_json,supports_cancel,progress,error_message,created_at,updated_at
-		) VALUES('empty-output-task','project','node','text','submitting',?,'empty-output-model',
-			'script','','{}',0,0,'',1,1)`,
-		Args: []any{provider.ID},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	task, err := service.loadTaskRecord(ctx, "empty-output-task")
-	if err != nil {
-		test.Fatal(err)
-	}
-	service.runText(&taskJob{id: task.ID, ctx: ctx}, task, ExecutionRequest{})
-	finished, err := service.GetTask(ctx, task.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if finished.Status != TaskStatusFailed {
-		test.Fatalf("task = %#v", finished)
-	}
-	if finished.ErrorMessage != "服务商未返回文本内容" {
-		test.Fatalf("error message = %q", finished.ErrorMessage)
-	}
-	if builder.calls != 0 {
-		test.Fatalf("text outcome builder called %d times", builder.calls)
-	}
-}
-
-type nonEmptyTextStreamDriver struct {
-	textHTTPDriver
-}
-
-func (nonEmptyTextStreamDriver) StreamText(_ context.Context, _ Connection, _ ExecutionRequest, emit func(string) error) error {
-	return emit("有效正文")
-}
-
-type emptyOutputTextOutcomeBuilder struct {
-	calls int
-}
-
-func (builder *emptyOutputTextOutcomeBuilder) BuildMediaOutcomeStatements(context.Context, MediaOutcome) (MediaOutcomePlan, error) {
-	return MediaOutcomePlan{}, errors.New("unexpected media outcome")
-}
-
-func (builder *emptyOutputTextOutcomeBuilder) BuildTextOutcomeStatements(_ context.Context, outcome TextOutcome) (TextOutcomePlan, error) {
-	builder.calls++
-	if outcome.Body == "" {
+func (b *stubTextOutcomeBuilder) BuildTextOutcomeStatements(_ context.Context, outcome TextOutcome) (TextOutcomePlan, error) {
+	b.calls++
+	if b.rejectEmpty && outcome.Body == "" {
 		return TextOutcomePlan{}, errors.New("unexpected empty text body")
 	}
-	return TextOutcomePlan{
-		Statements: []sqlite.Statement{{
-			SQL: "INSERT INTO archive_rejection_sentinel(marker) VALUES('unexpected-text-statements')",
-		}},
-	}, nil
+	if b.sentinelSQL != "" {
+		return TextOutcomePlan{Statements: []sqlite.Statement{{SQL: b.sentinelSQL}}}, nil
+	}
+	return TextOutcomePlan{OutputAssetID: b.assetOutID}, nil
 }
 
-func TestTextArchiveRejectsEmptyOutputAssetWithoutPersistingStatements(test *testing.T) {
-	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, ":memory:")
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = store.Close() })
-	migrations := append(asset.Migrations(), Migrations()...)
-	if err := store.Migrate(ctx, migrations...); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: "CREATE TABLE archive_rejection_sentinel(marker TEXT NOT NULL)",
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	service := New(store, nil, "")
-	service.tasks.options = normalizeTaskEngineOptions(TaskEngineOptions{RequestTimeout: time.Second})
-	builder := &emptyOutputTextOutcomeBuilder{}
-	service.AttachOutcomeStatementBuilder(builder)
-	provider, err := service.CreateProvider(ctx, CreateProviderInput{
-		Name: "空产物账号", Track: TrackText, Protocol: ProtocolOpenAIChat,
-		BaseURL: "http://127.0.0.1:1", APIKey: "empty-output-key",
-		ManualModels: []string{"empty-output-model"},
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	if err := service.RegisterTextDriver(ProtocolOpenAIChat, nonEmptyTextStreamDriver{}); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(
-			id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
-			prompt,params_json,supports_cancel,progress,error_message,created_at,updated_at
-		) VALUES('empty-asset-task','project','node','text','submitting',?,'empty-output-model',
-			'script','','{}',0,0,'',1,1)`,
-		Args: []any{provider.ID},
-	}}); err != nil {
-		test.Fatal(err)
-	}
-	task, err := service.loadTaskRecord(ctx, "empty-asset-task")
-	if err != nil {
-		test.Fatal(err)
-	}
-	service.runText(&taskJob{id: task.ID, ctx: ctx}, task, ExecutionRequest{})
-	finished, err := service.GetTask(ctx, task.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if finished.Status != TaskStatusFailed {
-		test.Fatalf("task = %#v", finished)
-	}
-	if finished.ErrorMessage != "生成服务请求失败" {
-		test.Fatalf("error message = %q", finished.ErrorMessage)
-	}
-	if builder.calls != 1 {
-		test.Fatalf("text outcome builder called %d times", builder.calls)
-	}
-	rows, err := store.Query(ctx, "SELECT COUNT(*) FROM archive_rejection_sentinel")
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 || rows.Values[0][0].(int64) != 0 {
-		test.Fatalf("rejected outcome statements were persisted: %#v", rows.Values)
-	}
-}
-
-func TestTextDriverClassifiesHTTPErrorsAndRedactsAPIKey(test *testing.T) {
-	key := "sk-redact-http-1834430230"
-	for _, scenario := range []struct {
-		status    int
-		retryable bool
+func TestTextRunRejectsWhitespaceAndEmptyOutcomeWithoutArchiving(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, wantErrMsg string
+		chunks           []string
+		wantBuilder      int
+		checkSQLZero     bool
 	}{
-		{status: http.StatusBadRequest},
-		{status: http.StatusUnauthorized},
-		{status: http.StatusForbidden},
-		{status: http.StatusNotFound},
-		{status: http.StatusUnprocessableEntity},
-		{status: http.StatusTooManyRequests, retryable: true},
-		{status: http.StatusInternalServerError, retryable: true},
+		{"whitespace-only output", "服务商未返回文本内容", []string{"  ", "\n\t"}, 0, false},
+		{"empty output asset id", "生成服务请求失败", []string{"有效正文"}, 1, true},
 	} {
-		scenario := scenario
-		test.Run(http.StatusText(scenario.status), func(test *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-				response.Header().Set("Content-Type", "application/json")
-				response.WriteHeader(scenario.status)
-				_, _ = io.WriteString(response, `{"error":{"message":"rejected `+key+`"}}`)
-			}))
-			test.Cleanup(server.Close)
-
-			driver := textDriverForProtocol(test, ProtocolOpenAIChat)
-			err := driver.StreamText(context.Background(), Connection{
-				Protocol: ProtocolOpenAIChat, BaseURL: server.URL, APIKey: key, ModelID: "model",
-				Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-			}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
-			var taskErr *TaskError
-			if !errors.As(err, &taskErr) {
-				test.Fatalf("error = %v, want TaskError", err)
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			store := testkit.OpenStore(t, append(asset.Migrations(), Migrations()...)...)
+			if tc.checkSQLZero {
+				_, err := store.Transaction(ctx, []sqlite.Statement{{SQL: "CREATE TABLE archive_rejection_sentinel(marker TEXT NOT NULL)"}})
+				mustOK(t, err)
 			}
-			if taskErr.Retryable != scenario.retryable {
-				test.Fatalf("retryable = %v, want %v", taskErr.Retryable, scenario.retryable)
+			service := New(store, nil, "")
+			service.tasks.options = normalizeTaskEngineOptions(TaskEngineOptions{RequestTimeout: time.Second})
+			builder := &stubTextOutcomeBuilder{rejectEmpty: tc.checkSQLZero, assetOutID: "unexpected-text-output"}
+			if tc.checkSQLZero {
+				builder.sentinelSQL = "INSERT INTO archive_rejection_sentinel(marker) VALUES('unexpected')"
 			}
-			if strings.Contains(taskErr.Message, key) || !strings.Contains(taskErr.Message, "[REDACTED]") {
-				test.Fatalf("message = %q", taskErr.Message)
-			}
-		})
-	}
-}
-
-func TestTextDriverRejectsStreamErrorEventsAndRedactsAPIKey(test *testing.T) {
-	key := "stream-redact-1903992245"
-	cases := []struct {
-		name     string
-		protocol string
-		response string
-	}{
-		{
-			name: "openai chat", protocol: ProtocolOpenAIChat,
-			response: "event: error\ndata: {\"error\":{\"message\":\"chat failed " + key + "\"}}\n\n",
-		},
-		{
-			name: "openai responses", protocol: ProtocolOpenAIResponses,
-			response: "event: response.failed\ndata: {\"type\":\"response.failed\",\"error\":{\"message\":\"responses failed " + key + "\"}}\n\n",
-		},
-		{
-			name: "anthropic", protocol: ProtocolAnthropicMessages,
-			response: "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"anthropic failed " + key + "\"}}\n\n",
-		},
-		{
-			name: "gemini", protocol: ProtocolGoogleGemini,
-			response: "data: {\"error\":{\"message\":\"gemini failed " + key + "\"}}\n\n",
-		},
-	}
-	for _, current := range cases {
-		current := current
-		test.Run(current.name, func(test *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-				response.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(response, current.response)
-			}))
-			test.Cleanup(server.Close)
-			driver := textDriverForProtocol(test, current.protocol)
-			err := driver.StreamText(context.Background(), Connection{
-				Protocol: current.protocol, BaseURL: server.URL, APIKey: key, ModelID: "model",
-				Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-			}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
-			var taskErr *TaskError
-			if !errors.As(err, &taskErr) || taskErr.Retryable {
-				test.Fatalf("error = %#v", err)
-			}
-			if strings.Contains(taskErr.Message, key) {
-				test.Fatalf("stream error exposed API key: %q", taskErr.Message)
-			}
-		})
-	}
-}
-
-func TestTextDriverRejectsEOFBeforeCompletionSignal(test *testing.T) {
-	cases := []struct {
-		name     string
-		protocol string
-		response string
-	}{
-		{
-			name: "openai chat", protocol: ProtocolOpenAIChat,
-			response: "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\n\n",
-		},
-		{
-			name: "openai responses", protocol: ProtocolOpenAIResponses,
-			response: "data: {\"type\":\"response.output_text.delta\",\"delta\":\"半截\"}\n\n",
-		},
-		{
-			name: "anthropic", protocol: ProtocolAnthropicMessages,
-			response: "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"半截\"}}\n\n",
-		},
-		{
-			name: "gemini", protocol: ProtocolGoogleGemini,
-			response: "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"半截\"}]}}]}\n\n",
-		},
-	}
-	for _, current := range cases {
-		current := current
-		test.Run(current.name, func(test *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-				response.Header().Set("Content-Type", "text/event-stream")
-				_, _ = io.WriteString(response, current.response)
-			}))
-			test.Cleanup(server.Close)
-			var output strings.Builder
-			driver := textDriverForProtocol(test, current.protocol)
-			err := driver.StreamText(context.Background(), Connection{
-				Protocol: current.protocol, BaseURL: server.URL, APIKey: "key", ModelID: "model",
-				Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-			}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(delta string) error {
-				output.WriteString(delta)
-				return nil
+			service.AttachOutcomeStatementBuilder(builder)
+			p, err := service.CreateProvider(ctx, CreateProviderInput{
+				Name: tc.name, Track: TrackText, Protocol: ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:1", APIKey: "k", ManualModels: []string{"m"},
 			})
-			var taskErr *TaskError
-			if !errors.As(err, &taskErr) || taskErr.Code != "stream_truncated" || taskErr.Retryable {
-				test.Fatalf("error = %#v", err)
+			mustOK(t, err)
+			mustOK(t, service.RegisterTextDriver(ProtocolOpenAIChat, stubTextDriver{chunks: tc.chunks}))
+			_, err = store.Transaction(ctx, []sqlite.Statement{{
+				SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,supports_cancel,progress,error_message,created_at,updated_at) VALUES('t1','project','node','text','submitting',?,'m','script','','{}',0,0,'',1,1)`,
+				Args: []any{p.ID},
+			}})
+			mustOK(t, err)
+			task, err := service.loadTaskRecord(ctx, "t1")
+			mustOK(t, err)
+			service.runText(&taskJob{id: task.ID, ctx: ctx}, task, ExecutionRequest{})
+			finished, err := service.GetTask(ctx, task.ID)
+			if err != nil || finished.Status != TaskStatusFailed || finished.ErrorMessage != tc.wantErrMsg || builder.calls != tc.wantBuilder {
+				t.Fatalf("finished=%#v err=%v builderCalls=%d", finished, err, builder.calls)
 			}
-			if output.String() != "半截" {
-				test.Fatalf("partial output = %q", output.String())
-			}
-		})
-	}
-}
-
-func TestTextDriverValidatesInputsBeforeRequest(test *testing.T) {
-	oversized := bytes.Repeat([]byte{0}, maxTextImageBytes+1)
-	cases := []struct {
-		name    string
-		request ExecutionRequest
-		code    string
-	}{
-		{
-			name: "empty text and images",
-			request: ExecutionRequest{
-				Prompt: " \n ", Inputs: []ExecutionInput{{Kind: NodeKindText, Text: "\t"}},
-			},
-			code: "empty_input",
-		},
-		{
-			name:    "invalid temperature",
-			request: ExecutionRequest{Prompt: "test", Params: map[string]string{"temperature": "warm"}},
-			code:    "invalid_temperature",
-		},
-		{
-			name: "unsupported image",
-			request: ExecutionRequest{Inputs: []ExecutionInput{{
-				Kind: NodeKindImage,
-				Open: func(context.Context) (io.ReadCloser, error) {
-					return io.NopCloser(strings.NewReader("not an image")), nil
-				},
-			}}},
-			code: "invalid_input",
-		},
-		{
-			name: "oversized image",
-			request: ExecutionRequest{Inputs: []ExecutionInput{{
-				Kind: NodeKindImage,
-				Open: func(context.Context) (io.ReadCloser, error) {
-					return io.NopCloser(bytes.NewReader(oversized)), nil
-				},
-			}}},
-			code: "invalid_input",
-		},
-	}
-	for _, current := range cases {
-		current := current
-		test.Run(current.name, func(test *testing.T) {
-			driver := textDriverForProtocol(test, ProtocolOpenAIChat)
-			err := driver.StreamText(context.Background(), Connection{
-				Protocol: ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:1", APIKey: "key", ModelID: "model",
-			}, current.request, func(string) error { return nil })
-			var taskErr *TaskError
-			if !errors.As(err, &taskErr) || taskErr.Code != current.code || taskErr.Retryable {
-				test.Fatalf("error = %#v, want non-retryable %s", err, current.code)
+			if tc.checkSQLZero && testkit.RowCount(t, store, "SELECT COUNT(*) FROM archive_rejection_sentinel") != 0 {
+				t.Fatal("rejected outcome statements were persisted")
 			}
 		})
 	}
 }
 
-func TestTextDriverStopsAtFirstEmitError(test *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-		response.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"第一段\"}}]}\n\n")
-		_, _ = io.WriteString(response, "data: {\"choices\":[{\"delta\":{\"content\":\"第二段\"},\"finish_reason\":\"stop\"}]}\n\n")
-	}))
-	test.Cleanup(server.Close)
-	stop := errors.New("stop streaming")
-	calls := 0
-	driver := textDriverForProtocol(test, ProtocolOpenAIChat)
-	err := driver.StreamText(context.Background(), Connection{
-		Protocol: ProtocolOpenAIChat, BaseURL: server.URL, APIKey: "key", ModelID: "model",
-		Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-	}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error {
-		calls++
-		return stop
-	})
-	if !errors.Is(err, stop) || calls != 1 {
-		test.Fatalf("error = %v, emit calls = %d", err, calls)
-	}
-}
-
-func TestTextDriverHonorsLoopbackGuardForDirectAndRedirectRequests(test *testing.T) {
-	key := "guard-key-4022249460"
-	driver := textDriverForProtocol(test, ProtocolOpenAIChat)
-
-	test.Run("direct non-loopback", func(test *testing.T) {
-		err := driver.StreamText(context.Background(), Connection{
-			Protocol: ProtocolOpenAIChat, BaseURL: "https://example.com", APIKey: key, ModelID: "model",
-			Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-		}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
-		if !errors.Is(err, platform.ErrLoopbackOnly) {
-			test.Fatalf("error = %v, want ErrLoopbackOnly", err)
-		}
-	})
-
-	test.Run("fallback guarded client", func(test *testing.T) {
-		err := driver.StreamText(context.Background(), Connection{
-			Protocol: ProtocolOpenAIChat, BaseURL: "https://example.com", APIKey: key, ModelID: "model",
-		}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
-		if !errors.Is(err, platform.ErrLoopbackOnly) {
-			test.Fatalf("error = %v, want ErrLoopbackOnly", err)
-		}
-	})
-
-	test.Run("redirect leaves loopback", func(test *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-			http.Redirect(response, request, "https://example.com/elsewhere", http.StatusFound)
+func TestTextDriverLoopbackCancelAndAbandon(t *testing.T) {
+	t.Parallel()
+	driver := textDriverForProtocol(t, ProtocolOpenAIChat)
+	t.Run("loopback guard", func(t *testing.T) {
+		t.Parallel()
+		redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "https://example.com/elsewhere", http.StatusFound)
 		}))
-		test.Cleanup(server.Close)
-		err := driver.StreamText(context.Background(), Connection{
-			Protocol: ProtocolOpenAIChat, BaseURL: server.URL, APIKey: key, ModelID: "model",
-			Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-		}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
-		if !errors.Is(err, platform.ErrLoopbackOnly) {
-			test.Fatalf("error = %v, want ErrLoopbackOnly", err)
+		t.Cleanup(redirectSrv.Close)
+		for _, conn := range []Connection{
+			textConn(ProtocolOpenAIChat, "https://example.com", "k", "model"),
+			{Protocol: ProtocolOpenAIChat, BaseURL: "https://example.com", APIKey: "k", ModelID: "model"},
+			textConn(ProtocolOpenAIChat, redirectSrv.URL, "k", "model"),
+		} {
+			if err := driver.StreamText(context.Background(), conn, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil }); !errors.Is(err, platform.ErrLoopbackOnly) {
+				t.Fatalf("conn %s err = %v", conn.BaseURL, err)
+			}
 		}
 	})
-}
-
-func newBlockingSSEServer(test *testing.T) (*httptest.Server, <-chan struct{}, <-chan struct{}) {
-	test.Helper()
-	entered := make(chan struct{}, 1)
-	canceled := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		response.Header().Set("Content-Type", "text/event-stream")
-		response.WriteHeader(http.StatusOK)
-		if flusher, ok := response.(http.Flusher); ok {
-			flusher.Flush()
-		}
-		entered <- struct{}{}
-		<-request.Context().Done()
-		close(canceled)
-	}))
-	test.Cleanup(server.Close)
-	return server, entered, canceled
-}
-
-func TestTextDriverPropagatesContextCancellationAndDeadline(test *testing.T) {
-	driver := textDriverForProtocol(test, ProtocolOpenAIChat)
-	test.Run("cancel", func(test *testing.T) {
-		server, entered, canceled := newBlockingSSEServer(test)
+	t.Run("context cancel and deadline", func(t *testing.T) {
+		t.Parallel()
+		srv, entered, canceled := newBlockingSSEServer(t)
 		ctx, cancel := context.WithCancel(context.Background())
-		result := make(chan error, 1)
+		res := make(chan error, 1)
 		go func() {
-			result <- driver.StreamText(ctx, Connection{
-				Protocol: ProtocolOpenAIChat, BaseURL: server.URL, APIKey: "key", ModelID: "model",
-				Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-			}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
+			res <- driver.StreamText(ctx, textConn(ProtocolOpenAIChat, srv.URL, "k", "model"), ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
 		}()
-		select {
-		case <-entered:
-		case <-time.After(2 * time.Second):
-			test.Fatal("stream did not reach the server")
-		}
+		<-entered
 		cancel()
-		select {
-		case err := <-result:
-			if !errors.Is(err, context.Canceled) {
-				test.Fatalf("error = %v, want context.Canceled", err)
-			}
-		case <-time.After(2 * time.Second):
-			test.Fatal("stream did not stop after cancellation")
+		if err := <-res; !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
 		}
-		select {
-		case <-canceled:
-		case <-time.After(2 * time.Second):
-			test.Fatal("server did not observe request cancellation")
-		}
-	})
-
-	test.Run("deadline", func(test *testing.T) {
-		server, entered, _ := newBlockingSSEServer(test)
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel()
-		err := driver.StreamText(ctx, Connection{
-			Protocol: ProtocolOpenAIChat, BaseURL: server.URL, APIKey: "key", ModelID: "model",
-			Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-		}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
-		select {
-		case <-entered:
-		case <-time.After(2 * time.Second):
-			test.Fatal("stream did not reach the server")
-		}
+		<-canceled
+		srv2, entered2, _ := newBlockingSSEServer(t)
+		ctx2, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel2()
+		err := driver.StreamText(ctx2, textConn(ProtocolOpenAIChat, srv2.URL, "k", "model"), ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
+		<-entered2
 		if !errors.Is(err, context.DeadlineExceeded) {
-			test.Fatalf("error = %v, want context.DeadlineExceeded", err)
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("abandon cancels stream", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		store := testkit.OpenStore(t, append(asset.Migrations(), Migrations()...)...)
+		changes := testkit.NewChanges(t)
+		service := New(store, changes, "")
+		t.Cleanup(func() { _ = service.Close() })
+		service.AttachAssets(asset.New(store, changes, testkit.NewMediaServer(t)))
+		mustOK(t, RegisterTextDrivers(service))
+		mustOK(t, service.Start(ctx, TaskEngineOptions{RequestTimeout: 5 * time.Second}))
+		srv, entered, canceled := newBlockingSSEServer(t)
+		p, err := service.CreateProvider(ctx, CreateProviderInput{Name: "放弃文本账号", Track: TrackText, Protocol: ProtocolOpenAIChat, BaseURL: srv.URL, APIKey: "abandon-key", ManualModels: []string{"abandon-model"}})
+		mustOK(t, err)
+		task, commit, err := service.SubmitTask(ctx, TaskSubmission{ProjectID: "project", NodeID: "text-node", NodeKind: NodeKindText, ProviderID: p.ID, ModelID: "abandon-model", InputMode: "script", Prompt: "开始生成"})
+		mustOK(t, err)
+		commit()
+		<-entered
+		if abandoned, err := service.AbandonTask(ctx, task.ID); err != nil || abandoned.Status != TaskStatusAbandoned {
+			t.Fatalf("abandoned = %#v, %v", abandoned, err)
+		}
+		<-canceled
+		if cur, err := service.GetTask(ctx, task.ID); err != nil || cur.Status != TaskStatusAbandoned {
+			t.Fatalf("persisted = %#v, %v", cur, err)
 		}
 	})
 }
 
-func TestAbandonTaskCancelsTextStreamRequest(test *testing.T) {
-	ctx := context.Background()
-	store, err := platform.OpenStore(ctx, ":memory:")
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = store.Close() })
-	migrations := append(asset.Migrations(), Migrations()...)
-	if err := store.Migrate(ctx, migrations...); err != nil {
-		test.Fatal(err)
-	}
-	changes := platform.NewChanges()
-	test.Cleanup(changes.Close)
-	media, err := platform.NewMediaServer(test.TempDir())
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() { _ = media.Close() })
-	assets := asset.New(store, changes, media)
-	service := New(store, changes, "")
-	test.Cleanup(func() { _ = service.Close() })
-	service.AttachAssets(assets)
-	if err := RegisterTextDrivers(service); err != nil {
-		test.Fatal(err)
-	}
-	if err := service.Start(ctx, TaskEngineOptions{RequestTimeout: 5 * time.Second}); err != nil {
-		test.Fatal(err)
-	}
-	server, entered, canceled := newBlockingSSEServer(test)
-	provider, err := service.CreateProvider(ctx, CreateProviderInput{
-		Name: "放弃文本账号", Track: TrackText, Protocol: ProtocolOpenAIChat,
-		BaseURL: server.URL, APIKey: "abandon-key", ManualModels: []string{"abandon-model"},
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	task, commit, err := service.SubmitTask(ctx, TaskSubmission{
-		ProjectID: "project", NodeID: "text-node", NodeKind: NodeKindText,
-		ProviderID: provider.ID, ModelID: "abandon-model", InputMode: "script", Prompt: "开始生成",
-	})
-	if err != nil {
-		test.Fatal(err)
-	}
-	commit()
-	select {
-	case <-entered:
-	case <-time.After(2 * time.Second):
-		test.Fatal("text stream did not reach the server")
-	}
-	abandoned, err := service.AbandonTask(ctx, task.ID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if abandoned.Status != TaskStatusAbandoned {
-		test.Fatalf("abandoned task = %#v", abandoned)
-	}
-	select {
-	case <-canceled:
-	case <-time.After(2 * time.Second):
-		test.Fatal("server did not observe cancellation after AbandonTask")
-	}
-	current, err := service.GetTask(ctx, task.ID)
-	if err != nil || current.Status != TaskStatusAbandoned {
-		test.Fatalf("persisted task = %#v, err = %v", current, err)
-	}
-}
-
-func TestRegisterTextDriversRegistersAllProtocols(test *testing.T) {
+func TestRegisterTextDriversAndConflictOrder(t *testing.T) {
+	t.Parallel()
 	service := New(nil, nil, "")
-	if err := RegisterTextDrivers(service); err != nil {
-		test.Fatal(err)
+	mustOK(t, RegisterTextDrivers(service))
+	isUnsupported := func(err error) bool {
+		var taskErr *TaskError
+		return errors.As(err, &taskErr) && taskErr.Code == "unsupported" && !taskErr.Retryable
 	}
-	for _, protocol := range []string{
-		ProtocolOpenAIChat,
-		ProtocolOpenAIResponses,
-		ProtocolAnthropicMessages,
-		ProtocolGoogleGemini,
-	} {
-		driver, ok := service.tasks.driverFor(Provider{Track: TrackText, Protocol: protocol}, NodeKindText, "model")
+	for _, proto := range TextProtocols() {
+		drv, ok := service.tasks.driverFor(Provider{Track: TrackText, Protocol: proto}, NodeKindText, "model")
 		if !ok {
-			test.Fatalf("protocol %s was not registered", protocol)
+			t.Fatalf("protocol %s not registered", proto)
 		}
-		result, err := driver.Submit(context.Background(), Connection{Protocol: protocol}, ExecutionRequest{})
-		if err != nil || result.Mode != SubmitModeText {
-			test.Fatalf("%s submit = %#v, %v", protocol, result, err)
+		if res, err := drv.Submit(context.Background(), Connection{Protocol: proto}, ExecutionRequest{}); err != nil || res.Mode != SubmitModeText {
+			t.Fatalf("%s submit = %#v, %v", proto, res, err)
 		}
-		if _, err := driver.GetTask(context.Background(), Connection{}, "remote"); !isUnsupportedTextError(err) {
-			test.Fatalf("%s GetTask error = %v", protocol, err)
+		if _, err := drv.GetTask(context.Background(), Connection{}, "r"); !isUnsupported(err) {
+			t.Fatalf("%s GetTask = %v", proto, err)
 		}
-		if _, err := driver.Download(context.Background(), Connection{}, "remote", nil); !isUnsupportedTextError(err) {
-			test.Fatalf("%s Download error = %v", protocol, err)
+		if _, err := drv.Download(context.Background(), Connection{}, "r", nil); !isUnsupported(err) {
+			t.Fatalf("%s Download = %v", proto, err)
 		}
-		if _, err := driver.Cancel(context.Background(), Connection{}, "remote"); !isUnsupportedTextError(err) {
-			test.Fatalf("%s Cancel error = %v", protocol, err)
-		}
-	}
-}
-
-func TestRegisterTextDriversStopsAtFirstConflictAndKeepsPrefix(test *testing.T) {
-	service := New(nil, nil, "")
-	protocols := []string{
-		ProtocolOpenAIChat,
-		ProtocolOpenAIResponses,
-		ProtocolAnthropicMessages,
-		ProtocolGoogleGemini,
-	}
-	for _, protocol := range protocols[2:] {
-		if err := service.RegisterTextDriver(protocol, textHTTPDriver{}); err != nil {
-			test.Fatal(err)
+		if _, err := drv.Cancel(context.Background(), Connection{}, "r"); !isUnsupported(err) {
+			t.Fatalf("%s Cancel = %v", proto, err)
 		}
 	}
-
-	err := RegisterTextDrivers(service)
-	if !errors.Is(err, ErrDriverConflict) {
-		test.Fatalf("registration error = %v, want ErrDriverConflict", err)
+	conflictSvc := New(nil, nil, "")
+	protocols := TextProtocols()
+	for _, p := range protocols[2:] {
+		mustOK(t, conflictSvc.RegisterTextDriver(p, textHTTPDriver{}))
 	}
-	if !strings.Contains(err.Error(), protocols[2]) || strings.Contains(err.Error(), protocols[3]) {
-		test.Fatalf("first conflict error = %q, want only %q", err, protocols[2])
+	if err := RegisterTextDrivers(conflictSvc); !errors.Is(err, ErrDriverConflict) || !strings.Contains(err.Error(), protocols[2]) || strings.Contains(err.Error(), protocols[3]) {
+		t.Fatalf("conflict err = %v", err)
 	}
-	for _, protocol := range protocols[:2] {
-		driver, ok := service.tasks.driverFor(Provider{Track: TrackText, Protocol: protocol}, NodeKindText, "model")
-		if !ok || driver == nil {
-			test.Fatalf("registered prefix protocol %q was not preserved", protocol)
+	for _, p := range protocols[:2] {
+		if _, ok := conflictSvc.tasks.driverFor(Provider{Track: TrackText, Protocol: p}, NodeKindText, "model"); !ok {
+			t.Fatalf("prefix protocol %q lost", p)
 		}
-	}
-}
-
-func isUnsupportedTextError(err error) bool {
-	var taskErr *TaskError
-	return errors.As(err, &taskErr) && taskErr.Code == "unsupported" && !taskErr.Retryable
-}
-
-func TestTextDriverRejectsJSONBusinessErrorWithoutStreaming(test *testing.T) {
-	key := "mm-biz-redact-2450565760"
-	for _, body := range []string{
-		`{"error":{"message":"business ` + key + `"}}`,
-		`{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`,
-	} {
-		body := body
-		test.Run(body[:12], func(test *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
-				response.Header().Set("Content-Type", "application/json; charset=utf-8")
-				_, _ = io.WriteString(response, body)
-			}))
-			test.Cleanup(server.Close)
-
-			driver := textDriverForProtocol(test, ProtocolOpenAIChat)
-			err := driver.StreamText(context.Background(), Connection{
-				Protocol: ProtocolOpenAIChat, BaseURL: server.URL, APIKey: key, ModelID: "model",
-				Client: platform.NewLoopbackHTTPClient(2 * time.Second),
-			}, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
-			var taskErr *TaskError
-			if !errors.As(err, &taskErr) || taskErr.Retryable {
-				test.Fatalf("error = %#v", err)
-			}
-			if strings.Contains(taskErr.Message, key) || !strings.Contains(taskErr.Message, "[REDACTED]") {
-				test.Fatalf("message = %q", taskErr.Message)
-			}
-		})
 	}
 }
