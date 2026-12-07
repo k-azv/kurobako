@@ -18,12 +18,15 @@
 
 ## Local Verification
 
-- 根据实际变更范围选择最小且充分的本地检查，不默认运行全部测试
-- 涉及代码或文档改动时运行 `bun run check`（具体检查项以 `package.json` 为准）
-- 修改 Go 暴露给前端的服务方法或绑定类型后，运行 `bun run generate` 更新 `src/mygo.ts`
-- 修改 Go 逻辑后须区分两类验证（开发启动与构建命令见 `package.json`）：
-  - **无 CGO 与静态约束**：运行 `CGO_ENABLED=0 go test ./...` 与 `go tool mygo vet .`，源码与发布产物严禁引入任何 CGO 依赖
-  - **共享状态竞态检查**：改动并发调度、锁、状态机或跨 goroutine 共享状态时，额外对受影响的纯 Go 内部子包运行 `CGO_ENABLED=1 go test -race ./internal/...`
+- 根据实际变更范围选择最小且充分的本地分层验证，不默认每次运行全部无头桌面 E2E
+- **静态检查与文档链接**：涉及代码或文档改动时运行 `bun run check`（依次执行 `typecheck`、`lint`、`format:check`、`go vet`、`vet:mygo`、`gofmt` 与 `check:docs`，具体定义以 `package.json` 为准）
+- **绑定生成**：修改 Go 暴露给前端的服务方法或绑定类型后，运行 `bun run generate` 更新 `src/mygo.ts`
+- **前端单元测试与组件集成**：修改 `src/` 或前端状态/UI 逻辑后运行 `bun test`（通过 `bunfig.toml` 预加载 Happy-DOM 与 `tests/setup.ts`）
+- **Go 单元与集成测试**（源码与发布产物严禁引入任何 CGO 依赖）：
+  - 日常快速验证运行 `bun run test:go`（`CGO_ENABLED=0 go test -short ./...`，跳过耗时的桌面多进程 E2E）与 `go tool mygo vet .`
+  - 涉及完整 Go 集成或单实例进程行为时运行 `bun run test:go:full`（`CGO_ENABLED=0 go test ./...`）
+  - **共享状态竞态检查**：改动并发调度、锁、状态机或跨 goroutine 共享状态时，额外对受影响的纯 Go 内部子包运行 `bun run test:go:race`（`CGO_ENABLED=1 go test -race ./internal/...`）
+- **无头桌面端到端验收**：仅在改动真实 Linux GTK/WebKitGTK 渲染、MyGo IPC 序列化、单实例锁与退出屏障、PipeWire 音视频播放、GSettings/RemoteDesktop 或生产装配链路时，运行受影响的领域套件 `python3 scripts/run_e2e.py <domain>`（全量 `bun run test:e2e`），套件说明与隔离规则见 [scripts/README.md](scripts/README.md)
 - 对关键集成行为，应通过真实应用入口验证；仅人工拼装内部组件的测试不足以证明实际集成行为
 - 测试应验证可观察行为。修改既有行为时，同步检查并更新相关测试
 - 获取端口、文件、进程或其他外部资源的测试必须可靠释放资源，并支持与其他测试并发执行

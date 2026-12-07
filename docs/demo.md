@@ -154,11 +154,10 @@ CGO_ENABLED=0 go test -count=1 ./...
 bun run check
 bun run build:web
 python3 scripts/smoke-mygo-dev.py
-python3 scripts/e2e-ticket01.py
-python3 scripts/e2e-ticket07.py --screenshot /tmp/kurobako-stage1c-07.png
+python3 scripts/run_e2e.py app_lifecycle canvas_authoring media_playback config_and_providers resource_library
 ```
 
-Ticket 07 脚本在隔离配置目录和 `mutter --headless` 下启动真实 MyGo 桌面应用，通过 `MYGO_AUTOMATION` 派发 DOM 事件并检查可观察状态，随后串联 Ticket 02–06 回归。原生文件选择与保存对话框使用预设路径，实际导入、归档和导出仍经过应用绑定接口，导出文件按字节比较
+Slice 1 阶段桌面端验收覆盖已合并至 [scripts/e2e/suites/](../scripts/e2e/suites/) 对应领域套件，在隔离配置目录和 `mutter --headless` 下启动真实 MyGo 桌面应用，通过 `MYGO_AUTOMATION` 派发 DOM 事件并检查可观察状态。原生文件选择与保存对话框使用预设路径，实际导入、归档和导出仍经过应用绑定接口，导出文件按字节比较
 
 | 验收范围 | 验证内容 |
 | --- | --- |
@@ -174,9 +173,9 @@ Ticket 07 脚本在隔离配置目录和 `mutter --headless` 下启动真实 MyG
 
 媒体查看器专项检查完整图片、音视频播放与 Seek、文件名、类型、宽高、时长、文件大小及素材 ID，并验证节点移出视口时活跃查看器保留媒体、关闭查看器后释放播放器资源
 
-验证环境：Linux x86_64、mutter 51.1、MyGo 0.9.0、系统 WebKitGTK。Ticket 01 与 Ticket 07 的截图由脚本输出路径定位；隔离运行机制与冷启动冒烟说明见 [验证脚本](../scripts/README.md)
+验证环境：Linux x86_64、mutter 51.1、MyGo 0.9.0、系统 WebKitGTK。隔离运行机制与冷启动冒烟说明见 [验证脚本](../scripts/README.md)
 
-Ticket 06 与 Ticket 07 的节点创建、媒体导入、引用增删、槽位排序、资源库拖放与删除均通过真实界面完成。Ticket 06 仅在来源节点 `resourceChanged` 通知专项调用 `Nodes.UpdateTextNodeBody` 写入来源文本，其余节点与草稿操作均经真实界面执行；Ticket 07 的 `window.mygo.call` 只读取状态。节点播放、暂停与 Seek 通过 `elementFromPoint` 校验坐标命中后派发指针及点击事件，检查媒体元素的播放时间与暂停状态；配置区出现后在原节点坐标派发第二次点击，验证查看器打开。媒体加载与释放直接检查 `src`、`readyState` 和 `paused`
+画布、媒体与配置的节点创建、媒体导入、引用增删、槽位排序、资源库拖放与删除均通过真实界面完成；来源节点 `resourceChanged` 通知专项调用 `Nodes.UpdateTextNodeBody` 写入来源文本，`window.mygo.call` 仅用于只读状态读取。节点播放、暂停与 Seek 通过 `elementFromPoint` 校验坐标命中后派发指针及点击事件，检查媒体元素的播放时间与暂停状态；媒体加载与释放直接检查 `src`、`readyState` 和 `paused`
 
 ### Slice 2 桌面端到端与模块验证
 
@@ -185,35 +184,32 @@ Ticket 06 与 Ticket 07 的节点创建、媒体导入、引用增删、槽位�
 ```sh
 CGO_ENABLED=0 go test -count=1 ./...
 CGO_ENABLED=0 go test -run TestSingleInstanceDesktopProcesses -count=1 .
-python3 scripts/e2e-ticket08.py
-python3 scripts/e2e-ticket09.py
-python3 scripts/e2e-ticket10.py
-python3 scripts/e2e-ticket11.py
+python3 scripts/run_e2e.py
 ```
 
-脚本职责、驱动替身机制、步骤详情与截图文件表由 [scripts/README.md](../scripts/README.md#ticket-11-生产驱动全链路验收) 的 Ticket 11 生产驱动全链路验收小节及同文档的 [Ticket 09](../scripts/README.md#ticket-09ticket-05画布任务与退出恢复)、[Ticket 10](../scripts/README.md#ticket-10ticket-06多版本选择器元数据应用与分域撤销) 小节维护
+各领域套件职责、Fake Provider 替身机制与场景截图说明由 [scripts/README.md](../scripts/README.md) 统一维护
 
-表中的「本地验证入口」区分无头桌面 UI E2E 与 Go 服务装配自检（`TestLiveMiniMaxSmokeHarnessLoopback`）；本地替身与装配自检结果不记为云端通过
+表中的「本地验证入口」区分无头桌面 UI E2E 领域套件与 Go 服务装配自检（`TestLiveMiniMaxSmokeHarnessLoopback`）；本地替身与装配自检结果不记为云端通过
 
 | 验收范围 | 实测结果（`2026-11-23`） | 本地验证入口 | 云端 Live 状态 |
 | --- | --- | --- | --- |
-| AC-01 – AC-03、AC-10、AC-11 | 通过 | `e2e-ticket01.py`、`e2e-ticket07.py`、`e2e-single-instance.py` | 本地闭环条目 |
-| AC-04 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 首帧提交随 AC-06 通过，连线交互由本地验证 |
-| AC-05 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，V1 文生视频归档为 V1 并导出 |
-| AC-06 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，V2 首帧图生视频归档、单跳 metadata 和导出已验证 |
-| AC-07 | 通过 | `e2e-ticket10.py`、`e2e-ticket11.py` | 本地闭环条目 |
-| AC-08 | 通过 | `e2e-ticket06.py`、`e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 前置拒收后保留草稿并解锁，修正后完成云端参考生图 |
-| AC-09 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，在线刷新 327 个音色，TTS 归档并导出成功 |
-| AC-12 | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py` | 本地闭环条目 |
-| AC-13a | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，重建服务后按原 `task_id` 取回、归档并解锁，桌面退出与进程重启由本地验证 |
-| AC-13b | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，远端任务不存在映射为 `failed`，节点解锁且草稿保留 |
-| AC-14 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，单张参考生图归档、单跳 metadata 和导出已验证 |
-| AC-15 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | `music-2.0` 返回 HTTP 410，音乐生成未通过。音频节点解锁、保留一份 TTS V1，流程继续 |
-| AC-16 | 通过 | `e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，文本原位更新为「修订完成」，下游引用跟随，生成版本数为 0 |
-| AC-17 | 通过 | `e2e-ticket08.py` | 本地闭环条目 |
-| 远端排队取消 | 通过 | `e2e-ticket09.py`、`e2e-ticket11.py`、`TestLiveMiniMaxSmokeHarnessLoopback` | 已尝试。任务进入 `running`，取消调用返回状态冲突，未实测到 `cancelled` |
+| AC-01 – AC-03、AC-10、AC-11 | 通过 | `app_lifecycle`、`canvas_authoring`、`media_playback`、`single-instance` | 本地闭环条目 |
+| AC-04 | 通过 | `canvas_authoring`、`generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 首帧提交随 AC-06 通过，连线交互由本地验证 |
+| AC-05 | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，V1 文生视频归档为 V1 并导出 |
+| AC-06 | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，V2 首帧图生视频归档、单跳 metadata 和导出已验证 |
+| AC-07 | 通过 | `versions_and_viewer`、`generation_tasks` | 本地闭环条目 |
+| AC-08 | 通过 | `config_and_providers`、`generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 前置拒收后保留草稿并解锁，修正后完成云端参考生图 |
+| AC-09 | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，在线刷新 327 个音色，TTS 归档并导出成功 |
+| AC-12 | 通过 | `generation_tasks` | 本地闭环条目 |
+| AC-13a | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，重建服务后按原 `task_id` 取回、归档并解锁，桌面退出与进程重启由本地验证 |
+| AC-13b | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，远端任务不存在映射为 `failed`，节点解锁且草稿保留 |
+| AC-14 | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，单张参考生图归档、单跳 metadata 和导出已验证 |
+| AC-15 | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | `music-2.0` 返回 HTTP 410，音乐生成未通过。音频节点解锁、保留一份 TTS V1，流程继续 |
+| AC-16 | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 通过，文本原位更新为「修订完成」，下游引用跟随，生成版本数为 0 |
+| AC-17 | 通过 | `resource_library` | 本地闭环条目 |
+| 远端排队取消 | 通过 | `generation_tasks`、`TestLiveMiniMaxSmokeHarnessLoopback` | 已尝试。任务进入 `running`，取消调用返回状态冲突，未实测到 `cancelled` |
 
-本次 Ticket 11 最终截图写入 `/tmp/kurobako-ticket11-e2e-1861333.png`，覆盖重启后过期任务解锁及草稿保留
+该轮验收最终截图覆盖重启后过期任务解锁及草稿保留（对应场景已并入 [generation_tasks.py](../scripts/e2e/suites/generation_tasks.py)）
 
 #### MiniMax 国内站实测记录
 
@@ -242,7 +238,7 @@ KUROBAKO_LIVE_MINIMAX=1 KUROBAKO_MINIMAX_API_KEY="..." \
 
 以本入口的参数和 MiniMax 公示单价估算，三次视频均按满额计费时合计国内站 `¥5.30`（`¥2.00 + 2 × 5 × ¥0.33`），国际站 `$0.78`（`$0.28 + 2 × 5 × $0.05`）。国际站另为图片、语音、音乐和文本合计预留 `$0.05`，全轮估算约 `$0.83`。`$1.00` 是事前预算，运行时通过固定请求规格和每类创建次数控制预期费用。实际费用以账号账单为准。[国内定价](https://platform.minimax.cn/docs/pricing/overview) · [国际定价](https://platform.minimax.io/docs/pricing/overview)
 
-`omni_reference`、多版本图片、四协议流式全覆盖及桌面多进程 UI 退出交互由 [e2e-ticket11.py](../scripts/e2e-ticket11.py) 与 [e2e-ticket09.py](../scripts/e2e-ticket09.py) 在本地替身环境验证
+`omni_reference`、多版本图片、四协议流式全覆盖及桌面多进程 UI 退出交互由 [generation_tasks.py](../scripts/e2e/suites/generation_tasks.py) 在本地替身环境验证
 
 离线自检使用同一矩阵和本地 `httptest.Server`
 
