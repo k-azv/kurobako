@@ -1,301 +1,156 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { describe, expect, test } from "bun:test";
+import { EditorView } from "@tiptap/pm/view";
 import { act } from "react";
-import type { EditorView } from "@tiptap/pm/view";
-import type { NodeDraft } from "@/mygo";
-import { NodeDraftController } from "@/features/configuration/nodeDraftController";
+import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { resetConfigurationCaches } from "@/features/configuration/configurationOptions";
-
-let viewModule: typeof import("@tiptap/pm/view");
-
-beforeAll(async () => {
-  GlobalRegistrator.register();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  viewModule = await import("@tiptap/pm/view");
-});
-
-afterAll(async () => {
-  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  await GlobalRegistrator.unregister();
-});
-
-function draft(revision: number, prompt: string): NodeDraft {
-  return {
-    revision,
-    expected_revision: revision,
-    provider_id: "provider",
-    provider_name: "服务商",
-    provider_available: true,
-    model_id: "model",
-    model_available: true,
-    input_mode: "generate",
-    prompt,
-    params: {},
-    param_stash: {},
-    references: [],
-    errors: [],
-    warnings: [],
-  };
-}
+import { ConfigurationModeRow } from "@/features/configuration/configurationPanelView";
+import type { NodeDraftController } from "@/features/configuration/nodeDraftController";
+import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import type { NodeDraft } from "@/mygo";
+import { render, waitFor } from "./helpers/dom";
+import { createDraftHarness } from "./helpers/draftController";
+import { makeNode } from "./helpers/factories";
+import { registerCleanup } from "./setup";
 
 function captureEditorViews() {
   const views = new Set<EditorView>();
-  const prototype = viewModule.EditorView.prototype as unknown as {
+  const proto = EditorView.prototype as unknown as {
     updatePluginViews: (...args: unknown[]) => void;
   };
-  const originalPluginViews = prototype.updatePluginViews;
-  prototype.updatePluginViews = function (this: EditorView, ...args: unknown[]) {
-    views.add(this);
-    return originalPluginViews.apply(this, args);
+  const original = proto.updatePluginViews;
+  proto.updatePluginViews = function (this: EditorView, ...args: unknown[]) {
+    return (views.add(this), original.apply(this, args));
   };
-  return {
-    views,
-    restore: () => {
-      prototype.updatePluginViews = originalPluginViews;
-    },
-  };
-}
-
-function makeController(
-  nodeID: string,
-  drafts: Record<string, NodeDraft>,
-  saved: Record<string, string[]>,
-) {
-  const controller = new NodeDraftController(nodeID, {
-    load: async () => drafts[nodeID]!,
-    save: async (_id, request) => {
-      const next = {
-        ...request,
-        revision: request.expected_revision + 1,
-        expected_revision: request.expected_revision + 1,
-      };
-      drafts[nodeID] = next;
-      saved[nodeID]!.push(next.prompt);
-      return next;
-    },
-    refreshView: async (_id, value) => value,
-    deleteAsset: async () => {},
-    onChange: () => {},
-    isLive: () => true,
+  registerCleanup(() => {
+    proto.updatePluginViews = original;
   });
-  controller.initialize(drafts[nodeID]!);
-  return controller;
+  return views;
 }
 
 describe("NodeConfiguration node reuse and debounced prompt persistence", () => {
   test("reuses one TipTap EditorView across node switches and flushes previous node prompt", async () => {
     resetConfigurationCaches();
-    const capture = captureEditorViews();
-    const saved: Record<string, string[]> = { "node-a": [], "node-b": [] };
+    const views = captureEditorViews();
+    const hA = createDraftHarness({ nodeID: "node-a", initialDraft: { prompt: "节点A初始" } });
+    const hB = createDraftHarness({ nodeID: "node-b", initialDraft: { prompt: "节点B初始" } });
     const drafts: Record<string, NodeDraft> = {
-      "node-a": draft(1, "节点A初始"),
-      "node-b": draft(1, "节点B初始"),
+      "node-a": hA.getServerDraft(),
+      "node-b": hB.getServerDraft(),
     };
-    const controllerA = makeController("node-a", drafts, saved);
-    const controllerB = makeController("node-b", drafts, saved);
 
     const globals = globalThis as Record<string, unknown>;
     const previousMygo = globals.mygo;
     let listModelsCalls = 0;
     globals.mygo = {
       call: async (method: string, ...args: unknown[]) => {
-        if (method === "Nodes.GetNode") {
-          return { id: String(args[0]), type: "video", node_references: [] };
-        }
+        if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
         if (method === "Nodes.GetNodeDraft") return drafts[String(args[0])]!;
-        if (method === "Generation.ListModels") {
-          listModelsCalls += 1;
-          return [];
-        }
+        if (method === "Generation.ListModels") return ((listModelsCalls += 1), []);
         return [];
       },
       on: () => () => {},
     };
-
-    const { createRoot } = await import("react-dom/client");
-    const { NodeConfiguration } = await import("@/features/configuration/NodeConfiguration");
-    const { ProviderManagerProvider } = await import(
-      "@/features/providers/ProviderManagerContext"
-    );
-    const container = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(container);
-    const renderNode = (activeController: NodeDraftController) =>
-      act(async () => {
-        root.render(
-          <ProviderManagerProvider>
-            <NodeConfiguration
-              nodeID={activeController.nodeID}
-              projectID="project"
-              anchor={{
-                nodeID: activeController.nodeID,
-                type: "video",
-                x: 100,
-                y: 100,
-                width: 240,
-                height: 160,
-                right: 340,
-                bottom: 260,
-                centerX: 220,
-                centerY: 180,
-              }}
-              controller={activeController}
-              suspended={false}
-              failureTask={null}
-              enqueue={(work) => work()}
-              close={() => {}}
-              closeCanvasLayer={() => {}}
-            />
-          </ProviderManagerProvider>,
-        );
-      });
-
-    try {
-      await renderNode(controllerA);
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 30));
-      });
-      expect(capture.views.size).toBe(1);
-      const view = [...capture.views][0]!;
-      expect(view.state.doc.textContent).toBe("节点A初始");
-
-      // 快速键入防抖期间不立即落盘，切到节点 B 时同步触发节点 A 落盘并复用同一 EditorView
-      await act(async () => {
-        view.dispatch(view.state.tr.insertText("!", view.state.doc.content.size - 1));
-      });
-      expect(saved["node-a"]).toEqual([]);
-
-      await renderNode(controllerB);
-      await act(async () => {
-        await controllerA.flush();
-      });
-      expect(capture.views.size).toBe(1);
-      expect(view.state.doc.textContent).toBe("节点B初始");
-      expect(saved["node-a"]).toEqual(["节点A初始!"]);
-      expect(saved["node-b"]).toEqual([]);
-      expect(listModelsCalls).toBe(1);
-    } finally {
-      await act(async () => root.unmount());
-      container.remove();
-      controllerA.dispose();
-      controllerB.dispose();
+    registerCleanup(() => {
+      hA.controller.dispose();
+      hB.controller.dispose();
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
       resetConfigurationCaches();
-      capture.restore();
-    }
-  });
-});
-
-describe("NodeDraftController debounced prompt persistence", () => {
-  test("coalesces debounced prompt edits and only notifies Canvas onChange on failure transitions", async () => {
-    let externalNotifications = 0;
-    let failNextSave = false;
-    const savedPrompts: string[] = [];
-    let serverDraft = draft(1, "");
-    const controller = new NodeDraftController("node-debounce", {
-      load: async () => serverDraft,
-      save: async (_nodeID, request) => {
-        if (failNextSave) throw new Error("保存失败");
-        savedPrompts.push(request.prompt);
-        serverDraft = {
-          ...request,
-          revision: request.expected_revision + 1,
-          expected_revision: request.expected_revision + 1,
-        };
-        return serverDraft;
-      },
-      refreshView: async (_nodeID, value) => value,
-      deleteAsset: async () => {},
-      onChange: () => {
-        externalNotifications += 1;
-      },
-      isLive: () => true,
     });
-    controller.initialize(serverDraft);
-    expect(externalNotifications).toBe(0);
 
-    controller.editPrompt("a");
-    controller.editPrompt("ab");
-    controller.editPrompt("abc");
-    expect(savedPrompts).toEqual([]);
-    expect(externalNotifications).toBe(0);
+    const nodeElement = (active: NodeDraftController) => (
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID={active.nodeID}
+          projectID="project"
+          anchor={{
+            nodeID: active.nodeID,
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          controller={active}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>
+    );
 
-    controller.flushDebounced();
-    await controller.flush();
-    expect(savedPrompts).toEqual(["abc"]);
-    expect(externalNotifications).toBe(0);
+    const rendered = await render(nodeElement(hA.controller));
+    await waitFor(() => views.size === 1, "initial TipTap EditorView");
+    const view = [...views][0]!;
+    expect(view.state.doc.textContent).toBe("节点A初始");
+
+    // 快速键入防抖期间不立即落盘，切到节点 B 时同步触发节点 A 落盘并复用同一 EditorView
+    await act(async () =>
+      view.dispatch(view.state.tr.insertText("!", view.state.doc.content.size - 1)),
+    );
+    expect(hA.saves).toEqual([]);
+
+    await rendered.rerender(nodeElement(hB.controller));
+    await act(async () => hA.controller.flush());
+    expect([views.size, view.state.doc.textContent, listModelsCalls]).toEqual([1, "节点B初始", 1]);
+    expect(hA.saves.map((req) => req.prompt)).toEqual(["节点A初始!"]);
+    expect(hB.saves).toEqual([]);
+  });
+
+  test("coalesces debounced prompt edits and only notifies Canvas onChange on failure transitions", async () => {
+    let failNextSave = false;
+    const hd = createDraftHarness({
+      nodeID: "node-debounce",
+      initialDraft: { prompt: "" },
+      save: async (_id, _req, defaultSave) =>
+        failNextSave ? Promise.reject(new Error("保存失败")) : defaultSave(),
+    });
+    registerCleanup(() => hd.controller.dispose());
+    expect(hd.changeCount).toBe(0);
+
+    hd.controller.editPrompt("a");
+    hd.controller.editPrompt("ab");
+    hd.controller.editPrompt("abc");
+    expect([hd.saves, hd.changeCount]).toEqual([[], 0]);
+
+    hd.controller.flushDebounced();
+    await hd.controller.flush();
+    expect(hd.saves.map((req) => req.prompt)).toEqual(["abc"]);
+    expect(hd.changeCount).toBe(0);
 
     failNextSave = true;
-    controller.editPrompt("abcd");
-    controller.flushDebounced();
-    await new Promise<void>((resolve) => {
-      if (controller.snapshot.hasFailure && !controller.snapshot.saving) {
-        resolve();
-        return;
-      }
-      const unsubscribe = controller.subscribe(() => {
-        if (controller.snapshot.hasFailure && !controller.snapshot.saving) {
-          unsubscribe();
-          resolve();
-        }
-      });
-    });
-    expect(externalNotifications).toBe(1);
+    hd.controller.editPrompt("abcd");
+    hd.controller.flushDebounced();
+    await hd.waitFor(() => hd.controller.snapshot.hasFailure && !hd.controller.snapshot.saving);
+    expect(hd.changeCount).toBe(1);
 
     failNextSave = false;
-    await controller.retry();
-    expect(externalNotifications).toBe(2);
-    controller.dispose();
+    await hd.controller.retry();
+    expect(hd.changeCount).toBe(2);
   });
 
   test("ConfigurationModeRow updates displayed node name when nodeName prop changes under React.memo", async () => {
-    const { createRoot } = await import("react-dom/client");
-    const { ConfigurationModeRow } = await import(
-      "@/features/configuration/configurationPanelView"
+    const rowFor = (nodeName: string) => (
+      <ConfigurationModeRow
+        nodeID="node-rename"
+        nodeName={nodeName}
+        model={undefined}
+        inputMode="text-to-image"
+        hasDraft
+        readOnly={false}
+        changeInputMode={() => {}}
+        quotaEntries={[]}
+      />
     );
-    const container = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(container);
-    const changeInputMode = () => {};
-    const quotaEntries: { kind: "image" | "video" | "audio"; used: number; maximum: number }[] = [];
-    try {
-      await act(async () =>
-        root.render(
-          <ConfigurationModeRow
-            nodeID="node-rename"
-            nodeName="旧名称"
-            model={undefined}
-            inputMode="text-to-image"
-            hasDraft
-            readOnly={false}
-            changeInputMode={changeInputMode}
-            quotaEntries={quotaEntries}
-          />,
-        ),
-      );
-      expect(
-        container.querySelector('[data-testid="node-name-label-dock-node-rename"]')?.textContent,
-      ).toBe("旧名称");
-
-      await act(async () =>
-        root.render(
-          <ConfigurationModeRow
-            nodeID="node-rename"
-            nodeName="新名称"
-            model={undefined}
-            inputMode="text-to-image"
-            hasDraft
-            readOnly={false}
-            changeInputMode={changeInputMode}
-            quotaEntries={quotaEntries}
-          />,
-        ),
-      );
-      expect(
-        container.querySelector('[data-testid="node-name-label-dock-node-rename"]')?.textContent,
-      ).toBe("新名称");
-    } finally {
-      await act(async () => root.unmount());
-      container.remove();
-    }
+    const view = await render(rowFor("旧名称"));
+    expect(view.byTestID("node-name-label-dock-node-rename").textContent).toBe("旧名称");
+    await view.rerender(rowFor("新名称"));
+    expect(view.byTestID("node-name-label-dock-node-rename").textContent).toBe("新名称");
   });
 });

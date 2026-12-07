@@ -1,449 +1,211 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act } from "react";
-import type { Root } from "react-dom/client";
+import { describe, expect, test } from "bun:test";
 import type { Edge } from "@xyflow/react";
+import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
+import {
+  collectSelectionMenuTargets,
+  selectionMenuDeleteLabel,
+} from "@/features/canvas/canvasSelectionMenu";
+import { menuPointAnchor } from "@/components/ui/menu";
 import type { CanvasNode } from "@/mygo";
+import { click, flushMicrotasks, render } from "./helpers/dom";
+import { makeCanvasNode, makeMediaPreview, makeNode } from "./helpers/factories";
 
-let canvasContextMenu: typeof import("@/features/canvas/CanvasContextMenu");
-let menuHelpers: typeof import("@/components/ui/menu");
-
-beforeAll(async () => {
-  GlobalRegistrator.register();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  canvasContextMenu = await import("@/features/canvas/CanvasContextMenu");
-  menuHelpers = await import("@/components/ui/menu");
+const mkEdge = (id: string, source: string, target: string, selected = true): Edge => ({
+  id,
+  source,
+  target,
+  selected,
 });
-
-afterAll(async () => {
-  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  await GlobalRegistrator.unregister();
-});
-
-function selectionEdge(id: string, source: string, target: string): Edge {
-  return { id, source, target, selected: true };
-}
-
-function menuSequence(testID: string): string[] {
-  return Array.from(
+const menuSeq = (testID: string): string[] =>
+  Array.from(
     document.querySelectorAll<HTMLElement>(
       `[data-testid="${testID}"] [role="menuitem"], [data-testid="${testID}"] [role="separator"]`,
     ),
   ).map((entry) =>
     entry.getAttribute("role") === "separator" ? "separator" : (entry.dataset.testid ?? ""),
   );
-}
-
-function mediaRecord(hasMetadata: boolean): CanvasNode {
-  return {
-    node: {
-      node_references: [],
-      draft_assets: [],
+const mediaRec = (hasMetadata: boolean): CanvasNode =>
+  makeCanvasNode({
+    node: makeNode({
       id: "node-a",
-      project_id: "project",
       type: "image",
       name: "雨夜街道",
       name_is_auto: false,
       type_locked: true,
-      current_asset_id: "",
-      selected_version_id: "",
-      next_version_number: 1,
-      version_count: 0,
-      text_body: "",
-      media: {
-        duration_ms: 0,
-        fps: 0,
+      media: makeMediaPreview({
         name: "镜头.png",
-        mime_type: "image/png",
         media_url: "/media/镜头.png",
-        size_bytes: 1,
-        width: 1,
-        height: 1,
         has_metadata: hasMetadata,
-      },
-    },
-    x: 0,
-    y: 0,
-    width: 224,
-    height: 126,
-    z_index: 1,
-  };
-}
+      }),
+    }),
+  });
 
-function textRecord(): CanvasNode {
-  return {
-    node: {
-      node_references: [],
-      draft_assets: [],
-      id: "node-a",
-      project_id: "project",
-      type: "text",
-      name: "剧本",
-      name_is_auto: false,
-      type_locked: false,
-      current_asset_id: "",
-      selected_version_id: "",
-      next_version_number: 1,
-      version_count: 0,
-      text_body: "正文",
-    },
-    x: 0,
-    y: 0,
-    width: 224,
-    height: 126,
-    z_index: 1,
-  };
-}
+const noop = () => {};
+type MenuProps = Parameters<typeof CanvasContextMenu>[0];
+const baseProps = {
+  onClose: noop,
+  onAdd: noop,
+  onImportLocal: noop,
+  onFitView: noop,
+  onPreview: noop,
+  onMetadata: noop,
+  onReplace: noop,
+  onExport: noop,
+  onSaveLibrary: noop,
+  onSavePrompt: noop,
+  onEditText: noop,
+  onRename: noop,
+  onDeleteNodes: noop,
+  onDeleteSelection: noop,
+  onDisconnect: noop,
+};
+const anchor = menuPointAnchor(12, 18);
+const nodeMenu = (taskLocked: boolean) => ({
+  kind: "node" as const,
+  anchor,
+  returnFocus: null,
+  nodeID: "node-a",
+  selectedIDs: ["node-a"],
+  taskLocked,
+});
+const renderMenu = async (overrides: Partial<MenuProps> & Pick<MenuProps, "menu">) => {
+  const view = await render(<CanvasContextMenu {...baseProps} {...overrides} />);
+  await flushMicrotasks(2);
+  return view;
+};
 
-function emptyMediaRecord(): CanvasNode {
-  const record = mediaRecord(false);
-  delete record.node.media;
-  return record;
-}
-
-async function renderSelectionMenu({
-  taskLocked = false,
-  onDeleteSelection,
-}: {
-  taskLocked?: boolean;
-  onDeleteSelection: (
-    nodeIDs: string[],
-    edges: Array<{ id: string; source: string; target: string }>,
-  ) => void;
-}) {
-  const { createRoot } = await import("react-dom/client");
-  const { CanvasContextMenu } = canvasContextMenu;
-  const container = document.body.appendChild(document.createElement("div"));
-  const root: Root = createRoot(container);
-  const edges = [selectionEdge("independent", "node-c", "node-d")];
-  await act(async () => {
-    root.render(
-      <CanvasContextMenu
-        menu={{
-          kind: "selection",
-          anchor: menuHelpers.menuPointAnchor(12, 18),
-          returnFocus: null,
-          nodeIDs: ["node-a", "node-b"],
-          edges: edges.map(({ id, source, target }) => ({ id, source, target })),
-          taskLocked,
-        }}
-        onClose={() => {}}
-        onAdd={() => {}}
-        onImportLocal={() => {}}
-        onFitView={() => {}}
-        onPreview={() => {}}
-        onMetadata={() => {}}
-        onReplace={() => {}}
-        onExport={() => {}}
-        onSaveLibrary={() => {}}
-        onSavePrompt={() => {}}
-        onEditText={() => {}}
-        onRename={() => {}}
-        onDeleteNodes={() => {}}
-        onDeleteSelection={onDeleteSelection}
-        onDisconnect={() => {}}
-      />,
+describe("canvas selection and context menus", () => {
+  test("filters independent selected edges and formats delete labels", () => {
+    const targets = collectSelectionMenuTargets(
+      [{ id: "node-a" }, { id: "node-b" }],
+      [
+        mkEdge("in", "node-a", "node-b"),
+        mkEdge("from", "node-a", "node-c"),
+        mkEdge("to", "node-d", "node-b"),
+        mkEdge("ind", "node-c", "node-d"),
+        mkEdge("off", "node-c", "node-d", false),
+      ],
     );
+    expect(targets).toEqual({
+      nodeIDs: ["node-a", "node-b"],
+      edges: [{ id: "ind", source: "node-c", target: "node-d" }],
+    });
+    expect(selectionMenuDeleteLabel(targets)).toBe("删除 2 个节点、1 条连线");
+    expect(selectionMenuDeleteLabel({ nodeIDs: ["node-a"], edges: [] })).toBe("删除 1 个节点");
+    expect(
+      selectionMenuDeleteLabel({
+        nodeIDs: [],
+        edges: [
+          { id: "e1", source: "c", target: "d" },
+          { id: "e2", source: "e", target: "f" },
+        ],
+      }),
+    ).toBe("删除 2 条连线");
   });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
-  return {
-    unmount: async () => {
-      await act(async () => root.unmount());
-      container.remove();
-    },
-  };
-}
 
-describe("canvas selection menu", () => {
-  test("renders both counts and executes with the same targets", async () => {
+  test("renders selection delete label, executes with targets, and respects task lock", async () => {
     const calls: Array<{
       nodeIDs: string[];
       edges: Array<{ id: string; source: string; target: string }>;
     }> = [];
-    const rendered = await renderSelectionMenu({
-      onDeleteSelection: (nodeIDs, edges) => calls.push({ nodeIDs, edges }),
-    });
-    try {
-      const item = document.querySelector<HTMLElement>('[data-testid="selection-context-delete"]');
-      expect(item?.textContent).toContain("删除 2 个节点、1 条连线");
-      await act(async () => {
-        item!.click();
-      });
-      expect(calls).toEqual([
-        {
-          nodeIDs: ["node-a", "node-b"],
-          edges: [{ id: "independent", source: "node-c", target: "node-d" }],
-        },
-      ]);
-    } finally {
-      await rendered.unmount();
-    }
-  });
-
-  test("disables deletion when any selected node is task-locked", async () => {
-    let calls = 0;
-    const rendered = await renderSelectionMenu({
-      taskLocked: true,
-      onDeleteSelection: () => {
-        calls += 1;
-      },
-    });
-    try {
-      const item = document.querySelector<HTMLElement>('[data-testid="selection-context-delete"]');
-      expect(item?.hasAttribute("data-disabled")).toBe(true);
-      await act(async () => {
-        item!.click();
-      });
-      expect(calls).toBe(0);
-    } finally {
-      await rendered.unmount();
-    }
-  });
-});
-
-async function renderNodeMenu({
-  taskLocked,
-  onRename,
-  exportBusy = false,
-  onExport = () => {},
-  record = mediaRecord(false),
-}: {
-  taskLocked: boolean;
-  onRename: (nodeID: string) => void;
-  exportBusy?: boolean;
-  onExport?: (nodeID: string) => void;
-  record?: CanvasNode;
-}) {
-  const { createRoot } = await import("react-dom/client");
-  const { CanvasContextMenu } = canvasContextMenu;
-  const container = document.body.appendChild(document.createElement("div"));
-  const root: Root = createRoot(container);
-  await act(async () => {
-    root.render(
+    const edges = [{ id: "independent", source: "node-c", target: "node-d" }];
+    const selEl = (taskLocked: boolean) => (
       <CanvasContextMenu
+        {...baseProps}
         menu={{
-          kind: "node",
-          anchor: menuHelpers.menuPointAnchor(12, 18),
+          kind: "selection",
+          anchor,
           returnFocus: null,
-          nodeID: "node-a",
-          selectedIDs: ["node-a"],
+          nodeIDs: ["node-a", "node-b"],
+          edges,
           taskLocked,
         }}
-        record={record}
-        onClose={() => {}}
-        onAdd={() => {}}
-        onImportLocal={() => {}}
-        onFitView={() => {}}
-        onPreview={() => {}}
-        onMetadata={() => {}}
-        onReplace={() => {}}
-        onExport={onExport}
-        exportBusy={exportBusy}
-        onSaveLibrary={() => {}}
-        onSavePrompt={() => {}}
-        onEditText={() => {}}
-        onRename={onRename}
-        onDeleteNodes={() => {}}
-        onDeleteSelection={() => {}}
-        onDisconnect={() => {}}
-      />,
+        onDeleteSelection={(nodeIDs, nextEdges) => calls.push({ nodeIDs, edges: nextEdges })}
+      />
     );
-  });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
-  return {
-    unmount: async () => {
-      await act(async () => root.unmount());
-      container.remove();
-    },
-  };
-}
-
-test("node rename stays available while a generation task locks the node", async () => {
-  const calls: string[] = [];
-  const rendered = await renderNodeMenu({
-    taskLocked: true,
-    onRename: (nodeID) => calls.push(nodeID),
-  });
-  try {
-    const item = document.querySelector<HTMLElement>('[data-testid="node-context-rename"]');
-    expect(item?.textContent).toContain("重命名");
-    expect(item?.hasAttribute("data-disabled")).toBe(false);
-    await act(async () => item!.click());
-    expect(calls).toEqual(["node-a"]);
-  } finally {
-    await rendered.unmount();
-  }
-});
-
-test("node export is disabled while the shared save state is in flight", async () => {
-  const calls: string[] = [];
-  const rendered = await renderNodeMenu({
-    taskLocked: false,
-    onRename: () => {},
-    exportBusy: true,
-    onExport: (nodeID) => calls.push(nodeID),
-  });
-  try {
-    const item = document.querySelector<HTMLElement>('[data-testid="node-context-export"]');
-    expect(item?.textContent).toContain("正在保存");
-    expect(item?.hasAttribute("data-disabled")).toBe(true);
-    await act(async () => item!.click());
-    expect(calls).toEqual([]);
-  } finally {
-    await rendered.unmount();
-  }
-});
-
-async function renderPaneMenu() {
-  const { createRoot } = await import("react-dom/client");
-  const { CanvasContextMenu } = canvasContextMenu;
-  const container = document.body.appendChild(document.createElement("div"));
-  const root: Root = createRoot(container);
-  await act(async () => {
-    root.render(
-      <CanvasContextMenu
-        menu={{
-          kind: "pane",
-          anchor: menuHelpers.menuPointAnchor(12, 18),
-          returnFocus: null,
-          clientX: 12,
-          clientY: 18,
-        }}
-        onClose={() => {}}
-        onAdd={() => {}}
-        onImportLocal={() => {}}
-        onFitView={() => {}}
-        onPreview={() => {}}
-        onMetadata={() => {}}
-        onReplace={() => {}}
-        onExport={() => {}}
-        onSaveLibrary={() => {}}
-        onSavePrompt={() => {}}
-        onEditText={() => {}}
-        onRename={() => {}}
-        onDeleteNodes={() => {}}
-        onDeleteSelection={() => {}}
-        onDisconnect={() => {}}
-      />,
+    const view = await render(selEl(false));
+    await flushMicrotasks(2);
+    expect(view.byTestID("selection-context-delete").textContent).toContain(
+      "删除 2 个节点、1 条连线",
     );
-  });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
-  return {
-    unmount: async () => {
-      await act(async () => root.unmount());
-      container.remove();
-    },
-  };
-}
+    await click(view.byTestID("selection-context-delete"));
+    expect(calls).toEqual([{ nodeIDs: ["node-a", "node-b"], edges }]);
 
-describe("canvas context menu grouping", () => {
-  test("media node separates view, edit, save and delete groups", async () => {
-    const rendered = await renderNodeMenu({
-      taskLocked: false,
-      onRename: () => {},
-      record: mediaRecord(true),
+    await view.rerender(selEl(true));
+    await flushMicrotasks(2);
+    expect(view.byTestID("selection-context-delete").hasAttribute("data-disabled")).toBe(true);
+    await click(view.byTestID("selection-context-delete"));
+    expect(calls).toHaveLength(1);
+  });
+
+  test("keeps rename available under task lock and disables export while saving", async () => {
+    const [renames, exports]: [string[], string[]] = [[], []];
+    const view = await renderMenu({
+      menu: nodeMenu(true),
+      record: mediaRec(false),
+      exportBusy: true,
+      onRename: (id) => renames.push(id),
+      onExport: (id) => exports.push(id),
     });
-    try {
-      expect(menuSequence("node-context-menu")).toEqual([
-        "node-context-preview",
-        "node-context-metadata",
-        "separator",
-        "node-context-rename",
-        "node-context-replace",
-        "separator",
-        "node-context-save-prompt",
-        "node-context-save-library",
-        "node-context-export",
-        "separator",
-        "node-context-delete",
-      ]);
-    } finally {
-      await rendered.unmount();
-    }
+    expect(view.byTestID("node-context-rename").textContent).toContain("重命名");
+    expect(view.byTestID("node-context-rename").hasAttribute("data-disabled")).toBe(false);
+    await click(view.byTestID("node-context-rename"));
+    expect(renames).toEqual(["node-a"]);
+    expect(view.byTestID("node-context-export").textContent).toContain("正在保存");
+    expect(view.byTestID("node-context-export").hasAttribute("data-disabled")).toBe(true);
+    await click(view.byTestID("node-context-export"));
+    expect(exports).toEqual([]);
   });
 
-  test("media node without metadata keeps four groups without empty gaps", async () => {
-    const rendered = await renderNodeMenu({
-      taskLocked: false,
-      onRename: () => {},
-      record: mediaRecord(false),
+  test.each<[string, string, CanvasNode | undefined, string]>([
+    [
+      "media node with metadata",
+      "node-context-menu",
+      mediaRec(true),
+      "preview,metadata,|,rename,replace,|,save-prompt,save-library,export,|,delete",
+    ],
+    [
+      "media node without metadata",
+      "node-context-menu",
+      mediaRec(false),
+      "preview,|,rename,replace,|,save-library,export,|,delete",
+    ],
+    [
+      "text node",
+      "node-context-menu",
+      makeCanvasNode({
+        node: makeNode({
+          id: "node-a",
+          type: "text",
+          name: "剧本",
+          name_is_auto: false,
+          text_body: "正文",
+        }),
+      }),
+      "edit,rename,|,save-library,|,delete",
+    ],
+    [
+      "empty media node",
+      "node-context-menu",
+      makeCanvasNode({ node: makeNode({ id: "node-a", type: "image", name: "雨夜街道" }) }),
+      "import,rename,|,delete",
+    ],
+    [
+      "blank canvas pane",
+      "canvas-context-menu",
+      undefined,
+      "add-text,add-image,add-video,add-audio,|,import-media,|,fit-view",
+    ],
+  ])("groups items cleanly for %s", async (_label, menuTestID, record, spec) => {
+    const prefix = record ? "node-context-" : "context-";
+    await renderMenu({
+      menu: record
+        ? nodeMenu(false)
+        : { kind: "pane", anchor, returnFocus: null, clientX: 12, clientY: 18 },
+      record,
     });
-    try {
-      expect(menuSequence("node-context-menu")).toEqual([
-        "node-context-preview",
-        "separator",
-        "node-context-rename",
-        "node-context-replace",
-        "separator",
-        "node-context-save-library",
-        "node-context-export",
-        "separator",
-        "node-context-delete",
-      ]);
-    } finally {
-      await rendered.unmount();
-    }
-  });
-
-  test("text node groups edit, save and delete", async () => {
-    const rendered = await renderNodeMenu({
-      taskLocked: false,
-      onRename: () => {},
-      record: textRecord(),
-    });
-    try {
-      expect(menuSequence("node-context-menu")).toEqual([
-        "node-context-edit",
-        "node-context-rename",
-        "separator",
-        "node-context-save-library",
-        "separator",
-        "node-context-delete",
-      ]);
-    } finally {
-      await rendered.unmount();
-    }
-  });
-
-  test("empty media node stays compact with a single separator", async () => {
-    const rendered = await renderNodeMenu({
-      taskLocked: false,
-      onRename: () => {},
-      record: emptyMediaRecord(),
-    });
-    try {
-      expect(menuSequence("node-context-menu")).toEqual([
-        "node-context-import",
-        "node-context-rename",
-        "separator",
-        "node-context-delete",
-      ]);
-    } finally {
-      await rendered.unmount();
-    }
-  });
-
-  test("blank canvas separates creation, import and fit view", async () => {
-    const rendered = await renderPaneMenu();
-    try {
-      expect(menuSequence("canvas-context-menu")).toEqual([
-        "context-add-text",
-        "context-add-image",
-        "context-add-video",
-        "context-add-audio",
-        "separator",
-        "context-import-media",
-        "separator",
-        "context-fit-view",
-      ]);
-    } finally {
-      await rendered.unmount();
-    }
+    expect(menuSeq(menuTestID)).toEqual(
+      spec.split(",").map((token) => (token === "|" ? "separator" : `${prefix}${token}`)),
+    );
   });
 });

@@ -1,0 +1,308 @@
+import { act, useState, type ComponentProps } from "react";
+import { describe, expect, mock, test } from "bun:test";
+import { NodeThumbnail } from "@/components/NodeThumbnail";
+import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
+import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
+import { TaskListPopover, formatTaskSubmittedAt } from "@/features/workspace/TaskListPopover";
+import { deriveProjectTaskView, taskStatusLabel } from "@/lib/taskState";
+import type { TaskSummary } from "@/mygo";
+import { cleanupDom, click, flushMicrotasks, render, type RenderedView } from "./helpers/dom";
+import { makeMediaPreview, makeTaskSummary } from "./helpers/factories";
+
+const task = (id: string, status: TaskSummary["status"], over: Partial<TaskSummary> = {}) =>
+  makeTaskSummary({
+    id,
+    node_id: `node-${id}`,
+    model_id: "image-model",
+    supports_cancel: true,
+    status,
+    ...over,
+  });
+const has = (view: RenderedView, id: string, sub: string) =>
+  expect(view.byTestID(id).textContent).toContain(sub);
+const absent = (view: RenderedView, id: string) => expect(view.queryTestID(id)).toBeNull();
+const selText = (el: Element, sel: string) => el.querySelector(sel)?.textContent;
+const listBase = {
+  open: true,
+  onOpenChange: () => {},
+  pendingTaskActions: {},
+  taskActionErrors: {},
+  taskListError: "",
+  nodeProjection: new Map(),
+  canvasReadState: "loading" as const,
+};
+
+async function renderList(
+  tasks: TaskSummary[],
+  overrides: Partial<ComponentProps<typeof TaskListPopover>> = {},
+) {
+  await cleanupDom();
+  const mocks = {
+    onAction: mock(() => {}),
+    onDismissActionError: mock(() => {}),
+    onFocusNode: mock(() => {}),
+    onEditDraft: mock(() => {}),
+    onOpenProviders: mock(() => {}),
+    onDismiss: mock(() => {}),
+    onClearFinished: mock(() => {}),
+  };
+  const view = await render(
+    <TaskListPopover
+      {...listBase}
+      view={deriveProjectTaskView(tasks, new Set())}
+      {...mocks}
+      {...overrides}
+    />,
+  );
+  await flushMicrotasks(2);
+  return { ...view, ...mocks };
+}
+
+describe("TaskAbandonDialog", () => {
+  const vTask = (status: TaskSummary["status"], error_message?: string) =>
+    task("1", status, { node_kind: "video", model_id: "video-model", error_message });
+
+  test("refresh stays in dialog, disables pending actions, and handles terminal close or failure", async () => {
+    const query = Promise.withResolvers<TaskSummary>();
+    const onClose = mock(() => {});
+    function Harness() {
+      const [cur, setCur] = useState(vTask("running"));
+      return (
+        <>
+          <button
+            type="button"
+            data-testid="finish-task"
+            onClick={() => setCur(vTask("succeeded"))}
+          >
+            完成
+          </button>
+          <TaskAbandonDialog
+            open
+            task={cur}
+            onClose={onClose}
+            onRefresh={async () => {
+              const next = await query.promise;
+              return (setCur(next), { task: next });
+            }}
+            onConfirm={async () => ({})}
+          />
+        </>
+      );
+    }
+
+    const view = await render(<Harness />);
+    await flushMicrotasks();
+    has(view, "task-abandon-dialog", "视频节点 · video-model");
+    const notice = "仅解除当前节点锁定并停止本地跟踪，远端任务可能仍在继续运行与计费";
+    has(view, "task-abandon-dialog", notice);
+
+    await click(view.byTestID("task-abandon-refresh"));
+    expect(view.byTestID<HTMLButtonElement>("task-abandon-refresh").disabled).toBe(true);
+    expect(view.byTestID<HTMLButtonElement>("task-abandon-confirm").disabled).toBe(true);
+
+    const resolved = vTask("uncertain", "等待远端取消确认超时");
+    await act(async () => (query.resolve(resolved), await query.promise));
+    await flushMicrotasks();
+    has(view, "task-abandon-dialog", "待确认");
+    has(view, "task-abandon-dialog", "等待远端取消确认超时");
+    expect(onClose).not.toHaveBeenCalled();
+
+    await click(view.byTestID("finish-task"));
+    await flushMicrotasks();
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await cleanupDom();
+    const onFailClose = mock(() => {});
+    const failView = await render(
+      <TaskAbandonDialog
+        open
+        task={vTask("uncertain")}
+        onClose={onFailClose}
+        onRefresh={async () => ({})}
+        onConfirm={async () => ({ error: "任务正在处理中，请稍后再试" })}
+      />,
+    );
+    await flushMicrotasks();
+    await click(failView.byTestID("task-abandon-confirm"));
+    await flushMicrotasks();
+    has(failView, "task-abandon-action-error", "放弃跟踪失败：任务正在处理中，请稍后再试");
+    expect(onFailClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("TaskFeedback", () => {
+  test("task action errors offer retry and dismissal only while phase allows, and guidance handles all failure types", async () => {
+    const onRetry = mock(() => {});
+    const onDismiss = mock(() => {});
+    const failure = { action: "cancel" as const, message: "任务正在处理中，请稍后再试" };
+    const notice = (status: TaskSummary["status"]) => (
+      <TaskActionErrorNotice
+        task={task("1", status, { node_id: "node-1" })}
+        failure={failure}
+        onRetry={onRetry}
+        onDismiss={onDismiss}
+      />
+    );
+    const errView = await render(notice("queued"));
+    has(errView, "task-action-error-1", "取消失败：任务正在处理中，请稍后再试");
+    await click(errView.byTestID("task-action-error-retry-1"));
+    expect(onRetry).toHaveBeenCalledWith("cancel", "1");
+    await click(errView.byTestID("task-action-error-dismiss-1"));
+    expect(onDismiss).toHaveBeenCalledWith("1");
+
+    await errView.rerender(notice("succeeded"));
+    absent(errView, "task-action-error-retry-1");
+    expect(errView.queryTestID("task-action-error-dismiss-1")).not.toBeNull();
+
+    const apiMsg = "检查服务商的 API Key 与连接信息后重新提交";
+    for (const [errMsg, guide, prov, draft] of [
+      ["参考图数量超出上限", "检查提示词、输入模式与参考素材配额后重新提交", false, true],
+      ["服务商 API Key 无效", apiMsg, true, true],
+      ["网络连接超时", "检查服务商连接或稍后重新提交", false, true],
+      ["服务商 API Key 无效", apiMsg, true, false],
+    ] as const) {
+      await cleanupDom();
+      const onEditDraft = mock(() => {});
+      const onOpenProviders = mock(() => {});
+      const view = await render(
+        <TaskFailureGuidance
+          task={task("1", "failed", { node_id: "node-1", error_message: errMsg })}
+          onEditDraft={draft ? onEditDraft : undefined}
+          onOpenProviders={prov ? onOpenProviders : undefined}
+        />,
+      );
+      has(view, "task-failure-guidance-1", guide);
+      has(view, "task-failure-details-1", errMsg);
+      absent(view, "task-failure-resubmit-1");
+      if (draft) {
+        await click(view.byTestID("task-failure-edit-draft-1"));
+        expect(onEditDraft).toHaveBeenCalledWith("node-1");
+      } else absent(view, "task-failure-edit-draft-1");
+      if (prov) {
+        await click(view.byTestID("task-failure-providers-1"));
+        expect(onOpenProviders).toHaveBeenCalledTimes(1);
+      } else absent(view, "task-failure-providers-1");
+    }
+  });
+});
+
+describe("TaskListPopover and NodeThumbnail", () => {
+  test("shows per-task action errors, failed-task draft entry points, and batch clear behavior", async () => {
+    const failed = (id: string, created_at: number, error_message: string) =>
+      task(id, "failed", { created_at, error_message });
+    const view = await renderList(
+      [
+        task("active", "queued", { created_at: 200 }),
+        failed("failed", 100, "服务商 API Key 无效"),
+        failed("input-failed", 50, "参考图数量超出上限"),
+        failed("connection-failed", 25, "网络连接超时"),
+      ],
+      { taskActionErrors: { active: { action: "cancel", message: "任务正在处理中，请稍后再试" } } },
+    );
+    has(view, "task-action-error-active", "取消失败：任务正在处理中，请稍后再试");
+    await click(view.byTestID("task-action-error-retry-active"));
+    expect(view.onAction).toHaveBeenCalledWith("cancel", "active");
+    await click(view.byTestID("task-action-error-dismiss-active"));
+    expect(view.onDismissActionError).toHaveBeenCalledWith("active");
+
+    await click(view.byTestID("task-failure-providers-failed"));
+    expect(view.onOpenProviders).toHaveBeenCalledTimes(1);
+    for (const id of ["failed", "input-failed", "connection-failed"]) {
+      await click(view.byTestID(`task-failure-edit-draft-${id}`));
+      expect(view.onEditDraft).toHaveBeenLastCalledWith(`node-${id}`);
+      absent(view, `task-failure-resubmit-${id}`);
+    }
+    expect(view.onFocusNode).not.toHaveBeenCalled();
+
+    const clearView = await renderList([
+      task("succeeded", "succeeded", { created_at: 200 }),
+      task("failed", "failed", { created_at: 100 }),
+    ]);
+    await click(clearView.byTestID("task-clear-all-finished"));
+    expect(clearView.onClearFinished).toHaveBeenCalledTimes(1);
+    expect(clearView.queryTestID("task-dismiss-failed")).not.toBeNull();
+
+    const failView = await renderList([task("failed", "failed", { created_at: 100 })]);
+    absent(failView, "task-clear-all-finished");
+    has(failView, "task-summary-failed", "1");
+    await click(failView.byTestID("task-dismiss-failed"));
+    expect(failView.onDismiss).toHaveBeenCalledWith("failed");
+  });
+
+  test("shows live node identity, media, model, local time, and toggles removed-node state", async () => {
+    const now = Date.now();
+    const running = task("running", "running", {
+      node_id: "node-scene",
+      model_id: "seedance-1.5",
+      progress: 0.42,
+      created_at: now - 5_000,
+    });
+    const deleted = task("deleted-node", "failed", {
+      node_id: "node-deleted",
+      error_message: "服务商 API Key 无效",
+      created_at: now - 60_000,
+    });
+    const active = task("active", "queued", {
+      node_id: "node-gone-active",
+      created_at: now - 1_000,
+    });
+    const url = "http://127.0.0.1:41000/media/scene.png";
+    const media = makeMediaPreview({ name: "镜头 02.png", media_url: url, has_metadata: false });
+    const proj = new Map([
+      ["node-scene", { name: "镜头 02 · 转场推镜", kind: "image" as const, media }],
+    ]);
+    const ready = await renderList([running, deleted, active], {
+      canvasReadState: "ready",
+      nodeProjection: proj,
+    });
+
+    const row = ready.byTestID("task-item-running");
+    expect(selText(row, ".task-item-title")).toBe("镜头 02 · 转场推镜");
+    expect(selText(row, ".task-item-model")).toBe("seedance-1.5");
+    expect(selText(row, "time")).toBe(formatTaskSubmittedAt(running.created_at));
+    const thumb = row.querySelector(".task-node-thumbnail img");
+    expect(thumb?.getAttribute("src")).toBe(url);
+    expect(thumb?.getAttribute("alt")).toBe("");
+    const label = row.querySelector(".task-item-main")?.getAttribute("aria-label") ?? "";
+    for (const part of ["镜头 02 · 转场推镜", taskStatusLabel(running), "seedance-1.5"])
+      expect(label).toContain(part);
+
+    const delRow = ready.byTestID("task-item-deleted-node");
+    expect(selText(delRow, ".task-item-title")).toBe("图片节点");
+    expect(selText(delRow, ".task-item-removed")).toBe("节点已移除");
+    expect(delRow.querySelector("button.task-item-main")).toBeNull();
+    absent(ready, "task-failure-edit-draft-deleted-node");
+    expect(ready.queryTestID("task-action-cancel-active")).not.toBeNull();
+    await click(delRow);
+    expect(ready.onFocusNode).not.toHaveBeenCalled();
+    await click(ready.byTestID("task-failure-providers-deleted-node"));
+    expect(ready.onOpenProviders).toHaveBeenCalledTimes(1);
+    await click(ready.byTestID("task-dismiss-deleted-node"));
+    expect(ready.onDismiss).toHaveBeenCalledWith("deleted-node");
+
+    const loading = await renderList([deleted], { canvasReadState: "loading" });
+    const loadRow = loading.byTestID("task-item-deleted-node");
+    expect(loadRow.querySelector(".task-item-removed")).toBeNull();
+    await click(loadRow.querySelector<HTMLButtonElement>("button.task-item-main")!);
+    expect(loading.onFocusNode).toHaveBeenCalledWith("node-deleted");
+    await click(loading.byTestID("task-failure-edit-draft-deleted-node"));
+    expect(loading.onEditDraft).toHaveBeenCalledWith("node-deleted");
+  });
+
+  test("formats submission time and falls back to metadata video preview in NodeThumbnail", async () => {
+    const now = new Date(2026, 4, 2, 12, 0).getTime();
+    expect(formatTaskSubmittedAt(new Date(2026, 4, 2, 9, 5).getTime(), now)).toBe("09:05");
+    expect(formatTaskSubmittedAt(new Date(2026, 4, 1, 23, 59).getTime(), now)).toBe("05-01 23:59");
+
+    const clip = "http://127.0.0.1:41000/media/clip.mp4";
+    const media = makeMediaPreview({
+      mime_type: "video/mp4",
+      media_url: clip,
+      has_metadata: false,
+    });
+    const view = await render(<NodeThumbnail kind="video" media={media} />);
+    const video = view.container.querySelector<HTMLVideoElement>("video");
+    expect(video?.getAttribute("src")).toBe(clip);
+    expect(video?.getAttribute("preload")).toBe("metadata");
+  });
+});

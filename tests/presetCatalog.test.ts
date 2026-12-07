@@ -17,16 +17,8 @@ describe("preset catalog", () => {
     expect(presetID).toBe("minimax");
     expect(presetName).toBe("MiniMax");
     expect(sites).toEqual([
-      {
-        id: "cn",
-        label: "中国大陆",
-        baseURL: "https://api.minimaxi.com",
-      },
-      {
-        id: "intl",
-        label: "国际站",
-        baseURL: "https://api.minimax.io",
-      },
+      { id: "cn", label: "中国大陆", baseURL: "https://api.minimaxi.com" },
+      { id: "intl", label: "国际站", baseURL: "https://api.minimax.io" },
     ]);
     expect(defaultSite).toBe("cn");
     expect(siteBaseURL("cn")).toBe("https://api.minimaxi.com");
@@ -45,15 +37,13 @@ describe("preset catalog", () => {
       { value: "google_gemini", label: "Google Gemini" },
     ]);
     expect(defaultTextProtocol).toBe("openai_chat");
-    for (const protocol of protocols) {
-      expect(protocolLabel(protocol.value)).toBe(protocol.label);
-    }
+    for (const protocol of protocols) expect(protocolLabel(protocol.value)).toBe(protocol.label);
     expect(protocolLabel("custom-protocol")).toBe("custom-protocol");
   });
 });
 
 describe("inputModeLabel", () => {
-  const cases: [string, string][] = [
+  test.each([
     ["text-to-image", "文生图"],
     ["image-reference", "图片参考"],
     ["text-to-video", "文生视频"],
@@ -66,20 +56,10 @@ describe("inputModeLabel", () => {
     ["text", "文本生成"],
     ["reference", "参考生成"],
     ["script", "script"],
-  ];
-
-  for (const [mode, expected] of cases) {
-    test(`${mode} -> ${expected}`, () => {
-      expect(inputModeLabel(mode)).toBe(expected);
-    });
-  }
-
-  test("empty values use the default label", () => {
-    expect(inputModeLabel("")).toBe("默认模式");
-    expect(inputModeLabel("   ")).toBe("默认模式");
-  });
-
-  test("unknown values are trimmed and passed through", () => {
-    expect(inputModeLabel(" custom-mode ")).toBe("custom-mode");
+    ["", "默认模式"],
+    ["   ", "默认模式"],
+    [" custom-mode ", "custom-mode"],
+  ] as const)("%s -> %s", (mode, expected) => {
+    expect(inputModeLabel(mode)).toBe(expected);
   });
 });

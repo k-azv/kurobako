@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { TaskSummary } from "@/mygo";
 import {
   canRetryTaskAction,
   configurationTaskActionFeedback,
@@ -8,305 +7,156 @@ import {
   taskAllowedActions,
   taskFailureGuidance,
   taskNodeOverlayState,
+  type TaskActionFailure,
 } from "@/lib/taskState";
+import type { TaskSummary } from "@/mygo";
+import { makeTaskSummary } from "./helpers/factories";
 
-function task(
+const ts = (
   id: string,
   nodeID: string,
   status: TaskSummary["status"],
-  overrides: Partial<TaskSummary> = {},
-): TaskSummary {
-  return {
+  created_at = 1,
+  error_message?: string,
+  over: Partial<TaskSummary> = {},
+) =>
+  makeTaskSummary({
     id,
     project_id: "project-1",
     node_id: nodeID,
-    node_kind: "image",
     provider_id: "provider-1",
     model_id: "model-1",
-    status,
     remote_task_id: "",
-    supports_cancel: false,
-    progress: 0,
-    error_message: "",
-    output_asset_id: "",
-    created_at: 1,
-    updated_at: 1,
-    finished_at: 0,
-    ...overrides,
-  };
-}
+    status,
+    created_at,
+    error_message,
+    ...over,
+  });
+const ids = (list: TaskSummary[]) => list.map((entry) => entry.id);
 
-describe("taskState node task projection", () => {
-  test("keeps dismissed latest failures on nodes while excluding them from handled task summaries", () => {
+describe("taskState", () => {
+  test("projects dismissed failures on nodes, checks locked batches, and derives clearable completions", () => {
     const view = deriveProjectTaskView(
       [
-        task("running", "node-active", "running", {
-          created_at: 1,
-          progress: 0.45,
-        }),
-        task("newer-failed", "node-active", "failed", {
-          created_at: 4,
-          error_message: "远端任务不存在",
-        }),
-        task("failed", "node-failed", "failed", {
-          created_at: 3,
-          error_message: "生成失败",
-        }),
-        task("succeeded", "node-done", "succeeded", {
-          created_at: 2,
-        }),
-        task("dismissed", "node-dismissed", "failed", {
-          created_at: 2,
-        }),
+        ts("running", "node-active", "running", 1),
+        ts("newer-failed", "node-active", "failed", 4, "远端任务不存在"),
+        ts("failed", "node-failed", "failed", 3, "生成失败"),
+        ts("succeeded", "node-done", "succeeded", 2),
+        ts("dismissed", "node-dismissed", "failed", 2),
       ],
       new Set(["dismissed"]),
     );
-
     expect([...view.lockedNodeIDs]).toEqual(["node-active"]);
     expect(view.activeTaskByNode.get("node-active")?.id).toBe("running");
     expect(view.latestTaskByNode.get("node-active")?.id).toBe("newer-failed");
     expect(view.nodeDisplayTaskByNode.get("node-active")?.id).toBe("running");
     expect(view.nodeDisplayTaskByNode.get("node-failed")?.id).toBe("failed");
     expect(view.nodeDisplayTaskByNode.has("node-done")).toBe(false);
-    expect(view.nodeDisplayTaskByNode.get("node-dismissed")?.id).toBe(
-      "dismissed",
-    );
+    expect(view.nodeDisplayTaskByNode.get("node-dismissed")?.id).toBe("dismissed");
     expect(view.unhandledFailedCount).toBe(1);
-    expect(view.pinnedTasks.map((task) => task.id)).not.toContain("dismissed");
+    expect(ids(view.pinnedTasks)).not.toContain("dismissed");
     expect(view.nonTerminalCount).toBe(1);
-  });
 
-  test("detects a locked node in a batch before deleting any canvas state", () => {
-    const locked = new Set(["node-locked"]);
+    expect(hasTaskLockedNode(["node-free", "node-locked"], new Set(["node-locked"]))).toBe(true);
+    expect(hasTaskLockedNode(["node-free"], new Set(["node-locked"]))).toBe(false);
+    expect(hasTaskLockedNode([], new Set(["node-locked"]))).toBe(false);
 
-    expect(hasTaskLockedNode(["node-free", "node-locked"], locked)).toBe(true);
-    expect(hasTaskLockedNode(["node-free"], locked)).toBe(false);
-    expect(hasTaskLockedNode([], locked)).toBe(false);
-  });
-});
-
-describe("taskState task list clearing", () => {
-  test("derives batch-clear candidates from undismissed completed tasks only", () => {
-    const view = deriveProjectTaskView(
+    const clearing = deriveProjectTaskView(
       [
-        task("running", "node-active", "running", { created_at: 60 }),
-        task("failed-latest", "node-failed", "failed", { created_at: 55 }),
-        task("succeeded-superseded", "node-superseded", "succeeded", {
-          created_at: 50,
-        }),
-        task("failed-superseded", "node-superseded", "failed", {
-          created_at: 40,
-        }),
-        task("succeeded", "node-done", "succeeded", { created_at: 30 }),
-        task("cancelled", "node-cancelled", "cancelled", { created_at: 20 }),
-        task("abandoned", "node-abandoned", "abandoned", { created_at: 10 }),
-        task("dismissed", "node-dismissed", "succeeded", { created_at: 5 }),
+        ts("running", "node-active", "running", 60),
+        ts("failed-latest", "node-failed", "failed", 55),
+        ts("succeeded-superseded", "node-superseded", "succeeded", 50),
+        ts("failed-superseded", "node-superseded", "failed", 40),
+        ts("succeeded", "node-done", "succeeded", 30),
+        ts("cancelled", "node-cancelled", "cancelled", 20),
+        ts("abandoned", "node-abandoned", "abandoned", 10),
+        ts("dismissed", "node-dismissed", "succeeded", 5),
       ],
       new Set(["dismissed"]),
     );
+    const doneIDs = ["succeeded-superseded", "succeeded", "cancelled", "abandoned"];
+    expect(clearing.unhandledFailedCount).toBe(1);
+    expect(clearing.clearableCompletedIDs).toEqual(doneIDs);
+    expect(ids(clearing.recentCompletedTasks)).toEqual(doneIDs);
+    expect(ids(clearing.pinnedTasks)).toEqual(["running", "failed-latest"]);
 
-    expect(view.unhandledFailedCount).toBe(1);
-    expect(view.clearableCompletedIDs).toEqual([
-      "succeeded-superseded",
-      "succeeded",
-      "cancelled",
-      "abandoned",
-    ]);
-    expect(view.recentCompletedTasks.map((task) => task.id)).toEqual(
-      view.clearableCompletedIDs,
+    const twelve = Array.from({ length: 12 }, (_unused, idx) =>
+      ts(`completed-${idx}`, `node-${idx}`, "succeeded", 100 - idx),
     );
-    expect(view.pinnedTasks.map((task) => task.id)).toEqual([
-      "running",
-      "failed-latest",
-    ]);
-  });
-
-  test("keeps clearable records beyond the ten visible recent completions", () => {
-    const completed = Array.from({ length: 12 }, (unusedValue, index) =>
-      task(`completed-${index}`, `node-${index}`, "succeeded", {
-        created_at: 100 - index,
-      }),
-    );
-    const view = deriveProjectTaskView(
-      [...completed, task("failed", "node-failed", "failed", { created_at: 1 })],
+    const overflow = deriveProjectTaskView(
+      [...twelve, ts("failed", "node-failed", "failed", 1)],
       new Set(),
     );
-
-    expect(view.recentCompletedTasks).toHaveLength(10);
-    expect(view.clearableCompletedIDs).toHaveLength(12);
-    expect(view.clearableCompletedIDs[11]).toBe("completed-11");
-    expect(view.unhandledFailedCount).toBe(1);
+    expect(overflow.recentCompletedTasks).toHaveLength(10);
+    expect(overflow.clearableCompletedIDs).toHaveLength(12);
+    expect(overflow.clearableCompletedIDs[11]).toBe("completed-11");
   });
-});
 
-describe("taskState node overlays", () => {
-  test("maps running progress into a determinate active overlay", () => {
-    expect(
-      taskNodeOverlayState(
-        task("task", "node", "running", { progress: 0.456 }),
-      ),
-    ).toEqual({
-      tone: "active",
-      badgeLabel: "46%",
-      showProgress: true,
-      progress: 46,
+  test("maps overlays, allowed actions, failure guidance, and retry eligibility", () => {
+    const ov = (tone: string, badgeLabel: string, showProgress: boolean, progress?: number) => ({
+      tone,
+      badgeLabel,
+      showProgress,
+      progress,
     });
-  });
+    for (const [status, progress, expected] of [
+      ["running", 0.456, ov("active", "46%", true, 46)],
+      ["queued", 0, ov("active", "排队中", true)],
+      ["uncertain", 0, ov("uncertain", "待确认", false)],
+      ["failed", 0, ov("failed", "失败", false)],
+      ["succeeded", 0, null],
+      ["cancelled", 0, null],
+      [null, 0, null],
+    ] as const) {
+      const nodeTask = status ? ts("t1", "node", status, 1, undefined, { progress }) : null;
+      expect(taskNodeOverlayState(nodeTask)).toEqual(
+        expected as ReturnType<typeof taskNodeOverlayState>,
+      );
+    }
 
-  test("keeps queued jobs indeterminate and marks uncertain and failed states", () => {
-    expect(
-      taskNodeOverlayState(task("queued", "node", "queued")),
-    ).toEqual({
-      tone: "active",
-      badgeLabel: "排队中",
-      showProgress: true,
-      progress: undefined,
-    });
-    expect(
-      taskNodeOverlayState(task("uncertain", "node", "uncertain")),
-    ).toEqual({
-      tone: "uncertain",
-      badgeLabel: "待确认",
-      showProgress: false,
-      progress: undefined,
-    });
-    expect(
-      taskNodeOverlayState(task("failed", "node", "failed")),
-    ).toEqual({
-      tone: "failed",
-      badgeLabel: "失败",
-      showProgress: false,
-      progress: undefined,
-    });
-  });
+    const terminal = ts("terminal", "node-1", "cancelled");
+    const view = deriveProjectTaskView([terminal, ts("other", "node-2", "running")], new Set());
+    const failure: TaskActionFailure = { action: "refresh", message: "远端状态暂不可用" };
+    const fb = (node: string) =>
+      configurationTaskActionFeedback(node, view, {}, { terminal: failure });
+    expect(fb("node-1")).toEqual({ task: terminal, pendingAction: undefined, error: failure });
+    expect(fb("node-2").error).toBeUndefined();
+    expect(canRetryTaskAction(terminal, failure)).toBe(false);
 
-  test("does not persist an overlay for terminal success or cancellation", () => {
-    expect(
-      taskNodeOverlayState(task("succeeded", "node", "succeeded")),
-    ).toBeNull();
-    expect(
-      taskNodeOverlayState(task("cancelled", "node", "cancelled")),
-    ).toBeNull();
-    expect(taskNodeOverlayState(null)).toBeNull();
-  });
-});
+    for (const [status, over, expected] of [
+      ["local_queued", {}, ["withdraw"]],
+      ["queued", { supports_cancel: true, remote_task_id: "remote-1" }, ["cancel"]],
+      ["uncertain", {}, ["abandon"]],
+      ["uncertain", { remote_task_id: "remote-1" }, ["refresh", "abandon"]],
+    ] as const)
+      expect(taskAllowedActions(ts("t1", "node", status, 1, undefined, over))).toEqual([
+        ...expected,
+      ]);
 
-describe("taskState action and failure presentation", () => {
-  test("keeps a terminal task action error attached to its own latest task", () => {
-    const terminal = task("terminal", "node-1", "cancelled");
-    const other = task("other", "node-2", "running");
-    const view = deriveProjectTaskView([terminal, other], new Set());
-    const failure = { action: "refresh" as const, message: "远端状态暂不可用" };
-
-    expect(
-      configurationTaskActionFeedback(
-        "node-1",
-        view,
-        {},
-        { terminal: failure },
-      ),
-    ).toEqual({ task: terminal, pendingAction: undefined, error: failure });
-    expect(
-      configurationTaskActionFeedback(
-        "node-2",
-        view,
-        {},
-        { terminal: failure },
-      ).error,
-    ).toBeUndefined();
-    expect(
-      canRetryTaskAction(terminal, failure),
-    ).toBe(false);
-  });
-
-  test("offers only the actions valid for each task phase", () => {
-    expect(taskAllowedActions(task("local", "node", "local_queued"))).toEqual([
-      "withdraw",
+    const checkGuide = (err: string, kind: string, message: string, actions: string[]) =>
+      expect(taskFailureGuidance(ts("failed", "node", "failed", 1, err))).toEqual({
+        kind,
+        message,
+        actions,
+      } as ReturnType<typeof taskFailureGuidance>);
+    checkGuide("参考图数量超出上限", "input", "检查提示词、输入模式与参考素材配额后重新提交", [
+      "edit-draft",
     ]);
-    expect(
-      taskAllowedActions(
-        task("queued-cancel", "node", "queued", {
-          supports_cancel: true,
-          remote_task_id: "remote-1",
-        }),
-      ),
-    ).toEqual(["cancel"]);
-    expect(
-      taskAllowedActions(
-        task("uncertain-new", "node", "uncertain"),
-      ),
-    ).toEqual(["abandon"]);
-    expect(
-      taskAllowedActions(
-        task("uncertain-tracked", "node", "uncertain", {
-          remote_task_id: "remote-1",
-        }),
-      ),
-    ).toEqual(["refresh", "abandon"]);
-  });
+    checkGuide("服务商 API Key 无效", "credential", "检查服务商的 API Key 与连接信息后重新提交", [
+      "providers",
+      "edit-draft",
+    ]);
+    checkGuide("连接服务商超时", "connection", "检查服务商连接或稍后重新提交", ["edit-draft"]);
+    checkGuide("生成未完成", "unknown", "检查当前草稿后重新提交", ["edit-draft"]);
+    expect(taskFailureGuidance(ts("running", "node", "running"))).toBeNull();
 
-  test("classifies safe generation failures into actionable recovery guidance", () => {
-    expect(
-      taskFailureGuidance(
-        task("input", "node", "failed", {
-          error_message: "参考图数量超出上限",
-        }),
-      ),
-    ).toEqual({
-      kind: "input",
-      message: "检查提示词、输入模式与参考素材配额后重新提交",
-      actions: ["edit-draft"],
+    const retryErr: TaskActionFailure = { action: "cancel", message: "动作失败" };
+    const queued = ts("queued", "node", "queued", 1, undefined, {
+      supports_cancel: true,
+      remote_task_id: "remote-1",
     });
-    expect(
-      taskFailureGuidance(
-        task("credential", "node", "failed", {
-          error_message: "服务商 API Key 无效",
-        }),
-      ),
-    ).toEqual({
-      kind: "credential",
-      message: "检查服务商的 API Key 与连接信息后重新提交",
-      actions: ["providers", "edit-draft"],
-    });
-    expect(
-      taskFailureGuidance(
-        task("connection", "node", "failed", {
-          error_message: "连接服务商超时",
-        }),
-      ),
-    ).toEqual({
-      kind: "connection",
-      message: "检查服务商连接或稍后重新提交",
-      actions: ["edit-draft"],
-    });
-    expect(
-      taskFailureGuidance(
-        task("unknown", "node", "failed", {
-          error_message: "生成未完成",
-        }),
-      ),
-    ).toEqual({
-      kind: "unknown",
-      message: "检查当前草稿后重新提交",
-      actions: ["edit-draft"],
-    });
-    expect(taskFailureGuidance(task("running", "node", "running"))).toBeNull();
-  });
-
-  test("retries an action only while the latest task phase still allows it", () => {
-    const failure = { action: "cancel" as const, message: "动作失败" };
-    expect(
-      canRetryTaskAction(
-        task("queued", "node", "queued", {
-          supports_cancel: true,
-          remote_task_id: "remote-1",
-        }),
-        failure,
-      ),
-    ).toBe(true);
-    expect(
-      canRetryTaskAction(task("done", "node", "succeeded"), failure),
-    ).toBe(false);
-    expect(canRetryTaskAction(undefined, failure)).toBe(false);
+    expect(canRetryTaskAction(queued, retryErr)).toBe(true);
+    expect(canRetryTaskAction(ts("done", "node", "succeeded"), retryErr)).toBe(false);
+    expect(canRetryTaskAction(undefined, retryErr)).toBe(false);
   });
 });

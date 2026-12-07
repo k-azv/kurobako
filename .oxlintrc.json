@@ -68,6 +68,15 @@
           }
         ]
       }
+    },
+    {
+      "files": ["tests/**"],
+      "rules": {
+        "max-lines": "off",
+        "max-lines-per-function": "off",
+        "typescript/explicit-module-boundary-types": "off",
+        "max-params": "off"
+      }
     }
   ]
 }

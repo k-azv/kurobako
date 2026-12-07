@@ -1,187 +1,102 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, useRef, useState } from "react";
-import type { Root } from "react-dom/client";
-
-let stageMenu: typeof import("@/features/media/MediaViewerStageMenu");
-
-beforeAll(async () => {
-  GlobalRegistrator.register();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  stageMenu = await import("@/features/media/MediaViewerStageMenu");
-});
-
-afterAll(async () => {
-  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  await GlobalRegistrator.unregister();
-});
+import { describe, expect, test } from "bun:test";
+import { useRef, useState } from "react";
+import {
+  MediaViewerStageMenu,
+  type ViewerStageMenuState,
+} from "@/features/media/MediaViewerStageMenu";
+import { cleanupDom, click, flushMicrotasks, pressKey, render } from "./helpers/dom";
 
 function Harness({
   metadataAvailable = true,
-  metadataOpen = false,
   exportBusy = false,
 }: {
   metadataAvailable?: boolean;
-  metadataOpen?: boolean;
   exportBusy?: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<stageMenu.ViewerStageMenuState | null>(null);
-  const [open, setOpen] = useState(metadataOpen);
+  const [menu, setMenu] = useState<ViewerStageMenuState | null>(null);
+  const [open, setOpen] = useState(false);
   const [exported, setExported] = useState(0);
+  const anchor = { kind: "point" as const, x: 20, y: 24 };
   return (
     <>
       <button
         ref={trigger}
         type="button"
         data-testid="stage-trigger"
-        onClick={() =>
-          setMenu({
-            anchor: { kind: "point", x: 20, y: 24 },
-            returnFocus: trigger.current,
-          })
-        }
+        onClick={() => setMenu({ anchor, returnFocus: trigger.current })}
       >
         舞台
       </button>
       <span data-testid="metadata-state">{String(open)}</span>
       <span data-testid="export-count">{exported}</span>
       {menu ? (
-        <stageMenu.MediaViewerStageMenu
+        <MediaViewerStageMenu
           menu={menu}
           metadataAvailable={metadataAvailable}
           metadataOpen={open}
           exportBusy={exportBusy}
           onClose={() => setMenu(null)}
-          onExport={() => setExported((current) => current + 1)}
-          onToggleMetadata={() => setOpen((current) => !current)}
+          onExport={() => setExported((cur) => cur + 1)}
+          onToggleMetadata={() => setOpen((cur) => !cur)}
         />
       ) : null}
     </>
   );
 }
 
-async function renderHarness(props: {
-  metadataAvailable?: boolean;
-  metadataOpen?: boolean;
-  exportBusy?: boolean;
-}) {
-  const { createRoot } = await import("react-dom/client");
-  const container = document.body.appendChild(document.createElement("div"));
-  let root: Root | undefined = createRoot(container);
-  await act(async () => {
-    root!.render(<Harness {...props} />);
-  });
-  return {
-    unmount: async () => {
-      await act(async () => root?.unmount());
-      root = undefined;
-      container.remove();
-    },
-  };
+async function openMenu(props: Parameters<typeof Harness>[0] = {}) {
+  await cleanupDom();
+  const view = await render(<Harness {...props} />);
+  await click(view.byTestID("stage-trigger"));
+  await flushMicrotasks(2);
+  return view;
 }
 
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
-}
+describe("MediaViewerStageMenu", () => {
+  test("shows export first and metadata when available, and restores focus on Escape", async () => {
+    const view = await openMenu();
+    const menu = view.byTestID("viewer-stage-menu");
+    expect(document.activeElement).toBe(view.byTestID("viewer-stage-export"));
+    const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).map(
+      (item) => item.dataset.testid,
+    );
+    expect(items).toEqual(["viewer-stage-export", "viewer-stage-metadata"]);
+    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(0);
+    expect(view.byTestID("viewer-stage-metadata").textContent).toContain("显示生成信息");
 
-function byTestID(testID: string) {
-  return document.querySelector<HTMLElement>(`[data-testid="${testID}"]`);
-}
-
-async function openMenu() {
-  await act(async () => {
-    byTestID("stage-trigger")!.click();
-  });
-  await settle();
-}
-
-describe("media viewer stage menu", () => {
-  test("shows export first and metadata when available", async () => {
-    const rendered = await renderHarness({});
-    try {
-      await openMenu();
-      expect(byTestID("viewer-stage-menu")).not.toBeNull();
-      expect(document.activeElement).toBe(byTestID("viewer-stage-export"));
-      expect(
-        Array.from(
-          byTestID("viewer-stage-menu")!.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-        ).map((item) => item.dataset.testid),
-      ).toEqual(["viewer-stage-export", "viewer-stage-metadata"]);
-      expect(
-        byTestID("viewer-stage-menu")!.querySelectorAll('[role="separator"]').length,
-      ).toBe(0);
-      expect(byTestID("viewer-stage-metadata")!.textContent).toContain("显示生成信息");
-    } finally {
-      await rendered.unmount();
-    }
+    await pressKey(document.activeElement!, "Escape");
+    await flushMicrotasks(2);
+    expect(view.queryTestID("viewer-stage-menu")).toBeNull();
+    expect(document.activeElement).toBe(view.byTestID("stage-trigger"));
   });
 
-  test("restores the stage focus after Escape", async () => {
-    const rendered = await renderHarness({});
-    try {
-      await openMenu();
-      await act(async () => {
-        document.activeElement!.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-        );
-      });
-      await settle();
-      expect(byTestID("viewer-stage-menu")).toBeNull();
-      expect(document.activeElement).toBe(byTestID("stage-trigger"));
-    } finally {
-      await rendered.unmount();
-    }
-  });
+  test("omits metadata when unavailable and closes before toggling metadata or exporting", async () => {
+    const unavailable = await openMenu({ metadataAvailable: false });
+    expect(unavailable.queryTestID("viewer-stage-metadata")).toBeNull();
+    expect(unavailable.queryTestID("viewer-stage-export")).not.toBeNull();
 
-  test("omits metadata when the footer condition is unavailable", async () => {
-    const rendered = await renderHarness({ metadataAvailable: false });
-    try {
-      await openMenu();
-      expect(byTestID("viewer-stage-metadata")).toBeNull();
-      expect(byTestID("viewer-stage-export")).not.toBeNull();
-    } finally {
-      await rendered.unmount();
-    }
-  });
+    const view = await openMenu();
+    await click(view.byTestID("viewer-stage-metadata"));
+    await flushMicrotasks();
+    expect(view.queryTestID("viewer-stage-menu")).toBeNull();
+    expect(view.byTestID("metadata-state").textContent).toBe("true");
 
-  test("closes before toggling metadata or exporting", async () => {
-    const rendered = await renderHarness({});
-    try {
-      await openMenu();
-      await act(async () => {
-        byTestID("viewer-stage-metadata")!.click();
-      });
-      await settle();
-      expect(byTestID("viewer-stage-menu")).toBeNull();
-      expect(byTestID("metadata-state")!.textContent).toBe("true");
-
-      await openMenu();
-      await act(async () => {
-        byTestID("viewer-stage-export")!.click();
-      });
-      await settle();
-      expect(byTestID("viewer-stage-menu")).toBeNull();
-      expect(byTestID("export-count")!.textContent).toBe("1");
-    } finally {
-      await rendered.unmount();
-    }
+    await click(view.byTestID("stage-trigger"));
+    await flushMicrotasks(2);
+    await click(view.byTestID("viewer-stage-export"));
+    await flushMicrotasks();
+    expect(view.queryTestID("viewer-stage-menu")).toBeNull();
+    expect(view.byTestID("export-count").textContent).toBe("1");
   });
 
   test("disables export while a save is already in flight", async () => {
-    const rendered = await renderHarness({ exportBusy: true });
-    try {
-      await openMenu();
-      const item = byTestID("viewer-stage-export")!;
-      expect(item.textContent).toContain("正在保存");
-      expect(item.hasAttribute("data-disabled")).toBe(true);
-      await act(async () => item.click());
-      await settle();
-      expect(byTestID("export-count")!.textContent).toBe("0");
-    } finally {
-      await rendered.unmount();
-    }
+    const view = await openMenu({ exportBusy: true });
+    const item = view.byTestID("viewer-stage-export");
+    expect(item.textContent).toContain("正在保存");
+    expect(item.hasAttribute("data-disabled")).toBe(true);
+    await click(item);
+    await flushMicrotasks();
+    expect(view.byTestID("export-count").textContent).toBe("0");
   });
 });

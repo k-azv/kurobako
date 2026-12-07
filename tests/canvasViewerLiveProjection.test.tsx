@@ -1,106 +1,97 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act } from "react";
-import type { Root } from "react-dom/client";
+import { describe, expect, test } from "bun:test";
+import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
+import {
+  projectCanvasNodes,
+  sameCanvasNodeProjections,
+} from "@/features/canvas/canvasNodeProjection";
+import {
+  projectViewerMedia,
+  projectViewerVersions,
+} from "@/features/canvas/canvasViewerProjection";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
-import type { ViewerMedia } from "@/features/media/MediaViewer";
-import type { MediaPreview, NodeVersion } from "@/mygo";
+import { flushMicrotasks, pressKey, render } from "./helpers/dom";
+import { makeMediaPreview, makeVersion } from "./helpers/factories";
 
-let MediaViewer: typeof import("@/features/media/MediaViewer").MediaViewer;
-let projectViewerMedia: typeof import("@/features/canvas/canvasViewerProjection").projectViewerMedia;
-let projectViewerVersions: typeof import("@/features/canvas/canvasViewerProjection").projectViewerVersions;
-
-beforeAll(async () => {
-  GlobalRegistrator.register();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  ({ MediaViewer } = await import("@/features/media/MediaViewer"));
-  ({ projectViewerMedia, projectViewerVersions } = await import(
-    "@/features/canvas/canvasViewerProjection"
-  ));
-});
-
-afterAll(async () => {
-  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  await GlobalRegistrator.unregister();
-});
-
-function preview(versionNumber: number): MediaPreview {
-  return {
-    duration_ms: 0,
-    fps: 0,
-    name: `版本 ${versionNumber}`,
-    mime_type: "image/png",
+const preview = (versionNumber: number, name = `版本 ${versionNumber}`) =>
+  makeMediaPreview({
+    name,
     media_url: `/versions/${versionNumber}.png`,
-    size_bytes: 1,
+    size_bytes: 2048,
     width: 640,
     height: 360,
-    has_metadata: true,
-  };
-}
+  });
 
-function version(id: string, versionNumber: number): NodeVersion {
-  return {
-    id,
-    project_id: "project",
-    node_id: "node",
-    task_id: `task-${id}`,
-    version_number: versionNumber,
-    output_asset_id: `asset-${id}`,
-    created_at: versionNumber,
-    selected: false,
-    media: preview(versionNumber),
-  };
-}
-
-function canvasNode(
+const flowNode = (
   versionCount: number,
   selectedVersionID: string,
   taskLocked: boolean,
-): CanvasFlowNode {
-  return {
-    id: "node",
-    type: "image",
-    position: { x: 0, y: 0 },
-    data: {
-      name: "镜头 A",
-      currentAssetID: `asset-${selectedVersionID}`,
-      media: preview(Number(selectedVersionID.slice(1))),
-      revision: 1,
-      versionCount,
-      selectedVersionID,
-      taskLocked,
-    },
-  };
-}
+): CanvasFlowNode => ({
+  id: "node",
+  type: "image",
+  position: { x: 0, y: 0 },
+  data: {
+    name: "镜头 A",
+    currentAssetID: `asset-${selectedVersionID}`,
+    media: preview(Number(selectedVersionID.slice(1))),
+    revision: 1,
+    versionCount,
+    selectedVersionID,
+    taskLocked,
+  },
+});
 
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 40));
+const viewerElement = (value: ViewerMedia) => (
+  <MediaViewer
+    value={value}
+    close={() => {}}
+    exportMedia={() => {}}
+    exportState={{ status: "idle" }}
+    versionSwitchFlow={{
+      onRequestSwitchVersion: async () => ({ apply: null }),
+      onPreviewVersionConfig: async () => ({ basis: { revision: 0, wires: [] }, preview: null }),
+      onRetryVersionConfig: async () => ({ status: "applied", message: "" }),
+      onRetryVersionCanvasReload: async () => ({ status: "applied", message: "" }),
+    }}
+  />
+);
+
+describe("canvas node and viewer live projection", () => {
+  test("projects live canvas identity data and ignores geometry-only changes", () => {
+    const media = preview(1, "雨夜街道.png");
+    const projection = projectCanvasNodes([
+      { id: "node-scene", type: "image", data: { name: "雨夜街道", media } },
+      { id: "node-empty", type: "video", data: { name: "镜头 03" } },
+    ]);
+    expect(projection.size).toBe(2);
+    expect(projection.get("node-scene")).toEqual({ name: "雨夜街道", kind: "image", media });
+    expect(projection.get("node-empty")).toEqual({ name: "镜头 03", kind: "video", media: null });
+
+    const scene = preview(1, "场景.png");
+    const prev = projectCanvasNodes([
+      { id: "node-scene", type: "image", data: { name: "雨夜街道", media: scene } },
+    ]);
+    const dragged = projectCanvasNodes([
+      {
+        id: "node-scene",
+        type: "image",
+        data: { name: "雨夜街道", media: preview(1, "场景.png") },
+      },
+    ]);
+    const renamed = projectCanvasNodes([
+      { id: "node-scene", type: "image", data: { name: "站台远景", media: scene } },
+    ]);
+    expect(sameCanvasNodeProjections(prev, dragged)).toBe(true);
+    expect(sameCanvasNodeProjections(prev, renamed)).toBe(false);
   });
-}
 
-async function press(target: HTMLElement, key: string) {
-  await act(async () => {
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key,
-        bubbles: true,
-        cancelable: true,
-      }),
+  test("keeps viewer preview fixed while task completion updates selection, lock, and versions", async () => {
+    const twoVersions = [1, 2].map((num) =>
+      makeVersion({ id: `v${num}`, version_number: num, created_at: num, media: preview(num) }),
     );
-  });
-  await settle();
-}
-
-function byTestID(testID: string) {
-  return document.querySelector<HTMLElement>(`[data-testid="${testID}"]`);
-}
-
-describe("canvas viewer live projection", () => {
-  test("keeps the preview fixed while task completion updates selection, lock, and versions", async () => {
-    const twoVersions = [version("v1", 1), version("v2", 2)];
-    const threeVersions = [...twoVersions, version("v3", 3)];
-    const initialNode = canvasNode(2, "v2", true);
+    const threeVersions = [
+      ...twoVersions,
+      makeVersion({ id: "v3", version_number: 3, created_at: 3, media: preview(3) }),
+    ];
     const initial = projectViewerMedia(
       {
         nodeID: "node",
@@ -113,58 +104,30 @@ describe("canvas viewer live projection", () => {
         versions: twoVersions,
         taskLocked: true,
       },
-      [initialNode],
+      [flowNode(2, "v2", true)],
     )!;
-    const { createRoot } = await import("react-dom/client");
-    const container = document.body.appendChild(document.createElement("div"));
-    let root: Root | undefined = createRoot(container);
-    const render = async (value: ViewerMedia) => {
-      await act(async () =>
-        root!.render(
-          <MediaViewer
-            value={value}
-            close={() => {}}
-            exportMedia={() => {}}
-            exportState={{ status: "idle" }}
-            versionSwitchFlow={{
-              onRequestSwitchVersion: async () => ({ apply: null }),
-              onPreviewVersionConfig: async () => ({
-                basis: { revision: 0, wires: [] },
-                preview: null,
-              }),
-              onRetryVersionConfig: async () => ({ status: "applied", message: "" }),
-              onRetryVersionCanvasReload: async () => ({ status: "applied", message: "" }),
-            }}
-          />,
-        ),
-      );
-      await settle();
-    };
-    try {
-      await render(initial);
-      expect(byTestID("viewer-version-status")?.textContent).toContain("V1 / 共 2 版");
-      expect(Boolean(byTestID("viewer-use-version"))).toBe(false);
 
-      const completed = projectViewerVersions(
-        projectViewerMedia(initial, [canvasNode(3, "v3", false)])!,
-        "node",
-        threeVersions,
-      )!;
-      await render(completed);
+    const view = await render(viewerElement(initial));
+    await flushMicrotasks(2);
+    expect(view.byTestID("viewer-version-status").textContent).toContain("V1 / 共 2 版");
+    expect(view.queryTestID("viewer-use-version")).toBeNull();
 
-      expect(byTestID("viewer-version-status")?.textContent).toContain("V1 / 共 3 版");
-      expect(byTestID("media-viewer-stage")?.textContent).not.toContain("版本 3");
-      expect(Boolean(byTestID("viewer-use-version"))).toBe(true);
+    const completed = projectViewerVersions(
+      projectViewerMedia(initial, [flowNode(3, "v3", false)])!,
+      "node",
+      threeVersions,
+    )!;
+    await view.rerender(viewerElement(completed));
+    await flushMicrotasks(2);
+    expect(view.byTestID("viewer-version-status").textContent).toContain("V1 / 共 3 版");
+    expect(view.byTestID("media-viewer-stage").textContent).not.toContain("版本 3");
+    expect(view.queryTestID("viewer-use-version")).not.toBeNull();
 
-      await press(byTestID("media-viewer-stage")!, "ArrowRight");
-      await press(byTestID("media-viewer-stage")!, "ArrowRight");
-      expect(byTestID("viewer-version-status")?.textContent).toContain("V3 / 共 3 版");
-      expect(byTestID("viewer-version-selected")?.textContent).toContain("当前选用");
-      expect(Boolean(byTestID("viewer-use-version"))).toBe(false);
-    } finally {
-      await act(async () => root?.unmount());
-      root = undefined;
-      container.remove();
-    }
+    await pressKey(view.byTestID("media-viewer-stage"), "ArrowRight");
+    await pressKey(view.byTestID("media-viewer-stage"), "ArrowRight");
+    await flushMicrotasks(2);
+    expect(view.byTestID("viewer-version-status").textContent).toContain("V3 / 共 3 版");
+    expect(view.byTestID("viewer-version-selected").textContent).toContain("当前选用");
+    expect(view.queryTestID("viewer-use-version")).toBeNull();
   });
 });

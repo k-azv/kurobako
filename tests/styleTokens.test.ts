@@ -4,316 +4,147 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const SRC = join(ROOT, "src");
+const DEPRECATED_HEX =
+  "#eb9c9c #f0b2b2 #e5a8a8 #f2aaaa #f3aaaa #d9bd8f #e59494 #d8b07a #b91c1c #991b1b".split(" ");
+const DEPRECATED_RGB = (
+  "rgba(229,148,148, rgba(216,176,122, rgba(147,196,174, rgba(217,108,108 rgba(196,147,72 " +
+  "rgba(202,158,92 rgba(217,176,122 rgba(240,178,178 rgba(180,62,62 rgba(43,16,16, rgba(36,16,18, rgba(255,190,190,"
+).split(" ");
+const DEPRECATED_COLORS = [...DEPRECATED_HEX, ...DEPRECATED_RGB];
+const WAVE_SEL = /(?:audio-wave|waveform-placeholder|audio-version-wave|version-audio-preview)/;
+const ALLOWED_RAD = /^var\(--radius-(?:xs|sm|md|lg|xl|2xl|pill)\)$/;
+const RAW_RAD = new Set(["0", "0px", "50%", "inherit"]);
 
-const DEPRECATED_HEX_COLORS = [
-  "#eb9c9c",
-  "#f0b2b2",
-  "#e5a8a8",
-  "#f2aaaa",
-  "#f3aaaa",
-  "#d9bd8f",
-  "#e59494",
-  "#d8b07a",
-  "#b91c1c",
-  "#991b1b",
-];
+const norm = (text: string) => text.toLowerCase().replace(/\s+/g, "");
+const strip = (src: string) =>
+  src.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
+const pxVal = (val: string, unit?: string) =>
+  unit === "rem" || unit === "em" ? Number(val) * 16 : Number(val);
+const colorHits = (line: string, file: string, lineNo: number, colors: string[]) =>
+  colors
+    .filter((col) => norm(line).includes(col))
+    .map((col) => `${file}:${lineNo}: deprecated semantic color ${col}`);
 
-const DEPRECATED_RGB_COLORS = [
-  "rgba(229,148,148,",
-  "rgba(216,176,122,",
-  "rgba(147,196,174,",
-  "rgba(217,108,108",
-  "rgba(196,147,72",
-  "rgba(202,158,92",
-  "rgba(217,176,122",
-  "rgba(240,178,178",
-  "rgba(180,62,62",
-  "rgba(43,16,16,",
-  "rgba(36,16,18,",
-  "rgba(255,190,190,",
-];
-
-const DEPRECATED_COLORS = [...DEPRECATED_HEX_COLORS, ...DEPRECATED_RGB_COLORS];
-
-const WAVE_SELECTOR =
-  /(?:audio-wave|waveform-placeholder|audio-version-wave|version-audio-preview)/;
-const ALLOWED_RADIUS = /^var\(--radius-(?:xs|sm|md|lg|xl|2xl|pill)\)$/;
-
-function normalized(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, "");
-}
-
-function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, " "));
-}
-
-function pxValue(value: string, unit: string): number {
-  const amount = Number(value);
-  if (unit === "rem" || unit === "em") return amount * 16;
-  return amount;
-}
-
-function radiusTokens(value: string): string[] {
-  return value
-    .replace(/!important/g, "")
-    .split(/[\s/]+/)
-    .map((token) => token.trim())
-    .filter(Boolean);
-}
-
-function selectorAllowsWave(selector: string): boolean {
-  return WAVE_SELECTOR.test(selector);
+function scanLine(
+  line: string,
+  file: string,
+  lineNo: number,
+  colors: string[],
+  wave: boolean,
+  inline: boolean,
+): string[] {
+  const out = colorHits(line, file, lineNo, colors);
+  const fRe = inline
+    ? /fontSize\s*:\s*["']?([0-9.]+)(px|rem|em)?/
+    : /font-size:\s*([0-9.]+)(px|rem|em|%)/;
+  const font = fRe.exec(line);
+  if (font && pxVal(font[1]!, font[2]) < 11)
+    out.push(
+      `${file}:${lineNo}: ${inline ? "fontSize" : "font-size"} ${font[1]}${font[2] ?? ""} is below 11px`,
+    );
+  const rRe = inline ? /borderRadius\s*:\s*["']([^"']+)["']/ : /border-radius:\s*([^;]+);/;
+  const rad = rRe.exec(line);
+  if (!rad) return out;
+  for (const tok of rad[1]!.replace(/!important/g, "").split(/[\s/]+/)) {
+    if (tok && !RAW_RAD.has(tok) && !ALLOWED_RAD.test(tok) && !(tok === "2px" && wave))
+      out.push(
+        `${file}:${lineNo}: unregistered ${inline ? "borderRadius" : "border-radius"} ${tok}`,
+      );
+  }
+  return out;
 }
 
 export function findStylesheetViolations(source: string, file = "fixture.css"): string[] {
-  const violations: string[] = [];
-  const lines = stripComments(source).split("\n");
-  const deprecatedColors = file.endsWith("tokens-base.css")
-    ? DEPRECATED_RGB_COLORS
-    : DEPRECATED_COLORS;
+  const colors = file.endsWith("tokens-base.css") ? DEPRECATED_RGB : DEPRECATED_COLORS;
   const stack: string[] = [];
-  let selectorBuffer = "";
-
-  lines.forEach((line, index) => {
-    const lineNumber = index + 1;
-    const trimmed = line.trim();
-    if (!trimmed) return;
-
-    const normalizedLine = normalized(line);
-    for (const color of deprecatedColors) {
-      if (normalizedLine.includes(color)) {
-        violations.push(`${file}:${lineNumber}: deprecated semantic color ${color}`);
-      }
-    }
-
-    const open = line.indexOf("{");
-    const close = line.indexOf("}");
-    if (open >= 0) {
-      const selector = `${selectorBuffer} ${line.slice(0, open)}`.trim();
-      stack.push(selector);
-      selectorBuffer = "";
-    } else if (close >= 0) {
-      stack.pop();
-      selectorBuffer = "";
-    } else if (trimmed.endsWith(";")) {
-      const selector = stack[stack.length - 1] ?? "";
-      const fontMatch = /font-size:\s*([0-9.]+)(px|rem|em|%)/.exec(line);
-      if (fontMatch) {
-        const amount = pxValue(fontMatch[1]!, fontMatch[2]!);
-        if (amount < 11) {
-          violations.push(
-            `${file}:${lineNumber}: font-size ${fontMatch[1]}${fontMatch[2]} is below 11px`,
-          );
-        }
-      }
-
-      const radiusMatch = /border-radius:\s*([^;]+);/.exec(line);
-      if (radiusMatch) {
-        for (const token of radiusTokens(radiusMatch[1]!)) {
-          if (token === "0" || token === "0px" || token === "50%" || token === "inherit") {
-            continue;
-          }
-          if (ALLOWED_RADIUS.test(token)) continue;
-          if (token === "2px" && selectorAllowsWave(selector)) continue;
-          violations.push(`${file}:${lineNumber}: unregistered border-radius ${token}`);
-        }
-      }
-    } else {
-      selectorBuffer = `${selectorBuffer} ${trimmed}`.trim();
-    }
-  });
-
-  return violations;
+  let buf = "";
+  return strip(source)
+    .split("\n")
+    .flatMap((line, idx) => {
+      const trimmed = line.trim();
+      if (!trimmed) return [];
+      const [open, close] = [line.indexOf("{"), line.indexOf("}")];
+      const isDecl = open < 0 && close < 0 && trimmed.endsWith(";");
+      const wave = WAVE_SEL.test(stack[stack.length - 1] ?? "");
+      const res = isDecl
+        ? scanLine(line, file, idx + 1, colors, wave, false)
+        : colorHits(line, file, idx + 1, colors);
+      if (open >= 0) {
+        stack.push(`${buf} ${line.slice(0, open)}`.trim());
+        buf = "";
+      } else if (close >= 0) {
+        stack.pop();
+        buf = "";
+      } else if (!isDecl) buf = `${buf} ${trimmed}`.trim();
+      return res;
+    });
 }
 
 export function findInlineStyleViolations(source: string, file = "fixture.tsx"): string[] {
-  const violations: string[] = [];
-  const lines = stripComments(source).split("\n");
+  return strip(source)
+    .split("\n")
+    .flatMap((line, idx) =>
+      scanLine(line, file, idx + 1, DEPRECATED_COLORS, /wave/i.test(line), true),
+    );
+}
 
-  lines.forEach((line, index) => {
-    const lineNumber = index + 1;
-    const normalizedLine = normalized(line);
-    for (const color of DEPRECATED_COLORS) {
-      if (normalizedLine.includes(color)) {
-        violations.push(`${file}:${lineNumber}: deprecated semantic color ${color}`);
-      }
-    }
-
-    const fontMatch = /fontSize\s*:\s*["']?([0-9.]+)(px|rem|em)?["']?/.exec(line);
-    if (fontMatch) {
-      const amount = fontMatch[2] ? pxValue(fontMatch[1]!, fontMatch[2]) : Number(fontMatch[1]);
-      if (amount < 11) {
-        violations.push(
-          `${file}:${lineNumber}: fontSize ${fontMatch[1]}${fontMatch[2] ?? ""} is below 11px`,
-        );
-      }
-    }
-
-    const radiusMatch = /borderRadius\s*:\s*["']([^"']+)["']/.exec(line);
-    if (radiusMatch) {
-      for (const token of radiusTokens(radiusMatch[1]!)) {
-        if (token === "0" || token === "0px" || token === "50%" || token === "inherit") {
-          continue;
-        }
-        if (ALLOWED_RADIUS.test(token)) continue;
-        if (token === "2px" && /wave/i.test(line)) continue;
-        violations.push(`${file}:${lineNumber}: unregistered borderRadius ${token}`);
-      }
-    }
+const SKIP = new Set([".git", "node_modules", "build", ".mygo"]);
+const walk = (dir: string, exts: string[]): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) return SKIP.has(entry.name) ? [] : walk(full, exts);
+    return exts.some((ext) => entry.name.endsWith(ext)) ? [full] : [];
   });
-
-  return violations;
-}
-
-function walk(
-  directory: string,
-  extensions: string[],
-  skip = new Set([".git", "node_modules", "build", ".mygo"]),
-): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (skip.has(entry.name)) continue;
-      files.push(...walk(join(directory, entry.name), extensions, skip));
-      continue;
-    }
-    if (extensions.some((extension) => entry.name.endsWith(extension))) {
-      files.push(join(directory, entry.name));
-    }
-  }
-  return files;
-}
-
-function relative(path: string): string {
-  return path.slice(ROOT.length + 1);
-}
-
-function repositoryViolations(): string[] {
-  const violations = [
-    ...walk(SRC, [".css"]).flatMap((path) =>
-      findStylesheetViolations(readFileSync(path, "utf8"), relative(path)),
-    ),
-    ...walk(SRC, [".ts", ".tsx"]).flatMap((path) =>
-      findInlineStyleViolations(readFileSync(path, "utf8"), relative(path)),
-    ),
-  ];
-  for (const path of walk(ROOT, [".go"])) {
-    const source = normalized(readFileSync(path, "utf8"));
-    for (const color of DEPRECATED_COLORS) {
-      if (source.includes(color)) {
-        violations.push(`${relative(path)}: deprecated semantic color ${color}`);
-      }
-    }
-  }
-  return violations;
-}
+const rel = (path: string) => path.slice(ROOT.length + 1);
+const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
 describe("style token guard", () => {
-  test("rejects deprecated colors, sub-11px type and unregistered radii", () => {
-    const violations = findStylesheetViolations(
-      `.bad {
-        color: #EB9C9C;
-        font-size: 9px;
-        border-radius: 7px;
-      }
-      .bad-wave {
-        border-radius: 2px;
-      }`,
-      "fixture.css",
-    );
-    expect(violations).toEqual([
-      "fixture.css:2: deprecated semantic color #eb9c9c",
-      "fixture.css:3: font-size 9px is below 11px",
-      "fixture.css:4: unregistered border-radius 7px",
-      "fixture.css:7: unregistered border-radius 2px",
+  test("rejects deprecated hex/rgb, multiline shadows, sub-11px type, and unregistered radii", () => {
+    const css = `.bad {\n  color: #EB9C9C;\n  font-size: 9px;\n  border-radius: 7px;\n  background: rgba(229, 148, 148, 0.08);\n  border-color: rgba(216, 176, 122, 0.2);\n  order-color: rgba(147, 196, 174, 0.3);\n  outline-color: rgba(43, 16, 16, 0.92);\n  box-shadow:\n    0 0 0 1px rgba(229, 148, 148, .08),\n    0 1px 2px var(--danger-soft);\n}\n.bad-wave {\n  border-radius: 2px;\n}`;
+    const exp = (
+      "2: deprecated semantic color #eb9c9c|3: font-size 9px is below 11px|4: unregistered border-radius 7px|" +
+      "5: deprecated semantic color rgba(229,148,148,|6: deprecated semantic color rgba(216,176,122,|" +
+      "7: deprecated semantic color rgba(147,196,174,|8: deprecated semantic color rgba(43,16,16,|" +
+      "10: deprecated semantic color rgba(229,148,148,|14: unregistered border-radius 2px"
+    ).split("|");
+    expect(findStylesheetViolations(css)).toEqual(exp.map((msg) => `fixture.css:${msg}`));
+  });
+
+  test("allows tokens-base hex, waveform 2px, 50% circular controls, and flags inline violations", () => {
+    const okBase =
+      ":root {\n  --c: #e59494;\n  --d: color-mix(in srgb, var(--danger) 12%, transparent);\n}";
+    const badBase = ":root {\n  --danger-soft: rgba(229, 148, 148, 0.12);\n}";
+    const okCss =
+      ".audio-wave span {\n  border-radius: 2px;\n}\n.version-audio-preview i {\n  border-radius: 2px;\n}\n.play {\n  border-radius: 50%;\n}\n.tok {\n  border-radius: var(--radius-xs);\n  font-size: 0.6875rem;\n}";
+    expect(findStylesheetViolations(okBase, "tokens-base.css")).toEqual([]);
+    expect(findStylesheetViolations(badBase, "tokens-base.css")).toEqual([
+      "tokens-base.css:2: deprecated semantic color rgba(229,148,148,",
+    ]);
+    expect(findStylesheetViolations(okCss)).toEqual([]);
+    const inline = 'const style = { fontSize: 10, borderRadius: "8px", color: "#f0b2b2" };';
+    expect(findInlineStyleViolations(inline)).toEqual([
+      "fixture.tsx:1: deprecated semantic color #f0b2b2",
+      "fixture.tsx:1: fontSize 10 is below 11px",
+      "fixture.tsx:1: unregistered borderRadius 8px",
     ]);
   });
 
-  test("rejects baseline semantic colors expressed as RGB alpha literals", () => {
-    const violations = findStylesheetViolations(
-      `.bad {
-        background: rgba(229, 148, 148, 0.08);
-        border-color: rgba(216, 176, 122, 0.2);
-        order-color: rgba(147, 196, 174, 0.3);
-        outline-color: rgba(43, 16, 16, 0.92);
-      }`,
-      "fixture.css",
+  test("repository scan covers shared stylesheets/sources with zero style token regressions", () => {
+    const sheets = walk(SRC, [".css"]).map(rel);
+    const srcs = walk(SRC, [".ts", ".tsx"]).map(rel);
+    expect(sheets).toContain("src/styles/tokens-base.css");
+    expect(sheets).toContain("src/styles/ui-primitives.css");
+    expect(srcs).toContain("src/App.tsx");
+    expect(srcs.length).toBeGreaterThan(10);
+    const goHits = walk(ROOT, [".go"]).flatMap((file) =>
+      colorHits(readFileSync(file, "utf8"), rel(file), 1, DEPRECATED_COLORS).map((msg) =>
+        msg.replace(":1:", ":"),
+      ),
     );
-    expect(violations).toEqual([
-      "fixture.css:2: deprecated semantic color rgba(229,148,148,",
-      "fixture.css:3: deprecated semantic color rgba(216,176,122,",
-      "fixture.css:4: deprecated semantic color rgba(147,196,174,",
-      "fixture.css:5: deprecated semantic color rgba(43,16,16,",
-    ]);
-  });
-
-  test("rejects a deprecated color in a multiline shadow declaration", () => {
-    const violations = findStylesheetViolations(`.bad {
-      box-shadow:
-        0 0 0 1px rgba(229, 148, 148, .08),
-        0 1px 2px var(--danger-soft);
-    }`);
-    expect(violations).toEqual(["fixture.css:3: deprecated semantic color rgba(229,148,148,"]);
-  });
-
-  test("allows token definitions in tokens-base but not RGB alpha literals", () => {
-    const allowed = findStylesheetViolations(
-      `:root {
-        --color-status-failed: #e59494;
-        --danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
-      }`,
-      "tokens-base.css",
-    );
-    expect(allowed).toEqual([]);
-    const rejected = findStylesheetViolations(
-      `:root {
-        --danger-soft: rgba(229, 148, 148, 0.12);
-      }`,
-      "tokens-base.css",
-    );
-    expect(rejected).toEqual(["tokens-base.css:2: deprecated semantic color rgba(229,148,148,"]);
-  });
-
-  test("rejects inline style values expressed in source", () => {
-    const violations = findInlineStyleViolations(
-      `const style = { fontSize: 10, borderRadius: "8px", color: "#f0b2b2" };`,
-      "fixture.tsx",
-    );
-    expect(violations).toContain("fixture.tsx:1: fontSize 10 is below 11px");
-    expect(violations).toContain("fixture.tsx:1: unregistered borderRadius 8px");
-    expect(violations).toContain("fixture.tsx:1: deprecated semantic color #f0b2b2");
-  });
-
-  test("allows the waveform 2px radius and 50% circular controls", () => {
-    const violations = findStylesheetViolations(
-      `.audio-wave span {
-        border-radius: 2px;
-      }
-      .version-audio-preview i {
-        border-radius: 2px;
-      }
-      .play {
-        border-radius: 50%;
-      }
-      .token {
-        border-radius: var(--radius-xs);
-        font-size: 0.6875rem;
-      }`,
-      "fixture.css",
-    );
-    expect(violations).toEqual([]);
-  });
-
-  test("repository scan covers the shared stylesheets and inline sources", () => {
-    const stylesheets = walk(SRC, [".css"]).map(relative);
-    const sources = walk(SRC, [".ts", ".tsx"]).map(relative);
-    expect(stylesheets).toContain("src/styles/tokens-base.css");
-    expect(stylesheets).toContain("src/styles/ui-primitives.css");
-    expect(sources).toContain("src/App.tsx");
-    expect(sources.length).toBeGreaterThan(10);
-  });
-
-  test("application source contains no style token regressions", () => {
-    expect(repositoryViolations()).toEqual([]);
+    expect([
+      ...sheets.flatMap((file) => findStylesheetViolations(read(file), file)),
+      ...srcs.flatMap((file) => findInlineStyleViolations(read(file), file)),
+      ...goHits,
+    ]).toEqual([]);
   });
 });

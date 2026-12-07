@@ -335,7 +335,7 @@ export interface UseDraftPanelReferenceActionsInput {
   nodeDeleted: RefObject<boolean>;
   suspendedRef: RefObject<boolean>;
   dock: RefObject<HTMLElement | null>;
-  noticeTimer: RefObject<number | undefined>;
+  noticeTimer: RefObject<ReturnType<typeof setTimeout> | undefined>;
   models: ModelCapabilities[];
   draft: NodeDraft | undefined;
   anchor: SelectedNodeAnchor;

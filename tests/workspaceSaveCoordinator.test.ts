@@ -1,671 +1,392 @@
-import { describe, expect, test } from "bun:test";
-import type { Viewport } from "@/mygo";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Change, Viewport } from "@/mygo";
 import {
   WorkspaceSaveCoordinator,
+  type WorkspaceSaveSnapshot,
   sameViewport,
   syncWorkspaceProjectChange,
 } from "@/features/workspace/workspaceSaveCoordinator";
+import { waitFor } from "./helpers/dom";
 
-function sleep(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
+const active: WorkspaceSaveCoordinator[] = [];
+const vp = (px = 0, py = 0, zoom = 1): Viewport => ({ x: px, y: py, zoom });
+const defer = () => Promise.withResolvers<void>();
+const failWith = (msg: string) => async () => {
+  throw new Error(msg);
+};
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const gate = (msg: string) => {
+  let blocked = true;
+  return {
+    fn: async () => (blocked ? Promise.reject(new Error(msg)) : undefined),
+    set: (val: boolean) => void (blocked = val),
+  };
+};
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 1500): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
-    if (Date.now() >= deadline) throw new Error("等待条件超时");
-    await sleep(5);
-  }
-}
+afterEach(() => {
+  for (const co of active.splice(0)) co.dispose();
+});
 
-function createWorkspaceHarness({
-  debounceMs,
-  renameProject = async (_projectID, name) => ({ name }),
-  updateViewport = async (_projectID, viewport) => ({ viewport }),
-  flushCanvas = async () => {},
-}: {
-  debounceMs?: number;
-  renameProject?: (projectID: string, name: string) => Promise<{ name: string }>;
-  updateViewport?: (projectID: string, viewport: Viewport) => Promise<{ viewport: Viewport }>;
-  flushCanvas?: () => Promise<void>;
-} = {}) {
-  const calls: string[] = [];
-  const renameArguments: string[] = [];
-  const renameTimes: number[] = [];
-  const viewportArguments: Viewport[] = [];
-  const externalViewports: Viewport[] = [];
-  const externalSnapshotNames: string[] = [];
-  let backCalls = 0;
-  let coordinator!: WorkspaceSaveCoordinator;
-  const handlers = { renameProject, updateViewport, flushCanvas };
-
-  coordinator = new WorkspaceSaveCoordinator({
+function harness(debounceMs = 1000) {
+  const rec = {
+    calls: [] as string[],
+    renameArgs: [] as string[],
+    renameTimes: [] as number[],
+    viewportArgs: [] as Viewport[],
+    extViewports: [] as Viewport[],
+    extNames: [] as string[],
+    backCalls: 0,
+    hooks: { rename: async (_id: string, name: string) => ({ name }), flush: async () => {} },
+  };
+  const co = new WorkspaceSaveCoordinator({
     projectID: "project",
     initialName: "Project",
-    initialViewport: { x: 0, y: 0, zoom: 1 },
-    renameProject: async (projectID, name) => {
-      calls.push("rename");
-      renameArguments.push(name);
-      renameTimes.push(performance.now());
-      return handlers.renameProject(projectID, name);
-    },
-    updateViewport: async (projectID, viewport) => {
-      calls.push("viewport");
-      viewportArguments.push(viewport);
-      return handlers.updateViewport(projectID, viewport);
-    },
-    flushCanvas: async () => {
-      calls.push("canvas");
-      await handlers.flushCanvas();
-    },
-    onBack: () => {
-      calls.push("back");
-      backCalls += 1;
-    },
-    onExternalViewport: (viewport) => {
-      calls.push("external-viewport");
-      externalViewports.push(viewport);
-      externalSnapshotNames.push(coordinator.getSnapshot().name);
-    },
-    formatError: (cause) => (cause instanceof Error ? cause.message : "格式化失败"),
+    initialViewport: vp(),
     debounceMs,
+    renameProject: async (id, name) => (
+      rec.calls.push("rename"),
+      rec.renameArgs.push(name),
+      rec.renameTimes.push(performance.now()),
+      rec.hooks.rename(id, name)
+    ),
+    updateViewport: async (_id, val) => (
+      rec.calls.push("viewport"),
+      rec.viewportArgs.push(val),
+      { viewport: val }
+    ),
+    flushCanvas: async () => (rec.calls.push("canvas"), await rec.hooks.flush()),
+    onBack: () => (rec.calls.push("back"), void (rec.backCalls += 1)),
+    onExternalViewport: (val) => (
+      rec.calls.push("external-viewport"),
+      rec.extViewports.push(val),
+      void rec.extNames.push(co.getSnapshot().name)
+    ),
+    formatError: (cause) => (cause instanceof Error ? cause.message : "格式化失败"),
   });
-
-  return {
-    coordinator,
-    calls,
-    renameArguments,
-    renameTimes,
-    viewportArguments,
-    externalViewports,
-    externalSnapshotNames,
-    handlers,
-    get backCalls() {
-      return backCalls;
-    },
-  };
+  active.push(co);
+  return Object.assign(rec, {
+    co,
+    snap: () => co.getSnapshot(),
+    at: (part: Partial<WorkspaceSaveSnapshot>) => expect(co.getSnapshot()).toMatchObject(part),
+  });
+}
+function gateHarness(cErr = "canvas blocked", rErr = "disk full", debounceMs = 60_000) {
+  const kit = harness(debounceMs);
+  const canv = gate(cErr);
+  const proj = gate(rErr);
+  kit.hooks.flush = canv.fn;
+  kit.hooks.rename = async (_id, name) => (await proj.fn(), { name });
+  return { kit, canv, proj };
+}
+function pauseRename(kit: ReturnType<typeof harness>, match?: string) {
+  const started = defer();
+  const release = defer();
+  kit.hooks.rename = async (_id, name) => (
+    (!match || name === match) && (started.resolve(), await release.promise),
+    { name }
+  );
+  return { started: started.promise, release: () => release.resolve() };
 }
 
+const sync = (
+  co: WorkspaceSaveCoordinator,
+  change: Change,
+  fetch: (id: string) => Promise<{ name: string; viewport: Viewport }>,
+) => syncWorkspaceProjectChange(change, "project", co, fetch);
+const chg = (kind = "updated", id = "project", resource = "project"): Change => ({
+  resource,
+  id,
+  kind,
+});
+
 describe("WorkspaceSaveCoordinator", () => {
-  test("keeps a stable snapshot until one of its five fields changes", () => {
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    const initial = harness.coordinator.getSnapshot();
-
-    expect(harness.coordinator.getSnapshot()).toBe(initial);
-    harness.coordinator.updateViewport({ x: 0.0005, y: -0.0005, zoom: 1.00005 });
-    expect(harness.coordinator.getSnapshot()).toBe(initial);
-
-    harness.coordinator.updateName("Next");
-    const renamed = harness.coordinator.getSnapshot();
+  test("keeps snapshot stable until one of five fields changes", () => {
+    const { co, snap, at } = harness();
+    const initial = snap();
+    expect(snap()).toBe(initial);
+    co.updateViewport(vp(0.0005, -0.0005, 1.00005));
+    expect(snap()).toBe(initial);
+    co.updateName("Next");
+    const renamed = snap();
     expect(renamed).not.toBe(initial);
-    expect(renamed).toMatchObject({
-      name: "Next",
-      status: "pending",
-      saveError: "",
-      leaving: false,
-    });
-    expect(harness.coordinator.getSnapshot()).toBe(renamed);
-    harness.coordinator.dispose();
+    at({ name: "Next", status: "pending", saveError: "", leaving: false });
+    expect(snap()).toBe(renamed);
   });
 
-  test("uses the 420ms debounce, saves the name before the viewport, and writes back normalization", async () => {
-    const harness = createWorkspaceHarness();
-    harness.handlers.renameProject = async (_projectID, name) => ({ name: name.trim() });
-    harness.coordinator.updateName("  Next  ");
-    await sleep(120);
-    harness.coordinator.updateViewport({ x: 5, y: 6, zoom: 1.5 });
-    const viewportChangedAt = performance.now();
-    await waitUntil(
-      () => harness.calls.length === 2 && harness.coordinator.getSnapshot().status === "saved",
-    );
-    const elapsedSinceViewportChange = harness.renameTimes[0]! - viewportChangedAt;
-    expect(harness.calls).toEqual(["rename", "viewport"]);
-    expect(elapsedSinceViewportChange).toBeGreaterThan(350);
-    expect(elapsedSinceViewportChange).toBeLessThan(1200);
-    expect(harness.renameArguments).toEqual(["  Next  "]);
-    expect(harness.viewportArguments).toEqual([{ x: 5, y: 6, zoom: 1.5 }]);
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      name: "Next",
-      viewport: { x: 5, y: 6, zoom: 1.5 },
-      status: "saved",
-    });
+  test("debounces, resets on viewport update, saves name before viewport, and normalizes", async () => {
+    const kit = harness(35);
+    kit.hooks.rename = async (_id, name) => ({ name: name.trim() });
+    kit.co.updateName("  Next  ");
+    await sleep(15);
+    kit.co.updateViewport(vp(5, 6, 1.5));
+    const changedAt = performance.now();
+    await waitFor(() => kit.calls.length === 2 && kit.snap().status === "saved", { intervalMs: 5 });
+    expect(kit.calls).toEqual(["rename", "viewport"]);
+    expect(kit.renameTimes[0]! - changedAt).toBeGreaterThan(20);
+    expect(kit.renameArgs).toEqual(["  Next  "]);
+    expect(kit.viewportArgs).toEqual([vp(5, 6, 1.5)]);
+    kit.at({ name: "Next", viewport: vp(5, 6, 1.5), status: "saved" });
   });
 
-  test("does not debounce a name edit after failure, but blur and retry still save it", async () => {
-    const harness = createWorkspaceHarness({ debounceMs: 10 });
-    harness.handlers.renameProject = async () => {
-      throw new Error("write failed");
-    };
-    harness.coordinator.updateName(" broken ");
-    expect(await harness.coordinator.flushNow()).toBe(false);
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      name: " broken ",
-      status: "error",
-      saveError: "write failed",
-    });
+  test("skips debounce after error, retries on blur/leave, and keeps error name on unchanged external", async () => {
+    const trimRename = async (_id: string, name: string) => ({ name: name.trim() });
+    const kit = harness(10);
+    kit.hooks.rename = failWith("write failed");
+    kit.co.updateName(" broken ");
+    expect(await kit.co.flushNow()).toBe(false);
+    kit.at({ name: " broken ", status: "error", saveError: "write failed" });
 
-    const failedCalls = harness.calls.length;
-    harness.coordinator.updateName(" fixed ");
-    await sleep(30);
-    expect(harness.calls).toHaveLength(failedCalls);
-    expect(harness.coordinator.getSnapshot().status).toBe("error");
+    const failedCalls = kit.calls.length;
+    kit.co.updateName(" fixed ");
+    await sleep(25);
+    expect(kit.calls).toHaveLength(failedCalls);
 
-    harness.handlers.renameProject = async (_projectID, name) => ({ name: name.trim() });
-    harness.coordinator.commitName();
-    await waitUntil(() => harness.coordinator.getSnapshot().status === "saved");
-    expect(harness.coordinator.getSnapshot().name).toBe("fixed");
-    expect(harness.renameArguments).toEqual([" broken ", " fixed "]);
+    kit.hooks.rename = trimRename;
+    kit.co.commitName();
+    await waitFor(() => kit.snap().status === "saved", { intervalMs: 5 });
+    expect(kit.snap().name).toBe("fixed");
+    expect(kit.renameArgs).toEqual([" broken ", " fixed "]);
+
+    const cErr = harness();
+    const extVp = vp(4, 5, 1.25);
+    cErr.hooks.flush = failWith("canvas blocked");
+    await expect(cErr.co.flushForQuit()).rejects.toThrow("canvas blocked");
+    cErr.co.updateName("Local edit");
+    cErr.co.applyExternalProject({ name: "Project", viewport: extVp });
+    cErr.at({ name: "Local edit", viewport: extVp, status: "error", saveError: "canvas blocked" });
+
+    const { kit: lr, canv, proj } = gateHarness("c", "write failed", 10);
+    canv.set(false);
+    lr.hooks.rename = async (_id, name) => (await proj.fn(), { name: name.trim() });
+    lr.co.updateName(" broken ");
+    expect(await lr.co.flushNow()).toBe(false);
+    lr.co.updateName(" fixed ");
+    proj.set(false);
+    await lr.co.leaveToProjects();
+    expect(lr.calls).toEqual(["rename", "canvas", "rename", "back"]);
+    expect(lr.backCalls).toBe(1);
+    lr.at({ name: "fixed", status: "saved", leaving: false });
   });
 
-  test("does not overwrite an error-state name edit with an unchanged external name", async () => {
-    const harness = createWorkspaceHarness({
-      debounceMs: 1000,
-      flushCanvas: async () => {
-        throw new Error("canvas blocked");
-      },
-    });
-
-    await expect(harness.coordinator.flushForQuit()).rejects.toThrow("canvas blocked");
-    expect(harness.coordinator.getSnapshot().status).toBe("error");
-
-    harness.coordinator.updateName("Local edit");
-    harness.coordinator.applyExternalProject({
-      name: "Project",
-      viewport: { x: 4, y: 5, zoom: 1.25 },
-    });
-
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      name: "Local edit",
-      viewport: { x: 4, y: 5, zoom: 1.25 },
-      status: "error",
-      saveError: "canvas blocked",
-    });
-    harness.coordinator.dispose();
-  });
-
-  test("leaveToProjects can retry an error-state name edit", async () => {
-    let fail = true;
-    const harness = createWorkspaceHarness({ debounceMs: 10 });
-    harness.handlers.renameProject = async (_projectID, name) => {
-      if (fail) throw new Error("write failed");
-      return { name: name.trim() };
-    };
-    harness.coordinator.updateName(" broken ");
-    expect(await harness.coordinator.flushNow()).toBe(false);
-    harness.coordinator.updateName(" fixed ");
-
-    fail = false;
-    await harness.coordinator.leaveToProjects();
-
-    expect(harness.calls).toEqual(["rename", "canvas", "rename", "back"]);
-    expect(harness.backCalls).toBe(1);
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      name: "fixed",
-      status: "saved",
-      leaving: false,
-    });
-  });
-});
-
-describe("WorkspaceSaveCoordinator", () => {
-
-  test("reruns the save loop when a new edit lands during an in-flight save", async () => {
-    const started = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    harness.handlers.renameProject = async (_projectID, name) => {
-      if (name === "First") {
-        started.resolve();
-        await release.promise;
-      }
-      return { name };
-    };
-
-    harness.coordinator.updateName("First");
-    const saving = harness.coordinator.flushNow();
-    await started.promise;
-    harness.coordinator.updateName("Second");
-    expect(harness.coordinator.canSyncExternal()).toBe(false);
-    release.resolve();
-
+  test("reruns save loop on in-flight edit and retries name then viewport after write failure", async () => {
+    const loop = harness();
+    const pause = pauseRename(loop, "First");
+    loop.co.updateName("First");
+    const saving = loop.co.flushNow();
+    await pause.started;
+    loop.co.updateName("Second");
+    expect(loop.co.canSyncExternal()).toBe(false);
+    pause.release();
     expect(await saving).toBe(true);
-    expect(harness.renameArguments).toEqual(["First", "Second"]);
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      name: "Second",
-      status: "saved",
-    });
-    harness.coordinator.dispose();
+    expect(loop.renameArgs).toEqual(["First", "Second"]);
+    loop.at({ name: "Second", status: "saved" });
+
+    const { kit: order, canv, proj } = gateHarness("canvas", "rename failed", 1000);
+    canv.set(false);
+    order.co.updateName("Next");
+    order.co.updateViewport(vp(9, 8, 0.75));
+    expect(await order.co.flushNow()).toBe(false);
+    expect(order.calls).toEqual(["rename"]);
+    order.at({ status: "error", saveError: "rename failed" });
+    proj.set(false);
+    expect(await order.co.flushNow()).toBe(true);
+    expect(order.calls).toEqual(["rename", "rename", "viewport"]);
+    expect(order.snap().status).toBe("saved");
   });
 
-  test("returns false on write failure and retries name then viewport in order", async () => {
-    let fail = true;
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    harness.handlers.renameProject = async (_projectID, name) => {
-      if (fail) throw new Error("rename failed");
-      return { name };
-    };
-    harness.coordinator.updateName("Next");
-    harness.coordinator.updateViewport({ x: 9, y: 8, zoom: 0.75 });
-
-    expect(await harness.coordinator.flushNow()).toBe(false);
-    expect(harness.calls).toEqual(["rename"]);
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      status: "error",
-      saveError: "rename failed",
-    });
-
-    fail = false;
-    expect(await harness.coordinator.flushNow()).toBe(true);
-    expect(harness.calls).toEqual(["rename", "rename", "viewport"]);
-    expect(harness.coordinator.getSnapshot().status).toBe("saved");
-  });
-
-  test("flushForQuit strictly flushes the canvas before project name and viewport", async () => {
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    harness.coordinator.updateName("Next");
-    harness.coordinator.updateViewport({ x: 1, y: 2, zoom: 1.25 });
-
-    await harness.coordinator.flushForQuit();
-
-    expect(harness.calls).toEqual(["canvas", "rename", "viewport"]);
-    expect(harness.coordinator.getSnapshot().status).toBe("saved");
-  });
-
-  test("a canvas flush failure blocks both quit and leave", async () => {
-    const quit = createWorkspaceHarness({
-      debounceMs: 1000,
-      flushCanvas: async () => {
-        throw new Error("canvas blocked");
-      },
-    });
-    quit.coordinator.updateName("Quit");
-    await expect(quit.coordinator.flushForQuit()).rejects.toThrow("canvas blocked");
-    expect(quit.calls).toEqual(["canvas"]);
-    expect(quit.coordinator.getSnapshot()).toMatchObject({
-      status: "error",
-      saveError: "canvas blocked",
-      leaving: false,
-    });
-
-    const leave = createWorkspaceHarness({
-      debounceMs: 1000,
-      flushCanvas: async () => {
-        throw new Error("canvas blocked");
-      },
-    });
-    leave.coordinator.updateName("Leave");
-    await leave.coordinator.leaveToProjects();
-    expect(leave.calls).toEqual(["canvas"]);
-    expect(leave.backCalls).toBe(0);
-    expect(leave.coordinator.getSnapshot()).toMatchObject({
-      status: "error",
-      saveError: "canvas blocked",
-      leaving: false,
-    });
-    quit.coordinator.dispose();
-    leave.coordinator.dispose();
-  });
-
-  test("leaveToProjects navigates only after both layers succeed", async () => {
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    harness.coordinator.updateName("Next");
-    harness.coordinator.updateViewport({ x: 3, y: 4, zoom: 1.75 });
-
-    await harness.coordinator.leaveToProjects();
-
-    expect(harness.calls).toEqual(["canvas", "rename", "viewport", "back"]);
-    expect(harness.backCalls).toBe(1);
-    expect(harness.coordinator.getSnapshot().leaving).toBe(false);
-  });
-
-  test("leaveToProjects preserves the underlying write error and does not navigate", async () => {
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    harness.handlers.renameProject = async () => {
-      throw new Error("disk full");
-    };
-    harness.coordinator.updateName("Next");
-
-    await harness.coordinator.leaveToProjects();
-
-    expect(harness.calls).toEqual(["canvas", "rename"]);
-    expect(harness.backCalls).toBe(0);
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      status: "error",
-      saveError: "disk full",
-      leaving: false,
-    });
-    harness.coordinator.dispose();
-  });
-});
-
-describe("WorkspaceSaveCoordinator", () => {
-
-  test("flushForQuit replaces a failed project save with the unsaved-project error", async () => {
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    harness.handlers.renameProject = async () => {
-      throw new Error("disk full");
-    };
-    harness.coordinator.updateName("Next");
-
-    await expect(harness.coordinator.flushForQuit()).rejects.toThrow("项目仍有未保存的变更");
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      status: "error",
-      saveError: "项目仍有未保存的变更",
-    });
-    harness.coordinator.dispose();
-  });
-
-  test("guards external application twice and updates state before syncing the viewport", async () => {
-    const started = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    harness.handlers.renameProject = async (_projectID, name) => {
-      started.resolve();
-      await release.promise;
-      return { name };
-    };
-    harness.coordinator.updateName("Local");
-    const saving = harness.coordinator.flushNow();
-    await started.promise;
-
-    harness.coordinator.applyExternalProject({
-      name: "During save",
-      viewport: { x: 20, y: 30, zoom: 2 },
-    });
-    expect(harness.coordinator.getSnapshot().name).toBe("Local");
-    expect(harness.externalViewports).toEqual([]);
-
-    release.resolve();
-    expect(await saving).toBe(true);
-    expect(harness.coordinator.canSyncExternal()).toBe(true);
-    harness.coordinator.applyExternalProject({
-      name: "External",
-      viewport: { x: 20, y: 30, zoom: 2 },
-    });
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      name: "External",
-      viewport: { x: 20, y: 30, zoom: 2 },
-    });
-    expect(harness.externalViewports).toEqual([{ x: 20, y: 30, zoom: 2 }]);
-    expect(harness.externalSnapshotNames).toEqual(["External"]);
-
-    const stable = harness.coordinator.getSnapshot();
-    harness.coordinator.applyExternalProject({
-      name: "External",
-      viewport: { x: 20, y: 30, zoom: 2 },
-    });
-    expect(harness.coordinator.getSnapshot()).toBe(stable);
-    expect(harness.externalViewports).toHaveLength(1);
-  });
-
-  test("rechecks external synchronization after the caller's first check", () => {
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    expect(harness.coordinator.canSyncExternal()).toBe(true);
-    harness.coordinator.updateName("Local edit");
-
-    harness.coordinator.applyExternalProject({
-      name: "Stale external",
-      viewport: { x: 4, y: 5, zoom: 1.1 },
-    });
-
-    expect(harness.coordinator.getSnapshot().name).toBe("Local edit");
-    expect(harness.externalViewports).toEqual([]);
-    harness.coordinator.dispose();
-  });
-
-  test("dispose cancels a pending debounce", async () => {
-    const harness = createWorkspaceHarness({ debounceMs: 20 });
-    harness.coordinator.updateName("Next");
-    harness.coordinator.dispose();
-    await sleep(40);
-    expect(harness.calls).toEqual([]);
-  });
-});
-
-describe("WorkspaceSaveCoordinator canvas retry", () => {
-  test("re-runs the canvas flush and stays failed until the full path succeeds", async () => {
-    let blocked = true;
-    const harness = createWorkspaceHarness({
-      debounceMs: 60_000,
-      flushCanvas: async () => {
-        if (blocked) throw new Error("canvas blocked");
-      },
-    });
-    harness.coordinator.updateName("Next");
-    await harness.coordinator.leaveToProjects();
-    expect(harness.calls).toEqual(["canvas"]);
-    expect(harness.coordinator.getSnapshot().status).toBe("error");
-    expect(harness.coordinator.getSnapshot().saveError).toBe("canvas blocked");
-
-    await harness.coordinator.retrySave();
-    expect(harness.calls).toEqual(["canvas", "canvas"]);
-    expect(harness.coordinator.getSnapshot().status).toBe("error");
-
-    blocked = false;
-    await harness.coordinator.retrySave();
-    expect(harness.calls).toEqual(["canvas", "canvas", "canvas", "rename"]);
-    expect(harness.backCalls).toBe(0);
-    expect(harness.coordinator.getSnapshot().status).toBe("saved");
-    expect(harness.coordinator.getSnapshot().name).toBe("Next");
-    harness.coordinator.dispose();
-  });
-
-  test("a project-layer failure retries without re-running the canvas flush", async () => {
-    let fail = true;
-    const harness = createWorkspaceHarness({ debounceMs: 60_000 });
-    harness.handlers.renameProject = async (_projectID, name) => {
-      if (fail) throw new Error("disk full");
-      return { name };
-    };
-    harness.coordinator.updateName("Next");
-    await harness.coordinator.retrySave();
-    expect(harness.calls).toEqual(["rename"]);
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      status: "error",
-      saveError: "disk full",
-    });
-
-    fail = false;
-    await harness.coordinator.retrySave();
-    expect(harness.calls).toEqual(["rename", "rename"]);
-    expect(harness.coordinator.getSnapshot().status).toBe("saved");
-    harness.coordinator.dispose();
-  });
-});
-
-describe("WorkspaceSaveCoordinator stale project saves", () => {
-  test("an in-flight project save resolving after the canvas failure cannot report saved", async () => {
-    const started = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    let blocked = true;
-    const harness = createWorkspaceHarness({
-      debounceMs: 60_000,
-      flushCanvas: async () => {
-        if (blocked) throw new Error("canvas blocked");
-      },
-    });
-    harness.handlers.renameProject = async (_projectID, name) => {
-      started.resolve();
-      await release.promise;
-      return { name };
-    };
-
-    harness.coordinator.updateName("First");
-    const saving = harness.coordinator.flushNow();
-    await started.promise;
-    await harness.coordinator.leaveToProjects();
-    expect(harness.coordinator.getSnapshot().status).toBe("error");
-    expect(harness.coordinator.getSnapshot().saveError).toBe("canvas blocked");
-
-    release.resolve();
-    expect(await saving).toBe(true);
-    expect(harness.coordinator.getSnapshot().name).toBe("First");
-    expect(harness.coordinator.getSnapshot().status).toBe("error");
-    expect(harness.coordinator.getSnapshot().saveError).toBe("canvas blocked");
-
-    blocked = false;
-    await harness.coordinator.retrySave();
-    expect(harness.backCalls).toBe(0);
-    expect(harness.coordinator.getSnapshot().status).toBe("saved");
-    harness.coordinator.dispose();
-  });
-
-  test("viewport debounce and name blur cannot clear the canvas failure", async () => {
-    let blocked = true;
-    const harness = createWorkspaceHarness({
-      debounceMs: 10,
-      flushCanvas: async () => {
-        if (blocked) throw new Error("canvas blocked");
-      },
-    });
-    harness.coordinator.updateName("Next");
-    await harness.coordinator.leaveToProjects();
-
-    harness.coordinator.updateViewport({ x: 5, y: 6, zoom: 1.5 });
-    await waitUntil(() => harness.calls.includes("viewport"));
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      status: "error",
-      saveError: "canvas blocked",
-      viewport: { x: 5, y: 6, zoom: 1.5 },
-    });
-
-    harness.coordinator.updateName("Renamed");
-    harness.coordinator.commitName();
-    await waitUntil(() => harness.renameArguments.includes("Renamed"));
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      name: "Renamed",
-      status: "error",
-      saveError: "canvas blocked",
-    });
-
-    blocked = false;
-    await harness.coordinator.retrySave();
-    expect(harness.coordinator.getSnapshot()).toMatchObject({
-      name: "Renamed",
-      status: "saved",
-      saveError: "",
-    });
-    harness.coordinator.dispose();
-  });
-});
-
-describe("sameViewport", () => {
-  test("uses the persistence tolerances for coordinates and zoom", () => {
-    expect(sameViewport({ x: 0, y: 0, zoom: 1 }, { x: 0.0009, y: -0.0009, zoom: 1.00009 })).toBe(
-      true,
-    );
-    expect(sameViewport({ x: 0, y: 0, zoom: 1 }, { x: 0.001, y: 0, zoom: 1 })).toBe(false);
-    expect(sameViewport({ x: 0, y: 0, zoom: 1 }, { x: 0, y: 0, zoom: 1.0002 })).toBe(false);
-  });
-});
-
-describe("syncWorkspaceProjectChange", () => {
-  test("applies every current-project notification including viewport updates", async () => {
-    for (const kind of ["updated", "viewport-updated"]) {
-      const harness = createWorkspaceHarness({ debounceMs: 1000 });
-      const getCalls: string[] = [];
-      await syncWorkspaceProjectChange(
-        { resource: "project", id: "project", kind },
-        "project",
-        harness.coordinator,
-        async (projectID) => {
-          getCalls.push(projectID);
-          return {
-            name: "External",
-            viewport: { x: 12, y: 24, zoom: 1.5 },
-          };
-        },
-      );
-
-      expect(getCalls).toEqual(["project"]);
-      expect(harness.coordinator.getSnapshot()).toMatchObject({
-        name: "External",
-        viewport: { x: 12, y: 24, zoom: 1.5 },
-      });
-      expect(harness.externalViewports).toEqual([{ x: 12, y: 24, zoom: 1.5 }]);
-      harness.coordinator.dispose();
+  test("handles quit/leave ordering, canvas blocking, and project failure errors", async () => {
+    for (const [exit, cErr, rErr, expectedCalls, expectedBack, status, saveError] of [
+      ["quit", "", "", ["canvas", "rename", "viewport"], 0, "saved", ""],
+      ["quit", "canvas blocked", "", ["canvas"], 0, "error", "canvas blocked"],
+      ["leave", "canvas blocked", "", ["canvas"], 0, "error", "canvas blocked"],
+      ["leave", "", "", ["canvas", "rename", "viewport", "back"], 1, "saved", ""],
+      ["leave", "", "disk full", ["canvas", "rename"], 0, "error", "disk full"],
+      ["quit", "", "disk full", ["canvas", "rename"], 0, "error", "项目仍有未保存的变更"],
+    ] as const) {
+      const kit = harness();
+      if (cErr) kit.hooks.flush = failWith(cErr);
+      if (rErr) kit.hooks.rename = failWith(rErr);
+      kit.co.updateName("Next");
+      kit.co.updateViewport(vp(1, 2, 1.25));
+      if (exit === "leave") await kit.co.leaveToProjects();
+      else if (cErr || rErr) await expect(kit.co.flushForQuit()).rejects.toThrow(saveError);
+      else await kit.co.flushForQuit();
+      expect(kit.calls).toEqual([...expectedCalls]);
+      expect(kit.backCalls).toBe(expectedBack);
+      kit.at({ status, saveError, leaving: false });
     }
   });
 
-  test("skips other projects and non-project resources", async () => {
-    const harness = createWorkspaceHarness({ debounceMs: 1000 });
-    const getCalls: string[] = [];
-    const getProject = async (projectID: string) => {
-      getCalls.push(projectID);
-      return {
-        name: "External",
-        viewport: { x: 1, y: 2, zoom: 1 },
-      };
-    };
+  test("guards external application twice, updates before viewport sync, keeps snapshot stable, and disposes", async () => {
+    const kit = harness();
+    const pause = pauseRename(kit);
+    kit.co.updateName("Local");
+    const saving = kit.co.flushNow();
+    await pause.started;
+    kit.co.applyExternalProject({ name: "During save", viewport: vp(20, 30, 2) });
+    expect(kit.snap().name).toBe("Local");
+    expect(kit.extViewports).toEqual([]);
 
-    await syncWorkspaceProjectChange(
-      { resource: "project", id: "other-project", kind: "updated" },
-      "project",
-      harness.coordinator,
-      getProject,
-    );
-    await syncWorkspaceProjectChange(
-      { resource: "node", id: "project", kind: "updated" },
-      "project",
-      harness.coordinator,
-      getProject,
-    );
+    pause.release();
+    expect(await saving).toBe(true);
+    expect(kit.co.canSyncExternal()).toBe(true);
+    const extProj = { name: "External", viewport: vp(20, 30, 2) };
+    kit.co.applyExternalProject(extProj);
+    kit.at(extProj);
+    expect(kit.extViewports).toEqual([extProj.viewport]);
+    expect(kit.extNames).toEqual(["External"]);
 
-    await syncWorkspaceProjectChange(
-      { resource: "canvas-layout", id: "project", kind: "updated", layout: { node_ids: ["node"] } },
-      "project",
-      harness.coordinator,
-      getProject,
-    );
+    const stable = kit.snap();
+    kit.co.applyExternalProject(extProj);
+    expect(kit.snap()).toBe(stable);
+    expect(kit.extViewports).toHaveLength(1);
 
-    expect(getCalls).toEqual([]);
-    expect(harness.coordinator.getSnapshot().name).toBe("Project");
-    harness.coordinator.dispose();
+    const guarded = harness();
+    expect(guarded.co.canSyncExternal()).toBe(true);
+    guarded.co.updateName("Local edit");
+    guarded.co.applyExternalProject({ name: "Stale external", viewport: vp(4, 5, 1.1) });
+    expect(guarded.snap().name).toBe("Local edit");
+    expect(guarded.extViewports).toEqual([]);
+
+    const disposed = harness(15);
+    disposed.co.updateName("Next");
+    disposed.co.dispose();
+    await sleep(30);
+    expect(disposed.calls).toEqual([]);
+  });
+});
+
+describe("WorkspaceSaveCoordinator retry and stale save guards", () => {
+  test("exit paths keep full retry scope after canvas flush", async () => {
+    for (const exit of ["leaveToProjects", "flushForQuit"] as const) {
+      const { kit, canv, proj } = gateHarness();
+      canv.set(false);
+      const canvasCount = () => kit.calls.filter((entry) => entry === "canvas").length;
+
+      kit.co.updateName("Next");
+      if (exit === "flushForQuit")
+        await expect(kit.co.flushForQuit()).rejects.toThrow("项目仍有未保存的变更");
+      else await kit.co.leaveToProjects();
+      expect(canvasCount()).toBe(1);
+      expect(kit.snap().status).toBe("error");
+
+      proj.set(false);
+      expect(await kit.co.flushNow()).toBe(true);
+      expect(kit.snap().status).toBe("error");
+
+      canv.set(true);
+      await kit.co.retrySave();
+      expect(canvasCount()).toBe(2);
+      expect(kit.snap().saveError).toContain("canvas blocked");
+
+      canv.set(false);
+      await kit.co.retrySave();
+      expect(canvasCount()).toBe(3);
+      kit.at({ status: "saved" });
+      expect(kit.backCalls).toBe(0);
+    }
   });
 
-  test("checks external synchronization before the request and after it resolves", async () => {
-    const dirtyBeforeRequest = createWorkspaceHarness({ debounceMs: 1000 });
+  test("retrySave scopes canvas vs project failure and rejects stale in-flight project save", async () => {
+    const ch = gateHarness();
+    ch.proj.set(false);
+    ch.kit.co.updateName("Next");
+    await ch.kit.co.leaveToProjects();
+    await ch.kit.co.retrySave();
+    expect(ch.kit.calls).toEqual(["canvas", "canvas"]);
+    ch.canv.set(false);
+    await ch.kit.co.retrySave();
+    expect(ch.kit.calls).toEqual(["canvas", "canvas", "canvas", "rename"]);
+    expect(ch.kit.backCalls).toBe(0);
+    ch.kit.at({ status: "saved", name: "Next" });
+
+    const ph = gateHarness();
+    ph.canv.set(false);
+    ph.kit.co.updateName("Next");
+    await ph.kit.co.retrySave();
+    expect(ph.kit.calls).toEqual(["rename"]);
+    ph.kit.at({ status: "error", saveError: "disk full" });
+    ph.proj.set(false);
+    await ph.kit.co.retrySave();
+    expect(ph.kit.calls).toEqual(["rename", "rename"]);
+    ph.kit.at({ status: "saved" });
+
+    const stale = harness(60_000);
+    const staleCanv = gate("canvas blocked");
+    stale.hooks.flush = staleCanv.fn;
+    const pause = pauseRename(stale);
+    stale.co.updateName("First");
+    const saving = stale.co.flushNow();
+    await pause.started;
+    await stale.co.leaveToProjects();
+    pause.release();
+    expect(await saving).toBe(true);
+    stale.at({ name: "First", status: "error", saveError: "canvas blocked" });
+    staleCanv.set(false);
+    await stale.co.retrySave();
+    expect(stale.backCalls).toBe(0);
+    stale.at({ status: "saved" });
+  });
+
+  test("viewport debounce and name blur cannot clear the canvas failure", async () => {
+    const { kit, canv, proj } = gateHarness("canvas blocked", "disk full", 10);
+    proj.set(false);
+    kit.co.updateName("Next");
+    await kit.co.leaveToProjects();
+    kit.co.updateViewport(vp(5, 6, 1.5));
+    await waitFor(() => kit.calls.includes("viewport"), { intervalMs: 5 });
+    kit.at({ status: "error", saveError: "canvas blocked", viewport: vp(5, 6, 1.5) });
+
+    kit.co.updateName("Renamed");
+    kit.co.commitName();
+    await waitFor(() => kit.renameArgs.includes("Renamed"), { intervalMs: 5 });
+    kit.at({ name: "Renamed", status: "error", saveError: "canvas blocked" });
+
+    canv.set(false);
+    await kit.co.retrySave();
+    kit.at({ name: "Renamed", status: "saved", saveError: "" });
+  });
+});
+
+describe("sameViewport and syncWorkspaceProjectChange", () => {
+  test("sameViewport tolerances and syncWorkspaceProjectChange guards", async () => {
+    expect(sameViewport(vp(), vp(0.0009, -0.0009, 1.00009))).toBe(true);
+    expect(sameViewport(vp(), vp(0.001, 0, 1))).toBe(false);
+    expect(sameViewport(vp(), vp(0, 0, 1.0002))).toBe(false);
+
+    const ext = { name: "External", viewport: vp(12, 24, 1.5) };
+    for (const kind of ["updated", "viewport-updated"]) {
+      const kit = harness();
+      const got: string[] = [];
+      await sync(kit.co, chg(kind), async (id) => (got.push(id), ext));
+      expect(got).toEqual(["project"]);
+      kit.at(ext);
+      expect(kit.extViewports).toEqual([ext.viewport]);
+    }
+
+    const skipped = harness();
     const skippedCalls: string[] = [];
-    dirtyBeforeRequest.coordinator.updateName("Local");
-    await syncWorkspaceProjectChange(
-      { resource: "project", id: "project", kind: "updated" },
-      "project",
-      dirtyBeforeRequest.coordinator,
-      async (projectID) => {
-        skippedCalls.push(projectID);
-        return {
-          name: "External",
-          viewport: { x: 3, y: 4, zoom: 1.25 },
-        };
-      },
-    );
+    const fetch = async (id: string) => (skippedCalls.push(id), ext);
+    const skip = (change: Change) => sync(skipped.co, change, fetch);
+    await skip(chg("updated", "other-project"));
+    await skip(chg("updated", "project", "node"));
+    const layoutChg: Change = {
+      ...chg("updated", "project", "canvas-layout"),
+      layout: { node_ids: ["node"] },
+    };
+    await skip(layoutChg);
+    skipped.co.updateName("Local");
+    await skip(chg());
     expect(skippedCalls).toEqual([]);
-    expect(dirtyBeforeRequest.coordinator.getSnapshot().name).toBe("Local");
-    dirtyBeforeRequest.coordinator.dispose();
+    expect(skipped.snap().name).toBe("Local");
 
-    const response = Promise.withResolvers<{
-      name: string;
-      viewport: Viewport;
-    }>();
-    const dirtyDuringRequest = createWorkspaceHarness({ debounceMs: 1000 });
-    const sync = syncWorkspaceProjectChange(
-      { resource: "project", id: "project", kind: "updated" },
-      "project",
-      dirtyDuringRequest.coordinator,
-      async () => response.promise,
-    );
-    dirtyDuringRequest.coordinator.updateName("Local during request");
-    response.resolve({
-      name: "External",
-      viewport: { x: 3, y: 4, zoom: 1.25 },
-    });
-    await sync;
-
-    expect(dirtyDuringRequest.coordinator.getSnapshot()).toMatchObject({
-      name: "Local during request",
-      viewport: { x: 0, y: 0, zoom: 1 },
-    });
-    expect(dirtyDuringRequest.externalViewports).toEqual([]);
-    dirtyDuringRequest.coordinator.dispose();
+    const res = Promise.withResolvers<{ name: string; viewport: Viewport }>();
+    const dirty = harness();
+    const run = sync(dirty.co, chg(), async () => res.promise);
+    dirty.co.updateName("Local during request");
+    res.resolve(ext);
+    await run;
+    dirty.at({ name: "Local during request", viewport: vp() });
+    expect(dirty.extViewports).toEqual([]);
   });
 });

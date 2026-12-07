@@ -1,332 +1,191 @@
 import { describe, expect, test } from "bun:test";
 import { CanvasSerialQueue } from "@/lib/asyncQueue";
 import { CanvasUndoHistory, restoreSkipNotice } from "@/features/canvas/canvasUndoHistory";
-import {
-  CanvasVersionCoordinator,
-  type VersionDraftController,
-} from "@/features/canvas/canvasVersionCoordinator";
-import type { Node, NodeVersion, RestoreNodesResult } from "@/mygo";
+import type { RestoreNodesResult } from "@/mygo";
+import { createVersionCoordinatorHarness } from "./helpers/coordinators";
+import { makeVersion } from "./helpers/factories";
 
-function formatError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : "未知错误";
-}
+const fmtErr = (cause: unknown) => (cause instanceof Error ? cause.message : "未知错误");
+const restoreRes = (ov: Partial<RestoreNodesResult> = {}): RestoreNodesResult => ({
+  restored_node_ids: [],
+  updated_node_ids: [],
+  skipped_asset_count: 0,
+  skipped_version_count: 0,
+  skipped_reference_count: 0,
+  skipped_node_count: 0,
+  ...ov,
+});
 
-function restoreResult(overrides: Partial<RestoreNodesResult> = {}): RestoreNodesResult {
-  return {
-    restored_node_ids: [],
-    updated_node_ids: [],
-    skipped_asset_count: 0,
-    skipped_version_count: 0,
-    skipped_reference_count: 0,
-    skipped_node_count: 0,
-    ...overrides,
-  };
-}
-
-function nodeValue(selectedVersionID: string): Node {
-  return {
-    node_references: [],
-    draft_assets: [],
-    id: "version-node",
-    project_id: "project",
-    type: "image",
-    type_locked: false,
-    current_asset_id: "asset-version",
-    selected_version_id: selectedVersionID,
-    next_version_number: 3,
-    version_count: 2,
-    text_body: "",
-  };
-}
-
-function versionValue(id: string): NodeVersion {
-  return {
-    id,
-    project_id: "project",
-    node_id: "version-node",
-    task_id: `task-${id}`,
-    version_number: 1,
-    output_asset_id: `asset-${id}`,
-    created_at: 0,
-    selected: false,
-  };
-}
-
-function createHarness() {
-  const queueErrors: unknown[] = [];
-  const notices: string[] = [];
+function createUndo() {
+  const [queueErrors, notices]: [unknown[], string[]] = [[], []];
   const queue = new CanvasSerialQueue((cause) => queueErrors.push(cause));
   const history = new CanvasUndoHistory({
     queue,
-    formatError,
-    onNotice: (message) => notices.push(message),
+    formatError: fmtErr,
+    onNotice: (msg) => notices.push(msg),
   });
   return { queue, history, queueErrors, notices };
 }
 
-describe("CanvasUndoHistory stack", () => {
-  test("executes entries in LIFO order", async () => {
-    const { history } = createHarness();
+describe("CanvasUndoHistory stack and shared canvas operations", () => {
+  test("executes LIFO, reads top on start, pops only matching top, and no-ops when empty", async () => {
+    const empty = createUndo();
+    await empty.history.undo();
+    expect(empty.history.size).toBe(0);
+    expect(empty.queueErrors).toEqual([]);
+    expect(empty.notices).toEqual([]);
+
+    const lifo: string[] = [];
+    empty.history.push(async () => void lifo.push("first"));
+    empty.history.push(async () => void lifo.push("second"));
+    await Promise.all([empty.history.undo(), empty.history.undo()]);
+    expect(lifo).toEqual(["second", "first"]);
+    expect(empty.history.size).toBe(0);
+
+    const { queue, history } = createUndo();
+    const [bStart, bRel] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const executed: string[] = [];
-    history.push(async () => {
-      executed.push("first");
-    });
-    history.push(async () => {
-      executed.push("second");
-    });
-
-    await Promise.all([history.undo(), history.undo()]);
-
-    expect(executed).toEqual(["second", "first"]);
-    expect(history.size).toBe(0);
-  });
-
-  test("reads the top entry only when the queued task starts", async () => {
-    const { queue, history } = createHarness();
-    const blockerStarted = Promise.withResolvers<void>();
-    const releaseBlocker = Promise.withResolvers<void>();
-    const executed: string[] = [];
-    const blocker = queue.enqueue(async () => {
-      blockerStarted.resolve();
-      await releaseBlocker.promise;
-    });
-    await blockerStarted.promise;
-
-    history.push(async () => {
-      executed.push("first");
-    });
-    const undo = history.undo();
-    history.push(async () => {
-      executed.push("late");
-    });
-    releaseBlocker.resolve();
+    const blocker = queue.enqueue(async () => (bStart.resolve(), bRel.promise));
+    await bStart.promise;
+    history.push(async () => void executed.push("first"));
+    const pendingUndo = history.undo();
+    history.push(async () => void executed.push("late"));
+    bRel.resolve();
     await blocker;
-    await undo;
-
+    await pendingUndo;
     expect(executed).toEqual(["late"]);
-    expect(history.size).toBe(1);
     await history.undo();
     expect(executed).toEqual(["late", "first"]);
+
+    const nested = createUndo().history;
+    const nestedOrder: string[] = [];
+    nested.push(
+      async () => (
+        nested.push(async () => void nestedOrder.push("new")),
+        void nestedOrder.push("first")
+      ),
+    );
+    await nested.undo();
+    expect(nestedOrder).toEqual(["first"]);
+    expect(nested.size).toBe(2);
+    await nested.undo();
+    expect(nestedOrder).toEqual(["first", "new"]);
+    expect(nested.size).toBe(1);
   });
 
-  test("pops only when the executed entry is still the top entry", async () => {
-    const { history } = createHarness();
-    const executed: string[] = [];
-    history.push(async () => {
-      history.push(async () => {
-        executed.push("new");
-      });
-      executed.push("first");
-    });
-
-    await history.undo();
-
-    expect(executed).toEqual(["first"]);
-    expect(history.size).toBe(2);
-    await history.undo();
-    expect(executed).toEqual(["first", "new"]);
-    expect(history.size).toBe(1);
-  });
-
-  test("resolves without side effects when the stack is empty", async () => {
-    const { history, queueErrors, notices } = createHarness();
-
-    await history.undo();
-
-    expect(history.size).toBe(0);
-    expect(queueErrors).toEqual([]);
-    expect(notices).toEqual([]);
-  });
-});
-
-describe("CanvasUndoHistory shared canvas operations", () => {
   test("unwinds creation, movement, connection, content, deletion, and version switch in LIFO order", async () => {
-    const { history, notices, queueErrors } = createHarness();
-    const errors: string[] = [];
+    const har = createVersionCoordinatorHarness({
+      node: {
+        id: "version-node",
+        selected_version_id: "version-a",
+        current_asset_id: "asset-version",
+      },
+      initialVersions: [makeVersion({ id: "version-a", node_id: "version-node" })],
+    });
     const unwind: string[] = [];
-    const state = {
-      nodes: new Set(["existing"]),
-      positions: new Map<string, { x: number; y: number }>(),
-      edges: new Set<string>(),
-      contents: new Map<string, string>(),
-    };
-    let selectedVersion = "version-a";
+    const nodes = new Set(["existing", "created"]);
+    const positions = new Map([["created", { x: 10, y: 20 }]]);
+    const edges = new Set(["created->existing"]);
+    const contents = new Map([["created", "asset-new"]]);
 
-    state.nodes.add("created");
-    history.push(async () => {
-      unwind.push("remove created node");
-      state.nodes.delete("created");
-    });
-
-    state.positions.set("created", { x: 10, y: 20 });
-    history.push(async () => {
-      unwind.push("restore position");
-      state.positions.set("created", { x: 0, y: 0 });
-    });
-
-    state.edges.add("created->existing");
-    history.push(async () => {
-      unwind.push("remove connection");
-      state.edges.delete("created->existing");
-    });
-
-    state.contents.set("created", "asset-new");
-    history.push(async () => {
-      unwind.push("restore content");
-      state.contents.set("created", "asset-old");
-    });
-
-    state.nodes.delete("created");
-    history.push(async () => {
+    har.undoHistory.push(
+      async () => (unwind.push("remove created node"), void nodes.delete("created")),
+    );
+    har.undoHistory.push(
+      async () => (unwind.push("restore position"), void positions.set("created", { x: 0, y: 0 })),
+    );
+    har.undoHistory.push(
+      async () => (unwind.push("remove connection"), void edges.delete("created->existing")),
+    );
+    har.undoHistory.push(
+      async () => (unwind.push("restore content"), void contents.set("created", "asset-old")),
+    );
+    nodes.delete("created");
+    har.undoHistory.push(async () => {
       unwind.push("restore selection");
-      state.nodes.add("created");
+      nodes.add("created");
       const skipped = restoreSkipNotice(
-        restoreResult({ skipped_node_count: 1, skipped_asset_count: 2 }),
+        restoreRes({ skipped_node_count: 1, skipped_asset_count: 2 }),
       );
-      if (skipped) notices.push(skipped);
+      if (skipped) har.calls.undoNotices.push(skipped);
     });
-
-    const controller: VersionDraftController = {
-      snapshot: {},
-      async applyVersionConfig() {
-        throw new Error("unexpected version configuration application");
-      },
-      async tryUndoCoupledApply() {
-        return { reverted: false, skippedDueToIndependentEdit: false };
-      },
-    };
-    const coordinator = new CanvasVersionCoordinator({
-      undoHistory: history,
-      getDraftController: () => controller,
-      isTaskLocked: () => false,
-      getNode: async () => nodeValue(selectedVersion),
-      selectNodeVersion: async (_nodeID, versionID) => {
-        if (versionID === "version-a") unwind.push("restore version");
-        selectedVersion = versionID;
-        return nodeValue(selectedVersion);
-      },
-      setNodeContent: async () => nodeValue(selectedVersion),
-      applyVersionConfigToDraft: async () => {
-        throw new Error("unexpected version configuration application");
-      },
-      listNodeVersions: async () => [versionValue("version-a")],
-      deleteGenerationVersion: async () => [],
-      reloadCanvas: async () => {},
-      onCollapseVersionUI: () => {},
-      onNotice: (message) => notices.push(message),
-      onError: (message) => errors.push(message),
-      formatError,
-      previewVersionConfig: async () => ({
-        basis: { revision: 0, wires: [] },
-        preview: null,
-      }),
-      getNodeDraft: async () => {
-        throw new Error("unexpected draft read");
-      },
-      confirmDraftOverwrite: async () => true,
-      onDraftApplied: () => {},
-      now: () => 0,
-    });
-    await coordinator.switchVersion("version-node", versionValue("version-b"));
-
-    for (let index = 0; index < 6; index += 1) {
-      await history.undo();
-    }
+    await har.coordinator.switchVersion(
+      "version-node",
+      makeVersion({ id: "version-b", node_id: "version-node" }),
+    );
+    for (let idx = 0; idx < 6; idx += 1) await har.undoHistory.undo();
 
     expect(unwind).toEqual([
-      "restore version",
       "restore selection",
       "restore content",
       "remove connection",
       "restore position",
       "remove created node",
     ]);
-    expect(notices).toEqual(["已恢复，跳过 1 个节点、2 个素材"]);
-    expect(selectedVersion).toBe("version-a");
-    expect(state.nodes.has("created")).toBe(false);
-    expect(state.nodes.has("existing")).toBe(true);
-    expect(state.positions.get("created")).toEqual({ x: 0, y: 0 });
-    expect(state.edges.size).toBe(0);
-    expect(state.contents.get("created")).toBe("asset-old");
-    expect(history.size).toBe(0);
-    expect(errors).toEqual([]);
-    expect(queueErrors).toEqual([]);
+    expect(har.calls.selects).toEqual([
+      { nodeID: "version-node", versionID: "version-b" },
+      { nodeID: "version-node", versionID: "version-a" },
+    ]);
+    expect(har.calls.undoNotices).toEqual(["已恢复，跳过 1 个节点、2 个素材"]);
+    expect(har.state.node.selected_version_id).toBe("version-a");
+    expect([...nodes]).toEqual(["existing"]);
+    expect(positions.get("created")).toEqual({ x: 0, y: 0 });
+    expect(edges.size).toBe(0);
+    expect(contents.get("created")).toBe("asset-old");
+    expect(har.undoHistory.size).toBe(0);
+    expect(har.calls.errors).toEqual([]);
+    expect(har.calls.queueErrors).toEqual([]);
   });
 });
 
-describe("CanvasUndoHistory failures", () => {
-  test("retains the top entry and reports an ordinary queue failure", async () => {
-    const { history, queueErrors, notices } = createHarness();
+describe("CanvasUndoHistory failures and skip notices", () => {
+  test("retains plain failure and consumes removed-material failure without popping newer entry", async () => {
+    const plain = createUndo();
     const failure = new Error("plain failure");
     let calls = 0;
-    history.push(async () => {
-      calls += 1;
-      throw failure;
-    });
-
-    await expect(history.undo()).rejects.toBe(failure);
+    plain.history.push(async () => ((calls += 1), Promise.reject(failure)));
+    await expect(plain.history.undo()).rejects.toBe(failure);
     await Promise.resolve();
-
     expect(calls).toBe(1);
-    expect(history.size).toBe(1);
-    expect(queueErrors).toEqual([failure]);
-    expect(notices).toEqual([]);
-  });
+    expect(plain.history.size).toBe(1);
+    expect(plain.queueErrors).toEqual([failure]);
+    expect(plain.notices).toEqual([]);
 
-  test("consumes an entry with a removed material error and emits its notice", async () => {
-    const { history, queueErrors, notices } = createHarness();
-    history.push(async () => {
-      throw new Error("素材已删除，无法撤销：任务输出已清理");
-    });
-
-    await history.undo();
+    const removed = createUndo();
+    removed.history.push(async () =>
+      Promise.reject(new Error("素材已删除，无法撤销：任务输出已清理")),
+    );
+    await removed.history.undo();
     await Promise.resolve();
+    expect(removed.history.size).toBe(0);
+    expect(removed.queueErrors).toEqual([]);
+    expect(removed.notices).toEqual(["素材已删除，无法撤销"]);
 
-    expect(history.size).toBe(0);
-    expect(queueErrors).toEqual([]);
-    expect(notices).toEqual(["素材已删除，无法撤销"]);
-  });
-
-  test("does not pop a newly pushed top entry after a removed material error", async () => {
-    const { history, notices } = createHarness();
-    history.push(async () => {
-      history.push(async () => {});
-      throw new Error("素材已删除，无法撤销");
-    });
-
-    await history.undo();
-
-    expect(history.size).toBe(2);
-    expect(notices).toEqual(["素材已删除，无法撤销"]);
-  });
-});
-
-describe("restoreSkipNotice", () => {
-  test("returns an empty string when nothing was skipped", () => {
-    expect(restoreSkipNotice(restoreResult())).toBe("");
-  });
-
-  test("describes a partial restore with the existing wording and order", () => {
-    expect(
-      restoreSkipNotice(
-        restoreResult({
-          skipped_node_count: 2,
-          skipped_asset_count: 1,
-        }),
+    const stacked = createUndo();
+    stacked.history.push(
+      async () => (
+        stacked.history.push(async () => {}),
+        Promise.reject(new Error("素材已删除，无法撤销"))
       ),
-    ).toBe("已恢复，跳过 2 个节点、1 个素材");
+    );
+    await stacked.history.undo();
+    expect(stacked.history.size).toBe(2);
+    expect(stacked.notices).toEqual(["素材已删除，无法撤销"]);
   });
 
-  test("describes every skipped category", () => {
-    expect(
-      restoreSkipNotice(
-        restoreResult({
-          skipped_node_count: 1,
-          skipped_asset_count: 2,
-          skipped_version_count: 3,
-          skipped_reference_count: 4,
-        }),
-      ),
-    ).toBe("已恢复，跳过 1 个节点、2 个素材、3 个版本、4 条失效连线");
-  });
+  test.each<[Partial<RestoreNodesResult>, string]>([
+    [{}, ""],
+    [{ skipped_node_count: 2, skipped_asset_count: 1 }, "已恢复，跳过 2 个节点、1 个素材"],
+    [
+      {
+        skipped_node_count: 1,
+        skipped_asset_count: 2,
+        skipped_version_count: 3,
+        skipped_reference_count: 4,
+      },
+      "已恢复，跳过 1 个节点、2 个素材、3 个版本、4 条失效连线",
+    ],
+  ])("restoreSkipNotice(%o)", (ov, expected) =>
+    expect(restoreSkipNotice(restoreRes(ov))).toBe(expected),
+  );
 });

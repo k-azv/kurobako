@@ -1,103 +1,179 @@
 import { describe, expect, test } from "bun:test";
 import { CanvasPlaybackCoordinator } from "@/features/canvas/canvasPlaybackCoordinator";
+import {
+  createCanvasPlaybackFocus,
+  type FocusEventLike,
+} from "@/features/canvas/canvasPlaybackFocus";
+
+type Listener = (event: FocusEventLike) => void;
+function makeTargets() {
+  let hidden = false;
+  const [doc, win] = [new Map<string, Set<Listener>>(), new Map<string, Set<Listener>>()];
+  const add = (map: Map<string, Set<Listener>>, type: string, fn: Listener) =>
+    map.set(type, (map.get(type) ?? new Set()).add(fn));
+  const del = (map: Map<string, Set<Listener>>, type: string, fn: Listener) => {
+    const grp = map.get(type);
+    grp?.delete(fn);
+    if (grp?.size === 0) map.delete(type);
+  };
+  const emit = (map: Map<string, Set<Listener>>, ev: FocusEventLike) =>
+    [...(map.get(ev.type) ?? [])].forEach((fn) => fn(ev));
+  return {
+    documentTarget: {
+      get hidden() {
+        return hidden;
+      },
+      addEventListener: (tp: string, fn: Listener) => add(doc, tp, fn),
+      removeEventListener: (tp: string, fn: Listener) => del(doc, tp, fn),
+    },
+    windowTarget: {
+      addEventListener: (tp: string, fn: Listener) => add(win, tp, fn),
+      removeEventListener: (tp: string, fn: Listener) => del(win, tp, fn),
+    },
+    setHidden: (val: boolean) => {
+      hidden = val;
+    },
+    emitFocus: (
+      type: "focusin" | "focusout",
+      target: EventTarget | null,
+      relatedTarget: EventTarget | null = null,
+    ) => emit(doc, { type, target, relatedTarget }),
+    emitVis: () => emit(doc, { type: "visibilitychange", target: null }),
+    emitBlur: () => emit(win, { type: "blur", target: null }),
+    docCount: (type: string) => doc.get(type)?.size ?? 0,
+    winCount: (type: string) => win.get(type)?.size ?? 0,
+  };
+}
 
 describe("CanvasPlaybackCoordinator", () => {
-  test("publishes a synchronous request and notifies only when the playing ID changes", () => {
-    const coordinator = new CanvasPlaybackCoordinator();
+  test("publishes requests, isolates coordinators, and arbitrates stale/audio version tracks", () => {
+    const coord1 = new CanvasPlaybackCoordinator();
     const published: Array<string | null> = [];
-    const unsubscribe = coordinator.subscribe(() => {
-      published.push(coordinator.getPlayingID());
-    });
+    const unsubscribe = coord1.subscribe(() => published.push(coord1.getPlayingID()));
+    const { startPlayback, reportPlayback, finishPlayback, getPlayingID } = coord1;
 
-    coordinator.startPlayback("node-a");
-    expect(coordinator.getPlayingID()).toBe("node-a");
-
-    coordinator.reportPlayback("node-a");
-    coordinator.startPlayback("node-a");
-    coordinator.finishPlayback("node-b");
+    startPlayback("node-a");
+    reportPlayback("node-a");
+    startPlayback("node-a");
+    finishPlayback("node-b");
+    expect(getPlayingID()).toBe("node-a");
     expect(published).toEqual(["node-a"]);
 
-    coordinator.finishPlayback("node-a");
-    expect(coordinator.getPlayingID()).toBeNull();
-    expect(published).toEqual(["node-a", null]);
-
-    coordinator.finishPlayback("node-a");
+    finishPlayback("node-a");
+    finishPlayback("node-a");
     unsubscribe();
-    coordinator.startPlayback("node-b");
+    startPlayback("node-b");
     expect(published).toEqual(["node-a", null]);
+
+    const coord2 = new CanvasPlaybackCoordinator();
+    coord2.startPlayback("node-c");
+    finishPlayback("node-b");
+    expect(getPlayingID()).toBeNull();
+    expect(coord2.getPlayingID()).toBe("node-c");
+
+    const events: Array<string | null> = [];
+    coord1.subscribe(() => events.push(getPlayingID()));
+    startPlayback("node-a");
+    startPlayback("node-b");
+    reportPlayback("node-a");
+    finishPlayback("node-a");
+    expect(getPlayingID()).toBe("node-b");
+    finishPlayback("node-b");
+    reportPlayback("node-b");
+    expect(getPlayingID()).toBeNull();
+    expect(events).toEqual(["node-a", "node-b", null]);
+
+    const [nodeID, versionID] = ["node-audio", "node-audio:version:v1"];
+    startPlayback(nodeID);
+    startPlayback(versionID);
+    expect(getPlayingID()).toBe(versionID);
+    finishPlayback(versionID);
+    expect(getPlayingID()).toBeNull();
+    startPlayback(nodeID);
+    finishPlayback(versionID);
+    expect(getPlayingID()).toBe(nodeID);
+    startPlayback(versionID);
+    finishPlayback(nodeID);
+    expect(getPlayingID()).toBe(versionID);
   });
+});
 
-  test("ignores delayed reports after another ID takes ownership or the request finishes", () => {
-    const coordinator = new CanvasPlaybackCoordinator();
-    coordinator.startPlayback("node-a");
-    coordinator.startPlayback("node-b");
-
-    coordinator.reportPlayback("node-a");
-    expect(coordinator.getPlayingID()).toBe("node-b");
-
-    coordinator.finishPlayback("node-a");
-    expect(coordinator.getPlayingID()).toBe("node-b");
-
-    coordinator.finishPlayback("node-b");
-    coordinator.reportPlayback("node-b");
-    expect(coordinator.getPlayingID()).toBeNull();
-  });
-
-  test("releases only the matching request and playing IDs", () => {
-    const coordinator = new CanvasPlaybackCoordinator();
-    const notifications: Array<string | null> = [];
-    coordinator.subscribe(() => {
-      notifications.push(coordinator.getPlayingID());
+describe("CanvasPlaybackFocus", () => {
+  test("broadcasts focus transitions, gates pause on blur/hidden, reconnects, and disposes", () => {
+    const targets = makeTargets();
+    const [suspended, other] = [{} as EventTarget, {} as EventTarget];
+    const focus = createCanvasPlaybackFocus({
+      isSuspendedTarget: (target) => target === suspended,
     });
+    const [first, late]: [boolean[], boolean[]] = [[], []];
+    let pauses = 0;
+    focus.registerFocusListener((val) => first.push(val));
+    focus.registerPauseHandler(() => {
+      pauses += 1;
+    });
+    focus.connect(targets);
 
-    coordinator.startPlayback("node-a");
-    coordinator.finishPlayback("node-a");
-    coordinator.reportPlayback("node-a");
+    targets.emitFocus("focusin", suspended);
+    focus.registerFocusListener((val) => late.push(val));
+    expect(first).toEqual([true]);
+    expect(late).toEqual([]);
+    targets.emitFocus("focusout", suspended, null);
+    targets.emitFocus("focusout", suspended, other);
+    targets.emitFocus("focusin", other);
+    expect(first).toEqual([true, false, false, false]);
+    expect(late).toEqual([false, false, false]);
 
-    expect(coordinator.getPlayingID()).toBeNull();
-    expect(notifications).toEqual(["node-a", null]);
-  });
+    targets.setHidden(false);
+    targets.emitVis();
+    expect(pauses).toBe(0);
+    targets.setHidden(true);
+    targets.emitVis();
+    targets.emitBlur();
+    targets.emitBlur();
+    expect(pauses).toBe(3);
 
-  test("keeps independent canvas coordinators isolated", () => {
-    const first = new CanvasPlaybackCoordinator();
-    const second = new CanvasPlaybackCoordinator();
+    const [t1, t2] = [makeTargets(), makeTargets()];
+    const autoFocus = createCanvasPlaybackFocus({
+      isSuspendedTarget: (target) => target !== null,
+      documentTarget: t1.documentTarget,
+      windowTarget: t1.windowTarget,
+    });
+    const states: boolean[] = [];
+    let autoPauses = 0;
+    const onFocus = (val: boolean) => states.push(val);
+    const onPause = () => {
+      autoPauses += 1;
+    };
+    const [rmFocusA, rmFocusB, rmPauseA, rmPauseB] = [
+      autoFocus.registerFocusListener(onFocus),
+      autoFocus.registerFocusListener(onFocus),
+      autoFocus.registerPauseHandler(onPause),
+      autoFocus.registerPauseHandler(onPause),
+    ];
+    rmFocusB();
+    rmPauseB();
+    t1.emitFocus("focusin", {} as EventTarget);
+    t1.emitBlur();
+    expect(states).toEqual([true]);
+    expect(autoPauses).toBe(1);
 
-    first.startPlayback("node-a");
-    second.startPlayback("node-b");
-    first.finishPlayback("node-a");
+    const disconnectSecond = autoFocus.connect(t2);
+    expect([t1.docCount("focusin"), t1.winCount("blur")]).toEqual([0, 0]);
+    t1.emitFocus("focusout", null, null);
+    t2.emitFocus("focusout", null, null);
+    expect(states).toEqual([true, false]);
+    disconnectSecond();
+    expect(t2.docCount("focusin")).toBe(0);
 
-    expect(first.getPlayingID()).toBeNull();
-    expect(second.getPlayingID()).toBe("node-b");
-  });
-
-  test("exposes stable command and subscription references", () => {
-    const coordinator = new CanvasPlaybackCoordinator();
-
-    expect(coordinator.startPlayback).toBe(coordinator.startPlayback);
-    expect(coordinator.reportPlayback).toBe(coordinator.reportPlayback);
-    expect(coordinator.finishPlayback).toBe(coordinator.finishPlayback);
-    expect(coordinator.getPlayingID).toBe(coordinator.getPlayingID);
-    expect(coordinator.subscribe).toBe(coordinator.subscribe);
-  });
-
-  test("arbitrates audio version tracks against their owning node in both directions", () => {
-    const coordinator = new CanvasPlaybackCoordinator();
-    const nodeID = "node-audio";
-    const versionID = `${nodeID}:version:v1`;
-
-    coordinator.startPlayback(nodeID);
-    coordinator.startPlayback(versionID);
-    expect(coordinator.getPlayingID()).toBe(versionID);
-
-    coordinator.finishPlayback(versionID);
-    expect(coordinator.getPlayingID()).toBeNull();
-
-    coordinator.startPlayback(nodeID);
-    coordinator.finishPlayback(versionID);
-    expect(coordinator.getPlayingID()).toBe(nodeID);
-
-    coordinator.startPlayback(versionID);
-    coordinator.finishPlayback(nodeID);
-    expect(coordinator.getPlayingID()).toBe(versionID);
+    rmFocusA();
+    rmPauseA();
+    autoFocus.dispose();
+    autoFocus.connect(t2);
+    autoFocus.registerFocusListener(() => states.push(true));
+    t2.emitFocus("focusin", {} as EventTarget);
+    t2.emitBlur();
+    expect(states).toEqual([true, false]);
+    expect(autoPauses).toBe(1);
+    expect(t2.docCount("focusin")).toBe(0);
   });
 });

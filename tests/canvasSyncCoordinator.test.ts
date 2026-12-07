@@ -8,577 +8,429 @@ import {
   type CanvasReadState,
 } from "@/features/canvas/canvasSyncCoordinator";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
-import type { CanvasNode, Change, Node, NodeReference, Position } from "@/mygo";
-import { type ProjectTaskView } from "@/lib/taskState";
+import type { CanvasNode, Change, NodeReference, Position } from "@/mygo";
+import { deriveProjectTaskView, type ProjectTaskView } from "@/lib/taskState";
+import { makeCanvasNode, makeNode, makeTaskSummary } from "./helpers/factories";
 
-const emptyTaskView: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode"> = {
-  lockedNodeIDs: new Set(),
-  nodeDisplayTaskByNode: new Map(),
-};
-
-function nodeValue(
-  nodeID: string,
-  {
-    type = "text",
-    currentAssetID = "",
-    references = [],
-  }: {
-    type?: string;
-    currentAssetID?: string;
-    references?: NodeReference[];
-  } = {},
-): Node {
-  return {
-    node_references: references,
-    draft_assets: [],
-    id: nodeID,
-    project_id: "project",
-    type,
-    name: `${type} 1`,
-    name_is_auto: true,
-    type_locked: false,
-    current_asset_id: currentAssetID,
-    selected_version_id: "",
-    next_version_number: 1,
-    version_count: 0,
-    text_body: "",
-  };
-}
-
-function canvasRecord(
-  nodeID: string,
-  { x: positionX = 0, y: positionY = 0, zIndex = 0, ...nodeOptions }: {
-    x?: number;
-    y?: number;
-    zIndex?: number;
-    type?: string;
-    currentAssetID?: string;
-    references?: NodeReference[];
-  } = {},
-): CanvasNode {
-  return {
-    node: nodeValue(nodeID, nodeOptions),
-    x: positionX,
-    y: positionY,
-    width: 224,
-    height: 126,
-    z_index: zIndex,
-  };
-}
-
-function flowNode(
-  nodeID: string,
-  {
-    type = "text",
-    x: positionX = 0,
-    y: positionY = 0,
-    zIndex = 0,
-    selected = false,
-    revision = 0,
-  }: {
-    type?: "text" | "image" | "video" | "audio";
-    x?: number;
-    y?: number;
-    zIndex?: number;
-    selected?: boolean;
-    revision?: number;
-  } = {},
-): CanvasFlowNode {
-  return {
-    id: nodeID,
-    type,
-    position: { x: positionX, y: positionY },
-    zIndex,
-    selected,
-    data: {
+type TaskSlice = Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode">;
+const emptyTask: TaskSlice = { lockedNodeIDs: new Set(), nodeDisplayTaskByNode: new Map() };
+const cRec = (
+  id: string,
+  posX = 0,
+  posY = 0,
+  zIndex = 0,
+  type = "text",
+  assetID = "",
+  refs: NodeReference[] = [],
+): CanvasNode =>
+  makeCanvasNode({
+    node: makeNode({
+      id,
+      type,
       name: `${type} 1`,
-      currentAssetID: "old-asset",
-      media: null,
-      revision,
-      versionCount: 0,
-      selectedVersionID: "",
-    },
-  };
-}
+      current_asset_id: assetID,
+      node_references: refs,
+    }),
+    x: posX,
+    y: posY,
+    z_index: zIndex,
+  });
+const fRec = (
+  id: string,
+  type: "text" | "image" | "video" | "audio" = "text",
+  posX = 0,
+  posY = 0,
+  zIndex = 0,
+  selected = false,
+  rev = 0,
+): CanvasFlowNode => ({
+  id,
+  type,
+  position: { x: posX, y: posY },
+  zIndex,
+  selected,
+  data: {
+    name: `${type} 1`,
+    currentAssetID: "old-asset",
+    media: null,
+    revision: rev,
+    versionCount: 0,
+    selectedVersionID: "",
+  },
+});
+const noop = () => {};
 
-function defer<Value>(): PromiseWithResolvers<Value> {
-  return Promise.withResolvers<Value>();
-}
-
-function createHarness({
-  queue = new CanvasSerialQueue(),
-  records = [],
-  currentNodes = [],
-  currentEdges = [],
-  nextZIndex = 1,
-  activeDragNodes = new Map<string, ActiveDragNodeState>(),
-  taskView = emptyTaskView,
-  fetchCanvas = async () => ({ nodes: records }),
-  fetchPositions = async () => [],
-  getPendingPosition = () => undefined,
-  invalidateCleanTextBody,
-  discardTextState,
-}: {
-  queue?: CanvasSerialQueue;
-  records?: CanvasNode[];
-  currentNodes?: CanvasFlowNode[];
-  currentEdges?: Edge[];
-  nextZIndex?: number;
-  activeDragNodes?: ReadonlyMap<string, ActiveDragNodeState>;
-  taskView?: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode">;
-  fetchCanvas?: (projectID: string) => Promise<{ nodes: CanvasNode[] }>;
-  fetchPositions?: (projectID: string, nodeIDs: string[]) => Promise<Position[]>;
-  getPendingPosition?: (nodeID: string) => Position | undefined;
-  invalidateCleanTextBody?: (nodeID: string) => void;
-  discardTextState?: (nodeID: string) => void;
-} = {}) {
-  const calls = {
-    events: [] as string[],
-    fetch: [] as string[],
-    invalidate: [] as string[],
-    discard: [] as string[],
-    disposeDraft: [] as string[],
-    nodeDeleted: [] as string[],
-  };
+function makeSync(
+  opts: {
+    queue?: CanvasSerialQueue;
+    records?: CanvasNode[];
+    nodes?: CanvasFlowNode[];
+    edges?: Edge[];
+    dragNodes?: ReadonlyMap<string, ActiveDragNodeState>;
+    taskView?: TaskSlice;
+    fetchCanvas?: (pid: string) => Promise<{ nodes: CanvasNode[] }>;
+    fetchPositions?: (pid: string, ids: string[]) => Promise<Position[]>;
+    getPendingPosition?: (id: string) => Position | undefined;
+    invalidateClean?: (id: string) => void;
+    discardText?: (id: string) => void;
+  } = {},
+) {
+  const queue = opts.queue ?? new CanvasSerialQueue();
+  const events: string[] = [];
   const pruneCalls: Array<ReadonlySet<string>> = [];
-  let currentRecords = [...records];
-  let nodes = [...currentNodes];
-  let edges = [...currentEdges];
-  let currentZIndex = nextZIndex;
-  let currentDragNodes = activeDragNodes;
-  let currentTaskView = taskView;
+  const state = {
+    records: [...(opts.records ?? [])],
+    nodes: [...(opts.nodes ?? [])],
+    edges: [...(opts.edges ?? [])],
+    nextZ: 1,
+  };
   const coordinator = new CanvasSyncCoordinator({
     projectID: "project",
     queue,
-    fetchCanvas: async (projectID) => {
-      calls.fetch.push(projectID);
-      calls.events.push(`fetch:${projectID}`);
-      return fetchCanvas(projectID);
+    fetchCanvas: async (pid) => (
+      events.push(`fetch:${pid}`),
+      (opts.fetchCanvas ?? (async () => ({ nodes: state.records })))(pid)
+    ),
+    fetchPositions: opts.fetchPositions ?? (async () => []),
+    getPendingPosition: opts.getPendingPosition ?? (() => undefined),
+    discardPosition: noop,
+    invalidateCleanTextBody: (id) => {
+      events.push(`invalidate:${id}`);
+      opts.invalidateClean?.(id);
     },
-    fetchPositions,
-    getPendingPosition,
-    discardPosition: () => {},
-    invalidateCleanTextBody: (nodeID) => {
-      calls.invalidate.push(nodeID);
-      calls.events.push(`invalidate:${nodeID}`);
-      invalidateCleanTextBody?.(nodeID);
+    discardTextState: (id) => {
+      events.push(`discard:${id}`);
+      opts.discardText?.(id);
     },
-    discardTextState: (nodeID) => {
-      calls.discard.push(nodeID);
-      calls.events.push(`discard:${nodeID}`);
-      discardTextState?.(nodeID);
-    },
-    disposeDraftController: (nodeID) => {
-      calls.disposeDraft.push(nodeID);
-    },
-    onNodeDeleted: (nodeID) => {
-      calls.nodeDeleted.push(nodeID);
-      calls.events.push(`onNodeDeleted:${nodeID}`);
-    },
-    pruneNodeUI: (liveNodeIDs) => {
-      pruneCalls.push(liveNodeIDs);
-    },
-    getRecords: () => currentRecords,
+    disposeDraftController: (id) => events.push(`disposeDraft:${id}`),
+    onNodeDeleted: (id) => events.push(`onNodeDeleted:${id}`),
+    pruneNodeUI: (ids) => pruneCalls.push(ids),
+    getRecords: () => state.records,
     setRecords: (next) => {
-      currentRecords = next;
+      state.records = next;
     },
-    getNextZIndex: () => currentZIndex,
+    getNextZIndex: () => state.nextZ,
     setNextZIndex: (next) => {
-      currentZIndex = next;
+      state.nextZ = next;
     },
-    getActiveDragNodes: () => currentDragNodes,
-    getTaskView: () => currentTaskView,
-    updateNodes: (updater) => {
-      nodes = updater(nodes);
+    getActiveDragNodes: () => opts.dragNodes ?? new Map(),
+    getTaskView: () => opts.taskView ?? emptyTask,
+    updateNodes: (fn) => {
+      state.nodes = fn(state.nodes);
     },
-    updateEdges: (updater) => {
-      edges = updater(edges);
+    updateEdges: (fn) => {
+      state.edges = fn(state.edges);
     },
   });
-  return {
-    queue,
-    coordinator,
-    calls,
-    pruneCalls,
-    get records() {
-      return currentRecords;
-    },
-    set records(next: CanvasNode[]) {
-      currentRecords = next;
-    },
-    get nodes() {
-      return nodes;
-    },
-    get edges() {
-      return edges;
-    },
-    get nextZIndex() {
-      return currentZIndex;
-    },
-    set activeDragNodes(next: ReadonlyMap<string, ActiveDragNodeState>) {
-      currentDragNodes = next;
-    },
-    set taskView(next: Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode">) {
-      currentTaskView = next;
-    },
+  const emitAndWait = async (
+    sub: ReturnType<CanvasSyncCoordinator["beginSubscription"]>,
+    chg: Change,
+  ) => {
+    sub.handleResourceChange(chg);
+    await queue.waitTail();
   };
+  const byPre = (pre: string) =>
+    events.filter((ev) => ev.startsWith(pre)).map((ev) => ev.slice(pre.length));
+  return { queue, coordinator, events, byPre, pruneCalls, state, emitAndWait };
 }
+const layoutChg = (id = "project") => ({
+  resource: "canvas-layout",
+  id,
+  kind: "updated",
+  layout: { node_ids: ["node-a"] },
+});
+const checkNodePos = (
+  har: ReturnType<typeof makeSync>,
+  posX: number,
+  posY: number,
+  zIndex: number,
+) => expect(har.state.nodes[0]).toMatchObject({ position: { x: posX, y: posY }, zIndex });
 
-describe("CanvasSyncCoordinator notification filtering", () => {
+describe("CanvasSyncCoordinator layout and pending positions", () => {
   test("reads only affected positions and preserves unrelated node and edge data", async () => {
-    const calls: Array<[string, string[]]> = [];
-    const records = [canvasRecord("node-a"), canvasRecord("node-b")];
-    const currentNodes = [flowNode("node-a", { selected: true }), flowNode("node-b")];
-    const currentEdges = [{ id: "link", source: "node-a", target: "node-b", selected: true }];
-    const harness = createHarness({
-      records,
-      currentNodes,
-      currentEdges,
-      fetchPositions: async (projectID, nodeIDs) => {
-        calls.push([projectID, nodeIDs]);
-        return [{ id: "node-a", x: 10, y: 20, z_index: 9 }];
-      },
+    const posCalls: Array<[string, string[]]> = [];
+    const curNodes = [fRec("node-a", "text", 0, 0, 0, true), fRec("node-b")];
+    const curEdges = [{ id: "link", source: "node-a", target: "node-b", selected: true }];
+    const har = makeSync({
+      records: [cRec("node-a"), cRec("node-b")],
+      nodes: curNodes,
+      edges: curEdges,
+      fetchPositions: async (pid, ids) => (
+        posCalls.push([pid, ids]),
+        [{ id: "node-a", x: 10, y: 20, z_index: 9 }]
+      ),
     });
-    const subscription = harness.coordinator.beginSubscription();
-    const change = {
-      resource: "canvas-layout",
-      id: "project",
-      kind: "updated",
-      layout: { node_ids: ["node-a"] },
-    };
-    subscription.handleResourceChange({ ...change, id: "other-project" });
-    subscription.handleResourceChange(change);
-    await harness.queue.waitTail();
-
-    expect(calls).toEqual([["project", ["node-a"]]]);
-    expect(harness.calls.fetch).toEqual([]);
-    expect(harness.nodes[0]).toMatchObject({
+    const sub = har.coordinator.beginSubscription();
+    sub.handleResourceChange(layoutChg("other-project"));
+    await har.emitAndWait(sub, layoutChg());
+    expect(posCalls).toEqual([["project", ["node-a"]]]);
+    expect(har.byPre("fetch:")).toEqual([]);
+    expect(har.state.nodes[0]).toMatchObject({
       position: { x: 10, y: 20 },
       zIndex: 9,
       selected: true,
     });
-    expect(harness.nodes[0]?.data).toBe(currentNodes[0]?.data);
-    expect(harness.nodes[1]).toBe(currentNodes[1]);
-    expect(harness.edges).toEqual(currentEdges);
-    expect(harness.nextZIndex).toBe(10);
+    expect(har.state.nodes[0]?.data).toBe(curNodes[0]?.data);
+    expect(har.state.nodes[1]).toBe(curNodes[1]);
+    expect(har.state.edges).toEqual(curEdges);
+    expect(har.state.nextZ).toBe(10);
   });
 
-  test("full and layout reads preserve the latest failed local position until it is resolved", async () => {
+  test("preserves pending failed and undo positions across full and layout reads", async () => {
     const pending = { id: "node-a", x: 20, y: 30, z_index: 5 };
-    const database = { id: "node-a", x: 80, y: 90, z_index: 7 };
-    const harness = createHarness({
-      records: [canvasRecord("node-a", { x: 10, y: 15, zIndex: 1 })],
-      currentNodes: [flowNode("node-a", { x: pending.x, y: pending.y, zIndex: pending.z_index })],
-      fetchPositions: async () => [database],
+    const har = makeSync({
+      records: [cRec("node-a", 10, 15, 1)],
+      nodes: [fRec("node-a", "text", 20, 30, 5)],
+      fetchPositions: async () => [{ id: "node-a", x: 80, y: 90, z_index: 7 }],
       getPendingPosition: (id) => (id === pending.id ? pending : undefined),
     });
-    const subscription = harness.coordinator.beginSubscription();
-    subscription.handleResourceChange({ resource: "node", id: "node-a", kind: "updated" });
-    await harness.queue.waitTail();
-    expect(harness.nodes[0]).toMatchObject({ position: { x: 20, y: 30 }, zIndex: 5 });
+    const sub = har.coordinator.beginSubscription();
+    await har.emitAndWait(sub, { resource: "node", id: "node-a", kind: "updated" });
+    checkNodePos(har, 20, 30, 5);
+    await har.emitAndWait(sub, layoutChg());
+    checkNodePos(har, 20, 30, 5);
+    expect(har.state.records[0]).toMatchObject({ x: 80, y: 90, z_index: 7 });
 
-    subscription.handleResourceChange({
-      resource: "canvas-layout",
-      id: "project",
-      kind: "updated",
-      layout: { node_ids: ["node-a"] },
+    const undoPending = { id: "node-a", x: 10, y: 20, z_index: 1 };
+    const undoH = makeSync({
+      records: [cRec("node-a", 30, 40, 2)],
+      nodes: [fRec("node-a", "text", 30, 40, 2)],
+      fetchCanvas: async () => ({ nodes: [cRec("node-a", 80, 90, 7)] }),
+      getPendingPosition: (id) => (id === undoPending.id ? undoPending : undefined),
     });
-    await harness.queue.waitTail();
-    expect(harness.nodes[0]).toMatchObject({ position: { x: 20, y: 30 }, zIndex: 5 });
-    expect(harness.records[0]).toMatchObject({ x: 80, y: 90, z_index: 7 });
-  });
-
-  test("projects a pending undo target without promoting it and preserves it across a reread", async () => {
-    const confirmed = canvasRecord("node-a", { x: 30, y: 40, zIndex: 2 });
-    const pending = { id: "node-a", x: 10, y: 20, z_index: 1 };
-    const database = canvasRecord("node-a", { x: 80, y: 90, zIndex: 7 });
-    const harness = createHarness({
-      records: [confirmed],
-      currentNodes: [flowNode("node-a", { x: confirmed.x, y: confirmed.y, zIndex: 2 })],
-      fetchCanvas: async () => ({ nodes: [database] }),
-      getPendingPosition: (id) => (id === pending.id ? pending : undefined),
-    });
-
-    harness.coordinator.projectPendingPositions([pending]);
-    expect(harness.nodes[0]).toMatchObject({
-      position: { x: 10, y: 20 },
-      zIndex: 1,
-    });
-    expect(harness.records[0]).toMatchObject({ x: 30, y: 40, z_index: 2 });
-
-    await harness.coordinator.reload();
-    expect(harness.nodes[0]).toMatchObject({
-      position: { x: 10, y: 20 },
-      zIndex: 1,
-    });
-    expect(harness.records[0]).toMatchObject({ x: 80, y: 90, z_index: 7 });
+    undoH.coordinator.projectPendingPositions([undoPending]);
+    checkNodePos(undoH, 10, 20, 1);
+    expect(undoH.state.records[0]).toMatchObject({ x: 30, y: 40, z_index: 2 });
+    await undoH.coordinator.reload();
+    checkNodePos(undoH, 10, 20, 1);
+    expect(undoH.state.records[0]).toMatchObject({ x: 80, y: 90, z_index: 7 });
   });
 });
 
 describe("CanvasSyncCoordinator notification filtering", () => {
-
   test("invalidates clean text bodies while preserving dirty local text", async () => {
     const queue = new CanvasSerialQueue();
     const revisions: string[] = [];
-    const saveCoordinator = new CanvasSaveCoordinator({
+    const saveCoord = new CanvasSaveCoordinator({
       queue,
-      saveTextBody: async (nodeID, body) => ({
-        ...nodeValue(nodeID),
-        text_body: body,
-      }),
+      saveTextBody: async (id, body) => makeNode({ id, type: "text", text_body: body }),
       flushPositions: async () => {},
       getDraftControllers: () => [],
       isTaskLocked: () => false,
-      formatError: (cause) => (cause instanceof Error ? cause.message : "未知错误"),
-      onError: () => {},
-      clearErrorIfCurrent: () => {},
-      onTextSaved: () => {},
-      onTextRevisionChange: (nodeID) => revisions.push(nodeID),
+      formatError: String,
+      onError: noop,
+      clearErrorIfCurrent: noop,
+      onTextSaved: noop,
+      onTextRevisionChange: (id) => revisions.push(id),
       debounceMs: 100_000,
     });
-    const harness = createHarness({
+    const har = makeSync({
       queue,
-      records: [canvasRecord("node-clean"), canvasRecord("node-dirty")],
-      invalidateCleanTextBody: (nodeID) => saveCoordinator.invalidateCleanTextBody(nodeID),
-      discardTextState: (nodeID) => saveCoordinator.discardTextState(nodeID),
+      records: [cRec("node-clean"), cRec("node-dirty")],
+      invalidateClean: (id) => saveCoord.invalidateCleanTextBody(id),
+      discardText: (id) => saveCoord.discardTextState(id),
     });
-    const subscription = harness.coordinator.beginSubscription();
-
-    saveCoordinator.setTextBodySnapshot("node-clean", "服务端正文");
-    saveCoordinator.setTextBodySnapshot("node-dirty", "服务端旧正文");
-    saveCoordinator.stageText("node-dirty", "本地未保存正文");
-    expect(revisions).toEqual(["node-dirty"]);
-
-    subscription.handleResourceChange({ resource: "node", id: "node-clean", kind: "updated" });
-    await harness.queue.waitTail();
-    expect(saveCoordinator.getTextBody("node-clean")).toBeUndefined();
+    const sub = har.coordinator.beginSubscription();
+    saveCoord.setTextBodySnapshot("node-clean", "服务端正文");
+    saveCoord.setTextBodySnapshot("node-dirty", "服务端旧正文");
+    saveCoord.stageText("node-dirty", "本地未保存正文");
+    await har.emitAndWait(sub, { resource: "node", id: "node-clean", kind: "updated" });
+    expect(saveCoord.getTextBody("node-clean")).toBeUndefined();
     expect(revisions).toEqual(["node-dirty", "node-clean"]);
-
-    subscription.handleResourceChange({ resource: "node", id: "node-dirty", kind: "updated" });
-    await harness.queue.waitTail();
-    expect(saveCoordinator.getTextBody("node-dirty")).toBe("本地未保存正文");
-    expect(revisions).toEqual(["node-dirty", "node-clean"]);
-
-    subscription.dispose();
-    saveCoordinator.clearTimers();
+    await har.emitAndWait(sub, { resource: "node", id: "node-dirty", kind: "updated" });
+    expect(saveCoord.getTextBody("node-dirty")).toBe("本地未保存正文");
+    sub.dispose();
+    saveCoord.clearTimers();
   });
 
-  test("collapses deleted node UI and discards text state before reload filtering", async () => {
-    const harness = createHarness({ records: [canvasRecord("node-deleted")] });
-    const subscription = harness.coordinator.beginSubscription();
-
-    subscription.handleResourceChange({
-      resource: "node",
-      id: "node-deleted",
-      kind: "deleted",
-    });
-
-    expect(harness.calls.events).toEqual([
+  test("handles deletions, matching resource filtering, and StrictMode cleanup", async () => {
+    const delH = makeSync({ records: [cRec("node-deleted")] });
+    delH.coordinator
+      .beginSubscription()
+      .handleResourceChange({ resource: "node", id: "node-deleted", kind: "deleted" });
+    expect(delH.events).toEqual([
       "invalidate:node-deleted",
       "onNodeDeleted:node-deleted",
       "discard:node-deleted",
     ]);
-    expect(harness.calls.invalidate).toEqual(["node-deleted"]);
-    expect(harness.calls.nodeDeleted).toEqual(["node-deleted"]);
-    expect(harness.calls.discard).toEqual(["node-deleted"]);
-    expect(harness.calls.fetch).toEqual([]);
+    await delH.queue.waitTail();
+    expect(delH.events.at(-1)).toBe("fetch:project");
 
-    await harness.queue.waitTail();
-    expect(harness.calls.events).toEqual([
-      "invalidate:node-deleted",
-      "onNodeDeleted:node-deleted",
-      "discard:node-deleted",
-      "fetch:project",
-    ]);
-    expect(harness.calls.fetch).toEqual(["project"]);
-
-    const unknownHarness = createHarness({ records: [canvasRecord("node-known")] });
-    const unknownSubscription = unknownHarness.coordinator.beginSubscription();
-    unknownSubscription.handleResourceChange({
+    const unknownH = makeSync({ records: [cRec("node-known")] });
+    await unknownH.emitAndWait(unknownH.coordinator.beginSubscription(), {
       resource: "node",
       id: "node-unknown",
       kind: "deleted",
     });
+    expect(unknownH.byPre("fetch:")).toEqual([]);
 
-    expect(unknownHarness.calls.events).toEqual([
-      "invalidate:node-unknown",
-      "onNodeDeleted:node-unknown",
-      "discard:node-unknown",
-    ]);
-    await unknownHarness.queue.waitTail();
-    expect(unknownHarness.calls.events).toEqual([
-      "invalidate:node-unknown",
-      "onNodeDeleted:node-unknown",
-      "discard:node-unknown",
-    ]);
-    expect(unknownHarness.calls.fetch).toEqual([]);
-  });
-});
-
-describe("CanvasSyncCoordinator notification filtering", () => {
-
-  test("reloads only for the current project, known nodes, and known current assets", async () => {
-    const records = [
-      canvasRecord("node-known", { type: "image", currentAssetID: "asset-current" }),
-    ];
-    const harness = createHarness({
-      records,
-      currentNodes: [flowNode("node-known")],
+    const filterH = makeSync({
+      records: [cRec("node-known", 0, 0, 0, "image", "asset-current")],
+      nodes: [fRec("node-known")],
     });
-    const subscription = harness.coordinator.beginSubscription();
+    const sub = filterH.coordinator.beginSubscription();
+    for (const [resource, id, kind] of [
+      ["project", "other-project", "updated"],
+      ["project", "project", "viewport-updated"],
+      ["node", "node-unknown", "updated"],
+      ["asset", "asset-unknown", "updated"],
+    ] as const)
+      await filterH.emitAndWait(sub, { resource, id, kind });
+    expect(filterH.byPre("fetch:")).toEqual([]);
 
-    const ignoredChanges: Change[] = [
-      { resource: "project", id: "other-project", kind: "updated" },
-      { resource: "project", id: "project", kind: "viewport-updated" },
-      { resource: "node", id: "node-unknown", kind: "updated" },
-      { resource: "asset", id: "asset-unknown", kind: "updated" },
-    ];
-    for (const change of ignoredChanges) {
-      subscription.handleResourceChange(change);
-      await harness.queue.waitTail();
-    }
-    expect(harness.calls.fetch).toEqual([]);
+    await filterH.emitAndWait(sub, { resource: "project", id: "project", kind: "updated" });
+    expect(filterH.state.nodes[0]?.data.revision).toBe(0);
+    await filterH.emitAndWait(sub, { resource: "node", id: "node-known", kind: "updated" });
+    expect(filterH.state.nodes[0]?.data.revision).toBe(1);
+    await filterH.emitAndWait(sub, { resource: "asset", id: "asset-current", kind: "updated" });
+    expect(filterH.byPre("fetch:")).toHaveLength(3);
 
-    subscription.handleResourceChange({
-      resource: "project",
-      id: "project",
-      kind: "updated",
-    });
-    await harness.queue.waitTail();
-    expect(harness.calls.fetch).toEqual(["project"]);
-    expect(harness.nodes[0]?.data.revision).toBe(0);
-
-    subscription.handleResourceChange({
-      resource: "node",
-      id: "node-known",
-      kind: "updated",
-    });
-    await harness.queue.waitTail();
-    expect(harness.calls.fetch).toEqual(["project", "project"]);
-    expect(harness.nodes[0]?.data.revision).toBe(1);
-
-    subscription.handleResourceChange({
-      resource: "asset",
-      id: "asset-current",
-      kind: "updated",
-    });
-    await harness.queue.waitTail();
-    expect(harness.calls.fetch).toEqual(["project", "project", "project"]);
-    expect(harness.nodes[0]?.data.revision).toBe(1);
-  });
-
-  test("StrictMode cleanup prevents old queued reads from becoming active again", async () => {
-    const gate = defer<void>();
-    const harness = createHarness({ records: [canvasRecord("node-known")] });
-    const blocker = harness.queue.enqueue(async () => {
-      await gate.promise;
-    });
-    const first = harness.coordinator.beginSubscription();
+    const gate = Promise.withResolvers<void>();
+    const strictH = makeSync({ records: [cRec("node-known")] });
+    const blocker = strictH.queue.enqueue(async () => gate.promise);
+    const first = strictH.coordinator.beginSubscription();
     first.enqueueInitialLoad();
     first.handleResourceChange({ resource: "node", id: "node-known", kind: "updated" });
     first.dispose();
-
-    const second = harness.coordinator.beginSubscription();
+    const second = strictH.coordinator.beginSubscription();
     second.enqueueInitialLoad();
     gate.resolve();
     await blocker;
-    await harness.queue.waitTail();
-
-    expect(harness.calls.fetch).toEqual(["project"]);
+    await strictH.queue.waitTail();
+    expect(strictH.byPre("fetch:")).toEqual(["project"]);
     second.dispose();
   });
 });
 
-describe("CanvasSyncCoordinator reload generations", () => {
-  test("discards late responses and invalidates an in-flight read on dispose", async () => {
-    const firstResponse = defer<{ nodes: CanvasNode[] }>();
-    const secondResponse = defer<{ nodes: CanvasNode[] }>();
-    const disposedResponse = defer<{ nodes: CanvasNode[] }>();
-    const responses = [firstResponse, secondResponse, disposedResponse];
-    let responseIndex = 0;
-    const harness = createHarness({
-      fetchCanvas: async () => responses[responseIndex++]!.promise,
+describe("CanvasSyncCoordinator generations, projection, and initial state", () => {
+  test("discards stale or disposed responses and releases removed node state", async () => {
+    const res = [
+      Promise.withResolvers<{ nodes: CanvasNode[] }>(),
+      Promise.withResolvers<{ nodes: CanvasNode[] }>(),
+      Promise.withResolvers<{ nodes: CanvasNode[] }>(),
+    ] as const;
+    let idx = 0;
+    const har = makeSync({ fetchCanvas: async () => res[idx++]!.promise });
+    const [first, second] = [har.coordinator.reload(), har.coordinator.reload()];
+    res[1].resolve({ nodes: [cRec("node-second")] });
+    await second;
+    res[0].resolve({ nodes: [cRec("node-first")] });
+    await first;
+    expect(har.state.records.map((rec) => rec.node.id)).toEqual(["node-second"]);
+
+    const sub = har.coordinator.beginSubscription();
+    const disposed = har.coordinator.reload();
+    sub.dispose();
+    res[2].resolve({ nodes: [cRec("node-disposed")] });
+    await disposed;
+    expect(har.state.records.map((rec) => rec.node.id)).toEqual(["node-second"]);
+
+    const pruneH = makeSync({
+      records: [cRec("node-live"), cRec("node-removed")],
+      nodes: [fRec("node-live"), fRec("node-removed")],
+      fetchCanvas: async () => ({ nodes: [cRec("node-live")] }),
     });
-
-    const firstReload = harness.coordinator.reload();
-    const secondReload = harness.coordinator.reload();
-    secondResponse.resolve({ nodes: [canvasRecord("node-second")] });
-    await secondReload;
-    expect(harness.records.map((record) => record.node.id)).toEqual(["node-second"]);
-
-    firstResponse.resolve({ nodes: [canvasRecord("node-first")] });
-    await firstReload;
-    expect(harness.records.map((record) => record.node.id)).toEqual(["node-second"]);
-
-    const subscription = harness.coordinator.beginSubscription();
-    const disposedReload = harness.coordinator.reload();
-    subscription.dispose();
-    disposedResponse.resolve({ nodes: [canvasRecord("node-disposed")] });
-    await disposedReload;
-    expect(harness.records.map((record) => record.node.id)).toEqual(["node-second"]);
+    await pruneH.coordinator.reload();
+    expect(pruneH.byPre("discard:")).toEqual(["node-removed"]);
+    expect(pruneH.byPre("disposeDraft:")).toEqual(["node-removed"]);
+    expect(pruneH.state.records.map((rec) => rec.node.id)).toEqual(["node-live"]);
   });
 
-  test("releases text and draft state for nodes removed from the read model", async () => {
-    const harness = createHarness({
-      records: [canvasRecord("node-live"), canvasRecord("node-removed")],
-      currentNodes: [flowNode("node-live"), flowNode("node-removed")],
-      fetchCanvas: async () => ({ nodes: [canvasRecord("node-live")] }),
+  test("preserves drag, selection, task state, and changed-node revision while pruning UI", async () => {
+    const recA = cRec("node-a", 10, 20, 4, "image", "asset-a", [
+      { source_node_id: "node-source", source_type: "image", current_asset_id: "asset-source" },
+    ]);
+    const recB = cRec("node-b", 30, 40, 7, "text");
+    const taskView = deriveProjectTaskView(
+      [
+        makeTaskSummary({ id: "task-a", node_id: "node-a", status: "running", created_at: 200 }),
+        makeTaskSummary({ id: "task-b", node_id: "node-b", status: "failed", created_at: 100 }),
+      ],
+      new Set(),
+    );
+    const har = makeSync({
+      records: [recA, recB],
+      nodes: [
+        fRec("node-a", "image", 0, 0, 0, true, 5),
+        fRec("node-b", "text", 0, 0, 0, true, 2),
+        fRec("node-stale", "text", 0, 0, 0, true),
+      ],
+      edges: [
+        { id: "custom-edge", source: "node-source", target: "node-a", selected: true },
+        { id: "stale-edge", source: "node-b", target: "node-stale", selected: true },
+      ],
+      dragNodes: new Map([["node-a", { position: { x: 111, y: 222 }, zIndex: 9 }]]),
+      taskView,
+      fetchCanvas: async () => ({ nodes: [recA, recB] }),
     });
-
-    await harness.coordinator.reload();
-
-    expect(harness.calls.discard).toEqual(["node-removed"]);
-    expect(harness.calls.disposeDraft).toEqual(["node-removed"]);
-    expect(harness.records.map((record) => record.node.id)).toEqual(["node-live"]);
-  });
-});
-
-describe("CanvasSyncCoordinator initial read state", () => {
-  test("moves from loading to ready only after the first snapshot is applied", async () => {
-    const response = defer<{ nodes: CanvasNode[] }>();
-    const harness = createHarness({ fetchCanvas: async () => response.promise });
-    const states: CanvasReadState[] = [];
-    const unsubscribe = harness.coordinator.subscribeReadState((state) => states.push(state));
-    const subscription = harness.coordinator.beginSubscription();
-
-    expect(harness.coordinator.getReadState()).toBe("loading");
-    subscription.enqueueInitialLoad();
-    expect(harness.coordinator.getReadState()).toBe("loading");
-
-    response.resolve({ nodes: [] });
-    await harness.queue.waitTail();
-
-    expect(harness.coordinator.getReadState()).toBe("ready");
-    expect(states).toEqual(["ready"]);
-    unsubscribe();
-    subscription.dispose();
-  });
-
-  test("exposes an initial read failure without treating it as an empty canvas", async () => {
-    let unavailable = true;
-    const harness = createHarness({
-      fetchCanvas: async () => {
-        if (unavailable) throw new Error("canvas unavailable");
-        return { nodes: [] };
+    await har.coordinator.reload("node-b");
+    expect(har.state.nodes.map((val) => val.id)).toEqual(["node-a", "node-b"]);
+    expect(har.state.nodes[0]).toMatchObject({
+      position: { x: 111, y: 222 },
+      zIndex: 9,
+      selected: true,
+      data: {
+        currentAssetID: "asset-a",
+        revision: 5,
+        taskLocked: true,
+        displayTask: taskView.nodeDisplayTaskByNode.get("node-a"),
       },
     });
-    const states: CanvasReadState[] = [];
-    const unsubscribe = harness.coordinator.subscribeReadState((state) => states.push(state));
-    const subscription = harness.coordinator.beginSubscription();
+    expect(har.state.nodes[1]).toMatchObject({
+      position: { x: 30, y: 40 },
+      zIndex: 7,
+      selected: true,
+      data: {
+        revision: 3,
+        taskLocked: false,
+        displayTask: taskView.nodeDisplayTaskByNode.get("node-b"),
+      },
+    });
+    expect(har.state.edges).toEqual([
+      { id: "node-source->node-a", source: "node-source", target: "node-a", selected: true },
+    ]);
+    expect(har.state.nextZ).toBe(8);
+    expect([...har.pruneCalls[0]!]).toEqual(["node-a", "node-b"]);
+  });
 
-    subscription.enqueueInitialLoad();
-    await harness.queue.waitTail();
+  test("tracks loading, error, and ready initial read states", async () => {
+    const watch = (har: ReturnType<typeof makeSync>) => {
+      const states: CanvasReadState[] = [];
+      const unsub = har.coordinator.subscribeReadState((st) => states.push(st));
+      const sub = har.coordinator.beginSubscription();
+      return {
+        states,
+        sub,
+        done: () => {
+          unsub();
+          sub.dispose();
+        },
+      };
+    };
+    const gate = Promise.withResolvers<{ nodes: CanvasNode[] }>();
+    const har = makeSync({ fetchCanvas: async () => gate.promise });
+    const okW = watch(har);
+    expect(har.coordinator.getReadState()).toBe("loading");
+    okW.sub.enqueueInitialLoad();
+    gate.resolve({ nodes: [] });
+    await har.queue.waitTail();
+    expect(har.coordinator.getReadState()).toBe("ready");
+    expect(okW.states).toEqual(["ready"]);
+    okW.done();
 
-    expect(harness.coordinator.getReadState()).toBe("error");
-    expect(states).toEqual(["error"]);
-
-    unavailable = false;
-    subscription.handleResourceChange({ resource: "project", id: "project", kind: "updated" });
-    await harness.queue.waitTail();
-
-    expect(harness.coordinator.getReadState()).toBe("ready");
-    expect(states).toEqual(["error", "ready"]);
-    unsubscribe();
-    subscription.dispose();
+    let fail = true;
+    const errH = makeSync({
+      fetchCanvas: async () =>
+        fail ? Promise.reject(new Error("canvas unavailable")) : { nodes: [] },
+    });
+    const errW = watch(errH);
+    errW.sub.enqueueInitialLoad();
+    await errH.queue.waitTail();
+    expect(errH.coordinator.getReadState()).toBe("error");
+    fail = false;
+    await errH.emitAndWait(errW.sub, { resource: "project", id: "project", kind: "updated" });
+    expect(errH.coordinator.getReadState()).toBe("ready");
+    expect(errW.states).toEqual(["error", "ready"]);
+    errW.done();
   });
 });

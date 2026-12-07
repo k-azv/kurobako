@@ -107,7 +107,7 @@ interface UseConfigurationLayoutOptions {
   nodeDeleted: RefObject<boolean>;
   suspendedRef: RefObject<boolean>;
   dock: RefObject<HTMLElement | null>;
-  noticeTimer: RefObject<number | undefined>;
+  noticeTimer: RefObject<ReturnType<typeof setTimeout> | undefined>;
   models: ModelCapabilities[];
   providerID: string;
   modelID: string;
@@ -257,7 +257,7 @@ export interface DraftPanelLifecycleResult {
   promptEditorRef: RefObject<PromptEditorHandle | null>;
   closeDeletedNode: () => void;
   enqueueRef: RefObject<(work: () => Promise<void>) => Promise<void>>;
-  noticeTimer: RefObject<number | undefined>;
+  noticeTimer: RefObject<ReturnType<typeof setTimeout> | undefined>;
   lastConflictNotice: RefObject<string>;
   handledRefreshEpoch: RefObject<number>;
   providerFocusFrame: RefObject<number | null>;

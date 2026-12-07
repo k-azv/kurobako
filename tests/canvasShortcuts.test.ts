@@ -2,336 +2,145 @@ import { describe, expect, test } from "bun:test";
 import {
   decideCanvasBubbleShortcut,
   decideCanvasCaptureShortcut,
-  type CanvasBubbleAction,
   type CanvasBubbleShortcutDecision,
   type CanvasBubbleShortcutFacts,
-  type CanvasCaptureAction,
   type CanvasCaptureShortcutDecision,
   type CanvasCaptureShortcutFacts,
   type CanvasShortcutKeyEvent,
 } from "@/features/canvas/canvasShortcuts";
 
-const captureDelegate = (): CanvasCaptureShortcutDecision => ({ kind: "delegate_to_editor" });
-const captureBlock = (): CanvasCaptureShortcutDecision => ({ kind: "block_penetration" });
-const captureExecute = (action: CanvasCaptureAction): CanvasCaptureShortcutDecision => ({
-  kind: "execute_canvas_action",
-  action,
+type KeyOv = Partial<CanvasShortcutKeyEvent>;
+const keyEvt = (ov: KeyOv = {}): CanvasShortcutKeyEvent => ({
+  key: "",
+  ctrlKey: false,
+  metaKey: false,
+  shiftKey: false,
+  altKey: false,
+  defaultPrevented: false,
+  ...ov,
 });
-const bubbleDelegate = (): CanvasBubbleShortcutDecision => ({ kind: "delegate_to_editor" });
-const bubbleBlock = (): CanvasBubbleShortcutDecision => ({ kind: "block_penetration" });
-const bubbleExecute = (action: CanvasBubbleAction): CanvasBubbleShortcutDecision => ({
-  kind: "execute_canvas_action",
-  action,
+const capFacts = (ov: Partial<CanvasCaptureShortcutFacts> = {}): CanvasCaptureShortcutFacts => ({
+  keyEvent: keyEvt(),
+  hasBlockingOverlay: false,
+  insideBlockingOverlayTextEntry: false,
+  hasOpenEscapeLayer: false,
+  insideConfigurationDock: false,
+  insideNodeNameEditor: false,
+  hasCanvasLayer: false,
+  ...ov,
+});
+const bubFacts = (ov: Partial<CanvasBubbleShortcutFacts> = {}): CanvasBubbleShortcutFacts => ({
+  keyEvent: keyEvt(),
+  hasBlockingOverlay: false,
+  insideBlockingOverlayTextEntry: false,
+  isTextEntryTarget: false,
+  insideConfigurationDock: false,
+  hasSelection: false,
+  ...ov,
 });
 
-function keyEvent(overrides: Partial<CanvasShortcutKeyEvent> = {}): CanvasShortcutKeyEvent {
-  return {
-    key: "",
-    ctrlKey: false,
-    metaKey: false,
-    shiftKey: false,
-    altKey: false,
-    defaultPrevented: false,
-    ...overrides,
-  };
-}
+const delegate = { kind: "delegate_to_editor" } as const;
+const block = { kind: "block_penetration" } as const;
+const closeLayer = { kind: "execute_canvas_action", action: "close_canvas_layer" } as const;
+const undoAct = { kind: "execute_canvas_action", action: "undo" } as const;
+const deleteAct = { kind: "execute_canvas_action", action: "delete_selection" } as const;
 
-function captureFacts(
-  overrides: Partial<CanvasCaptureShortcutFacts> = {},
-): CanvasCaptureShortcutFacts {
-  return {
-    keyEvent: keyEvent(),
-    hasBlockingOverlay: false,
-    insideBlockingOverlayTextEntry: false,
-    hasOpenEscapeLayer: false,
-    insideConfigurationDock: false,
-    insideNodeNameEditor: false,
-    hasCanvasLayer: false,
-    ...overrides,
-  };
-}
-
-function bubbleFacts(
-  overrides: Partial<CanvasBubbleShortcutFacts> = {},
-): CanvasBubbleShortcutFacts {
-  return {
-    keyEvent: keyEvent(),
-    hasBlockingOverlay: false,
-    insideBlockingOverlayTextEntry: false,
-    isTextEntryTarget: false,
-    insideConfigurationDock: false,
-    hasSelection: false,
-    ...overrides,
-  };
-}
-
-const overlayUndoKeys = [
-  keyEvent({ key: "z", ctrlKey: true }),
-  keyEvent({ key: "Z", metaKey: true }),
-  keyEvent({ key: "z", ctrlKey: true, shiftKey: true }),
-  keyEvent({ key: "Z", metaKey: true, shiftKey: true }),
-  keyEvent({ key: "y", ctrlKey: true }),
-  keyEvent({ key: "Y", metaKey: true }),
-];
-
-describe("decideCanvasCaptureShortcut overlay undo isolation", () => {
-  test("delegates undo and redo inside blocking overlay text entry", () => {
-    for (const event of overlayUndoKeys) {
+describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
+  test("isolates overlay undo/redo and skips lazy overlay/escape/selection facts on ordinary keys", () => {
+    const keys: KeyOv[] = [
+      { key: "z", ctrlKey: true },
+      { key: "Z", metaKey: true },
+      { key: "z", ctrlKey: true, shiftKey: true },
+      { key: "Z", metaKey: true, shiftKey: true },
+      { key: "y", ctrlKey: true },
+      { key: "Y", metaKey: true },
+    ];
+    for (const evt of keys) {
+      const keyEvent = keyEvt(evt);
       expect(
         decideCanvasCaptureShortcut(
-          captureFacts({
-            keyEvent: event,
-            hasBlockingOverlay: true,
-            insideBlockingOverlayTextEntry: true,
-          }),
+          capFacts({ keyEvent, hasBlockingOverlay: true, insideBlockingOverlayTextEntry: true }),
         ),
-      ).toEqual(captureDelegate());
-    }
-  });
-
-  test("blocks undo and redo outside overlay text entry", () => {
-    for (const event of overlayUndoKeys) {
-      expect(
-        decideCanvasCaptureShortcut(
-          captureFacts({
-            keyEvent: event,
-            hasBlockingOverlay: true,
-          }),
-        ),
-      ).toEqual(captureBlock());
-    }
-  });
-
-  test("delegates ordinary shortcuts when no blocking overlay is visible", () => {
-    expect(
-      decideCanvasCaptureShortcut(
-        captureFacts({
-          keyEvent: keyEvent({ key: "z", ctrlKey: true }),
-        }),
-      ),
-    ).toEqual(captureDelegate());
-  });
-
-  test("does not read overlay or escape facts for ordinary keys", () => {
-    let overlayReads = 0;
-    let escapeReads = 0;
-
-    const decision = decideCanvasCaptureShortcut(
-      captureFacts({
-        keyEvent: keyEvent({ key: "a" }),
-        hasBlockingOverlay: () => {
-          overlayReads += 1;
-          return true;
-        },
-        hasOpenEscapeLayer: () => {
-          escapeReads += 1;
-          return true;
-        },
-      }),
-    );
-
-    expect(decision).toEqual(captureDelegate());
-    expect(overlayReads).toBe(0);
-    expect(escapeReads).toBe(0);
-  });
-});
-
-describe("decideCanvasCaptureShortcut Escape", () => {
-  test("delegates Escape to a default-prevented editor", () => {
-    expect(
-      decideCanvasCaptureShortcut(
-        captureFacts({
-          keyEvent: keyEvent({ key: "Escape", defaultPrevented: true }),
-        }),
-      ),
-    ).toEqual(captureDelegate());
-  });
-
-  test("delegates Escape when the escape layer is open even if no blocking overlay matches", () => {
-    expect(
-      decideCanvasCaptureShortcut(
-        captureFacts({
-          keyEvent: keyEvent({ key: "Escape" }),
-          hasBlockingOverlay: true,
-          hasOpenEscapeLayer: true,
-        }),
-      ),
-    ).toEqual(captureDelegate());
-  });
-
-  test("delegates Escape inside the configuration dock", () => {
-    expect(
-      decideCanvasCaptureShortcut(
-        captureFacts({
-          keyEvent: keyEvent({ key: "Escape" }),
-          insideConfigurationDock: true,
-          hasCanvasLayer: true,
-        }),
-      ),
-    ).toEqual(captureDelegate());
-  });
-
-  test("delegates Escape inside the canvas node name editor", () => {
-    expect(
-      decideCanvasCaptureShortcut(
-        captureFacts({
-          keyEvent: keyEvent({ key: "Escape" }),
-          insideNodeNameEditor: true,
-          hasCanvasLayer: true,
-        }),
-      ),
-    ).toEqual(captureDelegate());
-  });
-
-  test("closes the canvas layer when no overlay owns Escape", () => {
-    expect(
-      decideCanvasCaptureShortcut(
-        captureFacts({
-          keyEvent: keyEvent({ key: "Escape" }),
-          hasBlockingOverlay: true,
-          hasCanvasLayer: true,
-        }),
-      ),
-    ).toEqual(captureExecute("close_canvas_layer"));
-  });
-
-  test("delegates Escape when no canvas layer is open", () => {
-    expect(
-      decideCanvasCaptureShortcut(captureFacts({ keyEvent: keyEvent({ key: "Escape" }) })),
-    ).toEqual(captureDelegate());
-  });
-});
-
-describe("decideCanvasBubbleShortcut overlay isolation", () => {
-  test("blocks undo and redo outside overlay text entry", () => {
-    for (const event of overlayUndoKeys) {
+      ).toEqual(delegate);
+      expect(decideCanvasCaptureShortcut(capFacts({ keyEvent, hasBlockingOverlay: true }))).toEqual(
+        block,
+      );
+      expect(decideCanvasBubbleShortcut(bubFacts({ keyEvent, hasBlockingOverlay: true }))).toEqual(
+        block,
+      );
       expect(
         decideCanvasBubbleShortcut(
-          bubbleFacts({
-            keyEvent: event,
-            hasBlockingOverlay: true,
-          }),
-        ),
-      ).toEqual(bubbleBlock());
-    }
-  });
-
-  test("delegates undo and redo inside overlay text entry", () => {
-    for (const event of overlayUndoKeys) {
-      expect(
-        decideCanvasBubbleShortcut(
-          bubbleFacts({
-            keyEvent: event,
+          bubFacts({
+            keyEvent,
             hasBlockingOverlay: true,
             insideBlockingOverlayTextEntry: true,
             isTextEntryTarget: true,
           }),
         ),
-      ).toEqual(bubbleDelegate());
+      ).toEqual(delegate);
     }
-  });
-});
-
-describe("decideCanvasBubbleShortcut canvas actions", () => {
-  test("delegates when the target must keep its own shortcut handling", () => {
-    const facts = [
-      bubbleFacts({
-        keyEvent: keyEvent({ key: "z", ctrlKey: true, defaultPrevented: true }),
-      }),
-      bubbleFacts({
-        keyEvent: keyEvent({ key: "a" }),
-        hasBlockingOverlay: true,
-      }),
-      bubbleFacts({
-        keyEvent: keyEvent({ key: "z", ctrlKey: true }),
-        isTextEntryTarget: true,
-      }),
-      bubbleFacts({
-        keyEvent: keyEvent({ key: "z", ctrlKey: true }),
-        insideConfigurationDock: true,
-      }),
-    ];
-
-    for (const value of facts) {
-      expect(decideCanvasBubbleShortcut(value)).toEqual(bubbleDelegate());
-    }
-  });
-
-  test("executes canvas undo for Ctrl+Z and Cmd+Z", () => {
     expect(
-      decideCanvasBubbleShortcut(bubbleFacts({ keyEvent: keyEvent({ key: "z", ctrlKey: true }) })),
-    ).toEqual(bubbleExecute("undo"));
+      decideCanvasCaptureShortcut(capFacts({ keyEvent: keyEvt({ key: "z", ctrlKey: true }) })),
+    ).toEqual(delegate);
+
+    let lazyReads = 0;
+    const read = () => ((lazyReads += 1), true);
     expect(
-      decideCanvasBubbleShortcut(bubbleFacts({ keyEvent: keyEvent({ key: "Z", metaKey: true }) })),
-    ).toEqual(bubbleExecute("undo"));
-  });
-
-  test("does not execute canvas undo for shifted, alt, or redo shortcuts", () => {
-    const events = [
-      keyEvent({ key: "z", ctrlKey: true, shiftKey: true }),
-      keyEvent({ key: "z", ctrlKey: true, altKey: true }),
-      keyEvent({ key: "y", ctrlKey: true }),
-      keyEvent({ key: "y", metaKey: true }),
-    ];
-
-    for (const event of events) {
-      expect(decideCanvasBubbleShortcut(bubbleFacts({ keyEvent: event }))).toEqual(
-        bubbleDelegate(),
-      );
-    }
-  });
-
-  test("deletes a selection for Delete and Backspace only when something is selected", () => {
-    for (const key of ["Delete", "Backspace"]) {
-      expect(
-        decideCanvasBubbleShortcut(
-          bubbleFacts({
-            keyEvent: keyEvent({ key }),
-            hasSelection: true,
-          }),
-        ),
-      ).toEqual(bubbleExecute("delete_selection"));
-      expect(
-        decideCanvasBubbleShortcut(
-          bubbleFacts({
-            keyEvent: keyEvent({ key }),
-          }),
-        ),
-      ).toEqual(bubbleDelegate());
-    }
-  });
-
-  test("delegates unrelated keys even when a selection exists", () => {
-    expect(
-      decideCanvasBubbleShortcut(
-        bubbleFacts({
-          keyEvent: keyEvent({ key: "a", ctrlKey: true }),
-          hasSelection: true,
+      decideCanvasCaptureShortcut(
+        capFacts({
+          keyEvent: keyEvt({ key: "a" }),
+          hasBlockingOverlay: read,
+          hasOpenEscapeLayer: read,
         }),
       ),
-    ).toEqual(bubbleDelegate());
+    ).toEqual(delegate);
+    expect(
+      decideCanvasBubbleShortcut(
+        bubFacts({ keyEvent: keyEvt({ key: "a" }), hasBlockingOverlay: read, hasSelection: read }),
+      ),
+    ).toEqual(delegate);
+    expect(lazyReads).toBe(0);
   });
 
-  test("does not read overlay or selection facts for ordinary keys", () => {
-    let overlayReads = 0;
-    let selectionReads = 0;
+  test.each<[string, KeyOv, Partial<CanvasCaptureShortcutFacts>, CanvasCaptureShortcutDecision]>([
+    ["default-prevented editor", { defaultPrevented: true }, {}, delegate],
+    ["open escape layer", {}, { hasBlockingOverlay: true, hasOpenEscapeLayer: true }, delegate],
+    ["configuration dock", {}, { insideConfigurationDock: true, hasCanvasLayer: true }, delegate],
+    ["node name editor", {}, { insideNodeNameEditor: true, hasCanvasLayer: true }, delegate],
+    ["no canvas layer", {}, {}, delegate],
+    ["unowned canvas layer", {}, { hasBlockingOverlay: true, hasCanvasLayer: true }, closeLayer],
+  ])("Capture Escape (%s)", (_label, evt, facts, expected) =>
+    expect(
+      decideCanvasCaptureShortcut(
+        capFacts({ keyEvent: keyEvt({ key: "Escape", ...evt }), ...facts }),
+      ),
+    ).toEqual(expected),
+  );
 
-    const decision = decideCanvasBubbleShortcut(
-      bubbleFacts({
-        keyEvent: keyEvent({ key: "a" }),
-        hasBlockingOverlay: () => {
-          overlayReads += 1;
-          return true;
-        },
-        hasSelection: () => {
-          selectionReads += 1;
-          return true;
-        },
-      }),
-    );
-
-    expect(decision).toEqual(bubbleDelegate());
-    expect(overlayReads).toBe(0);
-    expect(selectionReads).toBe(0);
-  });
+  test.each<[string, KeyOv, Partial<CanvasBubbleShortcutFacts>, CanvasBubbleShortcutDecision]>([
+    ["default prevented", { key: "z", ctrlKey: true, defaultPrevented: true }, {}, delegate],
+    ["blocking overlay ordinary key", { key: "a" }, { hasBlockingOverlay: true }, delegate],
+    ["text entry target", { key: "z", ctrlKey: true }, { isTextEntryTarget: true }, delegate],
+    [
+      "configuration dock",
+      { key: "z", ctrlKey: true },
+      { insideConfigurationDock: true },
+      delegate,
+    ],
+    ["Ctrl+Z undo", { key: "z", ctrlKey: true }, {}, undoAct],
+    ["Cmd+Z undo", { key: "Z", metaKey: true }, {}, undoAct],
+    ["Ctrl+Shift+Z", { key: "z", ctrlKey: true, shiftKey: true }, {}, delegate],
+    ["Ctrl+Alt+Z", { key: "z", ctrlKey: true, altKey: true }, {}, delegate],
+    ["Ctrl+Y", { key: "y", ctrlKey: true }, {}, delegate],
+    ["Cmd+Y", { key: "y", metaKey: true }, {}, delegate],
+    ["Delete with selection", { key: "Delete" }, { hasSelection: true }, deleteAct],
+    ["Backspace with selection", { key: "Backspace" }, { hasSelection: true }, deleteAct],
+    ["Delete without selection", { key: "Delete" }, {}, delegate],
+    ["Backspace without selection", { key: "Backspace" }, {}, delegate],
+    ["unrelated key with selection", { key: "a", ctrlKey: true }, { hasSelection: true }, delegate],
+  ])("Bubble action (%s)", (_label, evt, facts, expected) =>
+    expect(decideCanvasBubbleShortcut(bubFacts({ keyEvent: keyEvt(evt), ...facts }))).toEqual(
+      expected,
+    ),
+  );
 });

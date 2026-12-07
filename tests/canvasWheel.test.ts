@@ -1,9 +1,5 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { beforeEach, expect, test } from "bun:test";
 import { normalizeCanvasShiftWheel } from "@/features/canvas/canvasWheel";
-
-beforeAll(() => GlobalRegistrator.register());
-afterAll(async () => GlobalRegistrator.unregister());
 
 beforeEach(() => {
   document.body.innerHTML = `
@@ -22,7 +18,7 @@ function dispatchWheel(targetID: string, options: WheelEventInit) {
   const target = document.getElementById(targetID)!;
   const received: WheelEvent[] = [];
   const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...options });
-  // Happy DOM's WheelEvent does not initialize MouseEvent modifiers.
+  // Happy-DOM 的 WheelEvent 不会初始化 MouseEvent 修饰键字段
   Object.assign(event, {
     shiftKey: options.shiftKey ?? false,
     ctrlKey: options.ctrlKey ?? false,
@@ -44,15 +40,10 @@ test.each([
   { deltaX: -40, deltaY: 3, deltaMode: 0, expected: -40 },
 ])("routes Shift wheel through one horizontal event: %o", ({ expected, ...deltas }) => {
   const { event, received } = dispatchWheel("pane", { shiftKey: true, ...deltas });
-
   expect(event.defaultPrevented).toBe(true);
   expect(received).toHaveLength(1);
-  expect(received[0].shiftKey).toBeFalsy();
-  expect(received[0]).toMatchObject({
-    deltaX: expected,
-    deltaY: 0,
-    deltaMode: deltas.deltaMode,
-  });
+  expect(received[0]!.shiftKey).toBeFalsy();
+  expect(received[0]).toMatchObject({ deltaX: expected, deltaY: 0, deltaMode: deltas.deltaMode });
 });
 
 test.each([
@@ -64,7 +55,6 @@ test.each([
   ["overlay", { shiftKey: true, deltaX: 40 }],
 ] as const)("leaves the original wheel event on %s: %o", (target, options) => {
   const { event, received } = dispatchWheel(target, options);
-
   expect(event.defaultPrevented).toBe(false);
   expect(received).toStrictEqual([event]);
 });

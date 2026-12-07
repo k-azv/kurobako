@@ -1,191 +1,108 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { describe, expect, test } from "bun:test";
 import {
   installDesktopContextMenuFallback,
   isNativeTextEditingTarget,
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
+import { registerCleanup } from "./setup";
 
-beforeAll(() => {
-  GlobalRegistrator.register();
-});
-
-afterAll(async () => {
-  await GlobalRegistrator.unregister();
-});
-
-beforeEach(() => {
-  document.body.replaceChildren();
-  document.getSelection()?.removeAllRanges();
-});
-
-function contextMenu(target: Element, clientX = 10, clientY = 10) {
-  return new MouseEvent("contextmenu", {
-    bubbles: true,
-    cancelable: true,
-    clientX,
-    clientY,
-  });
-}
+const el = (tag: string, init: Record<string, unknown> = {}): HTMLElement =>
+  Object.assign(document.createElement(tag), init);
+const cmEvent = () =>
+  new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
+const hit = (target: Element, clientX = 10) =>
+  shouldPreserveNativeContextMenu({ target, clientX, clientY: 10 });
+const kb = shouldPreserveNativeContextMenuForKeyboard;
 
 function pointAt(node: Node, offset = 0) {
-  Object.defineProperty(document, "caretPositionFromPoint", {
-    configurable: true,
-    value: () => ({ offsetNode: node, offset }),
+  const prev = Object.getOwnPropertyDescriptor(document, "caretPositionFromPoint");
+  const value = () => ({ offsetNode: node, offset });
+  Object.defineProperty(document, "caretPositionFromPoint", { configurable: true, value });
+  registerCleanup(() => {
+    if (prev) Object.defineProperty(document, "caretPositionFromPoint", prev);
+    else Reflect.deleteProperty(document, "caretPositionFromPoint");
   });
 }
 
-function useRangeRect(range: Range) {
-  Object.defineProperty(range, "getClientRects", {
-    value: () => [new DOMRect(5, 5, 30, 12)],
-  });
+function selectText(node: Text, start = 0, end?: number) {
+  const range = document.createRange();
+  if (end === undefined) range.selectNodeContents(node);
+  else {
+    range.setStart(node, start);
+    range.setEnd(node, end);
+  }
+  Object.defineProperty(range, "getClientRects", { value: () => [new DOMRect(5, 5, 30, 12)] });
+  const selection = document.getSelection()!;
+  selection.addRange(range);
+  return selection;
 }
 
-describe("desktop context menu text exceptions", () => {
+describe("desktop context menu", () => {
   test("recognizes text-editing controls without releasing non-text inputs", () => {
-    const textarea = document.createElement("textarea");
-    const textInput = document.createElement("input");
-    textInput.type = "text";
-    const emailInput = document.createElement("input");
-    emailInput.type = "email";
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    const range = document.createElement("input");
-    range.type = "range";
-    const select = document.createElement("select");
-    const editable = document.createElement("div");
-    editable.contentEditable = "true";
-    const editableChild = document.createElement("span");
+    const editable = el("div", { contentEditable: "true" });
+    const editableChild = el("span");
     editable.append(editableChild);
-    const button = document.createElement("button");
-    document.body.append(
-      textarea,
-      textInput,
-      emailInput,
-      checkbox,
-      range,
-      select,
-      editable,
-      button,
-    );
-
-    for (const target of [textarea, textInput, emailInput, editable, editableChild]) {
-      expect(isNativeTextEditingTarget(target)).toBe(true);
-    }
-    for (const target of [checkbox, range, select, button]) {
-      expect(isNativeTextEditingTarget(target)).toBe(false);
-    }
+    const inputs = (types: string) => types.split(" ").map((type) => el("input", { type }));
+    const text = [el("textarea"), ...inputs("text email"), editable, editableChild];
+    const nonText = [...inputs("checkbox range"), el("select"), el("button")];
+    document.body.append(...text.slice(0, 4), ...nonText);
+    for (const target of text) expect(isNativeTextEditingTarget(target)).toBe(true);
+    for (const target of nonText) expect(isNativeTextEditingTarget(target)).toBe(false);
   });
 
-  test("preserves the native menu only when the pointer directly hits selected text", () => {
-    const selected = document.createElement("p");
-    const selectedText = document.createTextNode("复制这一段");
+  test("preserves native menu only when pointer hits selected text and caret offset matches", () => {
+    const selected = el("p");
+    const selectedText = document.createTextNode("01234567890123456789");
     selected.append(selectedText);
-    const elsewhere = document.createElement("p");
+    const elsewhere = el("p");
     const elsewhereText = document.createTextNode("其他段落");
     elsewhere.append(elsewhereText);
     document.body.append(selected, elsewhere);
 
-    const range = document.createRange();
-    range.selectNodeContents(selectedText);
-    useRangeRect(range);
-    const selection = document.getSelection()!;
-    selection.addRange(range);
-
-    pointAt(selectedText);
-    expect(shouldPreserveNativeContextMenu({ target: selected, clientX: 10, clientY: 10 })).toBe(
-      true,
-    );
-
+    const selection = selectText(selectedText, 0, 5);
+    pointAt(selectedText, 2);
+    expect(hit(selected)).toBe(true);
+    pointAt(selectedText, 18);
+    expect(hit(selected)).toBe(false);
+    pointAt(selectedText, 5);
+    expect(hit(selected, 35)).toBe(false);
     pointAt(elsewhereText);
-    expect(shouldPreserveNativeContextMenu({ target: elsewhere, clientX: 10, clientY: 10 })).toBe(
-      false,
-    );
-
+    expect(hit(elsewhere)).toBe(false);
     selection.removeAllRanges();
     pointAt(selectedText);
-    expect(shouldPreserveNativeContextMenu({ target: selected, clientX: 10, clientY: 10 })).toBe(
-      false,
-    );
+    expect(hit(selected)).toBe(false);
   });
 
-  test("checks the caret offset within a selected text range", () => {
-    const paragraph = document.createElement("p");
-    const text = document.createTextNode("01234567890123456789");
-    paragraph.append(text);
-    document.body.append(paragraph);
-
-    const range = document.createRange();
-    range.setStart(text, 0);
-    range.setEnd(text, 5);
-    useRangeRect(range);
-    document.getSelection()!.addRange(range);
-
-    pointAt(text, 2);
-    expect(shouldPreserveNativeContextMenu({ target: paragraph, clientX: 10, clientY: 10 })).toBe(
-      true,
-    );
-
-    pointAt(text, 18);
-    expect(shouldPreserveNativeContextMenu({ target: paragraph, clientX: 10, clientY: 10 })).toBe(
-      false,
-    );
-
-    pointAt(text, 5);
-    expect(shouldPreserveNativeContextMenu({ target: paragraph, clientX: 35, clientY: 10 })).toBe(
-      false,
-    );
-  });
-
-  test("uses the focused text context for keyboard invocation", () => {
-    const input = document.createElement("input");
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    document.body.append(input, checkbox);
-
-    expect(shouldPreserveNativeContextMenuForKeyboard(input)).toBe(true);
-    expect(shouldPreserveNativeContextMenuForKeyboard(checkbox)).toBe(false);
-  });
-
-  test("preserves keyboard menus only for a selection inside the focused context", () => {
-    const node = document.createElement("div");
-    const paragraph = document.createElement("p");
+  test("uses focused text context and selection for keyboard invocation, and cancels non-text DOM fallback", () => {
+    const [input, checkbox, node, paragraph, button] = [
+      el("input"),
+      el("input", { type: "checkbox" }),
+      el("div"),
+      el("p"),
+      el("button"),
+    ];
     const text = document.createTextNode("焦点内的选区");
     paragraph.append(text);
     node.append(paragraph);
-    const button = document.createElement("button");
-    document.body.append(node, button);
+    document.body.append(input, checkbox, node, button);
 
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    document.getSelection()!.addRange(range);
+    expect(kb(input)).toBe(true);
+    expect(kb(checkbox)).toBe(false);
+    const selection = selectText(text);
+    expect(kb(node)).toBe(true);
+    expect(kb(button)).toBe(false);
+    selection.removeAllRanges();
+    expect(kb(node)).toBe(false);
 
-    expect(shouldPreserveNativeContextMenuForKeyboard(node)).toBe(true);
-    expect(shouldPreserveNativeContextMenuForKeyboard(button)).toBe(false);
-
-    document.getSelection()!.removeAllRanges();
-    expect(shouldPreserveNativeContextMenuForKeyboard(node)).toBe(false);
-  });
-});
-
-describe("desktop context menu DOM fallback", () => {
-  test("cancels remaining non-text menus and leaves text menus untouched", () => {
-    const dispose = installDesktopContextMenuFallback(window);
-    try {
-      const shell = document.createElement("div");
-      const input = document.createElement("input");
-      document.body.append(shell, input);
-
-      const shellEvent = contextMenu(shell);
-      expect(shell.dispatchEvent(shellEvent)).toBe(false);
-      expect(shellEvent.defaultPrevented).toBe(true);
-
-      const inputEvent = contextMenu(input);
-      expect(input.dispatchEvent(inputEvent)).toBe(true);
-      expect(inputEvent.defaultPrevented).toBe(false);
-    } finally {
-      dispose();
-    }
+    registerCleanup(installDesktopContextMenuFallback(window));
+    const shell = el("div");
+    document.body.append(shell);
+    const shellEvent = cmEvent();
+    expect(shell.dispatchEvent(shellEvent)).toBe(false);
+    expect(shellEvent.defaultPrevented).toBe(true);
+    const inputEvent = cmEvent();
+    expect(input.dispatchEvent(inputEvent)).toBe(true);
+    expect(inputEvent.defaultPrevented).toBe(false);
   });
 });

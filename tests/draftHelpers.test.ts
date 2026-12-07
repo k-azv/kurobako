@@ -11,166 +11,98 @@ import {
   partitionFooterParametersForViewport,
   referencesDiffer,
 } from "@/features/configuration/draftHelpers";
-import type {
-  InputMode,
-  ModelCapabilities,
-  NodeDraft,
-  Parameter,
-  ReferenceSlot,
-} from "@/mygo";
+import type { ModelCapabilities, Parameter, ReferenceSlot } from "@/mygo";
+import {
+  independentReferenceSlot as ir,
+  makeDraft,
+  makeInputMode,
+  makeMediaPreview,
+  nodeReferenceSlot as nr,
+} from "./helpers/factories";
 
-function parameter(
-  key: string,
-  defaultValue: string,
-  options = [
-    { value: defaultValue, label: defaultValue },
-    { value: "alternate", label: "alternate" },
+const opt = (value: string) => [{ value, label: value }];
+const param = (key: string, def: string, extra?: Partial<Parameter>): Parameter => ({
+  key,
+  label: key,
+  kind: "select",
+  options: [opt(def)[0]!, opt("alternate")[0]!],
+  default: def,
+  advanced: false,
+  dynamic_options: key === "voice_id",
+  ...extra,
+});
+const footerModel = (): ModelCapabilities => ({
+  id: "video",
+  label: "video",
+  provider_id: "minimax",
+  provider_name: "MiniMax",
+  preset_id: "",
+  protocol: "",
+  node_kind: "video",
+  supports_cancel: false,
+  modes: [
+    makeInputMode({
+      id: "text-to-video",
+      label: "text-to-video",
+      roles: { reference: ["text", "image", "video", "audio"] },
+      parameter_overrides: {
+        h2: {
+          disabled: false,
+          options: [
+            { value: "x", label: "选项 X" },
+            { value: "y", label: "选项 Y" },
+          ],
+          default: "y",
+        },
+        h3: { disabled: false, options: [], default: "z" },
+        gone: { disabled: true, options: [], default: "" },
+      },
+    }),
   ],
-): Parameter {
-  return {
-    key,
-    label: key,
-    kind: "select",
-    options,
-    default: defaultValue,
-    advanced: false,
-    dynamic_options: key === "voice_id",
-  };
-}
+  parameters: [
+    param("h1", "a", { options: opt("a") }),
+    param("h2", "c", { options: opt("c") }),
+    param("emotion", "calm", { options: opt("calm"), advanced: true, group: "表达与优化" }),
+    param("h3", "d", { options: opt("d") }),
+    param("h4", "f", { options: opt("f") }),
+    param("format", "mp3", { options: opt("mp3"), advanced: true, group: "输出规格" }),
+    param("gone", "x", { options: opt("x") }),
+  ],
+  constraints: [],
+});
+const groupKeys = ({ moreGroups }: ReturnType<typeof partitionFooterParameters>) =>
+  moreGroups.map((group) => [group.label, group.parameters.map((value) => value.key)] as const);
 
-function mode(id: string, overrides: InputMode["parameter_overrides"] = {}): InputMode {
-  return {
-    id,
-    label: id,
-    roles: { reference: ["text", "image", "video", "audio"] },
-    role_rules: {},
-    limits: {},
-    parameter_overrides: overrides,
-  };
-}
-
-function model(
-  providerID: string,
-  providerName: string,
-  id: string,
-  parameters: Parameter[],
-  modes: InputMode[] = [mode("generate")],
-): ModelCapabilities {
-  return {
-    id,
-    label: id,
-    provider_id: providerID,
-    provider_name: providerName,
-    preset_id: "",
-    protocol: "",
-    node_kind: "video",
-    supports_cancel: false,
-    modes,
-    parameters,
-    constraints: [],
-  };
-}
-
-function draft(
-  providerID: string,
-  modelID: string,
-  params: Record<string, string>,
-  inputMode = "generate",
-): NodeDraft {
-  const references: ReferenceSlot[] = [
-    {
-      kind: "node_reference",
-      source_node_id: "source-1",
-      asset_id: "asset-1",
-      role: "reference",
-    },
-  ];
-  return {
-    revision: 4,
-    expected_revision: 4,
-    provider_id: providerID,
-    provider_name: providerID,
-    provider_available: true,
-    model_id: modelID,
-    model_available: true,
-    input_mode: inputMode,
-    prompt: "保留提示词",
-    params,
-    param_stash: {},
-    references,
-    errors: [],
-    warnings: [],
-  };
-}
-
-function nodeReference(sourceNodeID: string, assetID: string): ReferenceSlot {
-  return {
-    kind: "node_reference",
-    source_node_id: sourceNodeID,
-    asset_id: assetID,
-    role: "reference",
-  };
-}
-
-function independentReference(assetID: string, role = "reference"): ReferenceSlot {
-  return {
-    kind: "independent_asset",
-    source_node_id: "",
-    asset_id: assetID,
-    role,
-  };
-}
-
-describe("draftHelpers draft copies", () => {
-  test("clones mutable draft fields without sharing nested values", () => {
-    const original = draft("provider-a", "model-a", {
-      duration: "5",
-    });
-    original.param_stash["provider-a|model-a"] = {
-      duration: "10",
-    };
-    original.references[0]!.media = {
-      duration_ms: 0,
-      fps: 0,
+describe("draftHelpers draft copies & comparisons", () => {
+  test("clones mutable draft fields and reference_admission without sharing", () => {
+    const media = makeMediaPreview({
       name: "frame.png",
-      mime_type: "image/png",
       media_url: "kurobako://media/frame",
       size_bytes: 3,
-      width: 1,
-      height: 1,
-      has_metadata: true,
+    });
+    const imgKind = {
+      accepted: true,
+      used: 1,
+      has_limit: true,
+      limit: 2,
+      role_available: true,
+      default_role: "last_frame",
     };
-
+    const original = makeDraft({
+      revision: 4,
+      provider_id: "provider-a",
+      provider_name: "provider-a",
+      model_id: "model-a",
+      params: { duration: "5" },
+      param_stash: { "provider-a|model-a": { duration: "10" } },
+      references: [nr("source-1", "asset-1", "reference", media)],
+      reference_admission: { ready: true, kinds: { image: imgKind } },
+    });
     const copy = cloneDraft(original);
     copy.params.duration = "15";
     copy.param_stash["provider-a|model-a"]!.duration = "15";
     copy.references[0]!.role = "first_frame";
     copy.references[0]!.media!.name = "copy.png";
-
-    expect(original.params.duration).toBe("5");
-    expect(original.param_stash["provider-a|model-a"]!.duration).toBe("10");
-    expect(original.references[0]!.role).toBe("reference");
-    expect(original.references[0]!.media!.name).toBe("frame.png");
-  });
-
-  test("clones reference admission and omits an undefined admission", () => {
-    const original = draft("provider-a", "model-a", {});
-    original.reference_admission = {
-      ready: true,
-      kinds: {
-        image: {
-          accepted: true,
-          used: 1,
-          has_limit: true,
-          limit: 2,
-          role_available: true,
-          default_role: "last_frame",
-        },
-      },
-    };
-
-    const copy = cloneDraft(original);
-    expect(copy.reference_admission).not.toBe(original.reference_admission);
     copy.reference_admission!.ready = false;
     copy.reference_admission!.kinds.image!.accepted = false;
     copy.reference_admission!.kinds.video = {
@@ -181,389 +113,165 @@ describe("draftHelpers draft copies", () => {
       role_available: true,
     };
 
-    expect(original.reference_admission.ready).toBe(true);
-    expect(original.reference_admission.kinds.image).toEqual({
-      accepted: true,
-      used: 1,
-      has_limit: true,
-      limit: 2,
-      role_available: true,
-      default_role: "last_frame",
-    });
-    expect(original.reference_admission.kinds.video).toBeUndefined();
-
-    const withoutAdmission = cloneDraft({ ...original, reference_admission: undefined });
-    expect(Object.hasOwn(withoutAdmission, "reference_admission")).toBe(false);
+    expect(original.params.duration).toBe("5");
+    expect(original.param_stash["provider-a|model-a"]!.duration).toBe("10");
+    expect(original.references[0]!.role).toBe("reference");
+    expect(original.references[0]!.media!.name).toBe("frame.png");
+    expect(original.reference_admission!.ready).toBe(true);
+    expect(original.reference_admission!.kinds.image).toEqual(imgKind);
+    expect(original.reference_admission!.kinds.video).toBeUndefined();
+    expect(
+      Object.hasOwn(
+        cloneDraft({ ...original, reference_admission: undefined }),
+        "reference_admission",
+      ),
+    ).toBe(false);
   });
-});
-
-describe("draftHelpers draft copies", () => {
 
   test("compares persistent reference fields and ignores node media views", () => {
-    const references: ReferenceSlot[] = [
-      {
-        kind: "node_reference",
-        source_node_id: "source-1",
-        asset_id: "asset-1",
-        role: "reference",
-        media: {
-          duration_ms: 0,
-          fps: 0,
-          name: "frame.png",
-          mime_type: "image/png",
-          media_url: "kurobako://media/frame",
-          size_bytes: 3,
-          width: 1,
-          height: 1,
-          has_metadata: true,
-        },
-      },
-    ];
-    const copy = references.map((slot) => ({ ...slot }));
-    expect(referencesDiffer(references, copy)).toBe(false);
-
-    copy[0]!.asset_id = "asset-2";
-    copy[0]!.media = {
-      ...copy[0]!.media!,
-      name: "newer-frame.png",
-      media_url: "kurobako://media/newer-frame",
-    };
-    expect(referencesDiffer(references, copy)).toBe(false);
-
-    copy[0]!.role = "first_frame";
-    expect(referencesDiffer(references, copy)).toBe(true);
-
-    copy[0]!.role = "reference";
-    copy[0]!.source_node_id = "source-2";
-    expect(referencesDiffer(references, copy)).toBe(true);
-
-    const independent: ReferenceSlot[] = [
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "asset-2",
-        role: "reference",
-      },
-    ];
-    const independentCopy = structuredClone(independent);
-    independentCopy[0]!.source_node_id = "ignored";
-    expect(referencesDiffer(independent, independentCopy)).toBe(false);
-
-    independentCopy[0]!.asset_id = "asset-3";
-    expect(referencesDiffer(independent, independentCopy)).toBe(true);
-
-    independentCopy[0]!.asset_id = "asset-2";
-    independentCopy[0]!.role = "first_frame";
-    expect(referencesDiffer(independent, independentCopy)).toBe(true);
-
-    independentCopy[0]!.role = "reference";
-    independentCopy.push({
-      kind: "independent_asset",
-      source_node_id: "",
-      asset_id: "asset-3",
-      role: "reference",
+    const media = makeMediaPreview({
+      name: "frame.png",
+      media_url: "kurobako://media/frame",
+      size_bytes: 3,
     });
-    expect(referencesDiffer(independent, independentCopy)).toBe(true);
+    const baseNode = [nr("source-1", "asset-1", "reference", media)];
+    const newerMedia = makeMediaPreview({ name: "newer.png", media_url: "kurobako://media/newer" });
+    expect(referencesDiffer(baseNode, [{ ...baseNode[0]! }])).toBe(false);
+    expect(
+      referencesDiffer(baseNode, [{ ...baseNode[0]!, asset_id: "asset-2", media: newerMedia }]),
+    ).toBe(false);
+    expect(referencesDiffer(baseNode, [{ ...baseNode[0]!, role: "first_frame" }])).toBe(true);
+    expect(referencesDiffer(baseNode, [{ ...baseNode[0]!, source_node_id: "source-2" }])).toBe(
+      true,
+    );
+
+    const ind = [ir("asset-2")];
+    expect(referencesDiffer(ind, [{ ...ind[0]!, source_node_id: "ignored" }])).toBe(false);
+    expect(referencesDiffer(ind, [{ ...ind[0]!, asset_id: "asset-3" }])).toBe(true);
+    expect(referencesDiffer(ind, [{ ...ind[0]!, role: "first_frame" }])).toBe(true);
+    expect(referencesDiffer(ind, [...ind, ir("asset-3")])).toBe(true);
   });
 });
 
 describe("draftHelpers reference remapping", () => {
-  test("restores independent references without breaking live node wires", () => {
-    const previous: ReferenceSlot[] = [
-      {
-        kind: "node_reference",
-        source_node_id: "source-a",
-        asset_id: "old-a",
-        role: "reference",
-      },
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "independent-old",
-        role: "first_frame",
-      },
-      {
-        kind: "node_reference",
-        source_node_id: "source-b",
-        asset_id: "old-b",
-        role: "reference",
-      },
+  test("restores independent references and duplicate slots while keeping live node wires", () => {
+    const prev1: ReferenceSlot[] = [
+      nr("source-a", "old-a"),
+      ir("independent-old", "first_frame"),
+      nr("source-b", "old-b"),
     ];
-    const live: ReferenceSlot[] = [
-      {
-        kind: "node_reference",
-        source_node_id: "source-a",
-        asset_id: "live-a",
-        role: "reference",
-      },
-      {
-        kind: "independent_asset",
-        source_node_id: "",
-        asset_id: "independent-live",
-        role: "first_frame",
-      },
-      {
-        kind: "node_reference",
-        source_node_id: "source-c",
-        asset_id: "live-c",
-        role: "reference",
-      },
+    const live1: ReferenceSlot[] = [
+      nr("source-a", "live-a"),
+      ir("independent-live", "first_frame"),
+      nr("source-c", "live-c"),
     ];
+    const merged1 = mergeUndoReferences(prev1, live1, false);
+    expect(merged1).toEqual([live1[0]!, prev1[1]!, live1[2]!]);
+    expect(merged1).not.toBe(prev1);
+    expect(merged1[1]).not.toBe(prev1[1]);
+    expect(mergeUndoReferences(prev1, live1, true)).toEqual(prev1);
+    expect(mergeUndoReferences(prev1, live1, true)).not.toBe(prev1);
 
-    const merged = mergeUndoReferences(previous, live, false);
-
-    expect(merged).toEqual([live[0]!, previous[1]!, live[2]!]);
-    expect(merged).not.toBe(previous);
-    expect(merged[1]).not.toBe(previous[1]);
-    expect(mergeUndoReferences(previous, live, true)).toEqual(previous);
-    expect(mergeUndoReferences(previous, live, true)).not.toBe(previous);
-  });
-
-  test("keeps duplicate independent images and typed wires stable", () => {
-    const previous: ReferenceSlot[] = [
-      { ...independentReference("shared"), role: "first_frame" },
-      nodeReference("text-1", "text-asset"),
-      { ...independentReference("shared"), role: "last_frame" },
-      nodeReference("image-1", "old-image"),
+    const prev2: ReferenceSlot[] = [
+      ir("shared", "first_frame"),
+      nr("text-1", "text-asset"),
+      ir("shared", "last_frame"),
+      nr("image-1", "old-image"),
     ];
-
-    const live: ReferenceSlot[] = [
-      {
-        ...nodeReference("image-1", "live-image"),
-        role: "reference",
-      },
-      {
-        ...nodeReference("text-1", "live-text"),
-        role: "reference",
-      },
-      independentReference("shared"),
-      independentReference("shared"),
-      nodeReference("text-2", "later-text"),
+    const live2: ReferenceSlot[] = [
+      nr("image-1", "live-image"),
+      nr("text-1", "live-text"),
+      ir("shared"),
+      ir("shared"),
+      nr("text-2", "later-text"),
     ];
-    const merged = mergeUndoReferences(previous, live, false);
-    expect(merged).toEqual([previous[0], live[1], previous[2], live[0], live[4]]);
-    expect(merged.map((slot) => slot.role)).toEqual([
+    const merged2 = mergeUndoReferences(prev2, live2, false);
+    expect(merged2).toEqual([prev2[0], live2[1], prev2[2], live2[0], live2[4]]);
+    expect(merged2.map((slot) => slot.role)).toEqual([
       "first_frame",
       "reference",
       "last_frame",
       "reference",
       "reference",
     ]);
-    expect(merged.filter((slot) => slot.kind === "independent_asset")).toHaveLength(2);
     expect(
-      merged.filter((slot) => slot.kind === "independent_asset").map((slot) => slot.asset_id),
+      merged2.filter((slot) => slot.kind === "independent_asset").map((slot) => slot.asset_id),
     ).toEqual(["shared", "shared"]);
   });
 });
 
-function footerFixture() {
-  const option = (value: string) => [{ value, label: value }];
-  const parameters: Parameter[] = [
-    parameter("h1", "a", option("a")),
-    parameter("h2", "c", option("c")),
-    {
-      ...parameter("emotion", "calm", option("calm")),
-      advanced: true,
-      group: "表达与优化",
-    },
-    parameter("h3", "d", option("d")),
-    parameter("h4", "f", option("f")),
-    {
-      ...parameter("format", "mp3", option("mp3")),
-      advanced: true,
-      group: "输出规格",
-    },
-    parameter("gone", "x", option("x")),
-  ];
-  const target = model("minimax", "MiniMax", "video", parameters, [
-    {
-      ...mode("text-to-video"),
-      parameter_overrides: {
-        h2: {
-          disabled: false,
-          options: [
-            { value: "x", label: "选项 X" },
-            { value: "y", label: "选项 Y" },
-          ],
-          default: "y",
-        },
-        h3: {
-          disabled: false,
-          options: [],
-          default: "z",
-        },
-        gone: {
-          disabled: true,
-          options: [],
-          default: "",
-        },
-      },
-    },
-  ]);
-  return target;
-}
-
-function groupKeys({ moreGroups }: ReturnType<typeof partitionFooterParameters>) {
-  return moreGroups.map((group) => ({
-    label: group.label,
-    keys: group.parameters.map((value) => value.key),
-  }));
-}
-
 describe("draftHelpers footer partitioning", () => {
-  test("keeps every regular parameter inline above the compact breakpoint", () => {
-    const target = footerFixture();
-    const { inlineParams, moreGroups } = partitionFooterParametersForViewport(
-      target,
-      target.modes[0]!,
-      761,
+  const gExpr = ["表达与优化", ["emotion"]] as const;
+  const gFmt = ["输出规格", ["format"]] as const;
+  const gCom = ["常用参数", ["h1", "h2", "h3", "h4"]] as const;
+  test.each([
+    [761, ["h1", "h2", "h3", "h4"], [gExpr, gFmt]],
+    [760, [], [gCom, gExpr, gFmt]],
+  ] as const)("partitions parameters at %ipx", (width, expectedInline, expectedGroups) => {
+    const target = footerModel();
+    const result = partitionFooterParametersForViewport(target, target.modes[0]!, width);
+    expect(result.inlineParams.map((value) => value.key)).toEqual([...expectedInline]);
+    expect(groupKeys(result)).toEqual(
+      expectedGroups.map(([label, keys]) => [label, [...keys]] as const),
     );
-    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
-    expect(inlineParams[1]?.default).toBe("y");
-    expect(inlineParams[1]?.options.map((option) => option.value)).toEqual(["x", "y"]);
-    expect(inlineParams[2]?.default).toBe("z");
-    expect(groupKeys({ inlineParams, moreGroups })).toEqual([
-      { label: "表达与优化", keys: ["emotion"] },
-      { label: "输出规格", keys: ["format"] },
-    ]);
+    const h2 = result.inlineParams[1] ?? result.moreGroups[0]?.parameters[1];
+    expect(h2?.default).toBe("y");
+    expect(h2?.options.map((option) => option.value)).toEqual(["x", "y"]);
+    if (width > 760) expect(result.inlineParams[2]?.default).toBe("z");
   });
 
-  test("moves every regular parameter into the leading common group at 760px", () => {
-    const target = footerFixture();
-    const { inlineParams, moreGroups } = partitionFooterParametersForViewport(
-      target,
-      target.modes[0]!,
-      760,
-    );
-    expect(inlineParams).toEqual([]);
-    expect(groupKeys({ inlineParams, moreGroups })).toEqual([
-      { label: "常用参数", keys: ["h1", "h2", "h3", "h4"] },
-      { label: "表达与优化", keys: ["emotion"] },
-      { label: "输出规格", keys: ["format"] },
-    ]);
-    expect(moreGroups[0]?.parameters[1]?.default).toBe("y");
-    expect(moreGroups[0]?.parameters[1]?.options.map((option) => option.value)).toEqual([
-      "x",
-      "y",
-    ]);
+  test("falls back to common group for ungrouped advanced params and keeps dock widths independent", () => {
+    const target = footerModel();
+    target.parameters.push(param("temperature", "0.7", { advanced: true }));
+    const result = partitionFooterParameters(target, target.modes[0]!, false);
+    expect(result.inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
+    expect(groupKeys(result)).toEqual([gExpr, gFmt, ["常用参数", ["temperature"]]]);
   });
 
-  test("falls back to the common group for advanced parameters without a group", () => {
-    const target = footerFixture();
-    target.parameters.push({ ...parameter("temperature", "0.7"), advanced: true });
-    const { inlineParams, moreGroups } = partitionFooterParameters(target, target.modes[0]!, false);
-    expect(inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
-    expect(groupKeys({ inlineParams, moreGroups })).toEqual([
-      { label: "表达与优化", keys: ["emotion"] },
-      { label: "输出规格", keys: ["format"] },
-      { label: "常用参数", keys: ["temperature"] },
-    ]);
-  });
-
-  test("keeps the dock width independent of model and parameter labels", () => {
-    expect(footerDockWidth(1280)).toBe(footerBaseWidth);
-    expect(footerDockWidth(761)).toBe(footerBaseWidth);
-    expect(footerDockWidth(760)).toBe(footerBaseWidth);
-    expect(footerDockWidth(640)).toBe(608);
-    expect(footerDockWidth(500)).toBe(468);
-    expect(footerDockWidth(20, 16)).toBe(1);
-    expect(footerMaxWidth(1280)).toBe(1248);
-    expect(footerMaxWidth(500)).toBe(468);
-    expect(footerMaxWidth(20, 16)).toBe(1);
+  test.each([
+    [1280, undefined, footerBaseWidth, 1248],
+    [761, undefined, footerBaseWidth, undefined],
+    [760, undefined, footerBaseWidth, undefined],
+    [640, undefined, 608, undefined],
+    [500, undefined, 468, 468],
+    [20, 16, 1, 1],
+  ] as const)("computes viewport-independent dock widths (%i)", (viewport, margin, dock, max) => {
+    expect(footerDockWidth(viewport, margin)).toBe(dock);
+    if (max !== undefined) expect(footerMaxWidth(viewport, margin)).toBe(max);
   });
 });
 
-describe("mergeConcurrentNodeReferences", () => {
-  test("preserves server wire additions/deletions while merging concurrent local wires", () => {
-    const merged = mergeConcurrentNodeReferences(
-      [nodeReference("node-b", "asset-b")],
-      [nodeReference("node-a", "asset-a")],
-      [nodeReference("node-a", "asset-a"), nodeReference("node-c", "asset-c")],
-    );
+describe("mergeConcurrentNodeReferences & mergeConcurrentDraft", () => {
+  const [na, nb, nc, nd] = [
+    nr("node-a", "asset-a"),
+    nr("node-b", "asset-b"),
+    nr("node-c", "asset-c"),
+    nr("node-d", "asset-d"),
+  ];
+  test("preserves server wire additions/deletions and independent assets while merging local wires", () => {
+    const merged = mergeConcurrentNodeReferences([nb], [na], [na, nc]);
     expect(merged.map((slot) => slot.source_node_id)).toEqual(["node-b", "node-c"]);
+    const [serverInd, versionInd] = [ir("original-img"), ir("version-img")];
+    expect(
+      mergeConcurrentNodeReferences([serverInd, na], [versionInd, na], [versionInd, nd]),
+    ).toEqual([serverInd, nd]);
   });
 
-  test("drops locally disconnected wires and keeps server independent assets", () => {
-    const serverIndependent: ReferenceSlot = {
-      kind: "independent_asset",
-      source_node_id: "",
-      asset_id: "original-img",
-      role: "reference",
-    };
-    const versionIndependent: ReferenceSlot = {
-      kind: "independent_asset",
-      source_node_id: "",
-      asset_id: "version-img",
-      role: "reference",
-    };
-    const merged = mergeConcurrentNodeReferences(
-      [serverIndependent, nodeReference("node-a", "asset-a")],
-      [versionIndependent, nodeReference("node-a", "asset-a")],
-      [versionIndependent, nodeReference("node-d", "asset-d")],
-    );
-    expect(merged).toEqual([serverIndependent, nodeReference("node-d", "asset-d")]);
-  });
-});
-
-describe("mergeConcurrentDraft", () => {
-  function baseDraft(revision: number, prompt: string, references: ReferenceSlot[]): NodeDraft {
-    return {
-      revision,
-      expected_revision: revision,
-      provider_id: "provider",
-      provider_name: "服务商",
-      provider_available: true,
-      model_id: "model",
-      model_available: true,
-      input_mode: "generate",
-      prompt,
-      params: {},
-      param_stash: {},
-      references,
-      errors: [],
-      warnings: [],
-    };
-  }
-
-  test("keeps server prompt when only wires were edited concurrently", () => {
-    const baseRefs = [nodeReference("node-a", "asset-a")];
-    const server = baseDraft(5, "服务端最新提示词", [nodeReference("node-b", "asset-b")]);
-    const live = baseDraft(1, "旧本地提示词", [
-      nodeReference("node-a", "asset-a"),
-      nodeReference("node-c", "asset-c"),
-    ]);
-    const merged = mergeConcurrentDraft(server, baseRefs, live, {
-      promptEdited: false,
-      referencesEdited: true,
-    });
-    expect(merged.prompt).toBe("服务端最新提示词");
-    expect(merged.references.map((slot) => slot.source_node_id)).toEqual(["node-b", "node-c"]);
-  });
-
-  test("keeps server references when only prompt was edited concurrently", () => {
-    const baseRefs = [nodeReference("node-a", "asset-a")];
-    const server = baseDraft(5, "服务端提示词", [nodeReference("node-b", "asset-b")]);
-    const live = baseDraft(1, "并发编辑提示词", [nodeReference("node-c", "asset-c")]);
-    const merged = mergeConcurrentDraft(server, baseRefs, live, {
-      promptEdited: true,
-      referencesEdited: false,
-    });
-    expect(merged.prompt).toBe("并发编辑提示词");
-    expect(merged.references.map((slot) => slot.source_node_id)).toEqual(["node-b"]);
-  });
-
-  test("preserves both concurrent prompt and concurrent wire edits", () => {
-    const baseRefs = [nodeReference("node-a", "asset-a")];
-    const server = baseDraft(5, "服务端提示词", [nodeReference("node-b", "asset-b")]);
-    const live = baseDraft(1, "本地新提示词", [
-      nodeReference("node-a", "asset-a"),
-      nodeReference("node-c", "asset-c"),
-    ]);
-    const merged = mergeConcurrentDraft(server, baseRefs, live, {
-      promptEdited: true,
-      referencesEdited: true,
-    });
-    expect(merged.prompt).toBe("本地新提示词");
-    expect(merged.references.map((slot) => slot.source_node_id)).toEqual(["node-b", "node-c"]);
-  });
+  const concurrentCases: Array<
+    [string, boolean, boolean, string, ReferenceSlot[], string, string[]]
+  > = [
+    ["wires only", false, true, "旧本地提示词", [na, nc], "服务端提示词", ["node-b", "node-c"]],
+    ["prompt only", true, false, "并发编辑提示词", [nc], "并发编辑提示词", ["node-b"]],
+    ["both", true, true, "本地新提示词", [na, nc], "本地新提示词", ["node-b", "node-c"]],
+  ];
+  test.each(concurrentCases)(
+    "merges concurrent draft (%s)",
+    (_l, promptEdited, referencesEdited, livePrompt, liveRefs, expectedPrompt, expectedSources) => {
+      const server = makeDraft({ revision: 5, prompt: "服务端提示词", references: [nb] });
+      const live = makeDraft({ revision: 1, prompt: livePrompt, references: [...liveRefs] });
+      const merged = mergeConcurrentDraft(server, [na], live, { promptEdited, referencesEdited });
+      expect(merged.prompt).toBe(expectedPrompt);
+      expect(merged.references.map((slot) => slot.source_node_id)).toEqual(expectedSources);
+    },
+  );
 });

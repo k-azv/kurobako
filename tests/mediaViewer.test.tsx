@@ -1,0 +1,350 @@
+import { describe, expect, mock, spyOn, test } from "bun:test";
+import type { ComponentProps } from "react";
+import type { VersionApplyOutcome } from "@/features/canvas/canvasVersionCoordinator";
+import { MediaViewer } from "@/features/media/MediaViewer";
+import { MetadataPanel } from "@/features/media/mediaViewerMetadata";
+import {
+  Assets,
+  Generation,
+  type AssetMetadata,
+  type ModelCapabilities,
+  type NodeVersion,
+} from "@/mygo";
+import {
+  cleanupDom,
+  click,
+  flushMicrotasks,
+  pressKey,
+  render,
+  type RenderedView,
+} from "./helpers/dom";
+import { makeInputMode, makeMediaPreview, makeProvider, makeVersion } from "./helpers/factories";
+
+const preview = (name: string) =>
+  makeMediaPreview({
+    name,
+    media_url: `/versions/${encodeURIComponent(name)}.png`,
+    size_bytes: 12,
+    width: 640,
+    height: 360,
+  });
+const ver = (id: string, num: number, ok = true): NodeVersion =>
+  makeVersion({
+    id,
+    version_number: num,
+    created_at: num,
+    media: ok ? preview(`版本 ${num}`) : undefined,
+  });
+const paramsJson =
+  '{"duration":"5","aspect_ratio":"adaptive","prompt_optimizer":"true","custom_flag":"精确值"}';
+const meta = (overrides: Partial<AssetMetadata> = {}): AssetMetadata => ({
+  asset_id: "asset-1",
+  project_id: "project",
+  provider_id: "provider-1",
+  model_id: "model-1",
+  input_mode: "reference",
+  prompt: "雨夜镜头",
+  params_json: paramsJson,
+  created_at: 0,
+  inputs: [],
+  ...overrides,
+});
+const opt = (value: string, label = value) => ({ value, label });
+const param = (key: string, label: string, kind: string, ...options: ReturnType<typeof opt>[]) => ({
+  key,
+  label,
+  kind,
+  options,
+  default: options[0]?.value ?? "",
+  advanced: false,
+  dynamic_options: false,
+});
+const arOverride = { disabled: false, default: "adaptive", options: [opt("adaptive", "自适应")] };
+const catalogModel = (): ModelCapabilities => ({
+  id: "model-1",
+  label: "海螺视频 2.3",
+  provider_id: "provider-1",
+  provider_name: "MiniMax 主账号",
+  preset_id: "minimax",
+  protocol: "",
+  node_kind: "video",
+  supports_cancel: true,
+  modes: [
+    makeInputMode({
+      id: "reference",
+      label: "参考生视频",
+      parameter_overrides: { aspect_ratio: arOverride },
+    }),
+  ],
+  parameters: [
+    param("duration", "时长", "select", opt("5"), opt("10")),
+    param("aspect_ratio", "画面比例", "select", opt("16:9", "横屏"), opt("9:16", "竖屏")),
+    param("prompt_optimizer", "提示词优化", "toggle", opt("true", "开启"), opt("false", "关闭")),
+  ],
+  constraints: [],
+});
+const appliedOk = async () => ({ status: "applied" as const, message: "" });
+const switchFlow = {
+  onRequestSwitchVersion: async () => ({ apply: null }),
+  onPreviewVersionConfig: async () => ({ basis: { revision: 0, wires: [] }, preview: null }),
+  onRetryVersionConfig: appliedOk,
+  onRetryVersionCanvasReload: appliedOk,
+};
+async function openViewer(
+  val: Partial<ComponentProps<typeof MediaViewer>["value"]> = {},
+  props: Partial<Omit<ComponentProps<typeof MediaViewer>, "value">> = {},
+) {
+  await cleanupDom();
+  const base = {
+    nodeID: "node",
+    source: "project-asset" as const,
+    assetID: "asset-v1",
+    kind: "image" as const,
+    media: preview("版本 1"),
+    versionID: "v1",
+    selectedVersionID: "v2",
+    versions: [ver("v1", 1), ver("v2", 2)],
+  };
+  const view = await render(
+    <MediaViewer
+      value={{ ...base, ...val }}
+      close={() => {}}
+      exportMedia={() => {}}
+      exportState={{ status: "idle" }}
+      versionSwitchFlow={switchFlow}
+      {...props}
+    />,
+  );
+  await flushMicrotasks(2);
+  return view;
+}
+const pressStage = async (view: RenderedView, key: string) => (
+  await pressKey(view.byTestID("media-viewer-stage"), key),
+  await flushMicrotasks()
+);
+const textOf = (view: RenderedView, id: string) => view.byTestID(id).textContent;
+const has = (view: RenderedView, id: string, sub: string) =>
+  expect(textOf(view, id)).toContain(sub);
+const absent = (view: RenderedView, id: string) => expect(view.queryTestID(id)).toBeNull();
+const isDisabled = (view: RenderedView, id: string) =>
+  view.byTestID<HTMLButtonElement>(id).disabled;
+
+describe("MediaViewer version preview, selection, export, and dismiss", () => {
+  test("Escape closes metadata panel first and closes viewer on second press", async () => {
+    const close = mock(() => {});
+    const spy = spyOn(Assets, "getAssetMetadata").mockResolvedValue(meta({ asset_id: "asset-v1" }));
+    try {
+      const view = await openViewer({ metadataOpen: true, versions: [ver("v1", 1)] }, { close });
+      expect(view.queryTestID("viewer-metadata-panel")).not.toBeNull();
+      await pressStage(view, "Escape");
+      expect(view.queryTestID("viewer-metadata-panel")).toBeNull();
+      expect(close).not.toHaveBeenCalled();
+      await pressStage(view, "Escape");
+      expect(close).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("navigates available versions by keyboard and skips missing media", async () => {
+    const view = await openViewer({
+      selectedVersionID: "v4",
+      versions: [ver("v1", 1), ver("v2", 2, false), ver("v4", 4)],
+    });
+    has(view, "viewer-version-status", "V1 / 共 2 版");
+    expect(isDisabled(view, "viewer-version-previous")).toBe(true);
+    expect(isDisabled(view, "viewer-version-next")).toBe(false);
+
+    await pressStage(view, "ArrowRight");
+    has(view, "viewer-version-status", "V4 / 共 2 版");
+    has(view, "viewer-version-selected", "当前选用");
+    absent(view, "viewer-use-version");
+    expect(isDisabled(view, "viewer-version-next")).toBe(true);
+
+    await pressStage(view, "ArrowLeft");
+    has(view, "viewer-version-status", "V1 / 共 2 版");
+  });
+
+  test("keeps metadata open across version switches and scopes config apply to starting version", async () => {
+    const spy = spyOn(Assets, "getAssetMetadata").mockImplementation(async (id) =>
+      meta({ asset_id: id, model_id: id === "asset-v1" ? "模型一" : "模型二", params_json: "{}" }),
+    );
+    try {
+      const mv = await openViewer({ metadataOpen: true });
+      has(mv, "viewer-metadata-panel", "模型一");
+      await pressStage(mv, "ArrowRight");
+      await flushMicrotasks();
+      has(mv, "viewer-metadata-panel", "模型二");
+      expect(spy.mock.calls.map(([id]) => id)).toEqual(["asset-v1", "asset-v2"]);
+    } finally {
+      spy.mockRestore();
+    }
+
+    const apply = Promise.withResolvers<VersionApplyOutcome>();
+    const requested: string[] = [];
+    const onApply = async (id: string) => (requested.push(id), apply.promise);
+    const av = await openViewer(
+      { metadataOpen: true },
+      { versionSwitchFlow: undefined, onApplyConfigToDraft: onApply },
+    );
+    await click(av.byTestID("viewer-apply-config"));
+    await pressStage(av, "ArrowRight");
+    const disabledWhilePending = isDisabled(av, "viewer-apply-config");
+    await click(av.byTestID("viewer-apply-config"));
+    apply.resolve({ status: "applied", message: "已应用第一版配置" });
+    await flushMicrotasks(2);
+    expect(av.queryTestID("viewer-apply-feedback")?.textContent ?? "").toBe("");
+    expect(disabledWhilePending).toBe(true);
+    expect(requested).toEqual(["v1"]);
+    expect(isDisabled(av, "viewer-apply-config")).toBe(false);
+  });
+
+  test("anchors version selection to footer, omits when locked, and leaves arrows to playback", async () => {
+    const reqs: Array<{ versionID: string; applyConfig: boolean }> = [];
+    const onSwitch = async (_id: string, target: NodeVersion, applyConfig: boolean) => (
+      reqs.push({ versionID: target.id, applyConfig }),
+      { apply: { status: "write-failed" as const, message: "草稿写入失败" } }
+    );
+    const sv = await openViewer(
+      {},
+      { versionSwitchFlow: { ...switchFlow, onRequestSwitchVersion: onSwitch } },
+    );
+    await click(sv.byTestID("viewer-use-version"));
+    await flushMicrotasks();
+    has(sv, "version-switch-dialog", "切换至版本 V1");
+    await click(sv.byTestID("version-switch-confirm"));
+    await flushMicrotasks();
+    expect(reqs).toEqual([{ versionID: "v1", applyConfig: false }]);
+    has(sv, "version-switch-partial", "已选用 V1");
+    has(sv, "viewer-version-selected", "当前选用");
+    absent(sv, "viewer-use-version");
+
+    const lv = await openViewer({ taskLocked: true });
+    expect(lv.queryTestID("viewer-version-status")).not.toBeNull();
+    absent(lv, "viewer-use-version");
+
+    const vv = await openViewer({ kind: "video" });
+    await pressKey(
+      vv.byTestID("viewer-video-scrubber").querySelector('[role="slider"]')!,
+      "ArrowRight",
+    );
+    await flushMicrotasks();
+    has(vv, "viewer-version-status", "V1 / 共 2 版");
+  });
+
+  test("exports the currently shown version and disables export while choosing or writing", async () => {
+    const exported: Array<{ assetID?: string; name: string }> = [];
+    const onExport = (entry: { assetID?: string; media: { name: string } }) =>
+      exported.push({ assetID: entry.assetID, name: entry.media.name });
+    const active = await openViewer({}, { exportMedia: onExport });
+    await pressStage(active, "ArrowRight");
+    await click(active.byRole("button", "另存为"));
+    expect(exported).toEqual([{ assetID: "asset-v2", name: "版本 2" }]);
+
+    let busyExports = 0;
+    const exportState = {
+      status: "writing" as const,
+      source: { kind: "asset" as const, id: "asset-v1" },
+      fileName: "版本 1.png",
+      path: "/tmp/版本 1.png",
+    };
+    const busy = await openViewer(
+      { versions: undefined },
+      { versionSwitchFlow: undefined, exportState, exportMedia: () => void (busyExports += 1) },
+    );
+    const btn = busy.byRole<HTMLButtonElement>("button", "另存为");
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("aria-busy")).toBe("true");
+    await click(btn);
+    expect(busyExports).toBe(0);
+  });
+});
+
+describe("MetadataPanel catalog and raw JSON", () => {
+  const provider = makeProvider({
+    id: "provider-1",
+    name: "MiniMax 主账号",
+    track: "media",
+    preset_id: "minimax",
+    site_id: "cn",
+    models: ["model-1"],
+  });
+  const basePanel = {
+    previews: {},
+    error: "",
+    kind: "video" as const,
+    canApplyConfig: false,
+    applyingConfig: false,
+    applyDisabled: false,
+    applyFeedback: "",
+    applyFailed: false,
+    onApplyConfig: () => {},
+  };
+  const renderPanel = async (overrides: Partial<AssetMetadata> = {}) => {
+    await cleanupDom();
+    const view = await render(<MetadataPanel metadata={meta(overrides)} {...basePanel} />);
+    await flushMicrotasks(2);
+    return view;
+  };
+
+  test("renders readable facts, merged parameters, copies raw JSON, and distinguishes degraded states", async () => {
+    const providerSpy = spyOn(Generation, "listProviders").mockResolvedValue([provider]);
+    const modelSpy = spyOn(Generation, "listModels").mockResolvedValue([catalogModel()]);
+    let copied = "";
+    const clip = { writeText: async (text: string) => void (copied = text) };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clip });
+    try {
+      const view = await renderPanel();
+      const facts = () => document.querySelector(".viewer-metadata-facts")!.textContent ?? "";
+      for (const txt of ["MiniMax 主账号", "海螺视频 2.3", "参考生成"])
+        expect(facts()).toContain(txt);
+      expect(facts()).not.toContain("provider-1");
+      expect(facts()).not.toContain("model-1");
+      has(view, "viewer-parameter-duration", "5 秒");
+      has(view, "viewer-parameter-aspect_ratio", "自适应");
+      has(view, "viewer-parameter-prompt_optimizer", "开启");
+      has(view, "viewer-parameter-custom_flag", "精确值");
+      expect(view.byTestID("viewer-raw-info")).toHaveProperty("open", false);
+
+      const goodJson =
+        '{ "duration" : "5", "custom_flag" : "精确值", "nested" : {"enabled":true} }';
+      for (const [rawJson, malformed] of [
+        [goodJson, false],
+        ['{"duration":"5","broken":', true],
+      ] as const) {
+        const panel = await renderPanel({ params_json: rawJson });
+        if (malformed) {
+          const errEl = panel.byTestID("viewer-params-error");
+          expect(errEl.textContent).toContain("参数 JSON");
+          expect(errEl.parentElement!.textContent).not.toContain(rawJson);
+        }
+        const raw = panel.byTestID("viewer-raw-info");
+        expect(raw).toHaveProperty("open", false);
+        await click(raw.querySelector("summary")!);
+        expect(raw).toHaveProperty("open", true);
+        if (malformed) expect(raw.querySelector("pre")!.textContent).toBe(rawJson);
+        await click(panel.byTestID("viewer-copy-raw-json"));
+        await flushMicrotasks();
+        expect(copied).toBe(rawJson);
+        if (!malformed) has(panel, "viewer-copy-raw-json", "已复制");
+      }
+
+      modelSpy.mockResolvedValue([]);
+      const states: Array<[string, () => Promise<(typeof provider)[]>]> = [
+        ["已删除服务商", async () => []],
+        ["模型已下架", async () => [provider]],
+        ["目录查询失败", async () => Promise.reject(new Error("catalog unavailable"))],
+      ];
+      for (const [label, fn] of states) {
+        providerSpy.mockImplementation(fn);
+        const degraded = await renderPanel();
+        expect(facts()).toContain(label);
+        has(degraded, "viewer-metadata-degradation", label);
+      }
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+      providerSpy.mockRestore();
+      modelSpy.mockRestore();
+    }
+  });
+});

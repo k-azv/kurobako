@@ -1,72 +1,41 @@
-import { expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, useState } from "react";
-import type { Parameter, ParameterConstraint } from "@/mygo";
+import { describe, expect, test } from "bun:test";
+import { useState } from "react";
+import { MoreParameters } from "@/features/configuration/ConfigurationControls";
 import type { FooterParameterGroup } from "@/features/configuration/draftHelpers";
+import type { Parameter, ParameterConstraint } from "@/mygo";
+import { click, flushMicrotasks, render } from "./helpers/dom";
 
-const booleanOptions = [
+const boolOpts = [
   { value: "true", label: "开启" },
   { value: "false", label: "关闭" },
 ];
-
-function toggle(key: string, label: string, defaultValue: string, group: string): Parameter {
-  return {
-    key,
-    label,
-    kind: "toggle",
-    default: defaultValue,
-    options: booleanOptions,
-    advanced: true,
-    group,
-    dynamic_options: false,
-  };
-}
-
-function select(
-  key: string,
-  label: string,
-  defaultValue: string,
-  options: Parameter["options"],
-  group: string,
-): Parameter {
-  return {
-    key,
-    label,
-    kind: "select",
-    default: defaultValue,
-    options,
-    advanced: true,
-    group,
-    dynamic_options: false,
-  };
-}
-
+const toggle = (key: string, label: string, def: string, group: string): Parameter => ({
+  key,
+  label,
+  kind: "toggle",
+  default: def,
+  options: boolOpts,
+  advanced: true,
+  group,
+  dynamic_options: false,
+});
 const prompt = toggle("prompt_optimizer", "提示词优化", "false", "表达与优化");
 const normalization = toggle("english_normalization", "英文规范化", "true", "表达与优化");
-const format = select(
-  "format",
-  "格式",
-  "mp3",
-  [
+const format: Parameter = {
+  key: "format",
+  label: "格式",
+  kind: "select",
+  default: "mp3",
+  options: [
     { value: "mp3", label: "MP3" },
     { value: "wav", label: "WAV" },
   ],
-  "输出规格",
-);
+  advanced: true,
+  group: "输出规格",
+  dynamic_options: false,
+};
 
-function group(label: string, parameters: Parameter[]): FooterParameterGroup {
-  return { label, parameters };
-}
-
-async function renderMore(
-  groups: FooterParameterGroup[],
-  {
-    constraints = [],
-    readOnly = false,
-  }: { constraints?: ParameterConstraint[]; readOnly?: boolean } = {},
-) {
-  const { createRoot } = await import("react-dom/client");
-  const { MoreParameters } = await import("@/features/configuration/ConfigurationControls");
+async function renderMore(groups: FooterParameterGroup[], constraints: ParameterConstraint[] = []) {
   function Harness() {
     const [params, setParams] = useState<Record<string, string>>({
       mode: "tts",
@@ -83,112 +52,68 @@ async function renderMore(
         providerID="provider"
         modelID="model"
         suspended={false}
-        readOnly={readOnly}
-        onChange={(key, value) => setParams((previous) => ({ ...previous, [key]: value }))}
+        readOnly={false}
+        onChange={(key, value) => setParams((prev) => ({ ...prev, [key]: value }))}
       />
     );
   }
-  const container = document.body.appendChild(document.createElement("div"));
-  const testRoot = createRoot(container);
-  await act(async () => testRoot.render(<Harness />));
+  const view = await render(<Harness />);
+  await click(document.querySelector<HTMLButtonElement>('[aria-label="更多参数"]')!);
   return {
-    unmount: async () => {
-      await act(async () => testRoot.unmount());
-      container.remove();
-    },
+    ...view,
+    panel: () => view.byTestID("configuration-more-popover"),
+    switchFor: (key: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-parameter-key="${key}"] [role="switch"]`)!,
   };
 }
 
-async function openMore() {
-  await act(async () =>
-    document.querySelector<HTMLButtonElement>('[aria-label="更多参数"]')!.click(),
-  );
-}
-
-function switchFor(key: string): HTMLButtonElement {
-  const row = document.querySelector<HTMLElement>(`[data-parameter-key="${key}"]`);
-  if (!row) throw new Error(`missing row ${key}`);
-  const control = row.querySelector<HTMLButtonElement>('[role="switch"]');
-  if (!control) throw new Error(`missing switch ${key}`);
-  return control;
-}
-
-test("more parameters render grouped rows with a darkroom switch", async () => {
-  GlobalRegistrator.register();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  let rendered: Awaited<ReturnType<typeof renderMore>> | undefined;
-  try {
-    rendered = await renderMore([group("表达与优化", [prompt, normalization]), group("输出规格", [format])]);
-    await openMore();
-    const panel = document.querySelector('[data-testid="configuration-more-popover"]')!;
+describe("more parameters", () => {
+  test("render grouped rows with a darkroom switch", async () => {
+    const view = await renderMore([
+      { label: "表达与优化", parameters: [prompt, normalization] },
+      { label: "输出规格", parameters: [format] },
+    ]);
+    const panel = view.panel();
     expect(
-      [...panel.querySelectorAll(".configuration-more-group-title")].map(
-        (title) => title.textContent,
-      ),
+      [...panel.querySelectorAll(".configuration-more-group-title")].map((el) => el.textContent),
     ).toEqual(["表达与优化", "输出规格"]);
     expect(panel.querySelectorAll(".configuration-more-group")).toHaveLength(2);
     expect(panel.querySelector("header small")?.textContent).toBe("speech-02-hd");
+    expect(view.switchFor("prompt_optimizer").getAttribute("aria-checked")).toBe("false");
+    expect(view.switchFor("english_normalization").getAttribute("aria-checked")).toBe("true");
+    expect(view.switchFor("prompt_optimizer").getAttribute("aria-label")).toBe("提示词优化");
+    expect(document.querySelector("button[aria-pressed]")).toBeNull();
 
-    const promptSwitch = switchFor("prompt_optimizer");
-    const normalizationSwitch = switchFor("english_normalization");
-    expect(promptSwitch.getAttribute("aria-checked")).toBe("false");
-    expect(normalizationSwitch.getAttribute("aria-checked")).toBe("true");
-    expect(promptSwitch.getAttribute("aria-label")).toBe("提示词优化");
-    expect(document.querySelector('button[aria-pressed]')).toBeNull();
-
-    await act(async () => promptSwitch.click());
-    expect(switchFor("prompt_optimizer").getAttribute("aria-checked")).toBe("true");
-    await act(async () => switchFor("prompt_optimizer").click());
-    expect(switchFor("prompt_optimizer").getAttribute("aria-checked")).toBe("false");
+    await click(view.switchFor("prompt_optimizer"));
+    expect(view.switchFor("prompt_optimizer").getAttribute("aria-checked")).toBe("true");
+    await click(view.switchFor("prompt_optimizer"));
+    expect(view.switchFor("prompt_optimizer").getAttribute("aria-checked")).toBe("false");
 
     const formatRow = panel.querySelector('[data-parameter-key="format"]')!;
     expect(formatRow.querySelector(".configuration-more-label")?.textContent).toBe("格式");
     const combobox = formatRow.querySelector<HTMLButtonElement>('[role="combobox"]')!;
     expect(combobox.textContent).toBe("MP3");
-    await act(async () => combobox.click());
-    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (item) => item.textContent === "WAV",
-    )!;
-    await act(async () => option.click());
+    await click(combobox);
+    await flushMicrotasks();
+    await click(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (item) => item.textContent === "WAV",
+      )!,
+    );
+    await flushMicrotasks();
     expect(formatRow.querySelector('[role="combobox"]')?.textContent).toBe("WAV");
-  } finally {
-    try {
-      await rendered?.unmount();
-    } finally {
-      Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-      await GlobalRegistrator.unregister();
-    }
-  }
-});
+  });
 
-test("more parameters omit group titles for a single group", async () => {
-  GlobalRegistrator.register();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  let rendered: Awaited<ReturnType<typeof renderMore>> | undefined;
-  try {
-    rendered = await renderMore([group("生成优化", [prompt])]);
-    await openMore();
-    const panel = document.querySelector('[data-testid="configuration-more-popover"]')!;
-    expect(panel.querySelectorAll(".configuration-more-group")).toHaveLength(1);
-    expect(panel.querySelector(".configuration-more-group-title")).toBeNull();
-    expect(switchFor("prompt_optimizer")).not.toBeNull();
-  } finally {
-    try {
-      await rendered?.unmount();
-    } finally {
-      Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-      await GlobalRegistrator.unregister();
-    }
-  }
-});
+  test("omit group titles for a single group and honor parameter constraints", async () => {
+    const single = await renderMore([{ label: "生成优化", parameters: [prompt] }]);
+    expect(single.panel().querySelectorAll(".configuration-more-group")).toHaveLength(1);
+    expect(single.panel().querySelector(".configuration-more-group-title")).toBeNull();
+    expect(single.switchFor("prompt_optimizer")).not.toBeNull();
+    await single.unmount();
 
-test("more parameter switches honor parameter constraints", async () => {
-  GlobalRegistrator.register();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  let rendered: Awaited<ReturnType<typeof renderMore>> | undefined;
-  try {
-    rendered = await renderMore([group("输出规格", [prompt])], {
-      constraints: [
+    const constrained = await renderMore(
+      [{ label: "输出规格", parameters: [prompt] }],
+      [
         {
           when_param: "mode",
           when_values: ["tts"],
@@ -199,16 +124,10 @@ test("more parameter switches honor parameter constraints", async () => {
           severity: "error",
         },
       ],
-    });
-    await openMore();
-    expect(switchFor("prompt_optimizer").disabled).toBe(true);
-    expect(switchFor("prompt_optimizer").title).toBe("当前模式下不可调整");
-  } finally {
-    try {
-      await rendered?.unmount();
-    } finally {
-      Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-      await GlobalRegistrator.unregister();
-    }
-  }
+    );
+    expect([
+      constrained.switchFor("prompt_optimizer").disabled,
+      constrained.switchFor("prompt_optimizer").title,
+    ]).toEqual([true, "当前模式下不可调整"]);
+  });
 });

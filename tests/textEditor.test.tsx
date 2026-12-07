@@ -1,372 +1,188 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { describe, expect, test } from "bun:test";
+import { EditorView } from "@tiptap/pm/view";
 import { act, createRef } from "react";
-import type { Root } from "react-dom/client";
-import type { EditorView } from "@tiptap/pm/view";
-import type { TextEditorHandle } from "@/features/canvas/TextEditor";
+import { TextEditor, textEditorMotion, type TextEditorHandle } from "@/features/canvas/TextEditor";
+import { composeIME, flushMicrotasks, render, waitFor } from "./helpers/dom";
+import { registerCleanup } from "./setup";
 
-let textEditor: typeof import("@/features/canvas/TextEditor");
-let viewModule: typeof import("@tiptap/pm/view");
+const ime = (dom: HTMLElement, type: "compositionstart" | "compositionend") =>
+  dom.dispatchEvent(new CompositionEvent(type, { bubbles: true }));
+const blur = (dom: HTMLElement) => dom.dispatchEvent(new FocusEvent("blur"));
+const esc = (extra: { isComposing?: boolean; keyCode?: number }) =>
+  Object.assign(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...extra }),
+    extra.keyCode ? { keyCode: extra.keyCode } : {},
+  );
 
-beforeAll(async () => {
-  GlobalRegistrator.register();
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  textEditor = await import("@/features/canvas/TextEditor");
-  viewModule = await import("@tiptap/pm/view");
-});
-
-afterAll(async () => {
-  Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-  await GlobalRegistrator.unregister();
-});
-
-interface EditorCapture {
-  views: Set<EditorView>;
-  updateStates: EditorView[];
-  clearUpdateStates: () => void;
-  restore: () => void;
-}
-
-function captureEditorViews(): EditorCapture {
+async function renderTextEditor(initialBody = "正文") {
   const views = new Set<EditorView>();
   const updateStates: EditorView[] = [];
-  const prototype = viewModule.EditorView.prototype as unknown as {
-    updatePluginViews: (...args: unknown[]) => void;
-    updateState: (state: unknown) => void;
-  };
-  const originalPluginViews = prototype.updatePluginViews;
-  const originalUpdateState = prototype.updateState;
-  prototype.updatePluginViews = function (this: EditorView, ...args: unknown[]) {
+  const proto = EditorView.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const [origPlugin, origState] = [proto.updatePluginViews!, proto.updateState!];
+  proto.updatePluginViews = function (this: EditorView, ...args: unknown[]) {
     views.add(this);
-    return originalPluginViews.apply(this, args);
+    return origPlugin.apply(this, args);
   };
-  prototype.updateState = function (this: EditorView, state: unknown) {
+  proto.updateState = function (this: EditorView, state: unknown) {
     updateStates.push(this);
-    return originalUpdateState.call(this, state);
+    return origState.call(this, state);
   };
-  return {
-    views,
-    updateStates,
-    clearUpdateStates: () => {
-      updateStates.length = 0;
-    },
-    restore: () => {
-      prototype.updatePluginViews = originalPluginViews;
-      prototype.updateState = originalUpdateState;
-    },
-  };
-}
-
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 420));
+  registerCleanup(() => {
+    Object.assign(proto, { updatePluginViews: origPlugin, updateState: origState });
   });
-}
 
-async function renderTextEditor(capture: EditorCapture, initialBody = "正文") {
-  const { createRoot } = await import("react-dom/client");
-  const container = document.body.appendChild(document.createElement("div"));
-  const root: Root = createRoot(container);
   const ref = createRef<TextEditorHandle>();
   const events: string[] = [];
-  const render = (body: string) =>
-    act(async () => {
-      root.render(
-        <textEditor.TextEditor
-          ref={ref}
-          nodeID="node"
-          initialBody={body}
-          sourceRect={null}
-          onChange={(value) => events.push(`change:${value}`)}
-          onFlush={() => events.push("flush")}
-          onClose={() => events.push("close")}
-        />,
-      );
-    });
-  await render(initialBody);
-  await settle();
-  const dom = document.querySelector<HTMLElement>('[role="textbox"]');
-  const view = [...capture.views][0];
-  if (!dom || !view) throw new Error("正文编辑器未创建");
-  return {
+  const props = {
     ref,
-    events,
-    dom,
-    view,
-    rerender: async () => {
-      await render(initialBody);
-    },
-    unmount: async () => {
-      await act(async () => root.unmount());
-      container.remove();
-      await settle();
-    },
+    nodeID: "node",
+    initialBody,
+    sourceRect: null,
+    onChange: (val: string) => events.push(`change:${val}`),
+    onFlush: () => events.push("flush"),
+    onClose: () => events.push("close"),
   };
-}
-
-async function startComposition(dom: HTMLElement) {
-  await act(async () => {
-    dom.focus();
-    dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
-  });
-}
-
-async function endComposition(dom: HTMLElement) {
-  await act(async () => {
-    dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
-  });
-}
-
-async function flushMicrotasks() {
-  await act(async () => {
-    await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  const rendered = await render(<TextEditor {...props} />);
+  await waitFor(() => Boolean(rendered.queryRole("textbox")) && views.size > 0, "editor mount");
+  // 等待 TextEditor 挂载期 requestAnimationFrame 聚焦完成，避免混入后续 rerender 断言
+  await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  await flushMicrotasks();
+  const dom = rendered.byRole("textbox");
+  const view = [...views][0]!;
+  const insert = (text: string, from = view.state.doc.content.size - 1, to?: number) =>
+    view.dispatch(view.state.tr.insertText(text, from, to));
+  const rerender = () => rendered.rerender(<TextEditor {...props} />);
+  const closeBtn = () => rendered.byTestID<HTMLButtonElement>("close-text-editor");
+  return { ref, events, dom, view, updateStates, rerender, closeBtn, insert };
 }
 
 describe("TextEditor IME composition", () => {
   test("suppresses onUpdate during composition and reports final Markdown once", async () => {
-    const capture = captureEditorViews();
-    const rendered = await renderTextEditor(capture);
-    try {
-      await startComposition(rendered.dom);
-      await act(async () => {
-        rendered.view.dispatch(
-          rendered.view.state.tr.insertText("pinyin", rendered.view.state.doc.content.size - 1),
-        );
-      });
-      expect(rendered.events).toEqual([]);
-
-      act(() => {
-        rendered.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
-        rendered.view.dispatch(
-          rendered.view.state.tr.insertText("拼音", 3, rendered.view.state.doc.content.size - 1),
-        );
-      });
-      expect(rendered.events).toEqual([]);
-
-      await flushMicrotasks();
-      expect(rendered.events).toEqual(["change:正文拼音"]);
-      expect(rendered.view.state.doc.textContent).toBe("正文拼音");
-    } finally {
-      await rendered.unmount();
-      capture.restore();
-    }
+    const ed = await renderTextEditor();
+    await act(async () => {
+      ed.dom.focus();
+      ime(ed.dom, "compositionstart");
+      ed.insert("pinyin");
+    });
+    expect(ed.events).toEqual([]);
+    act(() => {
+      ime(ed.dom, "compositionend");
+      ed.insert("拼音", 3, ed.view.state.doc.content.size - 1);
+    });
+    expect(ed.events).toEqual([]);
+    await flushMicrotasks();
+    expect(ed.events).toEqual(["change:正文拼音"]);
+    expect(ed.view.state.doc.textContent).toBe("正文拼音");
   });
 
   test("does not rebuild the editor when the parent rerenders with the same node", async () => {
-    const capture = captureEditorViews();
-    const rendered = await renderTextEditor(capture);
-    try {
-      capture.clearUpdateStates();
-      await rendered.rerender();
-      expect(capture.updateStates).toHaveLength(0);
-    } finally {
-      await rendered.unmount();
-      capture.restore();
-    }
+    const ed = await renderTextEditor();
+    ed.updateStates.length = 0;
+    await ed.rerender();
+    expect(ed.updateStates).toHaveLength(0);
   });
 
   test("ignores Escape while the IME reports composition or keyCode 229", async () => {
-    const capture = captureEditorViews();
-    const rendered = await renderTextEditor(capture);
-    try {
-      await startComposition(rendered.dom);
-      await act(async () => {
-        rendered.dom.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "Escape",
-            bubbles: true,
-            cancelable: true,
-            isComposing: true,
-          }),
-        );
-      });
-      expect(rendered.events).toEqual([]);
-
-      await act(async () => {
-        const event = new KeyboardEvent("keydown", {
-          key: "Escape",
-          bubbles: true,
-          cancelable: true,
-        });
-        Object.defineProperty(event, "keyCode", { value: 229 });
-        rendered.dom.dispatchEvent(event);
-      });
-      expect(rendered.events).toEqual([]);
-
-      await endComposition(rendered.dom);
-      await flushMicrotasks();
-    } finally {
-      await rendered.unmount();
-      capture.restore();
-    }
+    const ed = await renderTextEditor();
+    await composeIME(ed.dom, {
+      update: () => {
+        ed.dom.dispatchEvent(esc({ isComposing: true }));
+        ed.dom.dispatchEvent(esc({ keyCode: 229 }));
+      },
+    });
+    expect(ed.events).toEqual([]);
   });
 
   test("does not report unconfirmed pinyin on flush or rewrite untouched Markdown on close", async () => {
-    const capture = captureEditorViews();
-    const rendered = await renderTextEditor(capture, "正文   ");
-    try {
-      await act(async () => {
-        rendered.ref.current?.flushPendingComposition();
-        rendered.dom.dispatchEvent(new FocusEvent("blur"));
-      });
-      expect(rendered.events).toEqual(["flush"]);
+    const ed = await renderTextEditor("正文   ");
+    await act(async () => {
+      ed.ref.current?.flushPendingComposition();
+      blur(ed.dom);
+    });
+    expect(ed.events).toEqual(["flush"]);
 
-      await startComposition(rendered.dom);
-      await act(async () => {
-        rendered.view.dispatch(
-          rendered.view.state.tr.insertText("jiyu", rendered.view.state.doc.content.size - 1),
-        );
+    await composeIME(ed.dom, {
+      update: () => {
+        ed.insert("jiyu");
         // 即使 ProseMirror 因添加 storedMarks 提前清除了 view.composing，未 compositionend 前仍不得上报拼音
-        const bold = rendered.view.state.schema.marks.bold;
-        if (bold) {
-          rendered.view.dispatch(rendered.view.state.tr.addStoredMark(bold.create()));
-        }
-        rendered.ref.current?.flushPendingComposition();
-      });
-      expect(rendered.events).toEqual(["flush"]);
+        const bold = ed.view.state.schema.marks.bold;
+        if (bold) ed.view.dispatch(ed.view.state.tr.addStoredMark(bold.create()));
+        ed.ref.current?.flushPendingComposition();
+        expect(ed.events).toEqual(["flush"]);
+      },
+      commit: () => {
+        const end = ed.view.state.doc.content.size - 1;
+        ed.view.dispatch(ed.view.state.tr.delete(end - 4, end));
+      },
+    });
 
+    await act(async () => ed.closeBtn().click());
+    expect(ed.events.filter((entry) => entry.startsWith("change:"))).toEqual([]);
+    expect(ed.events).toContain("close");
+  });
+
+  test.each([
+    ["blur", "拼音", "flush"],
+    ["close", "更多", "close"],
+  ] as const)(
+    "reports latest Markdown before %s after compositionend",
+    async (mode, text, exit) => {
+      const ed = await renderTextEditor();
       await act(async () => {
-        const start = rendered.view.state.doc.content.size - 1 - 4;
-        rendered.view.dispatch(
-          rendered.view.state.tr.delete(start, rendered.view.state.doc.content.size - 1),
-        );
+        ed.dom.focus();
+        ime(ed.dom, "compositionstart");
       });
-      await endComposition(rendered.dom);
-      await flushMicrotasks();
-
-      await act(async () => {
-        document.querySelector<HTMLButtonElement>('[data-testid="close-text-editor"]')!.click();
-      });
-      expect(rendered.events.filter((entry) => entry.startsWith("change:"))).toEqual([]);
-      expect(rendered.events).toContain("close");
-    } finally {
-      await rendered.unmount();
-      capture.restore();
-    }
-  });
-});
-
-describe("TextEditor IME composition", () => {
-
-  test("reports the latest Markdown before onFlush on blur after compositionend", async () => {
-    const capture = captureEditorViews();
-    const rendered = await renderTextEditor(capture);
-    try {
-      await startComposition(rendered.dom);
       act(() => {
-        rendered.view.dispatch(
-          rendered.view.state.tr.insertText("拼音", rendered.view.state.doc.content.size - 1),
-        );
-        rendered.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
-        rendered.dom.dispatchEvent(new FocusEvent("blur"));
+        ed.insert(text);
+        ime(ed.dom, "compositionend");
+        if (mode === "blur") blur(ed.dom);
+        else ed.closeBtn().click();
       });
-
-      expect(rendered.events).toEqual(["change:正文拼音", "flush"]);
-    } finally {
-      await rendered.unmount();
-      capture.restore();
-    }
-  });
-
-  test("reports the latest Markdown before onClose when the close button is clicked after compositionend", async () => {
-    const capture = captureEditorViews();
-    const rendered = await renderTextEditor(capture);
-    try {
-      await startComposition(rendered.dom);
-      act(() => {
-        rendered.view.dispatch(
-          rendered.view.state.tr.insertText("更多", rendered.view.state.doc.content.size - 1),
-        );
-        rendered.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
-        document.querySelector<HTMLButtonElement>('[data-testid="close-text-editor"]')!.click();
-      });
-
-      const changeIndex = rendered.events.lastIndexOf("change:正文更多");
-      const closeIndex = rendered.events.lastIndexOf("close");
-      expect(changeIndex).toBeGreaterThanOrEqual(0);
-      expect(closeIndex).toBeGreaterThan(changeIndex);
-    } finally {
-      await rendered.unmount();
-      capture.restore();
-    }
-  });
+      const idx = ed.events.lastIndexOf(`change:正文${text}`);
+      expect(idx).toBeGreaterThanOrEqual(0);
+      expect(ed.events.lastIndexOf(exit)).toBeGreaterThan(idx);
+    },
+  );
 });
 
 describe("TextEditor format toolbar", () => {
   test("groups inline formatting before paragraph formatting with a divider", async () => {
-    const capture = captureEditorViews();
-    const rendered = await renderTextEditor(capture);
-    try {
-      const groups = [...document.querySelectorAll<HTMLElement>(".text-editor-format-group")];
-      expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
-        "行内格式",
-        "段落格式",
-      ]);
-      expect(groups.map((group) => group.getAttribute("role"))).toEqual(["group", "group"]);
-      expect(
-        [...document.querySelectorAll(".text-editor-format-button")].map((button) =>
-          button.getAttribute("aria-label"),
-        ),
-      ).toEqual(["加粗", "斜体", "标题", "引用", "项目列表", "有序列表"]);
-      expect(document.querySelector(".text-editor-format > .text-editor-format-divider")).not.toBeNull();
-      expect(document.querySelector(".text-editor-format .text-editor-close")).toBeNull();
-      expect(document.querySelector(".text-editor-toolbar .text-editor-close")?.textContent).toBe(
-        "完成",
-      );
-    } finally {
-      await rendered.unmount();
-      capture.restore();
-    }
+    await renderTextEditor();
+    const attr = (sel: string, name: string) =>
+      [...document.querySelectorAll(sel)].map((el) => el.getAttribute(name)).join(",");
+    expect(attr(".text-editor-format-group", "aria-label")).toBe("行内格式,段落格式");
+    expect(attr(".text-editor-format-group", "role")).toBe("group,group");
+    const labels = "加粗,斜体,标题,引用,项目列表,有序列表";
+    expect(attr(".text-editor-format-button", "aria-label")).toBe(labels);
+    const divider = document.querySelector(".text-editor-format > .text-editor-format-divider");
+    expect(divider).not.toBeNull();
+    expect(document.querySelector(".text-editor-format .text-editor-close")).toBeNull();
+    const closeBtn = document.querySelector(".text-editor-toolbar .text-editor-close");
+    expect(closeBtn?.textContent).toBe("完成");
   });
 
   test("tracks active formatting state via useEditorState and debounces typing until blur", async () => {
-    const capture = captureEditorViews();
-    const rendered = await renderTextEditor(capture);
-    try {
-      const boldButton = document.querySelector<HTMLButtonElement>('[aria-label="加粗"]')!;
-      expect(boldButton.getAttribute("aria-pressed")).toBe("false");
-      await act(async () => {
-        boldButton.click();
-      });
-      expect(boldButton.getAttribute("aria-pressed")).toBe("true");
-
-      await act(async () => {
-        rendered.view.dispatch(
-          rendered.view.state.tr.insertText("补充", rendered.view.state.doc.content.size - 1),
-        );
-      });
-      // 普通键入先防抖，未到阈值前不立即序列化上报
-      expect(rendered.events).toEqual([]);
-
-      await act(async () => {
-        rendered.dom.dispatchEvent(new FocusEvent("blur"));
-      });
-      expect(rendered.events).toEqual(["change:正文**补充**", "flush"]);
-    } finally {
-      await rendered.unmount();
-      capture.restore();
-    }
+    const ed = await renderTextEditor();
+    const boldBtn = document.querySelector<HTMLButtonElement>('[aria-label="加粗"]')!;
+    expect(boldBtn.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => boldBtn.click());
+    expect(boldBtn.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => ed.insert("补充"));
+    // 普通键入先防抖，未到阈值前不立即序列化上报
+    expect(ed.events).toEqual([]);
+    await act(async () => void blur(ed.dom));
+    expect(ed.events).toEqual(["change:正文**补充**", "flush"]);
   });
 });
 
-describe("textEditorMotion", () => {
-  const sourceRect = { left: 100, top: 50, width: 224, height: 126 };
-
-  test("skips the source transform and uses zero-duration transitions under reduced motion", () => {
-    const reduced = textEditor.textEditorMotion(true, sourceRect);
-    expect(reduced.backdropDuration).toBe(0);
-    expect(reduced.windowDuration).toBe(0);
-    expect(reduced.windowInitial).toBe(false);
-    expect(reduced.windowExit).toEqual({ opacity: 0 });
-  });
-
-  test("keeps the source-node transition when motion is allowed", () => {
-    const full = textEditor.textEditorMotion(false, sourceRect);
-    expect(full.backdropDuration).toBe(0.22);
-    expect(full.windowDuration).toBe(0.32);
-    expect(full.windowInitial).toMatchObject({ opacity: 0.35 });
-    expect(full.windowExit).toEqual(full.windowInitial);
-  });
+test("textEditorMotion skips source transform under reduced motion and keeps transition otherwise", () => {
+  const rect = { left: 100, top: 50, width: 224, height: 126 };
+  const reduced = textEditorMotion(true, rect);
+  const full = textEditorMotion(false, rect);
+  const rVals = [reduced.backdropDuration, reduced.windowDuration, reduced.windowInitial];
+  expect(rVals).toEqual([0, 0, false]);
+  expect(reduced.windowExit).toEqual({ opacity: 0 });
+  expect([full.backdropDuration, full.windowDuration]).toEqual([0.22, 0.32]);
+  expect(full.windowInitial).toMatchObject({ opacity: 0.35 });
+  expect(full.windowExit).toEqual(full.windowInitial);
 });

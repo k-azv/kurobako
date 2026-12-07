@@ -1,25 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { describe, expect, test } from "bun:test";
 import {
   activeFocusElement,
   focusConnectedElement,
   restoreFocusAfterNativeCommand,
 } from "@/lib/focus";
 
-beforeAll(() => {
-  GlobalRegistrator.register();
-});
-
-afterAll(async () => {
-  await GlobalRegistrator.unregister();
-});
-
-beforeEach(() => {
-  document.body.replaceChildren();
+function makeButton(testID: string): HTMLButtonElement {
   document.body.tabIndex = -1;
-});
-
-function button(testID: string): HTMLButtonElement {
   const element = document.createElement("button");
   element.type = "button";
   element.dataset.testid = testID;
@@ -27,30 +14,26 @@ function button(testID: string): HTMLButtonElement {
   return element;
 }
 
-async function nextFrame(): Promise<void> {
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-}
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 describe("native command focus", () => {
   test("does not treat the document body as a trigger", () => {
+    const trigger = makeButton("trigger");
     document.body.focus();
     expect(activeFocusElement()).toBeNull();
-
-    const trigger = button("trigger");
     trigger.focus();
     expect(activeFocusElement()).toBe(trigger);
   });
 
   test("restores a connected trigger only when the chooser leaves focus on the body", async () => {
-    const trigger = button("trigger");
-    const fallback = button("fallback");
+    const trigger = makeButton("trigger");
+    const fallback = makeButton("fallback");
     document.body.focus();
-
     restoreFocusAfterNativeCommand(trigger, fallback);
     await nextFrame();
     expect(document.activeElement).toBe(trigger);
 
-    const newOwner = button("new-owner");
+    const newOwner = makeButton("new-owner");
     newOwner.focus();
     restoreFocusAfterNativeCommand(trigger, fallback);
     await nextFrame();
@@ -58,11 +41,10 @@ describe("native command focus", () => {
   });
 
   test("falls back when the recorded trigger disconnected", async () => {
-    const trigger = button("trigger");
-    const fallback = button("fallback");
+    const trigger = makeButton("trigger");
+    const fallback = makeButton("fallback");
     trigger.remove();
     document.body.focus();
-
     expect(focusConnectedElement(trigger)).toBe(false);
     restoreFocusAfterNativeCommand(trigger, fallback);
     await nextFrame();

@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterEach, describe, expect, test } from "bun:test";
 import { CanvasSerialQueue } from "@/lib/asyncQueue";
 import { CanvasUndoHistory } from "@/features/canvas/canvasUndoHistory";
 import { createCanvasAssetActions } from "@/features/canvas/canvasAssetActions";
@@ -7,300 +6,200 @@ import type { DraftApplicationReceipt } from "@/features/configuration/DraftAppl
 import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import type { NodeDraft, SavedPrompt } from "@/mygo";
+import { makeCanvasNode, makeDraft, makeInputMode, makeNode } from "./helpers/factories";
 
-beforeAll(() => {
-  GlobalRegistrator.register();
-});
+afterEach(() => void Reflect.deleteProperty(globalThis, "mygo"));
 
-afterAll(async () => {
-  Reflect.deleteProperty(globalThis, "mygo");
-  await GlobalRegistrator.unregister();
-});
+const savedPrompt: SavedPrompt = {
+  id: "prompt",
+  scope: "project-library",
+  project_id: "project",
+  folder_id: "",
+  name: "参考配置",
+  node_kind: "video",
+  provider_id: "provider",
+  model_id: "model",
+  input_mode: "reference",
+  prompt: "保存提示词",
+  params_json: "{}",
+  attachments: [],
+  created_at: 0,
+  updated_at: 0,
+};
+
+type ActionsOpts = Parameters<typeof createCanvasAssetActions>[0];
+const noop = () => {};
+function createActions(opts: {
+  flow?: ActionsOpts["flow"];
+  records?: ActionsOpts["records"];
+  controller: NodeDraftController;
+  nodeID: string;
+  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
+  onDraftApplied?: (receipt: DraftApplicationReceipt) => void;
+}) {
+  const undoHistory = new CanvasUndoHistory({
+    queue: new CanvasSerialQueue(),
+    formatError: String,
+    onNotice: noop,
+  });
+  const actions = createCanvasAssetActions({
+    setMenu: noop,
+    run: (work) => work(),
+    flow: opts.flow ?? { current: null },
+    canvas: { current: null },
+    records: opts.records ?? { current: [] },
+    projectID: "project",
+    undoHistory,
+    syncCoordinator: { reload: async () => {} } as unknown as ActionsOpts["syncCoordinator"],
+    showNotice: noop,
+    isTaskLocked: () => false,
+    setError: noop,
+    draftControllerFor: () => opts.controller,
+    draftControllers: { current: new Map([[opts.nodeID, opts.controller]]) },
+    confirmDraftOverwrite: opts.confirmDraftOverwrite,
+    onDraftApplied: opts.onDraftApplied ?? noop,
+  });
+  return { actions, undoHistory };
+}
 
 describe("saved prompt draft application", () => {
-  test("applies directly to the node returned by creation when the canvas projection has not caught up", async () => {
-    const calls: unknown[][] = [];
-    const initializedDrafts: NodeDraft[] = [];
+  test("applies directly to newly created node when canvas projection has not caught up", async () => {
+    const [calls, initialized]: [unknown[][], NodeDraft[]] = [[], []];
     const controller = {
       flush: async () => {},
       effectiveDraft: () => undefined,
-      initialize: (value: NodeDraft) => {
-        initializedDrafts.push(value);
-      },
+      initialize: (val: NodeDraft) => initialized.push(val),
       applyVersionConfig: async (
-        execute: (expectedRevision: number) => Promise<{ draft: NodeDraft; notice: string }>,
+        exec: (rev: number) => Promise<{ draft: NodeDraft; notice: string }>,
         options?: { expectedRevision?: number },
       ) => {
-        const result = await execute(7);
+        const res = await exec(7);
         return {
-          ...result,
-          appliedRevision: result.draft.revision,
-          coupledTracked: Boolean(options?.expectedRevision === 7),
+          ...res,
+          appliedRevision: res.draft.revision,
+          coupledTracked: options?.expectedRevision === 7,
         };
       },
-      tryUndoCoupledApply: async () => ({
-        reverted: true,
-        skippedDueToIndependentEdit: false,
-      }),
+      tryUndoCoupledApply: async () => ({ reverted: true, skippedDueToIndependentEdit: false }),
       snapshot: {},
     };
-    const draft = {
-      ...draftValue(),
-      revision: 7,
-      expected_revision: 7,
-      prompt: "",
-    };
+    const draft = makeDraft({ revision: 7, expected_revision: 7, input_mode: "reference" });
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
           calls.push([method, ...args]);
-          switch (method) {
-            case "Projects.CreateCanvasNode":
-              return { node: { id: "created-node" } };
-            case "Nodes.GetNodeDraft":
-              return structuredClone(draft);
-            case "Nodes.ApplySavedPrompt":
-              return {
-                ...draft,
-                revision: 8,
-                expected_revision: 8,
-                prompt: "保存提示词",
-              };
-            default:
-              throw new Error(`unexpected call ${method}`);
-          }
+          if (method === "Projects.CreateCanvasNode") return { node: { id: "created-node" } };
+          if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+          if (method === "Nodes.ApplySavedPrompt")
+            return { ...draft, revision: 8, expected_revision: 8, prompt: "保存提示词" };
+          throw new Error(`unexpected call ${method}`);
         },
       },
     });
-    const queue = new CanvasSerialQueue();
-    const undoHistory = new CanvasUndoHistory({
-      queue,
-      formatError: (cause) => String(cause),
-      onNotice: () => {},
-    });
-    let action: ReturnType<typeof createCanvasAssetActions>;
-    action = createCanvasAssetActions({
-      setMenu: () => {},
-      run: (work) => work(),
+    const { actions, undoHistory } = createActions({
+      nodeID: "created-node",
+      controller: controller as unknown as NodeDraftController,
       flow: {
-        current: {
-          screenToFlowPosition: ({ x: screenX, y: screenY }: { x: number; y: number }) => ({
-            x: screenX,
-            y: screenY,
-          }),
-        },
-      } as Parameters<typeof createCanvasAssetActions>[0]["flow"],
-      canvas: { current: null },
-      records: { current: [] },
-      projectID: "project",
-      undoHistory,
-      syncCoordinator: { reload: async () => {} },
-      showNotice: () => {},
-      isTaskLocked: () => false,
-      setError: () => {},
-      draftControllerFor: () => controller as unknown as NodeDraftController,
-      draftControllers: {
-        current: new Map([["created-node", controller as unknown as NodeDraftController]]),
-      },
-      confirmDraftOverwrite: async () => {
-        throw new Error("新建节点的空草稿不应请求覆盖确认");
-      },
-      onDraftApplied: () => {},
+        current: { screenToFlowPosition: (pt: { x: number; y: number }) => pt },
+      } as ActionsOpts["flow"],
+      confirmDraftOverwrite: async () =>
+        Promise.reject(new Error("新建节点的空草稿不应请求覆盖确认")),
     });
 
-    await expect(action.applyLibraryPrompt(prompt(), undefined)).resolves.toBe("applied");
-
-    expect(calls.filter(([method]) => method === "Projects.CreateCanvasNode")).toHaveLength(1);
-    expect(calls.filter(([method]) => method === "Nodes.GetNodeDraft")).toEqual([
+    await expect(actions.applyLibraryPrompt(savedPrompt, undefined)).resolves.toBe("applied");
+    expect(calls.filter(([mName]) => mName === "Projects.CreateCanvasNode")).toHaveLength(1);
+    expect(calls.filter(([mName]) => mName === "Nodes.GetNodeDraft")).toEqual([
       ["Nodes.GetNodeDraft", "created-node"],
     ]);
-    expect(calls.filter(([method]) => method === "Nodes.ApplySavedPrompt")).toEqual([
+    expect(calls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([
       ["Nodes.ApplySavedPrompt", "created-node", 7, "prompt"],
     ]);
-    expect(calls.some(([method]) => method === "Projects.DeleteCanvasNodes")).toBe(false);
-    expect(initializedDrafts.map((value) => value.revision)).toEqual([7]);
+    expect(calls.some(([mName]) => mName === "Projects.DeleteCanvasNodes")).toBe(false);
+    expect(initialized.map((value) => value.revision)).toEqual([7]);
     expect(undoHistory.size).toBe(1);
   });
-});
 
-describe("saved prompt application on existing nodes", () => {
-  test("cancelling the preview returns without writing", async () => {
-    const harness = createHarness();
-    harness.accept = false;
+  test("cancelling preview returns without writing, and confirming binds coupled undo receipt", async () => {
+    const model = {
+      id: "model",
+      label: "模型",
+      provider_id: "provider",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "reference", label: "参考", roles: { reference: ["image"] } })],
+      parameters: [],
+      constraints: [],
+    };
+    const runExisting = (accept: boolean) => {
+      let draft = makeDraft({ input_mode: "reference", prompt: "已有草稿" });
+      const [applyCalls, previews, receipts]: [
+        unknown[][],
+        DraftOverwritePreview[],
+        DraftApplicationReceipt[],
+      ] = [[], [], []];
+      Object.assign(globalThis, {
+        mygo: {
+          call: async (method: string, ...args: unknown[]) => {
+            applyCalls.push([method, ...args]);
+            if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel")
+              return method === "Generation.ListModels" ? [model] : model;
+            if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+            if (method === "Nodes.ApplySavedPrompt") {
+              draft = {
+                ...draft,
+                revision: Number(args[1]) + 1,
+                expected_revision: Number(args[1]) + 1,
+                prompt: "保存提示词",
+              };
+              return structuredClone(draft);
+            }
+            throw new Error(`unexpected call ${method}`);
+          },
+        },
+      });
+      const controller = new NodeDraftController("node", {
+        load: async () => draft,
+        save: async (_id, val) => ((draft = structuredClone(val)), structuredClone(draft)),
+        refreshView: async (_id, val) => val,
+        deleteAsset: async () => {},
+        onChange: noop,
+        isLive: () => true,
+      });
+      controller.initialize(draft);
+      const { actions } = createActions({
+        nodeID: "node",
+        controller,
+        records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
+        confirmDraftOverwrite: async (preview) => (previews.push(preview), accept),
+        onDraftApplied: (receipt) => receipts.push(receipt),
+      });
+      return { actions, controller, previews, applyCalls, receipts };
+    };
 
-    await expect(harness.actions.applyLibraryPrompt(prompt(), "node")).resolves.toBe("cancelled");
-
-    expect(harness.previews).toHaveLength(1);
-    expect(harness.applyCalls.filter(([method]) => method === "Nodes.ApplySavedPrompt")).toEqual(
-      [],
+    const cancelH = runExisting(false);
+    await expect(cancelH.actions.applyLibraryPrompt(savedPrompt, "node")).resolves.toBe(
+      "cancelled",
     );
-    expect(harness.receipts).toEqual([]);
-    expect(harness.controller.snapshot.pendingDraft?.prompt).toBe("已有草稿");
-  });
+    expect(cancelH.previews).toHaveLength(1);
+    expect(cancelH.applyCalls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([]);
+    expect(cancelH.receipts).toEqual([]);
+    expect(cancelH.controller.snapshot.pendingDraft?.prompt).toBe("已有草稿");
 
-  test("writes through the bound server-apply undo path and exposes its receipt", async () => {
-    const harness = createHarness();
-
-    await expect(harness.actions.applyLibraryPrompt(prompt(), "node")).resolves.toBe("applied");
-
-    expect(harness.previews).toHaveLength(1);
-    expect(harness.applyCalls.filter(([method]) => method === "Nodes.ApplySavedPrompt")).toEqual([
+    const applyH = runExisting(true);
+    await expect(applyH.actions.applyLibraryPrompt(savedPrompt, "node")).resolves.toBe("applied");
+    expect(applyH.previews).toHaveLength(1);
+    expect(applyH.applyCalls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([
       ["Nodes.ApplySavedPrompt", "node", 1, "prompt"],
     ]);
-    expect(harness.receipts).toHaveLength(1);
-    const receipt = harness.receipts[0]!;
-    expect(harness.controller.snapshot.undoableApplicationToken).toBe(receipt.token);
-
-    await expect(harness.controller.tryUndoCoupledApply(receipt.token)).resolves.toEqual({
+    const receipt = applyH.receipts[0]!;
+    expect(applyH.controller.snapshot.undoableApplicationToken).toBe(receipt.token);
+    await expect(applyH.controller.tryUndoCoupledApply(receipt.token)).resolves.toEqual({
       reverted: true,
       skippedDueToIndependentEdit: false,
     });
-    expect(harness.controller.snapshot.pendingDraft?.prompt).toBe("已有草稿");
+    expect(applyH.controller.snapshot.pendingDraft?.prompt).toBe("已有草稿");
   });
 });
-
-function createHarness() {
-  let draft = draftValue();
-  const applyCalls: unknown[][] = [];
-  const previews: DraftOverwritePreview[] = [];
-  const receipts: DraftApplicationReceipt[] = [];
-  const model = {
-    id: "model",
-    label: "模型",
-    provider_id: "provider",
-    provider_name: "服务商",
-    preset_id: "",
-    protocol: "",
-    node_kind: "video",
-    supports_cancel: false,
-    modes: [
-      {
-        id: "reference",
-        label: "参考",
-        roles: { reference: ["image"] },
-        role_rules: {},
-        limits: {},
-        parameter_overrides: {},
-      },
-    ],
-    parameters: [],
-    constraints: [],
-  };
-  Object.assign(globalThis, {
-    mygo: {
-      call: async (method: string, ...args: unknown[]) => {
-        applyCalls.push([method, ...args]);
-        if (method === "Generation.ListModels") return [model];
-        if (method === "Generation.ResolveProviderModel") return model;
-        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
-        if (method === "Nodes.ApplySavedPrompt") {
-          draft = {
-            ...draft,
-            revision: Number(args[1]) + 1,
-            expected_revision: Number(args[1]) + 1,
-            prompt: "保存提示词",
-          };
-          return structuredClone(draft);
-        }
-        throw new Error(`unexpected call ${method}`);
-      },
-    },
-  });
-  const controller = new NodeDraftController("node", {
-    load: async () => draft,
-    save: async (_nodeID, value) => {
-      draft = structuredClone(value);
-      return structuredClone(draft);
-    },
-    refreshView: async (_nodeID, value) => value,
-    deleteAsset: async () => {},
-    onChange: () => {},
-    isLive: () => true,
-  });
-  controller.initialize(draft);
-  const queue = new CanvasSerialQueue();
-  const undoHistory = new CanvasUndoHistory({
-    queue,
-    formatError: (cause) => String(cause),
-    onNotice: () => {},
-  });
-  const harness = {
-    actions: null as ReturnType<typeof createCanvasAssetActions> | null,
-    controller,
-    previews,
-    applyCalls,
-    receipts,
-    accept: true,
-    confirm: async (preview: DraftOverwritePreview) => {
-      previews.push(preview);
-      return harness.accept;
-    },
-  };
-  harness.actions = createCanvasAssetActions({
-    setMenu: () => {},
-    run: (work) => work(),
-    flow: { current: null },
-    canvas: { current: null },
-    records: {
-      current: [
-        {
-          node: { id: "node", type: "video" },
-          x: 0,
-          y: 0,
-          width: 0,
-          height: 0,
-          z_index: 0,
-        },
-      ],
-    },
-    projectID: "project",
-    undoHistory,
-    syncCoordinator: { reload: async () => {} },
-    showNotice: () => {},
-    isTaskLocked: () => false,
-    setError: () => {},
-    draftControllerFor: () => controller,
-    draftControllers: { current: new Map([["node", controller]]) },
-    confirmDraftOverwrite: (preview) => harness.confirm(preview),
-    onDraftApplied: (receipt) => receipts.push(receipt),
-  } as Parameters<typeof createCanvasAssetActions>[0]);
-  return harness;
-}
-
-function draftValue(): NodeDraft {
-  return {
-    revision: 1,
-    expected_revision: 1,
-    provider_id: "provider",
-    provider_name: "服务商",
-    provider_available: true,
-    model_id: "model",
-    model_available: true,
-    input_mode: "reference",
-    prompt: "已有草稿",
-    params: {},
-    param_stash: {},
-    references: [],
-    errors: [],
-    warnings: [],
-  };
-}
-
-function prompt(): SavedPrompt {
-  return {
-    id: "prompt",
-    scope: "project-library",
-    project_id: "project",
-    folder_id: "",
-    name: "参考配置",
-    node_kind: "video",
-    provider_id: "provider",
-    model_id: "model",
-    input_mode: "reference",
-    prompt: "保存提示词",
-    params_json: "{}",
-    attachments: [],
-    created_at: 0,
-    updated_at: 0,
-  };
-}

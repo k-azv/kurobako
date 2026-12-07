@@ -1,42 +1,28 @@
-import { expect, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
-import type { Root } from "react-dom/client";
-import type { Change, LibrarySnapshot, Project } from "@/mygo";
+import { expect, test } from "bun:test";
+import { App } from "@/App";
+import type { Change, LibrarySnapshot } from "@/mygo";
+import { click, render } from "./helpers/dom";
+import { makeProject } from "./helpers/factories";
 
-test("the open workspace and library only read positions for a layout notification", async () => {
-  GlobalRegistrator.register();
-  const project: Project = {
-    id: "project",
-    name: "画布",
-    viewport: { x: 0, y: 0, zoom: 1 },
-    node_count: 0,
-    asset_count: 0,
-    cover_media_url: "",
-    cover_media_kind: "",
-  };
+test("open workspace and library only read positions for layout notifications", async () => {
+  const project = makeProject({ name: "画布" });
   const calls: string[] = [];
   const library: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
   const listeners = new Set<(change: Change) => void>();
+  const handlers: Record<string, unknown> = {
+    "Projects.ListProjects": [project],
+    "Projects.GetProject": project,
+    "Projects.GetCanvas": { project, nodes: [] },
+    "Library.ListLibrary": library,
+  };
   const globals = Object.assign(globalThis, {
-    IS_REACT_ACT_ENVIRONMENT: true,
     mygo: {
       call: async (method: string) => {
         calls.push(method);
-        switch (method) {
-          case "Projects.ListProjects":
-            return [project];
-          case "Projects.GetProject":
-            return project;
-          case "Projects.GetCanvas":
-            return { project, nodes: [] };
-          case "Library.ListLibrary":
-            return library;
-          case "Assets.RegisterMediaOrigin":
-            throw new Error("media server unavailable in DOM test");
-          default:
-            return [];
-        }
+        if (method === "Assets.RegisterMediaOrigin")
+          throw new Error("media server unavailable in DOM test");
+        return handlers[method] ?? [];
       },
       on: (name: string, listener: (change: Change) => void) => {
         if (name === "resourceChanged") listeners.add(listener);
@@ -44,27 +30,17 @@ test("the open workspace and library only read positions for a layout notificati
       },
     },
   });
-  let root: Root | undefined;
 
   try {
-    const { createRoot } = await import("react-dom/client");
-    const { App } = await import("@/App");
-    const app = createRoot(document.body.appendChild(document.createElement("div")));
-    root = app;
-    await act(async () => app.render(<App />));
-    const click = async (testID: string) => {
-      const button = document.querySelector<HTMLElement>(`[data-testid="${testID}"]`);
-      expect(button).not.toBeNull();
-      await act(async () => button?.click());
-    };
-    await click("open-project-project");
-    await click("toolbar-library");
+    const view = await render(<App />);
+    await click(view.byTestID("open-project-project"));
+    await click(view.byTestID("toolbar-library"));
     expect(calls).toContain("Library.ListLibrary");
+
     const publish = (change: Change) =>
       act(async () => {
         for (const listener of listeners) listener(change);
       });
-
     calls.length = 0;
     await publish({
       resource: "canvas-layout",
@@ -84,12 +60,6 @@ test("the open workspace and library only read positions for a layout notificati
       "Projects.GetProject",
     ]);
   } finally {
-    try {
-      await act(async () => root?.unmount());
-    } finally {
-      Reflect.deleteProperty(globals, "mygo");
-      Reflect.deleteProperty(globals, "IS_REACT_ACT_ENVIRONMENT");
-      await GlobalRegistrator.unregister();
-    }
+    Reflect.deleteProperty(globals, "mygo");
   }
 });
