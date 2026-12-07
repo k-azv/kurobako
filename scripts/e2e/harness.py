@@ -1,0 +1,832 @@
+#!/usr/bin/env python3
+"""桌面端无头 E2E 隔离环境、Automation 客户端与进程生命周期管理
+
+仅允许隔离会话总线、SNI Watcher、PipeWire 虚拟音频与无头 mutter，严禁连接宿主桌面
+"""
+
+from __future__ import annotations
+
+import base64
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+import errno
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any, Callable
+
+
+UNIX_SOCKET_PATH_MAX = 108
+NULL_SINK_NAME = "kurobako-e2e-null"
+
+PIPEWIRE_CONFIG = f"""
+context.properties = {{ core.daemon = true, core.name = pipewire-0, default.clock.rate = 48000, default.clock.quantum = 1024 }}
+context.spa-libs = {{ audio.convert.* = audioconvert/libspa-audioconvert, support.* = support/libspa-support }}
+context.modules = [
+  {{ name = libpipewire-module-protocol-native }} {{ name = libpipewire-module-client-node }}
+  {{ name = libpipewire-module-adapter }} {{ name = libpipewire-module-access }}
+  {{ name = libpipewire-module-metadata }} {{ name = libpipewire-module-session-manager }}
+  {{ name = libpipewire-module-link-factory }}
+]
+context.objects = [
+  {{ factory = adapter
+    args = {{ factory.name = support.null-audio-sink, node.name = {NULL_SINK_NAME}, node.description = "Kurobako E2E Null", media.class = "Audio/Sink", audio.position = [ FL FR ], monitor.channel-volumes = true, priority.session = 1000 }}
+  }}
+]
+""".lstrip()
+
+PIPEWIRE_PULSE_CONFIG = """
+context.properties = {}
+context.spa-libs = { audio.convert.* = audioconvert/libspa-audioconvert, support.* = support/libspa-support }
+context.modules = [
+  { name = libpipewire-module-protocol-native } { name = libpipewire-module-client-node }
+  { name = libpipewire-module-adapter } { name = libpipewire-module-metadata }
+  { name = libpipewire-module-protocol-pulse }
+]
+pulse.properties = { server.address = [ "unix:native" ] }
+""".lstrip()
+
+
+def require_short_unix_socket(path: str | Path) -> str | Path:
+    if len(os.fsencode(str(path))) + 1 > UNIX_SOCKET_PATH_MAX:
+        raise RuntimeError(f"Unix socket path is too long: {path}")
+    return path
+
+
+def short_temp_dir(prefix: str = "kb-e2e-", base: str | Path | None = None) -> tempfile.TemporaryDirectory[str]:
+    # 默认建在 /tmp 短路径下，避免宿主长 TMPDIR 突破 108 字节 sockaddr_un 上限
+    resolved = str(base) if base is not None else ("/tmp" if Path("/tmp").is_dir() else None)
+    return tempfile.TemporaryDirectory(dir=resolved, prefix=prefix)
+
+
+def default_screenshot(suite_name: str) -> Path:
+    return Path(tempfile.gettempdir()) / f"kurobako-{suite_name}-e2e-{os.getpid()}.png"
+
+
+def build_app(output_dir: Path, root: Path | None = None) -> Path:
+    project_root = (root or Path(__file__).resolve().parent.parent.parent).resolve()
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    if not arch:
+        raise RuntimeError(f"unsupported architecture: {platform.machine()}")
+    subprocess.run(
+        [str(project_root / "node_modules/.bin/mygo"), "build", "-debug", "-skip-installer", "-o", str(output_dir)],
+        cwd=project_root,
+        env={**os.environ, "CGO_ENABLED": "0"},
+        check=True,
+    )
+    binary = output_dir / f"linux-{arch}" / "kurobako"
+    if not binary.is_file():
+        raise RuntimeError(f"desktop build did not produce binary: {binary}")
+    return binary.resolve()
+
+
+@dataclass
+class SuiteContext:
+    """运行器传入各领域套件的上下文，统一管理二进制路径与产物目录"""
+
+    app: Path
+    suite_name: str
+    temp_root: Path | None = None
+    artifacts_dir: Path | None = None
+    screenshot_path: Path | None = None
+    scene_dir: Path | None = None
+    extra_env: dict[str, str] = field(default_factory=dict)
+
+    def make_temp_dir(self, prefix: str | None = None) -> tempfile.TemporaryDirectory[str]:
+        return short_temp_dir(prefix or f"kb-{self.suite_name[:8]}-", base=self.temp_root)
+
+    def capture_scene(self, automation: Automation, name: str, *, window: int | None = None) -> Path | None:
+        return capture_scene(automation, name, window=window, artifacts_dir=self.scene_dir or self.artifacts_dir)
+
+    def capture_screenshot(self, automation: Automation, name: str | None = None, *, window: int | None = None) -> Path | None:
+        if name is not None:
+            return capture_window(automation, self.artifacts_dir / name, window=window) if self.artifacts_dir else None
+        if self.screenshot_path is not None:
+            return capture_window(automation, self.screenshot_path, window=window)
+        return capture_window(automation, self.artifacts_dir / f"{self.suite_name}.png", window=window) if self.artifacts_dir else None
+
+
+class Automation:
+    """MyGo MYGO_AUTOMATION Unix domain socket JSON-line 客户端"""
+
+    def __init__(self, socket_path: str | Path, window: int, deadline: float | None = None):
+        self.socket_path, self.window, self.next_id = str(socket_path), window, 0
+        self.recv_buffer = bytearray()
+        self.sock: socket.socket | None = socket.socket(socket.AF_UNIX)
+        try:
+            self._apply_deadline(deadline)
+            self.sock.connect(self.socket_path)
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self) -> Automation:
+        return self
+
+    def __exit__(self, _exc_type, _exc, _tb) -> None:
+        self.close()
+
+    def call(self, method: str, params: dict[str, Any] | None = None, deadline: float | None = None) -> Any:
+        self.next_id += 1
+        req: dict[str, Any] = {"id": self.next_id, "method": method}
+        if params is not None:
+            req["params"] = params
+        payload, phase = (json.dumps(req) + "\n").encode(), "send"
+        try:
+            self._send_all(payload, deadline)
+            phase = "receive"
+            answer = json.loads(self._receive_line(deadline))
+            phase = "deadline"
+            self._apply_deadline(deadline)
+        except TimeoutError as cause:
+            self.close()
+            raise TimeoutError(f"{method} {phase} timeout: {cause}") from cause
+        except BaseException:
+            self.close()
+            raise
+        if "error" in answer:
+            raise RuntimeError(f"{method}: {answer['error']}")
+        return answer["result"]
+
+    def _send_all(self, payload: bytes, deadline: float | None) -> None:
+        view, sent = memoryview(payload), 0
+        while sent < len(view):
+            self._apply_deadline(deadline)
+            assert self.sock is not None
+            count = self.sock.send(view[sent:])
+            if count == 0:
+                raise ConnectionError("automation connection closed during send")
+            sent += count
+
+    def _receive_line(self, deadline: float | None) -> bytes:
+        while True:
+            nl = self.recv_buffer.find(b"\n")
+            if nl >= 0:
+                line = bytes(self.recv_buffer[:nl])
+                del self.recv_buffer[: nl + 1]
+                return line
+            self._apply_deadline(deadline)
+            assert self.sock is not None
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ConnectionError("automation connection closed before a complete response")
+            self.recv_buffer.extend(chunk)
+
+    def _apply_deadline(self, deadline: float | None) -> None:
+        if self.sock is None:
+            raise OSError("automation connection is closed")
+        if deadline is None:
+            self.sock.settimeout(15.0)
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("automation deadline exceeded")
+        self.sock.settimeout(remaining)
+
+    def eval(self, script: str, deadline: float | None = None) -> Any:
+        return self.call("eval", {"window": self.window, "script": script}, deadline=deadline)["value"]
+
+    def menu(self, *path: str, deadline: float | None = None) -> Any:
+        return self.call("menu", {"window": self.window, "path": list(path)}, deadline=deadline)
+
+    def close(self) -> None:
+        self.recv_buffer.clear()
+        sock, self.sock = self.sock, None
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+
+def capture_window(automation: Automation, path: Path, *, window: int | None = None) -> Path:
+    capture = automation.call("capture", {"window": automation.window if window is None else window})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(base64.b64decode(capture["png"]))
+    if capture["width"] <= 0 or capture["height"] <= 0:
+        raise AssertionError("window capture has no pixels")
+    return path
+
+
+def capture_scene(
+    automation: Automation, name: str, *, window: int | None = None, artifacts_dir: Path | None = None
+) -> Path | None:
+    target = artifacts_dir or (Path(d) if (d := os.environ.get("KUROBAKO_SCENE_DIR")) else None)
+    if target is None:
+        return None
+    path = capture_window(automation, target / name, window=window)
+    print(f"scene: {path.resolve()}")
+    return path
+
+
+def stop_process(process: subprocess.Popen[Any], timeout: float = 3.0) -> None:
+    """优先按进程组发送 SIGTERM，超时后 SIGKILL 回收全部后代进程"""
+    if process.poll() is not None:
+        return
+    try:
+        pgid = process.pid if os.getpgid(process.pid) == process.pid else None
+    except OSError:
+        pgid = None
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pgid, sig) if pgid is not None else process.send_signal(sig)
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def wait_for_exit(process: subprocess.Popen[Any], timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while process.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if process.poll() is None:
+        raise AssertionError("application did not exit after the quit action")
+    if process.returncode != 0:
+        raise AssertionError(f"application exited with status {process.returncode}")
+
+
+def wait_until(
+    predicate: Callable[[], Any], label: str, *, timeout: float = 10.0, deadline: float | None = None, interval: float = 0.1
+) -> Any:
+    end = deadline if deadline is not None else time.monotonic() + timeout
+    last_error: Exception | None = None
+    while time.monotonic() < end:
+        try:
+            value = predicate()
+            if value:
+                return value
+        except Exception as cause:
+            last_error = cause
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(interval, remaining))
+    raise AssertionError(f"timed out waiting for {label}{f': {last_error}' if last_error else ''}")
+
+
+def wait_for(
+    automation: Automation, script: str, label: str, *, condition: Callable[[], Any] | None = None,
+    timeout: float = 10.0, deadline: float | None = None, interval: float = 0.1,
+) -> Any:
+    end = deadline if deadline is not None else time.monotonic() + timeout
+    return wait_until(condition or (lambda: automation.eval(script, deadline=end)), label, deadline=end, interval=interval)
+
+
+def wait_for_socket(socket_path: str | Path, process: subprocess.Popen[Any], timeout: float = 15.0) -> None:
+    target, deadline = str(socket_path), time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise AssertionError(f"application exited before opening automation socket (status {process.returncode})")
+        if os.path.exists(target):
+            with socket.socket(socket.AF_UNIX) as probe:
+                try:
+                    probe.settimeout(1.0)
+                    probe.connect(target)
+                    return
+                except OSError:
+                    pass
+        time.sleep(0.05)
+    raise AssertionError(f"automation socket did not appear: {target}")
+
+
+def first_window_id(socket_path: str | Path, timeout: float = 10.0) -> int:
+    deadline, last_error = time.monotonic() + timeout, None
+    while time.monotonic() < deadline:
+        try:
+            with Automation(socket_path, window=0, deadline=deadline) as client:
+                windows = client.call("windows", deadline=deadline)["windows"]
+                if windows:
+                    return int(windows[0]["id"])
+        except Exception as cause:
+            last_error = cause
+        time.sleep(0.1)
+    raise AssertionError(f"application did not expose a window: {last_error}")
+
+
+def window_visible(automation: Automation, deadline: float | None = None) -> bool | None:
+    return next((bool(w["visible"]) for w in automation.call("windows", deadline=deadline)["windows"] if w["id"] == automation.window), None)
+
+
+def make_app_env(
+    base_env: dict[str, str], config_home: Path, data_home: Path, socket_path: str | Path, *, extra: dict[str, str] | None = None
+) -> dict[str, str]:
+    require_short_unix_socket(socket_path)
+    config_home.mkdir(parents=True, exist_ok=True)
+    data_home.mkdir(parents=True, exist_ok=True)
+    return {
+        **base_env,
+        "XDG_CONFIG_HOME": str(config_home),
+        "XDG_DATA_HOME": str(data_home),
+        "MYGO_AUTOMATION": str(socket_path),
+        "KUROBAKO_LOOPBACK_ONLY": "1",
+        **(extra or {}),
+    }
+
+
+def remove_document_mount_dir(directory: Path) -> None:
+    # 会话总线退出后 document portal 可能仍在收尾卸载
+    deadline = time.monotonic() + 3.0
+    while True:
+        try:
+            directory.rmdir()
+            return
+        except FileNotFoundError:
+            return
+        except OSError as cause:
+            if cause.errno not in (errno.EBUSY, errno.ENOTCONN) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
+@contextmanager
+def isolated_session_bus(temp_path: Path, env: dict[str, str]):
+    daemon = shutil.which("dbus-daemon")
+    if not daemon:
+        raise RuntimeError("desktop E2E requires dbus-daemon")
+    bus_path = require_short_unix_socket(temp_path / "bus")
+    runtime_dir = temp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(runtime_dir, 0o700)
+    log = (temp_path / "dbus.log").open("w")
+    process = subprocess.Popen(
+        [daemon, "--session", "--nofork", "--print-address=1", f"--address=unix:path={bus_path}"],
+        env={**env, "XDG_RUNTIME_DIR": str(runtime_dir)},
+        stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True,
+    )
+    previous = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    try:
+        assert process.stdout is not None
+        address = process.stdout.readline().strip()
+        if not address:
+            log.flush()
+            raise RuntimeError(f"isolated D-Bus session did not start:\n{(temp_path / 'dbus.log').read_text(errors='replace')}")
+        env["DBUS_SESSION_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
+        yield address
+    finally:
+        if previous is None:
+            os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
+        else:
+            os.environ["DBUS_SESSION_BUS_ADDRESS"] = previous
+        stop_process(process)
+        if process.stdout is not None:
+            process.stdout.close()
+        log.close()
+        remove_document_mount_dir(runtime_dir / "doc")
+
+
+def serve_status_notifier_watcher() -> None:
+    import dbus
+    import dbus.mainloop.glib
+    import dbus.service
+    from gi.repository import GLib
+
+    iface, props_iface = "org.kde.StatusNotifierWatcher", "org.freedesktop.DBus.Properties"
+
+    class Watcher(dbus.service.Object):
+        def __init__(self, bus):
+            super().__init__(bus, "/StatusNotifierWatcher")
+            self.items: list[str] = []
+
+        @dbus.service.method(iface, in_signature="s", out_signature="")
+        def RegisterStatusNotifierItem(self, service):
+            if service not in self.items:
+                self.items.append(service)
+                self.StatusNotifierItemRegistered(service)
+                self.PropertiesChanged(iface, {"RegisteredStatusNotifierItems": dbus.Array(self.items, signature="s")}, [])
+
+        @dbus.service.method(iface, in_signature="s", out_signature="")
+        def RegisterStatusNotifierHost(self, _service):
+            return
+
+        @dbus.service.method(props_iface, in_signature="ss", out_signature="v")
+        def Get(self, _iface, prop):
+            props = self.properties_map()
+            if prop in props:
+                return props[prop]
+            raise dbus.exceptions.DBusException("Unknown property", name="org.freedesktop.DBus.Error.UnknownProperty")
+
+        @dbus.service.method(props_iface, in_signature="s", out_signature="a{sv}")
+        def GetAll(self, _iface):
+            return self.properties_map()
+
+        def properties_map(self):
+            return {
+                "RegisteredStatusNotifierItems": dbus.Array(self.items, signature="s"),
+                "IsStatusNotifierHostRegistered": dbus.Boolean(True),
+                "ProtocolVersion": dbus.Int32(0),
+            }
+
+        @dbus.service.method(props_iface, in_signature="ssv", out_signature="")
+        def Set(self, _iface, _prop, _value):
+            raise dbus.exceptions.DBusException("Read-only property", name="org.freedesktop.DBus.Error.PropertyReadOnly")
+
+        @dbus.service.signal(iface, signature="s")
+        def StatusNotifierItemRegistered(self, service): ...
+
+        @dbus.service.signal(iface, signature="s")
+        def StatusNotifierItemUnregistered(self, service): ...
+
+        @dbus.service.signal(iface, signature="")
+        def StatusNotifierHostRegistered(self): ...
+
+        @dbus.service.signal(iface, signature="")
+        def StatusNotifierHostUnregistered(self): ...
+
+        @dbus.service.signal(props_iface, signature="sa{sv}as")
+        def PropertiesChanged(self, interface_name, changed, invalidated): ...
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    # BusName 与 Watcher 必须维持强引用，防止进入主循环前被垃圾回收
+    _owned = dbus.service.BusName(iface, bus=bus, do_not_queue=True)
+    watcher = Watcher(bus)
+    watcher.StatusNotifierHostRegistered()
+    GLib.MainLoop().run()
+
+
+@contextmanager
+def status_notifier_watcher(temp_path: Path, env: dict[str, str]):
+    import dbus
+
+    log_path = temp_path / "status-notifier-watcher.log"
+    with log_path.open("w") as log:
+        process = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve())],
+            env={**env, "KUROBAKO_E2E_SNI_WATCHER": "1"},
+            stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+        )
+        try:
+            address, deadline = env["DBUS_SESSION_BUS_ADDRESS"], time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    log.flush()
+                    raise RuntimeError(f"SNI watcher exited early:\n{log_path.read_text(errors='replace')}")
+                bus = None
+                try:
+                    bus = dbus.bus.BusConnection(address)
+                    if bus.name_has_owner("org.kde.StatusNotifierWatcher"):
+                        break
+                except dbus.DBusException:
+                    pass
+                finally:
+                    if bus is not None:
+                        bus.close()
+                time.sleep(0.05)
+            else:
+                raise RuntimeError("status notifier watcher did not acquire its bus name")
+            yield
+        finally:
+            stop_process(process)
+
+
+def find_menu_item(node: Any, label: str) -> Any:
+    item_id, props, children = node
+    if str(props.get("label", "")) == label:
+        return item_id
+    for child in children:
+        if (found := find_menu_item(child, label)) is not None:
+            return found
+    return None
+
+
+def restore_from_tray(pid: int, automation: Automation | None = None, *, label: str = "显示 Kurobako", bus_address: str | None = None) -> None:
+    del automation
+    import dbus
+
+    address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    bus = dbus.bus.BusConnection(address) if address else dbus.SessionBus()
+    try:
+        dbus_obj = bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus")
+        service = None
+        for name in (str(n) for n in bus.list_names() if str(n).startswith(":")):
+            try:
+                if dbus_obj.GetConnectionUnixProcessID(name, dbus_interface="org.freedesktop.DBus") == pid:
+                    service = name
+                    break
+            except dbus.DBusException:
+                continue
+        if service is None:
+            raise AssertionError("application has no session bus connection")
+
+        watcher = bus.get_object("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher")
+        registered = [
+            str(x) for x in dbus.Interface(watcher, "org.freedesktop.DBus.Properties").Get(
+                "org.kde.StatusNotifierWatcher", "RegisteredStatusNotifierItems"
+            )
+        ]
+        item = None
+        for path in (v for v in registered if v.startswith("/")):
+            try:
+                props = dbus.Interface(bus.get_object(service, path), "org.freedesktop.DBus.Properties").GetAll("org.kde.StatusNotifierItem")
+            except dbus.DBusException:
+                continue
+            if str(props.get("Id", "")).startswith(f"mygo-{pid}-"):
+                item = props
+                break
+        if item is None:
+            raise AssertionError("application tray item is not registered")
+
+        menu_iface = dbus.Interface(bus.get_object(service, str(item["Menu"])), "com.canonical.dbusmenu")
+        _, layout = menu_iface.GetLayout(0, -1, [])
+        target = find_menu_item(layout, label)
+        if target is None:
+            raise AssertionError(f"tray menu has no item labeled {label!r}")
+        menu_iface.Event(target, "clicked", dbus.UInt32(0, variant_level=1), 0)
+    finally:
+        if address:
+            bus.close()
+
+
+def has_null_sink(objects: list[dict[str, Any]]) -> bool:
+    return any(
+        obj.get("type") == "PipeWire:Interface:Node"
+        and obj.get("info", {}).get("props", {}).get("node.name") == NULL_SINK_NAME
+        and obj.get("info", {}).get("props", {}).get("media.class") == "Audio/Sink"
+        for obj in objects
+    )
+
+
+def has_default_sink(objects: list[dict[str, Any]]) -> bool:
+    for obj in objects:
+        if obj.get("type") != "PipeWire:Interface:Metadata":
+            continue
+        for item in obj.get("metadata") or obj.get("info", {}).get("metadata") or []:
+            if item.get("key") != "default.audio.sink":
+                continue
+            val = item.get("value")
+            if isinstance(val, str):
+                try:
+                    val = json.loads(val)
+                except json.JSONDecodeError:
+                    continue
+            if isinstance(val, dict) and val.get("name") == NULL_SINK_NAME:
+                return True
+    return False
+
+
+def _wait_pw_ready(
+    env: dict[str, str], pw_dump: str, proc: subprocess.Popen[Any], log_path: Path, predicate: Callable[[list[dict[str, Any]]], bool], label: str
+) -> None:
+    deadline, last_error = time.monotonic() + 10.0, None
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f"{label} exited early:\n{log_path.read_text(errors='replace')}")
+        try:
+            res = subprocess.run([pw_dump], env=env, capture_output=True, text=True, timeout=2)
+            if res.returncode == 0 and predicate(json.loads(res.stdout)):
+                return
+            if res.returncode != 0:
+                last_error = res.stderr.strip()
+        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as cause:
+            last_error = str(cause)
+        time.sleep(0.05)
+    raise RuntimeError(f"{label} did not become ready{f': {last_error}' if last_error else ''}")
+
+
+@contextmanager
+def isolated_audio(temp_path: Path, env: dict[str, str], runtime_dir: Path):
+    cmds = {name: shutil.which(name) for name in ("pipewire", "pipewire-pulse", "wireplumber", "pw-dump")}
+    if missing := [n for n, p in cmds.items() if p is None]:
+        raise RuntimeError(f"headless E2E requires {', '.join(missing)}")
+
+    pulse_dir = runtime_dir / "pulse"
+    require_short_unix_socket(runtime_dir / "pipewire-0")
+    require_short_unix_socket(pulse_dir / "native")
+    pulse_dir.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(pulse_dir, 0o700)
+    cookie = pulse_dir / "cookie"
+    cookie.touch(mode=0o600)
+    os.chmod(cookie, 0o600)
+
+    env.update(
+        {
+            "PIPEWIRE_RUNTIME_DIR": str(runtime_dir),
+            "PIPEWIRE_REMOTE": "pipewire-0",
+            "PULSE_SERVER": f"unix:{pulse_dir / 'native'}",
+            "PULSE_COOKIE": str(cookie),
+            "PULSE_RUNTIME_PATH": str(pulse_dir),
+        }
+    )
+    state_home, cache_home = temp_path / "state", temp_path / "cache"
+    state_home.mkdir(mode=0o700, exist_ok=True)
+    cache_home.mkdir(mode=0o700, exist_ok=True)
+    audio_env = {**env, "XDG_STATE_HOME": str(state_home), "XDG_CACHE_HOME": str(cache_home)}
+    (pw_conf := temp_path / "pipewire.conf").write_text(PIPEWIRE_CONFIG)
+    (pulse_conf := temp_path / "pipewire-pulse.conf").write_text(PIPEWIRE_PULSE_CONFIG)
+
+    procs: list[subprocess.Popen[Any]] = []
+    logs = []
+
+    def spawn(argv: list[str], log_name: str) -> tuple[subprocess.Popen[Any], Path]:
+        log_path = temp_path / log_name
+        handle = log_path.open("w")
+        logs.append(handle)
+        proc = subprocess.Popen(argv, env=audio_env, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
+        procs.append(proc)
+        return proc, log_path
+
+    try:
+        pw, pw_log = spawn([str(cmds["pipewire"]), "-c", str(pw_conf)], "pipewire.log")
+        _wait_pw_ready(audio_env, str(cmds["pw-dump"]), pw, pw_log, has_null_sink, "isolated PipeWire null sink")
+        wp, wp_log = spawn([str(cmds["wireplumber"]), "-p", "policy"], "wireplumber.log")
+        _wait_pw_ready(audio_env, str(cmds["pw-dump"]), wp, wp_log, has_default_sink, "isolated WirePlumber default sink")
+        pulse, pulse_log = spawn([str(cmds["pipewire-pulse"]), "-c", str(pulse_conf)], "pipewire-pulse.log")
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline and not (pulse_dir / "native").exists():
+            if pulse.poll() is not None:
+                raise RuntimeError(f"pipewire-pulse exited early:\n{pulse_log.read_text(errors='replace')}")
+            time.sleep(0.05)
+        if not (pulse_dir / "native").exists():
+            raise RuntimeError(f"pipewire-pulse socket did not appear: {pulse_dir / 'native'}")
+        yield
+    finally:
+        for proc in reversed(procs):
+            stop_process(proc)
+        for handle in logs:
+            handle.close()
+
+
+@contextmanager
+def isolated_display(temp_path: Path, env: dict[str, str], *, content_size: str = "1280x860", monitor_size: str = "1440x1000"):
+    """启动完全隔离的无头 mutter 合成器与虚拟音频栈（严禁连接宿主桌面）"""
+    mutter = shutil.which("mutter")
+    if not mutter:
+        raise RuntimeError("headless E2E requires mutter")
+    runtime_dir = temp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(runtime_dir, 0o700)
+    env["XDG_RUNTIME_DIR"] = str(runtime_dir)
+    env.setdefault("KUROBAKO_E2E_CONTENT_SIZE", content_size)
+
+    env.pop("DISPLAY", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    display_name = f"kurobako-e2e-{os.getpid()}"
+    wayland_sock = require_short_unix_socket(runtime_dir / display_name)
+    with isolated_audio(temp_path, env, runtime_dir):
+        log_path = temp_path / "mutter.log"
+        with log_path.open("w") as mutter_log:
+            compositor = subprocess.Popen(
+                [mutter, "--wayland", "--headless", "--no-x11", "--virtual-monitor", monitor_size, "--wayland-display", display_name],
+                env=env, stdout=mutter_log, stderr=subprocess.STDOUT, start_new_session=True,
+            )
+            try:
+                deadline = time.monotonic() + 10.0
+                while time.monotonic() < deadline and not wayland_sock.exists():
+                    if compositor.poll() is not None:
+                        mutter_log.flush()
+                        raise RuntimeError(f"headless mutter exited early:\n{log_path.read_text(errors='replace')}")
+                    time.sleep(0.05)
+                if not wayland_sock.exists():
+                    raise RuntimeError(f"headless Wayland socket did not appear: {wayland_sock}")
+                env.update({"WAYLAND_DISPLAY": display_name, "GDK_BACKEND": "wayland", "WEBKIT_DISABLE_DMABUF_RENDERER": "1"})
+                yield
+            finally:
+                stop_process(compositor)
+
+
+@contextmanager
+def isolated_desktop(
+    temp_path: Path, env: dict[str, str], *, prepare_environment: Callable[[Path, dict[str, str]], None] | None = None,
+    content_size: str = "1280x860", monitor_size: str = "1440x1000",
+):
+    """组合初始化隔离配置目录、前置钩子、D-Bus、SNI Watcher、PipeWire 与无头 mutter"""
+    Path(env.setdefault("XDG_CONFIG_HOME", str(temp_path / "config"))).mkdir(parents=True, exist_ok=True)
+    Path(env.setdefault("XDG_DATA_HOME", str(temp_path / "data"))).mkdir(parents=True, exist_ok=True)
+    env.setdefault("KUROBAKO_LOOPBACK_ONLY", "1")
+    # 在隔离总线和合成器启动前执行钩子，使总线激活服务与 mutter 继承预设环境
+    if prepare_environment is not None:
+        prepare_environment(temp_path, env)
+    with isolated_session_bus(temp_path, env), status_notifier_watcher(temp_path, env), isolated_display(
+        temp_path, env, content_size=content_size, monitor_size=monitor_size
+    ):
+        yield env
+
+
+@dataclass
+class AppSession:
+    """运行中的应用实例会话，支持单/双进程并发编排与进程组清理"""
+
+    process: subprocess.Popen[Any]
+    automation: Automation
+    window: int
+    pid: int
+    socket_path: Path
+    log_path: Path
+    log_file: Any
+    env: dict[str, str]
+
+    def close(self, *, graceful: bool = True, timeout: float = 5.0) -> None:
+        try:
+            if graceful and self.process.poll() is None:
+                try:
+                    self.automation.menu("文件", "退出 Kurobako")
+                    wait_for_exit(self.process, timeout=timeout)
+                except Exception:
+                    pass
+        finally:
+            self.automation.close()
+            stop_process(self.process)
+            try:
+                self.log_file.close()
+            except OSError:
+                pass
+
+
+def start_app(
+    app: Path, env: dict[str, str], socket_path: str | Path, log_path: Path, *, socket_timeout: float = 20.0, wait_selector: str | None = None
+) -> AppSession:
+    sock = Path(require_short_unix_socket(socket_path))
+    if sock.exists():
+        sock.unlink()
+    child_env = {**env, "MYGO_AUTOMATION": str(sock)}
+    log_file = log_path.open("w")
+    process = subprocess.Popen(
+        [str(app)], cwd=app.parent, env=child_env, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True
+    )
+    automation: Automation | None = None
+    try:
+        wait_for_socket(sock, process, timeout=socket_timeout)
+        window = first_window_id(sock)
+        automation = Automation(sock, window)
+        if wait_selector:
+            wait_for(automation, f"return !!document.querySelector({json.dumps(wait_selector)})", wait_selector)
+        return AppSession(process, automation, window, process.pid, sock, log_path, log_file, child_env)
+    except Exception:
+        if automation is not None:
+            automation.close()
+        stop_process(process)
+        log_file.flush()
+        log_file.close()
+        print(log_path.read_text(errors="replace"), file=sys.stderr)
+        raise
+
+
+@contextmanager
+def app_session(
+    app: Path, env: dict[str, str], socket_path: str | Path, log_path: Path,
+    *, socket_timeout: float = 20.0, wait_selector: str | None = None, graceful_close: bool = True,
+):
+    session = start_app(app, env, socket_path, log_path, socket_timeout=socket_timeout, wait_selector=wait_selector)
+    failed = False
+    try:
+        yield session
+    except Exception:
+        failed = True
+        session.log_file.flush()
+        print(session.log_path.read_text(errors="replace"), file=sys.stderr)
+        raise
+    finally:
+        session.close(graceful=graceful_close and not failed)
+
+
+def launch_and_run(
+    app: Path, env: dict[str, str], socket_path: str | Path, log_path: Path, run: Callable[[Automation, int, int], Any],
+    *, expect_exit: bool = True, socket_timeout: float = 15.0, exit_timeout: float = 10.0,
+) -> Any:
+    with app_session(app, env, socket_path, log_path, socket_timeout=socket_timeout, graceful_close=False) as session:
+        result = run(session.automation, session.window, session.pid)
+        if expect_exit:
+            wait_for_exit(session.process, timeout=exit_timeout)
+        return result
+
+
+def run_two_phase_suite(
+    ctx: SuiteContext,
+    run_first: Callable[[Automation, int, int, Path, dict[str, str]], Any],
+    run_restart: Callable[[Automation, int, int, Any, Path, dict[str, str]], Any] | None = None,
+    *, prepare_environment: Callable[[Path, dict[str, str]], None] | None = None,
+    env_overrides: dict[str, str] | None = None, content_size: str = "1280x860",
+) -> Any:
+    """在单一隔离无头桌面会话中依次执行首轮运行与同数据目录重启校验"""
+    with ctx.make_temp_dir() as temp:
+        temp_path = Path(temp)
+        socket_path = temp_path / "automation.sock"
+        env = make_app_env(
+            os.environ.copy(), temp_path / "config", temp_path / "data", socket_path,
+            extra={**ctx.extra_env, **(env_overrides or {})},
+        )
+        with isolated_desktop(temp_path, env, prepare_environment=prepare_environment, content_size=content_size):
+            state = launch_and_run(
+                ctx.app, env, socket_path, temp_path / "first.log", lambda a, w, p: run_first(a, w, p, temp_path, env)
+            )
+            if run_restart is None:
+                return state
+            return launch_and_run(
+                ctx.app, env, socket_path, temp_path / "second.log", lambda a, w, p: run_restart(a, w, p, state, temp_path, env)
+            )
+
+
+if __name__ == "__main__":
+    serve_status_notifier_watcher()

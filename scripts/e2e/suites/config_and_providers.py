@@ -1,0 +1,594 @@
+"""域 4：服务商管理、模型与音色发现、配置浮舱锚定、参考拖拽排序、保存门禁与窄视口布局"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+from typing import Any
+
+from e2e import db, dom, fake_provider, media_fixtures
+from e2e.harness import Automation, SuiteContext, run_two_phase_suite, wait_for
+
+LONG_MEDIA_PROVIDER = "跨区域低延迟官方媒体服务商完整可读超长名称验收账号"
+
+
+def _create_provider(
+    automation: Automation,
+    name: str,
+    *,
+    track: str = "text",
+    protocol: str = "openai_chat",
+    base_url: str = "",
+    api_key: str = "e2e-key",
+    manual_models: list[str] | None = None,
+) -> dict[str, Any]:
+    dom.open_provider_manager(automation)
+    dom.click(automation, "[data-testid=provider-new-button]")
+    if dom.exists(automation, "[data-testid=provider-dirty-dialog][data-open]"):
+        dom.click(automation, "[data-testid=provider-dirty-discard]")
+        dom.wait_selector(automation, "[data-testid=provider-dirty-dialog][data-open]", "discard dirty", absent=True)
+    dom.set_input(automation, "provider-name-input", name)
+    if track == "text":
+        dom.click(automation, "[data-testid=provider-track-text]")
+        dom.click(automation, "[data-testid=provider-custom]")
+        dom.set_select(automation, "provider-protocol", protocol)
+    if base_url:
+        automation.eval("document.querySelector('.provider-advanced').open=true;return true;")
+        dom.set_input(automation, "provider-base-url-input", base_url)
+    dom.set_input(automation, "provider-api-key-input", api_key)
+    for model in manual_models or []:
+        dom.set_input(automation, "provider-manual-model-input", model)
+        dom.click(automation, "[data-testid=provider-add-manual-model]")
+    dom.click(automation, "[data-testid=provider-save-button]")
+    wait_for(automation, f"return (await window.mygo.call('Generation.ListProviders')).some(p=>p.name==={json.dumps(name)});", f"save {name}")
+    return next(p for p in dom.mygo_call(automation, "Generation.ListProviders") if p["name"] == name)
+
+
+def _open_reference_picker(automation: Automation) -> None:
+    dom.click(automation, "[aria-label=添加参考素材]")
+    dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "reference picker")
+
+
+def _choose_picker_asset(automation: Automation, asset_id: str) -> None:
+    dom.click(automation, f"[data-testid=reference-asset-{asset_id}]")
+    dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "reference picker close", absent=True)
+
+
+def _assert_full_picker(automation: Automation, project: str, node_id: str, tab: str, asset_id: str, summary: str, rejection: str) -> None:
+    dom.wait_config_idle(automation)
+    refs_before = [(s["kind"], s.get("source_node_id"), s.get("asset_id"), s.get("role")) for s in dom.get_draft(automation, node_id)["references"]]
+    assets_before = len(dom.mygo_call(automation, "Assets.ListProjectAssets", project))
+    _open_reference_picker(automation)
+    dom.click(automation, f"[data-testid=reference-tab-{tab}]")
+    dom.wait_selector(automation, f"[data-testid=reference-asset-{asset_id}]", "full picker candidate")
+    blocked = automation.eval(
+        f"const ctx=document.querySelector('[data-testid=reference-picker-context]'),c=document.querySelector('[data-testid=reference-asset-{asset_id}]');"
+        "c.focus();const db=c.getAttribute('aria-describedby'),r=db?document.getElementById(db)?.textContent?.trim()??'':'';c.click();"
+        "return {sum:document.querySelector('[data-testid=reference-role-summary]')?.textContent?.trim()??'',"
+        "ctx:ctx.textContent??'',dis:c.getAttribute('aria-disabled'),foc:document.activeElement===c,r};"
+    )
+    assert blocked["sum"] == summary and summary in blocked["ctx"] and blocked["dis"] == "true" and blocked["foc"] and rejection in blocked["r"], blocked
+    time.sleep(0.2)
+    assert dom.exists(automation, "[data-testid=reference-picker-dialog]")
+    refs_after = [(s["kind"], s.get("source_node_id"), s.get("asset_id"), s.get("role")) for s in dom.get_draft(automation, node_id)["references"]]
+    assert refs_after == refs_before and len(dom.mygo_call(automation, "Assets.ListProjectAssets", project)) == assets_before
+    dom.press_escape(automation, "[data-testid=reference-picker-dialog]")
+    dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "full picker close", absent=True)
+
+
+def _drag_slot(automation: Automation, source: int, target: int) -> None:
+    ok = automation.eval(
+        f"const s=document.querySelector('[data-testid=reference-slot-{source}]'),t=document.querySelector('[data-testid=reference-slot-{target}]');"
+        "if(!s||!t)throw new Error('missing slots');"
+        "const settled=()=>[s,t].every(x=>getComputedStyle(x).transform==='none');"
+        "const d0=performance.now()+2000;while(!settled()&&performance.now()<d0)await new Promise(r=>requestAnimationFrame(r));"
+        "const sr=s.getBoundingClientRect(),tr=t.getBoundingClientRect(),sx=sr.left+sr.width/2,sy=sr.top+sr.height/2,tx=tr.left+tr.width/2,ty=tr.top+tr.height/2;"
+        "const b={bubbles:true,cancelable:true,pointerId:19,pointerType:'mouse',isPrimary:true};"
+        "s.dispatchEvent(new PointerEvent('pointerdown',{...b,button:0,buttons:1,clientX:sx,clientY:sy}));"
+        "for(let i=1;i<=8;i++){document.dispatchEvent(new PointerEvent('pointermove',{...b,buttons:1,clientX:sx+(tx-sx)*i/8,clientY:sy+(ty-sy)*i/8}));"
+        "await new Promise(r=>requestAnimationFrame(r));await new Promise(r=>setTimeout(r,16));}"
+        "const atTarget=()=>Math.abs(new DOMMatrixReadOnly(s.style.transform||'none').m41-(tx-sx))<1&&!!document.querySelector('.reference-slot-drag-overlay');"
+        "const d1=performance.now()+2000;while(!atTarget()&&performance.now()<d1)await new Promise(r=>requestAnimationFrame(r));"
+        "const ready=atTarget();document.dispatchEvent(new PointerEvent(ready?'pointerup':'pointercancel',{...b,button:0,buttons:0,clientX:tx,clientY:ty}));return ready;"
+    )
+    assert ok, f"slot {source} did not reach {target}"
+
+
+def _measure_footer(automation: Automation) -> dict[str, Any]:
+    return automation.eval(
+        "const f=document.querySelector('.configuration-footer'),d=document.querySelector('[data-testid=node-configuration-dock]'),"
+        "tr=document.querySelector('[data-testid=configuration-model-trigger]'),nm=document.querySelector('.configuration-model-name'),"
+        "pv=document.querySelector('.configuration-model-provider'),gen=f.querySelector('.configuration-generate'),"
+        "r=el=>el.getBoundingClientRect(),fr=r(f),cs=[...f.children].map(r);"
+        "return {vw:innerWidth,vh:innerHeight,dw:r(d).width,dl:r(d).left,tl:r(tr).left,gl:gen?r(gen).left:0,"
+        "fcw:f.clientWidth,fsw:f.scrollWidth,fch:f.clientHeight,fsh:f.scrollHeight,tw:r(tr).width,"
+        "nw:r(nm).width,pw:pv?r(pv).width:0,singleLine:f.clientHeight<=40,"
+        "within:cs.every(v=>v.bottom<=fr.bottom+1&&v.right<=fr.right+1)};"
+    )
+
+
+def _assert_stable_anchors(before: dict[str, Any], after: dict[str, Any], label: str) -> None:
+    assert before["vw"] == after["vw"], (label, before, after)
+    for k in ("dw", "dl", "tl", "gl"):
+        assert abs(after[k] - before[k]) <= 1, (label, k, before, after)
+
+
+def _verify_provider_manager(automation: Automation, stub: fake_provider.FakeProviderServer, db_path: Path, project: str, locked_node: str) -> dict[str, Any]:
+    dom.real_click(automation, "[data-testid=hud-providers-button]")
+    dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider dialog")
+    dom.press_escape(automation, "[data-testid=provider-manager-dialog]")
+    dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider dialog close", absent=True)
+
+    # 780px 单列切换与表单几何稳定性
+    dom.open_provider_manager(automation)
+    dom.click(automation, "[data-testid=provider-new-button]")
+    dom.click(automation, "[data-testid=provider-track-text]")
+    dom.click(automation, "[data-testid=provider-preset-minimax]")
+    dom.wait_selector(automation, "[data-testid=provider-site-cn]", "minimax site")
+    for _ in range(4):
+        automation.menu("View", "Zoom In")
+    wait_for(automation, "return innerWidth<780;", "narrow <780px")
+    try:
+        g0 = automation.eval(
+            "const r=el=>document.querySelector(el).getBoundingClientRect();"
+            "return {vw:innerWidth,lb:r('.provider-list').bottom,et:r('.provider-editor').top,"
+            "pt:r('[data-testid=provider-preset-minimax]').top,ct:r('[data-testid=provider-custom]').top};"
+        )
+        assert g0["vw"] < 780 and g0["lb"] <= g0["et"] + 1, g0
+        dom.click(automation, "[data-testid=provider-custom]")
+        wait_for(automation, "return document.querySelector('[data-testid=provider-custom]')?.getAttribute('aria-pressed')==='true';", "custom text")
+        g1 = automation.eval("const r=el=>document.querySelector(el).getBoundingClientRect();return {pt:r('[data-testid=provider-preset-minimax]').top,ct:r('[data-testid=provider-custom]').top};")
+        assert abs(g0["pt"] - g1["pt"]) < 1 and abs(g0["ct"] - g1["ct"]) < 1, (g0, g1)
+    finally:
+        automation.menu("View", "Actual Size")
+        wait_for(automation, "return innerWidth===1280&&innerHeight===860;", "restore 1280x860")
+
+    manual_model = "manual-e2e-model-with-a-deliberately-long-identifier-for-footer"
+    provider = _create_provider(
+        automation, "跨区域低延迟文本服务商长名称验收节点", track="text", protocol="openai_chat", base_url=stub.base_url, api_key="stub-api-key", manual_models=[manual_model]
+    )
+    dom.click(automation, "[data-testid=provider-ping-button]")
+    wait_for(automation, "return document.querySelector('.provider-feedback')?.textContent.includes('连通性测试成功');", "text ping")
+    dom.click(automation, "[data-testid=provider-discover-models]")
+    wait_for(automation, "return [...document.querySelectorAll('.provider-model-list')].some(l=>l.textContent.includes('remote-e2e-model'));", "discover models")
+    summary = dom.mygo_call(automation, "Generation.GetProviderSummary", provider["id"])
+    assert manual_model in summary["models"] and "remote-e2e-model" in summary["models"], summary
+
+    # 未保存密钥修改 -> Ping 使用新密钥 -> 放弃确认恢复已保存状态
+    dom.set_input(automation, "provider-api-key-input", "replacement-key")
+    before_req = len(stub.requests)
+    dom.click(automation, "[data-testid=provider-ping-button]")
+    wait_for(automation, f"return !document.querySelector('[data-testid=provider-ping-button]')?.disabled;", "ping done")
+    assert len(stub.requests) > before_req and stub.requests[-1]["authorization"] == "Bearer replacement-key"
+    dom.click(automation, "[data-testid=provider-edit-shortcut]")
+    dom.wait_selector(automation, "[data-testid=provider-dirty-dialog][data-open]", "dirty dialog")
+    dom.click(automation, "[data-testid=provider-dirty-discard]")
+    dom.wait_selector(automation, "[data-testid=provider-dirty-dialog][data-open]", "dirty closed", absent=True)
+    assert automation.eval("return document.querySelector('[data-testid=provider-api-key-input]').value==='';")
+
+    automation.eval("document.querySelector('.provider-advanced').open=true;return true;")
+    dom.set_input(automation, "provider-base-url-input", stub.base_url + "/moved")
+    dom.click(automation, "[data-testid=provider-ping-button]")
+    wait_for(automation, "return document.querySelector('.provider-feedback')?.textContent.includes('连通性测试成功');", "moved ping")
+    assert stub.requests[-1]["path"] == "/moved/models" and stub.requests[-1]["authorization"] == "Bearer stub-api-key"
+    dom.click(automation, "[data-testid=provider-save-button]")
+    wait_for(automation, f"return (await window.mygo.call('Generation.GetProviderSummary',{json.dumps(provider['id'])})).base_url==={json.dumps(stub.base_url + '/moved')};", "moved save")
+
+    # 删除确认二次点击
+    temp = _create_provider(automation, "待删除服务商", base_url=stub.base_url, api_key="tmp", manual_models=["tmp-m"])
+    dom.click(automation, f"[data-testid=provider-item-{temp['id']}]")
+    dom.click(automation, "[data-testid=provider-delete-button]")
+    wait_for(automation, "const b=document.querySelector('[data-testid=provider-delete-button]');return b?.classList.contains('is-confirming')&&b.textContent.includes('确认删除');", "delete confirm")
+    dom.click(automation, "[data-testid=provider-delete-button]")
+    wait_for(automation, f"return !(await window.mygo.call('Generation.ListProviders')).some(p=>p.id==={json.dumps(temp['id'])});", "provider deleted")
+
+    media_provider = _create_provider(automation, "MiniMax 验收账号", track="media", api_key="minimax-key")
+    long_media = _create_provider(automation, LONG_MEDIA_PROVIDER, track="media", api_key="long-key")
+    dom.close_provider_manager(automation)
+
+    # generation_tasks 锁定连接字段与删除、密钥轮换同账号门禁
+    with db.temporary_task_lock(db_path, project_id=project, node_id=locked_node, node_kind="video", status="queued", provider_id=media_provider["id"]):
+        dom.open_provider_manager(automation)
+        wait_for(automation, f"return (await window.mygo.call('Generation.ListProviders')).find(p=>p.id==={json.dumps(media_provider['id'])})?.locked_by_tasks===true;", "provider locked")
+        dom.click(automation, f"[data-testid=provider-item-{media_provider['id']}]")
+        assert automation.eval("return document.querySelector('[data-testid=provider-site-cn]').disabled&&document.querySelector('[data-testid=provider-delete-button]').disabled;")
+        dom.set_input(automation, "provider-api-key-input", "rotated-key")
+        dom.wait_selector(automation, "[data-testid=provider-confirm-same-account]", "same account gate")
+        dom.click(automation, "[data-testid=provider-save-button]")
+        wait_for(automation, "return document.querySelector('.provider-feedback.is-error')?.textContent.includes('同一账号');", "same account error")
+    dom.click(automation, "[aria-label=关闭服务商管理]")
+    dom.wait_selector(automation, "[data-testid=provider-dirty-dialog][data-open]", "dirty on close")
+    dom.click(automation, "[data-testid=provider-dirty-discard]")
+    dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "manager close", absent=True)
+    dom.open_provider_manager(automation)
+    wait_for(automation, f"return (await window.mygo.call('Generation.ListProviders')).find(p=>p.id==={json.dumps(media_provider['id'])})?.locked_by_tasks===false;", "provider unlocked")
+    dom.close_provider_manager(automation)
+    return {"text_provider": provider, "manual_model": manual_model, "media_provider_id": media_provider["id"], "long_media_id": long_media["id"]}
+
+
+def _verify_voice_discovery_and_fallback(automation: Automation, stub: fake_provider.FakeProviderServer) -> None:
+    vp1 = _create_provider(automation, "本地音色服务商", track="media", base_url=stub.base_url, api_key="voice-key")
+    vp2 = _create_provider(automation, "本地音色服务商 B", track="media", base_url=stub.base_url, api_key="voice-key")
+    dom.close_provider_manager(automation)
+
+    audio = dom.add_node(automation, "audio")
+    dom.open_config(automation, audio)
+    dom.choose_model(automation, vp1["id"], "speech-2.8-turbo")
+    dom.click(automation, "[data-testid=configuration-dynamic-voice_id]")
+    dom.wait_selector(automation, "[data-testid=dynamic-option-popover]", "voice popover")
+    dom.click(automation, "[data-testid=refresh-options-button]")
+    wait_for(automation, "return [...document.querySelectorAll('.configuration-dynamic-options [role=option]')].some(o=>o.textContent.includes('Alice Stub Voice'));", "remote voice")
+    assert stub.voice_refreshes >= 1
+    dom.set_input(automation, "", "Alice", selector="[aria-label=搜索音色]")
+    wait_for(automation, "return document.querySelector('.configuration-dynamic-status')?.textContent.includes('个匹配音色');", "voice search")
+    dom.press_key(automation, "[aria-label=搜索音色]", "ArrowDown")
+    wait_for(automation, "return !!document.querySelector('[aria-label=搜索音色]')?.getAttribute('aria-activedescendant');", "voice active")
+    dom.press_key(automation, "[aria-label=搜索音色]", "Enter")
+    dom.wait_draft(automation, audio, lambda d: d["params"].get("voice_id") == "stub-voice-alice", "voice selected")
+
+    dom.choose_model(automation, vp2["id"], "speech-2.8-turbo")
+    dom.choose_model(automation, vp1["id"], "speech-2.8-turbo")
+    dom.wait_draft(automation, audio, lambda d: d["params"].get("voice_id") == "stub-voice-alice", "voice stash restore")
+
+    stub.stop()
+    dom.click(automation, "[data-testid=configuration-dynamic-voice_id]")
+    dom.click(automation, "[data-testid=refresh-options-button]")
+    wait_for(automation, "return document.querySelector('.configuration-option-note')?.textContent.includes('已使用缓存音色');", "voice cache fallback")
+    dom.close_config(automation)
+    dom.node_context(automation, audio, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{audio}"]', "voice audio cleanup", absent=True)
+
+
+def _verify_config_dock_and_references(
+    ctx: SuiteContext, automation: Automation, project: str, temp_path: Path, media_provider_id: str, text_provider: dict[str, Any], manual_model: str
+) -> tuple[str, str, str]:
+    image = dom.add_node(automation, "image")
+    video = dom.add_node(automation, "video")
+    text = dom.add_node(automation, "text")
+    primary = media_fixtures.write_png(temp_path / "primary.png", 7, 3, (213, 103, 72))
+    replacement = media_fixtures.write_png(temp_path / "replacement.png", 3, 5, (62, 123, 156))
+    scene_mp4 = temp_path / "scene-config.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=c=0x355f6b:size=160x90:rate=24", "-t", "2", "-c:v", "libx264", str(scene_mp4)],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+    )
+    source_asset = dom.import_node_media(automation, image, primary)
+
+    dom.connect_nodes(automation, image, video)
+    dom.wait_edges_and_refs(automation, 1, {video: 1})
+    dom.open_config(automation, video)
+    dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    dom.wait_draft(automation, video, lambda d: d.get("input_mode") == "text-to-video", "t2v mode")
+
+    # 居中锚定与 <588px 窄底栏收缩
+    geom = automation.eval(
+        f"const n=document.querySelector('[data-id=\"{video}\"]').getBoundingClientRect(),"
+        "d=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();"
+        "return {w:d.width,vw:innerWidth,tg:d.top-n.bottom,bg:n.top-d.bottom,cg:Math.abs((d.left+d.width/2)-(n.left+n.width/2))};"
+    )
+    assert min(556, geom["vw"] - 32) <= geom["w"] <= geom["vw"] - 32 and geom["cg"] < 1.5, geom
+    assert abs(geom["tg"] - 12) < 1.5 or abs(geom["bg"] - 12) < 1.5, geom
+
+    dom.close_config(automation)
+    for _ in range(6):
+        automation.menu("View", "Zoom In")
+    wait_for(automation, "return innerWidth<588;", "narrow <588px")
+    try:
+        dom.open_config(automation, video)
+        wait_for(automation, "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&Math.abs(d.getBoundingClientRect().width-Math.min(556,innerWidth-32))<=1;", "narrow dock", timeout=5.0)
+        nm = _measure_footer(automation)
+        assert nm["singleLine"] and nm["fsw"] <= nm["fcw"] + 1, nm
+    finally:
+        dom.close_config(automation)
+        automation.menu("View", "Actual Size")
+        wait_for(automation, "return innerWidth===1280&&innerHeight===860;", "restore 1280x860")
+        dom.open_config(automation, video)
+
+    # 模式切换与文本连线混排、更新、断开与撤销
+    dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    dom.wait_draft(automation, video, lambda d: d.get("input_mode") == "omni-reference", "omni mode")
+    wait_for(automation, "return document.querySelectorAll('.configuration-quota .quota-chip').length===3;", "quota chips")
+
+    dom.connect_nodes(automation, text, video)
+    dom.wait_edges_and_refs(automation, 2, {video: 2})
+    dom.mygo_call(automation, "Nodes.UpdateTextNodeBody", text, "来源文本实时刷新")
+    wait_for(automation, "return [...document.querySelectorAll('.configuration-text-pill span')].some(s=>s.textContent.includes('来源文本实时刷新'));", "text pill refresh")
+    dom.click(automation, "[aria-label=断开文本引用]")
+    dom.wait_edges_and_refs(automation, 1, {video: 1})
+    dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True)
+    dom.wait_edges_and_refs(automation, 2, {video: 2})
+    dom.click(automation, "[aria-label=断开文本引用]")
+    dom.wait_edges_and_refs(automation, 1, {video: 1})
+
+    # 提示词历史撤销/重做不切换输入模式
+    dom.set_prompt(automation, "模式历史基准")
+    dom.wait_draft(automation, video, lambda d: d.get("prompt") == "模式历史基准", "prompt base")
+    time.sleep(0.65)
+    dom.append_prompt(automation, "追加一")
+    dom.wait_draft(automation, video, lambda d: d.get("prompt") == "模式历史基准追加一", "prompt append")
+    dom.press_key(automation, ".node-configuration .configuration-prompt-input", "z", control=True, focus=True)
+    dom.wait_draft(automation, video, lambda d: d.get("prompt") == "模式历史基准", "prompt undo")
+    dom.press_key(automation, ".node-configuration .configuration-prompt-input", "y", control=True, focus=True)
+    dom.wait_draft(automation, video, lambda d: d.get("prompt") == "模式历史基准追加一", "prompt redo")
+    assert dom.text_of(automation, ".configuration-mode-tabs button.is-active") == "全能参考"
+
+    # 模型切换暂存与恢复
+    dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    dom.wait_draft(automation, video, lambda d: d.get("input_mode") == "text-to-video", "t2v mode")
+    dom.select_option(automation, "[aria-label=时长]", "15 秒")
+    dom.wait_draft(automation, video, lambda d: d["params"].get("duration") == "15", "stash 15s")
+    dom.select_option(automation, "[data-testid=configuration-model-trigger]", "MiniMax-Hailuo-02")
+    dom.wait_draft(automation, video, lambda d: d.get("model_id") == "MiniMax-Hailuo-02", "switch hailuo-02")
+    dom.select_option(automation, "[data-testid=configuration-model-trigger]", "MiniMax-H3")
+    dom.wait_draft(automation, video, lambda d: d.get("model_id") == "MiniMax-H3" and d["params"].get("duration") == "15", "restore h3 15s")
+
+    # 四来源参考选取 + File/text/uri-list 拖入 + @dnd-kit 拖拽排序
+    dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    dom.wait_draft(automation, video, lambda d: d.get("input_mode") == "omni-reference", "omni for 4 sources")
+    for tab in ("canvas", "project"):
+        _open_reference_picker(automation)
+        dom.click(automation, f"[data-testid=reference-tab-{tab}]")
+        dom.wait_selector(automation, f"[data-testid=reference-asset-{source_asset}]", f"{tab} asset")
+        _choose_picker_asset(automation, source_asset)
+    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 3, "canvas+project refs")
+
+    dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(replacement)})
+    _open_reference_picker(automation)
+    dom.click(automation, "[data-testid=reference-tab-local]")
+    dom.click(automation, ".reference-local-upload")
+    dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "local close", absent=True)
+    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 4, "local ref")
+    rep_asset = dom.get_draft(automation, video)["references"][3]["asset_id"]
+
+    drop_png = media_fixtures.write_png(temp_path / "dropped-ref.png", 5, 2, (92, 145, 91))
+    dom.dispatch_file_event(automation, drop_png, ".configuration-slots")
+    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 5, "file drop ref")
+
+    before_order = [s["asset_id"] for s in dom.get_draft(automation, video)["references"]]
+    dom.wait_config_idle(automation)
+    _drag_slot(automation, 1, 5)
+    expected_order = before_order[1:] + [before_order[0]]
+    dom.wait_draft(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_order, "dnd reorder 1->5")
+
+    # 浮舱内 prompt well 拦截 uri-list，slots 接收 uri-list
+    uri_dropped = automation.eval(
+        "const t=document.querySelector('.configuration-prompt-well'),ev=new Event('drop',{bubbles:true,cancelable:true});"
+        f"Object.defineProperty(ev,'dataTransfer',{{value:{{types:['text/uri-list'],files:[],items:[],getData:k=>k==='text/uri-list'?{json.dumps(replacement.resolve().as_uri())}:''}}}});"
+        "t.dispatchEvent(ev);return ev.defaultPrevented;"
+    )
+    assert uri_dropped is True
+    automation.eval(
+        "const t=document.querySelector('.configuration-slots'),b=t.getBoundingClientRect(),ev=new Event('drop',{bubbles:true,cancelable:true});"
+        f"Object.defineProperties(ev,{{clientX:{{value:b.left+b.width/2}},clientY:{{value:b.top+b.height/2}},dataTransfer:{{value:{{types:['text/uri-list'],files:[],items:[],dropEffect:'copy',getData:k=>k==='text/uri-list'?{json.dumps(replacement.resolve().as_uri())}:''}}}}}});"
+        "t.dispatchEvent(ev);return true;"
+    )
+    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 6, "uri drop ref")
+    dom.close_config(automation)
+
+    # 首尾帧 @dnd-kit 拖拽交换槽位角色跟随 + 配额超限拒绝主路径
+    quota_v = dom.add_node_at(automation, "video", 300, 520)
+    dom.open_config(automation, quota_v)
+    dom.click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+    dom.wait_draft(automation, quota_v, lambda d: d.get("input_mode") == "first-frame", "first-frame mode")
+    _open_reference_picker(automation)
+    dom.click(automation, "[data-testid=reference-tab-canvas]")
+    dom.wait_selector(automation, f"[data-testid=reference-asset-{source_asset}]", "ff asset")
+    _choose_picker_asset(automation, source_asset)
+    dom.wait_draft(automation, quota_v, lambda d: len(d["references"]) == 1, "ff added")
+    _assert_full_picker(automation, project, quota_v, "canvas", source_asset, "首帧已满", "该输入模式最多支持 1 个图片参考")
+
+    dom.click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
+    dom.wait_draft(automation, quota_v, lambda d: d.get("input_mode") == "first-last-frame", "flf mode")
+    _open_reference_picker(automation)
+    dom.click(automation, "[data-testid=reference-tab-project]")
+    dom.wait_selector(automation, f"[data-testid=reference-asset-{rep_asset}]", "flf 2nd asset")
+    _choose_picker_asset(automation, rep_asset)
+    dom.wait_draft(automation, quota_v, lambda d: len(d["references"]) == 2, "flf 2 refs")
+    before_flf = dom.get_draft(automation, quota_v)["references"]
+    dom.wait_config_idle(automation)
+    _drag_slot(automation, 1, 2)
+    dom.wait_draft(
+        automation,
+        quota_v,
+        lambda d: d["references"][0]["role"] == "first_frame"
+        and d["references"][1]["role"] == "last_frame"
+        and d["references"][0]["asset_id"] == before_flf[1]["asset_id"]
+        and d["references"][1]["asset_id"] == before_flf[0]["asset_id"],
+        "first-last drag swap keeps roles",
+    )
+    _assert_full_picker(automation, project, quota_v, "project", rep_asset, "首尾帧已满", "该输入模式最多支持 2 个图片参考")
+    dom.close_config(automation)
+    dom.node_context(automation, quota_v, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{quota_v}"]', "quota node cleanup", absent=True)
+
+    # scene-04 截图节点
+    scene_v = dom.add_node_at(automation, "video", 528, 250)
+    dom.import_node_media(automation, scene_v, scene_mp4)
+    dom.open_config(automation, scene_v, click_fraction=(0.82, 0.18))
+    dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    dom.wait_draft(automation, scene_v, lambda d: d.get("input_mode") == "omni-reference", "scene omni")
+    _open_reference_picker(automation)
+    dom.click(automation, "[data-testid=reference-tab-canvas]")
+    _choose_picker_asset(automation, source_asset)
+    wait_for(automation, "return document.querySelectorAll('.configuration-quota .quota-chip').length===3&&document.querySelectorAll('[data-slot-asset]').length===1;", "scene dock ready")
+    ctx.capture_scene(automation, "kurobako-scene-04-config-dock.png")
+    dom.close_config(automation)
+    dom.node_context(automation, scene_v, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{scene_v}"]', "scene node cleanup", absent=True)
+
+    # Nodes.SubmitNodeTask 非回环/无执行驱动显式失败主路径
+    dom.open_config(automation, video)
+    dom.connect_nodes(automation, text, video)
+    dom.wait_edges_and_refs(automation, 2, {video: 2}, check_draft=False)
+    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 7, "submit text ref")
+    dom.install_mygo_interceptor(automation, "__e2eSubmit")
+    try:
+        dom.click(automation, "[aria-label=生成]")
+        wait_for(
+            automation,
+            "const d=document.querySelector('[data-testid=node-configuration-dock]');"
+            "const msg=(d?.querySelector('.configuration-feedback')?.textContent||'')+(d?.querySelector('.task-failure-details p')?.textContent||'');"
+            "return msg.includes('所选模型的执行服务不可用')||msg.includes('非回环网络请求已被拦截');",
+            "explicit submit failure",
+        )
+        observed = dom.release_mygo_interceptor(automation, "__e2eSubmit")
+    finally:
+        dom.release_mygo_interceptor(automation, "__e2eSubmit")
+    assert "Nodes.ValidateNodeDraft" in observed["calls"] and "Nodes.SubmitNodeTask" in observed["calls"], observed
+    assert observed["calls"].index("Nodes.ValidateNodeDraft") < observed["calls"].index("Nodes.SubmitNodeTask"), observed
+    dom.click(automation, "[aria-label=断开文本引用]")
+    dom.wait_edges_and_refs(automation, 1, {video: 1}, check_draft=False)
+    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 6, "cleanup text ref")
+    dom.close_config(automation)
+
+    # 1280x860 下验证长文本模型底栏不溢出
+    t_footer = dom.add_node(automation, "text")
+    dom.open_config(automation, t_footer)
+    dom.choose_model(automation, text_provider["id"], manual_model)
+    dom.wait_config_idle(automation)
+    fm = _measure_footer(automation)
+    assert fm["nw"] >= 40 and fm["pw"] >= 40 and fm["singleLine"] and fm["fsh"] <= fm["fch"] + 1 and fm["fsw"] <= fm["fcw"] + 1 and fm["within"], fm
+    dom.close_config(automation)
+    dom.node_context(automation, t_footer, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{t_footer}"]', "footer text cleanup", absent=True)
+
+    return video, source_asset, str(replacement)
+
+
+def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: Path, replacement: Path) -> None:
+    gate = dom.add_node(automation, "video")
+    dom.open_config(automation, gate)
+    dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    dom.wait_draft(automation, gate, lambda d: d.get("input_mode") == "omni-reference", "gate omni")
+    dom.wait_config_idle(automation)
+
+    db.set_draft_save_failure(db_path, True)
+    try:
+        dom.set_prompt(automation, "失败暂停期间提示词")
+        wait_for(automation, "return document.querySelector('.canvas-error')?.textContent.includes('e2e draft save failure');", "save failure error")
+        dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(replacement)})
+        before_assets = len(dom.mygo_call(automation, "Assets.ListProjectAssets", project))
+        _open_reference_picker(automation)
+        dom.click(automation, "[data-testid=reference-tab-local]")
+        dom.click(automation, ".reference-local-upload")
+        wait_for(automation, f"return (await window.mygo.call('Assets.ListProjectAssets',{json.dumps(project)})).length==={before_assets + 1};", "failed upload asset")
+        dom.click(automation, "[aria-label=生成]")
+        wait_for(automation, "return document.querySelector('.configuration-feedback')?.textContent.includes('草稿保存失败，无法生成');", "submit blocked by save failure")
+
+        dom.press_escape(automation, "[data-testid=node-configuration-dock]")
+        dom.wait_selector(automation, "[data-testid=node-configuration-dock]", "dock closed keeping error", absent=True)
+        assert dom.exists(automation, ".canvas-error")
+        dom.click(automation, "[data-testid=back-to-projects]")
+        time.sleep(0.3)
+        assert dom.exists(automation, "[data-testid=workspace]"), "failed draft must block returning to projects"
+        automation.menu("文件", "退出 Kurobako")
+        time.sleep(0.5)
+        assert automation.eval("return 1+1;") == 2, "failed draft must block quitting"
+
+        db.set_draft_save_failure(db_path, False)
+        dom.click(automation, "[data-testid=retry-draft-save]")
+        dom.wait_selector(automation, ".canvas-error", "retry clears save error", absent=True)
+        dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "失败暂停期间提示词" and len(d["references"]) == 1, "retry persists draft")
+    finally:
+        db.clear_draft_save_failure(db_path)
+
+    dom.node_context(automation, gate, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{gate}"]', "gate cleanup", absent=True)
+
+
+def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, temp_path: Path, _env: dict[str, str]) -> dict[str, Any]:
+    db_path = db.database_path_for_pid(pid)
+    project = dom.create_project(automation, "Config and Providers")
+    temp_video = dom.add_node(automation, "video")
+
+    with fake_provider.FakeProviderServer(voices=[{"voice_id": "stub-voice-alice", "voice_name": "Alice Stub Voice"}]) as stub:
+        discovery = _verify_provider_manager(automation, stub, db_path, project, temp_video)
+        _verify_voice_discovery_and_fallback(automation, stub)
+
+    dom.node_context(automation, temp_video, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{temp_video}"]', "temp video cleanup", absent=True)
+
+    video, _asset, replacement = _verify_config_dock_and_references(
+        ctx, automation, project, temp_path, discovery["media_provider_id"], discovery["text_provider"], discovery["manual_model"]
+    )
+    _verify_save_gates(automation, pid, project, db_path, Path(replacement))
+
+    # IME 组合输入结束在 flush 时落盘并跨重启一致
+    dom.open_config(automation, video)
+    dom.wait_config_idle(automation)
+    expected = dom.get_draft(automation, video)
+    expected["prompt"] += "退出前确认"
+    saved_prompt = automation.eval(
+        "const i=document.querySelector('.configuration-prompt-input');i.focus();"
+        "i.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));"
+        "i.editor.commands.insertContentAt(i.editor.state.doc.content.size-1,'退出前确认');"
+        "i.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'退出前确认'}));"
+        f"await window.kurobakoFlushPending();return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)})).prompt;"
+    )
+    assert saved_prompt == expected["prompt"], (saved_prompt, expected["prompt"])
+    automation.menu("文件", "退出 Kurobako")
+    return {"project": project, "video": video, "expected": expected}
+
+
+def _run_restart(ctx: SuiteContext, automation: Automation, _w: int, _p: int, state: dict[str, Any], _tp: Path, _env: dict[str, str]) -> None:
+    dom.open_project(automation, state["project"])
+    actual = dom.get_draft(automation, state["video"])
+    expected = state["expected"]
+    for field in ("prompt", "model_id", "input_mode", "params"):
+        assert actual[field] == expected[field], (field, actual[field], expected[field])
+    for field in ("kind", "source_node_id", "asset_id", "role"):
+        assert [s.get(field) for s in actual["references"]] == [s.get(field) for s in expected["references"]], field
+    ctx.capture_screenshot(automation)
+    automation.menu("文件", "退出 Kurobako")
+
+
+def _run_short_footer(ctx: SuiteContext) -> None:
+    def _flow(automation: Automation, _w: int, _p: int, _tp: Path, _env: dict[str, str]) -> None:
+        dom.create_project(automation, "Short Footer 860x560")
+        media_p = _create_provider(automation, "MiniMax 验收账号", track="media", api_key="k1")
+        long_model = "text-model-with-an-extremely-long-identifier-" + ("segment-" * 7)
+        text_p = _create_provider(automation, "超长文本服务商名称用于窄视口配置底栏宽度验收", track="text", base_url="http://127.0.0.1:9", api_key="k2", manual_models=[long_model])
+        dom.close_provider_manager(automation)
+
+        video = dom.add_node(automation, "video")
+        dom.open_config(automation, video)
+        dom.choose_model(automation, media_p["id"], "MiniMax-H3")
+        dom.wait_config_idle(automation)
+        m0 = _measure_footer(automation)
+        assert m0["vw"] == 860 and m0["vh"] == 560 and m0["singleLine"] and m0["fsh"] <= m0["fch"] + 1 and m0["fsw"] <= m0["fcw"] + 1 and m0["within"], m0
+        dom.choose_model(automation, media_p["id"], "MiniMax-Hailuo-02")
+        dom.wait_config_idle(automation)
+        _assert_stable_anchors(m0, _measure_footer(automation), "860x560 model switch")
+        dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
+        dom.wait_config_idle(automation)
+        m1 = _measure_footer(automation)
+        dom.click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
+        dom.wait_config_idle(automation)
+        _assert_stable_anchors(m1, _measure_footer(automation), "860x560 mode switch")
+        dom.close_config(automation)
+
+        text_node = dom.add_node(automation, "text")
+        dom.open_config(automation, text_node)
+        dom.choose_model(automation, text_p["id"], long_model)
+        dom.wait_config_idle(automation)
+        tm = _measure_footer(automation)
+        assert tm["vw"] == 860 and tm["vh"] == 560 and tm["nw"] >= 40 and tm["pw"] >= 40 and tm["singleLine"] and tm["fsh"] <= tm["fch"] + 1, tm
+        dom.close_config(automation)
+        dom.flush_pending(automation)
+        automation.menu("文件", "退出 Kurobako")
+
+    run_two_phase_suite(ctx, _flow, None, content_size="860x560")
+
+
+def run(ctx: SuiteContext) -> None:
+    run_two_phase_suite(
+        ctx,
+        lambda a, w, p, tp, env: _run_first(ctx, a, w, p, tp, env),
+        lambda a, w, p, st, tp, env: _run_restart(ctx, a, w, p, st, tp, env),
+    )
+    _run_short_footer(ctx)

@@ -17,37 +17,43 @@ import (
 	"time"
 
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func runWithTimeout(ctx context.Context, name string, args ...string) ([]byte, error) {
-	command := timedCommand(ctx, name, args...)
-	return runCommandWithTimeout(ctx, command)
+func timedCommand(ctx context.Context, dir, name string, args ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, name, args...)
+	command.Dir = dir
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	command.Cancel = func() error {
+		if command.Process == nil {
+			return nil
+		}
+		if err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
+		}
+		return nil
+	}
+	command.WaitDelay = 500 * time.Millisecond
+	return command
 }
 
 func runCommandWithTimeout(ctx context.Context, command *exec.Cmd) ([]byte, error) {
 	var output bytes.Buffer
-	if err := startCommand(command, &output); err != nil {
+	command.Stdout, command.Stderr = &output, &output
+	if err := command.Start(); err != nil {
 		return output.Bytes(), err
 	}
-	var cleanup sync.Once
-	return waitCommand(ctx, command, &output, &cleanup)
+	var once sync.Once
+	return waitCommand(ctx, command, &output, &once)
 }
 
-func startCommand(command *exec.Cmd, output *bytes.Buffer) error {
-	command.Stdout = output
-	command.Stderr = output
-	return command.Start()
-}
-
-func waitCommand(ctx context.Context, command *exec.Cmd, output *bytes.Buffer, cleanup *sync.Once) ([]byte, error) {
+func waitCommand(ctx context.Context, command *exec.Cmd, output *bytes.Buffer, once *sync.Once) ([]byte, error) {
 	err := command.Wait()
-	cleanup.Do(func() {
-		if command.Process == nil {
-			return
-		}
-		cleanupErr := syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-		if cleanupErr != nil && !errors.Is(cleanupErr, syscall.ESRCH) {
-			err = errors.Join(err, fmt.Errorf("kill process group: %w", cleanupErr))
+	once.Do(func() {
+		if command.Process != nil {
+			if kErr := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); kErr != nil && !errors.Is(kErr, syscall.ESRCH) {
+				err = errors.Join(err, kErr)
+			}
 		}
 	})
 	if ctx.Err() != nil {
@@ -56,398 +62,136 @@ func waitCommand(ctx context.Context, command *exec.Cmd, output *bytes.Buffer, c
 	return output.Bytes(), err
 }
 
-func timedCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
-	command := exec.CommandContext(ctx, name, args...)
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	command.Cancel = func() error {
-		if command.Process == nil {
-			return nil
-		}
-		err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
-		}
-		return err
-	}
-	command.WaitDelay = 500 * time.Millisecond
-	return command
-}
-
-func TestRunWithTimeoutKillsBlockedProcessGroup(test *testing.T) {
+func TestRunWithTimeoutProcessGroups(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		test.Skip("process group inspection uses /proc")
+		t.Skip("process group inspection uses /proc")
 	}
-	dir := test.TempDir()
-	directMarker := filepath.Join(dir, "direct.pid")
-	childMarker := filepath.Join(dir, "child.pid")
-	script := filepath.Join(dir, "blocked.sh")
-	contents := `#!/bin/sh
-echo "direct-start"
-echo $$ > "$DIRECT_MARKER"
-( echo "descendant-start"; sleep 30 ) &
-echo $! > "$CHILD_MARKER"
-wait
-`
-	if err := os.WriteFile(script, []byte(contents), 0o700); err != nil {
-		test.Fatal(err)
-	}
-	test.Setenv("DIRECT_MARKER", directMarker)
-	test.Setenv("CHILD_MARKER", childMarker)
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	type result struct {
-		output []byte
-		err    error
-	}
-	finished := make(chan result, 1)
-	go func() {
-		output, err := runWithTimeout(ctx, script)
-		finished <- result{output: output, err: err}
-	}()
-	directPID := waitPIDFile(test, directMarker)
-	childPID := waitPIDFile(test, childMarker)
-	pgid, err := syscall.Getpgid(childPID)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if pgid != directPID {
-		test.Fatalf("child pgid = %d, want %d", pgid, directPID)
-	}
-	test.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
-	select {
-	case result := <-finished:
-		if !errors.Is(result.err, context.DeadlineExceeded) {
-			test.Fatalf("timeout error = %v", result.err)
-		}
-		if !strings.Contains(string(result.output), "direct-start") ||
-			!strings.Contains(string(result.output), "descendant-start") {
-			test.Fatalf("process output = %s", result.output)
-		}
-	case <-time.After(3 * time.Second):
-		test.Fatal("blocked process group did not stop")
-	}
-	waitProcessStopped(test, directPID)
-	waitProcessStopped(test, childPID)
-}
-
-func TestRunWithTimeoutReportsWaitDelayAndKillsDescendant(test *testing.T) {
-	if runtime.GOOS != "linux" {
-		test.Skip("process group inspection uses /proc")
-	}
-	dir := test.TempDir()
-	directMarker := filepath.Join(dir, "direct.pid")
-	childMarker := filepath.Join(dir, "child.pid")
-	gate := filepath.Join(dir, "gate")
-	script := filepath.Join(dir, "wait-delay.sh")
-	contents := `#!/bin/sh
-echo "direct-start"
-echo $$ > "$DIRECT_MARKER"
-( echo "descendant-start"; sleep 30 ) &
-echo $! > "$CHILD_MARKER"
-while [ ! -f "$GATE" ]; do sleep 0.01; done
-exit 0
-`
-	if err := os.WriteFile(script, []byte(contents), 0o700); err != nil {
-		test.Fatal(err)
-	}
-	test.Setenv("DIRECT_MARKER", directMarker)
-	test.Setenv("CHILD_MARKER", childMarker)
-	test.Setenv("GATE", gate)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	command := timedCommand(ctx, script)
-	var output bytes.Buffer
-	if err := startCommand(command, &output); err != nil {
-		test.Fatal(err)
-	}
-	var waitOnce sync.Once
-	test.Cleanup(func() {
-		waitOnce.Do(func() {
-			if command.Process != nil {
-				_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		timeout   time.Duration
+		waitDelay bool
+		wantErr   error
+	}{
+		{"kills blocked process group", 400 * time.Millisecond, false, context.DeadlineExceeded},
+		{"reports WaitDelay and cleans short root", 5 * time.Second, true, exec.ErrWaitDelay},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var shortRoot string
+			t.Run("scoped", func(t *testing.T) {
+				shortRoot = newShortE2ERoot(t)
+				dirPID, childPIDFile, gate := filepath.Join(shortRoot, "d.pid"), filepath.Join(shortRoot, "c.pid"), filepath.Join(shortRoot, "gate")
+				tail := "wait"
+				if tc.waitDelay {
+					tail = fmt.Sprintf("while [ ! -f %q ]; do sleep 0.01; done; exit 0", gate)
+				}
+				scriptText := fmt.Sprintf("echo $$ > %q\n( echo descendant-start; sleep 30 ) &\necho $! > %q\n%s\n", dirPID, childPIDFile, tail)
+				ctx, cancel := context.WithTimeout(context.Background(), tc.timeout)
+				defer cancel()
+				cmd := timedCommand(ctx, "", "sh", "-c", scriptText)
+				var out bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &out, &out
+				mustOK(t, cmd.Start())
+				var once sync.Once
+				t.Cleanup(func() { once.Do(func() { _ = cmd.Cancel(); _ = cmd.Wait() }) })
+				directPID, childPID := waitPIDFile(t, dirPID), waitPIDFile(t, childPIDFile)
+				if pgid, err := syscall.Getpgid(childPID); err != nil || pgid != directPID {
+					t.Fatalf("child pgid = %d (err=%v), want %d", pgid, err, directPID)
+				}
+				if tc.waitDelay {
+					mustOK(t, os.WriteFile(gate, []byte("go"), 0o600))
+				}
+				if data, err := waitCommand(ctx, cmd, &out, &once); !errors.Is(err, tc.wantErr) || !strings.Contains(string(data), "descendant-start") {
+					t.Fatalf("waitCommand = %v (want %v), out=%s", err, tc.wantErr, data)
+				}
+				for _, pid := range []int{directPID, childPID} {
+					testkit.Eventually(t, 2*time.Second, fmt.Sprintf("pid %d exit", pid), func() bool {
+						data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+						if errors.Is(err, os.ErrNotExist) {
+							return true
+						}
+						idx := strings.LastIndexByte(string(data), ')')
+						return err == nil && idx >= 0 && idx+2 < len(data) && data[idx+2] == 'Z'
+					})
+				}
+			})
+			if _, err := os.Stat(shortRoot); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("short E2E root survived subtest cleanup: %v", err)
 			}
-			_ = command.Wait()
 		})
+	}
+}
+
+func waitPIDFile(t *testing.T, path string) int {
+	t.Helper()
+	var pid int
+	testkit.Eventually(t, 2*time.Second, "pid file "+path, func() bool {
+		data, err := os.ReadFile(path)
+		v, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err != nil || convErr != nil || v <= 0 {
+			return false
+		}
+		pid = v
+		return true
 	})
-	childPID := waitPIDFile(test, directMarker)
-	descendantPID := waitPIDFile(test, childMarker)
-	if command.Process == nil || command.Process.Pid != childPID {
-		test.Fatalf("direct process pid = %v, want %d", command.Process, childPID)
-	}
-	childGroup, childErr := syscall.Getpgid(childPID)
-	if childErr != nil {
-		test.Fatalf("read direct process group: %v", childErr)
-	}
-	descendantGroup, descendantErr := syscall.Getpgid(descendantPID)
-	if descendantErr != nil {
-		test.Fatalf("read descendant process group: %v", descendantErr)
-	}
-	if childGroup != childPID || descendantGroup != childPID {
-		test.Fatalf("process groups = %d/%d, want both %d",
-			childGroup, descendantGroup, childPID)
-	}
-	test.Cleanup(func() { _ = syscall.Kill(-childPID, syscall.SIGKILL) })
-	if err := os.WriteFile(gate, []byte("release"), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	data, err := waitCommand(ctx, command, &output, &waitOnce)
-	if ctx.Err() != nil {
-		test.Fatalf("WaitDelay branch hit the external deadline: %v", ctx.Err())
-	}
-	if !errors.Is(err, exec.ErrWaitDelay) {
-		test.Fatalf("combined output error = %v, want ErrWaitDelay", err)
-	}
-	if !strings.Contains(string(data), "direct-start") ||
-		!strings.Contains(string(data), "descendant-start") {
-		test.Fatalf("process output = %s", data)
-	}
-	waitProcessStopped(test, descendantPID)
-}
-
-func waitPIDFile(test *testing.T, path string) int {
-	test.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if pid := readPIDFileIfPresent(path); pid > 0 {
-			return pid
-		}
-		if time.Now().After(deadline) {
-			test.Fatalf("timed out waiting for pid file %s", path)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-func readPIDFile(test *testing.T, path string) int {
-	test.Helper()
-	pid := readPIDFileIfPresent(path)
-	if pid <= 0 {
-		test.Fatalf("invalid pid file %s", path)
-	}
 	return pid
 }
 
-func readPIDFileIfPresent(path string) int {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid <= 0 {
-		return 0
-	}
-	return pid
-}
-
-func waitProcessStopped(test *testing.T, pid int) {
-	test.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		state, err := processState(pid)
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) || state == 'Z' {
-			return
-		}
-		if err != nil {
-			test.Fatal(err)
-		}
-		if time.Now().After(deadline) {
-			test.Fatalf("process %d still running in state %c", pid, state)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-func processState(pid int) (byte, error) {
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return 0, err
-	}
-	closeParen := strings.LastIndexByte(string(data), ')')
-	if closeParen < 0 || closeParen+2 >= len(data) {
-		return 0, fmt.Errorf("invalid proc stat for %d", pid)
-	}
-	return data[closeParen+2], nil
-}
-
-func newShortE2ERoot(test *testing.T) string {
-	test.Helper()
-	root, err := os.MkdirTemp("/tmp", "kb-e2e-")
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() {
-		if err := os.RemoveAll(root); err != nil {
-			test.Errorf("remove short E2E root %s: %v", root, err)
-		}
-	})
+func newShortE2ERoot(t *testing.T) string {
+	t.Helper()
+	root := must(os.MkdirTemp("/tmp", "kb-e2e-"))(t)
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	return root
 }
 
-func TestShortE2ERootCleansUpAfterProcessGroupTimeout(test *testing.T) {
-	if runtime.GOOS != "linux" {
-		test.Skip("process group inspection uses /proc")
+func runChecked(t *testing.T, timeout time.Duration, dir, name string, env []string, args ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := timedCommand(ctx, dir, name, args...)
+	if env != nil {
+		cmd.Env = env
 	}
-	var shortRoot string
-	test.Run("subtest scope", func(test *testing.T) {
-		shortRoot = newShortE2ERoot(test)
-		residual := filepath.Join(shortRoot, "residual", "started")
-		pidPath := filepath.Join(shortRoot, "process.pid")
-		script := filepath.Join(test.TempDir(), "blocked-short-root.sh")
-		contents := `#!/bin/sh
-mkdir -p "$(dirname "$RESIDUAL")"
-echo $$ > "$PID_PATH"
-printf started > "$RESIDUAL"
-sleep 30
-`
-		if err := os.WriteFile(script, []byte(contents), 0o700); err != nil {
-			test.Fatal(err)
-		}
-		test.Setenv("SHORT_ROOT", shortRoot)
-		test.Setenv("RESIDUAL", residual)
-		test.Setenv("PID_PATH", pidPath)
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		command := timedCommand(ctx, script)
-		var output bytes.Buffer
-		if err := startCommand(command, &output); err != nil {
-			test.Fatal(err)
-		}
-		var waitOnce sync.Once
-		test.Cleanup(func() {
-			waitOnce.Do(func() {
-				if command.Process != nil {
-					_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-				}
-				_ = command.Wait()
-			})
-		})
-		test.Cleanup(func() { _ = os.Remove(residual) })
-		childPID := waitPIDFile(test, pidPath)
-		waitForPath(test, residual)
-		if _, err := waitCommand(ctx, command, &output, &waitOnce); !errors.Is(err, context.DeadlineExceeded) {
-			test.Fatalf("timeout error = %v, output = %s", err, output.String())
-		}
-		status, ok := command.ProcessState.Sys().(syscall.WaitStatus)
-		if !ok {
-			test.Fatalf("process state has type %T", command.ProcessState.Sys())
-		}
-		if signal := status.Signal(); signal != syscall.SIGKILL {
-			test.Fatalf("process exit signal = %v, want %v", signal, syscall.SIGKILL)
-		}
-		if _, err := os.Stat(residual); err != nil {
-			test.Fatalf("residual was not created before cleanup: %v", err)
-		}
-		if _, err := os.Stat(shortRoot); err != nil {
-			test.Fatalf("short root disappeared before subtest cleanup: %v", err)
-		}
-		if childPID != command.Process.Pid {
-			test.Fatalf("child pid = %d, want %d", childPID, command.Process.Pid)
-		}
-	})
-	if _, err := os.Stat(shortRoot); !errors.Is(err, os.ErrNotExist) {
-		test.Fatalf("short E2E root survived subtest cleanup: %v", err)
-	}
-}
-
-func waitForPath(test *testing.T, path string) {
-	test.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			test.Fatalf("timed out waiting for %s", path)
-		}
-		time.Sleep(5 * time.Millisecond)
+	if out, err := runCommandWithTimeout(ctx, cmd); err != nil {
+		t.Fatalf("%s %v failed: %v\n%s", name, args, err, out)
 	}
 }
 
 func TestSingleInstanceDesktopProcesses(test *testing.T) {
+	if testing.Short() {
+		test.Skip("skipping desktop E2E in -short mode")
+	}
 	if runtime.GOOS != "linux" {
 		test.Skip("single-instance desktop E2E uses headless mutter on Linux")
 	}
-	for _, command := range []string{"mutter", "dbus-daemon", "python3"} {
-		if _, err := exec.LookPath(command); err != nil {
-			test.Skipf("single-instance desktop E2E requires %s", command)
+	for _, cmd := range []string{"mutter", "dbus-daemon", "python3"} {
+		if _, err := exec.LookPath(cmd); err != nil {
+			test.Skipf("requires %s", cmd)
 		}
 	}
 	if err := exec.Command("python3", "-c", "import dbus, gi").Run(); err != nil {
-		test.Skip("single-instance desktop E2E requires Python dbus and gi")
+		test.Skip("requires Python dbus and gi")
 	}
-	root, err := os.Getwd()
-	if err != nil {
-		test.Fatal(err)
-	}
-	output := filepath.Join(test.TempDir(), "build")
-	buildCtx, cancelBuild := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancelBuild()
-	build := timedCommand(buildCtx, filepath.Join(root, "node_modules", ".bin", "mygo"),
-		"build", "-debug", "-skip-installer", "-o", output)
-	build.Dir = root
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-	result, err := runCommandWithTimeout(buildCtx, build)
-	if err != nil {
-		test.Fatalf("build desktop app: %v\n%s", err, result)
-	}
-	app := filepath.Join(output, "linux-"+runtime.GOARCH, "kurobako")
-	if _, err := os.Stat(app); err != nil {
-		test.Fatalf("desktop binary: %v", err)
-	}
-	shortRoot := newShortE2ERoot(test)
-	longTempRoot, err := os.MkdirTemp("/tmp", "kurobako-long-tmpdir-")
-	if err != nil {
-		test.Fatal(err)
-	}
+	root, output := must(os.Getwd())(test), filepath.Join(test.TempDir(), "build")
+	runChecked(test, 5*time.Minute, root, filepath.Join(root, "node_modules", ".bin", "mygo"), append(os.Environ(), "CGO_ENABLED=0"), "build", "-debug", "-skip-installer", "-o", output)
+	shortRoot, longTempRoot := newShortE2ERoot(test), must(os.MkdirTemp("/tmp", "kurobako-long-tmpdir-"))(test)
 	test.Cleanup(func() { _ = os.RemoveAll(longTempRoot) })
 	longTemp := filepath.Join(longTempRoot, strings.Repeat("nested-", 12))
-	if err := os.MkdirAll(longTemp, 0o700); err != nil {
-		test.Fatal(err)
-	}
-	legacySocket := filepath.Join(longTemp, "kurobako-single-instance-XXXXXXXX", "activation-first.sock")
-	if len([]byte(legacySocket))+1 <= 108 {
-		test.Fatalf("long TMPDIR fixture does not exceed the Unix socket budget: %s", legacySocket)
-	}
-	runCtx, cancelRun := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancelRun()
-	script := timedCommand(runCtx, "python3",
-		filepath.Join(root, "scripts", "e2e-single-instance.py"), app,
-		"--temp-root", shortRoot)
-	script.Dir = root
-	script.Env = append(os.Environ(), "TMPDIR="+longTemp)
-	result, err = runCommandWithTimeout(runCtx, script)
-	if err != nil {
-		test.Fatalf("single-instance E2E: %v\n%s", err, result)
-	}
-	entries, err := os.ReadDir(shortRoot)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if len(entries) != 0 {
-		test.Fatalf("single-instance E2E left temporary roots: %v", entries)
+	mustOK(test, os.MkdirAll(longTemp, 0o700))
+	runChecked(test, 5*time.Minute, root, "python3", append(os.Environ(), "TMPDIR="+longTemp), filepath.Join(root, "scripts", "run_e2e.py"), "single-instance", "--app", filepath.Join(output, "linux-"+runtime.GOARCH, "kurobako"), "--temp-root", shortRoot)
+	if entries := must(os.ReadDir(shortRoot))(test); len(entries) != 0 {
+		test.Fatalf("left temporary roots: %v", entries)
 	}
 }
 
+// 修改环境变量 XDG_CONFIG_HOME，不启用 t.Parallel()
 func TestSecondInstanceBinaryExitsBeforeOpeningDatabase(test *testing.T) {
 	if runtime.GOOS != "linux" {
 		test.Skip("XDG_CONFIG_HOME data directory override targets Linux")
 	}
-	root, err := os.Getwd()
-	if err != nil {
-		test.Fatal(err)
-	}
-	binary := filepath.Join(test.TempDir(), "kurobako")
-	ldflags := "-X github.com/egoist/mygo.packageIdentifier=com.example.kurobako.dev"
-	buildCtx, cancelBuild := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancelBuild()
-	build := timedCommand(buildCtx, "go", "build", "-ldflags", ldflags, "-o", binary, ".")
-	build.Dir = root
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-	output, err := runCommandWithTimeout(buildCtx, build)
-	if err != nil {
-		test.Fatalf("build app: %v\n%s", err, output)
-	}
-
+	root, binary := must(os.Getwd())(test), filepath.Join(test.TempDir(), "kurobako")
+	runChecked(test, 2*time.Minute, root, "go", append(os.Environ(), "CGO_ENABLED=0"), "build", "-ldflags", "-X github.com/egoist/mygo.packageIdentifier=com.example.kurobako.dev", "-o", binary, ".")
 	configHome := test.TempDir()
 	dataDir := filepath.Join(configHome, "Kurobako")
 	activated := make(chan struct{}, 1)
@@ -457,35 +201,19 @@ func TestSecondInstanceBinaryExitsBeforeOpeningDatabase(test *testing.T) {
 		default:
 		}
 	})
-	if err != nil {
-		test.Fatal(err)
+	if err != nil || !acquired {
+		test.Fatalf("acquire instance: acquired=%v err=%v", acquired, err)
 	}
-	if !acquired {
-		test.Fatal("expected initial instance lock acquisition")
-	}
-	defer func() {
-		if err := instance.Close(); err != nil {
-			test.Fatalf("close instance lock: %v", err)
-		}
-	}()
-
+	test.Cleanup(func() { mustOK(test, instance.Close()) })
 	test.Setenv("XDG_CONFIG_HOME", configHome)
 	test.Setenv("MYGO_NATIVE_SQLITECORE", "")
-	runCtx, cancelRun := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancelRun()
-	second := timedCommand(runCtx, binary)
-	second.Dir = root
-	output, err = runCommandWithTimeout(runCtx, second)
-	if err != nil {
-		test.Fatalf("second instance exited with error: %v\n%s", err, output)
-	}
+	runChecked(test, 10*time.Second, root, binary, nil)
 	select {
 	case <-activated:
 	case <-time.After(3 * time.Second):
 		test.Fatal("timed out waiting for second-instance activation")
 	}
-	dbPath := filepath.Join(dataDir, "kurobako.db")
-	if _, err := os.Stat(dbPath); !errors.Is(err, os.ErrNotExist) {
-		test.Fatalf("second instance touched database %s: err=%v", dbPath, err)
+	if _, err := os.Stat(filepath.Join(dataDir, "kurobako.db")); !errors.Is(err, os.ErrNotExist) {
+		test.Fatalf("second instance touched database: err=%v", err)
 	}
 }

@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Kurobako 桌面无头 E2E 统一运行器（零第三方依赖）
+
+单次构建调试二进制，并发调度 scripts/e2e/suites/ 下的 8 个领域套件及 single-instance 子入口
+"""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import dataclass
+import importlib
+import io
+import multiprocessing
+import os
+from pathlib import Path
+import sys
+import time
+import traceback
+
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+SUITES_DIR = SCRIPTS_DIR / "e2e" / "suites"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from e2e.harness import SuiteContext, build_app, short_temp_dir
+
+
+SUITE_CATALOG: tuple[tuple[str, str], ...] = (
+    ("app_lifecycle", "单实例锁、退出落盘屏障、托盘隐藏恢复、首页搜索/重命名与视口持久化"),
+    ("canvas_authoring", "空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、磁吸连线与右键菜单"),
+    ("media_playback", "图/视/音本地导入/拖放/粘贴、PipeWire 播放与 Wavesurfer、单活跃仲裁与导出"),
+    ("config_and_providers", "服务商管理与模型/音色发现、配置浮舱锚定/参考排序、保存门禁与窄视口布局"),
+    ("resource_library", "项目与全局资源库目录树、跨项目复用与 SavedPrompt、两级删除与 Blob 清理"),
+    ("generation_tasks", "生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定与 AC-13a/AC-13b 恢复"),
+    ("versions_and_viewer", "多版本胶片条与音频抽屉、快览与跨版导航、Asset Metadata 应用与分域撤销"),
+    ("a11y_and_motion", "GSettings 减弱动态即时卸载 + Mutter RemoteDesktop 可信 Tab 媒体焦点环对比"),
+)
+SINGLE_INSTANCE = "single-instance"
+
+
+@dataclass
+class SuiteResult:
+    name: str
+    passed: bool
+    duration_s: float
+    stdout: str
+    stderr: str
+    artifacts_dir: str | None
+    screenshot_path: str | None
+
+
+def discover_suites() -> list[tuple[str, str, bool]]:
+    catalog = dict(SUITE_CATALOG)
+    names = list(catalog)
+    if SUITES_DIR.is_dir():
+        for path in sorted(SUITES_DIR.glob("*.py")):
+            if not path.stem.startswith("_") and path.stem not in catalog:
+                names.append(path.stem)
+    return [(n, catalog.get(n, "自定义领域套件"), (SUITES_DIR / f"{n}.py").is_file()) for n in names]
+
+
+def resolve_selection(filters: list[str], discovered: list[tuple[str, str, bool]]) -> list[str]:
+    available = {name for name, _desc, ok in discovered if ok}
+    all_names = [name for name, _desc, _ok in discovered]
+    if not filters:
+        selected = [name for name in all_names if name in available]
+        if not selected:
+            raise SystemExit(f"未在 {SUITES_DIR} 发现可执行领域套件；使用 --list 查看规划清单")
+        return selected
+
+    selected: list[str] = []
+    for token in filters:
+        matches = [token] if token in all_names else [name for name in all_names if token in name]
+        if not matches:
+            raise SystemExit(f"未匹配任何套件：{token}（使用 --list 查看可用套件）")
+        for match in matches:
+            if match not in available:
+                raise SystemExit(f"套件尚未落盘：{match}（缺失 {SUITES_DIR / (match + '.py')}）")
+            if match not in selected:
+                selected.append(match)
+    return selected
+
+
+def _screenshot_for(base: Path | None, suite_name: str, total: int) -> Path | None:
+    if base is None:
+        return None
+    if total == 1 and not base.is_dir():
+        return base
+    if base.is_dir() or not base.suffix:
+        return base / f"{suite_name}.png"
+    return base.with_name(f"{base.stem}-{suite_name}{base.suffix}")
+
+
+def _run_suite_worker(
+    name: str, app_path: str, temp_root: str | None, artifacts_dir: str | None, screenshot: str | None, scene_dir: str | None
+) -> SuiteResult:
+    if str(SCRIPTS_DIR) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+    out_buf, err_buf, started = io.StringIO(), io.StringIO(), time.monotonic()
+    ctx = SuiteContext(
+        app=Path(app_path),
+        suite_name=name,
+        temp_root=Path(temp_root) if temp_root else None,
+        artifacts_dir=Path(artifacts_dir) if artifacts_dir else None,
+        screenshot_path=Path(screenshot) if screenshot else None,
+        scene_dir=Path(scene_dir) if scene_dir else None,
+    )
+    try:
+        with redirect_stdout(out_buf), redirect_stderr(err_buf):
+            mod = importlib.import_module(f"e2e.suites.{name}")
+            entry = getattr(mod, "run", None)
+            if not callable(entry):
+                raise RuntimeError(f"e2e.suites.{name} missing callable run(ctx)")
+            entry(ctx)
+        return SuiteResult(name, True, time.monotonic() - started, out_buf.getvalue(), err_buf.getvalue(), artifacts_dir, screenshot)
+    except BaseException:
+        return SuiteResult(
+            name, False, time.monotonic() - started, out_buf.getvalue(), err_buf.getvalue() + traceback.format_exc(), artifacts_dir, screenshot
+        )
+
+
+def _run_single_instance(app: Path, temp_root: Path | None, artifacts_dir: Path | None, screenshot: Path | None) -> int:
+    suite_file = SUITES_DIR / "app_lifecycle.py"
+    if not suite_file.is_file():
+        raise SystemExit(f"single-instance 依赖套件尚未落盘：{suite_file}")
+    mod = importlib.import_module("e2e.suites.app_lifecycle")
+    entry = getattr(mod, "run_single_instance", None)
+    if not callable(entry):
+        raise SystemExit("e2e.suites.app_lifecycle 缺少 run_single_instance(ctx) 入口")
+    scene = Path(d) if (d := os.environ.get("KUROBAKO_SCENE_DIR")) else None
+    entry(SuiteContext(app=app, suite_name=SINGLE_INSTANCE, temp_root=temp_root, artifacts_dir=artifacts_dir, screenshot_path=screenshot, scene_dir=scene))
+    return 0
+
+
+def _print_list(discovered: list[tuple[str, str, bool]]) -> None:
+    print("领域套件（scripts/e2e/suites/）：")
+    for name, desc, ok in discovered:
+        print(f"  {name:<22} [{'ready' if ok else 'pending':<7}] {desc}")
+    si_ok = (SUITES_DIR / "app_lifecycle.py").is_file()
+    print(f"\n独立子入口：\n  {SINGLE_INSTANCE:<22} [{'ready' if si_ok else 'pending':<7}] 单实例锁与退出落盘屏障（供 main_linux_test.go 调用，兼容 --app 与 --temp-root）")
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    default_jobs = max(1, min(3, os.cpu_count() or 1))
+    parser = argparse.ArgumentParser(description="在隔离无头 mutter 会话中运行 Kurobako 桌面端 E2E 领域套件")
+    parser.add_argument("targets", nargs="*", help="套件名/子串过滤，或 single-instance [app]")
+    parser.add_argument("--app", default=None, help="复用已构建的调试二进制（未传时单次 mygo build）")
+    parser.add_argument("--jobs", type=int, default=default_jobs, help=f"并发进程数（默认 {default_jobs}）")
+    parser.add_argument("--list", action="store_true", help="列出全部领域套件与独立子入口")
+    parser.add_argument("--artifacts-dir", default=None, help="统一产物与场景截图目录")
+    parser.add_argument("--screenshot", default=None, help="最终验收截图路径")
+    parser.add_argument("--temp-root", default=None, help="隔离临时目录根路径（默认 /tmp）")
+    args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("--jobs 必须大于等于 1")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    discovered = discover_suites()
+    if args.list:
+        _print_list(discovered)
+        return 0
+
+    is_single = bool(args.targets and args.targets[0] == SINGLE_INSTANCE)
+    positional_app: str | None = None
+    if is_single:
+        rest = args.targets[1:]
+        if len(rest) > 1 or (len(rest) == 1 and args.app):
+            raise SystemExit("single-instance 仅接受单一二进制路径（通过 --app 或位置参数）")
+        positional_app = rest[0] if rest else None
+        selected: list[str] = []
+    else:
+        selected = resolve_selection(args.targets, discovered)
+
+    raw_app = args.app or positional_app
+    temp_root = Path(args.temp_root).resolve() if args.temp_root else None
+    artifacts_root = Path(args.artifacts_dir).resolve() if args.artifacts_dir else None
+    screenshot_base = Path(args.screenshot).resolve() if args.screenshot else None
+    scene_dir = os.environ.get("KUROBAKO_SCENE_DIR")
+
+    build_temp = None
+    try:
+        if raw_app:
+            app = Path(raw_app).resolve()
+            if not app.is_file():
+                raise SystemExit(f"app does not exist: {app}")
+        else:
+            build_temp = short_temp_dir("kb-e2e-build-")
+            print("building debug desktop binary (CGO_ENABLED=0)...", flush=True)
+            app = build_app(Path(build_temp.name) / "build")
+            print(f"built: {app}", flush=True)
+
+        if is_single:
+            return _run_single_instance(app, temp_root, artifacts_root, screenshot_base)
+
+        started, results = time.monotonic(), {}
+        workers = min(args.jobs, len(selected))
+
+        def job_args(name: str) -> tuple[str, str, str | None, str | None, str | None, str | None]:
+            art = str(artifacts_root / name) if artifacts_root else None
+            shot = _screenshot_for(screenshot_base, name, len(selected))
+            return (name, str(app), str(temp_root) if temp_root else None, art, str(shot) if shot else None, scene_dir)
+
+        if workers == 1:
+            for name in selected:
+                res = _run_suite_worker(*job_args(name))
+                results[name] = res
+                print(f"[{'PASS' if res.passed else 'FAIL'}] {res.name} ({res.duration_s:.1f}s)", flush=True)
+        else:
+            with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+                futs = {pool.submit(_run_suite_worker, *job_args(n)): n for n in selected}
+                for fut in as_completed(futs):
+                    res = fut.result()
+                    results[res.name] = res
+                    print(f"[{'PASS' if res.passed else 'FAIL'}] {res.name} ({res.duration_s:.1f}s)", flush=True)
+
+        failed = [results[n] for n in selected if not results[n].passed]
+        print(f"\nE2E summary: {len(selected) - len(failed)}/{len(selected)} passed in {time.monotonic() - started:.1f}s")
+        if artifacts_root:
+            print(f"artifacts: {artifacts_root}")
+        for res in failed:
+            print(f"\n===== FAIL: {res.name} ({res.duration_s:.1f}s) =====", file=sys.stderr)
+            if res.artifacts_dir:
+                print(f"artifacts: {res.artifacts_dir}", file=sys.stderr)
+            if res.screenshot_path:
+                print(f"screenshot: {res.screenshot_path}", file=sys.stderr)
+            if res.stdout:
+                print("--- stdout ---\n" + res.stdout, file=sys.stderr, end="" if res.stdout.endswith("\n") else "\n")
+            if res.stderr:
+                print("--- stderr ---\n" + res.stderr, file=sys.stderr, end="" if res.stderr.endswith("\n") else "\n")
+        return 1 if failed else 0
+    finally:
+        if build_temp is not None:
+            build_temp.cleanup()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

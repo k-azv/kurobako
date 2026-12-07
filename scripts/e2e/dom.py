@@ -1,0 +1,557 @@
+"""桌面 E2E 共享 DOM / IPC / ReactFlow / Tiptap / 浮舱 / 菜单 / 对话框桩原语"""
+
+from __future__ import annotations
+
+import base64
+import json
+import mimetypes
+from pathlib import Path
+import time
+from typing import Any, Callable
+
+from .harness import Automation, wait_for, wait_until
+
+
+# --- IPC 与原生对话框桩 ---
+
+def mygo_call(automation: Automation, method: str, *args: Any, deadline: float | None = None) -> Any:
+    encoded = ", ".join(json.dumps(arg) for arg in args)
+    return automation.eval(f"return await window.mygo.call({json.dumps(method)}{', ' + encoded if encoded else ''});", deadline=deadline)
+
+
+def flush_pending(automation: Automation, deadline: float | None = None) -> None:
+    automation.eval("await window.kurobakoFlushPending(); return true;", deadline=deadline)
+
+
+def install_native_responses(automation: Automation, responses: dict[str, Any]) -> None:
+    """在页面层拦截指定原生文件对话框 IPC（如 MediaFiles.Choose*）并返回测试路径"""
+    automation.eval(
+        f"(()=>{{const h=window.webkit.messageHandlers.mygo;"
+        f"if(!window.__kurobakoE2ENative){{const orig=h.postMessage.bind(h);"
+        f"window.__kurobakoE2ENative={{original:orig,responses:{{}}}};"
+        f"h.postMessage=(msg)=>{{const p=JSON.parse(msg.slice(msg.indexOf('{{')));"
+        f"if(Object.prototype.hasOwnProperty.call(window.__kurobakoE2ENative.responses,p.m)){{"
+        f"window.__mygo.receive([{{t:'reply',k:p.k,id:p.id,ok:true,v:window.__kurobakoE2ENative.responses[p.m]}}]);return;}}"
+        f"return orig(msg);}};}}"
+        f"Object.assign(window.__kurobakoE2ENative.responses,{json.dumps(responses)});return true;}})()"
+    )
+
+
+def install_mygo_interceptor(automation: Automation, key: str, hold_method: str | None = None) -> None:
+    held = json.dumps(hold_method) if hold_method else "null"
+    automation.eval(
+        f"(()=>{{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
+        f"const st={{handler:h,original:orig,holdMethod:{held},calls:[],held:[],heldCalls:[]}};"
+        f"window[{json.dumps(key)}]=st;h.postMessage=(msg)=>{{try{{"
+        f"const p=JSON.parse(msg.slice(msg.indexOf('{{')));"
+        f"if(p?.t==='call'&&p.m){{st.calls.push(p.m);if(st.holdMethod===p.m){{st.held.push(msg);st.heldCalls.push({{method:p.m,args:p.a??[]}});return;}}}}"
+        f"}}catch{{}}return orig(msg);}};return true;}})()"
+    )
+
+
+def release_mygo_interceptor(automation: Automation, key: str) -> dict[str, Any]:
+    return automation.eval(
+        f"(()=>{{const st=window[{json.dumps(key)}];if(!st)return {{calls:[],heldCalls:[],released:0}};"
+        f"st.handler.postMessage=st.original;const calls=st.calls.slice(),held=st.held.slice(),heldCalls=st.heldCalls.slice();"
+        f"st.held=[];st.heldCalls=[];delete window[{json.dumps(key)}];"
+        f"for(const msg of held)st.original.call(st.handler,msg);return {{calls,heldCalls,released:held.length}};}})()"
+    )
+
+
+# --- DOM 查询、等待与表单输入 ---
+
+def exists(automation: Automation, selector: str) -> bool:
+    return bool(automation.eval(f"return !!document.querySelector({json.dumps(selector)});"))
+
+
+def count(automation: Automation, selector: str) -> int:
+    return int(automation.eval(f"return document.querySelectorAll({json.dumps(selector)}).length;"))
+
+
+def text_of(automation: Automation, selector: str) -> str:
+    return str(automation.eval(f"return document.querySelector({json.dumps(selector)})?.textContent?.trim()??'';"))
+
+
+def rect_of(automation: Automation, selector: str) -> dict[str, float]:
+    return automation.eval(
+        f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
+        "const r=el.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};"
+    )
+
+
+def wait_selector(automation: Automation, selector: str, label: str | None = None, *, absent: bool = False, visible: bool = False, timeout: float = 10.0) -> None:
+    sel = json.dumps(selector)
+    if absent:
+        script = f"return !document.querySelector({sel});"
+    elif visible:
+        script = (
+            f"const el=document.querySelector({sel});if(!el)return false;"
+            "const r=el.getBoundingClientRect(),s=getComputedStyle(el);"
+            "return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';"
+        )
+    else:
+        script = f"return !!document.querySelector({sel});"
+    wait_for(automation, script, label or selector, timeout=timeout)
+
+
+def set_input(automation: Automation, test_id: str, value: str, *, follow_up: str = "", selector: str | None = None) -> None:
+    target = selector or f'[data-testid="{test_id}"]'
+    automation.eval(
+        f"const el=document.querySelector({json.dumps(target)});if(!el)throw new Error('missing input '+{json.dumps(target)});"
+        "const proto=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
+        f"Object.getOwnPropertyDescriptor(proto,'value').set.call(el,{json.dumps(value)});"
+        f"el.dispatchEvent(new Event('input',{{bubbles:true}}));{follow_up}return true;"
+    )
+
+
+def set_select(automation: Automation, test_id: str, value: str) -> None:
+    automation.eval(
+        f"const el=document.querySelector('[data-testid=\"{test_id}\"]');if(!el)throw new Error('missing select {test_id}');"
+        f"Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,{json.dumps(value)});"
+        "el.dispatchEvent(new Event('change',{bubbles:true}));return true;"
+    )
+
+
+def select_option(automation: Automation, trigger: str, label: str) -> None:
+    click(automation, trigger)
+    matcher = f"const exp={json.dumps(label)},match=v=>{{const t=v.textContent.trim();return t===exp||t.startsWith(exp+'·')||t.startsWith(exp+' ·');}};"
+    wait_for(automation, f"{matcher}return [...document.querySelectorAll('[role=option]')].some(match);", f"option {label}")
+    automation.eval(f"{matcher}const opt=[...document.querySelectorAll('[role=option]')].find(match);if(!opt)throw new Error('missing option '+exp);opt.click();return true;")
+
+
+def wait_for_saved(automation: Automation, timeout: float = 10.0) -> None:
+    wait_for(automation, "return document.querySelector('[data-testid=\"save-status\"]')?.dataset.state==='saved';", "saved state", timeout=timeout)
+
+
+# --- 指针、键盘、右键菜单与文件拖放 ---
+
+def click(automation: Automation, selector: str, *, detail: int = 1, control: bool = False, shift: bool = False) -> None:
+    automation.eval(
+        f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
+        f"const r=el.getBoundingClientRect();el.dispatchEvent(new MouseEvent('click',{{bubbles:true,cancelable:true,view:window,button:0,"
+        f"clientX:r.left+r.width/2,clientY:r.top+r.height/2,detail:{detail},ctrlKey:{str(control).lower()},shiftKey:{str(shift).lower()}}}));return true;"
+    )
+
+
+def click_text(automation: Automation, selector: str, text: str) -> None:
+    automation.eval(
+        f"const el=[...document.querySelectorAll({json.dumps(selector)})].find(v=>v.textContent.trim()==={json.dumps(text)});"
+        f"if(!el)throw new Error('missing text '+{json.dumps(text)});el.click();return true;"
+    )
+
+
+def real_click(
+    automation: Automation, selector: str, *, x_fraction: float = 0.5, y_fraction: float = 0.5, detail: int = 1, guard: str | None = None
+) -> None:
+    """基于 elementFromPoint 命中测试派发完整 pointer/mouse 点击序列"""
+    target_guard = guard or selector
+    automation.eval(
+        f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
+        f"const r=el.getBoundingClientRect(),x=r.left+r.width*{x_fraction},y=r.top+r.height*{y_fraction},hit=document.elementFromPoint(x,y);"
+        f"if(!hit||!hit.closest({json.dumps(target_guard)}))throw new Error('click target obscured for '+{json.dumps(selector)});"
+        f"const b={{bubbles:true,cancelable:true,view:window,button:0,clientX:x,clientY:y,detail:{detail}}},p={{...b,pointerId:1,pointerType:'mouse',isPrimary:true}};"
+        "hit.dispatchEvent(new PointerEvent('pointerover',p));hit.dispatchEvent(new MouseEvent('mouseover',b));"
+        "hit.dispatchEvent(new PointerEvent('pointermove',p));hit.dispatchEvent(new MouseEvent('mousemove',b));"
+        "const down=new PointerEvent('pointerdown',{...p,buttons:1});hit.dispatchEvent(down);hit.dispatchEvent(new MouseEvent('mousedown',{...b,buttons:1}));"
+        "if(!down.defaultPrevented)hit.closest('button,input,textarea,select,[tabindex],[role=slider]')?.focus?.();"
+        "hit.dispatchEvent(new PointerEvent('pointerup',{...p,buttons:0}));hit.dispatchEvent(new MouseEvent('mouseup',{...b,buttons:0}));"
+        "hit.dispatchEvent(new MouseEvent('click',b));return true;"
+    )
+
+
+def double_click(automation: Automation, selector: str, *, point: tuple[float, float] | None = None, guard: str | None = None, interval_ms: int = 60) -> None:
+    x_js, y_js, target_guard = (json.dumps(point[0]) if point else "r.left+r.width/2"), (json.dumps(point[1]) if point else "r.top+r.height/2"), guard or selector
+    automation.eval(
+        f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
+        f"const r=el.getBoundingClientRect(),x={x_js},y={y_js},hit=document.elementFromPoint(x,y);"
+        f"if(!hit||!hit.closest({json.dumps(target_guard)}))throw new Error('dblclick obscured for '+{json.dumps(selector)});"
+        "const b={bubbles:true,cancelable:true,view:window,button:0,clientX:x,clientY:y};"
+        "const send=d=>{const p={...b,detail:d,pointerId:1,pointerType:'mouse',isPrimary:true};"
+        "hit.dispatchEvent(new PointerEvent('pointerdown',{...p,buttons:1}));hit.dispatchEvent(new MouseEvent('mousedown',{...b,detail:d,buttons:1}));"
+        "hit.dispatchEvent(new PointerEvent('pointerup',p));hit.dispatchEvent(new MouseEvent('mouseup',{...b,detail:d}));hit.dispatchEvent(new MouseEvent('click',{...b,detail:d}));};"
+        f"send(1);await new Promise(res=>setTimeout(res,{interval_ms}));send(2);hit.dispatchEvent(new MouseEvent('dblclick',{{...b,detail:2}}));return true;"
+    )
+
+
+def context_menu(automation: Automation, selector: str, *, x_offset: float = 24, y_offset: float = 24, client_point: tuple[float, float] | None = None) -> None:
+    x_js = json.dumps(client_point[0]) if client_point else f"r.left+{x_offset}"
+    y_js = json.dumps(client_point[1]) if client_point else f"r.top+{y_offset}"
+    automation.eval(
+        f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
+        f"const r=el.getBoundingClientRect();el.dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true,view:window,button:2,clientX:{x_js},clientY:{y_js}}}));return true;"
+    )
+
+
+def press_key(automation: Automation, selector: str | None, key: str, *, control: bool = False, shift: bool = False, meta: bool = False, code: str = "", focus: bool = False) -> None:
+    target_js = f"document.querySelector({json.dumps(selector)})" if selector else "(document.activeElement||window)"
+    automation.eval(
+        f"const t={target_js};if(!t)throw new Error('missing key target '+{json.dumps(selector)});if({str(focus).lower()})t.focus?.();"
+        f"t.dispatchEvent(new KeyboardEvent('keydown',{{key:{json.dumps(key)},code:{json.dumps(code)},ctrlKey:{str(control).lower()},shiftKey:{str(shift).lower()},metaKey:{str(meta).lower()},bubbles:true,cancelable:true}}));return true;"
+    )
+
+
+def press_escape(automation: Automation, selector: str | None = None) -> None:
+    press_key(automation, selector, "Escape", code="Escape")
+
+
+def drag_slider(
+    automation: Automation, selector: str, start_fraction: float, end_fraction: float,
+    *, vertical: bool = False, steps: int = 4, exit_outside: bool = False, mid_check: str | None = None,
+) -> Any:
+    sx = "r.left+r.width/2" if vertical else f"r.left+r.width*{start_fraction}"
+    sy = f"r.bottom-r.height*{start_fraction}" if vertical else "r.top+r.height/2"
+    ex_a = "r.left+r.width/2" if vertical else f"r.left+r.width*{end_fraction}"
+    ey_a = f"r.bottom-r.height*{end_fraction}" if vertical else "r.top+r.height/2"
+    ex, ey = ("(exA+18)" if (vertical and exit_outside) else "exA"), ("eyA" if (vertical or not exit_outside) else "(eyA+18)")
+    return automation.eval(
+        f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
+        f"const r=el.getBoundingClientRect(),sx={sx},sy={sy},exA={ex_a},eyA={ey_a},ex={ex},ey={ey},hit=document.elementFromPoint(sx,sy);"
+        f"if(!hit||!hit.closest({json.dumps(selector)}))throw new Error('slider obscured');"
+        "const b={bubbles:true,cancelable:true,view:window,button:0,pointerId:1,pointerType:'mouse',isPrimary:true};"
+        "hit.dispatchEvent(new PointerEvent('pointerdown',{...b,buttons:1,clientX:sx,clientY:sy}));hit.dispatchEvent(new MouseEvent('mousedown',{...b,buttons:1,clientX:sx,clientY:sy}));"
+        f"for(let s=1;s<={steps};s++){{const mx=sx+(ex-sx)*s/{steps},my=sy+(ey-sy)*s/{steps},mt=document.elementFromPoint(mx,my)||window;"
+        "mt.dispatchEvent(new PointerEvent('pointermove',{...b,buttons:1,clientX:mx,clientY:my}));mt.dispatchEvent(new MouseEvent('mousemove',{...b,buttons:1,clientX:mx,clientY:my}));"
+        "await new Promise(res=>requestAnimationFrame(res));}"
+        f"let mid=null;{f'mid=(()=>{{{mid_check}}})();' if mid_check else ''}"
+        "const ut=document.elementFromPoint(ex,ey)||window;ut.dispatchEvent(new PointerEvent('pointerup',{...b,buttons:0,clientX:ex,clientY:ey}));"
+        "ut.dispatchEvent(new MouseEvent('mouseup',{...b,buttons:0,clientX:ex,clientY:ey}));return mid;"
+    )
+
+
+def dispatch_file_event(automation: Automation, file_path: Path, target_selector: str, *, mime_type: str | None = None, paste: bool = False, filename: str | None = None) -> None:
+    mime = mime_type or mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+    encoded, prop = base64.b64encode(file_path.read_bytes()).decode(), ("clipboardData" if paste else "dataTransfer")
+    automation.eval(
+        f"(()=>{{const bytes=Uint8Array.from(atob({json.dumps(encoded)}),c=>c.charCodeAt(0));"
+        f"const file=new File([bytes],{json.dumps(filename or file_path.name)},{{type:{json.dumps(mime)}}});"
+        f"const t=document.querySelector({json.dumps(target_selector)});if(!t)throw new Error('missing file target');"
+        f"const r=t.getBoundingClientRect(),ev=new Event({json.dumps('paste' if paste else 'drop')},{{bubbles:true,cancelable:true}});"
+        f"Object.defineProperties(ev,{{clientX:{{value:r.left+r.width/2}},clientY:{{value:r.top+r.height/2}},{prop}:{{value:{{types:['Files'],files:[file],dropEffect:'copy'}}}}}});"
+        f"{'' if paste else 't.focus?.();'}t.dispatchEvent(ev);return true;}})()"
+    )
+
+
+# --- 项目首页与视口 ---
+
+def create_project(automation: Automation, name: str) -> str:
+    if exists(automation, "[data-testid=workspace]"):
+        back_to_projects(automation)
+    wait_selector(automation, "[data-testid=new-project-button]", "new project button")
+    click(automation, "[data-testid=new-project-button]")
+    wait_selector(automation, "[data-testid=create-project-input]", "create project dialog")
+    set_input(automation, "create-project-input", name)
+    click(automation, "[data-testid=create-project-submit]")
+    wait_selector(automation, "[data-testid=workspace]", "workspace")
+    return str(automation.eval("return document.querySelector('[data-testid=workspace]').dataset.projectId;"))
+
+
+def open_project(automation: Automation, project_id: str) -> None:
+    wait_selector(automation, f"[data-testid=project-card-{project_id}]", f"project card {project_id}")
+    click(automation, f"[data-testid=open-project-{project_id}]")
+    wait_for(automation, f"return document.querySelector('[data-testid=workspace]')?.dataset.projectId==={json.dumps(project_id)};", f"workspace {project_id}")
+
+
+def back_to_projects(automation: Automation) -> None:
+    flush_pending(automation)
+    click(automation, "[data-testid=back-to-projects]")
+    wait_selector(automation, "[data-testid=project-list]", "project list")
+
+
+def read_viewport(automation: Automation, deadline: float | None = None) -> tuple[float, float, float]:
+    v = automation.eval(
+        "const w=document.querySelector('[data-testid=\"workspace\"]');"
+        "return {x:Number(w.dataset.viewportX),y:Number(w.dataset.viewportY),zoom:Number(w.dataset.viewportZoom)};",
+        deadline=deadline,
+    )
+    return (v["x"], v["y"], v["zoom"])
+
+
+def assert_viewport(got: tuple[float, float, float], want: tuple[float, float, float], label: str, tolerance: float = 0.01) -> None:
+    if len(got) != 3 or len(want) != 3 or any(abs(a - b) > tolerance for a, b in zip(got, want)):
+        raise AssertionError(f"{label} = {got}, want {want}")
+
+
+def wait_viewport_stable(automation: Automation, label: str, *, timeout: float = 10.0) -> tuple[float, float, float]:
+    deadline, prev, since = time.monotonic() + timeout, read_viewport(automation), time.monotonic()
+    while time.monotonic() < deadline:
+        time.sleep(0.08)
+        curr = read_viewport(automation)
+        if all(abs(a - b) < 0.001 for a, b in zip(curr, prev)):
+            if time.monotonic() - since >= 0.3:
+                return curr
+        else:
+            since = time.monotonic()
+        prev = curr
+    raise AssertionError(f"{label} viewport did not stabilize")
+
+
+def pan_canvas(automation: Automation, dx: int, dy: int) -> None:
+    automation.eval(
+        f"const p=document.querySelector('.react-flow__pane'),r=p.getBoundingClientRect(),x=r.left+r.width*0.52,y=r.top+r.height*0.5;"
+        "const b={bubbles:true,cancelable:true,view:window,button:0,buttons:1};"
+        "p.dispatchEvent(new MouseEvent('mousedown',{...b,clientX:x,clientY:y}));"
+        f"window.dispatchEvent(new MouseEvent('mousemove',{{...b,clientX:x+{dx},clientY:y+{dy}}}));"
+        f"window.dispatchEvent(new MouseEvent('mouseup',{{...b,clientX:x+{dx},clientY:y+{dy},buttons:0}}));return true;"
+    )
+
+
+def deselect_canvas(automation: Automation) -> None:
+    automation.eval(
+        "const p=document.querySelector('.react-flow__pane'),r=p.getBoundingClientRect(),b={bubbles:true,cancelable:true,view:window,button:0,clientX:r.left+12,clientY:r.top+12};"
+        "p.dispatchEvent(new MouseEvent('mousedown',{...b,buttons:1}));p.dispatchEvent(new MouseEvent('mouseup',{...b,buttons:0}));p.dispatchEvent(new MouseEvent('click',b));return true;"
+    )
+
+
+# --- ReactFlow 节点、连线与拖拽 ---
+
+def node_ids(automation: Automation) -> list[str]:
+    return automation.eval("return [...document.querySelectorAll('.react-flow__node')].map(el=>el.dataset.id);")
+
+
+def canvas_edges(automation: Automation) -> list[str]:
+    return automation.eval("return [...document.querySelectorAll('.react-flow__edge')].map(el=>el.getAttribute('data-id'));")
+
+
+def get_node(automation: Automation, node_id: str) -> dict[str, Any]:
+    return mygo_call(automation, "Nodes.GetNode", node_id)
+
+
+def get_draft(automation: Automation, node_id: str) -> dict[str, Any]:
+    return mygo_call(automation, "Nodes.GetNodeDraft", node_id)
+
+
+def add_node(automation: Automation, kind: str) -> str:
+    before = set(node_ids(automation))
+    click(automation, "[data-testid=toolbar-add]")
+    wait_selector(automation, f"[data-testid=add-{kind}]", f"create menu {kind}")
+    click(automation, f"[data-testid=add-{kind}]")
+    wait_for(automation, f"return document.querySelectorAll('.react-flow__node').length==={len(before) + 1};", f"{kind} node")
+    return next(nid for nid in node_ids(automation) if nid not in before)
+
+
+def add_node_at(automation: Automation, kind: str, client_x: float, client_y: float) -> str:
+    before = set(node_ids(automation))
+    context_menu(automation, ".react-flow__pane", client_point=(client_x, client_y))
+    wait_selector(automation, f"[data-testid=context-add-{kind}]", f"context add {kind}")
+    click(automation, f"[data-testid=context-add-{kind}]")
+    wait_for(automation, f"return document.querySelectorAll('.react-flow__node').length==={len(before) + 1};", f"context {kind}")
+    return next(nid for nid in node_ids(automation) if nid not in before)
+
+
+def node_context(automation: Automation, node_id: str, item_test_id: str) -> None:
+    context_menu(automation, f'[data-id="{node_id}"]')
+    wait_selector(automation, f"[data-testid={item_test_id}]", f"node menu {item_test_id}")
+    click(automation, f"[data-testid={item_test_id}]")
+
+
+def import_node_media(automation: Automation, node_id: str, path: Path) -> str:
+    prev = get_node(automation, node_id)["current_asset_id"]
+    install_native_responses(automation, {"MediaFiles.ChooseImage": str(path), "MediaFiles.ChooseMedia": str(path)})
+    node_context(automation, node_id, "node-context-replace" if prev else "node-context-import")
+    wait_for(automation, f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(node_id)})).current_asset_id!=={json.dumps(prev)};", f"media import {node_id}")
+    return str(get_node(automation, node_id)["current_asset_id"])
+
+
+def node_flow_position(automation: Automation, node_id: str) -> dict[str, float]:
+    return automation.eval(
+        f"const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-id=\"{node_id}\"]')).transform);return {{x:m.m41,y:m.m42}};"
+    )
+
+
+def drag_node(automation: Automation, node_id: str, dx: float, dy: float, *, inspect: Callable[[], None] | None = None) -> None:
+    automation.eval(
+        f"const n=document.querySelector('[data-id=\"{node_id}\"]'),r=n.getBoundingClientRect(),px=r.left+24,py=r.top+24;"
+        "const b={bubbles:true,cancelable:true,view:window,button:0,buttons:1};"
+        "n.dispatchEvent(new MouseEvent('mousedown',{...b,clientX:px,clientY:py}));"
+        "window.dispatchEvent(new MouseEvent('mousemove',{...b,clientX:px+4,clientY:py+4}));"
+        "await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)));"
+        f"window.dispatchEvent(new MouseEvent('mousemove',{{...b,clientX:px+{dx},clientY:py+{dy}}}));"
+        "await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)));return true;"
+    )
+    if inspect is not None:
+        inspect()
+    automation.eval(
+        f"const r=document.querySelector('[data-id=\"{node_id}\"]').getBoundingClientRect();"
+        "window.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,view:window,button:0,buttons:0,clientX:r.left+24,clientY:r.top+24}));"
+        "await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)));return true;"
+    )
+
+
+def connect_nodes(automation: Automation, source_id: str, target_id: str) -> None:
+    wait_for(automation, f"return !!document.querySelector('[data-id=\"{source_id}\"] .source')&&!!document.querySelector('[data-id=\"{target_id}\"] .target');", "handles")
+    wait_for(
+        automation,
+        f"return [{json.dumps(source_id)},{json.dumps(target_id)}].every(id=>{{"
+        "const el=document.querySelector('[data-id=\"'+id+'\"] .react-flow__handle'),r=el.getBoundingClientRect();"
+        "return getComputedStyle(el).visibility==='visible'&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el;});",
+        "visible measured handles",
+    )
+    automation.eval(
+        "await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)));"
+        f"const s=document.querySelector('[data-id=\"{source_id}\"] .source'),t=document.querySelector('[data-id=\"{target_id}\"] .target');"
+        "const a=s.getBoundingClientRect(),e=t.getBoundingClientRect(),b={bubbles:true,cancelable:true,view:window,button:0,buttons:1};"
+        "s.dispatchEvent(new MouseEvent('mousedown',{...b,clientX:a.x+a.width/2,clientY:a.y+a.height/2}));await new Promise(res=>requestAnimationFrame(res));"
+        "t.dispatchEvent(new MouseEvent('mousemove',{...b,clientX:e.x+e.width/2,clientY:e.y+e.height/2}));await new Promise(res=>requestAnimationFrame(res));"
+        "t.dispatchEvent(new MouseEvent('mouseup',{...b,buttons:0,clientX:e.x+e.width/2,clientY:e.y+e.height/2}));return true;"
+    )
+
+
+def wait_edges_and_refs(automation: Automation, edge_count: int, expected_refs: dict[str, int], *, check_draft: bool = True) -> None:
+    draft_js = "if((await window.mygo.call('Nodes.GetNodeDraft',id)).references.length!==cnt)return false;" if check_draft else ""
+    wait_for(
+        automation,
+        f"for(const [id,cnt] of Object.entries({json.dumps(expected_refs)})){{"
+        f"if((await window.mygo.call('Nodes.GetNode',id)).node_references.length!==cnt)return false;{draft_js}}}"
+        f"return document.querySelectorAll('.react-flow__edge').length==={edge_count};",
+        "edges and references",
+    )
+
+
+def canvas_key(automation: Automation, key: str, *, control: bool = False, shift: bool = False) -> None:
+    press_key(automation, ".ticket-canvas", key, control=control, shift=shift, focus=True)
+
+
+# --- Tiptap 文本编辑器 ---
+
+def open_text_editor(automation: Automation, node_id: str) -> None:
+    automation.eval(
+        f"const n=document.querySelector('[data-id=\"{node_id}\"]'),r=n.getBoundingClientRect();"
+        "n.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window,detail:2,clientX:r.left+24,clientY:r.top+24}));return true;"
+    )
+    wait_selector(automation, ".text-editor-window .tiptap", "Tiptap editor")
+
+
+def type_in_editor(automation: Automation, text: str) -> None:
+    automation.eval(
+        "const ed=document.querySelector('.text-editor-window .tiptap');ed.focus();"
+        "const s=window.getSelection(),rg=document.createRange();rg.selectNodeContents(ed);rg.collapse(false);"
+        f"s.removeAllRanges();s.addRange(rg);document.execCommand('insertText',false,{json.dumps(text)});return true;"
+    )
+
+
+def replace_editor_text(automation: Automation, text: str) -> None:
+    automation.eval(
+        f"const ed=document.querySelector('.text-editor-window .tiptap');ed.focus();document.execCommand('selectAll');document.execCommand('insertText',false,{json.dumps(text)});return true;"
+    )
+
+
+def close_text_editor(automation: Automation) -> None:
+    click(automation, "[data-testid=close-text-editor]")
+    wait_selector(automation, ".text-editor-window", "text editor close", absent=True)
+
+
+# --- 配置浮舱、服务商、资源库、查看器与任务 ---
+
+def open_config(automation: Automation, node_id: str, *, click_fraction: tuple[float, float] = (0.5, 0.5)) -> None:
+    sel = f'[data-id="{node_id}"] .node-main-card'
+    ready = f"const c=document.querySelector({json.dumps(sel)});if(!c)return false;const r=c.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.width>80&&Boolean(h?.closest({json.dumps(sel)}));"
+    if not automation.eval(ready):
+        click(automation, "[data-testid=zoom-fit]")
+        time.sleep(0.35)
+    wait_for(automation, ready, f"config target {node_id}")
+    real_click(automation, sel, x_fraction=click_fraction[0], y_fraction=click_fraction[1])
+    wait_for(automation, f"return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId==={json.dumps(node_id)};", f"config dock {node_id}")
+    time.sleep(0.3)
+
+
+def close_config(automation: Automation) -> None:
+    if exists(automation, "[data-testid=node-configuration-dock]"):
+        press_escape(automation, "[data-testid=node-configuration-dock]")
+        wait_selector(automation, "[data-testid=node-configuration-dock]", "config close", absent=True)
+
+
+def wait_config_idle(automation: Automation) -> None:
+    wait_for(
+        automation,
+        "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&d.dataset.draftPending==='0'&&d.dataset.draftSaving!=='true'&&d.dataset.draftPlanning!=='true';",
+        "configuration draft idle",
+    )
+
+
+def set_prompt(automation: Automation, value: str) -> None:
+    automation.eval(
+        "const ed=document.querySelector('.node-configuration .configuration-prompt-input')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"
+        f"const doc={{type:'doc',content:{json.dumps(value)}.split('\\n').map(l=>l?{{type:'paragraph',content:[{{type:'text',text:l}}]}}:{{type:'paragraph'}})}};"
+        "ed.commands.setContent(doc,{emitUpdate:true});ed.commands.focus('end');return true;"
+    )
+
+
+def append_prompt(automation: Automation, value: str) -> None:
+    automation.eval(
+        "const ed=document.querySelector('.node-configuration .configuration-prompt-input')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"
+        f"ed.commands.focus('end');const {{from,to}}=ed.state.selection;ed.view.dispatch(ed.state.tr.insertText({json.dumps(value)},from,to).scrollIntoView());return true;"
+    )
+
+
+def prompt_text(automation: Automation) -> str:
+    return str(
+        automation.eval(
+            "const ed=document.querySelector('.node-configuration .configuration-prompt-input')?.editor;if(!ed)return '';"
+            "const t=n=>n.type==='text'?(n.text??''):n.type==='hardBreak'?'\\n':(n.content??[]).map(t).join('');return (ed.getJSON().content??[]).map(t).join('\\n');"
+        )
+    )
+
+
+def wait_draft(automation: Automation, node_id: str, predicate: Callable[[dict[str, Any]], bool], label: str, *, timeout: float = 10.0) -> dict[str, Any]:
+    return wait_until(lambda: (d := get_draft(automation, node_id)) if predicate(d := get_draft(automation, node_id)) else None, label, timeout=timeout)
+
+
+def choose_model(automation: Automation, provider_id: str, model_id: str) -> None:
+    click(automation, "[data-testid=configuration-model-trigger]")
+    sel = f"[data-provider-id={json.dumps(provider_id)}][data-model-id={json.dumps(model_id)}]"
+    wait_selector(automation, sel, f"model option {model_id}")
+    click(automation, sel)
+    nid = automation.eval("return document.querySelector('[data-testid=node-configuration-dock]').dataset.nodeId;")
+    wait_draft(automation, nid, lambda d: d.get("provider_id") == provider_id and d.get("model_id") == model_id, f"model {model_id}")
+
+
+def open_provider_manager(automation: Automation) -> None:
+    if not exists(automation, "[data-testid=provider-manager-dialog]"):
+        click(automation, "[data-testid=hud-providers-button]")
+        wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider manager")
+
+
+def close_provider_manager(automation: Automation) -> None:
+    if exists(automation, "[data-testid=provider-manager-dialog]"):
+        click(automation, "[aria-label=关闭服务商管理]")
+        wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider manager close", absent=True)
+
+
+def open_library(automation: Automation, scope: str | None = None) -> None:
+    if not exists(automation, "[data-testid=library-modal]"):
+        click(automation, "[data-testid=toolbar-library]")
+        wait_selector(automation, "[data-testid=library-modal]", "library modal")
+    if scope is not None:
+        tid = {"project": "library-tab-project", "global": "library-tab-global", "assets": "library-tab-assets"}[scope]
+        active = f"return !!document.querySelector('[data-testid={tid}]')?.hasAttribute('data-active');"
+        if not automation.eval(active):
+            click(automation, f"[data-testid={tid}]")
+            wait_for(automation, active, f"library tab {scope}")
+
+
+def close_library(automation: Automation) -> None:
+    if exists(automation, "[data-testid=library-modal]"):
+        press_escape(automation, "[data-testid=library-modal]")
+        wait_selector(automation, "[data-testid=library-modal]", "library modal close", absent=True)
+
+
+def open_viewer(automation: Automation, node_id: str | None = None, *, timeout: float = 10.0) -> None:
+    if node_id is not None:
+        sel = f'[data-id="{node_id}"] .node-main-card'
+        double_click(automation, sel, guard=sel)
+    wait_selector(automation, "[aria-label=媒体查看器]", "media viewer", timeout=timeout)
+
+
+def close_viewer(automation: Automation) -> None:
+    if exists(automation, "[aria-label=媒体查看器]"):
+        click(automation, ".media-viewer [aria-label=关闭]")
+        wait_selector(automation, "[aria-label=媒体查看器]", "media viewer close", absent=True)
+
+
+def wait_node_lock(automation: Automation, node_id: str, *, locked: bool = True, timeout: float = 15.0) -> None:
+    cmp = "==='true'" if locked else "!=='true'"
+    wait_for(automation, f"const n=document.querySelector('[data-id=\"{node_id}\"] .canvas-node');return Boolean(n)&&n.dataset.taskLocked{cmp};", f"node lock {node_id}", timeout=timeout)
+
+
+def wait_task(automation: Automation, project_id: str, predicate: Callable[[dict[str, Any]], bool], label: str, *, timeout: float = 20.0) -> dict[str, Any]:
+    return wait_until(lambda: next((t for t in mygo_call(automation, "Generation.ListProjectTasks", project_id) if predicate(t)), None), label, timeout=timeout)

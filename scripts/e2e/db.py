@@ -1,0 +1,177 @@
+"""桌面 E2E 共享只读 SQLite 断言与可控故障/夹具注入"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from pathlib import Path
+import sqlite3
+import time
+from typing import Any
+import uuid
+
+
+def database_path(config_home: Path) -> Path:
+    return config_home / "Kurobako" / "kurobako.db"
+
+
+def database_path_for_pid(pid: int) -> Path:
+    for entry in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
+        if entry.startswith(b"XDG_CONFIG_HOME="):
+            return database_path(Path(entry.split(b"=", 1)[1].decode()))
+    raise RuntimeError(f"process {pid} has no XDG_CONFIG_HOME in /proc/{pid}/environ")
+
+
+def connect_readonly(db_path: Path, *, deadline: float | None = None, timeout: float = 5.0) -> sqlite3.Connection:
+    """以只读 URI 模式打开 SQLite，并按可选绝对期限约束锁等待与查询进度"""
+    def remaining() -> float:
+        if deadline is None:
+            return timeout
+        if (val := deadline - time.monotonic()) <= 0:
+            raise TimeoutError("SQLite read deadline exceeded")
+        return val
+
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=remaining())
+    except sqlite3.Error as cause:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("SQLite read deadline exceeded") from cause
+        raise
+    conn.row_factory = sqlite3.Row
+    if deadline is not None:
+        conn.set_progress_handler(lambda: int(time.monotonic() >= deadline), 100)
+    conn.execute(f"PRAGMA busy_timeout = {max(0, int(remaining() * 1000))}")
+    return conn
+
+
+def query_readonly(db_path: Path, sql: str, params: tuple[Any, ...] = (), *, deadline: float | None = None) -> list[dict[str, Any]]:
+    conn = connect_readonly(db_path, deadline=deadline)
+    try:
+        rows = [dict(row) for row in conn.execute(sql, params).fetchall()]
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("SQLite read deadline exceeded")
+        return rows
+    except sqlite3.Error as cause:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("SQLite read deadline exceeded") from cause
+        raise
+    finally:
+        conn.close()
+
+
+def read_project_viewport(db_path: Path, project_id: str, *, deadline: float | None = None) -> tuple[float, float, float]:
+    rows = query_readonly(db_path, "SELECT viewport_x, viewport_y, viewport_zoom FROM projects WHERE id=?", (project_id,), deadline=deadline)
+    if not rows:
+        raise AssertionError(f"database has no project {project_id}")
+    r = rows[0]
+    return (float(r["viewport_x"]), float(r["viewport_y"]), float(r["viewport_zoom"]))
+
+
+def set_draft_save_failure(db_path: Path, enabled: bool) -> None:
+    """在 node_config 表安装或切换保存失败触发器，验证 Nodes.SaveNodeDraft 门禁"""
+    with sqlite3.connect(db_path, timeout=5) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS e2e_save_failure(id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL)")
+        conn.execute("INSERT INTO e2e_save_failure(id,enabled) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled", (1 if enabled else 0,))
+        conn.execute(
+            "CREATE TRIGGER IF NOT EXISTS e2e_node_config_save_failure BEFORE INSERT ON node_config "
+            "WHEN (SELECT enabled FROM e2e_save_failure WHERE id=1)=1 BEGIN SELECT RAISE(ABORT, 'e2e draft save failure'); END"
+        )
+        conn.commit()
+
+
+def clear_draft_save_failure(db_path: Path) -> None:
+    with sqlite3.connect(db_path, timeout=5) as conn:
+        conn.execute("DROP TRIGGER IF EXISTS e2e_node_config_save_failure")
+        conn.execute("DROP TABLE IF EXISTS e2e_save_failure")
+        conn.commit()
+
+
+@contextmanager
+def draft_save_failure(db_path: Path):
+    set_draft_save_failure(db_path, True)
+    try:
+        yield
+    finally:
+        clear_draft_save_failure(db_path)
+
+
+@contextmanager
+def fail_position_update(
+    db_path: Path, trigger_name: str, project_id: str, node_id: str, *, target_x: float | None = None, message: str = "simulated position save failure"
+):
+    sp, sn, sm = project_id.replace("'", "''"), node_id.replace("'", "''"), message.replace("'", "''")
+    extra = f" AND ABS(NEW.x - {float(target_x)}) < 0.001" if target_x is not None else ""
+    with sqlite3.connect(db_path, timeout=5) as conn:
+        conn.execute(
+            f"CREATE TRIGGER {trigger_name} BEFORE UPDATE OF x ON canvas_nodes "
+            f"WHEN OLD.project_id='{sp}' AND OLD.node_id='{sn}'{extra} BEGIN SELECT RAISE(ABORT, '{sm}'); END"
+        )
+        conn.commit()
+    try:
+        yield
+    finally:
+        with sqlite3.connect(db_path, timeout=5) as conn:
+            conn.execute(f"DROP TRIGGER IF EXISTS {trigger_name}")
+            conn.commit()
+
+
+def insert_task_row(
+    db_path: Path, *, project_id: str, node_id: str, node_kind: str = "video", status: str = "queued",
+    provider_id: str = "e2e-provider", model_id: str | None = None, input_mode: str | None = None,
+    task_id: str | None = None, prompt: str = "", remote_task_id: str = "",
+    supports_cancel: bool = False, progress: float = 0.0, error_message: str = "", time_offset_ms: int = 0,
+) -> str:
+    now = int(time.time() * 1000) + time_offset_ms
+    tid = task_id or f"e2e-task-{uuid.uuid4().hex[:12]}"
+    model = model_id or ("MiniMax-H3" if node_kind == "video" else "image-01")
+    mode = input_mode or {"video": "text-to-video", "image": "text-to-image", "audio": "text-to-speech", "text": "text"}.get(node_kind, "text")
+    finished = now if status in {"succeeded", "failed", "cancelled", "abandoned"} else 0
+    with sqlite3.connect(db_path, timeout=5) as conn:
+        conn.execute(
+            "INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,"
+            "prompt,params_json,remote_task_id,supports_cancel,progress,error_message,output_asset_id,created_at,updated_at,finished_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?)",
+            (tid, project_id, node_id, node_kind, status, provider_id, model, mode, prompt, "{}", remote_task_id, 1 if supports_cancel else 0, progress, error_message, now, now, finished),
+        )
+        conn.commit()
+    return tid
+
+
+def delete_task_row(db_path: Path, task_id: str) -> None:
+    with sqlite3.connect(db_path, timeout=5) as conn:
+        conn.execute("DELETE FROM generation_tasks WHERE id=?", (task_id,))
+        conn.commit()
+
+
+@contextmanager
+def temporary_task_lock(db_path: Path, **kwargs: Any):
+    tid = insert_task_row(db_path, **kwargs)
+    try:
+        yield tid
+    finally:
+        delete_task_row(db_path, tid)
+
+
+def insert_generation_versions(db_path: Path, node_id: str, asset_ids: list[str], *, start_version: int = 1) -> list[dict[str, Any]]:
+    base = int(time.time() * 1000)
+    versions = [
+        {"id": uuid.uuid4().hex.upper(), "version_number": idx, "output_asset_id": aid, "created_at": base + idx}
+        for idx, aid in enumerate(asset_ids, start=start_version)
+    ]
+    with sqlite3.connect(db_path, timeout=5) as conn:
+        row = conn.execute("SELECT project_id FROM nodes WHERE id=?", (node_id,)).fetchone()
+        if row is None:
+            raise AssertionError(f"database has no node {node_id}")
+        conn.executemany(
+            "INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES(?,?,?,NULL,?,?,?)",
+            [(v["id"], row[0], node_id, v["version_number"], v["output_asset_id"], v["created_at"]) for v in versions],
+        )
+        conn.commit()
+    return versions
+
+
+def delete_generation_versions(db_path: Path, version_ids: list[str]) -> None:
+    if not version_ids:
+        return
+    with sqlite3.connect(db_path, timeout=5) as conn:
+        conn.executemany("DELETE FROM generation_versions WHERE id=?", [(vid,) for vid in version_ids])
+        conn.commit()

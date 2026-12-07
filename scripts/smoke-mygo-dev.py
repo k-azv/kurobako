@@ -6,12 +6,11 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
-import tempfile
 import time
 import urllib.error
 import urllib.request
 
-import e2e_harness as harness
+import e2e.harness as harness
 
 
 def session_processes(marker):
@@ -39,7 +38,7 @@ def wait_for_cleanup(marker):
 
 def main():
     root = Path(__file__).resolve().parent.parent
-    with tempfile.TemporaryDirectory(prefix='kurobako-dev-smoke-') as temporary:
+    with harness.short_temp_dir(prefix='kb-dev-smoke-') as temporary:
         temp_path = Path(temporary)
         project = temp_path / 'project'
         shutil.copytree(
@@ -59,14 +58,18 @@ def main():
         config.write_text(config.read_text().replace('http://localhost:5173', url).replace(
             'bun run dev:web', f'bun run dev:web --host 127.0.0.1 --port {port}',
         ))
-        socket_path = str(temp_path / 'automation.sock')
+        socket_path = str(harness.require_short_unix_socket(temp_path / 'automation.sock'))
         config_home = temp_path / 'config'
+        data_home = temp_path / 'data'
         config_home.mkdir()
+        data_home.mkdir()
         marker = temp_path.name
         env = os.environ.copy()
         env.update({
             'CGO_ENABLED': '0',
             'XDG_CONFIG_HOME': str(config_home),
+            'XDG_DATA_HOME': str(data_home),
+            'KUROBAKO_LOOPBACK_ONLY': '1',
             'MYGO_AUTOMATION': socket_path,
             'KUROBAKO_DEV_SMOKE': marker,
         })
@@ -74,11 +77,11 @@ def main():
         try:
             with harness.isolated_session_bus(temp_path, env):
                 with harness.status_notifier_watcher(temp_path, env):
-                    with harness.isolated_display(temp_path, env, headed=False):
+                    with harness.isolated_display(temp_path, env):
                         with log_path.open('w') as log:
                             process = subprocess.Popen(
                                 [str(project / 'node_modules/.bin/mygo'), 'dev'],
-                                cwd=project, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                cwd=project, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                             )
                             automation = None
                             try:
