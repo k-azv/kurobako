@@ -8,11 +8,17 @@ import (
 )
 
 func TestModuleDependencies(test *testing.T) {
+	test.Parallel()
 	out, err := exec.Command("go", "list", "-json", "../...").Output()
 	if err != nil {
 		test.Fatal(err)
 	}
-	allowed := map[string]string{"platform": "", "asset": "platform", "node": "asset platform generation", "project": "node platform", "generation": "asset platform", "library": "asset platform", "edit": "asset platform", "search": "project node asset platform"}
+	allowed := map[string]string{
+		"platform": "", "testkit": "platform", "asset": "platform",
+		"node": "asset platform generation", "project": "node platform",
+		"generation": "asset platform", "library": "asset platform",
+		"edit": "asset platform", "search": "project node asset platform",
+	}
 	dec := json.NewDecoder(strings.NewReader(string(out)))
 	for dec.More() {
 		var projectID struct {
