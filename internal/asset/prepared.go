@@ -3,6 +3,7 @@ package asset
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,6 +35,15 @@ func (prepared *PreparedMedia) Commit() {
 	if prepared != nil {
 		prepared.released = true
 	}
+}
+
+func (service *Service) PrepareMediaFromFile(ctx context.Context, projectID, sourcePath string) (*PreparedMedia, error) {
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return nil, fmt.Errorf("asset: open media: %w", err)
+	}
+	defer source.Close()
+	return service.PrepareMedia(ctx, projectID, filepath.Base(sourcePath), "", source, "")
 }
 
 func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (*PreparedMedia, error) {

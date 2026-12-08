@@ -185,7 +185,7 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 		cleanup()
 		return nil, err
 	}
-	media.SetUploadHandler(asset.MediaUploadHandler(assets))
+	media.SetUploadHandler(newMediaUploadHandler(assets, nodes, projects))
 	if options.RegisterDrivers != nil {
 		if err := options.RegisterDrivers(catalog); err != nil {
 			cleanup()

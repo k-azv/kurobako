@@ -68,6 +68,10 @@ func (api nodesAPI) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID 
 	return api.service.FillEmptyNodeFromAsset(ctx, nodeID, assetID)
 }
 
+func (api nodesAPI) FillEmptyNodeFromMediaFile(ctx context.Context, nodeID, sourcePath string) (node.Node, error) {
+	return api.service.FillEmptyNodeFromMediaFile(ctx, nodeID, sourcePath)
+}
+
 func (api nodesAPI) FillEmptyTextNode(ctx context.Context, nodeID, body string) (node.Node, error) {
 	return api.service.FillEmptyTextNode(ctx, nodeID, body)
 }
@@ -130,6 +134,10 @@ func (api nodesAPI) SetDraftAsset(ctx context.Context, id, slot, assetID string)
 
 func (api nodesAPI) SetNodeContent(ctx context.Context, id, assetID string) (node.Node, error) {
 	return api.service.SetNodeContent(ctx, id, assetID)
+}
+
+func (api nodesAPI) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (node.ImportNodeMediaResult, error) {
+	return api.service.SetNodeMediaFromFile(ctx, nodeID, sourcePath)
 }
 
 func (api nodesAPI) SelectNodeVersion(ctx context.Context, nodeID, versionID string) (node.Node, error) {
@@ -258,6 +266,14 @@ func (api projectsAPI) CreateCanvasNodeFromLibraryItem(ctx context.Context, proj
 
 func (api projectsAPI) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (project.CanvasNode, error) {
 	return api.service.CreateCanvasNodeFromLibraryTextItem(ctx, projectID, itemID, positionX, positionY)
+}
+
+func (api projectsAPI) CreateCanvasNodeFromMediaFile(ctx context.Context, projectID, sourcePath string, positionX, positionY float64) (project.CanvasNode, error) {
+	return api.service.CreateCanvasNodeFromMediaFile(ctx, projectID, sourcePath, positionX, positionY)
+}
+
+func (api projectsAPI) CreateCanvasNodeFromSavedPrompt(ctx context.Context, projectID, savedPromptID string, positionX, positionY float64) (project.CanvasNode, error) {
+	return api.service.CreateCanvasNodeFromSavedPrompt(ctx, projectID, savedPromptID, positionX, positionY)
 }
 
 func (api projectsAPI) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (project.CanvasNode, error) {

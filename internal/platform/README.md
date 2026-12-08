@@ -89,4 +89,4 @@ go test ./internal/platform
 
 测试覆盖迁移原子性、退出顺序、旧库清理、同目录激活与释放重取、锁异常 fail-closed 及不同数据目录隔离
 
-`/upload` 通过 token 与前端经业务绑定登记的 origin 校验请求，支持 CORS 预检和流式 POST，由 Assets 完成图片、视频和音频校验与入库。媒体读取与上传共用同一份已授权 origin 集合
+`/upload` 及其子路径 `/upload/canvas-node`、`/upload/node-fill-empty`、`/upload/node-replace` 共用 token 校验与同一份已授权 origin 集合，并统一执行 `POST`/`OPTIONS` 方法与 CORS 预检守卫；缺少 token 返回 `401`，未登记 origin 返回 `403`，其他方法返回 `405`。`/upload` 由 Assets 完成配置参考素材的图片、视频和音频校验与入库；子路径把请求流分别交给 project 的 `CreateCanvasNodeFromMediaReader` 与 node 的 `FillEmptyNodeFromMediaReader`、`SetNodeMediaFromReader`，由业务模块在单事务内完成素材与节点写入。媒体读取与上传共用同一份已授权 origin 集合

@@ -17,6 +17,87 @@ type promptInputKey struct {
 	role   string
 }
 
+type savedPromptAttachmentPlan struct {
+	references      []ReferenceSlot
+	draftAssets     []DraftAsset
+	statements      []sqlite.Statement
+	createdAssetIDs []string
+	pendingAssets   map[string]asset.Asset
+}
+
+func parseSavedPromptParams(paramsJSON string) (map[string]string, error) {
+	paramsJSON = strings.TrimSpace(paramsJSON)
+	if paramsJSON == "" {
+		paramsJSON = "{}"
+	}
+	params := map[string]string{}
+	if err := json.Unmarshal([]byte(paramsJSON), &params); err != nil {
+		return nil, fmt.Errorf("node: 已保存提示词参数不是有效的 JSON 对象: %w", err)
+	}
+	if params == nil {
+		return nil, fmt.Errorf("node: 已保存提示词参数不是有效的 JSON 对象")
+	}
+	return params, nil
+}
+
+// 须在调用方 Store.WithWrite 内执行以保证素材查重与插入原子性
+func (service *Service) prepareSavedPromptAttachments(
+	ctx context.Context,
+	projectID string,
+	recipe SavedPromptRecipe,
+	references []ReferenceSlot,
+	wireCounts map[promptInputKey]int,
+) (savedPromptAttachmentPlan, error) {
+	plan := savedPromptAttachmentPlan{
+		references:    references,
+		pendingAssets: map[string]asset.Asset{},
+	}
+	attachments := append([]SavedPromptAttachmentRecipe(nil), recipe.Attachments...)
+	sort.SliceStable(attachments, func(left, right int) bool {
+		return attachments[left].SlotIndex < attachments[right].SlotIndex
+	})
+	reusedByBlob := map[string]asset.Asset{}
+	for _, attachment := range attachments {
+		key := promptInputKey{blobID: attachment.BlobID, role: attachment.Role}
+		if wireCounts[key] > 0 {
+			wireCounts[key]--
+			continue
+		}
+		assetRecord, cached := reusedByBlob[attachment.BlobID]
+		if !cached {
+			var reuseStatements []sqlite.Statement
+			var created bool
+			var err error
+			assetRecord, reuseStatements, created, err = service.assets.ReuseBlobInProjectStatements(
+				ctx, projectID, attachment.BlobID, attachment.Name,
+			)
+			if err != nil {
+				return savedPromptAttachmentPlan{}, err
+			}
+			if assetRecord.Kind == "text" {
+				return savedPromptAttachmentPlan{}, fmt.Errorf("node: 文本素材不能作为已保存提示词附件")
+			}
+			reusedByBlob[attachment.BlobID] = assetRecord
+			plan.pendingAssets[assetRecord.ID] = assetRecord
+			plan.statements = append(plan.statements, reuseStatements...)
+			if created {
+				plan.createdAssetIDs = append(plan.createdAssetIDs, assetRecord.ID)
+			}
+		}
+		if attachment.Kind != "" && attachment.Kind != assetRecord.Kind {
+			return savedPromptAttachmentPlan{}, fmt.Errorf("node: 已保存提示词附件类型与素材不兼容")
+		}
+		plan.draftAssets = append(plan.draftAssets, DraftAsset{
+			Slot:    fmt.Sprintf("reference:%d:%s", len(plan.references), attachment.Role),
+			AssetID: assetRecord.ID,
+		})
+		plan.references = append(plan.references, ReferenceSlot{
+			Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
+		})
+	}
+	return plan, nil
+}
+
 func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (saved NodeDraft, err error) {
 	createdAssetIDs := []string{}
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
@@ -37,16 +118,9 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 		if record.Type != recipe.NodeKind {
 			return fmt.Errorf("node: 已保存提示词与节点类型不兼容")
 		}
-		paramsJSON := strings.TrimSpace(recipe.ParamsJSON)
-		if paramsJSON == "" {
-			paramsJSON = "{}"
-		}
-		params := map[string]string{}
-		if err := json.Unmarshal([]byte(paramsJSON), &params); err != nil {
-			return fmt.Errorf("node: 已保存提示词参数不是有效的 JSON 对象: %w", err)
-		}
-		if params == nil {
-			return fmt.Errorf("node: 已保存提示词参数不是有效的 JSON 对象")
+		params, err := parseSavedPromptParams(recipe.ParamsJSON)
+		if err != nil {
+			return err
 		}
 		if !exists {
 			config = configFromDraft(service.defaultDraft(ctx, record.Type))
@@ -67,63 +141,27 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 			}
 		}
 
-		attachments := append([]SavedPromptAttachmentRecipe(nil), recipe.Attachments...)
-		sort.SliceStable(attachments, func(left, right int) bool {
-			return attachments[left].SlotIndex < attachments[right].SlotIndex
-		})
-		reusedByBlob := map[string]asset.Asset{}
-		pendingAssets := map[string]asset.Asset{}
-		statements := []sqlite.Statement{}
-		for _, attachment := range attachments {
-			key := promptInputKey{blobID: attachment.BlobID, role: attachment.Role}
-			if wireCounts[key] > 0 {
-				wireCounts[key]--
-				continue
-			}
-			assetRecord, cached := reusedByBlob[attachment.BlobID]
-			if !cached {
-				var reuseStatements []sqlite.Statement
-				var created bool
-				assetRecord, reuseStatements, created, err = service.assets.ReuseBlobInProjectStatements(
-					ctx, record.ProjectID, attachment.BlobID, attachment.Name,
-				)
-				if err != nil {
-					return err
-				}
-				if assetRecord.Kind == "text" {
-					return fmt.Errorf("node: 文本素材不能作为已保存提示词附件")
-				}
-				reusedByBlob[attachment.BlobID] = assetRecord
-				pendingAssets[assetRecord.ID] = assetRecord
-				statements = append(statements, reuseStatements...)
-				if created {
-					createdAssetIDs = append(createdAssetIDs, assetRecord.ID)
-				}
-			}
-			if attachment.Kind != "" && attachment.Kind != assetRecord.Kind {
-				return fmt.Errorf("node: 已保存提示词附件类型与素材不兼容")
-			}
-			slot := ReferenceSlot{
-				Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
-			}
-			references = append(references, slot)
+		plan, err := service.prepareSavedPromptAttachments(ctx, record.ProjectID, recipe, references, wireCounts)
+		if err != nil {
+			return err
 		}
+		createdAssetIDs = plan.createdAssetIDs
 
 		config.ProviderID = recipe.ProviderID
 		config.ModelID = recipe.ModelID
 		config.InputMode = recipe.InputMode
 		config.Prompt = recipe.Prompt
 		config.Params = cloneStringMap(params)
-		config.References = references
+		config.References = plan.references
 		draftStatements, err := draftConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
 		}
-		prepared, err := service.completeDraftViewWithAssets(ctx, record, config, revision+1, true, pendingAssets)
+		prepared, err := service.completeDraftViewWithAssets(ctx, record, config, revision+1, true, plan.pendingAssets)
 		if err != nil {
 			return err
 		}
-		statements = append(statements, draftStatements...)
+		statements := append(plan.statements, draftStatements...)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -138,6 +176,65 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	return saved, nil
+}
+
+func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context, projectID, savedPromptID string) (Node, []sqlite.Statement, []string, error) {
+	if service.savedPrompts == nil {
+		return Node{}, nil, nil, fmt.Errorf("node: 已保存提示词服务不可用")
+	}
+	var created Node
+	var statements []sqlite.Statement
+	var createdAssetIDs []string
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		recipe, err := service.savedPrompts.GetSavedPromptRecipe(ctx, savedPromptID, projectID)
+		if err != nil {
+			return err
+		}
+		if _, ok := rules[recipe.NodeKind]; !ok {
+			return fmt.Errorf("node: invalid type")
+		}
+		params, err := parseSavedPromptParams(recipe.ParamsJSON)
+		if err != nil {
+			return err
+		}
+		name, err := service.allocateAutomaticNodeName(ctx, projectID, recipe.NodeKind, "", "")
+		if err != nil {
+			return err
+		}
+		created = NewNode(projectID, recipe.NodeKind)
+		created.Name = name
+		created.NameIsAuto = true
+
+		plan, err := service.prepareSavedPromptAttachments(ctx, projectID, recipe, nil, map[promptInputKey]int{})
+		if err != nil {
+			return err
+		}
+		created.DraftAssets = plan.draftAssets
+
+		config := configFromDraft(service.defaultDraft(ctx, recipe.NodeKind))
+		config.ProviderID = recipe.ProviderID
+		config.ModelID = recipe.ModelID
+		config.InputMode = recipe.InputMode
+		config.Prompt = recipe.Prompt
+		config.Params = cloneStringMap(params)
+		config.References = plan.references
+		preparedDraft, err := service.completeDraftViewWithAssets(ctx, created, config, 1, true, plan.pendingAssets)
+		if err != nil {
+			return err
+		}
+		created.Draft = &preparedDraft
+		nodeStatements, err := service.CreateNodeStatements(created)
+		if err != nil {
+			return err
+		}
+		createdAssetIDs = plan.createdAssetIDs
+		statements = append(plan.statements, nodeStatements...)
+		return nil
+	})
+	if err != nil {
+		return Node{}, nil, nil, err
+	}
+	return created, statements, createdAssetIDs, nil
 }
 
 func preservedNodeReferenceSlots(record Node, configured []ReferenceSlot) []ReferenceSlot {

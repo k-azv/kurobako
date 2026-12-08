@@ -58,6 +58,8 @@ CGO_ENABLED=0 go test ./internal/project
 
 `CreateCanvasNodeFromLibraryItem` 从已授权的资源库媒体条目创建媒体节点，经 node 模块取用已由 [library](../library/README.md#素材条目) 授权的媒体条目并复用共享 `Blob`；目标项目中没有该 `blob_id` 的素材时登记新的 `ProjectAsset`，已有则直接复用且不复制物理文件，节点名称按 [node 素材命名规则](../node/README.md#节点名称与自动命名) 从当前资源库条目名分配。`CreateCanvasNodeFromLibraryTextItem` 从已授权文本条目创建带正文的文本节点并沿用条目名称。`CreateCanvasNodeWithText` 为普通文本正文创建机械默认名称。三种入口都通过 node 模块的准备方法组合素材、节点与 `canvas_nodes` 语句，并在同一写作用域提交；提交后按需发布 `AssetResource` 的 `created`，并发布 `canvas-updated` 与 `NodeResource` 的 `created`
 
+`CreateCanvasNodeFromMediaFile` 与 `CreateCanvasNodeFromMediaReader` 分别从本地路径和流式上传取得媒体：先经 node 的 `PrepareMediaFromFile`/`PrepareMediaFromReader` 准备受管文件与素材语句，再在写作用域内与节点、`canvas_nodes` 语句合并为单次事务提交，提交后移交受管文件所有权，失败时释放尚未提交的文件。`CreateCanvasNodeFromSavedPrompt` 经 node 的 `PrepareNodeFromSavedPromptStatements` 在单次事务内创建节点、草稿配方与提示词附件素材。两者提交后都先按需发布 `AssetResource` 的 `created`，再发布 `canvas-updated` 与 `NodeResource` 的 `created`；媒体入口的 `AssetResource` 标识为新建素材，提示词入口按附件素材创建顺序逐个发布
+
 创建、批量删除和恢复将 node 语句与布局语句组合成同一次 `store.Transaction`，成功后发布节点通知与 `canvas-updated` 项目通知。删除快照携带节点名称与自动命名标记，恢复语句原样写回；撤销允许与删除后新建的节点重名
 
 `DeleteCanvasSelection` 在同一写作用域内校验并读取待删节点的 `canvas_nodes` 几何布局，调用 [node](../node/README.md#生成任务与锁) 的 `DeleteSelectionStatements` 复用 generation 未终结任务 batch guard，任一目标节点有任务时整批失败并保持节点与布局。通过后它把布局删除、节点与版本删除、下游 `node_config` 修复以及选中连线删除合并到单次事务，成功后发布 `canvas-updated`、被删节点的 `deleted` 与受影响下游的 `updated` 通知，并返回包含布局、节点、版本与连线的 `RestoreCanvasSnapshot`。`DeleteCanvasNodes` 委托该入口并丢弃快照

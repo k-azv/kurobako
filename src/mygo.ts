@@ -204,6 +204,11 @@ export interface ImportLibraryMediaInput {
   source_path: string;
 }
 
+export interface ImportNodeMediaResult {
+  node: Node;
+  previous_asset_id: string;
+}
+
 export interface InputMode {
   id: string;
   label: string;
@@ -609,6 +614,9 @@ export const Nodes = {
   fillEmptyNodeFromLibraryItem(nodeID: string, itemID: string): Promise<Node> {
     return call("Nodes.FillEmptyNodeFromLibraryItem", nodeID, itemID);
   },
+  fillEmptyNodeFromMediaFile(nodeID: string, sourcePath: string): Promise<Node> {
+    return call("Nodes.FillEmptyNodeFromMediaFile", nodeID, sourcePath);
+  },
   fillEmptyTextNode(nodeID: string, body: string): Promise<Node> {
     return call("Nodes.FillEmptyTextNode", nodeID, body);
   },
@@ -659,6 +667,9 @@ export const Nodes = {
   },
   setNodeContent(id: string, assetID: string): Promise<Node> {
     return call("Nodes.SetNodeContent", id, assetID);
+  },
+  setNodeMediaFromFile(nodeID: string, sourcePath: string): Promise<ImportNodeMediaResult> {
+    return call("Nodes.SetNodeMediaFromFile", nodeID, sourcePath);
   },
   submitNodeTask(id: string): Promise<TaskSummary> {
     return call("Nodes.SubmitNodeTask", id);
@@ -803,6 +814,12 @@ export const Projects = {
   },
   createCanvasNodeFromLibraryTextItem(projectID: string, itemID: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromLibraryTextItem", projectID, itemID, positionX, positionY);
+  },
+  createCanvasNodeFromMediaFile(projectID: string, sourcePath: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeFromMediaFile", projectID, sourcePath, positionX, positionY);
+  },
+  createCanvasNodeFromSavedPrompt(projectID: string, savedPromptID: string, positionX: number, positionY: number): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeFromSavedPrompt", projectID, savedPromptID, positionX, positionY);
   },
   createCanvasNodeWithText(projectID: string, textBody: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeWithText", projectID, textBody, positionX, positionY);

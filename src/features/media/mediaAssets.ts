@@ -1,4 +1,11 @@
-import { Assets, type Asset, type MediaPreview } from "@/mygo";
+import {
+  Assets,
+  type Asset,
+  type CanvasNode,
+  type ImportNodeMediaResult,
+  type MediaPreview,
+  type Node,
+} from "@/mygo";
 
 export type MediaKind = "image" | "video" | "audio";
 
@@ -144,17 +151,65 @@ export function clipboardMediaFileName(file: File): string {
   return `kurobako-clipboard-${Date.now()}${extension}`;
 }
 
+async function postMediaUpload<Value>(
+  pathname: string,
+  params: Record<string, string>,
+  file: File,
+  fileName?: string,
+): Promise<Value> {
+  const url = new URL(await Assets.imageUploadURL(window.location.origin));
+  url.pathname = pathname;
+  url.searchParams.set("name", fileName ?? (file.name || `media-${Date.now()}`));
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value);
+  }
+  const response = await fetch(url, { method: "POST", body: file });
+  if (!response.ok) throw new Error(await response.text());
+  return (await response.json()) as Value;
+}
+
 export async function uploadBrowserMedia(
   projectID: string,
   file: File,
-  fileName = file.name || `media-${Date.now()}`,
+  fileName?: string,
 ): Promise<Asset> {
-  const url = new URL(await Assets.imageUploadURL(window.location.origin));
-  url.searchParams.set("project_id", projectID);
-  url.searchParams.set("name", fileName);
-  const response = await fetch(url, { method: "POST", body: file });
-  if (!response.ok) throw new Error(await response.text());
-  return (await response.json()) as Asset;
+  return postMediaUpload<Asset>("/upload", { project_id: projectID }, file, fileName);
+}
+
+export async function uploadCanvasNodeMedia(
+  projectID: string,
+  file: File,
+  positionX: number,
+  positionY: number,
+  fileName?: string,
+): Promise<CanvasNode> {
+  return postMediaUpload<CanvasNode>(
+    "/upload/canvas-node",
+    { project_id: projectID, x: String(positionX), y: String(positionY) },
+    file,
+    fileName,
+  );
+}
+
+export async function uploadEmptyNodeMedia(
+  nodeID: string,
+  file: File,
+  fileName?: string,
+): Promise<Node> {
+  return postMediaUpload<Node>("/upload/node-fill-empty", { node_id: nodeID }, file, fileName);
+}
+
+export async function uploadNodeMedia(
+  nodeID: string,
+  file: File,
+  fileName?: string,
+): Promise<ImportNodeMediaResult> {
+  return postMediaUpload<ImportNodeMediaResult>(
+    "/upload/node-replace",
+    { node_id: nodeID },
+    file,
+    fileName,
+  );
 }
 
 export function roleLabel(role: string): string {

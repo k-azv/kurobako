@@ -5,7 +5,6 @@ import { type CanvasMenu } from "./CanvasContextMenu";
 import { createCanvasNodeFromProjectAsset, type ProjectAssetCommit } from "./projectAssetPlacement";
 import type { NodeKind } from "@/components/nodeKinds";
 import {
-  Assets,
   Nodes,
   Projects,
   type Asset,
@@ -21,6 +20,12 @@ import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
 import { type FlowInstance } from "./canvasViewState";
 import { taskLockedContentMessage, errorMessage } from "./canvasActionErrors";
 import {
+  clipboardMediaFileName,
+  uploadCanvasNodeMedia,
+  uploadEmptyNodeMedia,
+  uploadNodeMedia,
+} from "@/features/media/mediaAssets";
+import {
   assertDraftPreviewCurrent,
   loadSavedPromptDraftPreviewPlan,
   prepareStableDraft,
@@ -32,6 +37,10 @@ import {
   defaultNodePlacement,
 } from "./canvasPlacement";
 
+export type LocalMediaSource =
+  | { kind: "path"; path: string }
+  | { kind: "file"; file: File; clipboard?: boolean };
+
 interface CreateCanvasPromptActionsOptions {
   isTaskLocked: (nodeID: string) => boolean;
   draftControllerFor: (nodeID: string) => NodeDraftController;
@@ -41,29 +50,28 @@ interface CreateCanvasPromptActionsOptions {
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   flow: RefObject<FlowInstance | null>;
   projectID: string;
-  draftControllers: RefObject<Map<string, NodeDraftController>>;
   undoHistory: CanvasUndoHistory;
   canvas: RefObject<HTMLDivElement | null>;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
+  showNotice: (text: string) => void;
 }
 
-function createPromptNodeApplier({
+function createCanvasPromptActions({
   isTaskLocked,
   draftControllerFor,
   syncCoordinator,
+  setError,
   records,
+  run,
+  flow,
+  projectID,
+  undoHistory,
+  canvas,
   confirmDraftOverwrite,
   onDraftApplied,
-}: Pick<
-  CreateCanvasPromptActionsOptions,
-  | "isTaskLocked"
-  | "draftControllerFor"
-  | "syncCoordinator"
-  | "records"
-  | "confirmDraftOverwrite"
-  | "onDraftApplied"
->) {
+  showNotice,
+}: CreateCanvasPromptActionsOptions) {
   const applyPromptToNode = async (
     nodeID: string,
     prompt: SavedPrompt,
@@ -113,53 +121,6 @@ function createPromptNodeApplier({
     }
   };
 
-  const applyPromptToCreatedNode = async (nodeID: string, prompt: SavedPrompt): Promise<void> => {
-    const controller = draftControllerFor(nodeID);
-    const token = promptApplicationToken(nodeID, prompt.id);
-    const draft = await prepareStableDraft(nodeID, controller, Nodes.getNodeDraft);
-    const applied = await controller.applyVersionConfig(
-      async (expectedRevision) => {
-        const saved = await Nodes.applySavedPrompt(nodeID, expectedRevision, prompt.id);
-        return { draft: saved, notice: "已应用已保存提示词" };
-      },
-      { coupledToken: token, expectedRevision: draft.revision },
-    );
-    if (applied.coupledTracked) {
-      onDraftApplied({
-        nodeID,
-        token,
-        label: `已应用提示词「${prompt.name}」到草稿`,
-      });
-    }
-  };
-
-  return { applyPromptToNode, applyPromptToCreatedNode };
-}
-
-function createCanvasPromptActions({
-  isTaskLocked,
-  draftControllerFor,
-  syncCoordinator,
-  setError,
-  records,
-  run,
-  flow,
-  projectID,
-  draftControllers,
-  undoHistory,
-  canvas,
-  confirmDraftOverwrite,
-  onDraftApplied,
-}: CreateCanvasPromptActionsOptions) {
-  const { applyPromptToNode, applyPromptToCreatedNode } = createPromptNodeApplier({
-    isTaskLocked,
-    draftControllerFor,
-    syncCoordinator,
-    records,
-    confirmDraftOverwrite,
-    onDraftApplied,
-  });
-
   const dropSavedPrompt = async (
     prompt: SavedPrompt,
     nodeID: string | undefined,
@@ -178,27 +139,21 @@ function createCanvasPromptActions({
     }
     return run(async () => {
       const position = flow.current!.screenToFlowPosition(point);
-      const created = await Projects.createCanvasNode(
+      const created = await Projects.createCanvasNodeFromSavedPrompt(
         projectID,
-        prompt.node_kind,
+        prompt.id,
         position.x + mediaNodeOffset.x,
         position.y + mediaNodeOffset.y,
       );
-      const createdID = created.node.id;
-      try {
-        await applyPromptToCreatedNode(createdID, prompt);
-      } catch (cause) {
-        draftControllers.current.get(createdID)?.dispose();
-        draftControllers.current.delete(createdID);
-        await Projects.deleteCanvasNodes(projectID, [createdID]).catch(() => {});
-        await syncCoordinator.reload().catch(() => {});
-        throw cause;
-      }
       undoHistory.push(async () => {
-        await Projects.deleteCanvasNodes(projectID, [createdID]);
+        await Projects.deleteCanvasNodes(projectID, [created.node.id]);
         await syncCoordinator.reload();
       });
-      await syncCoordinator.reload(createdID);
+      try {
+        await syncCoordinator.reload(created.node.id);
+      } catch (cause) {
+        showNotice(`提示词节点已添加到画布，但画布刷新失败：${errorMessage(cause)}`);
+      }
       return "applied" as const;
     });
   };
@@ -346,20 +301,57 @@ interface CreateCanvasMediaActionsOptions {
   ) => Promise<void>;
 }
 
-async function importMediaAndBind(
-  importSource: () => Promise<Asset>,
-  bind: (assetID: string) => Promise<void>,
-  rollback?: () => Promise<void>,
-): Promise<Asset> {
-  let imported: Asset | undefined;
-  try {
-    imported = await importSource();
-    await bind(imported.id);
-    return imported;
-  } catch (cause) {
-    if (rollback) await rollback().catch(() => {});
-    if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
-    throw cause;
+async function replaceNodeMedia(nodeID: string, source: LocalMediaSource): Promise<string> {
+  switch (source.kind) {
+    case "path":
+      return (await Nodes.setNodeMediaFromFile(nodeID, source.path)).previous_asset_id;
+    case "file":
+      return (
+        await uploadNodeMedia(
+          nodeID,
+          source.file,
+          source.clipboard ? clipboardMediaFileName(source.file) : undefined,
+        )
+      ).previous_asset_id;
+  }
+}
+
+async function createNodeFromMedia(
+  projectID: string,
+  source: LocalMediaSource,
+  positionX: number,
+  positionY: number,
+): Promise<string> {
+  switch (source.kind) {
+    case "path":
+      return (
+        await Projects.createCanvasNodeFromMediaFile(projectID, source.path, positionX, positionY)
+      ).node.id;
+    case "file":
+      return (
+        await uploadCanvasNodeMedia(
+          projectID,
+          source.file,
+          positionX,
+          positionY,
+          source.clipboard ? clipboardMediaFileName(source.file) : undefined,
+        )
+      ).node.id;
+  }
+}
+
+async function fillEmptyNodeWithMedia(nodeID: string, source: LocalMediaSource): Promise<void> {
+  switch (source.kind) {
+    case "path":
+      await Nodes.fillEmptyNodeFromMediaFile(nodeID, source.path);
+      return;
+    case "file":
+      await uploadEmptyNodeMedia(
+        nodeID,
+        source.file,
+        source.clipboard ? clipboardMediaFileName(source.file) : undefined,
+      );
+      return;
   }
 }
 
@@ -376,24 +368,14 @@ function createCanvasMediaActions({
   showNotice,
   placeProjectAsset,
 }: CreateCanvasMediaActionsOptions) {
-  const replaceMedia = async (nodeID: string, importSource: () => Promise<Asset>) => {
+  const replaceMedia = async (nodeID: string, source: LocalMediaSource) => {
     if (isTaskLocked(nodeID)) {
       throw new Error(taskLockedContentMessage);
     }
-    const before = await Nodes.getNode(nodeID);
-    if (before.type === "text") {
-      throw new Error("请选择对应类型的媒体");
-    }
-    await importMediaAndBind(importSource, async (assetID) => {
-      if (before.current_asset_id) {
-        await Nodes.setNodeContent(nodeID, assetID);
-      } else {
-        await Nodes.fillEmptyNodeFromAsset(nodeID, assetID);
-      }
-    });
-    if (before.current_asset_id) {
+    const previousAssetID = await replaceNodeMedia(nodeID, source);
+    if (previousAssetID) {
       undoHistory.push(async () => {
-        await Nodes.setNodeContent(nodeID, before.current_asset_id);
+        await Nodes.setNodeContent(nodeID, previousAssetID);
         await syncCoordinator.reload();
       });
     }
@@ -401,39 +383,31 @@ function createCanvasMediaActions({
   };
   const createMedia = async (
     screenPoint: { x: number; y: number } | undefined,
-    importSource: () => Promise<Asset>,
+    source: LocalMediaSource,
     offset = { x: 0, y: 0 },
   ): Promise<string> => {
-    let imported: Asset | undefined;
-    let createdID = "";
-    try {
-      imported = await importSource();
-      if (!isNodeKind(imported.kind)) {
-        throw new Error("无法识别媒体类型");
-      }
-      const position = screenPoint
-        ? flow.current!.screenToFlowPosition(screenPoint)
-        : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
-      const canvasNode = await Projects.createCanvasNodeFromAsset(
-        projectID,
-        imported.id,
-        position.x + offset.x,
-        position.y + offset.y,
-      );
-      createdID = canvasNode.node.id;
-    } catch (cause) {
-      if (createdID) {
-        await Projects.deleteCanvasNodes(projectID, [createdID]).catch(() => {});
-      }
-      if (imported) await Assets.deleteAsset(imported.id).catch(() => {});
-      throw cause;
-    }
+    const position = screenPoint
+      ? flow.current!.screenToFlowPosition(screenPoint)
+      : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
+    const createdID = await createNodeFromMedia(
+      projectID,
+      source,
+      position.x + offset.x,
+      position.y + offset.y,
+    );
     undoHistory.push(async () => {
       await Projects.deleteCanvasNodes(projectID, [createdID]);
       await syncCoordinator.reload();
     });
     await syncCoordinator.reload(createdID);
     return createdID;
+  };
+  const fillEmptyMedia = async (nodeID: string, source: LocalMediaSource) => {
+    if (isTaskLocked(nodeID)) {
+      throw new Error(taskLockedContentMessage);
+    }
+    await fillEmptyNodeWithMedia(nodeID, source);
+    await syncCoordinator.reload(nodeID);
   };
   const dropLibraryAsset = async (
     asset: Asset,
@@ -469,7 +443,7 @@ function createCanvasMediaActions({
     }
     await run(() => placeProjectAsset(asset, point, onCommitted), false);
   };
-  return { replaceMedia, createMedia, importMediaAndBind, dropLibraryAsset };
+  return { replaceMedia, createMedia, fillEmptyMedia, dropLibraryAsset };
 }
 
 interface CreateCanvasAssetActionsInput {
@@ -485,23 +459,18 @@ interface CreateCanvasAssetActionsInput {
   isTaskLocked: (nodeID: string) => boolean;
   setError: Dispatch<SetStateAction<string>>;
   draftControllerFor: (nodeID: string) => NodeDraftController;
-  draftControllers: RefObject<Map<string, NodeDraftController>>;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
 }
 
 interface CanvasAssetActionsResult {
-  replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
+  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   createMedia: (
     screenPoint: { x: number; y: number } | undefined,
-    importSource: () => Promise<Asset>,
+    source: LocalMediaSource,
     offset?: { x: number; y: number },
   ) => Promise<string>;
-  importMediaAndBind: (
-    importSource: () => Promise<Asset>,
-    bind: (assetID: string) => Promise<void>,
-    rollback?: () => Promise<void>,
-  ) => Promise<Asset>;
+  fillEmptyMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   add: (kind: NodeKind, screenPoint?: { x: number; y: number }) => Promise<string | null>;
   dropLibraryAsset: (
     asset: Asset,
@@ -551,14 +520,16 @@ export function createCanvasAssetActions(
   const { placeProjectAsset, dropLibraryItem, addLibraryItemToCanvas, addProjectAssetToCanvas } =
     createCanvasLibraryAssetActions(context);
 
-  const { replaceMedia, createMedia, importMediaAndBind, dropLibraryAsset } =
-    createCanvasMediaActions({ ...context, placeProjectAsset });
+  const { replaceMedia, createMedia, fillEmptyMedia, dropLibraryAsset } = createCanvasMediaActions({
+    ...context,
+    placeProjectAsset,
+  });
 
   const { dropSavedPrompt, applyLibraryPrompt } = createCanvasPromptActions(context);
   return {
     replaceMedia,
     createMedia,
-    importMediaAndBind,
+    fillEmptyMedia,
     add,
     dropLibraryAsset,
     dropLibraryItem,

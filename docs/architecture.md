@@ -348,7 +348,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 
 [LibraryModal](../src/features/library/LibraryModal.tsx) 由左栏资源库按钮打开，固定为项目资源库、全局资源库、本项目素材三个标签。打开弹窗及在项目/全局资源库间切换时默认进入「根目录」，同时在左侧 [LibraryTreeSidebar](../src/features/library/LibraryTreeSidebar.tsx) 保留「全部内容」视图与可折叠嵌套目录树；目录树与右侧 3 列文件夹卡片（`LibraryFolderCard`）均支持 `...` 菜单、右键菜单、内联创建（新建后保持停留在当前目录）、内联重命名、经 `FolderMoveDialog` 移动到非自身且非后代的目录，以及删除空目录（非空目录由后端拒绝并显示原因）。右侧采用资源管理器布局：`.library-pathbar` 提供返回上级、可作为拖放目标的面包屑导航、当前目录内联新建文件夹、导入媒体及剪贴板存在时的「粘贴到此目录」；`.library-subbar` 提供全部/素材/提示词过滤与当前计数；内容区支持空白处右键菜单及键盘快捷键（`F2`、`Enter`、`Backspace`/`Alt+ArrowUp`、`Ctrl/Cmd+X`、`Ctrl/Cmd+V`、`Delete` 确认弹窗）。媒体与剧本条目使用 16:9 卡片（`LibraryAssetItemCard`），支持一键「添加到画布」、重命名、剪切粘贴、移动目录、删除与双击/菜单打开共用查看器或文本预览；`SavedPromptCard` 展示节点类型、名称、提示词摘要、最多 3 张附件缩略图及智能主操作按钮（当前选中节点类型兼容且未处于任务锁定时显示「应用到选中节点」，否则显示「新建<类型>节点」），双击打开详情弹层同样沿用该动态主操作。资源库变更与项目资源变化通过 `resourceChanged` 刷新当前范围
 
-本项目素材按全部、视频、图片、音频过滤；素材卡片支持双击、显式预览按钮与键盘 Enter/Space 打开共用查看器，同时保留指针拖拽与「保存到资源库」。资源库文件夹、素材条目与提示词通过 [useLibraryDrag](../src/features/library/useLibraryDrag.ts) 实现双模式指针拖拽：弹窗内拖拽（`organize` 模式）可将目录或条目放入目录树、文件夹卡片或面包屑以移动位置；拖出弹窗外（`canvas-drop` 模式，开启遮罩与指针穿透）与本项目素材共用固定预览层及画布命中选择，落入兼容空节点时调用 `Nodes.FillEmptyNodeFromLibraryItem`（媒体，或剧本调用 `Nodes.FillEmptyTextNode`）设置节点内容，落入画布空白处时调用 `Projects.CreateCanvasNodeFromLibraryItem`（或 `Projects.CreateCanvasNodeWithText`）创建对应类型节点，重叠节点按视觉叠放序命中顶层节点。资源库媒体通过 `Blob` 共享登记目标项目素材，不复制物理文件；已保存提示词在兼容节点上通过草稿修订写入，目标草稿非空时先展示差异确认，取消预览保持资源库打开且不写入，确认后复用登记服务端应用撤销项的草稿写入路径并在画布原位提供绑定该次应用的撤销入口；空白画布则先创建节点再直接应用，失败时回滚新节点。一级素材删除保护直接读取当前画布投影判断引用节点是否存在，引用行以整行按钮展示节点缩略图、名称与「引用位置 · 节点类型」，点击后关闭删除保护与资源库并复用统一 `focusNode` 完成居中、选中与主卡 DOM 聚焦；目标节点缺失的行保持只读且不提供定位。二级删除清单、原位 `role="alert"` 错误与重试保持原契约，未占用素材删除后刷新列表
+本项目素材按全部、视频、图片、音频过滤；素材卡片支持双击、显式预览按钮与键盘 Enter/Space 打开共用查看器，同时保留指针拖拽与「保存到资源库」。资源库文件夹、素材条目与提示词通过 [useLibraryDrag](../src/features/library/useLibraryDrag.ts) 实现双模式指针拖拽：弹窗内拖拽（`organize` 模式）可将目录或条目放入目录树、文件夹卡片或面包屑以移动位置；拖出弹窗外（`canvas-drop` 模式，开启遮罩与指针穿透）与本项目素材共用固定预览层及画布命中选择，落入兼容空节点时调用 `Nodes.FillEmptyNodeFromLibraryItem`（媒体，或剧本调用 `Nodes.FillEmptyTextNode`）设置节点内容，落入画布空白处时调用 `Projects.CreateCanvasNodeFromLibraryItem`（或 `Projects.CreateCanvasNodeWithText`）创建对应类型节点，重叠节点按视觉叠放序命中顶层节点。资源库媒体通过 `Blob` 共享登记目标项目素材，不复制物理文件；已保存提示词在兼容节点上通过草稿修订写入，目标草稿非空时先展示差异确认，取消预览保持资源库打开且不写入，确认后复用登记服务端应用撤销项的草稿写入路径并在画布原位提供绑定该次应用的撤销入口；空白画布通过 `Projects.CreateCanvasNodeFromSavedPrompt` 在同一事务内创建节点并写入提示词配方，前端仅登记画布撤销，不执行补偿删除。一级素材删除保护直接读取当前画布投影判断引用节点是否存在，引用行以整行按钮展示节点缩略图、名称与「引用位置 · 节点类型」，点击后关闭删除保护与资源库并复用统一 `focusNode` 完成居中、选中与主卡 DOM 聚焦；目标节点缺失的行保持只读且不提供定位。二级删除清单、原位 `role="alert"` 错误与重试保持原契约，未占用素材删除后刷新列表
 
 [媒体查看器](../src/features/media/MediaViewer.tsx) 同时服务画布节点双击、节点右键预览与资源库条目双击。资源库条目以 `library-item` 来源和 `blob_id` 打开，跳过只适用于本项目素材的 `Assets.getAssetMetadata` 查询，并直接通过 `Assets.exportBlobToFile` 另存。打开时通过 [managedMedia](../src/features/media/managedMedia.ts) 持有媒体消费者注册与受管媒体元素生命周期（`pause()`、移除 `src`、`load()` 释放），画布播放器与查看器共用 [useMediaPlayback](../src/features/media/useMediaPlayback.ts)（底层委托无框架的 [mediaPlayback](../src/features/media/mediaPlayback.ts)，以 `coordinated` 与 `standalone` 模式区分画布协同仲裁与查看器独立播放控制），并订阅全局 [playbackVolume](../src/features/media/playbackVolume.ts) 同步受管媒体元素的音量与静音状态（缩略图与封面 `<video>` 保持 `muted`）。查看器自身不订阅画布焦点或阻塞挂起状态，关闭后先前被暂停的画布播放器保持暂停而不自动续播
 
@@ -444,9 +444,9 @@ MyGo 主线程负责原生窗口、菜单、托盘与系统事件循环；绑定
 
 媒体预览通过本地回环 HTTP 受控资源地址流式读取文件，业务 IPC 仅传递媒体标识、描述和状态，不通过绑定调用反复复制完整媒体内容。大型查询使用分页或按需读取，进度通知合并发送
 
-媒体拖入与粘贴通过携带进程 token 的回环 HTTP POST 流式入库，前端 origin 经业务绑定登记后用于 CORS 校验。应用在 window 级拦截外部文件导航并保持站内与可编辑区的原生文本拖拽；外部文件同时经桌面拖放回调与 DOM 拖放载入，并在短窗内按来源、坐标与文件名去重，资源库、查看器、文本编辑器与 Dialog 等顶层遮罩及配置浮舱非槽位区域不穿透到底层画布
+媒体拖入与粘贴通过携带进程 token 的回环 HTTP POST 流式入库，前端 origin 经业务绑定登记后用于 CORS 校验。上传服务按用途暴露 `/upload`（仅归档 `Blob` 与本项目素材，供配置浮舱参考图上传等入口使用）以及 `/upload/canvas-node`、`/upload/node-fill-empty` 与 `/upload/node-replace`；后三个画布子路由在单次事务内写入 `Blob`、本项目素材与节点内容，新建节点入口同时写入画布布局，提交后移交受管文件所有权，事务失败时删除尚未提交的文件，前端不执行补偿删除。放置本项目素材自始通过 `Projects.CreateCanvasNodeFromAsset` 单事务原子创建节点、内容与布局。应用在 window 级拦截外部文件导航并保持站内与可编辑区的原生文本拖拽；外部文件同时经桌面拖放回调与 DOM 拖放载入，并在短窗内按来源、坐标与文件名去重，资源库、查看器、文本编辑器与 Dialog 等顶层遮罩及配置浮舱非槽位区域不穿透到底层画布
 
-落到已有内容的节点时不替换原内容，并提示拖入兼容类型的空节点；兼容空节点接受填充，画布空白处创建对应类型节点。粘贴在没有 DOM 媒体文件时读取剪贴板媒体路径，剪贴板只有图片流时宿主导出临时 PNG 后进入同一导入链路
+落到已有内容的节点时不替换原内容，并提示拖入兼容类型的空节点；兼容空节点通过 `Nodes.FillEmptyNodeFromMediaFile` 或 `/upload/node-fill-empty` 设置内容，画布空白处通过 `Projects.CreateCanvasNodeFromMediaFile` 或 `/upload/canvas-node` 创建对应类型节点，工具栏与节点菜单的本地导入复用同一组入口。选中节点的预览替换通过 `Nodes.SetNodeMediaFromFile` 或 `/upload/node-replace` 写入，并按返回的 `previous_asset_id` 登记画布撤销。粘贴在没有 DOM 媒体文件时读取剪贴板媒体路径，剪贴板只有图片流时宿主导出临时 PNG 后进入同一导入链路；DOM 剪贴板文件经流式上传并以 `kurobako-clipboard-*` 名称登记
 
 ### 启动、关闭与外部入口
 
@@ -487,8 +487,8 @@ MyGo 主线程负责原生窗口、菜单、托盘与系统事件循环；绑定
 
 外部本地媒体文件导入时，由素材管理模块在后台写入受管目录并登记底层 `Blob` 与对应的逻辑素材记录。底层 `Blob` 承载不可变媒体字节流与技术规格，本项目素材、项目资源库素材条目、全局资源库素材条目及已保存提示词显式勾选的参考图片附件均可共享引用同一 `Blob`，各容器独立管理生命周期，仅在全部显式持有者解除引用后物理删除受管文件。生成成果同样由素材管理模块归档为 `Blob` 与本项目素材并提供读取能力
 
-1. 素材管理模块读取媒体来源，完成 `Blob` 归档与逻辑素材登记，返回素材标识
-2. 将媒体用于画布节点时，调用节点模块的“设置节点内容”操作；编辑文档通过应用操作关联素材标识；资源库条目按需直接持有对应 `Blob` 引用
+1. 素材管理模块读取媒体来源并准备受管文件、`Blob` 与逻辑素材语句；画布节点入口把素材、节点与布局语句放入同一事务提交，提交后移交受管文件所有权，失败时删除尚未提交的受管文件
+2. 将媒体用于已有节点时，本地路径与浏览器上传分别通过 `Nodes.FillEmptyNodeFromMediaFile`、`Nodes.SetNodeMediaFromFile` 及其流式上传的 Reader 入口在同一事务内完成素材与节点写入；选取既有本项目素材作为节点内容时调用节点模块的“设置节点内容”操作；编辑文档通过应用操作关联素材标识；资源库条目按需直接持有对应 `Blob` 引用
 3. 工作区通过素材管理接口获取预览资源，复用同一底层 `Blob`
 4. 用户另存时，由素材管理模块将指定内容写入目标位置并返回实际结果
 

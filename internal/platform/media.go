@@ -144,7 +144,7 @@ func (media *MediaServer) serveUpload(response http.ResponseWriter, request *htt
 }
 
 func (media *MediaServer) serve(response http.ResponseWriter, request *http.Request) {
-	if request.URL.Path == "/upload" {
+	if request.URL.Path == "/upload" || strings.HasPrefix(request.URL.Path, "/upload/") {
 		provided := request.URL.Query().Get("token")
 		if subtle.ConstantTimeCompare([]byte(provided), []byte(media.token)) != 1 {
 			http.Error(response, "unauthorized", http.StatusUnauthorized)

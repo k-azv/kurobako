@@ -1,0 +1,210 @@
+package node
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+
+	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/platform"
+)
+
+// 持有未提交受管文件的所有权：事务提交后调用 Commit，否则由 Release 删除
+type PreparedNodeMedia struct {
+	prepared *asset.PreparedMedia
+}
+
+func (media *PreparedNodeMedia) Release() {
+	if media != nil {
+		media.prepared.Release()
+	}
+}
+
+func (media *PreparedNodeMedia) Commit() {
+	if media != nil {
+		media.prepared.Commit()
+	}
+}
+
+func (service *Service) PrepareMediaFromFile(ctx context.Context, projectID, sourcePath string) (*PreparedNodeMedia, error) {
+	prepared, err := service.assets.PrepareMediaFromFile(ctx, projectID, sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	return admitPreparedNodeMedia(prepared)
+}
+
+func (service *Service) PrepareMediaFromReader(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader) (*PreparedNodeMedia, error) {
+	prepared, err := service.assets.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, "")
+	if err != nil {
+		return nil, err
+	}
+	return admitPreparedNodeMedia(prepared)
+}
+
+func admitPreparedNodeMedia(prepared *asset.PreparedMedia) (*PreparedNodeMedia, error) {
+	rule, known := rules[prepared.Asset.Kind]
+	if prepared.Asset.Kind == "text" || !known || rule.ContentKind != prepared.Asset.Kind {
+		prepared.Release()
+		return nil, fmt.Errorf("node: 素材类型与节点不兼容")
+	}
+	return &PreparedNodeMedia{prepared: prepared}, nil
+}
+
+// 须在调用方 Store.WithWrite 内执行，语句顺序满足 blobs → project_assets → nodes 的外键依赖
+func (service *Service) PrepareNodeFromPreparedMediaStatements(ctx context.Context, projectID string, media *PreparedNodeMedia) (Node, []sqlite.Statement, error) {
+	if media == nil || media.prepared == nil {
+		return Node{}, nil, fmt.Errorf("node: 素材类型与节点不兼容")
+	}
+	assetRecord := media.prepared.Asset
+	rule, known := rules[assetRecord.Kind]
+	if assetRecord.ProjectID != projectID || assetRecord.Kind == "text" ||
+		!known || rule.ContentKind != assetRecord.Kind {
+		return Node{}, nil, fmt.Errorf("node: 素材类型与节点不兼容")
+	}
+	name, err := service.allocateAutomaticNodeName(ctx, projectID, assetRecord.Kind, assetNodeName(assetRecord), "")
+	if err != nil {
+		return Node{}, nil, err
+	}
+	created := NewNode(projectID, assetRecord.Kind)
+	created.Name = name
+	created.NameIsAuto = true
+	created.CurrentAssetID = assetRecord.ID
+	created.TypeLocked = true
+	created.Media = service.assets.Preview(assetRecord)
+	nodeStatements, err := service.CreateNodeStatements(created)
+	if err != nil {
+		return Node{}, nil, err
+	}
+	return created, append(slices.Clone(media.prepared.Statements), nodeStatements...), nil
+}
+
+type ImportNodeMediaResult struct {
+	Node            Node   `json:"node"`
+	PreviousAssetID string `json:"previous_asset_id"`
+}
+
+func (service *Service) FillEmptyNodeFromMediaFile(ctx context.Context, nodeID, sourcePath string) (Node, error) {
+	result, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
+		return service.assets.PrepareMediaFromFile(ctx, projectID, sourcePath)
+	})
+	return result.Node, err
+}
+
+func (service *Service) FillEmptyNodeFromMediaReader(ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader) (Node, error) {
+	result, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
+		return service.assets.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, "")
+	})
+	return result.Node, err
+}
+
+func (service *Service) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (ImportNodeMediaResult, error) {
+	return service.importNodeMedia(ctx, nodeID, false, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
+		return service.assets.PrepareMediaFromFile(ctx, projectID, sourcePath)
+	})
+}
+
+func (service *Service) SetNodeMediaFromReader(ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader) (ImportNodeMediaResult, error) {
+	return service.importNodeMedia(ctx, nodeID, false, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
+		return service.assets.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, "")
+	})
+}
+
+func (service *Service) importNodeMedia(
+	ctx context.Context,
+	nodeID string,
+	requireEmpty bool,
+	prepare func(ctx context.Context, projectID string) (*asset.PreparedMedia, error),
+) (ImportNodeMediaResult, error) {
+	rows, err := service.store.Query(ctx,
+		`SELECT project_id,type,COALESCE(current_asset_id,'') FROM nodes WHERE id=?`, nodeID)
+	if err != nil {
+		return ImportNodeMediaResult{}, err
+	}
+	if len(rows.Values) == 0 {
+		return ImportNodeMediaResult{}, fmt.Errorf("node: not found: %s", nodeID)
+	}
+	row := rows.Values[0]
+	projectID, projectOK := row[0].(string)
+	nodeType, typeOK := row[1].(string)
+	currentAssetID, assetOK := row[2].(string)
+	if !projectOK || !typeOK || !assetOK {
+		return ImportNodeMediaResult{}, fmt.Errorf("node: stored node has unexpected column types")
+	}
+	if nodeType == "text" {
+		return ImportNodeMediaResult{}, fmt.Errorf("node: 内容类型与节点不兼容")
+	}
+	if requireEmpty && currentAssetID != "" {
+		return ImportNodeMediaResult{}, ErrNodeNotEmpty
+	}
+	if err := generation.EnsureNodeWritable(ctx, service.store, nodeID); err != nil {
+		return ImportNodeMediaResult{}, err
+	}
+
+	prepared, err := prepare(ctx, projectID)
+	if err != nil {
+		return ImportNodeMediaResult{}, err
+	}
+	defer prepared.Release()
+	if prepared.Asset.Kind == "text" || rules[nodeType].ContentKind != prepared.Asset.Kind {
+		return ImportNodeMediaResult{}, fmt.Errorf("node: 内容类型与节点不兼容")
+	}
+
+	var result ImportNodeMediaResult
+	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		if current.Type == "text" || rules[current.Type].ContentKind != prepared.Asset.Kind {
+			return fmt.Errorf("node: 内容类型与节点不兼容")
+		}
+		if requireEmpty && current.CurrentAssetID != "" {
+			return ErrNodeNotEmpty
+		}
+		if current.ProjectID != prepared.Asset.ProjectID {
+			return fmt.Errorf("node: 内容类型与节点不兼容")
+		}
+		previousAssetID := current.CurrentAssetID
+		name, nameIsAuto := current.Name, current.NameIsAuto
+		if previousAssetID == "" && nameIsAuto {
+			allocated, operationErr := service.allocateAutomaticNodeName(
+				ctx, current.ProjectID, current.Type, assetNodeName(prepared.Asset), nodeID)
+			if operationErr != nil {
+				return operationErr
+			}
+			name = allocated
+		}
+		statements := append([]sqlite.Statement{}, prepared.Statements...)
+		if previousAssetID == "" {
+			statements = append(statements, sqlite.Statement{
+				SQL: `UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1,
+					name=?,name_is_auto=? WHERE id=?`,
+				Args: []any{prepared.Asset.ID, name, nameIsAuto, nodeID},
+			})
+		} else {
+			statements = append(statements, sqlite.Statement{
+				SQL:  `UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?`,
+				Args: []any{prepared.Asset.ID, nodeID},
+			})
+		}
+		if _, operationErr := service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		result = ImportNodeMediaResult{Node: current, PreviousAssetID: previousAssetID}
+		result.Node.CurrentAssetID = prepared.Asset.ID
+		result.Node.SelectedVersionID = ""
+		result.Node.TypeLocked = true
+		result.Node.TextBody = ""
+		result.Node.Name = name
+		result.Node.NameIsAuto = nameIsAuto
+		result.Node.Media = service.assets.Preview(prepared.Asset)
+		return nil
+	})
+	if err != nil {
+		return ImportNodeMediaResult{}, err
+	}
+	prepared.Commit()
+	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: prepared.Asset.ID, Kind: "created"})
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+	return result, nil
+}

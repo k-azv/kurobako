@@ -16,24 +16,12 @@ import {
   resolveConnectionDrop,
   type ConnectionDragState,
 } from "./canvasConnection";
-import {
-  Assets,
-  MediaFiles,
-  Nodes,
-  Projects,
-  type Asset,
-  type AssetItem,
-  type CanvasNode,
-} from "@/mygo";
-import {
-  assetPreview,
-  clipboardMediaFileName,
-  isMediaKind,
-  uploadBrowserMedia,
-} from "@/features/media/mediaAssets";
+import { MediaFiles, Nodes, Projects, type Asset, type AssetItem, type CanvasNode } from "@/mygo";
+import { assetPreview, isMediaKind } from "@/features/media/mediaAssets";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import { taskLockedDeleteMessage, errorMessage } from "./canvasActionErrors";
 import type { MediaExportCoordinator } from "@/features/media/mediaExportCoordinator";
+import type { LocalMediaSource } from "./canvasAssetActions";
 
 interface CreateCanvasGraphActionsOptions {
   taskViewRef: RefObject<ProjectTaskView>;
@@ -388,23 +376,21 @@ function createCanvasLibraryDialogs({
 }
 
 interface CreateCanvasMediaFileActionsOptions {
-  projectID: string;
   rejectTaskLockedContentChange: (nodeID: string) => boolean;
   canvas: RefObject<HTMLDivElement | null>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   records: RefObject<CanvasNode[]>;
-  replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
+  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   createMedia: (
     screenPoint: { x: number; y: number } | undefined,
-    importSource: () => Promise<Asset>,
+    source: LocalMediaSource,
     offset?: { x: number; y: number },
   ) => Promise<string>;
   exportCoordinator: MediaExportCoordinator;
 }
 
 function createCanvasMediaFileActions({
-  projectID,
   rejectTaskLockedContentChange,
   canvas,
   run,
@@ -414,9 +400,6 @@ function createCanvasMediaFileActions({
   createMedia,
   exportCoordinator,
 }: CreateCanvasMediaFileActionsOptions) {
-  const importBrowserFile = (file: File, clipboard = false) =>
-    uploadBrowserMedia(projectID, file, clipboard ? clipboardMediaFileName(file) : undefined);
-
   const chooseMedia = (nodeID: string) => {
     if (rejectTaskLockedContentChange(nodeID)) {
       return;
@@ -435,7 +418,7 @@ function createCanvasMediaFileActions({
         restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
       }
       if (!path) return;
-      await replaceMedia(nodeID, () => Assets.importMediaFile(projectID, path));
+      await replaceMedia(nodeID, { kind: "path", path });
     });
   };
 
@@ -451,7 +434,7 @@ function createCanvasMediaFileActions({
         restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
       }
       if (!path) return null;
-      return createMedia(screenPoint, () => Assets.importMediaFile(projectID, path));
+      return createMedia(screenPoint, { kind: "path", path });
     }).catch(() => null);
   };
 
@@ -482,7 +465,7 @@ function createCanvasMediaFileActions({
       restoreFocus: () => restoreFocusAfterNativeCommand(focusTrigger, focusFallback),
     });
   };
-  return { importBrowserFile, importLocal, chooseMedia, exportMedia, exportViewerMedia };
+  return { importLocal, chooseMedia, exportMedia, exportViewerMedia };
 }
 
 interface CreateCanvasNodeActionsInput {
@@ -491,11 +474,11 @@ interface CreateCanvasNodeActionsInput {
   canvas: RefObject<HTMLDivElement | null>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   records: RefObject<CanvasNode[]>;
-  replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
+  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   createMedia: (
     screenPoint: { x: number; y: number } | undefined,
-    importSource: () => Promise<Asset>,
+    source: LocalMediaSource,
     offset?: { x: number; y: number },
   ) => Promise<string>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
@@ -537,7 +520,6 @@ interface CreateCanvasNodeActionsInput {
 
 interface CanvasNodeActionsResult {
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
-  importBrowserFile: (file: File, clipboard?: boolean) => Promise<Asset>;
   changeReference: (source: string, target: string, connect: boolean) => Promise<void>;
   finishConnection: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => void;
   openTextEditor: (nodeID: string) => void;
@@ -557,7 +539,7 @@ interface CanvasNodeActionsResult {
 export function createCanvasNodeActions(
   context: CreateCanvasNodeActionsInput,
 ): CanvasNodeActionsResult {
-  const { importBrowserFile, importLocal, chooseMedia, exportMedia, exportViewerMedia } =
+  const { importLocal, chooseMedia, exportMedia, exportViewerMedia } =
     createCanvasMediaFileActions(context);
 
   const libraryDialogs = createCanvasLibraryDialogs(context);
@@ -567,7 +549,6 @@ export function createCanvasNodeActions(
   const { deleteNodes, changeReference, finishConnection } = createCanvasGraphActions(context);
   return {
     deleteNodes,
-    importBrowserFile,
     changeReference,
     finishConnection,
     openTextEditor,

@@ -1,0 +1,89 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"strconv"
+
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/project"
+)
+
+func newMediaUploadHandler(assets *asset.Service, nodes *node.Service, projects *project.Service) http.Handler {
+	assetUpload := asset.MediaUploadHandler(assets)
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		query := request.URL.Query()
+		switch request.URL.Path {
+		case "/upload":
+			assetUpload.ServeHTTP(response, request)
+		case "/upload/canvas-node":
+			projectID := query.Get("project_id")
+			if projectID == "" {
+				http.Error(response, "app: project id is required", http.StatusBadRequest)
+				return
+			}
+			positionX, err := parseUploadCoordinate(query.Get("x"))
+			if err != nil {
+				http.Error(response, err.Error(), http.StatusBadRequest)
+				return
+			}
+			positionY, err := parseUploadCoordinate(query.Get("y"))
+			if err != nil {
+				http.Error(response, err.Error(), http.StatusBadRequest)
+				return
+			}
+			value, err := projects.CreateCanvasNodeFromMediaReader(
+				request.Context(), projectID, query.Get("name"),
+				request.Header.Get("Content-Type"), request.Body, positionX, positionY)
+			if err != nil {
+				http.Error(response, err.Error(), http.StatusBadRequest)
+				return
+			}
+			writeUploadJSON(response, value)
+		case "/upload/node-fill-empty":
+			nodeID := query.Get("node_id")
+			if nodeID == "" {
+				http.Error(response, "app: node id is required", http.StatusBadRequest)
+				return
+			}
+			value, err := nodes.FillEmptyNodeFromMediaReader(
+				request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			if err != nil {
+				http.Error(response, err.Error(), http.StatusBadRequest)
+				return
+			}
+			writeUploadJSON(response, value)
+		case "/upload/node-replace":
+			nodeID := query.Get("node_id")
+			if nodeID == "" {
+				http.Error(response, "app: node id is required", http.StatusBadRequest)
+				return
+			}
+			value, err := nodes.SetNodeMediaFromReader(
+				request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			if err != nil {
+				http.Error(response, err.Error(), http.StatusBadRequest)
+				return
+			}
+			writeUploadJSON(response, value)
+		default:
+			http.NotFound(response, request)
+		}
+	})
+}
+
+func parseUploadCoordinate(raw string) (float64, error) {
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, fmt.Errorf("app: invalid canvas coordinate %q", raw)
+	}
+	return value, nil
+}
+
+func writeUploadJSON(response http.ResponseWriter, value any) {
+	response.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(response).Encode(value)
+}

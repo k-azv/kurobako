@@ -3,6 +3,8 @@ package project
 import (
 	"context"
 	"fmt"
+	"io"
+	"math"
 	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -260,6 +262,97 @@ func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID,
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
 	}
 	return
+}
+
+func (service *Service) CreateCanvasNodeFromMediaFile(ctx context.Context, projectID, sourcePath string, positionX, positionY float64) (CanvasNode, error) {
+	if err := validateCanvasPosition(positionX, positionY); err != nil {
+		return CanvasNode{}, err
+	}
+	prepared, err := service.nodes.PrepareMediaFromFile(ctx, projectID, sourcePath)
+	if err != nil {
+		return CanvasNode{}, err
+	}
+	return service.createCanvasNodeFromPreparedMedia(ctx, projectID, prepared, positionX, positionY)
+}
+
+func (service *Service) CreateCanvasNodeFromMediaReader(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, positionX, positionY float64) (CanvasNode, error) {
+	if err := validateCanvasPosition(positionX, positionY); err != nil {
+		return CanvasNode{}, err
+	}
+	prepared, err := service.nodes.PrepareMediaFromReader(ctx, projectID, fileName, declaredMIME, source)
+	if err != nil {
+		return CanvasNode{}, err
+	}
+	return service.createCanvasNodeFromPreparedMedia(ctx, projectID, prepared, positionX, positionY)
+}
+
+func (service *Service) createCanvasNodeFromPreparedMedia(ctx context.Context, projectID string, prepared *node.PreparedNodeMedia, positionX, positionY float64) (value CanvasNode, err error) {
+	defer prepared.Release()
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		nodeRecord, statements, operationErr := service.nodes.PrepareNodeFromPreparedMediaStatements(ctx, projectID, prepared)
+		if operationErr != nil {
+			return operationErr
+		}
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 224, Height: 126, ZIndex: zIndex}
+		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
+		return operationErr
+	})
+	if err != nil {
+		return CanvasNode{}, err
+	}
+	prepared.Commit()
+	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: value.Node.CurrentAssetID, Kind: "created"})
+	service.publishCanvas(projectID)
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
+	return value, nil
+}
+
+func (service *Service) CreateCanvasNodeFromSavedPrompt(ctx context.Context, projectID, savedPromptID string, positionX, positionY float64) (value CanvasNode, err error) {
+	if err := validateCanvasPosition(positionX, positionY); err != nil {
+		return CanvasNode{}, err
+	}
+	var createdAssetIDs []string
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
+			return operationErr
+		}
+		zIndex, operationErr := service.nextCanvasZIndex(ctx, projectID)
+		if operationErr != nil {
+			return operationErr
+		}
+		nodeRecord, statements, assetIDs, operationErr := service.nodes.PrepareNodeFromSavedPromptStatements(ctx, projectID, savedPromptID)
+		if operationErr != nil {
+			return operationErr
+		}
+		createdAssetIDs = assetIDs
+		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: 224, Height: 126, ZIndex: zIndex}
+		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
+		return operationErr
+	})
+	if err != nil {
+		return CanvasNode{}, err
+	}
+	for _, assetID := range createdAssetIDs {
+		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "created"})
+	}
+	service.publishCanvas(projectID)
+	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})
+	return value, nil
+}
+
+func validateCanvasPosition(positionX, positionY float64) error {
+	if math.IsNaN(positionX) || math.IsInf(positionX, 0) ||
+		math.IsNaN(positionY) || math.IsInf(positionY, 0) {
+		return fmt.Errorf("project: invalid canvas position")
+	}
+	return nil
 }
 
 func (service *Service) nextCanvasZIndex(ctx context.Context, projectID string) (int, error) {

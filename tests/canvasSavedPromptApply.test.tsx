@@ -5,7 +5,7 @@ import { createCanvasAssetActions } from "@/features/canvas/canvasAssetActions";
 import type { DraftApplicationReceipt } from "@/features/configuration/DraftApplyNotice";
 import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
-import type { NodeDraft, SavedPrompt } from "@/mygo";
+import type { SavedPrompt } from "@/mygo";
 import { makeCanvasNode, makeDraft, makeInputMode, makeNode } from "./helpers/factories";
 
 afterEach(() => void Reflect.deleteProperty(globalThis, "mygo"));
@@ -32,10 +32,11 @@ const noop = () => {};
 function createActions(opts: {
   flow?: ActionsOpts["flow"];
   records?: ActionsOpts["records"];
-  controller: NodeDraftController;
-  nodeID: string;
+  controller?: NodeDraftController;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied?: (receipt: DraftApplicationReceipt) => void;
+  syncCoordinator?: ActionsOpts["syncCoordinator"];
+  showNotice?: (text: string) => void;
 }) {
   const undoHistory = new CanvasUndoHistory({
     queue: new CanvasSerialQueue(),
@@ -50,12 +51,15 @@ function createActions(opts: {
     records: opts.records ?? { current: [] },
     projectID: "project",
     undoHistory,
-    syncCoordinator: { reload: async () => {} } as unknown as ActionsOpts["syncCoordinator"],
-    showNotice: noop,
+    syncCoordinator:
+      opts.syncCoordinator ?? ({ reload: async () => {} } as unknown as ActionsOpts["syncCoordinator"]),
+    showNotice: opts.showNotice ?? noop,
     isTaskLocked: () => false,
     setError: noop,
-    draftControllerFor: () => opts.controller,
-    draftControllers: { current: new Map([[opts.nodeID, opts.controller]]) },
+    draftControllerFor: () => {
+      if (!opts.controller) throw new Error("空白画布不应请求草稿控制器");
+      return opts.controller;
+    },
     confirmDraftOverwrite: opts.confirmDraftOverwrite,
     onDraftApplied: opts.onDraftApplied ?? noop,
   });
@@ -63,60 +67,70 @@ function createActions(opts: {
 }
 
 describe("saved prompt draft application", () => {
-  test("applies directly to newly created node when canvas projection has not caught up", async () => {
-    const [calls, initialized]: [unknown[][], NodeDraft[]] = [[], []];
-    const controller = {
-      flush: async () => {},
-      effectiveDraft: () => undefined,
-      initialize: (val: NodeDraft) => initialized.push(val),
-      applyVersionConfig: async (
-        exec: (rev: number) => Promise<{ draft: NodeDraft; notice: string }>,
-        options?: { expectedRevision?: number },
-      ) => {
-        const res = await exec(7);
-        return {
-          ...res,
-          appliedRevision: res.draft.revision,
-          coupledTracked: options?.expectedRevision === 7,
-        };
-      },
-      tryUndoCoupledApply: async () => ({ reverted: true, skippedDueToIndependentEdit: false }),
-      snapshot: {},
-    };
-    const draft = makeDraft({ revision: 7, expected_revision: 7, input_mode: "reference" });
+  test("creates the node and applies the saved prompt through one backend transaction", async () => {
+    const calls: unknown[][] = [];
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
           calls.push([method, ...args]);
-          if (method === "Projects.CreateCanvasNode") return { node: { id: "created-node" } };
-          if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
-          if (method === "Nodes.ApplySavedPrompt")
-            return { ...draft, revision: 8, expected_revision: 8, prompt: "保存提示词" };
+          if (method === "Projects.CreateCanvasNodeFromSavedPrompt") {
+            return { node: { id: "created-node" } };
+          }
+          if (method === "Projects.DeleteCanvasNodes") return undefined;
           throw new Error(`unexpected call ${method}`);
         },
       },
     });
     const { actions, undoHistory } = createActions({
-      nodeID: "created-node",
-      controller: controller as unknown as NodeDraftController,
       flow: {
         current: { screenToFlowPosition: (pt: { x: number; y: number }) => pt },
       } as ActionsOpts["flow"],
       confirmDraftOverwrite: async () =>
-        Promise.reject(new Error("新建节点的空草稿不应请求覆盖确认")),
+        Promise.reject(new Error("新建节点不应请求覆盖确认")),
+    });
+
+    await expect(
+      actions.dropSavedPrompt(savedPrompt, undefined, { x: 200, y: 300 }),
+    ).resolves.toBe("applied");
+    expect(calls).toEqual([
+      ["Projects.CreateCanvasNodeFromSavedPrompt", "project", "prompt", 88, 237],
+    ]);
+    expect(undoHistory.size).toBe(1);
+
+    await undoHistory.undo();
+    expect(calls.at(-1)).toEqual(["Projects.DeleteCanvasNodes", "project", ["created-node"]]);
+  });
+
+  test("keeps the committed node and undo entry when the canvas reload fails", async () => {
+    const [calls, notices]: [unknown[][], string[]] = [[], []];
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          calls.push([method, ...args]);
+          if (method === "Projects.CreateCanvasNodeFromSavedPrompt") {
+            return { node: { id: "created-node" } };
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+      },
+    });
+    const { actions, undoHistory } = createActions({
+      flow: {
+        current: { screenToFlowPosition: (pt: { x: number; y: number }) => pt },
+      } as ActionsOpts["flow"],
+      syncCoordinator: {
+        reload: async () => {
+          throw new Error("refresh failed");
+        },
+      } as unknown as ActionsOpts["syncCoordinator"],
+      showNotice: (text) => notices.push(text),
+      confirmDraftOverwrite: async () => Promise.reject(new Error("不应请求覆盖确认")),
     });
 
     await expect(actions.applyLibraryPrompt(savedPrompt, undefined)).resolves.toBe("applied");
-    expect(calls.filter(([mName]) => mName === "Projects.CreateCanvasNode")).toHaveLength(1);
-    expect(calls.filter(([mName]) => mName === "Nodes.GetNodeDraft")).toEqual([
-      ["Nodes.GetNodeDraft", "created-node"],
-    ]);
-    expect(calls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([
-      ["Nodes.ApplySavedPrompt", "created-node", 7, "prompt"],
-    ]);
-    expect(calls.some(([mName]) => mName === "Projects.DeleteCanvasNodes")).toBe(false);
-    expect(initialized.map((value) => value.revision)).toEqual([7]);
+    expect(calls.filter(([name]) => name === "Projects.DeleteCanvasNodes")).toEqual([]);
     expect(undoHistory.size).toBe(1);
+    expect(notices).toEqual(["提示词节点已添加到画布，但画布刷新失败：refresh failed"]);
   });
 
   test("cancelling preview returns without writing, and confirming binds coupled undo receipt", async () => {
@@ -170,7 +184,6 @@ describe("saved prompt draft application", () => {
       });
       controller.initialize(draft);
       const { actions } = createActions({
-        nodeID: "node",
         controller,
         records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
         confirmDraftOverwrite: async (preview) => (previews.push(preview), accept),

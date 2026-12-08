@@ -9,7 +9,6 @@ import {
 import { type Edge } from "@xyflow/react";
 import { onFileDrop, type FileDrop } from "mygo-runtime";
 import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
-import { CanvasSyncCoordinator } from "./canvasSyncCoordinator";
 import { CanvasUndoHistory } from "./canvasUndoHistory";
 import type {
   VersionApplyOutcome,
@@ -23,7 +22,7 @@ import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
 import { type MenuAnchor } from "@/components/ui/menu";
 import type { NodeKind } from "@/components/nodeKinds";
-import { Assets, MediaFiles, Nodes, type Asset, type CanvasNode, type NodeVersion } from "@/mygo";
+import { MediaFiles, type CanvasNode, type NodeVersion } from "@/mygo";
 import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import {
   droppedMediaFromDataTransfer,
@@ -40,27 +39,21 @@ import { mediaNodeOffset, visibleCanvasCenter } from "./canvasPlacement";
 import { createCanvasKeyboardMenu } from "./canvasMenuInteractions";
 import { useCanvasVersionContext } from "./useCanvasVersionContext";
 import type { VersionSelectorContextValue } from "./contexts";
+import type { LocalMediaSource } from "./canvasAssetActions";
 
 interface UseCanvasFileDropOptions {
   isTaskLocked: (nodeID: string) => boolean;
   setError: Dispatch<SetStateAction<string>>;
   records: RefObject<CanvasNode[]>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  importMediaAndBind: (
-    importSource: () => Promise<Asset>,
-    bind: (assetID: string) => Promise<void>,
-    rollback?: () => Promise<void>,
-  ) => Promise<Asset>;
-  syncCoordinator: CanvasSyncCoordinator;
+  fillEmptyMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   createMedia: (
     screenPoint: { x: number; y: number } | undefined,
-    importSource: () => Promise<Asset>,
+    source: LocalMediaSource,
     offset?: { x: number; y: number },
   ) => Promise<string>;
-  importBrowserFile: (file: File, clipboard?: boolean) => Promise<Asset>;
-  projectID: string;
   nodesRef: RefObject<CanvasFlowNode[]>;
-  replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
+  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   canvas: RefObject<HTMLDivElement | null>;
   desktopDropRef: RefObject<(drop: FileDrop) => void>;
 }
@@ -71,11 +64,8 @@ function useCanvasFileDrop(options: UseCanvasFileDropOptions) {
     setError,
     records,
     run,
-    importMediaAndBind,
-    syncCoordinator,
+    fillEmptyMedia,
     createMedia,
-    importBrowserFile,
-    projectID,
     desktopDropRef,
     canvas,
   } = options;
@@ -99,29 +89,24 @@ function useCanvasFileDrop(options: UseCanvasFileDropOptions) {
     return { nodeID: targetID, blocked: false };
   };
 
-  const applyDroppedAssetToCanvasNode = (nodeID: string, importSource: () => Promise<Asset>) => {
-    void run(async () => {
-      await importMediaAndBind(importSource, async (assetID) => {
-        await Nodes.fillEmptyNodeFromAsset(nodeID, assetID);
-      });
-      await syncCoordinator.reload(nodeID);
-    });
+  const fillDroppedMedia = (nodeID: string, source: LocalMediaSource) => {
+    void run(() => fillEmptyMedia(nodeID, source));
   };
 
   const bindMediaDropTarget = (
     target: Element,
     kind: NodeKind,
-    importSource: () => Promise<Asset>,
+    source: LocalMediaSource,
     createPoint: { x: number; y: number } | undefined,
   ) => {
     const { nodeID, blocked } = resolveMediaDropTarget(target, kind);
     if (blocked) return;
     if (nodeID) {
-      applyDroppedAssetToCanvasNode(nodeID, importSource);
+      fillDroppedMedia(nodeID, source);
       return;
     }
     if (!createPoint) return;
-    void run(() => createMedia(createPoint, importSource, mediaNodeOffset));
+    void run(() => createMedia(createPoint, source, mediaNodeOffset));
   };
 
   const drop = (event: ReactDragEvent<HTMLDivElement>) => {
@@ -142,13 +127,13 @@ function useCanvasFileDrop(options: UseCanvasFileDropOptions) {
         setError("无法识别媒体类型");
         return;
       }
-      bindMediaDropTarget(event.target, kind, () => importBrowserFile(dropped.file), point);
+      bindMediaDropTarget(event.target, kind, { kind: "file", file: dropped.file }, point);
       return;
     }
     bindMediaDropTarget(
       event.target,
       dropped.mediaKind,
-      () => Assets.importMediaFile(projectID, dropped.path),
+      { kind: "path", path: dropped.path },
       point,
     );
   };
@@ -176,7 +161,7 @@ function useCanvasFileDrop(options: UseCanvasFileDropOptions) {
     bindMediaDropTarget(
       target,
       kind,
-      () => Assets.importMediaFile(projectID, path),
+      { kind: "path", path },
       target.closest(".react-flow__pane") ? { x: event.x, y: event.y } : undefined,
     );
   };
@@ -259,22 +244,16 @@ interface UseCanvasInteractionsInput {
   setError: Dispatch<SetStateAction<string>>;
   records: RefObject<CanvasNode[]>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  importMediaAndBind: (
-    importSource: () => Promise<Asset>,
-    bind: (assetID: string) => Promise<void>,
-    rollback?: () => Promise<void>,
-  ) => Promise<Asset>;
-  syncCoordinator: CanvasSyncCoordinator;
+  fillEmptyMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   createMedia: (
     screenPoint: { x: number; y: number } | undefined,
-    importSource: () => Promise<Asset>,
+    source: LocalMediaSource,
     offset?: { x: number; y: number },
   ) => Promise<string>;
-  importBrowserFile: (file: File, clipboard?: boolean) => Promise<Asset>;
-  projectID: string;
-  replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
+  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   canvas: RefObject<HTMLDivElement | null>;
   desktopDropRef: RefObject<(drop: FileDrop) => void>;
+  projectID: string;
   nextZIndex: RefObject<number>;
   replaceNodes: (update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   taskViewRef: RefObject<ProjectTaskView>;
@@ -398,17 +377,15 @@ interface CreateCanvasPasteOptions {
   records: RefObject<CanvasNode[]>;
   nodesRef: RefObject<CanvasFlowNode[]>;
   isTaskLocked: (nodeID: string) => boolean;
-  replaceMedia: (nodeID: string, importSource: () => Promise<Asset>) => Promise<void>;
+  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   createMedia: (
     screenPoint: { x: number; y: number } | undefined,
-    importSource: () => Promise<Asset>,
+    source: LocalMediaSource,
     offset?: { x: number; y: number },
   ) => Promise<string>;
   canvas: RefObject<HTMLDivElement | null>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  projectID: string;
   setError: Dispatch<SetStateAction<string>>;
-  importBrowserFile: (file: File, clipboard?: boolean) => Promise<Asset>;
 }
 
 function createCanvasPaste({
@@ -419,11 +396,9 @@ function createCanvasPaste({
   createMedia,
   canvas,
   run,
-  projectID,
   setError,
-  importBrowserFile,
 }: CreateCanvasPasteOptions) {
-  const pasteMedia = async (kind: NodeKind, importSource: () => Promise<Asset>) => {
+  const pasteMedia = async (kind: NodeKind, source: LocalMediaSource) => {
     const selectedMedia = records.current.find(
       (record) =>
         record.node.type === kind &&
@@ -433,10 +408,10 @@ function createCanvasPaste({
       if (isTaskLocked(selectedMedia.node.id)) {
         throw new Error(taskLockedContentMessage);
       }
-      await replaceMedia(selectedMedia.node.id, importSource);
+      await replaceMedia(selectedMedia.node.id, source);
       return;
     }
-    await createMedia(visibleCanvasCenter(canvas.current), importSource);
+    await createMedia(visibleCanvasCenter(canvas.current), source);
   };
 
   const paste = (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -449,7 +424,7 @@ function createCanvasPaste({
         if (!path) return;
         const kind = mediaKindFromPath(path);
         if (!kind) throw new Error("无法识别媒体类型");
-        await pasteMedia(kind, () => Assets.importMediaFile(projectID, path));
+        await pasteMedia(kind, { kind: "path", path });
       });
       return;
     }
@@ -462,7 +437,7 @@ function createCanvasPaste({
     if (hasBlockingOverlay() || !claimDomFileDrop(undefined, [file.name])) {
       return;
     }
-    void run(() => pasteMedia(kind, () => importBrowserFile(file, true)));
+    void run(() => pasteMedia(kind, { kind: "file", file, clipboard: true }));
   };
   return { paste };
 }

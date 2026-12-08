@@ -1,0 +1,229 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/testkit"
+)
+
+func uploadEndpoint(t *testing.T, services *appServices, path, origin string, params map[string]string) string {
+	t.Helper()
+	parsed, err := url.Parse(services.media.UploadURL(origin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed.Path = path
+	query := parsed.Query()
+	for key, value := range params {
+		query.Set(key, value)
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
+}
+
+func doMediaUpload(t *testing.T, method, endpoint, origin, contentType string, body []byte) (int, http.Header, []byte) {
+	t.Helper()
+	request, err := http.NewRequest(method, endpoint, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if origin != "" {
+		request.Header.Set("Origin", origin)
+	}
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	payload, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, response.Header, payload
+}
+
+func TestMediaUploadHandlerCanvasNodeRoute(t *testing.T) {
+	t.Parallel()
+	services := openAppServices(t)
+	ctx := context.Background()
+	origin := "http://localhost:5173"
+	projectRecord, err := services.projects.CreateProject(ctx, "上传画布")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pngData := testkit.PNG(7, 3)
+	endpoint := uploadEndpoint(t, services, "/upload/canvas-node", origin, map[string]string{
+		"project_id": projectRecord.ID, "name": "上传照片.png", "x": "12.5", "y": "-3",
+	})
+	status, _, body := doMediaUpload(t, http.MethodPost, endpoint, origin, "image/png", pngData)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", status, body)
+	}
+	var value project.CanvasNode
+	if err := json.Unmarshal(body, &value); err != nil {
+		t.Fatal(err)
+	}
+	if value.X != 12.5 || value.Y != -3 || value.ZIndex != 1 || value.Node.Type != "image" ||
+		value.Node.Name != "上传照片" || value.Node.CurrentAssetID == "" ||
+		value.Node.Media == nil || value.Node.Media.Width != 7 || value.Node.Media.Height != 3 {
+		t.Fatalf("canvas node = %#v", value)
+	}
+	response, err := http.Get(value.Node.Media.MediaURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetched, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil || response.StatusCode != http.StatusOK || !bytes.Equal(fetched, pngData) {
+		t.Fatalf("media fetch status=%d err=%v", response.StatusCode, err)
+	}
+	canvas, err := services.projects.GetCanvas(ctx, projectRecord.ID)
+	if err != nil || len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != value.Node.ID ||
+		canvas.Nodes[0].X != 12.5 || canvas.Nodes[0].Y != -3 || canvas.Nodes[0].ZIndex != 1 {
+		t.Fatalf("canvas = %#v, err=%v", canvas, err)
+	}
+	if files := managedFiles(t, services.media.Root()); len(files) != 1 {
+		t.Fatalf("managed files = %v", files)
+	}
+}
+
+func TestMediaUploadHandlerNodeMediaRoutes(t *testing.T) {
+	t.Parallel()
+	services := openAppServices(t)
+	ctx := context.Background()
+	origin := "http://localhost:5173"
+	projectRecord, err := services.projects.CreateProject(ctx, "上传节点")
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyNode, err := services.nodes.CreateNode(ctx, projectRecord.ID, "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fillEndpoint := uploadEndpoint(t, services, "/upload/node-fill-empty", origin, map[string]string{
+		"node_id": emptyNode.ID, "name": "填充.png",
+	})
+	status, _, body := doMediaUpload(t, http.MethodPost, fillEndpoint, origin, "image/png", testkit.PNG(5, 4))
+	if status != http.StatusOK {
+		t.Fatalf("fill status = %d, body = %s", status, body)
+	}
+	var filled node.Node
+	if err := json.Unmarshal(body, &filled); err != nil {
+		t.Fatal(err)
+	}
+	if filled.CurrentAssetID == "" || filled.Name != "填充" || !filled.TypeLocked ||
+		filled.Media == nil || filled.Media.Width != 5 {
+		t.Fatalf("filled node = %#v", filled)
+	}
+
+	replaceEndpoint := uploadEndpoint(t, services, "/upload/node-replace", origin, map[string]string{
+		"node_id": emptyNode.ID, "name": "替换.png",
+	})
+	status, _, body = doMediaUpload(t, http.MethodPost, replaceEndpoint, origin, "image/png", testkit.PNG(3, 6))
+	if status != http.StatusOK {
+		t.Fatalf("replace status = %d, body = %s", status, body)
+	}
+	var replaced node.ImportNodeMediaResult
+	if err := json.Unmarshal(body, &replaced); err != nil {
+		t.Fatal(err)
+	}
+	if replaced.PreviousAssetID != filled.CurrentAssetID ||
+		replaced.Node.CurrentAssetID == filled.CurrentAssetID ||
+		replaced.Node.Media == nil || replaced.Node.Media.Width != 3 || replaced.Node.Name != "填充" {
+		t.Fatalf("replaced = %#v", replaced)
+	}
+
+	legacyEndpoint := uploadEndpoint(t, services, "/upload", origin, map[string]string{
+		"project_id": projectRecord.ID, "name": "旧入口.png",
+	})
+	status, _, body = doMediaUpload(t, http.MethodPost, legacyEndpoint, origin, "image/png", testkit.PNG(3, 3))
+	if status != http.StatusOK {
+		t.Fatalf("legacy status = %d, body = %s", status, body)
+	}
+	var imported asset.Asset
+	if err := json.Unmarshal(body, &imported); err != nil {
+		t.Fatal(err)
+	}
+	if imported.Kind != "image" || imported.Width != 3 || imported.ProjectID != projectRecord.ID {
+		t.Fatalf("legacy import = %#v", imported)
+	}
+	if files := managedFiles(t, services.media.Root()); len(files) != 3 {
+		t.Fatalf("managed files = %v", files)
+	}
+}
+
+func TestMediaUploadHandlerRejectsUntrustedRequests(t *testing.T) {
+	t.Parallel()
+	services := openAppServices(t)
+	ctx := context.Background()
+	origin := "http://localhost:5173"
+	projectRecord, err := services.projects.CreateProject(ctx, "拒绝上传")
+	if err != nil {
+		t.Fatal(err)
+	}
+	canvasParams := map[string]string{
+		"project_id": projectRecord.ID, "name": "拒绝.png", "x": "0", "y": "0",
+	}
+	canvasEndpoint := uploadEndpoint(t, services, "/upload/canvas-node", origin, canvasParams)
+
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+		method   string
+		origin   string
+		body     []byte
+		status   int
+	}{
+		{"bad token", strings.Replace(canvasEndpoint, "token=", "token=invalid", 1),
+			http.MethodPost, origin, testkit.PNG(2, 2), http.StatusUnauthorized},
+		{"bad origin", canvasEndpoint, http.MethodPost, "https://example.com",
+			testkit.PNG(2, 2), http.StatusForbidden},
+		{"get method", canvasEndpoint, http.MethodGet, origin, nil, http.StatusMethodNotAllowed},
+		{"unknown route", uploadEndpoint(t, services, "/upload/unknown", origin, nil),
+			http.MethodPost, origin, testkit.PNG(2, 2), http.StatusNotFound},
+		{"missing project", uploadEndpoint(t, services, "/upload/canvas-node", origin,
+			map[string]string{"name": "无项目.png", "x": "0", "y": "0"}),
+			http.MethodPost, origin, testkit.PNG(2, 2), http.StatusBadRequest},
+		{"missing x", uploadEndpoint(t, services, "/upload/canvas-node", origin,
+			map[string]string{"project_id": projectRecord.ID, "y": "0"}),
+			http.MethodPost, origin, testkit.PNG(2, 2), http.StatusBadRequest},
+		{"nan x", uploadEndpoint(t, services, "/upload/canvas-node", origin,
+			map[string]string{"project_id": projectRecord.ID, "x": "NaN", "y": "0"}),
+			http.MethodPost, origin, testkit.PNG(2, 2), http.StatusBadRequest},
+		{"infinite y", uploadEndpoint(t, services, "/upload/canvas-node", origin,
+			map[string]string{"project_id": projectRecord.ID, "x": "1", "y": "Inf"}),
+			http.MethodPost, origin, testkit.PNG(2, 2), http.StatusBadRequest},
+		{"corrupt media", canvasEndpoint, http.MethodPost, origin, []byte("not an image"), http.StatusBadRequest},
+		{"missing fill node", uploadEndpoint(t, services, "/upload/node-fill-empty", origin, nil),
+			http.MethodPost, origin, testkit.PNG(2, 2), http.StatusBadRequest},
+		{"missing replace node", uploadEndpoint(t, services, "/upload/node-replace", origin, nil),
+			http.MethodPost, origin, testkit.PNG(2, 2), http.StatusBadRequest},
+	} {
+		status, _, body := doMediaUpload(t, tc.method, tc.endpoint, tc.origin, "image/png", tc.body)
+		if status != tc.status {
+			t.Fatalf("%s status = %d, want %d, body = %s", tc.name, status, tc.status, body)
+		}
+	}
+	if files := managedFiles(t, services.media.Root()); len(files) != 0 {
+		t.Fatalf("rejected uploads left media files: %v", files)
+	}
+	if testkit.RowCount(t, services.store, "SELECT COUNT(*) FROM nodes") != 0 ||
+		testkit.RowCount(t, services.store, "SELECT COUNT(*) FROM project_assets") != 0 ||
+		testkit.RowCount(t, services.store, "SELECT COUNT(*) FROM blobs") != 0 {
+		t.Fatal("rejected uploads left database residue")
+	}
+}
