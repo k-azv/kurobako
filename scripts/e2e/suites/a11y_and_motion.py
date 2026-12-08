@@ -624,22 +624,30 @@ def _assert_wayland_drag_log(log_path: Path, drag_start_offset: int, drag_end_of
     assert re.search(r"zwp_linux_buffer_params_v1#\d+\.create_immed\(", full_text), "missing zwp_linux_buffer_params_v1 create_immed"
 
     drag_text = log_path.read_bytes()[drag_start_offset:drag_end_offset].decode("utf-8", errors="replace")
-    wl_pattern = re.compile(r"^\[(\d+):(\d+):(\d+)\.(\d+)\]\s+\{Default Queue\}\s+->\s+wl_surface#(\d+)\.(damage(?:_buffer)?|commit)\(")
+    damage_pattern = re.compile(
+        r"^\[(\d+):(\d+):(\d+)\.(\d+)\]\s+\{Default Queue\}\s+->\s+wl_surface#(\d+)\.damage(?:_buffer)?\("
+    )
+    commit_pattern = re.compile(r"^\[(\d+):(\d+):(\d+)\.(\d+)\]\s+\{[^}]+\}\s+->\s+wl_surface#(\d+)\.commit\(")
     damage_counts: dict[str, int] = {}
     commit_times: dict[str, list[float]] = {}
     day_offset = 0.0
     prev_raw: float | None = None
     for line in drag_text.splitlines():
-        match = wl_pattern.match(line)
+        is_damage = False
+        match = damage_pattern.match(line)
+        if match:
+            is_damage = True
+        else:
+            match = commit_pattern.match(line)
         if not match:
             continue
-        hh, mm, ss, usec, sid, req = match.groups()
+        hh, mm, ss, usec, sid = match.groups()
         raw_sec = int(hh) * 3600 + int(mm) * 60 + int(ss) + int(usec) / 1_000_000.0
         if prev_raw is not None and raw_sec < prev_raw:
             day_offset += 86400.0
         prev_raw = raw_sec
         ts = raw_sec + day_offset
-        if req.startswith("damage"):
+        if is_damage:
             damage_counts[sid] = damage_counts.get(sid, 0) + 1
         else:
             commit_times.setdefault(sid, []).append(ts)
