@@ -25,7 +25,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、顶栏列表、取消/放弃、退出二次确认与 `AC-13a`/`AC-13b` 恢复 |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用与分域撤销、版本菜单与删除确认 |
-| `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `:focus-visible` 模态区分、可信 Tab 媒体双层焦点环及亮暗帧边缘像素对比 |
+| `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `:focus-visible` 模态区分、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
 
 独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
@@ -50,7 +50,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 
 Agent 执行桌面自动验收时，只能使用 [run_e2e.py](run_e2e.py) 与 [harness.py](e2e/harness.py) 提供的隔离无头 `mutter` 会话。禁止在宿主 GNOME、Wayland 或 X11 桌面会话启动可见窗口，禁止向宿主桌面注入鼠标或键盘事件
 
-无头会话通过独立 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 运行，子进程设置 `KUROBAKO_E2E_CONTENT_SIZE=1280x860`、`WEBKIT_DISABLE_DMABUF_RENDERER=1` 与 `KUROBAKO_LOOPBACK_ONLY=1`（拦截非回环外网请求），并将 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_RUNTIME_DIR`、`PIPEWIRE_RUNTIME_DIR`、`PULSE_SERVER` 与 `DBUS_SESSION_BUS_ADDRESS` 全部指向当前测试的短临时根目录，支持安全并发并在退出后等待 `runtime/doc` 卸载再清理临时目录
+无头会话通过独立 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 运行，子进程默认设置 `KUROBAKO_E2E_CONTENT_SIZE=1280x860`、`WEBKIT_DISABLE_DMABUF_RENDERER=1`（`isolated_desktop` 与 `isolated_display` 支持通过 `disable_dmabuf=False` 关闭，供硬件 DMA-BUF 与高刷新率门禁按需启用）与 `KUROBAKO_LOOPBACK_ONLY=1`（拦截非回环外网请求），并将 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_RUNTIME_DIR`、`PIPEWIRE_RUNTIME_DIR`、`PULSE_SERVER` 与 `DBUS_SESSION_BUS_ADDRESS` 全部指向当前测试的短临时根目录，支持安全并发并在退出后等待 `runtime/doc` 卸载再清理临时目录
 
 完整运行依赖系统工具与库：`mutter`、`dbus-daemon`、`python3-dbus`、PyGObject（`gi`）、`pipewire`、`pipewire-pulse`、`wireplumber`、`pw-dump`、`ffmpeg`/`ffprobe`、`gsettings` 与 `gdbus`
 

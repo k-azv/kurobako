@@ -17,12 +17,23 @@
   background: #08090c;
 }
 
+.ticket-canvas .react-flow__background {
+  width: 100%;
+  height: 100%;
+  contain: strict;
+  pointer-events: none;
+}
+
 .ticket-canvas .react-flow__panel.bottom.left {
   margin: 16px !important;
 }
 
 .react-flow__node {
   font-family: var(--font-sans);
+}
+
+.react-flow__node.dragging {
+  will-change: transform;
 }
 
 .react-flow__edge-path {

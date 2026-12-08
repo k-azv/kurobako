@@ -659,7 +659,9 @@ def isolated_audio(temp_path: Path, env: dict[str, str], runtime_dir: Path):
 
 
 @contextmanager
-def isolated_display(temp_path: Path, env: dict[str, str], *, content_size: str = "1280x860", monitor_size: str = "1440x1000"):
+def isolated_display(
+    temp_path: Path, env: dict[str, str], *, content_size: str = "1280x860", monitor_size: str = "1440x1000", disable_dmabuf: bool = True
+):
     """启动完全隔离的无头 mutter 合成器与虚拟音频栈（严禁连接宿主桌面）"""
     mutter = shutil.which("mutter")
     if not mutter:
@@ -672,6 +674,10 @@ def isolated_display(temp_path: Path, env: dict[str, str], *, content_size: str 
 
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
+    if disable_dmabuf:
+        env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+    else:
+        env.pop("WEBKIT_DISABLE_DMABUF_RENDERER", None)
     display_name = f"kurobako-e2e-{os.getpid()}"
     wayland_sock = require_short_unix_socket(runtime_dir / display_name)
     with isolated_audio(temp_path, env, runtime_dir):
@@ -690,7 +696,7 @@ def isolated_display(temp_path: Path, env: dict[str, str], *, content_size: str 
                     time.sleep(0.05)
                 if not wayland_sock.exists():
                     raise RuntimeError(f"headless Wayland socket did not appear: {wayland_sock}")
-                env.update({"WAYLAND_DISPLAY": display_name, "GDK_BACKEND": "wayland", "WEBKIT_DISABLE_DMABUF_RENDERER": "1"})
+                env.update({"WAYLAND_DISPLAY": display_name, "GDK_BACKEND": "wayland"})
                 yield
             finally:
                 stop_process(compositor)
@@ -699,7 +705,7 @@ def isolated_display(temp_path: Path, env: dict[str, str], *, content_size: str 
 @contextmanager
 def isolated_desktop(
     temp_path: Path, env: dict[str, str], *, prepare_environment: Callable[[Path, dict[str, str]], None] | None = None,
-    content_size: str = "1280x860", monitor_size: str = "1440x1000",
+    content_size: str = "1280x860", monitor_size: str = "1440x1000", disable_dmabuf: bool = True,
 ):
     """组合初始化隔离配置目录、前置钩子、D-Bus、SNI Watcher、PipeWire 与无头 mutter"""
     Path(env.setdefault("XDG_CONFIG_HOME", str(temp_path / "config"))).mkdir(parents=True, exist_ok=True)
@@ -709,7 +715,7 @@ def isolated_desktop(
     if prepare_environment is not None:
         prepare_environment(temp_path, env)
     with isolated_session_bus(temp_path, env), status_notifier_watcher(temp_path, env), isolated_display(
-        temp_path, env, content_size=content_size, monitor_size=monitor_size
+        temp_path, env, content_size=content_size, monitor_size=monitor_size, disable_dmabuf=disable_dmabuf
     ):
         yield env
 
