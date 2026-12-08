@@ -226,11 +226,11 @@ export function useProviderEditor(open: boolean): ProviderEditor {
 
   const save = async () => {
     if (!form.name.trim()) {
-      setError("服务商名称不能为空");
+      setError("请填写服务商名称");
       return;
     }
     if (locked && keyChanged && !confirmSameAccount) {
-      setError("修改密钥前请确认仍为同一账号");
+      setError("更换 API Key 前请确认仍属于同一账号");
       return;
     }
     setBusy(true);
@@ -270,7 +270,7 @@ export function useProviderEditor(open: boolean): ProviderEditor {
 
   const discoverModels = async () => {
     if (!editing || draft.discoverDisabled) {
-      setError("先保存连接配置后再拉取模型");
+      setError("请先保存连接配置后再拉取模型");
       return;
     }
     setBusy(true);
@@ -280,7 +280,7 @@ export function useProviderEditor(open: boolean): ProviderEditor {
       const result = await Generation.discoverProviderModels(editing.id);
       const latest = await Generation.getProviderSummary(editing.id);
       updateSummary(latest);
-      setNotice(result.notice || `已发现 ${result.discovered_models.length} 个模型`);
+      setNotice(result.notice || `已拉取 ${result.discovered_models.length} 个模型`);
     } catch (cause) {
       setError(message(cause));
     } finally {

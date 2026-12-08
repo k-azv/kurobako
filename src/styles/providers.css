@@ -1,7 +1,11 @@
 .ui-dialog.provider-manager-dialog {
-  width: min(840px, calc(100vw - 32px));
-  max-height: min(760px, calc(100vh - 32px));
+  display: flex;
+  width: min(840px, calc(100vw - 48px));
+  height: min(680px, calc(100vh - 48px));
+  max-height: calc(100vh - 48px);
+  flex-direction: column;
   padding: 18px;
+  overflow: hidden;
   border-color: rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-2xl);
   background:
@@ -13,6 +17,7 @@
 
 .provider-manager-header {
   display: flex;
+  flex: none;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
@@ -59,20 +64,31 @@
 
 .provider-manager-layout {
   display: grid;
-  min-height: 520px;
+  min-height: 0;
+  flex: 1;
   grid-template-columns: 214px minmax(0, 1fr);
   gap: 16px;
+  overflow: hidden;
 }
 
 .provider-list {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   gap: 6px;
   padding: 8px;
+  overflow-y: auto;
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: var(--radius-xl);
   background: rgba(0, 0, 0, 0.22);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.provider-list > * {
+  flex-shrink: 0;
 }
 
 .provider-list-heading {
@@ -181,12 +197,18 @@
 .provider-editor {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex-direction: column;
   gap: 13px;
   padding: 4px 2px 4px 4px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.provider-editor > * {
+  flex-shrink: 0;
 }
 
 .provider-editor-heading {
@@ -673,14 +695,14 @@
 @media (max-width: 780px) {
   .ui-dialog.provider-manager-dialog {
     width: calc(100vw - 48px);
+    height: min(640px, calc(100vh - 48px));
     max-height: calc(100vh - 48px);
-    min-height: min(640px, calc(100vh - 48px));
-    align-self: start;
   }
 
   .provider-manager-layout {
     min-height: 0;
     grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .provider-list {

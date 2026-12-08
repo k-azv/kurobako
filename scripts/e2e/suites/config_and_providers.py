@@ -122,12 +122,28 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
     dom.press_escape(automation, "[data-testid=provider-manager-dialog]")
     dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider dialog close", absent=True)
 
-    # 780px 单列切换与表单几何稳定性
+    # 桌面端媒体与 LLM 分类切换及高级设置展开时弹窗尺寸与位置保持稳定
     dom.open_provider_manager(automation)
     dom.click(automation, "[data-testid=provider-new-button]")
+    box_js = (
+        "const r=document.querySelector('[data-testid=provider-manager-dialog]').getBoundingClientRect();"
+        "return {w:r.width,h:r.height,t:r.top,l:r.left};"
+    )
+    b_media = automation.eval(box_js)
     dom.click(automation, "[data-testid=provider-track-text]")
+    wait_for(automation, "return document.querySelector('[data-testid=provider-track-text]')?.getAttribute('aria-pressed')==='true';", "llm track")
+    b_llm_custom = automation.eval(box_js)
     dom.click(automation, "[data-testid=provider-preset-minimax]")
     dom.wait_selector(automation, "[data-testid=provider-site-cn]", "minimax site")
+    b_llm_preset = automation.eval(box_js)
+    automation.eval("document.querySelector('.provider-advanced').open=true;return true;")
+    b_llm_adv = automation.eval(box_js)
+    automation.eval("document.querySelector('.provider-advanced').open=false;return true;")
+    for label, box in (("llm-custom", b_llm_custom), ("llm-preset", b_llm_preset), ("llm-adv", b_llm_adv)):
+        for k in ("w", "h", "t", "l"):
+            assert abs(box[k] - b_media[k]) <= 1, (label, k, b_media, box)
+
+    # 780px 单列切换与表单几何稳定性
     for _ in range(4):
         automation.menu("View", "Zoom In")
     wait_for(automation, "return innerWidth<780;", "narrow <780px")

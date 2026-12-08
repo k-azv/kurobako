@@ -67,7 +67,7 @@ export function ProviderModels({
   return form.track === "text" ? (
     <section className="provider-models">
       <header>
-        <h4>文本模型</h4>
+        <h4>可用模型</h4>
         <Button
           data-testid="provider-discover-models"
           type="button"
@@ -80,12 +80,12 @@ export function ProviderModels({
           拉取模型
         </Button>
       </header>
-      {discoverDisabled ? <p className="provider-model-hint">先保存连接配置后再拉取模型</p> : null}
+      {discoverDisabled ? <p className="provider-model-hint">保存连接配置后可拉取模型</p> : null}
       <div className="provider-model-compose">
         <input
           data-testid="provider-manual-model-input"
           value={manualModel}
-          placeholder="手动填写模型标识"
+          placeholder="输入模型 ID，回车添加"
           disabled={busy}
           onChange={(event) => setManualModel(event.target.value)}
           onKeyDown={(event) => {
@@ -108,7 +108,7 @@ export function ProviderModels({
         </Button>
       </div>
       <ModelGroup
-        title="手动模型"
+        title="手动添加"
         values={form.manualModels}
         disabled={busy}
         onRemove={(value) =>
@@ -118,7 +118,7 @@ export function ProviderModels({
           })
         }
       />
-      <ModelGroup title="远端发现" values={editing?.discovered_models ?? []} disabled={busy} />
+      <ModelGroup title="远端拉取" values={editing?.discovered_models ?? []} disabled={busy} />
     </section>
   ) : null;
 }

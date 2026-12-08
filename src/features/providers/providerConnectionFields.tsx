@@ -54,7 +54,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
     <>
       <div className="provider-field">
         <span>服务类型</span>
-        <div className="provider-preset-switch" role="group" aria-label="文本服务类型">
+        <div className="provider-preset-switch" role="group" aria-label="LLM 服务类型">
           <button
             data-testid="provider-preset-minimax"
             className={form.presetID === presetID ? "is-active" : ""}
@@ -79,7 +79,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
             disabled={locked}
             onClick={() => setForm({ ...form, presetID: "" })}
           >
-            自定义服务商
+            自定义
           </button>
         </div>
       </div>
@@ -99,7 +99,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
       ) : null}
 
       <div className="provider-field">
-        <span>协议</span>
+        <span>接口协议</span>
         <select
           data-testid="provider-protocol"
           value={form.protocol}
@@ -131,7 +131,7 @@ interface ProviderTrackSwitchProps {
 
 function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSwitchProps) {
   return (
-    <div className="provider-track-switch" role="group" aria-label="服务商轨道">
+    <div className="provider-track-switch" role="group" aria-label="服务商分类">
       <button
         data-testid="provider-track-media"
         className={form.track === "media" ? "is-active" : ""}
@@ -147,7 +147,7 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
           })
         }
       >
-        媒体官方预设
+        媒体
       </button>
       <button
         data-testid="provider-track-text"
@@ -164,7 +164,7 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
           })
         }
       >
-        文本服务商
+        LLM
       </button>
     </div>
   );
@@ -211,15 +211,13 @@ export function ProviderConnectionFields({
       />
 
       {form.track === "media" ? (
-        <>
-          <div className="provider-field">
-            <span>MiniMax 官方预设</span>
-            <div className="provider-preset-row">
-              <strong>{presetName}</strong>
-              <span>官方模型清单</span>
-            </div>
+        <div className="provider-field">
+          <span>服务类型</span>
+          <div className="provider-preset-row">
+            <strong>{presetName} 官方预设</strong>
+            <span>内置图片、视频、音频模型</span>
           </div>
-        </>
+        </div>
       ) : null}
 
       <TextProviderPreset form={form} locked={locked || busy} setForm={setForm} />
@@ -254,12 +252,16 @@ export function ProviderConnectionFields({
             disabled={locked || busy}
             onChange={(event) => setForm({ ...form, baseURL: event.target.value })}
           />
-          <small>留空时使用预设站点 {effectiveBaseURL || "尚未配置"}</small>
+          <small>
+            {form.presetID === presetID
+              ? `留空默认使用 ${siteBaseURL(form.siteID)}`
+              : "填写兼容所选接口协议的服务根地址"}
+          </small>
         </label>
       </details>
 
       {form.siteID !== defaultSite && form.presetID === presetID ? (
-        <p className="provider-target-hint">站点 {effectiveBaseURL}</p>
+        <p className="provider-target-hint">当前地址 {effectiveBaseURL}</p>
       ) : null}
 
       <label className="provider-field">
@@ -272,7 +274,7 @@ export function ProviderConnectionFields({
           type="password"
           autoComplete="off"
           value={apiKey}
-          placeholder={editing?.has_api_key ? "留空保持已保存密钥" : "输入 API Key"}
+          placeholder={editing?.has_api_key ? "留空则保留当前 API Key" : "输入 API Key"}
           disabled={busy}
           onChange={(event) => {
             setApiKey(event.target.value);
@@ -292,7 +294,7 @@ export function ProviderConnectionFields({
               if (event.target.checked) setApiKey("");
             }}
           />
-          <span>清除已保存密钥</span>
+          <span>清除已保存的 API Key</span>
         </label>
       ) : null}
       {locked && keyChanged ? (
@@ -304,7 +306,7 @@ export function ProviderConnectionFields({
             disabled={busy}
             onChange={(event) => setConfirmSameAccount(event.target.checked)}
           />
-          <span>确认新密钥仍属于同一账号</span>
+          <span>确认新 API Key 仍属于同一账号</span>
         </label>
       ) : null}
     </>

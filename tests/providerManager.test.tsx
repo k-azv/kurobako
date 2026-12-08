@@ -250,3 +250,35 @@ test("deleting the current provider resets dirty state without a form guard", as
   await pm.pick("b");
   pm.clean("服务商 B");
 });
+
+test("switching between media and LLM tracks updates copy and Base URL guidance", async () => {
+  const pm = await mountPM(() => []);
+  await pm.open();
+
+  const dialog = pm.modal()!;
+  expect(dialog.textContent).toContain("暂无服务商");
+  expect(pm.byTestID("provider-track-media").textContent).toBe("媒体");
+  expect(pm.byTestID("provider-track-text").textContent).toBe("LLM");
+  expect(pm.byTestID<HTMLInputElement>("provider-name-input").placeholder).toBe(
+    "例如 MiniMax 媒体账号",
+  );
+  expect(dialog.textContent).toContain("内置图片、视频、音频模型");
+  expect(dialog.textContent).toContain("留空默认使用 https://api.minimaxi.com");
+
+  await pm.fill("base-url", "https://proxy.example/v1");
+  expect(dialog.textContent).toContain("留空默认使用 https://api.minimaxi.com");
+
+  await pm.go("track-text");
+  expect(pm.byTestID<HTMLInputElement>("provider-name-input").placeholder).toBe(
+    "例如 OpenAI 主账号",
+  );
+  expect(pm.byTestID("provider-custom").textContent).toBe("自定义");
+  expect(dialog.textContent).toContain("接口协议");
+  expect(dialog.textContent).toContain("可用模型");
+  expect(dialog.textContent).toContain("手动添加");
+  expect(dialog.textContent).toContain("远端拉取");
+  expect(dialog.textContent).toContain("填写兼容所选接口协议的服务根地址");
+
+  await pm.go("preset-minimax");
+  expect(dialog.textContent).toContain("留空默认使用 https://api.minimaxi.com");
+});

@@ -56,19 +56,19 @@ function ProviderList({ beginNew, providers, editing, editProvider, disabled }: 
             <span className="provider-list-name">
               {provider.name}
               {provider.locked_by_tasks ? (
-                <span className="provider-lock" aria-label="存在未终结任务">
+                <span className="provider-lock" aria-label="有进行中的生成任务">
                   <Lock size={10} />
                 </span>
               ) : null}
             </span>
             <small>
-              {provider.track === "media" ? "官方预设" : protocolLabel(provider.protocol)} ·{" "}
+              {provider.track === "media" ? "媒体预设" : protocolLabel(provider.protocol)} ·{" "}
               {provider.models.length} 个模型
             </small>
           </button>
         ))
       ) : (
-        <p className="provider-empty">还没有配置服务商</p>
+        <p className="provider-empty">暂无服务商</p>
       )}
     </aside>
   );
@@ -121,7 +121,7 @@ function ProviderEditorPanel({
           data-testid="provider-name-input"
           value={form.name}
           maxLength={120}
-          placeholder="例如 MiniMax 主账号"
+          placeholder={form.track === "media" ? "例如 MiniMax 媒体账号" : "例如 OpenAI 主账号"}
           disabled={busy}
           onChange={(event) => setForm({ ...form, name: event.target.value })}
         />
@@ -166,7 +166,7 @@ function ProviderEditorPanel({
           onClick={reloadSaved}
         >
           <Pencil size={11} />
-          重新载入已保存字段
+          还原已保存配置
         </button>
       ) : null}
 
@@ -209,9 +209,7 @@ function ProviderDirtyDialog({
           <CircleAlert size={17} />
           <div>
             <DialogTitle>放弃未保存的修改？</DialogTitle>
-            <DialogDescription>
-              切换、新建、重新载入或关闭服务商会丢弃当前填写的连接信息和密钥
-            </DialogDescription>
+            <DialogDescription>当前未保存的配置和 API Key 将被丢弃</DialogDescription>
           </div>
         </div>
         <div className="provider-dirty-actions">
@@ -291,7 +289,7 @@ export function ProviderManagerDialog({
       <header className="provider-manager-header">
         <div>
           <DialogTitle>服务商</DialogTitle>
-          <p>管理模型连接、凭据与可用模型</p>
+          <p>配置服务商连接、API Key 与可用模型</p>
         </div>
         <button
           className="provider-icon-button"
