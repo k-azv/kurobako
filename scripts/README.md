@@ -19,13 +19,13 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | 套件 | 入口模块 | 核心验证职责 |
 | --- | --- | --- |
 | `app_lifecycle` | [app_lifecycle.py](e2e/suites/app_lifecycle.py) | 单实例锁、退出落盘屏障、托盘隐藏恢复、项目首页搜索/重命名与视口持久化（并导出 `run_single_instance` 供 `single-instance` 子入口调用） |
-| `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、Handle 磁吸连线、框选批量删除撤销与桌面右键菜单 |
+| `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、Handle 磁吸连线、框选批量删除撤销、业务右键菜单及 `RemoteDesktop` 虚拟指针原生菜单放行与抑制 |
 | `media_playback` | [media_playback.py](e2e/suites/media_playback.py) | 图/视/音本地导入/拖放/粘贴、PipeWire 真实播放与 Wavesurfer、单活跃仲裁、全局音量同步与查看器舞台菜单导出 |
 | `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 服务商管理与模型/音色发现、配置浮舱锚定/参考拖拽排序、草稿保存失败门禁与窄视口布局 |
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、顶栏列表、取消/放弃、退出二次确认与 `AC-13a`/`AC-13b` 恢复 |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用与分域撤销、版本菜单与删除确认 |
-| `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载与 `Mutter RemoteDesktop` 可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比 |
+| `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `:focus-visible` 模态区分、可信 Tab 媒体双层焦点环及亮暗帧边缘像素对比 |
 
 独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
@@ -39,7 +39,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [dom.py](e2e/dom.py) | 统一 DOM 查询、表单输入、ReactFlow 与 Tiptap 交互、右键菜单、文件拖放、原生文件对话框页面层桩与 `window.mygo.call` 只读断言原语 |
 | [fake_provider.py](e2e/fake_provider.py) | 并发安全的本地回环 `FakeProviderServer`，统一提供 MiniMax V1/V2 全媒体与文件路由、模型与音色发现及断网故障、4 类文本协议 SSE 流式响应与中断注入及可选 `/e2e/*` 路由 |
 | [media_fixtures.py](e2e/media_fixtures.py) | 最小合法 PNG/WAV 与 `ffmpeg` MP4 样本生成及逐字节导出校验 |
-| [remote_desktop.py](e2e/remote_desktop.py) | 隔离 `GSETTINGS_BACKEND=keyfile` 减弱动态配置、`org.gnome.Mutter.RemoteDesktop` 可信键盘注入与边缘像素亮度对比 |
+| [remote_desktop.py](e2e/remote_desktop.py) | 隔离 `GSETTINGS_BACKEND=keyfile` 减弱动态配置、`org.gnome.Mutter.RemoteDesktop` 可信键盘与虚拟指针注入、指针视口校准与事件探针及边缘像素亮度对比 |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
 界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、版本选择器、服务商管理、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。`generation_tasks` 套件不设置 `KUROBAKO_E2E_DRIVER`，走 `main.go` 生产驱动注册路径；`versions_and_viewer` 与 `a11y_and_motion` 仅在构建纯前端版本或焦点交互场景时按需使用 `KUROBAKO_E2E_DRIVER=loopback`
@@ -53,6 +53,24 @@ Agent 执行桌面自动验收时，只能使用 [run_e2e.py](run_e2e.py) 与 [h
 无头会话通过独立 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 运行，子进程设置 `KUROBAKO_E2E_CONTENT_SIZE=1280x860`、`WEBKIT_DISABLE_DMABUF_RENDERER=1` 与 `KUROBAKO_LOOPBACK_ONLY=1`（拦截非回环外网请求），并将 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_RUNTIME_DIR`、`PIPEWIRE_RUNTIME_DIR`、`PULSE_SERVER` 与 `DBUS_SESSION_BUS_ADDRESS` 全部指向当前测试的短临时根目录，支持安全并发并在退出后等待 `runtime/doc` 卸载再清理临时目录
 
 完整运行依赖系统工具与库：`mutter`、`dbus-daemon`、`python3-dbus`、PyGObject（`gi`）、`pipewire`、`pipewire-pulse`、`wireplumber`、`pw-dump`、`ffmpeg`/`ffprobe`、`gsettings` 与 `gdbus`
+
+### 真实虚拟指针与合成 DOM 事件的验证边界
+
+桌面 E2E 同时使用两种输入方式，分别覆盖真实宿主输入链路和低开销业务交互
+
+[remote_desktop.py](e2e/remote_desktop.py) 中的 `RemoteDesktopSession` 连接隔离无头 `mutter` 的 `org.gnome.Mutter.RemoteDesktop` D-Bus 会话，注入可信键盘按键与虚拟指针事件。输入依次经过 Mutter、Wayland、GTK 与 WebKitGTK，在页面中产生 `isTrusted: true` 事件；具体方法与探针签名见源码
+
+以下行为必须使用 `RemoteDesktopSession` 验证：
+
+- WebKitGTK 原生右键菜单的真实放行与收起，包括确认 Wayland popup grab 消费右键 `pointerup` 与首次外部左键点击，以及同点二次左键恢复送达页面
+- 非文本壳体对原生右键菜单的真实抑制，确认 `preventDefault` 未建立原生 popup grab 且后续首次左键点击直接送达页面
+- 真实指针命中测试与 `caretRangeFromPoint` 文本选区归属，确认选区内右键放行原生菜单并保留选区与偏移，选区外右键打开节点业务菜单
+- CSS `:hover` 伪类以及指针点击不触发 `:focus-visible`、可信 `Tab` 触发 `:focus-visible` 的输入模态区分
+- 依赖真实外部指针事件触发的 Base UI 菜单收起
+
+平台原生菜单的具体条目与文案归平台 WebView 所有，不经 MyGo 过滤，也不作为自动断言，职责分工见 [ADR 0007](../docs/adr/0007-assign-desktop-context-menu-responsibilities.md)
+
+[dom.py](e2e/dom.py) 中的 `click`、`real_click`、`double_click`、`context_menu` 与 `drag_slider` 均通过 `MYGO_AUTOMATION` 在渲染进程内派发 `isTrusted: false` 合成 DOM 事件。这类事件用于低开销覆盖业务菜单动作、菜单禁用条件组合、视口碰撞避让、焦点归属与 `Escape` 分层关闭顺序、拖拽连线与配置交互。合成事件不经过 Wayland 与 GTK 输入栈，不能证明 WebKitGTK 原生菜单是否实际弹出或被抑制，也不能验证依赖可信输入的 `:hover` 与 `:focus-visible` 行为
 
 ## 场景截图与产物目录
 
