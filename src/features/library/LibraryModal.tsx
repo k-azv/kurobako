@@ -44,9 +44,8 @@ export interface LibraryModalProps {
   onSaveAsset: (asset: Asset) => void;
 }
 
-/** Explorer-style modal for browsing project/global libraries and dragging items to canvas */
 export function LibraryModal(props: LibraryModalProps): ReactElement | null {
-  // 保存在途素材删除/添加锁，避免弹窗关闭后丢失互斥保护；延迟初始化避免关闭态每次渲染构造临时对象
+  // 跨弹窗开关保留在途互斥锁；延迟初始化避免关闭态构造实例
   const assetOperations = useRef<ProjectAssetOperationGate | null>(null);
   const [rendered, setRendered] = useState(props.open);
   const [session, setSession] = useState(0);

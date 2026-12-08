@@ -9,8 +9,7 @@ import (
 
 type connectionResolver func(taskRecord) (Driver, Connection, error)
 
-// CancelTask requests remote cancellation and waits for confirmation up to one
-// absolute deadline. Cancelling the caller context stops only that wait.
+// 取消 caller ctx 只终止调用方等待，worker 仍在 deadline 内完成远端取消核验
 func (service *Service) CancelTask(ctx context.Context, taskID string) (TaskSummary, error) {
 	if service == nil || service.tasks == nil || service.store == nil {
 		return TaskSummary{}, ErrTaskNotFound
@@ -126,7 +125,6 @@ func (command taskCommand) respond(summary TaskSummary, err error) {
 	}
 }
 
-// handleCancelCommand returns whether ordinary polling should continue.
 func (service *Service) handleCancelCommand(job *taskJob, command taskCommand) bool {
 	return service.handleCancelCommandWith(job, command, service.driverConnection)
 }
@@ -239,9 +237,6 @@ func (service *Service) confirmCancellation(job *taskJob, command taskCommand, t
 	}
 }
 
-// applyCancelRemoteStatus shares the running, completed, cancelled and
-// failed/not_found handling between a cancel response and confirmation query.
-// It reports whether the status was handled and whether polling should continue.
 func (service *Service) applyCancelRemoteStatus(job *taskJob, command taskCommand, task taskRecord, remote RemoteTask, remoteTaskID string) (bool, bool) {
 	switch remote.Status {
 	case RemoteStatusRunning:

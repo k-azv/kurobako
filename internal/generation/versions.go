@@ -9,11 +9,8 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// ErrVersionNotFound reports a generation version that does not belong to the
-// requested node.
 var ErrVersionNotFound = errors.New("generation: version not found")
 
-// VersionRow is the persisted identity and output of one generation version.
 type VersionRow struct {
 	ID            string
 	ProjectID     string
@@ -24,7 +21,6 @@ type VersionRow struct {
 	CreatedAt     int64
 }
 
-// ListNodeVersionRows returns a node's versions in ascending version order.
 func ListNodeVersionRows(ctx context.Context, store *platform.Store, nodeID string) ([]VersionRow, error) {
 	if store == nil {
 		return nil, fmt.Errorf("generation: store is unavailable")
@@ -47,7 +43,6 @@ func ListNodeVersionRows(ctx context.Context, store *platform.Store, nodeID stri
 	return versions, nil
 }
 
-// GetNodeVersionRow returns one version only when it belongs to nodeID.
 func GetNodeVersionRow(ctx context.Context, store *platform.Store, nodeID, versionID string) (VersionRow, error) {
 	if store == nil {
 		return VersionRow{}, fmt.Errorf("generation: store is unavailable")
@@ -64,7 +59,6 @@ func GetNodeVersionRow(ctx context.Context, store *platform.Store, nodeID, versi
 	return versionRowFromValues(rows.Values[0])
 }
 
-// CountProjectNodeVersions counts versions grouped by node for one project.
 func CountProjectNodeVersions(ctx context.Context, store *platform.Store, projectID string) (map[string]int, error) {
 	if store == nil {
 		return nil, fmt.Errorf("generation: store is unavailable")
@@ -86,7 +80,6 @@ func CountProjectNodeVersions(ctx context.Context, store *platform.Store, projec
 	return counts, nil
 }
 
-// CountNodeVersions counts one node's persisted generation versions.
 func CountNodeVersions(ctx context.Context, store *platform.Store, nodeID string) (int, error) {
 	if store == nil {
 		return 0, fmt.Errorf("generation: store is unavailable")
@@ -105,7 +98,6 @@ func CountNodeVersions(ctx context.Context, store *platform.Store, nodeID string
 	return int(count), nil
 }
 
-// DeleteGenerationVersionStatement removes only the version row itself.
 func DeleteGenerationVersionStatement(nodeID, versionID string) sqlite.Statement {
 	return sqlite.Statement{
 		SQL:  "DELETE FROM generation_versions WHERE id=? AND node_id=?",
@@ -113,8 +105,6 @@ func DeleteGenerationVersionStatement(nodeID, versionID string) sqlite.Statement
 	}
 }
 
-// insertGenerationVersionStatement builds one version row insert. taskID may
-// be nil when the restored task association cannot be retained.
 func insertGenerationVersionStatement(versionID string, taskID any, projectID, nodeID, outputAssetID string, versionNumber int, createdAt int64) sqlite.Statement {
 	return sqlite.Statement{
 		SQL: `INSERT INTO generation_versions(
@@ -127,9 +117,6 @@ func insertGenerationVersionStatement(versionID string, taskID any, projectID, n
 	}
 }
 
-// RestoreVersionStatements rebuilds version rows while keeping a task
-// association only when the task belongs to the same project and node and no
-// other restored or persisted version owns it.
 func RestoreVersionStatements(ctx context.Context, store *platform.Store, versions []VersionRow) ([]sqlite.Statement, error) {
 	if store == nil {
 		return nil, fmt.Errorf("generation: store is unavailable")

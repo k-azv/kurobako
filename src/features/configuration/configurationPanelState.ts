@@ -293,7 +293,6 @@ export function useDraftPanelLifecycle(
   suspendedRef.current = suspended;
   controllerRef.current = controller;
 
-  // 节点切换或面板卸载时推进会话序号隔离过期回调，并同步触发上一节点防抖草稿落盘
   useLayoutEffect(() => {
     sessionID.current += 1;
     nodeDeleted.current = false;
@@ -418,7 +417,6 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
 
   const [trackedNodeID, setTrackedNodeID] = useState(nodeID);
   const [node, setNode] = useState<Node>();
-  // 重开面板时直接显示该节点已有的草稿；更换节点类型期间暂时隐藏旧类型的草稿
   const [draftReady, setDraftReady] = useState(true);
   const [models, setModels] = useState<ModelCapabilities[]>(
     () => getCachedModels(anchor.type) ?? [],
@@ -443,7 +441,6 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
   const submittingRef = useRef(false);
   const resumedFromSuspension = useRef(false);
 
-  // 复用已挂载的 NodeConfiguration 切换节点时，在渲染阶段同步清空上一节点的瞬态 UI 状态并命中模型缓存
   if (trackedNodeID !== nodeID) {
     setTrackedNodeID(nodeID);
     setNode(undefined);

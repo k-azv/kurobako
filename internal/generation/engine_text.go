@@ -13,9 +13,6 @@ import (
 const interruptedTextMessage = "文本生成因应用重启中断，已保留原正文"
 const textRequestTimeout = 15 * time.Minute
 
-// reconcileInterruptedTextTasks fails text tasks whose local stream was
-// interrupted before any remote task identifier was persisted. The original
-// node body is not touched; only the task state and frozen inputs change.
 func (service *Service) reconcileInterruptedTextTasks(ctx context.Context) error {
 	var summaries []TaskSummary
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {

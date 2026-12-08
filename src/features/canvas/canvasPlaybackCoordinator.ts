@@ -10,17 +10,13 @@ export class CanvasPlaybackCoordinator implements PlaybackArbitrator, CanvasPlay
   private playingID: string | null = null;
   private readonly listeners = new Set<() => void>();
 
-  // requestedID changes synchronously with the latest start; playingID tracks
-  // the element that owns playback. A late play event from a superseded element
-  // must not reclaim ownership.
   readonly startPlayback = (id: string): void => {
     this.requestedID = id;
     this.publishPlayingID(id);
   };
 
   readonly reportPlayback = (id: string): void => {
-    // <video>/<audio> play events are delivered asynchronously. If another
-    // element started in the meantime, this report is stale.
+    // <video>/<audio> 的 play 事件异步投递，拒绝已被新播放取代的旧元素回执
     if (this.requestedID !== id) return;
     this.publishPlayingID(id);
   };

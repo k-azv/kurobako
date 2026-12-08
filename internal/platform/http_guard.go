@@ -14,16 +14,12 @@ import (
 	"time"
 )
 
-// ErrLoopbackOnly reports an HTTP request that the loopback guard blocked.
 var ErrLoopbackOnly = errors.New("platform: non-loopback HTTP request blocked")
 
 const loopbackGuardEnv = "KUROBAKO_LOOPBACK_ONLY"
 
 var loopbackGuardEnabled atomic.Bool
 
-// IsLoopbackURL reports whether the URL targets a loopback host over HTTP or
-// HTTPS. Only literal IP literals and the name localhost qualify; DNS names
-// are never trusted here.
 func IsLoopbackURL(rawURL string) bool {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
@@ -43,9 +39,7 @@ func IsLoopbackURL(rawURL string) bool {
 	return address != nil && address.IsLoopback()
 }
 
-// loopbackTransport enforces the URL policy on every request. Its dialer
-// resolves host names itself so a hostile resolver or hosts entry cannot
-// redirect a loopback-looking request to a remote address.
+// 自带域名解析校验，防止恶意 DNS 或 hosts 将回环域名解析到远端地址
 type loopbackTransport struct {
 	base http.RoundTripper
 }
@@ -56,11 +50,6 @@ func (transport *loopbackTransport) CloseIdleConnections() {
 	}
 }
 
-// WrapLoopbackTransport returns a transport that rejects non-loopback
-// requests. A nil base creates a standalone transport with a resolver-checked
-// dialer and no environment proxy support. A standard net/http transport is
-// cloned with its proxy and dialer replaced so every connection target is
-// checked after host resolution.
 func WrapLoopbackTransport(base http.RoundTripper) http.RoundTripper {
 	if base == nil {
 		return &loopbackTransport{base: newLoopbackTransport()}
@@ -123,8 +112,6 @@ func (transport *loopbackTransport) RoundTrip(request *http.Request) (*http.Resp
 	return transport.base.RoundTrip(request)
 }
 
-// NewLoopbackHTTPClient returns a client that rejects every non-loopback
-// request, including redirect hops.
 func NewLoopbackHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Transport:     WrapLoopbackTransport(nil),
@@ -156,9 +143,7 @@ func validateRedirect(request *http.Request, via []*http.Request, requireLoopbac
 	return nil
 }
 
-// redirectChainLeftOrigin reports whether the current request or any earlier
-// hop differs from the first request in host or scheme. Credentials stay
-// stripped once a chain leaves the origin, even if a later hop returns.
+// 一旦跳转离开初始 origin，即便后续跳回也继续剥离凭据
 func redirectChainLeftOrigin(request *http.Request, via []*http.Request) bool {
 	origin := via[0].URL
 	if !sameOrigin(request.URL, origin) {
@@ -176,22 +161,16 @@ func sameOrigin(left, right *url.URL) bool {
 	return strings.EqualFold(left.Host, right.Host) && left.Scheme == right.Scheme
 }
 
-// SetLoopbackGuard switches the process-wide default for NewHTTPClient. The
-// environment variable KUROBAKO_LOOPBACK_ONLY=1 enables the guard regardless
-// of this switch.
 func SetLoopbackGuard(enabled bool) {
 	loopbackGuardEnabled.Store(enabled)
 }
 
-// LoopbackGuardEnabled reports whether guarded HTTP clients are requested.
 func LoopbackGuardEnabled() bool {
 	return loopbackGuardEnabled.Load() || os.Getenv(loopbackGuardEnv) == "1"
 }
 
 var installGuardMu sync.Mutex
 
-// InstallLoopbackGuard enables the guard and wraps http.DefaultTransport so
-// code that bypasses NewHTTPClient still refuses non-loopback requests.
 func InstallLoopbackGuard() {
 	SetLoopbackGuard(true)
 	installGuardMu.Lock()
@@ -202,8 +181,6 @@ func InstallLoopbackGuard() {
 	http.DefaultClient.CheckRedirect = guardLoopbackRedirect
 }
 
-// NewHTTPClient returns a loopback-guarded client while the guard is enabled
-// and a standard client otherwise.
 func NewHTTPClient(timeout time.Duration) *http.Client {
 	if LoopbackGuardEnabled() {
 		return NewLoopbackHTTPClient(timeout)
@@ -213,8 +190,6 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 
 var standardHTTPTransport = http.DefaultTransport.(*http.Transport)
 
-// NewHTTPClientWithResponseHeaderTimeout bounds the wait for response headers
-// after writing a request. The request context controls the remaining lifetime.
 func NewHTTPClientWithResponseHeaderTimeout(timeout time.Duration) *http.Client {
 	if LoopbackGuardEnabled() {
 		transport := newLoopbackTransport()

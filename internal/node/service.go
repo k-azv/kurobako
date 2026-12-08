@@ -19,7 +19,6 @@ type Rule struct {
 
 var rules = map[string]Rule{"text": {"text"}, "image": {"image"}, "video": {"video"}, "audio": {"audio"}}
 
-// ErrNodeNotEmpty rejects conditional content placement on a non-empty node.
 var ErrNodeNotEmpty = errors.New("node: target node already has content")
 
 type DraftAsset struct {
@@ -197,8 +196,7 @@ func NewNode(projectID, kind string) Node {
 	}
 }
 
-// CreateNodeStatements builds a node insert for a caller-owned atomic batch.
-// The caller must have allocated Name inside the same write scope.
+// 调用方须在同一写作用域内提前分配 created.Name
 func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, error) {
 	if _, ok := rules[created.Type]; !ok {
 		return nil, fmt.Errorf("node: invalid type")
@@ -232,7 +230,6 @@ func (service *Service) CreateNode(ctx context.Context, projectID, kind string) 
 	return created, err
 }
 
-// ListProjectNodeSummaries reads identity and references without asset bodies
 func (service *Service) ListProjectNodeSummaries(ctx context.Context, projectID string) ([]Node, error) {
 	var summaries []Node
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {

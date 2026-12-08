@@ -16,24 +16,17 @@ import (
 )
 
 var (
-	// ErrProjectNotFound is returned when no project has the requested ID.
 	ErrProjectNotFound = errors.New("project: not found")
-	// ErrInvalidName is returned for a project name that is empty after
-	// trimming whitespace.
-	ErrInvalidName = errors.New("project: name is required")
-	// ErrInvalidViewport is returned for non-finite coordinates or a
-	// non-positive zoom.
+	ErrInvalidName     = errors.New("project: name is required")
 	ErrInvalidViewport = errors.New("project: invalid viewport")
 )
 
-// Viewport is the canvas camera position and zoom.
 type Viewport struct {
 	X    float64 `json:"x"`
 	Y    float64 `json:"y"`
 	Zoom float64 `json:"zoom"`
 }
 
-// Project is a locally persisted canvas project.
 type Project struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
@@ -49,7 +42,6 @@ type Dependencies struct {
 	Deletion Deletion
 }
 
-// Service owns project records and their canvas viewport state.
 type Service struct {
 	nodes    *node.Service
 	deletion Deletion
@@ -83,7 +75,6 @@ func Migrations() []platform.Migration {
 	}}
 }
 
-// CreateProject initializes a project with default viewport {X: 0, Y: 0, Zoom: 1}.
 func (service *Service) CreateProject(ctx context.Context, name string) (created Project, err error) {
 	ctx, finish := service.tracer.Start(ctx, "create-project")
 	defer func() { finish(err) }()
@@ -140,7 +131,6 @@ func (service *Service) RenameProject(ctx context.Context, id, name string) (ren
 	return renamed, nil
 }
 
-// ListProjects orders results by updated_at descending, then id ascending.
 func (service *Service) ListProjects(ctx context.Context) (projects []Project, err error) {
 	ctx, finish := service.tracer.Start(ctx, "list-projects")
 	defer func() { finish(err) }()
@@ -181,7 +171,6 @@ func (service *Service) ProjectExists(ctx context.Context, id string) (bool, err
 	return len(rows.Values) > 0, nil
 }
 
-// GetProject returns the project with node and asset summaries.
 func (service *Service) GetProject(ctx context.Context, id string) (project Project, err error) {
 	ctx, finish := service.tracer.Start(ctx, "get-project")
 	defer func() { finish(err) }()
@@ -198,9 +187,6 @@ func (service *Service) GetProject(ctx context.Context, id string) (project Proj
 	return project, nil
 }
 
-// getProjectRow reads only the stored project columns. Summary fields stay
-// zero; callers that only need existence, name or viewport use it to avoid
-// the node and asset scans behind GetProject.
 func (service *Service) getProjectRow(ctx context.Context, id string) (Project, error) {
 	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects WHERE id = ?", id)
 	if err != nil {
@@ -230,8 +216,6 @@ func applyProjectSummary(project *Project, summary node.ProjectSummary) {
 	project.CoverMediaKind = summary.CoverMediaKind
 }
 
-// UpdateViewport stores the viewport and returns the project row without node
-// and asset summaries.
 func (service *Service) UpdateViewport(ctx context.Context, id string, viewport Viewport) (updated Project, err error) {
 	ctx, finish := service.tracer.Start(ctx, "update-viewport")
 	defer func() { finish(err) }()

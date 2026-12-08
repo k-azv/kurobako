@@ -13,15 +13,10 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// ErrVersionNotFound reports a generation version that does not belong to the
-// requested node.
 var ErrVersionNotFound = errors.New("node: generation version not found")
 
-// ErrCannotDeleteSelectedVersion rejects deletion of the node's selected
-// generation version.
 var ErrCannotDeleteSelectedVersion = errors.New("当前选用的生成版本不能删除")
 
-// NodeVersion is one selectable generation result of a node.
 type NodeVersion struct {
 	ID            string              `json:"id"`
 	ProjectID     string              `json:"project_id"`
@@ -47,8 +42,6 @@ func nodeVersionFromRow(version generation.VersionRow, selectedID string) NodeVe
 	}
 }
 
-// ApplyVersionConfigResult reports the saved draft and inputs skipped while
-// restoring a historical version configuration.
 type ApplyVersionConfigResult struct {
 	Draft                   NodeDraft `json:"draft"`
 	SkippedRemovedCount     int       `json:"skipped_removed_count"`
@@ -57,8 +50,6 @@ type ApplyVersionConfigResult struct {
 	SkippedUnwiredTextNames []string  `json:"skipped_unwired_text_names"`
 }
 
-// ListNodeVersions returns all versions for read-only browsing. It deliberately
-// ignores the node task lock.
 func (service *Service) ListNodeVersions(ctx context.Context, nodeID string) ([]NodeVersion, error) {
 	versions := []NodeVersion{}
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
@@ -101,8 +92,6 @@ func (service *Service) ListNodeVersions(ctx context.Context, nodeID string) ([]
 	return versions, nil
 }
 
-// SelectNodeVersion changes only the node's current content and selected
-// version, leaving the draft and version counter untouched.
 func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID string) (nodeRecord Node, err error) {
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, versionID)
@@ -136,8 +125,6 @@ func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID
 	return service.GetNode(ctx, nodeID)
 }
 
-// DeleteGenerationVersion removes one non-selected version row. The output
-// asset, metadata, version counter, and remaining version numbers are retained.
 func (service *Service) DeleteGenerationVersion(ctx context.Context, nodeID, versionID string) ([]NodeVersion, error) {
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		if current.SelectedVersionID == versionID {
@@ -161,8 +148,6 @@ func (service *Service) DeleteGenerationVersion(ctx context.Context, nodeID, ver
 	return service.ListNodeVersions(ctx, nodeID)
 }
 
-// ApplyVersionConfigToDraft restores one version's generation recipe while
-// retaining the node's current canvas wires.
 func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (result ApplyVersionConfigResult, err error) {
 	result = ApplyVersionConfigResult{
 		SkippedRemovedNames:     []string{},
@@ -208,8 +193,7 @@ func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, v
 		}
 
 		references := preservedNodeReferenceSlots(record, config.References)
-		// Same-blob de-duplication applies only to retained wires: metadata
-		// slots that supplied one blob in multiple roles stay independent.
+		// 同 Blob 去重仅作用于保留的连线，metadata 中同一 Blob 担任多角色的槽位保持独立
 		wiredAssetIDs := map[string]bool{}
 		wiredBlobIDs := map[string]bool{}
 		resolvedWires := map[string]bool{}

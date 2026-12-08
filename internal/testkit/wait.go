@@ -10,8 +10,6 @@ import (
 
 const defaultWaitTimeout = 3 * time.Second
 
-// Eventually polls cond at 5 ms intervals until it returns true or timeout
-// expires, failing t with desc on timeout.
 func Eventually(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
 	t.Helper()
 	if cond() {
@@ -39,16 +37,12 @@ func Eventually(t *testing.T, timeout time.Duration, desc string, cond func() bo
 	}
 }
 
-// ChangeRecorder safely records platform.Change events across goroutines and
-// notifies waiters immediately when matching changes arrive.
 type ChangeRecorder struct {
 	mu     sync.Mutex
 	events []platform.Change
 	signal chan struct{}
 }
 
-// NewChangeRecorder subscribes to changes (if non-nil) and registers t.Cleanup
-// to unsubscribe automatically.
 func NewChangeRecorder(t *testing.T, changes *platform.Changes) *ChangeRecorder {
 	t.Helper()
 	rec := &ChangeRecorder{}
@@ -59,7 +53,6 @@ func NewChangeRecorder(t *testing.T, changes *platform.Changes) *ChangeRecorder 
 	return rec
 }
 
-// Record appends change and wakes any concurrent WaitFor callers.
 func (r *ChangeRecorder) Record(change platform.Change) {
 	r.mu.Lock()
 	r.events = append(r.events, change)
@@ -70,22 +63,18 @@ func (r *ChangeRecorder) Record(change platform.Change) {
 	r.mu.Unlock()
 }
 
-// Snapshot returns a copy of all recorded changes in arrival order.
 func (r *ChangeRecorder) Snapshot() []platform.Change {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]platform.Change(nil), r.events...)
 }
 
-// Reset clears all recorded changes.
 func (r *ChangeRecorder) Reset() {
 	r.mu.Lock()
 	r.events = nil
 	r.mu.Unlock()
 }
 
-// WaitFor blocks until a recorded change satisfies match or timeout elapses,
-// returning the first matching change.
 func (r *ChangeRecorder) WaitFor(t *testing.T, timeout time.Duration, desc string, match func(platform.Change) bool) platform.Change {
 	t.Helper()
 	if timeout <= 0 {

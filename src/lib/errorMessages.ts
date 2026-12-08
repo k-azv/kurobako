@@ -1,8 +1,3 @@
-/**
- * Centralizes user-facing translation of MyGo CallError.message text.
- * Library operations may pass through unknown English text, while task and
- * submit operations only pass unknown text containing Chinese characters.
- */
 type ErrorMatcher = readonly [RegExp, string];
 
 function rawErrorMessage(error: unknown): string {
@@ -78,10 +73,6 @@ function translateGatedError(
   return chineseText.test(stripped) ? stripped : fallback;
 }
 
-/**
- * Maps raw Go service errors from library and node placement operations to
- * user-facing Chinese messages without exposing internal prefixes or IDs.
- */
 export function translateLibraryError(error: unknown, fallback = "资源库操作失败"): string {
   const raw = rawErrorMessage(error);
   if (!raw) {

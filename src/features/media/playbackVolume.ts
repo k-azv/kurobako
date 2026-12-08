@@ -124,7 +124,6 @@ export interface PlaybackVolumeStore {
   reloadFromStorage(): void;
 }
 
-// Invariants: pointer drags update in-memory state immediately and defer localStorage writes to pointer release or discrete actions; gain uses a quadratic curve (50% -> 0.25) with 1e-6 write tolerance and exact zero check for low steps
 export function createPlaybackVolumeStore(
   storage: VolumeStorage | null = defaultStorage(),
 ): PlaybackVolumeStore {

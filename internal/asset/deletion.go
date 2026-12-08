@@ -9,8 +9,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// DeleteAssetResult reports whether a project asset was removed or which
-// usage tier blocked deletion.
 type DeleteAssetResult struct {
 	Deleted       bool         `json:"deleted"`
 	BlockedTier   int          `json:"blocked_tier"`
@@ -24,7 +22,6 @@ func (service *Service) RegisterUsageChecker(coordinator UsageChecker) {
 	service.checkers = append(service.checkers, coordinator)
 }
 
-// AssetUsages aggregates tier-one node blockers and tier-two metadata inputs.
 func (service *Service) AssetUsages(ctx context.Context, id string) ([]AssetUsage, error) {
 	service.mu.RLock()
 	checkers := append([]UsageChecker(nil), service.checkers...)
@@ -171,9 +168,6 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]AssetUsag
 	return out, nil
 }
 
-// DeleteProjectAsset revalidates usage under the write lock. Tier-one usage
-// always blocks. Tier-two usage requires confirmation and rejects an expanded
-// affected-output set.
 func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expectedAffectedOutputIDs []string, confirmDetach bool) (result DeleteAssetResult, err error) {
 	result.Usages = []AssetUsage{}
 	var publishedDeleted bool

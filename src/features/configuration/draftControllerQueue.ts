@@ -2,7 +2,6 @@ import { staleUndoSkip } from "./draftControllerTypes";
 import type { DraftSession } from "./nodeDraftController";
 
 export function beginPlanningOperation(state: DraftSession): number {
-  // 在入队瞬间捕获 queueEpoch，确保 reset/discard/dispose 后排队中的旧操作自动失效
   const epoch = state.queueEpoch;
   state.pendingEditCount += 1;
   return epoch;
@@ -12,7 +11,6 @@ export function registerTrackedEdit<Value>(
   state: DraftSession,
   result: Promise<Value>,
 ): Promise<Value> {
-  // 必须在完成入队与 pendingEdits 登记后再 notify()，防止订阅回调抢在当前任务之前插队入列
   state.pendingEdits.add(result);
   state.notify();
   return result;
@@ -27,18 +25,13 @@ export function isEpochStale(state: DraftSession, epoch?: number): boolean {
   return state.disposed || (epoch !== undefined && epoch !== state.queueEpoch);
 }
 
-// reset 与 dispose 同步推进队列纪元并中断旧信号；
-// 异步回调恢复后必须在无 await 前校验纪元，确保过期编辑与服务端视图不会回写当前草稿
+// 异步回调恢复后必须在无 await 前校验纪元，防止过期操作回写当前草稿
 export function advanceQueueEpoch(state: DraftSession, reason: unknown = staleUndoSkip): void {
   state.queueEpoch += 1;
   state.epochAbort.abort(reason);
   state.epochAbort = new AbortController();
 }
 
-/**
- * 屏障释放期间后台保存或冲突读回可能重新激活另一道屏障，
- * 使用 while 复检直至冲突刷新与服务端写入均退出
- */
 export async function waitForBackgroundBarriers(state: DraftSession): Promise<void> {
   while (state.conflictBarrier.isActive || state.serverMutationBarrier.isActive) {
     if (state.conflictBarrier.current) await state.conflictBarrier.current;
@@ -72,7 +65,6 @@ export function enqueueOperation<Value>(
   work: (epoch: number) => Promise<Value>,
   options: { trackPlanning?: boolean; trackEdit?: boolean } = {},
 ): Promise<Value> {
-  // 在入队瞬间捕获 queueEpoch，确保 reset/discard/dispose 后排队中的旧操作自动失效
   const epoch = state.queueEpoch;
   const trackPlanning = options.trackPlanning ?? false;
   if (trackPlanning) {
@@ -94,7 +86,6 @@ export function enqueueOperation<Value>(
   if (options.trackEdit) {
     state.pendingEdits.add(result);
   }
-  // 必须在完成入队与 pendingEdits 登记后再 notify()，防止订阅回调抢在当前任务之前插队入列
   if (trackPlanning) {
     state.notify();
   }

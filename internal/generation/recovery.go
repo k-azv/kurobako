@@ -13,10 +13,7 @@ type startupTaskChange struct {
 	terminal bool
 }
 
-// scanInterruptedTasks converges tasks left non-terminal by a previous
-// process before the dispatcher starts. Identified tasks are queued for one
-// authoritative GetTask query; unidentified interrupted tasks either fail or
-// remain locked as uncertain without risking a duplicate remote submission.
+// 无远端标识的中断任务直接失败或保留 uncertain，避免重复发起远端提交
 func (service *Service) scanInterruptedTasks(ctx context.Context) ([]startupTaskChange, []taskQueueEntry, error) {
 	var changes []startupTaskChange
 	var recoveries []taskQueueEntry
@@ -91,8 +88,7 @@ func (service *Service) scanInterruptedTasks(ctx context.Context) ([]startupTask
 	return changes, recoveries, nil
 }
 
-// runRecoveryJob queries the remote task before continuing any stage. A task
-// that was downloading before restart still needs the latest output locator.
+// 重启前已在下载的任务仍需先查一次远端，以获取最新输出定位器
 func (engine *taskEngine) runRecoveryJob(job *taskJob) {
 	service := engine.service
 	task, err := service.loadTaskRecord(job.ctx, job.id)

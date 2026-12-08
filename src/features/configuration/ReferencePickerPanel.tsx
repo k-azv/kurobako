@@ -520,7 +520,6 @@ function useReferenceSources({
     void fetchReferenceSource(source, projectID)
       .then((loaded) => {
         if (!active) return;
-        // 仅在所属缓存会话与 tab 失效代际未变时回写缓存，防止过期在途响应污染新失效的 tab
         if (cacheRef.current === cache && cache.generations[source] === generation) {
           writeCachedSource(cache, source, loaded);
         }

@@ -395,7 +395,6 @@ function TaskItemFeedback({
   );
 }
 
-/** Formats task creation Unix milliseconds with a same-day or cross-day local pattern. */
 export function formatTaskSubmittedAt(createdAt: number, now = Date.now()): string {
   const submitted = new Date(createdAt);
   if (Number.isNaN(submitted.getTime())) return "";

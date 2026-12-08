@@ -5,8 +5,7 @@ import (
 	"runtime"
 )
 
-// ConfigureFileDialogs opts GTK's native file dialogs into the desktop portal
-// before MyGo initializes GTK. An explicit GTK_USE_PORTAL keeps its value.
+// 必须在 MyGo 初始化 GTK 前调用，以让原生文件对话框接入桌面 portal
 func ConfigureFileDialogs() error {
 	if runtime.GOOS != "linux" {
 		return nil

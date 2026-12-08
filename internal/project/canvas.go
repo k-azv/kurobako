@@ -19,15 +19,11 @@ type CanvasNode struct {
 	ZIndex int       `json:"z_index"`
 }
 
-// RestoreCanvasNode combines a canvas layout with the deleted node's
-// generation history for undo.
 type RestoreCanvasNode struct {
 	CanvasNode
 	Versions []node.NodeVersion `json:"versions"`
 }
 
-// RestoreCanvasSnapshot is the complete deletion record needed to rebuild a
-// selection and its wires.
 type RestoreCanvasSnapshot struct {
 	Nodes      []RestoreCanvasNode             `json:"nodes"`
 	References []node.DeletedReferenceSnapshot `json:"references"`
@@ -152,8 +148,6 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 	return
 }
 
-// CreateCanvasNodeFromAsset binds one existing project asset and places it on
-// the canvas with automatic naming in the same transaction.
 func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, positionX, positionY float64) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
@@ -180,9 +174,6 @@ func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID
 	return
 }
 
-// CreateCanvasNodeFromLibraryItem authorizes a library media item for
-// projectID, reuses its immutable blob as a project asset, and places the node
-// on the canvas in one transaction.
 func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
 	assetCreated := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -213,8 +204,6 @@ func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, pro
 	return
 }
 
-// CreateCanvasNodeFromLibraryTextItem materializes an authorized library text
-// entry with its own name and places the text node on the canvas atomically.
 func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
@@ -246,8 +235,6 @@ func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context,
 	return
 }
 
-// CreateCanvasNodeWithText creates a text node with its content and places it
-// on the canvas in one transaction.
 func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
@@ -345,8 +332,6 @@ func (service *Service) UpdateNodePositions(ctx context.Context, projectID strin
 	return nil
 }
 
-// DeleteCanvasSelection deletes nodes and selected wires in one transaction
-// and returns the complete snapshot needed to restore them.
 func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID string, ids []string, edges []node.DeletedReferenceSnapshot) (snapshot RestoreCanvasSnapshot, err error) {
 	snapshot = RestoreCanvasSnapshot{
 		Nodes:      []RestoreCanvasNode{},
@@ -476,8 +461,6 @@ func canvasZIndex(value any) (int, error) {
 	return converted, nil
 }
 
-// RestoreCanvasNodes restores only the nodes whose media or drafts still
-// allow undo, then rebuilds their layouts and wires in one transaction.
 func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot) (result node.RestoreNodesResult, err error) {
 	var layouts map[string]CanvasNode
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {

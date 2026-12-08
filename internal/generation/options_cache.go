@@ -15,7 +15,6 @@ import (
 
 const voiceParameterKey = "voice_id"
 
-// DynamicOptionsResult is one dynamic option list with cache provenance.
 type DynamicOptionsResult struct {
 	Options      []ParameterOption `json:"options"`
 	FromCache    bool              `json:"from_cache"`
@@ -45,9 +44,6 @@ type voiceEntry struct {
 	VoiceName string `json:"voice_name"`
 }
 
-// ListOptions returns dynamic options for one provider parameter. For
-// voice_id it uses the local cache, refreshes from the MiniMax get_voice
-// endpoint, and falls back to built-in voices when no cache exists.
 func (service *Service) ListOptions(ctx context.Context, providerID, paramKey string, refresh bool) (DynamicOptionsResult, error) {
 	if err := service.ready(); err != nil {
 		return DynamicOptionsResult{}, err

@@ -9,13 +9,11 @@ import (
 	"strings"
 )
 
-// TrackMedia and TrackText are the two provider tracks.
 const (
 	TrackMedia = "media"
 	TrackText  = "text"
 )
 
-// Text provider protocols.
 const (
 	ProtocolOpenAIChat        = "openai_chat"
 	ProtocolOpenAIResponses   = "openai_responses"
@@ -23,7 +21,6 @@ const (
 	ProtocolGoogleGemini      = "google_gemini"
 )
 
-// Node kinds exposed by the capability catalog.
 const (
 	NodeKindText  = "text"
 	NodeKindImage = "image"
@@ -33,15 +30,11 @@ const (
 
 var nodeKinds = []string{NodeKindText, NodeKindImage, NodeKindVideo, NodeKindAudio}
 
-// ParameterOption is one machine value with its display label.
 type ParameterOption struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
 }
 
-// Parameter describes one generation parameter of a model. Group names the
-// advanced-parameter section in the footer popover and is omitted from JSON
-// when empty.
 type Parameter struct {
 	Key            string            `json:"key"`
 	Label          string            `json:"label"`
@@ -53,7 +46,6 @@ type Parameter struct {
 	DynamicOptions bool              `json:"dynamic_options"`
 }
 
-// RoleRule constrains how many references a role accepts.
 type RoleRule struct {
 	Kinds         []string `json:"kinds"`
 	Min           int      `json:"min"`
@@ -61,14 +53,12 @@ type RoleRule struct {
 	ExclusiveWith []string `json:"exclusive_with"`
 }
 
-// ParameterOverride replaces a parameter definition inside one input mode.
 type ParameterOverride struct {
 	Disabled bool              `json:"disabled"`
 	Options  []ParameterOption `json:"options"`
 	Default  string            `json:"default"`
 }
 
-// ParameterConstraint links one parameter value to another parameter.
 type ParameterConstraint struct {
 	WhenParam     string   `json:"when_param"`
 	WhenValues    []string `json:"when_values"`
@@ -79,7 +69,6 @@ type ParameterConstraint struct {
 	Severity      string   `json:"severity"`
 }
 
-// InputMode declares roles, limits and parameter overrides for one input mode.
 type InputMode struct {
 	ID                 string                       `json:"id"`
 	Label              string                       `json:"label"`
@@ -89,7 +78,6 @@ type InputMode struct {
 	ParameterOverrides map[string]ParameterOverride `json:"parameter_overrides"`
 }
 
-// ModelCapabilities is the resolved capability of one provider model.
 type ModelCapabilities struct {
 	ID             string                `json:"id"`
 	Label          string                `json:"label"`
@@ -104,15 +92,12 @@ type ModelCapabilities struct {
 	Constraints    []ParameterConstraint `json:"constraints"`
 }
 
-// Input is one reference slot description. Submission validation skips empty slots.
 type Input struct {
 	Kind  string `json:"kind"`
 	Role  string `json:"role"`
 	Empty bool   `json:"empty,omitempty"`
 }
 
-// DefaultParams returns the effective parameter defaults for one input mode,
-// including mode-scoped overrides.
 func DefaultParams(model ModelCapabilities, modeID string) map[string]string {
 	overrides := map[string]ParameterOverride{}
 	for _, mode := range model.Modes {
@@ -137,8 +122,6 @@ func DefaultParams(model ModelCapabilities, modeID string) map[string]string {
 	return params
 }
 
-// ListModels returns every model available for one node kind across the
-// configured providers, in provider creation order.
 func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]ModelCapabilities, error) {
 	if err := service.ready(); err != nil {
 		return nil, err
@@ -151,9 +134,6 @@ func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]Mode
 	return models, ctx.Err()
 }
 
-// ResolveProviderModel resolves one model by provider and model identity.
-// A non-empty nodeKind rejects models of another node kind with
-// ErrModelNodeKind.
 func (service *Service) ResolveProviderModel(ctx context.Context, providerID, modelID, nodeKind string) (ModelCapabilities, error) {
 	if err := service.ready(); err != nil {
 		return ModelCapabilities{}, err
@@ -236,8 +216,6 @@ func newCapabilities(provider Provider, preset presetModel, protocol string) Mod
 	}
 }
 
-// textModelIDs returns the non-destructive merge of preset, manual and
-// discovered text model identifiers.
 func textModelIDs(provider Provider) []string {
 	ids := []string{}
 	if provider.PresetID == PresetMiniMax {
@@ -248,8 +226,6 @@ func textModelIDs(provider Provider) []string {
 	return uniqueStrings(ids)
 }
 
-// providerModelIDs lists every model identifier a provider exposes across
-// all node kinds.
 func providerModelIDs(provider Provider) []string {
 	if provider.Track == TrackText {
 		return textModelIDs(provider)
@@ -298,7 +274,6 @@ func validNodeKind(kind string) bool {
 
 var ErrModelNodeKind = errors.New("generation: model does not support node kind")
 
-// EffectiveParams merges mode defaults with validated non-empty overrides.
 func EffectiveParams(model ModelCapabilities, modeID string, overrides map[string]string) map[string]string {
 	params := DefaultParams(model, modeID)
 	mode, _ := findMode(model, modeID)

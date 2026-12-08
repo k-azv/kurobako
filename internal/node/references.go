@@ -133,8 +133,6 @@ func (service *Service) nodeReferenceSources(ctx context.Context, sourceIDs []st
 	return sources, err
 }
 
-// AddNodeReference inserts one canvas wire and records the matching reference
-// slot on the target draft inside the same transaction.
 func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID string) error {
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		source, err := service.GetNode(ctx, sourceID)
@@ -231,8 +229,6 @@ func (service *Service) referenceRole(ctx context.Context, targetType string, co
 	return fallback
 }
 
-// RemoveNodeReference deletes one canvas wire and the matching target draft
-// slot. Removing an absent wire is a successful no-op.
 func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targetID string) error {
 	removed := false
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -281,9 +277,6 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 	return err
 }
 
-// normalizeDedicatedImageRoleOrder reorders reference slots for models with a
-// dedicated image role order. knownAssets supplies already loaded independent
-// assets; the others are read from the store.
 func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *draftConfig, knownAssets map[string]asset.Asset) {
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return

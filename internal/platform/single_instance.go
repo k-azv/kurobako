@@ -32,8 +32,6 @@ type instanceEndpoint struct {
 	PID   int    `json:"pid"`
 }
 
-// SingleInstance owns the per-data-directory OS lock and the loopback
-// endpoint that activates the running instance.
 type SingleInstance struct {
 	file     *os.File
 	listener net.Listener
@@ -43,10 +41,6 @@ type SingleInstance struct {
 	closeErr  error
 }
 
-// AcquireSingleInstance acquires the lock in dataDir. When another process
-// holds it, the function sends an activation request and returns
-// (nil, false, nil). Permission or I/O failures return an error so startup
-// fails closed. The lock file stays in place across releases.
 func AcquireSingleInstance(dataDir string, onActivate func()) (*SingleInstance, bool, error) {
 	if strings.TrimSpace(dataDir) == "" {
 		return nil, false, errors.New("platform: data directory is required")
@@ -196,7 +190,7 @@ func activateInstance(lockPath string) error {
 	return nil
 }
 
-// Close releases the listener and OS lock. It does not remove the lock file.
+// 锁文件释放后保留不删，避免并发 Acquire 时发生 unlink 竞态
 func (instance *SingleInstance) Close() error {
 	instance.closeOnce.Do(func() {
 		listenerErr := instance.listener.Close()

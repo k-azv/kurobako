@@ -616,8 +616,6 @@ func (service *Service) summary(provider Provider, locked bool) ProviderSummary 
 	}
 }
 
-// versionedBase appends one API version when the base URL does not already
-// end with it.
 func versionedBase(base, version string) string {
 	trimmed := strings.TrimRight(strings.TrimSpace(base), "/")
 	if trimmed == "" {

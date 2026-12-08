@@ -50,9 +50,6 @@ export function protocolLabel(value: string): string {
   return protocols.find((protocol) => protocol.value === value)?.label ?? value;
 }
 
-/**
- * Formats a stored input mode identifier for library and saved-prompt views.
- */
 export function inputModeLabel(mode: string): string {
   const normalized = mode.trim();
   if (!normalized) return catalog.input_modes.default_library_label;

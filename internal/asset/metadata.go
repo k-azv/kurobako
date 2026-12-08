@@ -11,7 +11,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// AssetMetadata records the single-hop generation inputs of an asset.
 type AssetMetadata struct {
 	AssetID    string               `json:"asset_id"`
 	ProjectID  string               `json:"project_id"`
@@ -24,7 +23,6 @@ type AssetMetadata struct {
 	Inputs     []AssetMetadataInput `json:"inputs"`
 }
 
-// AssetMetadataInput is one direct materialized input of a generated asset.
 type AssetMetadataInput struct {
 	SlotIndex    int    `json:"slot_index"`
 	Role         string `json:"role"`
@@ -35,14 +33,10 @@ type AssetMetadataInput struct {
 	Removed      bool   `json:"removed"`
 }
 
-// RecordAssetMetadataStatements validates a metadata graph and returns its
-// insert statements for a caller-owned transaction.
 func (service *Service) RecordAssetMetadataStatements(ctx context.Context, metadata AssetMetadata) ([]sqlite.Statement, error) {
 	return service.recordAssetMetadataStatements(ctx, metadata, nil)
 }
 
-// PreparedAssetMetadataStatements validates metadata for an asset whose blob
-// and project-asset inserts are already part of the caller's transaction.
 func (service *Service) PreparedAssetMetadataStatements(ctx context.Context, output Asset, metadata AssetMetadata) ([]sqlite.Statement, error) {
 	return service.recordAssetMetadataStatements(ctx, metadata, &output)
 }

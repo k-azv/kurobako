@@ -77,8 +77,6 @@ func newTaskEngine(service *Service) *taskEngine {
 	}
 }
 
-// AttachAssets provides frozen-input reads and outcome file preparation for
-// the task engine.
 func (service *Service) AttachAssets(assetRecord *asset.Service) {
 	if service == nil || service.tasks == nil {
 		return
@@ -88,10 +86,6 @@ func (service *Service) AttachAssets(assetRecord *asset.Service) {
 	service.assets = assetRecord
 }
 
-// AttachOutcomeStatementBuilder registers the node-side builder that appends
-// node-domain statements to generation's archive transactions. The builder is
-// invoked only while generation already holds Store.WithWrite; it builds
-// statements for that transaction and publishes nothing itself.
 func (service *Service) AttachOutcomeStatementBuilder(builder OutcomeStatementBuilder) {
 	if service == nil {
 		return
@@ -169,9 +163,6 @@ func (engine *taskEngine) driverFor(provider Provider, nodeKind, modelID string)
 	return driver, ok
 }
 
-// Start reconciles interrupted tasks, launches the dispatch loop, seals driver
-// registration, and derives worker contexts from ctx. Recovery queries run
-// before any queued task is dispatched. The engine runs until Close.
 func (service *Service) Start(ctx context.Context, options TaskEngineOptions) error {
 	if service == nil || service.tasks == nil {
 		return fmt.Errorf("generation: task engine is unavailable")
@@ -375,8 +366,7 @@ func (engine *taskEngine) tryStartManual(task taskRecord, refresh, cancelOnly bo
 	return job, nil
 }
 
-// hasCapacity requires engine.mu. The running jobs are the scheduler's
-// source of truth for node, provider and global slot occupancy.
+// 调用方须持有 engine.mu
 func (engine *taskEngine) hasCapacity(nodeID, providerID string) bool {
 	if len(engine.jobs) >= engine.options.MaxGlobalTasks {
 		return false
@@ -429,7 +419,6 @@ func (engine *taskEngine) runJob(job *taskJob) {
 	engine.executeJob(job)
 }
 
-// Close cancels the dispatcher and worker contexts and waits for them to exit.
 func (service *Service) Close() error {
 	if service == nil || service.tasks == nil {
 		return nil

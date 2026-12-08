@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// MiniMaxRequest captures an incoming HTTP request received by MiniMaxFakeServer.
 type MiniMaxRequest struct {
 	Method string
 	Path   string
@@ -24,7 +23,6 @@ type MiniMaxRequest struct {
 	JSON   map[string]any
 }
 
-// MiniMaxFault configures an error or latency injection rule for a route.
 // Remaining > 0 applies the fault N times before clearing; <= 0 keeps it active.
 type MiniMaxFault struct {
 	Status      int
@@ -40,9 +38,6 @@ type miniMaxTask struct {
 	fileID  string
 }
 
-// MiniMaxFakeServer is a concurrency-safe httptest.Server stubbing MiniMax
-// image, audio, video (V1/V2), voice, file upload/retrieve, chat, and media
-// download endpoints.
 type MiniMaxFakeServer struct {
 	srv *httptest.Server
 
@@ -62,7 +57,6 @@ type MiniMaxFakeServer struct {
 	videoBytes       []byte
 }
 
-// NewMiniMaxFakeServer starts a MiniMaxFakeServer and registers t.Cleanup(srv.Close).
 func NewMiniMaxFakeServer(t *testing.T) *MiniMaxFakeServer {
 	t.Helper()
 	fake := &MiniMaxFakeServer{
@@ -80,25 +74,20 @@ func NewMiniMaxFakeServer(t *testing.T) *MiniMaxFakeServer {
 	return fake
 }
 
-// URL returns the base URL of the fake server.
 func (f *MiniMaxFakeServer) URL() string { return f.srv.URL }
 
-// SetFault installs an error or delay rule for path (exact or trailing-"/" prefix).
 func (f *MiniMaxFakeServer) SetFault(path string, fault MiniMaxFault) {
 	f.mu.Lock()
 	f.faults[path] = fault
 	f.mu.Unlock()
 }
 
-// ClearFault removes any injected fault for path.
 func (f *MiniMaxFakeServer) ClearFault(path string) {
 	f.mu.Lock()
 	delete(f.faults, path)
 	f.mu.Unlock()
 }
 
-// SetTaskStatus overrides or seeds a V1/V2 task status ("queued", "running",
-// "succeeded", "cancelled", "expired", or V1 "Success"/"Processing").
 func (f *MiniMaxFakeServer) SetTaskStatus(taskID, status string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -113,7 +102,6 @@ func (f *MiniMaxFakeServer) SetTaskStatus(taskID, status string) {
 	f.tasks[taskID] = &miniMaxTask{version: version, status: status, fileID: "9007199254740993001"}
 }
 
-// CompleteQueued transitions all queued/processing V1 and V2 tasks to success.
 func (f *MiniMaxFakeServer) CompleteQueued() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -127,42 +115,36 @@ func (f *MiniMaxFakeServer) CompleteQueued() {
 	}
 }
 
-// SetInitialV1Status sets the initial status of newly created V1 video tasks.
 func (f *MiniMaxFakeServer) SetInitialV1Status(status string) {
 	f.mu.Lock()
 	f.initialV1Status = status
 	f.mu.Unlock()
 }
 
-// SetInitialV2Status sets the initial status of newly created V2 video tasks.
 func (f *MiniMaxFakeServer) SetInitialV2Status(status string) {
 	f.mu.Lock()
 	f.initialV2Status = status
 	f.mu.Unlock()
 }
 
-// SetUseDownloadURL toggles returning download URLs instead of inline data.
 func (f *MiniMaxFakeServer) SetUseDownloadURL(useURL bool) {
 	f.mu.Lock()
 	f.useDownloadURL = useURL
 	f.mu.Unlock()
 }
 
-// SetRetrieveFallback makes /v1/files/retrieve return an empty download_url.
 func (f *MiniMaxFakeServer) SetRetrieveFallback(fallback bool) {
 	f.mu.Lock()
 	f.retrieveFallback = fallback
 	f.mu.Unlock()
 }
 
-// SetWrapV2Query toggles wrapping /v2/query/video_generation/{id} inside {"task": ...}.
 func (f *MiniMaxFakeServer) SetWrapV2Query(wrap bool) {
 	f.mu.Lock()
 	f.wrapV2Query = wrap
 	f.mu.Unlock()
 }
 
-// SetMediaBytes overrides the image, audio, or video payloads served by the fake.
 func (f *MiniMaxFakeServer) SetMediaBytes(imageBytes, audioBytes, videoBytes []byte) {
 	f.mu.Lock()
 	if imageBytes != nil {
@@ -177,7 +159,6 @@ func (f *MiniMaxFakeServer) SetMediaBytes(imageBytes, audioBytes, videoBytes []b
 	f.mu.Unlock()
 }
 
-// Requests returns recorded requests matching path (empty matches all; trailing "/" matches prefix).
 func (f *MiniMaxFakeServer) Requests(path string) []MiniMaxRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -190,10 +171,8 @@ func (f *MiniMaxFakeServer) Requests(path string) []MiniMaxRequest {
 	return out
 }
 
-// Count returns the number of recorded requests matching path (or total if empty).
 func (f *MiniMaxFakeServer) Count(path string) int { return len(f.Requests(path)) }
 
-// ResetRequests clears all recorded requests.
 func (f *MiniMaxFakeServer) ResetRequests() {
 	f.mu.Lock()
 	f.requests = nil

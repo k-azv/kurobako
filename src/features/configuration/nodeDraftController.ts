@@ -47,12 +47,10 @@ export class NodeDraftController {
   readonly nodeID: string;
   readonly dependencies: DraftControllerDependencies;
 
-  // 草稿基准与当前可编辑内容
   confirmedDraft?: NodeDraft;
   pendingDraft?: NodeDraft;
   failedSave?: { error: string };
 
-  // 保存排水与防抖状态
   saving = false;
   pendingCount = 0;
   saveAttempts = 0;
@@ -60,7 +58,6 @@ export class NodeDraftController {
   activeDrain: Promise<void> | null = null;
   private promptDebounceTimer?: ReturnType<typeof setTimeout>;
 
-  // 串行队列、纪元与并发屏障
   queueEpoch = 0;
   epochAbort = new AbortController();
   // resetEpoch 仅由 discard()/reset()/dispose() 推进，用于区分外部生命周期重置与内部冲突刷新

@@ -143,7 +143,6 @@ function useProviderCatalog(open: boolean, setError: (message: string) => void) 
     };
   }, [open]);
 
-  // 更新已保存记录，但保留当前未保存的表单
   const updateSummary = (latest: ProviderSummary) => {
     setEditing(latest);
     setProviders((values) => values.map((value) => (value.id === latest.id ? latest : value)));

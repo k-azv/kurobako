@@ -13,7 +13,6 @@ type desktopFiles struct {
 	window *mygo.Window
 }
 
-// ReadClipboardMedia 返回剪贴板中可导入的本地媒体路径，无媒体时返回空列表
 func (files *desktopFiles) ReadClipboardMedia(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -64,12 +63,10 @@ func isClipboardMediaPath(path string) bool {
 	}
 }
 
-// ChooseImage 打开图片选择对话框并返回用户选择的路径
 func (files *desktopFiles) ChooseImage(ctx context.Context) (string, error) {
 	return files.chooseMedia(ctx, "image")
 }
 
-// ChooseMedia 打开媒体选择对话框并返回用户选择的路径
 func (files *desktopFiles) ChooseMedia(ctx context.Context) (string, error) {
 	return files.chooseMedia(ctx, "")
 }
@@ -92,7 +89,6 @@ func (files *desktopFiles) chooseMedia(ctx context.Context, kind string) (string
 	return paths[0], nil
 }
 
-// ChooseExportPath 打开保存对话框并返回目标路径
 func (files *desktopFiles) ChooseExportPath(ctx context.Context, suggestedName string) (string, error) {
 	suggestedName = filepath.Base(strings.TrimSpace(suggestedName))
 	if suggestedName == "" || suggestedName == "." {

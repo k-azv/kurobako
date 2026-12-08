@@ -13,7 +13,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// TaskStatus is the persisted lifecycle state of one generation task.
 type TaskStatus string
 
 const (
@@ -87,7 +86,6 @@ func taskStatusSQL(classes ...taskStatusClass) string {
 	return strings.Join(quoted, ",")
 }
 
-// TaskSummary is the public persisted view of one generation task.
 type TaskSummary struct {
 	ID             string     `json:"id"`
 	ProjectID      string     `json:"project_id"`
@@ -106,8 +104,7 @@ type TaskSummary struct {
 	FinishedAt     int64      `json:"finished_at"`
 }
 
-// Connection is one immutable provider connection snapshot used for a remote
-// request. APIKey must never be written to task records or notifications.
+// APIKey 不得写入任务记录或通知
 type Connection struct {
 	ProviderID string
 	PresetID   string
@@ -119,7 +116,6 @@ type Connection struct {
 	Client     *http.Client
 }
 
-// ExecutionInput is one frozen direct input of a generation request.
 type ExecutionInput struct {
 	SlotIndex int
 	Role      string
@@ -131,7 +127,6 @@ type ExecutionInput struct {
 	Open      func(context.Context) (io.ReadCloser, error)
 }
 
-// ExecutionRequest contains the persisted, effective facts of one task.
 type ExecutionRequest struct {
 	TaskID     string
 	ProjectID  string
@@ -145,7 +140,6 @@ type ExecutionRequest struct {
 	Inputs     []ExecutionInput
 }
 
-// SubmitMode identifies which execution path the driver selected.
 type SubmitMode string
 
 const (
@@ -154,7 +148,6 @@ const (
 	SubmitModeText       SubmitMode = "text"
 )
 
-// RemoteStatus is the normalized remote task state reported by a driver.
 type RemoteStatus string
 
 const (
@@ -167,7 +160,6 @@ const (
 	RemoteStatusUnknown   RemoteStatus = "unknown"
 )
 
-// TaskError is a user-safe classified driver or transport error.
 type TaskError struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
@@ -181,7 +173,6 @@ func (operationErr *TaskError) Error() string {
 	return operationErr.Message
 }
 
-// RemoteOutput is a driver-owned locator for one completed remote artifact.
 type RemoteOutput struct {
 	ID       string            `json:"id"`
 	Name     string            `json:"name"`
@@ -189,8 +180,7 @@ type RemoteOutput struct {
 	Values   map[string]string `json:"values,omitempty"`
 }
 
-// MediaOutput is one readable provider artifact. The engine owns Body and
-// Release for the whole read, and only then closes the response lifecycle.
+// 引擎在完整读取期间持有 Body 与 Release，读取结束后再释放响应生命周期
 type MediaOutput struct {
 	Body     io.ReadCloser
 	Name     string
@@ -198,7 +188,6 @@ type MediaOutput struct {
 	Release  func()
 }
 
-// SubmitResult is the discriminated result of a driver submission.
 type SubmitResult struct {
 	Mode         SubmitMode
 	RemoteTaskID string
@@ -208,7 +197,6 @@ type SubmitResult struct {
 	Error        *TaskError
 }
 
-// RemoteTask is the normalized result of one remote status query.
 type RemoteTask struct {
 	RemoteTaskID string
 	Status       RemoteStatus
@@ -217,7 +205,6 @@ type RemoteTask struct {
 	Error        *TaskError
 }
 
-// CancelResult reports whether a remote cancel request was accepted.
 type CancelResult struct {
 	Accepted bool
 	Status   RemoteStatus
@@ -225,7 +212,6 @@ type CancelResult struct {
 	Error    *TaskError
 }
 
-// Driver implements one media preset model or one text protocol.
 type Driver interface {
 	Submit(context.Context, Connection, ExecutionRequest) (SubmitResult, error)
 	GetTask(context.Context, Connection, string) (RemoteTask, error)
@@ -234,18 +220,15 @@ type Driver interface {
 	StreamText(context.Context, Connection, ExecutionRequest, func(string) error) error
 }
 
-// TaskEngineOptions bound the process-local scheduler and remote stages.
 type TaskEngineOptions struct {
 	MaxProviderTasks int
 	MaxGlobalTasks   int
 	PollInterval     time.Duration
-	// RequestTimeout limits individual media submission and status requests.
-	RequestTimeout  time.Duration
-	CancelTimeout   time.Duration
-	DownloadTimeout time.Duration
+	RequestTimeout   time.Duration
+	CancelTimeout    time.Duration
+	DownloadTimeout  time.Duration
 }
 
-// FrozenInput is one direct input materialized from a saved draft.
 type FrozenInput struct {
 	SlotIndex int
 	Role      string
@@ -255,7 +238,6 @@ type FrozenInput struct {
 	BlobID    string
 }
 
-// TaskSubmission is the complete, validated task request produced by node.
 type TaskSubmission struct {
 	ProjectID      string
 	NodeID         string
@@ -269,7 +251,6 @@ type TaskSubmission struct {
 	SupportsCancel bool
 }
 
-// MediaOutcome is the node-owned view of one archived media artifact.
 type MediaOutcome struct {
 	ProjectID       string
 	NodeID          string
@@ -280,55 +261,39 @@ type MediaOutcome struct {
 	OutputKind      string
 }
 
-// MediaOutcomePlan is the node-owned portion of a media archive transaction.
 type MediaOutcomePlan struct {
 	Statements    []sqlite.Statement
 	VersionNumber int
 	Changes       []platform.Change
 }
 
-// TextOutcome carries the complete streamed body for one atomic text update.
 type TextOutcome struct {
 	ProjectID string
 	NodeID    string
 	Body      string
 }
 
-// TextOutcomePlan is the node-owned portion of a text archive transaction.
 type TextOutcomePlan struct {
 	Statements    []sqlite.Statement
 	OutputAssetID string
 	Changes       []platform.Change
 }
 
-// OutcomeStatementBuilder builds node-domain statements for one generation
-// archive. Implementations are called only while the caller already holds
-// Store.WithWrite: they build statements for that caller-owned transaction,
-// never open their own transaction, and never publish notifications.
+// 仅在调用方已持有 Store.WithWrite 时调用：只为该事务构建语句，不得自行开启事务或发布通知
 type OutcomeStatementBuilder interface {
 	BuildMediaOutcomeStatements(context.Context, MediaOutcome) (MediaOutcomePlan, error)
 	BuildTextOutcomeStatements(context.Context, TextOutcome) (TextOutcomePlan, error)
 }
 
 var (
-	// ErrNodeLocked reports a node write while a generation task is active.
-	ErrNodeLocked = errors.New("generation: node has non-terminal tasks")
-	// ErrDriverUnavailable reports that no adapter was registered for a model.
-	ErrDriverUnavailable = errors.New("generation: execution driver unavailable")
-	// ErrDriverConflict reports duplicate or invalid driver registration.
-	ErrDriverConflict = errors.New("generation: execution driver already registered")
-	// ErrTaskNotFound reports an unknown task identifier.
-	ErrTaskNotFound = errors.New("generation: task not found")
-	// ErrTaskStateConflict reports an operation rejected by the current state.
-	ErrTaskStateConflict = errors.New("generation: task state conflict")
-	// ErrTaskBusy reports that refresh cannot acquire its non-blocking slot.
-	ErrTaskBusy = errors.New("generation: task is busy")
-	// ErrTaskEngineNotStarted reports a submission before the worker loop starts.
-	ErrTaskEngineNotStarted = errors.New("generation: task engine is not started")
-	// ErrTaskEnginePaused rejects new work while quit is being prepared.
-	ErrTaskEnginePaused = errors.New("generation: task engine paused for quit")
-	// ErrTaskCannotCancel reports a task whose current state cannot be cancelled.
-	ErrTaskCannotCancel = errors.New("generation: task cannot be cancelled")
-	// ErrOutcomeBuilderUnavailable reports missing node outcome integration.
+	ErrNodeLocked                = errors.New("generation: node has non-terminal tasks")
+	ErrDriverUnavailable         = errors.New("generation: execution driver unavailable")
+	ErrDriverConflict            = errors.New("generation: execution driver already registered")
+	ErrTaskNotFound              = errors.New("generation: task not found")
+	ErrTaskStateConflict         = errors.New("generation: task state conflict")
+	ErrTaskBusy                  = errors.New("generation: task is busy")
+	ErrTaskEngineNotStarted      = errors.New("generation: task engine is not started")
+	ErrTaskEnginePaused          = errors.New("generation: task engine paused for quit")
+	ErrTaskCannotCancel          = errors.New("generation: task cannot be cancelled")
 	ErrOutcomeBuilderUnavailable = errors.New("generation: outcome builder unavailable")
 )

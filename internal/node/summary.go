@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// ProjectSummary describes the node and media totals of one project and its cover.
 type ProjectSummary struct {
 	NodeCount      int    `json:"node_count"`
 	AssetCount     int    `json:"asset_count"`
@@ -14,7 +13,6 @@ type ProjectSummary struct {
 	CoverMediaKind string `json:"cover_media_kind"`
 }
 
-// ProjectSummary returns the summary for one project.
 func (service *Service) ProjectSummary(ctx context.Context, projectID string) (ProjectSummary, error) {
 	summaries, err := service.ProjectSummaries(ctx, []string{projectID})
 	if err != nil {
@@ -23,13 +21,10 @@ func (service *Service) ProjectSummary(ctx context.Context, projectID string) (P
 	return summaries[projectID], nil
 }
 
-// ProjectSummaries returns summaries for the requested projects. Missing projects map to zero values.
 func (service *Service) ProjectSummaries(ctx context.Context, projectIDs []string) (map[string]ProjectSummary, error) {
 	return service.ProjectSummariesWithNodeOrder(ctx, projectIDs, nil)
 }
 
-// ProjectSummariesWithNodeOrder returns summaries using the supplied node order
-// for cover selection. Nodes absent from a project's order retain storage order.
 func (service *Service) ProjectSummariesWithNodeOrder(ctx context.Context, projectIDs []string, nodeOrder map[string][]string) (map[string]ProjectSummary, error) {
 	summaries := make(map[string]ProjectSummary, len(projectIDs))
 	uniqueIDs := make([]string, 0, len(projectIDs))

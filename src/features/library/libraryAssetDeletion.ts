@@ -16,7 +16,6 @@ export function useAssetUsageReport(): {
   const [usage, renderUsage] = useState<UsageReport | null>(null);
   const [usageError, setUsageError] = useState("");
   const usageRef = useRef<UsageReport | null>(null);
-  // 在 React 更新界面前，异步删除结果也必须能识别已关闭或替换的报告
   const setUsage = useCallback((report: UsageReport | null) => {
     usageRef.current = report;
     setUsageError("");
@@ -102,8 +101,7 @@ export function createLibraryAssetUsageActions({
     if (!report || report.tier !== 2) return;
     const version = responseVersion.current;
     const asset = report.asset;
-    // The request owns its lock even after Escape dismisses its confirmation. Only the
-    // displayed report may consume the result to close or replace a dialog.
+    // Escape 关闭确认弹窗后请求仍持有锁；仅当前展示的 report 可消费结果
     const release = beginProjectAssetOperation(asset.id, "delete");
     if (!release) return;
     setUsageError("");

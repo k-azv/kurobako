@@ -5,7 +5,6 @@ import (
 	"fmt"
 )
 
-// WithdrawTask cancels a task only while it is still in the local queue.
 func (service *Service) WithdrawTask(ctx context.Context, taskID string) (TaskSummary, error) {
 	if service == nil || service.store == nil {
 		return TaskSummary{}, ErrTaskNotFound
@@ -21,8 +20,6 @@ func (service *Service) WithdrawTask(ctx context.Context, taskID string) (TaskSu
 		task.RemoteTaskID, "", task.OutputAssetID, task.Progress)
 }
 
-// AbandonTask records a local terminal state immediately and cancels the
-// task's local worker context without waiting for it to exit.
 func (service *Service) AbandonTask(ctx context.Context, taskID string) (TaskSummary, error) {
 	if service == nil || service.store == nil {
 		return TaskSummary{}, ErrTaskNotFound
@@ -45,10 +42,6 @@ func (service *Service) AbandonTask(ctx context.Context, taskID string) (TaskSum
 	return summary, nil
 }
 
-// RefreshTask synchronously waits for one remote query's persisted summary.
-// A queued or running task wakes its existing polling worker; other eligible
-// states start a short-lived refresh worker. Downloading, a full command
-// queue, or exhausted concurrency slots return ErrTaskBusy.
 func (service *Service) RefreshTask(ctx context.Context, taskID string) (TaskSummary, error) {
 	if service == nil || service.tasks == nil || service.store == nil {
 		return TaskSummary{}, ErrTaskNotFound

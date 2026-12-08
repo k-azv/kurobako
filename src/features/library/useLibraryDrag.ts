@@ -116,7 +116,6 @@ function isCanvasDropValid(payload: DragPayload, node: LibraryDragCanvasNode | u
   return false;
 }
 
-/** Manages pointer drag lifecycle for library organization and canvas drops */
 export function useLibraryDrag(options: UseLibraryDragOptions): UseLibraryDragResult {
   const [drag, setDrag] = useState<DragState | null>(null);
   const [dropTargetFolderID, setDropTargetFolderID] = useState<string | null>(null);
@@ -328,7 +327,7 @@ function createLibraryDragMoveHandler({
       return;
     }
 
-    // Lock modal pointer pass-through once dragging onto the canvas
+    // 拖出弹窗到画布时通过 body.library-dragging 开启弹窗指针穿透
     document.body.classList.add("library-dragging");
     setDropTargetFolderID(null);
     if (

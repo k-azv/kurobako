@@ -1,7 +1,3 @@
-/**
- * 节点内异步操作的串行 FIFO 队列：任务按入队顺序依次执行，
- * 前序失败由各自调用方消费，不阻断后续排队任务
- */
 export class SerialQueue {
   private tail: Promise<void> = Promise.resolve();
 
@@ -15,10 +11,6 @@ export class SerialQueue {
   }
 }
 
-/**
- * 画布级串行队列：保留任务直接接续前序尾部的单跳微任务顺序，
- * 前序失败不阻断后续任务；reportError 仅把未消费失败交给统一错误出口
- */
 export class CanvasSerialQueue {
   private tail: Promise<unknown> = Promise.resolve();
 
@@ -33,16 +25,12 @@ export class CanvasSerialQueue {
     return next;
   }
 
-  // 返回调用当下已入队任务的尾部 Promise，不包含之后新入队的任务
   waitTail(): Promise<unknown> {
     return this.tail;
   }
 }
 
-/**
- * 异步竞态屏障：在后台冲突刷新或服务端写入期间阻止重入或过早读取；
- * 调用 enter() 取得的一次性释放回调必须由持有方在 finally 中释放
- */
+/** enter() 返回的一次性释放回调必须由持有方在 finally 中调用 */
 export class AsyncBarrier {
   private activePromise: Promise<void> | null = null;
   private activeCount = 0;

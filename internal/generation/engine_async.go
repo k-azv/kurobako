@@ -88,8 +88,6 @@ func (service *Service) handleAsyncSubmit(job *taskJob, task taskRecord, result 
 	}
 }
 
-// applyRemoteStatus maps one queried remote state onto the persisted task from
-// current.Status. A missing remote ID keeps the persisted identifier.
 func (service *Service) applyRemoteStatus(ctx context.Context, current taskRecord, remote RemoteTask) (TaskSummary, error) {
 	remoteTaskID := remote.RemoteTaskID
 	if remoteTaskID == "" {
@@ -221,9 +219,6 @@ func (service *Service) pollTask(job *taskJob) {
 	}
 }
 
-// handleRefreshCommand performs one immediate remote query and reports whether
-// ordinary polling should continue. A task already downloading keeps its
-// worker and rejects the refresh without interrupting the archive.
 func (service *Service) handleRefreshCommand(job *taskJob, command taskCommand) bool {
 	current, err := service.loadTaskRecord(job.ctx, job.id)
 	if err != nil {
@@ -277,8 +272,6 @@ func (service *Service) handleRefreshCommand(job *taskJob, command taskCommand) 
 	return false
 }
 
-// drainPendingRefreshBeforeArchive rejects a refresh queued while the final
-// query was in flight without touching pending cancel commands.
 func (service *Service) drainPendingRefreshBeforeArchive(job *taskJob) {
 	select {
 	case command := <-job.refreshCh:

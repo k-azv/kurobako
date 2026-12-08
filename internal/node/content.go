@@ -9,11 +9,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// FillEmptyNodeFromLibraryItem authorizes one library media item for the
-// target node's project, reuses its immutable blob as a project asset, and
-// sets it as the node content only when the node is currently empty. The
-// emptiness check and materialization share one write scope, so concurrent
-// placements accept only one.
 func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (nodeRecord Node, err error) {
 	if service.libraryItems == nil {
 		return Node{}, fmt.Errorf("node: 资源库服务不可用")
@@ -78,10 +73,6 @@ func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID
 	return nodeRecord, nil
 }
 
-// prepareTextBodyPlan builds the text asset statements and the node content
-// update for a caller-owned write scope. It consumes the already validated
-// project and node identity, never reads the node row, and never opens a
-// transaction itself.
 func (service *Service) prepareTextBodyPlan(ctx context.Context, projectID, nodeID, currentAssetID, body string) (string, []sqlite.Statement, []platform.Change, error) {
 	var assetRecord asset.Asset
 	var statements []sqlite.Statement
@@ -109,8 +100,6 @@ func (service *Service) prepareTextBodyPlan(ctx context.Context, projectID, node
 	}, nil
 }
 
-// FillEmptyTextNode creates text content only when the text node has no
-// current asset. The check and insert are serialized by the write scope.
 func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body string) (nodeRecord Node, err error) {
 	var assetRecord asset.Asset
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
@@ -150,9 +139,6 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 	return nodeRecord, nil
 }
 
-// PrepareNodeFromLibraryItemStatements authorizes one library media item for
-// projectID and builds a media node plus its project asset insert for a
-// caller-owned transaction.
 func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context, projectID, itemID string) (nodeRecord Node, statements []sqlite.Statement, assetID string, assetCreated bool, err error) {
 	if service.libraryItems == nil {
 		return Node{}, nil, "", false, fmt.Errorf("node: 资源库服务不可用")
@@ -197,8 +183,6 @@ func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context
 	return nodeRecord, statements, assetID, assetCreated, nil
 }
 
-// PrepareNodeWithTextStatements builds a text node and its text asset insert
-// for a caller-owned transaction.
 func (service *Service) PrepareNodeWithTextStatements(ctx context.Context, projectID, body string) (nodeRecord Node, statements []sqlite.Statement, assetID string, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		assetRecord, textStatements, operationErr := service.assets.CreateTextStatements(ctx, projectID, body)
@@ -226,8 +210,6 @@ func (service *Service) PrepareNodeWithTextStatements(ctx context.Context, proje
 	return nodeRecord, statements, assetID, nil
 }
 
-// FillEmptyTextNodeFromLibraryItem keeps the library entry's name when the
-// target text node is still empty.
 func (service *Service) FillEmptyTextNodeFromLibraryItem(
 	ctx context.Context,
 	nodeID, itemID string,
@@ -295,8 +277,6 @@ func (service *Service) FillEmptyTextNodeFromLibraryItem(
 	return nodeRecord, nil
 }
 
-// PrepareNodeFromLibraryTextItemStatements builds a text node and asset insert
-// from an authorized library text entry in a caller-owned write scope.
 func (service *Service) PrepareNodeFromLibraryTextItemStatements(
 	ctx context.Context,
 	projectID, itemID string,
@@ -339,8 +319,6 @@ func (service *Service) PrepareNodeFromLibraryTextItemStatements(
 	return nodeRecord, statements, assetID, nil
 }
 
-// VerifyCurrentNodeContent checks inside the caller's write scope that nodeID
-// currently holds assetID as its Node Content.
 func (service *Service) VerifyCurrentNodeContent(ctx context.Context, nodeID, assetID, nodeKind string) error {
 	if nodeID == "" {
 		return fmt.Errorf("node: 缺少来源节点")

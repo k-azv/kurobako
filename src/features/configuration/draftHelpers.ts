@@ -23,11 +23,6 @@ export const footerCompactMaxViewportWidth = 760;
 
 const footerCommonGroupLabel = "常用参数";
 
-/**
- * Partitions footer parameters by capability declarations. Above the compact
- * breakpoint `Parameter.Advanced` is the only boundary; at or below it every
- * regular parameter moves into the leading common group of the more popover.
- */
 export function partitionFooterParameters(
   model: ModelCapabilities,
   mode: InputMode,
@@ -42,12 +37,10 @@ export function partitionFooterParameters(
   };
 }
 
-/** Returns the dock width available inside the viewport margins. */
 export function footerMaxWidth(viewportWidth: number, margin = 16): number {
   return Math.max(1, viewportWidth - margin * 2);
 }
 
-/** Returns the stable dock width under the current viewport constraint. */
 export function footerDockWidth(viewportWidth: number, margin = 16): number {
   return Math.min(footerMaxWidth(viewportWidth, margin), footerBaseWidth);
 }
@@ -158,10 +151,6 @@ export function mergeUndoReferences(
   return references;
 }
 
-/**
- * 三路合并并发服务端返回与本地在途节点连线：独立素材完全以服务端为准，
- * 仅增量合入本地相较基准新增或断开的节点连线，保留服务端自身连线增删
- */
 export function mergeConcurrentNodeReferences(
   serverReferences: ReferenceSlot[],
   baseReferences: ReferenceSlot[],
@@ -204,10 +193,6 @@ export interface ConcurrentDraftMergeOptions {
   referencesEdited: boolean;
 }
 
-/**
- * 独立按提示词编辑增量与节点连线增量合并并发草稿，
- * 避免仅追加或断开连线时把冲突前的旧提示词写回最新修订
- */
 export function mergeConcurrentDraft(
   serverDraft: NodeDraft,
   baseReferences: ReferenceSlot[],

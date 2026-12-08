@@ -17,9 +17,6 @@ type promptInputKey struct {
 	role   string
 }
 
-// ApplySavedPrompt restores a saved generation recipe while preserving every
-// live canvas wire. Recipe attachments consume matching wire inputs by blob
-// and role before creating independent project assets.
 func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (saved NodeDraft, err error) {
 	createdAssetIDs := []string{}
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {

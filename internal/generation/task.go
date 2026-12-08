@@ -26,9 +26,7 @@ const taskColumns = `id,project_id,node_id,node_kind,status,provider_id,
 	model_id,input_mode,prompt,params_json,remote_task_id,supports_cancel,
 	progress,error_message,COALESCE(output_asset_id,''),created_at,updated_at,finished_at`
 
-// SubmitTask persists a node-prepared request and returns a callback that
-// publishes the committed task and node changes before enqueueing dispatch.
-// The callback runs outside the write scope, exactly once, and only on success.
+// 返回的回调必须在写作用域外、提交成功后调用一次，用于发布通知并入队调度
 func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmission) (TaskSummary, func(), error) {
 	if err := service.ready(); err != nil {
 		return TaskSummary{}, nil, err
@@ -160,7 +158,6 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 	}, nil
 }
 
-// GetTask returns one persisted task.
 func (service *Service) GetTask(ctx context.Context, taskID string) (TaskSummary, error) {
 	if service == nil || service.store == nil {
 		return TaskSummary{}, ErrTaskNotFound
@@ -172,7 +169,6 @@ func (service *Service) GetTask(ctx context.Context, taskID string) (TaskSummary
 	return record.TaskSummary, nil
 }
 
-// ListProjectTasks returns all tasks for one project in stable newest-first order.
 func (service *Service) ListProjectTasks(ctx context.Context, projectID string) ([]TaskSummary, error) {
 	if service == nil || service.store == nil {
 		return []TaskSummary{}, nil
@@ -326,9 +322,6 @@ func (service *Service) publishTask(task TaskSummary, kind string, nodeChanged b
 	}
 }
 
-// taskStateUpdate names the task columns one state write assigns. Nil fields
-// keep their stored values. A non-nil FinishedAt writes that value for a
-// non-terminal target; terminal targets always overwrite it with updatedAt.
 type taskStateUpdate struct {
 	Status        *TaskStatus
 	RemoteTaskID  *string
@@ -338,8 +331,6 @@ type taskStateUpdate struct {
 	FinishedAt    *int64
 }
 
-// buildTaskStateBatch builds the assigned task columns and, for a terminal
-// target status, the frozen-input cleanup that must commit with them.
 func buildTaskStateBatch(current TaskSummary, update taskStateUpdate, updatedAt int64) ([]sqlite.Statement, TaskSummary) {
 	next := current
 	if update.Status != nil {
@@ -477,7 +468,6 @@ func hasNonTerminalNodeTask(ctx context.Context, store *platform.Store, nodeID s
 		WHERE node_id=? AND status IN (`+nonTerminalStatusList()+`)`, nodeID)
 }
 
-// EnsureNodeWritable rejects changes to a node with non-terminal tasks.
 func EnsureNodeWritable(ctx context.Context, store *platform.Store, nodeID string) error {
 	if store == nil {
 		return nil
@@ -492,7 +482,6 @@ func EnsureNodeWritable(ctx context.Context, store *platform.Store, nodeID strin
 	return nil
 }
 
-// EnsureNodesWritable rejects a batch when any node has a non-terminal task.
 func EnsureNodesWritable(ctx context.Context, store *platform.Store, nodeIDs []string) error {
 	unique := make([]string, 0, len(nodeIDs))
 	seen := map[string]bool{}

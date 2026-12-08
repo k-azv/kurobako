@@ -108,7 +108,6 @@ function useCanvasImperativeHandle({
         return true;
       },
       flushPending: async () => {
-        // 编辑器先提交仍在输入中的内容，保存协调器才能读取最新值
         promptEditorFlushRef.current?.();
         textEditorRef.current?.flushPendingComposition();
         await saveCoordinator.flushPending();

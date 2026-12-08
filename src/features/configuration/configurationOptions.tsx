@@ -72,7 +72,6 @@ async function loadOptionList(
   const key = optionKey(providerID, parameterKey);
   if (!refresh && optionRequests.has(key)) return;
 
-  // 每个选项列表只接受最后发起的请求，服务商变更时使对应的在途结果失效
   const request = { providerID };
   optionRequests.set(key, request);
   const existing = optionLists.get(key);

@@ -27,7 +27,6 @@ export interface UsageOutputGroup {
   entries: AssetUsage[];
 }
 
-/** Two-tier asset usage warning / detach confirmation dialog */
 export function AssetUsageDialog({
   usage,
   nodeProjection,
@@ -164,12 +163,10 @@ function renderUsageReferences(
   });
 }
 
-/** Returns sorted unique output asset IDs referenced in usages */
 export function uniqueOutputIDs(usages: AssetUsage[]): string[] {
   return Array.from(new Set(usages.map((usage) => usage.output_asset_id).filter(Boolean))).sort();
 }
 
-/** Groups tier-2 metadata usages by output asset ID */
 export function usageOutputGroups(usages: AssetUsage[]): UsageOutputGroup[] {
   const groups = new Map<string, UsageOutputGroup>();
   for (const usage of usages) {
@@ -189,14 +186,12 @@ export function usageOutputGroups(usages: AssetUsage[]): UsageOutputGroup[] {
   );
 }
 
-/** Formats a metadata slot location string into a human-readable slot label */
 export function metadataSlotLabel(location: string): string {
   const match = /^metadata_input:(\d+):(.*)$/.exec(location);
   if (!match) return "历史生成参考";
   return `槽位 ${Number(match[1]) + 1} · ${roleLabel(match[2] || "reference")}`;
 }
 
-/** Maps an asset usage kind code to its Chinese display label */
 export function usageKindLabel(kind: string): string {
   switch (kind) {
     case "node_content":
@@ -212,7 +207,6 @@ export function usageKindLabel(kind: string): string {
   }
 }
 
-/** Formats the heading label for a tier-1 asset usage entry */
 export function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): string {
   if (node) {
     return node.name.trim() || nodeKindTaskTitle(node.kind);
@@ -221,7 +215,6 @@ export function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): 
   return usageKindLabel(entry.kind);
 }
 
-/** Formats the detail description for a tier-1 asset usage entry */
 export function usageDetail(entry: AssetUsage, node?: CanvasNodeProjection): string {
   const label = usageKindLabel(entry.kind);
   if (node) return `${label} · ${nodeKindTaskTitle(node.kind)}`;

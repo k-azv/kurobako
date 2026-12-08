@@ -9,15 +9,11 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// OpenStore opens an isolated SQLite Store under t.TempDir, applies any
-// migrations, and registers t.Cleanup to close it.
 func OpenStore(t *testing.T, migrations ...platform.Migration) *platform.Store {
 	t.Helper()
 	return OpenStoreAt(t, filepath.Join(t.TempDir(), "test.db"), migrations...)
 }
 
-// OpenStoreAt opens a SQLite Store at dbPath, applies any migrations, and
-// registers t.Cleanup to close it.
 func OpenStoreAt(t *testing.T, dbPath string, migrations ...platform.Migration) *platform.Store {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o750); err != nil {
@@ -37,8 +33,6 @@ func OpenStoreAt(t *testing.T, dbPath string, migrations ...platform.Migration) 
 	return store
 }
 
-// NewMediaServer creates a platform.MediaServer rooted at t.TempDir and
-// registers t.Cleanup to close it.
 func NewMediaServer(t *testing.T) *platform.MediaServer {
 	t.Helper()
 	media, err := platform.NewMediaServer(t.TempDir())
@@ -49,7 +43,6 @@ func NewMediaServer(t *testing.T) *platform.MediaServer {
 	return media
 }
 
-// NewChanges creates a platform.Changes hub and registers t.Cleanup to close it.
 func NewChanges(t *testing.T) *platform.Changes {
 	t.Helper()
 	changes := platform.NewChanges()
@@ -57,8 +50,6 @@ func NewChanges(t *testing.T) *platform.Changes {
 	return changes
 }
 
-// RowCount executes a scalar integer query (such as SELECT COUNT(*) FROM ...)
-// and returns the resulting int64 count.
 func RowCount(t *testing.T, store *platform.Store, query string, args ...any) int64 {
 	t.Helper()
 	rows, err := store.Query(context.Background(), query, args...)
@@ -75,8 +66,6 @@ func RowCount(t *testing.T, store *platform.Store, query string, args ...any) in
 	return count
 }
 
-// AssertForeignKeys verifies that PRAGMA foreign_key_check reports no
-// referential integrity violations on store.
 func AssertForeignKeys(t *testing.T, store *platform.Store) {
 	t.Helper()
 	rows, err := store.Query(context.Background(), "PRAGMA foreign_key_check")

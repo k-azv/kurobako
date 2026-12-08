@@ -8,7 +8,6 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
-// Each registration belongs to one active viewer and must be released on close.
 export function registerMediaConsumer(url: string): () => void {
   const identity = Symbol();
   const entries = consumers.get(url) ?? new Set<symbol>();

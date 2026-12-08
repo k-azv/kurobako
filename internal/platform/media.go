@@ -17,8 +17,6 @@ import (
 
 const mediaPathPrefix = "/media/"
 
-// MediaServer streams managed files to the WebView over an authenticated
-// loopback URL. The token changes when the application starts.
 type MediaServer struct {
 	root     string
 	token    string
@@ -66,13 +64,10 @@ func NewMediaServer(root string) (*MediaServer, error) {
 	return media, nil
 }
 
-// Root is the directory whose regular files may be served.
 func (media *MediaServer) Root() string {
 	return media.root
 }
 
-// URL returns a preview URL for a path relative to Root. An invalid path
-// yields an empty URL.
 func (media *MediaServer) URL(relativePath string) string {
 	return media.managedURL(mediaPathPrefix, relativePath)
 }
@@ -91,14 +86,12 @@ func (media *MediaServer) managedURL(pathPrefix, relativePath string) string {
 	}).String()
 }
 
-// SetUploadHandler installs the application's streaming import endpoint.
 func (media *MediaServer) SetUploadHandler(handler http.Handler) {
 	media.originMu.Lock()
 	defer media.originMu.Unlock()
 	media.uploadHandler = handler
 }
 
-// RegisterOrigin authorizes a frontend origin for upload and media CORS.
 func (media *MediaServer) RegisterOrigin(origin string) error {
 	parsed, err := url.Parse(origin)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" ||
@@ -115,7 +108,6 @@ func (media *MediaServer) RegisterOrigin(origin string) error {
 	return nil
 }
 
-// UploadURL authorizes the frontend origin supplied through the trusted binding.
 func (media *MediaServer) UploadURL(origin string) string {
 	_ = media.RegisterOrigin(origin)
 	return "http://" + media.listener.Addr().String() + "/upload?token=" + media.token
@@ -215,8 +207,7 @@ func (media *MediaServer) serve(response http.ResponseWriter, request *http.Requ
 			}
 		}
 	}
-	// Managed files are immutable once archived, so the browser may reuse them
-	// for the lifetime of this process's token.
+	// 受管文件归档后不可变，进程生命周期内同一 token 下允许浏览器强缓存
 	response.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	response.Header().Set("ETag", fmt.Sprintf("\"%x-%x\"", info.ModTime().UnixNano(), info.Size()))
 	http.ServeContent(response, request, info.Name(), info.ModTime(), file)
@@ -253,7 +244,6 @@ func cleanManagedPath(relativePath string) string {
 	return relativePath
 }
 
-// Close stops the listener and releases the managed media root.
 func (media *MediaServer) Close() error {
 	media.closeOnce.Do(func() {
 		serverErr := media.server.Close()

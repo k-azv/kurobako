@@ -42,7 +42,6 @@ func (service *Service) ImageUploadURL(origin string) string {
 	return service.media.UploadURL(origin)
 }
 
-// MediaUploadHandler streams requests through the validated archive flow.
 func MediaUploadHandler(service *Service) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		query := request.URL.Query()
@@ -56,9 +55,7 @@ func MediaUploadHandler(service *Service) http.Handler {
 	})
 }
 
-// archiveBlob validates and archives one source stream into the managed root
-// without opening a database transaction. The caller owns managedPath and must
-// remove it when the database transaction fails.
+// 返回 nil 后调用方接管 managedPath，后续数据库事务失败时必须自行删除
 func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind string) (blob Blob, managedPath string, err error) {
 	if err = ctx.Err(); err != nil {
 		return Blob{}, "", err

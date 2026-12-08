@@ -20,11 +20,6 @@ type ValidateNodeDraftRequest struct {
 	Sources map[string]DraftSourceFact `json:"sources,omitempty"`
 }
 
-// ValidateNodeDraft rebuilds the generate-button preflight request from the
-// latest effective draft and view-only source facts without locking the node,
-// writing storage, bumping the revision, or publishing a change notification.
-// Results reflect the supplied view snapshot only; SubmitNodeTask re-validates
-// authoritatively inside the node write scope.
 func (service *Service) ValidateNodeDraft(ctx context.Context, nodeID string, req ValidateNodeDraftRequest) (generation.ValidationResult, error) {
 	if service.catalog == nil {
 		return generation.ValidationResult{}, fmt.Errorf("node: 生成服务不可用")
@@ -140,8 +135,6 @@ func (service *Service) independentGenerationAsset(ctx context.Context, projectI
 	return assetRecord, nil
 }
 
-// SubmitNodeTask rebuilds the saved draft against current references, freezes
-// the actual direct inputs, and creates one local generation task.
 func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary generation.TaskSummary, err error) {
 	var afterCommit func()
 	err = service.withWritableNode(ctx, id, func(ctx context.Context, record Node) error {

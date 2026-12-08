@@ -16,10 +16,6 @@ export function focusConnectedElement(element: Element | null): boolean {
   return true;
 }
 
-/**
- * Restores focus only when a native chooser returned it to the document body. A new connected
- * focus owner created after the chooser remains authoritative.
- */
 export function restoreFocusAfterNativeCommand(
   trigger: HTMLElement | null,
   fallback: HTMLElement | null,

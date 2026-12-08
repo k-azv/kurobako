@@ -9,12 +9,8 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// ErrProjectHasActiveTasks is returned when project deletion would strand a
-// non-terminal generation task.
 var ErrProjectHasActiveTasks = errors.New("project: non-terminal generation tasks")
 
-// Deletion handles the records owned by other modules. All methods run inside
-// the project write scope. PrepareCleanup builds statements without writing.
 type Deletion interface {
 	HasNonTerminalTasks(ctx context.Context, projectID string) (bool, error)
 	PrepareCleanup(ctx context.Context, projectID string) (CleanupPlan, error)
@@ -27,8 +23,6 @@ type CleanupPlan struct {
 	ProjectAssetBlobIDs []string
 }
 
-// DeleteProject checks task locks before deleting the project in one transaction.
-// Blob reclamation runs after commit while the write scope is still held.
 func (service *Service) DeleteProject(ctx context.Context, id string) (err error) {
 	ctx, finish := service.tracer.Start(ctx, "delete-project")
 	defer func() { finish(err) }()

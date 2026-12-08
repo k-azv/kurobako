@@ -547,8 +547,6 @@ function useReferenceInsertActions({
       const rejection = current.referenceError(item.kind);
       if (rejection) throw new Error(rejection);
       await current.controller.applyServerDraft(async (expectedRevision, baseDraft, signal) => {
-        // 重试不变量：异步准入查询返回后，只有预留计数与查询时一致才可提交；
-        // signal 隔离外部重置与冲突，预留的释放和保留由草稿控制器负责
         while (true) {
           const reserved = current.controller.reservedKinds();
           const assessment = await Nodes.assessDraftReferenceAdmission(current.nodeID, {

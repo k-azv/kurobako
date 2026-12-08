@@ -6,12 +6,7 @@ interface InFlightUpload {
   active: boolean;
 }
 
-/**
- * 管理单个节点草稿在途上传的配额预留与已提交但未落盘独立素材的清理所有权
- *
- * active 表示令牌仍占用新草稿配额；reset/discard/冲突只将 active 置为 false 并保留 epoch，
- * 让仍在后台传输的旧上传进入控制器时识别过期并清理素材，dispose 才删除全部令牌
- */
+/** active 仅表示占用新草稿配额；退役时置 false 并保留 epoch，供在途旧上传识别过期并清理素材 */
 export class DraftUploadTracker {
   private readonly inFlight = new Map<string, InFlightUpload>();
   private readonly pending = new Map<string, number>();

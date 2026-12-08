@@ -11,7 +11,6 @@ import (
 	"strings"
 )
 
-// PresetMiniMax is the official MiniMax preset registration key.
 const PresetMiniMax = "minimax"
 
 type presetSite struct {
@@ -83,7 +82,6 @@ func validTextProtocol(protocol string) bool {
 	return slices.Contains(textProtocolIDs, protocol)
 }
 
-// TextProtocols returns the ordered supported text protocol identifiers.
 func TextProtocols() []string {
 	return append([]string(nil), textProtocolIDs...)
 }

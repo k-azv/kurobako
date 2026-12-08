@@ -12,15 +12,13 @@ const (
 )
 
 type textIdleBody struct {
-	// ReadCloser is the HTTP response body bound to the context canceled by cancel.
 	io.ReadCloser
 	timeout time.Duration
 	cancel  context.CancelCauseFunc
 }
 
 func (body *textIdleBody) Read(buffer []byte) (int, error) {
-	// Each blocking read gets a fresh interval, including SSE comments and
-	// fragments that do not produce a parsed event. Canceling unblocks Read.
+	// 按每次阻塞 Read 刷新空闲超时（含不产生事件的 SSE 注释和分片），超时后取消 ctx 打断 Read
 	expire := func() { body.cancel(context.DeadlineExceeded) }
 	timer := time.AfterFunc(body.timeout, expire)
 	n, err := body.ReadCloser.Read(buffer)

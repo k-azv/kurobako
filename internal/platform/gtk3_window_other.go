@@ -4,5 +4,4 @@
 
 package platform
 
-// ConfigureGTK3Window 在非 Linux 或非 amd64/arm64 平台为空操作
 func ConfigureGTK3Window(uintptr) {}

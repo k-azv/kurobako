@@ -18,10 +18,8 @@ import (
 )
 
 const (
-	thumbnailPathPrefix = "/thumb/"
-	// thumbnailMaxEdge is the longest side of a generated thumbnail in pixels.
-	thumbnailMaxEdge = 512
-	// thumbnailMaxSourcePixels bounds the decoded size of a thumbnail source.
+	thumbnailPathPrefix      = "/thumb/"
+	thumbnailMaxEdge         = 512
 	thumbnailMaxSourcePixels = 100_000_000
 	thumbnailJPEGQuality     = 85
 	thumbnailJPEGSuffix      = ".thumb.jpg"
@@ -29,10 +27,6 @@ const (
 	thumbnailTempMarker      = ".thumb.tmp-"
 )
 
-// ThumbnailURL returns a URL serving a downscaled copy of a managed raster
-// image, or an empty string when the image is not worth downscaling or its
-// format is not supported (only JPEG and PNG, never animated GIF). The URL
-// serves the original file when thumbnail generation is not possible.
 func (media *MediaServer) ThumbnailURL(relativePath, mimeType string, width, height int) string {
 	if (mimeType != "image/jpeg" && mimeType != "image/png") || max(width, height) <= thumbnailMaxEdge {
 		return ""
@@ -40,8 +34,6 @@ func (media *MediaServer) ThumbnailURL(relativePath, mimeType string, width, hei
 	return media.managedURL(thumbnailPathPrefix, relativePath)
 }
 
-// ThumbnailSource maps a thumbnail cache file name back to the managed file it
-// was generated from. Temporary thumbnail files are not mapped.
 func ThumbnailSource(relativePath string) (string, bool) {
 	for _, suffix := range []string{thumbnailJPEGSuffix, thumbnailPNGSuffix} {
 		if source, ok := strings.CutSuffix(relativePath, suffix); ok && source != "" {
@@ -51,12 +43,10 @@ func ThumbnailSource(relativePath string) (string, bool) {
 	return "", false
 }
 
-// ThumbnailPaths lists the cache files generated from a managed file.
 func ThumbnailPaths(relativePath string) []string {
 	return []string{relativePath + thumbnailJPEGSuffix, relativePath + thumbnailPNGSuffix}
 }
 
-// thumbnailGenerations deduplicates concurrent generation of one thumbnail.
 type thumbnailGenerations struct {
 	mu      sync.Mutex
 	pending map[string]*thumbnailCall
@@ -67,7 +57,6 @@ type thumbnailCall struct {
 	path string
 }
 
-// do runs generate once per key at a time; concurrent callers share its result.
 func (generations *thumbnailGenerations) do(key string, generate func() string) string {
 	generations.mu.Lock()
 	if call, ok := generations.pending[key]; ok {
@@ -91,9 +80,6 @@ func (generations *thumbnailGenerations) do(key string, generate func() string) 
 	return call.path
 }
 
-// thumbnail returns the relative path of the cached thumbnail of source,
-// generating it if it is missing or older than the source. An empty result
-// means the original must be served.
 func (media *MediaServer) thumbnail(source string, sourceInfo fs.FileInfo) string {
 	if cached := media.cachedThumbnail(source, sourceInfo); cached != "" {
 		return cached
@@ -189,9 +175,7 @@ func (media *MediaServer) generateThumbnail(source string) (string, error) {
 	return final, nil
 }
 
-// jpegOrientationIsNormal reports whether the JPEG has no EXIF orientation
-// that browsers apply when displaying it. A re-encoded thumbnail would lose
-// that metadata, so such images are served as the original.
+// 重编码缩略图会丢失 EXIF 方向信息，非正常方向的 JPEG 改为直接返回原图
 func jpegOrientationIsNormal(reader io.Reader) bool {
 	header := make([]byte, 2)
 	if _, err := io.ReadFull(reader, header); err != nil || header[0] != 0xFF || header[1] != 0xD8 {
@@ -203,14 +187,13 @@ func jpegOrientationIsNormal(reader io.Reader) bool {
 		if _, err := io.ReadFull(reader, b[:]); err != nil || b[0] != 0xFF {
 			return true
 		}
-		// Skip repeated 0xFF fill bytes before the marker type.
 		for b[0] == 0xFF {
 			if _, err := io.ReadFull(reader, b[:]); err != nil {
 				return true
 			}
 		}
 		marker := b[0]
-		// SOS and EOI end the metadata segments.
+		// 0xDA (SOS) 与 0xD9 (EOI) 标志着元数据段结束
 		if marker == 0xDA || marker == 0xD9 {
 			return true
 		}

@@ -133,10 +133,7 @@ type ContextMenuProps = Omit<ComponentProps<typeof MenuPrimitive.Root>, "childre
   ariaLabel?: string;
 };
 
-/**
- * Renders a triggerless context menu. Keep `open` controlled so focus entry can run after the
- * portal mounts; `finalFocus` owns focus restoration when the owning layer closes the menu.
- */
+/** 需受控传入 open 以便 portal 挂载后接管焦点，由 finalFocus 在关闭时恢复焦点 */
 export function ContextMenu({
   anchor,
   children,

@@ -87,7 +87,6 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
 
   const openForOwner = useCallback((owner: symbol, options?: OpenProviderManagerOptions) => {
     const show = () => {
-      // 切换入口时重置表单会话，Dialog Root 继续处理打开与关闭过渡
       if (lastOwnerRef.current !== null && lastOwnerRef.current !== owner) {
         setSessionEpoch((current) => current + 1);
       }
@@ -120,7 +119,6 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
     }
     if (lastOwnerRef.current === owner) {
       lastOwnerRef.current = null;
-      // 入口卸载后立即移除弹层，新的 Dialog Root 以关闭状态挂载
       setDialogEpoch((current) => current + 1);
     }
   }, []);
@@ -156,7 +154,6 @@ export function useProviderManagerActions(): ProviderManagerActions {
   const { openForOwner, closeForOwner, releaseOwner } = useContext(ProviderManagerActionsContext);
   const owner = useMemo(() => Symbol("provider-manager-owner"), []);
 
-  // 弹窗可见状态独立于入口的挂载周期
   useEffect(() => () => releaseOwner(owner), [releaseOwner, owner]);
 
   const openProviderManager = useCallback(

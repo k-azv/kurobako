@@ -4,10 +4,6 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
-/**
- * ApplyVersionConfigResult reports the saved draft and inputs skipped while
- * restoring a historical version configuration.
- */
 export interface ApplyVersionConfigResult {
   draft: NodeDraft;
   skipped_removed_count: number;
@@ -38,7 +34,6 @@ export interface Asset {
   width: number;
   height: number;
   media_url: string;
-  /** ThumbnailURL is empty unless a downscaled copy is available. */
   thumbnail_url?: string;
   has_metadata: boolean;
 }
@@ -57,7 +52,6 @@ export interface AssetItem {
   updated_at: number;
 }
 
-/** AssetMetadata records the single-hop generation inputs of an asset. */
 export interface AssetMetadata {
   asset_id: string;
   project_id: string;
@@ -70,7 +64,6 @@ export interface AssetMetadata {
   inputs: AssetMetadataInput[];
 }
 
-/** AssetMetadataInput is one direct materialized input of a generated asset. */
 export interface AssetMetadataInput {
   slot_index: number;
   role: string;
@@ -95,7 +88,6 @@ export interface Canvas {
   nodes: CanvasNode[];
 }
 
-/** CanvasLayoutChange identifies the existing canvas nodes affected by a position write. */
 export interface CanvasLayoutChange {
   node_ids: string[];
 }
@@ -109,7 +101,6 @@ export interface CanvasNode {
   z_index: number;
 }
 
-/** Change identifies a resource whose stored state has changed. */
 export interface Change {
   resource: string;
   id?: string;
@@ -136,10 +127,6 @@ export interface CreateProviderInput {
   manual_models: string[];
 }
 
-/**
- * DeleteAssetResult reports whether a project asset was removed or which
- * usage tier blocked deletion.
- */
 export interface DeleteAssetResult {
   deleted: boolean;
   blocked_tier: number;
@@ -147,10 +134,6 @@ export interface DeleteAssetResult {
   usages: AssetUsage[];
 }
 
-/**
- * DeletedReferenceSnapshot records one deleted canvas wire and the target
- * draft slot that represented it.
- */
 export interface DeletedReferenceSnapshot {
   source_node_id: string;
   target_node_id: string;
@@ -196,7 +179,6 @@ export interface DraftSourceFact {
   current_asset_id: string;
 }
 
-/** DynamicOptionsResult is one dynamic option list with cache provenance. */
 export interface DynamicOptionsResult {
   options: ParameterOption[];
   from_cache: boolean;
@@ -222,7 +204,6 @@ export interface ImportLibraryMediaInput {
   source_path: string;
 }
 
-/** InputMode declares roles, limits and parameter overrides for one input mode. */
 export interface InputMode {
   id: string;
   label: string;
@@ -244,10 +225,7 @@ export interface MediaPreview {
   name: string;
   mime_type: string;
   media_url: string;
-  /**
-   * ThumbnailURL is empty unless a downscaled copy is available; consumers
-   * fall back to MediaURL.
-   */
+  /** 为空时调用方应回退到 MediaURL */
   thumbnail_url?: string;
   size_bytes: number;
   width: number;
@@ -255,7 +233,6 @@ export interface MediaPreview {
   has_metadata: boolean;
 }
 
-/** ModelCapabilities is the resolved capability of one provider model. */
 export interface ModelCapabilities {
   id: string;
   label: string;
@@ -288,11 +265,6 @@ export interface Node {
   media?: MediaPreview;
 }
 
-/**
- * NodeDraft is the editable generation configuration of one node. Only the
- * configuration facts are persisted; revision, availability, ordered_image_mode,
- * reference_admission, and diagnostic fields are read views.
- */
 export interface NodeDraft {
   revision: number;
   expected_revision: number;
@@ -319,7 +291,6 @@ export interface NodeReference {
   media?: MediaPreview;
 }
 
-/** NodeVersion is one selectable generation result of a node. */
 export interface NodeVersion {
   id: string;
   project_id: string;
@@ -332,11 +303,6 @@ export interface NodeVersion {
   media?: MediaPreview;
 }
 
-/**
- * Parameter describes one generation parameter of a model. Group names the
- * advanced-parameter section in the footer popover and is omitted from JSON
- * when empty.
- */
 export interface Parameter {
   key: string;
   label: string;
@@ -348,7 +314,6 @@ export interface Parameter {
   dynamic_options: boolean;
 }
 
-/** ParameterConstraint links one parameter value to another parameter. */
 export interface ParameterConstraint {
   when_param: string;
   when_values: string[];
@@ -359,13 +324,11 @@ export interface ParameterConstraint {
   severity: string;
 }
 
-/** ParameterOption is one machine value with its display label. */
 export interface ParameterOption {
   value: string;
   label: string;
 }
 
-/** ParameterOverride replaces a parameter definition inside one input mode. */
 export interface ParameterOverride {
   disabled: boolean;
   options: ParameterOption[];
@@ -387,7 +350,6 @@ export interface PingProviderInput {
   reuse_stored_api_key: boolean;
 }
 
-/** PingResult reports connectivity and whether model discovery is available. */
 export interface PingResult {
   ok: boolean;
   discovery_supported: boolean;
@@ -417,7 +379,6 @@ export interface Position {
   z_index: number;
 }
 
-/** Project is a locally persisted canvas project. */
 export interface Project {
   id: string;
   name: string;
@@ -428,7 +389,6 @@ export interface Project {
   cover_media_kind?: string;
 }
 
-/** ProjectSummary describes the node and media totals of one project and its cover. */
 export interface ProjectSummary {
   node_count: number;
   asset_count: number;
@@ -464,10 +424,6 @@ export interface ReferenceSlot {
   media?: MediaPreview;
 }
 
-/**
- * RestoreCanvasNode combines a canvas layout with the deleted node's
- * generation history for undo.
- */
 export interface RestoreCanvasNode {
   node: Node;
   x: number;
@@ -478,19 +434,11 @@ export interface RestoreCanvasNode {
   versions: NodeVersion[];
 }
 
-/**
- * RestoreCanvasSnapshot is the complete deletion record needed to rebuild a
- * selection and its wires.
- */
 export interface RestoreCanvasSnapshot {
   nodes: RestoreCanvasNode[];
   references: DeletedReferenceSnapshot[];
 }
 
-/**
- * RestoreNodesResult reports which nodes were restored or updated and how
- * many saved facts were skipped because their media no longer exists.
- */
 export interface RestoreNodesResult {
   restored_node_ids: string[];
   updated_node_ids: string[];
@@ -500,7 +448,6 @@ export interface RestoreNodesResult {
   skipped_node_count: number;
 }
 
-/** RoleRule constrains how many references a role accepts. */
 export interface RoleRule {
   kinds: string[];
   min: number;
@@ -562,10 +509,8 @@ export interface SavedPromptAttachment {
   media?: MediaPreview;
 }
 
-/** TaskStatus is the persisted lifecycle state of one generation task. */
 export type TaskStatus = "local_queued" | "submitting" | "queued" | "running" | "downloading_archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
 
-/** TaskSummary is the public persisted view of one generation task. */
 export interface TaskSummary {
   id: string;
   project_id: string;
@@ -609,7 +554,6 @@ export interface ValidateNodeDraftRequest {
   sources?: Record<string, DraftSourceFact>;
 }
 
-/** ValidationIssue is one graded draft validation finding. */
 export interface ValidationIssue {
   severity: string;
   code: string;
@@ -617,14 +561,12 @@ export interface ValidationIssue {
   field: string;
 }
 
-/** ValidationResult separates blocking errors from informational warnings. */
 export interface ValidationResult {
   valid: boolean;
   errors: ValidationIssue[];
   warnings: ValidationIssue[];
 }
 
-/** Viewport is the canvas camera position and zoom. */
 export interface Viewport {
   x: number;
   y: number;
@@ -634,469 +576,324 @@ export interface Viewport {
 // ---- Services ----
 
 export const Nodes = {
-  /** AddDraftLibraryReference 在同一写作用域内校验节点可写、项目范围授权与模型配额后，将资源库媒体加入草稿 */
   addDraftLibraryReference(nodeID: string, expectedRevision: number, itemID: string, role: string): Promise<NodeDraft> {
     return call("Nodes.AddDraftLibraryReference", nodeID, expectedRevision, itemID, role);
   },
-  /** AddNodeReference 建立从 sourceID 到 targetID 的节点引用，并给目标草稿追加对应有序槽位 */
   addNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddNodeReference", sourceID, targetID);
   },
-  /** ApplySavedPrompt 在保留现存画布连线的前提下恢复已保存提示词配方 */
   applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeDraft> {
     return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);
   },
-  /** ApplyVersionConfigToDraft 按指定生成版本的 Asset Metadata 恢复草稿配置，保留当前节点全部既有连线 */
   applyVersionConfigToDraft(nodeID: string, versionID: string, expectedRevision: number): Promise<ApplyVersionConfigResult> {
     return call("Nodes.ApplyVersionConfigToDraft", nodeID, versionID, expectedRevision);
   },
-  /** AssessDraftReferenceAdmission 基于当前有效草稿与预留计数评估候选媒体类型是否允许作为参考加入并返回确定用途 */
   assessDraftReferenceAdmission(nodeID: string, req: AssessDraftReferenceAdmissionRequest): Promise<DraftReferenceAdmissionResult> {
     return call("Nodes.AssessDraftReferenceAdmission", nodeID, req);
   },
-  /**
-   * ChangeNodeType 修改尚未锁定类型的节点，并用新类型的默认配置替换草稿
-   * 节点存在未终结生成任务时拒绝写入
-   */
   changeNodeType(id: string, kind: string): Promise<Node> {
     return call("Nodes.ChangeNodeType", id, kind);
   },
-  /** CreateNode 在指定项目中创建空节点，插入提交后发布 created 通知 */
   createNode(projectID: string, kind: string): Promise<Node> {
     return call("Nodes.CreateNode", projectID, kind);
   },
-  /** DeleteGenerationVersion 删除非当前选用的生成版本，保留成果素材、metadata 与版本计数器 */
   deleteGenerationVersion(nodeID: string, versionID: string): Promise<NodeVersion[]> {
     return call("Nodes.DeleteGenerationVersion", nodeID, versionID);
   },
-  /**
-   * DeleteNode 删除单个节点及其生成版本，保留产出素材和 metadata
-   * 节点存在未终结生成任务时拒绝删除
-   */
   deleteNode(id: string): Promise<void> {
     return call("Nodes.DeleteNode", id);
   },
-  /** FillEmptyNodeFromAsset 仅在目标媒体节点内容为空时绑定已有项目素材，并按素材来源同步自动名称 */
   fillEmptyNodeFromAsset(nodeID: string, assetID: string): Promise<Node> {
     return call("Nodes.FillEmptyNodeFromAsset", nodeID, assetID);
   },
-  /** FillEmptyNodeFromLibraryItem 授权资源库媒体条目并仅在目标节点内容为空时写入节点内容 */
   fillEmptyNodeFromLibraryItem(nodeID: string, itemID: string): Promise<Node> {
     return call("Nodes.FillEmptyNodeFromLibraryItem", nodeID, itemID);
   },
-  /** FillEmptyTextNode 仅在文本节点尚无当前素材时创建并设置正文内容 */
   fillEmptyTextNode(nodeID: string, body: string): Promise<Node> {
     return call("Nodes.FillEmptyTextNode", nodeID, body);
   },
-  /** FillEmptyTextNodeFromLibraryItem 仅在文本节点为空时写入已授权资源库文本条目，并沿用条目名称 */
   fillEmptyTextNodeFromLibraryItem(nodeID: string, itemID: string): Promise<Node> {
     return call("Nodes.FillEmptyTextNodeFromLibraryItem", nodeID, itemID);
   },
-  /** GetNode 读取节点、草稿、引用关系与当前媒体展示信息 */
   getNode(id: string): Promise<Node> {
     return call("Nodes.GetNode", id);
   },
-  /** GetNodeDraft 读取可编辑草稿及当前 revision，不修改节点内容 */
   getNodeDraft(id: string): Promise<NodeDraft> {
     return call("Nodes.GetNodeDraft", id);
   },
-  /** ListNodeVersions 按版本号升序读取节点的生成历史及媒体预览，任务锁期间仍可浏览 */
   listNodeVersions(nodeID: string): Promise<NodeVersion[]> {
     return call("Nodes.ListNodeVersions", nodeID);
   },
-  /** ListProjectNodeSummaries 按存储顺序读取项目全部节点摘要、引用与媒体预览 */
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
   },
-  /** PlanNodeDraftEdit 基于当前有效草稿无持久化推演单次草稿编辑结果（输入模式/模型切换、槽位重排/改用途/移除、独立素材追加及视图刷新），不修改存储或递增 revision */
   planNodeDraftEdit(nodeID: string, req: PlanNodeDraftEditRequest): Promise<NodeDraft> {
     return call("Nodes.PlanNodeDraftEdit", nodeID, req);
   },
-  /** ProjectSummaries 读取指定项目的节点数、素材数与封面，空或不存在项目返回零值摘要 */
   projectSummaries(projectIDs: string[]): Promise<Record<string, ProjectSummary>> {
     return call("Nodes.ProjectSummaries", projectIDs);
   },
-  /** ProjectSummariesWithNodeOrder 按调用方节点顺序选择各项目封面 */
   projectSummariesWithNodeOrder(projectIDs: string[], nodeOrder: Record<string, string[]>): Promise<Record<string, ProjectSummary>> {
     return call("Nodes.ProjectSummariesWithNodeOrder", projectIDs, nodeOrder);
   },
-  /** ProjectSummary 读取单个项目的节点数、素材数与封面 */
   projectSummary(projectID: string): Promise<ProjectSummary> {
     return call("Nodes.ProjectSummary", projectID);
   },
-  /** RemoveNodeReference 删除引用关系与对应草稿槽位，关系不存在时幂等成功且不发布通知 */
   removeNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.RemoveNodeReference", sourceID, targetID);
   },
-  /**
-   * RenameNode 独立于生成任务锁与草稿 revision 更新节点名称
-   * 非空名称去首尾空白后作为手动名称，空名称回退为当前类型的最小未占用默认名
-   */
   renameNode(nodeID: string, name: string): Promise<Node> {
     return call("Nodes.RenameNode", nodeID, name);
   },
-  /** RestoreNode 恢复节点快照，选用版本不存在时清空，保留当前素材与下一版本号 */
   restoreNode(nodeRecord: Node): Promise<void> {
     return call("Nodes.RestoreNode", nodeRecord);
   },
-  /**
-   * SaveNodeDraft 仅在 expected_revision 与已存 revision 一致时替换草稿，非法引用不写入
-   * 节点存在未终结生成任务时拒绝保存
-   */
   saveNodeDraft(id: string, draft: NodeDraft): Promise<NodeDraft> {
     return call("Nodes.SaveNodeDraft", id, draft);
   },
-  /** SelectNodeVersion 切换节点当前选用版本，不改写草稿与下一版本号 */
   selectNodeVersion(nodeID: string, versionID: string): Promise<Node> {
     return call("Nodes.SelectNodeVersion", nodeID, versionID);
   },
-  /**
-   * SetDraftAsset 校验节点可写且素材属于同一项目，按素材 ID 去重后追加独立引用
-   * slot 决定参考角色，草稿、revision 与独立素材索引在同一事务写入
-   */
   setDraftAsset(id: string, slot: string, assetID: string): Promise<void> {
     return call("Nodes.SetDraftAsset", id, slot, assetID);
   },
-  /**
-   * SetNodeContent 替换当前节点内容，清空选用生成版本并固定节点类型
-   * 素材须匹配节点类型与项目，节点存在未终结生成任务时拒绝写入
-   */
   setNodeContent(id: string, assetID: string): Promise<Node> {
     return call("Nodes.SetNodeContent", id, assetID);
   },
-  /**
-   * SubmitNodeTask 按当前引用校验已保存草稿，只冻结实际使用的直接输入
-   * 成功时以生效参数创建 local_queued 任务并异步受理
-   * 草稿无效、服务商或驱动不可用、节点已有未终结任务时拒绝，且不创建任务或发出请求
-   */
   submitNodeTask(id: string): Promise<TaskSummary> {
     return call("Nodes.SubmitNodeTask", id);
   },
-  /**
-   * UpdateTextNodeBody 原子替换文本节点正文，共享正文仍有其他持有者时复制新素材
-   * 节点存在未终结生成任务时拒绝写入
-   */
   updateTextNodeBody(id: string, body: string): Promise<Node> {
     return call("Nodes.UpdateTextNodeBody", id, body);
   },
-  /**
-   * ValidateNodeDraft 基于最新有效草稿与源节点视图事实执行只读提交前预校验
-   * 不锁定节点、不写入存储、不递增 revision，也不发布变更通知
-   */
   validateNodeDraft(nodeID: string, req: ValidateNodeDraftRequest): Promise<ValidationResult> {
     return call("Nodes.ValidateNodeDraft", nodeID, req);
   },
 } as const;
 
 export const Generation = {
-  /** AbandonTask 先持久化 abandoned 终态并释放冻结输入与节点锁，再取消本地 worker 且不等待远端取消 */
   abandonTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.AbandonTask", taskID);
   },
-  /**
-   * CancelTask 要求任务为 queued、具备远端标识且支持取消，并在单一引擎期限内核验远端结果
-   * caller context 结束只终止调用方等待，任务 worker 继续确认并持久化结果
-   */
   cancelTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.CancelTask", taskID);
   },
-  /** CreateProvider 校验并持久化服务商配置，返回摘要中的凭据已脱敏并包含任务锁状态 */
   createProvider(input: CreateProviderInput): Promise<ProviderSummary> {
     return call("Generation.CreateProvider", input);
   },
-  /** DeleteProvider 仅在服务商没有未终结任务时删除 */
   deleteProvider(id: string): Promise<void> {
     return call("Generation.DeleteProvider", id);
   },
-  /** DiscoverProviderModels 查询服务商模型端点，成功时将发现结果合并到已存模型列表 */
   discoverProviderModels(id: string): Promise<DiscoverModelsResult> {
     return call("Generation.DiscoverProviderModels", id);
   },
-  /** GetProviderSummary 读取单个服务商，凭据脱敏并解析任务锁状态 */
   getProviderSummary(id: string): Promise<ProviderSummary> {
     return call("Generation.GetProviderSummary", id);
   },
-  /** GetTask 读取已持久化任务摘要，包括远端标识、进度、产出素材与安全错误消息 */
   getTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.GetTask", taskID);
   },
-  /** HasNonTerminalProviderTasks 报告当前是否禁止删除服务商或修改连接字段 */
   hasNonTerminalProviderTasks(providerID: string): Promise<boolean> {
     return call("Generation.HasNonTerminalProviderTasks", providerID);
   },
-  /** HasProvider 报告服务商标识当前是否已配置 */
   hasProvider(id: string): Promise<boolean> {
     return call("Generation.HasProvider", id);
   },
-  /** ListModels 读取指定节点类型可用的模型能力、输入模式、角色与参数 */
   listModels(nodeKind: string): Promise<ModelCapabilities[]> {
     return call("Generation.ListModels", nodeKind);
   },
-  /** ListOptions 读取缓存或内置动态选项，可按需从服务商刷新 */
   listOptions(providerID: string, paramKey: string, refresh: boolean): Promise<DynamicOptionsResult> {
     return call("Generation.ListOptions", providerID, paramKey, refresh);
   },
-  /** ListProjectTasks 按创建时间和 ID 稳定倒序读取项目任务 */
   listProjectTasks(projectID: string): Promise<TaskSummary[]> {
     return call("Generation.ListProjectTasks", projectID);
   },
-  /** ListProviders 返回全部服务商，凭据已脱敏并包含任务锁状态 */
   listProviders(): Promise<ProviderSummary[]> {
     return call("Generation.ListProviders");
   },
-  /** PingProvider 使用已保存凭据测试服务商连接 */
   pingProvider(id: string): Promise<PingResult> {
     return call("Generation.PingProvider", id);
   },
-  /** PingProviderInput 测试未保存的服务商草稿，可按需仅复用已存凭据 */
   pingProviderInput(input: PingProviderInput): Promise<PingResult> {
     return call("Generation.PingProviderInput", input);
   },
-  /**
-   * RefreshTask 尝试立即获取并发槽位并同步等待一次远端查询的持久化摘要，后续处理由 worker 接续
-   * 任务已有 worker 或没有服务商/全局并发槽位时返回 ErrTaskBusy
-   */
   refreshTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.RefreshTask", taskID);
   },
-  /** ResolveProviderModel 解析服务商模型，非空节点类型不匹配时拒绝 */
   resolveProviderModel(providerID: string, modelID: string, nodeKind: string): Promise<ModelCapabilities> {
     return call("Generation.ResolveProviderModel", providerID, modelID, nodeKind);
   },
-  /**
-   * UpdateProvider 替换服务商字段，存在未终结任务时拒绝连接变更
-   * 此时更换 API key 需要同账号确认
-   */
   updateProvider(input: UpdateProviderInput): Promise<ProviderSummary> {
     return call("Generation.UpdateProvider", input);
   },
-  /** WithdrawTask 仅在任务为 local_queued 时撤回，已进入 submitting 时返回 ErrTaskStateConflict */
   withdrawTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.WithdrawTask", taskID);
   },
 } as const;
 
 export const Assets = {
-  /** AssetUsages 报告单个项目素材的全部一级与二级占用 */
   assetUsages(id: string): Promise<AssetUsage[]> {
     return call("Assets.AssetUsages", id);
   },
-  /** DeleteAsset 删除无占用素材，存在一级占用时拒绝 */
   deleteAsset(id: string): Promise<void> {
     return call("Assets.DeleteAsset", id);
   },
-  /** DeleteProjectAsset 拒绝一级占用，二级 metadata 引用需确认并复核影响范围 */
   deleteProjectAsset(id: string, expectedAffectedOutputIDs: string[], confirmDetach: boolean): Promise<DeleteAssetResult> {
     return call("Assets.DeleteProjectAsset", id, expectedAffectedOutputIDs, confirmDetach);
   },
-  /** ExportAssetToFile 通过临时文件 Sync 与原子换名导出一个受管素材 */
   exportAssetToFile(assetID: string, targetPath: string): Promise<void> {
     return call("Assets.ExportAssetToFile", assetID, targetPath);
   },
-  /** ExportBlobToFile 通过底层 Blob 的受管路径导出受管媒体文件 */
   exportBlobToFile(blobID: string, targetPath: string): Promise<void> {
     return call("Assets.ExportBlobToFile", blobID, targetPath);
   },
-  /** GetAsset 读取单个项目素材及当前 media URL */
   getAsset(id: string): Promise<Asset> {
     return call("Assets.GetAsset", id);
   },
-  /** GetAssetMetadata 读取单个素材的单跳生成 metadata */
   getAssetMetadata(assetID: string): Promise<AssetMetadata | null> {
     return call("Assets.GetAssetMetadata", assetID);
   },
-  /** GetMediaPreviews 批量读取媒体素材的轻量预览 */
   getMediaPreviews(assetIDs: string[]): Promise<Record<string, MediaPreview>> {
     return call("Assets.GetMediaPreviews", assetIDs);
   },
-  /** ImageUploadURL 返回指定 origin 可用的回环上传地址 */
   imageUploadURL(origin: string): Promise<string> {
     return call("Assets.ImageUploadURL", origin);
   },
-  /** ImportImageFile 归档单个图片文件，拒绝非图片或无效媒体 */
   importImageFile(projectID: string, sourcePath: string): Promise<Asset> {
     return call("Assets.ImportImageFile", projectID, sourcePath);
   },
-  /** ImportMediaFile 在媒体探测通过后归档图片、视频或音频文件 */
   importMediaFile(projectID: string, sourcePath: string): Promise<Asset> {
     return call("Assets.ImportMediaFile", projectID, sourcePath);
   },
-  /** ListProjectAssets 读取项目媒体素材，不返回文本正文 */
   listProjectAssets(projectID: string): Promise<Asset[]> {
     return call("Assets.ListProjectAssets", projectID);
   },
-  /** RecordAssetMetadata 在占用与归属校验后为既存素材写入单跳生成 metadata */
   recordAssetMetadata(metadata: AssetMetadata): Promise<void> {
     return call("Assets.RecordAssetMetadata", metadata);
   },
-  /** RegisterMediaOrigin 授权一个前端 origin 跨源读取受管媒体 */
   registerMediaOrigin(origin: string): Promise<void> {
     return call("Assets.RegisterMediaOrigin", origin);
   },
 } as const;
 
 export const MediaFiles = {
-  /** ChooseExportPath 打开保存对话框并返回目标路径 */
   chooseExportPath(suggestedName: string): Promise<string> {
     return call("MediaFiles.ChooseExportPath", suggestedName);
   },
-  /** ChooseImage 打开图片选择对话框并返回用户选择的路径 */
   chooseImage(): Promise<string> {
     return call("MediaFiles.ChooseImage");
   },
-  /** ChooseMedia 打开媒体选择对话框并返回用户选择的路径 */
   chooseMedia(): Promise<string> {
     return call("MediaFiles.ChooseMedia");
   },
-  /** ReadClipboardMedia 返回剪贴板中可导入的本地媒体路径，无媒体时返回空列表 */
   readClipboardMedia(): Promise<string[]> {
     return call("MediaFiles.ReadClipboardMedia");
   },
 } as const;
 
 export const Projects = {
-  /** CreateCanvasNode 在同一事务中创建节点与画布布局 */
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
-  /** CreateCanvasNodeFromAsset 在同一事务中绑定已有项目素材、分配节点名称并创建画布布局 */
   createCanvasNodeFromAsset(projectID: string, assetID: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromAsset", projectID, assetID, positionX, positionY);
   },
-  /** CreateCanvasNodeFromLibraryItem 在同一事务中校验资源库媒体条目、复用共享 Blob 并创建画布节点 */
   createCanvasNodeFromLibraryItem(projectID: string, itemID: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromLibraryItem", projectID, itemID, positionX, positionY);
   },
-  /** CreateCanvasNodeFromLibraryTextItem 在同一事务中登记资源库文本正文并创建沿用条目名的画布节点 */
   createCanvasNodeFromLibraryTextItem(projectID: string, itemID: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromLibraryTextItem", projectID, itemID, positionX, positionY);
   },
-  /** CreateCanvasNodeWithText 在同一事务中创建带正文素材的文本节点并放入画布 */
   createCanvasNodeWithText(projectID: string, textBody: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeWithText", projectID, textBody, positionX, positionY);
   },
-  /** CreateProject 创建项目，提交后发布 created 通知 */
   createProject(name: string): Promise<Project> {
     return call("Projects.CreateProject", name);
   },
-  /** DeleteCanvasNodes 整批删除请求节点，任一节点存在未终结任务时整批拒绝 */
   deleteCanvasNodes(projectID: string, ids: string[]): Promise<void> {
     return call("Projects.DeleteCanvasNodes", projectID, ids);
   },
-  /** DeleteCanvasSelection 在同一事务中删除节点与选中连线，并返回完整恢复快照 */
   deleteCanvasSelection(projectID: string, ids: string[], edges: DeletedReferenceSnapshot[]): Promise<RestoreCanvasSnapshot> {
     return call("Projects.DeleteCanvasSelection", projectID, ids, edges);
   },
-  /**
-   * DeleteProject 在同一事务中删除项目、节点、版本、任务、素材与资源库条目
-   * 存在任一未终结任务时拒绝删除
-   */
   deleteProject(id: string): Promise<void> {
     return call("Projects.DeleteProject", id);
   },
-  /** GetCanvas 读取项目画布布局与节点摘要 */
   getCanvas(id: string): Promise<Canvas> {
     return call("Projects.GetCanvas", id);
   },
-  /**
-   * GetCanvasPositions 读取指定节点在项目内现存的画布坐标与层级
-   * 忽略空 ID、重复 ID 和不属于该项目的节点，查询无匹配时返回空数组
-   */
   getCanvasPositions(projectID: string, nodeIDs: string[]): Promise<Position[]> {
     return call("Projects.GetCanvasPositions", projectID, nodeIDs);
   },
-  /** GetProject 读取单个项目及当前视口 */
   getProject(id: string): Promise<Project> {
     return call("Projects.GetProject", id);
   },
-  /** ListProjects 按持久化展示顺序返回项目 */
   listProjects(): Promise<Project[]> {
     return call("Projects.ListProjects");
   },
-  /** RenameProject 去除首尾空白并校验后更新项目显示名称 */
   renameProject(id: string, name: string): Promise<Project> {
     return call("Projects.RenameProject", id, name);
   },
-  /** RestoreCanvasNodes 在同一事务中恢复可恢复节点、存活版本、布局与两端均存活的连线 */
   restoreCanvasNodes(projectID: string, snapshot: RestoreCanvasSnapshot): Promise<RestoreNodesResult> {
     return call("Projects.RestoreCanvasNodes", projectID, snapshot);
   },
-  /** UpdateNodePositions 在同一事务中更新画布坐标与层级顺序 */
   updateNodePositions(projectID: string, positions: Position[]): Promise<void> {
     return call("Projects.UpdateNodePositions", projectID, positions);
   },
-  /** UpdateViewport 持久化画布视口供后续恢复 */
   updateViewport(id: string, viewport: Viewport): Promise<Project> {
     return call("Projects.UpdateViewport", id, viewport);
   },
 } as const;
 
 export const Library = {
-  /** CreateFolder 在同一写作用域内校验范围与父文件夹后创建文件夹 */
   createFolder(input: CreateFolderInput): Promise<Folder> {
     return call("Library.CreateFolder", input);
   },
-  /** DeleteAssetItem 删除素材条目并发布 deleted 通知，随后回收归零的 Blob；回收失败时会返回错误，但条目本身已删除 */
   deleteAssetItem(id: string): Promise<void> {
     return call("Library.DeleteAssetItem", id);
   },
-  /** DeleteFolder 子文件夹、素材条目或已保存提示词任一存在时拒绝删除 */
   deleteFolder(id: string): Promise<void> {
     return call("Library.DeleteFolder", id);
   },
-  /** DeleteSavedPrompt 删除提示词及级联附件并发布 deleted 通知，随后回收归零的 Blob；回收失败时会返回错误，但提示词本身已删除 */
   deleteSavedPrompt(id: string): Promise<void> {
     return call("Library.DeleteSavedPrompt", id);
   },
-  /** GetSavedPrompt 读取提示词及其水合后的参考附件 */
   getSavedPrompt(id: string): Promise<SavedPrompt> {
     return call("Library.GetSavedPrompt", id);
   },
-  /** ImportMediaFile 先在写锁外归档为受管媒体文件，再在同一事务提交 Blob 与资源库条目，事务失败时尽力删除已写入的受管文件 */
   importMediaFile(input: ImportLibraryMediaInput): Promise<AssetItem> {
     return call("Library.ImportMediaFile", input);
   },
-  /** ListLibrary 读取指定范围的文件夹、素材条目与已保存提示词，按创建时间与 ID 稳定排序并水合媒体预览 */
   listLibrary(scope: string, projectID: string): Promise<LibrarySnapshot> {
     return call("Library.ListLibrary", scope, projectID);
   },
-  /** ListMediaItems 合并当前项目的项目级与全局媒体条目，排除文本并水合媒体预览 */
   listMediaItems(projectID: string): Promise<AssetItem[]> {
     return call("Library.ListMediaItems", projectID);
   },
-  /** MoveAssetItem 移动到指定文件夹或根层级（folderID 为空），非空时校验目标文件夹与条目同范围同项目 */
   moveAssetItem(id: string, folderID: string): Promise<AssetItem> {
     return call("Library.MoveAssetItem", id, folderID);
   },
-  /** MoveFolder 移动到指定父文件夹或根层级（parentID 为空），非空时校验同范围同项目并拒绝自移与祖先环 */
   moveFolder(id: string, parentID: string): Promise<Folder> {
     return call("Library.MoveFolder", id, parentID);
   },
-  /** MoveSavedPrompt 移动到指定文件夹或根层级（folderID 为空），非空时校验目标文件夹与提示词同范围同项目 */
   moveSavedPrompt(id: string, folderID: string): Promise<SavedPrompt> {
     return call("Library.MoveSavedPrompt", id, folderID);
   },
-  /** RenameAssetItem 去除首尾空白并校验非空后更新素材条目名称 */
   renameAssetItem(id: string, name: string): Promise<AssetItem> {
     return call("Library.RenameAssetItem", id, name);
   },
-  /** RenameFolder 去除首尾空白并校验非空后更新文件夹名称 */
   renameFolder(id: string, name: string): Promise<Folder> {
     return call("Library.RenameFolder", id, name);
   },
-  /** RenameSavedPrompt 去除首尾空白并校验非空后更新提示词名称 */
   renameSavedPrompt(id: string, name: string): Promise<SavedPrompt> {
     return call("Library.RenameSavedPrompt", id, name);
   },
-  /** SaveProjectAssetToLibrary 在同一写作用域内校验范围与目标文件夹，从项目素材复制正文或共享 Blob 为资源库条目 */
   saveProjectAssetToLibrary(input: SaveAssetToLibraryInput): Promise<AssetItem> {
     return call("Library.SaveProjectAssetToLibrary", input);
   },
-  /** SavePromptFromAsset 强制校验来源节点当前内容与素材 metadata，在单一事务内保存提示词及选中图片附件 */
   savePromptFromAsset(input: SavePromptFromAssetInput): Promise<SavedPrompt> {
     return call("Library.SavePromptFromAsset", input);
   },
-  /** SaveTextToLibrary 在同一写作用域内校验范围与目标文件夹，去除名称首尾空白并校验非空，原样保存正文文本 */
   saveTextToLibrary(input: SaveTextToLibraryInput): Promise<AssetItem> {
     return call("Library.SaveTextToLibrary", input);
   },
@@ -1106,6 +903,5 @@ export const Library = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
-  /** ResourceChanged is the frontend notification for every resource change. */
   resourceChanged: event<Change>("resourceChanged"),
 } as const;

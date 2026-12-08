@@ -31,11 +31,6 @@ export interface WorkspaceSaveCoordinatorDependencies {
 const defaultDebounceMs = 420;
 const unsavedProjectMessage = "项目仍有未保存的变更";
 
-/**
- * 工作区项目名称与视口保存协调器
- * 退出门禁严格先等待画布排空，再按名称、视口顺序合并保存项目状态
- * 返回或退出保存失败后保留完整路径失败范围，直到排空与项目保存全部成功
- */
 export class WorkspaceSaveCoordinator {
   private readonly dependencies: WorkspaceSaveCoordinatorDependencies;
   private readonly debounceMs: number;
@@ -100,7 +95,7 @@ export class WorkspaceSaveCoordinator {
     if (sameViewport(next, this.viewport)) return;
     this.viewport = { x: next.x, y: next.y, zoom: next.zoom };
     this.revision += 1;
-    // 视口平移/缩放期间每帧只更新内部坐标并重置防抖，仅在状态初次切换为 pending 时通知 React
+    // 平移/缩放期间仅首次切为 pending 时通知 React，避免每帧触发渲染
     if (!this.fullSaveFailed && this.status !== "pending") {
       this.status = "pending";
       this.publish();
@@ -113,7 +108,6 @@ export class WorkspaceSaveCoordinator {
   }
 
   applyExternalProject(latest: ExternalProjectSnapshot): void {
-    // 调用方读取后本地可能已产生新编辑，写回前必须复检
     if (!this.canSyncExternal()) return;
     const viewportChanged = !sameViewport(latest.viewport, this.persistedViewport);
     if (latest.name !== this.persistedName) {
@@ -134,7 +128,6 @@ export class WorkspaceSaveCoordinator {
       this.saveTimer = null;
     }
     while (true) {
-      // 并发调用共享同一在途保存，后加入者只标记复检
       if (this.activeSave) {
         this.rerun = true;
       }
@@ -150,10 +143,6 @@ export class WorkspaceSaveCoordinator {
     }
   }
 
-  /**
-   * HUD 保存重试：返回或退出保存失败时重跑排空与项目保存，其余失败只重试项目层
-   * 成功不返回项目列表
-   */
   async retrySave(): Promise<void> {
     if (!this.fullSaveFailed) {
       await this.flushNow();
@@ -207,7 +196,6 @@ export class WorkspaceSaveCoordinator {
     if (!saved) {
       this.fullSaveFailed = true;
     } else if (this.fullSaveFailed) {
-      // 完整路径成功后才解除失败状态
       this.fullSaveFailed = false;
       this.saveError = "";
       this.status = "saved";
@@ -240,7 +228,6 @@ export class WorkspaceSaveCoordinator {
   }
 
   private async saveSnapshot(): Promise<boolean> {
-    // 保存期间的新输入通过 revision 与 persisted 差异触发下一轮
     const currentRevision = this.revision;
     const nextName = this.name;
     const nextViewport = this.viewport;
@@ -326,7 +313,6 @@ export async function syncWorkspaceProjectChange(
   coordinator: Pick<WorkspaceSaveCoordinator, "canSyncExternal" | "applyExternalProject">,
   getProject: (projectID: string) => Promise<ExternalProjectSnapshot>,
 ): Promise<void> {
-  // 请求前后双检 canSyncExternal()，使请求前或请求在途期间产生的本地编辑、防抖定时器与在途保存优先
   if (change.resource !== "project" || change.id !== projectID) return;
   if (!coordinator.canSyncExternal()) return;
   const latest = await getProject(projectID);

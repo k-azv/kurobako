@@ -13,23 +13,15 @@ import (
 )
 
 var (
-	// ErrWritesStopped is returned for writes after application shutdown begins.
 	ErrWritesStopped = errors.New("platform: writes stopped")
-	// ErrReadOnlyScope is returned when a write is attempted inside WithRead.
 	ErrReadOnlyScope = errors.New("platform: read-only scope")
 )
 
-// Migration groups the statements of one schema version.
 type Migration struct {
 	Version    int64
 	Statements []sqlite.Statement
 }
 
-// Store owns the application's SQLite connections. Transactions serialize on
-// one write lock over the writer connection. A file-backed database runs in
-// WAL mode with a second read-only connection, so reads outside a write scope
-// never wait for a write transaction. An in-memory database has no second
-// connection and reads share the writer.
 type Store struct {
 	db     *sqlite.DB
 	reader *sqlite.DB
@@ -38,7 +30,7 @@ type Store struct {
 	writesStopped bool
 }
 
-// connectionPragmas apply to every connection. cache_size is in KiB.
+// SQLite 负值 cache_size 单位为 KiB
 var connectionPragmas = []string{
 	"PRAGMA synchronous=NORMAL",
 	"PRAGMA temp_store=MEMORY",
@@ -54,7 +46,6 @@ func applyPragmas(ctx context.Context, db *sqlite.DB, pragmas ...string) error {
 	return nil
 }
 
-// OpenStore requires the parent directory of path to exist.
 func OpenStore(ctx context.Context, path string) (*Store, error) {
 	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{})
 	if err != nil {
@@ -102,8 +93,7 @@ type schemaDatabase interface {
 	Close() error
 }
 
-// openSchemaDatabase opens a single SQLite connection without WAL or a reader
-// handle so startup schema inspection stays lightweight.
+// 启动期 schema 检查使用单连接以跳过 WAL 与读连接初始化
 var openSchemaDatabase = func(ctx context.Context, path string) (schemaDatabase, error) {
 	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{})
 	if err != nil {
@@ -112,9 +102,6 @@ var openSchemaDatabase = func(ctx context.Context, path string) (schemaDatabase,
 	return &Store{db: db}, nil
 }
 
-// RebuildDatabaseOnSchemaMismatch rebuilds a database unless its application
-// schema and version set exactly match the supplied migrations. Comparison
-// uses a fresh in-memory database as the current DDL baseline.
 func RebuildDatabaseOnSchemaMismatch(ctx context.Context, dbPath string, migrations []Migration) error {
 	if _, err := os.Stat(dbPath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -222,8 +209,6 @@ func readSchemaSnapshot(ctx context.Context, db schemaDatabase) (schemaSnapshot,
 	return snapshot, nil
 }
 
-// Query reads on the reader connection unless ctx is inside a write scope,
-// where it must see the scope's own transactions on the writer connection.
 func (store *Store) Query(ctx context.Context, sql string, args ...any) (sqlite.Rows, error) {
 	if store.reader != nil && ctx.Value(writeScopeKey{}) != store {
 		return store.reader.Query(ctx, sql, args...)
@@ -231,8 +216,6 @@ func (store *Store) Query(ctx context.Context, sql string, args ...any) (sqlite.
 	return store.db.Query(ctx, sql, args...)
 }
 
-// Transaction serializes all writes under writeMu and rejects writes once
-// StopWrites has been called.
 func (store *Store) Transaction(ctx context.Context, statements []sqlite.Statement) ([]sqlite.Result, error) {
 	if ctx.Value(writeScopeKey{}) == store {
 		return store.db.Transaction(ctx, statements)
@@ -248,8 +231,6 @@ func (store *Store) Transaction(ctx context.Context, statements []sqlite.Stateme
 	return store.db.Transaction(ctx, statements)
 }
 
-// Migrate applies each migration once, in the given order. Each version and
-// its schema_migrations row commit in one transaction.
 func (store *Store) Migrate(ctx context.Context, migrations ...Migration) error {
 	_, err := store.Transaction(ctx, []sqlite.Statement{{
 		SQL: "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)",
@@ -287,15 +268,12 @@ func (store *Store) Migrate(ctx context.Context, migrations ...Migration) error 
 	return nil
 }
 
-// StopWrites makes later transactions fail with ErrWritesStopped and waits
-// for an in-flight transaction to finish.
 func (store *Store) StopWrites() {
 	store.writeMu.Lock()
 	store.writesStopped = true
 	store.writeMu.Unlock()
 }
 
-// Close is idempotent and safe to call multiple times.
 func (store *Store) Close() error {
 	store.StopWrites()
 	return store.closeDB()
@@ -309,8 +287,7 @@ func (store *Store) closeDB() error {
 	return errors.Join(readerErr, store.db.Close())
 }
 
-// WithWrite serializes a complete read/check/write operation across modules.
-// The callback must pass its scoped context to nested writes.
+// 回调内的嵌套写操作必须传入收到的 scoped ctx
 type writeScopeKey struct{}
 
 func (store *Store) WithWrite(ctx context.Context, fn func(context.Context) error) error {
@@ -328,12 +305,7 @@ func (store *Store) WithWrite(ctx context.Context, fn func(context.Context) erro
 	return fn(context.WithValue(ctx, writeScopeKey{}, store))
 }
 
-// WithRead groups queries that must not write. It does not wait for writes:
-// each query sees the latest committed WAL snapshot of its own statement, so a
-// write committed between two queries is visible to the later one (callers that
-// need cross-table snapshot atomicity use a single joined SELECT). It remains
-// usable after StopWrites and re-enters an existing write or read scope. A read
-// scope entered outside WithWrite cannot start a write.
+// 不等待写锁，每条查询读取各自最新的已提交 WAL 快照；跨表原子快照需用单条 JOIN SELECT
 func (store *Store) WithRead(ctx context.Context, fn func(context.Context) error) error {
 	if ctx.Value(writeScopeKey{}) == store || ctx.Value(readScopeKey{}) == store {
 		return fn(ctx)

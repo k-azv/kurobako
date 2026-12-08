@@ -10,7 +10,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// CreateTextStatements builds the insert for a new text asset.
 func (service *Service) CreateTextStatements(ctx context.Context, projectID, body string) (Asset, []sqlite.Statement, error) {
 	if err := ctx.Err(); err != nil {
 		return Asset{}, nil, err
@@ -54,8 +53,6 @@ func (service *Service) CreateText(ctx context.Context, projectID, body string) 
 	return assetRecord, nil
 }
 
-// EditTextStatements applies copy-on-write in the current write scope. A text
-// body changes in place only when the requesting node is its sole holder.
 func (service *Service) EditTextStatements(ctx context.Context, id, nodeID, body string) (assetRecord Asset, statements []sqlite.Statement, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		assetRecord, err = service.GetAsset(ctx, id)
@@ -88,7 +85,6 @@ func (service *Service) EditTextStatements(ctx context.Context, id, nodeID, body
 	return
 }
 
-// EditText preserves shared bodies and returns the asset to associate with the editor.
 func (service *Service) EditText(ctx context.Context, id, nodeID, body string) (assetRecord Asset, err error) {
 	originalID := id
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {

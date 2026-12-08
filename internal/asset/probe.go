@@ -21,7 +21,6 @@ type probedMedia struct {
 	fps                       float64
 }
 
-// probeMedia checks metadata and decodes the first media segment before archiving.
 func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, err error) {
 	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path)
 	var probeDiagnostics bytes.Buffer

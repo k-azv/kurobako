@@ -2,7 +2,6 @@ import type { ViewerMedia } from "@/features/media/MediaViewer";
 import type { NodeVersion } from "@/mygo";
 import type { CanvasFlowNode } from "./nodes/CanvasFlowNode";
 
-/** Applies the live canvas node projection without replacing the viewer's preview version */
 export function projectViewerMedia(
   viewer: ViewerMedia | null,
   nodes: readonly CanvasFlowNode[],
@@ -18,7 +17,6 @@ export function projectViewerMedia(
   return { ...viewer, selectedVersionID, taskLocked };
 }
 
-/** Publishes the version strip's single read into an open node history viewer */
 export function projectViewerVersions(
   viewer: ViewerMedia | null,
   nodeID: string,

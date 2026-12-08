@@ -13,8 +13,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// RestoreNodesResult reports which nodes were restored or updated and how
-// many saved facts were skipped because their media no longer exists.
 type RestoreNodesResult struct {
 	RestoredNodeIDs       []string `json:"restored_node_ids"`
 	UpdatedNodeIDs        []string `json:"updated_node_ids"`
@@ -24,8 +22,6 @@ type RestoreNodesResult struct {
 	SkippedNodeCount      int      `json:"skipped_node_count"`
 }
 
-// ErrRestoreMediaDeleted rejects undo when every node in the batch has lost
-// all of its media and none has a recoverable draft or surviving input.
 var ErrRestoreMediaDeleted = errors.New("素材已删除，无法撤销")
 
 type restoreCandidate struct {
@@ -59,8 +55,6 @@ func versionRowFromNodeVersion(version NodeVersion, projectID, nodeID string) ge
 	}
 }
 
-// RestoreNodesStatements validates snapshots against live media and builds
-// the statements for one caller-owned restore transaction.
 func (service *Service) RestoreNodesStatements(ctx context.Context, projectID string, snapshots []DeletedNodeSnapshot, references []DeletedReferenceSnapshot) (statements []sqlite.Statement, result RestoreNodesResult, err error) {
 	result = RestoreNodesResult{
 		RestoredNodeIDs: []string{},
@@ -511,7 +505,6 @@ func insertNodeStatement(nodeRecord Node) sqlite.Statement {
 	}
 }
 
-// RestoreNode restores identity and content for a canvas deletion undo.
 func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error {
 	var result RestoreNodesResult
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {

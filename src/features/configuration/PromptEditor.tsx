@@ -74,7 +74,7 @@ export const PromptEditor = memo(
       readOnly: readOnly || disabled,
       disabled,
     });
-    // 记录近期通过 onUpdate 发出但尚未被 React 追平的值，防止快速输入时旧 render 回写覆盖编辑器与历史
+    // 暂存近期通过 onUpdate 发出但尚未被 React 回传的值，防止旧 render 覆盖输入与历史
     const emittedQueue = useRef<string[]>([value]);
     const lastSyncedText = useRef(value);
     const latestProps = useRef({ value, resetKey, nodeID });
@@ -85,7 +85,7 @@ export const PromptEditor = memo(
     const compositionRef = useRef<ImeComposition | null>(null);
     const preComposeValue = useRef(value);
 
-    // 同一节点内同步更新回调；跨节点切换时保留旧节点回调直至 useLayoutEffect 完成旧节点组合态冲刷
+    // 跨节点切换时保留旧节点回调，待 useLayoutEffect 冲刷完旧节点组合态后再切换
     if (handlers.current.nodeID === nodeID) {
       handlers.current = {
         nodeID,
@@ -230,7 +230,6 @@ interface UsePromptNodeSwitchOptions {
   applyExternalState: (instance: EditorInstance, text: string, key: string) => void;
 }
 
-// 切换节点时复用已挂载的 TipTap Editor，先将上一节点的待结算 IME 文本写回旧回调，再重置 EditorState 切分撤销边界
 function usePromptNodeSwitch(options: UsePromptNodeSwitchOptions) {
   const {
     appliedNodeID,
@@ -339,7 +338,6 @@ function usePromptEditorSync({
     if (resetChanged) {
       appliedResetKey.current = resetKey;
     } else {
-      // 普通按键回声命中 lastSyncedText 或 emittedQueue 时直接短路，避免每键重读 ProseMirror 文档
       if (value === lastSyncedText.current) {
         emittedQueue.current = [value];
         return;
@@ -356,7 +354,6 @@ function usePromptEditorSync({
         return;
       }
     }
-    // 外部覆盖、版本切换/撤销或草稿重置时重新构建 EditorState 以切分独立文本历史边界
     const state = EditorState.create({
       schema: editor.schema,
       doc: editor.schema.nodeFromJSON(promptTextToDocument(value)),

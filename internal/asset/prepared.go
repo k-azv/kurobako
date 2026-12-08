@@ -10,8 +10,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 )
 
-// PreparedMedia is a validated managed file whose logical rows are not yet
-// committed. The caller transfers the file into its transaction or releases it.
+// 持有未提交受管文件的所有权：事务提交后调用 Commit，否则由 Release 删除
 type PreparedMedia struct {
 	Asset      Asset
 	Blob       Blob
@@ -21,7 +20,6 @@ type PreparedMedia struct {
 	released    bool
 }
 
-// Release removes an uncommitted managed file. It is idempotent.
 func (prepared *PreparedMedia) Release() {
 	if prepared == nil || prepared.released {
 		return
@@ -32,15 +30,12 @@ func (prepared *PreparedMedia) Release() {
 	}
 }
 
-// Commit transfers ownership of the prepared managed file to the caller.
 func (prepared *PreparedMedia) Commit() {
 	if prepared != nil {
 		prepared.released = true
 	}
 }
 
-// PrepareMedia validates and archives one source stream into the managed root
-// without opening a database transaction.
 func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (*PreparedMedia, error) {
 	if err := service.ensureProjectExists(ctx, projectID); err != nil {
 		return nil, err

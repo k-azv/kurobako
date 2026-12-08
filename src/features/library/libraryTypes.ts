@@ -50,7 +50,6 @@ export type InlineEditState = {
 
 export type ApplyPromptOutcome = "applied" | "cancelled";
 
-/** Returns a single-line excerpt truncated to 92 characters */
 export function excerpt(value: string): string {
   const compact = value.trim().replace(/\s+/g, " ");
   if (!compact) return "空内容";

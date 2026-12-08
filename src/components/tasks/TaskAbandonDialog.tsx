@@ -149,7 +149,6 @@ export function TaskAbandonDialog({
   }, [open, task?.id]);
 
   useEffect(() => {
-    // 终态任务不能再放弃；确认框跟随实时 TaskSummary 自动收起，避免展示失效操作
     if (!open || !task || terminalCloseHandled.current) return;
     if (!isTerminalTaskStatus(task.status)) return;
     terminalCloseHandled.current = true;

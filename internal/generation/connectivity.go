@@ -13,7 +13,6 @@ import (
 
 const maxResponseBytes = 4 << 20
 
-// PingResult reports connectivity and whether model discovery is available.
 type PingResult struct {
 	OK                 bool   `json:"ok"`
 	DiscoverySupported bool   `json:"discovery_supported"`
@@ -25,7 +24,6 @@ type miniMaxBaseResp struct {
 	StatusMsg  string `json:"status_msg"`
 }
 
-// PingProvider verifies connectivity for a stored provider.
 func (service *Service) PingProvider(ctx context.Context, id string) (PingResult, error) {
 	if err := service.ready(); err != nil {
 		return PingResult{}, err
@@ -37,9 +35,6 @@ func (service *Service) PingProvider(ctx context.Context, id string) (PingResult
 	return service.ping(ctx, provider)
 }
 
-// PingProviderInput verifies an unsaved provider draft. With ReuseStoredAPIKey
-// it reads only the stored credential of ProviderID when APIKey is empty;
-// otherwise every field comes from the input.
 func (service *Service) PingProviderInput(ctx context.Context, input PingProviderInput) (PingResult, error) {
 	if err := service.ready(); err != nil {
 		return PingResult{}, err
@@ -150,8 +145,6 @@ func miniMaxBusinessError(baseResp *miniMaxBaseResp) error {
 	return fmt.Errorf("generation: MiniMax 业务错误(%d): %s", baseResp.StatusCode, message)
 }
 
-// DiscoverProviderModels fetches the remote model list for a text provider and
-// merges it non-destructively with manual model identifiers.
 func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (DiscoverModelsResult, error) {
 	if err := service.ready(); err != nil {
 		return DiscoverModelsResult{}, err

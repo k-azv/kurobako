@@ -27,20 +27,16 @@ type Asset struct {
 	Width        int     `json:"width"`
 	Height       int     `json:"height"`
 	MediaURL     string  `json:"media_url"`
-	// ThumbnailURL is empty unless a downscaled copy is available.
-	ThumbnailURL string `json:"thumbnail_url,omitempty"`
-	HasMetadata  bool   `json:"has_metadata"`
+	ThumbnailURL string  `json:"thumbnail_url,omitempty"`
+	HasMetadata  bool    `json:"has_metadata"`
 }
 
-// AssetSummary carries the identity fields other modules need to validate
-// asset ownership without reading asset bodies.
 type AssetSummary struct {
 	ID        string `json:"id"`
 	ProjectID string `json:"project_id"`
 	Kind      string `json:"kind"`
 }
 
-// Blob is the immutable managed media file shared by logical records.
 type Blob struct {
 	ID           string  `json:"id"`
 	Kind         string  `json:"kind"`
@@ -62,8 +58,7 @@ type MediaPreview struct {
 	Name       string  `json:"name"`
 	MIMEType   string  `json:"mime_type"`
 	MediaURL   string  `json:"media_url"`
-	// ThumbnailURL is empty unless a downscaled copy is available; consumers
-	// fall back to MediaURL.
+	// 为空时调用方应回退到 MediaURL
 	ThumbnailURL string `json:"thumbnail_url,omitempty"`
 	SizeBytes    int64  `json:"size_bytes"`
 	Width        int    `json:"width"`
@@ -76,8 +71,6 @@ const (
 	UsageTierDetachable = 2
 )
 
-// ErrInvalidMedia classifies a fully copied media payload whose bytes cannot
-// be decoded or whose detected type does not satisfy the requested contract.
 var ErrInvalidMedia = errors.New("asset: invalid media")
 
 func invalidMediaf(format string, args ...any) error {
@@ -101,7 +94,6 @@ type UsageChecker interface {
 	AssetUsages(context.Context, string) ([]AssetUsage, error)
 }
 
-// ProjectChecker reports whether a target project exists.
 type ProjectChecker interface {
 	ProjectExists(ctx context.Context, projectID string) (bool, error)
 }
@@ -151,13 +143,10 @@ func (service *Service) ensureProjectExists(ctx context.Context, projectID strin
 	return nil
 }
 
-// EnsureProjectExists lets other modules validate a project before creating
-// records that reference it in the same write scope.
 func (service *Service) EnsureProjectExists(ctx context.Context, projectID string) error {
 	return service.ensureProjectExists(ctx, projectID)
 }
 
-// RegisterMediaOrigin authorizes browser CORS reads for managed media.
 func (service *Service) RegisterMediaOrigin(origin string) error {
 	return service.media.RegisterOrigin(origin)
 }
@@ -223,8 +212,6 @@ func Migrations() []platform.Migration {
 	}}
 }
 
-// GetAssets returns the requested assets, including text assets, in one
-// batch. Missing IDs are omitted from the result.
 func (service *Service) GetAssets(ctx context.Context, assetIDs []string) (map[string]Asset, error) {
 	assets := map[string]Asset{}
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
@@ -309,7 +296,6 @@ func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) 
 	return record, nil
 }
 
-// GetAssetSummaries batch-reads identity fields, omitting missing assets.
 func (service *Service) GetAssetSummaries(ctx context.Context, assetIDs []string) (map[string]AssetSummary, error) {
 	summaries := map[string]AssetSummary{}
 	ids := uniqueAssetIDs(assetIDs)
@@ -386,8 +372,6 @@ func (service *Service) ListProjectAssets(ctx context.Context, projectID string)
 	return out, nil
 }
 
-// CountProjectMediaAssets counts the non-text assets of each project in one
-// query. Projects without media are absent from the result.
 func (service *Service) CountProjectMediaAssets(ctx context.Context, projectIDs []string) (map[string]int, error) {
 	counts := make(map[string]int, len(projectIDs))
 	err := platform.EachIDBatch(uniqueAssetIDs(projectIDs), func(batch []string) error {
@@ -414,15 +398,11 @@ func (service *Service) CountProjectMediaAssets(ctx context.Context, projectIDs 
 	return counts, err
 }
 
-// ProjectCover is the first image of a project, or its first video when it
-// has no image, ordered by asset ID.
 type ProjectCover struct {
 	Kind    string
 	Preview MediaPreview
 }
 
-// FirstProjectCovers finds the cover of each requested project. Projects
-// without an image or video asset are absent from the result.
 func (service *Service) FirstProjectCovers(ctx context.Context, projectIDs []string) (map[string]ProjectCover, error) {
 	covers := make(map[string]ProjectCover, len(projectIDs))
 	coverAssets := make(map[string]string, len(projectIDs))
@@ -459,8 +439,6 @@ func (service *Service) FirstProjectCovers(ctx context.Context, projectIDs []str
 	return covers, nil
 }
 
-// Preview returns display metadata for a media asset, or nil for text and
-// assets without a managed file.
 func (service *Service) Preview(assetRecord Asset) *MediaPreview {
 	if assetRecord.Kind == "text" || assetRecord.RelativePath == "" {
 		return nil

@@ -133,7 +133,6 @@ type SavePromptFromAssetInput struct {
 	SelectedSlotIndices []int  `json:"selected_slot_indices"`
 }
 
-// Service owns project and global library records.
 type Service struct {
 	store       *platform.Store
 	assets      *asset.Service
@@ -149,7 +148,6 @@ func (service *Service) AttachNodeContent(checker NodeContentChecker) {
 	service.nodeContent = checker
 }
 
-// Migrations creates the library tables.
 func Migrations() []platform.Migration {
 	return []platform.Migration{{
 		Version: 5,
@@ -213,7 +211,6 @@ func Migrations() []platform.Migration {
 	}}
 }
 
-// BlobHolders reports library records that explicitly hold a blob.
 func (service *Service) BlobHolders(ctx context.Context, blobID string) ([]asset.BlobHolder, error) {
 	holders := []asset.BlobHolder{}
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
@@ -317,8 +314,6 @@ func (service *Service) BlobHolders(ctx context.Context, blobID string) ([]asset
 	return holders, nil
 }
 
-// DeleteProjectStatements removes only project-scoped library records and
-// returns the blob IDs those records held.
 func (service *Service) DeleteProjectStatements(ctx context.Context, projectID string) ([]sqlite.Statement, []string, error) {
 	blobSet := map[string]struct{}{}
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {

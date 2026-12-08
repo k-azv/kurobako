@@ -33,9 +33,6 @@ interface TextFlushFailure {
 const defaultDebounceMs = 260;
 const unsavedTextMessage = "文本内容仍有未保存的变更";
 
-/**
- * 画布文本正文的日常保存，以及退出前文本、位置与草稿的保存顺序
- */
 export class CanvasSaveCoordinator {
   private readonly dependencies: CanvasSaveCoordinatorDependencies;
   private readonly queue: CanvasSerialQueue;
@@ -189,7 +186,6 @@ export class CanvasSaveCoordinator {
   }
 
   private throwIfDraftFlushFailed(results: PromiseSettledResult<void>[]): void {
-    // allSettled 保持控制器枚举顺序，rejected 与 snapshot.hasFailure 分两轮判定
     const failure = firstRejection(results);
     if (failure) {
       const text = this.dependencies.formatError(failure.reason);

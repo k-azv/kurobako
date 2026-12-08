@@ -6,11 +6,6 @@ type OperationEntry = {
   token: number;
 };
 
-/**
- * Serializes add and delete commits for one project asset while leaving different assets
- * independent. Releases are token-bound so an operation from a previous library session
- * cannot clear a newer operation for the same asset.
- */
 export class ProjectAssetOperationGate {
   private nextToken = 0;
   private readonly operations = new Map<string, OperationEntry>();

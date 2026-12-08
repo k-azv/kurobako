@@ -62,8 +62,6 @@ export function useConfigurationUploads({
     );
   };
 
-  // transfer 返回 undefined 表示复检后节点已删除或进入只读态，此时在导入前释放预留；
-  // 归档完成但尚未移交控制器时，失败路径负责取消预留并删除已导入素材
   const runTrackedUpload = async (
     token: string | undefined,
     transfer: () => Promise<Asset | undefined>,

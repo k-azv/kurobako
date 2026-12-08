@@ -186,19 +186,12 @@ export function reconcileCanvasNodes(
   return nextNodes;
 }
 
-/**
- * 画布同步协调器
- * loadGeneration 决定读取响应的有效性，只有最新一轮 reload 可以写入状态
- * subscriptionEpoch 区分 StrictMode 前后两轮订阅，旧轮次任务不得在新轮次激活后读取
- */
 export class CanvasSyncCoordinator {
   private readonly dependencies: CanvasSyncCoordinatorDependencies;
   private readState: CanvasReadState = "loading";
   private readonly readStateListeners = new Set<(state: CanvasReadState) => void>();
   private loadGeneration = 0;
-  // 每次 beginSubscription 递增，旧轮次任务只认领创建时的 epoch
   private subscriptionEpoch = 0;
-  // 当前活跃订阅轮次，0 表示已无订阅可执行读取
   private activeEpoch = 0;
 
   constructor(dependencies: CanvasSyncCoordinatorDependencies) {
@@ -218,7 +211,6 @@ export class CanvasSyncCoordinator {
     this.subscriptionEpoch += 1;
     const epoch = this.subscriptionEpoch;
     this.activeEpoch = epoch;
-    // 旧轮次已入队任务不能在新轮次重新激活后继续读取
     const isCurrent = () => this.activeEpoch === epoch;
     return {
       enqueueInitialLoad: () => {
@@ -232,8 +224,7 @@ export class CanvasSyncCoordinator {
       },
       handleResourceChange: (change) => this.handleResourceChange(change, isCurrent),
       dispose: () => {
-        // 推进 loadGeneration 使在途读取失效；若本订阅仍是当前轮次则归零 activeEpoch，
-        // 阻止 StrictMode cleanup 后旧轮次排队任务在重挂载后重新发起读取
+        // 归零 activeEpoch 阻止 StrictMode cleanup 后旧轮次排队任务在重挂载后重新发起读取
         if (this.activeEpoch === epoch) {
           this.activeEpoch = 0;
         }
@@ -248,11 +239,7 @@ export class CanvasSyncCoordinator {
     for (const listener of this.readStateListeners) listener(next);
   }
 
-  /**
-   * 递增 loadGeneration 后重读画布，迟到 fetchCanvas 响应因代次过期被丢弃
-   * 本方法既可由 CanvasSerialQueue 内任务触发，也可由版本操作或撤销回调在队列任务内直接调用，
-   * 直接调用用于保持调用方已建立的串行顺序
-   */
+  // 允许在外部队列任务内直接调用，以保持调用方已建立的串行顺序
   async reload(changedNodeID?: string): Promise<void> {
     const generation = ++this.loadGeneration;
     const canvasValue = await this.dependencies.fetchCanvas(this.dependencies.projectID);

@@ -18,7 +18,6 @@ interface ProjectableCanvasNode {
   };
 }
 
-/** Projects the mounted canvas into the identity data consumed by workspace overlays */
 export function projectCanvasNodes(
   nodes: readonly ProjectableCanvasNode[],
 ): CanvasNodeProjectionMap {

@@ -61,7 +61,6 @@ type draftTarget struct {
 	linkedReferences []NodeReference
 }
 
-// PlanNodeDraftEdit 基于传入的当前有效草稿推演单次草稿编辑结果，不写入存储、不递增 revision，也不发布变更通知
 func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, req PlanNodeDraftEditRequest) (NodeDraft, error) {
 	var edit func(context.Context, NodeDraft, plannedEditContext) (NodeDraft, []string, error)
 	switch req.Operation {
@@ -98,9 +97,6 @@ func (service *Service) PlanNodeDraftEdit(ctx context.Context, nodeID string, re
 	return service.finishPlannedDraft(ctx, target.nodeType, draft, kinds, target.linkedReferences, req.SourceTypes)
 }
 
-// AssessDraftReferenceAdmission evaluates one candidate media kind against the
-// supplied effective draft without locking the node, writing storage, bumping
-// the revision, or publishing a change notification.
 func (service *Service) AssessDraftReferenceAdmission(ctx context.Context, nodeID string, req AssessDraftReferenceAdmissionRequest) (DraftReferenceAdmissionResult, error) {
 	target, err := service.loadDraftTarget(ctx, nodeID)
 	if err != nil {
@@ -118,9 +114,6 @@ func (service *Service) AssessDraftReferenceAdmission(ctx context.Context, nodeI
 	return result, err
 }
 
-// assessDraftAdmissionForTarget resolves the current model, mode, and reference
-// kinds before applying the shared admission rules. An unresolved draft returns
-// a not-loaded result rather than an error.
 func (service *Service) assessDraftAdmissionForTarget(
 	ctx context.Context,
 	nodeType string,

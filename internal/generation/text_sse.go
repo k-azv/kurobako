@@ -11,10 +11,7 @@ import (
 
 var errTextStreamComplete = errors.New("generation: text stream complete")
 
-// runTextSSEStream requires a terminal signal before reporting success.
-// Returning completed without an error records the terminal signal but keeps
-// reading, so later error events still fail the stream. Returning
-// errTextStreamComplete stops reading immediately.
+// completed 为 true 但 err 为 nil 时继续读取，确保后续 error 事件仍能使流失败；errTextStreamComplete 才立即终止读取
 func runTextSSEStream(
 	ctx context.Context,
 	body io.Reader,

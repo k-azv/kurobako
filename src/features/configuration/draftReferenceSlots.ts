@@ -27,12 +27,6 @@ export interface ReferenceSlotPlanContext {
   sourceTypes: Record<string, string>;
 }
 
-/**
- * 维护配置浮舱参考槽位的稳定渲染键（含同素材重复槽位身份）与槽位编辑指令规划：
- * `canApply` 走只读匹配，不分配或提交任何序号；`planEdit` 预检通过后调用 `resolveForPlan` 为当前基准槽位建键，
- * 并将当前完整规划键表保留到 `reserved` 中，使推演在途期间即使经历「新草稿 → 旧草稿 → 克隆新草稿」反复重渲染仍保持同一键；
- * 推演完成由 `sync` 提交目标序列并清空 `reserved`
- */
 export class DraftReferenceSlotTracker {
   private next = 0;
   private entries: ReferenceSlotKeyEntry[] = [];
@@ -68,13 +62,6 @@ export class DraftReferenceSlotTracker {
     return this.buildEdit(base, this.resolveForPlan(base.references), command, context);
   }
 
-  /**
-   * 分两步以逐槽身份校验为前提同步稳定键：
-   * 1) 仅当 `applied.references` 与 `entries` 长度及逐槽身份均一致时，才提交 `this.entries`、绑定 `applied.references`
-   *    并清空本次 `reserved` 暂存；不一致则直接放弃，不改写既有表与保留键
-   * 2) 再独立校验可选 `live.references` 是否仍与 `entries` 长度及逐槽身份一致；
-   *    仅在完全一致时绑定 `live.references`，若推演期间并发增删或重排导致 `live` 偏离则跳过 `live` 绑定
-   */
   sync(applied: NodeDraft, entries: ReferenceSlotKeyEntry[], live?: NodeDraft): void {
     if (!entriesMatchReferences(applied.references, entries)) return;
     this.entries = entries.map((entry) => ({ ...entry }));
@@ -152,7 +139,6 @@ export class DraftReferenceSlotTracker {
     }
   }
 
-  // 只读匹配已有槽位键，未见槽位保持空键而不递增 next
   private inspectKeys(references: ReferenceSlot[]): KeyedReferenceSlot[] {
     return this.computeKeys(references, false);
   }

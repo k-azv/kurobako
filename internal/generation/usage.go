@@ -8,8 +8,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// AssetUsages reports task-frozen inputs and surviving version outputs as
-// tier-one blockers.
 func (service *Service) AssetUsages(ctx context.Context, assetID string) ([]asset.AssetUsage, error) {
 	if service == nil || service.store == nil || assetID == "" {
 		return []asset.AssetUsage{}, nil

@@ -10,7 +10,6 @@ export interface InlineNameInputProps {
   onCancel: () => void;
 }
 
-/** Reusable inline input with IME guard and Escape/Blur race prevention */
 export function InlineNameInput({
   initialValue,
   placeholder,

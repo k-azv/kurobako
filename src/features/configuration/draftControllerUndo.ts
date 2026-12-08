@@ -70,7 +70,6 @@ export function applyVersionConfig(
   coupledTracked: boolean;
 }> {
   state.clearPromptDebounce();
-  // 在入队瞬间捕获 queueEpoch，确保 reset/discard/dispose 后排队中的旧操作自动失效
   const epoch = state.queueEpoch;
   const priorEdits = [...state.pendingEdits];
   return state.operationQueue.enqueue(async () => {
@@ -89,8 +88,6 @@ export function applyVersionConfig(
       throw new DraftPreviewChangedError();
     }
     state.undoHistory.invalidateCoupledLink();
-    // 读取 baseDraft、捕获 checkpoint、进入屏障到派发服务端写入全程同步无 await，
-    // 防止微任务 editDraft()/reset() 插入造成旧修订并发保存或吞掉并发输入
     const lease = enterServerMutation(state, epoch);
     let result: { draft: NodeDraft; notice: string };
     try {
@@ -133,7 +130,6 @@ export function undoDockEdit(state: DraftSession): Promise<{ undone: boolean; er
   return enqueueOperation(
     state,
     async (epoch) => {
-      // 先检查入队时已在途的前序推演/撤销结果，失败时中止本次撤销并保留当前草稿与撤销栈
       await rethrowFirstRejection(state, priorEdits, epoch);
       await waitForBackgroundBarriers(state);
       if (isEpochStale(state, epoch)) return { undone: false };
@@ -177,7 +173,6 @@ async function commitServerUndoMutation(
   if (!state.confirmedDraft) {
     applyLoadedDraft(state, await state.dependencies.load(state.nodeID), epoch);
   }
-  // 同步捕获基准与编辑序号并立即派发保存，防止微任务插入竞争旧修订
   const lease = enterServerMutation(state, epoch);
   try {
     prepareServerDispatch(state, lease.baseDraft, epoch);
@@ -199,7 +194,7 @@ async function performServerUndo(
   entry: DraftUndoEntry,
   epoch: number,
 ): Promise<{ undone: boolean; error?: string }> {
-  // 进入新一轮版本撤销尝试时先清除上次撤销错误；仅状态实际变更时才失效快照缓存，避免无失败时破坏引用稳定性
+  // 仅状态实际变更时失效快照，避免无失败时破坏引用稳定性
   if (state.undoHistory.clearFailure()) {
     state.invalidateSnapshot();
   }
@@ -303,7 +298,6 @@ export function tryUndoCoupledApply(
   return enqueueOperation(
     state,
     async (epoch) => {
-      // 先检查入队时已在途的前序编辑结果，避免推演失败后仍回退前序历史状态
       await rethrowFirstRejection(state, priorEdits, epoch);
       return performCoupledUndo(state, coupledToken, epoch);
     },
@@ -321,7 +315,6 @@ async function commitCoupledUndoMutation(
   if (!state.confirmedDraft) {
     applyLoadedDraft(state, await state.dependencies.load(state.nodeID), epoch);
   }
-  // 同步捕获基准与编辑序号并立即派发保存，防止微任务插入竞争旧修订
   const lease = enterServerMutation(state, epoch);
   try {
     prepareServerDispatch(state, lease.baseDraft, epoch);

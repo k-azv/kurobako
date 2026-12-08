@@ -166,8 +166,6 @@ func countInputsByRoleAndKind(inputs []generation.Input, defaultEmptyRole string
 	return roleCounts, kindCounts
 }
 
-// buildDraftReferenceAdmission summarizes the base admission facts for the
-// media kinds shared by every generation input mode.
 func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation.Input) DraftReferenceAdmission {
 	acceptedSet := map[string]bool{}
 	for _, kinds := range mode.Roles {
@@ -205,8 +203,6 @@ func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation
 	return DraftReferenceAdmission{Ready: true, Kinds: kinds}
 }
 
-// evaluateReferenceAdmission applies the shared rejection order used by every
-// reference admission path.
 func evaluateReferenceAdmission(admission DraftReferenceAdmission, kind string, reservedCount int) DraftReferenceAdmissionResult {
 	if !admission.Ready {
 		return DraftReferenceAdmissionResult{Allowed: false, Reason: "节点草稿尚未加载"}

@@ -35,9 +35,7 @@ type textImageInput struct {
 	Data     string
 }
 
-// RegisterTextDrivers registers the built-in HTTP implementations for every
-// supported text protocol. Registration must happen before the task engine
-// starts.
+// 必须在 taskEngine 启动前调用
 func RegisterTextDrivers(service *Service) error {
 	for _, protocol := range TextProtocols() {
 		if err := service.RegisterTextDriver(protocol, textHTTPDriver{}); err != nil {
@@ -234,10 +232,7 @@ func textTemperature(params map[string]string) (*float64, error) {
 	return &value, nil
 }
 
-// textLiveMaxTokens caps the MiniMax text models used by the Live smoke
-// matrix at the outbound request boundary. Applying the cap here limits real
-// request cost while leaving the model parameter whitelist and ValidateDraft
-// contract unchanged.
+// 仅在 Live 冒烟出站边界截断 max_tokens 以控制开销，不改动模型参数白名单与 ValidateDraft 契约
 func textLiveMaxTokens(modelID string) *int {
 	if os.Getenv(liveMiniMaxEnv) != "1" {
 		return nil

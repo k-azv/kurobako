@@ -40,8 +40,6 @@ func registerE2ELoopbackDrivers(catalog *generation.Service) error {
 	return nil
 }
 
-// e2eLoopbackDriver routes generation calls to the desktop E2E fake provider.
-// It never trusts a provider base URL outside the loopback guard.
 type e2eLoopbackDriver struct {
 	mu      sync.Mutex
 	clients map[*http.Client]*http.Client

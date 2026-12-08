@@ -14,7 +14,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// ErrDraftRevisionConflict rejects a save based on a stale revision.
 var ErrDraftRevisionConflict = errors.New("node: draft revision conflict")
 
 type ReferenceSlot struct {
@@ -39,9 +38,6 @@ type DraftReferenceAdmission struct {
 	Kinds map[string]DraftReferenceKindAdmission `json:"kinds"`
 }
 
-// NodeDraft is the editable generation configuration of one node. Only the
-// configuration facts are persisted; revision, availability, ordered_image_mode,
-// reference_admission, and diagnostic fields are read views.
 type NodeDraft struct {
 	Revision           int                          `json:"revision"`
 	ExpectedRevision   int                          `json:"expected_revision"`
@@ -61,7 +57,6 @@ type NodeDraft struct {
 	Warnings           []string                     `json:"warnings"`
 }
 
-// ParamStashKey isolates stashed parameters by provider and model identity.
 func ParamStashKey(providerID, modelID string) string {
 	return providerID + "|" + modelID
 }
@@ -251,8 +246,6 @@ const draftAssetRows = `SELECT config.node_id,
 	FROM node_config AS config JOIN json_each(config.config,'$.references') AS ref
 	WHERE json_extract(ref.value,'$.kind')='independent_asset'`
 
-// draftConfigStatements updates the stored draft and rebuilds the independent
-// asset index in the same transaction so deletion checks see the saved slots.
 func draftConfigStatements(nodeID string, config draftConfig, revision int) ([]sqlite.Statement, error) {
 	encoded, err := json.Marshal(config)
 	if err != nil {
@@ -276,8 +269,6 @@ func draftAssetIndexStatements(nodeID string) []sqlite.Statement {
 	}
 }
 
-// ReconcileDraftAssetIndex restores the deletion index before the application
-// accepts requests. A reference to an already-deleted asset is discarded.
 func (service *Service) ReconcileDraftAssetIndex(ctx context.Context) error {
 	return service.store.WithWrite(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx, `WITH expected AS (`+draftAssetRows+`),
@@ -354,7 +345,6 @@ func (service *Service) loadDraftConfig(ctx context.Context, nodeID string) (dra
 	return config, int(revision), true, nil
 }
 
-// defaultDraft picks the first available provider and model for a node type.
 func (service *Service) defaultDraft(ctx context.Context, kind string) NodeDraft {
 	draft := NodeDraft{
 		Params:     map[string]string{},
@@ -383,9 +373,7 @@ func (service *Service) defaultDraft(ctx context.Context, kind string) NodeDraft
 	return draft
 }
 
-// loadDraftSnapshot reads the node type, stored draft config/revision, and
-// linked node references in one SELECT so WAL readers observe a single atomic
-// snapshot without torn reads between node_config and node_references.
+// 单条 SELECT 读取节点、草稿与连线，避免 WAL 读视图在 node_config 与 node_references 间出现撕裂读
 func (service *Service) loadDraftSnapshot(ctx context.Context, id string) (Node, draftConfig, int, bool, error) {
 	rows, err := service.store.Query(ctx, `SELECT n.type, c.config, c.revision, s.id, s.type, s.current_asset_id
 		FROM nodes n
@@ -619,13 +607,12 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 					return fmt.Errorf("node: 模型与节点类型不兼容")
 				}
 			case errors.Is(resolveErr, generation.ErrProviderNotFound), errors.Is(resolveErr, generation.ErrModelNotFound):
-				// A stale provider or removed model keeps the draft saveable.
+				// 失效的服务商或已移除模型仍允许保存草稿
 			default:
 				return resolveErr
 			}
 		}
 
-		// Batch-load all referenced assets and source nodes once before validating.
 		independentAssetIDs := make([]string, 0, len(draft.References))
 		sourceNodeIDs := make([]string, 0, len(draft.References))
 		for _, slot := range draft.References {
@@ -741,8 +728,6 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 	return saved, nil
 }
 
-// SetDraftAsset appends an independent reference after deduplicating the asset.
-// The supplied slot determines the new reference role.
 func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string) (err error) {
 	defer func() {
 		if err == nil {

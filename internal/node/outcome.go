@@ -9,15 +9,10 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// OutcomeBuilder 为生成成果事务构建节点相关 SQL
 type OutcomeBuilder struct {
 	service *Service
 }
 
-// NewOutcomeStatementBuilder constructs the node-side statement builder used
-// by generation's archive transaction. The builder only builds node-domain
-// statements: it does not write generation versions and does not report media
-// asset creation, which generation publishes on its own.
 func NewOutcomeStatementBuilder(service *Service) *OutcomeBuilder {
 	return &OutcomeBuilder{service: service}
 }
@@ -29,8 +24,6 @@ type outcomeTarget struct {
 	nextVersionNumber int
 }
 
-// loadOutcomeTarget reads the target inside the caller's write scope and
-// rejects a missing row, a mismatched project, or a mismatched node kind.
 func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID, nodeID, expectedKind string) (outcomeTarget, error) {
 	rows, err := builder.service.store.Query(ctx, `SELECT
 		project_id,type,COALESCE(current_asset_id,''),next_version_number
@@ -57,7 +50,6 @@ func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID,
 	}, nil
 }
 
-// BuildMediaOutcomeStatements 实现 generation.OutcomeStatementBuilder
 func (builder *OutcomeBuilder) BuildMediaOutcomeStatements(ctx context.Context, outcome generation.MediaOutcome) (generation.MediaOutcomePlan, error) {
 	target, err := builder.loadOutcomeTarget(ctx, outcome.ProjectID, outcome.NodeID, outcome.NodeKind)
 	if err != nil {
@@ -84,7 +76,6 @@ func (builder *OutcomeBuilder) BuildMediaOutcomeStatements(ctx context.Context, 
 	}, nil
 }
 
-// BuildTextOutcomeStatements 实现 generation.OutcomeStatementBuilder
 func (builder *OutcomeBuilder) BuildTextOutcomeStatements(ctx context.Context, outcome generation.TextOutcome) (generation.TextOutcomePlan, error) {
 	target, err := builder.loadOutcomeTarget(ctx, outcome.ProjectID, outcome.NodeID, "text")
 	if err != nil {

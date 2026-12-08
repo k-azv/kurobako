@@ -11,10 +11,6 @@ export interface CanvasUndoHistoryDependencies {
 
 const removedMaterialMessage = "素材已删除，无法撤销";
 
-/**
- * 单一画布 LIFO 撤销历史
- * 撤销任务进入画布串行队列后才读取栈顶，普通失败保留条目，不可恢复素材失败消费条目
- */
 export class CanvasUndoHistory {
   private stack: CanvasUndoAction[] = [];
   private readonly dependencies: CanvasUndoHistoryDependencies;

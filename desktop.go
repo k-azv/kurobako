@@ -210,7 +210,6 @@ func (a *desktop) quitFinalizeBudget() time.Duration {
 	return 10 * time.Second
 }
 
-// attemptQuit 执行退出序列；非系统结束的退出先请求确认，再暂停任务引擎，取消确认不会阻塞工作
 func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting bool, err error) {
 	if ctx == nil {
 		ctx = context.Background()

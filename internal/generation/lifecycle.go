@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// ActiveLocalTaskCount counts tasks that still occupy the local scheduler or
-// a remote execution slot. Uncertain and terminal tasks are excluded.
 func (service *Service) ActiveLocalTaskCount(ctx context.Context) (int, error) {
 	if service == nil || service.store == nil {
 		return 0, fmt.Errorf("generation: task engine is unavailable")
@@ -27,8 +25,6 @@ func (service *Service) ActiveLocalTaskCount(ctx context.Context) (int, error) {
 	return int(count), nil
 }
 
-// PauseForQuit rejects new submissions and dispatches, then waits briefly for
-// submissions already reaching a provider to persist their remote task id.
 func (service *Service) PauseForQuit(ctx context.Context, graceTimeout time.Duration) error {
 	if service == nil || service.tasks == nil {
 		return ErrTaskEngineNotStarted
@@ -60,8 +56,6 @@ func (service *Service) PauseForQuit(ctx context.Context, graceTimeout time.Dura
 	}
 }
 
-// ResumeFromQuit re-enables submission and wakes the dispatcher after a failed
-// quit-save phase.
 func (service *Service) ResumeFromQuit() {
 	if service == nil || service.tasks == nil {
 		return

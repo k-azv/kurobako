@@ -397,7 +397,6 @@ function useConfigurationLoad(context: UseDraftPanelEditingInput) {
   const load = useCallback(
     async (session: number) => {
       const token = controller.captureRefreshToken();
-      // 利用已知 anchorType 并行请求节点、草稿与模型目录，消除串行等待
       const [nodeRecord, draftValue, initialModels] = await Promise.all([
         Nodes.getNode(nodeID),
         Nodes.getNodeDraft(nodeID),

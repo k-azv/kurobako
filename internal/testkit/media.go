@@ -11,13 +11,10 @@ import (
 	"testing"
 )
 
-// PNG encodes a minimal valid RGBA PNG of the given dimensions.
 func PNG(w, h int) []byte {
 	return PNGShade(w, h, 0)
 }
 
-// PNGShade encodes a minimal valid RGBA PNG filled with a deterministic pixel
-// shade, useful when tests require distinct content hashes at identical sizes.
 func PNGShade(w, h int, shade uint8) []byte {
 	if w <= 0 || h <= 0 {
 		panic("testkit.PNG: width and height must be positive")
@@ -38,8 +35,6 @@ func PNGShade(w, h int, shade uint8) []byte {
 	return buf.Bytes()
 }
 
-// WritePNG writes a valid w x h PNG into filepath.Join(dir, name) and returns
-// its path. When dir is empty, t.TempDir() is used.
 func WritePNG(t *testing.T, dir, name string, w, h int) string {
 	t.Helper()
 	if dir == "" {
@@ -52,9 +47,7 @@ func WritePNG(t *testing.T, dir, name string, w, h int) string {
 	return path
 }
 
-// MinimalWAV returns a minimal valid PCM 16-bit mono 8 kHz WAV clip (~100 ms)
-// that passes both RIFF/WAVE sniffing and ffprobe duration checks without
-// invoking external binaries.
+// 构造可通过 RIFF/WAVE 嗅探与 ffprobe 最小音频时长校验的最小 WAV（~100ms）
 func MinimalWAV() []byte {
 	const (
 		sampleRate    = 8000

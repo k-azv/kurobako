@@ -10,9 +10,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// AddDraftLibraryReference authorizes a library media item for the node's
-// project, checks model input role/kind/quota rules before materializing any
-// asset, and appends the slot to the draft in one write scope.
 func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (saved NodeDraft, err error) {
 	if service.libraryItems == nil {
 		return NodeDraft{}, fmt.Errorf("node: 资源库服务不可用")

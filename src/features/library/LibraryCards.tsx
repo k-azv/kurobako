@@ -140,7 +140,6 @@ export interface LibraryFolderCardProps extends CommonCardProps {
   onOpen: () => void;
 }
 
-/** 3-column folder card supporting drag-drop, inline rename, and context menu */
 export const LibraryFolderCard = memo(function LibraryFolderCard({
   folder,
   itemCount,
@@ -238,7 +237,6 @@ export interface LibraryAssetItemCardProps extends CommonCardProps {
   onCut: () => void;
 }
 
-/** 16:9 full-bleed asset item card with hover add-to-canvas and context menu */
 export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
   item,
   selected = false,
@@ -368,7 +366,6 @@ export interface SavedPromptCardProps extends CommonCardProps {
   onCut: () => void;
 }
 
-/** Saved prompt card with up to 3 attachment thumbnails and smart apply button */
 export const SavedPromptCard = memo(function SavedPromptCard({
   prompt,
   canApplyToSelected,
@@ -475,7 +472,6 @@ export interface DragGhostProps {
   payload: DragPayload;
 }
 
-/** Floating drag preview rendered in portal during pointer drag */
 export function DragGhost({ payload }: DragGhostProps): ReactElement {
   if (payload.kind === "project-asset") {
     return (

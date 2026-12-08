@@ -215,7 +215,6 @@ function LibraryTreeRow({
   );
 }
 
-/** 左侧可折叠资源库文件夹树，支持拖拽放置、右键菜单与内联重命名 */
 export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement {
   const { scope, folders, items, prompts, folderFilter, dropTargetFolderID, onSelectFolder } =
     props;

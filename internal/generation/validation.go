@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// ValidationIssue is one graded draft validation finding.
 type ValidationIssue struct {
 	Severity string `json:"severity"`
 	Code     string `json:"code"`
@@ -15,15 +14,12 @@ type ValidationIssue struct {
 	Field    string `json:"field"`
 }
 
-// ValidationResult separates blocking errors from informational warnings.
 type ValidationResult struct {
 	Valid    bool              `json:"valid"`
 	Errors   []ValidationIssue `json:"errors"`
 	Warnings []ValidationIssue `json:"warnings"`
 }
 
-// ValidationRequest describes a draft to validate. Drafts remain saveable;
-// only errors block submission.
 type ValidationRequest struct {
 	ProviderID string            `json:"provider_id"`
 	ModelID    string            `json:"model_id"`
@@ -35,7 +31,6 @@ type ValidationRequest struct {
 	ForSubmit  bool              `json:"for_submit"`
 }
 
-// ValidateDraft grades a draft against the resolved model capabilities.
 func (service *Service) ValidateDraft(ctx context.Context, request ValidationRequest) (ValidationResult, error) {
 	result := ValidationResult{Errors: []ValidationIssue{}, Warnings: []ValidationIssue{}}
 	if err := service.ready(); err != nil {
@@ -155,8 +150,7 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 				addError("parameter_value_invalid", "params."+parameter.Key, fmt.Sprintf("%s只支持开启或关闭", parameter.Label))
 			}
 		case "dynamic_option":
-			// Any selected non-empty identifier stays valid; the dynamic list
-			// only informs the selection.
+			// 动态选项列表仅作辅助提示，任意非空值均放行
 		default:
 			if !slices.ContainsFunc(options, func(option ParameterOption) bool { return option.Value == value }) {
 				addError("parameter_value_invalid", "params."+parameter.Key, fmt.Sprintf("%s的值 %s 不受当前模型支持", parameter.Label, value))

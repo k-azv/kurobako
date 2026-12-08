@@ -114,12 +114,6 @@ function versionSkipNames(names: string[]): string {
   return names.length ? `（${names.join("、")}）` : "";
 }
 
-/**
- * 生成版本操作协调器
- * 版本操作直接异步执行，配置应用仍由目标节点草稿控制器串行化；
- * 纯切换在 selectNodeVersion 完成后同步登记撤销项，排队中的 undo 只能先撤销本次切换
- * 预览、实时草稿、覆盖确认与撤销回执是配置应用的生产依赖，切换与删除路径不触发草稿写入
- */
 export class CanvasVersionCoordinator {
   private readonly dependencies: CanvasVersionCoordinatorDependencies;
   private readonly now: () => number;
@@ -150,7 +144,6 @@ export class CanvasVersionCoordinator {
           return { status: "cancelled", message: "已取消应用配置" };
         }
       }
-      // 每次重新确认都生成新 token；重试保留分步结果，不能复用已失效的应用记录
       const token = this.applicationToken(nodeID, "version");
       const application = await this.applyConfiguration(nodeID, versionID, token, plan.basis);
       if (application.previewChanged) {
@@ -479,7 +472,6 @@ export class CanvasVersionCoordinator {
     coupledTracked: boolean,
     label: string,
   ): void {
-    // 只有本次服务端应用仍可撤销时才显示回执，避免后续编辑后误撤
     if (!token || !coupledTracked) return;
     this.dependencies.onDraftApplied({ nodeID, token, label });
   }
@@ -491,7 +483,6 @@ export class CanvasVersionCoordinator {
   private switchUndoAction(context: SwitchUndoContext) {
     return async () => {
       const current = await this.dependencies.getNode(context.nodeID);
-      // 仅当本次切换的版本仍是当前选用版本才回滚，避免覆盖之后的手动切换
       if (current.selected_version_id !== context.version.id) return;
       await this.restoreSelectedVersion(context.nodeID, context.before);
       await this.restoreCoupledDraft(context.controller, context.coupledToken, context.coupled);
@@ -504,7 +495,6 @@ export class CanvasVersionCoordinator {
       try {
         await this.dependencies.selectNodeVersion(nodeID, before.selected_version_id);
       } catch (cause) {
-        // 原版本不可恢复时按切换前的 current_asset_id 回退内容
         if (!before.current_asset_id) throw cause;
         await this.dependencies.setNodeContent(nodeID, before.current_asset_id);
       }

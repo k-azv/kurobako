@@ -33,13 +33,11 @@ export class WorkspaceTaskCoordinator {
   private readonly taskActionInFlight = new Map<string, TaskAction>();
   private tasks: TaskSummary[] = [];
   private dismissedTaskIDs = new Set<string>();
-  // 构造器经 refreshTaskView 初始化，后续每次任务或驳回集合变化都经同一入口刷新
   private taskView!: ProjectTaskView;
   private pendingTaskActions: Record<string, TaskAction> = {};
   // 动作错误按任务独立保留；列表读取只更新 taskListError，不能覆盖或清除这些错误
   private taskActionErrors: Record<string, TaskActionFailure> = {};
   private taskListError = "";
-  // 每轮列表读取递增；仅最新轮次可提交，dispose 后旧响应因序号过期被丢弃
   private taskLoadSequence = 0;
   private snapshot: WorkspaceTaskSnapshot;
 
@@ -64,7 +62,6 @@ export class WorkspaceTaskCoordinator {
   getSnapshot = (): WorkspaceTaskSnapshot => this.snapshot;
 
   async loadTasks(): Promise<void> {
-    // 请求前递增序号；响应仅在仍为最新轮次时生效，成功时只清除列表读取自身取得的错误
     const sequence = ++this.taskLoadSequence;
     try {
       const latest = await this.dependencies.listTasks(this.dependencies.projectID);
@@ -96,7 +93,6 @@ export class WorkspaceTaskCoordinator {
         void this.loadTasks();
         return;
       case "project":
-        // 视口保存等非任务相关项目变更不重拉任务列表
         if (change.kind === "viewport-updated") return;
         void this.loadTasks();
         return;
@@ -108,7 +104,6 @@ export class WorkspaceTaskCoordinator {
   async runTaskAction(action: TaskAction, taskID: string): Promise<WorkspaceTaskActionResult> {
     if (this.taskActionInFlight.has(taskID)) return {};
     const task = this.tasks.find((value) => value.id === taskID);
-    // 重试可能发生在后台状态推进之后，先按最新任务阶段复核动作仍可用
     if (task && !taskAllowedActions(task).includes(action)) {
       const message = `任务状态已更新，暂时无法${TASK_ACTION_LABELS[action]}`;
       this.updateTaskActionError(taskID, { action, message });
@@ -168,7 +163,6 @@ export class WorkspaceTaskCoordinator {
     this.publish();
   }
 
-  // 推进序号使在途列表读取失效；StrictMode 重挂载后的新读取会取得新序号
   dispose(): void {
     this.taskLoadSequence += 1;
   }

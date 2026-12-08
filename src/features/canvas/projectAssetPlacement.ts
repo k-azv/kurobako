@@ -22,11 +22,6 @@ export interface ProjectAssetPlacementResult {
   refreshError: unknown | null;
 }
 
-/**
- * Creates a same-kind node for an existing project asset in one backend transaction. A later
- * canvas reload failure is returned separately so the caller does not present the addition as
- * retryable.
- */
 export async function createCanvasNodeFromProjectAsset(
   asset: Asset,
   screenPoint: CanvasPoint,

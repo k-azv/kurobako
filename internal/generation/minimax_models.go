@@ -31,8 +31,7 @@ type miniMaxMediaModelSpec struct {
 	capability   func(string) presetModel
 }
 
-// miniMaxMediaModelSpecs 是 MiniMax 官方媒体型号的唯一规格表
-// 切片顺序保持 RegisterMiniMaxMediaDrivers 的既有注册顺序，CatalogOrder 保持能力目录与前端展示顺序
+// 切片顺序保持既有驱动注册顺序，CatalogOrder 决定能力目录与前端展示顺序
 var miniMaxMediaModelSpecs = []miniMaxMediaModelSpec{
 	{ID: "image-01", Driver: miniMaxV1ImageDriver{}, CatalogOrder: 9, capability: image01Model},
 	{ID: "image-01-live", Driver: miniMaxV1ImageDriver{}, CatalogOrder: 10, capability: image01Model},
@@ -77,8 +76,6 @@ func minimaxPresetModels() []presetModel {
 	return models
 }
 
-// MiniMaxMediaModelIDs returns the ordered, deduplicated official MiniMax
-// media model identifiers. Text models are excluded.
 func MiniMaxMediaModelIDs() []string {
 	ids := []string{}
 	seen := map[string]struct{}{}
@@ -95,7 +92,6 @@ func MiniMaxMediaModelIDs() []string {
 	return ids
 }
 
-// RegisterMiniMaxMediaDrivers 注册 MiniMax 官方媒体预设模型的执行驱动
 func RegisterMiniMaxMediaDrivers(service *Service) error {
 	if service == nil {
 		return fmt.Errorf("generation: service is required")

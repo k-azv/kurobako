@@ -52,10 +52,6 @@ export interface TextEditorMotion {
   windowDuration: number;
 }
 
-/**
- * Reduced motion keeps both surfaces mounted with zero-duration transitions and skips the
- * source-node transform exit so the dialog settles in its final layout immediately.
- */
 export function textEditorMotion(
   reducedMotion: boolean,
   sourceRect: TextEditorSourceRect | null,
@@ -164,7 +160,7 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
     handlers.current.onChange(markdown);
   };
 
-  // 普通键入防抖序列化 Markdown，避免每次按键全量遍历文档；IME 确认、失焦、关闭与卸载前同步刷出
+  // 防抖序列化 Markdown，避免每次按键全量遍历文档
   const scheduleMarkdownReport = (instance: EditorInstance) => {
     clearScheduledReport();
     reportTimerRef.current = setTimeout(() => {

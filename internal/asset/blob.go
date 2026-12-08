@@ -19,14 +19,12 @@ import (
 
 var ErrBlobNotFound = errors.New("asset: blob not found")
 
-// BlobHolder identifies one explicit logical holder of a blob.
 type BlobHolder struct {
 	Scope     string `json:"scope"`
 	HolderID  string `json:"holder_id"`
 	ProjectID string `json:"project_id,omitempty"`
 }
 
-// BlobHolderChecker reports blob references owned by another module.
 type BlobHolderChecker interface {
 	BlobHolders(ctx context.Context, blobID string) ([]BlobHolder, error)
 }
@@ -132,7 +130,6 @@ func (service *Service) GetBlob(ctx context.Context, blobID string) (Blob, error
 	return service.blobFromRow(rows.Values[0])
 }
 
-// OpenBlob opens one managed media stream for an execution driver.
 func (service *Service) OpenBlob(ctx context.Context, blobID string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -162,8 +159,6 @@ func (service *Service) OpenBlob(ctx context.Context, blobID string) (io.ReadClo
 	return file, nil
 }
 
-// GetBlobs returns the stored blobs for the requested IDs. Missing IDs are
-// omitted from the result.
 func (service *Service) GetBlobs(ctx context.Context, blobIDs []string) (map[string]Blob, error) {
 	out := make(map[string]Blob, len(blobIDs))
 	unique := uniqueAssetIDs(blobIDs)
@@ -243,8 +238,7 @@ func insertBlobStatement(blob Blob) sqlite.Statement {
 	}
 }
 
-// PreparedBlob is an archived managed file whose blob row has not committed.
-// Statements contain the blob insert for a caller-owned transaction.
+// 持有未提交受管文件的所有权：事务成功后调用 Commit，否则由 defer Cleanup 删除
 type PreparedBlob struct {
 	Blob       Blob
 	Statements []sqlite.Statement
@@ -253,9 +247,6 @@ type PreparedBlob struct {
 	released    bool
 }
 
-// PrepareBlobFromFile archives a source file without writing project or
-// library rows. The caller defers Cleanup, inserts Statements in its own
-// transaction, and calls Commit after the transaction succeeds.
 func (service *Service) PrepareBlobFromFile(ctx context.Context, sourcePath string) (PreparedBlob, error) {
 	source, err := os.Open(sourcePath)
 	if err != nil {
@@ -273,7 +264,6 @@ func (service *Service) PrepareBlobFromFile(ctx context.Context, sourcePath stri
 	}, nil
 }
 
-// Cleanup removes the archived file while it is owned by the caller.
 func (prepared *PreparedBlob) Cleanup() {
 	if prepared == nil || prepared.released || prepared.managedPath == "" {
 		return
@@ -284,13 +274,10 @@ func (prepared *PreparedBlob) Cleanup() {
 	}
 }
 
-// Commit transfers ownership of the archived file to the committed blob row.
 func (prepared *PreparedBlob) Commit() {
 	prepared.released = true
 }
 
-// ReuseBlobInProject returns an existing project asset for the blob or
-// creates a new logical asset that shares the same managed file.
 func (service *Service) ReuseBlobInProject(ctx context.Context, projectID, blobID, name string) (assetRecord Asset, err error) {
 	created := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -314,8 +301,7 @@ func (service *Service) ReuseBlobInProject(ctx context.Context, projectID, blobI
 	return
 }
 
-// ReuseBlobInProjectStatements must run inside Store.WithWrite. It returns
-// nil statements when the project already has an asset for the blob.
+// 须在调用方 Store.WithWrite 内执行以保证查重与插入原子性
 func (service *Service) ReuseBlobInProjectStatements(ctx context.Context, projectID, blobID, name string) (assetRecord Asset, statements []sqlite.Statement, created bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return Asset{}, nil, false, err
@@ -368,8 +354,6 @@ func (service *Service) ReuseBlobInProjectStatements(ctx context.Context, projec
 	return assetRecord, statements, true, nil
 }
 
-// ReclaimUnreferencedBlobs deletes blobs whose explicit holders have all
-// disappeared and removes their managed files after the database commits.
 func (service *Service) ReclaimUnreferencedBlobs(ctx context.Context, blobIDs []string) error {
 	unique := make([]string, 0, len(blobIDs))
 	seen := make(map[string]bool, len(blobIDs))
@@ -423,8 +407,6 @@ func (service *Service) ReclaimUnreferencedBlobs(ctx context.Context, blobIDs []
 	return nil
 }
 
-// CleanupIncompleteArchives removes unreferenced blob rows, then all managed
-// files not registered in blobs, including interrupted temporary files.
 func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx, "SELECT id,relative_path FROM blobs ORDER BY id")
@@ -498,8 +480,6 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 	})
 }
 
-// DeleteProjectStatements returns asset deletions and candidate Blob IDs for
-// reclamation after the project transaction commits.
 func (service *Service) DeleteProjectStatements(ctx context.Context, projectID string) ([]sqlite.Statement, []string, error) {
 	rows, err := service.store.Query(ctx, `SELECT DISTINCT blob_id FROM project_assets
 		WHERE project_id=? AND blob_id IS NOT NULL ORDER BY blob_id`, projectID)

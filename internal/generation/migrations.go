@@ -9,7 +9,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// Migrations creates the generation task, version, and frozen-input tables.
 func Migrations() []platform.Migration {
 	return []platform.Migration{{
 		Version: 3,
@@ -89,8 +88,6 @@ func countTasks(ctx context.Context, store *platform.Store, query string, args .
 	return count > 0, nil
 }
 
-// HasNonTerminalProjectTasks reports whether the project has a task that is
-// still running or waiting for reconciliation.
 func HasNonTerminalProjectTasks(ctx context.Context, store *platform.Store, projectID string) (bool, error) {
 	if store == nil {
 		return false, nil
@@ -99,8 +96,6 @@ func HasNonTerminalProjectTasks(ctx context.Context, store *platform.Store, proj
 		WHERE project_id=? AND status IN (`+nonTerminalStatusList()+`)`, projectID)
 }
 
-// HasNonTerminalProviderTasks reports whether the provider has a task that is
-// still running or waiting for reconciliation.
 func HasNonTerminalProviderTasks(ctx context.Context, store *platform.Store, providerID string) (bool, error) {
 	if store == nil {
 		return false, nil
@@ -109,7 +104,6 @@ func HasNonTerminalProviderTasks(ctx context.Context, store *platform.Store, pro
 		WHERE provider_id=? AND status IN (`+nonTerminalStatusList()+`)`, providerID)
 }
 
-// DeleteProjectStatements deletes project generation versions before tasks.
 func DeleteProjectStatements(projectID string) []sqlite.Statement {
 	return []sqlite.Statement{
 		{SQL: "DELETE FROM generation_versions WHERE project_id=?", Args: []any{projectID}},
@@ -117,8 +111,6 @@ func DeleteProjectStatements(projectID string) []sqlite.Statement {
 	}
 }
 
-// DeleteNodeVersionStatements removes versions owned by deleted nodes while
-// retaining their output assets and metadata.
 func DeleteNodeVersionStatements(ctx context.Context, nodeIDs []string) ([]sqlite.Statement, error) {
 	unique := make([]string, 0, len(nodeIDs))
 	seen := make(map[string]bool, len(nodeIDs))

@@ -157,10 +157,6 @@ function ViewerAudio({ setMediaElement, playback, originReady, element, media }:
   );
 }
 
-/**
- * Stage tools and player controls handle secondary clicks without opening the stage menu.
- * A secondary click on the waveform also leaves the playback position unchanged.
- */
 function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&

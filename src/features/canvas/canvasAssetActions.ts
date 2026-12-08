@@ -116,7 +116,6 @@ function createPromptNodeApplier({
   const applyPromptToCreatedNode = async (nodeID: string, prompt: SavedPrompt): Promise<void> => {
     const controller = draftControllerFor(nodeID);
     const token = promptApplicationToken(nodeID, prompt.id);
-    // 新建节点尚未进入 records.current，直接使用创建返回的节点和实时草稿修订号
     const draft = await prepareStableDraft(nodeID, controller, Nodes.getNodeDraft);
     const applied = await controller.applyVersionConfig(
       async (expectedRevision) => {

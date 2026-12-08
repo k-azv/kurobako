@@ -21,7 +21,6 @@ export interface ProjectAssetCardProps {
   onDelete: () => void;
 }
 
-/** Project media asset card with drag, preview, add-to-canvas, save, and deletion actions */
 export const ProjectAssetCard = memo(function ProjectAssetCard({
   asset,
   selected = false,

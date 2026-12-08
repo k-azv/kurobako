@@ -10,7 +10,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Tracer records module phases with their result and duration.
 type Tracer struct {
 	module string
 	tracer trace.Tracer
@@ -20,8 +19,6 @@ func NewTracer(module string) *Tracer {
 	return &Tracer{module: module, tracer: otel.Tracer("kurobako/" + module)}
 }
 
-// Start begins a span and returns the context and a function that records
-// the phase result and duration before ending the span.
 func (tracer *Tracer) Start(ctx context.Context, phase string) (context.Context, func(error)) {
 	ctx, span := tracer.tracer.Start(ctx, phase, trace.WithAttributes(
 		attribute.String("kurobako.module", tracer.module),

@@ -27,10 +27,6 @@ export function enqueueDraftEdit(
   return registerTrackedEdit(state, result);
 }
 
-/**
- * 专为参考槽位编辑器提供的单步排空修改入口：将槽位身份映射作为返回值传回调用方，
- * 并在并行服务端写入或参考列表变化时按最新草稿重新规划
- */
 export function applyReferenceSlotEdit<Meta>(
   state: DraftSession,
   plan: (base: NodeDraft) => Promise<{ draft: NodeDraft; meta: Meta } | undefined>,
@@ -104,9 +100,6 @@ async function runDraftEditLoop(
       throw cause;
     }
     await waitForBackgroundBarriers(state);
-    // 以下纪元复核、serverApplySeq 校验到 commitPlannedDraft 全程同步无 await，覆盖从推演恢复到写入待保存草稿的全过程，
-    // 防止微任务 reset() 插队污染重置后状态。serverApplySeq 仅在服务端提交后递增；未发生服务端提交时，
-    // 由 mergePlannedDraft 按策略合入本地并发变更（replace 保留最新提示词与修订号，input_mode_switch 额外保留最新 params 与 param_stash）
     if (isEpochStale(state, epoch)) return undefined;
     if (state.serverApplySeq !== attempt.seqBefore) {
       continue;
@@ -143,8 +136,6 @@ async function runReferenceSlotEditLoop<Meta>(
       throw cause;
     }
     await waitForBackgroundBarriers(state);
-    // 以下纪元复核、序号校验到 commitPlannedDraft 全程同步无 await，覆盖从推演恢复到写入槽位变更的全过程：
-    // serverApplySeq（服务端写入）或 referenceEditSeq（本地增删改槽位及连线）任一推进都可能使槽位下标失效，必须重算
     if (isEpochStale(state, epoch)) return undefined;
     if (
       state.serverApplySeq !== attempt.seqBefore ||
@@ -171,8 +162,6 @@ function mergePlannedDraft(
   const clonedPlanned = cloneDraft(planned);
   switch (strategy) {
     case "replace":
-      // 异步推演往返期间可能并发输入提示词或由后台保存推进修订号，
-      // 统一保留最新提示词与修订号以避免覆盖在途输入或触发虚假冲突
       return {
         ...clonedPlanned,
         revision: latest.revision,
@@ -180,7 +169,6 @@ function mergePlannedDraft(
         prompt: latest.prompt,
       };
     case "input_mode_switch":
-      // 输入模式切换只接管模式与可用性相关字段，保留并发修改的 params 与 param_stash
       return {
         ...cloneDraft(latest),
         provider_name: clonedPlanned.provider_name,

@@ -201,7 +201,6 @@ function useVersionPreview(active: boolean, onPreviewApply: () => Promise<DraftP
   const source = useRef(onPreviewApply);
   source.current = onPreviewApply;
 
-  // 预览请求采用 latest-wins 序号；旧请求不能覆盖重新读取得到的覆盖摘要
   const load = useCallback(async (): Promise<DraftPreviewPlan | undefined> => {
     const sequence = ++request.current;
     setLoading(true);

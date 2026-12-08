@@ -32,9 +32,6 @@ export interface ServerApplyUndoParams {
   editSeqAtApply: number;
 }
 
-/**
- * 维护节点配置草稿的撤销栈、历史版本应用联动标识与版本撤销失败状态
- */
 export class DraftUndoHistory {
   private readonly nodeID: string;
   private stack: DraftUndoEntry[] = [];
@@ -180,7 +177,6 @@ export class DraftUndoHistory {
     return `${this.nodeID}:undo:${++this.nextEntry}`;
   }
 
-  // 只有仍是顶层、已确认落盘且没有后续编辑或保存失败的服务端应用才可撤销
   private isUndoableApplication(
     entry: DraftUndoEntry,
     lookup: Omit<CoupledUndoLookup, "coupledToken">,

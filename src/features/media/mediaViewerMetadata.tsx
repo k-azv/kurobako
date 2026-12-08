@@ -338,7 +338,6 @@ export function useMediaViewerMetadata(
   const metadataRequest = useRef(0);
 
   useEffect(() => {
-    // 只接受当前素材和版本的查询结果，包括参考素材预览
     const request = ++metadataRequest.current;
     setApplyFeedback("");
     setApplyFailed(false);
@@ -376,7 +375,6 @@ export function useMediaViewerMetadata(
 
   const applyConfig = async () => {
     if (!value.versionID || !onApplyConfigToDraft || applyingConfig) return;
-    // 应用配置只允许一个在途请求，回执归发起操作的版本
     const request = metadataRequest.current;
     setApplyingConfig(true);
     setApplyFeedback("");

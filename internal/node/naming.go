@@ -85,7 +85,6 @@ func nodeNameWithoutExtension(name string) string {
 	return strings.TrimSpace(strings.TrimSuffix(name, filepath.Ext(name)))
 }
 
-// PrepareNewNodeStatements allocates a kind default inside the current write scope.
 func (service *Service) PrepareNewNodeStatements(
 	ctx context.Context,
 	projectID, kind string,
@@ -107,8 +106,6 @@ func (service *Service) PrepareNewNodeStatements(
 	return created, statements, nil
 }
 
-// PrepareNodeFromAssetStatements builds a content-bearing node from an existing
-// project asset. It must run inside a write scope.
 func (service *Service) PrepareNodeFromAssetStatements(
 	ctx context.Context,
 	projectID, assetID string,
@@ -142,8 +139,6 @@ func (service *Service) PrepareNodeFromAssetStatements(
 	return created, statements, nil
 }
 
-// FillEmptyNodeFromAsset assigns content, layout-independent identity and the
-// asset-derived automatic name only while the target is still empty.
 func (service *Service) FillEmptyNodeFromAsset(
 	ctx context.Context,
 	nodeID, assetID string,
@@ -195,7 +190,6 @@ func (service *Service) FillEmptyNodeFromAsset(
 	return nodeRecord, err
 }
 
-// RenameNode is deliberately independent from generation task locks and draft revisions.
 func (service *Service) RenameNode(ctx context.Context, nodeID, name string) (Node, error) {
 	var updated Node
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {

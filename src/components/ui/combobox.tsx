@@ -22,10 +22,6 @@ type ComboboxSearchProps = ComponentProps<typeof ComboboxPrimitive.Input> & {
   className?: string;
 };
 
-/**
- * Renders the filter input inside the popup with an optional trailing action.
- * The input owns the search query; the wrapper is presentational only.
- */
 export function ComboboxSearch({
   children,
   className,

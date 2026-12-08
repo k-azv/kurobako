@@ -4,15 +4,12 @@ import { enqueueOperation, isEpochStale, waitForBackgroundBarriers } from "./dra
 import type { DraftSession } from "./nodeDraftController";
 
 export function beginUpload(state: DraftSession, kind: string): string {
-  // 令牌登记时捕获 queueEpoch；reset/discard/冲突只退役预留并保留该纪元，
-  // 仍在传输的旧上传进入 authorize/commit 时据此判定过期并清理孤立素材
   const token = state.uploads.begin(kind, state.queueEpoch);
   state.notify();
   return token;
 }
 
 export function cancelUpload(state: DraftSession, token: string): void {
-  // 已退役的令牌不再占用配额，移除时无需触发界面通知
   if (state.uploads.cancel(token)) state.notify();
 }
 
@@ -20,7 +17,6 @@ export function reservedKinds(state: DraftSession, excludeToken?: string): Recor
   return state.uploads.reservedKinds(excludeToken);
 }
 
-// 上传前准入在串行队列内复检；成功仅结束预检，token 预留由后续导入与 commitUploadedAsset 继续持有
 export function authorizeUpload(
   state: DraftSession,
   token: string,
@@ -58,8 +54,6 @@ export function authorizeUpload(
   );
 }
 
-// 完成上传：plan 等待期间持续占用 token 预留以防并发超额；
-// 任何失败或纪元过期分支都必须释放预留并清理已落库资产，正常提交则在无 await 的同步段解除预留并转交 pendingAssets
 export async function commitUploadedAsset(
   state: DraftSession,
   token: string,
@@ -75,8 +69,7 @@ export async function commitUploadedAsset(
           const { base, seqBefore } = await awaitStableUploadBase(state, epoch, uploadEpoch);
           const planned = await plan(base, state.uploads.reservedKinds(token));
           await waitForBackgroundBarriers(state);
-          // 以下检查、读取最新草稿、清理预留、登记待确认素材与写入待保存草稿全程同步无 await，
-          // 保证过期重置不能在预留已解除但素材尚未纳入草稿的间隙插入
+          // verifyUploadCommitReady 到 editDraft 之间必须同步无 await，防止预留解除后、素材入草稿前被 reset 插队
           const latest = verifyUploadCommitReady(state, epoch, uploadEpoch, seqBefore);
           if (!latest) continue;
           const committedDraft = {

@@ -18,12 +18,7 @@ export function flushEditorDomObserver(view: EditorView): void {
   internals.domObserver.flush();
 }
 
-/**
- * 隔离编辑器 IME 组合态
- * compositionstart 进入 composing，禁止将未确认拼音上报为草稿或正文；
- * compositionend 进入 settling，收尾微任务排在 ProseMirror 自身 domObserver.flush 之后；
- * 仅对已结束组合但尚未执行收尾微任务的 settling 态允许同步 flushPending
- */
+/** compositionend 后延后一微任务再结算以等待 ProseMirror 同步 DOM；仅 settling 态允许同步 flushPending */
 export class ImeComposition {
   private readonly view: EditorView;
   private readonly options: ImeCompositionOptions;

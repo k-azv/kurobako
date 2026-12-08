@@ -10,8 +10,6 @@ import (
 	"github.com/k-azv/kurobako/internal/generation"
 )
 
-// DeletedReferenceSnapshot records one deleted canvas wire and the target
-// draft slot that represented it.
 type DeletedReferenceSnapshot struct {
 	SourceNodeID string `json:"source_node_id"`
 	TargetNodeID string `json:"target_node_id"`
@@ -19,15 +17,11 @@ type DeletedReferenceSnapshot struct {
 	SlotIndex    int    `json:"slot_index"`
 }
 
-// DeletedNodeSnapshot records a node and its generation history for undo.
 type DeletedNodeSnapshot struct {
 	Node     Node          `json:"node"`
 	Versions []NodeVersion `json:"versions"`
 }
 
-// DeleteNodesResult carries the snapshots and statements for one deletion
-// batch. Statements are executed by the caller in the same transaction as
-// its own layout deletes.
 type DeleteNodesResult struct {
 	DeletedNodes    []DeletedNodeSnapshot      `json:"deleted_nodes"`
 	References      []DeletedReferenceSnapshot `json:"references"`
@@ -35,8 +29,6 @@ type DeleteNodesResult struct {
 	Statements      []sqlite.Statement         `json:"-"`
 }
 
-// DeleteSelectionStatements captures deleted nodes, versions, drafts and
-// wires, then returns the SQL for one caller-owned deletion transaction.
 func (service *Service) DeleteSelectionStatements(ctx context.Context, nodeIDs []string, extraEdges []DeletedReferenceSnapshot) (result DeleteNodesResult, err error) {
 	result = DeleteNodesResult{
 		DeletedNodes:    []DeletedNodeSnapshot{},
