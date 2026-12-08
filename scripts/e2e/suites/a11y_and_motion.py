@@ -12,9 +12,12 @@ from e2e import dom, harness
 from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png
 from e2e.remote_desktop import (
+    BTN_LEFT,
     RemoteDesktopSession,
+    clear_pointer_log,
     configure_reduced_motion,
     install_focus_probe,
+    read_pointer_log,
     sample_stage_edge,
     tab_roundtrip,
 )
@@ -239,6 +242,39 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     dom.wait_draft(automation, version_image_id, lambda d: d["prompt"] == "焦点环图片二", "image prompt two")
     image_versions = _generate_version(automation, version_image_id, 2, "image two")
     dom.close_config(automation)
+
+    # 真实指针悬停并点击不产生键盘焦点环，随后的可信 Tab 往返立即切换为 :focus-visible
+    if not automation.eval("return document.hasFocus();"):
+        rd.press_tab()
+        harness.wait_for(automation, "return document.hasFocus();", "window focus before pointer ring check")
+    automation.eval(
+        "const el=document.querySelector('[data-testid=zoom-fit]');if(!el)throw new Error('missing zoom-fit');"
+        "if(document.activeElement===el)el.blur();el.scrollIntoView({block:'nearest',inline:'nearest'});return true;"
+    )
+    center = automation.eval(
+        "const r=document.querySelector('[data-testid=zoom-fit]').getBoundingClientRect();"
+        "return {x:r.left+r.width/2,y:r.top+r.height/2};"
+    )
+    rd.move_pointer(automation, float(center["x"]), float(center["y"]))
+    harness.wait_for(
+        automation,
+        "const el=document.querySelector('[data-testid=zoom-fit]');return !!el&&el.matches(':hover');",
+        "trusted pointer hover",
+    )
+    clear_pointer_log(automation)
+    rd.click_selector(automation, "[data-testid=zoom-fit]", button=BTN_LEFT)
+    clicked = harness.wait_until(
+        lambda: next((
+            e for e in read_pointer_log(automation) if e["trusted"] and e["type"] == "click" and e["target"] == "zoom-fit"
+        ), None),
+        "trusted pointer click on zoom-fit",
+    )
+    pointer_focus = automation.eval(
+        "const el=document.querySelector('[data-testid=zoom-fit]');"
+        "return {active:document.activeElement===el,"
+        "focusVisible:el.matches(':focus-visible'),outline:getComputedStyle(el).outlineStyle};"
+    )
+    assert pointer_focus == {"active": True, "focusVisible": False, "outline": "none"}, (pointer_focus, clicked)
 
     tab_roundtrip(automation, rd, "[data-testid=zoom-fit]", "global dark focus")
     _assert_global_ring(_computed_style(automation, "[data-testid=zoom-fit]"), "global focus")
