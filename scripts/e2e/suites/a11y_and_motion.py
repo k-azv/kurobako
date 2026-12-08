@@ -378,7 +378,7 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
 
 
 def run(ctx: harness.SuiteContext) -> None:
-    """运行域 8 桌面无头验收（减弱动态即时卸载 + 可信 Tab 双层焦点环像素对比）"""
+    """运行域 8 桌面无头验收（减弱动态即时卸载 + 可信 Tab 双层焦点环像素对比 + HiDPI 90Hz 拖拽门禁）"""
     with FakeProviderServer(e2e_mode="sync_media") as fake:
 
         def run_first(automation: harness.Automation, _window: int, _pid: int, temp_path: Path, env: dict[str, str]) -> tuple[str, str]:
@@ -625,7 +625,7 @@ def _assert_wayland_drag_log(log_path: Path, drag_start_offset: int, drag_end_of
 
     drag_text = log_path.read_bytes()[drag_start_offset:drag_end_offset].decode("utf-8", errors="replace")
     damage_pattern = re.compile(
-        r"^\[(\d+):(\d+):(\d+)\.(\d+)\]\s+\{Default Queue\}\s+->\s+wl_surface#(\d+)\.damage(?:_buffer)?\("
+        r"^\[(\d+):(\d+):(\d+)\.(\d+)\]\s+\{Default Queue\}\s+->\s+wl_surface#(\d+)\.damage\("
     )
     commit_pattern = re.compile(r"^\[(\d+):(\d+):(\d+)\.(\d+)\]\s+\{[^}]+\}\s+->\s+wl_surface#(\d+)\.commit\(")
     damage_counts: dict[str, int] = {}
@@ -643,10 +643,13 @@ def _assert_wayland_drag_log(log_path: Path, drag_start_offset: int, drag_end_of
             continue
         hh, mm, ss, usec, sid = match.groups()
         raw_sec = int(hh) * 3600 + int(mm) * 60 + int(ss) + int(usec) / 1_000_000.0
-        if prev_raw is not None and raw_sec < prev_raw:
+        if prev_raw is not None and prev_raw - raw_sec > 43200.0:
             day_offset += 86400.0
-        prev_raw = raw_sec
-        ts = raw_sec + day_offset
+        if prev_raw is not None and day_offset > 0.0 and raw_sec - prev_raw > 43200.0:
+            ts = raw_sec + day_offset - 86400.0
+        else:
+            prev_raw = raw_sec
+            ts = raw_sec + day_offset
         if is_damage:
             damage_counts[sid] = damage_counts.get(sid, 0) + 1
         else:
@@ -655,7 +658,7 @@ def _assert_wayland_drag_log(log_path: Path, drag_start_offset: int, drag_end_of
     damaged_surfaces = {sid for sid, cnt in damage_counts.items() if cnt > 0}
     assert damaged_surfaces, "missing {Default Queue} -> wl_surface#...damage( during drag"
     main_sid = max(damaged_surfaces, key=lambda sid: (len(commit_times.get(sid, [])), damage_counts[sid]))
-    commits = commit_times.get(main_sid, [])
+    commits = sorted(commit_times.get(main_sid, []))
     intervals_ms = [(t2 - t1) * 1000.0 for t1, t2 in zip(commits, commits[1:])]
     assert len(intervals_ms) >= 10, (main_sid, len(commits), intervals_ms)
     wl_p50 = statistics.median(intervals_ms)
@@ -686,10 +689,12 @@ def _verify_hidpi_high_refresh_drag(ctx: harness.SuiteContext) -> None:
             connector = _detect_high_refresh_connector(min_hz=85)
             app_env = {**env, "WAYLAND_DEBUG": "client"}
             app_env.pop("KUROBAKO_E2E_CONTENT_SIZE", None)
+            bridge_so: Path | None = None
             if connector and shutil.which("cc"):
                 bridge_so = _compile_plug_bridge(temp_path / "plug_bridge.so", connector)
                 existing_preload = app_env.get("LD_PRELOAD", "")
                 app_env["LD_PRELOAD"] = f"{bridge_so}:{existing_preload}" if existing_preload else str(bridge_so)
+            bridge_active = bool(bridge_so)
 
             drag_start_offset, drag_end_offset = 0, 0
             with harness.app_session(ctx.app, app_env, sock_path, log_path) as session:
@@ -801,4 +806,4 @@ def _verify_hidpi_high_refresh_drag(ctx: harness.SuiteContext) -> None:
                 automation.menu("文件", "退出 Kurobako")
                 harness.wait_for_exit(session.process, timeout=10.0)
 
-            _assert_wayland_drag_log(log_path, drag_start_offset, drag_end_offset, high_refresh_active=bool(connector))
+            _assert_wayland_drag_log(log_path, drag_start_offset, drag_end_offset, high_refresh_active=bridge_active)

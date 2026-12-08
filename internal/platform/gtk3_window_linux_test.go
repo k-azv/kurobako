@@ -177,7 +177,7 @@ func TestSyncFrameTimingsRingOffsetDiscovery(t *testing.T) {
 					t.Errorf("frame %d offset 48 = %d, want %d", i, v48, tc.wantOffset48)
 				}
 				for _, off := range tc.wantUnchanged {
-					if item.raw[off:off+8] == nil || !bytes.Equal(item.raw[off:off+8], before[i][off:off+8]) {
+					if !bytes.Equal(item.raw[off:off+8], before[i][off:off+8]) {
 						t.Errorf("frame %d offset %d modified: got %x, want %x", i, off, item.raw[off:off+8], before[i][off:off+8])
 					}
 				}

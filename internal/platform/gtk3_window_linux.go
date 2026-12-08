@@ -22,6 +22,8 @@ const (
 	frameTimingsHistoryWindow = 16
 )
 
+// GTK 3.24.24 在 GdkFrameTimings 结构体中新增 smoothed_frame_time 字段，使
+// refresh_interval 字节偏移在 64 位平台上由 48 后移至 56（优先探测新版布局）
 var candidateRefreshIntervalOffsets = [2]uintptr{56, 48}
 
 var (
@@ -153,6 +155,10 @@ func cstr(s string) *byte {
 	return &b[0]
 }
 
+// onGTKIdleAttach 通过 g_idle_add 在 GTK 主线程单次执行
+// 先通过 defer 释放 ConfigureGTK3Window 跨线程投递前持有的 GObject 引用，
+// 再标记 app_paintable 以禁用冗余的全窗口背景清除（由不透明 WebKitWebView 覆盖），
+// 最后挂载 draw 回调并返回 0（G_SOURCE_REMOVE）移除该一次性 idle 源
 func onGTKIdleAttach(win uintptr) int32 {
 	if win == 0 {
 		return 0
@@ -166,6 +172,8 @@ func onGTKIdleAttach(win uintptr) int32 {
 	return 0
 }
 
+// onGTKWindowDraw 仅在 GTK 主线程的 draw 信号阶段触发；gdkWin 为借用句柄，禁止跨回调保留或释放
+// 返回 0（GDK_EVENT_PROPAGATE）以继续传递绘制事件给子控件 WebKitWebView
 func onGTKWindowDraw(win, cr, _ uintptr) int32 {
 	if win == 0 {
 		return 0
@@ -210,6 +218,10 @@ func syncWindowFrameTimings(win, gdkWin uintptr) {
 	)
 }
 
+// repairWaylandScaleDamage 仅在 GTK 主线程 draw 回调（cr != 0）且宿主为 Wayland GdkWindow、
+// 整数缩放 scale >= 2 时生效，其余后端（如 X11）或缺失 Wayland 符号时跳过
+// GTK 3 Wayland 在 HiDPI 下可能仅提交表面缓冲损伤而遗漏逻辑坐标 damage，故按 cairo_clip_extents
+// 补发逻辑坐标 wl_surface.damage，使合成器按当前脏区域重绘
 func repairWaylandScaleDamage(win, gdkWin, cr uintptr) {
 	if cr == 0 || gdkWaylandWindowGetType == nil || gdkWaylandWindowGetSurface == nil || wlProxyMarshalArray == nil {
 		return
@@ -242,6 +254,12 @@ func refreshIntervalMicros(mhz int32) int64 {
 	return 1_000_000_000 / int64(mhz)
 }
 
+// syncFrameTimingsRing 同步 GdkFrameClock 最近历史窗口（currentCounter-frameTimingsHistoryWindow
+// 至 currentCounter 闭区间，最多 17 帧槽位，跳过 nil 项）内的刷新率间隔
+// 仅可在 GTK 主线程 draw 回调内调用；getTimings 返回的 C 结构体内存归 GdkFrameClock 所有，
+// 仅在当次回调期间有效，offsetState 亦仅在该线程无锁读写：
+// 0 表示未探测，>0 表示已通过读回校验锁定的 refresh_interval 偏移，-1 表示 ABI 不匹配并永久禁用写入
+// 每个待写槽位写后均通过 readRefresh 读回校验，仅当读回值等于 intervalUs 时保留，否则回滚原值
 func syncFrameTimingsRing(
 	historyStart, currentCounter int64,
 	intervalUs int64,
@@ -299,6 +317,9 @@ func syncFrameTimingsRing(
 	return synced
 }
 
+// probeRefreshIntervalOffset 仅在 readRefresh(timings) == 0 且候选偏移字段当前为 0 的槽位上探测；
+// 写入 intervalUs 后立即经 readRefresh 读回校验，命中则锁定 *offsetState 并返回 true，
+// 失败则将该字段恢复为 0 后继续尝试下一候选偏移，全部失败时由调用方置 offsetState = -1 永久禁用
 func probeRefreshIntervalOffset(timings uintptr, intervalUs int64, readRefresh func(timings uintptr) int64, offsetState *int) bool {
 	base := *(*unsafe.Pointer)(unsafe.Pointer(&timings))
 	for _, off := range candidateRefreshIntervalOffsets {
