@@ -30,10 +30,11 @@ export function SelectContent({
   align = "start",
   side = "bottom",
   sideOffset = 6,
+  alignItemWithTrigger,
   children,
   ...props
 }: Omit<ComponentProps<typeof SelectPrimitive.Popup>, "className"> &
-  Pick<PositionerProps, "align" | "side" | "sideOffset"> & {
+  Pick<PositionerProps, "align" | "side" | "sideOffset" | "alignItemWithTrigger"> & {
     className?: string;
   }): React.JSX.Element {
   return (
@@ -42,6 +43,7 @@ export function SelectContent({
         align={align}
         side={side}
         sideOffset={sideOffset}
+        alignItemWithTrigger={alignItemWithTrigger}
         className="ui-select-positioner"
       >
         <SelectPrimitive.Popup {...props} className={cn("ui-select-popup", className)}>

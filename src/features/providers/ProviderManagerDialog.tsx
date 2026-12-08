@@ -62,7 +62,7 @@ function ProviderList({ beginNew, providers, editing, editProvider, disabled }: 
               ) : null}
             </span>
             <small>
-              {provider.track === "media" ? "媒体预设" : protocolLabel(provider.protocol)} ·{" "}
+              {provider.track === "media" ? "媒体" : protocolLabel(provider.protocol)} ·{" "}
               {provider.models.length} 个模型
             </small>
           </button>
@@ -132,7 +132,6 @@ function ProviderEditorPanel({
         locked={editor.locked}
         busy={busy}
         setForm={setForm}
-        effectiveBaseURL={editor.effectiveBaseURL}
         editing={editing}
         apiKey={editor.apiKey}
         setApiKey={editor.setApiKey}

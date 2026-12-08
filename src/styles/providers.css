@@ -275,7 +275,7 @@
 }
 
 .provider-field input,
-.provider-field select {
+.provider-select-trigger.ui-select-trigger {
   width: 100%;
   height: 38px;
   padding: 0 11px;
@@ -289,20 +289,33 @@
 }
 
 .provider-field input:hover,
-.provider-field select:hover {
+.provider-select-trigger.ui-select-trigger:hover:not(:disabled) {
+  border-color: transparent;
   background: rgba(0, 0, 0, 0.42);
 }
 
 .provider-field input:focus,
-.provider-field select:focus {
+.provider-select-trigger.ui-select-trigger:focus-visible,
+.provider-select-trigger.ui-select-trigger[data-popup-open] {
   border-color: rgba(255, 255, 255, 0.24);
   background: rgba(0, 0, 0, 0.48);
 }
 
 .provider-field input:disabled,
-.provider-field select:disabled {
+.provider-select-trigger.ui-select-trigger:disabled {
   cursor: not-allowed;
   opacity: 0.46;
+}
+
+.provider-select-popup.ui-select-popup {
+  padding: 6px;
+  border-radius: var(--radius-md);
+}
+
+.provider-select-popup .ui-select-item {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
 }
 
 .provider-field input::placeholder {
@@ -311,8 +324,12 @@
 
 .provider-field > small {
   color: var(--ink-faint);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.5;
+}
+
+.provider-site-url {
+  font-family: var(--font-mono);
 }
 
 .provider-track-switch,
@@ -386,42 +403,6 @@
 
 .provider-preset-row span {
   color: var(--ink-faint);
-  font-size: 12px;
-}
-
-.provider-advanced {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.provider-advanced summary {
-  display: flex;
-  height: 36px;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--ink-soft);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  list-style: none;
-}
-
-.provider-advanced summary::-webkit-details-marker {
-  display: none;
-}
-
-.provider-advanced[open] summary svg {
-  transform: rotate(180deg);
-}
-
-.provider-advanced .provider-field {
-  padding: 2px 0 12px;
-}
-
-.provider-target-hint {
-  margin: -4px 0 0;
-  color: var(--ink-faint);
-  font-family: var(--font-mono);
   font-size: 12px;
 }
 

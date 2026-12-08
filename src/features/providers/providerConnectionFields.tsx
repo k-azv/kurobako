@@ -1,11 +1,18 @@
 import type { Dispatch, SetStateAction } from "react";
-import { ChevronDown } from "@/components/ui/icons";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { type ProviderSummary } from "@/mygo";
 import {
   defaultSite,
   defaultTextProtocol,
   presetID,
   presetName,
+  protocolLabel,
   protocols,
   sites,
   siteBaseURL,
@@ -39,6 +46,7 @@ function ProviderSiteSwitch({
           </button>
         ))}
       </div>
+      <small className="provider-site-url">{siteBaseURL(value)}</small>
     </div>
   );
 }
@@ -66,10 +74,12 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
                 ...form,
                 presetID,
                 siteID: form.siteID || defaultSite,
+                protocol: defaultTextProtocol,
+                baseURL: "",
               })
             }
           >
-            MiniMax 官方预设
+            {presetName}
           </button>
           <button
             data-testid="provider-custom"
@@ -93,31 +103,64 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
               ...form,
               siteID,
               presetID,
+              protocol: defaultTextProtocol,
+              baseURL: "",
             })
           }
         />
-      ) : null}
+      ) : (
+        <>
+          <div className="provider-field">
+            <span>接口协议</span>
+            <Select
+              items={protocols}
+              value={form.protocol}
+              disabled={locked}
+              onValueChange={(nextValue) => {
+                if (typeof nextValue === "string") {
+                  setForm({
+                    ...form,
+                    protocol: nextValue,
+                  });
+                }
+              }}
+            >
+              <SelectTrigger
+                type="button"
+                className="provider-select-trigger"
+                data-testid="provider-protocol"
+                aria-label="接口协议"
+              >
+                <SelectValue>
+                  {(current) => protocolLabel(String(current ?? form.protocol))}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent className="provider-select-popup" alignItemWithTrigger={false}>
+                {protocols.map((protocol) => (
+                  <SelectItem
+                    key={protocol.value}
+                    value={protocol.value}
+                    data-testid={`provider-protocol-option-${protocol.value}`}
+                  >
+                    {protocol.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
-      <div className="provider-field">
-        <span>接口协议</span>
-        <select
-          data-testid="provider-protocol"
-          value={form.protocol}
-          disabled={locked}
-          onChange={(event) =>
-            setForm({
-              ...form,
-              protocol: event.target.value,
-            })
-          }
-        >
-          {protocols.map((protocol) => (
-            <option key={protocol.value} value={protocol.value}>
-              {protocol.label}
-            </option>
-          ))}
-        </select>
-      </div>
+          <label className="provider-field">
+            <span>Base URL</span>
+            <input
+              data-testid="provider-base-url-input"
+              value={form.baseURL}
+              placeholder="https://example.com/v1"
+              disabled={locked}
+              onChange={(event) => setForm({ ...form, baseURL: event.target.value })}
+            />
+          </label>
+        </>
+      )}
     </>
   ) : null;
 }
@@ -144,6 +187,7 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
             track: "media",
             presetID,
             protocol: "",
+            baseURL: "",
           })
         }
       >
@@ -160,7 +204,11 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
             ...form,
             track: "text",
             presetID: editing?.preset_id === presetID ? presetID : "",
-            protocol: form.protocol || defaultTextProtocol,
+            protocol:
+              editing?.preset_id === presetID
+                ? defaultTextProtocol
+                : form.protocol || defaultTextProtocol,
+            baseURL: editing?.preset_id === presetID ? "" : form.baseURL,
           })
         }
       >
@@ -175,7 +223,6 @@ interface ProviderConnectionFieldsProps {
   locked: boolean;
   busy: boolean;
   setForm: Dispatch<SetStateAction<ProviderForm>>;
-  effectiveBaseURL: string;
   editing: ProviderSummary | null;
   apiKey: string;
   setApiKey: Dispatch<SetStateAction<string>>;
@@ -191,7 +238,6 @@ export function ProviderConnectionFields({
   locked,
   busy,
   setForm,
-  effectiveBaseURL,
   editing,
   apiKey,
   setApiKey,
@@ -214,7 +260,7 @@ export function ProviderConnectionFields({
         <div className="provider-field">
           <span>服务类型</span>
           <div className="provider-preset-row">
-            <strong>{presetName} 官方预设</strong>
+            <strong>{presetName}</strong>
             <span>内置图片、视频、音频模型</span>
           </div>
         </div>
@@ -231,37 +277,10 @@ export function ProviderConnectionFields({
               ...form,
               siteID,
               presetID,
+              baseURL: "",
             })
           }
         />
-      ) : null}
-
-      <details className="provider-advanced">
-        <summary data-testid="provider-advanced-toggle">
-          <span>高级设置</span>
-          <ChevronDown size={13} />
-        </summary>
-        <label className="provider-field">
-          <span>Base URL</span>
-          <input
-            data-testid="provider-base-url-input"
-            value={form.baseURL}
-            placeholder={
-              form.presetID === presetID ? siteBaseURL(form.siteID) : "https://example.com/v1"
-            }
-            disabled={locked || busy}
-            onChange={(event) => setForm({ ...form, baseURL: event.target.value })}
-          />
-          <small>
-            {form.presetID === presetID
-              ? `留空默认使用 ${siteBaseURL(form.siteID)}`
-              : "填写兼容所选接口协议的服务根地址"}
-          </small>
-        </label>
-      </details>
-
-      {form.siteID !== defaultSite && form.presetID === presetID ? (
-        <p className="provider-target-hint">当前地址 {effectiveBaseURL}</p>
       ) : null}
 
       <label className="provider-field">

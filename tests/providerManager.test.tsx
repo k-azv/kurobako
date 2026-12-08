@@ -251,7 +251,7 @@ test("deleting the current provider resets dirty state without a form guard", as
   pm.clean("服务商 B");
 });
 
-test("switching between media and LLM tracks updates copy and Base URL guidance", async () => {
+test("switching between media and LLM tracks updates copy, MiniMax fields, and darkroom protocol select", async () => {
   const pm = await mountPM(() => []);
   await pm.open();
 
@@ -262,23 +262,36 @@ test("switching between media and LLM tracks updates copy and Base URL guidance"
   expect(pm.byTestID<HTMLInputElement>("provider-name-input").placeholder).toBe(
     "例如 MiniMax 媒体账号",
   );
+  expect(dialog.textContent).toContain("MiniMax");
+  expect(dialog.textContent).not.toContain("MiniMax 官方预设");
   expect(dialog.textContent).toContain("内置图片、视频、音频模型");
-  expect(dialog.textContent).toContain("留空默认使用 https://api.minimaxi.com");
-
-  await pm.fill("base-url", "https://proxy.example/v1");
-  expect(dialog.textContent).toContain("留空默认使用 https://api.minimaxi.com");
+  expect(dialog.textContent).toContain("https://api.minimaxi.com");
+  expect(pm.queryTestID("provider-base-url-input")).toBeNull();
+  expect(pm.queryTestID("provider-advanced-toggle")).toBeNull();
 
   await pm.go("track-text");
   expect(pm.byTestID<HTMLInputElement>("provider-name-input").placeholder).toBe(
     "例如 OpenAI 主账号",
   );
+  expect(pm.byTestID("provider-preset-minimax").textContent).toBe("MiniMax");
   expect(pm.byTestID("provider-custom").textContent).toBe("自定义");
   expect(dialog.textContent).toContain("接口协议");
   expect(dialog.textContent).toContain("可用模型");
   expect(dialog.textContent).toContain("手动添加");
   expect(dialog.textContent).toContain("远端拉取");
-  expect(dialog.textContent).toContain("填写兼容所选接口协议的服务根地址");
+  expect(pm.queryTestID("provider-base-url-input")).not.toBeNull();
+  expect(pm.queryTestID("provider-advanced-toggle")).toBeNull();
+
+  const protocolTrigger = pm.byTestID("provider-protocol");
+  expect(protocolTrigger.tagName).toBe("BUTTON");
+  await click(protocolTrigger);
+  await click(pm.byTestID("provider-protocol-option-anthropic_messages"));
+  expect(protocolTrigger.textContent).toContain("Anthropic Messages");
 
   await pm.go("preset-minimax");
-  expect(dialog.textContent).toContain("留空默认使用 https://api.minimaxi.com");
+  expect(pm.queryTestID("provider-protocol")).toBeNull();
+  expect(pm.queryTestID("provider-base-url-input")).toBeNull();
+  expect(dialog.textContent).toContain("https://api.minimaxi.com");
+  await pm.go("site-intl");
+  expect(dialog.textContent).toContain("https://api.minimax.io");
 });

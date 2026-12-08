@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { events, Generation, type ProviderSummary } from "@/mygo";
-import { normalizeSiteID, presetID } from "@/lib/presetCatalog";
+import { defaultTextProtocol, normalizeSiteID, presetID } from "@/lib/presetCatalog";
 import {
   type ProviderForm,
   formFromProvider,
@@ -152,12 +152,17 @@ function useProviderCatalog(open: boolean, setError: (message: string) => void) 
 }
 
 function providerConnectionInput(form: ProviderForm) {
+  const isPreset = form.presetID === presetID;
+  let protocol = "";
+  if (form.track === "text") {
+    protocol = isPreset ? defaultTextProtocol : form.protocol;
+  }
   return {
     track: form.track,
     preset_id: form.presetID,
-    site_id: form.presetID === presetID ? form.siteID : "",
-    protocol: form.track === "text" ? form.protocol : "",
-    base_url: form.baseURL.trim(),
+    site_id: isPreset ? form.siteID : "",
+    protocol,
+    base_url: isPreset ? "" : form.baseURL.trim(),
   };
 }
 

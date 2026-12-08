@@ -25,6 +25,21 @@ def _create_provider(
     api_key: str = "e2e-key",
     manual_models: list[str] | None = None,
 ) -> dict[str, Any]:
+    if track == "media" and base_url:
+        return dom.mygo_call(
+            automation,
+            "Generation.CreateProvider",
+            {
+                "name": name,
+                "track": "media",
+                "preset_id": "minimax",
+                "site_id": "cn",
+                "protocol": "",
+                "base_url": base_url,
+                "api_key": api_key,
+                "manual_models": [],
+            },
+        )
     dom.open_provider_manager(automation)
     dom.click(automation, "[data-testid=provider-new-button]")
     if dom.exists(automation, "[data-testid=provider-dirty-dialog][data-open]"):
@@ -36,7 +51,6 @@ def _create_provider(
         dom.click(automation, "[data-testid=provider-custom]")
         dom.set_select(automation, "provider-protocol", protocol)
     if base_url:
-        automation.eval("document.querySelector('.provider-advanced').open=true;return true;")
         dom.set_input(automation, "provider-base-url-input", base_url)
     dom.set_input(automation, "provider-api-key-input", api_key)
     for model in manual_models or []:
@@ -122,7 +136,7 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
     dom.press_escape(automation, "[data-testid=provider-manager-dialog]")
     dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider dialog close", absent=True)
 
-    # 桌面端媒体与 LLM 分类切换及高级设置展开时弹窗尺寸与位置保持稳定
+    # 桌面端媒体与 LLM 分类及服务类型切换时弹窗尺寸与位置保持稳定
     dom.open_provider_manager(automation)
     dom.click(automation, "[data-testid=provider-new-button]")
     box_js = (
@@ -130,16 +144,16 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
         "return {w:r.width,h:r.height,t:r.top,l:r.left};"
     )
     b_media = automation.eval(box_js)
+    assert not dom.exists(automation, "[data-testid=provider-base-url-input]")
     dom.click(automation, "[data-testid=provider-track-text]")
     wait_for(automation, "return document.querySelector('[data-testid=provider-track-text]')?.getAttribute('aria-pressed')==='true';", "llm track")
     b_llm_custom = automation.eval(box_js)
+    assert dom.exists(automation, "[data-testid=provider-protocol]") and dom.exists(automation, "[data-testid=provider-base-url-input]")
     dom.click(automation, "[data-testid=provider-preset-minimax]")
     dom.wait_selector(automation, "[data-testid=provider-site-cn]", "minimax site")
     b_llm_preset = automation.eval(box_js)
-    automation.eval("document.querySelector('.provider-advanced').open=true;return true;")
-    b_llm_adv = automation.eval(box_js)
-    automation.eval("document.querySelector('.provider-advanced').open=false;return true;")
-    for label, box in (("llm-custom", b_llm_custom), ("llm-preset", b_llm_preset), ("llm-adv", b_llm_adv)):
+    assert not dom.exists(automation, "[data-testid=provider-protocol]") and not dom.exists(automation, "[data-testid=provider-base-url-input]")
+    for label, box in (("llm-custom", b_llm_custom), ("llm-preset", b_llm_preset)):
         for k in ("w", "h", "t", "l"):
             assert abs(box[k] - b_media[k]) <= 1, (label, k, b_media, box)
 
@@ -185,7 +199,6 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
     dom.wait_selector(automation, "[data-testid=provider-dirty-dialog][data-open]", "dirty closed", absent=True)
     assert automation.eval("return document.querySelector('[data-testid=provider-api-key-input]').value==='';")
 
-    automation.eval("document.querySelector('.provider-advanced').open=true;return true;")
     dom.set_input(automation, "provider-base-url-input", stub.base_url + "/moved")
     dom.click(automation, "[data-testid=provider-ping-button]")
     wait_for(automation, "return document.querySelector('.provider-feedback')?.textContent.includes('连通性测试成功');", "moved ping")

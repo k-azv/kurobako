@@ -204,21 +204,26 @@ def _configure_providers(automation: Automation, fake: FakeProviderServer) -> di
         wait_for(automation, f"return [...document.querySelectorAll({json.dumps(sel)})].some(el=>el.textContent.includes({json.dumps(fragment)}));", fragment)
 
     def set_base_url(url: str) -> None:
-        automation.eval("document.querySelector('.provider-advanced').open=true;return true;")
         set_input(automation, "provider-base-url-input", url)
 
     def create_media(name: str, site: str) -> dict[str, Any]:
-        open_provider_manager(automation)
-        click(automation, "[data-testid=provider-new-button]")
-        set_input(automation, "provider-name-input", name)
-        click(automation, "[data-testid=provider-track-media]")
-        click(automation, f"[data-testid=provider-site-{site}]")
-        set_base_url(fake.base_url)
-        set_input(automation, "provider-api-key-input", f"{site}-key")
-        click(automation, "[data-testid=provider-ping-button]")
-        wait_feedback(error=False, fragment="连通性测试成功")
-        click(automation, "[data-testid=provider-save-button]")
-        return wait_until(lambda: next((p for p in mygo_call(automation, "Generation.ListProviders") if p["name"] == name), None), f"save {name}")
+        created = mygo_call(
+            automation,
+            "Generation.CreateProvider",
+            {
+                "name": name,
+                "track": "media",
+                "preset_id": "minimax",
+                "site_id": site,
+                "protocol": "",
+                "base_url": fake.base_url,
+                "api_key": f"{site}-key",
+                "manual_models": [],
+            },
+        )
+        ping = mygo_call(automation, "Generation.PingProvider", created["id"])
+        assert ping.get("ok") and "连通性测试成功" in ping.get("message", ""), ping
+        return created
 
     def create_text(name: str, protocol: str, base_url: str, model_id: str) -> dict[str, Any]:
         open_provider_manager(automation)

@@ -105,10 +105,25 @@ def set_input(automation: Automation, test_id: str, value: str, *, follow_up: st
 
 
 def set_select(automation: Automation, test_id: str, value: str) -> None:
-    automation.eval(
+    is_native = automation.eval(
         f"const el=document.querySelector('[data-testid=\"{test_id}\"]');if(!el)throw new Error('missing select {test_id}');"
-        f"Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,{json.dumps(value)});"
-        "el.dispatchEvent(new Event('change',{bubbles:true}));return true;"
+        "return el instanceof HTMLSelectElement;"
+    )
+    if is_native:
+        automation.eval(
+            f"const el=document.querySelector('[data-testid=\"{test_id}\"]');"
+            f"Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,{json.dumps(value)});"
+            "el.dispatchEvent(new Event('change',{bubbles:true}));return true;"
+        )
+        return
+    click(automation, f'[data-testid="{test_id}"]')
+    option_selector = f'[data-testid="{test_id}-option-{value}"]'
+    wait_selector(automation, option_selector, f"{test_id} option {value}", visible=True)
+    real_click(automation, option_selector)
+    wait_for(
+        automation,
+        f"return !document.querySelector('[data-testid=\"{test_id}\"]')?.hasAttribute('data-popup-open');",
+        f"{test_id} option {value} close",
     )
 
 
