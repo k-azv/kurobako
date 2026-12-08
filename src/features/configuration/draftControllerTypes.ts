@@ -1,4 +1,5 @@
 import type { NodeDraft } from "@/mygo";
+import { rawErrorMessage, translateConfigurationError } from "@/lib/errorMessages";
 
 export type DraftEditMergeStrategy = "replace" | "input_mode_switch";
 
@@ -78,10 +79,9 @@ export class DraftPreviewChangedError extends Error {
 
 export function isDraftPreviewConflict(cause: unknown): boolean {
   if (cause instanceof DraftPreviewChangedError) return true;
-  const message = errorMessage(cause);
-  return /draft revision conflict|revision conflict|草稿版本冲突/i.test(message);
+  return /draft revision conflict|revision conflict|草稿版本冲突/i.test(rawErrorMessage(cause));
 }
 
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "节点草稿保存失败";
+export function errorMessage(error: unknown, fallback = "节点草稿保存失败"): string {
+  return translateConfigurationError(error, fallback);
 }

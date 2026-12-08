@@ -108,7 +108,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 ## 生成配置草稿
 
-`GetNodeDraft`、`SaveNodeDraft` 与 `SetDraftAsset` 位于 [draft.go](draft.go)，管理服务商、模型、输入模式、提示词、参数、按 `(provider_id, model_id)` 隔离的 `param_stash`、修订号和有序参考槽位。`param_stash` 外层键由 `ParamStashKey` 生成，格式为 `provider_id + "|" + model_id`。持久化 JSON 只保存这些配置事实；`revision`、`expected_revision`、服务商与模型可用性、`ordered_image_mode`、`reference_admission`、`errors` 与 `warnings` 是读取视图（均不写入 `node_config`），读取时 `expected_revision` 与 `revision` 相等，`SaveNodeDraft` 再把 `expected_revision` 作为并发乐观锁前置条件。`node_config` 尚无记录时返回 `revision = 0`，并选用当前节点类型的首个可用服务商与模型及默认参数；没有可用服务商时服务商与模型为空且 `provider_available` 为假
+`GetNodeDraft`、`SaveNodeDraft` 与 `SetDraftAsset` 位于 [draft.go](draft.go)，管理服务商、模型、输入模式、提示词、参数、按 `(provider_id, model_id)` 隔离的 `param_stash`、修订号和有序参考槽位。`param_stash` 外层键由 `ParamStashKey` 生成，格式为 `provider_id + "|" + model_id`。持久化 JSON 只保存这些配置事实；`revision`、`expected_revision`、服务商与模型可用性、`ordered_image_mode`、`reference_admission`、`errors`、`warnings` 与 `submit_errors` 是读取视图（均不写入 `node_config`）。`errors` 与 `warnings` 来自草稿级校验，`submit_errors` 来自提交级校验且包含必填提示词与角色检查，为空时省略；读取时 `expected_revision` 与 `revision` 相等，`SaveNodeDraft` 再把 `expected_revision` 作为并发乐观锁前置条件。`node_config` 尚无记录时返回 `revision = 0`，并选用当前节点类型的首个可用服务商与模型及默认参数；没有可用服务商时服务商与模型为空且 `provider_available` 为假
 
 `NodeDraft.ReferenceAdmission` 是只读准入摘要，`Ready` 表示当前模型与输入模式已解析，`Kinds` 为 `image`、`video`、`audio` 各媒体类型的 `Accepted`、`Used`、`HasLimit`/`Limit`、`RoleAvailable` 与 `DefaultRole`；`HasLimit` 精确区分缺省不限与显式 `0` 上限，角色可用性按排序后的角色检查支持类型、规则上限与双向互斥。`GetNodeDraft`、`SaveNodeDraft`、`AddDraftLibraryReference`、`ApplySavedPrompt` 与 `PlanNodeDraftEdit`（含 `refresh_view`）均同步刷新该视图，字段本身不写入 `node_config`
 
@@ -124,7 +124,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 `switch_model` 先把当前 `params` 写入当前 `(provider_id, model_id)` 的 `param_stash`，再按目标键读取暂存值：合法暂存值优先，其次为合法的当前参数（动态选项仅同服务商可继承），最后为模式覆写值或模型默认值；模式禁用参数保留当前草稿中的同名值，不从暂存值恢复。`reorder_references` 按 `from_slot_index` 与 `to_slot_index` 仅重排媒体槽位并保持文本 `node_reference` 槽位相对下标不动，并在专职有序图片模式下按最新图片顺序重规范专职角色；`set_reference_role` 修改指定 `slot_index` 的 `role` 并交由分级校验诊断；`remove_reference` 移除指定 `slot_index` 槽位（媒体或文本引用）并在剩余槽位上按需重规范专职有序图片角色；`add_independent_asset` 校验 `asset_id` 对应本项目媒体素材，通过同一准入引擎取得角色后追加 `independent_asset` 槽位，并在专职有序图片模式下重规范角色；`refresh_view` 保持槽位顺序、角色、参数与提示词不变，供本地撤销合并刷新只读视图。各操作按 `Media.MIMEType`、`req.SourceTypes`、`node_references`、库回退（`nodes`/`project_assets`）与默认 `"image"` 的优先级解析类型，在命中模式时完成相应重映射；当 `catalog` 可用时，共用收尾路径构建 `inputs` 并刷新服务商可用性、`ordered_image_mode`、`reference_admission` 与只读校验诊断，当 `catalog == nil` 时除 `switch_model` 返回 `node: 生成服务不可用` 外，其余操作会先将 `provider_available`、`model_available`、`ordered_image_mode` 置为假并清空 `provider_name`、`errors` 与 `warnings`，再直接返回已完成槽位与模式更新的推演草稿并跳过诊断刷新。推演不检查未终结任务锁，不写入 SQLite，不递增 `revision`，也不发布变更通知
 
-槽位中的 `node_reference` 与 `node_references` 对应，读取时取得源节点当前内容；源节点尚无当前内容时仍保留槽位、参考准入与角色，但该槽位标记为 `Input.Empty`。`independent_asset` 固定绑定本项目媒体素材，并通过 `node_drafts` 纳入一级删除保护。保存草稿时校验素材归属与媒体类型，通过 [generation](../generation/README.md#分级校验) 返回草稿诊断，提交时按当前有效输入重新校验。前端参考准入与粘贴交互见 [画布交互与媒体查看器](../../docs/architecture.md#画布交互与媒体查看器)。切换模型或输入模式仍保留参考槽位和连线。独立素材的内容在源节点替换或删除后继续保持
+槽位中的 `node_reference` 与 `node_references` 对应，读取时取得源节点当前内容；源节点尚无当前内容时仍保留槽位、参考准入与角色，但该槽位标记为 `Input.Empty`。读取视图组装 `Input.Empty` 时与提交路径使用同一判空规则：媒体源以当前素材标识为空为 `Empty`，文本源在标识为空、素材不存在或 `TrimSpace` 后正文为空时为 `Empty`，文本素材按批次读取。`independent_asset` 固定绑定本项目媒体素材，并通过 `node_drafts` 纳入一级删除保护。保存草稿时校验素材归属与媒体类型，通过 [generation](../generation/README.md#分级校验) 返回草稿诊断，提交时按当前有效输入重新校验。前端参考准入与粘贴交互见 [画布交互与媒体查看器](../../docs/architecture.md#画布交互与媒体查看器)。切换模型或输入模式仍保留参考槽位和连线。独立素材的内容在源节点替换或删除后继续保持
 
 配置浮舱中的编辑操作自动保存，焦点位于浮舱非文本输入控件时 Ctrl+Z 按修改顺序恢复草稿，使用独立于画布的撤销栈；`input`、`textarea`、`select` 与 `contenteditable` 内的 Ctrl+Z 保留原生文本撤销。节点级保存控制器串行提交最新待确认草稿；普通失败后暂停该节点的后台保存，后续提示词、参数与参考编辑合并到失败草稿，重试只发送一笔携带当前确认 `revision` 的请求。修订冲突会清空该节点撤销栈、刷新服务端草稿并取消失效上传，放弃则恢复确认草稿并删除未落盘的独占素材。错误条跨浮舱关闭保留，项目返回、生成与原生退出共用保存门禁。参考素材槽位保存横向顺序与用途。首帧与首尾帧等专职有序图片模式按图片槽位从左到右自动分配角色，不在槽位内显示用途下拉；文本参考槽位保持 `reference`，拖动图片只交换位置并随位置重算首帧与尾帧。添加参考素材窗口提供画布节点、本项目素材、资源库与本地上传四个来源；打开或切换标签时，“画布节点”与“本项目素材”读取当前素材并按目标输入类型筛选媒体
 
@@ -138,7 +138,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 ## 生成任务与锁
 
-`ValidateNodeDraft(ctx, nodeID, req)` 是配置浮舱生成按钮专用的只读提交前预校验入口，接收排空后的有效 `NodeDraft` 与最小源节点视图事实 `DraftSourceFact`（`type` 与 `current_asset_id` 映射），不锁定节点、不写入存储、不递增 `revision`，也不发布变更通知。服务缺少 `generation` 依赖时返回 `node: 生成服务不可用`，节点不存在时返回 `node: not found`；服务商、模型或输入模式不可解析时返回阻断错误 `"请选择可用的服务商与模型"`
+`ValidateNodeDraft(ctx, nodeID, req)` 是配置浮舱生成按钮专用的只读提交前预校验入口，接收排空后的有效 `NodeDraft` 与最小源节点视图事实 `DraftSourceFact`（`type` 与 `current_asset_id` 映射），不锁定节点、不写入存储、不递增 `revision`，也不发布变更通知。草稿读取视图的 `submit_errors` 复用同一 `ForSubmit: true` 校验结果。服务缺少 `generation` 依赖时返回 `node: 生成服务不可用`，节点不存在时返回 `node: not found`；服务商、模型或输入模式不可解析时返回阻断错误 `"请选择可用的服务商与模型"`
 
 预校验与 `SubmitNodeTask` 共用真实素材读取判空规则：空标识或 `TrimSpace` 后为空的文本置 `Empty`，其他读取错误直接返回。对 `node_reference` 槽位按「视图 `current_asset_id` → `node_references` 中 `current_asset_id` → 槽位 `asset_id`」顺序读取非空候选：候选返回 `asset.ErrAssetNotFound` 时继续下一个，读取到现有素材即停止；现有文本正文为空时置 `Empty` 且不回退旧正文，非空素材使用读取结果的实际 `kind`。所有候选都不存在时置 `Empty`。`independent_asset` 不适用空引用豁免，缺失或读取错误仍返回错误。只有既无有效文本输入又没有提示词时，预校验才触发 `prompt_required`；最终委托 [generation](../generation/README.md#分级校验) 的 `ValidateDraft(ForSubmit: true)` 返回 `ValidationResult`
 

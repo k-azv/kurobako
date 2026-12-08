@@ -144,6 +144,16 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
         inputMode="text-to-image"
         hasDraft
         readOnly={false}
+        readiness={{
+          state: "incomplete",
+          disabled: true,
+          reason: "节点草稿尚未加载",
+          modelUnavailable: false,
+          modelReason: "",
+          parameterStates: {},
+          moreParametersSeverity: "none",
+          warnings: [],
+        }}
         changeInputMode={() => {}}
         quotaEntries={[]}
       />

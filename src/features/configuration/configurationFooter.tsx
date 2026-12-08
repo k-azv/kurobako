@@ -25,8 +25,10 @@ import {
   ComboboxTrigger,
 } from "@/components/ui/combobox";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfigurationSelect, MoreParameters, ParameterControl } from "./ConfigurationControls";
-import { type ModelCapabilities, type Node, type NodeDraft } from "@/mygo";
+import type { DraftReadiness, ParameterDiagnostic } from "./draftReadiness";
+import { type InputMode, type ModelCapabilities, type Node, type NodeDraft } from "@/mygo";
 
 const nodeTypes = [
   { value: "text", label: "文本" },
@@ -34,6 +36,8 @@ const nodeTypes = [
   { value: "video", label: "视频" },
   { value: "audio", label: "音频" },
 ];
+
+const NONE_PARAMETER_DIAGNOSTIC: ParameterDiagnostic = { severity: "none" };
 
 interface ModelOption {
   key: string;
@@ -54,6 +58,8 @@ interface ConfigurationModelPickerProps {
   readOnly: boolean;
   suspended: boolean;
   modelDisplay: { name: string; provider: string };
+  modelUnavailable: boolean;
+  modelReason: string;
   providerManager: ProviderManagerHandle;
   restoreDockFocus: () => void;
   models: ModelCapabilities[];
@@ -170,6 +176,8 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   readOnly,
   suspended,
   modelDisplay,
+  modelUnavailable,
+  modelReason,
   providerManager,
   restoreDockFocus,
   models,
@@ -234,8 +242,10 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
       }}
     >
       <ComboboxTrigger
-        className="configuration-model-trigger"
+        className={`configuration-model-trigger${modelUnavailable ? " is-invalid" : ""}`}
         data-testid="configuration-model-trigger"
+        data-unavailable={modelUnavailable ? "true" : undefined}
+        title={modelReason || undefined}
         aria-label={`模型 ${modelDisplay.name}${
           modelDisplay.provider ? ` · ${modelDisplay.provider}` : ""
         }`}
@@ -290,17 +300,68 @@ export interface ConfigurationFooterProps {
   node: Node | undefined;
   changeNodeType: (kind: string) => void;
   footerParameters: FooterParameterPartition;
-  hasDraft: boolean;
   providerID: string;
   modelID: string;
   params: Record<string, string>;
   model: ModelCapabilities | undefined;
+  mode: InputMode | undefined;
+  parameterStates: Record<string, ParameterDiagnostic>;
+  readiness: DraftReadiness;
+  readinessStatusID: string;
   changeParameter: (key: string, value: string) => void;
   generate: () => Promise<void>;
   submitting: boolean;
 }
 
-const EMPTY_CONSTRAINTS: ModelCapabilities["constraints"] = [];
+interface GenerateControlProps {
+  readiness: DraftReadiness;
+  readinessStatusID: string;
+  submitting: boolean;
+  generate: () => Promise<void>;
+}
+
+function GenerateControl({
+  readiness,
+  readinessStatusID,
+  submitting,
+  generate,
+}: GenerateControlProps): React.JSX.Element {
+  const button = (
+    <button
+      className="configuration-generate"
+      type="button"
+      aria-label="生成"
+      title={readiness.reason || "生成"}
+      disabled={readiness.disabled}
+      data-generate-state={readiness.state}
+      data-unavailable-reason={readiness.reason || undefined}
+      aria-describedby={readiness.reason ? readinessStatusID : undefined}
+      onClick={() => void generate()}
+    >
+      {submitting ? (
+        <LoaderCircle className="spin" size={15} aria-hidden="true" />
+      ) : (
+        <ArrowUp size={16} aria-hidden="true" />
+      )}
+    </button>
+  );
+  if (!(readiness.disabled && readiness.reason)) {
+    return <span className="configuration-generate-slot">{button}</span>;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={0}
+        render={<span className="configuration-generate-slot" tabIndex={0} />}
+      >
+        {button}
+      </TooltipTrigger>
+      <TooltipContent side="top" align="center">
+        {readiness.reason}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 export const ConfigurationFooter = memo(function ConfigurationFooter({
   modelPopoverOpen,
@@ -315,16 +376,18 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   node,
   changeNodeType,
   footerParameters,
-  hasDraft,
   providerID,
   modelID,
   params,
   model,
+  mode,
+  parameterStates,
+  readiness,
+  readinessStatusID,
   changeParameter,
   generate,
   submitting,
 }: ConfigurationFooterProps): React.JSX.Element {
-  const constraints = model?.constraints ?? EMPTY_CONSTRAINTS;
   const nodeTypeItems = node?.type_locked
     ? nodeTypes.filter((item) => item.value === node.type)
     : nodeTypes;
@@ -361,6 +424,8 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         readOnly={readOnly}
         suspended={suspended}
         modelDisplay={modelDisplay}
+        modelUnavailable={readiness.modelUnavailable}
+        modelReason={readiness.modelReason}
         providerManager={providerManager}
         restoreDockFocus={restoreDockFocus}
         models={models}
@@ -369,47 +434,48 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         changeModel={changeModel}
       />
 
-      {footerParameters.inlineParams.map((parameter) => (
-        <ParameterControl
-          key={`${providerID}:${modelID}:${parameter.key}`}
-          parameter={parameter}
-          value={params[parameter.key] ?? parameter.default}
-          constraints={constraints}
+      {model && mode
+        ? footerParameters.inlineParams.map((parameter) => (
+            <ParameterControl
+              key={`${providerID}:${modelID}:${parameter.key}`}
+              parameter={parameter}
+              value={params[parameter.key] ?? parameter.default}
+              model={model}
+              mode={mode}
+              params={params}
+              parameterState={parameterStates[parameter.key] ?? NONE_PARAMETER_DIAGNOSTIC}
+              providerID={providerID}
+              modelID={modelID}
+              suspended={suspended}
+              readOnly={readOnly}
+              onChange={(value) => changeParameter(parameter.key, value)}
+            />
+          ))
+        : null}
+
+      {model && mode ? (
+        <MoreParameters
+          groups={footerParameters.moreGroups}
+          modelName={modelDisplay.name}
+          model={model}
+          mode={mode}
           params={params}
+          parameterStates={parameterStates}
+          moreParametersSeverity={readiness.moreParametersSeverity}
           providerID={providerID}
           modelID={modelID}
           suspended={suspended}
           readOnly={readOnly}
-          onChange={(value) => changeParameter(parameter.key, value)}
+          onChange={changeParameter}
         />
-      ))}
+      ) : null}
 
-      <MoreParameters
-        groups={footerParameters.moreGroups}
-        modelName={modelDisplay.name}
-        constraints={constraints}
-        params={params}
-        providerID={providerID}
-        modelID={modelID}
-        suspended={suspended}
-        readOnly={readOnly}
-        onChange={changeParameter}
+      <GenerateControl
+        readiness={readiness}
+        readinessStatusID={readinessStatusID}
+        submitting={submitting}
+        generate={generate}
       />
-
-      <button
-        className="configuration-generate"
-        type="button"
-        aria-label="生成"
-        title="生成"
-        disabled={readOnly || !hasDraft}
-        onClick={() => void generate()}
-      >
-        {submitting ? (
-          <LoaderCircle className="spin" size={15} aria-hidden="true" />
-        ) : (
-          <ArrowUp size={16} aria-hidden="true" />
-        )}
-      </button>
     </div>
   );
 });

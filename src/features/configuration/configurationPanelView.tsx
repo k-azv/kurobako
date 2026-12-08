@@ -7,8 +7,10 @@ import {
   type SetStateAction,
 } from "react";
 import { TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
+import { CircleAlert } from "@/components/ui/icons";
 import { ConfigurationTaskBar } from "./ConfigurationTaskBar";
 import { formatConfigurationError } from "./ConfigurationControls";
+import type { DraftReadiness } from "./draftReadiness";
 import { MediaFiles, type ModelCapabilities, type TaskSummary } from "@/mygo";
 import { hasDraggedFiles, mediaFileFrom } from "@/features/media/mediaAssets";
 import { claimDomFileDrop, firstMediaPath } from "@/features/media/fileDrop";
@@ -21,61 +23,52 @@ import {
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { quotaIcons, quotaLabels } from "./configurationReferences";
 import { NodeNameControl } from "@/features/canvas/nodes/NodeNameControl";
-import type { ConfigurationDockLayout, ValidationIssues } from "./configurationPanelState";
+import type { ConfigurationDockLayout } from "./configurationPanelState";
 
-export interface ConfigurationWarningsProps {
-  draftErrors: string[] | undefined;
-  draftWarnings: string[] | undefined;
-  validationIssues: ValidationIssues;
+export interface ConfigurationFeedbackProps {
   error: string;
-  draftGateMessage: string;
   failedSaveError: string | undefined;
   failedUndoError: string | undefined;
-  hasFailure: boolean;
 }
 
-export const ConfigurationWarnings = memo(function ConfigurationWarnings({
-  draftErrors,
-  draftWarnings,
-  validationIssues,
+export const ConfigurationFeedback = memo(function ConfigurationFeedback({
   error,
-  draftGateMessage,
   failedSaveError,
   failedUndoError,
-  hasFailure,
-}: ConfigurationWarningsProps): React.JSX.Element | null {
-  const hasContent = Boolean(
-    draftWarnings?.length ||
-    draftErrors?.length ||
-    validationIssues.errors.length ||
-    validationIssues.warnings.length ||
-    error ||
-    draftGateMessage ||
-    hasFailure,
-  );
-  if (!hasContent) return null;
+}: ConfigurationFeedbackProps): React.JSX.Element | null {
+  const messages = [
+    ...new Set(
+      [error, failedSaveError ?? "", failedUndoError ?? ""]
+        .map((message) => message.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (!messages.length) return null;
   return (
-    <div
-      className="configuration-feedback"
-      data-testid="configuration-feedback"
-      role={error || draftGateMessage || hasFailure ? "alert" : "status"}
-    >
-      {error ? <p>{error}</p> : null}
-      {draftGateMessage ? <p>{draftGateMessage}</p> : null}
-      {failedSaveError ? <p>{failedSaveError}</p> : null}
-      {failedUndoError && failedUndoError !== error ? <p>{failedUndoError}</p> : null}
-      {draftErrors?.map((issue) => (
-        <p key={issue}>{issue}</p>
+    <div className="configuration-feedback" data-testid="configuration-feedback" role="alert">
+      {messages.map((message) => (
+        <p key={message}>{message}</p>
       ))}
-      {validationIssues.errors.map((issue) => (
-        <p key={issue}>{issue}</p>
-      ))}
-      {draftWarnings?.map((warning) => (
-        <p key={warning}>{warning}</p>
-      ))}
-      {validationIssues.warnings.map((warning) => (
-        <p key={warning}>{warning}</p>
-      ))}
+    </div>
+  );
+});
+
+export interface ConfigurationWarningStripProps {
+  warnings: string[];
+}
+
+export const ConfigurationWarningStrip = memo(function ConfigurationWarningStrip({
+  warnings,
+}: ConfigurationWarningStripProps): React.JSX.Element | null {
+  if (!warnings.length) return null;
+  return (
+    <div className="configuration-warning" data-testid="configuration-warning" role="status">
+      <CircleAlert size={12} aria-hidden="true" />
+      <div className="configuration-warning-list">
+        {warnings.map((warning) => (
+          <p key={warning}>{warning}</p>
+        ))}
+      </div>
     </div>
   );
 });
@@ -87,6 +80,7 @@ export interface ConfigurationModeRowProps {
   inputMode: string | undefined;
   hasDraft: boolean;
   readOnly: boolean;
+  readiness: DraftReadiness;
   changeInputMode: (nextModeID: string) => void;
   quotaEntries: { kind: "image" | "video" | "audio"; used: number; maximum: number }[];
 }
@@ -98,11 +92,12 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   inputMode,
   hasDraft,
   readOnly,
+  readiness,
   changeInputMode,
   quotaEntries,
 }: ConfigurationModeRowProps): React.JSX.Element {
   return (
-    <div className="configuration-mode-row">
+    <div className="configuration-mode-row" data-generate-state={readiness.state}>
       <NodeNameControl nodeID={nodeID} name={nodeName} surface="dock" />
       <div className="configuration-mode-tabs" role="group" aria-label="输入模式">
         {model?.modes.map((value) => (
@@ -125,10 +120,17 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
         <div className="configuration-quota" aria-label="参考素材配额">
           {quotaEntries.map((entry) => {
             const Icon = quotaIcons[entry.kind];
+            const exceeded = entry.used > entry.maximum;
             return (
               <span
                 key={entry.kind}
-                className="quota-chip"
+                className={`quota-chip${exceeded ? " is-exceeded" : ""}`}
+                data-exceeded={exceeded ? "true" : undefined}
+                title={
+                  exceeded
+                    ? `${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}，已超出上限`
+                    : undefined
+                }
                 aria-label={`${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}`}
               >
                 <Icon size={12} aria-hidden="true" />

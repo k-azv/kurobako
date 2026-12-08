@@ -287,7 +287,7 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 			return fmt.Errorf("%w: %s", ErrProviderNotFound, input.ID)
 		}
 		if input.KeepAPIKey && input.ClearAPIKey {
-			return fmt.Errorf("%w: keep_api_key and clear_api_key are mutually exclusive", ErrInvalidProviderConfig)
+			return fmt.Errorf("%w: 不能同时保留并清除密钥", ErrInvalidProviderConfig)
 		}
 		updated := *existing
 		updated.ManualModels = append([]string(nil), existing.ManualModels...)
@@ -421,7 +421,7 @@ func (service *Service) applyProviderFields(provider *Provider, name, track, pre
 			return fmt.Errorf("%w: 媒体官方预设不声明文本协议", ErrInvalidProviderConfig)
 		}
 		if _, ok := minimaxSite(siteID); !ok {
-			return fmt.Errorf("%w: 未知服务站点 %q", ErrInvalidProviderConfig, siteID)
+			return fmt.Errorf("%w: 请选择有效的服务站点", ErrInvalidProviderConfig)
 		}
 		for _, modelID := range manualModels {
 			if strings.TrimSpace(modelID) != "" {
@@ -431,20 +431,20 @@ func (service *Service) applyProviderFields(provider *Provider, name, track, pre
 		manualModels = nil
 	case TrackText:
 		if presetID != "" && presetID != PresetMiniMax {
-			return fmt.Errorf("%w: 未知官方预设 %q", ErrInvalidProviderConfig, presetID)
+			return fmt.Errorf("%w: 请选择有效的官方预设", ErrInvalidProviderConfig)
 		}
 		if presetID == PresetMiniMax {
 			if _, ok := minimaxSite(siteID); !ok {
-				return fmt.Errorf("%w: 未知服务站点 %q", ErrInvalidProviderConfig, siteID)
+				return fmt.Errorf("%w: 请选择有效的服务站点", ErrInvalidProviderConfig)
 			}
 		} else if siteID != "" {
 			return fmt.Errorf("%w: 自定义服务商不使用预设站点", ErrInvalidProviderConfig)
 		}
 		if !validTextProtocol(protocol) {
-			return fmt.Errorf("%w: 未知文本协议 %q", ErrInvalidProviderConfig, protocol)
+			return fmt.Errorf("%w: 请选择有效的协议", ErrInvalidProviderConfig)
 		}
 	default:
-		return fmt.Errorf("%w: 未知服务商轨道 %q", ErrInvalidProviderConfig, track)
+		return fmt.Errorf("%w: 请选择有效的服务商类型", ErrInvalidProviderConfig)
 	}
 	normalizedBaseURL, err := normalizeBaseURL(baseURL)
 	if err != nil {

@@ -96,6 +96,32 @@
   padding: 0;
 }
 
+.ui-tooltip-positioner {
+  z-index: 2200;
+}
+
+.ui-tooltip-popup {
+  max-width: 240px;
+  padding: 6px 9px;
+  border: 1px solid var(--rim-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-obsidian);
+  box-shadow: var(--shadow-hud-pill);
+  color: var(--color-ink-primary);
+  font-size: 12px;
+  line-height: 1.45;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 160ms var(--ease-optical),
+    transform 160ms var(--ease-optical);
+}
+
+.ui-tooltip-popup[data-starting-style],
+.ui-tooltip-popup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(2px) scale(0.98);
+}
+
 .ui-dialog-backdrop {
   position: fixed;
   z-index: 90;

@@ -30,14 +30,23 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { FooterParameterGroup } from "@/features/configuration/draftHelpers";
-import type { Parameter, ParameterConstraint, ParameterOption } from "@/mygo";
+import {
+  resolveParameterConstraints,
+  type ParameterDiagnostic,
+  type ParameterDiagnosticSeverity,
+  type ParameterResolution,
+} from "@/features/configuration/draftReadiness";
+import type { InputMode, ModelCapabilities, Parameter, ParameterOption } from "@/mygo";
+import { translateConfigurationError } from "@/lib/errorMessages";
 import { useConfigurationOptions } from "./configurationOptions";
 
 export interface ParameterControlProps {
   parameter: Parameter;
   value: string;
-  constraints: ParameterConstraint[];
+  model: ModelCapabilities;
+  mode: InputMode;
   params: Record<string, string>;
+  parameterState: ParameterDiagnostic;
   providerID: string;
   modelID: string;
   suspended: boolean;
@@ -45,20 +54,34 @@ export interface ParameterControlProps {
   onChange: (value: string) => void;
 }
 
-interface MoreParametersProps extends Omit<
-  ParameterControlProps,
-  "parameter" | "value" | "onChange"
-> {
+interface MoreParametersProps {
   groups: FooterParameterGroup[];
   modelName: string;
+  model: ModelCapabilities;
+  mode: InputMode;
+  params: Record<string, string>;
+  parameterStates: Record<string, ParameterDiagnostic>;
+  moreParametersSeverity: ParameterDiagnosticSeverity;
+  providerID: string;
+  modelID: string;
+  suspended: boolean;
+  readOnly: boolean;
   onChange: (key: string, value: string) => void;
 }
 
 export const MoreParameters = memo(function MoreParameters({
   groups,
   modelName,
+  model,
+  mode,
+  params,
+  parameterStates,
+  moreParametersSeverity,
+  providerID,
+  modelID,
+  suspended,
+  readOnly,
   onChange,
-  ...controlProps
 }: MoreParametersProps): ReactElement | null {
   if (!groups.length) return null;
   const showGroupTitles = groups.length > 1;
@@ -68,10 +91,11 @@ export const MoreParameters = memo(function MoreParameters({
       <PopoverTrigger
         className="configuration-more-trigger"
         data-testid="configuration-more-trigger"
+        data-param-state={moreParametersSeverity !== "none" ? moreParametersSeverity : undefined}
         type="button"
         aria-label="更多参数"
         title="更多参数"
-        disabled={controlProps.readOnly}
+        disabled={readOnly}
       >
         <Ellipsis size={15} />
       </PopoverTrigger>
@@ -96,10 +120,12 @@ export const MoreParameters = memo(function MoreParameters({
                   <MoreParameterSwitch
                     key={parameter.key}
                     parameter={parameter}
-                    value={controlProps.params[parameter.key] ?? parameter.default}
-                    constraints={controlProps.constraints}
-                    params={controlProps.params}
-                    readOnly={controlProps.readOnly}
+                    value={params[parameter.key] ?? parameter.default}
+                    model={model}
+                    mode={mode}
+                    params={params}
+                    parameterState={parameterStates[parameter.key] ?? { severity: "none" }}
+                    readOnly={readOnly}
                     onChange={(value) => onChange(parameter.key, value)}
                   />
                 ) : (
@@ -110,9 +136,16 @@ export const MoreParameters = memo(function MoreParameters({
                   >
                     <span className="configuration-more-label">{parameter.label}</span>
                     <ParameterControl
-                      {...controlProps}
                       parameter={parameter}
-                      value={controlProps.params[parameter.key] ?? parameter.default}
+                      value={params[parameter.key] ?? parameter.default}
+                      model={model}
+                      mode={mode}
+                      params={params}
+                      parameterState={parameterStates[parameter.key] ?? { severity: "none" }}
+                      providerID={providerID}
+                      modelID={modelID}
+                      suspended={suspended}
+                      readOnly={readOnly}
                       onChange={(value) => onChange(parameter.key, value)}
                     />
                   </div>
@@ -129,8 +162,10 @@ export const MoreParameters = memo(function MoreParameters({
 interface MoreParameterSwitchProps {
   parameter: Parameter;
   value: string;
-  constraints: ParameterConstraint[];
+  model: ModelCapabilities;
+  mode: InputMode;
   params: Record<string, string>;
+  parameterState: ParameterDiagnostic;
   readOnly: boolean;
   onChange: (value: string) => void;
 }
@@ -138,25 +173,33 @@ interface MoreParameterSwitchProps {
 function MoreParameterSwitch({
   parameter,
   value,
-  constraints,
+  model,
+  mode,
   params,
+  parameterState,
   readOnly,
   onChange,
 }: MoreParameterSwitchProps): ReactElement {
   const id = useId();
-  const resolved = resolveParameterOptions({
-    constraints,
+  const resolution = resolveParameterConstraints(model, mode, parameter, params);
+  const { disabled, title, toggle } = resolveToggleAction({
+    resolution,
+    parameterState,
     parameter,
-    params,
-    parameterOptionLabel,
+    value,
     readOnly,
+    onChange,
   });
-  const { disabled, title, toggle } = resolveToggleAction(resolved, parameter, value, onChange);
+  const state = parameterState.severity !== "none" ? parameterState.severity : undefined;
   return (
-    <div className="configuration-more-row" data-parameter-key={parameter.key}>
+    <div
+      className="configuration-more-row"
+      data-parameter-key={parameter.key}
+      data-param-state={state}
+    >
       <label className="configuration-more-label" htmlFor={id}>
         {parameter.label}
-        {resolved.constraint ? <CircleAlert size={11} aria-hidden="true" /> : null}
+        {state ? <CircleAlert size={11} aria-hidden="true" /> : null}
       </label>
       <Switch
         id={id}
@@ -164,6 +207,7 @@ function MoreParameterSwitch({
         checked={value === "true"}
         disabled={disabled}
         title={title}
+        data-param-state={state}
         onCheckedChange={toggle}
       />
     </div>
@@ -173,20 +217,20 @@ function MoreParameterSwitch({
 export const ParameterControl = memo(function ParameterControl({
   parameter,
   value,
-  constraints,
+  model,
+  mode,
   params,
+  parameterState,
   providerID,
   suspended,
   readOnly,
   onChange,
 }: ParameterControlProps): ReactElement {
-  const { options, constraint, disabled } = resolveParameterOptions({
-    constraints,
-    parameter,
-    params,
-    parameterOptionLabel,
-    readOnly,
-  });
+  const resolution = resolveParameterConstraints(model, mode, parameter, params);
+  const diagnostic = parameterState;
+  const state = diagnostic.severity !== "none" ? diagnostic.severity : undefined;
+  const stateClass = state ? ` is-${state}` : "";
+  const title = diagnostic.message || resolution.hint || parameter.label;
 
   if (parameter.kind === "dynamic_option") {
     return (
@@ -201,6 +245,11 @@ export const ParameterControl = memo(function ParameterControl({
     );
   }
 
+  const options = resolution.options.map((option) => ({
+    ...option,
+    label: parameterOptionLabel(parameter, option),
+  }));
+
   if (parameter.kind === "toggle") {
     const selected =
       options.find((option) => option.value === value) ??
@@ -209,21 +258,29 @@ export const ParameterControl = memo(function ParameterControl({
       parameter.options[0];
     const {
       disabled: toggleDisabled,
-      title,
+      title: toggleTitle,
       toggle,
-    } = resolveToggleAction({ options, constraint, disabled }, parameter, value, onChange);
+    } = resolveToggleAction({
+      resolution,
+      parameterState: diagnostic,
+      parameter,
+      value,
+      readOnly,
+      onChange,
+    });
     return (
       <button
-        className={`configuration-toggle${constraint ? " is-constrained" : ""}`}
+        className={`configuration-toggle${stateClass}`}
+        data-param-state={state}
         type="button"
         aria-label={parameter.label}
         aria-pressed={value === "true"}
-        title={title}
+        title={toggleTitle}
         disabled={toggleDisabled}
         onClick={toggle}
       >
         <span>{`${parameter.label} · ${selected?.label ?? value}`}</span>
-        {constraint ? <CircleAlert size={11} /> : null}
+        {state ? <CircleAlert size={11} aria-hidden="true" /> : null}
       </button>
     );
   }
@@ -255,20 +312,19 @@ export const ParameterControl = memo(function ParameterControl({
         label: option.label,
       }))}
       value={selectedValue}
-      disabled={disabled || !renderedOptions.length}
+      disabled={resolution.disabled || readOnly || !renderedOptions.length}
       onValueChange={(nextValue) => {
         if (typeof nextValue === "string") onChange(nextValue);
       }}
     >
       <SelectTrigger
-        className={`configuration-select configuration-parameter${
-          constraint ? " is-constrained" : ""
-        }`}
+        className={`configuration-select configuration-parameter${stateClass}`}
+        data-param-state={state}
         aria-label={parameter.label}
-        title={constraint?.message || parameter.label}
+        title={title}
       >
         <SelectValue />
-        {constraint ? <CircleAlert size={11} /> : null}
+        {state ? <CircleAlert size={11} aria-hidden="true" /> : null}
       </SelectTrigger>
       <SelectContent finalFocus={!suspended}>
         {renderedOptions.map((option) => (
@@ -520,57 +576,30 @@ export function ConfigurationSelect({
 }
 
 export function formatConfigurationError(error: unknown): string {
-  if (!(error instanceof Error)) return "生成配置操作失败";
-  return error.message
-    .trim()
-    .replace(/^node:\s*/, "")
-    .replace(/:\s*generation:.*$/, "");
+  return translateConfigurationError(error);
 }
 
-interface ResolveParameterOptionsOptions {
-  constraints: ParameterConstraint[];
+interface ToggleActionInput {
+  resolution: ParameterResolution;
+  parameterState: ParameterDiagnostic;
   parameter: Parameter;
-  params: Record<string, string>;
-  parameterOptionLabel: (parameter: Parameter, option: ParameterOption) => string;
+  value: string;
   readOnly: boolean;
+  onChange: (value: string) => void;
 }
 
-function resolveParameterOptions({
-  constraints,
+function resolveToggleAction({
+  resolution,
+  parameterState,
   parameter,
-  params,
-  parameterOptionLabel,
+  value,
   readOnly,
-}: ResolveParameterOptionsOptions) {
-  const constraint = constraints.find(
-    (candidate) =>
-      candidate.target_param === parameter.key &&
-      candidate.when_values.includes(params[candidate.when_param] ?? ""),
-  );
-  const constrainedOptions =
-    constraint && constraint.allowed_values.length
-      ? parameter.options.filter((option) => constraint.allowed_values.includes(option.value))
-      : parameter.options;
-  const options = constrainedOptions.map((option) => ({
-    ...option,
-    label: parameterOptionLabel(parameter, option),
-  }));
-  const disabled = Boolean(constraint?.disabled) || readOnly;
-  return { options, constraint, disabled };
-}
-
-type ResolvedParameterOptions = ReturnType<typeof resolveParameterOptions>;
-
-function resolveToggleAction(
-  resolved: ResolvedParameterOptions,
-  parameter: Parameter,
-  value: string,
-  onChange: (value: string) => void,
-) {
-  const next = resolved.options.find((option) => option.value !== value);
+  onChange,
+}: ToggleActionInput) {
+  const next = resolution.options.find((option) => option.value !== value);
   return {
-    disabled: resolved.disabled || !next,
-    title: resolved.constraint?.message || parameter.label,
+    disabled: resolution.disabled || readOnly || !next,
+    title: parameterState.message || resolution.hint || parameter.label,
     toggle: () => {
       if (next) onChange(next.value);
     },

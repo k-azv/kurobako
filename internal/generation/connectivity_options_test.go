@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -139,16 +138,35 @@ func TestPingErrorsAndDiscoveryFallback(t *testing.T) {
 			Name: "失败账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: fake.URL(), APIKey: "invalid",
 		})
 		fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusPaymentRequired, ContentType: "text/plain", Body: "quota exhausted"})
-		if _, err := service.PingProvider(ctx, p.ID); err == nil || !strings.Contains(err.Error(), "402") || !strings.Contains(err.Error(), "quota exhausted") {
+		if _, err := service.PingProvider(ctx, p.ID); err == nil || err.Error() != "generation: 账号余额或额度不足" {
 			t.Fatalf("http failure = %v", err)
 		}
 		fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusOK, Body: `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`})
-		if res, err := service.PingProvider(ctx, p.ID); err == nil || res.OK || !strings.Contains(err.Error(), "1004") || !strings.Contains(err.Error(), "invalid api key") {
+		if res, err := service.PingProvider(ctx, p.ID); err == nil || res.OK || err.Error() != "generation: 鉴权失败，请检查 API Key" {
 			t.Fatalf("biz failure = %#v, err=%v", res, err)
+		}
+		fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusOK, Body: `{"base_resp":{"status_code":9999,"status_msg":"mystery"}}`})
+		if res, err := service.PingProvider(ctx, p.ID); err == nil || res.OK || err.Error() != "generation: 服务返回异常，请稍后重试" {
+			t.Fatalf("unknown biz failure = %#v, err=%v", res, err)
 		}
 	})
 
-	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented, http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError} {
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{http.StatusNotFound, ""},
+		{http.StatusMethodNotAllowed, ""},
+		{http.StatusNotImplemented, ""},
+		{http.StatusBadRequest, "generation: 连通性测试失败，请检查服务地址与配置"},
+		{http.StatusUnauthorized, "generation: 鉴权失败，请检查 API Key"},
+		{http.StatusPaymentRequired, "generation: 账号余额或额度不足"},
+		{http.StatusForbidden, "generation: 当前账号无权限访问该服务"},
+		{http.StatusTooManyRequests, "generation: 请求过于频繁，请稍后重试"},
+		{http.StatusInternalServerError, "generation: 远端服务暂时不可用，请稍后重试"},
+	} {
+		status := tc.status
+		want := tc.want
 		t.Run("text "+http.StatusText(status), func(t *testing.T) {
 			t.Parallel()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
@@ -156,17 +174,34 @@ func TestPingErrorsAndDiscoveryFallback(t *testing.T) {
 			res, err := newTestService(t, nil, t.TempDir()).PingProviderInput(ctx, generation.PingProviderInput{
 				Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: srv.URL, APIKey: "key",
 			})
-			if status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented {
+			if want == "" {
 				if err != nil || !res.OK || res.DiscoverySupported || res.Message != "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识" {
 					t.Fatalf("fallback = %#v, err=%v", res, err)
 				}
 				return
 			}
-			if err == nil || res.OK || !strings.Contains(err.Error(), strconv.Itoa(status)) {
-				t.Fatalf("failure = %#v, err=%v", res, err)
+			if err == nil || res.OK || err.Error() != want {
+				t.Fatalf("failure = %#v, err=%v, want %q", res, err, want)
 			}
 		})
 	}
+
+	t.Run("text malformed model list", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `<html>not json</html>`)
+		}))
+		t.Cleanup(srv.Close)
+		service := newTestService(t, nil, t.TempDir())
+		p := mustCreateProvider(t, service, generation.CreateProviderInput{
+			Name: "格式错误文本", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: srv.URL, APIKey: "key",
+		})
+		_, err := service.DiscoverProviderModels(ctx, p.ID)
+		if err == nil || err.Error() != "generation: 远端返回数据格式异常，请检查服务地址与协议" ||
+			strings.Contains(err.Error(), "not json") {
+			t.Fatalf("malformed model list err = %v", err)
+		}
+	})
 }
 
 func TestPingProviderInputCredentialIsolation(t *testing.T) {
@@ -198,7 +233,8 @@ func TestPingProviderInputCredentialIsolation(t *testing.T) {
 	}); err != nil || !res.OK || fake.Count("/v1/get_voice") != 1 || fake.Requests("/v1/get_voice")[0].Auth != "Bearer stored-key" {
 		t.Fatalf("reuse stored key = %#v, %v", res, err)
 	}
-	if res, err := service.PingProviderInput(ctx, generation.PingProviderInput{ReuseStoredAPIKey: true, Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:9"}); err == nil || res.OK {
+	if res, err := service.PingProviderInput(ctx, generation.PingProviderInput{ReuseStoredAPIKey: true, Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:9"}); err == nil || res.OK ||
+		!strings.Contains(err.Error(), "请先选择已保存的服务商再复用密钥") {
 		t.Fatalf("missing provider id = %#v, err=%v", res, err)
 	}
 	in := generation.PingProviderInput{ProviderID: stored.ID, Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: draftSrv.URL, APIKey: "draft-key"}
@@ -260,6 +296,7 @@ func TestListOptionsCacheFallbackAndErrors(t *testing.T) {
 	reloaded, err := newTestService(t, nil, dir).ListOptions(ctx, p.ID, "voice_id", false)
 	noErr(t, err)
 	if !cached.FromCache || cached.CachedAt != refreshed.CachedAt || !fallback.FromCache || fallback.RefreshError == "" ||
+		fallback.RefreshError != "generation: 远端服务暂时不可用，请稍后重试" ||
 		!slices.Equal(optionValuesOf(fallback), optionValuesOf(refreshed)) || !reloaded.FromCache || reloaded.CachedAt != refreshed.CachedAt {
 		t.Fatalf("cached/fallback/reloaded mismatch")
 	}
@@ -291,8 +328,16 @@ func TestListOptionsCacheFallbackAndErrors(t *testing.T) {
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusOK, Body: `{"base_resp":{"status_code":1008,"status_msg":"insufficient balance"}}`})
 	bizP := mustCreateProvider(t, service, generation.CreateProviderInput{Name: "音色业务错误", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: fake.URL()})
-	if res, err := service.ListOptions(ctx, bizP.ID, "voice_id", true); err == nil || len(res.Options) != 0 || !strings.Contains(err.Error(), "1008") {
+	if res, err := service.ListOptions(ctx, bizP.ID, "voice_id", true); err == nil || len(res.Options) != 0 || err.Error() != "generation: 账号余额或额度不足" {
 		t.Fatalf("biz err = %#v, %v", res, err)
+	}
+
+	malformed := testkit.NewMiniMaxFakeServer(t)
+	malformed.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusOK, ContentType: "text/html", Body: `<html>not json</html>`})
+	malformedP := mustCreateProvider(t, service, generation.CreateProviderInput{Name: "音色格式错误", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: malformed.URL()})
+	if res, err := service.ListOptions(ctx, malformedP.ID, "voice_id", true); err == nil || len(res.Options) != 0 ||
+		err.Error() != "generation: 远端返回数据格式异常，请检查服务地址与协议" || strings.Contains(err.Error(), "not json") {
+		t.Fatalf("malformed err = %#v, %v", res, err)
 	}
 
 	started, release := make(chan struct{}), make(chan struct{})

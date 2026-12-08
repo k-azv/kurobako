@@ -14,7 +14,7 @@ import {
   type Parameter,
 } from "@/mygo";
 import { click, pressKey, render, setInput, waitFor } from "./helpers/dom";
-import { makeDraft } from "./helpers/factories";
+import { makeDraft, makeInputMode } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 const model = (
@@ -89,6 +89,8 @@ async function renderModelPicker({
         setModelPopoverOpen={setOpen}
         readOnly={readOnlyNow}
         modelDisplay={{ name: cur?.label ?? current.model_id, provider: cur?.provider_name ?? "" }}
+        modelUnavailable={false}
+        modelReason=""
         providerManager={providerManager}
         restoreDockFocus={() => {}}
         models={models}
@@ -221,6 +223,13 @@ describe("configuration comboboxes", () => {
     );
     const onChange = spyOn({ onChange: () => {} }, "onChange");
     registerCleanup(() => (listOptions.mockRestore(), subscribe.mockRestore()));
+    const voiceMode = makeInputMode();
+    const voiceModel: ModelCapabilities = {
+      ...model("provider-a", "服务商 A", "model-a", "模型 A"),
+      node_kind: "audio",
+      modes: [voiceMode],
+      parameters: [voice],
+    };
 
     const view = await render(
       <ConfigurationOptionsProvider>
@@ -229,8 +238,10 @@ describe("configuration comboboxes", () => {
           modelID="model-a"
           parameter={voice}
           value="voice-a"
-          constraints={[]}
+          model={voiceModel}
+          mode={voiceMode}
           params={{}}
+          parameterState={{ severity: "none" }}
           suspended={false}
           readOnly={false}
           onChange={onChange}

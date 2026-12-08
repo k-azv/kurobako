@@ -67,10 +67,8 @@ function useDraftControllerSync(
     lastConflictNotice,
     noticeTimer,
     setNotice,
-    setSubmitBlockedByDraftFailure,
   } = context;
   useEffect(() => {
-    if (!controllerState.hasFailure) setSubmitBlockedByDraftFailure(false);
     if (
       controllerState.conflictNotice &&
       controllerState.conflictNotice !== lastConflictNotice.current
@@ -95,7 +93,6 @@ function useDraftControllerSync(
     noticeTimer,
     refreshFromServer,
     setNotice,
-    setSubmitBlockedByDraftFailure,
   ]);
 }
 
@@ -113,7 +110,6 @@ function useConfigurationDraftActions(
     closeIfMissingNode,
     setError,
     readOnlyRef,
-    setSubmitBlockedByDraftFailure,
     clearValidationIssues,
     controller,
   } = context;
@@ -144,19 +140,10 @@ function useConfigurationDraftActions(
     ): Promise<NodeDraft | undefined> => {
       if (!active.current || nodeDeleted.current || readOnlyRef.current) return undefined;
       setError("");
-      setSubmitBlockedByDraftFailure(false);
       clearValidationIssues();
       return controller.enqueueDraftEdit(plan, options);
     },
-    [
-      active,
-      clearValidationIssues,
-      controller,
-      nodeDeleted,
-      readOnlyRef,
-      setError,
-      setSubmitBlockedByDraftFailure,
-    ],
+    [active, clearValidationIssues, controller, nodeDeleted, readOnlyRef, setError],
   );
 
   const editPrompt = useCallback(
@@ -168,21 +155,12 @@ function useConfigurationDraftActions(
       }
       if (active.current) {
         setError("");
-        setSubmitBlockedByDraftFailure(false);
         clearValidationIssues();
       }
       // 浮舱卸载或切换节点时子组件 PromptEditor 仍可能同步刷出刚确认的组合文本，控制器跨卸载存活须照常写入
       controller.editPrompt(nextPrompt);
     },
-    [
-      active,
-      clearValidationIssues,
-      context.readOnly,
-      controller,
-      nodeDeleted,
-      setError,
-      setSubmitBlockedByDraftFailure,
-    ],
+    [active, clearValidationIssues, context.readOnly, controller, nodeDeleted, setError],
   );
 
   const flushPrompt = useCallback(() => {
@@ -193,7 +171,6 @@ function useConfigurationDraftActions(
     if (readOnlyRef.current) return;
     const session = sessionID.current;
     setError("");
-    setSubmitBlockedByDraftFailure(false);
     try {
       const result = await controller.undoDockEdit();
       if (!isCurrentSession(session)) return;
@@ -205,15 +182,7 @@ function useConfigurationDraftActions(
     } catch (cause) {
       if (isCurrentSession(session)) setError(formatConfigurationError(cause));
     }
-  }, [
-    clearValidationIssues,
-    controller,
-    isCurrentSession,
-    readOnlyRef,
-    sessionID,
-    setError,
-    setSubmitBlockedByDraftFailure,
-  ]);
+  }, [clearValidationIssues, controller, isCurrentSession, readOnlyRef, sessionID, setError]);
 
   useDraftControllerSync(context, refreshFromServer);
 

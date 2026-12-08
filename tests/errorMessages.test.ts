@@ -3,7 +3,10 @@ import {
   isMissingNode,
   isRemovedAttachmentError,
   isRevisionConflict,
+  rawErrorMessage,
+  translateConfigurationError,
   translateLibraryError,
+  translateProviderError,
   translateSubmitError,
   translateTaskActionError,
 } from "@/lib/errorMessages";
@@ -13,13 +16,15 @@ const ce = (method: string, msg: string) => Object.assign(err(msg), { name: "Cal
 const lib = (msg: unknown, fb?: string) => translateLibraryError(msg, fb);
 const task = (msg: unknown) => translateTaskActionError(msg);
 const sub = (msg: unknown) => translateSubmitError(msg);
-const fns = { lib, task, sub } as const;
+const conf = (msg: unknown, fb?: string) => translateConfigurationError(msg, fb);
+const prov = (msg: unknown, fb?: string) => translateProviderError(msg, fb);
+const fns = { lib, task, sub, conf, prov } as const;
 
 test("CallError contracts", () => {
   expect(lib(ce("Library.DeleteItem", "library: item not found"))).toBe(
     "该资源库条目不存在或已被删除",
   );
-  expect(lib(ce("Assets.GetAsset", "asset: disk is full"))).toBe("disk is full");
+  expect(lib(ce("Assets.GetAsset", "asset: disk is full"))).toBe("资源库操作失败");
   expect(task(ce("Generation.RefreshTask", "generation: task not found"))).toBe(
     "任务记录不存在或已被删除",
   );
@@ -28,6 +33,8 @@ test("CallError contracts", () => {
     "所选服务商不可用",
   );
   expect(sub(ce("Nodes.SubmitNodeTask", "generation: opaque"))).toBe("生成任务提交失败，请重试");
+  expect(rawErrorMessage(err(" surface "))).toBe("surface");
+  expect(rawErrorMessage({ message: "surface" })).toBe("");
   expect(isMissingNode(ce("Nodes.GetNode", "node: not found: node-1"))).toBe(true);
   expect(isMissingNode(ce("Nodes.GetNode", "Node: not found"))).toBe(false);
   expect(isRemovedAttachmentError(ce("Library.List", "attachment was removed"))).toBe(true);
@@ -67,8 +74,131 @@ describe("error message translation rules", () => {
     ["sub", "task engine is not started", "任务服务尚未就绪，请稍后重试"],
     ["sub", "generation service is unavailable", "生成服务不可用，请稍后重试"],
     ["sub", "node not found", "节点已不存在"],
+    ["conf", "draft revision conflict", "节点配置已更新，请重新提交"],
+    ["conf", "node has non-terminal tasks", "节点已有未结束的生成任务"],
+    ["conf", "provider has non-terminal tasks", "服务商仍有关联的未结束任务，暂时无法操作"],
+    ["conf", "provider not found", "所选服务商不可用"],
+    ["conf", "model not found", "所选模型不可用"],
+    ["conf", "asset not found", "素材不存在或已被删除"],
+    ["conf", "node not found", "节点已不存在"],
+    ["conf", "dynamic options are not supported", "当前模型不支持动态选项"],
+    ["conf", "invalid provider configuration", "服务商配置无效"],
+    ["conf", "provider configuration changed", "服务商配置已变更，请重试"],
+    ["prov", "provider name already exists", "服务商名称已存在"],
+    ["prov", "provider not found", "服务商不存在或已被删除"],
+    ["prov", "provider has non-terminal tasks", "服务商仍有关联的未结束任务，暂时无法操作"],
+    ["prov", "same-account confirmation required", "更换密钥前需要确认仍为同一账号"],
+    ["prov", "provider configuration changed", "服务商配置已变更，请重试"],
+    ["prov", "invalid provider configuration", "服务商配置无效"],
   ] as const)("%s: %s", (kind, msg, out) => {
-    expect(fns[kind](err(`${kind === "lib" ? "library: " : "generation: "}${msg}`))).toBe(out);
+    const prefix = kind === "lib" ? "library: " : "generation: ";
+    expect(fns[kind](err(`${prefix}${msg}`))).toBe(out);
+  });
+});
+
+describe("Chinese reason preservation and technical payload collapse", () => {
+  test.each([
+    [
+      prov,
+      "generation: invalid provider configuration: Base URL 只允许 http 或 https",
+      "Base URL 只允许 http 或 https",
+    ],
+    [
+      conf,
+      "generation: invalid provider configuration: Base URL 不能包含用户信息",
+      "Base URL 不能包含用户信息",
+    ],
+    [
+      prov,
+      "generation: provider api key change requires same-account confirmation: 存在未终结任务时轮换密钥需要确认仍为同一账号",
+      "存在未终结任务时轮换密钥需要确认仍为同一账号",
+    ],
+    [conf, "generation: 所选模型不支持 1080P 分辨率", "所选模型不支持 1080P 分辨率"],
+    [conf, "node: 2K 分辨率仅支持 5、8、10 秒", "2K 分辨率仅支持 5、8、10 秒"],
+    [conf, "generation: TTS 音色加载失败", "TTS 音色加载失败"],
+    [conf, "generation: MiniMax 服务暂时不可用", "MiniMax 服务暂时不可用"],
+    [conf, "generation: 写入 API Key 失败", "写入 API Key 失败"],
+    [sub, "node: 提交前需要至少 1 个首帧参考", "提交前需要至少 1 个首帧参考"],
+    [lib, "asset: 素材已被删除", "素材已被删除"],
+    [conf, "generation: 配置已更新。", "配置已更新"],
+    [conf, "generation: 配置已更新: sqlite: opaque", "配置已更新"],
+  ] as const)("keeps %s", (translate, raw, out) => {
+    expect(translate(err(raw))).toBe(out);
+  });
+
+  test.each([
+    [conf, "generation: HTTP 401: unauthorized", "鉴权失败，请检查 API Key"],
+    [prov, "generation: HTTP 402: payment required", "账号余额或额度不足"],
+    [conf, "generation: HTTP 403: forbidden", "当前账号无权限访问该服务"],
+    [prov, "generation: HTTP 429: too many requests", "请求过于频繁，请稍后重试"],
+    [conf, "generation: HTTP 502: bad gateway", "远端服务暂时不可用，请稍后重试"],
+    [
+      conf,
+      "generation: 请求超时，请检查网络或服务地址: context deadline exceeded",
+      "请求超时，请检查网络或服务地址",
+    ],
+    [
+      conf,
+      "generation: dial tcp 127.0.0.1:9: connect: connection refused",
+      "无法连接到服务地址",
+    ],
+    [
+      conf,
+      "generation: 非回环网络请求已被拦截: platform: non-loopback HTTP request blocked",
+      "当前仅允许访问本机服务地址",
+    ],
+    [
+      conf,
+      "generation: 远端返回数据格式异常: json: cannot unmarshal object",
+      "远端返回数据格式异常，请检查服务地址与协议",
+    ],
+  ] as const)("localizes %s", (translate, raw, out) => {
+    expect(translate(err(raw))).toBe(out);
+  });
+
+  test.each([
+    [conf, 'generation: failed https://api.example.com: {"error":"x"}', "生成配置操作失败"],
+    [conf, "generation: HTTP 200", "生成配置操作失败"],
+    [conf, "generation: panic: runtime error", "生成配置操作失败"],
+    [lib, "library: disk is full", "资源库操作失败"],
+    [
+      lib,
+      "generation: unexpected EOF",
+      "远端返回数据格式异常，请检查服务地址与协议",
+    ],
+    [task, "generation: invalid character 'x'", "远端返回数据格式异常，请检查服务地址与协议"],
+    [sub, "generation: node: inner english chain", "生成任务提交失败，请重试"],
+    [prov, "SQLITE_BUSY: database is locked", "服务商操作失败"],
+  ] as const)("collapses technical payload %s", (translate, raw, out) => {
+    expect(translate(err(raw))).toBe(out);
+  });
+
+  test("hides backend snake_case field names while keeping product terms", () => {
+    expect(conf(err("node: role 不能为空"))).toBe("参考用途不能为空");
+    const missingSlot = conf(err("node: 缺少 slot_index"));
+    expect(missingSlot).toBe("生成配置操作失败");
+    expect(missingSlot).not.toContain("slot_index");
+
+    for (const raw of [
+      "generation: Base URL 可访问",
+      "generation: API Key 已保存",
+      "generation: MiniMax 服务暂时不可用",
+      "generation: 所选模型不支持 1080P 分辨率",
+      "generation: 2K 分辨率仅支持 5、8、10 秒",
+      "generation: Base URL 只允许 http 或 https",
+    ]) {
+      expect(conf(err(raw))).toBe(raw.replace(/^generation:\s*/, ""));
+    }
+  });
+
+  test.each([
+    "sql: no rows in result set",
+    "x509: certificate signed by unknown authority",
+    "tls: handshake failure",
+    "panic: nil pointer",
+  ])("rejects technical payload %s even with a Chinese prefix", (payload) => {
+    expect(conf(err(`generation: 加载失败: ${payload}`))).toBe("生成配置操作失败");
+    expect(conf(err(payload))).toBe("生成配置操作失败");
   });
 });
 
@@ -80,9 +210,9 @@ test("precedence, prefix stripping, Chinese gate, and fallbacks", () => {
     "目标位置已存在同名内容",
   );
   for (const pfx of ["library: ", "Library: ", "NODE: ", "asset:\t", "project:  ", "generation: "])
-    expect(lib(err(`${pfx}disk is full`))).toBe("disk is full");
-  expect(lib(err("Library: "))).toBe("");
-  expect(lib(err("disk is full"))).toBe("disk is full");
+    expect(lib(err(`${pfx}disk is full`))).toBe("资源库操作失败");
+  expect(lib(err("Library: "))).toBe("资源库操作失败");
+  expect(lib(err("disk is full"))).toBe("资源库操作失败");
   expect(lib(err(""))).toBe("资源库操作失败");
   expect(lib(err("   "), "自定义失败")).toBe("自定义失败");
   expect(lib("folder is not empty", "自定义失败")).toBe("自定义失败");
@@ -102,11 +232,18 @@ test("precedence, prefix stripping, Chinese gate, and fallbacks", () => {
     const out = raw.split(/[:\t ]+/)[1]!;
     expect(task(err(raw))).toBe(out);
     expect(sub(err(raw))).toBe(out);
+    expect(conf(err(raw))).toBe(out);
   }
   const bad = ["opaque", "generation: opaque", "generation: ", "", "   "].map(err);
   for (const val of [...bad, "task is busy", null]) expect(task(val)).toBe("任务操作失败，请重试");
   for (const val of [...bad, "node not found", null])
     expect(sub(val)).toBe("生成任务提交失败，请重试");
+  for (const val of [...bad, "opaque", null]) {
+    expect(conf(val)).toBe("生成配置操作失败");
+    expect(conf(val, "自定义失败")).toBe("自定义失败");
+    expect(prov(val)).toBe("服务商操作失败");
+    expect(prov(val, "自定义失败")).toBe("自定义失败");
+  }
 });
 
 test("error predicates match exact prefixes, conflict phrasing, and attachment removal", () => {

@@ -384,13 +384,13 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 		}
 		assertPlannedRoles(t, h23.References, []string{"first_frame", "reference", "reference", "reference", "reference"})
 		assertPlannedIdentities(t, h23.References, ids)
-		if errs := strings.Join(h23.Errors, "\n"); !strings.Contains(errs, "类型 image 与用途 reference 不兼容") || !strings.Contains(errs, "类型 video 与用途 reference 不兼容") {
+		if errs := strings.Join(h23.Errors, "\n"); !strings.Contains(errs, "参考素材 2（视频）不能用作参考") || !strings.Contains(errs, "参考素材 4（图片）不能用作参考") {
 			t.Fatalf("Hailuo-2.3 diagnostics = %#v", h23.Errors)
 		}
 
 		fl := mustPlanModel(t, f, target.ID, h23, base.ProviderID, "MiniMax-H3", "first-last-frame", srcTypes)
 		assertPlannedRoles(t, fl.References, []string{"first_frame", "reference", "reference", "last_frame", "reference"})
-		if errs := strings.Join(fl.Errors, "\n"); !strings.Contains(errs, "参考素材 2 的类型 video 与用途 reference 不兼容") || !strings.Contains(errs, "参考素材 5 的类型 image 与用途 reference 不兼容") {
+		if errs := strings.Join(fl.Errors, "\n"); !strings.Contains(errs, "参考素材 2（视频）不能用作参考") || !strings.Contains(errs, "参考素材 5（图片）不能用作参考") {
 			t.Fatalf("H3 fl diagnostics = %#v", fl.Errors)
 		}
 	})
@@ -493,7 +493,7 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 		flPlan := mustPlanEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
 			Operation: node.DraftEditReorderReferences, Draft: flSaved, FromSlotIndex: intPointer(0), ToSlotIndex: intPointer(1),
 		})
-		if !strings.Contains(strings.Join(flPlan.Errors, "\n"), "参考素材 1 的类型 video 与用途 reference 不兼容") {
+		if !strings.Contains(strings.Join(flPlan.Errors, "\n"), "参考素材 1（视频）不能用作参考") {
 			t.Fatalf("fl reorder = %#v", flPlan.Errors)
 		}
 		assertPlannedRoles(t, flPlan.References, []string{"reference", "first_frame", "last_frame", "reference"})
@@ -503,10 +503,10 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			from, to *int
 			want     string
 		}{
-			{"missing_from", nil, intPointer(1), "缺少 from_slot_index"},
-			{"missing_to", intPointer(1), nil, "缺少 to_slot_index"},
-			{"neg_from", intPointer(-1), intPointer(1), "from_slot_index 超出参考槽位范围"},
-			{"past_to", intPointer(1), intPointer(4), "to_slot_index 超出参考槽位范围"},
+			{"missing_from", nil, intPointer(1), "缺少参考槽位序号"},
+			{"missing_to", intPointer(1), nil, "缺少参考槽位序号"},
+			{"neg_from", intPointer(-1), intPointer(1), "参考槽位超出范围"},
+			{"past_to", intPointer(1), intPointer(4), "参考槽位超出范围"},
 			{"from_text", intPointer(3), intPointer(0), "参考槽位 3 是文本引用"},
 			{"to_text", intPointer(0), intPointer(3), "参考槽位 3 是文本引用"},
 		} {
@@ -549,7 +549,7 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 		}
 		if p := mustPlanEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
 			Operation: node.DraftEditSetReferenceRole, Draft: omni, SlotIndex: intPointer(1), Role: "first_frame",
-		}); !strings.Contains(strings.Join(p.Errors, "\n"), "用途 first_frame 不受当前输入模式支持") {
+		}); !strings.Contains(strings.Join(p.Errors, "\n"), "参考素材 2 不支持用作首帧") {
 			t.Fatalf("set incompatible role = %#v", p.Errors)
 		}
 
@@ -557,11 +557,11 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			op, role, want string
 			idx            *int
 		}{
-			{node.DraftEditSetReferenceRole, "reference", "缺少 slot_index", nil},
-			{node.DraftEditSetReferenceRole, "reference", "slot_index 超出参考槽位范围", intPointer(2)},
-			{node.DraftEditSetReferenceRole, "  ", "role 不能为空", intPointer(0)},
-			{node.DraftEditRemoveReference, "", "缺少 slot_index", nil},
-			{node.DraftEditRemoveReference, "", "slot_index 超出参考槽位范围", intPointer(-1)},
+			{node.DraftEditSetReferenceRole, "reference", "缺少参考槽位序号", nil},
+			{node.DraftEditSetReferenceRole, "reference", "参考槽位超出范围", intPointer(2)},
+			{node.DraftEditSetReferenceRole, "  ", "参考用途不能为空", intPointer(0)},
+			{node.DraftEditRemoveReference, "", "缺少参考槽位序号", nil},
+			{node.DraftEditRemoveReference, "", "参考槽位超出范围", intPointer(-1)},
 		} {
 			if _, err := f.nodes.PlanNodeDraftEdit(f.ctx, target.ID, node.PlanNodeDraftEditRequest{
 				Operation: tc.op, Draft: omni, SlotIndex: tc.idx, Role: tc.role,
@@ -724,7 +724,7 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			{"reserved_limit", oneImg, img2.ID, map[string]int{"image": 1}, "该输入模式最多支持 2 个图片参考"},
 			{"occupied_roles", occupied, img1.ID, nil, "没有可用的参考角色"},
 			{"text_mode", textMode, img1.ID, nil, "当前输入模式不接受该媒体类型"},
-			{"empty_asset", draft, "", nil, "缺少 asset_id"},
+			{"empty_asset", draft, "", nil, "缺少参考素材"},
 			{"missing_asset", draft, "missing-asset", nil, "not found"},
 			{"other_project", draft, otherAsset.ID, nil, "请选择本项目媒体素材"},
 			{"text_asset", draft, txtAsset.ID, nil, "请选择本项目媒体素材"},

@@ -145,11 +145,11 @@ func (service *Service) fetchVoiceOptions(ctx context.Context, provider Provider
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
-		return nil, fmt.Errorf("generation: 音色列表请求失败: HTTP %d: %s", status, errorSnippet(response))
+		return nil, remoteStatusError("音色列表请求", status)
 	}
 	decoded := voiceCatalog{}
 	if err := json.Unmarshal(response, &decoded); err != nil {
-		return nil, fmt.Errorf("generation: 音色列表响应无效: %w", err)
+		return nil, remoteFormatError()
 	}
 	if err := miniMaxBusinessError(decoded.BaseResp); err != nil {
 		return nil, err

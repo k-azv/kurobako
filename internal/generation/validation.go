@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -88,11 +89,15 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 		}
 		allowed, roleKnown := mode.Roles[input.Role]
 		if !roleKnown {
-			addError("input_role_invalid", "references", fmt.Sprintf("参考素材 %d 的用途 %s 不受当前输入模式支持", index+1, input.Role))
+			if knownRole(input.Role) {
+				addError("input_role_invalid", "references", fmt.Sprintf("参考素材 %d 不支持用作%s", index+1, roleLabel(input.Role)))
+			} else {
+				addError("input_role_invalid", "references", fmt.Sprintf("参考素材 %d 的用途不受当前输入模式支持", index+1))
+			}
 			continue
 		}
 		if !slices.Contains(allowed, input.Kind) {
-			addError("input_kind_incompatible", "references", fmt.Sprintf("参考素材 %d 的类型 %s 与用途 %s 不兼容", index+1, input.Kind, input.Role))
+			addError("input_kind_incompatible", "references", fmt.Sprintf("参考素材 %d（%s）不能用作%s", index+1, inputKindLabel(input.Kind), roleLabel(input.Role)))
 			continue
 		}
 		roleCounts[input.Role]++
@@ -101,13 +106,16 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 			hasText = true
 		}
 	}
-	for role, rule := range mode.RoleRules {
+	roleRuleKeys := slices.Sorted(maps.Keys(mode.RoleRules))
+	for _, role := range roleRuleKeys {
+		rule := mode.RoleRules[role]
 		if rule.Max > 0 && roleCounts[role] > rule.Max {
 			addError("role_max_exceeded", "references", fmt.Sprintf("%s参考数量 %d 超出上限 %d", roleLabel(role), roleCounts[role], rule.Max))
 		}
 	}
 	reportedExclusive := map[string]bool{}
-	for role, rule := range mode.RoleRules {
+	for _, role := range roleRuleKeys {
+		rule := mode.RoleRules[role]
 		for _, other := range rule.ExclusiveWith {
 			key := role + "\x00" + other
 			if reportedExclusive[key] || reportedExclusive[other+"\x00"+role] {
@@ -119,13 +127,15 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 			}
 		}
 	}
-	for kind, limit := range mode.Limits {
+	for _, kind := range slices.Sorted(maps.Keys(mode.Limits)) {
+		limit := mode.Limits[kind]
 		if kindCounts[kind] > limit {
 			addError("limit_exceeded", "references", fmt.Sprintf("%s参考数量 %d 超出上限 %d", inputKindLabel(kind), kindCounts[kind], limit))
 		}
 	}
 	if request.ForSubmit {
-		for role, rule := range mode.RoleRules {
+		for _, role := range roleRuleKeys {
+			rule := mode.RoleRules[role]
 			if rule.Min > 0 && roleCounts[role] < rule.Min {
 				addError("role_required", "references", fmt.Sprintf("提交前需要至少 %d 个%s参考", rule.Min, roleLabel(role)))
 			}
@@ -153,16 +163,19 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 			// 动态选项列表仅作辅助提示，任意非空值均放行
 		default:
 			if !slices.ContainsFunc(options, func(option ParameterOption) bool { return option.Value == value }) {
-				addError("parameter_value_invalid", "params."+parameter.Key, fmt.Sprintf("%s的值 %s 不受当前模型支持", parameter.Label, value))
+				addError("parameter_value_invalid", "params."+parameter.Key, fmt.Sprintf("%s当前设置不受当前模型支持", parameter.Label))
 			}
 		}
 	}
-	for key, value := range request.Params {
+	unknownReported := false
+	for _, key := range slices.Sorted(maps.Keys(request.Params)) {
+		value := request.Params[key]
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
-		if _, ok := parameterByKey(model, key); !ok {
-			addError("parameter_unknown", "params."+key, "当前模型不支持参数 "+key)
+		if _, ok := parameterByKey(model, key); !ok && !unknownReported {
+			addError("parameter_unknown", "params."+key, "包含当前模型不支持的参数")
+			unknownReported = true
 		}
 	}
 
@@ -251,8 +264,12 @@ func inputKindLabel(kind string) string {
 	case NodeKindText:
 		return "文本"
 	default:
-		return kind
+		return "该类型素材"
 	}
+}
+
+func knownRole(role string) bool {
+	return role == "first_frame" || role == "last_frame" || role == "reference"
 }
 
 func roleLabel(role string) string {
@@ -264,6 +281,6 @@ func roleLabel(role string) string {
 	case "reference":
 		return "参考"
 	default:
-		return role
+		return "当前用途"
 	}
 }

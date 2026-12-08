@@ -55,6 +55,7 @@ type NodeDraft struct {
 	References         []ReferenceSlot              `json:"references"`
 	Errors             []string                     `json:"errors"`
 	Warnings           []string                     `json:"warnings"`
+	SubmitErrors       []generation.ValidationIssue `json:"submit_errors,omitempty"`
 }
 
 func ParamStashKey(providerID, modelID string) string {
@@ -160,6 +161,7 @@ func cloneNodeDraft(draft NodeDraft) NodeDraft {
 	clone.References = cloneReferenceSlots(draft.References)
 	clone.Errors = append([]string(nil), draft.Errors...)
 	clone.Warnings = append([]string(nil), draft.Warnings...)
+	clone.SubmitErrors = append([]generation.ValidationIssue(nil), draft.SubmitErrors...)
 	normalizeDraft(&clone)
 	return clone
 }
@@ -185,6 +187,7 @@ func normalizeDraft(draft *NodeDraft) {
 func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType string, draft *NodeDraft, inputs []generation.Input) error {
 	draft.OrderedImageMode = false
 	draft.ReferenceAdmission = nil
+	draft.SubmitErrors = nil
 	if service.catalog == nil {
 		return nil
 	}
@@ -236,6 +239,22 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 	}
 	for _, issue := range result.Warnings {
 		draft.Warnings = append(draft.Warnings, issue.Message)
+	}
+	submitResult, err := service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
+		ProviderID: draft.ProviderID,
+		ModelID:    draft.ModelID,
+		NodeKind:   nodeType,
+		InputMode:  draft.InputMode,
+		Prompt:     draft.Prompt,
+		Params:     draft.Params,
+		Inputs:     inputs,
+		ForSubmit:  true,
+	})
+	if err != nil {
+		return err
+	}
+	for _, issue := range submitResult.Errors {
+		draft.SubmitErrors = append(draft.SubmitErrors, issue)
 	}
 	return nil
 }
@@ -533,21 +552,48 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 	}
 	draft.References = slots
 
+	textAssetIDs := []string{}
+	for _, slot := range slots {
+		if slot.Kind != "node_reference" {
+			continue
+		}
+		for _, reference := range record.NodeReferences {
+			if reference.SourceNodeID == slot.SourceNodeID && reference.SourceType == generation.NodeKindText && reference.CurrentAssetID != "" {
+				textAssetIDs = append(textAssetIDs, reference.CurrentAssetID)
+			}
+		}
+	}
+	textAssets := map[string]asset.Asset{}
+	if len(textAssetIDs) > 0 {
+		var err error
+		textAssets, err = service.assets.GetAssets(ctx, textAssetIDs)
+		if err != nil {
+			return NodeDraft{}, err
+		}
+	}
 	inputs := []generation.Input{}
 	for _, slot := range slots {
 		kind := ""
-		empty := false
+		empty := slot.AssetID == ""
 		if slot.Kind == "independent_asset" {
+			empty = false
 			if assetRecord, ok := assetsByID[slot.AssetID]; ok {
 				kind = assetRecord.Kind
 			}
 		} else {
-			empty = slot.AssetID == ""
 			for _, reference := range record.NodeReferences {
-				if reference.SourceNodeID == slot.SourceNodeID {
-					kind = reference.SourceType
-					break
+				if reference.SourceNodeID != slot.SourceNodeID {
+					continue
 				}
+				kind = reference.SourceType
+				if kind == generation.NodeKindText {
+					textAsset, ok := textAssets[reference.CurrentAssetID]
+					empty = reference.CurrentAssetID == "" || !ok ||
+						(textAsset.Kind == generation.NodeKindText && strings.TrimSpace(textAsset.TextBody) == "")
+				} else {
+					empty = reference.CurrentAssetID == ""
+				}
+				break
 			}
 		}
 		inputs = append(inputs, generation.Input{Kind: kind, Role: slot.Role, Empty: empty})

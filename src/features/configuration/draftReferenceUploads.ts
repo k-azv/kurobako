@@ -3,6 +3,8 @@ import { cloneDraft } from "./draftHelpers";
 import { enqueueOperation, isEpochStale, waitForBackgroundBarriers } from "./draftControllerQueue";
 import type { DraftSession } from "./nodeDraftController";
 
+export class ReferenceAdmissionRejectionError extends Error {}
+
 export function beginUpload(state: DraftSession, kind: string): string {
   const token = state.uploads.begin(kind, state.queueEpoch);
   state.notify();
@@ -40,7 +42,7 @@ export function authorizeUpload(
           await waitForBackgroundBarriers(state);
           if (!verifyUploadCommitReady(state, epoch, uploadEpoch, seqBefore)) continue;
           if (!result.allowed) {
-            throw new Error(result.reason || "没有可用的参考角色");
+            throw new ReferenceAdmissionRejectionError(result.reason || "没有可用的参考角色");
           }
           return;
         }

@@ -408,3 +408,67 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 		}
 	})
 }
+
+func hasSubmitErrorCode(issues []generation.ValidationIssue, code string) bool {
+	for _, issue := range issues {
+		if issue.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDraftViewSubmitErrors(t *testing.T) {
+	t.Parallel()
+	f := newDraftPlanFixture(t)
+	provider := createValProvider(t, f.catalog, "提交诊断账号")
+	model, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := f.createNode(t, "video")
+	draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	draft.ProviderID, draft.ModelID, draft.InputMode, draft.Prompt = provider.ID, "MiniMax-H3", "text-to-video", ""
+	draft.Params = generation.DefaultParams(model, "text-to-video")
+	saved, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Errors) != 0 || !hasSubmitErrorCode(saved.SubmitErrors, "prompt_required") {
+		t.Fatalf("empty prompt draft = %#v", saved)
+	}
+
+	source := f.createNode(t, "text")
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, source.ID, " \t\n "); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(f.ctx, source.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	blank, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blank.Errors) != 0 || !hasSubmitErrorCode(blank.SubmitErrors, "prompt_required") {
+		t.Fatalf("blank text draft = %#v", blank)
+	}
+
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, source.ID, "有效台词"); err != nil {
+		t.Fatal(err)
+	}
+	filled, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filled.Errors) != 0 || len(filled.SubmitErrors) != 0 {
+		t.Fatalf("filled text draft = %#v", filled)
+	}
+
+	rows, err := f.store.Query(f.ctx, "SELECT config FROM node_config WHERE node_id=?", target.ID)
+	if err != nil || len(rows.Values) != 1 {
+		t.Fatalf("config rows = %#v, %v", rows.Values, err)
+	}
+	if raw, _ := rows.Values[0][0].(string); strings.Contains(raw, "submit_errors") {
+		t.Fatalf("submit_errors persisted: %s", raw)
+	}
+}

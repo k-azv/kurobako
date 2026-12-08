@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 const maxResponseBytes = 4 << 20
@@ -58,7 +61,7 @@ func (service *Service) PingProviderInput(ctx context.Context, input PingProvide
 				provider.APIKey = stored.APIKey
 			}
 		} else if provider.APIKey == "" {
-			return PingResult{}, fmt.Errorf("%w: 复用已保存密钥需要 ProviderID", ErrInvalidProviderConfig)
+			return PingResult{}, fmt.Errorf("%w: 请先选择已保存的服务商再复用密钥", ErrInvalidProviderConfig)
 		}
 	}
 	name := provider.Name
@@ -76,13 +79,13 @@ func (service *Service) ping(ctx context.Context, provider Provider) (PingResult
 		return service.pingVoice(ctx, provider)
 	}
 	if provider.Track != TrackText {
-		return PingResult{}, fmt.Errorf("%w: 未知服务商轨道 %q", ErrInvalidProviderConfig, provider.Track)
+		return PingResult{}, fmt.Errorf("%w: 请选择有效的服务商类型", ErrInvalidProviderConfig)
 	}
 	target, err := protocolModelsURL(provider)
 	if err != nil {
 		return PingResult{}, err
 	}
-	status, response, err := service.requestJSON(ctx, http.MethodGet, target, authHeaders(provider), nil)
+	status, _, err := service.requestJSON(ctx, http.MethodGet, target, authHeaders(provider), nil)
 	if err != nil {
 		return PingResult{}, err
 	}
@@ -94,7 +97,7 @@ func (service *Service) ping(ctx context.Context, provider Provider) (PingResult
 			Message:            "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识",
 		}, nil
 	case status < 200 || status >= 300:
-		return PingResult{}, fmt.Errorf("generation: 连通性测试失败: HTTP %d: %s", status, errorSnippet(response))
+		return PingResult{}, remoteStatusError("连通性测试", status)
 	}
 	return PingResult{OK: true, DiscoverySupported: true, Message: "连通性测试成功"}, nil
 }
@@ -113,7 +116,7 @@ func (service *Service) pingVoice(ctx context.Context, provider Provider) (PingR
 		return PingResult{}, err
 	}
 	if status < 200 || status >= 300 {
-		return PingResult{}, fmt.Errorf("generation: 连通性测试失败: HTTP %d: %s", status, errorSnippet(response))
+		return PingResult{}, remoteStatusError("连通性测试", status)
 	}
 	if err := checkMiniMaxBusinessResponse(response); err != nil {
 		return PingResult{}, err
@@ -129,7 +132,7 @@ func checkMiniMaxBusinessResponse(response []byte) error {
 		BaseResp *miniMaxBaseResp `json:"base_resp"`
 	}{}
 	if err := json.Unmarshal(response, &decoded); err != nil {
-		return fmt.Errorf("generation: MiniMax 响应无效: %w", err)
+		return remoteFormatError()
 	}
 	return miniMaxBusinessError(decoded.BaseResp)
 }
@@ -138,11 +141,22 @@ func miniMaxBusinessError(baseResp *miniMaxBaseResp) error {
 	if baseResp == nil || baseResp.StatusCode == 0 {
 		return nil
 	}
-	message := strings.TrimSpace(baseResp.StatusMsg)
-	if message == "" {
-		message = "未知错误"
+	return fmt.Errorf("generation: %s", miniMaxBusinessMessage(baseResp.StatusCode))
+}
+
+func miniMaxBusinessMessage(code int) string {
+	switch code {
+	case 1004, 2049:
+		return "鉴权失败，请检查 API Key"
+	case 1008, 2053, 2067:
+		return "账号余额或额度不足"
+	case 1002, 1039, 1041, 1045, 2045, 2046, 2047, 2056, 2062:
+		return "请求过于频繁，请稍后重试"
+	case 2022, 2061, 2068, 2069:
+		return "当前账号无权限访问该服务"
+	default:
+		return "服务返回异常，请稍后重试"
 	}
-	return fmt.Errorf("generation: MiniMax 业务错误(%d): %s", baseResp.StatusCode, message)
 }
 
 func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (DiscoverModelsResult, error) {
@@ -174,7 +188,7 @@ func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented:
 		return unsupportedDiscovery(provider, "该协议端点不支持模型列表，可直接手动填写模型标识"), nil
 	case status < 200 || status >= 300:
-		return DiscoverModelsResult{}, fmt.Errorf("generation: 模型发现失败: HTTP %d: %s", status, errorSnippet(response))
+		return DiscoverModelsResult{}, remoteStatusError("模型发现", status)
 	}
 	discovered, err := parseDiscoveredModels(provider.Protocol, response)
 	if err != nil {
@@ -247,7 +261,7 @@ func parseDiscoveredModels(protocol string, response []byte) ([]string, error) {
 			} `json:"models"`
 		}{}
 		if err := json.Unmarshal(response, &decoded); err != nil {
-			return nil, fmt.Errorf("generation: 模型列表响应无效: %w", err)
+			return nil, remoteFormatError()
 		}
 		for _, model := range decoded.Models {
 			ids = append(ids, strings.TrimPrefix(strings.TrimSpace(model.Name), "models/"))
@@ -259,7 +273,7 @@ func parseDiscoveredModels(protocol string, response []byte) ([]string, error) {
 			} `json:"data"`
 		}{}
 		if err := json.Unmarshal(response, &decoded); err != nil {
-			return nil, fmt.Errorf("generation: 模型列表响应无效: %w", err)
+			return nil, remoteFormatError()
 		}
 		for _, model := range decoded.Data {
 			ids = append(ids, model.ID)
@@ -284,7 +298,7 @@ func protocolModelsURL(provider Provider) (string, error) {
 	case ProtocolGoogleGemini:
 		return versionedBase(base, "v1beta") + "/models", nil
 	default:
-		return "", fmt.Errorf("%w: 未知文本协议 %q", ErrInvalidProviderConfig, provider.Protocol)
+		return "", fmt.Errorf("%w: 请选择有效的协议", ErrInvalidProviderConfig)
 	}
 }
 
@@ -319,7 +333,7 @@ func (service *Service) requestJSON(ctx context.Context, method, target string, 
 	}
 	request, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
-		return 0, nil, fmt.Errorf("generation: build request: %w", err)
+		return 0, nil, fmt.Errorf("generation: 请求地址无效")
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "Kurobako/0.1")
@@ -331,14 +345,49 @@ func (service *Service) requestJSON(ctx context.Context, method, target string, 
 	}
 	response, err := service.httpClient.Do(request)
 	if err != nil {
-		return 0, nil, fmt.Errorf("generation: request %s: %w", target, err)
+		return 0, nil, classifyTransportError(err)
 	}
 	defer response.Body.Close()
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
-		return 0, nil, fmt.Errorf("generation: read response: %w", err)
+		return 0, nil, classifyTransportError(err)
 	}
 	return response.StatusCode, responseBody, nil
+}
+
+// classifyTransportError 把底层传输错误收敛为可展示的中文摘要，同时保留哨兵错误的 errors.Is 契约
+func classifyTransportError(err error) error {
+	switch {
+	case errors.Is(err, platform.ErrLoopbackOnly):
+		return fmt.Errorf("generation: 非回环网络请求已被拦截: %w", err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("generation: 请求超时，请检查网络或服务地址: %w", err)
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("generation: 请求已取消: %w", err)
+	default:
+		return fmt.Errorf("generation: 无法连接到服务地址")
+	}
+}
+
+func remoteStatusError(action string, status int) error {
+	switch {
+	case status == http.StatusUnauthorized:
+		return fmt.Errorf("generation: 鉴权失败，请检查 API Key")
+	case status == http.StatusPaymentRequired:
+		return fmt.Errorf("generation: 账号余额或额度不足")
+	case status == http.StatusForbidden:
+		return fmt.Errorf("generation: 当前账号无权限访问该服务")
+	case status == http.StatusTooManyRequests:
+		return fmt.Errorf("generation: 请求过于频繁，请稍后重试")
+	case status >= 500:
+		return fmt.Errorf("generation: 远端服务暂时不可用，请稍后重试")
+	default:
+		return fmt.Errorf("generation: %s失败，请检查服务地址与配置", action)
+	}
+}
+
+func remoteFormatError() error {
+	return fmt.Errorf("generation: 远端返回数据格式异常，请检查服务地址与协议")
 }
 
 func errorSnippet(body []byte) string {

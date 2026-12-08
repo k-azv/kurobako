@@ -462,7 +462,7 @@ def _verify_config_dock_and_references(
             automation,
             "const d=document.querySelector('[data-testid=node-configuration-dock]');"
             "const msg=(d?.querySelector('.configuration-feedback')?.textContent||'')+(d?.querySelector('.task-failure-details p')?.textContent||'');"
-            "return msg.includes('所选模型的执行服务不可用')||msg.includes('非回环网络请求已被拦截');",
+            "return msg.includes('所选模型的执行服务不可用')||msg.includes('非回环网络请求已被拦截')||msg.includes('当前仅允许访问本机服务地址');",
             "explicit submit failure",
         )
         observed = dom.release_mygo_interceptor(automation, "__e2eSubmit")
@@ -499,15 +499,21 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
     db.set_draft_save_failure(db_path, True)
     try:
         dom.set_prompt(automation, "失败暂停期间提示词")
-        wait_for(automation, "return document.querySelector('.canvas-error')?.textContent.includes('e2e draft save failure');", "save failure error")
+        wait_for(automation, "const e=document.querySelector('.canvas-error');return e&&e.textContent.includes('节点草稿保存失败');", "save failure error")
         dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(replacement)})
         before_assets = len(dom.mygo_call(automation, "Assets.ListProjectAssets", project))
         _open_reference_picker(automation)
         dom.click(automation, "[data-testid=reference-tab-local]")
         dom.click(automation, ".reference-local-upload")
         wait_for(automation, f"return (await window.mygo.call('Assets.ListProjectAssets',{json.dumps(project)})).length==={before_assets + 1};", "failed upload asset")
-        dom.click(automation, "[aria-label=生成]")
-        wait_for(automation, "return document.querySelector('.configuration-feedback')?.textContent.includes('草稿保存失败，无法生成');", "submit blocked by save failure")
+        wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "save failure disables generate")
+        dom.install_mygo_interceptor(automation, "__e2eGateSubmit", "Nodes.SubmitNodeTask")
+        try:
+            dom.click(automation, "[aria-label=生成]")
+            time.sleep(0.25)
+        finally:
+            observed = dom.release_mygo_interceptor(automation, "__e2eGateSubmit")
+        assert "Nodes.SubmitNodeTask" not in observed["calls"] and not observed["heldCalls"], observed
 
         dom.press_escape(automation, "[data-testid=node-configuration-dock]")
         dom.wait_selector(automation, "[data-testid=node-configuration-dock]", "dock closed keeping error", absent=True)
@@ -522,12 +528,53 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         db.set_draft_save_failure(db_path, False)
         dom.click(automation, "[data-testid=retry-draft-save]")
         dom.wait_selector(automation, ".canvas-error", "retry clears save error", absent=True)
+        dom.open_config(automation, gate)
+        wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after retry")
         dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "失败暂停期间提示词" and len(d["references"]) == 1, "retry persists draft")
+        dom.close_config(automation)
     finally:
         db.clear_draft_save_failure(db_path)
 
     dom.node_context(automation, gate, "node-context-delete")
     dom.wait_selector(automation, f'[data-id="{gate}"]', "gate cleanup", absent=True)
+
+
+def _verify_generate_readiness(automation: Automation) -> None:
+    node = dom.add_node(automation, "video")
+    dom.open_config(automation, node)
+    dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    dom.wait_draft(automation, node, lambda d: d.get("input_mode") == "text-to-video", "readiness t2v")
+    dom.wait_config_idle(automation)
+    wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===true&&g?.dataset.generateState==='incomplete';", "empty prompt incomplete")
+    assert not dom.exists(automation, "[data-testid=configuration-feedback]")
+
+    dom.select_option(automation, "[aria-label=时长]", "15 秒")
+    dom.select_option(automation, "[aria-label=分辨率]", "2K")
+    dom.wait_draft(
+        automation,
+        node,
+        lambda d: d["params"].get("duration") == "15" and d["params"].get("resolution") == "2K",
+        "2K 15s params",
+    )
+    dom.wait_config_idle(automation)
+    wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "2K 15s invalid")
+    assert not dom.exists(automation, "[data-testid=configuration-feedback]")
+
+    dom.select_option(automation, "[aria-label=时长]", "10 秒")
+    dom.set_prompt(automation, "就绪态提示词")
+    dom.wait_draft(
+        automation,
+        node,
+        lambda d: d.get("prompt") == "就绪态提示词" and d["params"].get("duration") == "10",
+        "readiness ready draft",
+    )
+    dom.wait_config_idle(automation)
+    wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready")
+    assert not dom.exists(automation, "[data-testid=configuration-feedback]")
+
+    dom.close_config(automation)
+    dom.node_context(automation, node, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{node}"]', "readiness node cleanup", absent=True)
 
 
 def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, temp_path: Path, _env: dict[str, str]) -> dict[str, Any]:
@@ -546,6 +593,7 @@ def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, tem
         ctx, automation, project, temp_path, discovery["media_provider_id"], discovery["text_provider"], discovery["manual_model"]
     )
     _verify_save_gates(automation, pid, project, db_path, Path(replacement))
+    _verify_generate_readiness(automation)
 
     # IME 组合输入结束在 flush 时落盘并跨重启一致
     dom.open_config(automation, video)

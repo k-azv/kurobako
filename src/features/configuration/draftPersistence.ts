@@ -1,6 +1,6 @@
 import type { NodeDraft, ReferenceSlot } from "@/mygo";
 import { cloneDraft, mergeConcurrentDraft } from "./draftHelpers";
-import { isRevisionConflict } from "@/lib/errorMessages";
+import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
 import type { EditCheckpoint, ServerMutationLease } from "./draftControllerTypes";
 import { coupledUndoSkip, staleUndoSkip, errorMessage } from "./draftControllerTypes";
 import {
@@ -230,7 +230,6 @@ export async function handleServerDraftError(
   cause: unknown,
   epoch?: number,
 ): Promise<never> {
-  const error = errorMessage(cause);
   state.serverMutation = false;
   state.saving = false;
   if (cause === coupledUndoSkip || cause === staleUndoSkip || isEpochStale(state, epoch)) {
@@ -239,8 +238,8 @@ export async function handleServerDraftError(
     if (state.disposed) throw new Error("节点草稿已释放");
     throw cause === coupledUndoSkip ? cause : staleUndoSkip;
   }
-  if (isRevisionConflict(error)) {
-    const applied = await handleConflict(state, error);
+  if (isRevisionConflict(rawErrorMessage(cause))) {
+    const applied = await handleConflict(state);
     state.notify();
     if (!applied) {
       resumeDrainIfNeeded(state);
@@ -366,12 +365,11 @@ async function drain(state: DraftSession): Promise<void> {
         saved = await state.dependencies.save(state.nodeID, request);
       } catch (cause) {
         if (epoch !== state.queueEpoch || state.disposed) return;
-        const error = errorMessage(cause);
-        if (isRevisionConflict(error)) {
-          await handleConflict(state, error);
+        if (isRevisionConflict(rawErrorMessage(cause))) {
+          await handleConflict(state);
           return;
         }
-        state.failedSave = { error };
+        state.failedSave = { error: errorMessage(cause) };
         return;
       }
       if (epoch !== state.queueEpoch || state.disposed) return;
@@ -408,7 +406,7 @@ async function drain(state: DraftSession): Promise<void> {
   }
 }
 
-async function handleConflict(state: DraftSession, error: string): Promise<boolean> {
+async function handleConflict(state: DraftSession): Promise<boolean> {
   state.clearPromptDebounce();
   state.conflictEpoch += 1;
   advanceQueueEpoch(state);
@@ -441,16 +439,16 @@ async function handleConflict(state: DraftSession, error: string): Promise<boole
     state.refreshEpoch += 1;
     state.notify();
     return true;
-  } catch (cause) {
+  } catch {
     if (state.disposed || state.resetEpoch !== conflictResetEpoch) {
       return false;
     }
     if (state.pendingDraft) {
       state.failedSave = {
-        error: `${error}: ${errorMessage(cause)}`,
+        error: "检测到草稿版本冲突，重新读取最新草稿失败，请重试",
       };
     } else {
-      state.conflictNotice = `${error}: ${errorMessage(cause)}`;
+      state.conflictNotice = "检测到草稿版本冲突，重新读取最新草稿失败，请重试";
     }
     state.notify();
     return true;

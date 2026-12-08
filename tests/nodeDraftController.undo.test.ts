@@ -638,8 +638,8 @@ describe("NodeDraftController refreshed dock undo & barriers", () => {
     fl.hd.failNextSave(new Error("disk full"));
     const undo = fl.dc.undoDockEdit();
     const flushed = msg(fl.dc.flush());
-    await expect(undo).resolves.toEqual({ undone: false, error: "disk full" });
-    await expect(flushed).resolves.toBe("disk full");
+    await expect(undo).resolves.toEqual({ undone: false, error: "撤销草稿失败" });
+    await expect(flushed).resolves.toBe("撤销草稿失败");
     expect([sn(fl.dc).canUndo, ef(fl.dc)?.prompt]).toEqual([true, "版本 A"]);
     await expect(fl.dc.undoDockEdit()).resolves.toEqual(uOk);
     await expect(fl.dc.flush()).resolves.toBeUndefined();
@@ -778,13 +778,13 @@ describe("NodeDraftController refreshed dock undo & barriers", () => {
     await undoSave.started;
     edit(dc, { prompt: "撤销期间输入" });
     undoSave.fail(new Error("undo save failed"));
-    await expect(undo).resolves.toEqual({ undone: false, error: "undo save failed" });
+    await expect(undo).resolves.toEqual({ undone: false, error: "撤销草稿失败" });
     const saved = hd.waitFor(() => !sn(dc).saving);
     promptSave.release();
     await saved;
     expect(ef(dc)).toMatchObject({ prompt: "撤销期间输入", params: { size: "version" } });
     expect(sn(dc).canUndo).toBe(true);
-    await expect(dc.flush()).rejects.toThrow("undo save failed");
+    await expect(dc.flush()).rejects.toThrow("撤销草稿失败");
 
     const cpl = setup();
     await applyVer(cpl.dc, "版本 A", { coupledToken: "coupled-fail" });
@@ -794,9 +794,9 @@ describe("NodeDraftController refreshed dock undo & barriers", () => {
     await expect(cplUndo).resolves.toEqual({
       reverted: false,
       skippedDueToIndependentEdit: false,
-      error: "undo save failed",
+      error: "撤销草稿失败",
     });
-    await expect(cplFlush).resolves.toBe("undo save failed");
+    await expect(cplFlush).resolves.toBe("撤销草稿失败");
 
     const wireH = setup({ initialDraft: { references: [ir("original-ref")] } });
     await applyVer(wireH.dc, "版本 A", { references: [ir("version-ref")] });
@@ -872,12 +872,15 @@ describe("NodeDraftController refreshed dock undo & barriers", () => {
         await expect(dc.tryUndoCoupledApply("tok")).resolves.toEqual({
           reverted: false,
           skippedDueToIndependentEdit: false,
-          error: "undo failed",
+          error: "撤销草稿失败",
         });
       else
-        await expect(dc.undoDockEdit()).resolves.toEqual({ undone: false, error: "undo failed" });
-      expect(sn(dc).failedUndoError).toBe("undo failed");
-      await expect(dc.flush()).rejects.toThrow("undo failed");
+        await expect(dc.undoDockEdit()).resolves.toEqual({
+          undone: false,
+          error: "撤销草稿失败",
+        });
+      expect(sn(dc).failedUndoError).toBe("撤销草稿失败");
+      await expect(dc.flush()).rejects.toThrow("撤销草稿失败");
       if (action === "retry") await dc.retry();
       else await dc.discard();
       expect([ef(dc)?.prompt, sn(dc).failedUndoError, sn(dc).canUndo]).toEqual([
@@ -935,14 +938,16 @@ describe("NodeDraftController refreshed dock undo & barriers", () => {
         await hd.waitFor(() => Boolean(sn(dc).failedSave) && !sn(dc).saving);
         hd.failNextSave(new Error("draft revision conflict"));
         await expect(entry === "retry" ? dc.retry() : dc.flush()).rejects.toThrow(
-          "draft revision conflict: readback db error",
+          "检测到草稿版本冲突，重新读取最新草稿失败，请重试",
         );
       } else {
         hd.failNextSave(new Error("draft revision conflict"));
         edit(dc, { prompt: "直接冲突" });
-        await expect(dc.flush()).rejects.toThrow("draft revision conflict: readback db error");
+        await expect(dc.flush()).rejects.toThrow(
+          "检测到草稿版本冲突，重新读取最新草稿失败，请重试",
+        );
       }
-      expect(sn(dc).failedSave?.error).toBe("draft revision conflict: readback db error");
+      expect(sn(dc).failedSave?.error).toBe("检测到草稿版本冲突，重新读取最新草稿失败，请重试");
     },
   );
 

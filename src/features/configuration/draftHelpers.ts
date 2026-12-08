@@ -119,6 +119,9 @@ export function cloneDraft(draft: NodeDraft): NodeDraft {
   } else {
     delete clone.reference_admission;
   }
+  if (draft.submit_errors) {
+    clone.submit_errors = draft.submit_errors.map((issue) => ({ ...issue }));
+  }
   return clone;
 }
 

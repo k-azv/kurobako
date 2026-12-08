@@ -74,7 +74,6 @@ interface UseConfigurationSlotActionsOptions {
   controller: NodeDraftController;
   slotTracker: DraftReferenceSlotTracker;
   isTextReference: (slot: ReferenceSlot) => boolean;
-  setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   clearValidationIssues: () => void;
   sourceTypes: Record<string, string>;
   nodeID: string;
@@ -92,7 +91,6 @@ function useConfigurationSlotActions({
   controller,
   slotTracker,
   isTextReference,
-  setSubmitBlockedByDraftFailure,
   clearValidationIssues,
   sourceTypes,
   nodeID,
@@ -126,7 +124,6 @@ function useConfigurationSlotActions({
       const value = controller.effectiveDraft();
       if (!value || !slotTracker.canApply(value, command, isTextReference)) return;
       setError("");
-      setSubmitBlockedByDraftFailure(false);
       clearValidationIssues();
       try {
         const committed = await controller.applyReferenceSlotEdit(async (base) => {
@@ -154,7 +151,6 @@ function useConfigurationSlotActions({
       reportDraftEditError,
       sessionID,
       setError,
-      setSubmitBlockedByDraftFailure,
       slotTracker,
       sourceTypes,
     ],
@@ -352,8 +348,8 @@ export interface UseDraftPanelReferenceActionsInput {
   ) => Promise<NodeDraft | undefined>;
   nodeID: string;
   setError: Dispatch<SetStateAction<string>>;
+  setNotice: Dispatch<SetStateAction<string>>;
   projectID: string;
-  setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   clearValidationIssues: () => void;
   reportDraftEditError: (cause: unknown, expectedSession?: number) => void;
 }
@@ -370,6 +366,7 @@ export interface DraftPanelReferenceActionsResult {
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
   model: ModelCapabilities | undefined;
+  mode: InputMode | undefined;
   reservedKinds: Record<string, number>;
   referenceRoleSlots: ReferenceRoleSlot[];
   quotaEntries: { kind: "image" | "video" | "audio"; used: number; maximum: number }[];
@@ -424,6 +421,7 @@ export function useDraftPanelReferenceActions(
     nodeDeleted: context.nodeDeleted,
     projectID: context.projectID,
     setError: context.setError,
+    setNotice: context.setNotice,
     sessionID: context.sessionID,
     isCurrentSession: context.isCurrentSession,
   });
@@ -455,6 +453,7 @@ export function useDraftPanelReferenceActions(
     addBrowserFile: stableAddBrowserFile,
     addLocalPath: stableAddLocalPath,
     model,
+    mode,
     reservedKinds: references.reservedKinds,
     referenceRoleSlots: references.referenceRoleSlots,
     quotaEntries: references.quotaEntries,

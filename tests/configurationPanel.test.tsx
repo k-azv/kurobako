@@ -1,24 +1,38 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { act } from "react";
+import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ParameterControl } from "@/features/configuration/ConfigurationControls";
 import { ConfigurationTaskBar } from "@/features/configuration/ConfigurationTaskBar";
 import { ConfigurationTextReferences } from "@/features/configuration/ConfigurationTextReferences";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { SortableReferenceSlot } from "@/features/configuration/SortableReferenceSlot";
-import { ConfigurationOptionsProvider } from "@/features/configuration/configurationOptions";
+import {
+  ConfigurationFeedback,
+  ConfigurationWarningStrip,
+} from "@/features/configuration/configurationPanelView";
+import {
+  ConfigurationOptionsProvider,
+  resetConfigurationCaches,
+} from "@/features/configuration/configurationOptions";
 import {
   ConfigurationReferences,
   type ConfigurationReferencesProps,
 } from "@/features/configuration/configurationReferences";
 import { DraftReferenceSlotTracker } from "@/features/configuration/draftReferenceSlots";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import { events, Generation, type DynamicOptionsResult, type Parameter } from "@/mygo";
+import {
+  events,
+  Generation,
+  type DynamicOptionsResult,
+  type ModelCapabilities,
+  type Parameter,
+} from "@/mygo";
 import { click, render, waitFor } from "./helpers/dom";
 import { createDraftHarness } from "./helpers/draftController";
 import {
   independentReferenceSlot,
   makeDraft,
+  makeInputMode,
   makeNode,
   makeTaskSummary,
   nodeReferenceSlot,
@@ -57,8 +71,22 @@ describe("configuration options & dynamic voice labels", () => {
           modelID={modelID}
           parameter={parameter}
           value={`voice-${providerID}`}
-          constraints={[]}
+          model={{
+            id: modelID,
+            label: "语音模型",
+            provider_id: providerID,
+            provider_name: `服务商 ${providerID}`,
+            preset_id: "",
+            protocol: "",
+            node_kind: "audio",
+            supports_cancel: false,
+            modes: [makeInputMode()],
+            parameters: [parameter],
+            constraints: [],
+          }}
+          mode={makeInputMode()}
           params={{}}
+          parameterState={{ severity: "none" }}
           suspended={false}
           readOnly={false}
           onChange={() => {}}
@@ -333,5 +361,378 @@ describe("configuration task bar & failure guidance", () => {
     await click(view.container.querySelector<HTMLButtonElement>(".configuration-generate")!);
     await waitFor(() => calls.length === 2, "validate and submit");
     expect(calls).toEqual(["validate:1:失败后重试", "submit"]);
+  });
+});
+
+describe("generate readiness surface", () => {
+  test("disabled generate button exposes state and a reachable darkroom tooltip", async () => {
+    resetConfigurationCaches();
+    const fast: Parameter = {
+      key: "fast_pretreatment",
+      label: "快速预处理",
+      kind: "toggle",
+      default: "true",
+      options: [
+        { value: "true", label: "开启" },
+        { value: "false", label: "关闭" },
+      ],
+      advanced: true,
+      dynamic_options: false,
+    };
+    const promptOptimizer: Parameter = {
+      ...fast,
+      key: "prompt_optimizer",
+      label: "提示词优化",
+      default: "false",
+    };
+    const model: ModelCapabilities = {
+      id: "model",
+      label: "图片模型",
+      provider_id: "provider",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "image",
+      supports_cancel: false,
+      modes: [makeInputMode()],
+      parameters: [fast, promptOptimizer],
+      constraints: [
+        {
+          when_param: "fast_pretreatment",
+          when_values: ["true"],
+          target_param: "prompt_optimizer",
+          allowed_values: ["true"],
+          disabled: false,
+          message: "快速预处理仅在提示词优化开启时生效",
+          severity: "warning",
+        },
+      ],
+    };
+    const hd = createDraftHarness({
+      nodeID: "node-readiness",
+      initialDraft: { prompt: "" },
+      save: async (_id, req) => req,
+    });
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: hd.controller.nodeID, type: "image" });
+        if (method === "Nodes.GetNodeDraft") {
+          return makeDraft({
+            prompt: "",
+            submit_errors: [
+              {
+                severity: "error",
+                code: "prompt_required",
+                message: "提交前需要填写提示词或提供文本参考",
+                field: "prompt",
+              },
+            ],
+          });
+        }
+        if (method === "Generation.ListModels") return [model];
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      hd.controller.dispose();
+      resetConfigurationCaches();
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+    });
+
+    const anchor = {
+      nodeID: hd.controller.nodeID,
+      type: "image" as const,
+      x: 100,
+      y: 100,
+      width: 240,
+      height: 160,
+      right: 340,
+      bottom: 260,
+      centerX: 220,
+      centerY: 180,
+    };
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID={hd.controller.nodeID}
+          projectID="project"
+          anchor={anchor}
+          controller={hd.controller}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    await waitFor(() => Boolean(view.queryTestID("configuration-warning")), "warning strip");
+    expect(view.byTestID("configuration-warning").textContent).toContain(
+      "快速预处理仅在提示词优化开启时生效",
+    );
+    expect(view.byTestID("configuration-warning").getAttribute("role")).toBe("status");
+    expect(view.queryTestID("configuration-feedback")).toBeNull();
+
+    const generate = view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    await waitFor(
+      () => generate.disabled && generate.dataset.generateState === "incomplete",
+      "incomplete generate state",
+    );
+    expect(generate.dataset.unavailableReason).toContain("提示词");
+
+    const slot = view.container.querySelector<HTMLElement>(".configuration-generate-slot")!;
+    expect(slot.tabIndex).toBe(0);
+    await act(async () => slot.focus());
+    await waitFor(() => Boolean(document.querySelector(".ui-tooltip-popup")), "focus tooltip");
+    expect(document.querySelector(".ui-tooltip-popup")?.textContent).toContain("提示词");
+
+    await act(async () => {
+      slot.blur();
+      slot.dispatchEvent(
+        new MouseEvent("mouseleave", { bubbles: false, relatedTarget: null }),
+      );
+    });
+    await waitFor(() => !document.querySelector(".ui-tooltip-popup"), "tooltip closed");
+
+    await act(async () => {
+      slot.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      slot.dispatchEvent(
+        new MouseEvent("mousemove", { bubbles: true, clientX: 120, clientY: 120 }),
+      );
+    });
+    await waitFor(() => Boolean(document.querySelector(".ui-tooltip-popup")), "hover tooltip");
+    expect(view.queryTestID("configuration-feedback")).toBeNull();
+  });
+
+  test("suppressTrackedDraftFailure leaves the save failure to the canvas alert", async () => {
+    resetConfigurationCaches();
+    const hd = createDraftHarness({
+      nodeID: "node-suppressed-failure",
+      initialDraft: { prompt: "初始提示词" },
+    });
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: hd.controller.nodeID });
+        if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "初始提示词" });
+        if (method === "Generation.ListModels") return [];
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      hd.controller.dispose();
+      resetConfigurationCaches();
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+    });
+
+    const anchor = {
+      nodeID: hd.controller.nodeID,
+      type: "image" as const,
+      x: 100,
+      y: 100,
+      width: 240,
+      height: 160,
+      right: 340,
+      bottom: 260,
+      centerX: 220,
+      centerY: 180,
+    };
+    const panel = (suppressTrackedDraftFailure: boolean) => (
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID={hd.controller.nodeID}
+          projectID="project"
+          anchor={anchor}
+          controller={hd.controller}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+          suppressTrackedDraftFailure={suppressTrackedDraftFailure}
+        />
+      </ProviderManagerProvider>
+    );
+    const view = await render(panel(true));
+
+    await act(async () => {
+      hd.failNextSave(new Error("节点草稿保存失败"));
+      hd.controller.editDraft({ ...hd.controller.effectiveDraft()!, prompt: "触发保存失败" });
+    });
+    await waitFor(() => hd.controller.snapshot.hasFailure, "tracked save failure");
+    await waitFor(
+      () =>
+        view.container.querySelector<HTMLButtonElement>(".configuration-generate")?.dataset
+          .generateState === "invalid",
+      "invalid generate state",
+    );
+    expect(view.queryTestID("configuration-feedback")).toBeNull();
+    const generate = view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    expect(generate.disabled).toBe(true);
+    expect(generate.dataset.unavailableReason).toContain("草稿保存失败");
+
+    await view.rerender(panel(false));
+    await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "visible save failure");
+    expect(view.byTestID("configuration-feedback").textContent).toContain("节点草稿保存失败");
+  });
+
+  test("runtime failures render once in the feedback alert while warnings stay separate", async () => {
+    const feedback = await render(
+      <ConfigurationFeedback
+        error="生成失败"
+        failedSaveError="生成失败"
+        failedUndoError="撤销草稿失败"
+      />,
+    );
+    expect(
+      [...feedback.container.querySelectorAll("p")].map((element) => element.textContent),
+    ).toEqual(["生成失败", "撤销草稿失败"]);
+    expect(feedback.container.querySelector(".configuration-feedback")?.getAttribute("role")).toBe(
+      "alert",
+    );
+    await feedback.unmount();
+
+    const empty = await render(
+      <ConfigurationFeedback error="" failedSaveError={undefined} failedUndoError={undefined} />,
+    );
+    expect(empty.container.querySelector(".configuration-feedback")).toBeNull();
+    await empty.unmount();
+
+    const warning = await render(
+      <ConfigurationWarningStrip warnings={["快速预处理仅在提示词优化开启时生效"]} />,
+    );
+    expect(warning.container.querySelector(".configuration-warning")).not.toBeNull();
+    expect(warning.container.querySelector(".configuration-warning")?.getAttribute("role")).toBe(
+      "status",
+    );
+    expect(warning.container.textContent).toContain("快速预处理仅在提示词优化开启时生效");
+    expect(warning.container.querySelector(".configuration-feedback")).toBeNull();
+  });
+
+  test("selecting a valid option to replace an out-of-constraint fallback keeps the chosen value", async () => {
+    const duration: Parameter = {
+      key: "duration",
+      label: "时长",
+      kind: "select",
+      default: "5",
+      options: [
+        { value: "5", label: "5" },
+        { value: "8", label: "8" },
+        { value: "10", label: "10" },
+        { value: "15", label: "15" },
+      ],
+      advanced: false,
+      dynamic_options: false,
+    };
+    const resolution: Parameter = {
+      key: "resolution",
+      label: "分辨率",
+      kind: "select",
+      default: "768P",
+      options: [
+        { value: "768P", label: "768P" },
+        { value: "2K", label: "2K" },
+      ],
+      advanced: false,
+      dynamic_options: false,
+    };
+    const mode = makeInputMode();
+    const model: ModelCapabilities = {
+      id: "MiniMax-H3",
+      label: "MiniMax-H3",
+      provider_id: "provider",
+      provider_name: "MiniMax",
+      preset_id: "minimax",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: false,
+      modes: [mode],
+      parameters: [duration, resolution],
+      constraints: [
+        {
+          when_param: "resolution",
+          when_values: ["2K"],
+          target_param: "duration",
+          allowed_values: ["5", "8", "10"],
+          disabled: false,
+          message: "2K 分辨率不支持 15 秒时长",
+          severity: "error",
+        },
+      ],
+    };
+    const recorded: string[] = [];
+    function Harness() {
+      const [params, setParams] = useState<Record<string, string>>({
+        duration: "5",
+        resolution: "768P",
+      });
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="enter-conflict"
+            onClick={() => setParams({ duration: "15", resolution: "2K" })}
+          >
+            conflict
+          </button>
+          <ParameterControl
+            parameter={duration}
+            value={params.duration ?? "5"}
+            model={model}
+            mode={mode}
+            params={params}
+            parameterState={
+              params.duration === "15" && params.resolution === "2K"
+                ? { severity: "invalid", message: "2K 分辨率不支持 15 秒时长" }
+                : { severity: "none" }
+            }
+            providerID="provider"
+            modelID="MiniMax-H3"
+            suspended={false}
+            readOnly={false}
+            onChange={(nextValue) => {
+              recorded.push(nextValue);
+              setParams((current) => ({ ...current, duration: nextValue }));
+            }}
+          />
+        </div>
+      );
+    }
+
+    const view = await render(<Harness />);
+    await click(view.byTestID("enter-conflict"));
+    const trigger = view.container.querySelector<HTMLElement>('[aria-label="时长"]')!;
+    expect(trigger.textContent).toContain("15 秒");
+
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    });
+    await waitFor(
+      () =>
+        [...document.querySelectorAll('[role="option"]')].some(
+          (item) => item.textContent?.trim() === "10 秒",
+        ),
+      "10s option rendered",
+    );
+    const option10 = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (item) => item.textContent?.trim() === "10 秒",
+    )!;
+    await act(async () => {
+      option10.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }),
+      );
+      option10.click();
+    });
+    expect(recorded).toEqual(["10"]);
+    expect(trigger.textContent).toContain("10 秒");
   });
 });

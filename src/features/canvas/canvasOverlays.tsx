@@ -403,6 +403,7 @@ function renderCanvasConfiguration({
       close={() => setConfigurationNode(null)}
       closeCanvasLayer={closeCanvasLayer}
       registerPromptEditorFlush={registerPromptEditorFlush}
+      suppressTrackedDraftFailure
     />
   ) : null;
 }

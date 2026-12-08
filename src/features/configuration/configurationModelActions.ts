@@ -28,7 +28,11 @@ import { translateSubmitError } from "@/lib/errorMessages";
 import { taskAllowedActions, type TaskAction } from "@/lib/taskState";
 import { matchesDraftModel } from "./draftHelpers";
 import { loadModelsCached } from "./configurationOptions";
-import { EMPTY_VALIDATION_ISSUES, type ValidationIssues } from "./configurationPanelState";
+import {
+  EMPTY_VALIDATION_ISSUES,
+  validationDraftKey,
+  type ValidationIssues,
+} from "./configurationPanelState";
 
 export interface UseDraftPanelActionsInput {
   readOnlyRef: RefObject<boolean>;
@@ -42,7 +46,6 @@ export interface UseDraftPanelActionsInput {
   setModels: Dispatch<SetStateAction<ModelCapabilities[]>>;
   setDraftReady: (ready: boolean) => void;
   setError: Dispatch<SetStateAction<string>>;
-  setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   closeIfMissingNode: (cause: unknown) => boolean;
   models: ModelCapabilities[];
   sourceTypes: Record<string, string>;
@@ -86,22 +89,20 @@ async function executeGenerateSubmission(
 ): Promise<void> {
   const current = latest.current;
   if (current.submittingRef.current || current.activeTask) return;
+  if (current.controller.snapshot.hasFailure) return;
   const session = current.sessionID.current;
   current.promptEditorRef.current?.flushPendingComposition();
   current.submittingRef.current = true;
   current.readOnlyRef.current = true;
   current.setSubmitting(true);
   current.setError("");
-  current.setSubmitBlockedByDraftFailure(false);
   current.setValidationIssues(EMPTY_VALIDATION_ISSUES);
   try {
     try {
       await current.controller.flush();
     } catch (cause) {
       if (!current.isCurrentSession(session)) return;
-      if (current.controller.snapshot.hasFailure) {
-        current.setSubmitBlockedByDraftFailure(true);
-      } else {
+      if (!current.controller.snapshot.hasFailure) {
         current.setError(formatConfigurationError(cause));
       }
       return;
@@ -110,6 +111,11 @@ async function executeGenerateSubmission(
     const value = current.controller.effectiveDraft();
     if (!value) {
       current.setValidationIssues({
+        draftKey: validationDraftKey(
+          latest.current.nodeID,
+          latest.current.controllerState,
+          latest.current.sources,
+        ),
         errors: ["请选择可用的服务商与模型"],
         warnings: [],
       });
@@ -122,12 +128,24 @@ async function executeGenerateSubmission(
         current_asset_id: source.current_asset_id,
       };
     }
+    const draftKeyAtValidation = validationDraftKey(
+      current.nodeID,
+      latest.current.controllerState,
+      latest.current.sources,
+    );
     const result = await Nodes.validateNodeDraft(current.nodeID, {
       draft: value,
       sources: sourceFacts,
     });
     if (!current.isCurrentSession(session)) return;
+    const draftKeyAfterValidation = validationDraftKey(
+      current.nodeID,
+      latest.current.controllerState,
+      latest.current.sources,
+    );
+    if (draftKeyAfterValidation !== draftKeyAtValidation) return;
     current.setValidationIssues({
+      draftKey: draftKeyAfterValidation,
       errors: result.errors.map((issue) => issue.message),
       warnings: result.warnings.map((issue) => issue.message),
     });
@@ -168,7 +186,6 @@ function executeChangeNodeType(current: UseDraftPanelActionsInput, kind: string)
         current.controller.reset(nextDraft);
         current.setDraftReady(true);
         current.setError("");
-        current.setSubmitBlockedByDraftFailure(false);
       } catch (cause) {
         if (!current.isCurrentSession(session)) return;
         if (current.closeIfMissingNode(cause)) return;

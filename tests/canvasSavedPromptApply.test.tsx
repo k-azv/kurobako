@@ -130,7 +130,7 @@ describe("saved prompt draft application", () => {
     await expect(actions.applyLibraryPrompt(savedPrompt, undefined)).resolves.toBe("applied");
     expect(calls.filter(([name]) => name === "Projects.DeleteCanvasNodes")).toEqual([]);
     expect(undoHistory.size).toBe(1);
-    expect(notices).toEqual(["提示词节点已添加到画布，但画布刷新失败：refresh failed"]);
+    expect(notices).toEqual(["提示词节点已添加到画布，但画布刷新失败：媒体操作失败，请重试"]);
   });
 
   test("cancelling preview returns without writing, and confirming binds coupled undo receipt", async () => {

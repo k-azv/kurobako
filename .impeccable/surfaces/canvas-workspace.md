@@ -54,6 +54,12 @@ Mode: Operate
 
 所有参数行统一为「左标签 + 右控件」两端对齐：左侧为 `12px` `--color-ink-secondary` 参数名，右侧为选择控件或暗房拨动开关，最小行高 `30px`。拨动开关基于 `@base-ui/react/switch`，轨道 `34×20px`、圆珠 `14×14px`；开启时轨道与描边为 `--color-ink-primary`、圆珠为 `--color-canvas-pitch`，关闭时轨道为 `--line`、描边为 `--line-strong`、圆珠为 `--color-ink-secondary`，状态转场为 `180ms` `--ease-optical`，并通过 `role="switch"` 与 `aria-checked` 暴露当前值。`ParameterConstraint.disabled`、只读态或没有可选值时开关禁用
 
+## 生成就绪态与就地诊断
+
+底栏生成按钮、参数控件与「更多参数」入口共享 [draftReadiness](../../src/features/configuration/draftReadiness.ts) 推导的就绪态。生成按钮固定 `34×34px` 圆形并保持底栏末位几何不变，按 `ready`、`busy`、`incomplete`、`invalid` 呈现白、半透明白、中性暗与柔和危险四种克制填充；不可用时按钮禁用，外层 `34×34px` 槽位在存在原因时进入键盘 Tab 序列，悬停或聚焦即以中性冷炭黑暗室 Tooltip 显示原因（`var(--color-obsidian)` 底、`1px` `--rim-strong` 描边、`--radius-sm`、`--shadow-hud-pill`、`12px` 正文），就绪时槽位不参与焦点并让 Tab 直达按钮
+
+error 级参数约束只在当前生效值实际违背约束时给控件加 `is-invalid`（`--danger` 图标与 `--danger-line` 内描边），合法受限值（如 `2K` 与 `5s` 组合）保持静息；warning 级约束只加 `is-warning`（`--warning` 图标与 `--warning-soft` 轻底），不禁用控件、不裁剪选项，并在浮舱内以 `.configuration-warning` 的 `role="status"` 单行提示呈现。模型胶囊在服务商或模型不可用时加 `is-invalid` 与原生 `title`；配额芯片在已用数量超出上限时加 `.is-exceeded` 与明确 `title`。运行期真实失败仍由 `.configuration-feedback` 的 `role="alert"` 单行去重提示承载，校验与警告不进入该红底区域
+
 ## 共享视觉令牌
 
 全局暗底焦点环 `--focus` 为 `rgba(244, 246, 250, 0.56)`；键盘输入模态规则以 `.impeccable/design-full.md` 为权威。叠在媒体画面上的画布音视频播放键、查看器舞台与控制条、查看器右上叠层工具键、版本操作键使用 `--focus-media-ring`（`rgba(244, 246, 250, 0.92)`）与 `--focus-media-backdrop`（`rgba(8, 9, 12, 0.85)`）组成的中性双层焦点环，`overflow: hidden` 容器内或贴边控件将两层画在内侧，不引入彩色发光环。字号下限为 `11px`；底栏参数胶囊为 `12px`，提示词输入井正文与常规正文控件为 `13px`。组件圆角仅使用 `--radius-xs` 至 `--radius-pill` 阶梯；音频波形条是唯一允许 `2px` 的微图形例外，圆形控件使用 `50%`。画布底栏最右侧生成按钮为 `34×34px` 纯白圆形

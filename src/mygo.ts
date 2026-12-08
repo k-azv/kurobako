@@ -287,6 +287,7 @@ export interface NodeDraft {
   references: ReferenceSlot[];
   errors: string[];
   warnings: string[];
+  submit_errors?: ValidationIssue[];
 }
 
 export interface NodeReference {

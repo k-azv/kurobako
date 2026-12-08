@@ -44,7 +44,9 @@
 
 `PingProviderInput` 在 `ReuseStoredAPIKey == false` 时完全使用输入字段，不读取 `ProviderID` 指向的已保存配置或凭据。`ReuseStoredAPIKey == true` 时，`Track`、`PresetID`、`SiteID`、`Protocol` 与 `BaseURL` 全部采用当前输入值，仅在输入 `APIKey` 为空时从已保存服务商补充 `APIKey`，因此可以测试清空 `BaseURL` 或切换轨道后的待保存配置；输入 `APIKey` 为空时必须提供 `ProviderID`
 
-媒体 Ping 在 HTTP `2xx` 后解析 MiniMax 响应的 `base_resp`，存在非零 `status_code` 时返回包含 `status_msg` 的错误。文本 Ping 在 `401`、`403`、其他非 `2xx` 状态或网络错误时返回错误；状态码为 `404`、`405` 或 `501` 时返回 `OK = true`、`DiscoverySupported = false` 与手动填写模型标识的提示；其他 `2xx` 返回 `OK = true`、`DiscoverySupported = true`
+媒体 Ping 在 HTTP `2xx` 后解析 MiniMax 响应的 `base_resp`，存在非零 `status_code` 时返回按错误码映射的中文摘要，不拼接原始 `status_msg`。文本 Ping 在 `401`、`403`、其他非 `2xx` 状态或网络错误时返回中文错误；状态码为 `404`、`405` 或 `501` 时返回 `OK = true`、`DiscoverySupported = false` 与手动填写模型标识的提示；其他 `2xx` 返回 `OK = true`、`DiscoverySupported = true`
+
+连通性测试、模型发现与音色列表的远端错误统一收敛为用户可读中文：`401` 映射为鉴权失败并提示检查 `API Key`，`402` 为余额或额度不足，`403` 为无权限，`429` 为请求过于频繁，`5xx` 为远端服务暂时不可用，其他 `4xx` 提示检查服务地址与配置；非 `2xx` 响应不拼接原始响应体或 `errorSnippet`。JSON 解析失败返回固定的数据格式异常提示。传输错误按回环守卫、超时、取消与其他网络错误分别汇总，其他网络错误统一为无法连接到服务地址，`platform.ErrLoopbackOnly`、`context.DeadlineExceeded` 与 `context.Canceled` 通过 `%w` 保留 `errors.Is` 契约；MiniMax `base_resp` 业务错误复用 [minimax_errors.go](minimax_errors.go) 的鉴权、余额、限流与权限语义，未知业务码返回服务返回异常，不向调用方暴露原始业务文案与数字码
 
 `DiscoverProviderModels` 在锁外发起协议对应请求，状态码 `404`、`405`、`501` 或空列表时返回 `Supported = false` 与非空 `Notice`，不修改手动模型。成功返回去重后的 `DiscoveredModels` 与合并后的 `Models`。回写前重新加锁比较连接配置指纹，服务商已删除或指纹变化时返回错误且不写入。媒体预设不进行远程发现，直接返回固定模型
 
@@ -58,7 +60,7 @@
 
 `ValidateDraft` 作为面向 [node](../node/README.md#生成任务与锁) 等内部调用方的服务层分级校验契约，接收 `ValidationRequest` 并返回 `ValidationResult`（桌面前端不直接绑定 `Generation.ValidateDraft`，提交前预校验经由 `Nodes.ValidateNodeDraft` 接入）。`Errors` 阻断提交，`Warnings` 仅提示，草稿仍可保存。校验覆盖服务商与模型可用性、节点类型归属、输入模式、参考类型与角色兼容、角色互斥、角色与媒体数量上限、提交时的必填角色与提示词、参数存在性与取值，以及 `ParameterConstraint` 跨参数规则
 
-草稿校验按槽位检查类型、角色、互斥与配额。提交校验跳过标记为 `Input.Empty` 的空白连线，按有效输入检查类型、角色、互斥、配额与必填条件
+草稿校验按槽位检查类型、角色、互斥与配额。提交校验跳过标记为 `Input.Empty` 的空白连线，按有效输入检查类型、角色、互斥、配额与必填条件。面向用户的校验文案使用中文角色与素材类型标签，未知枚举回退为通用描述，不拼接后端参数 key 或原始取值；多个未知参数只产生一条提示
 
 模式级 `ParameterOverride.Disabled` 为真时该参数不参与取值校验；若同时声明非空 `Default`，该值优先作为跨参数规则读取到的生效值，忽略草稿残留。`toggle` 只接受 `true` 与 `false`；`dynamic_option` 接受任意非空已选值。`ForSubmit` 为假时跳过必填角色与提示词检查
 

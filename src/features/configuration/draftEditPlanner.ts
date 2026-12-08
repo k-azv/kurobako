@@ -180,6 +180,7 @@ function mergePlannedDraft(
         references: clonedPlanned.references,
         errors: clonedPlanned.errors,
         warnings: clonedPlanned.warnings,
+        submit_errors: clonedPlanned.submit_errors,
       };
   }
 }

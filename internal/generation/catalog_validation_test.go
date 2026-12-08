@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -385,6 +386,72 @@ func TestValidateDraftMatrix(t *testing.T) {
 				t.Fatalf("missing warning %q in %#v", tc.wantWarn, res.Warnings)
 			}
 		})
+	}
+}
+
+func TestValidateDraftMessagesStayUserFacing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	service := newTestService(t, nil, t.TempDir())
+	media := mediaProvider(t, service)
+	h3 := mustModel(t, service, media.ID, "MiniMax-H3", generation.NodeKindVideo)
+	base := func(mode string) generation.ValidationRequest {
+		return generation.ValidationRequest{
+			ProviderID: media.ID, ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo,
+			InputMode: mode, Prompt: "海边日落", Params: generation.DefaultParams(h3, mode), ForSubmit: true,
+		}
+	}
+	issueMessage := func(req generation.ValidationRequest, code string) string {
+		t.Helper()
+		res, err := service.ValidateDraft(ctx, req)
+		noErr(t, err)
+		for _, issue := range res.Errors {
+			if issue.Code == code {
+				return issue.Message
+			}
+		}
+		t.Fatalf("missing %s in %#v", code, res.Errors)
+		return ""
+	}
+
+	knownRole := base("first-frame")
+	knownRole.Inputs = []generation.Input{{Kind: "image", Role: "last_frame"}}
+	if got := issueMessage(knownRole, "input_role_invalid"); got != "参考素材 1 不支持用作尾帧" || strings.Contains(got, "last_frame") {
+		t.Fatalf("known role message = %q", got)
+	}
+	unknownRole := base("first-frame")
+	unknownRole.Inputs = []generation.Input{{Kind: "image", Role: "mystery-role"}}
+	if got := issueMessage(unknownRole, "input_role_invalid"); got != "参考素材 1 的用途不受当前输入模式支持" || strings.Contains(got, "mystery-role") {
+		t.Fatalf("unknown role message = %q", got)
+	}
+	incompatible := base("first-frame")
+	incompatible.Inputs = []generation.Input{{Kind: "audio", Role: "first_frame"}}
+	if got := issueMessage(incompatible, "input_kind_incompatible"); got != "参考素材 1（音频）不能用作首帧" ||
+		strings.Contains(got, "audio") || strings.Contains(got, "first_frame") {
+		t.Fatalf("kind message = %q", got)
+	}
+	duration, _ := findParam(h3, "duration")
+	badValue := base("text-to-video")
+	badValue.Params["duration"] = "999"
+	if got := issueMessage(badValue, "parameter_value_invalid"); got != fmt.Sprintf("%s当前设置不受当前模型支持", duration.Label) || strings.Contains(got, "999") {
+		t.Fatalf("value message = %q", got)
+	}
+	unknownParams := base("text-to-video")
+	unknownParams.Params["mystery-one"], unknownParams.Params["mystery-two"] = "x", "y"
+	res, err := service.ValidateDraft(ctx, unknownParams)
+	noErr(t, err)
+	count := 0
+	for _, issue := range res.Errors {
+		if issue.Code != "parameter_unknown" {
+			continue
+		}
+		count++
+		if issue.Message != "包含当前模型不支持的参数" || strings.Contains(issue.Message, "mystery") {
+			t.Fatalf("unknown param message = %q", issue.Message)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("unknown param count = %d in %#v", count, res.Errors)
 	}
 }
 

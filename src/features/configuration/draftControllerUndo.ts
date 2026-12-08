@@ -202,7 +202,7 @@ async function performServerUndo(
     await commitServerUndoMutation(state, entry, epoch);
   } catch (cause) {
     if (cause === staleUndoSkip) return { undone: false };
-    const error = errorMessage(cause);
+    const error = errorMessage(cause, "撤销草稿失败");
     if (state.undoHistory.recordFailure(entry.id, error)) {
       state.notify();
     }
@@ -248,7 +248,7 @@ async function performLocalUndo(
       if (isEpochStale(state, epoch)) return { undone: false };
       return {
         undone: false,
-        error: errorMessage(cause),
+        error: errorMessage(cause, "撤销草稿失败"),
       };
     }
     await waitForBackgroundBarriers(state);
@@ -361,7 +361,7 @@ async function performCoupledUndo(
         skippedDueToIndependentEdit: true,
       };
     }
-    const error = errorMessage(cause);
+    const error = errorMessage(cause, "撤销草稿失败");
     const failedID = resolved.entry?.id ?? targetEntry.id;
     if (state.undoHistory.recordFailure(failedID, error, coupledToken)) {
       state.notify();

@@ -1,4 +1,5 @@
 import { type ProviderSummary } from "@/mygo";
+import { translateProviderError } from "@/lib/errorMessages";
 import {
   defaultSite,
   defaultTextProtocol,
@@ -72,5 +73,5 @@ export function normalizeBaseURL(value: string): string {
 }
 
 export function message(error: unknown): string {
-  return error instanceof Error ? error.message : "服务商操作失败";
+  return translateProviderError(error);
 }

@@ -1,0 +1,460 @@
+import { describe, expect, test } from "bun:test";
+import {
+  effectiveParameterValue,
+  evaluateDraftReadiness,
+  resolveParameterConstraints,
+  type DraftReadinessInput,
+} from "@/features/configuration/draftReadiness";
+import type {
+  InputMode,
+  ModelCapabilities,
+  Parameter,
+  ParameterConstraint,
+  ValidationIssue,
+} from "@/mygo";
+import { makeDraft, makeInputMode } from "./helpers/factories";
+
+const EMPTY_VALIDATION = { draftKey: "", errors: [], warnings: [] };
+
+function makeModel(overrides: Partial<ModelCapabilities> = {}): ModelCapabilities {
+  return {
+    id: "model",
+    label: "模型",
+    provider_id: "provider",
+    provider_name: "服务商",
+    preset_id: "",
+    protocol: "",
+    node_kind: "video",
+    supports_cancel: false,
+    modes: [],
+    parameters: [],
+    constraints: [],
+    ...overrides,
+  };
+}
+
+function makeMode(overrides: Partial<InputMode> = {}): InputMode {
+  return makeInputMode({ id: "generate", label: "生成", ...overrides });
+}
+
+function selectParameter(
+  key: string,
+  label: string,
+  options: string[],
+  def: string,
+): Parameter {
+  return {
+    key,
+    label,
+    kind: "select",
+    options: options.map((value) => ({ value, label: value })),
+    default: def,
+    advanced: false,
+    dynamic_options: false,
+  };
+}
+
+function toggleParameter(key: string, label: string, def: string): Parameter {
+  return {
+    key,
+    label,
+    kind: "toggle",
+    options: [
+      { value: "true", label: "开启" },
+      { value: "false", label: "关闭" },
+    ],
+    default: def,
+    advanced: true,
+    dynamic_options: false,
+  };
+}
+
+function issue(code: string, message: string): ValidationIssue {
+  return { severity: "error", code, message, field: "" };
+}
+
+function constraint(overrides: Partial<ParameterConstraint>): ParameterConstraint {
+  return {
+    when_param: "",
+    when_values: [],
+    target_param: "",
+    allowed_values: [],
+    disabled: false,
+    message: "",
+    severity: "error",
+    ...overrides,
+  };
+}
+
+function readiness(overrides: Partial<DraftReadinessInput> = {}) {
+  const { draft: draftOverride, mode: modeOverride, ...rest } = overrides;
+  return evaluateDraftReadiness({
+    draft: "draft" in overrides ? draftOverride : makeDraft({ prompt: "提示词" }),
+    model: makeModel(),
+    mode: "mode" in overrides ? modeOverride : makeMode(),
+    readOnly: false,
+    submitting: false,
+    hasDraftFailure: false,
+    textSlotCount: 0,
+    moreParamKeys: [],
+    validationIssues: EMPTY_VALIDATION,
+    currentDraftKey: "draft-key",
+    ...rest,
+  });
+}
+
+describe("generate readiness", () => {
+  test("ready when provider, model and mode are usable and nothing blocks submission", () => {
+    const result = readiness();
+    expect(result.state).toBe("ready");
+    expect(result.disabled).toBe(false);
+    expect(result.reason).toBe("");
+    expect(result.warnings).toEqual([]);
+  });
+
+  test("busy outranks every other state while submitting or running a task", () => {
+    const running = readiness({ readOnly: true });
+    expect([running.state, running.disabled, running.reason]).toEqual([
+      "busy",
+      true,
+      "任务执行中",
+    ]);
+    expect(readiness({ readOnly: true, submitting: true }).reason).toBe("正在提交生成");
+    expect(readiness({ readOnly: true, hasDraftFailure: true }).state).toBe("busy");
+  });
+
+  test("incomplete while the draft has not loaded", () => {
+    const result = readiness({ draft: undefined });
+    expect([result.state, result.reason]).toEqual(["incomplete", "节点草稿尚未加载"]);
+  });
+
+  test("draft save failure is invalid with a recovery instruction", () => {
+    const result = readiness({ hasDraftFailure: true });
+    expect([result.state, result.reason]).toEqual([
+      "invalid",
+      "草稿保存失败，请先重试保存或放弃修改",
+    ]);
+  });
+
+  test("classifies missing and unavailable provider or model", () => {
+    const missingProvider = readiness({
+      draft: makeDraft({ prompt: "提示词", provider_id: "", model_id: "" }),
+    });
+    expect([missingProvider.state, missingProvider.reason]).toEqual([
+      "incomplete",
+      "尚未选择服务商",
+    ]);
+
+    const deletedProvider = readiness({
+      draft: makeDraft({ prompt: "提示词", provider_available: false }),
+    });
+    expect(deletedProvider.state).toBe("invalid");
+    expect(deletedProvider.reason).toBe("原服务商不可用，请重新选择模型");
+    expect(deletedProvider.modelUnavailable).toBe(true);
+    expect(deletedProvider.modelReason).toBe("原服务商不可用，请重新选择模型");
+
+    const missingModel = readiness({ draft: makeDraft({ prompt: "提示词", model_id: "" }) });
+    expect([missingModel.state, missingModel.reason]).toEqual(["incomplete", "尚未选择模型"]);
+
+    const unavailable = readiness({
+      draft: makeDraft({ prompt: "提示词", model_available: false }),
+    });
+    expect([unavailable.state, unavailable.reason]).toEqual([
+      "invalid",
+      "所选模型不可用，请重新选择模型",
+    ]);
+    expect(unavailable.modelUnavailable).toBe(true);
+    expect(unavailable.modelReason).toBe("所选模型不可用，请重新选择模型");
+  });
+
+  test("invalid when the loaded model no longer exposes the draft input mode", () => {
+    const result = readiness({ mode: undefined });
+    expect([result.state, result.reason]).toEqual(["invalid", "当前输入模式不可用"]);
+  });
+
+  test("optimistically clears and restores prompt_required without waiting for a save", () => {
+    const errors = [issue("prompt_required", "提交前需要填写提示词或提供文本参考")];
+    const empty = readiness({ draft: makeDraft({ prompt: "", submit_errors: errors }) });
+    expect([empty.state, empty.reason]).toEqual([
+      "incomplete",
+      "提交前需要填写提示词或提供文本参考",
+    ]);
+
+    const typed = readiness({ draft: makeDraft({ prompt: "刚刚输入", submit_errors: errors }) });
+    expect(typed.state).toBe("ready");
+
+    const withoutSubmitErrors = readiness({ draft: makeDraft({ prompt: "" }) });
+    expect(withoutSubmitErrors.state).toBe("incomplete");
+  });
+
+  test("a connected text reference prevents a false prompt_required lock", () => {
+    expect(readiness({ draft: makeDraft({ prompt: "" }), textSlotCount: 1 }).state).toBe("ready");
+    const authoritative = readiness({
+      draft: makeDraft({
+        prompt: "",
+        submit_errors: [issue("prompt_required", "提交前需要填写提示词或提供文本参考")],
+      }),
+      textSlotCount: 1,
+    });
+    expect(authoritative.state).toBe("incomplete");
+  });
+
+  test("recomputes parameter diagnostics from the live draft instead of stale submit errors", () => {
+    const model = makeModel({
+      parameters: [selectParameter("duration", "时长", ["5", "10", "15"], "5")],
+    });
+    const stale = readiness({
+      draft: makeDraft({
+        prompt: "提示词",
+        params: { duration: "10" },
+        submit_errors: [issue("parameter_value_invalid", "时长当前设置不受当前模型支持")],
+      }),
+      model,
+    });
+    expect(stale.state).toBe("ready");
+
+    const unsupported = readiness({
+      draft: makeDraft({ prompt: "提示词", params: { duration: "30" } }),
+      model,
+    });
+    expect([unsupported.state, unsupported.reason]).toEqual([
+      "invalid",
+      "时长当前设置不受当前模型支持",
+    ]);
+    expect(unsupported.parameterStates.duration?.severity).toBe("invalid");
+
+    const unknown = readiness({
+      draft: makeDraft({ prompt: "提示词", params: { mystery: "1" } }),
+      model,
+    });
+    expect([unknown.state, unknown.reason]).toEqual(["invalid", "包含当前模型不支持的参数"]);
+  });
+
+  test("treats whitespace-padded values as invalid exactly like the Go validator", () => {
+    const model = makeModel({
+      parameters: [selectParameter("duration", "时长", ["5", "10"], "5")],
+    });
+    const result = readiness({
+      draft: makeDraft({ prompt: "提示词", params: { duration: " 5 " } }),
+      model,
+    });
+    expect([result.state, result.reason]).toEqual(["invalid", "时长当前设置不受当前模型支持"]);
+    expect(result.parameterStates.duration?.severity).toBe("invalid");
+
+    const resolution = resolveParameterConstraints(model, makeMode(), model.parameters[0]!, {
+      duration: " 5 ",
+    });
+    expect(resolution.diagnostic.severity).toBe("invalid");
+  });
+
+  test("warning constraints surface a warning without disabling or trimming controls", () => {
+    const model = makeModel({
+      parameters: [
+        toggleParameter("fast_pretreatment", "快速预处理", "false"),
+        toggleParameter("prompt_optimizer", "提示词优化", "false"),
+      ],
+      constraints: [
+        constraint({
+          when_param: "fast_pretreatment",
+          when_values: ["true"],
+          target_param: "prompt_optimizer",
+          allowed_values: ["true"],
+          message: "快速预处理仅在提示词优化开启时生效",
+          severity: "warning",
+        }),
+      ],
+    });
+    const mode = makeMode();
+    const params = { fast_pretreatment: "true", prompt_optimizer: "false" };
+    const result = readiness({
+      draft: makeDraft({ prompt: "提示词", params }),
+      model,
+      mode,
+      moreParamKeys: ["fast_pretreatment", "prompt_optimizer"],
+    });
+    expect(result.state).toBe("ready");
+    expect(result.parameterStates.prompt_optimizer).toEqual({
+      severity: "warning",
+      message: "快速预处理仅在提示词优化开启时生效",
+    });
+    expect(result.warnings).toEqual(["快速预处理仅在提示词优化开启时生效"]);
+    expect(result.moreParametersSeverity).toBe("warning");
+
+    const promptOptimizer = model.parameters[1]!;
+    const resolution = resolveParameterConstraints(model, mode, promptOptimizer, params);
+    expect(resolution.disabled).toBe(false);
+    expect(resolution.options.map((option) => option.value)).toEqual(["true", "false"]);
+    expect(resolution.hint).toBe("快速预处理仅在提示词优化开启时生效");
+  });
+
+  test("error constraints flag only violated values and trim selectable options", () => {
+    const model = makeModel({
+      parameters: [
+        selectParameter("duration", "时长", ["5", "8", "10", "15"], "5"),
+        selectParameter("resolution", "分辨率", ["768P", "2K"], "768P"),
+      ],
+      constraints: [
+        constraint({
+          when_param: "resolution",
+          when_values: ["2K"],
+          target_param: "duration",
+          allowed_values: ["5", "8", "10"],
+          message: "2K 分辨率下时长仅支持 5、8、10 秒",
+        }),
+      ],
+    });
+    const mode = makeMode();
+    const duration = model.parameters[0]!;
+    const illegal = readiness({
+      draft: makeDraft({ prompt: "提示词", params: { resolution: "2K", duration: "15" } }),
+      model,
+      mode,
+    });
+    expect([illegal.state, illegal.reason]).toEqual([
+      "invalid",
+      "2K 分辨率下时长仅支持 5、8、10 秒",
+    ]);
+    const illegalResolution = resolveParameterConstraints(model, mode, duration, {
+      resolution: "2K",
+      duration: "15",
+    });
+    expect(illegalResolution.disabled).toBe(false);
+    expect(illegalResolution.options.map((option) => option.value)).toEqual(["5", "8", "10"]);
+
+    const legal = readiness({
+      draft: makeDraft({ prompt: "提示词", params: { resolution: "2K", duration: "8" } }),
+      model,
+      mode,
+    });
+    expect(legal.state).toBe("ready");
+    expect(legal.parameterStates.duration).toEqual({ severity: "none" });
+    const legalResolution = resolveParameterConstraints(model, mode, duration, {
+      resolution: "2K",
+      duration: "8",
+    });
+    expect(legalResolution.hint).toBe("2K 分辨率下时长仅支持 5、8、10 秒");
+    expect(legalResolution.diagnostic.severity).toBe("none");
+  });
+
+  test("an empty allowed-value intersection disables the control", () => {
+    const model = makeModel({
+      parameters: [
+        selectParameter("duration", "时长", ["5", "10"], "5"),
+        selectParameter("resolution", "分辨率", ["2K"], "2K"),
+      ],
+      constraints: [
+        constraint({
+          when_param: "resolution",
+          when_values: ["2K"],
+          target_param: "duration",
+          allowed_values: ["5"],
+          message: "2K 分辨率下不支持该时长",
+        }),
+        constraint({
+          when_param: "resolution",
+          when_values: ["2K"],
+          target_param: "duration",
+          allowed_values: ["8"],
+          message: "该参数组合不可用",
+        }),
+      ],
+    });
+    const resolution = resolveParameterConstraints(
+      model,
+      makeMode(),
+      model.parameters[0]!,
+      { resolution: "2K", duration: "5" },
+    );
+    expect([resolution.disabled, resolution.options.length]).toEqual([true, 0]);
+    expect(resolution.diagnostic.severity).toBe("invalid");
+  });
+
+  test("limit_exceeded submit errors keep the generate button invalid", () => {
+    const result = readiness({
+      draft: makeDraft({
+        prompt: "提示词",
+        submit_errors: [issue("limit_exceeded", "图片参考数量 2 超出上限 1")],
+      }),
+    });
+    expect([result.state, result.reason]).toEqual(["invalid", "图片参考数量 2 超出上限 1"]);
+  });
+
+  test("ignores late validation results whose draft key no longer matches", () => {
+    const stale = readiness({
+      validationIssues: { draftKey: "old-key", errors: ["迟到的校验错误"], warnings: [] },
+      currentDraftKey: "new-key",
+    });
+    expect(stale.state).toBe("ready");
+
+    const current = readiness({
+      validationIssues: { draftKey: "new-key", errors: ["当前校验错误"], warnings: [] },
+      currentDraftKey: "new-key",
+    });
+    expect([current.state, current.reason]).toEqual(["invalid", "当前校验错误"]);
+  });
+
+  test("deduplicates warning messages", () => {
+    const message = "参数组合不受当前模型支持";
+    const model = makeModel({
+      parameters: [
+        selectParameter("width", "宽度", ["1", "2"], "1"),
+        selectParameter("height", "高度", ["1", "2"], "1"),
+        toggleParameter("fast", "快速", "true"),
+      ],
+      constraints: [
+        constraint({
+          when_param: "fast",
+          when_values: ["true"],
+          target_param: "width",
+          allowed_values: ["2"],
+          message,
+          severity: "warning",
+        }),
+        constraint({
+          when_param: "fast",
+          when_values: ["true"],
+          target_param: "height",
+          allowed_values: ["2"],
+          message,
+          severity: "warning",
+        }),
+      ],
+    });
+    const result = readiness({
+      draft: makeDraft({ prompt: "提示词", params: { fast: "true", width: "1", height: "1" } }),
+      model,
+      moreParamKeys: ["width", "height"],
+    });
+    expect(result.warnings).toEqual([message]);
+    expect(result.moreParametersSeverity).toBe("warning");
+  });
+});
+
+describe("effective parameter values", () => {
+  test("prefers a disabled override default, then a non-empty draft value, then override and parameter defaults", () => {
+    const parameter = selectParameter("resolution", "分辨率", ["768P", "2K"], "768P");
+    const model = makeModel({ parameters: [parameter] });
+    const disabled = makeMode({
+      parameter_overrides: {
+        resolution: { disabled: true, options: [], default: "adaptive" },
+      },
+    });
+    expect(effectiveParameterValue(model, disabled, { resolution: "2K" }, "resolution")).toBe(
+      "adaptive",
+    );
+
+    const enabled = makeMode({
+      parameter_overrides: {
+        resolution: { disabled: false, options: [], default: "1080P" },
+      },
+    });
+    expect(effectiveParameterValue(model, enabled, { resolution: "2K" }, "resolution")).toBe(
+      "2K",
+    );
+    expect(effectiveParameterValue(model, enabled, { resolution: "  " }, "resolution")).toBe(
+      "1080P",
+    );
+    expect(effectiveParameterValue(model, makeMode(), {}, "resolution")).toBe("768P");
+    expect(effectiveParameterValue(model, makeMode(), {}, "missing")).toBe("");
+  });
+});

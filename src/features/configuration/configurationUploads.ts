@@ -8,6 +8,7 @@ import {
   uploadBrowserMedia,
 } from "@/features/media/mediaAssets";
 import type { NodeDraftController } from "./nodeDraftController";
+import { ReferenceAdmissionRejectionError } from "./draftReferenceUploads";
 
 interface UseConfigurationUploadsOptions {
   sourceTypes: Record<string, string>;
@@ -18,6 +19,7 @@ interface UseConfigurationUploadsOptions {
   nodeDeleted: RefObject<boolean>;
   projectID: string;
   setError: Dispatch<SetStateAction<string>>;
+  setNotice: Dispatch<SetStateAction<string>>;
   sessionID: RefObject<number>;
   isCurrentSession: (session: number) => boolean;
 }
@@ -31,6 +33,7 @@ export function useConfigurationUploads({
   nodeDeleted,
   projectID,
   setError,
+  setNotice,
   sessionID,
   isCurrentSession,
 }: UseConfigurationUploadsOptions): {
@@ -94,7 +97,10 @@ export function useConfigurationUploads({
     let token: string | undefined;
     if (guessedKind) {
       const rejection = referenceError(guessedKind);
-      if (rejection) throw new Error(rejection);
+      if (rejection) {
+        setNotice(rejection);
+        return;
+      }
       token = controller.beginUpload(guessedKind);
     }
     await runTrackedUpload(token, async () => {
@@ -116,7 +122,7 @@ export function useConfigurationUploads({
     }
     const rejection = referenceError(kind);
     if (rejection) {
-      setError(rejection);
+      setNotice(rejection);
       return;
     }
     const token = controller.beginUpload(kind);
@@ -128,7 +134,8 @@ export function useConfigurationUploads({
       });
     } catch (cause) {
       if (isCurrentSession(session)) {
-        setError(formatConfigurationError(cause));
+        if (cause instanceof ReferenceAdmissionRejectionError) setNotice(cause.message);
+        else setError(formatConfigurationError(cause));
       }
     }
   };

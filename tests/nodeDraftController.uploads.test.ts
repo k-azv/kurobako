@@ -375,10 +375,10 @@ describe("NodeDraftController uploads & failed saves", () => {
     await emptyH.hd.waitFor(() => sn(emptyH.dc).hasFailure);
     expect(sn(emptyH.dc).failedSave).toEqual({
       draft: expect.objectContaining({ prompt: "空报错失败" }),
-      error: "",
+      error: "节点草稿保存失败",
     });
-    expect(sn(emptyH.dc)).toMatchObject({ hasFailure: true, failureError: "" });
-    await expect(emptyH.dc.flush()).rejects.toThrow("");
+    expect(sn(emptyH.dc)).toMatchObject({ hasFailure: true, failureError: "节点草稿保存失败" });
+    await expect(emptyH.dc.flush()).rejects.toThrow("节点草稿保存失败");
     failEmpty = false;
     await emptyH.dc.retry();
     expect(sn(emptyH.dc)).toMatchObject({ hasFailure: false, failureError: undefined });

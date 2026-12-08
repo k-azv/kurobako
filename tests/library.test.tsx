@@ -230,7 +230,7 @@ describe("library asset deletion", () => {
     });
     await view.reqDelete();
     await view.confirm();
-    expect(view.alert()?.textContent).toBe("disk is full");
+    expect(view.alert()?.textContent).toBe("资源库操作失败");
     return { view, calls };
   };
 

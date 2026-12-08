@@ -427,7 +427,9 @@ describe("PromptEditor and NodeDraftController integration", () => {
       view.dispatch(view.state.tr.insertText("完成", 5));
       generate.click();
     });
-    expect(generate.disabled).toBe(true);
+    const submitting = rendered.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    expect(submitting.disabled).toBe(true);
+    expect(submitting.dataset.generateState).toBe("busy");
     expect(hd.saves.map((req) => [req.prompt, req.expected_revision])).toEqual([["在途编辑", 1]]);
     expect(calls).toEqual([]);
 

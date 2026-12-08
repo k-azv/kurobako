@@ -59,6 +59,9 @@ func TestProviderCreateAndCredentialSemantics(t *testing.T) {
 	if _, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{ID: summary.ID, Name: "", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"}); !errors.Is(err, generation.ErrInvalidProviderConfig) {
 		t.Fatalf("empty name err = %v", err)
 	}
+	if _, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{ID: summary.ID, Name: summary.Name, Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", KeepAPIKey: true, ClearAPIKey: true}); !errors.Is(err, generation.ErrInvalidProviderConfig) || !strings.Contains(err.Error(), "不能同时保留并清除密钥") {
+		t.Fatalf("conflicting key flags err = %v", err)
+	}
 }
 
 func TestProviderConfigAndUserInfoValidation(t *testing.T) {
@@ -68,23 +71,25 @@ func TestProviderConfigAndUserInfoValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		input generation.CreateProviderInput
+		want  string
 	}{
-		{"empty name", generation.CreateProviderInput{Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"}},
-		{"unknown track", generation.CreateProviderInput{Name: "x", Track: "other"}},
-		{"media protocol", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", Protocol: generation.ProtocolOpenAIChat}},
-		{"media manual models", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", ManualModels: []string{"custom"}}},
-		{"media unknown site", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "moon"}},
-		{"media unknown preset", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "other", SiteID: "cn"}},
-		{"custom text without base", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat}},
-		{"custom text with site", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, SiteID: "cn", Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:8080"}},
-		{"text unknown protocol", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: "grpc", BaseURL: "http://127.0.0.1:8080"}},
-		{"text minimax without site", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, PresetID: "minimax", Protocol: generation.ProtocolOpenAIChat}},
-		{"ftp base url", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "ftp://example.com"}},
-		{"query base url", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://example.com?q=1"}},
+		{"empty name", generation.CreateProviderInput{Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"}, "服务商名称不能为空"},
+		{"unknown track", generation.CreateProviderInput{Name: "x", Track: "other"}, "请选择有效的服务商类型"},
+		{"media protocol", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", Protocol: generation.ProtocolOpenAIChat}, "媒体官方预设不声明文本协议"},
+		{"media manual models", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", ManualModels: []string{"custom"}}, "媒体官方预设不接受手动模型"},
+		{"media unknown site", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "moon"}, "请选择有效的服务站点"},
+		{"media unknown preset", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "other", SiteID: "cn"}, "媒体服务商只能使用官方预设"},
+		{"custom text without base", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat}, "自定义文本服务商必须填写 Base URL"},
+		{"custom text with site", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, SiteID: "cn", Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:8080"}, "自定义服务商不使用预设站点"},
+		{"text unknown protocol", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: "grpc", BaseURL: "http://127.0.0.1:8080"}, "请选择有效的协议"},
+		{"text minimax without site", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, PresetID: "minimax", Protocol: generation.ProtocolOpenAIChat}, "请选择有效的服务站点"},
+		{"ftp base url", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "ftp://example.com"}, "Base URL 只允许 http 或 https"},
+		{"query base url", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://example.com?q=1"}, "Base URL 不能包含查询参数或片段"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := service.CreateProvider(ctx, tc.input); !errors.Is(err, generation.ErrInvalidProviderConfig) {
-				t.Fatalf("error = %v, want ErrInvalidProviderConfig", err)
+			if _, err := service.CreateProvider(ctx, tc.input); !errors.Is(err, generation.ErrInvalidProviderConfig) ||
+				!strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want ErrInvalidProviderConfig with %q", err, tc.want)
 			}
 		})
 	}

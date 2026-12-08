@@ -25,11 +25,33 @@ import { DraftReferenceSlotTracker } from "./draftReferenceSlots";
 import { type SelectedNodeAnchor } from "./NodeConfiguration";
 
 export interface ValidationIssues {
+  draftKey: string;
   errors: string[];
   warnings: string[];
 }
 
-export const EMPTY_VALIDATION_ISSUES: ValidationIssues = { errors: [], warnings: [] };
+export const EMPTY_VALIDATION_ISSUES: ValidationIssues = { draftKey: "", errors: [], warnings: [] };
+
+export function validationDraftKey(
+  nodeID: string,
+  controllerState: DraftControllerSnapshot,
+  sources: Record<string, Node>,
+): string {
+  const sourceSummary = Object.values(sources)
+    .map(
+      (source) =>
+        `${source.id}:${source.current_asset_id}:${source.type}:${source.text_body.trim().length}`,
+    )
+    .sort()
+    .join("|");
+  return [
+    nodeID,
+    controllerState.localEditSeq,
+    controllerState.confirmedDraft?.revision ?? 0,
+    controllerState.refreshEpoch,
+    sourceSummary,
+  ].join("\u0000");
+}
 
 const configurationGap = 12;
 const configurationMargin = 16;
@@ -390,7 +412,6 @@ export interface DraftPanelStateResult {
   setValidationIssues: Dispatch<SetStateAction<ValidationIssues>>;
   clearValidationIssues: () => void;
   readOnlyRef: RefObject<boolean>;
-  setSubmitBlockedByDraftFailure: Dispatch<SetStateAction<boolean>>;
   setNotice: Dispatch<SetStateAction<string>>;
   models: ModelCapabilities[];
   previousAnchorBounds: RefObject<{ bottom: number; drawerBottom: number | undefined }>;
@@ -408,7 +429,6 @@ export interface DraftPanelStateResult {
   dropHover: boolean;
   validationIssues: ValidationIssues;
   error: string;
-  draftGateMessage: string;
   submitting: boolean;
 }
 
@@ -425,7 +445,6 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
   const [pickerOpen, setPickerOpen] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [error, setError] = useState("");
-  const [submitBlockedByDraftFailure, setSubmitBlockedByDraftFailure] = useState(false);
   const [validationIssues, setValidationIssues] =
     useState<ValidationIssues>(EMPTY_VALIDATION_ISSUES);
   const [notice, setNotice] = useState("");
@@ -450,7 +469,6 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
     setPickerOpen(false);
     setModelPopoverOpen(false);
     setError("");
-    setSubmitBlockedByDraftFailure(false);
     setValidationIssues(EMPTY_VALIDATION_ISSUES);
     setNotice("");
     setDrawerTransition(false);
@@ -470,14 +488,13 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
 
   const clearValidationIssues = useCallback(() => {
     setValidationIssues((current) =>
-      current.errors.length || current.warnings.length ? EMPTY_VALIDATION_ISSUES : current,
+      current.errors.length || current.warnings.length || current.draftKey
+        ? EMPTY_VALIDATION_ISSUES
+        : current,
     );
   }, []);
 
   const draft = draftReady ? controllerState.effectiveDraft : undefined;
-  const hasDraftFailure = controllerState.hasFailure;
-  const draftGateMessage =
-    submitBlockedByDraftFailure && hasDraftFailure ? "草稿保存失败，无法生成" : "";
   const readOnly = Boolean(activeTask) || submitting;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly || submittingRef.current;
@@ -498,7 +515,6 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
     setValidationIssues,
     clearValidationIssues,
     readOnlyRef,
-    setSubmitBlockedByDraftFailure,
     setNotice,
     models,
     previousAnchorBounds,
@@ -516,7 +532,6 @@ export function useDraftPanelState(context: UseDraftPanelStateInput): DraftPanel
     dropHover,
     validationIssues,
     error,
-    draftGateMessage,
     submitting,
   };
 }

@@ -1,11 +1,45 @@
-import { Select as SelectPrimitive } from "@base-ui/react/select";
-import type { ComponentProps } from "react";
+import { Select as SelectPrimitive, type SelectRootProps } from "@base-ui/react/select";
+import { useLayoutEffect, useRef, type ComponentProps } from "react";
 import { Check, ChevronDown } from "./icons";
 import { cn } from "@/lib/utils";
 
 type PositionerProps = ComponentProps<typeof SelectPrimitive.Positioner>;
 
-export const Select = SelectPrimitive.Root;
+export function Select<Value, Multiple extends boolean | undefined = false>({
+  onValueChange,
+  ...props
+}: SelectRootProps<Value, Multiple>): React.JSX.Element {
+  const latestValueRef = useRef(props.value);
+  const committedValueRef = useRef(props.value);
+  latestValueRef.current = props.value;
+
+  useLayoutEffect(() => {
+    committedValueRef.current = props.value;
+  }, [props.value]);
+
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      onValueChange={
+        onValueChange
+          ? (nextValue, eventDetails) => {
+              // Base UI SelectPositioner 的子级 layout effect 早于 SelectRoot.useSyncedValues 同步受控 value；
+              // 当切换选中项同时移除旧失效兜底项时，SelectPositioner 会用过期 store.state.value 误判缺失并触发 reason="none" 回退
+              if (
+                eventDetails.reason === "none" &&
+                eventDetails.event.type === "base-ui" &&
+                !Object.is(committedValueRef.current, latestValueRef.current)
+              ) {
+                eventDetails.cancel();
+                return;
+              }
+              onValueChange(nextValue, eventDetails);
+            }
+          : undefined
+      }
+    />
+  );
+}
 export const SelectValue = SelectPrimitive.Value;
 
 export function SelectTrigger({

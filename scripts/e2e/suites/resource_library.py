@@ -779,12 +779,19 @@ def _verify_cross_project_b(
     wait_draft(automation, prompt_target, lambda d: d.get("prompt") == "跨项目复用镜头提示词", "prompt overwritten")
     applied = get_draft(automation, prompt_target)
     assert applied["provider_id"] == provider_primary and applied["provider_available"] is False and len(applied["references"]) == 1, applied
-    wait_for(automation, "return (document.querySelector('.configuration-feedback')?.textContent??'').includes('原服务商已被删除或不可用');", "provider deleted notice")
+    wait_for(
+        automation,
+        "const t=document.querySelector('[data-testid=configuration-model-trigger]'),g=document.querySelector('.configuration-generate');"
+        "return !document.querySelector('[data-testid=configuration-feedback]')&&t?.dataset.unavailable==='true'&&"
+        "t.textContent.includes('服务商不可用')&&g?.disabled===true&&g?.dataset.generateState==='invalid';",
+        "deleted provider unavailable state",
+    )
     click(automation, "[data-testid=configuration-model-trigger]")
     opt_sel = f"[data-provider-id={json.dumps(second_provider['id'])}][data-model-id={json.dumps(second_model['id'])}]"
     wait_selector(automation, opt_sel, "second provider model")
     click(automation, opt_sel)
     wait_draft(automation, prompt_target, lambda d: d.get("provider_id") == second_provider["id"] and d.get("prompt") == "跨项目复用镜头提示词" and len(d["references"]) == 1, "reselected provider preserves draft")
+    wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after reselect")
     close_config(automation)
     return {"prompt_target": prompt_target, "second_provider_id": second_provider["id"]}
 

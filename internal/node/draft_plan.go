@@ -210,15 +210,15 @@ func (service *Service) applyReorderReferencesPlan(
 	planCtx plannedEditContext,
 ) (NodeDraft, []string, error) {
 	if planCtx.req.FromSlotIndex == nil {
-		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 from_slot_index")
+		return NodeDraft{}, nil, fmt.Errorf("node: 缺少参考槽位序号")
 	}
 	if planCtx.req.ToSlotIndex == nil {
-		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 to_slot_index")
+		return NodeDraft{}, nil, fmt.Errorf("node: 缺少参考槽位序号")
 	}
-	if err := validateDraftSlotIndex("from_slot_index", *planCtx.req.FromSlotIndex, len(draft.References)); err != nil {
+	if err := validateDraftSlotIndex(*planCtx.req.FromSlotIndex, len(draft.References)); err != nil {
 		return NodeDraft{}, nil, err
 	}
-	if err := validateDraftSlotIndex("to_slot_index", *planCtx.req.ToSlotIndex, len(draft.References)); err != nil {
+	if err := validateDraftSlotIndex(*planCtx.req.ToSlotIndex, len(draft.References)); err != nil {
 		return NodeDraft{}, nil, err
 	}
 	kinds, err := service.resolveDraftReferenceKinds(ctx, draft.References, planCtx.req.SourceTypes, planCtx.linkedReferences)
@@ -257,13 +257,13 @@ func (service *Service) applySetReferenceRolePlan(
 	planCtx plannedEditContext,
 ) (NodeDraft, []string, error) {
 	if planCtx.req.SlotIndex == nil {
-		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 slot_index")
+		return NodeDraft{}, nil, fmt.Errorf("node: 缺少参考槽位序号")
 	}
-	if err := validateDraftSlotIndex("slot_index", *planCtx.req.SlotIndex, len(draft.References)); err != nil {
+	if err := validateDraftSlotIndex(*planCtx.req.SlotIndex, len(draft.References)); err != nil {
 		return NodeDraft{}, nil, err
 	}
 	if strings.TrimSpace(planCtx.req.Role) == "" {
-		return NodeDraft{}, nil, fmt.Errorf("node: role 不能为空")
+		return NodeDraft{}, nil, fmt.Errorf("node: 参考用途不能为空")
 	}
 	draft.References[*planCtx.req.SlotIndex].Role = planCtx.req.Role
 	return draft, nil, nil
@@ -275,9 +275,9 @@ func (service *Service) applyRemoveReferencePlan(
 	planCtx plannedEditContext,
 ) (NodeDraft, []string, error) {
 	if planCtx.req.SlotIndex == nil {
-		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 slot_index")
+		return NodeDraft{}, nil, fmt.Errorf("node: 缺少参考槽位序号")
 	}
-	if err := validateDraftSlotIndex("slot_index", *planCtx.req.SlotIndex, len(draft.References)); err != nil {
+	if err := validateDraftSlotIndex(*planCtx.req.SlotIndex, len(draft.References)); err != nil {
 		return NodeDraft{}, nil, err
 	}
 	draft.References = slices.Delete(draft.References, *planCtx.req.SlotIndex, *planCtx.req.SlotIndex+1)
@@ -301,7 +301,7 @@ func (service *Service) applyAddIndependentAssetPlan(
 ) (NodeDraft, []string, error) {
 	assetID := strings.TrimSpace(planCtx.req.AssetID)
 	if assetID == "" {
-		return NodeDraft{}, nil, fmt.Errorf("node: 缺少 asset_id")
+		return NodeDraft{}, nil, fmt.Errorf("node: 缺少参考素材")
 	}
 	kind := planCtx.req.Kind
 	var media *asset.MediaPreview
@@ -438,6 +438,7 @@ func preparePlannedDraft(req PlanNodeDraftEditRequest) NodeDraft {
 	draft.ReferenceAdmission = nil
 	draft.Errors = []string{}
 	draft.Warnings = []string{}
+	draft.SubmitErrors = nil
 	return draft
 }
 
@@ -452,17 +453,51 @@ func (service *Service) finishPlannedDraft(ctx context.Context, nodeType string,
 			return NodeDraft{}, err
 		}
 	}
-	return service.finishDraftEditPlan(ctx, nodeType, draft, kinds)
+	return service.finishDraftEditPlan(ctx, nodeType, draft, kinds, linked)
 }
 
-func (service *Service) finishDraftEditPlan(ctx context.Context, nodeType string, draft NodeDraft, kinds []string) (NodeDraft, error) {
+func (service *Service) finishDraftEditPlan(ctx context.Context, nodeType string, draft NodeDraft, kinds []string, linked []NodeReference) (NodeDraft, error) {
+	linkedBySource := make(map[string]NodeReference, len(linked))
+	for _, reference := range linked {
+		linkedBySource[reference.SourceNodeID] = reference
+	}
+	assetIDs := make([]string, len(draft.References))
+	textAssetIDs := []string{}
+	for index, slot := range draft.References {
+		if slot.Kind != "node_reference" {
+			continue
+		}
+		assetID := slot.AssetID
+		if reference, ok := linkedBySource[slot.SourceNodeID]; ok {
+			assetID = reference.CurrentAssetID
+		}
+		assetIDs[index] = assetID
+		if kinds[index] == generation.NodeKindText && assetID != "" {
+			textAssetIDs = append(textAssetIDs, assetID)
+		}
+	}
+	textAssets := map[string]asset.Asset{}
+	if len(textAssetIDs) > 0 {
+		var err error
+		textAssets, err = service.assets.GetAssets(ctx, textAssetIDs)
+		if err != nil {
+			return NodeDraft{}, err
+		}
+	}
 	inputs := make([]generation.Input, len(draft.References))
 	for index, slot := range draft.References {
-		inputs[index] = generation.Input{
-			Kind:  kinds[index],
-			Role:  slot.Role,
-			Empty: slot.Kind == "node_reference" && slot.AssetID == "",
+		empty := false
+		if slot.Kind == "node_reference" {
+			assetID := assetIDs[index]
+			if kinds[index] == generation.NodeKindText {
+				textAsset, ok := textAssets[assetID]
+				empty = assetID == "" || !ok ||
+					(textAsset.Kind == generation.NodeKindText && strings.TrimSpace(textAsset.TextBody) == "")
+			} else {
+				empty = assetID == ""
+			}
 		}
+		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role, Empty: empty}
 	}
 	if err := service.populateDraftDiagnostics(ctx, nodeType, &draft, inputs); err != nil {
 		return NodeDraft{}, err
@@ -470,9 +505,9 @@ func (service *Service) finishDraftEditPlan(ctx context.Context, nodeType string
 	return draft, nil
 }
 
-func validateDraftSlotIndex(field string, index, length int) error {
+func validateDraftSlotIndex(index, length int) error {
 	if index < 0 || index >= length {
-		return fmt.Errorf("node: %s 超出参考槽位范围", field)
+		return fmt.Errorf("node: 参考槽位超出范围")
 	}
 	return nil
 }

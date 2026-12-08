@@ -1,4 +1,4 @@
-import { useContext, type ReactElement } from "react";
+import { useContext, useId, useMemo, type ReactElement } from "react";
 import type { NodeKind } from "@/components/nodeKinds";
 import { type TaskSummary } from "@/mygo";
 import { XIcon } from "@/components/ui/icons";
@@ -8,6 +8,7 @@ import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import {
   useDraftPanelLifecycle,
   useDraftPanelState,
+  validationDraftKey,
   type DraftPanelLifecycleResult,
   type DraftPanelStateResult,
 } from "./configurationPanelState";
@@ -23,10 +24,12 @@ import { ConfigurationFooter } from "./configurationFooter";
 import { ConfigurationTextReferences } from "./ConfigurationTextReferences";
 import { PromptEditor } from "./PromptEditor";
 import { ReferencePicker } from "./ReferencePicker";
+import { evaluateDraftReadiness, type DraftReadiness } from "./draftReadiness";
 import {
+  ConfigurationFeedback,
   ConfigurationModeRow,
   ConfigurationTaskFeedback,
-  ConfigurationWarnings,
+  ConfigurationWarningStrip,
   createConfigurationKeyHandler,
   createConfigurationPasteHandler,
   dockStyle,
@@ -65,6 +68,7 @@ interface NodeConfigurationProps {
   close: () => void;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush?: (flush: (() => void) | null) => void;
+  suppressTrackedDraftFailure?: boolean;
 }
 
 const EMPTY_PARAMS: Record<string, string> = {};
@@ -75,6 +79,8 @@ interface ConfigurationDockContentProps {
   props: NodeConfigurationProps;
   onTaskActionErrorDismiss: (taskID: string) => void;
   targetNodeName: string;
+  readiness: DraftReadiness;
+  readinessStatusID: string;
   lifecycle: DraftPanelLifecycleResult;
   panelState: DraftPanelStateResult;
   editing: ReturnType<typeof useDraftPanelEditing>;
@@ -169,14 +175,17 @@ function ConfigurationPromptWell({
 function ConfigurationDockContent({
   props,
   onTaskActionErrorDismiss,
+  targetNodeName,
+  readiness,
+  readinessStatusID,
   lifecycle,
   panelState,
-  targetNodeName,
   editing,
   references,
   actions,
 }: ConfigurationDockContentProps): ReactElement {
-  const { nodeID, controller, suspended, activeTask, failureTask } = props;
+  const { nodeID, controller, suspended, activeTask, failureTask, suppressTrackedDraftFailure } =
+    props;
   const { controllerState } = lifecycle;
   const { draft, readOnly } = panelState;
   return (
@@ -201,6 +210,7 @@ function ConfigurationDockContent({
         inputMode={draft?.input_mode}
         hasDraft={Boolean(draft)}
         readOnly={readOnly}
+        readiness={readiness}
         changeInputMode={actions.changeInputMode}
         quotaEntries={references.quotaEntries}
       />
@@ -251,15 +261,14 @@ function ConfigurationDockContent({
         controller={controller}
       />
 
-      <ConfigurationWarnings
-        draftErrors={draft?.errors}
-        draftWarnings={draft?.warnings}
-        validationIssues={panelState.validationIssues}
+      <ConfigurationWarningStrip warnings={readiness.warnings} />
+
+      <ConfigurationFeedback
         error={panelState.error}
-        draftGateMessage={panelState.draftGateMessage}
-        failedSaveError={controllerState.failedSave?.error}
-        failedUndoError={controllerState.failedUndoError}
-        hasFailure={controllerState.hasFailure}
+        failedSaveError={
+          suppressTrackedDraftFailure ? undefined : controllerState.failedSave?.error
+        }
+        failedUndoError={suppressTrackedDraftFailure ? undefined : controllerState.failedUndoError}
       />
 
       <ConfigurationFooter
@@ -275,11 +284,14 @@ function ConfigurationDockContent({
         node={panelState.node}
         changeNodeType={actions.changeNodeType}
         footerParameters={references.footerParameters}
-        hasDraft={Boolean(draft)}
         providerID={draft?.provider_id ?? ""}
         modelID={draft?.model_id ?? ""}
         params={draft?.params ?? EMPTY_PARAMS}
         model={references.model}
+        mode={references.mode}
+        parameterStates={readiness.parameterStates}
+        readiness={readiness}
+        readinessStatusID={readinessStatusID}
         changeParameter={actions.changeParameter}
         generate={actions.generate}
         submitting={panelState.submitting}
@@ -337,6 +349,51 @@ function useConfigurationPanel(props: NodeConfigurationProps) {
   return { lifecycle, panelState, targetNodeName, editing, references, actions };
 }
 
+interface PanelReadinessInput {
+  nodeID: string;
+  controllerState: DraftPanelLifecycleResult["controllerState"];
+  panelState: DraftPanelStateResult;
+  references: DraftPanelReferenceActionsResult;
+}
+
+function usePanelReadiness({
+  nodeID,
+  controllerState,
+  panelState,
+  references,
+}: PanelReadinessInput): DraftReadiness {
+  return useMemo(
+    () =>
+      evaluateDraftReadiness({
+        draft: panelState.draft,
+        model: references.model,
+        mode: references.mode,
+        readOnly: panelState.readOnly,
+        submitting: panelState.submitting,
+        hasDraftFailure: controllerState.hasFailure,
+        textSlotCount: references.textSlots.length,
+        moreParamKeys: references.footerParameters.moreGroups.flatMap((group) =>
+          group.parameters.map((parameter) => parameter.key),
+        ),
+        validationIssues: panelState.validationIssues,
+        currentDraftKey: validationDraftKey(nodeID, controllerState, panelState.sources),
+      }),
+    [
+      controllerState,
+      nodeID,
+      panelState.draft,
+      panelState.readOnly,
+      panelState.sources,
+      panelState.submitting,
+      panelState.validationIssues,
+      references.footerParameters,
+      references.mode,
+      references.model,
+      references.textSlots,
+    ],
+  );
+}
+
 export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const {
     nodeID,
@@ -349,6 +406,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const { controllerState } = lifecycle;
   const { readOnly } = panelState;
   const audio = (panelState.node?.type ?? anchor.type) === "audio";
+  const readinessStatusID = useId();
+  const readiness = usePanelReadiness({ nodeID, controllerState, panelState, references });
 
   return (
     <ConfigurationOptionsProvider>
@@ -399,12 +458,17 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           closeCanvasLayerRef: lifecycle.closeCanvasLayerRef,
         })}
       >
+        <span id={readinessStatusID} className="sr-only" aria-live="polite">
+          {readiness.reason}
+        </span>
         <ConfigurationDockContent
           props={props}
           onTaskActionErrorDismiss={onTaskActionErrorDismiss}
           lifecycle={lifecycle}
           panelState={panelState}
           targetNodeName={targetNodeName}
+          readiness={readiness}
+          readinessStatusID={readinessStatusID}
           editing={editing}
           references={references}
           actions={actions}

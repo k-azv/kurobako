@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { useState } from "react";
 import { MoreParameters } from "@/features/configuration/ConfigurationControls";
+import {
+  resolveParameterConstraints,
+  type ParameterDiagnosticSeverity,
+} from "@/features/configuration/draftReadiness";
 import type { FooterParameterGroup } from "@/features/configuration/draftHelpers";
-import type { Parameter, ParameterConstraint } from "@/mygo";
+import type {
+  InputMode,
+  ModelCapabilities,
+  Parameter,
+  ParameterConstraint,
+} from "@/mygo";
 import { click, flushMicrotasks, render } from "./helpers/dom";
 
 const boolOpts = [
@@ -21,6 +30,16 @@ const toggle = (key: string, label: string, def: string, group: string): Paramet
 });
 const prompt = toggle("prompt_optimizer", "提示词优化", "false", "表达与优化");
 const normalization = toggle("english_normalization", "英文规范化", "true", "表达与优化");
+const modeParam: Parameter = {
+  key: "mode",
+  label: "模式",
+  kind: "select",
+  default: "tts",
+  options: [{ value: "tts", label: "语音合成" }],
+  advanced: true,
+  group: "表达与优化",
+  dynamic_options: false,
+};
 const format: Parameter = {
   key: "format",
   label: "格式",
@@ -35,7 +54,36 @@ const format: Parameter = {
   dynamic_options: false,
 };
 
+const inputMode: InputMode = {
+  id: "tts",
+  label: "语音合成",
+  roles: {},
+  role_rules: {},
+  limits: {},
+  parameter_overrides: {},
+};
+
+function makeModel(
+  groups: FooterParameterGroup[],
+  constraints: ParameterConstraint[],
+): ModelCapabilities {
+  return {
+    id: "model",
+    label: "模型",
+    provider_id: "provider",
+    provider_name: "服务商",
+    preset_id: "",
+    protocol: "",
+    node_kind: "audio",
+    supports_cancel: false,
+    modes: [inputMode],
+    parameters: [...groups.flatMap((group) => group.parameters), modeParam],
+    constraints,
+  };
+}
+
 async function renderMore(groups: FooterParameterGroup[], constraints: ParameterConstraint[] = []) {
+  const model = makeModel(groups, constraints);
   function Harness() {
     const [params, setParams] = useState<Record<string, string>>({
       mode: "tts",
@@ -43,12 +91,31 @@ async function renderMore(groups: FooterParameterGroup[], constraints: Parameter
       english_normalization: "true",
       format: "mp3",
     });
+    const parameterStates = Object.fromEntries(
+      model.parameters.map((parameter) => [
+        parameter.key,
+        resolveParameterConstraints(model, inputMode, parameter, params).diagnostic,
+      ]),
+    );
+    let moreParametersSeverity: ParameterDiagnosticSeverity = "none";
+    for (const group of groups) {
+      for (const parameter of group.parameters) {
+        const severity = parameterStates[parameter.key]?.severity ?? "none";
+        if (severity === "invalid") moreParametersSeverity = "invalid";
+        else if (severity === "warning" && moreParametersSeverity === "none") {
+          moreParametersSeverity = "warning";
+        }
+      }
+    }
     return (
       <MoreParameters
         groups={groups}
         modelName="speech-02-hd"
-        constraints={constraints}
+        model={model}
+        mode={inputMode}
         params={params}
+        parameterStates={parameterStates}
+        moreParametersSeverity={moreParametersSeverity}
         providerID="provider"
         modelID="model"
         suspended={false}
