@@ -93,6 +93,9 @@ function resetDomState(): void {
     document.body.innerHTML = "";
     document.getSelection()?.removeAllRanges();
   }
+  if (typeof document !== "undefined") {
+    delete document.documentElement.dataset.focusModality;
+  }
   if (typeof localStorage !== "undefined") {
     localStorage.clear();
   }

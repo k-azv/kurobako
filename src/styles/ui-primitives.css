@@ -127,6 +127,7 @@
     var(--shadow-floating-composer),
     inset 0 0 0 1px var(--rim);
   color: var(--ink);
+  outline: none;
   transform: scale(1);
   transition:
     opacity 160ms var(--ease-optical),
@@ -589,7 +590,7 @@
   background: rgba(255, 255, 255, 0.2);
 }
 
-.volume-track:has(:focus-visible) {
+:where(:root[data-focus-modality="keyboard"]) .volume-track:has(:focus) {
   outline: 2px solid var(--focus);
   outline-offset: 4px;
 }
@@ -668,33 +669,33 @@
 
 /* Media overlay focus：中性双层环。亮环在暗帧上可见，深色衬边把亮环与高亮画面分开；
    位于 overflow: hidden 容器内或贴边的控件把两层都画在内侧，避免被裁切 */
-.video-inline-play:focus-visible,
-.audio-play-circle:focus-visible,
-.media-viewer-play:focus-visible,
-.media-viewer-video-controls > button:focus-visible,
-.viewer-stage-tools button:focus-visible,
-.media-viewer-stage .volume-mute-button:focus-visible,
-.media-scrubber-track:focus-visible,
-.media-viewer-stage .volume-track:has(:focus-visible),
-.audio-version-play:focus-visible,
-.audio-version-action:focus-visible,
-.audio-version-collapse:focus-visible,
-.version-collapse:focus-visible,
-.audio-version-track[role="button"]:focus-visible,
-.audio-version-track[role="group"]:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .video-inline-play:focus,
+:where(:root[data-focus-modality="keyboard"]) .audio-play-circle:focus,
+:where(:root[data-focus-modality="keyboard"]) .media-viewer-play:focus,
+:where(:root[data-focus-modality="keyboard"]) .media-viewer-video-controls > button:focus,
+:where(:root[data-focus-modality="keyboard"]) .viewer-stage-tools button:focus,
+:where(:root[data-focus-modality="keyboard"]) .media-viewer-stage .volume-mute-button:focus,
+:where(:root[data-focus-modality="keyboard"]) .media-scrubber-track:focus,
+:where(:root[data-focus-modality="keyboard"]) .media-viewer-stage .volume-track:has(:focus),
+:where(:root[data-focus-modality="keyboard"]) .audio-version-play:focus,
+:where(:root[data-focus-modality="keyboard"]) .audio-version-action:focus,
+:where(:root[data-focus-modality="keyboard"]) .audio-version-collapse:focus,
+:where(:root[data-focus-modality="keyboard"]) .version-collapse:focus,
+:where(:root[data-focus-modality="keyboard"]) .audio-version-track[role="button"]:focus,
+:where(:root[data-focus-modality="keyboard"]) .audio-version-track[role="group"]:focus {
   outline: 2px solid var(--focus-media-ring);
   outline-offset: 2px;
   box-shadow: 0 0 0 4px var(--focus-media-backdrop);
 }
 
-.video-inline-play:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .video-inline-play:focus {
   box-shadow:
     0 0 0 4px var(--focus-media-backdrop),
     inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
-.version-delete:focus-visible,
-.version-apply:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .version-delete:focus,
+:where(:root[data-focus-modality="keyboard"]) .version-apply:focus {
   outline: 2px solid var(--focus-media-ring);
   outline-offset: -4px;
   box-shadow: inset 0 0 0 4px var(--focus-media-backdrop);
@@ -714,15 +715,15 @@
     inset 0 0 0 4px var(--focus-media-ring);
 }
 
-.media-viewer-stage:focus-visible::after {
+:where(:root[data-focus-modality="keyboard"]) .media-viewer-stage:focus::after {
   opacity: 1;
 }
 
-.media-viewer-stage:focus-visible {
+.media-viewer-stage:focus {
   outline: none;
 }
 
-.version-thumbnail:focus-within::before {
+:where(:root[data-focus-modality="keyboard"]) .version-thumbnail:focus-within::before {
   border-color: transparent;
   box-shadow:
     inset 0 0 0 2px var(--focus-media-backdrop),

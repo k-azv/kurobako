@@ -70,8 +70,11 @@
   line-height: 1.35;
 }
 
-.node-name-editor:focus-visible {
+.node-name-editor:focus {
   border-color: rgba(244, 246, 250, 0.4);
+}
+
+:where(:root[data-focus-modality="keyboard"]) .node-name-editor:focus {
   outline: 1px solid rgba(244, 246, 250, 0.24);
   outline-offset: 1px;
 }
@@ -100,10 +103,17 @@
   overflow: hidden;
   border-radius: var(--radius-sm);
   background: #13161c;
+  outline: none;
   box-shadow: var(--shadow-aperture-resting);
   transition:
     box-shadow 180ms var(--ease-optical),
     height 300ms var(--ease-optical);
+}
+
+:where(:root[data-focus-modality="keyboard"]) .react-flow__node:focus .node-main-card,
+:where(:root[data-focus-modality="keyboard"]) .node-main-card:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .react-flow__node.selected .node-main-card {
@@ -871,8 +881,8 @@
 .version-thumbnail:hover .version-apply,
 .version-thumbnail:focus-within .version-delete,
 .version-thumbnail:focus-within .version-apply,
-.version-delete:focus-visible,
-.version-apply:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .version-delete:focus,
+:where(:root[data-focus-modality="keyboard"]) .version-apply:focus {
   opacity: 1;
   pointer-events: auto;
 }
@@ -1086,7 +1096,7 @@
 }
 
 .audio-version-track[role="button"]:hover,
-.audio-version-track[role="button"]:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .audio-version-track[role="button"]:focus {
   background: rgba(28, 32, 41, 0.98);
   transform: translateY(-1px);
 }

@@ -19,6 +19,9 @@ from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png
 from e2e.remote_desktop import (
     BTN_LEFT,
+    KEY_A,
+    KEY_ESC,
+    KEY_F10,
     RemoteDesktopSession,
     clear_pointer_log,
     configure_reduced_motion,
@@ -204,12 +207,102 @@ def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: Remo
         e for e in (probe_log["log"] or []) if e["type"] == "keydown" and e.get("code") == "Tab"
     ]
     assert tab_events and all(e["trusted"] for e in tab_events), probe_log
+
+    # 指针交互后 Shift+F10 不受 WebKitGTK :focus-visible 启发式影响，必须进入键盘模态并显示焦点环
+    rd.click_selector(automation, "[data-testid=project-search-input]")
+    automation.eval(
+        f"const el=document.querySelector('[data-testid=open-project-{project_id}]');"
+        "if(!el)throw new Error('missing project open button');el.focus({preventScroll:true});return true;"
+    )
+    assert automation.eval("return document.documentElement.dataset.focusModality;") == "pointer"
+    rd.press_keycode(KEY_F10, shift=True)
+    dom.wait_selector(automation, "[data-testid=project-card-menu]", "project card menu", visible=True)
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='project-context-open';",
+        "project menu entry focus",
+    )
+    assert automation.eval("return document.documentElement.dataset.focusModality;") == "keyboard"
+    rd.press_keycode(KEY_ESC)
+    dom.wait_selector(automation, "[data-testid=project-card-menu]", "project card menu closed", absent=True)
+    harness.wait_for(
+        automation,
+        f"return document.activeElement?.getAttribute('data-testid')==='open-project-{project_id}';",
+        "focus returned to project card",
+    )
+    card_style = _computed_style(automation, f"[data-testid=open-project-{project_id}]")
+    assert card_style["outlineStyle"] == "solid", card_style
+    assert "255, 255, 255" in card_style["outlineColor"], card_style
     return project_id, node_id
+
+
+def _verify_provider_dirty_modality(automation: harness.Automation, rd: RemoteDesktopSession, shot_dir: Path) -> None:
+    """覆盖鼠标打开的未保存确认：打字不切换模态、指针态无焦点环、可信 Tab 显示焦点环"""
+    rd.click_selector(automation, "[data-testid=hud-providers-button]")
+    dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider manager by pointer", visible=True)
+    rd.click_selector(automation, "[data-testid=provider-name-input]")
+    rd.press_keycode(KEY_A)
+    rd.press_keycode(KEY_A)
+    typed = automation.eval(
+        "return {value:document.querySelector('[data-testid=provider-name-input]')?.value??'',"
+        "modality:document.documentElement.dataset.focusModality};"
+    )
+    assert typed["value"] and typed["modality"] == "pointer", typed
+    rd.click_point(automation, 18.0, 18.0)
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='provider-dirty-continue';",
+        "dirty dialog initial focus",
+    )
+    pointer_state = automation.eval(
+        "const a=document.activeElement;return {active:a?.getAttribute('data-testid'),"
+        "modality:document.documentElement.dataset.focusModality,outline:getComputedStyle(a).outlineStyle};"
+    )
+    assert pointer_state == {
+        "active": "provider-dirty-continue",
+        "modality": "pointer",
+        "outline": "none",
+    }, pointer_state
+    harness.capture_window(automation, shot_dir / "01-mouse-dirty-dialog-no-ring.png")
+
+    rd.press_tab()
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='provider-dirty-discard';",
+        "trusted Tab on dirty dialog",
+    )
+    keyboard_state = automation.eval(
+        "const a=document.activeElement;return {active:a?.getAttribute('data-testid'),"
+        "modality:document.documentElement.dataset.focusModality,outline:getComputedStyle(a).outlineStyle};"
+    )
+    assert keyboard_state == {
+        "active": "provider-dirty-discard",
+        "modality": "keyboard",
+        "outline": "solid",
+    }, keyboard_state
+    harness.capture_window(automation, shot_dir / "02-tab-dirty-dialog-ring.png")
+
+    rd.click_selector(automation, "[data-testid=provider-dirty-continue]")
+    dom.wait_selector(automation, "[data-testid=provider-dirty-dialog]", "dirty dialog closed by pointer", absent=True)
+    rd.click_point(automation, 18.0, 18.0)
+    harness.wait_for(
+        automation,
+        "return document.activeElement?.getAttribute('data-testid')==='provider-dirty-continue';",
+        "dirty dialog refocused",
+    )
+    rd.press_keycode(KEY_ESC)
+    dom.wait_selector(automation, "[data-testid=provider-dirty-dialog]", "dirty dialog closed by Escape", absent=True)
+    assert dom.exists(automation, "[data-testid=provider-manager-dialog]")
+    rd.click_point(automation, 18.0, 18.0)
+    dom.wait_selector(automation, "[data-testid=provider-dirty-discard]", "dirty discard visible", visible=True)
+    rd.click_selector(automation, "[data-testid=provider-dirty-discard]")
+    dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider manager closed", absent=True)
 
 
 def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession, media_dir: Path, shot_dir: Path) -> None:
     dom.create_project(automation, "焦点环验收")
     provider_id = _ensure_minimax(automation)
+    _verify_provider_dirty_modality(automation, rd, shot_dir)
     dom.click(automation, "[data-testid=zoom-level]")
     harness.wait_for(automation, "return Math.abs(Number(document.querySelector('[data-testid=workspace]').dataset.viewportZoom)-1)<0.01;", "zoom 1.0")
 
@@ -249,7 +342,7 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     image_versions = _generate_version(automation, version_image_id, 2, "image two")
     dom.close_config(automation)
 
-    # 真实指针悬停并点击不产生键盘焦点环，随后的可信 Tab 往返立即切换为 :focus-visible
+    # 真实指针悬停并点击不产生键盘焦点环，随后的可信 Tab 往返立即切换为键盘模态
     if not automation.eval("return document.hasFocus();"):
         rd.press_tab()
         harness.wait_for(automation, "return document.hasFocus();", "window focus before pointer ring check")
@@ -278,12 +371,31 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     pointer_focus = automation.eval(
         "const el=document.querySelector('[data-testid=zoom-fit]');"
         "return {active:document.activeElement===el,"
-        "focusVisible:el.matches(':focus-visible'),outline:getComputedStyle(el).outlineStyle};"
+        "modality:document.documentElement.dataset.focusModality??null,outline:getComputedStyle(el).outlineStyle};"
     )
-    assert pointer_focus == {"active": True, "focusVisible": False, "outline": "none"}, (pointer_focus, clicked)
+    assert pointer_focus == {"active": True, "modality": "pointer", "outline": "none"}, (pointer_focus, clicked)
 
     tab_roundtrip(automation, rd, "[data-testid=zoom-fit]", "global dark focus")
     _assert_global_ring(_computed_style(automation, "[data-testid=zoom-fit]"), "global focus")
+
+    # 画布节点主卡：指针点击无焦点环，键盘焦点落在节点容器时显示全局暗底焦点环
+    node_card = f'[data-id="{bright_id}"] .node-main-card'
+    rd.click_selector(automation, node_card)
+    harness.wait_for(
+        automation,
+        "return document.documentElement.dataset.focusModality==='pointer';",
+        "pointer modality after node click",
+    )
+    pointer_node_style = _computed_style(automation, node_card)
+    assert pointer_node_style["outlineStyle"] == "none", pointer_node_style
+    tab_roundtrip(automation, rd, f'.react-flow__node[data-id="{bright_id}"]', "canvas node keyboard focus")
+    keyboard_node_style = _computed_style(automation, node_card)
+    assert keyboard_node_style["outlineStyle"] == "solid", keyboard_node_style
+    assert keyboard_node_style["outlineWidth"] == "2px", keyboard_node_style
+    assert "244, 246, 250" in keyboard_node_style["outlineColor"], keyboard_node_style
+    node_ring_alpha = _alpha_of(keyboard_node_style["outlineColor"])
+    assert node_ring_alpha is not None and abs(node_ring_alpha - 0.56) < 0.02, keyboard_node_style
+    harness.capture_window(automation, shot_dir / "05-canvas-node-keyboard-ring.png")
 
     audio_play = f"[data-testid=audio-play-{audio_id}]"
     tab_roundtrip(automation, rd, audio_play, "canvas audio play")
@@ -340,6 +452,25 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     dom.wait_selector(automation, f"[data-testid=version-strip-{version_image_id}]", "image version strip")
     v1_id = image_versions[0]["id"]
     thumb = f'[data-version-id="{v1_id}"]'
+    selected_id = image_versions[-1]["id"]
+    selected_thumb = f'[data-version-id="{selected_id}"]'
+    rd.click_selector(automation, f"{selected_thumb} .version-thumbnail-select")
+    pointer_thumb = automation.eval(
+        "const a=document.activeElement;return {modality:document.documentElement.dataset.focusModality,"
+        "active:a instanceof Element&&a.classList.contains('version-thumbnail-select')};"
+    )
+    assert pointer_thumb == {"modality": "pointer", "active": True}, pointer_thumb
+    mouse_thumb_style = _computed_style(automation, selected_thumb, "::before")
+    assert "244, 246, 250" not in mouse_thumb_style["boxShadow"], mouse_thumb_style
+    harness.capture_window(automation, shot_dir / "03-mouse-version-thumb-no-ring.png")
+    tab_roundtrip(automation, rd, f"{selected_thumb} .version-thumbnail-select", "selected version thumbnail")
+    keyboard_thumb_style = _computed_style(automation, selected_thumb, "::before")
+    assert (
+        "8, 9, 12" in keyboard_thumb_style["boxShadow"]
+        and "244, 246, 250" in keyboard_thumb_style["boxShadow"]
+    ), keyboard_thumb_style
+    harness.capture_window(automation, shot_dir / "04-tab-version-thumb-ring.png")
+
     tab_roundtrip(automation, rd, f"{thumb} .version-thumbnail-select", "version thumbnail")
     thumb_before = _computed_style(automation, thumb, "::before")
     assert "8, 9, 12" in thumb_before["boxShadow"] and "244, 246, 250" in thumb_before["boxShadow"], thumb_before

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { enterKeyboardFocusModality } from "@/lib/focusModality";
 
 export interface InlineNameInputProps {
   initialValue: string;
@@ -66,7 +67,12 @@ export function InlineNameInput({
         composingRef.current = false;
       }}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || composingRef.current) return;
+        if (
+          event.nativeEvent.isComposing ||
+          event.nativeEvent.keyCode === 229 ||
+          composingRef.current
+        )
+          return;
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
@@ -74,6 +80,7 @@ export function InlineNameInput({
         } else if (event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
+          enterKeyboardFocusModality();
           commit();
         }
       }}

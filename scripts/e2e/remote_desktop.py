@@ -15,6 +15,7 @@ from .harness import Automation, capture_window, wait_until
 
 
 KEY_ESC, KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_SPACE, KEY_LEFT, KEY_RIGHT = 1, 15, 28, 42, 57, 105, 106
+KEY_A, KEY_F10 = 30, 68
 BTN_LEFT, BTN_RIGHT = 0x110, 0x111
 
 _POINTER_STATE_JS = (
@@ -301,7 +302,7 @@ def read_pointer_log(automation: Automation) -> list[dict[str, Any]]:
 
 
 def tab_roundtrip(automation: Automation, session: RemoteDesktopSession, selector: str, label: str) -> dict[str, Any]:
-    """用可信 Tab + Shift+Tab 往返验证目标进入真实 :focus-visible 且事件 isTrusted"""
+    """用可信 Tab + Shift+Tab 往返验证目标回焦并进入键盘输入模态，事件 isTrusted"""
     if not automation.eval("return document.hasFocus()"):
         session.press_tab()
         time.sleep(0.2)
@@ -314,7 +315,8 @@ def tab_roundtrip(automation: Automation, session: RemoteDesktopSession, selecto
     assert focused["connected"], (label, focused)
     probe_js = (
         "const a=document.activeElement;return {probe:a instanceof Element?a.dataset.focusProbe??null:null,"
-        "tag:a?.tagName??null,focusVisible:a instanceof Element&&a.matches(':focus-visible'),hasFocus:document.hasFocus(),log:window.__focusProbeLog??[]};"
+        "tag:a?.tagName??null,focusVisible:a instanceof Element&&a.matches(':focus-visible'),hasFocus:document.hasFocus(),"
+        "modality:document.documentElement.dataset.focusModality??null,log:window.__focusProbeLog??[]};"
     )
     session.press_tab()
     time.sleep(0.16)
@@ -323,7 +325,7 @@ def tab_roundtrip(automation: Automation, session: RemoteDesktopSession, selecto
     session.press_tab(shift=True)
     time.sleep(0.16)
     after_return = automation.eval(probe_js)
-    assert after_return["probe"] == "target" and after_return["focusVisible"], (label, after_tab, after_return)
+    assert after_return["probe"] == "target" and after_return["modality"] == "keyboard", (label, after_tab, after_return)
     keydowns = [e for e in after_return["log"] if e["type"] == "keydown" and e.get("code") == "Tab"]
     assert len(keydowns) >= 2 and all(e["trusted"] for e in keydowns), (label, keydowns)
     return after_return

@@ -19,6 +19,7 @@ import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
+import { enterKeyboardFocusModality } from "@/lib/focusModality";
 import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToolbar";
 
 type RenameDraft = {
@@ -513,7 +514,9 @@ function renderProjectName(
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           event.preventDefault();
+          enterKeyboardFocusModality();
           renameRestoreFocus.current = true;
           event.currentTarget.blur();
         }

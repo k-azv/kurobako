@@ -7,6 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { NodeNameContext, type NodeNameSurface } from "@/features/canvas/contexts";
+import { enterKeyboardFocusModality } from "@/lib/focusModality";
 
 export interface NodeNameControlProps {
   nodeID: string;
@@ -149,6 +150,7 @@ function NodeNameEditor({ nodeID, initialValue, surface }: NodeNameEditorProps):
         ) {
           return;
         }
+        enterKeyboardFocusModality();
         void finish(true);
       }}
       onBlur={() => {

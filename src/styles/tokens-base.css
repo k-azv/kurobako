@@ -103,10 +103,15 @@ button {
   color: inherit;
 }
 
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
+:where(:root:not([data-focus-modality="keyboard"]) :focus),
+:where(:root:not([data-focus-modality="keyboard"]) :focus-visible) {
+  outline: none;
+}
+
+:where(:root[data-focus-modality="keyboard"]) button:focus,
+:where(:root[data-focus-modality="keyboard"]) input:focus,
+:where(:root[data-focus-modality="keyboard"]) textarea:focus,
+:where(:root[data-focus-modality="keyboard"]) select:focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

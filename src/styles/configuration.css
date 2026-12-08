@@ -80,7 +80,9 @@
 }
 
 .node-name-control[data-surface="dock"] .node-name-trigger:hover,
-.node-name-control[data-surface="dock"] .node-name-trigger:focus-visible {
+:where(:root[data-focus-modality="keyboard"])
+  .node-name-control[data-surface="dock"]
+  .node-name-trigger:focus {
   color: var(--ink);
   opacity: 1;
 }
@@ -342,7 +344,7 @@
   display: none;
 }
 
-.reference-slot:focus-visible > .reference-slot-visual {
+:where(:root[data-focus-modality="keyboard"]) .reference-slot:focus > .reference-slot-visual {
   outline: 1.5px solid var(--rim-strong);
   outline-offset: -1.5px;
 }
@@ -414,7 +416,9 @@
   color: var(--ink);
 }
 
-.reference-slot .reference-slot-role.ui-select-trigger:focus-visible {
+:where(:root[data-focus-modality="keyboard"])
+  .reference-slot
+  .reference-slot-role.ui-select-trigger:focus {
   outline: 1px solid var(--ink-soft);
   outline-offset: -1px;
 }
@@ -453,7 +457,7 @@
   pointer-events: auto;
 }
 
-.reference-slot-remove:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .reference-slot-remove:focus {
   outline: 1px solid var(--ink-soft);
   outline-offset: -1px;
 }

@@ -123,6 +123,7 @@ Rules:
 - The Progressive Disclosure Rule. 悬停控件与常规浮层采用 `160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)` 渐进显隐，折叠版照片叠片与音频抽屉边沿常驻露出触发口，展开过程采用 `280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)` 物理过渡
 - The Reduced Motion Rule. 系统开启减弱动态效果时，应用根部 `MotionConfig reducedMotion="user"` 为全应用跳过位移与缩放过渡；文本节点编辑器的遮罩与窗口将过渡时长归零并跳过淡出，关闭后立即从 DOM 卸载
 - The Media Overlay Focus Rule. 全局暗底焦点环 `--focus` 为 `rgba(244, 246, 250, 0.56)`；叠在媒体画面上的控件使用 `--focus-media-ring`（`rgba(244, 246, 250, 0.92)`）与 `--focus-media-backdrop`（`rgba(8, 9, 12, 0.85)`）组成的中性双层焦点环，亮帧靠深色衬边显形、暗帧靠亮环显形；`overflow: hidden` 或贴边控件将两层画在内侧，不引入彩色发光环
+- The Keyboard Focus Rule. 全局与媒体叠层焦点环仅在键盘输入模态显示，完整模态契约与按键细则见 `.impeccable/design-full.md`
 - The Optical Switch Rule. 「更多参数」开关为 `34×20px` 胶囊轨道与 `14×14px` 圆珠；关闭态轨道 `--line`、描边 `--line-strong`、圆珠 `--color-ink-secondary`，开启态轨道与描边 `--color-ink-primary`、圆珠 `--color-canvas-pitch`，状态切换使用 `180ms --ease-optical`
 Elevation:
 - Aperture Resting: 0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.08)

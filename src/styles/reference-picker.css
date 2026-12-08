@@ -170,8 +170,11 @@
   transition: border-color 160ms var(--ease-optical);
 }
 
-.reference-picker-search input:focus-visible {
+.reference-picker-search input:focus {
   border-color: rgba(255, 255, 255, 0.28);
+}
+
+:where(:root[data-focus-modality="keyboard"]) .reference-picker-search input:focus {
   outline: 1px solid rgba(255, 255, 255, 0.18);
   outline-offset: 1px;
 }
@@ -320,7 +323,7 @@
   cursor: not-allowed;
 }
 
-.reference-picker-item[aria-disabled="true"]:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .reference-picker-item[aria-disabled="true"]:focus {
   outline: 1px solid color-mix(in srgb, var(--danger) 56%, transparent);
   outline-offset: 2px;
 }

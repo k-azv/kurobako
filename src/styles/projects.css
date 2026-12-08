@@ -155,7 +155,7 @@
   cursor: pointer;
 }
 
-.project-card-open:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .project-card-open:focus {
   outline: 1.5px solid var(--rim-strong);
   outline-offset: -2px;
 }
@@ -239,7 +239,7 @@
 }
 
 .project-card:hover .project-card-rename,
-.project-card-rename:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .project-card-rename:focus {
   opacity: 1;
 }
 

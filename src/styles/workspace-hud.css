@@ -297,6 +297,7 @@
 .ui-popover,
 .ui-select-popup {
   border: 1px solid var(--line);
+  outline: none;
   box-shadow:
     var(--shadow-floating-composer),
     inset 0 0 0 1px var(--rim);
@@ -445,7 +446,7 @@
   text-align: left;
 }
 
-.task-item-main:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .task-item-main:focus {
   border-radius: var(--radius-md);
   outline: 2px solid var(--focus);
   outline-offset: -2px;

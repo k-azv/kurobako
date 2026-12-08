@@ -3,6 +3,7 @@ import { MotionConfig } from "motion/react";
 import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
 import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { installDesktopContextMenuFallback } from "@/lib/desktopContextMenu";
+import { installFocusModalityTracking } from "@/lib/focusModality";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import { ProjectHome } from "@/features/projects/ProjectHome";
 
@@ -12,6 +13,8 @@ export function App(): React.JSX.Element {
   }, []);
 
   useEffect(() => installDesktopContextMenuFallback(), []);
+
+  useEffect(() => installFocusModalityTracking(), []);
 
   useEffect(() => {
     const preventNavigation = (event: DragEvent) => {

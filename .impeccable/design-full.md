@@ -150,8 +150,9 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 **The Specular Rim Rule.** 深色容器与满幅画面采用 `1px` 的微弱高光内描边（`rgba(255, 255, 255, 0.08)`）界定边界
 
 ### Focus
-- **Darkroom Focus** (`--focus: rgba(244, 246, 250, 0.56)`): 常规暗房面板中的按钮、输入框与可聚焦控件使用 `2px` 中性亮白轮廓，保持暗底上的焦点可见性
-- **Media Overlay Focus** (`--focus-media-ring: rgba(244, 246, 250, 0.92)` / `--focus-media-backdrop: rgba(8, 9, 12, 0.85)`): 叠在媒体画面上的播放键、查看器舞台与控制条、查看器右上叠层工具键、版本操作键使用 `2px` 高明度亮环加 `4px` 深色衬边的中性双层焦点环；亮帧靠深色衬边显形，暗帧靠亮环显形，不引入彩色发光环
+- **Keyboard Focus Modality** (`data-focus-modality`): 焦点环只在键盘输入模态显示，只改变轮廓绘制，不改写 DOM 焦点归属。根元素记录当前模态：指针按下切换为 `pointer`，抑制包括 WebKitGTK 默认描边在内的全部焦点轮廓；非文本目标上的有效按键以及文本输入中的 `Tab`、`Escape`、`Shift+F10`、`ContextMenu` 与组合框上下方向键、`Enter` 切换为 `keyboard`；行内重命名以非 IME `Enter` 提交时显式切入键盘模态。全部焦点环规则以 `:where(:root[data-focus-modality="keyboard"])` 门控并匹配 `:focus`，不依赖 WebKitGTK 的 `:focus-visible` 启发式
+- **Darkroom Focus** (`--focus: rgba(244, 246, 250, 0.56)`): 常规暗房面板中的按钮、输入框与可聚焦控件在键盘模态下使用 `2px` 中性亮白轮廓，保持暗底上的焦点可见性
+- **Media Overlay Focus** (`--focus-media-ring: rgba(244, 246, 250, 0.92)` / `--focus-media-backdrop: rgba(8, 9, 12, 0.85)`): 叠在媒体画面上的播放键、查看器舞台与控制条、查看器右上叠层工具键、版本操作键在键盘模态下使用 `2px` 高明度亮环加 `4px` 深色衬边的中性双层焦点环；亮帧靠深色衬边显形，暗帧靠亮环显形，不引入彩色发光环
 - **Clipped Surfaces**: 位于 `overflow: hidden` 容器内或贴边的控件（查看器舞台、版本缩略图与操作键）将双层焦点环绘制在内侧，避免被容器裁切
 
 **The Media Overlay Focus Rule.** 媒体叠层控件必须同时绘制亮环与深色衬边，任何一层都不能单独作为焦点提示

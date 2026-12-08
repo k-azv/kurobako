@@ -146,7 +146,7 @@
   list-style-position: inside;
 }
 
-.task-failure-details summary:focus-visible {
+:where(:root[data-focus-modality="keyboard"]) .task-failure-details summary:focus {
   border-radius: var(--radius-xs);
   outline: 2px solid var(--focus);
   outline-offset: 2px;

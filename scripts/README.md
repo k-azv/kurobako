@@ -25,7 +25,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、顶栏列表、取消/放弃、退出二次确认与 `AC-13a`/`AC-13b` 恢复 |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用与分域撤销、版本菜单与删除确认 |
-| `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `:focus-visible` 模态区分、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
+| `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `data-focus-modality` 输入模态区分、`Shift+F10` 菜单焦点归还、未保存确认框与版本缩略图的指针/键盘焦点环对比、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
 
 独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
@@ -65,12 +65,12 @@ Agent 执行桌面自动验收时，只能使用 [run_e2e.py](run_e2e.py) 与 [h
 - WebKitGTK 原生右键菜单的真实放行与收起，包括确认 Wayland popup grab 消费右键 `pointerup` 与首次外部左键点击，以及同点二次左键恢复送达页面
 - 非文本壳体对原生右键菜单的真实抑制，确认 `preventDefault` 未建立原生 popup grab 且后续首次左键点击直接送达页面
 - 真实指针命中测试与 `caretRangeFromPoint` 文本选区归属，确认选区内右键放行原生菜单并保留选区与偏移，选区外右键打开节点业务菜单
-- CSS `:hover` 伪类以及指针点击不触发 `:focus-visible`、可信 `Tab` 触发 `:focus-visible` 的输入模态区分
+- CSS `:hover` 伪类以及 `data-focus-modality` 输入模态区分：指针点击与文本键入不显示焦点环，`Shift+F10`、`ContextMenu` 与可信 `Tab` 切换为键盘模态并显示焦点环，项目卡菜单、未保存确认框与版本缩略图的焦点归还不退化
 - 依赖真实外部指针事件触发的 Base UI 菜单收起
 
 平台原生菜单的具体条目与文案归平台 WebView 所有，不经 MyGo 过滤，也不作为自动断言，职责分工见 [ADR 0007](../docs/adr/0007-assign-desktop-context-menu-responsibilities.md)
 
-[dom.py](e2e/dom.py) 中的 `click`、`real_click`、`double_click`、`context_menu` 与 `drag_slider` 均通过 `MYGO_AUTOMATION` 在渲染进程内派发 `isTrusted: false` 合成 DOM 事件。这类事件用于低开销覆盖业务菜单动作、菜单禁用条件组合、视口碰撞避让、焦点归属与 `Escape` 分层关闭顺序、拖拽连线与配置交互。合成事件不经过 Wayland 与 GTK 输入栈，不能证明 WebKitGTK 原生菜单是否实际弹出或被抑制，也不能验证依赖可信输入的 `:hover` 与 `:focus-visible` 行为
+[dom.py](e2e/dom.py) 中的 `click`、`real_click`、`double_click`、`context_menu` 与 `drag_slider` 均通过 `MYGO_AUTOMATION` 在渲染进程内派发 `isTrusted: false` 合成 DOM 事件。这类事件用于低开销覆盖业务菜单动作、菜单禁用条件组合、视口碰撞避让、焦点归属与 `Escape` 分层关闭顺序、拖拽连线与配置交互。合成事件不经过 Wayland 与 GTK 输入栈，不能证明 WebKitGTK 原生菜单是否实际弹出或被抑制，也不能验证依赖可信输入的 `:hover` 与焦点环输入模态行为
 
 ## 场景截图与产物目录
 
