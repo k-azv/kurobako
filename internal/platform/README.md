@@ -72,6 +72,10 @@ Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固�
 
 `ConfigureWebKitGPU` 在 Linux 调用 `mygo.App.SetDMABUFRenderer(mygo.DMABUFRendererAuto)`。MyGo 只在已知能使用 DMA-BUF renderer 的主机启用，用户设置的 `WEBKIT_DISABLE_DMABUF_RENDERER` 保持优先
 
+`ConfigureGTK3Window(nativeHandle)` 仅在 `linux/amd64` 与 `linux/arm64` 生效（其余平台为空操作）。实现通过 `purego.Dlopen(..., purego.RTLD_NOW|0x4)`（`RTLD_NOLOAD`）探测进程内已加载的 `libgtk-3.so.0`、`libgdk-3.so.0`、`libglib-2.0.so.0`、`libgobject-2.0.so.0` 与 `libcairo.so.2`；若 `libgtk-3.so.0` 未加载则直接返回，不主动注入 GTK 3
+
+当宿主窗口通过 `g_type_check_instance_is_a(..., gtk_widget_get_type())` 校验后，函数先调用 `g_object_ref` 并通过 `g_idle_add` 在 GTK 主线程设置 `gtk_widget_set_app_paintable(win, true)`、连接 `"draw"` 信号，并在退出前释放临时引用。`"draw"` 回调在 `gdkWin != 0` 时执行两项处理：读取 `GdkWindow` 所在显示器的 `gdk_monitor_get_refresh_rate`，自校验探测 `GdkFrameTimings.refresh_interval` 偏移（候选 `56`、`48`，不匹配则熔断为 `-1`）并同步最近 16 帧历史环形缓冲区以修复 `GdkFrameClock` 刷新率节奏；在 Wayland 下通过 `RTLD_NOLOAD` 可选探测 `libwayland-client.so.0`（`wl_proxy_marshal_array`）与 `gdk_wayland_window_*` 符号，当窗口 `scale >= 2` 时按 `cairo_clip_extents` 补发 `wl_surface.damage`（opcode `2`）。当 MyGo 1.0 切换至 GTK 4（GSK、原生 GPU 帧回调与 `wp_fractional_scale_v1`）后，移除 `ConfigureGTK3Window` 及其实现与测试文件
+
 ## 验证
 
 ```sh
