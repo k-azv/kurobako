@@ -1,6 +1,6 @@
-import { Generation, type TaskStatus, type TaskSummary } from "@/mygo";
+import type { TaskStatus, TaskSummary } from "@/api/client";
 
-export const NON_TERMINAL_TASK_STATUSES = [
+const NON_TERMINAL_TASK_STATUSES = [
   "local_queued",
   "submitting",
   "queued",
@@ -9,7 +9,7 @@ export const NON_TERMINAL_TASK_STATUSES = [
   "uncertain",
 ] as const satisfies readonly TaskStatus[];
 
-export const ACTIVE_TASK_STATUSES = [
+const ACTIVE_TASK_STATUSES = [
   "local_queued",
   "submitting",
   "queued",
@@ -17,14 +17,14 @@ export const ACTIVE_TASK_STATUSES = [
   "downloading_archiving",
 ] as const satisfies readonly TaskStatus[];
 
-export const TERMINAL_TASK_STATUSES = [
+const TERMINAL_TASK_STATUSES = [
   "succeeded",
   "failed",
   "cancelled",
   "abandoned",
 ] as const satisfies readonly TaskStatus[];
 
-export type NonTerminalTaskStatus = (typeof NON_TERMINAL_TASK_STATUSES)[number];
+type NonTerminalTaskStatus = (typeof NON_TERMINAL_TASK_STATUSES)[number];
 export type ActiveTaskStatus = (typeof ACTIVE_TASK_STATUSES)[number];
 export type TerminalTaskStatus = (typeof TERMINAL_TASK_STATUSES)[number];
 
@@ -42,7 +42,7 @@ export interface TaskActionFailure {
   message: string;
 }
 
-export type TaskFailureGuidanceKind = "input" | "credential" | "connection" | "unknown";
+type TaskFailureGuidanceKind = "input" | "credential" | "connection" | "unknown";
 export type TaskFailureRecoveryAction = "edit-draft" | "providers";
 
 export interface TaskFailureGuidance {
@@ -77,7 +77,7 @@ export interface NodeTaskOverlayState {
   progress: number | undefined;
 }
 
-export function isNonTerminalTaskStatus(status: TaskStatus): status is NonTerminalTaskStatus {
+function isNonTerminalTaskStatus(status: TaskStatus): status is NonTerminalTaskStatus {
   return (NON_TERMINAL_TASK_STATUSES as readonly TaskStatus[]).includes(status);
 }
 
@@ -126,7 +126,7 @@ export function taskStatusLabel(task: Pick<TaskSummary, "status" | "progress">):
   }
 }
 
-export function taskNodeBadgeLabel(task: Pick<TaskSummary, "status" | "progress">): string {
+function taskNodeBadgeLabel(task: Pick<TaskSummary, "status" | "progress">): string {
   switch (task.status) {
     case "local_queued":
     case "queued":
@@ -292,19 +292,6 @@ export function configurationTaskActionFeedback(
     pendingAction: pendingTaskActions[task.id],
     error: taskActionErrors[task.id],
   };
-}
-
-export function executeTaskAction(action: TaskAction, taskID: string): Promise<TaskSummary> {
-  switch (action) {
-    case "withdraw":
-      return Generation.withdrawTask(taskID);
-    case "cancel":
-      return Generation.cancelTask(taskID);
-    case "refresh":
-      return Generation.refreshTask(taskID);
-    case "abandon":
-      return Generation.abandonTask(taskID);
-  }
 }
 
 export function hasTaskLockedNode(

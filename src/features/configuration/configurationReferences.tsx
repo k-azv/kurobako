@@ -45,7 +45,7 @@ import { claimDomFileDrop } from "@/features/media/fileDrop";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
 import { referenceKindRejection } from "./draftFormHelpers";
 
-export const quotaKinds = ["image", "video", "audio"] as const;
+const quotaKinds = ["image", "video", "audio"] as const;
 type QuotaKind = (typeof quotaKinds)[number];
 
 export const quotaIcons = {

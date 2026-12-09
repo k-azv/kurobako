@@ -21,7 +21,7 @@ export interface MediaElementLike {
   pause(): void;
 }
 
-export interface MediaPlaybackSnapshot {
+interface MediaPlaybackSnapshot {
   readonly paused: boolean;
   readonly position: number;
   readonly duration: number;
@@ -34,7 +34,7 @@ export interface MediaPlaybackErrorFormatters {
   readonly isAbortError: (error: unknown) => boolean;
 }
 
-export interface MediaPlaybackEvent {
+interface MediaPlaybackEvent {
   readonly currentTarget: MediaElementLike;
 }
 

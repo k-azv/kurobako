@@ -36,7 +36,7 @@ import { EnsureQueryClientProvider } from "@/api/queries";
 import type {
   VersionApplyOutcome,
   VersionSwitchResult,
-} from "@/features/canvas/canvasVersionCoordinator";
+} from "@/features/canvas/draftOverwritePreview";
 import { VersionSwitchDialog } from "@/features/canvas/nodes/VersionSwitchDialog";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import {
@@ -69,7 +69,7 @@ export interface ViewerMedia {
   taskLocked?: boolean;
 }
 
-export interface ViewerVersionSwitchFlow {
+interface ViewerVersionSwitchFlow {
   onRequestSwitchVersion: (
     nodeID: string,
     version: NodeVersion,

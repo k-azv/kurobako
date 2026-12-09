@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-// Phase 1-2 迁移清理基线：只允许随着旧文件迁移或删除而缩小，严禁向此基线追加新条目
+// 架构门禁基线：barrelFiles / mygoImports / resourceChangedSubscriptions 已清零；跨 feature 依赖基线只允许缩小，严禁追加新条目
 const LEGACY_BASELINE = {
   barrelFiles: [],
   crossFeatureImports: [
@@ -43,9 +43,7 @@ const LEGACY_BASELINE = {
     "src/features/workspace/Workspace.tsx -> media",
     "src/features/workspace/Workspace.tsx -> providers",
   ],
-  mygoImports: [
-    "src/lib/taskState.ts",
-  ],
+  mygoImports: [],
   resourceChangedSubscriptions: [],
 };
 

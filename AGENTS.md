@@ -19,7 +19,7 @@
 ## Local Verification
 
 - 根据实际变更范围选择最小且充分的本地分层验证，不默认每次运行全部无头桌面 E2E
-- **静态检查与文档链接**：涉及代码或文档改动时运行 `bun run check`（依次执行 `typecheck`、`lint`、`format:check`、`go vet`、`vet:mygo`、`gofmt`、`check:docs` 与 `check:tests`，具体定义以 `package.json` 为准）
+- **静态检查与文档链接**：涉及代码或文档改动时运行 `bun run check`（依次执行 `typecheck`、`lint`、`format:check`、`go vet`、`vet:mygo`、`gofmt`、`check:docs`、`check:tests`、`check:arch` 与 `check:dead`，具体定义以 `package.json` 为准）
 - **绑定生成**：修改 Go 暴露给前端的服务方法或绑定类型后，运行 `bun run generate` 更新 `src/mygo.ts`
 - **前端单元测试与组件集成**：修改 `src/` 或前端状态/UI 逻辑后运行 `bun test`（通过 `bunfig.toml` 预加载 Happy-DOM 与 `tests/setup.ts`）
 - **Go 单元与集成测试**（源码与发布产物严禁引入任何 CGO 依赖）：

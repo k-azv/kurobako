@@ -27,8 +27,8 @@ import {
 import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
 import type { SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import type { ViewerMedia } from "@/features/media/MediaViewer";
-import { useMediaExport } from "@/features/media/useMediaExport";
-import { CanvasSerialQueue } from "@/lib/asyncQueue";
+import { useMediaExport } from "@/features/media/mediaExportCoordinator";
+import { SerialQueue } from "@/lib/asyncQueue";
 import { focusConnectedElement } from "@/lib/focus";
 import {
   configurationTaskActionFeedback,
@@ -681,7 +681,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   );
 
   const queue = useMemo(
-    () => new CanvasSerialQueue((cause) => setError(errorMessage(cause))),
+    () => new SerialQueue((cause) => setError(errorMessage(cause))),
     [projectID],
   );
 

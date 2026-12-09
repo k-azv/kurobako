@@ -8,27 +8,10 @@
     // mygo generate 自动生成的 IPC 绑定，禁止手改
     "src/mygo.ts": ["exports", "types"],
 
-    // Phase 0 公共基础层对外契约，等待 Phase 1-2 页面迁移消费后移除
-    "src/api/client.ts": ["exports"],
-    "src/api/events.ts": ["exports"],
-
-    // Phase 1-2 删除与清理基线：仅隔离尚未迁移的既有旧文件冗余导出，禁止扩大范围
+    // 设计系统通用 UI 原语出口（完整暴露 Radix/Base UI 复合子组件与图标集）
     "src/components/ui/dialog.tsx": ["exports"],
     "src/components/ui/icons.tsx": ["exports"],
     "src/components/ui/popover.tsx": ["exports"],
-    "src/components/ui/tooltip.tsx": ["exports"],
-    "src/features/canvas/Canvas.tsx": ["types"],
-    "src/features/canvas/canvasShortcuts.ts": ["types"],
-    "src/features/configuration/configurationReferences.tsx": ["exports"],
-    "src/features/configuration/draftOverwrite.ts": ["exports", "types"],
-    "src/features/media/MediaScrubber.tsx": ["exports"],
-    "src/features/media/MediaViewer.tsx": ["types"],
-    "src/features/media/mediaExportCoordinator.ts": ["types"],
-    "src/features/media/mediaPlayback.ts": ["types"],
-    "src/features/media/playbackVolume.ts": ["exports", "types"],
-    "src/lib/imeComposition.ts": ["exports"],
-    "src/lib/taskState.ts": ["exports", "types"],
-    "src/lib/uiTargets.ts": ["exports"],
-    "tests/helpers/factories.ts": ["exports"]
+    "src/components/ui/tooltip.tsx": ["exports"]
   }
 }

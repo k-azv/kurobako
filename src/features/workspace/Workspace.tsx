@@ -22,7 +22,7 @@ import { api, formatApiError, type Project, type TaskSummary, type Viewport } fr
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
 import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
-import type { CanvasReadState } from "@/features/canvas/canvasSyncCoordinator";
+import type { CanvasReadState } from "@/features/canvas/canvasStore";
 import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
 import { VolumeControl } from "@/features/media/VolumeControl";
 import {

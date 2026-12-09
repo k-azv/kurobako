@@ -28,7 +28,7 @@ export interface DraftPreviewAsset {
   kind: string;
 }
 
-export type DraftPreviewSkipReason = "removed" | "unwired_text";
+type DraftPreviewSkipReason = "removed" | "unwired_text";
 
 export interface DraftPreviewReference {
   key: string;
@@ -40,7 +40,7 @@ export interface DraftPreviewReference {
   reason?: DraftPreviewSkipReason;
 }
 
-export interface DraftPreviewModel {
+interface DraftPreviewModel {
   providerID: string;
   providerLabel: string;
   modelID: string;
@@ -116,7 +116,7 @@ export function defaultDraftSelection(
   };
 }
 
-export function defaultParameterValues(
+function defaultParameterValues(
   model: ModelCapabilities,
   inputModeID: string,
 ): Record<string, string> {

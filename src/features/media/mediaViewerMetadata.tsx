@@ -11,7 +11,7 @@ import {
   type ProviderSummary,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
-import type { VersionApplyOutcome } from "@/features/canvas/canvasVersionCoordinator";
+import type { VersionApplyOutcome } from "@/features/canvas/draftOverwritePreview";
 import { inputModeLabel } from "@/lib/presetCatalog";
 import { MediaAssetVisual } from "./MediaAssetVisual";
 import { mediaKindLabel, roleLabel } from "./mediaAssets";

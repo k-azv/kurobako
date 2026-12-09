@@ -6,7 +6,7 @@ const SKIP_DIRS = new Set(["node_modules", "build", "dist", ".git", ".scratch", 
 const MAX_LINES = {
   e2eSuite: 1200,
   goTest: 1000,
-  tsTest: 1100, // 校准于当前最大单文件 tests/nodeDraftController.undo.test.ts (1038 行)
+  tsTest: 1100,
 };
 
 function walkFiles(dir, out = []) {

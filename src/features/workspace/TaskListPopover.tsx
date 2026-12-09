@@ -25,7 +25,7 @@ import {
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/api/client";
 import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
-import type { CanvasReadState } from "@/features/canvas/canvasSyncCoordinator";
+import type { CanvasReadState } from "@/features/canvas/canvasStore";
 
 export interface TaskListPopoverProps {
   open: boolean;

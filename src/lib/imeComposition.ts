@@ -7,7 +7,7 @@ export interface ImeCompositionOptions {
 
 type CompositionPhase = "idle" | "composing" | "settling";
 
-export function flushEditorDomObserver(view: EditorView): void {
+function flushEditorDomObserver(view: EditorView): void {
   const internals = view as unknown as {
     isDestroyed?: boolean;
     docView: unknown;

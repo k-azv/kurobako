@@ -1,6 +1,6 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { ComponentProps } from "react";
-import type { VersionApplyOutcome } from "@/features/canvas/canvasVersionCoordinator";
+import type { VersionApplyOutcome } from "@/features/canvas/draftOverwritePreview";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { MetadataPanel } from "@/features/media/mediaViewerMetadata";
 import {

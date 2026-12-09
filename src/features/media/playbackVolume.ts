@@ -16,7 +16,7 @@ function defaultPlaybackVolumeState(): PlaybackVolumeState {
   return { sliderPct: DEFAULT_PLAYBACK_VOLUME_PCT, muted: false };
 }
 
-export function clampVolumePct(value: number, fallback = DEFAULT_PLAYBACK_VOLUME_PCT): number {
+function clampVolumePct(value: number, fallback = DEFAULT_PLAYBACK_VOLUME_PCT): number {
   if (!Number.isFinite(value)) {
     return fallback;
   }
@@ -109,7 +109,7 @@ function defaultStorage(): VolumeStorage | null {
   }
 }
 
-export interface SetSliderPctOptions {
+interface SetSliderPctOptions {
   readonly persist?: boolean;
 }
 
@@ -211,8 +211,8 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   });
 }
 
-export const getPlaybackVolumeSnapshot = defaultStore.getSnapshot;
-export const subscribePlaybackVolume = defaultStore.subscribe;
+const getPlaybackVolumeSnapshot = defaultStore.getSnapshot;
+const subscribePlaybackVolume = defaultStore.subscribe;
 export const setPlaybackVolumePct = defaultStore.setSliderPct;
 export const stepPlaybackVolume = defaultStore.stepSliderPct;
 export const togglePlaybackMuted = defaultStore.toggleMuted;

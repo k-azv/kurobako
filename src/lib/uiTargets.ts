@@ -1,7 +1,7 @@
 const textEntryControls = "input,textarea,select,[contenteditable='true']";
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
 
-export const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .hud-pill, .task-trigger, .canvas-zoom-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
+const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .hud-pill, .task-trigger, .canvas-zoom-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
 
 const escapeLayerSelectors = [
   ".ui-dialog",

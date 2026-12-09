@@ -30,9 +30,9 @@ export interface CanvasBubbleShortcutFacts {
   readonly hasSelection: FactValue;
 }
 
-export type CanvasCaptureAction = "close_canvas_layer";
+type CanvasCaptureAction = "close_canvas_layer";
 
-export type CanvasBubbleAction = "undo" | "delete_selection";
+type CanvasBubbleAction = "undo" | "delete_selection";
 
 type ShortcutDecision<Action extends string> =
   | { readonly kind: "delegate_to_editor" }

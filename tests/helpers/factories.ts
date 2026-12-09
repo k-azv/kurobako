@@ -50,7 +50,7 @@ export function makeAsset(overrides: Partial<Asset> = {}): Asset {
   };
 }
 
-export function makeReferenceSlot(overrides: Partial<ReferenceSlot> = {}): ReferenceSlot {
+function makeReferenceSlot(overrides: Partial<ReferenceSlot> = {}): ReferenceSlot {
   return {
     kind: "independent_asset",
     source_node_id: "",

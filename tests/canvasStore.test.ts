@@ -7,7 +7,7 @@ import {
   queryKeys,
 } from "@/api/queries";
 import { createCanvasStore } from "@/features/canvas/canvasStore";
-import { CanvasSerialQueue } from "@/lib/asyncQueue";
+import { SerialQueue } from "@/lib/asyncQueue";
 import { makeCanvasNode, makeProject, makeTaskSummary } from "./helpers/factories";
 
 function makeCanvasSnapshot(
@@ -315,7 +315,7 @@ describe("canvasStore", () => {
 
   test("startProjectSync 管理初始 readState、仅位置拉取、删除清理与 StrictMode 丢弃", async () => {
     const store = createCanvasStore();
-    const queue = new CanvasSerialQueue();
+    const queue = new SerialQueue();
     const hubChannel: { emit: ((change: Change) => void) | null } = { emit: null };
     const hub = createResourceEventHub((listener) => {
       hubChannel.emit = listener;

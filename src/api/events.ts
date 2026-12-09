@@ -12,9 +12,8 @@ export interface ResourceEventHub {
   getLastRevision: () => number;
 }
 
-// 兼容读取后端新增的 Change.revision，待前后端合并后统一为强类型必填字段
 export function readChangeRevision(change: Change): number {
-  const revision = (change as { revision?: number }).revision ?? 0;
+  const revision = change.revision ?? 0;
   return Number.isFinite(revision) && revision > 0 ? revision : 0;
 }
 
@@ -64,8 +63,4 @@ const defaultResourceEventHub = createResourceEventHub((listener) =>
 
 export function subscribeResourceChanges(listener: ResourceChangeListener): () => void {
   return defaultResourceEventHub.subscribe(listener);
-}
-
-export function getLastResourceRevision(): number {
-  return defaultResourceEventHub.getLastRevision();
 }

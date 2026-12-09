@@ -1,4 +1,7 @@
-export type MediaExportSource =
+import { useMemo, useSyncExternalStore } from "react";
+import { api, formatApiError } from "@/api/client";
+
+type MediaExportSource =
   | { readonly kind: "asset"; readonly id: string }
   | { readonly kind: "blob"; readonly id: string };
 
@@ -8,7 +11,7 @@ export interface MediaExportRequest {
   readonly restoreFocus: () => void;
 }
 
-export interface MediaExportReceipt {
+interface MediaExportReceipt {
   readonly source: MediaExportSource;
   readonly fileName: string;
   readonly path: string;
@@ -154,4 +157,24 @@ function safeRestoreFocus(restoreFocus: () => void): void {
 function baseName(path: string): string {
   const normalized = path.replace(/[\\/]+$/, "");
   return normalized.split(/[\\/]/).pop() ?? "";
+}
+
+interface MediaExportHandle {
+  coordinator: MediaExportCoordinator;
+  state: MediaExportSnapshot;
+}
+
+export function useMediaExport(): MediaExportHandle {
+  const coordinator = useMemo(
+    () =>
+      new MediaExportCoordinator({
+        chooseExportPath: api.mediaFiles.chooseExportPath,
+        exportAsset: api.assets.exportAssetToFile,
+        exportBlob: api.assets.exportBlobToFile,
+        formatError: (cause) => formatApiError(cause, "library", "另存为失败，请重试"),
+      }),
+    [],
+  );
+  const state = useSyncExternalStore(coordinator.subscribe, coordinator.getSnapshot);
+  return { coordinator, state };
 }

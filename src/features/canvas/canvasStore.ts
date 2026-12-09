@@ -24,7 +24,7 @@ import {
 } from "@/api/events";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { RefObject } from "react";
-import type { CanvasSerialQueue } from "@/lib/asyncQueue";
+import type { SerialQueue } from "@/lib/asyncQueue";
 import { translateLibraryError } from "@/lib/errorMessages";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
@@ -50,7 +50,7 @@ interface CanvasResourceHandlers {
 
 interface CanvasProjectSyncOptions {
   projectID: string;
-  queue: CanvasSerialQueue;
+  queue: SerialQueue;
   getNextZIndex: () => number;
   setNextZIndex: (next: number) => void;
   invalidateCleanTextBody: (nodeID: string) => void;
@@ -748,7 +748,7 @@ export interface CanvasTextSaver {
 const TEXT_SAVE_DEBOUNCE_MS = 400;
 
 export function createTextSaver(options: {
-  queue: CanvasSerialQueue;
+  queue: SerialQueue;
   isTaskLocked: (nodeID: string) => boolean;
   onError: (message: string) => void;
   clearErrorIfCurrent: (message: string) => void;
@@ -864,7 +864,7 @@ export interface CanvasPositionSaver {
 
 export function createPositionSaver(options: {
   projectID: string;
-  queue: CanvasSerialQueue;
+  queue: SerialQueue;
   dragSessions: RefObject<Map<string, DragSession>>;
   onApplySavedPositions: (positions: readonly Position[]) => void;
   onError: (message: string) => void;
