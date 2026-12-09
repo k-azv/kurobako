@@ -276,6 +276,8 @@ export interface Node {
 
 export interface NodeConfigPatch {
   expected_revision?: number;
+  expected_provider_id?: string;
+  expected_model_id?: string;
   provider_id?: string;
   model_id?: string;
   input_mode?: string;
@@ -635,8 +637,8 @@ export const Nodes = {
   applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeDraft> {
     return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);
   },
-  applyVersionConfigToDraft(nodeID: string, versionID: string, expectedRevision: number): Promise<ApplyVersionConfigResult> {
-    return call("Nodes.ApplyVersionConfigToDraft", nodeID, versionID, expectedRevision);
+  applyVersionConfigToDraft(nodeID: string, versionID: string, expectedRevision: number, expectedSelectedVersionID: string): Promise<ApplyVersionConfigResult> {
+    return call("Nodes.ApplyVersionConfigToDraft", nodeID, versionID, expectedRevision, expectedSelectedVersionID);
   },
   assessDraftReferenceAdmission(nodeID: string, req: AssessDraftReferenceAdmissionRequest): Promise<DraftReferenceAdmissionResult> {
     return call("Nodes.AssessDraftReferenceAdmission", nodeID, req);
@@ -707,8 +709,8 @@ export const Nodes = {
   selectNodeVersion(nodeID: string, versionID: string): Promise<Node> {
     return call("Nodes.SelectNodeVersion", nodeID, versionID);
   },
-  selectNodeVersionWithConfig(nodeID: string, versionID: string, applyConfig: boolean, expectedDraftRevision: number): Promise<SelectVersionResult> {
-    return call("Nodes.SelectNodeVersionWithConfig", nodeID, versionID, applyConfig, expectedDraftRevision);
+  selectNodeVersionWithConfig(nodeID: string, versionID: string, applyConfig: boolean, expectedDraftRevision: number, expectedWireSignature: string): Promise<SelectVersionResult> {
+    return call("Nodes.SelectNodeVersionWithConfig", nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature);
   },
   setDraftAsset(id: string, slot: string, assetID: string): Promise<void> {
     return call("Nodes.SetDraftAsset", id, slot, assetID);
