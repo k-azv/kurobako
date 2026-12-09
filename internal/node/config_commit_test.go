@@ -332,3 +332,83 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 		t.Fatalf("conflicting restored reference SkippedReferenceCount = %d, want 1", restoreRes.SkippedReferenceCount)
 	}
 }
+
+func TestConfigCommitExpectedProviderAndModelIdentity(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	_, _, _, service, catalog := newTestNodeStore(t)
+
+	provider1, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "MiniMax-A", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret-a",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider2, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "MiniMax-B", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret-b",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	target, err := service.CreateNode(ctx, "project-1", "video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := service.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 首次未落盘配置也必须对照 defaultDraft 的服务商与模型身份
+	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
+		ExpectedProviderID: strPtr(provider2.ID),
+		ExpectedModelID:    strPtr(initial.ModelID),
+		Prompt:             strPtr("错服务商写入"),
+	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		t.Fatalf("mismatched initial ExpectedProviderID err = %v, want ErrDraftRevisionConflict", err)
+	}
+	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
+		ExpectedProviderID: strPtr(initial.ProviderID),
+		ExpectedModelID:    strPtr("MiniMax-Hailuo-02"),
+		Prompt:             strPtr("错模型写入"),
+	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		t.Fatalf("mismatched initial ExpectedModelID err = %v, want ErrDraftRevisionConflict", err)
+	}
+
+	// 2. 匹配默认身份的切换成功，随后使用旧模型身份提交参数或模式必须被拒绝
+	switched, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
+		ExpectedProviderID: strPtr(initial.ProviderID),
+		ExpectedModelID:    strPtr(initial.ModelID),
+		ProviderID:         strPtr(provider1.ID),
+		ModelID:            strPtr("MiniMax-Hailuo-2.3"),
+		InputMode:          strPtr("text-to-video"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
+		ExpectedProviderID: strPtr(provider1.ID),
+		ExpectedModelID:    strPtr("MiniMax-H3"),
+		Params:             map[string]string{"resolution": "768P"},
+	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		t.Fatalf("stale ExpectedModelID err = %v, want ErrDraftRevisionConflict", err)
+	}
+	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
+		ExpectedProviderID: strPtr(provider2.ID),
+		ExpectedModelID:    strPtr(switched.ModelID),
+		Params:             map[string]string{"resolution": "768P"},
+	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		t.Fatalf("stale ExpectedProviderID err = %v, want ErrDraftRevisionConflict", err)
+	}
+
+	// 匹配当前服务商与模型身份时正常落盘
+	updated, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
+		ExpectedProviderID: strPtr(provider1.ID),
+		ExpectedModelID:    strPtr("MiniMax-Hailuo-2.3"),
+		Params:             map[string]string{"resolution": "1080P"},
+	})
+	if err != nil || updated.Params["resolution"] != "1080P" {
+		t.Fatalf("matching identity patch = %#v, err=%v", updated, err)
+	}
+}

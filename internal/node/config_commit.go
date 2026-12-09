@@ -14,20 +14,22 @@ import (
 )
 
 type NodeConfigPatch struct {
-	ExpectedRevision *int                         `json:"expected_revision,omitempty"`
-	ProviderID       *string                      `json:"provider_id,omitempty"`
-	ModelID          *string                      `json:"model_id,omitempty"`
-	InputMode        *string                      `json:"input_mode,omitempty"`
-	Prompt           *string                      `json:"prompt,omitempty"`
-	Params           map[string]string            `json:"params,omitempty"`
-	DeleteParamKeys  []string                     `json:"delete_param_keys,omitempty"`
-	ReplaceParams    bool                         `json:"replace_params,omitempty"`
-	References       *[]ReferenceSlot             `json:"references,omitempty"`
-	ExpectedPrompt   *string                      `json:"-"`
-	ExpectedNodeType string                       `json:"-"`
-	ParamStash       map[string]map[string]string `json:"-"`
-	DeleteStashKeys  []string                     `json:"-"`
-	ReferenceRestore *ReferenceRestorePatch       `json:"-"`
+	ExpectedRevision   *int                         `json:"expected_revision,omitempty"`
+	ExpectedProviderID *string                      `json:"expected_provider_id,omitempty"`
+	ExpectedModelID    *string                      `json:"expected_model_id,omitempty"`
+	ProviderID         *string                      `json:"provider_id,omitempty"`
+	ModelID            *string                      `json:"model_id,omitempty"`
+	InputMode          *string                      `json:"input_mode,omitempty"`
+	Prompt             *string                      `json:"prompt,omitempty"`
+	Params             map[string]string            `json:"params,omitempty"`
+	DeleteParamKeys    []string                     `json:"delete_param_keys,omitempty"`
+	ReplaceParams      bool                         `json:"replace_params,omitempty"`
+	References         *[]ReferenceSlot             `json:"references,omitempty"`
+	ExpectedPrompt     *string                      `json:"-"`
+	ExpectedNodeType   string                       `json:"-"`
+	ParamStash         map[string]map[string]string `json:"-"`
+	DeleteStashKeys    []string                     `json:"-"`
+	ReferenceRestore   *ReferenceRestorePatch       `json:"-"`
 }
 
 func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, error) {
@@ -88,6 +90,12 @@ func (service *Service) commitNodeConfigPatch(
 		if !exists {
 			config = configFromDraft(service.defaultDraft(ctx, target.nodeType))
 			revision = 0
+		}
+		if patch.ExpectedProviderID != nil && config.ProviderID != *patch.ExpectedProviderID {
+			return ErrDraftRevisionConflict
+		}
+		if patch.ExpectedModelID != nil && config.ModelID != *patch.ExpectedModelID {
+			return ErrDraftRevisionConflict
 		}
 		beforeSnapshot := draftSnapshotForUndo(config, target.linkedReferences, revision)
 

@@ -317,11 +317,11 @@ func (api nodesAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expecte
 	return api.service.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
 }
 
-func (api nodesAPI) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (node.ApplyVersionConfigResult, error) {
+func (api nodesAPI) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
 	if api.undo != nil {
-		return api.undo.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision)
+		return api.undo.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
 	}
-	return api.service.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision)
+	return api.service.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
 }
 
 // 节点引用连线
@@ -353,11 +353,11 @@ func (api nodesAPI) SelectNodeVersion(ctx context.Context, nodeID, versionID str
 	return api.service.SelectNodeVersion(ctx, nodeID, versionID)
 }
 
-func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int) (node.SelectVersionResult, error) {
+func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int, expectedWireSignature string) (node.SelectVersionResult, error) {
 	if api.undo != nil {
-		return api.undo.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedDraftRevision)
+		return api.undo.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature)
 	}
-	return api.service.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedDraftRevision)
+	return api.service.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature)
 }
 
 func (api nodesAPI) DeleteGenerationVersion(ctx context.Context, nodeID, versionID string) ([]node.NodeVersion, error) {

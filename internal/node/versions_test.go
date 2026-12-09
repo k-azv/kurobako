@@ -107,7 +107,7 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		if _, err := nodes.DeleteGenerationVersion(ctx, n1.ID, "version-1"); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("locked delete = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n1.ID, "version-1", 0); !errors.Is(err, generation.ErrNodeLocked) {
+		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n1.ID, "version-1", 0, ""); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("locked apply = %v", err)
 		}
 
@@ -117,10 +117,10 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		if _, err := nodes.DeleteGenerationVersion(ctx, n2.ID, "version-1"); !errors.Is(err, node.ErrVersionNotFound) {
 			t.Fatalf("foreign delete = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n2.ID, "version-1", 0); !errors.Is(err, node.ErrVersionNotFound) {
+		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n2.ID, "version-1", 0, ""); !errors.Is(err, node.ErrVersionNotFound) {
 			t.Fatalf("foreign apply = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n2.ID, "version-other", 0); err == nil {
+		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n2.ID, "version-other", 0, ""); err == nil {
 			t.Fatal("version without metadata applied")
 		}
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM node_config"); got != 0 {
@@ -278,7 +278,7 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		}
 		insertVersion(t, store, target.ID, "version-1", 1, output.ID, 400)
 
-		applied, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "version-1", before.Revision)
+		applied, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "version-1", before.Revision, "")
 		if err != nil || applied.SkippedRemovedCount != 2 || applied.SkippedUnwiredTextCount != 1 ||
 			!reflect.DeepEqual(applied.SkippedRemovedNames, []string{"已删除文本.txt", "已删除图片.png"}) ||
 			!reflect.DeepEqual(applied.SkippedUnwiredTextNames, []string{"未连线文本.txt"}) ||
@@ -292,7 +292,7 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		if d, _ := nodes.GetNode(ctx, target.ID); len(d.NodeReferences) != 2 || len(d.DraftAssets) != 1 || d.NextVersionNumber != 1 {
 			t.Fatalf("node after apply = %#v", d)
 		}
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "version-1", before.Revision); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		if _, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "version-1", before.Revision, ""); !errors.Is(err, node.ErrDraftRevisionConflict) {
 			t.Fatalf("stale apply = %v", err)
 		}
 	})
@@ -323,7 +323,7 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, store, tv.ID, "v-same", 1, outVid.ID, 100)
-		apSame, err := nodes.ApplyVersionConfigToDraft(ctx, tv.ID, "v-same", 0)
+		apSame, err := nodes.ApplyVersionConfigToDraft(ctx, tv.ID, "v-same", 0, "")
 		if err != nil || len(apSame.Draft.Errors) != 0 || len(apSame.Draft.References) != 2 ||
 			apSame.Draft.References[0].Role != "first_frame" || apSame.Draft.References[1].Role != "last_frame" {
 			t.Fatalf("same-blob roles = %#v, err=%v", apSame, err)
@@ -349,7 +349,7 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, store, ti.ID, "v-oq", 1, oi.ID, 100)
-		apOQ, err := nodes.ApplyVersionConfigToDraft(ctx, ti.ID, "v-oq", 0)
+		apOQ, err := nodes.ApplyVersionConfigToDraft(ctx, ti.ID, "v-oq", 0, "")
 		if err != nil || len(apOQ.Draft.Errors) == 0 || len(apOQ.Draft.References) != 2 {
 			t.Fatalf("over-quota draft = %#v, err=%v", apOQ, err)
 		}
@@ -574,6 +574,189 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		rows, _ := store.Query(ctx, `SELECT id,COALESCE(task_id,'') FROM generation_versions WHERE node_id=? AND id IN ('version-1','version-3') ORDER BY version_number`, c2.ID)
 		if len(rows.Values) != 2 || rows.Values[0][1] != "task-valid" || rows.Values[1][1] != "" {
 			t.Fatalf("restored task_ids = %#v", rows.Values)
+		}
+	})
+}
+
+func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
+	t.Parallel()
+	t.Run("select_version_with_config_rejects_wire_signature_mismatch_atomically", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		store, assets, _, nodes, catalog := newTestNodeStore(t)
+		providers, _ := catalog.ListProviders(ctx)
+		pid := providers[0].ID
+		model, _ := catalog.ResolveProviderModel(ctx, pid, "image-01", generation.NodeKindImage)
+		pj, _ := json.Marshal(generation.DefaultParams(model, "text"))
+
+		target, err := nodes.CreateNode(ctx, "project", "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+		src1, err := nodes.CreateNode(ctx, "project", "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+		src2, err := nodes.CreateNode(ctx, "project", "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+		img1 := importTestImage(t, assets, "project", "src1-a.png", 4, 4)
+		img1Updated := importTestImage(t, assets, "project", "src1-b.png", 4, 4)
+		if _, err := nodes.SetNodeContent(ctx, src1.ID, img1.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := nodes.AddNodeReference(ctx, src1.ID, target.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := nodes.AddNodeReference(ctx, src2.ID, target.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		// 配置中逆序保存 src2 在前、src1 在后，校验签名与 NodeDraft.references 顺序一致
+		draft, err := nodes.GetNodeDraft(ctx, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		draft.ProviderID, draft.ModelID, draft.InputMode, draft.Prompt = pid, "image-01", "reference", "当前提示词"
+		draft.References = []node.ReferenceSlot{
+			{Kind: "node_reference", SourceNodeID: src2.ID, Role: "reference"},
+			{Kind: "node_reference", SourceNodeID: src1.ID, Role: "reference"},
+		}
+		savedDraft, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		v1Out := importTestImage(t, assets, "project", "v1-out.png", 4, 4)
+		v2Out := importTestImage(t, assets, "project", "v2-out.png", 4, 4)
+		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
+			AssetID: v1Out.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
+			InputMode: "text", Prompt: "版本一提示词", ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
+			AssetID: v2Out.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
+			InputMode: "text", Prompt: "版本二提示词", ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		insertVersion(t, store, target.ID, "ver-1", 1, v1Out.ID, 100)
+		insertVersion(t, store, target.ID, "ver-2", 2, v2Out.ID, 200)
+		if _, err := store.Transaction(ctx, []sqlite.Statement{{
+			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id='ver-2' WHERE id=?",
+			Args: []any{v2Out.ID, target.ID},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+
+		type wireSlot struct {
+			SourceNodeID string `json:"source_node_id"`
+			AssetID      string `json:"asset_id"`
+		}
+		wireSig := func(d node.NodeDraft) string {
+			slots := []wireSlot{}
+			for _, slot := range d.References {
+				if slot.Kind == "node_reference" {
+					slots = append(slots, wireSlot{SourceNodeID: slot.SourceNodeID, AssetID: slot.AssetID})
+				}
+			}
+			raw, _ := json.Marshal(slots)
+			return string(raw)
+		}
+		staleSig := wireSig(savedDraft)
+
+		// 上游 src1 替换素材后，target 的 draft.Revision 未变但有效连线签名已过期
+		if _, err := nodes.SetNodeContent(ctx, src1.ID, img1Updated.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", true, savedDraft.Revision, staleSig); !errors.Is(err, node.ErrDraftRevisionConflict) {
+			t.Fatalf("stale wire signature err = %v, want ErrDraftRevisionConflict", err)
+		}
+		// 原子性：版本指针、当前素材与草稿提示词均未被写入
+		gotNode, _ := nodes.GetNode(ctx, target.ID)
+		gotDraft, _ := nodes.GetNodeDraft(ctx, target.ID)
+		if gotNode.SelectedVersionID != "ver-2" || gotNode.CurrentAssetID != v2Out.ID || gotDraft.Prompt != "当前提示词" {
+			t.Fatalf("atomic reject violated: node=%#v draft=%#v", gotNode, gotDraft)
+		}
+
+		// applyConfig=false 时忽略连线签名，正常切换版本且不改草稿
+		noCfg, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", false, savedDraft.Revision, staleSig)
+		if err != nil || noCfg.AppliedConfig || noCfg.Node.SelectedVersionID != "ver-1" {
+			t.Fatalf("applyConfig=false with stale sig = %#v, err=%v", noCfg, err)
+		}
+
+		// 使用最新连线签名时成功切换版本并应用配置
+		freshSig := wireSig(gotDraft)
+		okRes, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-2", true, gotDraft.Revision, freshSig)
+		if err != nil || !okRes.AppliedConfig || okRes.Node.SelectedVersionID != "ver-2" {
+			t.Fatalf("matching wire signature failed = %#v, err=%v", okRes, err)
+		}
+
+		// 无连线节点传入 "[]" 校验通过，传入非空连线签名则被原子拒绝
+		noWireNode, err := nodes.CreateNode(ctx, "project", "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+		nv1 := importTestImage(t, assets, "project", "nw-v1.png", 4, 4)
+		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
+			AssetID: nv1.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
+			InputMode: "text", Prompt: "无连线版本", ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		insertVersion(t, store, noWireNode.ID, "nw-1", 1, nv1.ID, 100)
+		if _, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, `[{"source_node_id":"missing","asset_id":""}]`); !errors.Is(err, node.ErrDraftRevisionConflict) {
+			t.Fatalf("non-empty wire sig on empty node err = %v, want ErrDraftRevisionConflict", err)
+		}
+		if res, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, "[]"); err != nil || !res.AppliedConfig || res.ApplyResult.Draft.Prompt != "无连线版本" {
+			t.Fatalf("empty wire sig [] failed = %#v, err=%v", res, err)
+		}
+	})
+
+	t.Run("apply_version_config_checks_expected_selected_version_id", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		store, assets, _, nodes, catalog := newTestNodeStore(t)
+		providers, _ := catalog.ListProviders(ctx)
+		pid := providers[0].ID
+		model, _ := catalog.ResolveProviderModel(ctx, pid, "image-01", generation.NodeKindImage)
+		pj, _ := json.Marshal(generation.DefaultParams(model, "text"))
+
+		target, err := nodes.CreateNode(ctx, "project", "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v1Out := importTestImage(t, assets, "project", "sel-v1.png", 4, 4)
+		v2Out := importTestImage(t, assets, "project", "sel-v2.png", 4, 4)
+		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
+			AssetID: v1Out.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
+			InputMode: "text", Prompt: "版本一配置", ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		insertVersion(t, store, target.ID, "ver-1", 1, v1Out.ID, 100)
+		insertVersion(t, store, target.ID, "ver-2", 2, v2Out.ID, 200)
+		if _, err := store.Transaction(ctx, []sqlite.Statement{{
+			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id='ver-2' WHERE id=?",
+			Args: []any{v2Out.ID, target.ID},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 预期选用版本为 ver-1，但实际已被切到 ver-2 -> 拒绝且不改草稿
+		if _, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "ver-1", 0, "ver-1"); !errors.Is(err, node.ErrSelectedVersionChanged) {
+			t.Fatalf("changed selected version err = %v, want ErrSelectedVersionChanged", err)
+		}
+		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 0 || d.Prompt != "" {
+			t.Fatalf("ApplyVersionConfigToDraft mutated draft after ErrSelectedVersionChanged: %#v", d)
+		}
+
+		// 匹配当前选用版本 ver-2 -> 正常写入
+		applied, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "ver-1", 0, "ver-2")
+		if err != nil || applied.Draft.Prompt != "版本一配置" || applied.Draft.Revision != 1 {
+			t.Fatalf("matching expected selected version failed = %#v, err=%v", applied, err)
 		}
 	})
 }

@@ -1,11 +1,13 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -16,6 +18,33 @@ import (
 var ErrVersionNotFound = errors.New("node: generation version not found")
 
 var ErrCannotDeleteSelectedVersion = errors.New("当前选用的生成版本不能删除")
+
+var ErrSelectedVersionChanged = errors.New("node: selected version changed")
+
+type wireSignatureSlot struct {
+	SourceNodeID string `json:"source_node_id"`
+	AssetID      string `json:"asset_id"`
+}
+
+func encodeWireSignature(references []ReferenceSlot) (string, error) {
+	slots := make([]wireSignatureSlot, 0, len(references))
+	for _, slot := range references {
+		if slot.Kind != "node_reference" {
+			continue
+		}
+		slots = append(slots, wireSignatureSlot{
+			SourceNodeID: slot.SourceNodeID,
+			AssetID:      slot.AssetID,
+		})
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(slots); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
+}
 
 type NodeVersion struct {
 	ID            string              `json:"id"`
@@ -165,8 +194,8 @@ type SelectVersionResult struct {
 	UndoScope     string                    `json:"undo_scope,omitempty"`
 }
 
-func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int) (SelectVersionResult, error) {
-	result, _, _, err := service.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedDraftRevision)
+func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int, expectedWireSignature string) (SelectVersionResult, error) {
+	result, _, _, err := service.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature)
 	return result, err
 }
 
@@ -175,6 +204,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 	nodeID, versionID string,
 	applyConfig bool,
 	expectedDraftRevision int,
+	expectedWireSignature string,
 ) (SelectVersionResult, NodeContentSnapshot, *NodeConfigTransition, error) {
 	var (
 		out        SelectVersionResult
@@ -206,7 +236,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 			Args: []any{assetRecord.ID, version.ID, nodeID},
 		}}
 		if applyConfig {
-			applyResult, draftStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, current, version, true, expectedDraftRevision)
+			applyResult, draftStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, current, version, true, expectedDraftRevision, expectedWireSignature)
 			if err != nil {
 				return err
 			}
@@ -232,13 +262,16 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 	return out, beforeNode, transition, nil
 }
 
-func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (ApplyVersionConfigResult, error) {
-	result, _, err := service.ApplyVersionConfigToDraftWithTransition(ctx, nodeID, versionID, expectedRevision)
+func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (ApplyVersionConfigResult, error) {
+	result, _, err := service.ApplyVersionConfigToDraftWithTransition(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
 	return result, err
 }
 
-func (service *Service) ApplyVersionConfigToDraftWithTransition(ctx context.Context, nodeID, versionID string, expectedRevision int) (result ApplyVersionConfigResult, transition NodeConfigTransition, err error) {
+func (service *Service) ApplyVersionConfigToDraftWithTransition(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (result ApplyVersionConfigResult, transition NodeConfigTransition, err error) {
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
+		if expectedSelectedVersionID != "" && record.SelectedVersionID != expectedSelectedVersionID {
+			return ErrSelectedVersionChanged
+		}
 		version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, versionID)
 		if errors.Is(err, generation.ErrVersionNotFound) {
 			return ErrVersionNotFound
@@ -249,7 +282,7 @@ func (service *Service) ApplyVersionConfigToDraftWithTransition(ctx context.Cont
 		if version.ProjectID != record.ProjectID {
 			return ErrVersionNotFound
 		}
-		planned, draftStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, record, version, true, expectedRevision)
+		planned, draftStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, record, version, true, expectedRevision, "")
 		if err != nil {
 			return err
 		}
@@ -273,6 +306,7 @@ func (service *Service) planApplyVersionConfig(
 	version generation.VersionRow,
 	checkRevision bool,
 	expectedRevision int,
+	expectedWireSignature string,
 ) (ApplyVersionConfigResult, []sqlite.Statement, NodeConfigTransition, error) {
 	result := ApplyVersionConfigResult{
 		SkippedRemovedNames:     []string{},
@@ -287,6 +321,16 @@ func (service *Service) planApplyVersionConfig(
 	}
 	if !exists {
 		config = configFromDraft(service.defaultDraft(ctx, record.Type))
+	}
+	references := preservedNodeReferenceSlots(record, config.References)
+	if expectedWireSignature != "" {
+		currentSignature, err := encodeWireSignature(references)
+		if err != nil {
+			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
+		}
+		if currentSignature != expectedWireSignature {
+			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, ErrDraftRevisionConflict
+		}
 	}
 	beforeSnapshot := draftSnapshotForUndo(config, record.NodeReferences, revision)
 	metadata, err := service.assets.GetAssetMetadata(ctx, version.OutputAssetID)
@@ -307,7 +351,6 @@ func (service *Service) planApplyVersionConfig(
 		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本参数不是有效的 JSON 对象")
 	}
 
-	references := preservedNodeReferenceSlots(record, config.References)
 	// 同 Blob 去重仅作用于保留的连线，metadata 中同一 Blob 担任多角色的槽位保持独立
 	wiredAssetIDs := map[string]bool{}
 	wiredBlobIDs := map[string]bool{}
