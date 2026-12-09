@@ -570,7 +570,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         throw cause;
       }
       if (!result.applied) {
-        showNotice("没有可撤销的操作");
+        showNotice(result.notice || "没有可撤销的操作");
         return false;
       }
       await reloadCanvas();
@@ -598,7 +598,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           }
           throw cause;
         }
-        if (!result.applied) return false;
+        if (!result.applied) {
+          if (result.notice) showNotice(result.notice);
+          return false;
+        }
         await reloadCanvas(targetNodeID);
         if (result.notice) showNotice(result.notice);
         return true;

@@ -2,7 +2,7 @@
   // 死代码门禁维护铁律：
   // 严禁通过向 ignore / ignoreFiles / ignoreIssues / ignoreDependencies 追加业务文件或导出条目来绕过 knip 报错；
   // 遇到未使用文件、导出、类型或依赖时，一律直接删除冗余代码或收紧导出边界；
-  // 仅代码生成器产物（src/mygo.ts）与设计系统原语出口（src/components/ui/）允许保留静态声明。
+  // 仅代码生成器产物（src/mygo.ts）与设计系统原语出口（src/components/ui/）允许保留静态声明
   "$schema": "./node_modules/knip/schema.json",
   // MyGo CLI 配置文件与前端入口
   "entry": ["src/main.tsx", "mygo.config.ts"],

@@ -1,20 +1,20 @@
 /**
- * 前端架构边界门禁（基于 vite/oxc 真实 TypeScript/TSX AST 解析，零历史基线豁免）。
+ * 前端架构边界门禁（基于 vite/oxc 真实 TypeScript/TSX AST 解析，零历史基线豁免）
  *
  * 强制守卫以下边界：
  * 1. no-barrel：禁止 src/ 下的 index.ts(x)/mts/cts barrel 文件
  * 2. no-cross-feature-import：平级 src/features/* 之间零跨目录导入（仅 src/App.tsx 与 src/features/workspace/Workspace.tsx 可做顶层单向装配）
  * 3. no-component-to-feature-import：src/components/ 严禁反向导入 src/features/
- * 4. mygo-only-in-api：禁止 src/api/ 之外直接导入 src/mygo.ts 或 mygo-runtime 的 call/event（仅保留桌面事件如 onFileDrop / FileDrop）
+ * 4. mygo-only-in-api：禁止 src/api/ 之外直接导入或再导出 src/mygo.ts 或 mygo-runtime 的 call/event（仅保留桌面事件如 onFileDrop / FileDrop）
  * 5. resource-changed-restricted：禁止 src/api/ 之外直接访问或订阅原始 resourceChanged 事件
  * 6. async-queue-restricted：src/lib/asyncQueue.ts 仅允许 src/api/ 与 src/features/canvas/ 导入
  * 7. no-feature-export-class：禁止 src/features/ 导出 class
  * 8. no-feature-use-sync-external-store：禁止 src/features/ 直接导入或调用 useSyncExternalStore
  *
  * 门禁维护铁律：
- * 严禁通过新增白名单、豁免条目、基线列表或 ignore 绕过门禁报错。
+ * 严禁通过新增白名单、豁免条目、基线列表或 ignore 绕过门禁报错
  * 日常功能开发遇到报错必须按提示调整业务模块边界、提炼共享组件至 src/components/shared/ 或纯工具至 src/lib/；
- * 仅在新增独立业务领域包或全新基础设施层且同步更新 CODING_STANDARDS.md 时才允许调整本脚本规则定义。
+ * 仅在新增独立业务领域包或全新基础设施层且同步更新 CODING_STANDARDS.md 时才允许调整本脚本规则定义
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -107,6 +107,17 @@ function collectForbiddenMygoRuntimeImports(importNode, targetSet) {
       spec.imported?.type === "Identifier" ? spec.imported.name : readStaticString(spec.imported);
     if (!importedName || !ALLOWED_MYGO_RUNTIME_IMPORTS.has(importedName)) {
       targetSet.add(importedName ?? "unknown");
+    }
+  }
+}
+
+function collectForbiddenMygoRuntimeExports(exportNode, targetSet) {
+  for (const spec of exportNode.specifiers ?? []) {
+    if (spec.type !== "ExportSpecifier") continue;
+    const localName =
+      spec.local?.type === "Identifier" ? spec.local.name : readStaticString(spec.local);
+    if (!localName || !ALLOWED_MYGO_RUNTIME_IMPORTS.has(localName)) {
+      targetSet.add(localName ?? "unknown");
     }
   }
 }
@@ -220,12 +231,17 @@ function inspectFile(file, failures) {
         return;
       }
 
-      case "ExportNamedDeclaration":
-        recordSpecifier(readStaticString(node.source));
+      case "ExportNamedDeclaration": {
+        const raw = readStaticString(node.source);
+        recordSpecifier(raw);
+        if (!isApiOrMygo && raw === "mygo-runtime") {
+          collectForbiddenMygoRuntimeExports(node, forbiddenMygoRuntimeImports);
+        }
         if (isFeatureFile && node.declaration?.type === "ClassDeclaration") {
           hasFeatureExportClass = true;
         }
         return;
+      }
 
       case "ExportDefaultDeclaration":
         if (
@@ -237,9 +253,14 @@ function inspectFile(file, failures) {
         }
         return;
 
-      case "ExportAllDeclaration":
-        recordSpecifier(readStaticString(node.source));
+      case "ExportAllDeclaration": {
+        const raw = readStaticString(node.source);
+        recordSpecifier(raw);
+        if (!isApiOrMygo && raw === "mygo-runtime") {
+          forbiddenMygoRuntimeImports.add("*");
+        }
         return;
+      }
 
       case "ImportExpression": {
         const raw = readStaticString(node.source);
@@ -250,11 +271,16 @@ function inspectFile(file, failures) {
         return;
       }
 
-      case "TSImportEqualsDeclaration":
+      case "TSImportEqualsDeclaration": {
         if (node.moduleReference?.type === "TSExternalModuleReference") {
-          recordSpecifier(readStaticString(node.moduleReference.expression));
+          const raw = readStaticString(node.moduleReference.expression);
+          recordSpecifier(raw);
+          if (!isApiOrMygo && raw === "mygo-runtime") {
+            forbiddenMygoRuntimeImports.add("require()");
+          }
         }
         return;
+      }
 
       case "TSImportType": {
         const raw =
