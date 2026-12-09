@@ -440,7 +440,7 @@ func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (nod
 		if operationErr != nil {
 			return operationErr
 		}
-		if rules[nodeRecord.Type].ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
+		if !assetReady(assetRecord) || rules[nodeRecord.Type].ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
 			return fmt.Errorf("node: incompatible content")
 		}
 		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?", Args: []any{aid, id}}})

@@ -114,7 +114,7 @@ func (service *Service) PrepareNodeFromAssetStatements(
 	if err != nil {
 		return Node{}, nil, err
 	}
-	if assetRecord.ProjectID != projectID || assetRecord.Kind == "text" {
+	if !assetReady(assetRecord) || assetRecord.ProjectID != projectID || assetRecord.Kind == "text" {
 		return Node{}, nil, fmt.Errorf("node: 素材类型与节点不兼容")
 	}
 	rule, ok := rules[assetRecord.Kind]
@@ -153,7 +153,7 @@ func (service *Service) FillEmptyNodeFromAsset(
 			return operationErr
 		}
 		rule, known := rules[nodeRecord.Type]
-		if assetRecord.ProjectID != nodeRecord.ProjectID || assetRecord.Kind == "text" ||
+		if !assetReady(assetRecord) || assetRecord.ProjectID != nodeRecord.ProjectID || assetRecord.Kind == "text" ||
 			!known || rule.ContentKind != assetRecord.Kind {
 			return fmt.Errorf("node: incompatible content")
 		}

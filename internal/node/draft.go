@@ -714,7 +714,7 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 				if !ok {
 					return fmt.Errorf("%w: %s", asset.ErrAssetNotFound, slot.AssetID)
 				}
-				if assetRecord.Kind == "text" || assetRecord.ProjectID != projectID {
+				if !assetReady(assetRecord) || assetRecord.Kind == "text" || assetRecord.ProjectID != projectID {
 					return fmt.Errorf("node: 请选择本项目媒体素材")
 				}
 			case "node_reference":
@@ -785,7 +785,7 @@ func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string)
 		if operationErr != nil {
 			return operationErr
 		}
-		if assetRecord.ProjectID != nodeRecord.ProjectID {
+		if !assetReady(assetRecord) || assetRecord.ProjectID != nodeRecord.ProjectID {
 			return fmt.Errorf("node: incompatible project")
 		}
 		config, revision, exists, operationErr := service.loadDraftConfig(ctx, id)
