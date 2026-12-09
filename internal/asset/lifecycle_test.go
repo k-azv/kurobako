@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -513,8 +512,12 @@ func TestManagedRemovalErrorsAndCleanupBoundaries(t *testing.T) {
 	if res, err := f.service.DeleteProjectAsset(f.ctx, inMiss.ID, []string{outA.ID}, true); err != nil || !res.Deleted {
 		t.Fatalf("missing file delete = %#v, err=%v", res, err)
 	}
-	if want := []platform.Change{{Resource: platform.AssetResource, ID: inMiss.ID, Kind: "deleted"}, {Resource: platform.AssetResource, ID: outA.ID, Kind: "updated"}}; !slices.Equal(rec.Snapshot(), want) {
-		t.Fatalf("events = %#v, want %#v", rec.Snapshot(), want)
+	gotEvents := rec.Snapshot()
+	if len(gotEvents) != 2 ||
+		gotEvents[0].Resource != platform.AssetResource || gotEvents[0].ID != inMiss.ID || gotEvents[0].Kind != "deleted" ||
+		gotEvents[1].Resource != platform.AssetResource || gotEvents[1].ID != outA.ID || gotEvents[1].Kind != "updated" ||
+		gotEvents[0].Revision == 0 || gotEvents[1].Revision <= gotEvents[0].Revision {
+		t.Fatalf("events = %#v", gotEvents)
 	}
 
 	inDir := uploadTestPNG(t, f, "project", "in-dir.png", 66)

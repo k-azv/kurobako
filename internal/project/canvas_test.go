@@ -335,7 +335,9 @@ func TestCanvasReferencesAndDownstreamCascades(t *testing.T) {
 		t.Fatalf("downstream draft after batch delete = %#v", draft)
 	}
 	wantChg := platform.Change{Resource: platform.NodeResource, ID: mid.Node.ID, Kind: "updated"}
-	if !slices.Contains(chg.Snapshot(), wantChg) {
+	if !slices.ContainsFunc(chg.Snapshot(), func(event platform.Change) bool {
+		return event.Resource == wantChg.Resource && event.ID == wantChg.ID && event.Kind == wantChg.Kind && event.Revision > 0
+	}) {
 		t.Fatalf("missing downstream update change in %#v", chg.Snapshot())
 	}
 

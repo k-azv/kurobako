@@ -413,9 +413,7 @@ func TestStartupReconcilesInterruptedTextAndUnidentifiedTasks(t *testing.T) {
 			{Resource: platform.TaskResource, ID: "task-running", Kind: "updated"}, {Resource: platform.NodeResource, ID: "node-running", Kind: "updated"},
 			{Resource: platform.TaskResource, ID: "task-local-queued", Kind: "updated"}, {Resource: platform.NodeResource, ID: "node-local-queued", Kind: "updated"},
 		}
-		if !slices.Equal(rec.Snapshot(), want) {
-			t.Fatalf("events = %#v, want %#v", rec.Snapshot(), want)
-		}
+		assertChangesMatch(t, rec.Snapshot(), want)
 	})
 
 	t.Run("unidentified media matrix and remote text", func(t *testing.T) {
@@ -719,9 +717,10 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 			platform.Change{Resource: platform.TaskResource, ID: "phase2-media-archiving", Kind: "updated"}, platform.Change{Resource: platform.NodeResource, ID: "node-phase2-media-archiving", Kind: "updated"},
 			platform.Change{Resource: platform.TaskResource, ID: "phase2-media-submitting", Kind: "updated"}, platform.Change{Resource: platform.TaskResource, ID: "phase2-remote-submitting", Kind: "updated"},
 		)
-		if len(events) < len(wantEvents) || !slices.Equal(events[:len(wantEvents)], wantEvents) {
+		if len(events) < len(wantEvents) {
 			t.Fatalf("events = %#v, want prefix %#v", events, wantEvents)
 		}
+		assertChangesMatch(t, events[:len(wantEvents)], wantEvents)
 
 		p2At := second.tasks["phase2-media-local"].UpdatedAt
 		for id, msg := range map[string]string{
@@ -827,9 +826,7 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 				}
 				events := rec.Snapshot()
 				if failPhase2 {
-					if !slices.Equal(events, []platform.Change{{Resource: platform.TaskResource, ID: p1.ID, Kind: "updated"}, {Resource: platform.NodeResource, ID: p1.NodeID, Kind: "updated"}}) {
-						t.Fatalf("events = %#v", events)
-					}
+					assertChangesMatch(t, events, []platform.Change{{Resource: platform.TaskResource, ID: p1.ID, Kind: "updated"}, {Resource: platform.NodeResource, ID: p1.NodeID, Kind: "updated"}})
 					_ = stack.close()
 					reopened := openRecoveryStack(t, dir, false, nil)
 					snap := captureSnapshot(t, reopened.ctx, reopened.store)

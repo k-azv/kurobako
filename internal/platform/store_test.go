@@ -168,7 +168,7 @@ func TestIDBatchAndChangesAndQuitCoordinator(t *testing.T) {
 	changes.Publish(platform.Change{Resource: platform.ProjectResource, ID: "p1", Kind: "created"})
 	unsub()
 	changes.Publish(platform.Change{Resource: platform.ProjectResource, ID: "p1", Kind: "renamed"})
-	want := platform.Change{Resource: platform.ProjectResource, ID: "p1", Kind: "created"}
+	want := platform.Change{Resource: platform.ProjectResource, ID: "p1", Kind: "created", Revision: 1}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("changes = %#v, want %#v", got, []platform.Change{want})
 	}

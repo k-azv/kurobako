@@ -114,7 +114,9 @@ func TestDeleteCanvasSelectionCapturesSnapshotAndRestoresEdges(t *testing.T) {
 		{Resource: platform.NodeResource, ID: src.Node.ID, Kind: "deleted"},
 		{Resource: platform.NodeResource, ID: dst.Node.ID, Kind: "updated"},
 	} {
-		if !slices.Contains(events, want) {
+		if !slices.ContainsFunc(events, func(event platform.Change) bool {
+			return event.Resource == want.Resource && event.ID == want.ID && event.Kind == want.Kind && event.Revision > 0
+		}) {
 			t.Fatalf("missing %#v in %#v", want, events)
 		}
 	}

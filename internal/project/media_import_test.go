@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -101,9 +100,7 @@ func TestCreateCanvasNodeFromMediaFileAndReader(t *testing.T) {
 		{Resource: platform.ProjectResource, ID: projectRecord.ID, Kind: "canvas-updated"},
 		{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"},
 	}
-	if events := recorder.Snapshot(); !slices.Equal(events, wantChanges) {
-		t.Fatalf("changes = %#v, want %#v", events, wantChanges)
-	}
+	assertProjectChanges(t, recorder.Snapshot(), wantChanges)
 	canvas, err := f.projects.GetCanvas(f.ctx, projectRecord.ID)
 	if err != nil || len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != value.Node.ID ||
 		canvas.Nodes[0].X != 42 || canvas.Nodes[0].Y != 24 || canvas.Nodes[0].ZIndex != 1 {
@@ -288,9 +285,7 @@ func TestCreateCanvasNodeFromSavedPromptCreatesDraft(t *testing.T) {
 		{Resource: platform.ProjectResource, ID: targetProject.ID, Kind: "canvas-updated"},
 		{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"},
 	}
-	if events := recorder.Snapshot(); !slices.Equal(events, wantChanges) {
-		t.Fatalf("changes = %#v, want %#v", events, wantChanges)
-	}
+	assertProjectChanges(t, recorder.Snapshot(), wantChanges)
 	if testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM project_assets WHERE project_id=?", targetProject.ID) != 1 ||
 		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM nodes WHERE project_id=?", targetProject.ID) != 1 ||
 		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM node_drafts WHERE node_id=?", value.Node.ID) != 2 ||

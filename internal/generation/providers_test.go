@@ -154,8 +154,20 @@ func TestProviderTaskProtectionAndChanges(t *testing.T) {
 		{Resource: platform.ProviderResource, ID: summary.ID, Kind: "updated"},
 		{Resource: platform.ProviderResource, ID: summary.ID, Kind: "deleted"},
 	}
-	if !slices.Equal(rec.Snapshot(), want) {
-		t.Fatalf("events = %#v, want %#v", rec.Snapshot(), want)
+	assertChangesMatch(t, rec.Snapshot(), want)
+}
+
+func assertChangesMatch(t *testing.T, got, want []platform.Change) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("events = %#v, want %#v", got, want)
+	}
+	var prevRev uint64
+	for i := range want {
+		if got[i].Resource != want[i].Resource || got[i].ID != want[i].ID || got[i].Kind != want[i].Kind || got[i].Revision <= prevRev {
+			t.Fatalf("events = %#v, want %#v (monotonic revision)", got, want)
+		}
+		prevRev = got[i].Revision
 	}
 }
 
@@ -214,9 +226,7 @@ func TestProviderAndOptionsCacheFaultIsolation(t *testing.T) {
 			} else if cached, lErr := service.ListOptions(ctx, p.ID, "voice_id", false); lErr != nil || cached.FromCache {
 				t.Fatalf("stale cache after move: %#v, %v", cached, lErr)
 			}
-			if !slices.Equal(rec.Snapshot(), []platform.Change{{Resource: platform.ProviderResource, ID: p.ID, Kind: wantKind}}) {
-				t.Fatalf("events = %#v", rec.Snapshot())
-			}
+			assertChangesMatch(t, rec.Snapshot(), []platform.Change{{Resource: platform.ProviderResource, ID: p.ID, Kind: wantKind}})
 			reloaded, err := generation.New(nil, nil, dir).ListProviders(ctx)
 			noErr(t, err)
 			if (tc.action == "update" && (len(reloaded) != 1 || reloaded[0].Name != "降级账号" || reloaded[0].BaseURL != fake.URL()+"/moved")) ||

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/platform"
@@ -46,15 +45,27 @@ func TestProjectLifecyclePersistsViewportAndNotifies(t *testing.T) {
 		{Resource: platform.ProjectResource, ID: created.ID, Kind: "renamed"},
 		{Resource: platform.ProjectResource, ID: created.ID, Kind: "viewport-updated"},
 	}
-	if !slices.Equal(rec.Snapshot(), want) {
-		t.Fatalf("changes = %#v, want %#v", rec.Snapshot(), want)
-	}
+	assertProjectChanges(t, rec.Snapshot(), want)
 
 	_ = store.Close()
 	reopenedSvc := project.New(testkit.OpenStoreAt(t, dbPath), testkit.NewChanges(t), project.Dependencies{})
 	reopened, err := reopenedSvc.GetProject(ctx, created.ID)
 	if err != nil || reopened.Name != "开场" || reopened.Viewport != vp {
 		t.Fatalf("reopened = %#v, err=%v", reopened, err)
+	}
+}
+
+func assertProjectChanges(t *testing.T, got, want []platform.Change) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("changes = %#v, want %#v", got, want)
+	}
+	var prevRev uint64
+	for i := range want {
+		if got[i].Resource != want[i].Resource || got[i].ID != want[i].ID || got[i].Kind != want[i].Kind || got[i].Revision <= prevRev {
+			t.Fatalf("changes = %#v, want %#v (monotonic revision)", got, want)
+		}
+		prevRev = got[i].Revision
 	}
 }
 

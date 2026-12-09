@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -107,12 +106,11 @@ func TestFillEmptyNodeFromMediaFileNamesFromArchive(t *testing.T) {
 		filled.Media.Name != "假日照片.png" {
 		t.Fatalf("filled = %#v", filled)
 	}
-	wantChanges := []platform.Change{
-		{Resource: platform.AssetResource, ID: filled.CurrentAssetID, Kind: "created"},
-		{Resource: platform.NodeResource, ID: target.ID, Kind: "updated"},
-	}
-	if events := recorder.Snapshot(); !slices.Equal(events, wantChanges) {
-		t.Fatalf("changes = %#v, want %#v", events, wantChanges)
+	if events := recorder.Snapshot(); len(events) != 2 ||
+		events[0].Resource != platform.AssetResource || events[0].ID != filled.CurrentAssetID || events[0].Kind != "created" ||
+		events[1].Resource != platform.NodeResource || events[1].ID != target.ID || events[1].Kind != "updated" ||
+		events[0].Revision == 0 || events[1].Revision <= events[0].Revision {
+		t.Fatalf("changes = %#v", events)
 	}
 	detail, err := f.nodes.GetNode(f.ctx, target.ID)
 	if err != nil || detail.CurrentAssetID != filled.CurrentAssetID || detail.Name != "假日照片" {
@@ -176,12 +174,11 @@ func TestSetNodeMediaReplacesContentAndKeepsName(t *testing.T) {
 		result.Node.Media == nil || result.Node.Media.Width != 7 || result.Node.CurrentAssetID == oldAsset.ID {
 		t.Fatalf("replaced = %#v", result)
 	}
-	wantChanges := []platform.Change{
-		{Resource: platform.AssetResource, ID: result.Node.CurrentAssetID, Kind: "created"},
-		{Resource: platform.NodeResource, ID: target.ID, Kind: "updated"},
-	}
-	if events := recorder.Snapshot(); !slices.Equal(events, wantChanges) {
-		t.Fatalf("changes = %#v, want %#v", events, wantChanges)
+	if events := recorder.Snapshot(); len(events) != 2 ||
+		events[0].Resource != platform.AssetResource || events[0].ID != result.Node.CurrentAssetID || events[0].Kind != "created" ||
+		events[1].Resource != platform.NodeResource || events[1].ID != target.ID || events[1].Kind != "updated" ||
+		events[0].Revision == 0 || events[1].Revision <= events[0].Revision {
+		t.Fatalf("changes = %#v", events)
 	}
 	rows, err := f.store.Query(f.ctx,
 		"SELECT COALESCE(current_asset_id,''),COALESCE(selected_version_id,''),name,name_is_auto FROM nodes WHERE id=?",

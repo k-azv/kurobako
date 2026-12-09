@@ -356,9 +356,7 @@ func TestAssembledProjectDeletionPostCommitIsolation(t *testing.T) {
 			}
 			assertCleanupFile(t, s, pa.RelativePath, tc.failAsset)
 			assertCleanupFile(t, s, liBlob.RelativePath, true)
-			if !slices.Equal(rec.Snapshot(), []platform.Change{{Resource: platform.ProjectResource, ID: proj.ID, Kind: "deleted"}}) {
-				t.Fatalf("notifications = %#v", rec.Snapshot())
-			}
+			assertCleanupChanges(t, rec.Snapshot(), []platform.Change{{Resource: platform.ProjectResource, ID: proj.ID, Kind: "deleted"}})
 			testkit.AssertForeignKeys(t, s.store)
 		})
 	}
@@ -434,7 +432,19 @@ func TestAssembledProjectsAPIDeleteCanvasNodes(t *testing.T) {
 		{Resource: platform.NodeResource, ID: lockedNode.Node.ID, Kind: "deleted"},
 		{Resource: platform.NodeResource, ID: downstream.Node.ID, Kind: "updated"},
 	}
-	if !slices.Equal(okRec.Snapshot(), wantChanges) {
-		t.Fatalf("changes = %#v, want %#v", okRec.Snapshot(), wantChanges)
+	assertCleanupChanges(t, okRec.Snapshot(), wantChanges)
+}
+
+func assertCleanupChanges(t *testing.T, got, want []platform.Change) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("changes = %#v, want %#v", got, want)
+	}
+	var prevRev uint64
+	for i := range want {
+		if got[i].Resource != want[i].Resource || got[i].ID != want[i].ID || got[i].Kind != want[i].Kind || got[i].Revision <= prevRev {
+			t.Fatalf("changes = %#v, want %#v (monotonic revision)", got, want)
+		}
+		prevRev = got[i].Revision
 	}
 }
