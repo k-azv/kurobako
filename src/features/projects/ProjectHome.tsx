@@ -446,6 +446,9 @@ function useProjectCardActions({
       const renamed = await api.projects.renameProject(project.id, trimmed);
       updateProjectInCache(renamed);
       setError("");
+      if (!shouldRestore()) {
+        return;
+      }
       if (searchQuery.trim() && !projectMatchesSearch(renamed.name, searchQuery)) {
         focusSearch();
       } else if (restoreFocus) {

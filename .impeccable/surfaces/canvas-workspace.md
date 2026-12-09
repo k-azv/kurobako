@@ -50,7 +50,7 @@ Mode: Operate
 
 ## 更多参数
 
-「更多参数」接收 `Parameter.Advanced` 为真的进阶参数；视口宽度 `<= 760px` 时另外一次性收纳全部常规参数，常规参数位于弹层顶部「常用参数」组。弹层严格按 `Parameter.Group` 分组，不按参数名硬编码映射：存在两个及以上分组时渲染分组标题与组间细分隔线，仅一个分组时省略标题紧凑平铺。弹层以 Base UI 可用高度约束纵向滚动，短视口下末行仍可滚动到达，正常视口不出现滚动。
+「更多参数」接收 `Parameter.Advanced` 为真的进阶参数；视口宽度 `<= 760px` 时另外一次性收纳全部常规参数，常规参数位于弹层顶部「常用参数」组。弹层严格按 `Parameter.Group` 分组，不按参数名硬编码映射：存在两个及以上分组时渲染分组标题与组间细分隔线，仅一个分组时省略标题紧凑平铺。弹层以 Base UI 可用高度约束纵向滚动，短视口下末行仍可滚动到达，正常视口不出现滚动
 
 所有参数行统一为「左标签 + 右控件」两端对齐：左侧为 `12px` `--ink-secondary` 参数名，右侧为选择控件或暗房拨动开关，最小行高 `30px`。拨动开关通过 `src/components/ui/switch.tsx` 封装 `@base-ui/react/switch`，轨道 `34×20px`、圆珠 `14×14px`；开启时轨道与描边为 `--ink-primary`、圆珠为 `--ink-inverse`，关闭时轨道为 `--border-subtle`、描边为 `--border-strong`、圆珠为 `--ink-secondary`，状态转场为 `--motion-normal`（`200ms`）`--motion-ease-optical`，并通过 `role="switch"` 与 `aria-checked` 暴露当前值。`ParameterConstraint.disabled`、只读态或没有可选值时开关禁用
 

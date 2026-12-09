@@ -607,8 +607,7 @@
     font-size: 12px;
   }
 
-  .ui-collapsible-trigger[data-panel-open] .ui-collapsible-chevron,
-  .ui-collapsible-trigger[data-panel-open] .task-recent-chevron {
+  .ui-collapsible-trigger[data-panel-open] .ui-collapsible-chevron {
     transform: rotate(180deg);
   }
 
@@ -922,6 +921,12 @@
     box-shadow:
       var(--elevation-hud-pill),
       inset 0 0 0 1px var(--rim-resting);
+  }
+
+  .ui-surface-hud--focused {
+    box-shadow:
+      var(--elevation-hud-pill),
+      inset 0 0 0 1px var(--rim-focused);
   }
 }
 

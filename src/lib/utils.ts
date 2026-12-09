@@ -4,6 +4,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
+      ease: ["optical"],
       radius: ["micro", "xs", "sm", "md", "lg", "xl", "2xl", "pill"],
       shadow: [
         "rim-subtle",

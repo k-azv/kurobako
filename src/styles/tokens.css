@@ -107,6 +107,7 @@
   --color-*: initial;
   --radius-*: initial;
   --shadow-*: initial;
+  --blur-*: initial;
 
   --color-canvas: var(--surface-canvas);
   --color-sunken: var(--surface-sunken);

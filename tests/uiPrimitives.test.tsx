@@ -16,25 +16,43 @@ import { Surface } from "../src/components/ui/surface";
 describe("UI primitives", () => {
   test("Surface renders semantic element, variant, rim, and radius classes", async () => {
     const view = await render(
-      <Surface
-        as="section"
-        variant="hud"
-        rim="focused"
-        radius="pill"
-        data-testid="surface-probe"
-        aria-label="状态浮层"
-      >
-        内容
-      </Surface>,
+      <div>
+        <Surface
+          as="section"
+          variant="hud"
+          rim="focused"
+          radius="pill"
+          data-testid="surface-hud-focused"
+          aria-label="状态浮层"
+        >
+          聚焦
+        </Surface>
+        <Surface variant="hud" rim="resting" radius="pill" data-testid="surface-hud-resting">
+          静息
+        </Surface>
+        <Surface variant="hud" rim="none" radius="pill" data-testid="surface-hud-none">
+          无描边
+        </Surface>
+      </div>,
     );
 
-    const surface = view.byTestID<HTMLElement>("surface-probe");
-    expect(surface.tagName).toBe("SECTION");
-    expect(surface.getAttribute("aria-label")).toBe("状态浮层");
-    expect(surface.className).toContain("bg-glass-hud");
-    expect(surface.className).toContain("ui-surface-hud");
-    expect(surface.className).toContain("ring-rim-focused");
-    expect(surface.className).toContain("rounded-pill");
+    const focused = view.byTestID<HTMLElement>("surface-hud-focused");
+    expect(focused.tagName).toBe("SECTION");
+    expect(focused.getAttribute("aria-label")).toBe("状态浮层");
+    expect(focused.className).toContain("bg-glass-hud");
+    expect(focused.className).toContain("ui-surface-hud--focused");
+    expect(focused.className).not.toContain("ring-1");
+    expect(focused.className).toContain("rounded-pill");
+
+    const resting = view.byTestID<HTMLElement>("surface-hud-resting");
+    expect(resting.className).toContain("ui-surface-hud");
+    expect(resting.className).not.toContain("ui-surface-hud--focused");
+    expect(resting.className).not.toContain("ring-1");
+
+    const none = view.byTestID<HTMLElement>("surface-hud-none");
+    expect(none.className).toContain("shadow-hud-pill");
+    expect(none.className).not.toContain("ui-surface-hud");
+    expect(none.className).not.toContain("ring-1");
   });
 
   test("InputWell and TextAreaWell support plain inputs, leading/trailing adornments, and radius merging", async () => {

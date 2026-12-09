@@ -29,9 +29,14 @@ const MODULE_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const SUBSCRIPTION_CALLEE_NAMES = new Set(["on", "once", "off", "event", "addEventListener"]);
 
 const DEFAULT_TAILWIND_COLOR_PATTERN =
-  /^(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|accent|caret|decoration)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)(?:-\d+)?(?:\/(?:\d+|\[[^\]]+\]))?$/;
-const ARBITRARY_VISUAL_PATTERN =
-  /^(?:rounded|shadow|backdrop-blur)-\[.+|^(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|accent|caret|decoration)-\[(?:#|rgb|rgba|hsl|hsla|oklch|oklab|color-mix|color:|0_|\d+px_\d+px)/i;
+  /^(?:bg|text|border(?:-[trblxyse])?|ring|inset-ring|outline|fill|stroke|from|via|to|divide(?:-[xy])?|accent|caret|decoration)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)(?:-\d+)?(?:\/(?:\d+|\[[^\]]+\]))?$/;
+const DEFAULT_TAILWIND_BLUR_PATTERN = /^backdrop-blur(?:-(?:xs|sm|md|lg|xl|2xl|3xl))?$/;
+const ARBITRARY_RADIUS_OR_SHADOW_OR_BLUR_PATTERN =
+  /^(?:rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?|shadow|drop-shadow|inset-shadow|text-shadow|backdrop-blur)-\[.+\]$/;
+const ARBITRARY_COLOR_PREFIX_PATTERN =
+  /^(?:bg|text|border(?:-[trblxyse])?|ring|inset-ring|outline|fill|stroke|from|via|to|divide(?:-[xy])?|accent|caret|decoration)-\[([^\]]+)\](?:\/(?:\d+|\[[^\]]+\]))?$/i;
+const ARBITRARY_COLOR_VALUE_PATTERN =
+  /^(?:#|rgb\(|rgba\(|hsl\(|hsla\(|oklch\(|oklab\(|color-mix\(|hwb\(|lab\(|lch\(|color:|0_|\d+px_\d+px)/i;
 const ARBITRARY_FONT_SIZE_PATTERN = /^text-\[(?:length:)?([0-9.]+)(px|rem|em)\]$/i;
 
 const RAW_COLOR_PATTERN =
@@ -393,6 +398,16 @@ function toPxValue(rawNumber, unit) {
   return value;
 }
 
+function isArbitraryVisualToken(baseToken) {
+  if (DEFAULT_TAILWIND_BLUR_PATTERN.test(baseToken)) return true;
+  if (ARBITRARY_RADIUS_OR_SHADOW_OR_BLUR_PATTERN.test(baseToken)) return true;
+  const colorMatch = ARBITRARY_COLOR_PREFIX_PATTERN.exec(baseToken);
+  if (!colorMatch) return false;
+  const inner = colorMatch[1].trim();
+  if (ARBITRARY_COLOR_VALUE_PATTERN.test(inner)) return true;
+  return CSS_NAMED_COLORS.has(inner.toLowerCase());
+}
+
 function inspectTailwindClassString(rawText, file, seenTokens, failures) {
   for (const rawToken of rawText.split(/\s+/)) {
     if (!rawToken) continue;
@@ -407,10 +422,10 @@ function inspectTailwindClassString(rawText, file, seenTokens, failures) {
       continue;
     }
 
-    if (ARBITRARY_VISUAL_PATTERN.test(baseToken)) {
+    if (isArbitraryVisualToken(baseToken)) {
       seenTokens.add(rawToken);
       failures.push(
-        `[no-unconstrained-tailwind] 禁止使用视觉 arbitrary 类 "${rawToken}": ${file}（请改用 @theme inline 闭集类或语义原语）`,
+        `[no-unconstrained-tailwind] 禁止使用视觉 arbitrary 或默认模糊类 "${rawToken}": ${file}（请改用 @theme inline 闭集类或语义原语）`,
       );
       continue;
     }
@@ -527,49 +542,67 @@ function inspectInlineRadius(keyName, valueNode, file, failures) {
   }
 }
 
+function collectStaticExprBranches(node, out = []) {
+  if (!node || typeof node !== "object") return out;
+  if (node.type === "ConditionalExpression") {
+    collectStaticExprBranches(node.consequent, out);
+    collectStaticExprBranches(node.alternate, out);
+    return out;
+  }
+  if (node.type === "LogicalExpression") {
+    collectStaticExprBranches(node.left, out);
+    collectStaticExprBranches(node.right, out);
+    return out;
+  }
+  out.push(node);
+  return out;
+}
+
 function inspectInlineStyleProp(keyName, valueNode, file, failures) {
-  if (keyName === "fontSize") {
-    inspectInlineFontSize(valueNode, file, failures);
-    return;
-  }
-  if (INLINE_RADIUS_PROPS.has(keyName)) {
-    inspectInlineRadius(keyName, valueNode, file, failures);
-    return;
-  }
-  const strVal = readStaticString(valueNode);
-  if (!strVal) return;
-
-  if (INLINE_SHADOW_PROPS.has(keyName)) {
-    const trimmed = strVal.trim();
-    if (trimmed === "none" || trimmed === "inherit") return;
-    if (
-      RAW_COLOR_PATTERN.test(trimmed) ||
-      hasNamedColorToken(trimmed) ||
-      !ALLOWED_SHADOW_VAR_PATTERN.test(trimmed)
-    ) {
-      failures.push(
-        `[no-unconstrained-tailwind] 禁止内联 style 裸阴影 ${keyName}: "${trimmed}" (${file})`,
-      );
+  for (const branchNode of collectStaticExprBranches(valueNode)) {
+    if (keyName === "fontSize") {
+      inspectInlineFontSize(branchNode, file, failures);
+      continue;
     }
-    return;
-  }
-
-  if (INLINE_BLUR_PROPS.has(keyName)) {
-    const trimmed = strVal.trim();
-    if (trimmed !== "none" && trimmed !== "inherit" && !ALLOWED_BLUR_VAR_PATTERN.test(trimmed)) {
-      failures.push(
-        `[no-unconstrained-tailwind] 禁止内联 style 裸模糊 ${keyName}: "${trimmed}" (${file})`,
-      );
+    if (INLINE_RADIUS_PROPS.has(keyName)) {
+      inspectInlineRadius(keyName, branchNode, file, failures);
+      continue;
     }
-    return;
-  }
+    const strVal = readStaticString(branchNode);
+    if (!strVal) continue;
 
-  if (INLINE_COLOR_PROPS.has(keyName)) {
-    const namedColor = hasNamedColorToken(strVal);
-    if (RAW_COLOR_PATTERN.test(strVal) || namedColor) {
-      failures.push(
-        `[no-unconstrained-tailwind] 禁止内联 style 裸颜色 ${keyName}: "${strVal}" (${file})`,
-      );
+    if (INLINE_SHADOW_PROPS.has(keyName)) {
+      const trimmed = strVal.trim();
+      if (trimmed === "none" || trimmed === "inherit") continue;
+      if (
+        RAW_COLOR_PATTERN.test(trimmed) ||
+        hasNamedColorToken(trimmed) ||
+        !ALLOWED_SHADOW_VAR_PATTERN.test(trimmed)
+      ) {
+        failures.push(
+          `[no-unconstrained-tailwind] 禁止内联 style 裸阴影 ${keyName}: "${trimmed}" (${file})`,
+        );
+      }
+      continue;
+    }
+
+    if (INLINE_BLUR_PROPS.has(keyName)) {
+      const trimmed = strVal.trim();
+      if (trimmed !== "none" && trimmed !== "inherit" && !ALLOWED_BLUR_VAR_PATTERN.test(trimmed)) {
+        failures.push(
+          `[no-unconstrained-tailwind] 禁止内联 style 裸模糊 ${keyName}: "${trimmed}" (${file})`,
+        );
+      }
+      continue;
+    }
+
+    if (INLINE_COLOR_PROPS.has(keyName)) {
+      const namedColor = hasNamedColorToken(strVal);
+      if (RAW_COLOR_PATTERN.test(strVal) || namedColor) {
+        failures.push(
+          `[no-unconstrained-tailwind] 禁止内联 style 裸颜色 ${keyName}: "${strVal}" (${file})`,
+        );
+      }
     }
   }
 }
@@ -737,7 +770,7 @@ export function inspectArchSource(source, rawFile) {
       }
 
       case "VariableDeclarator": {
-        if (file.endsWith(".tsx") && node.init) {
+        if (node.init) {
           const strings = [];
           collectClassStringsFromExpr(node.init, strings);
           for (const str of strings) {
@@ -748,7 +781,7 @@ export function inspectArchSource(source, rawFile) {
       }
 
       case "Property": {
-        if (file.endsWith(".tsx") && node.value) {
+        if (node.value) {
           const strings = [];
           collectClassStringsFromExpr(node.value, strings);
           for (const str of strings) {

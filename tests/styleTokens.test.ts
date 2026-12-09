@@ -187,6 +187,13 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
 .leak[data-dragging] {
   opacity: 0.5;
 }
+.leak[data-open] {
+  opacity: 1;
+}
+.bad-var-fallback {
+  color: var(--missing, red);
+  border-inline-color: blue;
+}
 `;
     const violations = inspectStylesheet(badCss, "src/styles/feature.css");
     expect(violations.some((msg) => msg.includes("[no-raw-color]") && msg.includes("#123456"))).toBe(
@@ -196,6 +203,9 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
       true,
     );
     expect(violations.some((msg) => msg.includes("[no-raw-color]") && msg.includes('"red"'))).toBe(
+      true,
+    );
+    expect(violations.some((msg) => msg.includes("[no-raw-color]") && msg.includes('"blue"'))).toBe(
       true,
     );
     expect(violations.some((msg) => msg.includes("[no-raw-radius]") && msg.includes("7px"))).toBe(
@@ -221,6 +231,17 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
         (msg) => msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("[data-dragging]"),
       ),
     ).toBe(true);
+    expect(
+      violations.some(
+        (msg) => msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("[data-open]"),
+      ),
+    ).toBe(true);
+
+    const fakeTokensViolations = inspectStylesheet(
+      ":root { --x: #123456; }",
+      "src/features/fake/tokens.css",
+    );
+    expect(fakeTokensViolations.some((msg) => msg.includes("[no-raw-color]"))).toBe(true);
   });
 
   test("allows compliant semantic tokens and restricts Base UI selectors to ui-primitives.css", () => {
@@ -248,7 +269,9 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
 `;
     expect(inspectStylesheet(okPrimitivesCss, "src/styles/ui-primitives.css")).toEqual([]);
     expect(checkCssFileBudget(Array.from(ALLOWED_STYLE_FILES))).toEqual([]);
+    expect(checkCssFileBudget(["src/style.css"])).toEqual([]);
     expect(checkCssFileBudget(["src/styles/extra.css"])).toHaveLength(1);
+    expect(checkCssFileBudget(["src/features/canvas/leak.css"])).toHaveLength(1);
   });
 
   test("all repository stylesheets pass style gates and zero Base UI L2 leaks remain", () => {
@@ -280,11 +303,11 @@ describe("TS/TSX AST gates (check-arch-gates.mjs)", () => {
 
   test("blocks unconstrained Tailwind classes and inline styles in TSX", () => {
     const badTsx = `
-export function Bad(): React.JSX.Element {
+export function Bad({ active }: { active: boolean }): React.JSX.Element {
   return (
     <div
-      className="bg-red-500 text-white bg-[#123456] rounded-[13px] shadow-[0_2px_8px_black] text-[9px]"
-      style={{ color: "#ffffff", borderRadius: "8px", fontSize: 10 }}
+      className="bg-red-500 text-white bg-[#123456] bg-[red] border-t-[#abcdef] rounded-[13px] rounded-t-[13px] shadow-[0_2px_8px_black] drop-shadow-[0_2px_4px_black] backdrop-blur-md text-[9px]"
+      style={{ color: active ? "#ffffff" : "#000000", borderRadius: "8px", fontSize: 10 }}
     />
   );
 }
@@ -293,12 +316,24 @@ export function Bad(): React.JSX.Element {
     expect(violations.some((msg) => msg.includes("bg-red-500"))).toBe(true);
     expect(violations.some((msg) => msg.includes("text-white"))).toBe(true);
     expect(violations.some((msg) => msg.includes("bg-[#123456]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("bg-[red]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("border-t-[#abcdef]"))).toBe(true);
     expect(violations.some((msg) => msg.includes("rounded-[13px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("rounded-t-[13px]"))).toBe(true);
     expect(violations.some((msg) => msg.includes("shadow-[0_2px_8px_black]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("drop-shadow-[0_2px_4px_black]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("backdrop-blur-md"))).toBe(true);
     expect(violations.some((msg) => msg.includes("text-[9px]"))).toBe(true);
-    expect(violations.some((msg) => msg.includes("color"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("color") && msg.includes("#ffffff"))).toBe(true);
     expect(violations.some((msg) => msg.includes("borderRadius"))).toBe(true);
     expect(violations.some((msg) => msg.includes("fontSize"))).toBe(true);
+
+    const badTsHelper = `export const BAD_CLASS = "rounded-tl-[11px] bg-[rebeccapurple]";`;
+    expect(
+      inspectArchSource(badTsHelper, "src/features/canvas/badHelper.ts").some((msg) =>
+        msg.includes("rounded-tl-[11px]"),
+      ),
+    ).toBe(true);
 
     const okTsx = `
 export function Good(): React.JSX.Element {
@@ -340,6 +375,7 @@ describe("tokens.css + @theme inline runtime switching & cn() merge", () => {
       "bg-black",
       "rounded-lg",
       "shadow-md",
+      "backdrop-blur-md",
     ]);
 
     expect(compiled).toContain("var(--surface-canvas)");
@@ -352,6 +388,7 @@ describe("tokens.css + @theme inline runtime switching & cn() merge", () => {
     expect(compiled).not.toContain(".bg-white");
     expect(compiled).not.toContain(".bg-black");
     expect(compiled).not.toContain(".shadow-md");
+    expect(compiled).not.toContain(".backdrop-blur-md");
 
     // Happy-DOM does not evaluate CSS @layer/@property/@supports blocks; flatten after verifying Tailwind output
     const styleEl = document.createElement("style");
@@ -388,5 +425,6 @@ ${prepareCssForTestDom(compiled)}
     expect(cn("shadow-hud-pill", "shadow-none")).toBe("shadow-none");
     expect(cn("shadow-rim-subtle", "shadow-aperture-focused")).toBe("shadow-aperture-focused");
     expect(cn("bg-panel", "bg-elevated")).toBe("bg-elevated");
+    expect(cn("ease-optical", "ease-linear")).toBe("ease-linear");
   });
 });

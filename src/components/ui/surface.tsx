@@ -18,9 +18,15 @@ export interface SurfaceProps extends Omit<HTMLAttributes<HTMLElement>, "classNa
 const VARIANT_CLASSES: Record<SurfaceVariant, string> = {
   panel: "bg-panel text-ink-primary",
   elevated: "bg-elevated text-ink-primary",
-  hud: "bg-glass-hud text-ink-primary ui-surface-hud",
+  hud: "bg-glass-hud text-ink-primary",
   popover: "bg-glass-popover text-ink-primary shadow-floating-composer",
   sunken: "bg-sunken text-ink-primary",
+};
+
+const HUD_ELEVATION_CLASSES: Record<SurfaceRim, string> = {
+  resting: "ui-surface-hud",
+  focused: "ui-surface-hud--focused",
+  none: "shadow-hud-pill",
 };
 
 const RIM_CLASSES: Record<SurfaceRim, string> = {
@@ -47,12 +53,12 @@ export function Surface({
   className,
   ...props
 }: SurfaceProps): JSX.Element {
-  const effectiveRim = variant === "hud" && rim === "resting" ? "none" : rim;
+  const elevationAndRimClass = variant === "hud" ? HUD_ELEVATION_CLASSES[rim] : RIM_CLASSES[rim];
   return createElement(as, {
     ...props,
     className: cn(
       VARIANT_CLASSES[variant],
-      RIM_CLASSES[effectiveRim],
+      elevationAndRimClass,
       RADIUS_CLASSES[radius],
       className,
     ),

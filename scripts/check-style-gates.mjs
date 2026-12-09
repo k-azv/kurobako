@@ -30,7 +30,7 @@ export const ALLOWED_STYLE_FILES = new Set([
 ]);
 
 const BASE_UI_DATA_SELECTOR_PATTERN =
-  /\[data-(?:popup-open|starting-style|ending-style|highlighted|selected|checked|dragging|active|disabled|panel-open)\b/;
+  /\[data-(?:popup-open|starting-style|ending-style|highlighted|selected|checked|dragging|active|disabled|panel-open|open|closed|side|align|nested)\b/;
 const BASE_UI_CSS_VARS = ["--transform-origin", "--anchor-width", "--available-height"];
 
 const RAW_COLOR_FUNCTION_OR_HEX_PATTERN =
@@ -51,6 +51,18 @@ const NAMED_COLOR_PROPS = new Set([
   "border-right-color",
   "border-bottom-color",
   "border-left-color",
+  "border-block",
+  "border-block-color",
+  "border-block-start",
+  "border-block-start-color",
+  "border-block-end",
+  "border-block-end-color",
+  "border-inline",
+  "border-inline-color",
+  "border-inline-start",
+  "border-inline-start-color",
+  "border-inline-end",
+  "border-inline-end-color",
   "outline",
   "outline-color",
   "fill",
@@ -58,6 +70,9 @@ const NAMED_COLOR_PROPS = new Set([
   "caret-color",
   "accent-color",
   "text-decoration-color",
+  "column-rule",
+  "column-rule-color",
+  "filter",
   "scrollbar-color",
   "box-shadow",
   "text-shadow",
@@ -249,12 +264,38 @@ function walkCssFiles(dir, output = []) {
   return output;
 }
 
-function stripVarAndUrl(value) {
-  return value.replace(/url\([^)]*\)/gi, " ").replace(/var\([^)]*\)/gi, " ");
+function stripUrlAndVarNames(value) {
+  const withoutUrls = value.replace(/url\([^)]*\)/gi, " ");
+  let out = "";
+  let idx = 0;
+  while (idx < withoutUrls.length) {
+    if (withoutUrls.slice(idx, idx + 4).toLowerCase() === "var(") {
+      let depth = 1;
+      let cursor = idx + 4;
+      let commaIdx = -1;
+      while (cursor < withoutUrls.length && depth > 0) {
+        const ch = withoutUrls[cursor];
+        if (ch === "(") depth++;
+        else if (ch === ")") depth--;
+        else if (ch === "," && depth === 1 && commaIdx === -1) commaIdx = cursor;
+        cursor++;
+      }
+      if (commaIdx !== -1 && depth === 0) {
+        out += ` ${stripUrlAndVarNames(withoutUrls.slice(commaIdx + 1, cursor - 1))} `;
+      } else {
+        out += " ";
+      }
+      idx = cursor;
+    } else {
+      out += withoutUrls[idx];
+      idx++;
+    }
+  }
+  return out;
 }
 
 function findNamedColorOutsideVars(value) {
-  const cleaned = stripVarAndUrl(value).toLowerCase();
+  const cleaned = stripUrlAndVarNames(value).toLowerCase();
   for (const word of cleaned.split(/[^a-z-]+/)) {
     if (word && CSS_NAMED_COLORS.has(word)) return word;
   }
@@ -429,10 +470,9 @@ export function inspectStylesheet(source, rawFile) {
     return failures;
   }
 
-  const isTokensFile = file === "src/styles/tokens.css" || file.endsWith("/tokens.css");
+  const isTokensFile = file === "src/styles/tokens.css";
   const isEntryFile = file === "src/style.css";
-  const isPrimitivesFile =
-    file === "src/styles/ui-primitives.css" || file.endsWith("/ui-primitives.css");
+  const isPrimitivesFile = file === "src/styles/ui-primitives.css";
 
   if (isEntryFile) {
     root.walk((node) => {
@@ -504,10 +544,10 @@ export function checkCssFileBudget(files) {
   const failures = [];
   for (const rawFile of files) {
     const file = normalizePath(rawFile);
-    if (!file.startsWith("src/styles/")) continue;
+    if (file === "src/style.css") continue;
     if (!ALLOWED_STYLE_FILES.has(file)) {
       failures.push(
-        `[css-file-budget] 非定稿样式文件 "${file}"（src/styles/ 仅允许定稿的 9 个 CSS 文件）`,
+        `[css-file-budget] 非定稿样式文件 "${file}"（仅允许 src/style.css 与 src/styles/ 下定稿的 9 个 CSS 文件）`,
       );
     }
   }

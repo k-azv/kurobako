@@ -186,7 +186,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 
 ## Elevation & Depth
 
-系统通过深邃环境阴影、背景毛玻璃模糊（`backdrop-filter: blur(20px)`）与 `1px` 内缘高光构建纵深感
+系统通过深邃环境阴影、受控毛玻璃模糊（`--blur-subtle` `2px`、`--blur-scrim` `8px`、`--blur-panel` `12px`）与 `1px` 内缘高光构建纵深感
 
 ### Shadow Vocabulary
 - **Aperture Resting** (`0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 255, 255, 0.08)`): 用于画布上常规满幅画面容器
@@ -199,7 +199,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 
 ## Shapes
 
-采用同心圆角阶梯（Concentric Radii）与胶囊控件结合的几何语言，组件圆角仅使用 `--corner-xs`（`5px`）、`--corner-sm`（`10px`）、`--corner-md`（`12px`）、`--corner-lg`（`14px`）、`--corner-xl`（`20px`）、`--corner-2xl`（`22px`）与 `--corner-pill`（`999px`）：
+采用同心圆角阶梯（Concentric Radii）与胶囊控件结合的几何语言，微图形例外使用 `--corner-micro`（`2px`），常规组件圆角仅使用 `--corner-xs`（`5px`）、`--corner-sm`（`10px`）、`--corner-md`（`12px`）、`--corner-lg`（`14px`）、`--corner-xl`（`20px`）、`--corner-2xl`（`22px`）与 `--corner-pill`（`999px`）：
 - **画布节点容器**：`10px` 微倒角（`--corner-sm`），降低四角画面遮挡同时保持克制圆润；内部照片叠片采用 `5px` 圆角（`--corner-xs`）
 - **悬浮毛玻璃编辑舱**：外框 `22px` 圆角，内部嵌套 `14px` 圆角的深色提示词输入井与 `12px` 圆角的方形参考槽位，保持内外边距与圆角曲率同心匹配
 - **交互控件与标签**：按钮、模型参数项、参考图芯片与顶部导航栏统一采用全圆角胶囊（`999px`）
@@ -227,12 +227,12 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 
 ### Cards / Containers
 - **Full-Bleed Aperture Card:** 圆角 `10px`，内部媒体 `100%` 填充（不加常驻文字标题遮罩，不在卡片上标写节点类型字样）；图片与视频右下角紧凑放置折叠照片叠片（`5px` 圆角），音频节点底部露出层叠音轨抽屉边沿；连线拖拽命中时以 `1px` 中性内描边提示，对应端口实心亮，卡片几何不变
-- **Floating Glass Composer:** 圆角 `22px`，背景 `rgba(19, 21, 27, 0.94)`，配 `backdrop-filter: blur(24px)` 与 `1px` 微弱内描边，内边距 `14px 16px`
+- **Floating Glass Composer:** 圆角 `22px`（`--corner-2xl`），背景 `--surface-glass-popover`（`rgba(18, 21, 28, 0.98)`），配 `backdrop-filter: blur(var(--blur-panel))`（`12px`）与 `1px` 微弱内描边，内边距 `14px 16px`
 - **In-Frame Version Stack:** 图片与视频点击右下角叠片原地展开历史缩略帧（`50px × 31px`），音频点击底部边沿以脱离文档流的离散悬浮卡片向下展开历史音轨，均不触发编辑区展开也不改变节点几何与连线位置
 
 ### Inputs / Fields
 - **Style:** 采用内嵌暗井式设计（Prompt Well），背景 `rgba(0, 0, 0, 0.36)`，无多余内边框，圆角 `14px`，内边距 `10px 12px`
-- **Focus:** 背景微加深至 `rgba(0, 0, 0, 0.46)`，通过明度阶梯区分边界，不滥用内部元素边框
+- **Focus:** 背景微加深至 `--surface-input-hover`（`rgba(0, 0, 0, 0.48)`），通过明度阶梯区分边界，不滥用内部元素边框
 - **Error:** 在输入井与底栏之间内嵌浅红提示条（`var(--status-failed)` on `var(--status-failed-soft)`），完整保留用户已输入的文本与参考项
 
 ### Navigation
@@ -242,7 +242,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 
 ### Do:
 - **Do** 让图片与视频直接撑满 `10px` 微倒角容器边界，不叠加装饰性文字或发光状态点
-- **Do** 在悬浮编辑舱内部使用清晰的明度阶梯（`#13151B` 面板底 → `rgba(0,0,0,0.36)` 输入井 → `rgba(255,255,255,0.06)` 参数胶囊）来建立视觉分区
+- **Do** 在悬浮编辑舱内部使用清晰的明度阶梯（`#12151C` 面板底 `--surface-panel` → `rgba(0,0,0,0.36)` 输入井 → `rgba(255,255,255,0.06)` 参数胶囊）来建立视觉分区
 - **Do** 将所有展开的编辑与版本控件就近锚定在当前激活的节点周围，并在全画布范围内保持单一激活展开实例
 - **Do** 常规显隐使用 `160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)`，版本展开与共享容器形变使用 `280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)`
 

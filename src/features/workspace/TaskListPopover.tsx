@@ -598,7 +598,7 @@ function renderTaskListBody({
                   </Chip>
                 </span>
                 <ChevronDown
-                  className="task-recent-chevron flex-none transition-transform duration-200 ease-optical"
+                  className="ui-collapsible-chevron flex-none transition-transform duration-200 ease-optical"
                   size={13}
                 />
               </CollapsibleTrigger>
