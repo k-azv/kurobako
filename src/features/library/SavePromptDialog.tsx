@@ -390,7 +390,7 @@ function SavePromptDialogContent({
               className="is-primary"
               type="submit"
               data-testid="save-prompt-submit"
-              disabled={saving || loading || catalogNotReady || !name.trim()}
+              disabled={saving || loading || !metadata || catalogNotReady || !name.trim()}
             >
               {saving ? <LoaderCircle className="spin" size={14} /> : null}
               保存提示词

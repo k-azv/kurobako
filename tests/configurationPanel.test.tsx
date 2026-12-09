@@ -1,6 +1,7 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import {
   ConfigurationOptionsProvider,
   getCachedModels,
@@ -27,6 +28,8 @@ import {
   Generation,
   type DynamicOptionsResult,
   type ModelCapabilities,
+  type NodeConfigPatch,
+  type NodeDraft,
   type Parameter,
 } from "@/mygo";
 import { click, pressKey, render, waitFor } from "./helpers/dom";
@@ -854,5 +857,183 @@ describe("generate readiness surface", () => {
     await pressKey(dock, "z", { ctrlKey: true });
     await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "undo error shown");
     expect(view.byTestID("configuration-feedback").textContent).toContain("撤销失败");
+  });
+
+  test("keeps mutation error and action buttons visible after prompt edits until retried or cleared", async () => {
+    resetConfigurationCaches();
+    const nodeID = "node-mutation-prompt";
+    const ratioParam: Parameter = {
+      key: "aspect_ratio",
+      label: "画幅",
+      kind: "select",
+      default: "16:9",
+      options: [
+        { value: "16:9", label: "16:9" },
+        { value: "1:1", label: "1:1" },
+      ],
+      advanced: false,
+      dynamic_options: false,
+    };
+    const model: ModelCapabilities = {
+      id: "model",
+      label: "图片模型",
+      provider_id: "provider",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "image",
+      supports_cancel: false,
+      modes: [makeInputMode()],
+      parameters: [ratioParam],
+      constraints: [],
+    };
+    let draft: NodeDraft = makeDraft({
+      prompt: "初始提示词",
+      params: { aspect_ratio: "16:9" },
+    });
+    let failParamUpdate = true;
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string, ...args: unknown[]) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
+        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+        if (method === "Generation.ListModels") return [model];
+        if (method === "Nodes.UpdateNodeConfig") {
+          const patch = args[1] as NodeConfigPatch;
+          if (patch.params && failParamUpdate) {
+            throw new Error("参数写入失败");
+          }
+          draft = {
+            ...draft,
+            revision: draft.revision + 1,
+            prompt: patch.prompt ?? draft.prompt,
+            params: patch.params ? { ...draft.params, ...patch.params } : draft.params,
+          };
+          return structuredClone(draft);
+        }
+        return [];
+      },
+      on: () => () => {},
+    };
+    registerCleanup(async () => {
+      await act(async () => flushAllEntityWriters());
+      resetConfigurationCaches();
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID={nodeID}
+          projectID="project"
+          anchor={{
+            nodeID,
+            type: "image",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    const generateButton = () =>
+      view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    await waitFor(() => !generateButton().disabled, "initial generate ready");
+
+    const selectRatio = async (label: string) => {
+      const trigger = view.container.querySelector<HTMLElement>('[aria-label="画幅"]')!;
+      await act(async () => {
+        trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+      });
+      await waitFor(
+        () => [...document.querySelectorAll('[role="option"]')].some((el) => el.textContent?.trim() === label),
+        `option ${label}`,
+      );
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (el) => el.textContent?.trim() === label,
+      )!;
+      await act(async () => {
+        option.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }),
+        );
+        option.click();
+      });
+    };
+
+    const setPromptContent = async (nextPrompt: string) => {
+      const promptInput = view.container.querySelector<
+        HTMLElement & {
+          editor?: {
+            commands: {
+              setContent: (doc: unknown, options: { emitUpdate: boolean }) => void;
+            };
+          };
+        }
+      >(".configuration-prompt-input")!;
+      await act(async () => {
+        promptInput.editor!.commands.setContent(
+          {
+            type: "doc",
+            content: [{ type: "paragraph", content: [{ type: "text", text: nextPrompt }] }],
+          },
+          { emitUpdate: true },
+        );
+      });
+      await act(async () => flushAllEntityWriters());
+    };
+
+    // 非提示词参数变更失败，随后编辑提示词并成功保存提示词
+    await selectRatio("1:1");
+    await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "mutation error shown");
+    expect(generateButton().disabled).toBe(true);
+    expect(generateButton().dataset.generateState).toBe("invalid");
+
+    await setPromptContent("编辑后的新提示词");
+    expect(draft.prompt).toBe("编辑后的新提示词");
+    expect(view.byTestID("configuration-feedback").textContent).toContain("参数写入失败");
+    expect(view.queryTestID("retry-mutation-error")).not.toBeNull();
+    expect(view.queryTestID("clear-mutation-error")).not.toBeNull();
+    expect(generateButton().disabled).toBe(true);
+    expect(generateButton().dataset.generateState).toBe("invalid");
+
+    // 点击重试成功后解除锁定并保留新提示词
+    failParamUpdate = false;
+    await click(view.byTestID("retry-mutation-error"));
+    await waitFor(
+      () => view.queryTestID("configuration-feedback") === null && !generateButton().disabled,
+      "recovered after retry",
+    );
+    expect(generateButton().dataset.generateState).toBe("ready");
+    expect(draft.params.aspect_ratio).toBe("1:1");
+    expect(draft.prompt).toBe("编辑后的新提示词");
+
+    // 再次失败并编辑提示词后，点击清除也可解除锁定
+    failParamUpdate = true;
+    await selectRatio("16:9");
+    await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "second mutation error");
+    await setPromptContent("再次编辑后的提示词");
+    expect(view.byTestID("configuration-feedback").textContent).toContain("参数写入失败");
+    expect(generateButton().disabled).toBe(true);
+
+    await click(view.byTestID("clear-mutation-error"));
+    await waitFor(
+      () => view.queryTestID("configuration-feedback") === null && !generateButton().disabled,
+      "recovered after clear",
+    );
+    expect(generateButton().dataset.generateState).toBe("ready");
   });
 });

@@ -1221,7 +1221,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             <ConfigurationWarningStrip warnings={readiness.warnings} />
 
             <ConfigurationFeedback
-              error={error}
+              error={error || mutationError}
               saveError={promptWriter.error}
               onRetrySave={() => void promptWriter.retry().catch(() => {})}
               onRetryMutation={onRetryMutation}
