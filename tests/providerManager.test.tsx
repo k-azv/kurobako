@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { act, type ReactNode, StrictMode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { createAppQueryClient, queryKeys } from "@/api/queries";
+import { bridgeResourceChangesToQueries, createAppQueryClient, queryKeys } from "@/api/queries";
 import { useProviderManager } from "@/components/shared/providerManagerContext";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import type { ProviderSummary } from "@/mygo";
@@ -480,4 +480,71 @@ test("reopen protects connection and delete controls while refreshing lock state
   expect(view.queryTestID("provider-lock-refreshing")).toBeNull();
   expect(view.byTestID<HTMLButtonElement>("provider-delete-button").disabled).toBe(false);
   expect(view.byTestID<HTMLButtonElement>("provider-track-media").disabled).toBe(false);
+});
+
+test("uncached initial provider load re-fetches latest locked_by_tasks when task event arrives in-flight", async () => {
+  const client = createAppQueryClient();
+  const firstList = Promise.withResolvers<ProviderSummary[]>();
+  let listCalls = 0;
+  let emitResourceChange: ((change: Record<string, unknown>) => void) | undefined;
+  const unlocked = { ...provA, locked_by_tasks: false };
+  const locked = { ...provA, locked_by_tasks: true };
+
+  Object.assign(globalThis, {
+    mygo: {
+      call: async (method: string) => {
+        if (method === "Generation.ListProviders") {
+          listCalls += 1;
+          if (listCalls === 1) return firstList.promise;
+          return [locked];
+        }
+        throw new Error(`unexpected call ${method}`);
+      },
+      on: (name: string, listener: (change: Record<string, unknown>) => void) => {
+        if (name === "resourceChanged") {
+          emitResourceChange = listener;
+        }
+        return () => {};
+      },
+    },
+  });
+  const unsub = bridgeResourceChangesToQueries(client);
+  registerCleanup(() => {
+    unsub();
+    Reflect.deleteProperty(globalThis, "mygo");
+    client.clear();
+  });
+
+  function Entry() {
+    const { openProviderManager } = useProviderManager();
+    return <button onClick={() => openProviderManager()}>打开</button>;
+  }
+  const view = await render(
+    <QueryClientProvider client={client}>
+      <ProviderManagerProvider>
+        <Entry />
+      </ProviderManagerProvider>
+    </QueryClientProvider>,
+  );
+
+  await click(view.container.querySelector("button")!);
+  await flushMicrotasks();
+  expect(listCalls).toBe(1);
+  expect(client.getQueryData(queryKeys.providers.list())).toBeUndefined();
+  expect(emitResourceChange).toBeDefined();
+
+  await act(async () => {
+    emitResourceChange!({ resource: "task", id: "task-1", kind: "created", revision: 1 });
+  });
+  await act(async () => {
+    firstList.resolve([unlocked]);
+  });
+  await flushMicrotasks(2);
+
+  expect(listCalls).toBe(2);
+  const item = view.byTestID("provider-item-provider-a");
+  expect(item.querySelector(".provider-lock")).not.toBeNull();
+  await click(item);
+  expect(view.byTestID<HTMLButtonElement>("provider-delete-button").disabled).toBe(true);
+  expect(view.byTestID<HTMLButtonElement>("provider-track-media").disabled).toBe(true);
 });

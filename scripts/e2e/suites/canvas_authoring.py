@@ -103,21 +103,23 @@ def _capture_layout_events(automation: Automation) -> None:
     )
 
 
-def _assert_layout_event(automation: Automation, project_id: str, node_id: str) -> None:
+def _assert_layout_event(automation: Automation, project_id: str, node_id: str) -> int:
     wait_for(automation, "return window.__layoutEvents.length>0;", "layout notification")
     events = automation.eval(
         "window.__stopLayoutEvents();const e=window.__layoutEvents;delete window.__stopLayoutEvents;delete window.__layoutEvents;return e;"
     )
     assert len(events) == 1, events
     event = events[0]
+    revision = event.get("revision")
     assert (
         event.get("resource") == "canvas-layout"
         and event.get("id") == project_id
         and event.get("kind") == "updated"
         and event.get("layout") == {"node_ids": [node_id]}
-        and isinstance(event.get("revision"), int)
-        and event["revision"] > 0
+        and type(revision) is int
+        and revision > 0
     ), events
+    return revision
 
 
 def _drag_node_multistep(automation: Automation, node_id: str, dx: float, dy: float, steps: int = 10) -> None:
@@ -363,11 +365,13 @@ def _verify_drag_zindex_and_sync(
     _capture_layout_events(automation)
     drag_node(automation, second_text, 80, 45)
     flush_pending(automation)
-    _assert_layout_event(automation, project, second_text)
+    prev_rev = _assert_layout_event(automation, project, second_text)
     _capture_layout_events(automation)
     canvas_key(automation, "z", control=True)
     flush_pending(automation)
-    _assert_layout_event(automation, project, second_text)
+    curr_rev = _assert_layout_event(automation, project, second_text)
+    assert prev_rev < curr_rev, (prev_rev, curr_rev)
+    prev_rev = curr_rev
     assert mygo_call(automation, "Projects.GetCanvas", project) == before_undo
 
     before_second = next(e for e in before_undo["nodes"] if e["node"]["id"] == second_text)
@@ -375,7 +379,9 @@ def _verify_drag_zindex_and_sync(
     for nx in (before_second["x"] + 12, before_second["x"]):
         _capture_layout_events(automation)
         mygo_call(automation, "Projects.UpdateNodePositions", project, [{"id": second_text, "x": nx, "y": before_second["y"], "z_index": before_second["z_index"]}])
-        _assert_layout_event(automation, project, second_text)
+        curr_rev = _assert_layout_event(automation, project, second_text)
+        assert prev_rev < curr_rev, (prev_rev, curr_rev)
+        prev_rev = curr_rev
         wait_for(
             automation,
             f"const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('[data-id=\"{second_text}\"]')).transform);return Math.abs(m.m41-{nx})<0.01;",

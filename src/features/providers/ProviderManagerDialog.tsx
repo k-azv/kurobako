@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api, type ProviderSummary } from "@/api/client";
-import { queryKeys } from "@/api/queries";
+import { fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { defaultTextProtocol, normalizeSiteID, presetID, protocolLabel } from "@/lib/presetCatalog";
 import {
   ProviderConnectionFields,
@@ -398,7 +398,7 @@ function useProviderEditor(open: boolean) {
 
   const providersQuery = useQuery({
     queryKey: queryKeys.providers.list(),
-    queryFn: () => api.generation.listProviders(),
+    queryFn: () => fetchWithTopicFreshness("providers", () => api.generation.listProviders()),
     enabled: open,
   });
 

@@ -259,6 +259,12 @@ def _configure_providers(automation: Automation, fake: FakeProviderServer) -> di
     set_input(automation, "provider-api-key-input", "bad-key")
     click(automation, "[data-testid=provider-ping-button]")
     wait_feedback(error=True, fragment="远端服务暂时不可用")
+    feedback_texts = automation.eval(
+        "return [...document.querySelectorAll('.provider-feedback.is-error,[role=alert]')]"
+        ".map(el=>el.textContent?.trim()??'').filter(Boolean);"
+    )
+    assert feedback_texts and any("远端服务暂时不可用" in text for text in feedback_texts), feedback_texts
+    assert all("E2E connectivity failure" not in text for text in feedback_texts), feedback_texts
     assert all(p["name"] != "Ping 失败" for p in mygo_call(automation, "Generation.ListProviders"))
     click(automation, "[aria-label=关闭服务商管理]")
     wait_selector(automation, "[data-testid=provider-dirty-discard]", "provider dirty confirm")
