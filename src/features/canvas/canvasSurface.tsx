@@ -255,7 +255,7 @@ export interface CanvasSurfaceProps
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  undo: () => Promise<void>;
+  undoNodeConfig: (nodeID: string) => Promise<void>;
   retryFailedPositions: () => Promise<void>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;
@@ -523,7 +523,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     onTaskAction,
     onDismissTaskActionError,
     run,
-    undo,
+    undoNodeConfig,
     setConfigurationNode,
     closeCanvasLayer,
     registerPromptEditorFlush,
@@ -676,7 +676,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       pendingTaskAction={configurationPendingTaskAction}
                       onTaskAction={onTaskAction}
                       enqueue={(work) => run(work, false)}
-                      onUndo={undo}
+                      onUndo={() => undoNodeConfig(configurationNode)}
                       close={() => setConfigurationNode(null)}
                       closeCanvasLayer={closeCanvasLayer}
                       registerPromptEditorFlush={registerPromptEditorFlush}

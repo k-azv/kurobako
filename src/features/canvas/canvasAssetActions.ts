@@ -73,7 +73,10 @@ export function errorMessage(error: unknown): string {
 
 export function isMissingUndoAssetError(cause: unknown): boolean {
   const message = errorMessage(cause).toLowerCase();
-  return message.includes("asset") && (message.includes("not found") || message.includes("已删除"));
+  return (
+    message.includes("素材已删除") ||
+    (message.includes("asset") && (message.includes("not found") || message.includes("已删除")))
+  );
 }
 
 export type TextEditingSession = {

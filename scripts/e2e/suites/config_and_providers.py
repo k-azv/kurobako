@@ -468,8 +468,8 @@ def _verify_config_dock_and_references(
         observed = dom.release_mygo_interceptor(automation, "__e2eSubmit")
     finally:
         dom.release_mygo_interceptor(automation, "__e2eSubmit")
-    assert "Nodes.ValidateNodeDraft" in observed["calls"] and "Nodes.SubmitNodeTask" in observed["calls"], observed
-    assert observed["calls"].index("Nodes.ValidateNodeDraft") < observed["calls"].index("Nodes.SubmitNodeTask"), observed
+    assert "Nodes.ValidateNodeConfig" in observed["calls"] and "Nodes.SubmitNodeTask" in observed["calls"], observed
+    assert observed["calls"].index("Nodes.ValidateNodeConfig") < observed["calls"].index("Nodes.SubmitNodeTask"), observed
     dom.click(automation, "[aria-label=断开文本引用]")
     dom.wait_edges_and_refs(automation, 1, {video: 1}, check_draft=False)
     dom.wait_draft(automation, video, lambda d: len(d["references"]) == 6, "cleanup text ref")
@@ -499,13 +499,26 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
     db.set_draft_save_failure(db_path, True)
     try:
         dom.set_prompt(automation, "失败暂停期间提示词")
-        wait_for(automation, "const e=document.querySelector('.canvas-error');return e&&e.textContent.includes('节点草稿保存失败');", "save failure error")
+        wait_for(
+            automation,
+            "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点草稿保存失败');",
+            "save failure error",
+        )
         dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(replacement)})
         before_assets = len(dom.mygo_call(automation, "Assets.ListProjectAssets", project))
         _open_reference_picker(automation)
         dom.click(automation, "[data-testid=reference-tab-local]")
         dom.click(automation, ".reference-local-upload")
-        wait_for(automation, f"return (await window.mygo.call('Assets.ListProjectAssets',{json.dumps(project)})).length==={before_assets + 1};", "failed upload asset")
+        wait_for(
+            automation,
+            "return !document.querySelector('[data-testid=reference-picker-dialog]') || !!document.querySelector('[data-testid=reference-picker-dialog] [role=alert]');",
+            "failed local reference upload feedback",
+        )
+        if dom.exists(automation, "[data-testid=reference-picker-dialog]"):
+            dom.press_escape(automation, "[data-testid=reference-picker-dialog]")
+            dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "close picker after failed upload", absent=True)
+        # 节点配置写入失败时自动回收孤儿上传素材，不残留悬空资产
+        assert len(dom.mygo_call(automation, "Assets.ListProjectAssets", project)) == before_assets
         wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "save failure disables generate")
         dom.install_mygo_interceptor(automation, "__e2eGateSubmit", "Nodes.SubmitNodeTask")
         try:
@@ -515,9 +528,6 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
             observed = dom.release_mygo_interceptor(automation, "__e2eGateSubmit")
         assert "Nodes.SubmitNodeTask" not in observed["calls"] and not observed["heldCalls"], observed
 
-        dom.press_escape(automation, "[data-testid=node-configuration-dock]")
-        dom.wait_selector(automation, "[data-testid=node-configuration-dock]", "dock closed keeping error", absent=True)
-        assert dom.exists(automation, ".canvas-error")
         dom.click(automation, "[data-testid=back-to-projects]")
         time.sleep(0.3)
         assert dom.exists(automation, "[data-testid=workspace]"), "failed draft must block returning to projects"
@@ -527,10 +537,13 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
 
         db.set_draft_save_failure(db_path, False)
         dom.click(automation, "[data-testid=retry-draft-save]")
-        dom.wait_selector(automation, ".canvas-error", "retry clears save error", absent=True)
-        dom.open_config(automation, gate)
+        dom.wait_selector(automation, "[data-testid=retry-draft-save]", "retry clears save error", absent=True)
+        dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "失败暂停期间提示词", "retry persists draft")
+        _open_reference_picker(automation)
+        dom.click(automation, "[data-testid=reference-tab-local]")
+        dom.click(automation, ".reference-local-upload")
+        dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "失败暂停期间提示词" and len(d["references"]) == 1, "upload reference after recovery")
         wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after retry")
-        dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "失败暂停期间提示词" and len(d["references"]) == 1, "retry persists draft")
         dom.close_config(automation)
     finally:
         db.clear_draft_save_failure(db_path)

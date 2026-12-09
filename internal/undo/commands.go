@@ -3,6 +3,7 @@ package undo
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -136,9 +137,10 @@ func (cmd editConfigCommand) undo(ctx context.Context, service *Service) (string
 }
 
 type selectVersionCommand struct {
-	nodeID        string
-	restore       node.NodeContentRestore
-	inverseConfig *node.NodeConfigPatch
+	nodeID                string
+	restore               node.NodeContentRestore
+	inverseConfig         *node.NodeConfigPatch
+	expectedDraftRevision int
 }
 
 func (selectVersionCommand) kind() string  { return KindSelectVersion }
@@ -147,9 +149,13 @@ func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) (str
 	if _, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, cmd.restore); err != nil {
 		return "", err
 	}
-	if cmd.inverseConfig != nil {
-		if _, err := service.nodes.RestoreNodeConfigFields(ctx, cmd.nodeID, *cmd.inverseConfig); err != nil {
-			return "", err
+	// 仅在切换后未发生后续草稿编辑时联动回退草稿，否则降级为仅恢复节点版本内容
+	if cmd.inverseConfig != nil && cmd.expectedDraftRevision > 0 {
+		currentDraft, err := service.nodes.GetNodeDraft(ctx, cmd.nodeID)
+		if err == nil && currentDraft.Revision == cmd.expectedDraftRevision {
+			if _, err := service.nodes.RestoreNodeConfigFields(ctx, cmd.nodeID, *cmd.inverseConfig); err != nil {
+				return "", err
+			}
 		}
 	}
 	return "", nil
@@ -263,6 +269,26 @@ func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID,
 	return created, err
 }
 
+func (service *Service) CreateCanvasNodeFromMediaFile(ctx context.Context, projectID, sourcePath string, positionX, positionY float64) (project.CanvasNode, error) {
+	created, err := service.projects.CreateCanvasNodeFromMediaFile(ctx, projectID, sourcePath, positionX, positionY)
+	if err == nil {
+		service.push(projectID, createNodeCommand{projectID: projectID, nodeID: created.Node.ID})
+	}
+	return created, err
+}
+
+func (service *Service) CreateCanvasNodeFromMediaReader(
+	ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, positionX, positionY float64,
+) (project.CanvasNode, error) {
+	created, err := service.projects.CreateCanvasNodeFromMediaReader(
+		ctx, projectID, fileName, declaredMIME, source, positionX, positionY,
+	)
+	if err == nil {
+		service.push(projectID, createNodeCommand{projectID: projectID, nodeID: created.Node.ID})
+	}
+	return created, err
+}
+
 func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID string, ids []string, edges []node.DeletedReferenceSnapshot) (project.RestoreCanvasSnapshot, error) {
 	snapshot, err := service.projects.DeleteCanvasSelection(ctx, projectID, ids, edges)
 	if err == nil && (len(snapshot.Nodes) > 0 || len(snapshot.References) > 0) {
@@ -348,6 +374,32 @@ func (service *Service) SetNodeContent(ctx context.Context, id, assetID string) 
 		service.recordContentChange(before, after)
 	}
 	return after, nil
+}
+
+func (service *Service) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (node.ImportNodeMediaResult, error) {
+	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
+	result, err := service.nodes.SetNodeMediaFromFile(ctx, nodeID, sourcePath)
+	if err != nil {
+		return node.ImportNodeMediaResult{}, err
+	}
+	if beforeErr == nil && before.CurrentAssetID != "" {
+		service.recordContentChange(before, result.Node)
+	}
+	return result, nil
+}
+
+func (service *Service) SetNodeMediaFromReader(
+	ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader,
+) (node.ImportNodeMediaResult, error) {
+	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
+	result, err := service.nodes.SetNodeMediaFromReader(ctx, nodeID, fileName, declaredMIME, source)
+	if err != nil {
+		return node.ImportNodeMediaResult{}, err
+	}
+	if beforeErr == nil && before.CurrentAssetID != "" {
+		service.recordContentChange(before, result.Node)
+	}
+	return result, nil
 }
 
 func (service *Service) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID string) (node.Node, error) {
@@ -480,7 +532,21 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 	return after, nil
 }
 
+func isPromptOnlyConfigPatch(patch node.NodeConfigPatch) bool {
+	return patch.Prompt != nil &&
+		patch.ProviderID == nil &&
+		patch.ModelID == nil &&
+		patch.InputMode == nil &&
+		len(patch.Params) == 0 &&
+		len(patch.DeleteParamKeys) == 0 &&
+		patch.References == nil
+}
+
 func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (node.NodeDraft, error) {
+	// 纯提示词键入由前端 PromptEditor 独立文本历史管理，不污染结构化配置/画布撤销栈
+	if isPromptOnlyConfigPatch(patch) {
+		return service.nodes.UpdateNodeConfig(ctx, nodeID, patch)
+	}
 	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
 	afterConfig, err := service.nodes.UpdateNodeConfig(ctx, nodeID, patch)
 	if err != nil {
@@ -588,10 +654,14 @@ func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID,
 	if beforeErr != nil {
 		return result, nil
 	}
-	var inverseConfig *node.NodeConfigPatch
+	var (
+		inverseConfig         *node.NodeConfigPatch
+		expectedDraftRevision int
+	)
 	if applyConfig && draftErr == nil && result.ApplyResult != nil {
 		if patch, changed := buildConfigInversePatch(beforeDraft, result.ApplyResult.Draft); changed {
 			inverseConfig = &patch
+			expectedDraftRevision = result.ApplyResult.Draft.Revision
 		}
 	}
 	contentChanged := before.CurrentAssetID != result.Node.CurrentAssetID || before.SelectedVersionID != result.Node.SelectedVersionID
@@ -603,7 +673,8 @@ func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID,
 				SelectedVersionID: before.SelectedVersionID,
 				TypeLocked:        before.TypeLocked,
 			},
-			inverseConfig: inverseConfig,
+			inverseConfig:         inverseConfig,
+			expectedDraftRevision: expectedDraftRevision,
 		})
 	}
 	return result, nil
@@ -623,7 +694,7 @@ func (service *Service) captureNodeConfigBefore(ctx context.Context, nodeID stri
 
 func (service *Service) recordNodeConfigChange(projectID, nodeID string, before, after node.NodeDraft) {
 	if inverse, changed := buildConfigInversePatch(before, after); changed {
-		service.push(projectID, editConfigCommand{nodeID: nodeID, patch: inverse})
+		service.pushNodeConfig(projectID, nodeID, editConfigCommand{nodeID: nodeID, patch: inverse})
 	}
 }
 

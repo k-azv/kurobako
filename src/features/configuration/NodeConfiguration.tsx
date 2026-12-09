@@ -191,6 +191,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [slotTracker, setSlotTracker] = useState(() => new DraftReferenceSlotTracker());
   const [submitting, setSubmitting] = useState(false);
+  const [pendingMutations, setPendingMutations] = useState(0);
 
   if (trackedNodeID !== nodeID) {
     setTrackedNodeID(nodeID);
@@ -208,6 +209,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setDropHover(false);
     setActiveSlot(null);
     setSubmitting(false);
+    setPendingMutations(0);
     setSlotTracker(new DraftReferenceSlotTracker());
   }
 
@@ -261,7 +263,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   }, []);
 
   const formatWriterError = useCallback(
-    (cause: unknown) => formatApiError(cause, "configuration"),
+    (cause: unknown) => formatApiError(cause, "configuration", "节点草稿保存失败"),
     [],
   );
 
@@ -639,10 +641,17 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       setError("");
       clearValidationIssues();
       const targetNodeID = nodeID;
-      const saved = await enqueueEntityWrite(targetNodeID, () => mutation(targetNodeID));
-      if (!isCurrentSession(expectedSession)) return saved;
-      applyServerDraft(saved, false);
-      return saved;
+      setPendingMutations((count) => count + 1);
+      try {
+        const saved = await enqueueEntityWrite(targetNodeID, () => mutation(targetNodeID));
+        if (!isCurrentSession(expectedSession)) return saved;
+        applyServerDraft(saved, false);
+        return saved;
+      } finally {
+        if (isCurrentSession(expectedSession)) {
+          setPendingMutations((count) => Math.max(0, count - 1));
+        }
+      }
     },
     [applyServerDraft, clearValidationIssues, isCurrentSession, nodeID],
   );
@@ -747,6 +756,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       if (!slotTracker.canApply(currentDraft, command, isTextReference)) return;
       setError("");
       clearValidationIssues();
+      setPendingMutations((count) => count + 1);
       try {
         let plannedEntries: ReturnType<DraftReferenceSlotTracker["planEdit"]> | undefined;
         const saved = await enqueueEntityWrite(nodeID, async () => {
@@ -764,6 +774,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         }
       } catch (cause) {
         reportError(cause, session);
+      } finally {
+        if (isCurrentSession(session)) {
+          setPendingMutations((count) => Math.max(0, count - 1));
+        }
       }
     },
     [
@@ -1059,7 +1073,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         suspended={suspended}
         readOnly={readOnly}
         isDirty={promptWriter.isDirty}
-        isSaving={promptWriter.isSaving}
+        isSaving={promptWriter.isSaving || pendingMutations > 0}
         hasFailure={Boolean(promptWriter.error)}
         drawerTransition={drawerTransition}
         layout={layout}

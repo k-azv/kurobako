@@ -496,6 +496,7 @@ function useProjects() {
           ? current.map((candidate) => (candidate.id === renamed.id ? renamed : candidate))
           : [renamed],
       );
+      queryClient.setQueryData<Project>(queryKeys.projects.detail(renamed.id), renamed);
     },
     [queryClient],
   );
@@ -513,6 +514,7 @@ function useProjects() {
       setCreateOpen(false);
       setActionError("");
       setOpenProject(project);
+      queryClient.setQueryData<Project>(queryKeys.projects.detail(project.id), project);
       queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
         current ? [project, ...current.filter((item) => item.id !== project.id)] : [project],
       );
@@ -531,6 +533,7 @@ function useProjects() {
     setOpeningID(id);
     try {
       const project = await api.projects.getProject(id);
+      queryClient.setQueryData<Project>(queryKeys.projects.detail(project.id), project);
       setCardMenu(null);
       setOpenProject(project);
       setActionError("");

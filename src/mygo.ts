@@ -983,6 +983,9 @@ export const Undo = {
   undo(projectID: string): Promise<UndoResult> {
     return call("Undo.Undo", projectID);
   },
+  undoNodeConfig(projectID: string, nodeID: string): Promise<UndoResult> {
+    return call("Undo.UndoNodeConfig", projectID, nodeID);
+  },
 } as const;
 
 // ---- Events ----

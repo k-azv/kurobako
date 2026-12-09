@@ -1,6 +1,11 @@
 import { act, createElement } from "react";
 import { describe, expect, test } from "bun:test";
-import { flushAllEntityWriters, useEntityWriter, type EntityWriterResult } from "@/api/useEntityWriter";
+import {
+  enqueueEntityWrite,
+  flushAllEntityWriters,
+  useEntityWriter,
+  type EntityWriterResult,
+} from "@/api/useEntityWriter";
 import { flushMicrotasks, render, waitFor } from "./helpers/dom";
 
 interface Deferred<Value> {
@@ -362,5 +367,36 @@ describe("useEntityWriter", () => {
     expect(latest.value).toBe("待保存的新值");
     expect(latest.error).toBeNull();
     expect(latest.isDirty).toBe(false);
+  });
+
+  test("flushAllEntityWriters 会等待已卸载实例与直接入队的 entityQueues 写任务并传播失败", async () => {
+    const gate = createDeferred<void>();
+    let finished = false;
+    void enqueueEntityWrite("node-detached", async () => {
+      await gate.promise;
+      finished = true;
+    });
+
+    let flushSettled = false;
+    const flushPromise = flushAllEntityWriters().then(() => {
+      flushSettled = true;
+    });
+    await flushMicrotasks(3);
+    expect(flushSettled).toBe(false);
+    expect(finished).toBe(false);
+
+    gate.resolve(undefined);
+    await flushPromise;
+    expect(flushSettled).toBe(true);
+    expect(finished).toBe(true);
+
+    const failGate = createDeferred<void>();
+    void enqueueEntityWrite("node-failing", async () => {
+      await failGate.promise;
+      throw new Error("save failed in queue");
+    }).catch(() => {});
+    const failingFlush = flushAllEntityWriters();
+    failGate.resolve(undefined);
+    await expect(failingFlush).rejects.toThrow("save failed in queue");
   });
 });

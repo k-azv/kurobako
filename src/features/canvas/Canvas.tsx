@@ -410,11 +410,11 @@ function useCanvasAnchor(options: {
 }
 
 function useDraftOverwriteUi(options: {
-  undo: () => Promise<void>;
+  undoNodeConfig: (nodeID: string) => Promise<void>;
   showNotice: (message: string) => void;
   setError: (message: string) => void;
 }) {
-  const { undo, showNotice, setError } = options;
+  const { undoNodeConfig, showNotice, setError } = options;
   const [preview, setPreview] = useState<DraftOverwritePreview | null>(null);
   const [receipt, setReceipt] = useState<DraftApplicationReceipt | null>(null);
   const resolver = useRef<((accepted: boolean) => void) | null>(null);
@@ -463,13 +463,13 @@ function useDraftOverwriteUi(options: {
   const handleUndo = useCallback(async () => {
     if (!receipt) return;
     try {
-      await undo();
+      await undoNodeConfig(receipt.nodeID);
       setReceipt(null);
       showNotice("已撤销本次应用");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "撤销应用失败");
     }
-  }, [receipt, setError, showNotice, undo]);
+  }, [receipt, setError, showNotice, undoNodeConfig]);
 
   const overlay = (
     <>
@@ -607,14 +607,22 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   }, [canvasReadState, onCanvasReadStateChange]);
 
   useEffect(() => {
-    if (!onboardingFocusNodeID) return;
-    const target =
-      [...(canvas.current?.querySelectorAll<HTMLElement>("[data-canvas-main-card]") ?? [])].find(
-        (element) => element.dataset.canvasMainCard === onboardingFocusNodeID,
-      ) ?? (nodes.length ? canvas.current : null);
-    if (!target) return;
-    focusConnectedElement(target);
-    setOnboardingFocusNodeID(null);
+    if (!onboardingFocusNodeID || !nodes.length) return;
+    const focusTarget = (): void => {
+      const card = [
+        ...(canvas.current?.querySelectorAll<HTMLElement>("[data-canvas-main-card]") ?? []),
+      ].find((element) => element.dataset.canvasMainCard === onboardingFocusNodeID);
+      focusConnectedElement(card ?? canvas.current);
+    };
+    focusTarget();
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || !active.matches("[data-canvas-main-card], .ticket-canvas")) {
+        focusTarget();
+      }
+      setOnboardingFocusNodeID(null);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [nodes.length, onboardingFocusNodeID]);
 
   const showNotice = useCallback((text: string) => {
@@ -796,7 +804,34 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     });
   }, [projectID, queue, reloadCanvas, showNotice]);
 
-  const draftOverwriteUi = useDraftOverwriteUi({ undo, showNotice, setError });
+  const undoNodeConfig = useCallback(
+    async (targetNodeID: string) => {
+      try {
+        await canvasStore.getState().flushBeforeUndo();
+      } catch (cause) {
+        setError(errorMessage(cause));
+        throw cause;
+      }
+      await queue.enqueue(async () => {
+        let result: UndoResult;
+        try {
+          result = await api.undo.undoNodeConfig(projectID, targetNodeID);
+        } catch (cause) {
+          if (isMissingUndoAssetError(cause)) {
+            showNotice("素材已删除，无法撤销");
+            return;
+          }
+          throw cause;
+        }
+        if (!result.applied) return;
+        await reloadCanvas(targetNodeID);
+        if (result.notice) showNotice(result.notice);
+      });
+    },
+    [projectID, queue, reloadCanvas, showNotice],
+  );
+
+  const draftOverwriteUi = useDraftOverwriteUi({ undoNodeConfig, showNotice, setError });
 
   const versionOps = useMemo(
     () =>
@@ -1192,7 +1227,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       onTaskAction={onTaskAction}
       onDismissTaskActionError={onDismissTaskActionError}
       run={run}
-      undo={undo}
+      undoNodeConfig={undoNodeConfig}
       closeCanvasLayer={anchor.closeCanvasLayer}
       registerPromptEditorFlush={registerPromptEditorFlush}
       libraryOpen={libraryOpen}

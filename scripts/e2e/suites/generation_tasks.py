@@ -249,7 +249,7 @@ def _configure_providers(automation: Automation, fake: FakeProviderServer) -> di
         "anthropic": create_text("Anthropic Messages", "anthropic_messages", fake.base_url + "/v1", "e2e-anthropic"),
         "gemini": create_text("Google Gemini", "google_gemini", fake.base_url, "e2e-gemini"),
     }
-    # 连通性失败反馈校验：HTTP 500 提示且不入库
+    # 连通性失败反馈校验：5xx 脱敏提示且不入库
     click(automation, "[data-testid=provider-new-button]")
     set_input(automation, "provider-name-input", "Ping 失败")
     click(automation, "[data-testid=provider-track-text]")
@@ -258,7 +258,7 @@ def _configure_providers(automation: Automation, fake: FakeProviderServer) -> di
     set_base_url(fake.base_url + "/failure/v1")
     set_input(automation, "provider-api-key-input", "bad-key")
     click(automation, "[data-testid=provider-ping-button]")
-    wait_feedback(error=True, fragment="HTTP 500")
+    wait_feedback(error=True, fragment="远端服务暂时不可用")
     assert all(p["name"] != "Ping 失败" for p in mygo_call(automation, "Generation.ListProviders"))
     click(automation, "[aria-label=关闭服务商管理]")
     wait_selector(automation, "[data-testid=provider-dirty-discard]", "provider dirty confirm")

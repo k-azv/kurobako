@@ -187,7 +187,8 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 		cleanup()
 		return nil, err
 	}
-	media.SetUploadHandler(newMediaUploadHandler(assets, nodes, projects))
+	undoService := undo.New(projects, nodes, assets, catalog, changes)
+	media.SetUploadHandler(newMediaUploadHandler(assets, nodes, projects, undoService))
 	if options.RegisterDrivers != nil {
 		if err := options.RegisterDrivers(catalog); err != nil {
 			cleanup()
@@ -198,7 +199,6 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 		cleanup()
 		return nil, err
 	}
-	undoService := undo.New(projects, nodes, assets, catalog, changes)
 	return &appServices{
 		store: store, media: media, changes: changes, assets: assets,
 		catalog: catalog, nodes: nodes, projects: projects, libraries: libraries,

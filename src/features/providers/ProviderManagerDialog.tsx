@@ -498,7 +498,14 @@ function useProviderEditor(open: boolean) {
       setEditing(saved);
       loadDraft(saved);
       setNotice("服务商已保存");
-      await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
+      queryClient.setQueryData<ProviderSummary[]>(queryKeys.providers.list(), (current) => {
+        if (!current) return [saved];
+        const exists = current.some((entry) => entry.id === saved.id);
+        return exists
+          ? current.map((entry) => (entry.id === saved.id ? saved : entry))
+          : [...current, saved];
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
     } catch (cause) {
       setActionError(providerErrorMessage(cause));
     } finally {
@@ -517,7 +524,11 @@ function useProviderEditor(open: boolean) {
         api_key: willReuseStoredKey ? "" : apiKey.trim(),
         reuse_stored_api_key: willReuseStoredKey,
       });
-      setNotice(result.message || (result.ok ? "连接成功" : "连接失败"));
+      if (result.ok) {
+        setNotice(result.message || "连接成功");
+      } else {
+        setActionError(result.message || "连接失败");
+      }
     } catch (cause) {
       setActionError(providerErrorMessage(cause));
     } finally {

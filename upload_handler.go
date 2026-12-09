@@ -10,9 +10,12 @@ import (
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/undo"
 )
 
-func newMediaUploadHandler(assets *asset.Service, nodes *node.Service, projects *project.Service) http.Handler {
+func newMediaUploadHandler(
+	assets *asset.Service, nodes *node.Service, projects *project.Service, undoService *undo.Service,
+) http.Handler {
 	assetUpload := asset.MediaUploadHandler(assets)
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		query := request.URL.Query()
@@ -48,9 +51,16 @@ func newMediaUploadHandler(assets *asset.Service, nodes *node.Service, projects 
 				http.Error(response, err.Error(), http.StatusBadRequest)
 				return
 			}
-			value, err := projects.CreateCanvasNodeFromMediaReader(
-				request.Context(), projectID, query.Get("name"),
-				request.Header.Get("Content-Type"), request.Body, positionX, positionY)
+			var value project.CanvasNode
+			if undoService != nil {
+				value, err = undoService.CreateCanvasNodeFromMediaReader(
+					request.Context(), projectID, query.Get("name"),
+					request.Header.Get("Content-Type"), request.Body, positionX, positionY)
+			} else {
+				value, err = projects.CreateCanvasNodeFromMediaReader(
+					request.Context(), projectID, query.Get("name"),
+					request.Header.Get("Content-Type"), request.Body, positionX, positionY)
+			}
 			if err != nil {
 				http.Error(response, err.Error(), http.StatusBadRequest)
 				return
@@ -75,8 +85,17 @@ func newMediaUploadHandler(assets *asset.Service, nodes *node.Service, projects 
 				http.Error(response, "app: node id is required", http.StatusBadRequest)
 				return
 			}
-			value, err := nodes.SetNodeMediaFromReader(
-				request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			var (
+				value node.ImportNodeMediaResult
+				err   error
+			)
+			if undoService != nil {
+				value, err = undoService.SetNodeMediaFromReader(
+					request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			} else {
+				value, err = nodes.SetNodeMediaFromReader(
+					request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			}
 			if err != nil {
 				http.Error(response, err.Error(), http.StatusBadRequest)
 				return

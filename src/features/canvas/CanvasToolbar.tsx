@@ -1,12 +1,6 @@
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Library, Plus, Upload } from "@/components/ui/icons";
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
 
 interface CanvasNodeCreateMenuProps {
@@ -22,8 +16,16 @@ function CanvasNodeCreateMenu({
   triggerTestID,
   onAdd,
 }: CanvasNodeCreateMenuProps): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const pickedRef = useRef(false);
   return (
-    <Popover>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen) pickedRef.current = false;
+        setOpen(nextOpen);
+      }}
+    >
       <PopoverTrigger
         type="button"
         className={triggerClassName}
@@ -33,19 +35,30 @@ function CanvasNodeCreateMenu({
       >
         {triggerContent}
       </PopoverTrigger>
-      <PopoverContent side="right" align="start" sideOffset={10} className="canvas-create-menu">
+      <PopoverContent
+        side="right"
+        align="start"
+        sideOffset={10}
+        className="canvas-create-menu"
+        finalFocus={() => !pickedRef.current}
+      >
         <PopoverTitle className="canvas-menu-title">新建节点</PopoverTitle>
         <div className="canvas-create-options">
           {nodeKinds.map(({ kind, label, Icon }) => (
-            <PopoverClose
+            <button
               key={kind}
+              type="button"
               className="canvas-create-option"
               data-testid={`add-${kind}`}
-              onClick={() => onAdd(kind)}
+              onClick={() => {
+                pickedRef.current = true;
+                setOpen(false);
+                onAdd(kind);
+              }}
             >
               <Icon size={16} />
               <span>{label}</span>
-            </PopoverClose>
+            </button>
           ))}
         </div>
       </PopoverContent>

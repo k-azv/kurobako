@@ -115,6 +115,9 @@ func (api projectsAPI) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, 
 }
 
 func (api projectsAPI) CreateCanvasNodeFromMediaFile(ctx context.Context, projectID, sourcePath string, positionX, positionY float64) (project.CanvasNode, error) {
+	if api.undo != nil {
+		return api.undo.CreateCanvasNodeFromMediaFile(ctx, projectID, sourcePath, positionX, positionY)
+	}
 	return api.service.CreateCanvasNodeFromMediaFile(ctx, projectID, sourcePath, positionX, positionY)
 }
 
@@ -219,6 +222,9 @@ func (api nodesAPI) SetNodeContent(ctx context.Context, id, assetID string) (nod
 }
 
 func (api nodesAPI) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (node.ImportNodeMediaResult, error) {
+	if api.undo != nil {
+		return api.undo.SetNodeMediaFromFile(ctx, nodeID, sourcePath)
+	}
 	return api.service.SetNodeMediaFromFile(ctx, nodeID, sourcePath)
 }
 
@@ -635,6 +641,10 @@ type undoAPI struct {
 
 func (api undoAPI) Undo(ctx context.Context, projectID string) (undo.UndoResult, error) {
 	return api.service.Undo(ctx, projectID)
+}
+
+func (api undoAPI) UndoNodeConfig(ctx context.Context, projectID, nodeID string) (undo.UndoResult, error) {
+	return api.service.UndoNodeConfig(ctx, projectID, nodeID)
 }
 
 func (api undoAPI) State(ctx context.Context, projectID string) (undo.StackState, error) {

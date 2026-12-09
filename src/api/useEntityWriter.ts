@@ -23,7 +23,10 @@ export interface EntityWriterResult<Value> {
 }
 
 const DEFAULT_DEBOUNCE_MS = 300;
-const entityQueues = new Map<string, { queue: SerialQueue; pending: number }>();
+const entityQueues = new Map<
+  string,
+  { queue: SerialQueue; pending: number; pendingTasks: Set<Promise<unknown>> }
+>();
 const activeExitFlushers = new Set<() => Promise<void>>();
 
 export function enqueueEntityWrite<Result>(
@@ -32,22 +35,50 @@ export function enqueueEntityWrite<Result>(
 ): Promise<Result> {
   let entry = entityQueues.get(entityID);
   if (!entry) {
-    entry = { queue: new SerialQueue(), pending: 0 };
+    entry = { queue: new SerialQueue(), pending: 0, pendingTasks: new Set() };
     entityQueues.set(entityID, entry);
   }
   entry.pending += 1;
-  return entry.queue.enqueue(task).finally(() => {
+  const promise = entry.queue.enqueue(task);
+  entry.pendingTasks.add(promise);
+  void promise.catch(() => {});
+  return promise.finally(() => {
+    entry.pendingTasks.delete(promise);
     entry.pending -= 1;
     if (entry.pending === 0 && entityQueues.get(entityID) === entry) entityQueues.delete(entityID);
   });
 }
 
 export async function flushAllEntityWriters(): Promise<void> {
-  const results = await Promise.allSettled(Array.from(activeExitFlushers, (flush) => flush()));
-  const failed = results.find(
-    (result): result is PromiseRejectedResult => result.status === "rejected",
+  let firstFailure: { reason: unknown } | null = null;
+  const activeResults = await Promise.allSettled(
+    Array.from(activeExitFlushers, (flush) => flush()),
   );
-  if (failed) throw failed.reason;
+  for (const result of activeResults) {
+    if (result.status === "rejected" && !firstFailure) {
+      firstFailure = { reason: result.reason };
+    }
+  }
+  const awaited = new Set<Promise<unknown>>();
+  while (true) {
+    const batch: Promise<unknown>[] = [];
+    for (const entry of entityQueues.values()) {
+      for (const taskPromise of entry.pendingTasks) {
+        if (!awaited.has(taskPromise)) {
+          awaited.add(taskPromise);
+          batch.push(taskPromise);
+        }
+      }
+    }
+    if (batch.length === 0) break;
+    const settled = await Promise.allSettled(batch);
+    for (const result of settled) {
+      if (result.status === "rejected" && !firstFailure) {
+        firstFailure = { reason: result.reason };
+      }
+    }
+  }
+  if (firstFailure) throw firstFailure.reason;
 }
 
 export function useEntityWriter<Value>({

@@ -108,7 +108,16 @@ def _assert_layout_event(automation: Automation, project_id: str, node_id: str) 
     events = automation.eval(
         "window.__stopLayoutEvents();const e=window.__layoutEvents;delete window.__stopLayoutEvents;delete window.__layoutEvents;return e;"
     )
-    assert events == [{"resource": "canvas-layout", "id": project_id, "kind": "updated", "layout": {"node_ids": [node_id]}}], events
+    assert len(events) == 1, events
+    event = events[0]
+    assert (
+        event.get("resource") == "canvas-layout"
+        and event.get("id") == project_id
+        and event.get("kind") == "updated"
+        and event.get("layout") == {"node_ids": [node_id]}
+        and isinstance(event.get("revision"), int)
+        and event["revision"] > 0
+    ), events
 
 
 def _drag_node_multistep(automation: Automation, node_id: str, dx: float, dy: float, steps: int = 10) -> None:

@@ -1,8 +1,10 @@
 package undo_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -277,24 +279,24 @@ func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 仅编辑 prompt 字段
+	// 仅编辑结构化参数字段（纯提示词键入交由前端 PromptEditor 文本历史处理）
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
-		Prompt: strPtr("改版提示词"),
+		Params: map[string]string{"aspect_ratio": "4:3"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// 模拟后台异步生成归档（不经由 GUI 撤销栈）：写入新成果与版本，并另有一处 CLI 直接修改 params
+	// 模拟后台异步生成归档（不经由 GUI 撤销栈）：写入新成果与版本，并另有一处 CLI 直接修改 prompt
 	generatedAsset := f.importPNG(t, proj.ID, "gen-v1.png", 99)
 	f.seedVersion(t, proj.ID, cn.Node.ID, "ver-1", "task-1", 1, generatedAsset, provider.ID, "image-01", "text", "后台生成提示词")
 	if _, err := f.nodes.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
-		Params: map[string]string{"aspect_ratio": "16:9"},
+		Prompt: strPtr("CLI 并发修改提示词"),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// 撤销最后一次 GUI 操作（prompt 编辑）：应只恢复 prompt，绝不覆盖异步生成成果、版本或后续未触碰的 aspect_ratio
-	res, err := f.undo.Undo(f.ctx, proj.ID)
+	// 撤销最后一次节点配置编辑（aspect_ratio）：应只恢复 aspect_ratio，绝不覆盖异步生成成果、版本或后续未触碰的 prompt
+	res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, cn.Node.ID)
 	if err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
 		t.Fatalf("undo config = %#v, err=%v", res, err)
 	}
@@ -309,11 +311,11 @@ func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotDraft.Prompt != "初版提示词" {
-		t.Fatalf("prompt = %q, want 初版提示词", gotDraft.Prompt)
+	if gotDraft.Params["aspect_ratio"] != "1:1" {
+		t.Fatalf("aspect_ratio = %q, want 1:1", gotDraft.Params["aspect_ratio"])
 	}
-	if gotDraft.Params["aspect_ratio"] != "16:9" {
-		t.Fatalf("unrelated param clobbered: %#v", gotDraft.Params)
+	if gotDraft.Prompt != "CLI 并发修改提示词" {
+		t.Fatalf("unrelated prompt clobbered: %q", gotDraft.Prompt)
 	}
 }
 
@@ -364,6 +366,108 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	}
 	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "当前草稿提示词" {
 		t.Fatalf("draft prompt after undo = %q, want 当前草稿提示词", draft.Prompt)
+	}
+
+	// 耦合切换后若用户继续修改提示词，则纯提示词修改不入画布/配置栈且画布撤销降级为仅回退版本内容
+	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
+		Prompt: strPtr("耦合切换后的本地编辑"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if cfgRes, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, cn.Node.ID); err != nil || cfgRes.Applied {
+		t.Fatalf("prompt-only edit should not push config undo: %#v, err=%v", cfgRes, err)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindSelectVersion {
+		t.Fatalf("degraded undo select version = %#v, err=%v", res, err)
+	}
+	if gotNode, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); gotNode.SelectedVersionID != "ver-2" {
+		t.Fatalf("selected version after degraded undo = %q, want ver-2", gotNode.SelectedVersionID)
+	}
+	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "耦合切换后的本地编辑" {
+		t.Fatalf("degraded undo clobbered later prompt edit: %q", draft.Prompt)
+	}
+}
+
+func TestUndoMediaImportCreateAndReplace(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "媒体导入撤销")
+
+	file1 := testkit.WritePNG(t, "", "primary.png", 6, 4)
+	file2 := testkit.WritePNG(t, "", "replacement.png", 8, 6)
+	raw1, err := os.ReadFile(file1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw2, err := os.ReadFile(file2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. CreateCanvasNodeFromMediaFile 入栈并可撤销删除节点
+	fromFile, err := f.undo.CreateCanvasNodeFromMediaFile(f.ctx, proj.ID, file1, 10, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindCreateNode {
+		t.Fatalf("undo create from file = %#v, err=%v", res, err)
+	}
+	if canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID); len(canvas.Nodes) != 0 {
+		t.Fatalf("canvas after undo create from file = %d", len(canvas.Nodes))
+	}
+	_ = fromFile
+
+	// 2. CreateCanvasNodeFromMediaReader 入栈并可撤销删除节点
+	fromReader, err := f.undo.CreateCanvasNodeFromMediaReader(f.ctx, proj.ID, "drop.png", "image/png", bytes.NewReader(raw1), 30, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindCreateNode {
+		t.Fatalf("undo create from reader = %#v, err=%v", res, err)
+	}
+	if canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID); len(canvas.Nodes) != 0 {
+		t.Fatalf("canvas after undo create from reader = %d", len(canvas.Nodes))
+	}
+	_ = fromReader
+
+	// 3. 空节点首次 SetNodeMediaFromFile 不额外压内容撤销，再次替换已有内容压入 nodeContentCommand
+	cn, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 50, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstFill, err := f.undo.SetNodeMediaFromFile(f.ctx, cn.Node.ID, file1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := f.undo.State(f.ctx, proj.ID); st.Depth != 1 || st.NextKind != undo.KindCreateNode {
+		t.Fatalf("empty-node fill should not push extra content undo: %#v", st)
+	}
+	replaced, err := f.undo.SetNodeMediaFromFile(f.ctx, cn.Node.ID, file2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replaced.Node.CurrentAssetID == firstFill.Node.CurrentAssetID {
+		t.Fatalf("expected replaced asset id to differ")
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindNodeContent {
+		t.Fatalf("undo replace from file = %#v, err=%v", res, err)
+	}
+	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.CurrentAssetID != firstFill.Node.CurrentAssetID {
+		t.Fatalf("restored asset after file replace undo = %q, want %q", got.CurrentAssetID, firstFill.Node.CurrentAssetID)
+	}
+
+	// 4. SetNodeMediaFromReader 替换已有内容同样入栈并恢复原素材
+	if _, err := f.undo.SetNodeMediaFromReader(f.ctx, cn.Node.ID, "paste.png", "image/png", bytes.NewReader(raw2)); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindNodeContent {
+		t.Fatalf("undo replace from reader = %#v, err=%v", res, err)
+	}
+	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.CurrentAssetID != firstFill.Node.CurrentAssetID {
+		t.Fatalf("restored asset after reader replace undo = %q, want %q", got.CurrentAssetID, firstFill.Node.CurrentAssetID)
 	}
 }
 

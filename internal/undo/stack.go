@@ -53,8 +53,9 @@ type command interface {
 
 type projectStack struct {
 	// execMu 串行化同一项目的 Undo 执行，避免并发撤销竞争栈顶同时不阻塞其他项目
-	execMu  sync.Mutex
-	entries []command
+	execMu        sync.Mutex
+	entries       []command
+	configEntries map[string][]command
 }
 
 type Service struct {
@@ -131,6 +132,34 @@ func (service *Service) push(projectID string, cmd command) {
 	}
 }
 
+func (service *Service) pushNodeConfig(projectID, nodeID string, cmd command) {
+	if service == nil || projectID == "" || nodeID == "" || cmd == nil {
+		return
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if service.stacks == nil {
+		service.stacks = map[string]*projectStack{}
+	}
+	stack := service.stacks[projectID]
+	if stack == nil {
+		stack = &projectStack{}
+		service.stacks[projectID] = stack
+	}
+	if stack.configEntries == nil {
+		stack.configEntries = map[string][]command{}
+	}
+	entries := append(stack.configEntries[nodeID], cmd)
+	limit := service.maxDepth
+	if limit <= 0 {
+		limit = DefaultMaxDepth
+	}
+	if len(entries) > limit {
+		entries = append([]command(nil), entries[len(entries)-limit:]...)
+	}
+	stack.configEntries[nodeID] = entries
+}
+
 func (service *Service) stateLocked(projectID string) StackState {
 	state := StackState{ProjectID: projectID}
 	stack := service.stacks[projectID]
@@ -140,6 +169,24 @@ func (service *Service) stateLocked(projectID string) StackState {
 	top := stack.entries[len(stack.entries)-1]
 	state.CanUndo = true
 	state.Depth = len(stack.entries)
+	state.NextKind = top.kind()
+	state.NextLabel = top.label()
+	return state
+}
+
+func (service *Service) nodeConfigStateLocked(projectID, nodeID string) StackState {
+	state := StackState{ProjectID: projectID}
+	stack := service.stacks[projectID]
+	if stack == nil {
+		return state
+	}
+	entries := stack.configEntries[nodeID]
+	if len(entries) == 0 {
+		return state
+	}
+	top := entries[len(entries)-1]
+	state.CanUndo = true
+	state.Depth = len(entries)
 	state.NextKind = top.kind()
 	state.NextLabel = top.label()
 	return state
@@ -162,6 +209,7 @@ func (service *Service) ClearProject(_ context.Context, projectID string) error 
 	service.mu.Lock()
 	if stack := service.stacks[projectID]; stack != nil {
 		stack.entries = nil
+		stack.configEntries = nil
 	}
 	delete(service.stacks, projectID)
 	service.mu.Unlock()
@@ -204,6 +252,56 @@ func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult,
 
 	service.mu.Lock()
 	state := service.stateLocked(projectID)
+	service.mu.Unlock()
+	return UndoResult{
+		Applied: true,
+		Kind:    cmd.kind(),
+		Label:   cmd.label(),
+		Notice:  notice,
+		State:   state,
+	}, nil
+}
+
+func (service *Service) UndoNodeConfig(ctx context.Context, projectID, nodeID string) (UndoResult, error) {
+	if projectID == "" {
+		return UndoResult{}, fmt.Errorf("undo: project id is required")
+	}
+	if nodeID == "" {
+		return UndoResult{}, fmt.Errorf("undo: node id is required")
+	}
+	stack := service.stackFor(projectID, false)
+	if stack == nil {
+		return UndoResult{Applied: false, State: StackState{ProjectID: projectID}}, nil
+	}
+
+	stack.execMu.Lock()
+	defer stack.execMu.Unlock()
+
+	service.mu.Lock()
+	entries := stack.configEntries[nodeID]
+	if len(entries) == 0 {
+		state := service.nodeConfigStateLocked(projectID, nodeID)
+		service.mu.Unlock()
+		return UndoResult{Applied: false, State: state}, nil
+	}
+	topIndex := len(entries) - 1
+	cmd := entries[topIndex]
+	stack.configEntries[nodeID] = entries[:topIndex]
+	service.mu.Unlock()
+
+	notice, err := cmd.undo(ctx, service)
+	if err != nil {
+		service.mu.Lock()
+		if shouldRetainOnUndoError(err) {
+			stack.configEntries[nodeID] = append(stack.configEntries[nodeID], cmd)
+		}
+		state := service.nodeConfigStateLocked(projectID, nodeID)
+		service.mu.Unlock()
+		return UndoResult{Applied: false, State: state}, err
+	}
+
+	service.mu.Lock()
+	state := service.nodeConfigStateLocked(projectID, nodeID)
 	service.mu.Unlock()
 	return UndoResult{
 		Applied: true,

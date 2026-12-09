@@ -621,12 +621,27 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
     refetchOnMount: false,
   });
 
+  // 记住挂载/切换时由最新 project prop 写入的缓存对象，防止重入项目时被旧缓存覆写
+  const seededProjectRef = useRef<Project | undefined>(projectQuery.data);
+
+  useEffect(() => {
+    seededProjectRef.current = project;
+    queryClient.setQueryData<Project>(queryKeys.projects.detail(project.id), project);
+  }, [project, queryClient]);
+
   useEffect(() => {
     const latest = projectQuery.data;
     const live = stateRef.current;
-    if (!latest || live.activeSave || live.saveTimer || live.revision !== live.savedRevision) {
+    if (
+      !latest ||
+      latest === seededProjectRef.current ||
+      live.activeSave ||
+      live.saveTimer ||
+      live.revision !== live.savedRevision
+    ) {
       return;
     }
+    seededProjectRef.current = latest;
     const viewportChanged = !sameViewport(latest.viewport, live.persistedViewport);
     if (latest.name !== live.persistedName) {
       live.persistedName = latest.name;

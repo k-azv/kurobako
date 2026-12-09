@@ -470,15 +470,18 @@ def open_config(automation: Automation, node_id: str, *, click_fraction: tuple[f
 
 
 def close_config(automation: Automation) -> None:
-    if exists(automation, "[data-testid=node-configuration-dock]"):
-        press_escape(automation, "[data-testid=node-configuration-dock]")
-        wait_selector(automation, "[data-testid=node-configuration-dock]", "config close", absent=True)
+    automation.eval(
+        "const el=document.querySelector('[data-testid=node-configuration-dock]');"
+        "if(el){el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));}"
+        "return true;"
+    )
+    wait_selector(automation, "[data-testid=node-configuration-dock]", "config close", absent=True)
 
 
 def wait_config_idle(automation: Automation) -> None:
     wait_for(
         automation,
-        "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&d.dataset.draftPending==='0'&&d.dataset.draftSaving!=='true'&&d.dataset.draftPlanning!=='true';",
+        "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&d.dataset.draftDirty!=='true'&&d.dataset.draftSaving!=='true';",
         "configuration draft idle",
     )
 
@@ -545,9 +548,12 @@ def open_library(automation: Automation, scope: str | None = None) -> None:
 
 
 def close_library(automation: Automation) -> None:
-    if exists(automation, "[data-testid=library-modal]"):
-        press_escape(automation, "[data-testid=library-modal]")
-        wait_selector(automation, "[data-testid=library-modal]", "library modal close", absent=True)
+    automation.eval(
+        "const el=document.querySelector('[data-testid=library-modal]');"
+        "if(el){el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));}"
+        "return true;"
+    )
+    wait_selector(automation, "[data-testid=library-modal]", "library modal close", absent=True)
 
 
 def open_viewer(automation: Automation, node_id: str | None = None, *, timeout: float = 10.0) -> None:
