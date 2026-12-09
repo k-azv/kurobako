@@ -144,6 +144,8 @@ describe("saved prompt draft application", () => {
                 revision: Number(args[1]) + 1,
                 expected_revision: Number(args[1]) + 1,
                 prompt: "保存提示词",
+                undo_command_id: "cmd-prompt-1",
+                undo_scope: "config",
               };
               return structuredClone(draft);
             }
@@ -174,7 +176,12 @@ describe("saved prompt draft application", () => {
       ["Nodes.ApplySavedPrompt", "node", 1, "prompt"],
     ]);
     expect(applyH.receipts).toEqual([
-      { nodeID: "node", label: "已应用提示词「参考配置」到草稿" },
+      {
+        nodeID: "node",
+        label: "已应用提示词「参考配置」到草稿",
+        undoScope: "config",
+        undoCommandID: "cmd-prompt-1",
+      },
     ]);
   });
 });

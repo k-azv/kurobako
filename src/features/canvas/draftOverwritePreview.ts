@@ -226,6 +226,7 @@ export interface CanvasVersionOperationsDeps {
     nodeID: string,
     versionID: string,
     applyConfig: boolean,
+    expectedDraftRevision: number,
   ) => Promise<SelectVersionResult>;
   applyVersionConfigToDraft?: (
     nodeID: string,
@@ -265,6 +266,26 @@ function versionSkipNames(names: string[]): string {
 function formatAppliedMessage(result?: ApplyVersionConfigResult): string {
   const detail = result ? formatVersionApplyNotice(result) : "";
   return detail ? `已应用到草稿；${detail}` : "已应用到草稿";
+}
+
+function toUndoScope(value?: string): DraftApplicationReceipt["undoScope"] {
+  return value === "canvas" || value === "config" ? value : undefined;
+}
+
+function buildDraftReceipt(
+  nodeID: string,
+  label: string,
+  source?: { undo_command_id?: string; undo_scope?: string },
+  fallbackScope?: DraftApplicationReceipt["undoScope"],
+): DraftApplicationReceipt {
+  const undoScope = toUndoScope(source?.undo_scope) ?? fallbackScope;
+  const undoCommandID = source?.undo_command_id || undefined;
+  return {
+    nodeID,
+    label,
+    ...(undoScope ? { undoScope } : {}),
+    ...(undoCommandID ? { undoCommandID } : {}),
+  };
 }
 
 function defaultFormatError(cause: unknown): string {
@@ -323,8 +344,13 @@ export function createCanvasVersionOperations(
     ((id: string, versionID: string) => api.nodes.selectNodeVersion(id, versionID));
   const selectNodeVersionWithConfig =
     deps.selectNodeVersionWithConfig === undefined && deps.selectNodeVersion === undefined
-      ? (id: string, versionID: string, applyConfig: boolean) =>
-          api.nodes.selectNodeVersionWithConfig(id, versionID, applyConfig)
+      ? (id: string, versionID: string, applyConfig: boolean, expectedDraftRevision: number) =>
+          api.nodes.selectNodeVersionWithConfig(
+            id,
+            versionID,
+            applyConfig,
+            applyConfig ? expectedDraftRevision : 0,
+          )
       : deps.selectNodeVersionWithConfig;
   const applyConfigToDraft =
     deps.applyVersionConfigToDraft ??
@@ -349,7 +375,11 @@ export function createCanvasVersionOperations(
     nodeID: string,
     versionID: string,
     basis?: DraftPreviewBasis,
-  ): Promise<{ outcome: VersionApplyOutcome; previewChanged: boolean }> => {
+  ): Promise<{
+    outcome: VersionApplyOutcome;
+    previewChanged: boolean;
+    result?: ApplyVersionConfigResult;
+  }> => {
     try {
       await flushDraft(nodeID);
       if (basis) {
@@ -359,6 +389,7 @@ export function createCanvasVersionOperations(
       const result = await applyConfigToDraft(nodeID, versionID, expectedRevision);
       return {
         previewChanged: false,
+        result,
         outcome: {
           status: "applied",
           message: formatAppliedMessage(result),
@@ -410,7 +441,7 @@ export function createCanvasVersionOperations(
         const application = await applyConfiguration(nodeID, versionID, plan.basis);
         if (application.previewChanged) continue;
         if (application.outcome.status === "write-failed") return application.outcome;
-        deps.onDraftApplied({ nodeID, label: "已应用生成版本配置" });
+        deps.onDraftApplied(buildDraftReceipt(nodeID, "已应用生成版本配置", application.result));
         try {
           await deps.reloadCanvas(nodeID);
         } catch (cause) {
@@ -456,9 +487,17 @@ export function createCanvasVersionOperations(
       }
       let outcome: VersionApplyOutcome;
       if (selectNodeVersionWithConfig) {
+        const expectedDraftRevision = previewPlan
+          ? previewPlan.basis.revision
+          : (await getNodeDraft(nodeID)).revision;
         let switched: SelectVersionResult;
         try {
-          switched = await selectNodeVersionWithConfig(nodeID, version.id, true);
+          switched = await selectNodeVersionWithConfig(
+            nodeID,
+            version.id,
+            true,
+            expectedDraftRevision,
+          );
         } catch (cause) {
           if (isDraftPreviewConflict(cause)) {
             return {
@@ -474,11 +513,14 @@ export function createCanvasVersionOperations(
           status: "applied",
           message: formatAppliedMessage(switched.apply_result),
         };
-        deps.onDraftApplied({
-          nodeID,
-          label: `已应用 V${version.version_number} 配置到草稿`,
-          undoScope: "canvas",
-        });
+        deps.onDraftApplied(
+          buildDraftReceipt(
+            nodeID,
+            `已应用 V${version.version_number} 配置到草稿`,
+            switched,
+            "canvas",
+          ),
+        );
       } else {
         try {
           await selectNodeVersion(nodeID, version.id);
@@ -488,10 +530,13 @@ export function createCanvasVersionOperations(
         const application = await applyConfiguration(nodeID, version.id, previewPlan?.basis);
         outcome = application.outcome;
         if (outcome.status === "applied") {
-          deps.onDraftApplied({
-            nodeID,
-            label: `已应用 V${version.version_number} 配置到草稿`,
-          });
+          deps.onDraftApplied(
+            buildDraftReceipt(
+              nodeID,
+              `已应用 V${version.version_number} 配置到草稿`,
+              application.result,
+            ),
+          );
         }
       }
       try {
@@ -533,10 +578,13 @@ export function createCanvasVersionOperations(
       if (application.outcome.status !== "applied") {
         return application.outcome;
       }
-      deps.onDraftApplied({
-        nodeID,
-        label: `已重新应用 V${version.version_number} 配置到草稿`,
-      });
+      deps.onDraftApplied(
+        buildDraftReceipt(
+          nodeID,
+          `已重新应用 V${version.version_number} 配置到草稿`,
+          application.result,
+        ),
+      );
       try {
         await deps.reloadCanvas(nodeID);
       } catch (cause) {

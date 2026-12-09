@@ -13,7 +13,13 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import { api, type CanvasNode, type NodeVersion, type UndoResult } from "@/api/client";
+import {
+  api,
+  formatApiError,
+  type CanvasNode,
+  type NodeVersion,
+  type UndoResult,
+} from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
 import {
   discardFailedEntityWrite,
@@ -177,16 +183,18 @@ export function projectViewerVersions(
 }
 
 function useDraftOverwriteUi(options: {
-  undo: () => Promise<boolean>;
-  undoNodeConfig: (nodeID: string) => Promise<boolean>;
+  projectID: string;
+  queue: SerialQueue;
+  reloadCanvas: (changedNodeID?: string) => Promise<void>;
   showNotice: (message: string) => void;
   setError: (message: string) => void;
 }) {
-  const { undo, undoNodeConfig, showNotice, setError } = options;
+  const { projectID, queue, reloadCanvas, showNotice, setError } = options;
   const [preview, setPreview] = useState<DraftOverwritePreview | null>(null);
   const [receipt, setReceipt] = useState<DraftApplicationReceipt | null>(null);
   const resolver = useRef<((accepted: boolean) => void) | null>(null);
   const appliedAtRef = useRef(0);
+  const undoingRef = useRef(false);
 
   const settle = useCallback((accepted: boolean) => {
     const resolve = resolver.current;
@@ -229,18 +237,47 @@ function useDraftOverwriteUi(options: {
   }, []);
 
   const handleUndo = useCallback(async () => {
-    if (!receipt) return;
-    try {
-      const applied =
-        receipt.undoScope === "canvas" ? await undo() : await undoNodeConfig(receipt.nodeID);
-      setReceipt(null);
-      if (applied) {
-        showNotice("已撤销本次应用");
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "撤销应用失败");
+    if (!receipt || undoingRef.current) return;
+    const currentReceipt = receipt;
+    const { nodeID, undoCommandID } = currentReceipt;
+    const scope = currentReceipt.undoScope ?? "config";
+    if (!undoCommandID) {
+      setReceipt((current) => (current === currentReceipt ? null : current));
+      showNotice("该操作已撤销或已失效");
+      return;
     }
-  }, [receipt, setError, showNotice, undo, undoNodeConfig]);
+    undoingRef.current = true;
+    try {
+      try {
+        await canvasStore.getState().flushBeforeUndo();
+      } catch (cause) {
+        setError(errorMessage(cause));
+        return;
+      }
+      const result = await queue.enqueue(async () => {
+        const undone = await api.undo.undoCommand(projectID, scope, nodeID, undoCommandID);
+        setReceipt((current) => (current === currentReceipt ? null : current));
+        if (undone.applied) {
+          await reloadCanvas(scope === "config" ? nodeID : undefined);
+        }
+        return undone;
+      }, false);
+      if (!result.applied) {
+        showNotice(result.notice || "该操作已撤销或已失效");
+        return;
+      }
+      showNotice(result.notice || "已撤销本次应用");
+    } catch (cause) {
+      if (isMissingUndoAssetError(cause)) {
+        setReceipt((current) => (current === currentReceipt ? null : current));
+        showNotice("素材已删除，无法撤销");
+        return;
+      }
+      setError(formatApiError(cause, "library", "撤销应用失败"));
+    } finally {
+      undoingRef.current = false;
+    }
+  }, [projectID, queue, receipt, reloadCanvas, setError, showNotice]);
 
   const overlay = (
     <>
@@ -610,7 +647,13 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [projectID, queue, reloadCanvas, showNotice],
   );
 
-  const draftOverwriteUi = useDraftOverwriteUi({ undo, undoNodeConfig, showNotice, setError });
+  const draftOverwriteUi = useDraftOverwriteUi({
+    projectID,
+    queue,
+    reloadCanvas,
+    showNotice,
+    setError,
+  });
 
   const versionOps = useMemo(
     () =>

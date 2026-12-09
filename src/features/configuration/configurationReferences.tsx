@@ -357,6 +357,7 @@ async function attachUploadedReference(
       kind: uploaded.kind,
     });
     return api.nodes.updateNodeConfig(nodeID, {
+      expected_revision: latest.revision,
       references: planned.references,
     });
   });

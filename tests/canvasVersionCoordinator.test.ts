@@ -39,7 +39,12 @@ function createVersionHarness(options: HarnessOptions = {}) {
     errors: [] as string[],
     flushes: [] as string[],
     selects: [] as Array<{ nodeID: string; versionID: string }>,
-    atomicSelects: [] as Array<{ nodeID: string; versionID: string; applyConfig: boolean }>,
+    atomicSelects: [] as Array<{
+      nodeID: string;
+      versionID: string;
+      applyConfig: boolean;
+      expectedDraftRevision: number;
+    }>,
     deletes: [] as Array<{ nodeID: string; versionID: string }>,
     reloads: [] as string[],
     expectedRevisions: [] as number[],
@@ -70,8 +75,9 @@ function createVersionHarness(options: HarnessOptions = {}) {
         nodeID: string,
         versionID: string,
         applyConfig: boolean,
+        expectedDraftRevision: number,
       ): Promise<SelectVersionResult> => {
-        calls.atomicSelects.push({ nodeID, versionID, applyConfig });
+        calls.atomicSelects.push({ nodeID, versionID, applyConfig, expectedDraftRevision });
         if (state.selectBarrier) await state.selectBarrier(versionID);
         const failure = state.selectErrors.get(versionID);
         if (failure) throw failure;
@@ -81,6 +87,8 @@ function createVersionHarness(options: HarnessOptions = {}) {
           node: { ...state.node },
           applied_config: applyConfig,
           apply_result: applyConfig ? state.applyResult : undefined,
+          undo_command_id: "cmd-atomic-switch",
+          undo_scope: "canvas",
         };
       }
     : undefined;
@@ -200,6 +208,8 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
         skipped_removed_names: ["旧图"],
         skipped_unwired_text_count: 2,
         skipped_unwired_text_names: ["提示 A", "提示 B"],
+        undo_command_id: "cmd-apply-1",
+        undo_scope: "config",
       }),
     });
     const skipNotice = "已跳过 1 项已删除参考（旧图）、2 项未连线文本输入（提示 A、提示 B）";
@@ -209,7 +219,12 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(skipped.calls.expectedRevisions).toEqual([9]);
     expect(skipped.calls.reloads).toEqual(["node"]);
     expect(skipped.calls.appliedReceipts).toEqual([
-      { nodeID: "node", label: "已应用生成版本配置" },
+      {
+        nodeID: "node",
+        label: "已应用生成版本配置",
+        undoScope: "config",
+        undoCommandID: "cmd-apply-1",
+      },
     ]);
 
     const plain = createVersionHarness();
@@ -282,10 +297,27 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     await expect(switchApply(atomic)).resolves.toEqual({ apply: applied });
     expect(atomic.calls.flushes).toEqual(["node"]);
     expect(atomic.calls.atomicSelects).toEqual([
-      { nodeID: "node", versionID: "new-version", applyConfig: true },
+      { nodeID: "node", versionID: "new-version", applyConfig: true, expectedDraftRevision: 9 },
     ]);
     expect(atomic.calls.appliedReceipts).toEqual([
-      { nodeID: "node", label: "已应用 V1 配置到草稿", undoScope: "canvas" },
+      {
+        nodeID: "node",
+        label: "已应用 V1 配置到草稿",
+        undoScope: "canvas",
+        undoCommandID: "cmd-atomic-switch",
+      },
+    ]);
+
+    const atomicPlanned = createVersionHarness({
+      node: oldNode,
+      useAtomicSwitch: true,
+      getNodeDraft: () => makeDraft({ revision: 14, prompt: "initial" }),
+    });
+    await expect(
+      switchApply(atomicPlanned, { basis: { revision: 14, wires: [] }, preview: null }),
+    ).resolves.toEqual({ apply: applied });
+    expect(atomicPlanned.calls.atomicSelects).toEqual([
+      { nodeID: "node", versionID: "new-version", applyConfig: true, expectedDraftRevision: 14 },
     ]);
 
     const reloadErr = makeHar();
@@ -308,10 +340,19 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     expect(har.calls.events).toEqual(["reload:node"]);
 
     har.state.applyError = undefined;
+    har.state.applyResult = makeApplyVersionResult(makeDraft({ revision: 10 }), {
+      undo_command_id: "cmd-retry-1",
+      undo_scope: "config",
+    });
     await expect(har.ops.retryVersionConfig("node", newVer)).resolves.toEqual(applied);
     expect(har.calls.selects).toEqual(sels("new-version"));
     expect(har.calls.appliedReceipts).toEqual([
-      { nodeID: "node", label: "已重新应用 V1 配置到草稿" },
+      {
+        nodeID: "node",
+        label: "已重新应用 V1 配置到草稿",
+        undoScope: "config",
+        undoCommandID: "cmd-retry-1",
+      },
     ]);
 
     const stale = makeHar({ selected_version_id: "other-version", current_asset_id: "old-asset" });

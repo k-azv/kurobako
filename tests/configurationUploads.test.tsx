@@ -131,6 +131,16 @@ describe("configuration reference pending uploads", () => {
       "Nodes.PlanNodeDraftEdit",
       "Nodes.UpdateNodeConfig",
     ]);
+    expect(calls.at(-1)).toEqual({
+      method: "Nodes.UpdateNodeConfig",
+      args: [
+        "node-1",
+        {
+          expected_revision: 1,
+          references: plannedDraft.references,
+        },
+      ],
+    });
   });
 
   test("marks pending asset failed when HTTP upload fails", async () => {

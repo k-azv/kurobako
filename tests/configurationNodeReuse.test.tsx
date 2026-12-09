@@ -8,7 +8,14 @@ import { ConfigurationModeRow } from "@/features/configuration/configurationPane
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import type { NodeConfigPatch, NodeDraft } from "@/mygo";
 import { click, render, waitFor } from "./helpers/dom";
-import { makeDraft, makeNode } from "./helpers/factories";
+import {
+  independentReferenceSlot,
+  makeAsset,
+  makeDraft,
+  makeInputMode,
+  makeMediaPreview,
+  makeNode,
+} from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 function captureEditorViews() {
@@ -221,5 +228,130 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     expect(view.byTestID("node-name-label-dock-node-rename").textContent).toBe("旧名称");
     await view.rerender(rowFor("新名称"));
     expect(view.byTestID("node-name-label-dock-node-rename").textContent).toBe("新名称");
+  });
+
+  test("passes latest expected_revision when replacing references via slot edit or asset picker", async () => {
+    resetConfigurationCaches();
+    const refSlot = independentReferenceSlot("asset-1", "reference", makeMediaPreview());
+    const addedSlot = independentReferenceSlot("asset-2", "reference", makeMediaPreview());
+    let draft = makeDraft({
+      revision: 7,
+      expected_revision: 7,
+      input_mode: "reference",
+      references: [refSlot],
+      reference_admission: {
+        ready: true,
+        kinds: {
+          image: {
+            accepted: true,
+            used: 1,
+            has_limit: false,
+            limit: 0,
+            role_available: true,
+            default_role: "reference",
+          },
+        },
+      },
+    });
+    const model = {
+      id: "model",
+      label: "模型",
+      provider_id: "provider",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "reference", label: "参考", roles: { reference: ["image"] } })],
+      parameters: [],
+      constraints: [],
+    };
+    const patches: NodeConfigPatch[] = [];
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string, ...args: unknown[]) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: "node-ref", type: "video" });
+        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+        if (method === "Nodes.ListProjectNodeSummaries") return [];
+        if (method === "Generation.ListModels") return [model];
+        if (method === "Assets.ListProjectAssets") {
+          return [makeAsset({ id: "asset-2", kind: "image", name: "候选图.png" })];
+        }
+        if (method === "Library.ListMediaItems") return [];
+        if (method === "Nodes.PlanNodeDraftEdit") {
+          const req = args[1] as { operation: string };
+          return structuredClone({
+            ...draft,
+            references: req.operation === "remove_reference" ? [] : [addedSlot],
+          });
+        }
+        if (method === "Nodes.UpdateNodeConfig") {
+          const patch = args[1] as NodeConfigPatch;
+          patches.push(structuredClone(patch));
+          draft = {
+            ...draft,
+            revision: draft.revision + 1,
+            expected_revision: draft.revision + 1,
+            references: patch.references ?? draft.references,
+          };
+          return structuredClone(draft);
+        }
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+      resetConfigurationCaches();
+    });
+
+    const rendered = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-ref"
+          projectID="project"
+          anchor={{
+            nodeID: "node-ref",
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    await waitFor(() => Boolean(rendered.queryTestID("reference-slot-1")), "reference slot rendered");
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="移除参考素材 1"]')!);
+    await waitFor(() => patches.length === 1, "remove reference saved");
+    expect(patches[0]).toEqual({ expected_revision: 7, references: [] });
+
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="添加参考素材"]')!);
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="reference-tab-project"]')),
+      "picker opened",
+    );
+    await click(document.querySelector<HTMLButtonElement>('[data-testid="reference-tab-project"]')!);
+    await waitFor(
+      () => Boolean(document.querySelector('[data-testid="reference-asset-asset-2"]')),
+      "picker asset listed",
+    );
+    await click(
+      document.querySelector<HTMLButtonElement>('[data-testid="reference-asset-asset-2"]')!,
+    );
+    await waitFor(() => patches.length === 2, "add asset reference saved");
+    expect(patches[1]).toEqual({ expected_revision: 8, references: [addedSlot] });
   });
 });

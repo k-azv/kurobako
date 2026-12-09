@@ -399,13 +399,19 @@ export function createCanvasAssetActions(
         if (!confirmed) return "cancelled";
       }
       try {
-        await enqueueEntityWrite(nodeID, async () => {
+        const applied = await enqueueEntityWrite(nodeID, async () => {
           await assertDraftPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeDraft);
-          await api.nodes.applySavedPrompt(nodeID, plan.basis.revision, prompt.id);
+          return api.nodes.applySavedPrompt(nodeID, plan.basis.revision, prompt.id);
         });
+        const undoScope =
+          applied.undo_scope === "canvas" || applied.undo_scope === "config"
+            ? applied.undo_scope
+            : undefined;
         onDraftApplied({
           nodeID,
           label: `已应用提示词「${prompt.name}」到草稿`,
+          ...(undoScope ? { undoScope } : {}),
+          ...(applied.undo_command_id ? { undoCommandID: applied.undo_command_id } : {}),
         });
         await reloadCanvas(nodeID);
         return "applied";

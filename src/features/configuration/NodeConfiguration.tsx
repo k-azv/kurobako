@@ -764,7 +764,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           if (!prepared) return undefined;
           plannedEntries = prepared;
           const plannedDraft = await api.nodes.planNodeDraftEdit(nodeID, prepared.request);
-          return api.nodes.updateNodeConfig(nodeID, { references: plannedDraft.references });
+          return api.nodes.updateNodeConfig(nodeID, {
+            expected_revision: latest.revision,
+            references: plannedDraft.references,
+          });
         });
         if (!saved || !isCurrentSession(session)) return;
         applyServerDraft(saved, false);
@@ -824,7 +827,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           asset_id: asset.id,
           kind: asset.kind,
         });
-        return api.nodes.updateNodeConfig(targetNodeID, { references: planned.references });
+        return api.nodes.updateNodeConfig(targetNodeID, {
+          expected_revision: latest.revision,
+          references: planned.references,
+        });
       }, session);
       if (!saved && isCurrentSession(session)) {
         throw new Error("节点草稿已更新，请重试");
