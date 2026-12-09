@@ -330,7 +330,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     const errDlg = errView.byTestID("saved-prompt-detail-dialog");
     expect(errDlg.textContent).toContain("服务商读取失败");
     expect(errDlg.textContent).not.toContain("原服务商已移除");
-    expect(errDlg.querySelector(".is-warning")).toBeNull();
+    expect(errDlg.querySelector('[data-testid="saved-prompt-provider-status"]')?.getAttribute("data-warning")).toBeNull();
     await errView.unmount();
 
     failProviders = false;
@@ -340,7 +340,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     await flushMicrotasks(2);
     const removedDlg = removedView.byTestID("saved-prompt-detail-dialog");
     expect(removedDlg.textContent).toContain("原服务商已移除（应用后需重新选型）");
-    expect(removedDlg.querySelector(".is-warning")).not.toBeNull();
+    expect(removedDlg.querySelector('[data-testid="saved-prompt-provider-status"]')?.getAttribute("data-warning")).toBe("true");
   });
 
   test("LibraryTextPreviewDialog and SavedPromptDetailDialog clear copy timers on switch and unmount", async () => {

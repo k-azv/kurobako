@@ -9,8 +9,13 @@ import {
   type SetStateAction,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleSlash2, LoaderCircle, XIcon } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { CircleSlash2, LoaderCircle, XIcon } from "@/components/ui/icons";
+import { InputWell } from "@/components/ui/input-well";
+import { MediaFrame } from "@/components/ui/media-frame";
+import { Surface } from "@/components/ui/surface";
 import {
   api,
   formatApiError,
@@ -286,7 +291,7 @@ function SavePromptDialogContent({
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
-        className="library-form-dialog save-prompt-dialog"
+        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(560px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
         data-testid="save-prompt-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -295,36 +300,43 @@ function SavePromptDialogContent({
         }}
       >
         <form
-          className="library-form-stack"
+          className="flex flex-col gap-[13px]"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
-          <header className="library-form-header">
+          <header className="flex items-start justify-between gap-3.5">
             <div>
-              <DialogTitle>保存提示词</DialogTitle>
-              <DialogDescription>保存提示词、参数与勾选的直接参考图片</DialogDescription>
+              <DialogTitle className="m-0 text-[15px] font-semibold">保存提示词</DialogTitle>
+              <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+                保存提示词、参数与勾选的直接参考图片
+              </DialogDescription>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="icon"
+              size="sm"
+              className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
               aria-label="关闭保存提示词窗口"
               onClick={() => handleDialogOpenChange(false)}
             >
               <XIcon size={16} />
-            </button>
+            </Button>
           </header>
           {loading ? (
-            <div className="library-form-loading">
+            <div className="flex min-h-[150px] items-center justify-center gap-2 text-[11px] text-ink-muted">
               <LoaderCircle className="spin" size={20} />
               <span>正在读取生成信息</span>
             </div>
           ) : (
             <>
-              <label className="library-form-field">
-                <span>名称</span>
-                <input
+              <label className="grid gap-1.5">
+                <span className="text-xs font-semibold text-ink-secondary">名称</span>
+                <InputWell
                   autoFocus
+                  radius="sm"
+                  size="md"
+                  className="h-[34px] px-2.5 text-xs"
                   data-testid="save-prompt-name"
                   value={name}
                   placeholder={suggestedName}
@@ -350,23 +362,44 @@ function SavePromptDialogContent({
                 onCreateFolder={createFolder}
               />
               {metadata ? (
-                <section className="save-prompt-recipe" aria-label="配方预览">
-                  <div className="save-prompt-recipe-facts">
-                    <span>{mediaKindLabel(nodeKind)}</span>
-                    <span>{metadata.model_id || "未记录模型"}</span>
-                    <span>{inputModeLabel(metadata.input_mode)}</span>
+                <Surface
+                  as="section"
+                  variant="sunken"
+                  rim="none"
+                  radius="md"
+                  className="grid gap-2 border border-border-subtle bg-input px-3 py-2.5"
+                  aria-label="配方预览"
+                >
+                  <div className="flex flex-wrap gap-[5px]">
+                    <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
+                      {mediaKindLabel(nodeKind)}
+                    </Chip>
+                    <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
+                      {metadata.model_id || "未记录模型"}
+                    </Chip>
+                    <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
+                      {inputModeLabel(metadata.input_mode)}
+                    </Chip>
                   </div>
-                  <p className="save-prompt-recipe-text">{metadata.prompt.trim() || "空提示词"}</p>
+                  <p className="m-0 line-clamp-3 text-xs leading-[1.55] break-words text-ink-primary">
+                    {metadata.prompt.trim() || "空提示词"}
+                  </p>
                   {paramEntries.length ? (
-                    <div className="save-prompt-param-chips">
+                    <div className="flex flex-wrap gap-[5px]">
                       {paramEntries.map(([paramKey, paramValue]) => (
-                        <span key={paramKey}>
+                        <Chip
+                          key={paramKey}
+                          variant="subtle"
+                          size="xs"
+                          tabular
+                          className="px-2 font-normal"
+                        >
                           {paramKey}: {paramValue}
-                        </span>
+                        </Chip>
                       ))}
                     </div>
                   ) : null}
-                </section>
+                </Surface>
               ) : null}
               <PromptAttachmentsSection
                 selected={selected}
@@ -378,23 +411,28 @@ function SavePromptDialogContent({
             </>
           )}
           {error ? (
-            <p className="library-form-error" role="alert">
+            <p
+              className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+              role="alert"
+            >
               {error}
             </p>
           ) : null}
-          <div className="library-form-actions">
-            <button type="button" onClick={() => handleDialogOpenChange(false)}>
+          <div className="flex justify-end gap-2 pt-0.5">
+            <Button variant="secondary" size="md" onClick={() => handleDialogOpenChange(false)}>
               取消
-            </button>
-            <button
-              className="is-primary"
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              className="px-6! text-[13px]! hover:not-disabled:scale-none!"
               type="submit"
               data-testid="save-prompt-submit"
               disabled={saving || loading || !metadata || catalogNotReady || !name.trim()}
             >
               {saving ? <LoaderCircle className="spin" size={14} /> : null}
               保存提示词
-            </button>
+            </Button>
           </div>
         </form>
       </DialogContent>
@@ -434,52 +472,76 @@ function PromptAttachmentsSection({
   nonImageInputsCount,
 }: PromptAttachmentsSectionProps): ReactElement {
   return (
-    <section className="save-prompt-section">
-      <header>
+    <section className="grid gap-[7px]">
+      <header className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
         <span>参考图片</span>
-        <small>{selected.size} 张已选</small>
+        <small className="font-mono text-[11px] font-medium tabular-nums text-ink-muted">
+          {selected.size} 张已选
+        </small>
       </header>
       {imageInputs.length ? (
-        <div className="save-prompt-attachments">
+        <div className="library-scroll grid max-h-[230px] gap-[5px] overflow-y-auto">
           {imageInputs.map((input) => {
             if (!isAvailableAttachment(input)) {
               return (
                 <div
                   key={input.slot_index}
-                  className="save-prompt-attachment is-removed"
+                  className="flex min-w-0 cursor-default items-center gap-[9px] rounded-sm border border-border-subtle bg-interactive-subtle p-1.5 opacity-62"
                   data-testid={`save-prompt-attachment-removed-${input.slot_index}`}
                   data-removed="true"
                 >
-                  <span className="save-prompt-attachment-visual">
+                  <MediaFrame
+                    radius="xs"
+                    rim={false}
+                    className="grid h-[34px] w-11 flex-none place-items-center bg-base text-ink-muted"
+                  >
                     <CircleSlash2 size={18} />
+                  </MediaFrame>
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <strong className="truncate text-xs font-semibold">
+                      {input.name || "历史参考图片"}
+                    </strong>
+                    <small className="truncate text-[11px] text-ink-muted">
+                      {roleLabel(input.role)} · 已移除（不可用）
+                    </small>
                   </span>
-                  <span className="save-prompt-attachment-copy">
-                    <strong>{input.name || "历史参考图片"}</strong>
-                    <small>{roleLabel(input.role)} · 已移除（不可用）</small>
-                  </span>
-                  <input type="checkbox" disabled checked={false} />
+                  <input
+                    type="checkbox"
+                    className="size-3.5 flex-none accent-accent"
+                    disabled
+                    checked={false}
+                  />
                 </div>
               );
             }
             return (
               <label
                 key={input.slot_index}
-                className="save-prompt-attachment"
+                className="flex min-w-0 cursor-pointer items-center gap-[9px] rounded-sm border border-border-subtle bg-interactive-subtle p-1.5 has-[input:checked]:border-border-emphasis has-[input:checked]:bg-interactive-rest"
                 data-testid={`save-prompt-attachment-${input.slot_index}`}
               >
-                <span className="save-prompt-attachment-visual">
+                <MediaFrame
+                  radius="xs"
+                  rim={false}
+                  className="grid h-[34px] w-11 flex-none place-items-center bg-base text-ink-muted [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                >
                   <MediaAssetVisual
                     kind="image"
                     media={previews[input.input_asset_id]}
                     name={input.name}
                   />
-                </span>
-                <span className="save-prompt-attachment-copy">
-                  <strong>{input.name || "参考图片"}</strong>
-                  <small>{roleLabel(input.role)}</small>
+                </MediaFrame>
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <strong className="truncate text-xs font-semibold">
+                    {input.name || "参考图片"}
+                  </strong>
+                  <small className="truncate text-[11px] text-ink-muted">
+                    {roleLabel(input.role)}
+                  </small>
                 </span>
                 <input
                   type="checkbox"
+                  className="size-3.5 flex-none accent-accent"
                   checked={selected.has(input.slot_index)}
                   onChange={(event) => {
                     setSelected((current) => {
@@ -498,10 +560,14 @@ function PromptAttachmentsSection({
           })}
         </div>
       ) : (
-        <p className="save-prompt-empty">该成果没有直接参考图片</p>
+        <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
+          该成果没有直接参考图片
+        </p>
       )}
       {nonImageInputsCount > 0 ? (
-        <p className="save-prompt-note">仅保存勾选的参考图片，视频、音频与文本参考不随提示词保存</p>
+        <p className="m-0 text-[11px] leading-normal text-ink-muted">
+          仅保存勾选的参考图片，视频、音频与文本参考不随提示词保存
+        </p>
       ) : null}
     </section>
   );

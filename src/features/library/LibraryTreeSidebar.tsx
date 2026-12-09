@@ -23,7 +23,11 @@ import {
   Trash2,
   XIcon,
 } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { InputWell } from "@/components/ui/input-well";
+import { Surface } from "@/components/ui/surface";
 import {
   Menu,
   MenuContent,
@@ -47,6 +51,7 @@ import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
+import { cn } from "@/lib/utils";
 import { InlineNameInput } from "./InlineNameInput";
 import {
   buildDirectFolderCountMap,
@@ -142,6 +147,7 @@ function LibraryTreeRow({
   const childFolders = shared.childrenMap.get(folder.id) ?? [];
   const hasChildren = childFolders.length > 0;
   const isExpanded = hasChildren && shared.expanded.has(folder.id);
+  const isActive = shared.folderFilter === folder.id;
   const count = shared.directCountMap.get(folder.id) ?? 0;
 
   const handleOpenChange = (open: boolean) => {
@@ -184,7 +190,7 @@ function LibraryTreeRow({
   return (
     <>
       <div
-        className="library-tree-row"
+        className="group flex h-[30px] min-h-[30px] min-w-0 items-center gap-0.5 rounded-xs pr-1 transition-colors duration-150 ease-optical"
         style={{ paddingLeft: `${8 + depth * 14}px` }}
         data-drop-folder-id={folder.id}
         data-drop-active={shared.dropTargetFolderID === folder.id ? "true" : undefined}
@@ -192,7 +198,7 @@ function LibraryTreeRow({
         {hasChildren ? (
           <button
             type="button"
-            className="library-tree-chevron"
+            className="grid h-[22px] w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-colors hover:bg-interactive-hover hover:text-ink-primary"
             aria-label={isExpanded ? `收起 ${folder.name}` : `展开 ${folder.name}`}
             aria-expanded={isExpanded}
             onClick={(event) => {
@@ -203,11 +209,14 @@ function LibraryTreeRow({
             {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </button>
         ) : (
-          <span className="library-tree-chevron" aria-hidden="true" />
+          <span
+            className="grid h-[22px] w-4 flex-none place-items-center rounded-xs text-ink-muted"
+            aria-hidden="true"
+          />
         )}
         {renaming ? (
           <InlineNameInput
-            className="library-tree-rename"
+            className="h-[26px] bg-input-hover font-normal"
             initialValue={folder.name}
             testID={`library-folder-rename-${folder.id}`}
             ariaLabel={`重命名文件夹 ${folder.name}`}
@@ -217,7 +226,14 @@ function LibraryTreeRow({
         ) : (
           <button
             type="button"
-            className={`library-tree-item${shared.folderFilter === folder.id ? " is-active" : ""}`}
+            data-library-tree-item
+            aria-current={isActive ? "location" : undefined}
+            className={cn(
+              "flex h-[30px] min-h-[30px] w-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-[7px] text-left text-xs transition-colors duration-150 ease-optical",
+              isActive
+                ? "bg-interactive-active font-semibold text-ink-primary"
+                : "text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
+            )}
             data-testid={`library-folder-${folder.id}`}
             onClick={() => shared.onSelectFolder(folder.id)}
             onDoubleClick={() => {
@@ -227,15 +243,27 @@ function LibraryTreeRow({
             onContextMenu={handleContextMenu}
             onKeyDown={handleKeyDown}
           >
-            <FolderIcon size={14} />
-            <span>{folder.name}</span>
-            <span className="library-tree-count">{count}</span>
+            <FolderIcon size={14} className="flex-none" />
+            <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+            <span
+              className={cn(
+                "flex-none font-mono text-[11px] tabular-nums",
+                isActive ? "text-ink-secondary" : "text-ink-muted",
+              )}
+            >
+              {count}
+            </span>
           </button>
         )}
         <Menu open={menuOpen} onOpenChange={handleOpenChange}>
           <MenuTrigger
             type="button"
-            className="library-tree-action"
+            className={cn(
+              "grid size-[22px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-all duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary aria-expanded:opacity-100",
+              isActive
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+            )}
             aria-label={`文件夹操作 ${folder.name}`}
             data-testid={`library-folder-menu-${folder.id}`}
             onPointerDown={prepareTrigger}
@@ -380,39 +408,71 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
     onExpandFolder,
   };
 
+  const allActive = folderFilter === "all";
+  const rootActive = folderFilter === "";
+  const treeItemClass = (active: boolean) =>
+    cn(
+      "flex h-[30px] min-h-[30px] w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-[7px] text-left text-xs transition-colors duration-150 ease-optical",
+      active
+        ? "bg-interactive-active font-semibold text-ink-primary"
+        : "text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
+    );
+
   return (
-    <aside
-      className="library-tree"
+    <Surface
+      as="aside"
+      variant="sunken"
+      rim="none"
+      radius="md"
+      className="flex w-36 flex-none flex-col gap-[3px] overflow-hidden bg-input p-2 md:w-[200px]"
       aria-label={scope === "global-library" ? "全局资源库文件树" : "项目资源库文件树"}
     >
-      <div className="library-tree-scroll">
+      <div className="library-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         <button
           type="button"
-          className={`library-tree-item${folderFilter === "all" ? " is-active" : ""}`}
+          data-library-tree-item
+          aria-current={allActive ? "location" : undefined}
+          className={treeItemClass(allActive)}
           data-testid="library-folder-all"
           onClick={() => onSelectFolder("all")}
         >
-          <Library size={14} />
-          <span>全部内容</span>
-          <span className="library-tree-count">{items.length + prompts.length}</span>
+          <Library size={14} className="flex-none" />
+          <span className="min-w-0 flex-1 truncate">全部内容</span>
+          <span
+            className={cn(
+              "flex-none font-mono text-[11px] tabular-nums",
+              allActive ? "text-ink-secondary" : "text-ink-muted",
+            )}
+          >
+            {items.length + prompts.length}
+          </span>
         </button>
         <button
           type="button"
-          className={`library-tree-item${folderFilter === "" ? " is-active" : ""}`}
+          data-library-tree-item
+          aria-current={rootActive ? "location" : undefined}
+          className={treeItemClass(rootActive)}
           data-testid="library-folder-root"
           data-drop-folder-id=""
           data-drop-active={dropTargetFolderID === "" ? "true" : undefined}
           onClick={() => onSelectFolder("")}
         >
-          <FolderOpen size={14} />
-          <span>根目录</span>
-          <span className="library-tree-count">{directCountMap.get("") ?? 0}</span>
+          <FolderOpen size={14} className="flex-none" />
+          <span className="min-w-0 flex-1 truncate">根目录</span>
+          <span
+            className={cn(
+              "flex-none font-mono text-[11px] tabular-nums",
+              rootActive ? "text-ink-secondary" : "text-ink-muted",
+            )}
+          >
+            {directCountMap.get("") ?? 0}
+          </span>
         </button>
         {(childrenMap.get("") ?? []).map((folder) => (
           <LibraryTreeRow key={folder.id} folder={folder} depth={0} shared={shared} />
         ))}
       </div>
-    </aside>
+    </Surface>
   );
 }
 
@@ -464,7 +524,7 @@ export function FolderMoveDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="library-form-dialog library-move-dialog"
+        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(440px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
         data-testid="library-move-dialog"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -474,28 +534,47 @@ export function FolderMoveDialog({
           }
         }}
       >
-        <header className="library-form-header">
+        <header className="flex items-start justify-between gap-3.5">
           <div>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>为「{targetName}」选择目标位置</DialogDescription>
+            <DialogTitle className="m-0 text-[15px] font-semibold">{title}</DialogTitle>
+            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+              为「{targetName}」选择目标位置
+            </DialogDescription>
           </div>
-          <button type="button" aria-label="关闭移动窗口" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="icon"
+            size="sm"
+            className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
+            aria-label="关闭移动窗口"
+            onClick={() => onOpenChange(false)}
+          >
             <XIcon size={16} />
-          </button>
+          </Button>
         </header>
-        <div className="library-move-list" role="listbox" aria-label="目标文件夹">
+        <div
+          className="library-scroll flex max-h-[260px] flex-col gap-0.5 overflow-y-auto rounded-sm border border-border-subtle bg-input p-[5px]"
+          role="listbox"
+          aria-label="目标文件夹"
+        >
           <button
             type="button"
             role="option"
             aria-selected={selectedFolderID === ""}
-            className={`library-move-option${selectedFolderID === "" ? " is-selected" : ""}`}
+            className={cn(
+              "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-xs border-0 px-3 py-1.5 text-left text-xs transition-colors duration-150 ease-optical",
+              selectedFolderID === ""
+                ? "bg-interactive-active font-semibold text-ink-primary"
+                : "bg-transparent text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
+            )}
             data-testid="library-move-option-root"
             onClick={() => setSelectedFolderID("")}
             onDoubleClick={() => handleOptionDoubleClick("")}
           >
             <FolderIcon size={14} />
-            <span>根目录</span>
-            {currentFolderID === "" ? <small>当前位置</small> : null}
+            <span className="min-w-0 flex-1 truncate">根目录</span>
+            {currentFolderID === "" ? (
+              <small className="flex-none text-[11px] text-ink-muted">当前位置</small>
+            ) : null}
           </button>
           {options.map(({ folder, depth }) => (
             <button
@@ -503,39 +582,47 @@ export function FolderMoveDialog({
               type="button"
               role="option"
               aria-selected={selectedFolderID === folder.id}
-              className={`library-move-option${
-                selectedFolderID === folder.id ? " is-selected" : ""
-              }`}
+              className={cn(
+                "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-xs border-0 px-3 py-1.5 text-left text-xs transition-colors duration-150 ease-optical",
+                selectedFolderID === folder.id
+                  ? "bg-interactive-active font-semibold text-ink-primary"
+                  : "bg-transparent text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
+              )}
               data-testid={`library-move-option-${folder.id}`}
               style={{ paddingLeft: `${12 + depth * 16}px` }}
               onClick={() => setSelectedFolderID(folder.id)}
               onDoubleClick={() => handleOptionDoubleClick(folder.id)}
             >
               <FolderIcon size={14} />
-              <span>{folder.name}</span>
-              {currentFolderID === folder.id ? <small>当前位置</small> : null}
+              <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+              {currentFolderID === folder.id ? (
+                <small className="flex-none text-[11px] text-ink-muted">当前位置</small>
+              ) : null}
             </button>
           ))}
         </div>
         {error ? (
-          <p className="library-form-error" role="alert">
+          <p
+            className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+            role="alert"
+          >
             {error}
           </p>
         ) : null}
-        <div className="library-form-actions">
-          <button type="button" onClick={() => onOpenChange(false)}>
+        <div className="flex justify-end gap-2 pt-0.5">
+          <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
             取消
-          </button>
-          <button
-            className="is-primary"
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
             data-testid="library-move-confirm"
             disabled={busy || selectedFolderID === currentFolderID}
             onClick={() => void onConfirm(selectedFolderID)}
           >
             {busy ? <LoaderCircle className="spin" size={14} /> : null}
             确认移动
-          </button>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -555,10 +642,19 @@ export function ScopeSwitch({
   onChange,
   disabled = false,
 }: ScopeSwitchProps): ReactElement {
+  const scopeButtonClass = (active: boolean) =>
+    cn(
+      "h-7 cursor-pointer rounded-xs border-0 px-3 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+      active
+        ? "bg-interactive-active font-semibold text-ink-primary"
+        : "bg-transparent text-ink-muted hover:text-ink-primary",
+    );
+
   return (
-    <div className="library-scope-switch" aria-label="保存范围">
+    <div className="flex w-fit gap-[3px] rounded-sm bg-input p-[3px]" aria-label="保存范围">
       <button
         type="button"
+        className={scopeButtonClass(scope === "project")}
         aria-pressed={scope === "project"}
         data-testid={`${prefix}-scope-project`}
         disabled={disabled}
@@ -568,6 +664,7 @@ export function ScopeSwitch({
       </button>
       <button
         type="button"
+        className={scopeButtonClass(scope === "global")}
         aria-pressed={scope === "global"}
         data-testid={`${prefix}-scope-global`}
         disabled={disabled}
@@ -674,13 +771,15 @@ export function FolderSelect({
   };
 
   return (
-    <div className="library-form-field">
-      <div className="library-folder-field-head">
-        <span>{label}</span>
+    <div className="grid gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-ink-secondary">{label}</span>
         {onCreateFolder && !creating ? (
-          <button
-            type="button"
-            className="library-inline-create-trigger"
+          <Chip
+            interactive
+            size="sm"
+            variant="status"
+            className="gap-[5px] border border-border-subtle bg-interactive-subtle px-[9px] text-[11px] font-semibold text-ink-secondary ring-0 hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
             data-testid={`${testID}-create-toggle`}
             disabled={disabled}
             onClick={() => {
@@ -691,7 +790,7 @@ export function FolderSelect({
           >
             <FolderPlus size={12} />
             <span>新建文件夹</span>
-          </button>
+          </Chip>
         ) : null}
       </div>
       <Select
@@ -704,7 +803,11 @@ export function FolderSelect({
           }
         }}
       >
-        <SelectTrigger type="button" className="library-folder-select-trigger" data-testid={testID}>
+        <SelectTrigger
+          type="button"
+          className="w-full! rounded-sm! px-[11px]!"
+          data-testid={testID}
+        >
           <SelectValue>
             {(current) => labelMap.get(String(current ?? ROOT_FOLDER_VALUE)) ?? "根目录"}
           </SelectValue>
@@ -725,9 +828,12 @@ export function FolderSelect({
         </SelectContent>
       </Select>
       {creating ? (
-        <div className="library-inline-folder-create">
-          <input
+        <div className="flex items-center gap-1.5">
+          <InputWell
             autoFocus
+            radius="sm"
+            size="sm"
+            className="min-w-0 flex-1 border-border-strong text-xs"
             data-testid={`${testID}-create-input`}
             disabled={disabled || creatingBusy}
             placeholder={
@@ -751,17 +857,21 @@ export function FolderSelect({
               }
             }}
           />
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-8! w-8! flex-none rounded-xs! border border-border-subtle bg-interactive-rest! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
             aria-label="确认新建文件夹"
             data-testid={`${testID}-create-submit`}
             disabled={disabled || creatingBusy || !newName.trim()}
             onClick={() => void commitInlineFolder()}
           >
             {creatingBusy ? <LoaderCircle className="spin" size={12} /> : <Check size={12} />}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-8! w-8! flex-none rounded-xs! border border-border-subtle bg-interactive-rest! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
             aria-label="取消新建文件夹"
             onClick={() => {
               setCreating(false);
@@ -769,11 +879,14 @@ export function FolderSelect({
             }}
           >
             <XIcon size={12} />
-          </button>
+          </Button>
         </div>
       ) : null}
       {createError ? (
-        <p className="library-form-error" role="alert">
+        <p
+          className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+          role="alert"
+        >
           {createError}
         </p>
       ) : null}

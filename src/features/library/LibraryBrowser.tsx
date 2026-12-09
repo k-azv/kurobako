@@ -7,6 +7,8 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import {
   ArrowUp,
   ChevronRight,
@@ -18,6 +20,7 @@ import {
   Upload,
 } from "@/components/ui/icons";
 import { Menu, MenuContent, MenuItem, type MenuAnchor } from "@/components/ui/menu";
+import { cn } from "@/lib/utils";
 import type { AssetItem, Folder, LibrarySnapshot, SavedPrompt } from "@/api/client";
 import { InlineNameInput } from "./InlineNameInput";
 import {
@@ -155,8 +158,14 @@ export function LibraryBrowserPanel({
     [snapshot.asset_items, snapshot.prompts],
   );
 
+  const breadcrumbClass = (active: boolean) =>
+    cn(
+      "block h-[26px] max-w-[150px] flex-none truncate rounded-xs border-0 bg-transparent px-[7px] text-xs leading-[26px] transition-colors duration-150 ease-optical",
+      active ? "font-semibold text-ink-primary" : "font-medium text-ink-secondary",
+    );
+
   return (
-    <div className="library-tree-layout">
+    <div className="flex min-h-0 flex-1 gap-3">
       <LibraryTreeSidebar
         scope={scope}
         folders={snapshot.folders}
@@ -192,11 +201,12 @@ export function LibraryBrowserPanel({
         }
         onDeleteFolder={(folder) => void deleteFolder(folder.id)}
       />
-      <section className="library-library-content">
-        <div className="library-pathbar">
-          <button
-            type="button"
-            className="library-nav-up"
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-h-[30px] min-w-0 flex-wrap items-center gap-2 md:flex-nowrap">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="size-7! flex-none rounded-xs! border border-border-subtle bg-interactive-subtle! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary! disabled:cursor-default! disabled:opacity-36!"
             data-testid="library-nav-up"
             aria-label="返回上级目录"
             title="返回上级目录"
@@ -204,15 +214,21 @@ export function LibraryBrowserPanel({
             onClick={navigateUp}
           >
             <ArrowUp size={14} />
-          </button>
-          <nav className="library-breadcrumbs" aria-label="当前路径">
+          </Button>
+          <nav
+            className="library-breadcrumbs flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+            aria-label="当前路径"
+          >
             {folderFilter === "all" ? (
-              <span className="library-breadcrumb is-active">全部内容</span>
+              <span className={breadcrumbClass(true)}>全部内容</span>
             ) : (
               <>
                 <button
                   type="button"
-                  className={`library-breadcrumb${selectedFolderID === "" ? " is-active" : ""}`}
+                  className={cn(
+                    breadcrumbClass(selectedFolderID === ""),
+                    "cursor-pointer hover:bg-interactive-rest hover:text-ink-primary",
+                  )}
                   data-drop-folder-id=""
                   data-drop-active={dropTargetFolderID === "" ? "true" : undefined}
                   onClick={() => {
@@ -223,11 +239,21 @@ export function LibraryBrowserPanel({
                   根目录
                 </button>
                 {breadcrumbs.map((folder, index) => (
-                  <span key={folder.id} className="library-breadcrumb-segment">
-                    <ChevronRight className="library-breadcrumb-sep" size={12} aria-hidden="true" />
+                  <span
+                    key={folder.id}
+                    className="inline-flex min-w-0 flex-none items-center gap-0.5"
+                  >
+                    <ChevronRight
+                      className="flex-none text-ink-muted opacity-70"
+                      size={12}
+                      aria-hidden="true"
+                    />
                     <button
                       type="button"
-                      className={`library-breadcrumb${index === breadcrumbs.length - 1 ? " is-active" : ""}`}
+                      className={cn(
+                        breadcrumbClass(index === breadcrumbs.length - 1),
+                        "cursor-pointer hover:bg-interactive-rest hover:text-ink-primary",
+                      )}
                       data-drop-folder-id={folder.id}
                       data-drop-active={dropTargetFolderID === folder.id ? "true" : undefined}
                       onClick={() => {
@@ -242,30 +268,36 @@ export function LibraryBrowserPanel({
               </>
             )}
           </nav>
-          <div className="library-pathbar-actions">
-            <button
-              type="button"
-              className="library-pathbar-btn"
+          <div className="flex max-w-full flex-none flex-wrap items-center gap-1.5 md:flex-nowrap">
+            <Chip
+              interactive
+              size="md"
+              variant="status"
+              className="gap-[5px] border border-border-subtle px-2.5 text-[11.5px] ring-0 hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
               data-testid="library-create-folder"
               onClick={() => startCreateFolder(selectedFolderID)}
             >
               <FolderPlus size={13} />
               新建文件夹
-            </button>
-            <button
-              type="button"
-              className="library-import-media"
+            </Chip>
+            <Chip
+              interactive
+              size="md"
+              variant="status"
+              className="gap-[5px] border border-border-subtle px-2.5 text-[11.5px] ring-0 hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary disabled:cursor-wait disabled:opacity-60"
               data-testid="library-import-media"
               disabled={choosingMedia}
               onClick={() => void importMedia()}
             >
               {choosingMedia ? <LoaderCircle className="spin" size={13} /> : <Upload size={13} />}
               导入媒体
-            </button>
+            </Chip>
             {clipboard !== null ? (
-              <button
-                type="button"
-                className="library-pathbar-btn library-paste-btn"
+              <Chip
+                interactive
+                size="md"
+                variant="done"
+                className="gap-[5px] border border-status-done/35 px-2.5 text-[11.5px] hover:not-disabled:border-status-done/55 hover:not-disabled:bg-status-done-soft hover:not-disabled:text-ink-primary"
                 data-testid="library-paste"
                 disabled={
                   pasting || folderFilter === "all" || clipboard.folderID === selectedFolderID
@@ -274,13 +306,13 @@ export function LibraryBrowserPanel({
               >
                 <ClipboardPaste size={13} />
                 粘贴到此目录
-              </button>
+              </Chip>
             ) : null}
           </div>
         </div>
 
-        <div className="library-subbar">
-          <div className="library-type-filters" role="group" aria-label="资源库条目类型">
+        <div className="flex items-center justify-between gap-2.5" data-testid="library-subbar">
+          <div className="flex gap-[5px]" role="group" aria-label="资源库条目类型">
             {(
               [
                 ["all", "全部", "library-item-filter-all"],
@@ -288,10 +320,17 @@ export function LibraryBrowserPanel({
                 ["prompts", "提示词", "library-item-filter-prompts"],
               ] as const
             ).map(([value, label, testID]) => (
-              <button
+              <Chip
                 key={value}
-                type="button"
-                className={itemFilter === value ? "is-active" : ""}
+                interactive
+                size="md"
+                variant="status"
+                className={cn(
+                  "h-[27px] border-0 px-[11px] text-[11.5px] ring-0",
+                  itemFilter === value
+                    ? "bg-interactive-active font-semibold text-ink-primary"
+                    : "font-medium text-ink-secondary hover:bg-interactive-active hover:text-ink-primary",
+                )}
                 aria-pressed={itemFilter === value}
                 data-testid={testID}
                 onClick={() => {
@@ -301,18 +340,21 @@ export function LibraryBrowserPanel({
                 }}
               >
                 {label}
-              </button>
+              </Chip>
             ))}
           </div>
-          <div className="library-item-count">{itemCount} 项</div>
+          <div className="px-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
+            {itemCount} 项
+          </div>
         </div>
 
         <div
-          className="library-browser-scroll"
+          className="library-scroll flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-0.5"
+          data-testid="library-browser-scroll"
           onClick={(event) => {
             if (
               !(event.target instanceof Element) ||
-              !event.target.closest(".library-folder-card,.library-item-card,.library-prompt-card")
+              !event.target.closest("[data-library-card]")
             ) {
               setSelection(null);
             }
@@ -320,13 +362,15 @@ export function LibraryBrowserPanel({
           onContextMenu={handleBlankContextMenu}
         >
           {libraryLoading ? (
-            <div className="library-empty">
+            <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
               <LoaderCircle className="spin" size={24} />
-              <strong>正在读取资源库</strong>
+              <strong className="text-[13px] font-semibold text-ink-secondary">
+                正在读取资源库
+              </strong>
             </div>
           ) : null}
           {!libraryLoading && showFoldersGrid ? (
-            <div className="library-folders-grid">
+            <div className="grid grid-cols-2 content-start gap-2.5 md:grid-cols-3">
               {childFolders.map((folder) => (
                 <LibraryFolderCard
                   key={folder.id}
@@ -370,13 +414,18 @@ export function LibraryBrowserPanel({
                 />
               ))}
               {showCreateCard ? (
-                <article className="library-folder-card is-creating">
-                  <span className="library-folder-card-icon" aria-hidden="true">
+                <article
+                  data-library-card
+                  className="relative flex min-w-0 cursor-default items-center gap-[9px] rounded-md bg-well p-[9px_10px] ring-1 ring-inset ring-rim-focused"
+                >
+                  <span
+                    className="grid size-[30px] flex-none place-items-center rounded-xs bg-interactive-subtle text-ink-secondary"
+                    aria-hidden="true"
+                  >
                     <FolderIcon size={16} />
                   </span>
-                  <div className="library-folder-card-copy">
+                  <div className="grid min-w-0 flex-1 gap-0.5">
                     <InlineNameInput
-                      className="library-inline-input"
                       initialValue=""
                       placeholder="新建文件夹"
                       testID="library-create-folder-input"
@@ -384,14 +433,14 @@ export function LibraryBrowserPanel({
                       onCommit={(nextName) => void commitCreateFolder(nextName)}
                       onCancel={() => setCreatingFolderParent(null)}
                     />
-                    <span>0 项</span>
+                    <span className="font-mono text-[11px] tabular-nums text-ink-muted">0 项</span>
                   </div>
                 </article>
               ) : null}
             </div>
           ) : null}
           {!libraryLoading && itemCount > 0 ? (
-            <div className="library-items-grid">
+            <div className="grid grid-cols-2 content-start gap-2.5 md:grid-cols-3">
               {itemFilter !== "prompts"
                 ? visibleAssetItems.map((item) => (
                     <LibraryAssetItemCard
@@ -505,10 +554,10 @@ export function LibraryBrowserPanel({
             </div>
           ) : null}
           {!libraryLoading && !showFoldersGrid && itemCount === 0 ? (
-            <div className="library-empty">
+            <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
               <Library size={26} />
-              <strong>{emptyLabel}</strong>
-              <span>可新建目录、导入媒体或从画布保存内容</span>
+              <strong className="text-[13px] font-semibold text-ink-secondary">{emptyLabel}</strong>
+              <span className="text-xs text-ink-muted">可新建目录、导入媒体或从画布保存内容</span>
             </div>
           ) : null}
         </div>

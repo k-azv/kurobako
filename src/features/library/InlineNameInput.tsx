@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { InputWell } from "@/components/ui/input-well";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
+import { cn } from "@/lib/utils";
 
 export interface InlineNameInputProps {
   initialValue: string;
@@ -51,10 +53,15 @@ export function InlineNameInput({
   };
 
   return (
-    <input
+    <InputWell
       ref={inputRef}
       type="text"
-      className={className}
+      radius="xs"
+      size="sm"
+      className={cn(
+        "h-6 border-border-strong bg-media-overlay px-[7px] text-xs font-semibold",
+        className,
+      )}
       data-testid={testID}
       aria-label={ariaLabel}
       placeholder={placeholder}

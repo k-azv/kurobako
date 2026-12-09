@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, XIcon } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { LoaderCircle, XIcon } from "@/components/ui/icons";
+import { InputWell } from "@/components/ui/input-well";
 import {
   api,
   formatApiError,
@@ -219,7 +221,7 @@ function SaveToLibraryDialogContent({
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
-        className="library-form-dialog"
+        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(480px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
         data-testid="save-library-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -228,32 +230,37 @@ function SaveToLibraryDialogContent({
         }}
       >
         <form
-          className="library-form-stack"
+          className="flex flex-col gap-[13px]"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
-          <header className="library-form-header">
+          <header className="flex items-start justify-between gap-3.5">
             <div>
-              <DialogTitle>保存到资源库</DialogTitle>
-              <DialogDescription>
+              <DialogTitle className="m-0 text-[15px] font-semibold">保存到资源库</DialogTitle>
+              <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
                 {source?.kind === "text" ? "保存为独立的剧本文本条目" : "保存为独立媒体条目"}
               </DialogDescription>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="icon"
+              size="sm"
+              className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
               aria-label="关闭保存资源库窗口"
               onClick={() => handleDialogOpenChange(false)}
             >
               <XIcon size={16} />
-            </button>
+            </Button>
           </header>
-          <label className="library-form-field">
-            <span>名称</span>
-            <input
+          <label className="grid gap-1.5">
+            <span className="text-xs font-semibold text-ink-secondary">名称</span>
+            <InputWell
               ref={nameInputRef}
               autoFocus
+              radius="sm"
+              size="md"
+              className="h-[34px] px-2.5 text-xs"
               data-testid="save-library-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -275,23 +282,28 @@ function SaveToLibraryDialogContent({
             onCreateFolder={createFolder}
           />
           {error ? (
-            <p className="library-form-error" role="alert">
+            <p
+              className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+              role="alert"
+            >
               {error}
             </p>
           ) : null}
-          <div className="library-form-actions">
-            <button type="button" onClick={() => handleDialogOpenChange(false)}>
+          <div className="flex justify-end gap-2 pt-0.5">
+            <Button variant="secondary" size="md" onClick={() => handleDialogOpenChange(false)}>
               取消
-            </button>
-            <button
-              className="is-primary"
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              className="px-6! text-[13px]! hover:not-disabled:scale-none!"
               type="submit"
               data-testid="save-library-submit"
               disabled={saving || catalogNotReady || !name.trim()}
             >
               {saving ? <LoaderCircle className="spin" size={14} /> : null}
               保存
-            </button>
+            </Button>
           </div>
         </form>
       </DialogContent>

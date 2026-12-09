@@ -56,7 +56,7 @@ export interface UseLibraryDragResult {
 }
 
 const DRAG_THRESHOLD_PX = 5;
-const INTERACTIVE_DRAG_IGNORE = "button:not(.library-tree-item),input,select,textarea,a";
+const INTERACTIVE_DRAG_IGNORE = "button:not([data-library-tree-item]),input,select,textarea,a";
 
 function topmostElement(clientX: number, clientY: number, selector: string): HTMLElement | null {
   for (const element of document.elementsFromPoint(clientX, clientY)) {
@@ -67,7 +67,9 @@ function topmostElement(clientX: number, clientY: number, selector: string): HTM
 }
 
 function isInsideLibraryModal(clientX: number, clientY: number): boolean {
-  const rect = document.querySelector<HTMLElement>(".library-modal")?.getBoundingClientRect();
+  const rect = document
+    .querySelector<HTMLElement>('[data-testid="library-modal"]')
+    ?.getBoundingClientRect();
   if (!rect) return false;
   return (
     clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom

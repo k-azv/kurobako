@@ -12,6 +12,9 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { MediaFrame } from "@/components/ui/media-frame";
 import {
   Ellipsis,
   Eye,
@@ -44,6 +47,7 @@ import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
+import { cn } from "@/lib/utils";
 import { InlineNameInput } from "./InlineNameInput";
 import {
   excerpt,
@@ -179,11 +183,10 @@ type CardInteractionOptions = {
   onContextMenuFromKeyboard: (event: KeyboardEvent<HTMLElement>) => boolean;
 };
 
-function cardInteractions(baseClass: string, options: CardInteractionOptions) {
+function cardInteractions(className: string, options: CardInteractionOptions) {
   return {
-    className: [baseClass, options.selected ? "is-selected" : "", options.cut ? "is-cut" : ""]
-      .filter(Boolean)
-      .join(" "),
+    "data-library-card": "true",
+    className: cn(className, options.cut && "opacity-48"),
     role: "group" as const,
     tabIndex: 0,
     onClick: (event: MouseEvent<HTMLElement>) => {
@@ -226,6 +229,8 @@ function CardActionMenu({
   menu,
   triggerTestID,
   triggerLabel,
+  triggerClassName,
+  mediaOverlay = false,
   menuTestID,
   deleteLabel,
   deleting,
@@ -239,6 +244,8 @@ function CardActionMenu({
   menu: CardMenu;
   triggerTestID: string;
   triggerLabel: string;
+  triggerClassName?: string;
+  mediaOverlay?: boolean;
   menuTestID: string;
   deleteLabel: string;
   deleting: boolean;
@@ -253,7 +260,14 @@ function CardActionMenu({
     <Menu open={menu.menuOpen} onOpenChange={menu.onOpenChange}>
       <MenuTrigger
         type="button"
-        className="library-card-menu-trigger"
+        data-media-focus={mediaOverlay ? "outer" : undefined}
+        className={cn(
+          "grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 p-0 transition-all duration-150 ease-optical",
+          mediaOverlay
+            ? "bg-media-overlay text-ink-secondary ring-1 ring-inset ring-border-strong hover:bg-interactive-strong hover:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary"
+            : "bg-transparent text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary",
+          triggerClassName,
+        )}
         aria-label={triggerLabel}
         data-testid={triggerTestID}
         onPointerDown={menu.prepareTrigger}
@@ -350,28 +364,38 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
   return (
     <article
       ref={cardRef}
-      {...cardInteractions("library-folder-card", {
-        selected,
-        cut,
-        renaming,
-        onSelect,
-        onActivate: onOpen,
-        onBeginDrag,
-        onContextMenu: menu.openAtPoint,
-        onContextMenuFromKeyboard: menu.openFromKeyboard,
-      })}
+      {...cardInteractions(
+        cn(
+          "group relative flex min-w-0 cursor-grab touch-none items-center gap-[9px] rounded-md bg-elevated p-[9px_10px] transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_48px] [content-visibility:auto]",
+          selected
+            ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
+            : "ring-1 ring-inset ring-rim-resting hover:bg-well hover:ring-rim-focused",
+        ),
+        {
+          selected,
+          cut,
+          renaming,
+          onSelect,
+          onActivate: onOpen,
+          onBeginDrag,
+          onContextMenu: menu.openAtPoint,
+          onContextMenuFromKeyboard: menu.openFromKeyboard,
+        },
+      )}
       data-testid={`library-folder-card-${folder.id}`}
       data-drop-folder-id={folder.id}
       data-drop-active={dropActive ? "true" : undefined}
       aria-label={`文件夹 ${folder.name}`}
     >
-      <span className="library-folder-card-icon" aria-hidden="true">
+      <span
+        className="grid size-[30px] flex-none place-items-center rounded-xs bg-interactive-subtle text-ink-secondary"
+        aria-hidden="true"
+      >
         <FolderIcon size={16} />
       </span>
-      <div className="library-folder-card-copy">
+      <div className="grid min-w-0 flex-1 gap-0.5">
         {renaming ? (
           <InlineNameInput
-            className="library-inline-input"
             initialValue={folder.name}
             testID={`library-folder-rename-${folder.id}`}
             ariaLabel={`重命名文件夹 ${folder.name}`}
@@ -379,14 +403,19 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
             onCancel={onCancelRename}
           />
         ) : (
-          <strong>{folder.name}</strong>
+          <strong className="truncate text-xs font-semibold text-ink-primary">{folder.name}</strong>
         )}
-        <span>{itemCount} 项</span>
+        <span className="font-mono text-[11px] tabular-nums text-ink-muted">{itemCount} 项</span>
       </div>
       <CardActionMenu
         menu={menu}
         triggerTestID={`library-folder-card-menu-${folder.id}`}
         triggerLabel={`文件夹操作 ${folder.name}`}
+        triggerClassName={
+          selected
+            ? "opacity-100"
+            : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
+        }
         menuTestID={`library-folder-context-menu-${folder.id}`}
         deleteLabel="删除空目录"
         deleting={deleting}
@@ -449,35 +478,58 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
   return (
     <article
       ref={cardRef}
-      {...cardInteractions("library-item-card", {
-        selected,
-        cut,
-        renaming,
-        onSelect,
-        onActivate: onPreview,
-        onBeginDrag,
-        onContextMenu: menu.openAtPoint,
-        onContextMenuFromKeyboard: menu.openFromKeyboard,
-      })}
+      data-media-focus="inset"
+      {...cardInteractions(
+        cn(
+          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm bg-base transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_130px] [content-visibility:auto]",
+          selected
+            ? "border-[1.5px] border-focus-ring shadow-card-sm"
+            : "ring-1 ring-inset ring-rim-resting",
+        ),
+        {
+          selected,
+          cut,
+          renaming,
+          onSelect,
+          onActivate: onPreview,
+          onBeginDrag,
+          onContextMenu: menu.openAtPoint,
+          onContextMenuFromKeyboard: menu.openFromKeyboard,
+        },
+      )}
       data-testid={`library-item-${item.id}`}
       aria-label={`资源库条目 ${item.name}`}
     >
-      <div className="library-item-visual">
+      <MediaFrame
+        radius="sm"
+        rim={false}
+        className="absolute inset-0 size-full rounded-none! bg-base [&>.media-asset-icon]:pb-6 [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
+      >
         {item.kind === "text" ? (
-          <div className="library-text-item-preview">
-            <span>
+          <div className="flex h-full gap-2 bg-linear-to-b from-elevated to-base p-2.5 pb-10 text-ink-secondary">
+            <span className="grid size-7 flex-none place-items-center rounded-xs bg-interactive-rest">
               <FileText size={18} />
             </span>
-            <p>{excerpt(item.text_body ?? "")}</p>
+            <p className="m-0 line-clamp-3 text-[11.5px] leading-[1.45]">
+              {excerpt(item.text_body ?? "")}
+            </p>
           </div>
         ) : (
           <MediaAssetVisual kind={item.kind} media={item.media} name={item.name} />
         )}
-      </div>
-      <div className="library-item-top-actions">
+      </MediaFrame>
+      <div
+        className={cn(
+          "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-[5px] transition-opacity duration-150 ease-optical",
+          selected
+            ? "opacity-100"
+            : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100",
+        )}
+      >
         <button
           type="button"
-          className="library-item-add"
+          data-media-focus="outer"
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-pill border-0 bg-media-overlay px-[9px] text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-colors duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse disabled:cursor-wait disabled:opacity-60"
           data-testid={`library-item-add-${item.id}`}
           aria-label={`添加到画布 ${item.name}`}
           title="添加到画布"
@@ -492,6 +544,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
         </button>
         <CardActionMenu
           menu={menu}
+          mediaOverlay
           triggerTestID={`library-item-menu-${item.id}`}
           triggerLabel={`条目操作 ${item.name}`}
           menuTestID={`library-item-context-menu-${item.id}`}
@@ -526,10 +579,9 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
           }
         />
       </div>
-      <div className="library-item-overlay">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 grid gap-[1px] bg-linear-to-t from-canvas/95 via-canvas/60 to-transparent px-2.5 pt-[22px] pb-2 has-[input]:pointer-events-auto">
         {renaming ? (
           <InlineNameInput
-            className="library-inline-input"
             initialValue={item.name}
             testID={`library-item-rename-${item.id}`}
             ariaLabel={`重命名条目 ${item.name}`}
@@ -537,9 +589,11 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
             onCancel={onCancelRename}
           />
         ) : (
-          <strong>{item.name}</strong>
+          <strong className="truncate text-xs font-semibold text-ink-primary">{item.name}</strong>
         )}
-        <span>{assetItemMetricText(item)}</span>
+        <span className="truncate font-mono text-[11px] tabular-nums text-ink-secondary">
+          {assetItemMetricText(item)}
+        </span>
       </div>
     </article>
   );
@@ -584,21 +638,31 @@ export const SavedPromptCard = memo(function SavedPromptCard({
   return (
     <article
       ref={cardRef}
-      {...cardInteractions("library-prompt-card", {
-        selected,
-        cut,
-        renaming,
-        onSelect,
-        onActivate: onOpen,
-        onBeginDrag,
-        onContextMenu: menu.openAtPoint,
-        onContextMenuFromKeyboard: menu.openFromKeyboard,
-      })}
+      {...cardInteractions(
+        cn(
+          "relative flex min-h-[152px] min-w-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-sm bg-elevated bg-linear-to-br from-interactive-subtle via-transparent to-transparent p-2.5 transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_152px] [content-visibility:auto]",
+          selected
+            ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
+            : "ring-1 ring-inset ring-rim-resting",
+        ),
+        {
+          selected,
+          cut,
+          renaming,
+          onSelect,
+          onActivate: onOpen,
+          onBeginDrag,
+          onContextMenu: menu.openAtPoint,
+          onContextMenuFromKeyboard: menu.openFromKeyboard,
+        },
+      )}
       data-testid={`library-prompt-${prompt.id}`}
       aria-label={`已保存提示词 ${prompt.name}`}
     >
-      <div className="library-prompt-heading">
-        <span className="library-prompt-kind">{mediaKindLabel(prompt.node_kind)}</span>
+      <div className="flex items-center justify-between gap-2">
+        <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
+          {mediaKindLabel(prompt.node_kind)}
+        </Chip>
         <CardActionMenu
           menu={menu}
           triggerTestID={`library-prompt-menu-${prompt.id}`}
@@ -638,7 +702,6 @@ export const SavedPromptCard = memo(function SavedPromptCard({
       </div>
       {renaming ? (
         <InlineNameInput
-          className="library-inline-input"
           initialValue={prompt.name}
           testID={`library-prompt-rename-${prompt.id}`}
           ariaLabel={`重命名提示词 ${prompt.name}`}
@@ -646,27 +709,39 @@ export const SavedPromptCard = memo(function SavedPromptCard({
           onCancel={onCancelRename}
         />
       ) : (
-        <strong>{prompt.name}</strong>
+        <strong className="truncate text-xs font-semibold text-ink-primary">{prompt.name}</strong>
       )}
-      <p>{excerpt(prompt.prompt)}</p>
+      <p className="m-0 line-clamp-2 min-h-8 text-[11.5px] leading-[1.45] text-ink-secondary">
+        {excerpt(prompt.prompt)}
+      </p>
       {visibleThumbs.length ? (
-        <div className="library-prompt-thumbs">
+        <div className="flex items-center gap-[5px]">
           {visibleThumbs.map((attachment) => (
-            <div key={attachment.id} className="library-prompt-thumb">
+            <MediaFrame
+              key={attachment.id}
+              radius="xs"
+              className="h-6 w-9 flex-none bg-base [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
+            >
               <MediaAssetVisual
                 kind={attachment.kind}
                 media={attachment.media}
                 name={attachment.name}
+                mode="icon"
               />
-            </div>
+            </MediaFrame>
           ))}
-          {extraCount > 0 ? <span className="library-prompt-thumb-more">+{extraCount}</span> : null}
+          {extraCount > 0 ? (
+            <Chip variant="status" size="xs" tabular className="h-6 rounded-xs! px-1.5 ring-0">
+              +{extraCount}
+            </Chip>
+          ) : null}
         </div>
       ) : null}
-      <div className="library-prompt-actions">
-        <button
-          className="is-primary"
-          type="button"
+      <div className="mt-auto flex min-w-0 items-center gap-1 pt-0.5">
+        <Button
+          variant="primary"
+          size="sm"
+          className="h-[26px]! w-full gap-[5px]! px-2.5! text-[11.5px]! hover:not-disabled:scale-none!"
           data-testid={`library-prompt-apply-${prompt.id}`}
           disabled={applying}
           onClick={(event) => {
@@ -676,7 +751,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
         >
           {applying ? <LoaderCircle className="spin" size={12} /> : null}
           {primaryLabel}
-        </button>
+        </Button>
       </div>
     </article>
   );
@@ -725,38 +800,53 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
     action();
   };
 
+  const overlayIconBtnClass =
+    "grid size-6 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay p-0 text-ink-secondary transition-colors duration-150 ease-optical hover:not-disabled:bg-media-overlay hover:not-disabled:text-ink-primary disabled:cursor-wait disabled:opacity-55";
+
   return (
     <article
       ref={cardRef}
-      {...cardInteractions("library-asset-card", {
-        selected,
-        onSelect,
-        onActivate: onPreview,
-        onBeginDrag: (event) => {
-          if (notReady) return;
-          onBeginDrag(event);
+      data-media-focus="inset"
+      {...cardInteractions(
+        "group relative flex h-[146px] cursor-grab touch-none flex-col overflow-hidden rounded-md bg-elevated shadow-card-sm active:cursor-grabbing [contain-intrinsic-size:auto_146px] [content-visibility:auto]",
+        {
+          selected,
+          onSelect,
+          onActivate: onPreview,
+          onBeginDrag: (event) => {
+            if (notReady) return;
+            onBeginDrag(event);
+          },
+          onContextMenu: menu.openAtPoint,
+          onContextMenuFromKeyboard: menu.openFromKeyboard,
         },
-        onContextMenu: menu.openAtPoint,
-        onContextMenuFromKeyboard: menu.openFromKeyboard,
-      })}
+      )}
       data-testid={`library-asset-${asset.id}`}
       data-asset-status={asset.status || "ready"}
       aria-label={`素材 ${name}`}
     >
-      <div className="library-asset-visual">
+      <MediaFrame
+        radius="sm"
+        rim={false}
+        className="min-h-0 flex-1 rounded-none! bg-base [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+      >
         <MediaAssetVisual kind={asset.kind} media={asset} name={asset.name} />
-      </div>
-      <div className="library-asset-copy">
-        <strong>{name}</strong>
-        <span>
+      </MediaFrame>
+      <div className="grid gap-[1px] bg-linear-to-t from-canvas/95 to-canvas/70 px-[9px] pt-2 pb-[9px]">
+        <strong className="truncate text-[11.5px] font-semibold text-ink-primary">{name}</strong>
+        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
           {mediaKindLabel(asset.kind)}
           {asset.width > 0 && asset.height > 0 ? ` · ${asset.width}×${asset.height}` : ""}
         </span>
-        <small>{statusHint || metricText}</small>
+        <small className="font-mono text-[11px] tabular-nums text-ink-muted">
+          {statusHint || metricText}
+        </small>
       </div>
-      <div className="library-asset-actions">
+      <div className="absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-between gap-[5px] opacity-0 transition-opacity duration-150 ease-optical group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100">
         <button
-          className="library-asset-preview"
+          className={cn(overlayIconBtnClass, "text-ink-primary")}
+          data-media-focus="outer"
+          data-testid={`library-asset-preview-${asset.id}`}
           type="button"
           aria-label={`预览素材 ${name}`}
           title="预览素材"
@@ -770,9 +860,13 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
         >
           <Eye size={13} />
         </button>
-        <div className="library-asset-action-group">
+        <div className="flex items-center gap-1">
           <button
-            className="library-asset-add"
+            className={cn(
+              overlayIconBtnClass,
+              "text-ink-primary hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse",
+            )}
+            data-media-focus="outer"
             type="button"
             aria-label={`将 ${name} 添加到画布`}
             title={statusHint || "添加到画布"}
@@ -788,7 +882,8 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
             {adding ? <LoaderCircle className="spin" size={13} /> : <Plus size={13} />}
           </button>
           <button
-            className="library-asset-save"
+            className={overlayIconBtnClass}
+            data-media-focus="outer"
             type="button"
             aria-label={`将 ${name} 保存到资源库`}
             title="保存到资源库"
@@ -806,7 +901,11 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
           <Menu open={menu.menuOpen} onOpenChange={menu.onOpenChange}>
             <MenuTrigger
               type="button"
-              className="library-asset-menu-trigger"
+              data-media-focus="outer"
+              className={cn(
+                overlayIconBtnClass,
+                "aria-expanded:bg-media-overlay aria-expanded:text-ink-primary",
+              )}
               aria-label={`素材操作 ${name}`}
               data-testid={`library-asset-menu-${asset.id}`}
               disabled={busy}
@@ -867,7 +966,13 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
             </MenuContent>
           </Menu>
           <button
-            className="library-asset-delete"
+            className={cn(
+              "library-asset-delete",
+              overlayIconBtnClass,
+              "hover:not-disabled:bg-status-danger-strong hover:not-disabled:text-ink-on-strong",
+            )}
+            data-media-focus="outer"
+            data-testid={`library-asset-delete-${asset.id}`}
             type="button"
             aria-label={`删除素材 ${name}`}
             title="删除素材"
@@ -892,6 +997,8 @@ export interface DragGhostProps {
 }
 
 export function DragGhost({ payload }: DragGhostProps): ReactElement {
+  const textGhostClass =
+    "flex size-full flex-col items-center justify-center gap-1 bg-elevated p-2 text-center text-[11px] text-ink-secondary";
   if (payload.kind === "project-asset") {
     return (
       <MediaAssetVisual kind={payload.asset.kind} media={payload.asset} name={payload.asset.name} />
@@ -900,9 +1007,9 @@ export function DragGhost({ payload }: DragGhostProps): ReactElement {
   if (payload.kind === "library-item") {
     if (payload.item.kind === "text") {
       return (
-        <div className="library-drag-text">
+        <div className={textGhostClass}>
           <FileText size={20} />
-          <span>{payload.item.name}</span>
+          <span className="line-clamp-2">{payload.item.name}</span>
         </div>
       );
     }
@@ -916,16 +1023,16 @@ export function DragGhost({ payload }: DragGhostProps): ReactElement {
   }
   if (payload.kind === "folder") {
     return (
-      <div className="library-drag-text">
+      <div className={textGhostClass}>
         <FolderIcon size={20} />
-        <span>{payload.folder.name}</span>
+        <span className="line-clamp-2">{payload.folder.name}</span>
       </div>
     );
   }
   return (
-    <div className="library-drag-text">
+    <div className={textGhostClass}>
       <FileText size={20} />
-      <span>{payload.prompt.name}</span>
+      <span className="line-clamp-2">{payload.prompt.name}</span>
     </div>
   );
 }

@@ -88,7 +88,7 @@ def _media_files(media_root: Path) -> set[str]:
 def _open_tab(automation: Automation, scope: str) -> None:
     open_library(automation, scope)
     if scope in ("project", "global"):
-        wait_selector(automation, "[data-testid=library-folder-root].is-active", f"{scope} root active")
+        wait_selector(automation, "[data-testid=library-folder-root][aria-current=location]", f"{scope} root active")
 
 
 def _select_folder_option(automation: Automation, trigger_id: str, folder_id: str) -> None:
@@ -191,7 +191,7 @@ def _drag_card_to_point(
     wait_selector(automation, selector, f"drag card {selector}")
     automation.eval(
         f"const card=document.querySelector({json.dumps(selector)});card.scrollIntoView({{block:'center',inline:'center'}});"
-        "const b=card.getBoundingClientRect(),m=document.querySelector('.library-modal').getBoundingClientRect();"
+        "const b=card.getBoundingClientRect(),m=document.querySelector('[data-testid=library-modal]').getBoundingClientRect();"
         f"const sx=b.left+b.width/2,sy=b.top+b.height/2,[tx,ty]={json.dumps(point)};"
         "let ox=sx,oy=sy;if(m.left>24)ox=Math.max(8,m.left-24);else if(innerWidth-m.right>24)ox=Math.min(innerWidth-8,m.right+24);"
         "else if(m.top>24)oy=Math.max(8,m.top-24);else oy=Math.min(innerHeight-8,m.bottom+24);"
@@ -202,7 +202,7 @@ def _drag_card_to_point(
         "window.dispatchEvent(new PointerEvent('pointermove',{...base,buttons:1,clientX:cx,clientY:cy}));"
         "await new Promise(r=>requestAnimationFrame(r));}}await new Promise(r=>requestAnimationFrame(r));"
         f"const tn={json.dumps(expect_node_id)}?document.querySelector('[data-id=\"{expect_node_id or ''}\"]'):null;"
-        "window.__kbDragState={body:document.body.classList.contains('library-dragging'),ghost:!!document.querySelector('.library-drag-ghost'),"
+        "window.__kbDragState={body:document.body.classList.contains('library-dragging'),ghost:!!document.querySelector('[data-testid=library-drag-ghost]'),"
         "backdrop:!!document.querySelector('.ui-dialog-backdrop.is-dragging-out'),"
         "valid:tn?tn.classList.contains('is-library-drop-valid'):null,invalid:tn?tn.classList.contains('is-library-drop-invalid'):null};return true;"
     )
@@ -218,7 +218,7 @@ def _drag_card_to_point(
         )
         wait_for(
             automation,
-            "return !document.body.classList.contains('library-dragging') && !document.querySelector('.library-drag-ghost') && !document.querySelector('.ui-dialog-backdrop.is-dragging-out');",
+            "return !document.body.classList.contains('library-dragging') && !document.querySelector('[data-testid=library-drag-ghost]') && !document.querySelector('.ui-dialog-backdrop.is-dragging-out');",
             "drag cleanup",
         )
 
@@ -234,7 +234,7 @@ def _drag_inside_modal(automation: Automation, source_sel: str, target_sel: str,
         "src.dispatchEvent(new PointerEvent('pointerdown',{...base,button:0,buttons:1,clientX:sx,clientY:sy}));"
         "for(let s=1;s<=5;s++){window.dispatchEvent(new PointerEvent('pointermove',{...base,buttons:1,clientX:sx+(tx-sx)*s/5,clientY:sy+(ty-sy)*s/5}));await new Promise(r=>requestAnimationFrame(r));}"
         "await new Promise(r=>requestAnimationFrame(r));"
-        f"const exp={json.dumps(expect_folder_id)};window.__kbInside={{tx,ty,body:document.body.classList.contains('library-dragging'),ghost:!!document.querySelector('.library-drag-ghost'),"
+        f"const exp={json.dumps(expect_folder_id)};window.__kbInside={{tx,ty,body:document.body.classList.contains('library-dragging'),ghost:!!document.querySelector('[data-testid=library-drag-ghost]'),"
         "dropActive:exp!==null?!!document.querySelector(`[data-drop-folder-id=\"${exp}\"][data-drop-active=\"true\"]`):null,"
         "overDrop:[...document.elementsFromPoint(tx,ty)].some(el=>!!el.closest('[data-drop-folder-id]'))};return true;"
     )
@@ -244,7 +244,7 @@ def _drag_inside_modal(automation: Automation, source_sel: str, target_sel: str,
     automation.eval(
         "const {tx,ty}=window.__kbInside;window.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerId:42,pointerType:'mouse',isPrimary:true,button:0,buttons:0,clientX:tx,clientY:ty}));return true;"
     )
-    wait_for(automation, "return !document.querySelector('.library-drag-ghost') && !document.querySelector('[data-drop-active=true]');", "inside drag cleanup")
+    wait_for(automation, "return !document.querySelector('[data-testid=library-drag-ghost]') && !document.querySelector('[data-drop-active=true]');", "inside drag cleanup")
 
 
 # --- 阶段校验块 ---
@@ -254,12 +254,12 @@ def _verify_filters_geometry_and_menus(ctx: SuiteContext, automation: Automation
     open_library(automation)
     wait_selector(automation, "[data-testid=library-tab-project][data-active]", "default project tab")
     open_library(automation, "assets")
-    filters = automation.eval("return [...document.querySelectorAll('.library-kind-filters button')].map(b=>b.textContent.trim());")
+    filters = automation.eval("return [...document.querySelectorAll('[data-testid=library-kind-filters] button')].map(b=>b.textContent.trim());")
     assert filters == ["全部", "视频", "图片", "音频"], filters
     wait_selector(automation, f"[data-testid=library-asset-{image_asset_id}]", "asset card")
     geom = automation.eval(
         "const m=document.querySelector('[data-testid=library-modal]').getBoundingClientRect(),"
-        "h=document.querySelector('.library-modal-header'),t=h?.querySelector('h2');"
+        "h=document.querySelector('[data-testid=library-modal-header]'),t=h?.querySelector('h2');"
         "return {w:m.width,h:m.height,l:m.left,t:m.top,vw:innerWidth,vh:innerHeight,"
         "tabs:!!h?.querySelector('[role=tablist]'),close:!!h?.querySelector('[aria-label=关闭资源库]'),hiddenTitle:!!t&&t.getBoundingClientRect().width<=1};"
     )
@@ -287,7 +287,7 @@ def _verify_filters_geometry_and_menus(ctx: SuiteContext, automation: Automation
     wait_selector(automation, f"[data-testid={menu_id}]", "keyboard menu close", absent=True)
 
     # 预览快捷键与菜单项保持资源库打开，Escape 逐层关闭
-    click(automation, f"{card} .library-asset-preview")
+    click(automation, f"[data-testid=library-asset-preview-{image_asset_id}]")
     open_viewer(automation)
     close_viewer(automation)
     assert exists(automation, "[data-testid=library-modal]")
@@ -337,7 +337,7 @@ def _verify_asset_add_and_inflight_gates(automation: Automation, project_id: str
     click(automation, f"[data-testid=library-asset-add-{asset_id}]")
     wait_for(
         automation,
-        f"return document.querySelector('.library-error')?.textContent.includes('e2e 创建失败') && !document.querySelector('[data-testid=library-asset-add-{asset_id}]').disabled;",
+        f"return document.querySelector('[data-testid=library-error]')?.textContent.includes('e2e 创建失败') && !document.querySelector('[data-testid=library-asset-add-{asset_id}]').disabled;",
         "create failure unlocks",
     )
     assert _release_call_gate(automation)["triggered"]
@@ -377,7 +377,7 @@ def _verify_library_folders_and_cross_items(
     proj_folder = wait_until(lambda: _find_folder(_library_snapshot(automation, "project", project_a), "项目目录")["id"], "project folder")
 
     click(automation, f"[data-testid=library-folder-{proj_folder}]")
-    wait_selector(automation, f"[data-testid=library-folder-{proj_folder}].is-active", "active project folder")
+    wait_selector(automation, f"[data-testid=library-folder-{proj_folder}][aria-current=location]", "active project folder")
     click(automation, "[data-testid=library-create-folder]")
     set_input(automation, "library-create-folder-input", "子目录")
     press_key(automation, "[data-testid=library-create-folder-input]", "Enter", code="Enter")
@@ -427,7 +427,7 @@ def _verify_library_folders_and_cross_items(
     _open_popup_menu(automation, f"[data-testid=library-folder-menu-{proj_folder}]")
     _click_popup_item(automation, "删除空目录")
     _click_popup_item(automation, "确认删除")
-    wait_for(automation, "return (document.querySelector('.library-error')?.textContent??'').includes('该文件夹不为空');", "non-empty folder reject")
+    wait_for(automation, "return (document.querySelector('[data-testid=library-error]')?.textContent??'').includes('该文件夹不为空');", "non-empty folder reject")
 
     # 全局目录 + 导入全局媒体 + 重命名/移动
     _open_tab(automation, "global")
@@ -441,7 +441,7 @@ def _verify_library_folders_and_cross_items(
     prompt_folder = wait_until(lambda: _find_folder(_library_snapshot(automation, "global"), "全局提示词")["id"], "prompt folder")
 
     click(automation, "[data-testid=library-tab-project]")
-    wait_selector(automation, "[data-testid=library-folder-root].is-active", "switch back resets root")
+    wait_selector(automation, "[data-testid=library-folder-root][aria-current=location]", "switch back resets root")
     _open_tab(automation, "global")
     click(automation, f"[data-testid=library-folder-{global_folder}]")
     install_native_responses(automation, {"MediaFiles.ChooseMedia": str(alive_path)})
@@ -455,7 +455,7 @@ def _verify_library_folders_and_cross_items(
     set_input(automation, f"library-item-rename-{global_item['id']}", "全局共享图片")
     press_key(automation, f"[data-testid=library-item-rename-{global_item['id']}]", "Enter", code="Enter")
     wait_until(lambda: _find_named(_library_snapshot(automation, "global")["asset_items"], "全局共享图片")["id"] == global_item["id"], "item renamed")
-    _drag_inside_modal(automation, f"[data-testid=library-item-{global_item['id']}]", ".library-subbar", None)
+    _drag_inside_modal(automation, f"[data-testid=library-item-{global_item['id']}]", "[data-testid=library-subbar]", None)
     close_library(automation)
 
     # 文本节点保存项目库（内联建目录 + 两步删除）与全局库（切换作用域重置目录）
@@ -546,7 +546,7 @@ def _verify_two_tier_deletion(
 ) -> None:
     # 一级删除保护：核对缩略图/节点名/整行定位关闭两层且 DOM 焦点落主卡
     _open_tab(automation, "assets")
-    del_btn = f"[data-testid=library-asset-{output_asset_id}] .library-asset-delete"
+    del_btn = f"[data-testid=library-asset-delete-{output_asset_id}]"
     wait_selector(automation, del_btn, "tier 1 delete button")
     click(automation, del_btn)
     wait_selector(automation, "[data-testid=asset-usage-dialog]", "tier 1 usage dialog")
@@ -555,7 +555,7 @@ def _verify_two_tier_deletion(
         f"const r=document.querySelector('[data-testid=asset-usage-{output_node}]');"
         f"return r?.tagName==='BUTTON' && r.textContent.includes({json.dumps(node_name)}) && "
         "r.textContent.includes('当前节点内容 · 图片节点') && r.title==='定位到画布节点' && "
-        "Boolean(r.querySelector('.asset-usage-thumbnail img')?.getAttribute('src')) && Boolean(r.querySelector('.asset-usage-locate-icon'));"
+        "Boolean(r.querySelector('[data-testid=asset-usage-thumbnail] img')?.getAttribute('src')) && Boolean(r.querySelector('[data-testid=asset-usage-locate-icon]'));"
     )
     assert row_ok, f"tier 1 usage row invalid for {output_node}"
     _assert_layer_keys_isolated(automation, project_a, "[data-testid=asset-usage-dialog] button", "usage dialog key isolation")
@@ -582,7 +582,7 @@ def _verify_two_tier_deletion(
     _open_tab(automation, "assets")
     click(automation, "[data-testid=library-filter-image]")
     wait_selector(automation, f"[data-testid=library-asset-{removed_asset_id}]", "removed asset card")
-    click(automation, f"[data-testid=library-asset-{removed_asset_id}] .library-asset-delete")
+    click(automation, f"[data-testid=library-asset-delete-{removed_asset_id}]")
     wait_for(automation, "return document.querySelector('[data-testid=asset-usage-dialog]')?.dataset.tier==='2';", "tier 2 dialog")
     assert exists(automation, f"[data-testid=asset-usage-output-{output_asset_id}]")
     removed_rec = mygo_call(automation, "Assets.GetAsset", removed_asset_id)
@@ -590,7 +590,7 @@ def _verify_two_tier_deletion(
     click(automation, "[data-testid=confirm-detach-delete]")
     wait_for(
         automation,
-        f"return !!document.querySelector('.asset-usage-expanded') && !!document.querySelector('[data-testid=asset-usage-output-{output_asset_id}]') && "
+        f"return !!document.querySelector('[data-testid=asset-usage-expanded]') && !!document.querySelector('[data-testid=asset-usage-output-{output_asset_id}]') && "
         f"!!document.querySelector('[data-testid=asset-usage-output-{video_asset_id}]');",
         "tier 2 scope expanded",
     )
@@ -622,7 +622,7 @@ def _verify_detach_ownership(automation: Automation, project_a: str, image_path:
     keep_a, out_a, ref_a = make_ref_pair()
     keep_b, out_b, ref_b = make_ref_pair()
     _open_tab(automation, "assets")
-    click(automation, f"[data-testid=library-asset-{ref_a}] .library-asset-delete")
+    click(automation, f"[data-testid=library-asset-delete-{ref_a}]")
     wait_selector(automation, f"[data-testid=asset-usage-output-{out_a}]", "dialog A")
     _install_call_gate(automation, "Assets.DeleteProjectAsset", hold=True)
     click(automation, "[data-testid=confirm-detach-delete]")
@@ -630,14 +630,14 @@ def _verify_detach_ownership(automation: Automation, project_a: str, image_path:
     press_escape(automation, "[data-testid=asset-usage-dialog]")
     wait_for(
         automation,
-        f"return !document.querySelector('[data-testid=asset-usage-dialog]') && document.querySelector('[data-testid=library-asset-{ref_a}] .library-asset-delete')?.disabled===true;",
+        f"return !document.querySelector('[data-testid=asset-usage-dialog]') && document.querySelector('[data-testid=library-asset-delete-{ref_a}]')?.disabled===true;",
         "dismissed dialog retains lock on A",
     )
-    click(automation, f"[data-testid=library-asset-{ref_b}] .library-asset-delete")
+    click(automation, f"[data-testid=library-asset-delete-{ref_b}]")
     wait_selector(automation, f"[data-testid=asset-usage-output-{out_b}]", "dialog B")
     _record_metadata(automation, project_a, extra_output, [(mygo_call(automation, "Assets.GetAsset", ref_a), "more.png")], "p", "m", "expanded")
     assert _release_call_gate(automation)["released"]
-    wait_for(automation, f"return document.querySelector('[data-testid=library-asset-{ref_a}] .library-asset-delete')?.disabled===false;", "A lock released")
+    wait_for(automation, f"return document.querySelector('[data-testid=library-asset-delete-{ref_a}]')?.disabled===false;", "A lock released")
     assert automation.eval(f"return !document.querySelector('[data-testid=confirm-detach-delete]').disabled && !!document.querySelector('[data-testid=asset-usage-output-{out_b}]') && !document.querySelector('[data-testid=asset-usage-output-{extra_output}]');")
     press_escape(automation, "[data-testid=asset-usage-dialog]")
     close_library(automation)
@@ -695,7 +695,7 @@ def _verify_cross_project_b(
     pt_inside = _node_point(automation, empty_node)
     _open_tab(automation, "global")
     click(automation, f"[data-testid=library-folder-{global_folder}]")
-    if automation.eval(f"const m=document.querySelector('.library-modal').getBoundingClientRect(),[x,y]={json.dumps(pt_inside)};return x>=m.left&&x<=m.right&&y>=m.top&&y<=m.bottom;"):
+    if automation.eval(f"const m=document.querySelector('[data-testid=library-modal]').getBoundingClientRect(),[x,y]={json.dumps(pt_inside)};return x>=m.left&&x<=m.right&&y>=m.top&&y<=m.bottom;"):
         _drag_card_to_point(automation, f"[data-testid=library-item-{global_item['id']}]", pt_inside)
         assert not get_node(automation, empty_node).get("current_asset_id")
     close_library(automation)
@@ -712,7 +712,7 @@ def _verify_cross_project_b(
     _open_tab(automation, "global")
     click(automation, f"[data-testid=library-folder-{global_folder}]")
     _drag_card_to_point(automation, f"[data-testid=library-item-{global_item['id']}]", _node_point(automation, empty_node), expect_node_id=empty_node, expect_valid=False)
-    wait_for(automation, "return !!document.querySelector('.library-error')?.textContent;", "non-empty drop rejected")
+    wait_for(automation, "return !!document.querySelector('[data-testid=library-error]')?.textContent;", "non-empty drop rejected")
     assert get_node(automation, empty_node)["current_asset_id"] == filled_asset_id
     assert _media_files(media_root) == files_before_b
     close_library(automation)

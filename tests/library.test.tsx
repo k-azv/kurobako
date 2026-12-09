@@ -356,8 +356,10 @@ describe("library asset deletion", () => {
     for (const txt of ["镜头 02 · 转场推镜", "当前节点内容 · 图片节点"])
       expect(row.textContent).toContain(txt);
     expect(row.textContent).not.toContain("画布位置");
-    expect(row.querySelector(".asset-usage-thumbnail img")?.getAttribute("src")).toBe(url);
-    expect(row.querySelector(".asset-usage-locate-icon")).not.toBeNull();
+    expect(row.querySelector('[data-testid="asset-usage-thumbnail"] img')?.getAttribute("src")).toBe(
+      url,
+    );
+    expect(row.querySelector('[data-testid="asset-usage-locate-icon"]')).not.toBeNull();
     expect(row.getAttribute("aria-label")).toContain("镜头 02 · 转场推镜");
     await click(row);
     expect(onLocateNode).toHaveBeenCalledWith("node-scene");
@@ -368,7 +370,7 @@ describe("library asset deletion", () => {
     expect(missRow.tagName).not.toBe("BUTTON");
     for (const txt of ["当前节点内容", "该节点已不在当前画布"])
       expect(missRow.textContent).toContain(txt);
-    expect(missRow.querySelector(".asset-usage-locate-icon")).toBeNull();
+    expect(missRow.querySelector('[data-testid="asset-usage-locate-icon"]')).toBeNull();
   });
 });
 
@@ -508,7 +510,7 @@ describe("LibraryModal race guards and upload readiness", () => {
     });
     await flushMicrotasks();
     expect(openChanges).toEqual([]);
-    expect(document.querySelector(".library-error")).toBeNull();
+    expect(view.queryTestID("library-error")).toBeNull();
 
     await click(view.byTestID("library-tab-project"));
     await flushMicrotasks(2);
@@ -685,7 +687,7 @@ describe("LibraryModal race guards and upload readiness", () => {
       deleteDeferred.resolve();
     });
     await flushMicrotasks(2);
-    expect(view.byTestID("library-folder-f2").classList.contains("is-active")).toBe(true);
+    expect(view.byTestID("library-folder-f2").getAttribute("aria-current")).toBe("location");
   });
 
   test("disables adding and dragging non-ready project assets and displays upload status hint", async () => {
@@ -747,7 +749,7 @@ describe("LibraryModal race guards and upload readiness", () => {
     // 尝试拖拽 pending 素材不应激活拖拽浮层
     await dispatchPointer(pendingCard, "pointerdown", { button: 0, clientX: 20, clientY: 20 });
     await dispatchPointer(window, "pointermove", { clientX: 80, clientY: 80 });
-    expect(document.querySelector(".library-drag-ghost")).toBeNull();
+    expect(view.queryTestID("library-drag-ghost")).toBeNull();
     await dispatchPointer(window, "pointerup", { button: 0, clientX: 80, clientY: 80 });
 
     await click(view.byTestID("library-asset-add-asset-pending"));

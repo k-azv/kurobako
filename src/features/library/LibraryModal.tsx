@@ -12,9 +12,12 @@ import {
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Library, LoaderCircle, XIcon } from "@/components/ui/icons";
 import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
+import { Surface } from "@/components/ui/surface";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import {
   api,
@@ -30,10 +33,12 @@ import type {
   CanvasNodeProjectionMap,
   ProjectAssetCommit,
 } from "@/components/shared/workspaceContracts";
+import { cn } from "@/lib/utils";
 import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
 import {
   AssetUsageDialog,
+  LibraryDeleteDialog,
   LibraryTextPreviewDialog,
   SavedPromptDetailDialog,
   createLibraryAssetUsageActions,
@@ -728,9 +733,7 @@ function LibraryModalBody({
     if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
     if (
       event.target instanceof Element &&
-      event.target.closest(
-        ".library-folder-card,.library-item-card,.library-prompt-card,button,input",
-      )
+      event.target.closest("[data-library-card],button,input")
     ) {
       return;
     }
@@ -788,12 +791,14 @@ function LibraryModalBody({
       if (
         event.target instanceof Element &&
         event.target.closest(
-          ".library-folder-card,.library-item-card,.library-prompt-card,.library-tree-row,button,a,input,select,textarea,[role='tab']",
+          "[data-library-card],[data-library-tree-item],[data-drop-folder-id],button,a,input,select,textarea,[role='tab']",
         )
       ) {
         return;
       }
-      const browser = event.currentTarget.querySelector<HTMLElement>(".library-browser-scroll");
+      const browser = event.currentTarget.querySelector<HTMLElement>(
+        '[data-testid="library-browser-scroll"]',
+      );
       if (!browser) return;
       event.preventDefault();
       event.stopPropagation();
@@ -898,14 +903,14 @@ function LibraryModalBody({
   let projectAssetContent: ReactElement;
   if (assetsLoading) {
     projectAssetContent = (
-      <div className="library-empty">
+      <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
         <LoaderCircle className="spin" size={24} />
-        <strong>正在读取本项目素材</strong>
+        <strong className="text-[13px] font-semibold text-ink-secondary">正在读取本项目素材</strong>
       </div>
     );
   } else if (filteredAssets.length) {
     projectAssetContent = (
-      <div className="library-assets-grid">
+      <div className="library-scroll grid min-h-0 grid-cols-2 content-start gap-2.5 overflow-y-auto pr-0.5 md:grid-cols-3">
         {filteredAssets.map((asset) => {
           const operation = assetOperationSnapshot[asset.id] ?? null;
           return (
@@ -931,10 +936,12 @@ function LibraryModalBody({
     );
   } else {
     projectAssetContent = (
-      <div className="library-empty">
+      <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
         <Library size={24} />
-        <strong>当前类型暂无本项目素材</strong>
-        <span>从画布导入或拖入本地媒体后会显示在这里</span>
+        <strong className="text-[13px] font-semibold text-ink-secondary">
+          当前类型暂无本项目素材
+        </strong>
+        <span className="text-xs text-ink-muted">从画布导入或拖入本地媒体后会显示在这里</span>
       </div>
     );
   }
@@ -1002,7 +1009,10 @@ function LibraryModalBody({
       onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent
-        className="library-modal"
+        className={cn(
+          "flex h-[min(560px,calc(100vh-48px))] max-h-none! w-[min(860px,100%)]! flex-col gap-3.5 overflow-hidden! rounded-xl! p-[14px_18px_18px]!",
+          drag?.active && drag.mode === "canvas-drop" && "opacity-15",
+        )}
         backdropClassName={
           drag?.active && drag.mode === "canvas-drop" ? "is-dragging-out" : undefined
         }
@@ -1016,10 +1026,16 @@ function LibraryModalBody({
             setScope(value as LibraryScope);
             setItemFilter("all");
           }}
-          className="library-scope-tabs"
+          className="flex min-h-0 flex-1 flex-col gap-3"
         >
-          <header className="library-modal-header">
-            <TabsList aria-label="资源库范围">
+          <header
+            className="flex items-center justify-between gap-3"
+            data-testid="library-modal-header"
+          >
+            <TabsList
+              className="inline-flex w-fit gap-1 rounded-md bg-input p-1"
+              aria-label="资源库范围"
+            >
               <TabsTab value="project-library" data-testid="library-tab-project">
                 项目资源库
               </TabsTab>
@@ -1031,24 +1047,40 @@ function LibraryModalBody({
               </TabsTab>
             </TabsList>
             <DialogTitle className="sr-only">资源库</DialogTitle>
-            <button
-              type="button"
+            <Button
+              variant="icon"
+              size="sm"
+              className="ml-auto h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
               aria-label="关闭资源库"
               title="关闭资源库"
               onClick={() => requestOpenChange(false)}
             >
               <XIcon size={17} />
-            </button>
+            </Button>
           </header>
-          <TabsPanel value="project-library" className="library-panel">
+          <TabsPanel
+            value="project-library"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
             {scope === "project-library" ? libraryPanel : null}
           </TabsPanel>
-          <TabsPanel value="global-library" className="library-panel">
+          <TabsPanel
+            value="global-library"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
             {scope === "global-library" ? libraryPanel : null}
           </TabsPanel>
-          <TabsPanel value="project-assets" className="library-panel">
-            <div className="library-assets-toolbar">
-              <div className="library-kind-filters" role="group" aria-label="素材类型">
+          <TabsPanel
+            value="project-assets"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-3 pb-2.5">
+              <div
+                className="flex gap-[5px]"
+                role="group"
+                aria-label="素材类型"
+                data-testid="library-kind-filters"
+              >
                 {(
                   [
                     ["all", "全部"],
@@ -1057,25 +1089,38 @@ function LibraryModalBody({
                     ["audio", "音频"],
                   ] as const
                 ).map(([value, label]) => (
-                  <button
+                  <Chip
                     key={value}
-                    type="button"
-                    className={assetFilter === value ? "is-active" : ""}
+                    interactive
+                    size="md"
+                    variant="status"
+                    className={cn(
+                      "h-[27px] border-0 px-[11px] text-[11.5px] ring-0",
+                      assetFilter === value
+                        ? "bg-interactive-active font-semibold text-ink-primary"
+                        : "font-normal text-ink-secondary hover:bg-interactive-active hover:text-ink-primary",
+                    )}
                     aria-pressed={assetFilter === value}
                     data-testid={`library-filter-${value}`}
                     onClick={() => setAssetFilter(value)}
                   >
                     {label}
-                  </button>
+                  </Chip>
                 ))}
               </div>
-              <span>{filteredAssets.length} 项</span>
+              <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                {filteredAssets.length} 项
+              </span>
             </div>
             {projectAssetContent}
           </TabsPanel>
         </Tabs>
         {error || loadError ? (
-          <p className="library-error" role="alert">
+          <p
+            className="m-0 rounded-sm bg-status-failed-soft px-3 py-2 text-xs leading-normal text-status-failed"
+            role="alert"
+            data-testid="library-error"
+          >
             {error || loadError}
           </p>
         ) : null}
@@ -1132,60 +1177,25 @@ function LibraryModalBody({
           void applyPrompt(prompt, canApply ? selectedNode?.nodeID : undefined);
         }}
       />
-      <Dialog
-        open={Boolean(pendingDelete)}
-        onOpenChange={(next) => {
-          if (!next) setPendingDelete(null);
-        }}
-      >
-        <DialogContent
-          className="library-form-dialog library-delete-dialog"
-          data-testid="library-delete-dialog"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            setPendingDelete(null);
-          }}
-        >
-          <header className="library-form-header">
-            <div>
-              <DialogTitle>
-                {pendingDelete?.kind === "folder" ? "删除空文件夹" : "确认删除"}
-              </DialogTitle>
-              <DialogDescription>
-                确认删除「{pendingDelete?.name ?? ""}」吗？此操作无法撤销
-              </DialogDescription>
-            </div>
-            <button type="button" aria-label="关闭删除确认" onClick={() => setPendingDelete(null)}>
-              <XIcon size={16} />
-            </button>
-          </header>
-          <div className="library-form-actions">
-            <button type="button" onClick={() => setPendingDelete(null)}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="is-danger"
-              data-testid="library-delete-confirm"
-              disabled={Boolean(pendingDelete && deleting === pendingDelete.id)}
-              onClick={() => void confirmPendingDelete()}
-            >
-              {pendingDelete && deleting === pendingDelete.id ? (
-                <LoaderCircle className="spin" size={14} />
-              ) : null}
-              确认删除
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <LibraryDeleteDialog
+        pendingDelete={pendingDelete}
+        deleting={Boolean(pendingDelete && deleting === pendingDelete.id)}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => void confirmPendingDelete()}
+      />
 
       {drag?.active
         ? createPortal(
-            <div className="library-drag-ghost" style={{ left: drag.x + 12, top: drag.y + 12 }}>
+            <Surface
+              variant="elevated"
+              rim="focused"
+              radius="sm"
+              data-testid="library-drag-ghost"
+              className="pointer-events-none fixed z-110 h-[68px] w-28 overflow-hidden shadow-floating-composer ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+              style={{ left: drag.x + 12, top: drag.y + 12 }}
+            >
               <DragGhost payload={drag.payload} />
-            </div>,
+            </Surface>,
             document.body,
           )
         : null}

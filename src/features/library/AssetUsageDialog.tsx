@@ -12,8 +12,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { NodeThumbnail } from "@/components/NodeThumbnail";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Check, Copy, Crosshair, XIcon } from "@/components/ui/icons";
+import { Check, Copy, Crosshair, LoaderCircle, XIcon } from "@/components/ui/icons";
+import { MediaFrame } from "@/components/ui/media-frame";
+import { Surface } from "@/components/ui/surface";
 import {
   api,
   formatApiError,
@@ -32,7 +36,8 @@ import type {
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { inputModeLabel } from "@/lib/presetCatalog";
 import { nodeKindTaskTitle } from "@/lib/taskState";
-import { parseParamEntries, type UsageReport } from "./libraryTypes";
+import { cn } from "@/lib/utils";
+import { parseParamEntries, type PendingDelete, type UsageReport } from "./libraryTypes";
 
 export interface AssetUsageDialogProps {
   usage: UsageReport | null;
@@ -63,7 +68,7 @@ export function AssetUsageDialog({
   return (
     <Dialog open={Boolean(usage)} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
-        className="asset-usage-dialog"
+        className={isTier2 ? "w-[min(520px,100%)]!" : "w-[min(420px,100%)]!"}
         data-testid="asset-usage-dialog"
         data-tier={isTier2 ? "2" : undefined}
         onKeyDown={(event) => {
@@ -74,27 +79,35 @@ export function AssetUsageDialog({
           }
         }}
       >
-        <DialogTitle>{isTier2 ? "删除将解除历史生成参考" : "无法删除正在使用的素材"}</DialogTitle>
-        <DialogDescription>
+        <DialogTitle className="m-0 text-[15px] font-semibold">
+          {isTier2 ? "删除将解除历史生成参考" : "无法删除正在使用的素材"}
+        </DialogTitle>
+        <DialogDescription className="mt-1.5 mb-0 text-[11.5px] leading-[1.55] text-ink-secondary">
           {isTier2
             ? `${usage.asset.name || usage.asset.id} 仍被以下成果的历史生成记录引用。确认后仅解除历史参考关联并删除素材，成果与配方保留`
             : `${usage?.asset.name || usage?.asset.id} 仍被以下位置直接引用，必须先解除这些引用`}
         </DialogDescription>
         {isTier2 && usage.scopeExpanded ? (
-          <p className="asset-usage-expanded" role="status">
+          <p
+            className="mt-2.5 mb-0 rounded-sm bg-status-warning-soft px-2.5 py-2 text-[11.5px] leading-[1.55] text-status-warning"
+            role="status"
+            data-testid="asset-usage-expanded"
+          >
             删除影响范围已变化，请核对最新成果清单后再次确认
           </p>
         ) : null}
-        <div className="asset-usage-list">
+        <div className="library-scroll mt-4 grid max-h-[220px] gap-1.5 overflow-y-auto">
           {isTier2
             ? usageOutputGroups(usage.usages).map((group) => (
                 <div
                   key={group.outputAssetID}
-                  className="asset-usage-item"
+                  className="grid w-full gap-0.5 rounded-sm bg-interactive-subtle px-2.5 py-2 text-left"
                   data-testid={`asset-usage-output-${group.outputAssetID}`}
                 >
-                  <strong>{group.outputName || group.outputAssetID}</strong>
-                  <span>
+                  <strong className="text-[11px] font-semibold">
+                    {group.outputName || group.outputAssetID}
+                  </strong>
+                  <span className="text-[11px] text-ink-muted">
                     {group.entries.map((entry) => metadataSlotLabel(entry.location)).join(" · ")}
                   </span>
                 </div>
@@ -102,31 +115,38 @@ export function AssetUsageDialog({
             : renderUsageReferences(usage?.usages ?? [], nodeProjection, onLocateNode)}
         </div>
         {error ? (
-          <p id="asset-usage-error" className="library-form-error asset-usage-error" role="alert">
+          <p
+            id="asset-usage-error"
+            className="mt-3 mb-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+            role="alert"
+          >
             {error}
           </p>
         ) : null}
-        <div className="asset-usage-actions">
+        <div className="mt-4 flex justify-end gap-2">
           {isTier2 ? (
-            <button
-              className="is-secondary"
-              type="button"
+            <Button
+              variant="secondary"
+              size="md"
+              className="h-8! text-[11.5px]!"
               data-testid="cancel-detach-delete"
               disabled={deleting === usage.asset.id}
               onClick={onClose}
             >
               取消
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="md"
+            className="h-8! px-4! text-[11.5px]! font-semibold! hover:not-disabled:scale-none!"
             data-testid={isTier2 ? "confirm-detach-delete" : undefined}
             disabled={isTier2 && deleting === usage.asset.id}
             aria-describedby={error ? "asset-usage-error" : undefined}
             onClick={() => (isTier2 ? onConfirmDetach() : onClose())}
           >
             {isTier2 ? "解除历史参考关联并彻底删除" : "知道了"}
-          </button>
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -317,7 +337,7 @@ export function LibraryTextPreviewDialog({
   return (
     <Dialog open={Boolean(item)} onOpenChange={onOpenChange}>
       <DialogContent
-        className="library-text-preview-dialog"
+        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(480px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
         data-testid="library-text-preview-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -326,50 +346,62 @@ export function LibraryTextPreviewDialog({
           onOpenChange(false);
         }}
       >
-        <header className="library-form-header">
+        <header className="flex items-start justify-between gap-3.5">
           <div>
-            <DialogTitle>{item?.name || "剧本文本"}</DialogTitle>
-            <DialogDescription>资源库文本条目</DialogDescription>
+            <DialogTitle className="m-0 text-[15px] font-semibold">
+              {item?.name || "剧本文本"}
+            </DialogTitle>
+            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+              资源库文本条目
+            </DialogDescription>
           </div>
-          <div className="library-dialog-header-actions">
+          <div className="flex flex-none items-center gap-2">
             {item?.text_body ? (
-              <button type="button" className="library-copy-pill" onClick={() => void copyBody()}>
+              <Chip
+                interactive
+                size="md"
+                variant="status"
+                className="gap-[5px] border border-border-subtle px-[11px] text-[11.5px] ring-0 hover:border-border-strong hover:bg-interactive-active hover:text-ink-primary"
+                onClick={() => void copyBody()}
+              >
                 {copied ? <Check size={13} /> : <Copy size={13} />}
                 <span>{copied ? "已复制" : "复制正文"}</span>
-              </button>
+              </Chip>
             ) : null}
-            <button
-              type="button"
-              className="library-dialog-close"
+            <Button
+              variant="icon"
+              size="sm"
+              className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
               aria-label="关闭文本预览"
               onClick={() => onOpenChange(false)}
             >
               <XIcon size={16} />
-            </button>
+            </Button>
           </div>
         </header>
-        <div className="library-text-preview-body">
+        <div className="library-text-preview-body library-scroll m-0 max-h-[min(520px,calc(100vh-180px))] overflow-auto rounded-md border border-border-subtle bg-input p-3.5 font-sans text-[12.5px] leading-[1.65] break-words text-ink-secondary">
           {item?.text_body?.trim() ? (
             <MarkdownPreview source={item.text_body} />
           ) : (
-            <p className="library-text-preview-empty">空剧本文本</p>
+            <p className="m-0 text-xs text-ink-muted">空剧本文本</p>
           )}
         </div>
-        <div className="library-form-actions">
-          <button type="button" onClick={() => onOpenChange(false)}>
+        <div className="flex justify-end gap-2 pt-0.5">
+          <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
             关闭
-          </button>
+          </Button>
           {item && onAddToCanvas ? (
-            <button
-              className="is-primary"
-              type="button"
+            <Button
+              variant="primary"
+              size="md"
+              className="px-6! text-[13px]! hover:not-disabled:scale-none!"
               onClick={() => {
                 onOpenChange(false);
                 onAddToCanvas(item);
               }}
             >
               添加到画布
-            </button>
+            </Button>
           ) : null}
         </div>
       </DialogContent>
@@ -471,7 +503,7 @@ function SavedPromptDetailDialogContent({
   return (
     <Dialog open={Boolean(prompt)} onOpenChange={onOpenChange}>
       <DialogContent
-        className="saved-prompt-detail-dialog"
+        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(560px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
         data-testid="saved-prompt-detail-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -480,94 +512,216 @@ function SavedPromptDetailDialogContent({
           onOpenChange(false);
         }}
       >
-        <header className="library-form-header">
+        <header className="flex items-start justify-between gap-3.5">
           <div>
-            <DialogTitle>{prompt?.name || "已保存提示词"}</DialogTitle>
-            <DialogDescription>可跨项目恢复提示词、参数与参考图片</DialogDescription>
+            <DialogTitle className="m-0 text-[15px] font-semibold">
+              {prompt?.name || "已保存提示词"}
+            </DialogTitle>
+            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+              可跨项目恢复提示词、参数与参考图片
+            </DialogDescription>
           </div>
-          <button type="button" aria-label="关闭提示词详情" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="icon"
+            size="sm"
+            className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
+            aria-label="关闭提示词详情"
+            onClick={() => onOpenChange(false)}
+          >
             <XIcon size={16} />
-          </button>
+          </Button>
         </header>
         {prompt ? (
-          <div className="saved-prompt-detail">
-            <div className="saved-prompt-facts">
-              <span>{mediaKindLabel(prompt.node_kind)}</span>
-              <span>{prompt.model_id || "未记录模型"}</span>
-              <span className={providerDisplay.removed ? "is-warning" : undefined}>
+          <div className="grid gap-[13px]">
+            <div className="flex flex-wrap gap-[5px]">
+              <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
+                {mediaKindLabel(prompt.node_kind)}
+              </Chip>
+              <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
+                {prompt.model_id || "未记录模型"}
+              </Chip>
+              <Chip
+                variant={providerDisplay.removed ? "warning" : "status"}
+                size="xs"
+                data-testid="saved-prompt-provider-status"
+                data-warning={providerDisplay.removed ? "true" : undefined}
+                className={cn("h-6 px-2 font-normal", !providerDisplay.removed && "ring-0")}
+              >
                 {providerDisplay.text}
-              </span>
-              <span>{inputModeLabel(prompt.input_mode)}</span>
+              </Chip>
+              <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
+                {inputModeLabel(prompt.input_mode)}
+              </Chip>
             </div>
-            <section>
-              <div className="saved-prompt-section-head">
-                <span>提示词</span>
+            <section className="grid gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink-muted">提示词</span>
                 {prompt.prompt ? (
-                  <button
-                    type="button"
-                    className="library-copy-pill"
+                  <Chip
+                    interactive
+                    size="md"
+                    variant="status"
+                    className="gap-[5px] border border-border-subtle px-[11px] text-[11.5px] ring-0 hover:border-border-strong hover:bg-interactive-active hover:text-ink-primary"
                     onClick={() => void copyPrompt()}
                   >
                     {copied ? <Check size={12} /> : <Copy size={12} />}
                     <span>{copied ? "已复制" : "复制"}</span>
-                  </button>
+                  </Chip>
                 ) : null}
               </div>
-              <pre>{prompt.prompt || "空提示词"}</pre>
+              <pre className="m-0 max-h-[200px] overflow-auto rounded-sm bg-input p-2.5 font-mono text-[11px] leading-[1.6] break-words whitespace-pre-wrap text-ink-secondary">
+                {prompt.prompt || "空提示词"}
+              </pre>
             </section>
-            <section>
-              <span>参数</span>
+            <section className="grid gap-1.5">
+              <span className="text-xs font-semibold text-ink-muted">参数</span>
               {paramEntries.length ? (
-                <div className="saved-prompt-params-grid">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-1.5">
                   {paramEntries.map(([paramKey, paramValue]) => (
-                    <div key={paramKey} className="saved-prompt-param-item">
-                      <span>{paramKey}</span>
-                      <strong>{paramValue}</strong>
-                    </div>
+                    <Surface
+                      key={paramKey}
+                      variant="panel"
+                      rim="resting"
+                      radius="sm"
+                      className="grid gap-0.5 bg-interactive-subtle px-[9px] py-[7px]"
+                    >
+                      <span className="text-[11px] text-ink-muted">{paramKey}</span>
+                      <strong className="truncate font-mono text-[11.5px] font-semibold tabular-nums text-ink-primary">
+                        {paramValue}
+                      </strong>
+                    </Surface>
                   ))}
                 </div>
               ) : (
-                <p className="save-prompt-empty">默认参数</p>
+                <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
+                  默认参数
+                </p>
               )}
             </section>
-            <section>
-              <span>参考图片</span>
+            <section className="grid gap-1.5">
+              <span className="text-xs font-semibold text-ink-muted">参考图片</span>
               {prompt.attachments.length ? (
-                <div className="saved-prompt-attachments">
+                <div className="flex flex-wrap gap-1.5">
                   {prompt.attachments.map((attachment) => (
-                    <div key={attachment.id} className="saved-prompt-attachment">
-                      <MediaAssetVisual
-                        kind={attachment.kind}
-                        media={attachment.media}
-                        name={attachment.name}
-                      />
-                      <span>
-                        <strong>{attachment.name || "参考图片"}</strong>
-                        <small>{roleLabel(attachment.role)}</small>
+                    <div
+                      key={attachment.id}
+                      className="flex w-[150px] items-center gap-1.5 rounded-sm bg-interactive-subtle p-[5px]"
+                    >
+                      <MediaFrame
+                        radius="xs"
+                        rim={false}
+                        className="h-8 w-[38px] flex-none [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                      >
+                        <MediaAssetVisual
+                          kind={attachment.kind}
+                          media={attachment.media}
+                          name={attachment.name}
+                        />
+                      </MediaFrame>
+                      <span className="grid min-w-0 gap-[1px]">
+                        <strong className="truncate text-xs font-semibold">
+                          {attachment.name || "参考图片"}
+                        </strong>
+                        <small className="truncate text-[11px] text-ink-muted">
+                          {roleLabel(attachment.role)}
+                        </small>
                       </span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="save-prompt-empty">没有参考图片附件</p>
+                <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
+                  没有参考图片附件
+                </p>
               )}
             </section>
           </div>
         ) : null}
-        <div className="library-form-actions">
-          <button type="button" onClick={() => onOpenChange(false)}>
+        <div className="flex justify-end gap-2 pt-0.5">
+          <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
             关闭
-          </button>
+          </Button>
           {prompt && onApply ? (
-            <button
-              className="is-primary"
-              type="button"
+            <Button
+              variant="primary"
+              size="md"
+              className="px-6! text-[13px]! hover:not-disabled:scale-none!"
               data-testid="saved-prompt-detail-apply"
               onClick={() => onApply(prompt)}
             >
               {applyLabel}
-            </button>
+            </Button>
           ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export interface LibraryDeleteDialogProps {
+  pendingDelete: PendingDelete | null;
+  deleting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+export function LibraryDeleteDialog({
+  pendingDelete,
+  deleting,
+  onCancel,
+  onConfirm,
+}: LibraryDeleteDialogProps): ReactElement {
+  return (
+    <Dialog
+      open={Boolean(pendingDelete)}
+      onOpenChange={(next) => {
+        if (!next) onCancel();
+      }}
+    >
+      <DialogContent
+        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(400px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
+        data-testid="library-delete-dialog"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }}
+      >
+        <header className="flex items-start justify-between gap-3.5">
+          <div>
+            <DialogTitle className="m-0 text-[15px] font-semibold">
+              {pendingDelete?.kind === "folder" ? "删除空文件夹" : "确认删除"}
+            </DialogTitle>
+            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+              确认删除「{pendingDelete?.name ?? ""}」吗？此操作无法撤销
+            </DialogDescription>
+          </div>
+          <Button
+            variant="icon"
+            size="sm"
+            className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
+            aria-label="关闭删除确认"
+            onClick={onCancel}
+          >
+            <XIcon size={16} />
+          </Button>
+        </header>
+        <div className="flex justify-end gap-2 pt-0.5">
+          <Button variant="secondary" size="md" onClick={onCancel}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
+            className="bg-status-danger-strong! px-5! text-[12.5px]! text-ink-on-strong! hover:not-disabled:scale-none! hover:not-disabled:bg-status-danger-strong-hover!"
+            data-testid="library-delete-confirm"
+            disabled={deleting}
+            onClick={onConfirm}
+          >
+            {deleting ? <LoaderCircle className="spin" size={14} /> : null}
+            确认删除
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -586,14 +740,27 @@ function renderUsageReferences(
     const content = (
       <>
         {node ? (
-          <NodeThumbnail className="asset-usage-thumbnail" kind={node.kind} media={node.media} />
+          <MediaFrame
+            radius="xs"
+            data-testid="asset-usage-thumbnail"
+            className="h-7 w-11 flex-none [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+          >
+            <NodeThumbnail className="size-full" kind={node.kind} media={node.media} />
+          </MediaFrame>
         ) : null}
-        <span className="asset-usage-copy">
-          <strong>{usageNodeLabel(entry, node)}</strong>
-          <span>{usageDetail(entry, node)}</span>
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <strong className="truncate text-[11px] font-semibold text-ink-primary">
+            {usageNodeLabel(entry, node)}
+          </strong>
+          <span className="truncate text-[11px] text-ink-muted">{usageDetail(entry, node)}</span>
         </span>
         {node ? (
-          <span className="asset-usage-locate-icon" title="定位到画布节点" aria-hidden="true">
+          <span
+            data-testid="asset-usage-locate-icon"
+            className="grid size-[26px] flex-none place-items-center rounded-xs text-ink-muted transition-colors duration-150 ease-optical group-hover:bg-interactive-hover group-hover:text-ink-primary group-focus-visible:bg-interactive-hover group-focus-visible:text-ink-primary"
+            title="定位到画布节点"
+            aria-hidden="true"
+          >
             <Crosshair size={14} />
           </span>
         ) : null}
@@ -602,7 +769,7 @@ function renderUsageReferences(
     return node && nodeID ? (
       <button
         key={`${nodeID}-${entry.location}`}
-        className="asset-usage-item asset-usage-item--locatable"
+        className="group flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-sm border-0 bg-interactive-subtle px-2.5 py-2 text-left text-inherit font-inherit transition-all duration-150 ease-optical hover:bg-interactive-rest hover:ring-1 hover:ring-inset hover:ring-rim-focused"
         data-testid={testID}
         data-locatable="true"
         type="button"
@@ -617,7 +784,7 @@ function renderUsageReferences(
     ) : (
       <div
         key={`${nodeID || entry.kind}-${entry.location}`}
-        className="asset-usage-item asset-usage-item--missing"
+        className="grid w-full gap-0.5 rounded-sm bg-interactive-subtle px-2.5 py-2 text-left opacity-72"
         data-testid={testID}
         data-locatable="false"
       >
