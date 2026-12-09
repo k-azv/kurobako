@@ -1,10 +1,16 @@
 import { describe, expect, mock, test } from "bun:test";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
+import {
+  bridgeResourceChangesToQueries,
+  createAppQueryClient,
+  queryKeys,
+} from "@/api/queries";
 import { ReferencePickerPanel } from "@/features/configuration/ReferencePickerPanel";
 import type { ReferenceRoleSlot } from "@/features/configuration/draftFormHelpers";
 import type { AssetItem, CanvasNode, DraftReferenceAdmission } from "@/mygo";
 import { click, render, setInput, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeMediaPreview } from "./helpers/factories";
+import { makeAsset, makeCanvasNode, makeMediaPreview } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 const pv = (name: string) =>
@@ -300,5 +306,78 @@ describe("reference picker", () => {
     await stale.waitID("reference-asset-fresh-asset", "fresh canvas choices");
     expect(fetchCount).toBe(2);
     expect(stale.queryTestID("reference-asset-stale-asset")).toBeNull();
+  });
+
+  test("shares TanStack Query cache for project assets and media items and invalidates on resource events", async () => {
+    const queryClient = createAppQueryClient();
+    const calls: string[] = [];
+    let resourceListener: ((change: { resource: string; kind: string }) => void) | undefined;
+    let projectAssets = [makeAsset({ id: "cached-proj", kind: "image", name: "缓存项目图.png" })];
+    let libraryItems = [pa("cached-lib", "缓存资源库图.png")];
+
+    installMygo(
+      async (method) => {
+        calls.push(method);
+        if (method === "Projects.GetCanvas") return { nodes: [] };
+        if (method === "Assets.ListProjectAssets") return projectAssets;
+        if (method === "Library.ListMediaItems") return libraryItems;
+        throw new Error(`unexpected call ${method}`);
+      },
+      (listener) => (resourceListener = listener),
+    );
+    const unsubscribeBridge = bridgeResourceChangesToQueries(queryClient);
+    registerCleanup(() => {
+      unsubscribeBridge();
+      queryClient.clear();
+    });
+
+    queryClient.setQueryData(queryKeys.library.projectAssets("project"), projectAssets);
+    queryClient.setQueryData(queryKeys.library.mediaItems("project"), libraryItems);
+
+    const view = await render(
+      <QueryClientProvider client={queryClient}>
+        <ReferencePickerPanel
+          open
+          projectID="project"
+          targetNodeName="镜头 A"
+          modeLabel="参考图"
+          referenceAdmission={fullAdm()}
+          reservedKinds={{}}
+          referenceRoleSlots={[]}
+          onOpenChange={() => {}}
+          onChoose={async () => {}}
+          onChooseLibraryItem={async () => {}}
+          onChoosePath={async () => {}}
+          title={<h2>添加参考素材</h2>}
+          description={<p>选择参考</p>}
+        />
+      </QueryClientProvider>,
+    );
+
+    await click(view.byTestID("reference-tab-project"));
+    await waitFor(() => Boolean(view.queryTestID("reference-asset-cached-proj")), "shared project cache");
+    await click(view.byTestID("reference-tab-library"));
+    await waitFor(
+      () => Boolean(view.queryTestID("reference-library-item-cached-lib")),
+      "shared library cache",
+    );
+
+    // 预置共享缓存后无需等待初始拉取即可直接命中；随后资源事件通过全局桥接自动失效刷新
+    projectAssets = [makeAsset({ id: "fresh-proj", kind: "image", name: "新项目图.png" })];
+    libraryItems = [pa("fresh-lib", "新资源库图.png")];
+    await act(async () => resourceListener?.({ resource: "library", kind: "updated" }));
+    await waitFor(
+      () => Boolean(view.queryTestID("reference-library-item-fresh-lib")),
+      "library invalidated",
+    );
+
+    await click(view.byTestID("reference-tab-project"));
+    await act(async () => resourceListener?.({ resource: "asset", kind: "updated" }));
+    await waitFor(
+      () => Boolean(view.queryTestID("reference-asset-fresh-proj")),
+      "project assets invalidated",
+    );
+    expect(calls).toContain("Assets.ListProjectAssets");
+    expect(calls).toContain("Library.ListMediaItems");
   });
 });

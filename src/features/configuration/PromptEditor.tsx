@@ -31,12 +31,8 @@ export function promptTextToDocument(text: string): JSONContent {
   };
 }
 
-export function promptDocumentToText(document: JSONContent): string {
-  return (document.content ?? []).map(nodeText).join("\n");
-}
-
 // 直接遍历 ProseMirror 文档节点提取纯文本，避免每次按键构造整棵 JSON AST
-function proseMirrorDocToText(doc: ProseMirrorNode): string {
+export function proseMirrorDocToText(doc: ProseMirrorNode): string {
   const count = doc.childCount;
   if (count === 0) return "";
   if (count === 1) return proseMirrorBlockText(doc.firstChild!);
@@ -58,12 +54,6 @@ function proseMirrorBlockText(node: ProseMirrorNode): string {
     result += proseMirrorBlockText(node.child(index));
   }
   return result;
-}
-
-function nodeText(node: JSONContent): string {
-  if (node.type === "text") return node.text ?? "";
-  if (node.type === "hardBreak") return "\n";
-  return (node.content ?? []).map(nodeText).join("");
 }
 
 export interface PromptEditorHandle {

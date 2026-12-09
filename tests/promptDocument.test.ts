@@ -1,8 +1,12 @@
+import { getSchema } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, test } from "bun:test";
 import {
-  promptDocumentToText,
+  proseMirrorDocToText,
   promptTextToDocument,
 } from "@/features/configuration/PromptEditor";
+
+const schema = getSchema([StarterKit]);
 
 describe("promptDocument", () => {
   test.each([
@@ -15,11 +19,12 @@ describe("promptDocument", () => {
     "末尾两个换行\n\n",
     "\r\n混合\r换行\r\n",
   ])("round-trips %j", (value) => {
-    expect(promptDocumentToText(promptTextToDocument(value))).toBe(value.replace(/\r\n?/g, "\n"));
+    const doc = schema.nodeFromJSON(promptTextToDocument(value));
+    expect(proseMirrorDocToText(doc)).toBe(value.replace(/\r\n?/g, "\n"));
   });
 
   test("keeps hard breaks inside paragraphs", () => {
-    const document = {
+    const doc = schema.nodeFromJSON({
       type: "doc",
       content: [
         {
@@ -32,7 +37,7 @@ describe("promptDocument", () => {
         },
         { type: "paragraph" },
       ],
-    };
-    expect(promptDocumentToText(document)).toBe("前段\n后段\n");
+    });
+    expect(proseMirrorDocToText(doc)).toBe("前段\n后段\n");
   });
 });

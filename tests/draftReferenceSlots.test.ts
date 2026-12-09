@@ -207,4 +207,48 @@ describe("DraftReferenceSlotTracker", () => {
     t4.sync(sd([sl("img-b"), sl("img-a")]), planned3.nextEntries);
     expectIDs(t4.resolve(initial), [t4A!, t4B!]);
   });
+
+  test("keeps linked node_reference identity stable when upstream switches asset_id", () => {
+    const tracker = createDraftReferenceSlotTracker();
+    const v1 = [nodeReferenceSlot("upstream-1", "asset-v1", "first_frame"), sl("img-extra")];
+    const [kLinked, kExtra] = idsOf(tracker.resolve(v1));
+
+    const v2 = [nodeReferenceSlot("upstream-1", "asset-v2", "first_frame"), sl("img-extra")];
+    expect(idsOf(tracker.resolve(v2))).toEqual([kLinked!, kExtra!]);
+
+    const isMediaRef = (slot: ReferenceSlot) =>
+      slot.kind === "node_reference" && slot.source_node_id.startsWith("text-");
+    const planMedia = (cmd: ReferenceSlotEditCommand) =>
+      tracker.planEdit(sd(structuredClone(v2)), cmd, {
+        isTextReference: isMediaRef,
+        sourceTypes: { "upstream-1": "image" },
+      })!;
+
+    const roleEdit = planMedia({ kind: "set_role", id: kLinked!, role: "last_frame" });
+    expect(roleEdit.request).toMatchObject({
+      operation: "set_reference_role",
+      slot_index: 0,
+      role: "last_frame",
+    });
+    expectIDs(roleEdit.nextEntries, [kLinked!, kExtra!]);
+
+    const reorderEdit = planMedia({
+      kind: "reorder",
+      fromID: kExtra!,
+      toID: kLinked!,
+    });
+    expect(reorderEdit.request).toMatchObject({
+      operation: "reorder_references",
+      from_slot_index: 1,
+      to_slot_index: 0,
+    });
+    expectIDs(reorderEdit.nextEntries, [kExtra!, kLinked!]);
+
+    const removeEdit = planMedia({ kind: "remove_slot", id: kLinked! });
+    expect(removeEdit.request).toMatchObject({
+      operation: "remove_reference",
+      slot_index: 0,
+    });
+    expectIDs(removeEdit.nextEntries, [kExtra!]);
+  });
 });

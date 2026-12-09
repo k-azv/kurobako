@@ -1,5 +1,6 @@
 import {
   memo,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -288,10 +289,21 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   );
 });
 
+export function useViewportWidth(): number {
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const handleResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+  return viewportWidth;
+}
+
 export interface ConfigurationFooterProps {
   modelPopoverOpen: boolean;
   setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
   readOnly: boolean;
+  parametersReadOnly?: boolean;
   suspended: boolean;
   modelDisplay: { name: string; provider: string };
   onOpenProviders: () => void;
@@ -367,6 +379,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   modelPopoverOpen,
   setModelPopoverOpen,
   readOnly,
+  parametersReadOnly = readOnly,
   suspended,
   modelDisplay,
   onOpenProviders,
@@ -445,7 +458,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
               providerID={providerID}
               modelID={modelID}
               suspended={suspended}
-              readOnly={readOnly}
+              readOnly={parametersReadOnly}
               onChange={(value) => changeParameter(parameter.key, value)}
             />
           ))
@@ -463,7 +476,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
           providerID={providerID}
           modelID={modelID}
           suspended={suspended}
-          readOnly={readOnly}
+          readOnly={parametersReadOnly}
           onChange={changeParameter}
         />
       ) : null}

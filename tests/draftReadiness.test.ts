@@ -196,11 +196,11 @@ describe("generate readiness", () => {
     expect(authoritative.state).toBe("incomplete");
   });
 
-  test("recomputes parameter diagnostics from the live draft instead of stale submit errors", () => {
+  test("honors server submit_errors for parameters while computing parameterStates for control display", () => {
     const model = makeModel({
       parameters: [selectParameter("duration", "时长", ["5", "10", "15"], "5")],
     });
-    const stale = readiness({
+    const serverInvalid = readiness({
       draft: makeDraft({
         prompt: "提示词",
         params: { duration: "10" },
@@ -208,31 +208,56 @@ describe("generate readiness", () => {
       }),
       model,
     });
-    expect(stale.state).toBe("ready");
-
-    const unsupported = readiness({
-      draft: makeDraft({ prompt: "提示词", params: { duration: "30" } }),
-      model,
-    });
-    expect([unsupported.state, unsupported.reason]).toEqual([
+    expect([serverInvalid.state, serverInvalid.reason]).toEqual([
       "invalid",
       "时长当前设置不受当前模型支持",
     ]);
-    expect(unsupported.parameterStates.duration?.severity).toBe("invalid");
+    expect(serverInvalid.parameterStates.duration?.severity).toBe("none");
 
-    const unknown = readiness({
-      draft: makeDraft({ prompt: "提示词", params: { mystery: "1" } }),
+    const unknownFromServer = readiness({
+      draft: makeDraft({
+        prompt: "提示词",
+        params: { mystery: "1" },
+        submit_errors: [issue("parameter_unknown", "包含当前模型不支持的参数")],
+      }),
       model,
     });
-    expect([unknown.state, unknown.reason]).toEqual(["invalid", "包含当前模型不支持的参数"]);
+    expect([unknownFromServer.state, unknownFromServer.reason]).toEqual([
+      "invalid",
+      "包含当前模型不支持的参数",
+    ]);
+
+    const constraintFromServer = readiness({
+      draft: makeDraft({
+        prompt: "提示词",
+        params: { duration: "5" },
+        submit_errors: [issue("constraint_violation", "后端约束阻断")],
+      }),
+      model,
+    });
+    expect([constraintFromServer.state, constraintFromServer.reason]).toEqual([
+      "invalid",
+      "后端约束阻断",
+    ]);
+
+    const unsupportedControl = readiness({
+      draft: makeDraft({ prompt: "提示词", params: { duration: "30" }, submit_errors: [] }),
+      model,
+    });
+    expect(unsupportedControl.state).toBe("ready");
+    expect(unsupportedControl.parameterStates.duration?.severity).toBe("invalid");
   });
 
-  test("treats whitespace-padded values as invalid exactly like the Go validator", () => {
+  test("treats whitespace-padded values as invalid in control diagnostics and honors server errors", () => {
     const model = makeModel({
       parameters: [selectParameter("duration", "时长", ["5", "10"], "5")],
     });
     const result = readiness({
-      draft: makeDraft({ prompt: "提示词", params: { duration: " 5 " } }),
+      draft: makeDraft({
+        prompt: "提示词",
+        params: { duration: " 5 " },
+        submit_errors: [issue("parameter_value_invalid", "时长当前设置不受当前模型支持")],
+      }),
       model,
     });
     expect([result.state, result.reason]).toEqual(["invalid", "时长当前设置不受当前模型支持"]);
@@ -303,7 +328,11 @@ describe("generate readiness", () => {
     const mode = makeMode();
     const duration = model.parameters[0]!;
     const illegal = readiness({
-      draft: makeDraft({ prompt: "提示词", params: { resolution: "2K", duration: "15" } }),
+      draft: makeDraft({
+        prompt: "提示词",
+        params: { resolution: "2K", duration: "15" },
+        submit_errors: [issue("constraint_violation", "2K 分辨率下时长仅支持 5、8、10 秒")],
+      }),
       model,
       mode,
     });
@@ -311,6 +340,7 @@ describe("generate readiness", () => {
       "invalid",
       "2K 分辨率下时长仅支持 5、8、10 秒",
     ]);
+    expect(illegal.parameterStates.duration?.severity).toBe("invalid");
     const illegalResolution = resolveParameterConstraints(model, mode, duration, {
       resolution: "2K",
       duration: "15",
@@ -424,6 +454,78 @@ describe("generate readiness", () => {
     });
     expect(result.warnings).toEqual([message]);
     expect(result.moreParametersSeverity).toBe("warning");
+  });
+
+  test("surfaces server draft warnings and validation warnings when model and mode are ready", () => {
+    const model = makeModel();
+    const mode = makeMode();
+    const result = readiness({
+      draft: makeDraft({
+        prompt: "提示词",
+        warnings: ["服务端草稿警告"],
+      }),
+      model,
+      mode,
+      validationIssues: {
+        draftKey: "draft-key",
+        errors: [],
+        warnings: ["预校验补充警告"],
+      },
+      currentDraftKey: "draft-key",
+    });
+    expect(result.state).toBe("ready");
+    expect(result.warnings).toEqual(["服务端草稿警告", "预校验补充警告"]);
+  });
+
+  test("aligns resolveParameterConstraints when matched constraint has disabled=false and empty allowed_values", () => {
+    const model = makeModel({
+      parameters: [
+        selectParameter("resolution", "分辨率", ["768P", "2K"], "768P"),
+        selectParameter("duration", "时长", ["5", "10"], "5"),
+      ],
+      constraints: [
+        constraint({
+          when_param: "resolution",
+          when_values: ["2K"],
+          target_param: "duration",
+          allowed_values: [],
+          disabled: false,
+          message: "2K 下该参数组合受限",
+          severity: "error",
+        }),
+        constraint({
+          when_param: "resolution",
+          when_values: ["768P"],
+          target_param: "duration",
+          allowed_values: [],
+          disabled: false,
+          message: "768P 下该参数提示注意",
+          severity: "warning",
+        }),
+      ],
+    });
+    const mode = makeMode();
+    const errRes = resolveParameterConstraints(model, mode, model.parameters[1]!, {
+      resolution: "2K",
+      duration: "5",
+    });
+    expect(errRes.disabled).toBe(true);
+    expect(errRes.options).toEqual([]);
+    expect(errRes.diagnostic).toEqual({
+      severity: "invalid",
+      message: "2K 下该参数组合受限",
+    });
+
+    const warnRes = resolveParameterConstraints(model, mode, model.parameters[1]!, {
+      resolution: "768P",
+      duration: "5",
+    });
+    expect(warnRes.disabled).toBe(false);
+    expect(warnRes.options.map((option) => option.value)).toEqual(["5", "10"]);
+    expect(warnRes.diagnostic).toEqual({
+      severity: "warning",
+      message: "768P 下该参数提示注意",
+    });
   });
 });
 

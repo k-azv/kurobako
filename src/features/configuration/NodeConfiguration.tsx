@@ -21,15 +21,18 @@ import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
   api,
   formatApiError,
-  type AssetItem,
   type ModelCapabilities,
   type Node,
   type NodeDraft,
-  type ReferenceSlot,
   type TaskSummary,
 } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
-import { enqueueEntityWrite, useEntityWriter } from "@/api/useEntityWriter";
+import {
+  enqueueEntityWrite,
+  flushEntityWriter,
+  useEntityWriter,
+  type EntityWriterResult,
+} from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import { isMissingNode } from "@/lib/errorMessages";
 import { inputModeLabel } from "@/lib/presetCatalog";
@@ -40,7 +43,7 @@ import {
   getCachedModels,
   loadModelsCached,
 } from "./ConfigurationControls";
-import { ConfigurationFooter } from "./configurationFooter";
+import { ConfigurationFooter, useViewportWidth } from "./configurationFooter";
 import {
   ConfigurationDockShell,
   ConfigurationFeedback,
@@ -49,29 +52,25 @@ import {
   ConfigurationTaskFeedback,
   ConfigurationTextReferences,
   ConfigurationWarningStrip,
-  isMediaKind,
 } from "./configurationPanelView";
 import {
   ConfigurationReferences,
   createDraftReferenceSlotTracker,
-  importReferenceLocalPath,
-  isReferenceAdmissionRejectionError,
-  uploadReferenceBrowserFile,
-  type DraftReferenceSlotTracker,
-  type KeyedReferenceSlot,
-  type ReferenceSlotEditCommand,
+  partitionKeyedSlots,
+  useNodeReferenceActions,
 } from "./configurationReferences";
 import {
   buildValidationKey,
   collectReferencedAssetKey,
+  collectSourceTypes,
   configurationLayout,
   evaluateDraftReadiness,
   formatModelDisplay,
   matchesDraftModel,
   partitionFooterParametersForViewport,
-  referenceKindRejection,
   referenceQuotaEntries,
   referenceRoleSlots,
+  resolveReferenceSlotKind,
   shouldRefreshForChange,
   type SelectedNodeAnchor,
 } from "./draftFormHelpers";
@@ -103,6 +102,12 @@ interface ValidationIssues {
   warnings: string[];
 }
 
+interface TypeChangeRecovery {
+  nodeType: string;
+  reloadModels: boolean;
+  reloadDraft: boolean;
+}
+
 const EMPTY_PARAMS: Record<string, string> = {};
 const EMPTY_ROLE_KINDS: Record<string, string[]> = {};
 const EMPTY_ROLES: string[] = [];
@@ -110,25 +115,6 @@ const EMPTY_TASK_ACTIONS: TaskAction[] = [];
 const EMPTY_VALIDATION_ISSUES: ValidationIssues = { draftKey: "", errors: [], warnings: [] };
 
 function ignoreTaskActionErrorDismiss(): void {}
-
-function partitionKeyedSlots(
-  keyed: KeyedReferenceSlot[],
-  isTextReference: (slot: ReferenceSlot) => boolean,
-  slotKind: (slot: ReferenceSlot) => string,
-) {
-  const textSlots: KeyedReferenceSlot[] = [];
-  const mediaSlots: KeyedReferenceSlot[] = [];
-  const imageSlots: KeyedReferenceSlot[] = [];
-  for (const entry of keyed) {
-    if (isTextReference(entry.slot)) {
-      textSlots.push(entry);
-    } else {
-      mediaSlots.push(entry);
-      if (slotKind(entry.slot) === "image") imageSlots.push(entry);
-    }
-  }
-  return { keyedDraftReferences: keyed, textSlots, mediaSlots, imageSlots };
-}
 
 export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const {
@@ -138,7 +124,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     suspended,
     activeTask,
     failureTask,
-    enqueue,
     onUndo,
     close,
     closeCanvasLayer,
@@ -153,23 +138,24 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const active = useRef(true);
   const nodeDeleted = useRef(false);
   const sessionID = useRef(0);
+  const sourceLoadSeq = useRef(0);
   const deletedSources = useRef(new Set<string>());
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const providerFocusFrame = useRef<number | null>(null);
-  const enqueueRef = useRef(enqueue);
   const closeRef = useRef(close);
   const closeCanvasLayerRef = useRef(closeCanvasLayer);
   const suspendedRef = useRef(suspended);
   const submittingRef = useRef(false);
+  const submittingValidationRef = useRef(false);
+  const taskLockedRef = useRef(Boolean(activeTask));
   const resumedFromSuspension = useRef(false);
   const previousAnchorBounds = useRef({
     bottom: anchor.bottom,
     drawerBottom: anchor.drawerBottom,
   });
-  enqueueRef.current = enqueue;
   closeRef.current = close;
   closeCanvasLayerRef.current = closeCanvasLayer;
   suspendedRef.current = suspended;
+  taskLockedRef.current = Boolean(activeTask);
 
   const [trackedNodeID, setTrackedNodeID] = useState(nodeID);
   const [node, setNode] = useState<Node>();
@@ -182,6 +168,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
   const [error, setError] = useState("");
+  const [mutationError, setMutationError] = useState("");
+  const [typeChangeRecovery, setTypeChangeRecovery] = useState<TypeChangeRecovery | null>(null);
   const [notice, setNotice] = useState("");
   const [validationIssues, setValidationIssues] =
     useState<ValidationIssues>(EMPTY_VALIDATION_ISSUES);
@@ -191,6 +179,14 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [slotTracker, setSlotTracker] = useState(() => createDraftReferenceSlotTracker());
   const [submitting, setSubmitting] = useState(false);
   const [pendingMutations, setPendingMutations] = useState(0);
+  const [pendingModelSwitchCount, setPendingModelSwitchCount] = useState(0);
+  const viewportWidth = useViewportWidth();
+
+  const mutationRetryRef = useRef<(() => void) | null>(null);
+  const [hasRetryableMutation, setHasRetryableMutation] = useState(false);
+  const mutationErrorRef = useRef(mutationError);
+  mutationErrorRef.current = mutationError;
+  const resetUploadTrackingRef = useRef<(clearQueue?: boolean) => void>(() => {});
 
   if (trackedNodeID !== nodeID) {
     setTrackedNodeID(nodeID);
@@ -202,6 +198,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setPickerOpen(false);
     setModelPopoverOpen(false);
     setError("");
+    setMutationError("");
+    setHasRetryableMutation(false);
+    setTypeChangeRecovery(null);
     setNotice("");
     setValidationIssues(EMPTY_VALIDATION_ISSUES);
     setDrawerTransition(false);
@@ -209,35 +208,20 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setActiveSlot(null);
     setSubmitting(false);
     setPendingMutations(0);
+    setPendingModelSwitchCount(0);
     setSlotTracker(createDraftReferenceSlotTracker());
+    mutationRetryRef.current = null;
+    resetUploadTrackingRef.current(false);
   }
 
   const readOnly = Boolean(activeTask) || submitting;
+  const pendingModelSwitch = pendingModelSwitchCount > 0;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly || submittingRef.current;
 
   const isCurrentSession = useCallback(
     (session: number) => active.current && !nodeDeleted.current && sessionID.current === session,
     [],
-  );
-
-  const closeDeletedNode = useCallback(() => {
-    if (nodeDeleted.current) return;
-    nodeDeleted.current = true;
-    if (noticeTimer.current) {
-      clearTimeout(noticeTimer.current);
-      noticeTimer.current = undefined;
-    }
-    closeRef.current();
-  }, []);
-
-  const closeIfMissingNode = useCallback(
-    (cause: unknown) => {
-      if (!isMissingNode(cause)) return false;
-      closeDeletedNode();
-      return true;
-    },
-    [closeDeletedNode],
   );
 
   const clearValidationIssues = useCallback(() => {
@@ -252,14 +236,40 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   serverDraftRef.current = serverDraft;
   const activeNodeIDRef = useRef(nodeID);
   activeNodeIDRef.current = nodeID;
+  const promptWriterRef = useRef<EntityWriterResult<string> | null>(null);
 
-  const writePrompt = useCallback(async (targetNodeID: string, prompt: string): Promise<string> => {
-    const saved = await api.nodes.updateNodeConfig(targetNodeID, { prompt });
-    if (active.current && !nodeDeleted.current && activeNodeIDRef.current === targetNodeID) {
-      setServerDraft(saved);
-    }
-    return saved.prompt;
-  }, []);
+  const applyServerDraft = useCallback(
+    (nextDraft: NodeDraft, allowPromptReset: boolean): boolean => {
+      const current = serverDraftRef.current;
+      if (current && nextDraft.revision < current.revision) {
+        return false;
+      }
+      const previousPrompt = current?.prompt;
+      serverDraftRef.current = nextDraft;
+      setServerDraft(nextDraft);
+      if (
+        allowPromptReset &&
+        !promptWriterRef.current?.isDirty &&
+        previousPrompt !== undefined &&
+        previousPrompt !== nextDraft.prompt
+      ) {
+        setPromptResetEpoch((epoch) => epoch + 1);
+      }
+      return true;
+    },
+    [],
+  );
+
+  const writePrompt = useCallback(
+    async (targetNodeID: string, prompt: string): Promise<string> => {
+      const saved = await api.nodes.updateNodeConfig(targetNodeID, { prompt });
+      if (active.current && !nodeDeleted.current && activeNodeIDRef.current === targetNodeID) {
+        applyServerDraft(saved, false);
+      }
+      return saved.prompt;
+    },
+    [applyServerDraft],
+  );
 
   const formatWriterError = useCallback(
     (cause: unknown) => formatApiError(cause, "configuration", "节点草稿保存失败"),
@@ -273,27 +283,48 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     debounceMs: 300,
     formatError: formatWriterError,
   });
-
-  const promptWriterRef = useRef(promptWriter);
   promptWriterRef.current = promptWriter;
 
-  const applyServerDraft = useCallback((nextDraft: NodeDraft, allowPromptReset: boolean) => {
-    const previousPrompt = serverDraftRef.current?.prompt;
-    serverDraftRef.current = nextDraft;
-    setServerDraft(nextDraft);
-    if (
-      allowPromptReset &&
-      !promptWriterRef.current.isDirty &&
-      previousPrompt !== undefined &&
-      previousPrompt !== nextDraft.prompt
-    ) {
-      setPromptResetEpoch((epoch) => epoch + 1);
+  // 切节点渲染期保留旧编辑器会话可写上下文，待 useLayoutEffect 冲刷完旧 IME 文本后再切换
+  const promptSessionRef = useRef({
+    nodeID,
+    hasDraft: Boolean(serverDraft),
+    readOnly,
+    nodeDeleted: false,
+    value: promptWriter.value,
+  });
+  if (promptSessionRef.current.nodeID === nodeID) {
+    promptSessionRef.current = {
+      nodeID,
+      hasDraft: Boolean(serverDraft),
+      readOnly,
+      nodeDeleted: nodeDeleted.current,
+      value: promptWriter.value,
+    };
+  }
+
+  const closeDeletedNode = useCallback(() => {
+    if (nodeDeleted.current) return;
+    nodeDeleted.current = true;
+    if (promptSessionRef.current.nodeID === activeNodeIDRef.current) {
+      promptSessionRef.current.nodeDeleted = true;
     }
+    closeRef.current();
   }, []);
+
+  const closeIfMissingNode = useCallback(
+    (cause: unknown) => {
+      if (!isMissingNode(cause)) return false;
+      closeDeletedNode();
+      return true;
+    },
+    [closeDeletedNode],
+  );
 
   const loadSources = useCallback(
     async (sourceIDs: string[], session: number) => {
       if (!isCurrentSession(session)) return;
+      const seq = ++sourceLoadSeq.current;
       const liveIDs = sourceIDs.filter((sourceID) => !deletedSources.current.has(sourceID));
       if (!liveIDs.length) {
         setSources((current) => (Object.keys(current).length ? {} : current));
@@ -302,7 +333,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       const settled = await Promise.allSettled(
         liveIDs.map((sourceID) => api.nodes.getNode(sourceID)),
       );
-      if (!isCurrentSession(session)) return;
+      if (!isCurrentSession(session) || sourceLoadSeq.current !== seq) return;
       const records = settled.flatMap((result) =>
         result.status === "fulfilled" && !deletedSources.current.has(result.value.id)
           ? [result.value]
@@ -321,6 +352,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         api.nodes.getNodeDraft(nodeID),
       ]);
       if (!isCurrentSession(session)) return;
+      const currentDraft = serverDraftRef.current;
+      if (currentDraft && latestDraft.revision < currentDraft.revision) return;
       setNode(nodeRecord);
       applyServerDraft(latestDraft, isRefresh);
       if (!isRefresh) setError("");
@@ -343,20 +376,27 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   useLayoutEffect(() => {
     sessionID.current += 1;
+    sourceLoadSeq.current = 0;
     nodeDeleted.current = false;
     deletedSources.current.clear();
     submittingRef.current = false;
+    submittingValidationRef.current = false;
+    mutationRetryRef.current = null;
+    resetUploadTrackingRef.current(true);
     previousAnchorBounds.current = {
       bottom: anchor.bottom,
       drawerBottom: anchor.drawerBottom,
     };
-    if (noticeTimer.current) {
-      clearTimeout(noticeTimer.current);
-      noticeTimer.current = undefined;
-    }
+    promptSessionRef.current = {
+      nodeID,
+      hasDraft: Boolean(serverDraftRef.current),
+      readOnly: readOnlyRef.current,
+      nodeDeleted: false,
+      value: promptWriterRef.current?.value ?? "",
+    };
     return () => {
       promptEditorRef.current?.flushPendingComposition();
-      void promptWriterRef.current.flush().catch(() => {});
+      void promptWriterRef.current?.flush().catch(() => {});
     };
   }, [nodeID]);
 
@@ -375,7 +415,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   useEffect(() => {
     const flushBeforeUnload = () => {
       promptEditorRef.current?.flushPendingComposition();
-      void promptWriterRef.current.flush().catch(() => {});
+      void promptWriterRef.current?.flush().catch(() => {});
     };
     window.addEventListener("beforeunload", flushBeforeUnload);
     window.addEventListener("pagehide", flushBeforeUnload);
@@ -389,7 +429,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     if (!registerPromptEditorFlush) return;
     registerPromptEditorFlush(() => {
       promptEditorRef.current?.flushPendingComposition();
-      void promptWriterRef.current.flush().catch(() => {});
+      void promptWriterRef.current?.flush().catch(() => {});
     });
     return () => registerPromptEditorFlush(null);
   }, [registerPromptEditorFlush]);
@@ -451,7 +491,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   useEffect(
     () => () => {
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
       if (providerFocusFrame.current !== null) cancelAnimationFrame(providerFocusFrame.current);
     },
     [],
@@ -494,6 +533,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         closeDeletedNode();
         return;
       }
+      if (change.resource === "node" && change.kind === "restored" && change.id) {
+        deletedSources.current.delete(change.id);
+      }
       if (!shouldRefreshForChange(change, nodeID, sourceIDs, assetIDs)) return;
       if (
         change.resource === "node" &&
@@ -510,16 +552,15 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         });
       }
       const forceModels = change.resource === "provider";
-      void enqueueRef
-        .current(async () => {
-          try {
-            await loadNodeAndDraft(session, forceModels, true);
-          } catch (cause) {
-            if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
-            setError(formatConfigurationError(cause));
-          }
-        })
-        .catch(() => {});
+      void enqueueEntityWrite(nodeID, async () => {
+        if (!isCurrentSession(session)) return;
+        try {
+          await loadNodeAndDraft(session, forceModels, true);
+        } catch (cause) {
+          if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
+          setError(formatConfigurationError(cause));
+        }
+      }).catch(() => {});
     });
   }, [
     closeDeletedNode,
@@ -551,37 +592,23 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const footerParameters = useMemo(
     () =>
       model && mode
-        ? partitionFooterParametersForViewport(model, mode, window.innerWidth)
+        ? partitionFooterParametersForViewport(model, mode, viewportWidth)
         : { inlineParams: [], moreGroups: [] },
-    [mode, model],
+    [mode, model, viewportWidth],
   );
   const modelDisplay = useMemo(() => formatModelDisplay(serverDraft, model), [model, serverDraft]);
 
-  const sourceTypes = useMemo(() => {
-    const mapped: Record<string, string> = {};
-    for (const reference of node?.node_references ?? []) {
-      mapped[reference.source_node_id] = reference.source_type;
-    }
-    for (const [sourceID, source] of Object.entries(sources)) {
-      mapped[sourceID] = source.type;
-    }
-    return mapped;
-  }, [node?.node_references, sources]);
+  const sourceTypes = useMemo(() => collectSourceTypes(node, sources), [node, sources]);
 
   const isTextReference = useCallback(
-    (slot: ReferenceSlot) =>
+    (slot: { kind: string; source_node_id: string }) =>
       slot.kind === "node_reference" && sourceTypes[slot.source_node_id] === "text",
     [sourceTypes],
   );
 
   const slotKind = useCallback(
-    (slot: ReferenceSlot) => {
-      const mime = slot.media?.mime_type ?? "";
-      if (mime.startsWith("image/")) return "image";
-      if (mime.startsWith("video/")) return "video";
-      if (mime.startsWith("audio/")) return "audio";
-      return sourceTypes[slot.source_node_id] ?? "image";
-    },
+    (slot: Parameters<typeof resolveReferenceSlotKind>[0]) =>
+      resolveReferenceSlotKind(slot, sourceTypes),
     [sourceTypes],
   );
 
@@ -599,18 +626,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const roles = useMemo(() => (mode?.roles ? Object.keys(mode.roles) : EMPTY_ROLES), [mode?.roles]);
   const orderedImageMode = Boolean(serverDraft?.ordered_image_mode);
   const referenceAdmission = serverDraft?.reference_admission;
-  const resolvedRoleSlots = useMemo(
-    () =>
-      referenceRoleSlots(
-        mode,
-        mediaSlots.map(({ slot }) => ({ role: slot.role, kind: slotKind(slot) })),
-      ),
-    [mediaSlots, mode, slotKind],
-  );
-  const quotaEntries = useMemo(
-    () => referenceQuotaEntries(referenceAdmission),
-    [referenceAdmission],
-  );
   const modeLabel = mode?.label || inputModeLabel(serverDraft?.input_mode ?? "");
 
   const restoreDockFocus = useCallback(() => {
@@ -623,21 +638,38 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     });
   }, []);
 
-  const reportError = useCallback(
-    (cause: unknown, expectedSession: number) => {
+  const clearMutationErrorState = useCallback(() => {
+    setMutationError("");
+    setHasRetryableMutation(false);
+    mutationRetryRef.current = null;
+  }, []);
+
+  const reportMutationError = useCallback(
+    (cause: unknown, expectedSession: number, retryFn?: () => void) => {
       if (!isCurrentSession(expectedSession) || closeIfMissingNode(cause)) return;
-      setError(formatConfigurationError(cause));
+      const message = formatConfigurationError(cause);
+      setError(message);
+      setMutationError(message);
+      mutationRetryRef.current = retryFn ?? null;
+      setHasRetryableMutation(Boolean(retryFn));
     },
     [closeIfMissingNode, isCurrentSession],
   );
+
+  const clearMutationError = useCallback(() => {
+    clearMutationErrorState();
+    setError("");
+  }, [clearMutationErrorState]);
 
   const runConfigMutation = useCallback(
     async (
       mutation: (currentNodeID: string) => Promise<NodeDraft>,
       expectedSession: number,
+      retryFn?: () => void,
     ): Promise<NodeDraft | undefined> => {
       if (!isCurrentSession(expectedSession) || readOnlyRef.current) return undefined;
       setError("");
+      clearMutationErrorState();
       clearValidationIssues();
       const targetNodeID = nodeID;
       setPendingMutations((count) => count + 1);
@@ -645,31 +677,44 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         const saved = await enqueueEntityWrite(targetNodeID, () => mutation(targetNodeID));
         if (!isCurrentSession(expectedSession)) return saved;
         applyServerDraft(saved, false);
+        clearMutationErrorState();
         return saved;
+      } catch (cause) {
+        reportMutationError(cause, expectedSession, retryFn);
+        throw cause;
       } finally {
         if (isCurrentSession(expectedSession)) {
           setPendingMutations((count) => Math.max(0, count - 1));
         }
       }
     },
-    [applyServerDraft, clearValidationIssues, isCurrentSession, nodeID],
+    [
+      applyServerDraft,
+      clearMutationErrorState,
+      clearValidationIssues,
+      isCurrentSession,
+      nodeID,
+      reportMutationError,
+    ],
   );
 
   const editPrompt = useCallback(
     (nextPrompt: string) => {
-      if (!serverDraftRef.current || nodeDeleted.current || readOnly) return;
-      if (promptWriterRef.current.value === nextPrompt) return;
-      if (active.current) {
+      const promptSession = promptSessionRef.current;
+      if (!promptSession.hasDraft || promptSession.nodeDeleted || promptSession.readOnly) return;
+      if (promptSession.value === nextPrompt) return;
+      promptSession.value = nextPrompt;
+      if (active.current && activeNodeIDRef.current === promptSession.nodeID) {
         setError("");
         clearValidationIssues();
       }
-      promptWriterRef.current.onChange(nextPrompt);
+      promptWriterRef.current?.onChange(nextPrompt);
     },
-    [clearValidationIssues, readOnly],
+    [clearValidationIssues],
   );
 
   const flushPrompt = useCallback(() => {
-    promptWriterRef.current.onBlur();
+    promptWriterRef.current?.onBlur();
   }, []);
 
   const changeModel = useCallback(
@@ -679,6 +724,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         (candidate) => candidate.provider_id === providerID && candidate.id === modelID,
       );
       if (!serverDraftRef.current || !nextModel || readOnlyRef.current) return;
+      setPendingModelSwitchCount((count) => count + 1);
       void runConfigMutation(
         (targetNodeID) =>
           api.nodes.updateNodeConfig(targetNodeID, {
@@ -686,302 +732,282 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             model_id: modelID,
           }),
         session,
-      ).catch((cause) => reportError(cause, session));
+        () => changeModel(providerID, modelID),
+      )
+        .catch(() => {})
+        .finally(() => {
+          if (isCurrentSession(session)) {
+            setPendingModelSwitchCount((count) => Math.max(0, count - 1));
+          }
+        });
     },
-    [models, reportError, runConfigMutation],
+    [isCurrentSession, models, runConfigMutation],
   );
 
   const changeInputMode = useCallback(
     (nextModeID: string) => {
       const session = sessionID.current;
-      if (!serverDraftRef.current || !model || readOnlyRef.current) return;
+      const currentDraft = serverDraftRef.current;
+      if (!currentDraft || !model || readOnlyRef.current) return;
+      const expectedProviderID = currentDraft.provider_id;
+      const expectedModelID = currentDraft.model_id;
       void runConfigMutation(
-        (targetNodeID) => api.nodes.updateNodeConfig(targetNodeID, { input_mode: nextModeID }),
+        (targetNodeID) =>
+          api.nodes.updateNodeConfig(targetNodeID, {
+            input_mode: nextModeID,
+            expected_provider_id: expectedProviderID,
+            expected_model_id: expectedModelID,
+          }),
         session,
-      ).catch((cause) => reportError(cause, session));
+        () => changeInputMode(nextModeID),
+      ).catch(() => {});
     },
-    [model, reportError, runConfigMutation],
+    [model, runConfigMutation],
   );
 
   const changeParameter = useCallback(
     (key: string, value: string) => {
       const session = sessionID.current;
-      if (!serverDraftRef.current || readOnlyRef.current) return;
+      const currentDraft = serverDraftRef.current;
+      if (!currentDraft || readOnlyRef.current) return;
+      const expectedProviderID = currentDraft.provider_id;
+      const expectedModelID = currentDraft.model_id;
       void runConfigMutation(
-        (targetNodeID) => api.nodes.updateNodeConfig(targetNodeID, { params: { [key]: value } }),
+        (targetNodeID) =>
+          api.nodes.updateNodeConfig(targetNodeID, {
+            params: { [key]: value },
+            expected_provider_id: expectedProviderID,
+            expected_model_id: expectedModelID,
+          }),
         session,
-      ).catch((cause) => reportError(cause, session));
+        () => changeParameter(key, value),
+      ).catch(() => {});
     },
-    [reportError, runConfigMutation],
+    [runConfigMutation],
+  );
+
+  const runTypeSwitchRecovery = useCallback(
+    async (
+      targetNodeID: string,
+      targetType: string,
+      reloadModels: boolean,
+      reloadDraft: boolean,
+      session: number,
+    ) => {
+      const [modelsResult, draftResult] = await Promise.allSettled([
+        reloadModels ? loadModelsCached(targetType) : Promise.resolve(null),
+        reloadDraft ? api.nodes.getNodeDraft(targetNodeID) : Promise.resolve(null),
+      ]);
+      if (!isCurrentSession(session)) return;
+      let stillReloadModels = false;
+      let stillReloadDraft = false;
+      let failureCause: unknown = null;
+      if (reloadModels) {
+        if (modelsResult.status === "fulfilled" && modelsResult.value !== null) {
+          setModels(modelsResult.value);
+        } else if (modelsResult.status === "rejected") {
+          stillReloadModels = true;
+          failureCause ??= modelsResult.reason;
+        }
+      }
+      if (reloadDraft) {
+        if (draftResult.status === "fulfilled" && draftResult.value !== null) {
+          applyServerDraft(draftResult.value, true);
+        } else if (draftResult.status === "rejected") {
+          stillReloadDraft = true;
+          failureCause ??= draftResult.reason;
+        }
+      }
+      if (stillReloadModels || stillReloadDraft) {
+        if (closeIfMissingNode(failureCause)) return;
+        const message = formatConfigurationError(failureCause);
+        setTypeChangeRecovery({
+          nodeType: targetType,
+          reloadModels: stillReloadModels,
+          reloadDraft: stillReloadDraft,
+        });
+        setError(message);
+        setMutationError(message);
+        setHasRetryableMutation(false);
+        mutationRetryRef.current = null;
+        return;
+      }
+      setTypeChangeRecovery(null);
+      setError("");
+      clearMutationErrorState();
+    },
+    [applyServerDraft, clearMutationErrorState, closeIfMissingNode, isCurrentSession],
   );
 
   const changeNodeType = useCallback(
     (kind: string) => {
       if (readOnlyRef.current || !node || node.type_locked || node.type === kind) return;
       const session = sessionID.current;
-      void enqueueRef
-        .current(async () => {
-          try {
-            promptEditorRef.current?.flushPendingComposition();
-            await promptWriterRef.current.flush();
-            if (!isCurrentSession(session)) return;
+      setError("");
+      clearMutationErrorState();
+      setTypeChangeRecovery(null);
+      clearValidationIssues();
+      setPendingMutations((count) => count + 1);
+      void (async () => {
+        try {
+          promptEditorRef.current?.flushPendingComposition();
+          await promptWriterRef.current?.flush();
+          if (!isCurrentSession(session)) return;
+          await enqueueEntityWrite(nodeID, async () => {
+            if (!isCurrentSession(session) || readOnlyRef.current) return;
             const changed = await api.nodes.changeNodeType(nodeID, kind);
             if (!isCurrentSession(session)) return;
             setNode(changed);
             setModels([]);
+            serverDraftRef.current = undefined;
             setServerDraft(undefined);
-            const [available, nextDraft] = await Promise.all([
-              loadModelsCached(changed.type),
-              api.nodes.getNodeDraft(nodeID),
-            ]);
-            if (!isCurrentSession(session)) return;
-            setModels(available);
-            applyServerDraft(nextDraft, true);
-            setError("");
-          } catch (cause) {
-            reportError(cause, session);
-          }
-        })
-        .catch(() => {});
-    },
-    [applyServerDraft, isCurrentSession, node, nodeID, reportError],
-  );
-
-  const dispatchSlotEdit = useCallback(
-    async (command: ReferenceSlotEditCommand) => {
-      const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      if (!isCurrentSession(session) || readOnlyRef.current || !currentDraft) return;
-      if (!slotTracker.canApply(currentDraft, command, isTextReference)) return;
-      setError("");
-      clearValidationIssues();
-      setPendingMutations((count) => count + 1);
-      try {
-        let plannedEntries: ReturnType<DraftReferenceSlotTracker["planEdit"]> | undefined;
-        const saved = await enqueueEntityWrite(nodeID, async () => {
-          const latest = await api.nodes.getNodeDraft(nodeID);
-          const prepared = slotTracker.planEdit(latest, command, { isTextReference, sourceTypes });
-          if (!prepared) return undefined;
-          plannedEntries = prepared;
-          const plannedDraft = await api.nodes.planNodeDraftEdit(nodeID, prepared.request);
-          return api.nodes.updateNodeConfig(nodeID, {
-            expected_revision: latest.revision,
-            references: plannedDraft.references,
+            await runTypeSwitchRecovery(nodeID, changed.type, true, true, session);
           });
-        });
-        if (!saved || !isCurrentSession(session)) return;
-        applyServerDraft(saved, false);
-        if (plannedEntries) {
-          slotTracker.sync(saved, plannedEntries.nextEntries, saved);
+        } catch (cause) {
+          if (isCurrentSession(session) && !promptWriterRef.current?.error) {
+            reportMutationError(cause, session, () => changeNodeType(kind));
+          }
+        } finally {
+          if (isCurrentSession(session)) {
+            setPendingMutations((count) => Math.max(0, count - 1));
+          }
         }
-      } catch (cause) {
-        reportError(cause, session);
-      } finally {
-        if (isCurrentSession(session)) {
-          setPendingMutations((count) => Math.max(0, count - 1));
-        }
-      }
+      })();
     },
     [
-      applyServerDraft,
+      clearMutationErrorState,
       clearValidationIssues,
       isCurrentSession,
-      isTextReference,
+      node,
       nodeID,
-      reportError,
-      slotTracker,
-      sourceTypes,
+      reportMutationError,
+      runTypeSwitchRecovery,
     ],
   );
 
-  const dispatchSlotEditRef = useRef(dispatchSlotEdit);
-  dispatchSlotEditRef.current = dispatchSlotEdit;
+  const retryTypeChangeRecovery = useCallback(() => {
+    if (!typeChangeRecovery || readOnlyRef.current) return;
+    const session = sessionID.current;
+    const { nodeType, reloadModels, reloadDraft } = typeChangeRecovery;
+    setError("");
+    setPendingMutations((count) => count + 1);
+    void enqueueEntityWrite(nodeID, () =>
+      runTypeSwitchRecovery(nodeID, nodeType, reloadModels, reloadDraft, session),
+    )
+      .catch((cause) => reportMutationError(cause, session))
+      .finally(() => {
+        if (isCurrentSession(session)) {
+          setPendingMutations((count) => Math.max(0, count - 1));
+        }
+      });
+  }, [isCurrentSession, nodeID, reportMutationError, runTypeSwitchRecovery, typeChangeRecovery]);
 
-  const changeReferenceRole = useCallback((id: string, role: string) => {
-    void dispatchSlotEditRef.current({ kind: "set_role", id, role });
-  }, []);
-  const removeReferenceSlot = useCallback((id: string) => {
-    void dispatchSlotEditRef.current({ kind: "remove_slot", id });
-  }, []);
-  const removeTextReference = useCallback((sourceNodeID: string) => {
-    void dispatchSlotEditRef.current({ kind: "remove_text", sourceNodeID });
-  }, []);
-  const reorder = useCallback((fromID: string, toID: string) => {
-    if (fromID === toID) return;
-    void dispatchSlotEditRef.current({ kind: "reorder", fromID, toID });
-  }, []);
+  const {
+    pendingUploads,
+    reservedUploadKinds,
+    changeReferenceRole,
+    removeReferenceSlot,
+    removeTextReference,
+    reorder,
+    addAsset,
+    addLibraryItem,
+    addBrowserFile,
+    addLocalPath,
+    addLocalPathRef,
+    waitForPendingUploads,
+    resetUploadTracking,
+  } = useNodeReferenceActions({
+    nodeID,
+    projectID,
+    sessionID,
+    isCurrentSession,
+    readOnlyRef,
+    taskLockedRef,
+    submittingValidationRef,
+    serverDraftRef,
+    slotTracker,
+    isTextReference,
+    sourceTypes,
+    applyServerDraft,
+    clearValidationIssues,
+    setPendingMutations,
+    setError,
+    setNotice,
+    runConfigMutation,
+    reportMutationError,
+    clearMutationErrorState,
+  });
+  resetUploadTrackingRef.current = resetUploadTracking;
 
-  const addAsset = useCallback(
-    async (asset: { id: string; kind: string }) => {
-      if (readOnlyRef.current) return;
-      const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      const rejection = referenceKindRejection(currentDraft?.reference_admission, asset.kind);
-      if (rejection) throw new Error(rejection);
-      const saved = await runConfigMutation(async (targetNodeID) => {
-        const latest = await api.nodes.getNodeDraft(targetNodeID);
-        const planned = await api.nodes.planNodeDraftEdit(targetNodeID, {
-          operation: "add_independent_asset",
-          draft: latest,
-          source_types: sourceTypes,
-          asset_id: asset.id,
-          kind: asset.kind,
-        });
-        return api.nodes.updateNodeConfig(targetNodeID, {
-          expected_revision: latest.revision,
-          references: planned.references,
-        });
-      }, session);
-      if (!saved && isCurrentSession(session)) {
-        throw new Error("节点草稿已更新，请重试");
-      }
-    },
-    [isCurrentSession, runConfigMutation, sourceTypes],
+  const resolvedRoleSlots = useMemo(
+    () =>
+      referenceRoleSlots(
+        mode,
+        mediaSlots.map(({ slot }) => ({ role: slot.role, kind: slotKind(slot) })),
+        reservedUploadKinds,
+      ),
+    [mediaSlots, mode, reservedUploadKinds, slotKind],
   );
-
-  const addLibraryItem = useCallback(
-    async (item: AssetItem) => {
-      if (readOnlyRef.current) return;
-      const session = sessionID.current;
-      if (!isMediaKind(item.kind) || !item.blob_id) {
-        throw new Error("该资源库条目不能作为参考素材");
-      }
-      const rejection = referenceKindRejection(
-        serverDraftRef.current?.reference_admission,
-        item.kind,
-      );
-      if (rejection) throw new Error(rejection);
-      await runConfigMutation(async (targetNodeID) => {
-        const latest = await api.nodes.getNodeDraft(targetNodeID);
-        const assessment = await api.nodes.assessDraftReferenceAdmission(targetNodeID, {
-          draft: latest,
-          source_types: sourceTypes,
-          kind: item.kind,
-        });
-        if (!assessment.allowed || !assessment.role) {
-          throw new Error(assessment.reason || "没有可用的参考角色");
-        }
-        return api.nodes.addDraftLibraryReference(
-          targetNodeID,
-          latest.revision,
-          item.id,
-          assessment.role,
-        );
-      }, session);
-    },
-    [runConfigMutation, sourceTypes],
+  const quotaEntries = useMemo(
+    () => referenceQuotaEntries(referenceAdmission, reservedUploadKinds),
+    [referenceAdmission, reservedUploadKinds],
   );
-
-  const addBrowserFile = useCallback(
-    async (file: File) => {
-      if (readOnlyRef.current) return;
-      const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      if (!currentDraft) return;
-      try {
-        const saved = await uploadReferenceBrowserFile(
-          {
-            projectID,
-            nodeID,
-            draft: currentDraft,
-            sourceTypes,
-            isStillWritable: () => !nodeDeleted.current && !readOnlyRef.current,
-          },
-          file,
-        );
-        if (saved && isCurrentSession(session)) {
-          applyServerDraft(saved, false);
-          setError("");
-        }
-      } catch (cause) {
-        if (!isCurrentSession(session)) return;
-        if (isReferenceAdmissionRejectionError(cause)) {
-          setNotice(cause instanceof Error ? cause.message : "当前输入模式不接受该媒体类型");
-        } else {
-          setError(formatConfigurationError(cause));
-        }
-      }
-    },
-    [applyServerDraft, isCurrentSession, nodeID, projectID, sourceTypes],
-  );
-
-  const addLocalPath = useCallback(
-    async (path: string) => {
-      if (readOnlyRef.current) return;
-      const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      if (!currentDraft) return;
-      try {
-        const saved = await importReferenceLocalPath(
-          {
-            projectID,
-            nodeID,
-            draft: currentDraft,
-            sourceTypes,
-            isStillWritable: () => !nodeDeleted.current && !readOnlyRef.current,
-          },
-          path,
-        );
-        if (saved && isCurrentSession(session)) {
-          applyServerDraft(saved, false);
-          setError("");
-        }
-      } catch (cause) {
-        if (!isCurrentSession(session)) return;
-        if (isReferenceAdmissionRejectionError(cause)) {
-          setNotice(cause instanceof Error ? cause.message : "当前输入模式不接受该媒体类型");
-          return;
-        }
-        throw cause;
-      }
-    },
-    [applyServerDraft, isCurrentSession, nodeID, projectID, sourceTypes],
-  );
-
-  const addLocalPathRef = useRef(addLocalPath);
-  addLocalPathRef.current = addLocalPath;
 
   const generate = useCallback(async () => {
-    if (submittingRef.current || activeTask || promptWriterRef.current.error) return;
+    if (
+      submittingRef.current ||
+      taskLockedRef.current ||
+      promptWriterRef.current?.error ||
+      mutationErrorRef.current
+    ) {
+      return;
+    }
     const session = sessionID.current;
     promptEditorRef.current?.flushPendingComposition();
     submittingRef.current = true;
     readOnlyRef.current = true;
+    submittingValidationRef.current = false;
     setSubmitting(true);
     setError("");
     setValidationIssues(EMPTY_VALIDATION_ISSUES);
     try {
+      const uploadsSucceeded = await waitForPendingUploads();
+      if (!isCurrentSession(session)) return;
+
       try {
-        await promptWriterRef.current.flush();
+        await flushEntityWriter(nodeID);
       } catch (cause) {
         if (!isCurrentSession(session)) return;
-        if (!promptWriterRef.current.error) {
+        if (!promptWriterRef.current?.error) {
           setError(formatConfigurationError(cause));
         }
         return;
       }
-      if (!isCurrentSession(session)) return;
+      if (!isCurrentSession(session) || !uploadsSucceeded || mutationErrorRef.current) return;
+
+      submittingValidationRef.current = true;
       const currentDraft = serverDraftRef.current;
       if (!currentDraft) {
         setValidationIssues({
-          draftKey: buildValidationKey(nodeID, undefined, promptWriterRef.current.value, sources),
+          draftKey: buildValidationKey(
+            nodeID,
+            undefined,
+            promptWriterRef.current?.value ?? "",
+            sources,
+          ),
           errors: ["请选择可用的服务商与模型"],
           warnings: [],
         });
         return;
       }
-      const keyBefore = buildValidationKey(
-        nodeID,
-        currentDraft,
-        promptWriterRef.current.value,
-        sources,
-      );
+      const promptValue = promptWriterRef.current?.value ?? "";
+      const keyBefore = buildValidationKey(nodeID, currentDraft, promptValue, sources);
       const result = await api.nodes.validateNodeConfig(nodeID, {});
       if (!isCurrentSession(session)) return;
       const keyAfter = buildValidationKey(
         nodeID,
         serverDraftRef.current,
-        promptWriterRef.current.value,
+        promptWriterRef.current?.value ?? "",
         sources,
       );
       if (keyAfter !== keyBefore) return;
@@ -996,12 +1022,13 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
       setError(formatApiError(cause, "submit"));
     } finally {
+      submittingValidationRef.current = false;
       if (isCurrentSession(session)) {
         submittingRef.current = false;
         setSubmitting(false);
       }
     }
-  }, [activeTask, closeIfMissingNode, isCurrentSession, nodeID, sources]);
+  }, [closeIfMissingNode, isCurrentSession, nodeID, sources, waitForPendingUploads]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -1036,6 +1063,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   );
 
   const currentValidationKey = buildValidationKey(nodeID, serverDraft, promptWriter.value, sources);
+  const hasPendingWrites = pendingMutations > 0 || pendingUploads > 0;
+  const hasDraftFailure = Boolean(promptWriter.error) || Boolean(mutationError);
   const readiness = useMemo(
     () =>
       evaluateDraftReadiness({
@@ -1044,7 +1073,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         mode,
         readOnly,
         submitting,
-        hasDraftFailure: Boolean(promptWriter.error),
+        hasPendingWrites,
+        hasDraftFailure,
         textSlotCount: textSlots.length,
         moreParamKeys: footerParameters.moreGroups.flatMap((group) =>
           group.parameters.map((parameter) => parameter.key),
@@ -1056,9 +1086,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       currentValidationKey,
       effectiveDraft,
       footerParameters.moreGroups,
+      hasDraftFailure,
+      hasPendingWrites,
       mode,
       model,
-      promptWriter.error,
       readOnly,
       submitting,
       textSlots.length,
@@ -1068,6 +1099,12 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const targetNodeName = nodeNames.nameFor(nodeID) ?? node?.name ?? "";
   const audio = (node?.type ?? anchor.type) === "audio";
+  let onRetryMutation: (() => void) | undefined;
+  if (typeChangeRecovery) {
+    onRetryMutation = retryTypeChangeRecovery;
+  } else if (mutationError && hasRetryableMutation) {
+    onRetryMutation = () => mutationRetryRef.current?.();
+  }
 
   return (
     <ConfigurationOptionsProvider>
@@ -1078,8 +1115,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         suspended={suspended}
         readOnly={readOnly}
         isDirty={promptWriter.isDirty}
-        isSaving={promptWriter.isSaving || pendingMutations > 0}
-        hasFailure={Boolean(promptWriter.error)}
+        isSaving={promptWriter.isSaving || hasPendingWrites}
+        hasFailure={hasDraftFailure}
         drawerTransition={drawerTransition}
         layout={layout}
         anchorCenterX={anchor.centerX}
@@ -1123,7 +1160,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               model={model}
               inputMode={serverDraft?.input_mode}
               hasDraft={Boolean(serverDraft)}
-              readOnly={readOnly}
+              readOnly={readOnly || pendingModelSwitch}
               readiness={readiness}
               changeInputMode={changeInputMode}
               quotaEntries={quotaEntries}
@@ -1177,10 +1214,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             <ConfigurationNotice
               noticeText={notice}
               onClose={() => {
-                if (noticeTimer.current) {
-                  clearTimeout(noticeTimer.current);
-                  noticeTimer.current = undefined;
-                }
                 setNotice("");
               }}
             />
@@ -1191,12 +1224,16 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               error={error}
               saveError={promptWriter.error}
               onRetrySave={() => void promptWriter.retry().catch(() => {})}
+              onRetryMutation={onRetryMutation}
+              retryMutationLabel={typeChangeRecovery ? "重试加载" : "重试"}
+              onDismissError={mutationError ? clearMutationError : undefined}
             />
 
             <ConfigurationFooter
               modelPopoverOpen={modelPopoverOpen}
               setModelPopoverOpen={setModelPopoverOpen}
               readOnly={readOnly}
+              parametersReadOnly={readOnly || pendingModelSwitch}
               suspended={suspended}
               modelDisplay={modelDisplay}
               onOpenProviders={onOpenProviders}
@@ -1225,6 +1262,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               targetNodeName={targetNodeName}
               modeLabel={modeLabel}
               referenceAdmission={referenceAdmission}
+              reservedKinds={reservedUploadKinds}
               referenceRoleSlots={resolvedRoleSlots}
               onOpenChange={setPickerOpen}
               onChoose={addAsset}

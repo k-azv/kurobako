@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  importReferenceLocalPath,
   isReferenceAdmissionRejectionError,
   uploadReferenceBrowserFile,
 } from "@/features/configuration/configurationReferences";
@@ -245,5 +246,278 @@ describe("configuration reference pending uploads", () => {
     expect(result?.revision).toBe(2);
     expect(calls).toContain("Assets.GetAsset");
     expect(calls).not.toContain("Assets.FailPendingUpload");
+  });
+
+  test("deletes ready upload and aborts without updating draft when session becomes non-writable", async () => {
+    const calls: string[] = [];
+    const deleted: string[] = [];
+    let writable = true;
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          calls.push(method);
+          if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+          if (method === "Assets.BeginPendingUpload") {
+            return makeAsset({ id: "pending-abort", kind: "image", name: "abort.png" });
+          }
+          if (method === "Assets.ImageUploadURL") {
+            return "http://127.0.0.1:4567/upload?token=tok";
+          }
+          if (method === "Assets.DeleteAsset") {
+            deleted.push(String(args[0]));
+            return { deleted: true };
+          }
+          if (method === "Nodes.GetNodeDraft") return readyDraft(1);
+          if (method === "Nodes.PlanNodeDraftEdit") return readyDraft(1);
+          throw new Error(`Unexpected call: ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    globalThis.fetch = (async () => {
+      writable = false;
+      return {
+        ok: true,
+        json: async () => makeAsset({ id: "pending-abort", kind: "image", name: "abort.png" }),
+        text: async () => "",
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    const result = await uploadReferenceBrowserFile(
+      {
+        nodeID: "node-1",
+        projectID: "project",
+        draft: readyDraft(),
+        sourceTypes: {},
+        isStillWritable: () => writable,
+      },
+      new File(["bytes"], "abort.png", { type: "image/png" }),
+    );
+    expect(result).toBeUndefined();
+    expect(deleted).toEqual(["pending-abort"]);
+    expect(calls).not.toContain("Nodes.UpdateNodeConfig");
+  });
+
+  test("deletes ready upload when session becomes non-writable inside serialized attach", async () => {
+    const calls: string[] = [];
+    const deleted: string[] = [];
+    let writable = true;
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          calls.push(method);
+          if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+          if (method === "Assets.BeginPendingUpload") {
+            return makeAsset({ id: "pending-late", kind: "image", name: "late.png" });
+          }
+          if (method === "Assets.ImageUploadURL") {
+            return "http://127.0.0.1:4567/upload?token=tok";
+          }
+          if (method === "Nodes.GetNodeDraft") return readyDraft(1);
+          if (method === "Nodes.PlanNodeDraftEdit") {
+            writable = false;
+            return readyDraft(1);
+          }
+          if (method === "Assets.DeleteAsset") {
+            deleted.push(String(args[0]));
+            return { deleted: true };
+          }
+          throw new Error(`Unexpected call: ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        json: async () => makeAsset({ id: "pending-late", kind: "image", name: "late.png" }),
+        text: async () => "",
+      }) as unknown as Response) as typeof fetch;
+
+    const result = await uploadReferenceBrowserFile(
+      {
+        nodeID: "node-1",
+        projectID: "project",
+        draft: readyDraft(),
+        sourceTypes: {},
+        isStillWritable: () => writable,
+      },
+      new File(["bytes"], "late.png", { type: "image/png" }),
+    );
+    expect(result).toBeUndefined();
+    expect(deleted).toEqual(["pending-late"]);
+    expect(calls).not.toContain("Nodes.UpdateNodeConfig");
+  });
+
+  test("importReferenceLocalPath checks writability before unknown-extension import and cleans up rejected or stale imports", async () => {
+    const calls: string[] = [];
+    const deleted: string[] = [];
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          calls.push(method);
+          if (method === "Assets.ImportMediaFile") {
+            return makeAsset({ id: "imported-video", kind: "video", name: "clip" });
+          }
+          if (method === "Nodes.AssessDraftReferenceAdmission") {
+            return { allowed: false, reason: "当前输入模式不接受该媒体类型" };
+          }
+          if (method === "Assets.DeleteAsset") {
+            deleted.push(String(args[0]));
+            return { deleted: true };
+          }
+          throw new Error(`Unexpected call: ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    await expect(
+      importReferenceLocalPath(
+        {
+          nodeID: "node-1",
+          projectID: "project",
+          draft: makeDraft({ reference_admission: { ready: false, kinds: {} } }),
+          sourceTypes: {},
+          isStillWritable: () => true,
+        },
+        "/tmp/unknown-ext",
+      ),
+    ).rejects.toThrow("节点草稿尚未加载");
+    expect(calls).toEqual([]);
+
+    const rejectionDraft = readyDraft();
+    rejectionDraft.reference_admission!.kinds.video = {
+      accepted: false,
+      used: 0,
+      has_limit: false,
+      limit: 0,
+      role_available: false,
+    };
+    await expect(
+      importReferenceLocalPath(
+        {
+          nodeID: "node-1",
+          projectID: "project",
+          draft: rejectionDraft,
+          sourceTypes: {},
+          isStillWritable: () => true,
+        },
+        "/tmp/unknown-ext",
+      ),
+    ).rejects.toThrow("当前输入模式不接受该媒体类型");
+    expect(deleted).toEqual(["imported-video"]);
+    expect(calls).not.toContain("Nodes.UpdateNodeConfig");
+
+    calls.length = 0;
+    deleted.length = 0;
+    let writable = true;
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          calls.push(method);
+          if (method === "Assets.ImportMediaFile") {
+            writable = false;
+            return makeAsset({ id: "imported-stale", kind: "image", name: "img" });
+          }
+          if (method === "Assets.DeleteAsset") {
+            deleted.push(String(args[0]));
+            return { deleted: true };
+          }
+          throw new Error(`Unexpected call: ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    const staleResult = await importReferenceLocalPath(
+      {
+        nodeID: "node-1",
+        projectID: "project",
+        draft: readyDraft(),
+        sourceTypes: {},
+        isStillWritable: () => writable,
+      },
+      "/tmp/unknown-ext",
+    );
+    expect(staleResult).toBeUndefined();
+    expect(deleted).toEqual(["imported-stale"]);
+    expect(calls).not.toContain("Nodes.UpdateNodeConfig");
+  });
+
+  test("passes reservedKinds to local check and AssessDraftReferenceAdmission", async () => {
+    const admissionReqs: unknown[] = [];
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Nodes.AssessDraftReferenceAdmission") {
+            admissionReqs.push(args[1]);
+            return { allowed: true };
+          }
+          if (method === "Assets.BeginPendingUpload") {
+            return makeAsset({ id: "pending-res", kind: "image", name: "res.png" });
+          }
+          if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:4567/upload";
+          if (method === "Nodes.GetNodeDraft") return readyDraft(1);
+          if (method === "Nodes.PlanNodeDraftEdit") return readyDraft(1);
+          if (method === "Nodes.UpdateNodeConfig") return readyDraft(2);
+          throw new Error(`Unexpected call: ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        json: async () => makeAsset({ id: "pending-res", kind: "image", name: "res.png" }),
+        text: async () => "",
+      }) as unknown as Response) as typeof fetch;
+
+    const limitedDraft = makeDraft({
+      revision: 1,
+      reference_admission: {
+        ready: true,
+        kinds: {
+          image: {
+            accepted: true,
+            used: 1,
+            has_limit: true,
+            limit: 2,
+            role_available: true,
+            default_role: "reference",
+          },
+        },
+      },
+    });
+    await expect(
+      uploadReferenceBrowserFile(
+        {
+          nodeID: "node-1",
+          projectID: "project",
+          draft: limitedDraft,
+          sourceTypes: {},
+          reservedKinds: { image: 1 },
+          isStillWritable: () => true,
+        },
+        new File(["bytes"], "blocked.png", { type: "image/png" }),
+      ),
+    ).rejects.toThrow("该输入模式最多支持 2 个图片参考");
+    expect(admissionReqs).toEqual([]);
+
+    const unlimitedRes = await uploadReferenceBrowserFile(
+      {
+        nodeID: "node-1",
+        projectID: "project",
+        draft: readyDraft(1),
+        sourceTypes: {},
+        reservedKinds: { image: 1 },
+        isStillWritable: () => true,
+      },
+      new File(["bytes"], "ok.png", { type: "image/png" }),
+    );
+    expect(unlimitedRes?.revision).toBe(2);
+    expect(admissionReqs[0]).toMatchObject({ reserved_pending_kinds: { image: 1 } });
   });
 });
