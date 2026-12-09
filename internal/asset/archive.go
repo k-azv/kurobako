@@ -45,7 +45,15 @@ func (service *Service) ImageUploadURL(origin string) string {
 func MediaUploadHandler(service *Service) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		query := request.URL.Query()
-		record, err := service.importMedia(request.Context(), query.Get("project_id"), query.Get("name"), request.Header.Get("Content-Type"), request.Body, "")
+		var (
+			record Asset
+			err    error
+		)
+		if assetID := query.Get("asset_id"); assetID != "" {
+			record, err = service.CompletePendingUpload(request.Context(), assetID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+		} else {
+			record, err = service.importMedia(request.Context(), query.Get("project_id"), query.Get("name"), request.Header.Get("Content-Type"), request.Body, "")
+		}
 		if err != nil {
 			http.Error(response, err.Error(), http.StatusBadRequest)
 			return
@@ -57,6 +65,10 @@ func MediaUploadHandler(service *Service) http.Handler {
 
 // 返回 nil 后调用方接管 managedPath，后续数据库事务失败时必须自行删除
 func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind string) (blob Blob, managedPath string, err error) {
+	return service.archiveBlobForPending(ctx, fileName, declaredMIME, source, requiredKind, "")
+}
+
+func (service *Service) archiveBlobForPending(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind, pendingAssetID string) (blob Blob, managedPath string, err error) {
 	if err = ctx.Err(); err != nil {
 		return Blob{}, "", err
 	}
@@ -66,6 +78,9 @@ func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME 
 		return Blob{}, "", fmt.Errorf("asset: create temporary media: %w", err)
 	}
 	temporaryPath := temporary.Name()
+	if pendingAssetID != "" {
+		service.trackPendingPath(pendingAssetID, temporaryPath)
+	}
 	defer func() {
 		_ = temporary.Close()
 		if err != nil {
@@ -145,6 +160,9 @@ func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME 
 
 	relativePath := blobID + extension
 	targetPath := filepath.Join(service.media.Root(), relativePath)
+	if pendingAssetID != "" {
+		service.trackPendingBlob(pendingAssetID, blobID, targetPath)
+	}
 	if err = os.Rename(temporaryPath, targetPath); err != nil {
 		return Blob{}, "", fmt.Errorf("asset: archive media: %w", err)
 	}

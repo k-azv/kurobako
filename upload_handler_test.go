@@ -227,3 +227,64 @@ func TestMediaUploadHandlerRejectsUntrustedRequests(t *testing.T) {
 		t.Fatal("rejected uploads left database residue")
 	}
 }
+
+func TestMediaUploadHandlerPendingRoute(t *testing.T) {
+	t.Parallel()
+	services := openAppServices(t)
+	ctx := context.Background()
+	origin := "http://localhost:5173"
+	projectRecord, err := services.projects.CreateProject(ctx, "pending 上传")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 缺少 asset_id 返回 400
+	missingEndpoint := uploadEndpoint(t, services, "/upload/pending", origin, nil)
+	if status, _, _ := doMediaUpload(t, http.MethodPost, missingEndpoint, origin, "image/png", testkit.PNG(2, 2)); status != http.StatusBadRequest {
+		t.Fatalf("missing asset_id status = %d, want 400", status)
+	}
+
+	// 正常完成 pending 上传
+	pending, err := services.assets.BeginPendingUpload(ctx, projectRecord.ID, "image", "占位图.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pngData := testkit.PNG(6, 4)
+	completeEndpoint := uploadEndpoint(t, services, "/upload/pending", origin, map[string]string{
+		"asset_id": pending.ID, "name": "完成图.png",
+	})
+	status, _, body := doMediaUpload(t, http.MethodPost, completeEndpoint, origin, "image/png", pngData)
+	if status != http.StatusOK {
+		t.Fatalf("pending complete status = %d, body = %s", status, body)
+	}
+	var ready asset.Asset
+	if err := json.Unmarshal(body, &ready); err != nil {
+		t.Fatal(err)
+	}
+	if ready.ID != pending.ID || ready.Status != asset.StatusReady || ready.BlobID == "" || ready.Width != 6 || ready.Height != 4 {
+		t.Fatalf("ready asset = %#v", ready)
+	}
+	if files := managedFiles(t, services.media.Root()); len(files) != 1 {
+		t.Fatalf("managed files = %v", files)
+	}
+
+	// 损坏载荷导致 pending 转为 failed 且不遗留受管文件
+	broken, err := services.assets.BeginPendingUpload(ctx, projectRecord.ID, "image", "坏图.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	brokenEndpoint := uploadEndpoint(t, services, "/upload/pending", origin, map[string]string{
+		"asset_id": broken.ID, "name": "坏图.png",
+	})
+	status, _, _ = doMediaUpload(t, http.MethodPost, brokenEndpoint, origin, "image/png", []byte("corrupt"))
+	if status != http.StatusBadRequest {
+		t.Fatalf("corrupt pending status = %d, want 400", status)
+	}
+	failed, err := services.assets.GetAsset(ctx, broken.ID)
+	if err != nil || failed.Status != asset.StatusFailed || failed.BlobID != "" {
+		t.Fatalf("failed asset = %#v, err=%v", failed, err)
+	}
+	if files := managedFiles(t, services.media.Root()); len(files) != 1 {
+		t.Fatalf("managed files after corrupt pending = %v", files)
+	}
+}

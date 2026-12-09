@@ -259,6 +259,7 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 		result.ScopeExpanded = false
 		result.Usages = []AssetUsage{}
 		publishedDeleted = true
+		service.unregisterPending(id)
 		if removedBlobPath != "" {
 			service.removeManagedBlobBestEffort(removedBlobPath, "deleted blob")
 		}

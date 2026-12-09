@@ -19,6 +19,19 @@ func newMediaUploadHandler(assets *asset.Service, nodes *node.Service, projects 
 		switch request.URL.Path {
 		case "/upload":
 			assetUpload.ServeHTTP(response, request)
+		case "/upload/pending":
+			assetID := query.Get("asset_id")
+			if assetID == "" {
+				http.Error(response, "app: asset id is required", http.StatusBadRequest)
+				return
+			}
+			value, err := assets.CompletePendingUpload(
+				request.Context(), assetID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			if err != nil {
+				http.Error(response, err.Error(), http.StatusBadRequest)
+				return
+			}
+			writeUploadJSON(response, value)
 		case "/upload/canvas-node":
 			projectID := query.Get("project_id")
 			if projectID == "" {

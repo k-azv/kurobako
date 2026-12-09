@@ -1,0 +1,309 @@
+package asset_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/testkit"
+)
+
+type blockingReader struct {
+	prefix  []byte
+	entered chan struct{}
+	release chan struct{}
+	rest    []byte
+	stage   int
+	offset  int
+}
+
+func (reader *blockingReader) Read(p []byte) (int, error) {
+	switch reader.stage {
+	case 0:
+		n := copy(p, reader.prefix[reader.offset:])
+		reader.offset += n
+		if reader.offset >= len(reader.prefix) {
+			reader.stage = 1
+			reader.offset = 0
+			close(reader.entered)
+		}
+		return n, nil
+	case 1:
+		<-reader.release
+		reader.stage = 2
+		fallthrough
+	default:
+		if reader.offset >= len(reader.rest) {
+			return 0, io.EOF
+		}
+		n := copy(p, reader.rest[reader.offset:])
+		reader.offset += n
+		return n, nil
+	}
+}
+
+func TestPendingUploadLifecycleAndReadyQueries(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+	f.service.RegisterProjectChecker(projectCheckerFunc(func(_ context.Context, projectID string) (bool, error) {
+		return projectID == "project-1", nil
+	}))
+
+	if _, err := f.service.BeginPendingUpload(f.ctx, "project-1", "text", "bad.txt"); err == nil {
+		t.Fatal("expected error for text pending upload")
+	}
+	if _, err := f.service.BeginPendingUpload(f.ctx, "missing-project", "image", "bad.png"); err == nil {
+		t.Fatal("expected error for missing project")
+	}
+
+	pending, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "shot.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.ID == "" || pending.Status != asset.StatusPending || pending.BlobID != "" || pending.Name != "shot.png" {
+		t.Fatalf("pending = %#v", pending)
+	}
+
+	// pending 素材不计入就绪统计、封面、预览或摘要，但在 GetAsset / ListProjectAssets 中可见其 pending 状态
+	counts, err := f.service.CountProjectMediaAssets(f.ctx, []string{"project-1"})
+	if err != nil || counts["project-1"] != 0 {
+		t.Fatalf("counts while pending = %#v, err=%v", counts, err)
+	}
+	covers, err := f.service.FirstProjectCovers(f.ctx, []string{"project-1"})
+	if err != nil || len(covers) != 0 {
+		t.Fatalf("covers while pending = %#v, err=%v", covers, err)
+	}
+	previews, err := f.service.GetMediaPreviews(f.ctx, []string{pending.ID})
+	if err != nil || len(previews) != 0 {
+		t.Fatalf("previews while pending = %#v, err=%v", previews, err)
+	}
+	summaries, err := f.service.GetAssetSummaries(f.ctx, []string{pending.ID})
+	if err != nil || len(summaries) != 0 {
+		t.Fatalf("summaries while pending = %#v, err=%v", summaries, err)
+	}
+	list, err := f.service.ListProjectAssets(f.ctx, "project-1")
+	if err != nil || len(list) != 1 || list[0].Status != asset.StatusPending {
+		t.Fatalf("ListProjectAssets while pending = %#v, err=%v", list, err)
+	}
+
+	pngBytes := testkit.PNG(6, 5)
+	target := "/upload?" + url.Values{"asset_id": {pending.ID}, "name": {"final.png"}}.Encode()
+	req := httptest.NewRequest(http.MethodPost, target, bytes.NewReader(pngBytes)).WithContext(f.ctx)
+	req.Header.Set("Content-Type", "image/png")
+	rec := httptest.NewRecorder()
+	asset.MediaUploadHandler(f.service).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("complete pending status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var ready asset.Asset
+	if err := json.NewDecoder(rec.Body).Decode(&ready); err != nil {
+		t.Fatal(err)
+	}
+	if ready.ID != pending.ID || ready.Status != asset.StatusReady || ready.BlobID == "" ||
+		ready.Width != 6 || ready.Height != 5 || ready.Name != "final.png" {
+		t.Fatalf("ready asset = %#v", ready)
+	}
+	if got := fetchBody(t, ready.MediaURL); !bytes.Equal(got, pngBytes) {
+		t.Fatal("uploaded media content mismatch")
+	}
+
+	counts, err = f.service.CountProjectMediaAssets(f.ctx, []string{"project-1"})
+	if err != nil || counts["project-1"] != 1 {
+		t.Fatalf("counts after ready = %#v, err=%v", counts, err)
+	}
+	covers, err = f.service.FirstProjectCovers(f.ctx, []string{"project-1"})
+	if err != nil || len(covers) != 1 {
+		t.Fatalf("covers after ready = %#v, err=%v", covers, err)
+	}
+	if _, err := f.service.CompletePendingUpload(f.ctx, ready.ID, "again.png", "image/png", bytes.NewReader(pngBytes)); !errors.Is(err, asset.ErrUploadNotPending) {
+		t.Fatalf("second complete err = %v, want ErrUploadNotPending", err)
+	}
+	if err := f.service.CleanupFailedUpload(f.ctx, ready.ID); !errors.Is(err, asset.ErrAssetNotRemovableUpload) {
+		t.Fatalf("cleanup ready err = %v, want ErrAssetNotRemovableUpload", err)
+	}
+}
+
+func TestPendingUploadFailureAndCleanup(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+
+	corrupt, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "corrupt.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.CompletePendingUpload(f.ctx, corrupt.ID, "corrupt.png", "image/png", bytes.NewReader([]byte("not-a-png"))); err == nil {
+		t.Fatal("expected corrupt upload to fail")
+	}
+	got, err := f.service.GetAsset(f.ctx, corrupt.ID)
+	if err != nil || got.Status != asset.StatusFailed || got.BlobID != "" {
+		t.Fatalf("corrupt asset = %#v, err=%v", got, err)
+	}
+	if err := f.service.CleanupFailedUpload(f.ctx, corrupt.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.GetAsset(f.ctx, corrupt.ID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("cleaned failed asset err = %v, want ErrAssetNotFound", err)
+	}
+
+	aborted, err := f.service.BeginPendingUpload(f.ctx, "project-1", "video", "clip.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := f.service.FailPendingUpload(f.ctx, aborted.ID)
+	if err != nil || failed.Status != asset.StatusFailed {
+		t.Fatalf("FailPendingUpload = %#v, err=%v", failed, err)
+	}
+	// 幂等再次标记失败不报错
+	if again, err := f.service.FailPendingUpload(f.ctx, aborted.ID); err != nil || again.Status != asset.StatusFailed {
+		t.Fatalf("second FailPendingUpload = %#v, err=%v", again, err)
+	}
+	if err := f.service.CleanupFailedUpload(f.ctx, aborted.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 对已清理的记录重复清理保持幂等
+	if err := f.service.CleanupFailedUpload(f.ctx, aborted.ID); err != nil {
+		t.Fatalf("idempotent cleanup err = %v", err)
+	}
+}
+
+func TestPendingUploadExcludedDuringRuntimeGCAndCleanedOnRestart(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+
+	keptReady := uploadTestPNG(t, f, "project-1", "ready.png", 12)
+	activePending, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "streaming.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := testkit.PNG(8, 4)
+	reader := &blockingReader{
+		prefix:  pngBytes[:8],
+		rest:    pngBytes[8:],
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+
+	var (
+		completed asset.Asset
+		uploadErr error
+		wg        sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		completed, uploadErr = f.service.CompletePendingUpload(f.ctx, activePending.ID, "streaming.png", "image/png", reader)
+	}()
+
+	<-reader.entered
+	// 写入一个无关的孤儿临时文件，验证运行期 GC 会清理孤儿文件但绝不触碰活跃 pending 记录与在途临时文件
+	orphanTmp := filepath.Join(f.media.Root(), "orphan-leftover.tmp")
+	if err := os.WriteFile(orphanTmp, []byte("orphan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	requireMissing(t, orphanTmp)
+	if stillPending, err := f.service.GetAsset(f.ctx, activePending.ID); err != nil || stillPending.Status != asset.StatusPending {
+		t.Fatalf("active pending harmed by runtime GC: %#v, err=%v", stillPending, err)
+	}
+
+	close(reader.release)
+	wg.Wait()
+	if uploadErr != nil || completed.Status != asset.StatusReady || completed.BlobID == "" {
+		t.Fatalf("completed = %#v, err=%v", completed, uploadErr)
+	}
+	if _, err := os.Stat(managedPath(f, completed.RelativePath)); err != nil {
+		t.Fatalf("completed blob missing: %v", err)
+	}
+
+	// 制造残留的 pending 与 failed 记录，然后模拟应用重启（新 Service 实例的 activePending 为空）
+	stalePending, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "stale.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleFailed, err := f.service.BeginPendingUpload(f.ctx, "project-1", "audio", "failed.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.FailPendingUpload(f.ctx, staleFailed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reopen(t)
+	if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.GetAsset(f.ctx, stalePending.ID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("stale pending survived restart cleanup: err=%v", err)
+	}
+	if _, err := f.service.GetAsset(f.ctx, staleFailed.ID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("stale failed survived restart cleanup: err=%v", err)
+	}
+	if got, err := f.service.GetAsset(f.ctx, keptReady.ID); err != nil || got.Status != asset.StatusReady {
+		t.Fatalf("ready asset lost after restart cleanup: %#v, err=%v", got, err)
+	}
+	if got, err := f.service.GetAsset(f.ctx, completed.ID); err != nil || got.Status != asset.StatusReady {
+		t.Fatalf("completed asset lost after restart cleanup: %#v, err=%v", got, err)
+	}
+}
+
+func TestPendingUploadConcurrentReclaimAndCleanup(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+
+	const uploads = 6
+	var wg sync.WaitGroup
+	errs := make(chan error, uploads*2)
+
+	for i := range uploads {
+		wg.Add(2)
+		go func(idx int) {
+			defer wg.Done()
+			pending, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "concurrent.png")
+			if err != nil {
+				errs <- err
+				return
+			}
+			ready, err := f.service.CompletePendingUpload(f.ctx, pending.ID, "concurrent.png", "image/png", bytes.NewReader(testkit.PNGShade(4, 3, uint8(idx+1))))
+			if err != nil {
+				errs <- err
+				return
+			}
+			if err := f.service.ReclaimUnreferencedBlobs(f.ctx, []string{ready.BlobID}); err != nil {
+				errs <- err
+			}
+		}(i)
+		go func() {
+			defer wg.Done()
+			if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	assets, err := f.service.ListProjectAssets(f.ctx, "project-1")
+	if err != nil || len(assets) != uploads {
+		t.Fatalf("assets = %d, err=%v", len(assets), err)
+	}
+	for _, record := range assets {
+		if record.Status != asset.StatusReady || record.BlobID == "" {
+			t.Fatalf("unexpected asset state: %#v", record)
+		}
+	}
+}

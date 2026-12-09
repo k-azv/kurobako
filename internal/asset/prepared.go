@@ -59,6 +59,7 @@ func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, d
 		ID:           assetID,
 		ProjectID:    projectID,
 		Kind:         blob.Kind,
+		Status:       StatusReady,
 		BlobID:       blob.ID,
 		DurationMS:   blob.DurationMS,
 		FPS:          blob.FPS,

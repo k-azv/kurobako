@@ -12,10 +12,17 @@ import (
 
 var ErrAssetNotFound = errors.New("asset: not found")
 
+const (
+	StatusPending = "pending"
+	StatusReady   = "ready"
+	StatusFailed  = "failed"
+)
+
 type Asset struct {
 	ID           string  `json:"id"`
 	ProjectID    string  `json:"project_id"`
 	Kind         string  `json:"kind"`
+	Status       string  `json:"status,omitempty"`
 	BlobID       string  `json:"blob_id"`
 	TextBody     string  `json:"text_body"`
 	Name         string  `json:"name"`
@@ -112,10 +119,16 @@ type Service struct {
 	checkers        []UsageChecker
 	blobCheckers    []BlobHolderChecker
 	projectCheckers []ProjectChecker
+	activePending   map[string]*pendingUploadState
 }
 
 func New(store *platform.Store, changes *platform.Changes, media *platform.MediaServer) *Service {
-	return &Service{store: store, changes: changes, media: media}
+	return &Service{
+		store:         store,
+		changes:       changes,
+		media:         media,
+		activePending: map[string]*pendingUploadState{},
+	}
 }
 
 func (service *Service) RegisterProjectChecker(checker ProjectChecker) {
@@ -171,15 +184,21 @@ func Migrations() []platform.Migration {
 				id TEXT PRIMARY KEY,
 				project_id TEXT NOT NULL,
 				kind TEXT NOT NULL CHECK(kind IN ('text','image','video','audio')),
+				status TEXT NOT NULL DEFAULT 'ready' CHECK(status IN ('pending','ready','failed')),
 				blob_id TEXT REFERENCES blobs(id),
 				text_body TEXT NOT NULL DEFAULT '',
 				name TEXT NOT NULL DEFAULT '',
 				created_at INTEGER NOT NULL,
 				UNIQUE(project_id,id),
-				CHECK((kind='text' AND blob_id IS NULL) OR (kind<>'text' AND blob_id IS NOT NULL))
+				CHECK(
+					(kind='text' AND status='ready' AND blob_id IS NULL)
+					OR (kind<>'text' AND status='ready' AND blob_id IS NOT NULL)
+					OR (kind<>'text' AND status IN ('pending','failed') AND blob_id IS NULL)
+				)
 			)`},
 			{SQL: `CREATE INDEX project_assets_project_kind ON project_assets(project_id,kind)`},
 			{SQL: `CREATE INDEX project_assets_blob ON project_assets(blob_id)`},
+			{SQL: `CREATE INDEX project_assets_status ON project_assets(status) WHERE status<>'ready'`},
 			{SQL: `CREATE TABLE asset_metadata(
 				asset_id TEXT PRIMARY KEY,
 				project_id TEXT NOT NULL,
@@ -228,10 +247,10 @@ func (service *Service) GetAssets(ctx context.Context, assetIDs []string) (map[s
 				return err
 			}
 			for _, row := range result.Values {
-				if len(row) != 7 {
-					return fmt.Errorf("asset: expected 7 asset columns, got %d", len(row))
+				if len(row) != 8 {
+					return fmt.Errorf("asset: expected 8 asset columns, got %d", len(row))
 				}
-				blobID, ok := row[3].(string)
+				blobID, ok := row[4].(string)
 				if !ok {
 					return fmt.Errorf("asset: stored row has unexpected column types")
 				}
@@ -271,10 +290,10 @@ func (service *Service) GetAsset(ctx context.Context, id string) (Asset, error) 
 			return fmt.Errorf("%w: %s", ErrAssetNotFound, id)
 		}
 		value := rows.Values[0]
-		if len(value) != 7 {
-			return fmt.Errorf("asset: expected 7 asset columns, got %d", len(value))
+		if len(value) != 8 {
+			return fmt.Errorf("asset: expected 8 asset columns, got %d", len(value))
 		}
-		blobID, ok := value[3].(string)
+		blobID, ok := value[4].(string)
 		if !ok {
 			return fmt.Errorf("asset: stored row has unexpected column types")
 		}
@@ -309,7 +328,7 @@ func (service *Service) GetAssetSummaries(ctx context.Context, assetIDs []string
 				args[index] = id
 			}
 			rows, err := service.store.Query(ctx,
-				`SELECT id,project_id,kind FROM project_assets WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+				`SELECT id,project_id,kind FROM project_assets WHERE status='ready' AND id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
 				args...,
 			)
 			if err != nil {
@@ -344,10 +363,10 @@ func (service *Service) ListProjectAssets(ctx context.Context, projectID string)
 		}
 		blobIDs := make([]string, 0, len(rows.Values))
 		for _, value := range rows.Values {
-			if len(value) != 7 {
-				return fmt.Errorf("asset: expected 7 asset columns, got %d", len(value))
+			if len(value) != 8 {
+				return fmt.Errorf("asset: expected 8 asset columns, got %d", len(value))
 			}
-			blobID, ok := value[3].(string)
+			blobID, ok := value[4].(string)
 			if !ok {
 				return fmt.Errorf("asset: stored row has unexpected column types")
 			}
@@ -380,7 +399,7 @@ func (service *Service) CountProjectMediaAssets(ctx context.Context, projectIDs 
 			args[index] = id
 		}
 		rows, err := service.store.Query(ctx, `SELECT project_id,COUNT(*) FROM project_assets
-			WHERE kind!='text' AND project_id IN (`+platform.SQLPlaceholders(len(batch))+`)
+			WHERE kind!='text' AND status='ready' AND project_id IN (`+platform.SQLPlaceholders(len(batch))+`)
 			GROUP BY project_id`, args...)
 		if err != nil {
 			return err
@@ -411,7 +430,7 @@ func (service *Service) FirstProjectCovers(ctx context.Context, projectIDs []str
 	for _, projectID := range uniqueAssetIDs(projectIDs) {
 		for _, kind := range []string{"image", "video"} {
 			rows, err := service.store.Query(ctx,
-				"SELECT id FROM project_assets WHERE project_id=? AND kind=? ORDER BY id LIMIT 1", projectID, kind)
+				"SELECT id FROM project_assets WHERE project_id=? AND kind=? AND status='ready' ORDER BY id LIMIT 1", projectID, kind)
 			if err != nil {
 				return nil, err
 			}
@@ -440,7 +459,8 @@ func (service *Service) FirstProjectCovers(ctx context.Context, projectIDs []str
 }
 
 func (service *Service) Preview(assetRecord Asset) *MediaPreview {
-	if assetRecord.Kind == "text" || assetRecord.RelativePath == "" {
+	if assetRecord.Kind == "text" || assetRecord.RelativePath == "" ||
+		(assetRecord.Status != "" && assetRecord.Status != StatusReady) {
 		return nil
 	}
 	mediaURL := assetRecord.MediaURL
@@ -477,15 +497,15 @@ func (service *Service) GetMediaPreviews(ctx context.Context, assetIDs []string)
 			}
 			rows, err := service.store.Query(ctx, `SELECT `+projectAssetColumns+`
 				FROM project_assets pa
-				WHERE pa.kind!='text' AND pa.id IN (`+platform.SQLPlaceholders(len(batch))+`)`, args...)
+				WHERE pa.kind!='text' AND pa.status='ready' AND pa.id IN (`+platform.SQLPlaceholders(len(batch))+`)`, args...)
 			if err != nil {
 				return err
 			}
 			for _, row := range rows.Values {
-				if len(row) != 7 {
-					return fmt.Errorf("asset: expected 7 asset columns, got %d", len(row))
+				if len(row) != 8 {
+					return fmt.Errorf("asset: expected 8 asset columns, got %d", len(row))
 				}
-				blobID, ok := row[3].(string)
+				blobID, ok := row[4].(string)
 				if !ok {
 					return fmt.Errorf("asset: stored row has unexpected column types")
 				}
@@ -518,7 +538,7 @@ func (service *Service) GetMediaPreviews(ctx context.Context, assetIDs []string)
 	return previews, nil
 }
 
-const projectAssetColumns = `pa.id,pa.project_id,pa.kind,COALESCE(pa.blob_id,''),pa.text_body,
+const projectAssetColumns = `pa.id,pa.project_id,pa.kind,pa.status,COALESCE(pa.blob_id,''),pa.text_body,
 	pa.name,
 	EXISTS(SELECT 1 FROM asset_metadata am WHERE am.asset_id=pa.id)`
 
@@ -539,23 +559,25 @@ func uniqueAssetIDs(assetIDs []string) []string {
 }
 
 func (service *Service) assetFromRow(row []any, blobs map[string]Blob) (Asset, error) {
-	if len(row) != 7 {
-		return Asset{}, fmt.Errorf("asset: expected 7 columns, got %d", len(row))
+	if len(row) != 8 {
+		return Asset{}, fmt.Errorf("asset: expected 8 columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	projectID, projectOK := row[1].(string)
 	kind, kindOK := row[2].(string)
-	blobID, blobOK := row[3].(string)
-	textBody, textOK := row[4].(string)
-	name, nameOK := row[5].(string)
-	hasMetadata, metadataOK := row[6].(int64)
-	if !idOK || !projectOK || !kindOK || !blobOK || !textOK || !nameOK || !metadataOK {
+	status, statusOK := row[3].(string)
+	blobID, blobOK := row[4].(string)
+	textBody, textOK := row[5].(string)
+	name, nameOK := row[6].(string)
+	hasMetadata, metadataOK := row[7].(int64)
+	if !idOK || !projectOK || !kindOK || !statusOK || !blobOK || !textOK || !nameOK || !metadataOK {
 		return Asset{}, fmt.Errorf("asset: stored row has unexpected column types")
 	}
 	assetRecord := Asset{
 		ID:          id,
 		ProjectID:   projectID,
 		Kind:        kind,
+		Status:      status,
 		BlobID:      blobID,
 		TextBody:    textBody,
 		Name:        name,

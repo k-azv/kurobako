@@ -21,6 +21,7 @@ func (service *Service) CreateTextStatements(ctx context.Context, projectID, bod
 		ID:        rand.Text(),
 		ProjectID: projectID,
 		Kind:      "text",
+		Status:    StatusReady,
 		TextBody:  body,
 	}
 	statements := []sqlite.Statement{{

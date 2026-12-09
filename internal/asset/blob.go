@@ -330,6 +330,7 @@ func (service *Service) ReuseBlobInProjectStatements(ctx context.Context, projec
 		ID:           rand.Text(),
 		ProjectID:    projectID,
 		Kind:         blob.Kind,
+		Status:       StatusReady,
 		BlobID:       blob.ID,
 		Name:         name,
 		MIMEType:     blob.MIMEType,
@@ -371,6 +372,9 @@ func (service *Service) ReclaimUnreferencedBlobs(ctx context.Context, blobIDs []
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		statements := []sqlite.Statement{}
 		for _, blobID := range unique {
+			if service.isActivePendingBlob(blobID) {
+				continue
+			}
 			rows, err := service.store.Query(ctx, "SELECT relative_path FROM blobs WHERE id=?", blobID)
 			if err != nil {
 				return err
@@ -409,11 +413,35 @@ func (service *Service) ReclaimUnreferencedBlobs(ctx context.Context, blobIDs []
 
 func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		statements := []sqlite.Statement{}
+		// 启动恢复时 activePending 为空，会清理所有残留 pending/failed；运行期则排除活跃 pending 上传
+		pendingRows, err := service.store.Query(ctx,
+			"SELECT id,status FROM project_assets WHERE status IN (?,?) ORDER BY id", StatusPending, StatusFailed)
+		if err != nil {
+			return err
+		}
+		for _, row := range pendingRows.Values {
+			if len(row) != 2 {
+				return fmt.Errorf("asset: expected 2 pending asset cleanup columns")
+			}
+			assetID, idOK := row[0].(string)
+			status, statusOK := row[1].(string)
+			if !idOK || !statusOK {
+				return fmt.Errorf("asset: stored pending asset row has unexpected types")
+			}
+			if status == StatusPending && service.isActivePendingAsset(assetID) {
+				continue
+			}
+			statements = append(statements, sqlite.Statement{
+				SQL:  "DELETE FROM project_assets WHERE id=? AND status IN (?,?)",
+				Args: []any{assetID, StatusPending, StatusFailed},
+			})
+		}
+
 		rows, err := service.store.Query(ctx, "SELECT id,relative_path FROM blobs ORDER BY id")
 		if err != nil {
 			return err
 		}
-		statements := []sqlite.Statement{}
 		for _, row := range rows.Values {
 			if len(row) != 2 {
 				return fmt.Errorf("asset: expected 2 blob cleanup columns")
@@ -421,6 +449,9 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 			blobID, idOK := row[0].(string)
 			if !idOK {
 				return fmt.Errorf("asset: stored blob id has unexpected type")
+			}
+			if service.isActivePendingBlob(blobID) {
+				continue
 			}
 			hasOtherHolders, err := service.hasOtherBlobHolders(ctx, blobID, nil)
 			if err != nil {
@@ -467,10 +498,10 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 			return err
 		}
 		slashPath := filepath.ToSlash(relativePath)
-		if registered[slashPath] {
+		if registered[slashPath] || service.isActivePendingPath(slashPath) {
 			return nil
 		}
-		if source, isThumbnail := platform.ThumbnailSource(slashPath); isThumbnail && registered[source] {
+		if source, isThumbnail := platform.ThumbnailSource(slashPath); isThumbnail && (registered[source] || service.isActivePendingPath(source)) {
 			return nil
 		}
 		if err := os.Remove(currentPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
