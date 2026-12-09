@@ -17,9 +17,13 @@ export function readChangeRevision(change: Change): number {
   return Number.isFinite(revision) && revision > 0 ? revision : 0;
 }
 
-export function createResourceEventHub(source: ResourceChangeSource): ResourceEventHub {
+export function createResourceEventHub(
+  source: ResourceChangeSource,
+  getSourceKey?: () => unknown,
+): ResourceEventHub {
   const listeners = new Map<symbol, ResourceChangeListener>();
   let unsubscribeSource: (() => void) | null = null;
+  let sourceKey: unknown;
   let lastRevision = 0;
 
   const dispatch = (rawChange: Change): void => {
@@ -35,7 +39,18 @@ export function createResourceEventHub(source: ResourceChangeSource): ResourceEv
 
   return {
     subscribe(listener: ResourceChangeListener): () => void {
-      if (listeners.size === 0) {
+      const nextSourceKey = getSourceKey?.();
+      if (unsubscribeSource && getSourceKey && !Object.is(sourceKey, nextSourceKey)) {
+        const release = unsubscribeSource;
+        unsubscribeSource = null;
+        try {
+          release();
+        } catch {
+          // 旧测试运行时可能已卸载
+        }
+      }
+      if (!unsubscribeSource) {
+        sourceKey = nextSourceKey;
         unsubscribeSource = source(dispatch);
       }
       const token = Symbol("resource-change-listener");
@@ -48,6 +63,7 @@ export function createResourceEventHub(source: ResourceChangeSource): ResourceEv
         if (listeners.size === 0 && unsubscribeSource) {
           const release = unsubscribeSource;
           unsubscribeSource = null;
+          sourceKey = undefined;
           release();
         }
       };
@@ -58,8 +74,9 @@ export function createResourceEventHub(source: ResourceChangeSource): ResourceEv
   };
 }
 
-const defaultResourceEventHub = createResourceEventHub((listener) =>
-  events.resourceChanged.on(listener),
+const defaultResourceEventHub = createResourceEventHub(
+  (listener) => events.resourceChanged.on(listener),
+  () => (globalThis as { mygo?: unknown }).mygo,
 );
 
 export function subscribeResourceChanges(listener: ResourceChangeListener): () => void {

@@ -62,11 +62,13 @@ export function createAppQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
+        networkMode: "always",
         retry: false,
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
       },
       mutations: {
+        networkMode: "always",
         retry: false,
       },
     },
@@ -99,6 +101,34 @@ export function EnsureQueryClientProvider({ children }: { children: ReactNode })
   return createElement(FallbackQueryClientProvider, null, children);
 }
 
+type FreshnessTopic = "tasks" | "providers";
+
+const topicEpochs: Record<FreshnessTopic, number> = {
+  tasks: 0,
+  providers: 0,
+};
+
+function bumpTopicEpoch(topic: FreshnessTopic): void {
+  topicEpochs[topic] += 1;
+}
+
+// 首次无缓存期间事件失效会复用 in-flight Promise，完成时若事件代次已前进则立即重取最新快照
+export async function fetchWithTopicFreshness<Result>(
+  topic: FreshnessTopic,
+  fetcher: () => Promise<Result>,
+  maxRetries = 2,
+): Promise<Result> {
+  let attempt = 0;
+  while (true) {
+    const before = topicEpochs[topic];
+    const result = await fetcher();
+    if (topicEpochs[topic] === before || attempt >= maxRetries) {
+      return result;
+    }
+    attempt += 1;
+  }
+}
+
 function activeProviderLockSignature(tasks: readonly TaskSummary[]): string {
   const providerIDs = new Set<string>();
   for (const task of tasks) {
@@ -118,11 +148,13 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
         }
         return;
       }
+      bumpTopicEpoch("tasks");
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
       return;
     case "node":
+      bumpTopicEpoch("tasks");
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
       return;
@@ -144,12 +176,15 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
       return;
     case "provider":
+      bumpTopicEpoch("providers");
       void queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
       return;
     case "task":
+      bumpTopicEpoch("tasks");
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
       // 仅在非进度更新事件时直接失效服务商锁列表；task/updated 的终态解锁由下方任务缓存锁签名变化触发，且绝不失效模型目录
       if (change.kind !== "updated") {
+        bumpTopicEpoch("providers");
         void queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() });
       }
       return;
@@ -173,6 +208,7 @@ export function bridgeResourceChangesToQueries(
     const previous = lockedProviderSignatures.get(event.query.queryHash);
     lockedProviderSignatures.set(event.query.queryHash, nextSignature);
     if (previous !== undefined && previous !== nextSignature) {
+      bumpTopicEpoch("providers");
       void queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() });
     }
   });

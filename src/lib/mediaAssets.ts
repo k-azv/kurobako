@@ -1,11 +1,5 @@
-import {
-  api,
-  type Asset,
-  type CanvasNode,
-  type ImportNodeMediaResult,
-  type MediaPreview,
-  type Node,
-} from "@/api/client";
+import type { Asset, MediaPreview } from "@/api/client";
+export { uploadCanvasNodeMedia, uploadEmptyNodeMedia, uploadNodeMedia } from "@/api/client";
 
 export type MediaKind = "image" | "video" | "audio";
 
@@ -149,59 +143,6 @@ export function assetPreview(asset: Asset): MediaPreview {
 export function clipboardMediaFileName(file: File): string {
   const extension = file.name.match(/\.[A-Za-z0-9]+$/)?.[0] ?? "";
   return `kurobako-clipboard-${Date.now()}${extension}`;
-}
-
-async function postMediaUpload<Value>(
-  pathname: string,
-  params: Record<string, string>,
-  file: File,
-  fileName?: string,
-): Promise<Value> {
-  const url = new URL(await api.assets.imageUploadURL(window.location.origin));
-  url.pathname = pathname;
-  url.searchParams.set("name", fileName ?? (file.name || `media-${Date.now()}`));
-  for (const [key, value] of Object.entries(params)) {
-    url.searchParams.set(key, value);
-  }
-  const response = await fetch(url, { method: "POST", body: file });
-  if (!response.ok) throw new Error(await response.text());
-  return (await response.json()) as Value;
-}
-
-export async function uploadCanvasNodeMedia(
-  projectID: string,
-  file: File,
-  positionX: number,
-  positionY: number,
-  fileName?: string,
-): Promise<CanvasNode> {
-  return postMediaUpload<CanvasNode>(
-    "/upload/canvas-node",
-    { project_id: projectID, x: String(positionX), y: String(positionY) },
-    file,
-    fileName,
-  );
-}
-
-export async function uploadEmptyNodeMedia(
-  nodeID: string,
-  file: File,
-  fileName?: string,
-): Promise<Node> {
-  return postMediaUpload<Node>("/upload/node-fill-empty", { node_id: nodeID }, file, fileName);
-}
-
-export async function uploadNodeMedia(
-  nodeID: string,
-  file: File,
-  fileName?: string,
-): Promise<ImportNodeMediaResult> {
-  return postMediaUpload<ImportNodeMediaResult>(
-    "/upload/node-replace",
-    { node_id: nodeID },
-    file,
-    fileName,
-  );
 }
 
 export function roleLabel(role: string): string {
