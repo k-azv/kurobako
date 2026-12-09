@@ -25,6 +25,7 @@ export type UseLibraryDragOptions = {
   open: boolean;
   folders: Folder[];
   canvasNodes: LibraryDragCanvasNode[];
+  getSessionVersion?: () => number;
   onDropProjectAsset: (
     asset: Asset,
     nodeID: string | undefined,
@@ -42,9 +43,9 @@ export type UseLibraryDragOptions = {
   ) => Promise<ApplyPromptOutcome>;
   onOrganizeFolder: (folder: Folder, targetFolderID: string) => Promise<void>;
   onOrganizeItem: (kind: "asset" | "prompt", id: string, targetFolderID: string) => Promise<void>;
-  onCanvasSuccess: (payload: DragPayload) => void;
-  onError: (cause: unknown) => void;
-  onOutsideDropWithoutPane: () => void;
+  onCanvasSuccess: (payload: DragPayload, sessionVersion: number) => void;
+  onError: (cause: unknown, sessionVersion: number) => void;
+  onOutsideDropWithoutPane: (sessionVersion: number) => void;
 };
 
 export interface UseLibraryDragResult {
@@ -208,6 +209,7 @@ function createLibraryDropHandler(
     }
 
     const latest = optionsRef.current;
+    const sessionVersion = latest.getSessionVersion ? latest.getSessionVersion() : 0;
     const finalMode = resolveDragMode(
       current.payload.kind,
       current.mode,
@@ -231,7 +233,7 @@ function createLibraryDropHandler(
       else if (current.payload.kind === "prompt")
         operation = latest.onOrganizeItem("prompt", current.payload.prompt.id, targetFolderID);
       else return;
-      void operation.catch((cause) => latest.onError(cause));
+      void operation.catch((cause) => latest.onError(cause, sessionVersion));
       return;
     }
 
@@ -252,7 +254,7 @@ function createLibraryDropHandler(
       event.clientY > pane.bottom
     ) {
       cancelDrag();
-      latest.onOutsideDropWithoutPane();
+      latest.onOutsideDropWithoutPane(sessionVersion);
       return;
     }
 
@@ -271,9 +273,9 @@ function createLibraryDropHandler(
     void operation
       .then((result) => {
         if (current.payload.kind === "prompt" && result === "cancelled") return;
-        latest.onCanvasSuccess(current.payload);
+        latest.onCanvasSuccess(current.payload, sessionVersion);
       })
-      .catch((cause) => latest.onError(cause));
+      .catch((cause) => latest.onError(cause, sessionVersion));
   };
   return { up };
 }

@@ -712,6 +712,13 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
   const cardRef = useRef<HTMLElement>(null);
   const menu = useCardMenu(false, onSelect, cardRef);
   const name = asset.name || asset.id;
+  const notReady = Boolean(asset.status && asset.status !== "ready");
+  let statusHint = "";
+  if (asset.status === "pending") statusHint = "上传中，暂不可添加到画布";
+  else if (asset.status === "failed") statusHint = "上传失败，暂不可添加到画布";
+  else if (notReady) statusHint = "素材尚未就绪，暂不可添加到画布";
+  const metricText =
+    asset.kind === "audio" ? formatDuration(asset.duration_ms) : formatBytes(asset.size_bytes);
 
   const runMenuAction = (action: () => void) => {
     menu.handoffFocus();
@@ -725,11 +732,15 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
         selected,
         onSelect,
         onActivate: onPreview,
-        onBeginDrag,
+        onBeginDrag: (event) => {
+          if (notReady) return;
+          onBeginDrag(event);
+        },
         onContextMenu: menu.openAtPoint,
         onContextMenuFromKeyboard: menu.openFromKeyboard,
       })}
       data-testid={`library-asset-${asset.id}`}
+      data-asset-status={asset.status || "ready"}
       aria-label={`素材 ${name}`}
     >
       <div className="library-asset-visual">
@@ -741,11 +752,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
           {mediaKindLabel(asset.kind)}
           {asset.width > 0 && asset.height > 0 ? ` · ${asset.width}×${asset.height}` : ""}
         </span>
-        <small>
-          {asset.kind === "audio"
-            ? formatDuration(asset.duration_ms)
-            : formatBytes(asset.size_bytes)}
-        </small>
+        <small>{statusHint || metricText}</small>
       </div>
       <div className="library-asset-actions">
         <button
@@ -768,13 +775,13 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
             className="library-asset-add"
             type="button"
             aria-label={`将 ${name} 添加到画布`}
-            title="添加到画布"
+            title={statusHint || "添加到画布"}
             data-testid={`library-asset-add-${asset.id}`}
-            disabled={busy}
+            disabled={busy || notReady}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
-              onAddToCanvas();
+              if (!notReady) onAddToCanvas();
             }}
             onDoubleClick={(event) => event.stopPropagation()}
           >
@@ -830,9 +837,11 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
                 预览
               </MenuItem>
               <MenuItem
-                disabled={busy}
+                disabled={busy || notReady}
                 testID={`library-asset-context-add-${asset.id}`}
-                onClick={() => runMenuAction(onAddToCanvas)}
+                onClick={() => {
+                  if (!notReady) runMenuAction(onAddToCanvas);
+                }}
               >
                 <Plus size={14} />
                 添加到画布

@@ -7,6 +7,7 @@ import {
 } from "@/features/library/AssetUsageDialog";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import {
+  buildDirectFolderCountMap,
   createProjectAssetOperationGate,
   buildFolderChildrenMap,
   collectAncestorFolderIDs,
@@ -20,7 +21,14 @@ import {
   type UsageReport,
 } from "@/features/library/libraryTypes";
 import type { AssetItem, DeleteAssetResult, Folder, SavedPrompt } from "@/mygo";
-import { click, flushMicrotasks, pressKey, render } from "./helpers/dom";
+import {
+  click,
+  dispatchPointer,
+  flushMicrotasks,
+  pressKey,
+  render,
+  setInput,
+} from "./helpers/dom";
 import { makeAsset, makeMediaPreview } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
@@ -121,6 +129,10 @@ describe("library tree", () => {
     const prompts = [mkPrompt("r", ""), mkPrompt("p1", "a"), mkPrompt("p2", "a")];
     expect(["", "a", "a-child"].map((id) => directFolderCount(id, items, prompts))).toEqual([
       3, 3, 1,
+    ]);
+    const countMap = buildDirectFolderCountMap(items, prompts);
+    expect(["", "a", "a-child", "missing"].map((id) => countMap.get(id) ?? 0)).toEqual([
+      3, 3, 1, 0,
     ]);
 
     const snap = structuredClone(folders);
@@ -410,5 +422,337 @@ test("saved prompt overwrite cancellation closes panel only after applied", asyn
   expect(await run("applied")).toEqual({
     appliedCalls: [["prompt", "node"]],
     openChanges: [false],
+  });
+});
+
+describe("LibraryModal race guards and upload readiness", () => {
+  const setupModal = async (options: {
+    listLibrary?: (scope: string, projectID: string) => unknown;
+    listProjectAssets?: (projectID: string) => unknown;
+    extraCalls?: Record<string, (...args: unknown[]) => unknown>;
+    onAddLibraryItem?: (item: AssetItem) => Promise<void>;
+    onDropLibraryItem?: (
+      item: AssetItem,
+      nodeID: string | undefined,
+      point: { x: number; y: number },
+    ) => Promise<void>;
+    onApplyPrompt?: (prompt: SavedPrompt, nodeID: string | undefined) => Promise<ApplyPromptOutcome>;
+    onOpenChange?: (nextOpen: boolean) => void;
+  }) => {
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    const call = async (method: string, ...args: unknown[]) => {
+      if (method === "Library.ListLibrary") {
+        return options.listLibrary
+          ? options.listLibrary(String(args[0] ?? ""), String(args[1] ?? ""))
+          : { folders: [], asset_items: [], prompts: [] };
+      }
+      if (method === "Assets.ListProjectAssets") {
+        return options.listProjectAssets ? options.listProjectAssets(String(args[0] ?? "")) : [];
+      }
+      if (options.extraCalls?.[method]) return options.extraCalls[method](...args);
+      throw new Error(`unexpected call ${method}`);
+    };
+    Object.assign(globalThis, { mygo: { call, on: () => () => {} } });
+
+    const view = await render(
+      <LibraryModal
+        open
+        projectID="project"
+        selectedNode={{ nodeID: "node", type: "image" }}
+        nodeProjection={new Map()}
+        onFocusNode={() => {}}
+        onOpenChange={options.onOpenChange ?? (() => {})}
+        onDropAsset={async () => {}}
+        onDropLibraryItem={options.onDropLibraryItem ?? (async () => {})}
+        onDropPrompt={async () => "applied"}
+        onAddLibraryItem={options.onAddLibraryItem}
+        onApplyPrompt={options.onApplyPrompt ?? (async () => "applied")}
+        onPreview={() => {}}
+        onPreviewLibraryItem={() => {}}
+        onSaveAsset={() => {}}
+      />,
+    );
+    await flushMicrotasks(2);
+    return view;
+  };
+
+  test("ignores stale add/apply/drag responses after scope switch or modal close", async () => {
+    const addDeferred = Promise.withResolvers<void>();
+    const applyDeferred = Promise.withResolvers<ApplyPromptOutcome>();
+    const dropDeferred = Promise.withResolvers<void>();
+    const openChanges: boolean[] = [];
+    const item = mkItem("item-1");
+    const prompt = mkPrompt("prompt-1");
+
+    const view = await setupModal({
+      listLibrary: (scope) =>
+        scope === "project"
+          ? { folders: [], asset_items: [item], prompts: [prompt] }
+          : { folders: [], asset_items: [], prompts: [] },
+      onAddLibraryItem: () => addDeferred.promise,
+      onApplyPrompt: () => applyDeferred.promise,
+      onDropLibraryItem: () => dropDeferred.promise,
+      onOpenChange: (next) => openChanges.push(next),
+    });
+
+    await click(view.byTestID("library-item-add-item-1"));
+    expect(view.byTestID<HTMLButtonElement>("library-item-add-item-1").disabled).toBe(true);
+    await click(view.byTestID("library-tab-global"));
+    await flushMicrotasks(2);
+
+    await act(async () => {
+      addDeferred.reject(new Error("late add error"));
+      await addDeferred.promise.catch(() => {});
+    });
+    await flushMicrotasks();
+    expect(openChanges).toEqual([]);
+    expect(document.querySelector(".library-error")).toBeNull();
+
+    await click(view.byTestID("library-tab-project"));
+    await flushMicrotasks(2);
+    expect(view.byTestID<HTMLButtonElement>("library-item-add-item-1").disabled).toBe(false);
+
+    // 触发 prompt 应用后切走范围，迟到结果不得关闭弹窗
+    await click(view.byTestID("library-prompt-apply-prompt-1"));
+    await click(view.byTestID("library-tab-global"));
+    await flushMicrotasks(2);
+    await act(async () => {
+      applyDeferred.resolve("applied");
+    });
+    await flushMicrotasks();
+    expect(openChanges).toEqual([]);
+
+    // 拖放到画布期间切换范围，迟到拖拽完成不得关闭弹窗
+    await click(view.byTestID("library-tab-project"));
+    await flushMicrotasks(2);
+    const pane = document.createElement("div");
+    pane.className = "react-flow__pane";
+    pane.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }) as DOMRect;
+    document.body.appendChild(pane);
+    const prevElementsFromPoint = document.elementsFromPoint;
+    document.elementsFromPoint = () => [pane];
+    registerCleanup(() => {
+      document.elementsFromPoint = prevElementsFromPoint;
+    });
+    const modalEl = view.byTestID("library-modal");
+    modalEl.getBoundingClientRect = () =>
+      ({ left: 50, top: 50, right: 350, bottom: 350, width: 300, height: 300 }) as DOMRect;
+    const card = view.byTestID("library-item-item-1");
+    await dispatchPointer(card, "pointerdown", { button: 0, clientX: 100, clientY: 100 });
+    await dispatchPointer(window, "pointermove", { clientX: 500, clientY: 500 });
+    await dispatchPointer(window, "pointerup", { button: 0, clientX: 500, clientY: 500 });
+    await click(view.byTestID("library-tab-global"));
+    await flushMicrotasks(2);
+    await act(async () => {
+      dropDeferred.resolve();
+    });
+    await flushMicrotasks();
+    expect(openChanges).toEqual([]);
+  });
+
+  test("clears dialogs and errors on scope switch, locks concurrent paste, and isolates move dialog sessions", async () => {
+    const pasteDeferred = Promise.withResolvers<void>();
+    const moveDeferred = Promise.withResolvers<void>();
+    let moveCalls = 0;
+    const folders = dirs("f1:目录一,f2:目录二");
+    const itemA = mkItem("item-a", "f1");
+    const itemB = mkItem("item-b", "f1");
+    const textItem: AssetItem = {
+      ...meta,
+      id: "text-1",
+      kind: "text",
+      name: "文本条目",
+      text_body: "正文",
+    };
+
+    const view = await setupModal({
+      listLibrary: (scope) =>
+        scope === "project"
+          ? { folders, asset_items: [itemA, itemB, textItem], prompts: [] }
+          : { folders: [], asset_items: [], prompts: [] },
+      extraCalls: {
+        "Library.MoveAssetItem": (...args) => {
+          moveCalls += 1;
+          if (args[0] === "item-a" && args[1] === "f2") return pasteDeferred.promise;
+          return moveDeferred.promise;
+        },
+      },
+    });
+
+    // 打开文本预览后切换范围，弹窗和错误应同步清理
+    const textCard = view.byTestID("library-item-text-1");
+    await act(async () => {
+      textCard.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    await flushMicrotasks();
+    expect(view.queryTestID("library-text-preview-dialog")).not.toBeNull();
+    await click(view.byTestID("library-tab-global"));
+    await flushMicrotasks(2);
+    expect(view.queryTestID("library-text-preview-dialog")).toBeNull();
+
+    await click(view.byTestID("library-tab-project"));
+    await flushMicrotasks(2);
+
+    // 进入 f1 剪切 item-a，切到 f2 后连续触发两次粘贴，仅发起一次 IPC
+    await click(view.byTestID("library-folder-f1"));
+    await flushMicrotasks();
+    await click(view.byTestID("library-item-menu-item-a"));
+    await flushMicrotasks();
+    await click(
+      Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
+        el.textContent?.includes("剪切"),
+      )!,
+    );
+    await click(view.byTestID("library-folder-f2"));
+    await flushMicrotasks();
+    await click(view.byTestID("library-paste"));
+    await pressKey(view.byTestID("library-modal"), "v", { ctrlKey: true });
+    expect(moveCalls).toBe(1);
+
+    // 在粘贴未完成时剪切 item-b；旧粘贴完成后不得清空新剪贴板
+    await click(view.byTestID("library-folder-f1"));
+    await flushMicrotasks();
+    await click(view.byTestID("library-item-menu-item-b"));
+    await flushMicrotasks();
+    await click(
+      Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
+        el.textContent?.includes("剪切"),
+      )!,
+    );
+    await act(async () => {
+      pasteDeferred.resolve();
+    });
+    await flushMicrotasks(2);
+    expect(view.queryTestID("library-paste")).not.toBeNull();
+
+    // 移动弹窗会话隔离：打开 item-a 移动并提交 -> 关闭 -> 打开 item-b 移动，旧失败不得污染新弹窗
+    await click(view.byTestID("library-item-menu-item-a"));
+    await flushMicrotasks();
+    await click(
+      Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
+        el.textContent?.includes("移动到"),
+      )!,
+    );
+    await flushMicrotasks();
+    await click(view.byTestID("library-move-option-root"));
+    await click(view.byTestID("library-move-confirm"));
+    await pressKey(view.byTestID("library-move-dialog"), "Escape");
+    await flushMicrotasks();
+
+    await click(view.byTestID("library-item-menu-item-b"));
+    await flushMicrotasks();
+    await click(
+      Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
+        el.textContent?.includes("移动到"),
+      )!,
+    );
+    await flushMicrotasks();
+    await act(async () => {
+      moveDeferred.reject(new Error("library: old move failed"));
+      await moveDeferred.promise.catch(() => {});
+    });
+    await flushMicrotasks();
+    expect(view.queryTestID("library-move-dialog")).not.toBeNull();
+    expect(view.byTestID("library-move-dialog").querySelector('[role="alert"]')).toBeNull();
+  });
+
+  test("deleteFolder keeps current folderFilter if user navigated away before delete resolves", async () => {
+    const deleteDeferred = Promise.withResolvers<void>();
+    const folders = dirs("f1:目录一,f2:目录二");
+    const view = await setupModal({
+      listLibrary: () => ({ folders, asset_items: [], prompts: [] }),
+      extraCalls: {
+        "Library.DeleteFolder": () => deleteDeferred.promise,
+      },
+    });
+
+    await click(view.byTestID("library-folder-f1"));
+    await flushMicrotasks();
+    await click(view.byTestID("library-folder-menu-f1"));
+    await flushMicrotasks();
+    const deleteMenu = Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
+      el.textContent?.includes("删除空目录"),
+    )!;
+    await click(deleteMenu);
+    await click(deleteMenu);
+
+    // 删除请求在途时切换到 f2
+    await click(view.byTestID("library-folder-f2"));
+    await act(async () => {
+      deleteDeferred.resolve();
+    });
+    await flushMicrotasks(2);
+    expect(view.byTestID("library-folder-f2").classList.contains("is-active")).toBe(true);
+  });
+
+  test("disables adding and dragging non-ready project assets and displays upload status hint", async () => {
+    let addedCount = 0;
+    const pendingAsset = makeAsset({ id: "asset-pending", name: "上传中图", status: "pending" });
+    const failedAsset = makeAsset({ id: "asset-failed", name: "失败图", status: "failed" });
+    const readyAsset = makeAsset({ id: "asset-ready", name: "就绪图", status: "ready" });
+
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Library.ListLibrary") {
+            return { folders: [], asset_items: [], prompts: [] };
+          }
+          if (method === "Assets.ListProjectAssets") {
+            return [pendingAsset, failedAsset, readyAsset];
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const view = await render(
+      <LibraryModal
+        open
+        projectID="project"
+        nodeProjection={new Map()}
+        onFocusNode={() => {}}
+        onOpenChange={() => {}}
+        onDropAsset={async () => {}}
+        onDropLibraryItem={async () => {}}
+        onDropPrompt={async () => "applied"}
+        onAddProjectAsset={async () => {
+          addedCount += 1;
+        }}
+        onApplyPrompt={async () => "applied"}
+        onPreview={() => {}}
+        onPreviewLibraryItem={() => {}}
+        onSaveAsset={() => {}}
+      />,
+    );
+    await flushMicrotasks(2);
+    await click(view.byTestID("library-tab-assets"));
+    await flushMicrotasks(2);
+
+    const pendingCard = view.byTestID("library-asset-asset-pending");
+    const failedCard = view.byTestID("library-asset-asset-failed");
+    const readyCard = view.byTestID("library-asset-asset-ready");
+    expect(pendingCard.textContent).toContain("上传中，暂不可添加到画布");
+    expect(failedCard.textContent).toContain("上传失败，暂不可添加到画布");
+    expect(view.byTestID<HTMLButtonElement>("library-asset-add-asset-pending").disabled).toBe(true);
+    expect(view.byTestID<HTMLButtonElement>("library-asset-add-asset-failed").disabled).toBe(true);
+    expect(view.byTestID<HTMLButtonElement>("library-asset-add-asset-ready").disabled).toBe(false);
+
+    // 尝试拖拽 pending 素材不应激活拖拽浮层
+    await dispatchPointer(pendingCard, "pointerdown", { button: 0, clientX: 20, clientY: 20 });
+    await dispatchPointer(window, "pointermove", { clientX: 80, clientY: 80 });
+    expect(document.querySelector(".library-drag-ghost")).toBeNull();
+    await dispatchPointer(window, "pointerup", { button: 0, clientX: 80, clientY: 80 });
+
+    await click(view.byTestID("library-asset-add-asset-pending"));
+    expect(addedCount).toBe(0);
+    expect(readyCard.getAttribute("data-asset-status")).toBe("ready");
+    await setInput(document.createElement("input"), "");
   });
 });

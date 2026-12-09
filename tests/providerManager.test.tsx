@@ -1,9 +1,11 @@
 import { expect, mock, test } from "bun:test";
 import { act, type ReactNode, StrictMode } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createAppQueryClient, queryKeys } from "@/api/queries";
 import { useProviderManager } from "@/components/shared/providerManagerContext";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import type { ProviderSummary } from "@/mygo";
-import { click, flushMicrotasks, pressKey, render, setInput } from "./helpers/dom";
+import { click, composeIME, flushMicrotasks, pressKey, render, setInput } from "./helpers/dom";
 import { makeProvider } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
@@ -292,4 +294,190 @@ test("switching between media and LLM tracks updates copy, MiniMax fields, and d
   expect(dialog.textContent).toContain("https://api.minimaxi.com");
   await pm.go("site-intl");
   expect(dialog.textContent).toContain("https://api.minimax.io");
+});
+
+test("save merges unsubmitted manualModel, skips IME Enter, and preserves list cache when undefined", async () => {
+  const createdCalls: unknown[] = [];
+  const client = createAppQueryClient();
+  const initialList = Promise.withResolvers<ProviderSummary[]>();
+  const savedProvider = makeProvider({
+    id: "provider-created",
+    name: "新建文本服务商",
+    manual_models: ["m-existing", "m-pending"],
+    models: ["m-existing", "m-pending"],
+  });
+
+  registerCleanup(() => {
+    Reflect.deleteProperty(globalThis, "mygo");
+    client.clear();
+  });
+  Object.assign(globalThis, {
+    mygo: {
+      call: async (method: string, ...args: unknown[]) => {
+        if (method === "Generation.ListProviders") return initialList.promise;
+        if (method === "Generation.CreateProvider") {
+          createdCalls.push(args[0]);
+          return savedProvider;
+        }
+        throw new Error(`unexpected call ${method}`);
+      },
+      on: () => () => {},
+    },
+  });
+
+  function Entry() {
+    const { openProviderManager } = useProviderManager();
+    return <button onClick={() => openProviderManager()}>打开</button>;
+  }
+  const view = await render(
+    <QueryClientProvider client={client}>
+      <ProviderManagerProvider>
+        <Entry />
+      </ProviderManagerProvider>
+    </QueryClientProvider>,
+  );
+  await click(view.container.querySelector("button")!);
+  await flushMicrotasks();
+
+  await setInput(view.byTestID<HTMLInputElement>("provider-name-input"), "新建文本服务商");
+  await click(view.byTestID("provider-track-text"));
+  await click(view.byTestID("provider-custom"));
+  await setInput(
+    view.byTestID<HTMLInputElement>("provider-base-url-input"),
+    "https://text.example/v1",
+  );
+
+  const manualInput = view.byTestID<HTMLInputElement>("provider-manual-model-input");
+  // IME 组合输入期间按 Enter 不应提交手动模型
+  await composeIME(manualInput, {
+    update: () => {
+      manualInput.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", keyCode: 229 }),
+      );
+    },
+  });
+  expect(view.byTestID<HTMLInputElement>("provider-manual-model-input").value).toBe("");
+
+  await setInput(manualInput, "m-existing");
+  await click(view.byTestID("provider-add-manual-model"));
+  await setInput(manualInput, "m-pending");
+  await click(view.byTestID("provider-save-button"));
+  await flushMicrotasks();
+
+  expect(createdCalls).toHaveLength(1);
+  expect((createdCalls[0] as { manual_models: string[] }).manual_models).toEqual([
+    "m-existing",
+    "m-pending",
+  ]);
+  // 初始目录查询尚未返回时，不得把单条 saved 写成全量目录缓存
+  expect(client.getQueryData(queryKeys.providers.list())).toBeUndefined();
+
+  await act(async () => {
+    initialList.resolve([savedProvider]);
+  });
+  await flushMicrotasks();
+});
+
+test("reopen protects connection and delete controls while refreshing lock state, discoverModels uses catalog, and delete updates cache immediately", async () => {
+  let providers = [provA, provB];
+  let listDeferred: (() => ReturnType<typeof Promise.withResolvers<ProviderSummary[]>>) | null = null;
+  const pendingLists: Array<ReturnType<typeof Promise.withResolvers<ProviderSummary[]>>> = [];
+  const methods: string[] = [];
+  const deleteListDeferred = Promise.withResolvers<ProviderSummary[]>();
+  let holdNextListForDelete = false;
+
+  registerCleanup(() => {
+    Reflect.deleteProperty(globalThis, "mygo");
+  });
+  Object.assign(globalThis, {
+    mygo: {
+      call: async (method: string) => {
+        methods.push(method);
+        if (method === "Generation.ListProviders") {
+          if (holdNextListForDelete) {
+            holdNextListForDelete = false;
+            return deleteListDeferred.promise;
+          }
+          if (listDeferred) {
+            const deferred = listDeferred();
+            pendingLists.push(deferred);
+            return deferred.promise;
+          }
+          return providers;
+        }
+        if (method === "Generation.DiscoverProviderModels") {
+          providers = [
+            {
+              ...provA,
+              discovered_models: ["remote-model-1"],
+              models: ["model-a", "remote-model-1"],
+              locked_by_tasks: true,
+            },
+            provB,
+          ];
+          return { discovered_models: ["remote-model-1"], notice: "" };
+        }
+        if (method === "Generation.DeleteProvider") {
+          providers = [provA];
+          return undefined;
+        }
+        throw new Error(`unexpected call ${method}`);
+      },
+      on: () => () => {},
+    },
+  });
+
+  function Entry() {
+    const { openProviderManager } = useProviderManager();
+    return <button onClick={() => openProviderManager()}>打开</button>;
+  }
+  const view = await render(
+    <ProviderManagerProvider>
+      <Entry />
+    </ProviderManagerProvider>,
+  );
+
+  // 首次打开并选中 provA，调用拉取模型应经 ListProviders 更新而不调用 GetProviderSummary
+  await click(view.container.querySelector("button")!);
+  await flushMicrotasks(2);
+  await click(view.byTestID("provider-item-provider-a"));
+  await click(view.byTestID("provider-discover-models"));
+  await flushMicrotasks(2);
+  expect(methods).not.toContain("Generation.GetProviderSummary");
+  expect(document.body.textContent).toContain("remote-model-1");
+  expect(view.byTestID<HTMLButtonElement>("provider-delete-button").disabled).toBe(true);
+
+  // 删除 provB 时在目录重查返回前立即从列表缓存移除
+  await click(view.byTestID("provider-item-provider-b"));
+  await click(view.byTestID("provider-delete-button"));
+  holdNextListForDelete = true;
+  await click(view.byTestID("provider-delete-button"));
+  await flushMicrotasks();
+  expect(view.queryTestID("provider-item-provider-b")).toBeNull();
+  await act(async () => {
+    deleteListDeferred.resolve([provA]);
+  });
+  await flushMicrotasks(2);
+
+  // 选中未锁定的 provA，关闭后在重开刷新完成前应保持连接字段与删除保护，刷新完成后恢复
+  providers = [{ ...provA, locked_by_tasks: false }];
+  await click(view.byTestID("provider-item-provider-a"));
+  await click(view.byTestID("provider-close-button"));
+  await flushMicrotasks();
+
+  listDeferred = () => Promise.withResolvers<ProviderSummary[]>();
+  await click(view.container.querySelector("button")!);
+  await flushMicrotasks();
+  expect(view.queryTestID("provider-lock-refreshing")).not.toBeNull();
+  expect(view.byTestID<HTMLButtonElement>("provider-delete-button").disabled).toBe(true);
+  expect(view.byTestID<HTMLButtonElement>("provider-track-media").disabled).toBe(true);
+
+  const reopened = pendingLists.shift()!;
+  await act(async () => {
+    reopened.resolve([{ ...provA, locked_by_tasks: false }]);
+  });
+  await flushMicrotasks(2);
+  expect(view.queryTestID("provider-lock-refreshing")).toBeNull();
+  expect(view.byTestID<HTMLButtonElement>("provider-delete-button").disabled).toBe(false);
+  expect(view.byTestID<HTMLButtonElement>("provider-track-media").disabled).toBe(false);
 });

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -574,7 +575,7 @@ function MediaViewerStage({
   tools,
 }: MediaViewerStageProps): React.JSX.Element {
   const stage = useRef<HTMLDivElement>(null);
-  const originReady = useAudioWaveformOrigin(kind);
+  const origin = useAudioWaveformOrigin(kind);
 
   const openStageMenuAtPoint = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (isMediaViewerStageControlTarget(event.target)) {
@@ -644,7 +645,7 @@ function MediaViewerStage({
           media={media}
           playback={playback}
           setMediaElement={setMediaElement}
-          originReady={originReady}
+          origin={origin}
           element={element}
         />
       ) : null}
@@ -686,12 +687,43 @@ function MediaViewerStage({
 interface ViewerAudioProps {
   setMediaElement: (next: HTMLMediaElement | null) => void;
   playback: UseMediaPlaybackResult;
-  originReady: boolean;
+  origin: AudioWaveformOriginState;
   element: HTMLMediaElement | null;
   media: MediaPreview;
 }
 
-function ViewerAudio({ setMediaElement, playback, originReady, element, media }: ViewerAudioProps) {
+function ViewerAudio({ setMediaElement, playback, origin, element, media }: ViewerAudioProps) {
+  let waveformContent: ReactElement;
+  if (origin.ready && element) {
+    waveformContent = <ViewerWaveform element={element} media={media} />;
+  } else if (origin.error) {
+    waveformContent = (
+      <div className="waveform-error" role="alert" data-testid="viewer-waveform-error">
+        <span>{`波形初始化失败：${origin.error}`}</span>
+        <button
+          type="button"
+          data-testid="viewer-waveform-retry"
+          onPointerDown={(event) => event.stopPropagation()}
+          onPointerUp={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            origin.retry();
+          }}
+        >
+          点击重试
+        </button>
+      </div>
+    );
+  } else {
+    waveformContent = (
+      <div className="waveform-placeholder" aria-hidden="true">
+        {Array.from({ length: 48 }, (_unused, index) => (
+          <span key={index} style={{ height: `${8 + ((index * 9) % 28)}px` }} />
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="media-viewer-audio">
       <audio
@@ -735,15 +767,7 @@ function ViewerAudio({ setMediaElement, playback, originReady, element, media }:
           seekFromElementPointer(event, event.currentTarget, playback.duration, playback.seek);
         }}
       >
-        {originReady && element ? (
-          <ViewerWaveform element={element} media={media} />
-        ) : (
-          <div className="waveform-placeholder" aria-hidden="true">
-            {Array.from({ length: 48 }, (_unused, index) => (
-              <span key={index} style={{ height: `${8 + ((index * 9) % 28)}px` }} />
-            ))}
-          </div>
-        )}
+        {waveformContent}
       </div>
       <div className="media-viewer-audio-controls">
         <MediaScrubber
@@ -762,20 +786,11 @@ function ViewerAudio({ setMediaElement, playback, originReady, element, media }:
 
 function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: MediaPreview }) {
   const container = useRef<HTMLDivElement>(null);
-  const { waveColor, progressColor } = useMemo(
-    () => ({
-      waveColor: cssColorToken("--wave-unplayed"),
-      progressColor: cssColorToken("--wave-played"),
-    }),
-    [],
-  );
-  const { isReady } = useWavesurfer({
+  const { wavesurfer, isReady } = useWavesurfer({
     container,
     media: element,
     url: media.media_url,
     height: 76,
-    waveColor,
-    progressColor,
     barWidth: 2,
     barGap: 2,
     barRadius: 2,
@@ -783,6 +798,19 @@ function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: 
     interact: false,
     dragToSeek: false,
   });
+
+  useLayoutEffect(() => {
+    if (!wavesurfer) return;
+    const waveColor = cssColorToken("--wave-unplayed");
+    const progressColor = cssColorToken("--wave-played");
+    if (waveColor || progressColor) {
+      wavesurfer.setOptions({
+        ...(waveColor ? { waveColor } : {}),
+        ...(progressColor ? { progressColor } : {}),
+      });
+    }
+  }, [wavesurfer]);
+
   return (
     <div
       ref={container}
@@ -826,23 +854,49 @@ function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
   );
 }
 
-function useAudioWaveformOrigin(kind: MediaKind): boolean {
-  const [originReady, setOriginReady] = useState(false);
+interface AudioWaveformOriginState {
+  readonly ready: boolean;
+  readonly error: string;
+  readonly retry: () => void;
+}
+
+function useAudioWaveformOrigin(kind: MediaKind): AudioWaveformOriginState {
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
-    if (kind !== "audio") return;
+    if (kind !== "audio") {
+      setReady(false);
+      setError("");
+      return;
+    }
     let active = true;
+    setReady(false);
+    setError("");
     void ensureMediaOrigin()
       .then(() => {
-        if (active) setOriginReady(true);
+        if (active) {
+          setReady(true);
+          setError("");
+        }
       })
-      .catch(() => {});
+      .catch((cause) => {
+        if (active) {
+          setReady(false);
+          setError(cause instanceof Error && cause.message ? cause.message : "波形初始化失败");
+        }
+      });
     return () => {
       active = false;
     };
-  }, [kind]);
+  }, [kind, retryToken]);
 
-  return originReady;
+  const retry = useCallback(() => {
+    setRetryToken((current) => current + 1);
+  }, []);
+
+  return { ready, error, retry };
 }
 
 function handleViewerKeyDown(

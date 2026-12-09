@@ -285,6 +285,7 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
 interface ProviderConnectionFieldsProps {
   form: ProviderForm;
   locked: boolean;
+  connectionLocked?: boolean;
   busy: boolean;
   setForm: Dispatch<SetStateAction<ProviderForm>>;
   editing: ProviderSummary | null;
@@ -300,6 +301,7 @@ interface ProviderConnectionFieldsProps {
 export function ProviderConnectionFields({
   form,
   locked,
+  connectionLocked = locked,
   busy,
   setForm,
   editing,
@@ -315,7 +317,7 @@ export function ProviderConnectionFields({
     <>
       <ProviderTrackSwitch
         form={form}
-        locked={locked || busy}
+        locked={connectionLocked || busy}
         setForm={setForm}
         editing={editing}
       />
@@ -330,12 +332,12 @@ export function ProviderConnectionFields({
         </div>
       ) : null}
 
-      <TextProviderPreset form={form} locked={locked || busy} setForm={setForm} />
+      <TextProviderPreset form={form} locked={connectionLocked || busy} setForm={setForm} />
 
       {form.track === "media" ? (
         <ProviderSiteSwitch
           value={form.siteID}
-          disabled={locked || busy}
+          disabled={connectionLocked || busy}
           onChange={(siteID) =>
             setForm({
               ...form,
@@ -481,6 +483,7 @@ export function ProviderModels({
           disabled={busy}
           onChange={(event) => setManualModel(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             if (event.key === "Enter") {
               event.preventDefault();
               addManualModel();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, XIcon } from "@/components/ui/icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -46,6 +46,15 @@ function SaveToLibraryDialogContent({
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const dialogSessionRef = useRef(0);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+  const projectIDRef = useRef(projectID);
+  projectIDRef.current = projectID;
 
   const scopeProjectID = scope === "project" ? projectID : "";
   const libraryQuery = useQuery({
@@ -54,18 +63,28 @@ function SaveToLibraryDialogContent({
     enabled: open,
   });
   const folders = libraryQuery.data?.folders ?? EMPTY_FOLDERS;
+  const catalogNotReady = libraryQuery.isPending || libraryQuery.isError;
 
   useEffect(() => {
-    if (!open || !source) return;
+    dialogSessionRef.current += 1;
+    if (!open || !source) {
+      return () => {
+        dialogSessionRef.current += 1;
+      };
+    }
     setScope("project");
     setName(source.name);
     setFolderID("");
+    setSaving(false);
     setActionError("");
     const timer = window.setTimeout(() => {
       nameInputRef.current?.select();
     }, 20);
-    return () => window.clearTimeout(timer);
-  }, [open, source]);
+    return () => {
+      dialogSessionRef.current += 1;
+      window.clearTimeout(timer);
+    };
+  }, [open, projectID, source]);
 
   useEffect(() => {
     if (!open || !folderID || !libraryQuery.data) return;
@@ -73,6 +92,16 @@ function SaveToLibraryDialogContent({
       setFolderID("");
     }
   }, [folderID, libraryQuery.data, open]);
+
+  const handleDialogOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) {
+        dialogSessionRef.current += 1;
+      }
+      onOpenChange(nextOpen);
+    },
+    [onOpenChange],
+  );
 
   const handleScopeChange = (nextScope: SaveLibraryScope) => {
     if (nextScope === scope) return;
@@ -82,49 +111,105 @@ function SaveToLibraryDialogContent({
   };
 
   const createFolder = async (folderName: string) => {
+    if (catalogNotReady) return;
+    const requestScope = scope;
+    const requestProjectID = scopeProjectID;
+    const requestSession = dialogSessionRef.current;
+    const requestSource = sourceRef.current;
+    const requestBaseProjectID = projectIDRef.current;
     const created = await api.library.createFolder({
-      scope,
-      project_id: scopeProjectID,
+      scope: requestScope,
+      project_id: requestProjectID,
       parent_id: folderID,
       name: folderName,
     });
     queryClient.setQueryData<LibrarySnapshot>(
-      queryKeys.library.list(scope, scopeProjectID),
-      (current) => (current ? { ...current, folders: [...current.folders, created] } : current),
+      queryKeys.library.list(requestScope, requestProjectID),
+      (current) => {
+        if (!current) return current;
+        const exists = current.folders.some((folder) => folder.id === created.id);
+        return exists
+          ? {
+              ...current,
+              folders: current.folders.map((folder) =>
+                folder.id === created.id ? created : folder,
+              ),
+            }
+          : { ...current, folders: [...current.folders, created] };
+      },
     );
-    setFolderID(created.id);
-    setActionError("");
-    void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.library.list(requestScope, requestProjectID),
+    });
+    if (
+      openRef.current &&
+      dialogSessionRef.current === requestSession &&
+      scopeRef.current === requestScope &&
+      sourceRef.current === requestSource &&
+      projectIDRef.current === requestBaseProjectID
+    ) {
+      setFolderID(created.id);
+      setActionError("");
+    }
   };
 
   const submit = async () => {
-    if (!source || saving || !name.trim()) return;
+    if (!source || saving || catalogNotReady || !name.trim()) return;
+    const requestSession = dialogSessionRef.current;
+    const requestSource = source;
+    const requestBaseProjectID = projectID;
+    const requestScope = scope;
+    const requestProjectID = scopeProjectID;
+    const requestFolderID = folderID;
+    const requestFolders = folders;
     setSaving(true);
     setActionError("");
     try {
       const target = {
-        scope,
-        project_id: scopeProjectID,
-        folder_id: folderID,
+        scope: requestScope,
+        project_id: requestProjectID,
+        folder_id: requestFolderID,
         name: name.trim(),
       };
       const item =
-        source.kind === "asset"
+        requestSource.kind === "asset"
           ? await api.library.saveProjectAssetToLibrary({
               ...target,
-              asset_id: source.assetID,
+              asset_id: requestSource.assetID,
             })
           : await api.library.saveTextToLibrary({
               ...target,
-              text_body: source.body,
+              text_body: requestSource.body,
             });
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
-      onSaved?.(item, formatSaveDestination(scope, folders, folderID));
-      onOpenChange(false);
+      if (
+        !openRef.current ||
+        dialogSessionRef.current !== requestSession ||
+        sourceRef.current !== requestSource ||
+        projectIDRef.current !== requestBaseProjectID
+      ) {
+        return;
+      }
+      onSaved?.(item, formatSaveDestination(requestScope, requestFolders, requestFolderID));
+      handleDialogOpenChange(false);
     } catch (cause) {
+      if (
+        !openRef.current ||
+        dialogSessionRef.current !== requestSession ||
+        sourceRef.current !== requestSource ||
+        projectIDRef.current !== requestBaseProjectID
+      ) {
+        return;
+      }
       setActionError(formatApiError(cause, "library"));
     } finally {
-      setSaving(false);
+      if (
+        dialogSessionRef.current === requestSession &&
+        sourceRef.current === requestSource &&
+        projectIDRef.current === requestBaseProjectID
+      ) {
+        setSaving(false);
+      }
     }
   };
 
@@ -132,14 +217,14 @@ function SaveToLibraryDialogContent({
     actionError || (libraryQuery.isError ? formatApiError(libraryQuery.error, "library") : "");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         className="library-form-dialog"
         data-testid="save-library-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
           event.preventDefault();
-          onOpenChange(false);
+          handleDialogOpenChange(false);
         }}
       >
         <form
@@ -159,7 +244,7 @@ function SaveToLibraryDialogContent({
             <button
               type="button"
               aria-label="关闭保存资源库窗口"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleDialogOpenChange(false)}
             >
               <XIcon size={16} />
             </button>
@@ -174,11 +259,18 @@ function SaveToLibraryDialogContent({
               onChange={(event) => setName(event.target.value)}
             />
           </label>
-          <ScopeSwitch prefix="save-library" scope={scope} onChange={handleScopeChange} />
+          <ScopeSwitch
+            prefix="save-library"
+            scope={scope}
+            disabled={saving}
+            onChange={handleScopeChange}
+          />
           <FolderSelect
             testID="save-library-folder"
             folders={folders}
             value={folderID}
+            disabled={saving || catalogNotReady}
+            resetKey={`${open}:${scope}:${projectID}`}
             onChange={setFolderID}
             onCreateFolder={createFolder}
           />
@@ -188,14 +280,14 @@ function SaveToLibraryDialogContent({
             </p>
           ) : null}
           <div className="library-form-actions">
-            <button type="button" onClick={() => onOpenChange(false)}>
+            <button type="button" onClick={() => handleDialogOpenChange(false)}>
               取消
             </button>
             <button
               className="is-primary"
               type="submit"
               data-testid="save-library-submit"
-              disabled={saving || !name.trim()}
+              disabled={saving || catalogNotReady || !name.trim()}
             >
               {saving ? <LoaderCircle className="spin" size={14} /> : null}
               保存

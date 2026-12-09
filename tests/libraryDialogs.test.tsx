@@ -1,0 +1,356 @@
+import { describe, expect, spyOn, test } from "bun:test";
+import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createAppQueryClient, queryKeys } from "@/api/queries";
+import {
+  LibraryTextPreviewDialog,
+  SavedPromptDetailDialog,
+} from "@/features/library/AssetUsageDialog";
+import { SavePromptDialog } from "@/features/library/SavePromptDialog";
+import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
+import type { AssetItem, AssetMetadata, Folder, LibrarySnapshot, SavedPrompt } from "@/mygo";
+import { click, flushMicrotasks, render, setInput } from "./helpers/dom";
+import { makeProvider } from "./helpers/factories";
+import { registerCleanup } from "./setup";
+
+const meta = { scope: "project", created_at: 0, updated_at: 0 } as const;
+
+function makeFolder(id: string, name: string, scope: "project" | "global" = "project"): Folder {
+  return {
+    id,
+    name,
+    scope,
+    project_id: scope === "project" ? "project" : undefined,
+    created_at: 0,
+    updated_at: 0,
+  };
+}
+
+function makePrompt(overrides: Partial<SavedPrompt> = {}): SavedPrompt {
+  return {
+    ...meta,
+    id: "prompt-1",
+    name: "提示词 1",
+    node_kind: "image",
+    provider_id: "provider-1",
+    model_id: "model-1",
+    input_mode: "generate",
+    prompt: "雨夜镜头",
+    params_json: "{}",
+    attachments: [],
+    ...overrides,
+  };
+}
+
+describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
+  test("SaveToLibraryDialog disables actions until catalog ready, deduplicates folder cache, and isolates sessions", async () => {
+    const projectList = Promise.withResolvers<LibrarySnapshot>();
+    const globalList = Promise.withResolvers<LibrarySnapshot>();
+    const createFolderDeferred = Promise.withResolvers<Folder>();
+    const saveDeferred = Promise.withResolvers<AssetItem>();
+    const client: QueryClient = createAppQueryClient();
+    const savedCalls: AssetItem[] = [];
+    const openChanges: boolean[] = [];
+
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+      client.clear();
+    });
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Library.ListLibrary") {
+            return args[0] === "global" ? globalList.promise : projectList.promise;
+          }
+          if (method === "Library.CreateFolder") {
+            return createFolderDeferred.promise;
+          }
+          if (method === "Library.SaveProjectAssetToLibrary") {
+            return saveDeferred.promise;
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const sourceA = { kind: "asset" as const, assetID: "asset-a", name: "素材 A" };
+    const sourceB = { kind: "asset" as const, assetID: "asset-b", name: "素材 B" };
+    const view = await render(
+      <QueryClientProvider client={client}>
+        <SaveToLibraryDialog
+          open
+          projectID="project"
+          source={sourceA}
+          onOpenChange={(next) => openChanges.push(next)}
+          onSaved={(item) => savedCalls.push(item)}
+        />
+      </QueryClientProvider>,
+    );
+    await flushMicrotasks();
+
+    // 目录未就绪时保存与新建目录按钮均禁用
+    expect(view.byTestID<HTMLButtonElement>("save-library-submit").disabled).toBe(true);
+    expect(
+      view.byTestID<HTMLButtonElement>("save-library-folder-create-toggle").disabled,
+    ).toBe(true);
+
+    await act(async () => {
+      projectList.resolve({ folders: [], asset_items: [], prompts: [] });
+    });
+    await flushMicrotasks(2);
+    expect(view.byTestID<HTMLButtonElement>("save-library-submit").disabled).toBe(false);
+
+    // 在 project 范围发起新建目录，期间切换到 global 且模拟事件先写入重复 ID
+    await click(view.byTestID("save-library-folder-create-toggle"));
+    await setInput(view.byTestID<HTMLInputElement>("save-library-folder-create-input"), "新目录");
+    await click(view.byTestID("save-library-folder-create-submit"));
+
+    await click(view.byTestID("save-library-scope-global"));
+    expect(view.byTestID<HTMLButtonElement>("save-library-submit").disabled).toBe(true);
+
+    const createdFolder = makeFolder("folder-new", "新目录", "project");
+    client.setQueryData<LibrarySnapshot>(queryKeys.library.list("project", "project"), {
+      folders: [createdFolder],
+      asset_items: [],
+      prompts: [],
+    });
+
+    await act(async () => {
+      createFolderDeferred.resolve(createdFolder);
+    });
+    await flushMicrotasks(2);
+
+    const projectCache = client.getQueryData<LibrarySnapshot>(
+      queryKeys.library.list("project", "project"),
+    );
+    expect(projectCache?.folders.filter((folder) => folder.id === "folder-new")).toHaveLength(1);
+    expect(view.byTestID("save-library-folder").textContent).toContain("根目录");
+
+    // global 范围失败时禁用保存且提示错误
+    await act(async () => {
+      globalList.reject(new Error("library: global unavailable"));
+      await globalList.promise.catch(() => {});
+    });
+    await flushMicrotasks(2);
+    expect(view.byTestID<HTMLButtonElement>("save-library-submit").disabled).toBe(true);
+    expect(view.byTestID("save-library-dialog").textContent).toContain("资源库操作失败");
+
+    // 切回 project 发起保存，中途切换来源，迟到保存响应不得关闭弹窗或触发 onSaved
+    await click(view.byTestID("save-library-scope-project"));
+    await flushMicrotasks(2);
+    await click(view.byTestID("save-library-submit"));
+    await view.rerender(
+      <QueryClientProvider client={client}>
+        <SaveToLibraryDialog
+          open
+          projectID="project"
+          source={sourceB}
+          onOpenChange={(next) => openChanges.push(next)}
+          onSaved={(item) => savedCalls.push(item)}
+        />
+      </QueryClientProvider>,
+    );
+    await flushMicrotasks();
+
+    await act(async () => {
+      saveDeferred.resolve({
+        id: "saved-a",
+        scope: "project",
+        project_id: "project",
+        kind: "image",
+        name: "素材 A",
+        created_at: 0,
+        updated_at: 0,
+      });
+    });
+    await flushMicrotasks(2);
+    expect(savedCalls).toEqual([]);
+    expect(openChanges).toEqual([]);
+    expect(view.byTestID<HTMLInputElement>("save-library-name").value).toBe("素材 B");
+  });
+
+  test("SavePromptDialog blocks submit when library query fails and ignores stale submit after close", async () => {
+    const projectList = Promise.withResolvers<LibrarySnapshot>();
+    const savePromptDeferred = Promise.withResolvers<SavedPrompt>();
+    const metadata: AssetMetadata = {
+      asset_id: "asset-1",
+      project_id: "project",
+      provider_id: "provider-1",
+      model_id: "model-1",
+      input_mode: "generate",
+      prompt: "城市夜景",
+      params_json: "{}",
+      created_at: 0,
+      inputs: [],
+    };
+    const savedCalls: SavedPrompt[] = [];
+    const openChanges: boolean[] = [];
+
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.GetAssetMetadata") return metadata;
+          if (method === "Library.ListLibrary") return projectList.promise;
+          if (method === "Library.SavePromptFromAsset") return savePromptDeferred.promise;
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const view = await render(
+      <SavePromptDialog
+        open
+        projectID="project"
+        sourceNodeID="node-1"
+        sourceAssetID="asset-1"
+        nodeKind="image"
+        onOpenChange={(next) => openChanges.push(next)}
+        onSaved={(prompt) => savedCalls.push(prompt)}
+      />,
+    );
+    await flushMicrotasks(2);
+
+    // 元数据已就绪但目录未就绪，禁止提交
+    expect(view.byTestID<HTMLButtonElement>("save-prompt-submit").disabled).toBe(true);
+
+    await act(async () => {
+      projectList.resolve({ folders: [], asset_items: [], prompts: [] });
+    });
+    await flushMicrotasks(2);
+    expect(view.byTestID<HTMLButtonElement>("save-prompt-submit").disabled).toBe(false);
+
+    // 提交保存后关闭窗口，迟到响应不得再调用 onSaved 或 onOpenChange
+    await click(view.byTestID("save-prompt-submit"));
+    await view.rerender(
+      <SavePromptDialog
+        open={false}
+        projectID="project"
+        sourceNodeID="node-1"
+        sourceAssetID="asset-1"
+        nodeKind="image"
+        onOpenChange={(next) => openChanges.push(next)}
+        onSaved={(prompt) => savedCalls.push(prompt)}
+      />,
+    );
+    await flushMicrotasks();
+
+    await act(async () => {
+      savePromptDeferred.resolve(makePrompt());
+    });
+    await flushMicrotasks(2);
+    expect(savedCalls).toEqual([]);
+    expect(openChanges).toEqual([]);
+  });
+});
+
+describe("AssetUsageDialog provider lookup and copy timers", () => {
+  test("SavedPromptDetailDialog distinguishes provider query failure from removed provider", async () => {
+    let failProviders = true;
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Generation.ListProviders") {
+            if (failProviders) throw new Error("provider lookup failed");
+            return [makeProvider({ id: "other-provider", name: "其他服务商" })];
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const prompt = makePrompt({ provider_id: "missing-provider" });
+    const errView = await render(
+      <SavedPromptDetailDialog prompt={prompt} onOpenChange={() => {}} />,
+    );
+    await flushMicrotasks(2);
+    const errDlg = errView.byTestID("saved-prompt-detail-dialog");
+    expect(errDlg.textContent).toContain("服务商读取失败");
+    expect(errDlg.textContent).not.toContain("原服务商已移除");
+    expect(errDlg.querySelector(".is-warning")).toBeNull();
+    await errView.unmount();
+
+    failProviders = false;
+    const removedView = await render(
+      <SavedPromptDetailDialog prompt={prompt} onOpenChange={() => {}} />,
+    );
+    await flushMicrotasks(2);
+    const removedDlg = removedView.byTestID("saved-prompt-detail-dialog");
+    expect(removedDlg.textContent).toContain("原服务商已移除（应用后需重新选型）");
+    expect(removedDlg.querySelector(".is-warning")).not.toBeNull();
+  });
+
+  test("LibraryTextPreviewDialog and SavedPromptDetailDialog clear copy timers on switch and unmount", async () => {
+    const clearSpy = spyOn(window, "clearTimeout");
+    const clip = { writeText: async () => {} };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clip });
+    registerCleanup(() => {
+      Reflect.deleteProperty(navigator, "clipboard");
+      Reflect.deleteProperty(globalThis, "mygo");
+      clearSpy.mockRestore();
+    });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Generation.ListProviders") return [];
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const textA: AssetItem = {
+      ...meta,
+      id: "text-a",
+      kind: "text",
+      name: "文本 A",
+      text_body: "第一段正文",
+    };
+    const textB: AssetItem = {
+      ...meta,
+      id: "text-b",
+      kind: "text",
+      name: "文本 B",
+      text_body: "第二段正文",
+    };
+    const textView = await render(
+      <LibraryTextPreviewDialog item={textA} onOpenChange={() => {}} />,
+    );
+    await click(
+      Array.from(document.querySelectorAll("button")).find((el) =>
+        el.textContent?.includes("复制正文"),
+      )!,
+    );
+    await flushMicrotasks();
+    expect(document.body.textContent).toContain("已复制");
+
+    const callsBeforeSwitch = clearSpy.mock.calls.length;
+    await textView.rerender(<LibraryTextPreviewDialog item={textB} onOpenChange={() => {}} />);
+    expect(clearSpy.mock.calls.length).toBeGreaterThan(callsBeforeSwitch);
+    await textView.unmount();
+
+    const promptView = await render(
+      <SavedPromptDetailDialog prompt={makePrompt()} onOpenChange={() => {}} />,
+    );
+    await flushMicrotasks();
+    await click(
+      Array.from(document.querySelectorAll("button")).find((el) =>
+        el.textContent?.trim() === "复制",
+      )!,
+    );
+    await flushMicrotasks();
+    const callsBeforeUnmount = clearSpy.mock.calls.length;
+    await promptView.unmount();
+    expect(clearSpy.mock.calls.length).toBeGreaterThan(callsBeforeUnmount);
+  });
+});

@@ -1,10 +1,11 @@
-import type {
-  Dispatch,
-  MouseEvent,
-  PointerEvent,
-  ReactElement,
-  RefObject,
-  SetStateAction,
+import {
+  useMemo,
+  type Dispatch,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+  type RefObject,
+  type SetStateAction,
 } from "react";
 import {
   ArrowUp,
@@ -27,7 +28,7 @@ import {
 } from "./LibraryCards";
 import { LibraryTreeSidebar } from "./LibraryTreeSidebar";
 import {
-  directFolderCount,
+  buildDirectFolderCountMap,
   type ApplyPromptOutcome,
   type ClipboardItem,
   type DragPayload,
@@ -74,8 +75,7 @@ export interface LibraryBrowserPanelProps {
   setCreatingFolderParent: Dispatch<SetStateAction<string | null>>;
   setClipboard: Dispatch<SetStateAction<ClipboardItem | null>>;
   setBlankMenuAnchor: Dispatch<SetStateAction<MenuAnchor | null>>;
-  setMoveError: Dispatch<SetStateAction<string>>;
-  setMoveTarget: Dispatch<SetStateAction<MoveTarget | null>>;
+  openMoveDialog: (target: MoveTarget) => void;
   setTextPreview: Dispatch<SetStateAction<AssetItem | null>>;
   setPromptDetail: Dispatch<SetStateAction<SavedPrompt | null>>;
   beginDrag: (payload: DragPayload, event: PointerEvent<HTMLElement>) => void;
@@ -133,8 +133,7 @@ export function LibraryBrowserPanel({
   setCreatingFolderParent,
   setClipboard,
   setBlankMenuAnchor,
-  setMoveError,
-  setMoveTarget,
+  openMoveDialog,
   setTextPreview,
   setPromptDetail,
   beginDrag,
@@ -151,6 +150,11 @@ export function LibraryBrowserPanel({
   onPreviewLibraryItem,
   handleBlankContextMenu,
 }: LibraryBrowserPanelProps): ReactElement {
+  const directCountMap = useMemo(
+    () => buildDirectFolderCountMap(snapshot.asset_items, snapshot.prompts),
+    [snapshot.asset_items, snapshot.prompts],
+  );
+
   return (
     <div className="library-tree-layout">
       <LibraryTreeSidebar
@@ -158,6 +162,7 @@ export function LibraryBrowserPanel({
         folders={snapshot.folders}
         items={snapshot.asset_items}
         prompts={snapshot.prompts}
+        directCountMap={directCountMap}
         folderFilter={folderFilter}
         dropTargetFolderID={dropTargetFolderID}
         editingFolder={
@@ -177,15 +182,14 @@ export function LibraryBrowserPanel({
           void commitRename("folder", folder.id, folder.name, nextName)
         }
         onCancelRename={() => setInlineEdit(null)}
-        onMoveFolder={(folder) => {
-          setMoveError("");
-          setMoveTarget({
+        onMoveFolder={(folder) =>
+          openMoveDialog({
             kind: "folder",
             id: folder.id,
             name: folder.name,
             currentFolderID: folder.parent_id ?? "",
-          });
-        }}
+          })
+        }
         onDeleteFolder={(folder) => void deleteFolder(folder.id)}
       />
       <section className="library-library-content">
@@ -327,7 +331,7 @@ export function LibraryBrowserPanel({
                 <LibraryFolderCard
                   key={folder.id}
                   folder={folder}
-                  itemCount={directFolderCount(folder.id, snapshot.asset_items, snapshot.prompts)}
+                  itemCount={directCountMap.get(folder.id) ?? 0}
                   selected={selection?.kind === "folder" && selection.id === folder.id}
                   dropActive={dropTargetFolderID === folder.id}
                   renaming={
@@ -354,15 +358,14 @@ export function LibraryBrowserPanel({
                     void commitRename("folder", folder.id, folder.name, nextName)
                   }
                   onCancelRename={() => setInlineEdit(null)}
-                  onMove={() => {
-                    setMoveError("");
-                    setMoveTarget({
+                  onMove={() =>
+                    openMoveDialog({
                       kind: "folder",
                       id: folder.id,
                       name: folder.name,
                       currentFolderID: folder.parent_id ?? "",
-                    });
-                  }}
+                    })
+                  }
                   onDelete={() => void deleteFolder(folder.id)}
                 />
               ))}
@@ -430,15 +433,14 @@ export function LibraryBrowserPanel({
                           folderID: item.folder_id ?? "",
                         })
                       }
-                      onMove={() => {
-                        setMoveError("");
-                        setMoveTarget({
+                      onMove={() =>
+                        openMoveDialog({
                           kind: "asset",
                           id: item.id,
                           name: item.name,
                           currentFolderID: item.folder_id ?? "",
-                        });
-                      }}
+                        })
+                      }
                       onDelete={() => void deleteItem("asset", item.id)}
                     />
                   ))
@@ -487,15 +489,14 @@ export function LibraryBrowserPanel({
                             folderID: prompt.folder_id ?? "",
                           })
                         }
-                        onMove={() => {
-                          setMoveError("");
-                          setMoveTarget({
+                        onMove={() =>
+                          openMoveDialog({
                             kind: "prompt",
                             id: prompt.id,
                             name: prompt.name,
                             currentFolderID: prompt.folder_id ?? "",
-                          });
-                        }}
+                          })
+                        }
                         onDelete={() => void deleteItem("prompt", prompt.id)}
                       />
                     );
@@ -551,7 +552,10 @@ export function LibraryBrowserPanel({
             </MenuItem>
             <MenuItem
               disabled={
-                !clipboard || folderFilter === "all" || clipboard.folderID === selectedFolderID
+                pasting ||
+                !clipboard ||
+                folderFilter === "all" ||
+                clipboard.folderID === selectedFolderID
               }
               onClick={() => void pasteClipboard()}
             >

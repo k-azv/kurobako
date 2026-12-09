@@ -183,6 +183,22 @@ export function descendantFolderIDs(folders: readonly Folder[], folderID: string
   return descendants;
 }
 
+export function buildDirectFolderCountMap(
+  assetItems: readonly AssetItem[],
+  prompts: readonly SavedPrompt[],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of assetItems) {
+    const folderID = item.folder_id ?? ROOT_FOLDER_ID;
+    counts.set(folderID, (counts.get(folderID) ?? 0) + 1);
+  }
+  for (const prompt of prompts) {
+    const folderID = prompt.folder_id ?? ROOT_FOLDER_ID;
+    counts.set(folderID, (counts.get(folderID) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export function directFolderCount(
   folderID: string,
   assetItems: readonly AssetItem[],

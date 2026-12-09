@@ -1,6 +1,9 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { ComponentProps } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createAppQueryClient, queryKeys } from "@/api/queries";
 import type { VersionApplyOutcome } from "@/features/canvas/draftOverwritePreview";
+import * as mediaOrigin from "@/lib/mediaOrigin";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { MetadataPanel } from "@/features/media/mediaViewerMetadata";
 import {
@@ -341,10 +344,64 @@ describe("MetadataPanel catalog and raw JSON", () => {
         expect(facts()).toContain(label);
         has(degraded, "viewer-metadata-degradation", label);
       }
+
+      // 双目录已有缓存时，后台刷新失败仍保留已加载的可读名称与参数标签
+      const cachedClient = createAppQueryClient();
+      cachedClient.setQueryData(queryKeys.providers.list(), [provider]);
+      cachedClient.setQueryData(queryKeys.providers.models("video"), [catalogModel()]);
+      providerSpy.mockRejectedValue(new Error("background refresh failed"));
+      modelSpy.mockResolvedValue([catalogModel()]);
+      await cleanupDom();
+      const cachedView = await render(
+        <QueryClientProvider client={cachedClient}>
+          <MetadataPanel metadata={meta()} {...basePanel} />
+        </QueryClientProvider>,
+      );
+      await flushMicrotasks(2);
+      expect(facts()).toContain("MiniMax 主账号");
+      expect(facts()).toContain("海螺视频 2.3");
+      has(cachedView, "viewer-parameter-duration", "5 秒");
+      expect(cachedView.queryTestID("viewer-metadata-degradation")).toBeNull();
+      cachedClient.clear();
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
       providerSpy.mockRestore();
       modelSpy.mockRestore();
+    }
+  });
+
+  test("MediaViewer shows retry prompt when audio waveform origin fails and retries on click", async () => {
+    let attempts = 0;
+    const regSpy = spyOn(mediaOrigin, "ensureMediaOrigin").mockImplementation(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("origin register failed");
+    });
+    try {
+      const view = await openViewer(
+        {
+          kind: "audio",
+          media: makeMediaPreview({
+            name: "测试音频.mp3",
+            mime_type: "audio/mpeg",
+            media_url: "/versions/audio.mp3",
+            size_bytes: 128,
+            duration_ms: 4000,
+          }),
+          versions: undefined,
+        },
+        { versionSwitchFlow: undefined },
+      );
+      expect(attempts).toBe(1);
+      has(view, "viewer-waveform-error", "origin register failed");
+      expect(view.queryTestID("viewer-audio-waveform")).toBeNull();
+
+      await click(view.byTestID("viewer-waveform-retry"));
+      await flushMicrotasks(2);
+      expect(attempts).toBe(2);
+      expect(view.queryTestID("viewer-waveform-error")).toBeNull();
+      expect(view.queryTestID("viewer-audio-waveform")).not.toBeNull();
+    } finally {
+      regSpy.mockRestore();
     }
   });
 });
