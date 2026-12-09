@@ -49,6 +49,7 @@ import {
   ConfigurationFeedback,
   ConfigurationModeRow,
   ConfigurationNotice,
+  ConfigurationPromptWell,
   ConfigurationTaskFeedback,
   ConfigurationTextReferences,
   ConfigurationWarningStrip,
@@ -1192,7 +1193,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               activeSlotValue={activeSlotValue}
             />
 
-            <div className="configuration-prompt-well">
+            <ConfigurationPromptWell>
               <ConfigurationTextReferences
                 slots={textSlots}
                 sources={sources}
@@ -1209,15 +1210,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
                 onChange={editPrompt}
                 onBlur={flushPrompt}
               />
-            </div>
+            </ConfigurationPromptWell>
 
-            <ConfigurationNotice
-              noticeText={notice}
-              onClose={() => {
-                setNotice("");
-              }}
-            />
-
+            <ConfigurationNotice noticeText={notice} onClose={() => setNotice("")} />
             <ConfigurationWarningStrip warnings={readiness.warnings} />
 
             <ConfigurationFeedback
@@ -1230,6 +1225,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             />
 
             <ConfigurationFooter
+              audio={audio}
               modelPopoverOpen={modelPopoverOpen}
               setModelPopoverOpen={setModelPopoverOpen}
               readOnly={readOnly}

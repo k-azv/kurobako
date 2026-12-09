@@ -248,7 +248,7 @@ describe("reference picker", () => {
     await picker.search("不存在");
     await click(picker.byTestID("reference-filter-local"));
     expect(picker.byTestID("reference-tab-local").getAttribute("aria-selected")).toBe("true");
-    expect(document.querySelector(".reference-local-upload")).not.toBeNull();
+    expect(picker.queryTestID("reference-local-upload")).not.toBeNull();
     await picker.unmount();
 
     const fullPicker = await mountPicker({
@@ -260,7 +260,7 @@ describe("reference picker", () => {
       roleSlots: [roleSlot("first_frame", "首帧", 1, 0)],
     });
     await fullPicker.clickTab("local");
-    expect(document.querySelector(".reference-local-upload")).toBeNull();
+    expect(fullPicker.queryTestID("reference-local-upload")).toBeNull();
     expect(document.body.textContent).toContain("当前输入模式的参考配额已满");
   });
 

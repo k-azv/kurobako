@@ -282,7 +282,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
     });
     const rendered = await mountConfiguration("node-unmount");
     await settle();
-    const dom = rendered.container.querySelector<HTMLElement>(".configuration-prompt-input")!;
+    const dom = rendered.byTestID("configuration-prompt-input");
     const view = [...capture.views][0]!;
     await startComp(dom);
     // 同一同步帧内确认「基于」并立即卸载浮舱（模拟切节点发生在 compositionend 微任务之前）
@@ -337,7 +337,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
     const rendered = await render(nodeElement("node-a"));
     registerCleanup(settle);
     await waitFor(() => capture.views.size === 1, "editor ready");
-    const dom = rendered.container.querySelector<HTMLElement>(".configuration-prompt-input")!;
+    const dom = rendered.byTestID("configuration-prompt-input");
     const view = [...capture.views][0]!;
     await waitFor(() => view.state.doc.textContent === "节点A", "node-a loaded");
 
@@ -386,9 +386,8 @@ describe("PromptEditor and NodeConfiguration integration", () => {
 
     const rendered = await mountConfiguration("node-submit");
     await waitFor(() => capture.views.size === 1, "editor ready");
-    const generate =
-      rendered.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
-    const input = rendered.container.querySelector<HTMLElement>(".configuration-prompt-input")!;
+    const generate = rendered.byTestID<HTMLButtonElement>("configuration-generate");
+    const input = rendered.byTestID("configuration-prompt-input");
     const view = [...capture.views][0]!;
     await waitFor(() => input.textContent === "旧提示词", "initial prompt loaded");
     expect(generate.disabled).toBe(false);
@@ -397,8 +396,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
       view.dispatch(view.state.tr.insertText("完成", endPos(view)));
       generate.click();
     });
-    const submitting =
-      rendered.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    const submitting = rendered.byTestID<HTMLButtonElement>("configuration-generate");
     expect(submitting.disabled).toBe(true);
     expect(submitting.dataset.generateState).toBe("busy");
     expect(calls).toEqual([]);

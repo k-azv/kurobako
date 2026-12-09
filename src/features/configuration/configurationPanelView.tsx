@@ -11,8 +11,12 @@ import {
   type SetStateAction,
 } from "react";
 import { onFileDrop } from "mygo-runtime";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { Surface } from "@/components/ui/surface";
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
+import { cn } from "@/lib/utils";
 import { api, type ModelCapabilities, type Node, type TaskSummary } from "@/api/client";
 import { NodeNameControl } from "@/components/shared/NodeNameControl";
 import {
@@ -66,34 +70,48 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
   onTaskActionErrorDismiss,
 }: ConfigurationTaskBarProps): ReactElement {
   return (
-    <div
-      className="configuration-task-bar"
+    <Surface
+      variant="elevated"
+      radius="sm"
+      rim="resting"
+      className="configuration-task-bar flex min-h-[34px] min-w-0 flex-col items-stretch gap-1.5 bg-interactive-rest px-2.5 py-1.5 pr-2 data-[task-status=uncertain]:bg-status-warning-soft data-[task-status=uncertain]:ring-status-warning-border"
       data-testid="configuration-task-bar"
       data-task-status={task.status}
       aria-live="polite"
     >
-      <div className="configuration-task-row">
-        <span className="configuration-task-status">
+      <div className="flex min-h-[22px] min-w-0 items-center gap-[9px]">
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-xs leading-[1.3] font-semibold whitespace-nowrap tabular-nums text-ink-primary">
           {task.status === "uncertain" || isTerminalTaskStatus(task.status) ? (
-            <CircleAlert size={13} />
+            <CircleAlert
+              size={13}
+              className={cn(
+                "flex-none",
+                task.status === "uncertain" ? "text-status-warning" : "text-status-running",
+              )}
+            />
           ) : (
-            <LoaderCircle className="spin" size={13} />
+            <LoaderCircle className="spin flex-none text-status-running" size={13} />
           )}
           <span>{taskStatusLabel(task)}</span>
           {task.status === "uncertain" && task.error_message ? (
-            <span className="configuration-task-reason" title={task.error_message}>
+            <span
+              className="max-w-[160px] truncate text-[11px] font-normal text-ink-muted"
+              title={task.error_message}
+            >
               {task.error_message}
             </span>
           ) : null}
         </span>
         {taskActions.length ? (
-          <span className="configuration-task-actions">
+          <span className="ml-auto flex flex-none items-center gap-[5px]">
             {taskActions.map((action) => {
               const pending = pendingTaskAction === action;
               return (
-                <button
+                <Button
                   key={action}
-                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-6! gap-1! bg-interactive-hover! px-2! text-[11px]! text-ink-secondary! shadow-none! hover:bg-interactive-strong! hover:text-ink-primary!"
                   data-testid={`dock-task-action-${action}`}
                   disabled={pendingTaskAction !== undefined || !onTaskAction}
                   onClick={() => {
@@ -102,7 +120,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
                 >
                   {pending ? <LoaderCircle className="spin" size={11} /> : null}
                   <span>{TASK_ACTION_LABELS[action]}</span>
-                </button>
+                </Button>
               );
             })}
           </span>
@@ -120,7 +138,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
           onDismiss={onTaskActionErrorDismiss}
         />
       ) : null}
-    </div>
+    </Surface>
   );
 });
 
@@ -139,13 +157,26 @@ export const ConfigurationTextReferences = memo(function ConfigurationTextRefere
 }: ConfigurationTextReferencesProps): ReactElement | null {
   if (slots.length === 0) return null;
   return (
-    <div className="configuration-text-references">
+    <div className="flex flex-wrap gap-[5px]">
       {slots.map(({ slot, id }) => (
-        <span key={id} className="configuration-text-pill">
-          <b aria-hidden="true">T</b>
+        <Chip
+          key={id}
+          variant="status"
+          size="xs"
+          className="configuration-text-pill h-auto max-w-full gap-[5px] bg-interactive-hover py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary ring-0"
+        >
+          <b
+            className="grid size-4 flex-none place-items-center rounded-full bg-interactive-active font-mono text-[11px] text-ink-secondary"
+            aria-hidden="true"
+          >
+            T
+          </b>
           <LinkedReferenceBadge kind={slot.kind} />
-          <span>{summarizeTextSource(sources[slot.source_node_id]?.text_body)}</span>
+          <span className="truncate">
+            {summarizeTextSource(sources[slot.source_node_id]?.text_body)}
+          </span>
           <button
+            className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
             type="button"
             aria-label="断开文本引用"
             title="断开文本引用"
@@ -155,7 +186,7 @@ export const ConfigurationTextReferences = memo(function ConfigurationTextRefere
           >
             <XIcon size={11} />
           </button>
-        </span>
+        </Chip>
       ))}
     </div>
   );
@@ -165,6 +196,17 @@ function summarizeTextSource(value?: string): string {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
   if (!text) return "文本节点";
   return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+}
+
+export function ConfigurationPromptWell({ children }: { children: ReactNode }): ReactElement {
+  return (
+    <div
+      className="configuration-prompt-well flex flex-col gap-[7px] rounded-lg bg-input px-3 py-2.5 transition-colors duration-160 ease-optical focus-within:bg-input-hover"
+      data-testid="configuration-prompt-well"
+    >
+      {children}
+    </div>
+  );
 }
 
 export interface ConfigurationFeedbackProps {
@@ -189,42 +231,51 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
   ];
   if (!messages.length) return null;
   return (
-    <div className="configuration-feedback" data-testid="configuration-feedback" role="alert">
-      {messages.map((message) => (
-        <p key={message}>{message}</p>
+    <div
+      className="configuration-feedback rounded-sm bg-status-failed-soft px-2.5 py-[7px] text-[13px] leading-[1.45] text-status-failed select-text"
+      data-testid="configuration-feedback"
+      role="alert"
+    >
+      {messages.map((message, index) => (
+        <p key={message} className={cn("m-0 truncate", index > 0 && "mt-[3px]")}>
+          {message}
+        </p>
       ))}
       {saveError && onRetrySave ? (
-        <button
-          type="button"
-          className="configuration-retry-save"
+        <Button
+          variant="secondary"
+          size="sm"
+          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! ring-1 ring-inset ring-status-failed-border hover:bg-status-failed-border!"
           data-testid="retry-draft-save"
           onClick={onRetrySave}
         >
           <RotateCcw size={12} aria-hidden="true" />
           重试保存
-        </button>
+        </Button>
       ) : null}
       {error && onRetryMutation ? (
-        <button
-          type="button"
-          className="configuration-retry-save"
+        <Button
+          variant="secondary"
+          size="sm"
+          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! ring-1 ring-inset ring-status-failed-border hover:bg-status-failed-border!"
           data-testid="retry-mutation-error"
           onClick={onRetryMutation}
         >
           <RotateCcw size={12} aria-hidden="true" />
           {retryMutationLabel ?? "重试"}
-        </button>
+        </Button>
       ) : null}
       {error && onDismissError ? (
-        <button
-          type="button"
-          className="configuration-retry-save"
+        <Button
+          variant="secondary"
+          size="sm"
+          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! ring-1 ring-inset ring-status-failed-border hover:bg-status-failed-border!"
           data-testid="clear-mutation-error"
           onClick={onDismissError}
         >
           <XIcon size={12} aria-hidden="true" />
           清除
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -239,11 +290,17 @@ export const ConfigurationWarningStrip = memo(function ConfigurationWarningStrip
 }: ConfigurationWarningStripProps): ReactElement | null {
   if (!warnings.length) return null;
   return (
-    <div className="configuration-warning" data-testid="configuration-warning" role="status">
-      <CircleAlert size={12} aria-hidden="true" />
-      <div className="configuration-warning-list">
+    <div
+      className="configuration-warning flex items-start gap-[7px] rounded-sm border border-status-warning-border bg-status-warning-soft px-[9px] py-1.5 text-xs leading-[1.45] text-ink-secondary select-text"
+      data-testid="configuration-warning"
+      role="status"
+    >
+      <CircleAlert className="mt-0.5 flex-none text-status-warning" size={12} aria-hidden="true" />
+      <div className="grid min-w-0 gap-[3px]">
         {warnings.map((warning) => (
-          <p key={warning}>{warning}</p>
+          <p key={warning} className="m-0 truncate">
+            {warning}
+          </p>
         ))}
       </div>
     </div>
@@ -274,34 +331,58 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   quotaEntries,
 }: ConfigurationModeRowProps): ReactElement {
   return (
-    <div className="configuration-mode-row" data-generate-state={readiness.state}>
+    <div
+      className="flex min-w-0 items-center justify-between gap-2.5"
+      data-generate-state={readiness.state}
+    >
       <NodeNameControl nodeID={nodeID} name={nodeName} surface="dock" />
-      <div className="configuration-mode-tabs" role="group" aria-label="输入模式">
-        {model?.modes.map((value) => (
-          <button
-            key={value.id}
-            className={value.id === inputMode ? "is-active" : ""}
-            type="button"
-            aria-pressed={value.id === inputMode}
-            disabled={readOnly}
-            onClick={() => {
-              if (!hasDraft) return;
-              changeInputMode(value.id);
-            }}
-          >
-            {value.label}
-          </button>
-        ))}
+      <div
+        className="configuration-mode-tabs flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        role="group"
+        aria-label="输入模式"
+        data-testid="configuration-mode-tabs"
+      >
+        {model?.modes.map((value) => {
+          const active = value.id === inputMode;
+          return (
+            <button
+              key={value.id}
+              className={cn(
+                "h-[25px] cursor-pointer rounded-xs border-0 px-2.5 text-xs whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                active
+                  ? "is-active bg-interactive-active font-semibold text-ink-primary disabled:bg-interactive-rest disabled:text-ink-secondary"
+                  : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary disabled:bg-transparent disabled:text-ink-muted",
+              )}
+              type="button"
+              aria-pressed={active}
+              disabled={readOnly}
+              onClick={() => {
+                if (!hasDraft) return;
+                changeInputMode(value.id);
+              }}
+            >
+              {value.label}
+            </button>
+          );
+        })}
       </div>
       {quotaEntries.length ? (
-        <div className="configuration-quota" aria-label="参考素材配额">
+        <div
+          className="configuration-quota ml-auto flex flex-none items-center gap-[9px]"
+          aria-label="参考素材配额"
+          data-testid="configuration-quota"
+        >
           {quotaEntries.map((entry) => {
             const Icon = quotaIcons[entry.kind];
             const exceeded = entry.used > entry.maximum;
             return (
               <span
                 key={entry.kind}
-                className={`quota-chip${exceeded ? " is-exceeded" : ""}`}
+                className={cn(
+                  "quota-chip inline-flex items-center gap-1 font-mono text-[11px] tabular-nums",
+                  exceeded ? "is-exceeded text-status-failed" : "text-ink-muted",
+                )}
+                data-testid={`quota-chip-${entry.kind}`}
                 data-exceeded={exceeded ? "true" : undefined}
                 title={
                   exceeded
@@ -310,7 +391,11 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
                 }
                 aria-label={`${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}`}
               >
-                <Icon size={12} aria-hidden="true" />
+                <Icon
+                  size={12}
+                  aria-hidden="true"
+                  className={exceeded ? "opacity-100" : "opacity-70"}
+                />
                 <span>
                   {entry.used}/{entry.maximum}
                 </span>
@@ -376,10 +461,14 @@ export function ConfigurationNotice({
 }: ConfigurationNoticeProps): ReactElement | null {
   if (!noticeText) return null;
   return (
-    <div className="configuration-notice" role="status" data-testid="configuration-notice">
-      <span>{noticeText}</span>
+    <div
+      className="flex items-start gap-2 rounded-sm bg-interactive-rest px-2.5 py-[7px] text-[13px] leading-[1.45] text-ink-secondary select-text"
+      role="status"
+      data-testid="configuration-notice"
+    >
+      <span className="min-w-0 flex-1">{noticeText}</span>
       <button
-        className="configuration-notice-close"
+        className="grid size-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
         type="button"
         data-testid="configuration-notice-close"
         aria-label="关闭提示"
@@ -478,9 +567,13 @@ export function ConfigurationDockShell({
   };
 
   return (
-    <aside
+    <Surface
+      as="aside"
       ref={dock}
-      className="node-configuration nodrag nowheel"
+      variant="popover"
+      rim="resting"
+      radius="2xl"
+      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-auto px-4 py-3.5 outline-none data-[drawer-transition=true]:transition-[top,bottom] data-[drawer-transition=true]:duration-[320ms] data-[drawer-transition=true]:ease-optical data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible"
       role="dialog"
       aria-label="生成配置"
       aria-hidden={suspended}
@@ -530,7 +623,7 @@ export function ConfigurationDockShell({
       }
     >
       {children({ onOpenProviders })}
-    </aside>
+    </Surface>
   );
 }
 

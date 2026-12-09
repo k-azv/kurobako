@@ -605,10 +605,9 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     );
 
     const dock = () => view.byTestID("node-configuration-dock");
-    const generateBtn = () =>
-      view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    const generateBtn = () => view.byTestID<HTMLButtonElement>("configuration-generate");
     const modeBtn = () =>
-      view.container.querySelector<HTMLButtonElement>(".configuration-mode-tabs button")!;
+      view.byTestID("configuration-mode-tabs").querySelector<HTMLButtonElement>("button")!;
     const paramTrigger = () =>
       view.container.querySelector<HTMLButtonElement>('[aria-label="时长"]')!;
 
@@ -888,11 +887,10 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       </ProviderManagerProvider>,
     );
 
-    const generateBtn = () =>
-      view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    const generateBtn = () => view.byTestID<HTMLButtonElement>("configuration-generate");
     await waitFor(() => !generateBtn().disabled, "ready");
 
-    const dropZone = view.container.querySelector<HTMLElement>(".configuration-slots")!;
+    const dropZone = view.byTestID("configuration-slots");
     const makeDropEvent = (name: string) => {
       const file = new File(["bytes"], name, { type: "image/png" });
       const event = new Event("drop", { bubbles: true, cancelable: true }) as unknown as {
@@ -1013,11 +1011,10 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       </ProviderManagerProvider>,
     );
 
-    const generateBtn = () =>
-      view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    const generateBtn = () => view.byTestID<HTMLButtonElement>("configuration-generate");
     await waitFor(() => !generateBtn().disabled, "ready");
 
-    const dropZone = view.container.querySelector<HTMLElement>(".configuration-slots")!;
+    const dropZone = view.byTestID("configuration-slots");
     const file = new File(["bytes"], "fail.png", { type: "image/png" });
     const event = new Event("drop", { bubbles: true, cancelable: true }) as unknown as {
       dataTransfer: unknown;

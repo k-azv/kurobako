@@ -33,6 +33,7 @@ import {
   type SelectRootProps,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import {
   api,
   formatApiError,
@@ -232,6 +233,8 @@ function useConfigurationOptions(
 }
 
 export interface ParameterControlProps {
+  layout?: "footer" | "row";
+  audio?: boolean;
   parameter: Parameter;
   value: string;
   model: ModelCapabilities;
@@ -246,6 +249,7 @@ export interface ParameterControlProps {
 }
 
 interface MoreParametersProps {
+  audio?: boolean;
   groups: FooterParameterGroup[];
   modelName: string;
   model: ModelCapabilities;
@@ -261,6 +265,7 @@ interface MoreParametersProps {
 }
 
 export const MoreParameters = memo(function MoreParameters({
+  audio = false,
   groups,
   modelName,
   model,
@@ -280,7 +285,10 @@ export const MoreParameters = memo(function MoreParameters({
   return (
     <Popover>
       <PopoverTrigger
-        className="configuration-more-trigger"
+        className={cn(
+          "configuration-more-trigger grid h-[30px] w-[35px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-rest p-0 text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest data-[param-state=invalid]:text-status-failed data-[param-state=invalid]:ring-1 data-[param-state=invalid]:ring-inset data-[param-state=invalid]:ring-status-failed-border data-[param-state=warning]:bg-status-warning-soft data-[param-state=warning]:text-status-warning",
+          audio && "ml-auto",
+        )}
         data-testid="configuration-more-trigger"
         data-param-state={moreParametersSeverity !== "none" ? moreParametersSeverity : undefined}
         type="button"
@@ -291,20 +299,31 @@ export const MoreParameters = memo(function MoreParameters({
         <Ellipsis size={15} />
       </PopoverTrigger>
       <PopoverContent
-        className="configuration-more-popover"
+        className="configuration-more-popover w-[min(288px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-lg! border! border-rim-focused! bg-panel! px-3.5! py-3! shadow-floating-composer!"
         data-testid="configuration-more-popover"
         align="end"
         sideOffset={8}
       >
-        <header>
+        <header className="mb-2.5 flex items-center justify-between gap-3 text-xs font-semibold text-ink-primary">
           <span>更多参数</span>
-          <small>{modelName}</small>
+          <small className="max-w-[55%] truncate font-mono text-[11px] font-medium text-ink-muted">
+            {modelName}
+          </small>
         </header>
-        <div className="configuration-more-groups">
+        <div>
           {groups.map((group) => (
-            <div key={group.label} className="configuration-more-group">
+            <div
+              key={group.label}
+              className="configuration-more-group flex flex-col gap-2 [&+&]:mt-3 [&+&]:border-t [&+&]:border-border-subtle [&+&]:pt-2.5"
+              data-testid="configuration-more-group"
+            >
               {showGroupTitles ? (
-                <div className="configuration-more-group-title">{group.label}</div>
+                <div
+                  className="configuration-more-group-title text-[11px] font-semibold tracking-[0.02em] text-ink-muted"
+                  data-testid="configuration-more-group-title"
+                >
+                  {group.label}
+                </div>
               ) : null}
               {group.parameters.map((parameter) =>
                 parameter.kind === "toggle" ? (
@@ -322,11 +341,17 @@ export const MoreParameters = memo(function MoreParameters({
                 ) : (
                   <div
                     key={parameter.key}
-                    className="configuration-more-row"
+                    className="configuration-more-row group flex min-h-[30px] min-w-0 items-center justify-between gap-3"
                     data-parameter-key={parameter.key}
                   >
-                    <span className="configuration-more-label">{parameter.label}</span>
+                    <span
+                      className="configuration-more-label inline-flex min-w-0 items-center gap-[5px] truncate text-xs text-ink-secondary"
+                      data-testid={`configuration-more-label-${parameter.key}`}
+                    >
+                      {parameter.label}
+                    </span>
                     <ParameterControl
+                      layout="row"
                       parameter={parameter}
                       value={params[parameter.key] ?? parameter.default}
                       model={model}
@@ -384,13 +409,25 @@ function MoreParameterSwitch({
   const state = parameterState.severity !== "none" ? parameterState.severity : undefined;
   return (
     <div
-      className="configuration-more-row"
+      className="configuration-more-row group flex min-h-[30px] min-w-0 items-center justify-between gap-3"
       data-parameter-key={parameter.key}
       data-param-state={state}
     >
-      <label className="configuration-more-label" htmlFor={id}>
+      <label
+        className="configuration-more-label inline-flex min-w-0 items-center gap-[5px] truncate text-xs text-ink-secondary"
+        htmlFor={id}
+      >
         {parameter.label}
-        {state ? <CircleAlert size={11} aria-hidden="true" /> : null}
+        {state ? (
+          <CircleAlert
+            size={11}
+            aria-hidden="true"
+            className={cn(
+              "flex-none",
+              state === "warning" ? "text-status-warning" : "text-status-failed",
+            )}
+          />
+        ) : null}
       </label>
       <Switch
         id={id}
@@ -406,6 +443,8 @@ function MoreParameterSwitch({
 }
 
 export const ParameterControl = memo(function ParameterControl({
+  layout = "footer",
+  audio = false,
   parameter,
   value,
   model,
@@ -426,6 +465,8 @@ export const ParameterControl = memo(function ParameterControl({
   if (parameter.kind === "dynamic_option") {
     return (
       <DynamicOptionControl
+        layout={layout}
+        audio={audio}
         parameter={parameter}
         value={value}
         providerID={providerID}
@@ -461,7 +502,13 @@ export const ParameterControl = memo(function ParameterControl({
     });
     return (
       <button
-        className={`configuration-toggle${stateClass}`}
+        className={cn(
+          "configuration-toggle inline-flex h-[30px] min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-pill border-0 bg-interactive-rest px-[9px] text-xs whitespace-nowrap text-ink-secondary hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
+          stateClass,
+          state === "invalid" && "text-status-failed ring-1 ring-inset ring-status-failed-border",
+          state === "warning" &&
+            "bg-status-warning-soft text-status-warning ring-1 ring-inset ring-status-warning-border",
+        )}
         data-param-state={state}
         type="button"
         aria-label={parameter.label}
@@ -509,7 +556,16 @@ export const ParameterControl = memo(function ParameterControl({
       }}
     >
       <SelectTrigger
-        className={`configuration-select configuration-parameter${stateClass}`}
+        className={cn(
+          "configuration-select configuration-parameter overflow-hidden bg-interactive-rest! text-xs! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 [&>span]:min-w-0 [&>span]:truncate [&>svg]:flex-none [&>svg]:opacity-85",
+          layout === "row"
+            ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! rounded-sm! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
+            : "h-[30px] min-h-[30px]! w-auto! min-w-[38px] max-w-[160px] flex-[0_1_auto] gap-[3px]! border-0! px-2!",
+          stateClass,
+          state === "invalid" && "text-status-failed! ring-1 ring-inset ring-status-failed-border",
+          state === "warning" &&
+            "bg-status-warning-soft! text-status-warning! ring-1 ring-inset ring-status-warning-border",
+        )}
         data-param-state={state}
         aria-label={parameter.label}
         title={title}
@@ -536,6 +592,8 @@ function parameterOptionLabel(parameter: Parameter, option: ParameterOption) {
 }
 
 interface DynamicOptionControlProps {
+  layout?: "footer" | "row";
+  audio?: boolean;
   parameter: Parameter;
   value: string;
   providerID: string;
@@ -589,7 +647,7 @@ function DynamicOptionPopup({
         </button>
       </ComboboxSearch>
       <ComboboxStatus className="configuration-dynamic-status">{statusText}</ComboboxStatus>
-      <ComboboxList className="configuration-dynamic-options">
+      <ComboboxList className="configuration-dynamic-options [&_small]:flex-none [&_small]:font-mono [&_small]:text-xs [&_small]:text-ink-muted [&_span]:min-w-0 [&_span]:truncate">
         {(option: ParameterOption) => (
           <ComboboxItem
             key={option.value}
@@ -605,8 +663,19 @@ function DynamicOptionPopup({
       <ComboboxEmpty className="configuration-dynamic-empty">
         {loading ? null : "没有匹配的选项"}
       </ComboboxEmpty>
-      {error ? <p className="configuration-option-error">{error}</p> : null}
-      {refreshError ? <p className="configuration-option-note">刷新失败，已使用缓存音色</p> : null}
+      {error ? (
+        <p className="mt-[7px] mx-1 mb-0.5 text-[13px] leading-[1.45] text-status-failed">
+          {error}
+        </p>
+      ) : null}
+      {refreshError ? (
+        <p
+          className="configuration-option-note mt-[7px] mx-1 mb-0.5 text-[13px] leading-[1.45] text-ink-muted"
+          data-testid="configuration-option-note"
+        >
+          刷新失败，已使用缓存音色
+        </p>
+      ) : null}
     </>
   );
 }
@@ -625,6 +694,8 @@ function dynamicOptionStatusText(
 }
 
 function DynamicOptionControl({
+  layout = "footer",
+  audio = false,
   parameter,
   value,
   providerID,
@@ -693,7 +764,13 @@ function DynamicOptionControl({
       }}
     >
       <ComboboxTrigger
-        className="configuration-dynamic-trigger"
+        className={cn(
+          "configuration-dynamic-trigger inline-flex! overflow-hidden bg-interactive-rest! text-xs! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest! [&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate [&>svg]:flex-none [&>svg]:text-ink-muted",
+          layout === "row"
+            ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! rounded-sm! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
+            : "h-[30px] min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! rounded-pill! border-0! px-[9px]! text-ink-secondary! hover:text-ink-primary!",
+          layout === "footer" && audio && "w-[112px]",
+        )}
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"
         aria-label={`${parameter.label} ${label}`}
@@ -704,7 +781,7 @@ function DynamicOptionControl({
         <ChevronDown size={11} aria-hidden="true" />
       </ComboboxTrigger>
       <ComboboxPopup
-        className="configuration-dynamic-popover"
+        className="configuration-dynamic-popover w-[min(318px,calc(100vw-24px))] p-[9px]!"
         data-testid="dynamic-option-popover"
         align="start"
         sideOffset={8}

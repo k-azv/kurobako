@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from "react";
 import { ArrowUp, ChevronDown, LoaderCircle, Server } from "@/components/ui/icons";
+import { cn } from "@/lib/utils";
 import {
   ComboboxCollection,
   ComboboxEmpty,
@@ -123,9 +124,14 @@ function ModelPopupContent({
 }: ModelPopupContentProps): React.JSX.Element {
   return (
     <>
-      <header className="configuration-model-popover-header">
-        <span>选择模型</span>
-        <button data-testid="config-manage-providers" type="button" onClick={onManageProviders}>
+      <header className="flex items-center justify-between gap-3 px-[3px] pt-0.5 pb-[9px]">
+        <span className="font-mono text-xs text-ink-muted">选择模型</span>
+        <button
+          className="inline-flex h-[25px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-interactive-rest px-2 text-xs text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+          data-testid="config-manage-providers"
+          type="button"
+          onClick={onManageProviders}
+        >
           <Server size={12} />
           管理服务商
         </button>
@@ -138,12 +144,12 @@ function ModelPopupContent({
         {statusText}
       </ComboboxStatus>
       <ComboboxEmpty className="configuration-model-empty">{emptyText}</ComboboxEmpty>
-      <ComboboxList className="configuration-model-options">
+      <ComboboxList className="configuration-model-options mt-[7px]! grid! max-h-none! gap-0.5! overflow-visible!">
         {(group: ModelGroup) => (
           <ComboboxGroup
             key={group.label}
             items={group.items}
-            className="configuration-model-group"
+            className="configuration-model-group grid! gap-0.5! [&+&]:mt-1"
           >
             <ComboboxGroupLabel className="configuration-model-group-label">
               {group.label}
@@ -153,14 +159,17 @@ function ModelPopupContent({
                 <ComboboxItem
                   key={option.key}
                   value={option}
-                  className={`configuration-model-option${
-                    selectedKey === option.key ? " is-active" : ""
-                  }`}
+                  className={cn(
+                    "configuration-model-option",
+                    selectedKey === option.key && "is-active",
+                  )}
                   data-provider-id={option.providerID}
                   data-model-id={option.modelID}
                 >
-                  <span className="configuration-model-option-name">{option.label}</span>
-                  <span className="configuration-model-option-provider">
+                  <span className="configuration-model-option-name min-w-0 truncate">
+                    {option.label}
+                  </span>
+                  <span className="configuration-model-option-provider min-w-0 truncate text-ink-muted">
                     · {option.providerName}
                   </span>
                 </ComboboxItem>
@@ -244,7 +253,11 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
       }}
     >
       <ComboboxTrigger
-        className={`configuration-model-trigger${modelUnavailable ? " is-invalid" : ""}`}
+        className={cn(
+          "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden rounded-pill! border-0! bg-interactive-rest! px-2! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
+          modelUnavailable &&
+            "is-invalid text-status-failed! ring-1 ring-inset ring-status-failed-border",
+        )}
         data-testid="configuration-model-trigger"
         data-unavailable={modelUnavailable ? "true" : undefined}
         title={modelReason || undefined}
@@ -254,19 +267,35 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
         type="button"
         disabled={readOnly || suspended}
       >
-        <span className="configuration-model-name">{modelDisplay.name}</span>
+        <span className="configuration-model-name min-w-[48px] flex-[0_1_auto] truncate">
+          {modelDisplay.name}
+        </span>
         {modelDisplay.provider ? (
           <>
-            <span className="configuration-model-separator" aria-hidden="true">
+            <span
+              className="configuration-model-separator flex-none text-ink-muted"
+              aria-hidden="true"
+            >
               ·
             </span>
-            <span className="configuration-model-provider">{modelDisplay.provider}</span>
+            <span
+              className={cn(
+                "configuration-model-provider min-w-[40px] max-w-none flex-[0_1_auto] truncate",
+                modelUnavailable ? "text-status-failed opacity-80" : "text-ink-muted",
+              )}
+            >
+              {modelDisplay.provider}
+            </span>
           </>
         ) : null}
-        <ChevronDown className="configuration-model-chevron" size={12} aria-hidden="true" />
+        <ChevronDown
+          className="configuration-model-chevron flex-none text-ink-muted"
+          size={12}
+          aria-hidden="true"
+        />
       </ComboboxTrigger>
       <ComboboxPopup
-        className="configuration-model-popover"
+        className="configuration-model-popover max-h-[min(420px,calc(100vh-96px))] w-[min(340px,calc(100vw-24px))] overflow-y-auto p-[9px]!"
         data-testid="configuration-model-popover"
         align="start"
         sideOffset={8}
@@ -300,6 +329,7 @@ export function useViewportWidth(): number {
 }
 
 export interface ConfigurationFooterProps {
+  audio?: boolean;
   modelPopoverOpen: boolean;
   setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
   readOnly: boolean;
@@ -326,6 +356,7 @@ export interface ConfigurationFooterProps {
 }
 
 interface GenerateControlProps {
+  flushLeft?: boolean;
   readiness: DraftReadiness;
   readinessStatusID: string;
   submitting: boolean;
@@ -333,14 +364,20 @@ interface GenerateControlProps {
 }
 
 function GenerateControl({
+  flushLeft = false,
   readiness,
   readinessStatusID,
   submitting,
   generate,
 }: GenerateControlProps): React.JSX.Element {
+  const slotClass = cn(
+    "configuration-generate-slot grid size-[34px] flex-none place-items-center rounded-full outline-none",
+    flushLeft ? "ml-0" : "ml-auto",
+  );
   const button = (
     <button
-      className="configuration-generate"
+      className="configuration-generate grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-canvas transition-[background-color,transform] duration-160 ease-optical hover:bg-accent-hover hover:scale-[1.03] disabled:transform-none disabled:cursor-not-allowed disabled:bg-ink-primary/52 disabled:opacity-55 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-canvas data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-ink-primary/14 data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:ring-1 data-[generate-state=incomplete]:ring-inset data-[generate-state=incomplete]:ring-border-subtle data-[generate-state=invalid]:bg-ink-primary/14 data-[generate-state=invalid]:text-ink-muted data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:ring-1 data-[generate-state=invalid]:ring-inset data-[generate-state=invalid]:ring-border-strong"
+      data-testid="configuration-generate"
       type="button"
       aria-label="生成"
       title={readiness.reason || "生成"}
@@ -358,13 +395,19 @@ function GenerateControl({
     </button>
   );
   if (!(readiness.disabled && readiness.reason)) {
-    return <span className="configuration-generate-slot">{button}</span>;
+    return (
+      <span className={slotClass} data-testid="configuration-generate-slot">
+        {button}
+      </span>
+    );
   }
   return (
     <Tooltip>
       <TooltipTrigger
         delay={0}
-        render={<span className="configuration-generate-slot" tabIndex={0} />}
+        render={
+          <span className={slotClass} data-testid="configuration-generate-slot" tabIndex={0} />
+        }
       >
         {button}
       </TooltipTrigger>
@@ -376,6 +419,7 @@ function GenerateControl({
 }
 
 export const ConfigurationFooter = memo(function ConfigurationFooter({
+  audio = false,
   modelPopoverOpen,
   setModelPopoverOpen,
   readOnly,
@@ -403,8 +447,12 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   const nodeTypeItems = node?.type_locked
     ? nodeTypes.filter((item) => item.value === node.type)
     : nodeTypes;
+  const hasMore = Boolean(model && mode && footerParameters.moreGroups.length > 0);
   return (
-    <div className="configuration-footer">
+    <div
+      className="configuration-footer flex min-w-0 flex-nowrap items-center gap-[5px] overflow-visible whitespace-nowrap"
+      data-testid="configuration-footer"
+    >
       <ConfigurationSelect
         suspended={suspended}
         items={nodeTypeItems}
@@ -415,7 +463,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         }}
       >
         <SelectTrigger
-          className="configuration-select configuration-node-type"
+          className="configuration-select configuration-node-type h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! px-[9px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 [&_span]:overflow-visible [&_span]:text-clip"
           aria-label="节点类型"
           title={node?.type_locked ? "节点类型已锁定" : "节点类型"}
         >
@@ -449,6 +497,8 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         ? footerParameters.inlineParams.map((parameter) => (
             <ParameterControl
               key={`${providerID}:${modelID}:${parameter.key}`}
+              layout="footer"
+              audio={audio}
               parameter={parameter}
               value={params[parameter.key] ?? parameter.default}
               model={model}
@@ -466,6 +516,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
 
       {model && mode ? (
         <MoreParameters
+          audio={audio}
           groups={footerParameters.moreGroups}
           modelName={modelDisplay.name}
           model={model}
@@ -482,6 +533,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
       ) : null}
 
       <GenerateControl
+        flushLeft={audio && hasMore}
         readiness={readiness}
         readinessStatusID={readinessStatusID}
         submitting={submitting}

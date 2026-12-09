@@ -25,8 +25,11 @@ import {
   type SetStateAction,
 } from "react";
 import { createPortal } from "react-dom";
+import { Divider } from "@/components/ui/divider";
 import { AudioLines, Film, ImageIcon, Link, Plus, XIcon } from "@/components/ui/icons";
+import { MediaFrame } from "@/components/ui/media-frame";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import {
   api,
   uploadPendingMedia,
@@ -916,12 +919,23 @@ export function useNodeReferenceActions({
 
 export function LinkedReferenceBadge({
   kind,
+  overlay = false,
 }: {
   kind: ReferenceSlot["kind"];
+  overlay?: boolean;
 }): ReactElement | null {
   if (kind !== "node_reference") return null;
   return (
-    <span className="configuration-linked-reference" role="img" aria-label="画布连线引用">
+    <span
+      className={cn(
+        "configuration-linked-reference inline-grid flex-none place-items-center pointer-events-none",
+        overlay
+          ? "absolute right-1 bottom-1 size-3.5 rounded-full bg-media-overlay text-ink-primary/85"
+          : "text-ink-secondary",
+      )}
+      role="img"
+      aria-label="画布连线引用"
+    >
       <Link size={10} aria-hidden="true" />
     </span>
   );
@@ -970,9 +984,11 @@ export function SortableReferenceSlot({
   return (
     <article
       ref={sortable.setNodeRef}
-      className={`reference-slot${sortable.isDragging ? " is-dragging" : ""}${
-        readOnly ? " is-readonly" : ""
-      }`}
+      className={cn(
+        "reference-slot group relative w-[54px] flex-none touch-none outline-none",
+        readOnly ? "is-readonly cursor-default" : "cursor-grab active:cursor-grabbing",
+        sortable.isDragging && "is-dragging opacity-25",
+      )}
       data-testid={`reference-slot-${number}`}
       data-slot-asset={slot.asset_id}
       aria-label={`参考素材 ${number}`}
@@ -985,16 +1001,24 @@ export function SortableReferenceSlot({
         transition: sortable.transition,
       }}
     >
-      <div className="reference-slot-visual">
+      <MediaFrame
+        radius="md"
+        rim={false}
+        className="reference-slot-visual size-[54px] flex-none border border-border-subtle bg-interactive-subtle shadow-card-sm [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+        data-testid={`reference-slot-${number}-visual`}
+      >
         <MediaAssetVisual
           kind={kind}
           media={slot.media}
           name={slot.media?.name}
           mode={kind === "image" ? "thumbnail" : "icon"}
         />
-        <LinkedReferenceBadge kind={slot.kind} />
-      </div>
-      <div className="reference-slot-caption">
+        <LinkedReferenceBadge kind={slot.kind} overlay />
+      </MediaFrame>
+      <div
+        className="mt-0.5 flex min-h-[15px] items-center justify-center text-[11px] leading-[15px] whitespace-nowrap tabular-nums text-ink-secondary"
+        data-testid={`reference-slot-${number}-caption`}
+      >
         {chooseRole ? (
           <ConfigurationSelect
             suspended={suspended}
@@ -1009,7 +1033,7 @@ export function SortableReferenceSlot({
             }}
           >
             <SelectTrigger
-              className="reference-slot-role"
+              className="reference-slot-role min-h-[15px]! min-w-0! overflow-hidden border-0! bg-transparent! p-0! text-[11px]! leading-[15px]! text-inherit! hover:text-ink-primary! disabled:cursor-not-allowed disabled:opacity-55 [&_.ui-select-icon]:hidden!"
               data-testid={`reference-slot-${number}-role`}
               aria-label={`参考素材 ${number} 用途`}
               onPointerDown={(event) => event.stopPropagation()}
@@ -1029,7 +1053,11 @@ export function SortableReferenceSlot({
         )}
       </div>
       <button
-        className="reference-slot-remove"
+        className={cn(
+          "reference-slot-remove pointer-events-none absolute -top-[5px] -right-[5px] grid size-4 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-160 ease-optical group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
+          readOnly && "hidden",
+        )}
+        data-testid={`reference-slot-remove-${number}`}
         type="button"
         aria-label={`移除参考素材 ${number}`}
         title="移除参考素材"
@@ -1096,7 +1124,11 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
 }: ConfigurationReferencesProps): React.JSX.Element {
   return (
     <div
-      className={`configuration-slots${dropHover ? " is-drop-hover" : ""}`}
+      className={cn(
+        "configuration-slots flex min-h-[54px] shrink-0 items-start gap-[9px] overflow-x-auto rounded-lg p-1.5 transition-shadow duration-160 ease-optical",
+        dropHover && "is-drop-hover ring-1 ring-inset ring-focus-ring",
+      )}
+      data-testid="configuration-slots"
       onDragOver={(event) => {
         if (hasDraggedFiles(event.dataTransfer)) {
           event.preventDefault();
@@ -1148,7 +1180,8 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       }}
     >
       <button
-        className="reference-slot-add"
+        className="reference-slot-add grid size-[54px] flex-none cursor-pointer place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary shadow-card-sm hover:border-border-emphasis hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
+        data-testid="reference-slot-add"
         type="button"
         aria-label="添加参考素材"
         title="添加参考素材"
@@ -1159,7 +1192,9 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       >
         <Plus size={17} />
       </button>
-      {mediaSlots.length ? <span className="slot-divider" aria-hidden="true" /> : null}
+      {mediaSlots.length ? (
+        <Divider orientation="vertical" className="slot-divider mt-[11px] h-8 bg-border-subtle" />
+      ) : null}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -1192,14 +1227,19 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
         {createPortal(
           <DragOverlay style={{ zIndex: 95 }} dropAnimation={null}>
             {activeSlotValue ? (
-              <div className="reference-slot-drag-overlay">
+              <MediaFrame
+                radius="md"
+                rim={false}
+                className="reference-slot-drag-overlay z-95 size-[54px] flex-none shadow-aperture-focused ring-1 ring-inset ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                data-testid="reference-slot-drag-overlay"
+              >
                 <MediaAssetVisual
                   kind={slotKind(activeSlotValue)}
                   media={activeSlotValue.media}
                   name={activeSlotValue.media?.name}
                   mode={slotKind(activeSlotValue) === "image" ? "thumbnail" : "icon"}
                 />
-              </div>
+              </MediaFrame>
             ) : null}
           </DragOverlay>,
           document.body,

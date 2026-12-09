@@ -266,9 +266,9 @@ describe("configuration comboboxes", () => {
     await waitFor(() => document.activeElement === voiceSearch(), "voice search focus");
 
     await setInput(voiceSearch(), "音色 b");
-    expect(document.querySelectorAll(".configuration-dynamic-options [role=option]")).toHaveLength(
-      1,
-    );
+    expect(
+      document.querySelectorAll('[data-testid="dynamic-option-popover"] [role=option]'),
+    ).toHaveLength(1);
     expect(status()).toBe("找到 1 个匹配音色");
 
     await pressKey(voiceSearch(), "ArrowDown");
@@ -290,7 +290,7 @@ describe("configuration comboboxes", () => {
       }),
     );
     expect(status()).toBe("刷新完成，1 个可用音色");
-    expect(document.querySelector(".configuration-option-note")?.textContent).toBe(
+    expect(view.byTestID("configuration-option-note").textContent).toBe(
       "刷新失败，已使用缓存音色",
     );
     expect(listOptions).toHaveBeenCalledWith("provider-a", "voice_id", true);

@@ -1,6 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { act, useState } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import {
   ConfigurationOptionsProvider,
@@ -131,9 +130,9 @@ describe("configuration options & dynamic voice labels", () => {
 });
 
 describe("configuration reference origins & entry", () => {
-  const linkLabel = 'aria-label="画布连线引用"';
+  const linkSelector = '[role="img"][aria-label="画布连线引用"]';
   const renderSlot = (slot: ReturnType<typeof nodeReferenceSlot>, kind: string) =>
-    renderToStaticMarkup(
+    render(
       <SortableReferenceSlot
         id="slot"
         number={1}
@@ -154,34 +153,33 @@ describe("configuration reference origins & entry", () => {
     ["image", "图1"],
     ["video", "参考"],
     ["audio", "参考"],
-  ])("shows the link inside a linked %s preview and the label below", (kind, label) => {
-    const [visual, caption] = renderSlot(nodeReferenceSlot("source", "shared-asset"), kind).split(
-      '</div><div class="reference-slot-caption">',
-    );
-    expect(visual).toContain('class="reference-slot-visual"');
-    expect(visual).toContain(linkLabel);
-    expect(visual).toContain('width="10" height="10"');
-    expect(caption).toStartWith(`<span class="reference-slot-role-label">${label}</span></div>`);
-    expect(caption).not.toContain(linkLabel);
-    expect(caption).toContain('</div><button class="reference-slot-remove"');
+  ])("shows the link inside a linked %s preview and the label below", async (kind, label) => {
+    const view = await renderSlot(nodeReferenceSlot("source", "shared-asset"), kind);
+    const visual = view.byTestID("reference-slot-1-visual");
+    const caption = view.byTestID("reference-slot-1-caption");
+    const linkBadge = visual.querySelector<HTMLElement>(linkSelector);
+    expect(linkBadge).not.toBeNull();
+    expect(linkBadge?.querySelector("svg")?.getAttribute("width")).toBe("10");
+    expect(linkBadge?.querySelector("svg")?.getAttribute("height")).toBe("10");
+    expect(caption.textContent).toBe(label);
+    expect(caption.querySelector(linkSelector)).toBeNull();
+    expect(view.queryTestID("reference-slot-remove-1")).not.toBeNull();
   });
 
   test.each([
     ["local upload", "image", "图1"],
     ["project asset", "video", "参考"],
     ["library asset", "audio", "参考"],
-  ])("renders only the label below a %s preview", (_source, kind, label) => {
-    const html = renderSlot(independentReferenceSlot("shared-asset"), kind);
-    expect(html).toContain('data-slot-asset="shared-asset"');
-    expect(html).toContain(
-      `</div><div class="reference-slot-caption"><span class="reference-slot-role-label">${label}</span></div>`,
-    );
-    expect(html).not.toContain(linkLabel);
+  ])("renders only the label below a %s preview", async (_source, kind, label) => {
+    const view = await renderSlot(independentReferenceSlot("shared-asset"), kind);
+    expect(view.byTestID("reference-slot-1").dataset.slotAsset).toBe("shared-asset");
+    expect(view.byTestID("reference-slot-1-caption").textContent).toBe(label);
+    expect(view.container.querySelector(linkSelector)).toBeNull();
   });
 
-  test("shows the same link origin inside an upstream text capsule", () => {
+  test("shows the same link origin inside an upstream text capsule", async () => {
     const slots = createDraftReferenceSlotTracker().resolve([nodeReferenceSlot("text-node", "")]);
-    const html = renderToStaticMarkup(
+    const view = await render(
       <ConfigurationTextReferences
         slots={slots}
         sources={{}}
@@ -189,9 +187,9 @@ describe("configuration reference origins & entry", () => {
         onRemove={() => {}}
       />,
     );
-    expect(html).toContain(`class="configuration-text-pill"><b aria-hidden="true">T</b><span`);
-    expect(html).toContain(linkLabel);
-    expect(html).toContain('aria-label="断开文本引用"');
+    expect(view.container.textContent).toStartWith("T");
+    expect(view.container.querySelector(linkSelector)).not.toBeNull();
+    expect(view.container.querySelector('button[aria-label="断开文本引用"]')).not.toBeNull();
   });
 
   test("opens the picker at full quota and stays disabled in read-only mode", async () => {
@@ -357,7 +355,7 @@ describe("configuration task bar & failure guidance", () => {
     expect(view.queryTestID("task-failure-resubmit-failed-task")).toBeNull();
     expect(calls).toEqual([]);
 
-    await click(view.container.querySelector<HTMLButtonElement>(".configuration-generate")!);
+    await click(view.byTestID<HTMLButtonElement>("configuration-generate"));
     await waitFor(() => calls.length === 2, "validate and submit");
     expect(calls).toEqual(["validate", "submit"]);
   });
@@ -471,14 +469,14 @@ describe("generate readiness surface", () => {
     expect(view.byTestID("configuration-warning").getAttribute("role")).toBe("status");
     expect(view.queryTestID("configuration-feedback")).toBeNull();
 
-    const generate = view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    const generate = view.byTestID<HTMLButtonElement>("configuration-generate");
     await waitFor(
       () => generate.disabled && generate.dataset.generateState === "incomplete",
       "incomplete generate state",
     );
     expect(generate.dataset.unavailableReason).toContain("提示词");
 
-    const slot = view.container.querySelector<HTMLElement>(".configuration-generate-slot")!;
+    const slot = view.byTestID("configuration-generate-slot");
     expect(slot.tabIndex).toBe(0);
     await act(async () => slot.focus());
     await waitFor(() => Boolean(document.querySelector(".ui-tooltip-popup")), "focus tooltip");
@@ -514,26 +512,22 @@ describe("generate readiness surface", () => {
     expect(
       [...feedback.container.querySelectorAll("p")].map((element) => element.textContent),
     ).toEqual(["生成失败", "草稿写入失败"]);
-    expect(feedback.container.querySelector(".configuration-feedback")?.getAttribute("role")).toBe(
-      "alert",
-    );
+    expect(feedback.byTestID("configuration-feedback").getAttribute("role")).toBe("alert");
     await click(feedback.byTestID("retry-draft-save"));
     expect(onRetrySave).toHaveBeenCalledTimes(1);
     await feedback.unmount();
 
     const empty = await render(<ConfigurationFeedback error="" saveError={undefined} />);
-    expect(empty.container.querySelector(".configuration-feedback")).toBeNull();
+    expect(empty.queryTestID("configuration-feedback")).toBeNull();
     await empty.unmount();
 
     const warning = await render(
       <ConfigurationWarningStrip warnings={["快速预处理仅在提示词优化开启时生效"]} />,
     );
-    expect(warning.container.querySelector(".configuration-warning")).not.toBeNull();
-    expect(warning.container.querySelector(".configuration-warning")?.getAttribute("role")).toBe(
-      "status",
-    );
+    expect(warning.queryTestID("configuration-warning")).not.toBeNull();
+    expect(warning.byTestID("configuration-warning").getAttribute("role")).toBe("status");
     expect(warning.container.textContent).toContain("快速预处理仅在提示词优化开启时生效");
-    expect(warning.container.querySelector(".configuration-feedback")).toBeNull();
+    expect(warning.queryTestID("configuration-feedback")).toBeNull();
   });
 
   test("selecting a valid option to replace an out-of-constraint fallback keeps the chosen value", async () => {
@@ -779,7 +773,7 @@ describe("generate readiness surface", () => {
     );
 
     await waitFor(
-      () => Boolean(view.container.querySelector('.configuration-footer [aria-label="画幅"]')),
+      () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="画幅"]')),
       "inline param at wide viewport",
     );
     expect(view.queryTestID("configuration-more-trigger")).toBeNull();
@@ -792,14 +786,14 @@ describe("generate readiness surface", () => {
       () => Boolean(view.queryTestID("configuration-more-trigger")),
       "more trigger at compact viewport",
     );
-    expect(view.container.querySelector('.configuration-footer [aria-label="画幅"]')).toBeNull();
+    expect(view.byTestID("configuration-footer").querySelector('[aria-label="画幅"]')).toBeNull();
 
     await act(async () => {
       window.innerWidth = 900;
       window.dispatchEvent(new Event("resize"));
     });
     await waitFor(
-      () => Boolean(view.container.querySelector('.configuration-footer [aria-label="画幅"]')),
+      () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="画幅"]')),
       "inline param restored on widen",
     );
   });
@@ -853,7 +847,7 @@ describe("generate readiness surface", () => {
     );
 
     const dock = view.byTestID("node-configuration-dock");
-    await waitFor(() => !view.container.querySelector(".configuration-generate")?.hasAttribute("disabled"), "ready");
+    await waitFor(() => !view.byTestID<HTMLButtonElement>("configuration-generate").disabled, "ready");
     await pressKey(dock, "z", { ctrlKey: true });
     await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "undo error shown");
     expect(view.byTestID("configuration-feedback").textContent).toContain("撤销失败");
@@ -949,8 +943,7 @@ describe("generate readiness surface", () => {
       </ProviderManagerProvider>,
     );
 
-    const generateButton = () =>
-      view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    const generateButton = () => view.byTestID<HTMLButtonElement>("configuration-generate");
     await waitFor(() => !generateButton().disabled, "initial generate ready");
 
     const selectRatio = async (label: string) => {
@@ -975,7 +968,7 @@ describe("generate readiness surface", () => {
     };
 
     const setPromptContent = async (nextPrompt: string) => {
-      const promptInput = view.container.querySelector<
+      const promptInput = view.byTestID<
         HTMLElement & {
           editor?: {
             commands: {
@@ -983,7 +976,7 @@ describe("generate readiness surface", () => {
             };
           };
         }
-      >(".configuration-prompt-input")!;
+      >("configuration-prompt-input");
       await act(async () => {
         promptInput.editor!.commands.setContent(
           {

@@ -1,9 +1,16 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { memo, useEffect, useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Divider } from "@/components/ui/divider";
+import { InputWell } from "@/components/ui/input-well";
+import { MediaFrame } from "@/components/ui/media-frame";
+import { Surface } from "@/components/ui/surface";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Library, LoaderCircle, Search, Upload, XIcon } from "@/components/ui/icons";
+import { cn } from "@/lib/utils";
 import {
   api,
   formatApiError,
@@ -128,7 +135,7 @@ export const ReferencePicker = memo(function ReferencePicker({
       }}
     >
       <DialogContent
-        className="reference-picker-dialog"
+        className="reference-picker-dialog flex! h-[min(580px,calc(100vh-48px))] w-[min(820px,100%)]! flex-col gap-3.5 overflow-hidden! rounded-xl! px-5! py-[18px]!"
         finalFocus={!suspended}
         data-testid="reference-picker-dialog"
         onKeyDownCapture={(event) => {
@@ -286,14 +293,20 @@ function ReferencePickerPanelContent({
 
   return (
     <>
-      <header className="reference-picker-header">
-        <div>
+      <header className="flex items-start justify-between gap-4">
+        <div className="[&_h2]:m-0 [&_h2]:text-[15px] [&_h2]:font-semibold [&_p]:m-0 [&_p]:mt-1 [&_p]:text-xs [&_p]:leading-normal [&_p]:text-ink-muted">
           {title}
           {description}
         </div>
-        <button type="button" aria-label="关闭参考素材窗口" onClick={() => onOpenChange(false)}>
+        <Button
+          variant="icon"
+          size="sm"
+          className="size-[30px]! shrink-0 bg-interactive-rest! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
+          aria-label="关闭参考素材窗口"
+          onClick={() => onOpenChange(false)}
+        >
           <XIcon size={17} />
-        </button>
+        </Button>
       </header>
 
       <ReferenceContextSummary
@@ -331,7 +344,10 @@ function ReferencePickerPanelContent({
         onUpload={upload}
       />
       {error ? (
-        <p className="reference-picker-error" role="alert">
+        <p
+          className="m-0 rounded-sm bg-status-failed-soft px-3 py-2 text-xs leading-normal text-status-failed"
+          role="alert"
+        >
           {error}
         </p>
       ) : null}
@@ -380,11 +396,14 @@ function ReferencePickerTabs({
 }: ReferencePickerTabsProps) {
   return (
     <Tabs
-      className="reference-picker-sources"
+      className="flex min-h-0 flex-1 flex-col gap-3"
       value={source}
       onValueChange={(value) => onSourceChange(value as ReferenceSource)}
     >
-      <TabsList className="reference-picker-tabs" aria-label="参考素材来源">
+      <TabsList
+        className="inline-flex w-fit gap-1 rounded-sm bg-input p-1"
+        aria-label="参考素材来源"
+      >
         {REFERENCE_SOURCES.map((item) => (
           <TabsTab key={item.value} value={item.value} data-testid={`reference-tab-${item.value}`}>
             {item.label}
@@ -392,7 +411,10 @@ function ReferencePickerTabs({
         ))}
       </TabsList>
 
-      <TabsPanel value="canvas" className="reference-picker-panel">
+      <TabsPanel
+        value="canvas"
+        className="reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto"
+      >
         <AssetChoices
           choices={choices}
           loading={loading}
@@ -406,7 +428,10 @@ function ReferencePickerTabs({
           onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
         />
       </TabsPanel>
-      <TabsPanel value="project" className="reference-picker-panel">
+      <TabsPanel
+        value="project"
+        className="reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto"
+      >
         <AssetChoices
           choices={choices}
           loading={loading}
@@ -420,7 +445,10 @@ function ReferencePickerTabs({
           onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
         />
       </TabsPanel>
-      <TabsPanel value="library" className="reference-picker-panel">
+      <TabsPanel
+        value="library"
+        className="reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto"
+      >
         <LibraryChoices
           items={libraryItems}
           scopeFilter={libraryScope}
@@ -435,7 +463,10 @@ function ReferencePickerTabs({
           onChoose={onChooseLibraryItem}
         />
       </TabsPanel>
-      <TabsPanel value="local" className="reference-picker-panel">
+      <TabsPanel
+        value="local"
+        className="reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto"
+      >
         {renderLocalUploadContent({
           ready: localReady,
           kinds,
@@ -486,14 +517,15 @@ function renderLocalUploadContent({
   }
   return (
     <button
-      className="reference-local-upload"
+      className="reference-local-upload flex min-h-[230px] w-full cursor-pointer flex-col items-center justify-center gap-[7px] rounded-lg border border-dashed border-interactive-strong bg-interactive-subtle/50 text-ink-secondary transition-colors hover:border-border-emphasis hover:bg-interactive-rest hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
+      data-testid="reference-local-upload"
       type="button"
       disabled={choosing}
       onClick={() => void upload()}
     >
       {choosing ? <LoaderCircle className="spin" size={22} /> : <Upload size={22} />}
-      <span>选择本地媒体文件</span>
-      <small>{supportedMediaText(kinds)}</small>
+      <span className="text-[13px] font-semibold">选择本地媒体文件</span>
+      <small className="text-[11px] text-ink-muted">{supportedMediaText(kinds)}</small>
     </button>
   );
 }
@@ -571,33 +603,39 @@ function ReferenceSearch({
 }): React.JSX.Element {
   const inputID = useId();
   return (
-    <div className="reference-picker-search" role="search">
+    <div className="flex-none" role="search">
       <label className="sr-only" htmlFor={inputID}>
         搜索参考素材
       </label>
-      <Search size={15} aria-hidden="true" />
-      <input
+      <InputWell
         id={inputID}
         data-testid="reference-search-input"
         type="search"
+        radius="sm"
+        size="sm"
+        className="h-[34px] border-border-subtle bg-input/78 pr-1 pl-[11px] text-xs"
+        inputClassName="text-xs"
         value={query}
         placeholder="按名称搜索"
         autoComplete="off"
         spellCheck={false}
         onChange={(event) => onChange(event.target.value)}
+        leading={<Search size={15} aria-hidden="true" className="shrink-0 text-ink-muted" />}
+        trailing={
+          query ? (
+            <button
+              className="grid size-[26px] shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
+              type="button"
+              data-testid="reference-search-clear"
+              aria-label="清空搜索"
+              title="清空搜索"
+              onClick={onClear}
+            >
+              <XIcon size={14} />
+            </button>
+          ) : null
+        }
       />
-      {query ? (
-        <button
-          className="reference-picker-search-clear"
-          type="button"
-          data-testid="reference-search-clear"
-          aria-label="清空搜索"
-          title="清空搜索"
-          onClick={onClear}
-        >
-          <XIcon size={14} />
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -620,40 +658,50 @@ function ReferenceContextSummary({
   const roleSummary = referenceRoleSummary(roleSlots);
   let quotaContent: React.ReactNode;
   if (!ready) {
-    quotaContent = <span className="reference-picker-quota-note">参考配额尚未就绪</span>;
+    quotaContent = <span className="text-[11px] text-ink-muted">参考配额尚未就绪</span>;
   } else if (accepted.length) {
     quotaContent = accepted.map((kind) => <ReferenceQuotaChip key={kind.kind} state={kind} />);
   } else {
-    quotaContent = <span className="reference-picker-quota-note">当前输入模式不支持媒体参考</span>;
+    quotaContent = <span className="text-[11px] text-ink-muted">当前输入模式不支持媒体参考</span>;
   }
   return (
-    <div
-      className="reference-picker-context"
+    <Surface
+      variant="sunken"
+      radius="md"
+      rim="resting"
+      className="grid flex-none gap-[7px] bg-input/60 px-3 py-2.5"
       data-testid="reference-picker-context"
       role="group"
       aria-label="参考上下文"
     >
-      <p className="reference-picker-target">
+      <div className="flex flex-wrap items-baseline gap-x-[7px] gap-y-1 text-xs text-ink-muted">
         <span>目标节点</span>
-        <strong>{targetNodeName || "未命名节点"}</strong>
-        <span className="reference-picker-context-divider" aria-hidden="true" />
+        <strong className="max-w-[220px] truncate font-semibold text-ink-primary">
+          {targetNodeName || "未命名节点"}
+        </strong>
+        <Divider orientation="vertical" className="mx-[3px] h-2.5 bg-interactive-active" />
         <span>输入模式</span>
-        <strong>{modeLabel || "未选择"}</strong>
-      </p>
-      <div className="reference-picker-quota-row">
+        <strong className="max-w-[320px] truncate font-semibold text-ink-primary">
+          {modeLabel || "未选择"}
+        </strong>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
         {quotaContent}
         {reservedTotal > 0 ? (
-          <span className="reference-picker-reserved" data-testid="reference-reserved-count">
+          <span className="text-[11px] text-ink-muted" data-testid="reference-reserved-count">
             {reservedTotal} 个参考正在提交
           </span>
         ) : null}
       </div>
       {roleSummary ? (
-        <p className="reference-picker-role-summary" data-testid="reference-role-summary">
+        <p
+          className="m-0 text-[11px] tabular-nums text-ink-secondary"
+          data-testid="reference-role-summary"
+        >
           {roleSummary}
         </p>
       ) : null}
-    </div>
+    </Surface>
   );
 }
 
@@ -668,7 +716,13 @@ function supportedMediaText(kinds: readonly ReferenceKindAdmission[]): string {
   return `支持${labels.slice(0, -1).join("、")}与${labels[labels.length - 1]}`;
 }
 
+const QUOTA_CHIP_VARIANTS: Record<string, "danger" | "warning" | "status"> = {
+  full: "danger",
+  "no-role": "warning",
+};
+
 function ReferenceQuotaChip({ state }: { state: ReferenceKindAdmission }): React.JSX.Element {
+  const chipVariant = QUOTA_CHIP_VARIANTS[state.status] ?? "status";
   let value: React.ReactNode;
   if (state.status === "no-role") {
     value = <span>无可用角色</span>;
@@ -679,22 +733,27 @@ function ReferenceQuotaChip({ state }: { state: ReferenceKindAdmission }): React
   } else {
     value = (
       <span>
-        剩余 <b>{state.remaining}</b>
+        剩余 <b className="font-semibold text-ink-primary">{state.remaining}</b>
       </span>
     );
   }
   return (
-    <span
-      className="reference-picker-quota"
+    <Chip
+      variant={chipVariant}
+      size="xs"
+      tabular
+      className="h-[22px] gap-[5px] px-2 font-sans font-normal ring-0"
       data-testid={`reference-quota-${state.kind}`}
       data-state={state.status}
       title={`${mediaKindLabel(state.kind)}参考：已用 ${state.used + state.reserved}${
         state.hasLimit ? `，上限 ${state.limit}` : "，不限"
       }`}
     >
-      <span>{mediaKindLabel(state.kind)}</span>
+      <span className={chipVariant === "status" ? "text-ink-muted" : undefined}>
+        {mediaKindLabel(state.kind)}
+      </span>
       {value}
-    </span>
+    </Chip>
   );
 }
 
@@ -747,9 +806,9 @@ function LibraryChoices({
   }
 
   return (
-    <div className="reference-library-view">
-      <div className="reference-library-toolbar">
-        <div className="reference-library-scopes" role="group" aria-label="资源库范围">
+    <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex gap-[5px]" role="group" aria-label="资源库范围">
           {(
             [
               ["all", "全部", "reference-library-scope-all"],
@@ -760,7 +819,12 @@ function LibraryChoices({
             <button
               key={value}
               type="button"
-              className={scopeFilter === value ? "is-active" : ""}
+              className={cn(
+                "h-7 cursor-pointer rounded-pill border-0 px-3 text-xs transition-colors",
+                scopeFilter === value
+                  ? "bg-interactive-active font-semibold text-ink-primary"
+                  : "bg-interactive-rest font-medium text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
+              )}
               aria-pressed={scopeFilter === value}
               data-testid={testID}
               onClick={() => onScopeFilterChange(value)}
@@ -769,10 +833,12 @@ function LibraryChoices({
             </button>
           ))}
         </div>
-        <span className="reference-library-count">{filteredItems.length} 项</span>
+        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+          {filteredItems.length} 项
+        </span>
       </div>
       {filteredItems.length ? (
-        <div className="reference-picker-grid">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
           {filteredItems.map((item, index) => {
             const rejection = rejectionForKind(item.kind);
             const reasonID = `reference-library-reason-${item.id}-${index}`;
@@ -780,7 +846,7 @@ function LibraryChoices({
               <button
                 key={item.id}
                 type="button"
-                className="reference-picker-item"
+                className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72"
                 data-testid={`reference-library-item-${item.id}`}
                 data-asset-id={item.id}
                 data-blocked={rejection ? "true" : undefined}
@@ -793,16 +859,30 @@ function LibraryChoices({
                   void onChoose(item);
                 }}
               >
-                <span className="reference-picker-visual">
+                <MediaFrame
+                  radius="md"
+                  rim={false}
+                  className="size-[54px] flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                >
                   <MediaAssetVisual kind={item.kind} media={item.media} name={item.name} />
-                </span>
-                <span className="reference-picker-copy">
-                  <strong>{item.name}</strong>
-                  <span className="reference-picker-meta">
-                    <small className="reference-picker-scope">
+                </MediaFrame>
+                <span className="grid min-w-0 gap-1">
+                  <strong className="truncate text-[12.5px] font-semibold">{item.name}</strong>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Chip
+                      variant="status"
+                      size="xs"
+                      className="h-auto flex-none px-[7px] py-px text-[11px] leading-[1.4] text-ink-secondary ring-0"
+                    >
                       {item.scope === "global" ? "全局" : "项目"}
-                    </small>
-                    <small id={rejection ? reasonID : undefined} className="reference-picker-kind">
+                    </Chip>
+                    <small
+                      id={rejection ? reasonID : undefined}
+                      className={cn(
+                        "truncate text-[11px]",
+                        rejection ? "text-status-failed" : "text-ink-muted",
+                      )}
+                    >
                       {rejection || mediaKindLabel(item.kind)}
                     </small>
                   </span>
@@ -870,7 +950,7 @@ function AssetChoices({
     );
   }
   return (
-    <div className="reference-picker-grid">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
       {visibleChoices.map((choice, index) => {
         const rejection = rejectionForKind(choice.kind);
         const reasonID = `reference-reason-${choice.nodeID ?? choice.assetID}-${index}`;
@@ -878,7 +958,7 @@ function AssetChoices({
           <button
             key={`${choice.nodeID ?? choice.assetID}-${index}`}
             type="button"
-            className="reference-picker-item"
+            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72"
             data-testid={`reference-asset-${choice.assetID}`}
             data-node-id={choice.nodeID}
             data-asset-id={choice.assetID}
@@ -892,12 +972,22 @@ function AssetChoices({
               void onChoose(choice);
             }}
           >
-            <span className="reference-picker-visual">
+            <MediaFrame
+              radius="md"
+              rim={false}
+              className="size-[54px] flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+            >
               <MediaAssetVisual kind={choice.kind} media={choice.media} name={choice.name} />
-            </span>
-            <span className="reference-picker-copy">
-              <strong>{choice.name}</strong>
-              <small id={rejection ? reasonID : undefined} className="reference-picker-kind">
+            </MediaFrame>
+            <span className="grid min-w-0 gap-1">
+              <strong className="truncate text-[12.5px] font-semibold">{choice.name}</strong>
+              <small
+                id={rejection ? reasonID : undefined}
+                className={cn(
+                  "truncate text-[11px]",
+                  rejection ? "text-status-failed" : "text-ink-muted",
+                )}
+              >
                 {rejection || referenceChoiceCaption(choice)}
               </small>
             </span>
@@ -926,27 +1016,35 @@ function PickerFilterEmpty({
 }): React.JSX.Element {
   return (
     <div
-      className="reference-picker-empty reference-picker-filter-empty"
+      className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted"
       data-testid="reference-filter-empty"
     >
-      <span>
+      <span className="grid place-items-center text-ink-secondary">
         <Search size={24} />
       </span>
-      <strong>没有匹配的参考素材</strong>
-      <small>换一个名称，或清空筛选后重试</small>
-      <div className="reference-picker-empty-actions">
-        <button type="button" data-testid="reference-filter-clear" onClick={onClear}>
+      <strong className="text-[13px] font-semibold text-ink-secondary">没有匹配的参考素材</strong>
+      <small className="text-xs text-ink-muted">换一个名称，或清空筛选后重试</small>
+      <div className="mt-1 flex flex-wrap justify-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="h-[30px]! bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! ring-1 ring-inset ring-interactive-active hover:bg-interactive-active! hover:text-ink-primary!"
+          data-testid="reference-filter-clear"
+          onClick={onClear}
+        >
           清空筛选
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="h-[30px]! bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! ring-1 ring-inset ring-interactive-active hover:bg-interactive-active! hover:text-ink-primary!"
           data-testid="reference-filter-local"
           disabled={!canSwitchLocal}
           title={canSwitchLocal ? undefined : "当前没有可加入的媒体类型"}
           onClick={onSwitchLocal}
         >
           切换本地上传
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -962,10 +1060,10 @@ function PickerEmpty({
   detail: string;
 }): React.JSX.Element {
   return (
-    <div className="reference-picker-empty">
-      <span>{icon}</span>
-      <strong>{title}</strong>
-      {detail ? <small>{detail}</small> : null}
+    <div className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
+      <span className="grid place-items-center text-ink-secondary">{icon}</span>
+      <strong className="text-[13px] font-semibold text-ink-secondary">{title}</strong>
+      {detail ? <small className="text-xs text-ink-muted">{detail}</small> : null}
     </div>
   );
 }

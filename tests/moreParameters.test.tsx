@@ -142,9 +142,11 @@ describe("more parameters", () => {
     ]);
     const panel = view.panel();
     expect(
-      [...panel.querySelectorAll(".configuration-more-group-title")].map((el) => el.textContent),
+      [...panel.querySelectorAll('[data-testid="configuration-more-group-title"]')].map(
+        (el) => el.textContent,
+      ),
     ).toEqual(["表达与优化", "输出规格"]);
-    expect(panel.querySelectorAll(".configuration-more-group")).toHaveLength(2);
+    expect(panel.querySelectorAll('[data-testid="configuration-more-group"]')).toHaveLength(2);
     expect(panel.querySelector("header small")?.textContent).toBe("speech-02-hd");
     expect(view.switchFor("prompt_optimizer").getAttribute("aria-checked")).toBe("false");
     expect(view.switchFor("english_normalization").getAttribute("aria-checked")).toBe("true");
@@ -157,7 +159,7 @@ describe("more parameters", () => {
     expect(view.switchFor("prompt_optimizer").getAttribute("aria-checked")).toBe("false");
 
     const formatRow = panel.querySelector('[data-parameter-key="format"]')!;
-    expect(formatRow.querySelector(".configuration-more-label")?.textContent).toBe("格式");
+    expect(formatRow.querySelector('[data-testid="configuration-more-label-format"]')?.textContent).toBe("格式");
     const combobox = formatRow.querySelector<HTMLButtonElement>('[role="combobox"]')!;
     expect(combobox.textContent).toBe("MP3");
     await click(combobox);
@@ -173,8 +175,12 @@ describe("more parameters", () => {
 
   test("omit group titles for a single group and honor parameter constraints", async () => {
     const single = await renderMore([{ label: "生成优化", parameters: [prompt] }]);
-    expect(single.panel().querySelectorAll(".configuration-more-group")).toHaveLength(1);
-    expect(single.panel().querySelector(".configuration-more-group-title")).toBeNull();
+    expect(
+      single.panel().querySelectorAll('[data-testid="configuration-more-group"]'),
+    ).toHaveLength(1);
+    expect(
+      single.panel().querySelector('[data-testid="configuration-more-group-title"]'),
+    ).toBeNull();
     expect(single.switchFor("prompt_optimizer")).not.toBeNull();
     await single.unmount();
 
