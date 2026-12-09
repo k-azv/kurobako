@@ -1,8 +1,50 @@
 import { useRef } from "react";
+import { createPortal } from "react-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { XIcon } from "@/components/ui/icons";
-import { mediaKindLabel, roleLabel } from "@/features/media/mediaAssets";
+import { RotateCcw, XIcon } from "@/components/ui/icons";
+import { formatMediaKindLabel, formatRoleLabel } from "./draftFormHelpers";
 import type { DraftPreviewReference, DraftOverwritePreview } from "./draftOverwrite";
+
+export interface DraftApplicationReceipt {
+  nodeID: string;
+  label: string;
+}
+
+interface DraftApplyNoticeProps {
+  receipt: DraftApplicationReceipt;
+  onUndo: () => void;
+  onDismiss: () => void;
+}
+
+export function DraftApplyNotice({
+  receipt,
+  onUndo,
+  onDismiss,
+}: DraftApplyNoticeProps): React.JSX.Element {
+  return createPortal(
+    <div className="draft-apply-notice" role="status" data-testid="draft-apply-notice">
+      <span>{receipt.label}</span>
+      <button
+        type="button"
+        data-testid="undo-draft-apply"
+        aria-label="撤销草稿覆盖"
+        title="撤销草稿覆盖"
+        onClick={onUndo}
+      >
+        <RotateCcw size={11} aria-hidden="true" />
+      </button>
+      <button
+        className="draft-apply-notice-close"
+        type="button"
+        aria-label="关闭应用提示"
+        onClick={onDismiss}
+      >
+        <XIcon size={10} />
+      </button>
+    </div>,
+    document.body,
+  );
+}
 
 interface DraftOverwriteDialogProps {
   preview: DraftOverwritePreview;
@@ -162,7 +204,11 @@ function ReferenceChanges({
           <li key={item.key}>
             <strong>{item.name}</strong>
             <span>
-              {[mediaKindLabel(item.kind), roleLabel(item.role), showReason ? skipText(item) : ""]
+              {[
+                formatMediaKindLabel(item.kind),
+                formatRoleLabel(item.role),
+                showReason ? skipText(item) : "",
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </span>

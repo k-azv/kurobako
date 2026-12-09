@@ -4,7 +4,7 @@ import {
   evaluateDraftReadiness,
   resolveParameterConstraints,
   type DraftReadinessInput,
-} from "@/features/configuration/draftReadiness";
+} from "@/features/configuration/draftFormHelpers";
 import type {
   InputMode,
   ModelCapabilities,
@@ -130,10 +130,7 @@ describe("generate readiness", () => {
 
   test("draft save failure is invalid with a recovery instruction", () => {
     const result = readiness({ hasDraftFailure: true });
-    expect([result.state, result.reason]).toEqual([
-      "invalid",
-      "草稿保存失败，请先重试保存或放弃修改",
-    ]);
+    expect([result.state, result.reason]).toEqual(["invalid", "草稿保存失败，请先重试保存"]);
   });
 
   test("classifies missing and unavailable provider or model", () => {

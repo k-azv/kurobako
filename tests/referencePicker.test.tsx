@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { act } from "react";
 import { ReferencePickerPanel } from "@/features/configuration/ReferencePickerPanel";
-import type { ReferenceRoleSlot } from "@/features/configuration/referenceAdmission";
+import type { ReferenceRoleSlot } from "@/features/configuration/draftFormHelpers";
 import type { AssetItem, CanvasNode, DraftReferenceAdmission } from "@/mygo";
 import { click, render, setInput, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview } from "./helpers/factories";

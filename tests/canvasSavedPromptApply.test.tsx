@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { CanvasSerialQueue } from "@/lib/asyncQueue";
-import { CanvasUndoHistory } from "@/features/canvas/canvasUndoHistory";
 import { createCanvasAssetActions } from "@/features/canvas/canvasAssetActions";
-import type { DraftApplicationReceipt } from "@/features/configuration/DraftApplyNotice";
+import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
 import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
-import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import type { SavedPrompt } from "@/mygo";
 import { makeCanvasNode, makeDraft, makeInputMode, makeNode } from "./helpers/factories";
 
@@ -32,17 +29,11 @@ const noop = () => {};
 function createActions(opts: {
   flow?: ActionsOpts["flow"];
   records?: ActionsOpts["records"];
-  controller?: NodeDraftController;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied?: (receipt: DraftApplicationReceipt) => void;
   syncCoordinator?: ActionsOpts["syncCoordinator"];
   showNotice?: (text: string) => void;
 }) {
-  const undoHistory = new CanvasUndoHistory({
-    queue: new CanvasSerialQueue(),
-    formatError: String,
-    onNotice: noop,
-  });
   const actions = createCanvasAssetActions({
     setMenu: noop,
     run: (work) => work(),
@@ -50,20 +41,15 @@ function createActions(opts: {
     canvas: { current: null },
     records: opts.records ?? { current: [] },
     projectID: "project",
-    undoHistory,
     syncCoordinator:
       opts.syncCoordinator ?? ({ reload: async () => {} } as unknown as ActionsOpts["syncCoordinator"]),
     showNotice: opts.showNotice ?? noop,
     isTaskLocked: () => false,
     setError: noop,
-    draftControllerFor: () => {
-      if (!opts.controller) throw new Error("空白画布不应请求草稿控制器");
-      return opts.controller;
-    },
     confirmDraftOverwrite: opts.confirmDraftOverwrite,
     onDraftApplied: opts.onDraftApplied ?? noop,
   });
-  return { actions, undoHistory };
+  return { actions };
 }
 
 describe("saved prompt draft application", () => {
@@ -76,12 +62,11 @@ describe("saved prompt draft application", () => {
           if (method === "Projects.CreateCanvasNodeFromSavedPrompt") {
             return { node: { id: "created-node" } };
           }
-          if (method === "Projects.DeleteCanvasNodes") return undefined;
           throw new Error(`unexpected call ${method}`);
         },
       },
     });
-    const { actions, undoHistory } = createActions({
+    const { actions } = createActions({
       flow: {
         current: { screenToFlowPosition: (pt: { x: number; y: number }) => pt },
       } as ActionsOpts["flow"],
@@ -95,13 +80,9 @@ describe("saved prompt draft application", () => {
     expect(calls).toEqual([
       ["Projects.CreateCanvasNodeFromSavedPrompt", "project", "prompt", 88, 237],
     ]);
-    expect(undoHistory.size).toBe(1);
-
-    await undoHistory.undo();
-    expect(calls.at(-1)).toEqual(["Projects.DeleteCanvasNodes", "project", ["created-node"]]);
   });
 
-  test("keeps the committed node and undo entry when the canvas reload fails", async () => {
+  test("keeps the committed node and reports notice when the canvas reload fails", async () => {
     const [calls, notices]: [unknown[][], string[]] = [[], []];
     Object.assign(globalThis, {
       mygo: {
@@ -114,7 +95,7 @@ describe("saved prompt draft application", () => {
         },
       },
     });
-    const { actions, undoHistory } = createActions({
+    const { actions } = createActions({
       flow: {
         current: { screenToFlowPosition: (pt: { x: number; y: number }) => pt },
       } as ActionsOpts["flow"],
@@ -129,11 +110,10 @@ describe("saved prompt draft application", () => {
 
     await expect(actions.applyLibraryPrompt(savedPrompt, undefined)).resolves.toBe("applied");
     expect(calls.filter(([name]) => name === "Projects.DeleteCanvasNodes")).toEqual([]);
-    expect(undoHistory.size).toBe(1);
     expect(notices).toEqual(["提示词节点已添加到画布，但画布刷新失败：媒体操作失败，请重试"]);
   });
 
-  test("cancelling preview returns without writing, and confirming binds coupled undo receipt", async () => {
+  test("cancelling preview returns without writing, and confirming writes via backend and emits receipt", async () => {
     const model = {
       id: "model",
       label: "模型",
@@ -174,22 +154,12 @@ describe("saved prompt draft application", () => {
           },
         },
       });
-      const controller = new NodeDraftController("node", {
-        load: async () => draft,
-        save: async (_id, val) => ((draft = structuredClone(val)), structuredClone(draft)),
-        refreshView: async (_id, val) => val,
-        deleteAsset: async () => {},
-        onChange: noop,
-        isLive: () => true,
-      });
-      controller.initialize(draft);
       const { actions } = createActions({
-        controller,
         records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
         confirmDraftOverwrite: async (preview) => (previews.push(preview), accept),
         onDraftApplied: (receipt) => receipts.push(receipt),
       });
-      return { actions, controller, previews, applyCalls, receipts };
+      return { actions, previews, applyCalls, receipts };
     };
 
     const cancelH = runExisting(false);
@@ -199,7 +169,6 @@ describe("saved prompt draft application", () => {
     expect(cancelH.previews).toHaveLength(1);
     expect(cancelH.applyCalls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([]);
     expect(cancelH.receipts).toEqual([]);
-    expect(cancelH.controller.snapshot.pendingDraft?.prompt).toBe("已有草稿");
 
     const applyH = runExisting(true);
     await expect(applyH.actions.applyLibraryPrompt(savedPrompt, "node")).resolves.toBe("applied");
@@ -207,12 +176,8 @@ describe("saved prompt draft application", () => {
     expect(applyH.applyCalls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([
       ["Nodes.ApplySavedPrompt", "node", 1, "prompt"],
     ]);
-    const receipt = applyH.receipts[0]!;
-    expect(applyH.controller.snapshot.undoableApplicationToken).toBe(receipt.token);
-    await expect(applyH.controller.tryUndoCoupledApply(receipt.token)).resolves.toEqual({
-      reverted: true,
-      skippedDueToIndependentEdit: false,
-    });
-    expect(applyH.controller.snapshot.pendingDraft?.prompt).toBe("已有草稿");
+    expect(applyH.receipts).toEqual([
+      { nodeID: "node", label: "已应用提示词「参考配置」到草稿" },
+    ]);
   });
 });

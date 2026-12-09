@@ -1,5 +1,5 @@
+import type { Asset } from "@/api/client";
 import { isMediaKind } from "@/features/media/mediaAssets";
-import type { Asset } from "@/mygo";
 
 type CanvasPoint = { x: number; y: number };
 export type ProjectAssetCommit = (nodeID: string) => void;
@@ -11,9 +11,7 @@ export interface ProjectAssetPlacementDependencies {
     flowX: number,
     flowY: number,
   ) => Promise<{ node: { id: string } }>;
-  deleteNodes: (nodeIDs: string[]) => Promise<void>;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
-  pushUndo: (entry: () => Promise<void>) => void;
   onCommitted: ProjectAssetCommit;
 }
 
@@ -37,10 +35,6 @@ export async function createCanvasNodeFromProjectAsset(
   );
   const nodeID = created.node.id;
 
-  dependencies.pushUndo(async () => {
-    await dependencies.deleteNodes([nodeID]);
-    await dependencies.reloadCanvas();
-  });
   dependencies.onCommitted(nodeID);
   try {
     await dependencies.reloadCanvas(nodeID);

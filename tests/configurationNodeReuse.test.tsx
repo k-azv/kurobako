@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { EditorView } from "@tiptap/pm/view";
 import { act } from "react";
+import { flushAllEntityWriters } from "@/api/useEntityWriter";
+import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
-import { resetConfigurationCaches } from "@/features/configuration/configurationOptions";
 import { ConfigurationModeRow } from "@/features/configuration/configurationPanelView";
-import type { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import type { NodeDraft } from "@/mygo";
-import { render, waitFor } from "./helpers/dom";
-import { createDraftHarness } from "./helpers/draftController";
-import { makeNode } from "./helpers/factories";
+import type { NodeConfigPatch, NodeDraft } from "@/mygo";
+import { click, render, waitFor } from "./helpers/dom";
+import { makeDraft, makeNode } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 function captureEditorViews() {
@@ -31,12 +30,11 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   test("reuses one TipTap EditorView across node switches and flushes previous node prompt", async () => {
     resetConfigurationCaches();
     const views = captureEditorViews();
-    const hA = createDraftHarness({ nodeID: "node-a", initialDraft: { prompt: "节点A初始" } });
-    const hB = createDraftHarness({ nodeID: "node-b", initialDraft: { prompt: "节点B初始" } });
     const drafts: Record<string, NodeDraft> = {
-      "node-a": hA.getServerDraft(),
-      "node-b": hB.getServerDraft(),
+      "node-a": makeDraft({ prompt: "节点A初始" }),
+      "node-b": makeDraft({ prompt: "节点B初始" }),
     };
+    const saves: Array<{ nodeID: string; patch: NodeConfigPatch }> = [];
 
     const globals = globalThis as Record<string, unknown>;
     const previousMygo = globals.mygo;
@@ -44,27 +42,38 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     globals.mygo = {
       call: async (method: string, ...args: unknown[]) => {
         if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
-        if (method === "Nodes.GetNodeDraft") return drafts[String(args[0])]!;
+        if (method === "Nodes.GetNodeDraft") return structuredClone(drafts[String(args[0])]!);
+        if (method === "Nodes.UpdateNodeConfig") {
+          const nodeID = String(args[0]);
+          const patch = args[1] as NodeConfigPatch;
+          saves.push({ nodeID, patch });
+          const next = {
+            ...drafts[nodeID]!,
+            revision: drafts[nodeID]!.revision + 1,
+            expected_revision: drafts[nodeID]!.revision + 1,
+            ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
+          };
+          drafts[nodeID] = next;
+          return structuredClone(next);
+        }
         if (method === "Generation.ListModels") return ((listModelsCalls += 1), []);
         return [];
       },
       on: () => () => {},
     };
     registerCleanup(() => {
-      hA.controller.dispose();
-      hB.controller.dispose();
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
       resetConfigurationCaches();
     });
 
-    const nodeElement = (active: NodeDraftController) => (
+    const nodeElement = (nodeID: string) => (
       <ProviderManagerProvider>
         <NodeConfiguration
-          nodeID={active.nodeID}
+          nodeID={nodeID}
           projectID="project"
           anchor={{
-            nodeID: active.nodeID,
+            nodeID,
             type: "video",
             x: 100,
             y: 100,
@@ -75,7 +84,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
             centerX: 220,
             centerY: 180,
           }}
-          controller={active}
           suspended={false}
           failureTask={null}
           enqueue={(work) => work()}
@@ -85,54 +93,105 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       </ProviderManagerProvider>
     );
 
-    const rendered = await render(nodeElement(hA.controller));
+    const rendered = await render(nodeElement("node-a"));
     await waitFor(() => views.size === 1, "initial TipTap EditorView");
     const view = [...views][0]!;
-    expect(view.state.doc.textContent).toBe("节点A初始");
+    await waitFor(() => view.state.doc.textContent === "节点A初始", "initial node-a prompt");
 
     // 快速键入防抖期间不立即落盘，切到节点 B 时同步触发节点 A 落盘并复用同一 EditorView
     await act(async () =>
       view.dispatch(view.state.tr.insertText("!", view.state.doc.content.size - 1)),
     );
-    expect(hA.saves).toEqual([]);
+    expect(saves).toEqual([]);
 
-    await rendered.rerender(nodeElement(hB.controller));
-    await act(async () => hA.controller.flush());
-    expect([views.size, view.state.doc.textContent, listModelsCalls]).toEqual([1, "节点B初始", 1]);
-    expect(hA.saves.map((req) => req.prompt)).toEqual(["节点A初始!"]);
-    expect(hB.saves).toEqual([]);
+    await rendered.rerender(nodeElement("node-b"));
+    await act(async () => flushAllEntityWriters());
+    await waitFor(() => view.state.doc.textContent === "节点B初始", "node-b prompt loaded");
+    expect([views.size, listModelsCalls]).toEqual([1, 1]);
+    expect(saves).toEqual([{ nodeID: "node-a", patch: { prompt: "节点A初始!" } }]);
   });
 
-  test("coalesces debounced prompt edits and only notifies Canvas onChange on failure transitions", async () => {
-    let failNextSave = false;
-    const hd = createDraftHarness({
-      nodeID: "node-debounce",
-      initialDraft: { prompt: "" },
-      save: async (_id, _req, defaultSave) =>
-        failNextSave ? Promise.reject(new Error("保存失败")) : defaultSave(),
+  test("retains local prompt on save failure and recovers via in-place retry", async () => {
+    resetConfigurationCaches();
+    const views = captureEditorViews();
+    let draft = makeDraft({ prompt: "初始" });
+    let failNextSave = true;
+    const savedPrompts: string[] = [];
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string, ...args: unknown[]) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: "node-retry", type: "video" });
+        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+        if (method === "Generation.ListModels") return [];
+        if (method === "Nodes.UpdateNodeConfig") {
+          const patch = args[1] as NodeConfigPatch;
+          if (failNextSave) {
+            throw new Error("保存失败");
+          }
+          savedPrompts.push(patch.prompt ?? "");
+          draft = {
+            ...draft,
+            revision: draft.revision + 1,
+            expected_revision: draft.revision + 1,
+            prompt: patch.prompt ?? draft.prompt,
+          };
+          return structuredClone(draft);
+        }
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+      resetConfigurationCaches();
     });
-    registerCleanup(() => hd.controller.dispose());
-    expect(hd.changeCount).toBe(0);
 
-    hd.controller.editPrompt("a");
-    hd.controller.editPrompt("ab");
-    hd.controller.editPrompt("abc");
-    expect([hd.saves, hd.changeCount]).toEqual([[], 0]);
+    const rendered = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-retry"
+          projectID="project"
+          anchor={{
+            nodeID: "node-retry",
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+    await waitFor(() => views.size === 1, "editor ready");
+    const view = [...views][0]!;
+    await waitFor(() => view.state.doc.textContent === "初始", "loaded prompt");
 
-    hd.controller.flushDebounced();
-    await hd.controller.flush();
-    expect(hd.saves.map((req) => req.prompt)).toEqual(["abc"]);
-    expect(hd.changeCount).toBe(0);
+    await act(async () =>
+      view.dispatch(view.state.tr.insertText("未保存文本", view.state.doc.content.size - 1)),
+    );
+    await act(async () => {
+      await flushAllEntityWriters().catch(() => {});
+    });
 
-    failNextSave = true;
-    hd.controller.editPrompt("abcd");
-    hd.controller.flushDebounced();
-    await hd.waitFor(() => hd.controller.snapshot.hasFailure && !hd.controller.snapshot.saving);
-    expect(hd.changeCount).toBe(1);
+    await waitFor(() => Boolean(rendered.queryTestID("retry-draft-save")), "retry button shown");
+    expect(view.state.doc.textContent).toBe("初始未保存文本");
 
     failNextSave = false;
-    await hd.controller.retry();
-    expect(hd.changeCount).toBe(2);
+    await click(rendered.byTestID("retry-draft-save"));
+    await waitFor(() => !rendered.queryTestID("retry-draft-save"), "retry recovered");
+    expect(savedPrompts).toEqual(["初始未保存文本"]);
+    expect(view.state.doc.textContent).toBe("初始未保存文本");
   });
 
   test("ConfigurationModeRow updates displayed node name when nodeName prop changes under React.memo", async () => {

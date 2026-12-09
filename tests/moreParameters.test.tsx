@@ -3,9 +3,9 @@ import { useState } from "react";
 import { MoreParameters } from "@/features/configuration/ConfigurationControls";
 import {
   resolveParameterConstraints,
+  type FooterParameterGroup,
   type ParameterDiagnosticSeverity,
-} from "@/features/configuration/draftReadiness";
-import type { FooterParameterGroup } from "@/features/configuration/draftHelpers";
+} from "@/features/configuration/draftFormHelpers";
 import type {
   InputMode,
   ModelCapabilities,

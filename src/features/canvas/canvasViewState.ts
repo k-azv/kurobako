@@ -4,6 +4,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { type Edge, type ReactFlowInstance } from "@xyflow/react";
 import { type FileDrop } from "mygo-runtime";
+import { type CanvasNode } from "@/api/client";
 import { type ViewerMedia } from "@/features/media/MediaViewer";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import { normalizeCanvasShiftWheel } from "./canvasWheel";
@@ -15,9 +16,8 @@ import { createCanvasConnectionLine } from "./CanvasConnectionLine";
 import { type ConnectionDragState } from "./canvasConnection";
 import { useCanvasPlayback } from "./useCanvasPlayback";
 import type { NodeKind } from "@/components/nodeKinds";
-import { type CanvasNode } from "@/mygo";
-import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { type ProjectTaskView } from "@/lib/taskState";
+import { canvasStore, useCanvasStore } from "./canvasStore";
 
 export type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
 export type DragSession = {
@@ -80,9 +80,8 @@ interface CanvasViewStateResult {
   setNotice: Dispatch<SetStateAction<string>>;
   selectedNodeID: string | null;
   nodes: CanvasFlowNode[];
-  setNodes: Dispatch<SetStateAction<CanvasFlowNode[]>>;
   nodesRef: RefObject<CanvasFlowNode[]>;
-  setDraftVersion: Dispatch<SetStateAction<number>>;
+  records: RefObject<CanvasNode[]>;
   setTextRevisions: Dispatch<SetStateAction<Record<string, number>>>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
@@ -96,7 +95,6 @@ interface CanvasViewStateResult {
   >;
   setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
   setPositionError: Dispatch<SetStateAction<string>>;
-  setEdges: Dispatch<SetStateAction<Edge[]>>;
   setConfigurationAnchorPending: Dispatch<SetStateAction<boolean>>;
   canvas: RefObject<HTMLDivElement | null>;
   setSelectedAnchor: Dispatch<SetStateAction<SelectedNodeAnchor | null>>;
@@ -123,16 +121,32 @@ interface CanvasViewStateResult {
   notice: string;
   error: string;
   positionError: string;
-  draftVersion: number;
 }
 
 export function useCanvasViewState(): CanvasViewStateResult {
   const canvas = useRef<HTMLDivElement>(null);
   const flow = useRef<FlowInstance | null>(null);
-  const [nodes, setNodes] = useState<CanvasFlowNode[]>([]);
-  const nodesRef = useRef<CanvasFlowNode[]>([]);
-  const [edges, setEdges] = useState<Edge[]>([]);
-  const edgesRef = useRef<Edge[]>([]);
+  const nodes = useCanvasStore((state) => state.nodes);
+  const edges = useCanvasStore((state) => state.edges);
+  const storeRecords = useCanvasStore((state) => state.records);
+  const nodesRef = useRef<CanvasFlowNode[]>(nodes);
+  const edgesRef = useRef<Edge[]>(edges);
+  const records = useRef<CanvasNode[]>(storeRecords as CanvasNode[]);
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
+  records.current = storeRecords as CanvasNode[];
+
+  useEffect(() => {
+    const syncRefs = () => {
+      const state = canvasStore.getState();
+      nodesRef.current = state.nodes;
+      edgesRef.current = state.edges;
+      records.current = state.records as CanvasNode[];
+    };
+    syncRefs();
+    return canvasStore.subscribe(syncRefs);
+  }, []);
+
   const connectionDrag = useRef<ConnectionDragState | null>(null);
   const [menu, setMenu] = useState<CanvasMenu | null>(null);
   const [error, setError] = useState("");
@@ -159,7 +173,6 @@ export function useCanvasViewState(): CanvasViewStateResult {
     sourceRect: TextEditorSourceRect | null;
   } | null>(null);
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
-  const [draftVersion, setDraftVersion] = useState(0);
 
   useCanvasWheel({
     canvas,
@@ -180,16 +193,14 @@ export function useCanvasViewState(): CanvasViewStateResult {
     setNotice,
     selectedNodeID,
     nodes,
-    setNodes,
     nodesRef,
-    setDraftVersion,
+    records,
     setTextRevisions,
     setConfigurationNode,
     setExpandedVersionNodeID,
     setEditing,
     setViewer,
     setPositionError,
-    setEdges,
     setConfigurationAnchorPending,
     canvas,
     setSelectedAnchor,
@@ -214,7 +225,6 @@ export function useCanvasViewState(): CanvasViewStateResult {
     notice,
     error,
     positionError,
-    draftVersion,
   };
 }
 
@@ -228,15 +238,11 @@ interface UseCanvasGraphStateInput {
     session: number;
     sourceRect: TextEditorSourceRect | null;
   } | null;
-  edgesRef: RefObject<Edge[]>;
-  edges: Edge[];
 }
 
 interface CanvasGraphStateResult {
   noticeTimer: RefObject<number | undefined>;
   taskViewRef: RefObject<ProjectTaskView>;
-  draftControllers: RefObject<Map<string, NodeDraftController>>;
-  records: RefObject<CanvasNode[]>;
   dragSessions: RefObject<Map<string, DragSession>>;
   audioDrawerBottoms: RefObject<Map<string, number>>;
   editingID: RefObject<string | null>;
@@ -256,10 +262,8 @@ interface CanvasGraphStateResult {
 }
 
 export function useCanvasGraphState(context: UseCanvasGraphStateInput): CanvasGraphStateResult {
-  const { onSelectionAnchorChange, taskView, connectionDrag, editing, edgesRef, edges } = context;
+  const { onSelectionAnchorChange, taskView, connectionDrag, editing } = context;
 
-  const records = useRef<CanvasNode[]>([]);
-  const draftControllers = useRef(new Map<string, NodeDraftController>());
   const dragSessions = useRef(new Map<string, DragSession>());
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
@@ -278,13 +282,10 @@ export function useCanvasGraphState(context: UseCanvasGraphStateInput): CanvasGr
   const connectionLineComponent = useMemo(() => createCanvasConnectionLine(connectionDrag), []);
   taskViewRef.current = taskView;
   editingID.current = editing?.id ?? null;
-  edgesRef.current = edges;
   anchorCallback.current = onSelectionAnchorChange;
   return {
     noticeTimer,
     taskViewRef,
-    draftControllers,
-    records,
     dragSessions,
     audioDrawerBottoms,
     editingID,

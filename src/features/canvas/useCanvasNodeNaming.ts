@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
-import { Nodes, type CanvasNode } from "@/mygo";
+import { api, type CanvasNode } from "@/api/client";
 import { focusConnectedElement } from "@/lib/focus";
 import {
   type NodeNameContextValue,
@@ -80,7 +80,7 @@ export function useCanvasNodeNaming({
       let saved = false;
       try {
         await runRef.current(async () => {
-          await Nodes.renameNode(nodeID, name);
+          await api.nodes.renameNode(nodeID, name);
           saved = true;
           await reloadCanvasRef.current(nodeID);
         });

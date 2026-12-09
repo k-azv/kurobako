@@ -1,4 +1,3 @@
-import type { TaskSummary } from "@/mygo";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useEffect,
@@ -8,8 +7,8 @@ import {
 } from "react";
 import { type Edge } from "@xyflow/react";
 import { onFileDrop, type FileDrop } from "mygo-runtime";
+import { api, type CanvasNode, type NodeVersion, type TaskSummary } from "@/api/client";
 import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
-import { CanvasUndoHistory } from "./canvasUndoHistory";
 import type {
   VersionApplyOutcome,
   VersionDeleteResult,
@@ -22,8 +21,6 @@ import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
 import { type MenuAnchor } from "@/components/ui/menu";
 import type { NodeKind } from "@/components/nodeKinds";
-import { MediaFiles, type CanvasNode, type NodeVersion } from "@/mygo";
-import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import {
   droppedMediaFromDataTransfer,
   hasDraggedFiles,
@@ -168,7 +165,7 @@ function useCanvasFileDrop(options: UseCanvasFileDropOptions) {
 
   useEffect(() => {
     return onFileDrop((drop) => desktopDropRef.current(drop));
-  }, []);
+  }, [desktopDropRef]);
   return { paste, drop };
 }
 
@@ -176,27 +173,22 @@ interface UseCanvasShortcutsOptions {
   nodesRef: RefObject<CanvasFlowNode[]>;
   edges: Edge[];
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
-  undoHistory: CanvasUndoHistory;
+  undo: () => Promise<void>;
 }
 
-function useCanvasShortcuts({
-  nodesRef,
-  edges,
-  deleteNodes,
-  undoHistory,
-}: UseCanvasShortcutsOptions) {
+function useCanvasShortcuts({ nodesRef, edges, deleteNodes, undo }: UseCanvasShortcutsOptions) {
   const removeSelection = () => {
     const ids = nodesRef.current.filter((node) => node.selected).map((node) => node.id);
     const selectedEdges = edges.filter((edge) => edge.selected);
     deleteNodes(ids, selectedEdges);
   };
 
-  const undo = () => {
-    void undoHistory.undo();
+  const runUndo = () => {
+    void undo().catch(() => {});
   };
 
-  const keyboardActions = useRef({ removeSelection, undo });
-  keyboardActions.current = { removeSelection, undo };
+  const keyboardActions = useRef({ removeSelection, runUndo });
+  keyboardActions.current = { removeSelection, runUndo };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -221,7 +213,7 @@ function useCanvasShortcuts({
           switch (decision.action) {
             case "undo":
               event.preventDefault();
-              keyboardActions.current.undo();
+              keyboardActions.current.runUndo();
               return;
             case "delete_selection":
               event.preventDefault();
@@ -232,14 +224,14 @@ function useCanvasShortcuts({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [edges]);
+  }, [edges, nodesRef]);
 }
 
 interface UseCanvasInteractionsInput {
   nodesRef: RefObject<CanvasFlowNode[]>;
   edges: Edge[];
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
-  undoHistory: CanvasUndoHistory;
+  undo: () => Promise<void>;
   isTaskLocked: (nodeID: string) => boolean;
   setError: Dispatch<SetStateAction<string>>;
   records: RefObject<CanvasNode[]>;
@@ -259,9 +251,7 @@ interface UseCanvasInteractionsInput {
   taskViewRef: RefObject<ProjectTaskView>;
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   menu: CanvasMenu | null;
-  draftControllers: RefObject<Map<string, NodeDraftController>>;
   configurationNode: string | null;
-  draftControllerFor: (nodeID: string) => NodeDraftController;
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
@@ -301,13 +291,11 @@ interface CanvasInteractionsResult {
   ) => CanvasMenu;
   promoteDraggedNodes: (nodeID: string) => Map<string, number>;
   nodeMenuRecord: CanvasNode | undefined;
-  configurationController: NodeDraftController | null;
   configurationActiveTask: TaskSummary | undefined;
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;
   configurationTaskActionErrorTask: TaskSummary | undefined;
-  failedDraftControllers: NodeDraftController[];
 }
 
 export function useCanvasInteractions(
@@ -345,13 +333,11 @@ export function useCanvasInteractions(
   const {
     versionSelectorContext,
     nodeMenuRecord,
-    configurationController,
     configurationActiveTask,
     configurationFailureTask,
     configurationPendingTaskAction,
     configurationTaskActionError,
     configurationTaskActionErrorTask,
-    failedDraftControllers,
   } = useCanvasVersionContext(context);
   return {
     versionSelectorContext,
@@ -363,13 +349,11 @@ export function useCanvasInteractions(
     selectionMenu,
     promoteDraggedNodes,
     nodeMenuRecord,
-    configurationController,
     configurationActiveTask,
     configurationFailureTask,
     configurationPendingTaskAction,
     configurationTaskActionError,
     configurationTaskActionErrorTask,
-    failedDraftControllers,
   };
 }
 
@@ -420,7 +404,7 @@ function createCanvasPaste({
     if (!file) {
       if (hasBlockingOverlay()) return;
       void run(async () => {
-        const path = firstMediaPath(await MediaFiles.readClipboardMedia());
+        const path = firstMediaPath(await api.mediaFiles.readClipboardMedia());
         if (!path) return;
         const kind = mediaKindFromPath(path);
         if (!kind) throw new Error("无法识别媒体类型");

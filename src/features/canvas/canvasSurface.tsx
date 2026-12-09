@@ -1,12 +1,11 @@
 import type { CanvasPlaybackArbitrator } from "./canvasPlaybackCoordinator";
-import type { TaskSummary } from "@/mygo";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { Asset, AssetItem, CanvasNode, SavedPrompt, TaskSummary } from "@/api/client";
 import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
 import { MediaExportFeedback } from "@/features/media/MediaExportFeedback";
 import type { MediaExportSnapshot } from "@/features/media/mediaExportCoordinator";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
-import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import type { VersionApplyOutcome } from "./canvasVersionCoordinator";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
@@ -28,13 +27,12 @@ import {
 } from "./contexts";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
-import { type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/mygo";
-import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { hasDraggedFiles } from "@/features/media/mediaAssets";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { CanvasFlowSurface, type RenderCanvasFlowInput } from "./canvasFlowSurface";
 import { renderCanvasContextMenu, renderCanvasDialogs, renderCanvasErrors } from "./canvasOverlays";
 import type { CanvasReadState } from "./canvasSyncCoordinator";
+import type { CanvasTextSaver } from "./canvasGraphModel";
 
 interface RenderCanvasInput extends RenderCanvasFlowInput {
   versionSelectorContext: VersionSelectorContextValue;
@@ -81,7 +79,6 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   exportState: MediaExportSnapshot;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   selectedAnchor: SelectedNodeAnchor | null;
-  configurationController: NodeDraftController | null;
   projectID: string;
   dragging: boolean;
   configurationAnchorPending: boolean;
@@ -93,6 +90,8 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
+  undo: () => Promise<void>;
+  retryFailedPositions: () => Promise<void>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;
   libraryOpen: boolean;
@@ -138,15 +137,13 @@ interface RenderCanvasInput extends RenderCanvasFlowInput {
     SetStateAction<{ nodeID: string; assetID: string; nodeKind: string } | null>
   >;
   textEditorRef: RefObject<TextEditorHandle | null>;
-  saveCoordinator: CanvasSaveCoordinator;
+  textSaver: CanvasTextSaver;
   closeTextEditor: () => void;
   notice: string;
   error: string;
   positionError: string;
   canvasReadState: CanvasReadState;
   onOnboardingNodeCreated: (nodeID: string) => void;
-  failedDraftControllers: NodeDraftController[];
-  draftVersion: number;
   draftOverwriteOverlay: ReactNode;
 }
 
@@ -178,7 +175,6 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
     positionError,
     canvasReadState,
     onOnboardingNodeCreated,
-    failedDraftControllers,
     draftOverwriteOverlay,
   } = context;
 
@@ -255,7 +251,7 @@ export function renderCanvas(context: RenderCanvasInput): React.JSX.Element {
                   {!viewer ? <MediaExportFeedback state={exportState} placement="canvas" /> : null}
                   {renderCanvasDialogs(context)}
                   {draftOverwriteOverlay}
-                  {notice && !error && !positionError && !failedDraftControllers.length ? (
+                  {notice && !error && !positionError ? (
                     <div className="canvas-notice" role="status" data-testid="canvas-notice">
                       {notice}
                     </div>

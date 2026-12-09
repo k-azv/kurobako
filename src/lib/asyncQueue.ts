@@ -29,39 +29,3 @@ export class CanvasSerialQueue {
     return this.tail;
   }
 }
-
-/** enter() 返回的一次性释放回调必须由持有方在 finally 中调用 */
-export class AsyncBarrier {
-  private activePromise: Promise<void> | null = null;
-  private activeCount = 0;
-  private releaseCurrent: (() => void) | null = null;
-
-  get isActive(): boolean {
-    return this.activeCount > 0;
-  }
-
-  get current(): Promise<void> | null {
-    return this.activePromise;
-  }
-
-  enter(): () => void {
-    this.activeCount += 1;
-    if (!this.activePromise) {
-      this.activePromise = new Promise<void>((resolve) => {
-        this.releaseCurrent = resolve;
-      });
-    }
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      this.activeCount = Math.max(0, this.activeCount - 1);
-      if (this.activeCount === 0) {
-        const release = this.releaseCurrent;
-        this.activePromise = null;
-        this.releaseCurrent = null;
-        release?.();
-      }
-    };
-  }
-}

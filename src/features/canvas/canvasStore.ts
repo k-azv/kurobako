@@ -1,10 +1,17 @@
-import type { Edge } from "@xyflow/react";
+import {
+  applyEdgeChanges,
+  applyNodeChanges,
+  type Edge,
+  type EdgeChange,
+  type NodeChange,
+} from "@xyflow/react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type {
   Canvas,
   CanvasNode,
   MediaPreview,
+  Node,
   Position,
   Project,
   TaskSummary,
@@ -46,6 +53,13 @@ export interface CanvasStoreState {
   applySnapshot: (snapshot: Canvas, revision?: number, changedNodeID?: string) => boolean;
   applyPositions: (positions: readonly Position[], revision?: number) => boolean;
   applyTaskView: (taskView: CanvasTaskView) => void;
+  applyFlowNodeChanges: (
+    changes: NodeChange<CanvasFlowNode>[],
+    promotedZIndex?: ReadonlyMap<string, number>,
+  ) => void;
+  applyFlowEdgeChanges: (changes: EdgeChange[]) => void;
+  updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
+  updateNodeRecord: (node: Node) => void;
   setActiveDragPositions: (updates: Readonly<Record<string, ActiveDragPosition>>) => void;
   clearActiveDragPositions: (nodeIDs?: readonly string[]) => void;
   registerPreUndoFlush: (flush: PreUndoFlushCallback) => () => void;
@@ -349,6 +363,67 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         taskView,
       );
       set({ taskView, nodes: nextNodes });
+    },
+
+    applyFlowNodeChanges(changes, promotedZIndex): void {
+      if (changes.length === 0) return;
+      const state = get();
+      const nextNodes = applyNodeChanges(changes, state.nodes);
+      let nextDragPositions: Record<string, ActiveDragPosition> | null = null;
+      for (const change of changes) {
+        if (change.type !== "position" || !change.dragging || !change.position) continue;
+        const zIndex =
+          promotedZIndex?.get(change.id) ?? state.activeDragPositions[change.id]?.zIndex;
+        const current = (nextDragPositions ?? state.activeDragPositions)[change.id];
+        if (
+          current &&
+          current.x === change.position.x &&
+          current.y === change.position.y &&
+          current.zIndex === zIndex
+        ) {
+          continue;
+        }
+        if (!nextDragPositions) {
+          nextDragPositions = { ...state.activeDragPositions };
+        }
+        nextDragPositions[change.id] = {
+          x: change.position.x,
+          y: change.position.y,
+          ...(zIndex !== undefined ? { zIndex } : {}),
+        };
+      }
+      if (nextNodes === state.nodes && !nextDragPositions) return;
+      set({
+        nodes: nextNodes,
+        ...(nextDragPositions ? { activeDragPositions: nextDragPositions } : {}),
+      });
+    },
+
+    applyFlowEdgeChanges(changes): void {
+      if (changes.length === 0) return;
+      const state = get();
+      const nextEdges = applyEdgeChanges(changes, state.edges);
+      if (nextEdges === state.edges) return;
+      set({ edges: nextEdges });
+    },
+
+    updateNodes(updater): void {
+      const state = get();
+      const nextNodes = updater(state.nodes);
+      if (nextNodes === state.nodes) return;
+      set({ nodes: nextNodes });
+    },
+
+    updateNodeRecord(node): void {
+      const state = get();
+      let changed = false;
+      const nextRecords = state.records.map((record) => {
+        if (record.node.id !== node.id) return record;
+        changed = true;
+        return { ...record, node };
+      });
+      if (!changed) return;
+      set({ records: nextRecords });
     },
 
     setActiveDragPositions(updates): void {

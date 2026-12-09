@@ -1,13 +1,6 @@
+import { api, type Asset, type NodeDraft, type NodeVersion, type SavedPrompt } from "@/api/client";
 import {
-  Assets,
-  Generation,
-  type Asset,
-  type NodeDraft,
-  type NodeVersion,
-  type SavedPrompt,
-} from "@/mygo";
-import type { NodeDraftController } from "@/features/configuration/nodeDraftController";
-import {
+  DraftPreviewChangedError,
   computeSavedPromptDraftPreview,
   computeVersionDraftPreview,
   defaultDraftSelection,
@@ -17,20 +10,19 @@ import {
   type DraftPreviewBasis,
   type DraftPreviewPlan,
 } from "@/features/configuration/draftOverwrite";
-import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
 
 export interface DraftPreviewRepository {
-  listModels(nodeKind: string): Promise<Awaited<ReturnType<typeof Generation.listModels>>>;
-  resolveProviderModel: typeof Generation.resolveProviderModel;
-  getAssetMetadata: typeof Assets.getAssetMetadata;
-  getAsset: typeof Assets.getAsset;
+  listModels(nodeKind: string): Promise<Awaited<ReturnType<typeof api.generation.listModels>>>;
+  resolveProviderModel: typeof api.generation.resolveProviderModel;
+  getAssetMetadata: typeof api.assets.getAssetMetadata;
+  getAsset: typeof api.assets.getAsset;
 }
 
 export const liveDraftPreviewRepository: DraftPreviewRepository = {
-  listModels: Generation.listModels,
-  resolveProviderModel: Generation.resolveProviderModel,
-  getAssetMetadata: Assets.getAssetMetadata,
-  getAsset: Assets.getAsset,
+  listModels: api.generation.listModels,
+  resolveProviderModel: api.generation.resolveProviderModel,
+  getAssetMetadata: api.assets.getAssetMetadata,
+  getAsset: api.assets.getAsset,
 };
 
 interface VersionPreviewRequest {
@@ -49,14 +41,11 @@ interface SavedPromptPreviewRequest {
 
 export async function prepareStableDraft(
   nodeID: string,
-  controller: NodeDraftController,
+  flushDraft: (nodeID: string) => Promise<void>,
   load: (nodeID: string) => Promise<NodeDraft>,
 ): Promise<NodeDraft> {
-  await controller.flush();
-  // flush 只保证本地编辑已落盘；节点连线会随上游内容变化而不递增草稿 revision
-  const draft = await load(nodeID);
-  controller.initialize(draft);
-  return draft;
+  await flushDraft(nodeID);
+  return load(nodeID);
 }
 
 export async function assertDraftPreviewCurrent(

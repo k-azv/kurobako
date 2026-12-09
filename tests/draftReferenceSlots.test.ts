@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   DraftReferenceSlotTracker,
   type ReferenceSlotEditCommand,
-} from "@/features/configuration/draftReferenceSlots";
+} from "@/features/configuration/configurationReferences";
 import type { ReferenceSlot } from "@/mygo";
 import {
   independentReferenceSlot,

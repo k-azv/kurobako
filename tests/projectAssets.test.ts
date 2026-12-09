@@ -44,7 +44,7 @@ test("ProjectAssetOperationGate enforces per-asset locks, ignores stale releases
   expect(notes).toBe(7);
 });
 
-test("createCanvasNodeFromProjectAsset handles atomic create, undo, and error boundaries", async () => {
+test("createCanvasNodeFromProjectAsset handles atomic create and error boundaries", async () => {
   const sample = makeAsset({ id: "asset-image", name: "参考图", has_metadata: false });
   const node = {
     id: "node-created",
@@ -56,15 +56,12 @@ test("createCanvasNodeFromProjectAsset handles atomic create, undo, and error bo
   const makeDeps = (events: string[], overrides: Partial<PlacementDeps> = {}): PlacementDeps => ({
     screenToFlowPosition: (pt) => pt,
     createCanvasNodeFromAsset: async () => created,
-    deleteNodes: async (ids) => void events.push(`delete:${ids.join(",")}`),
     reloadCanvas: async (id) => void events.push(`reload:${id ?? ""}`),
-    pushUndo: () => void events.push("push-undo"),
     onCommitted: (id) => void events.push(`committed:${id}`),
     ...overrides,
   });
 
   const events: string[] = [];
-  let undo: (() => Promise<void>) | undefined;
   const deps = makeDeps(events, {
     screenToFlowPosition: (pt) => {
       events.push(`position:${pt.x},${pt.y}`);
@@ -74,10 +71,6 @@ test("createCanvasNodeFromProjectAsset handles atomic create, undo, and error bo
       events.push(`create:${id}:${px},${py}`);
       return created;
     },
-    pushUndo: (entry) => {
-      events.push("push-undo");
-      undo = entry;
-    },
   });
   const res = await createCanvasNodeFromProjectAsset(
     sample,
@@ -86,11 +79,8 @@ test("createCanvasNodeFromProjectAsset handles atomic create, undo, and error bo
     deps,
   );
   expect(res).toEqual({ nodeID: "node-created", refreshError: null });
-  const exp =
-    "position:640,430|create:asset-image:208,152|push-undo|committed:node-created|reload:node-created";
+  const exp = "position:640,430|create:asset-image:208,152|committed:node-created|reload:node-created";
   expect(events).toEqual(exp.split("|"));
-  await undo?.();
-  expect(events.slice(-2)).toEqual(["delete:node-created", "reload:"]);
 
   const failEvents: string[] = [];
   const failure = new Error("create failed");
@@ -119,5 +109,5 @@ test("createCanvasNodeFromProjectAsset handles atomic create, undo, and error bo
     makeDeps(reloadEvents, { reloadCanvas: failReload }),
   );
   expect(partial).toEqual({ nodeID: "node-created", refreshError: reloadErr });
-  expect(reloadEvents).toContain("push-undo");
+  expect(reloadEvents).toContain("committed:node-created");
 });

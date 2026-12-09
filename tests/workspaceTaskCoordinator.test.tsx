@@ -261,12 +261,12 @@ describe("Workspace task DOM integration", () => {
     );
     const methods = () => backend.calls.map((entry) => entry.method);
     expect(methods()).toContain("Nodes.GetNodeDraft");
-    expect(methods()).not.toContain("Nodes.ValidateNodeDraft");
+    expect(methods()).not.toContain("Nodes.ValidateNodeConfig");
     expect(methods()).not.toContain("Nodes.SubmitNodeTask");
 
     await click(document.querySelector<HTMLButtonElement>(".configuration-generate")!);
     await flushMicrotasks(2);
-    const validateIndex = methods().indexOf("Nodes.ValidateNodeDraft");
+    const validateIndex = methods().indexOf("Nodes.ValidateNodeConfig");
     expect(validateIndex).toBeGreaterThan(-1);
     expect(methods().indexOf("Nodes.SubmitNodeTask")).toBeGreaterThan(validateIndex);
   });

@@ -4,12 +4,12 @@ import {
   referenceQuotaEntries,
   referenceRoleSlots,
   referenceRoleSummary,
-} from "@/features/configuration/referenceAdmission";
+} from "@/features/configuration/draftFormHelpers";
 import {
   canvasNodeReferenceChoices,
   filterReferenceChoices,
   type ReferenceAssetChoice,
-} from "@/features/configuration/referenceChoices";
+} from "@/features/configuration/ReferencePickerPanel";
 import type { DraftReferenceAdmission, MediaPreview } from "@/mygo";
 import { makeCanvasNode, makeInputMode, makeMediaPreview } from "./helpers/factories";
 

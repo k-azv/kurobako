@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   promptDocumentToText,
   promptTextToDocument,
-} from "@/features/configuration/promptDocument";
+} from "@/features/configuration/PromptEditor";
 
 describe("promptDocument", () => {
   test.each([

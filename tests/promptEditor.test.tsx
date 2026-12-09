@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { TextSelection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
-import { act, createRef, useSyncExternalStore } from "react";
+import { act, createRef } from "react";
+import { flushAllEntityWriters } from "@/api/useEntityWriter";
+import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { PromptEditor, type PromptEditorHandle } from "@/features/configuration/PromptEditor";
-import { resetConfigurationCaches } from "@/features/configuration/configurationOptions";
-import type { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import type { NodeDraft } from "@/mygo";
-import { flushMicrotasks, render } from "./helpers/dom";
-import { createDraftHarness } from "./helpers/draftController";
+import type { NodeConfigPatch, NodeDraft } from "@/mygo";
+import { flushMicrotasks, render, waitFor } from "./helpers/dom";
 import { makeDraft, makeNode } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
@@ -112,14 +111,13 @@ async function mountPrompt(initial: { value: string; resetKey: string }) {
   };
 }
 
-async function mountConfiguration(controller: NodeDraftController) {
+async function mountConfiguration(nodeID: string) {
   const rendered = await render(
     <ProviderManagerProvider>
       <NodeConfiguration
-        nodeID={controller.nodeID}
+        nodeID={nodeID}
         projectID="project"
-        anchor={anchorFor(controller.nodeID)}
-        controller={controller}
+        anchor={anchorFor(nodeID)}
         failureTask={null}
         suspended={false}
         enqueue={(work) => work()}
@@ -128,7 +126,7 @@ async function mountConfiguration(controller: NodeDraftController) {
       />
     </ProviderManagerProvider>,
   );
-  registerCleanup(async () => (controller.dispose(), settle()));
+  registerCleanup(settle);
   return rendered;
 }
 
@@ -266,104 +264,23 @@ describe("PromptEditor IME composition", () => {
   });
 });
 
-describe("PromptEditor and NodeDraftController integration", () => {
-  async function mountHarness(
-    controller: NodeDraftController,
-    capture: ReturnType<typeof captureViews>,
-    onText?: (prompt: string) => void,
-  ) {
-    function Harness() {
-      const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-      const value = snapshot.pendingDraft ?? snapshot.confirmedDraft;
-      return (
-        <PromptEditor
-          nodeID="node"
-          resetKey={`${snapshot.undoEpoch}:${snapshot.promptEpoch}`}
-          value={value?.prompt ?? ""}
-          readOnly={false}
-          disabled={!value}
-          onChange={(prompt) => {
-            onText?.(prompt);
-            const base = controller.effectiveDraft();
-            if (base) controller.editDraft({ ...base, prompt });
-          }}
-        />
-      );
-    }
-    const rendered = await render(<Harness />);
-    registerCleanup(settle);
-    await settle();
-    return {
-      dom: rendered.container.querySelector<HTMLElement>('[role="textbox"]')!,
-      view: [...capture.views].at(-1)!,
-      unmount: () => rendered.unmount(),
-    };
-  }
-
-  test("server promptEpoch churn and stale refresh during composition preserve text and cursor", async () => {
-    const capture = captureViews();
-    const churn = createDraftHarness({ initialDraft: { prompt: "初始" } });
-    const churnSave = churn.blockNextSave();
-    const changes: string[] = [];
-    const m1 = await mountHarness(churn.controller, capture, (prompt) => changes.push(prompt));
-    await startComp(m1.dom);
-    await insertEnd(m1.view, "拼音");
-    const pos1 = m1.view.state.selection.from;
-    const epoch1 = churn.controller.snapshot.promptEpoch;
-    capture.clear();
-    await act(async () =>
-      churn.controller.applyServerDraft(async (rev, base) => ({
-        ...base,
-        revision: rev + 1,
-        expected_revision: rev + 1,
-        prompt: "初始",
-      })),
-    );
-    expect(churn.controller.snapshot.promptEpoch).toBeGreaterThan(epoch1);
-    expect(capture.updateStates).toEqual([]);
-    expect(m1.view.state.doc.textContent).toBe("初始拼音");
-    expect(m1.view.state.selection.from).toBe(pos1);
-    await finishComp(m1.dom);
-    expect(changes).toEqual(["初始拼音"]);
-    expect(churn.controller.effectiveDraft()?.prompt).toBe("初始拼音");
-    expect(capture.updateStates).toEqual([]);
-    expect(m1.view.state.selection.from).toBe(pos1);
-    churnSave.release();
-    await act(async () => churn.controller.flush());
-    expect(churn.controller.effectiveDraft()?.prompt).toBe("初始拼音");
-    await m1.unmount();
-
-    const stale = createDraftHarness({ initialDraft: { prompt: "初始" } });
-    const staleSave = stale.blockNextSave();
-    const staleToken = stale.controller.captureRefreshToken();
-    const m2 = await mountHarness(stale.controller, capture);
-    await startComp(m2.dom);
-    await insertEnd(m2.view, "拼音");
-    await finishComp(m2.dom);
-    const pos2 = m2.view.state.selection.from;
-    const epoch2 = stale.controller.snapshot.promptEpoch;
-    capture.clear();
-    expect(stale.controller.syncFromServer(makeDraft({ prompt: "初始" }), staleToken)).toBe(false);
-    await flushMicrotasks();
-    expect(stale.controller.effectiveDraft()?.prompt).toBe("初始拼音");
-    expect(stale.controller.snapshot.promptEpoch).toBe(epoch2);
-    expect(capture.updateStates).toEqual([]);
-    expect(m2.view.state.doc.textContent).toBe("初始拼音");
-    expect(m2.view.state.selection.from).toBe(pos2);
-    staleSave.release();
-    await act(async () => stale.controller.flush());
-    expect(stale.controller.effectiveDraft()?.prompt).toBe("初始拼音");
-  });
-
+describe("PromptEditor and NodeConfiguration integration", () => {
   test("unmounting NodeConfiguration right after compositionend still persists the confirmed prompt", async () => {
     const capture = captureViews();
-    const hd = createDraftHarness({ nodeID: "node-unmount", initialDraft: { prompt: "" } });
-    installMygo(async (method) => {
+    let draft = makeDraft({ prompt: "" });
+    const savedPrompts: string[] = [];
+    installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-unmount" });
-      if (method === "Nodes.GetNodeDraft") return hd.getServerDraft();
+      if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as NodeConfigPatch;
+        savedPrompts.push(patch.prompt ?? "");
+        draft = { ...draft, revision: draft.revision + 1, prompt: patch.prompt ?? draft.prompt };
+        return structuredClone(draft);
+      }
       return [];
     });
-    const rendered = await mountConfiguration(hd.controller);
+    const rendered = await mountConfiguration("node-unmount");
     await settle();
     const dom = rendered.container.querySelector<HTMLElement>(".configuration-prompt-input")!;
     const view = [...capture.views][0]!;
@@ -374,71 +291,65 @@ describe("PromptEditor and NodeDraftController integration", () => {
       dom.dispatchEvent(compEvent("compositionend"));
       await rendered.unmount();
     });
-    await act(async () => hd.controller.flush());
-    expect(hd.controller.effectiveDraft()?.prompt).toBe("基于");
-    expect(hd.saves.map((req) => req.prompt)).toEqual(["基于"]);
+    await act(async () => flushAllEntityWriters());
+    expect(savedPrompts).toEqual(["基于"]);
   });
 
-  test("configuration keeps edits made during initialization and saves them before generation", async () => {
+  test("configuration flushes dirty prompt edits before validation and generation submission", async () => {
     const capture = captureViews();
-    const initialModels = Promise.withResolvers<[]>();
+    let draft: NodeDraft = makeDraft({ prompt: "旧提示词" });
     const calls: string[] = [];
+    const saveGate = Promise.withResolvers<void>();
     const submitted = Promise.withResolvers<void>();
-    const hd = createDraftHarness({
-      nodeID: "node-initializing",
-      initialDraft: { prompt: "旧提示词" },
-      save: async (_id, _req, defaultSave) => {
-        const saved = defaultSave();
-        calls.push(`saved:${saved.revision}`);
-        return saved;
-      },
-    });
-    const firstSave = hd.blockNextSave();
 
     installMygo(async (method, ...args) => {
-      if (method === "Nodes.GetNode") return makeNode({ id: hd.controller.nodeID });
-      if (method === "Nodes.GetNodeDraft") return hd.getServerDraft();
-      if (method === "Generation.ListModels") return initialModels.promise;
-      if (method === "Nodes.ValidateNodeDraft") {
-        const req = args[1] as { draft: NodeDraft };
-        calls.push(`validate:${req.draft.revision}:${req.draft.prompt}`);
+      if (method === "Nodes.GetNode") return makeNode({ id: "node-submit" });
+      if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+      if (method === "Generation.ListModels") return [];
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as NodeConfigPatch;
+        await saveGate.promise;
+        draft = {
+          ...draft,
+          revision: draft.revision + 1,
+          expected_revision: draft.revision + 1,
+          prompt: patch.prompt ?? draft.prompt,
+        };
+        calls.push(`saved:${draft.revision}:${draft.prompt}`);
+        return structuredClone(draft);
+      }
+      if (method === "Nodes.ValidateNodeConfig") {
+        calls.push(`validate:${draft.prompt}`);
         return { valid: true, errors: [], warnings: [] };
       }
       if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), submitted.resolve(), {});
       throw new Error(`Unexpected call: ${method}`);
     });
 
-    const rendered = await mountConfiguration(hd.controller);
+    const rendered = await mountConfiguration("node-submit");
+    await waitFor(() => capture.views.size === 1, "editor ready");
     const generate =
       rendered.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
     const input = rendered.container.querySelector<HTMLElement>(".configuration-prompt-input")!;
     const view = [...capture.views][0]!;
-    expect(generate.disabled).toBe(false);
-    expect(input.textContent).toBe("旧提示词");
-
-    await act(async () => {
-      hd.controller.editDraft({ ...hd.getServerDraft(), prompt: "在途编辑" });
-      initialModels.resolve([]);
-    });
-    expect(input.textContent).toBe("在途编辑");
+    await waitFor(() => input.textContent === "旧提示词", "initial prompt loaded");
     expect(generate.disabled).toBe(false);
 
     await act(async () => {
-      view.dispatch(view.state.tr.insertText("完成", 5));
+      view.dispatch(view.state.tr.insertText("完成", endPos(view)));
       generate.click();
     });
-    const submitting = rendered.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    const submitting =
+      rendered.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
     expect(submitting.disabled).toBe(true);
     expect(submitting.dataset.generateState).toBe("busy");
-    expect(hd.saves.map((req) => [req.prompt, req.expected_revision])).toEqual([["在途编辑", 1]]);
     expect(calls).toEqual([]);
 
-    await act(async () => (firstSave.release(), submitted.promise));
-    expect(hd.saves.map((req) => [req.prompt, req.expected_revision])).toEqual([
-      ["在途编辑", 1],
-      ["在途编辑完成", 2],
-    ]);
-    expect(calls).toEqual(["saved:2", "saved:3", "validate:3:在途编辑完成", "submit"]);
-    expect(input.textContent).toBe("在途编辑完成");
+    await act(async () => {
+      saveGate.resolve();
+      await submitted.promise;
+    });
+    expect(calls).toEqual(["saved:2:旧提示词完成", "validate:旧提示词完成", "submit"]);
+    expect(input.textContent).toBe("旧提示词完成");
   });
 });

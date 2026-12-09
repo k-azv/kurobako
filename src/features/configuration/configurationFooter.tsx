@@ -1,5 +1,3 @@
-import { modelKey, type FooterParameterPartition } from "@/features/configuration/draftHelpers";
-import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
 import {
   memo,
   useLayoutEffect,
@@ -26,9 +24,14 @@ import {
 } from "@/components/ui/combobox";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { type InputMode, type ModelCapabilities, type Node, type NodeDraft } from "@/api/client";
 import { ConfigurationSelect, MoreParameters, ParameterControl } from "./ConfigurationControls";
-import type { DraftReadiness, ParameterDiagnostic } from "./draftReadiness";
-import { type InputMode, type ModelCapabilities, type Node, type NodeDraft } from "@/mygo";
+import {
+  modelKey,
+  type DraftReadiness,
+  type FooterParameterPartition,
+  type ParameterDiagnostic,
+} from "./draftFormHelpers";
 
 const nodeTypes = [
   { value: "text", label: "文本" },
@@ -60,8 +63,7 @@ interface ConfigurationModelPickerProps {
   modelDisplay: { name: string; provider: string };
   modelUnavailable: boolean;
   modelReason: string;
-  providerManager: ProviderManagerHandle;
-  restoreDockFocus: () => void;
+  onOpenProviders: () => void;
   models: ModelCapabilities[];
   draft?: NodeDraft;
   providerID?: string;
@@ -178,8 +180,7 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   modelDisplay,
   modelUnavailable,
   modelReason,
-  providerManager,
-  restoreDockFocus,
+  onOpenProviders,
   models,
   draft,
   providerID,
@@ -279,7 +280,7 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
           onManageProviders={() => {
             providerHandoff.current = true;
             setModelPopoverOpen(false);
-            providerManager.openProviderManager({ onClose: restoreDockFocus });
+            onOpenProviders();
           }}
         />
       </ComboboxPopup>
@@ -293,8 +294,7 @@ export interface ConfigurationFooterProps {
   readOnly: boolean;
   suspended: boolean;
   modelDisplay: { name: string; provider: string };
-  providerManager: ProviderManagerHandle;
-  restoreDockFocus: () => void;
+  onOpenProviders: () => void;
   models: ModelCapabilities[];
   changeModel: (providerID: string, modelID: string) => void;
   node: Node | undefined;
@@ -369,8 +369,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   readOnly,
   suspended,
   modelDisplay,
-  providerManager,
-  restoreDockFocus,
+  onOpenProviders,
   models,
   changeModel,
   node,
@@ -426,8 +425,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         modelDisplay={modelDisplay}
         modelUnavailable={readiness.modelUnavailable}
         modelReason={readiness.modelReason}
-        providerManager={providerManager}
-        restoreDockFocus={restoreDockFocus}
+        onOpenProviders={onOpenProviders}
         models={models}
         providerID={providerID}
         modelID={modelID}

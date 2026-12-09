@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import {
+  assertDraftPreviewCurrent,
   loadVersionDraftPreviewPlan,
   prepareStableDraft,
   type DraftPreviewRepository,
 } from "@/features/canvas/draftOverwritePreview";
-import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
 import {
+  DraftPreviewChangedError,
   computeSavedPromptDraftPreview,
   computeVersionDraftPreview,
   defaultDraftSelection,
   isDraftNonEmpty,
   type DraftPreviewAsset,
 } from "@/features/configuration/draftOverwrite";
-import type { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import type {
   Asset,
   AssetMetadata,
@@ -22,7 +22,6 @@ import type {
   Parameter,
   SavedPrompt,
 } from "@/mygo";
-import { createDraftHarness } from "./helpers/draftController";
 import {
   independentReferenceSlot as ir,
   makeAsset,
@@ -275,67 +274,31 @@ describe("draft overwrite detection & previews", () => {
   });
 });
 
-describe("draft overwrite controller guard & receipt", () => {
-  test("rejects stale preview and manages application receipt token and revert", async () => {
-    const stale = createDraftHarness({ initialDraft: { revision: 4, prompt: "预览时的草稿" } });
-    const bad = stale.controller.applyVersionConfig(
-      async (rev, base) => ({
-        draft: { ...structuredClone(base), revision: rev + 1, prompt: "不应写入" },
-        notice: "不应写入",
-      }),
-      { expectedRevision: 3 },
-    );
-    await expect(bad).rejects.toBeInstanceOf(DraftPreviewChangedError);
-    expect(stale.saves).toHaveLength(0);
-    expect(stale.controller.snapshot.canUndo).toBe(false);
-    expect(stale.controller.snapshot.undoableApplicationToken).toBeUndefined();
+describe("draft overwrite basis freshness guard", () => {
+  test("rejects when draft revision or wire assets changed since preview", async () => {
+    await expect(
+      assertDraftPreviewCurrent(
+        "node",
+        { revision: 3, wires: [] },
+        async () => makeDraft({ revision: 4 }),
+      ),
+    ).rejects.toBeInstanceOf(DraftPreviewChangedError);
 
-    const { controller: dc } = createDraftHarness({
-      initialDraft: { prompt: "旧草稿", references: [ir("old-asset")] },
-    });
-    const apply = (
-      prompt: string,
-      coupledToken: string,
-      expectedRevision: number,
-      references?: NodeDraft["references"],
-    ) =>
-      dc.applyVersionConfig(
-        async (rev, base) => ({
-          draft: {
-            ...structuredClone(base),
-            revision: rev + 1,
-            expected_revision: rev + 1,
-            prompt,
-            ...(references ? { references } : {}),
-          },
-          notice: "已应用",
-        }),
-        { coupledToken, expectedRevision },
-      );
+    await expect(
+      assertDraftPreviewCurrent(
+        "node",
+        { revision: 4, wires: ["source\u0000asset-a\u0000reference"] },
+        async () => makeDraft({ revision: 4, references: [nr("source", "asset-b")] }),
+      ),
+    ).rejects.toBeInstanceOf(DraftPreviewChangedError);
 
-    expect(
-      (await apply("提示词应用", "prompt-application", 1, [ir("new-asset")])).coupledTracked,
-    ).toBe(true);
-    expect(dc.snapshot.undoableApplicationToken).toBe("prompt-application");
-    expect(dc.snapshot.canUndo).toBe(true);
-    await expect(dc.tryUndoCoupledApply("prompt-application")).resolves.toEqual({
-      reverted: true,
-      skippedDueToIndependentEdit: false,
-    });
-    expect(dc.snapshot.pendingDraft).toMatchObject({
-      prompt: "旧草稿",
-      references: [ir("old-asset")],
-    });
-    expect(dc.snapshot.undoableApplicationToken).toBeUndefined();
-
-    await apply("应用后的草稿", "application-token", 3);
-    const live = dc.effectiveDraft()!;
-    dc.recordLocalEdit(live, { ...structuredClone(live), prompt: "后续编辑" });
-    expect(dc.snapshot.undoableApplicationToken).toBeUndefined();
-    await expect(dc.tryUndoCoupledApply("application-token")).resolves.toEqual({
-      reverted: false,
-      skippedDueToIndependentEdit: true,
-    });
+    await expect(
+      assertDraftPreviewCurrent(
+        "node",
+        { revision: 4, wires: ["source\u0000asset-a\u0000reference"] },
+        async () => makeDraft({ revision: 4, references: [nr("source", "asset-a")] }),
+      ),
+    ).resolves.toBeUndefined();
   });
 });
 
@@ -377,19 +340,20 @@ describe("draft overwrite preview plan & asset freshness", () => {
   });
 
   test("flushes then reloads live draft, records basis wires, and handles asset errors", async () => {
-    let loaded = 0;
-    let initialized: NodeDraft | undefined;
-    const controller = {
-      flush: async () => {},
-      effectiveDraft: () =>
-        makeDraft({ revision: 4, references: [nr("source", "old-upstream-asset")] }),
-      initialize: (value: NodeDraft) => ((initialized = value), true),
-    } as unknown as NodeDraftController;
+    const order: string[] = [];
     await expect(
-      prepareStableDraft("node", controller, async () => ((loaded += 1), liveDraft)),
+      prepareStableDraft(
+        "node",
+        async () => {
+          order.push("flush");
+        },
+        async () => {
+          order.push("load");
+          return liveDraft;
+        },
+      ),
     ).resolves.toEqual(liveDraft);
-    expect(loaded).toBe(1);
-    expect(initialized?.references[0]?.asset_id).toBe("asset-wire");
+    expect(order).toEqual(["flush", "load"]);
 
     const draftWithExtra = {
       ...liveDraft,

@@ -1,24 +1,24 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ParameterControl } from "@/features/configuration/ConfigurationControls";
-import { ConfigurationTaskBar } from "@/features/configuration/ConfigurationTaskBar";
-import { ConfigurationTextReferences } from "@/features/configuration/ConfigurationTextReferences";
+import {
+  ConfigurationOptionsProvider,
+  ParameterControl,
+  resetConfigurationCaches,
+} from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
-import { SortableReferenceSlot } from "@/features/configuration/SortableReferenceSlot";
 import {
   ConfigurationFeedback,
+  ConfigurationTaskBar,
+  ConfigurationTextReferences,
   ConfigurationWarningStrip,
 } from "@/features/configuration/configurationPanelView";
 import {
-  ConfigurationOptionsProvider,
-  resetConfigurationCaches,
-} from "@/features/configuration/configurationOptions";
-import {
   ConfigurationReferences,
+  DraftReferenceSlotTracker,
+  SortableReferenceSlot,
   type ConfigurationReferencesProps,
 } from "@/features/configuration/configurationReferences";
-import { DraftReferenceSlotTracker } from "@/features/configuration/draftReferenceSlots";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import {
   events,
@@ -28,7 +28,6 @@ import {
   type Parameter,
 } from "@/mygo";
 import { click, render, waitFor } from "./helpers/dom";
-import { createDraftHarness } from "./helpers/draftController";
 import {
   independentReferenceSlot,
   makeDraft,
@@ -283,22 +282,18 @@ describe("configuration task bar & failure guidance", () => {
   });
 
   test("configuration failure guidance waits for the explicit generate button", async () => {
+    resetConfigurationCaches();
     const calls: string[] = [];
-    const hd = createDraftHarness({
-      nodeID: "node-failed-task",
-      initialDraft: { prompt: "失败后重试" },
-      save: async (_id, req) => req,
-    });
+    const nodeID = "node-failed-task";
     const globals = globalThis as Record<string, unknown>;
     const previousMygo = globals.mygo;
     globals.mygo = {
-      call: async (method: string, ...args: unknown[]) => {
-        if (method === "Nodes.GetNode") return makeNode({ id: hd.controller.nodeID });
+      call: async (method: string) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: nodeID });
         if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "失败后重试" });
         if (method === "Generation.ListModels") return [];
-        if (method === "Nodes.ValidateNodeDraft") {
-          const req = args[1] as { draft: ReturnType<typeof makeDraft> };
-          calls.push(`validate:${req.draft.revision}:${req.draft.prompt}`);
+        if (method === "Nodes.ValidateNodeConfig") {
+          calls.push("validate");
           return { valid: true, errors: [], warnings: [] };
         }
         if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), {});
@@ -307,14 +302,14 @@ describe("configuration task bar & failure guidance", () => {
       on: () => () => {},
     };
     registerCleanup(() => {
-      hd.controller.dispose();
+      resetConfigurationCaches();
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
     });
 
     const failureTask = makeTaskSummary({
       id: "failed-task",
-      node_id: hd.controller.nodeID,
+      node_id: nodeID,
       node_kind: "video",
       status: "failed",
       remote_task_id: "remote",
@@ -322,7 +317,7 @@ describe("configuration task bar & failure guidance", () => {
       finished_at: 2,
     });
     const anchor = {
-      nodeID: hd.controller.nodeID,
+      nodeID,
       type: "video" as const,
       x: 100,
       y: 100,
@@ -336,10 +331,9 @@ describe("configuration task bar & failure guidance", () => {
     const view = await render(
       <ProviderManagerProvider>
         <NodeConfiguration
-          nodeID={hd.controller.nodeID}
+          nodeID={nodeID}
           projectID="project"
           anchor={anchor}
-          controller={hd.controller}
           suspended={false}
           failureTask={failureTask}
           enqueue={(work) => work()}
@@ -360,7 +354,7 @@ describe("configuration task bar & failure guidance", () => {
 
     await click(view.container.querySelector<HTMLButtonElement>(".configuration-generate")!);
     await waitFor(() => calls.length === 2, "validate and submit");
-    expect(calls).toEqual(["validate:1:失败后重试", "submit"]);
+    expect(calls).toEqual(["validate", "submit"]);
   });
 });
 
@@ -408,16 +402,12 @@ describe("generate readiness surface", () => {
         },
       ],
     };
-    const hd = createDraftHarness({
-      nodeID: "node-readiness",
-      initialDraft: { prompt: "" },
-      save: async (_id, req) => req,
-    });
+    const nodeID = "node-readiness";
     const globals = globalThis as Record<string, unknown>;
     const previousMygo = globals.mygo;
     globals.mygo = {
       call: async (method: string) => {
-        if (method === "Nodes.GetNode") return makeNode({ id: hd.controller.nodeID, type: "image" });
+        if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
         if (method === "Nodes.GetNodeDraft") {
           return makeDraft({
             prompt: "",
@@ -437,14 +427,13 @@ describe("generate readiness surface", () => {
       on: () => () => {},
     };
     registerCleanup(() => {
-      hd.controller.dispose();
       resetConfigurationCaches();
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
     });
 
     const anchor = {
-      nodeID: hd.controller.nodeID,
+      nodeID,
       type: "image" as const,
       x: 100,
       y: 100,
@@ -458,10 +447,9 @@ describe("generate readiness surface", () => {
     const view = await render(
       <ProviderManagerProvider>
         <NodeConfiguration
-          nodeID={hd.controller.nodeID}
+          nodeID={nodeID}
           projectID="project"
           anchor={anchor}
-          controller={hd.controller}
           suspended={false}
           failureTask={null}
           enqueue={(work) => work()}
@@ -509,100 +497,26 @@ describe("generate readiness surface", () => {
     expect(view.queryTestID("configuration-feedback")).toBeNull();
   });
 
-  test("suppressTrackedDraftFailure leaves the save failure to the canvas alert", async () => {
-    resetConfigurationCaches();
-    const hd = createDraftHarness({
-      nodeID: "node-suppressed-failure",
-      initialDraft: { prompt: "初始提示词" },
-    });
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = {
-      call: async (method: string) => {
-        if (method === "Nodes.GetNode") return makeNode({ id: hd.controller.nodeID });
-        if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "初始提示词" });
-        if (method === "Generation.ListModels") return [];
-        throw new Error(`Unexpected call: ${method}`);
-      },
-      on: () => () => {},
-    };
-    registerCleanup(() => {
-      hd.controller.dispose();
-      resetConfigurationCaches();
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
-    });
-
-    const anchor = {
-      nodeID: hd.controller.nodeID,
-      type: "image" as const,
-      x: 100,
-      y: 100,
-      width: 240,
-      height: 160,
-      right: 340,
-      bottom: 260,
-      centerX: 220,
-      centerY: 180,
-    };
-    const panel = (suppressTrackedDraftFailure: boolean) => (
-      <ProviderManagerProvider>
-        <NodeConfiguration
-          nodeID={hd.controller.nodeID}
-          projectID="project"
-          anchor={anchor}
-          controller={hd.controller}
-          suspended={false}
-          failureTask={null}
-          enqueue={(work) => work()}
-          close={() => {}}
-          closeCanvasLayer={() => {}}
-          suppressTrackedDraftFailure={suppressTrackedDraftFailure}
-        />
-      </ProviderManagerProvider>
-    );
-    const view = await render(panel(true));
-
-    await act(async () => {
-      hd.failNextSave(new Error("节点草稿保存失败"));
-      hd.controller.editDraft({ ...hd.controller.effectiveDraft()!, prompt: "触发保存失败" });
-    });
-    await waitFor(() => hd.controller.snapshot.hasFailure, "tracked save failure");
-    await waitFor(
-      () =>
-        view.container.querySelector<HTMLButtonElement>(".configuration-generate")?.dataset
-          .generateState === "invalid",
-      "invalid generate state",
-    );
-    expect(view.queryTestID("configuration-feedback")).toBeNull();
-    const generate = view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
-    expect(generate.disabled).toBe(true);
-    expect(generate.dataset.unavailableReason).toContain("草稿保存失败");
-
-    await view.rerender(panel(false));
-    await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "visible save failure");
-    expect(view.byTestID("configuration-feedback").textContent).toContain("节点草稿保存失败");
-  });
-
-  test("runtime failures render once in the feedback alert while warnings stay separate", async () => {
+  test("runtime failures render in the feedback alert with retry button while warnings stay separate", async () => {
+    const onRetrySave = mock(() => {});
     const feedback = await render(
       <ConfigurationFeedback
         error="生成失败"
-        failedSaveError="生成失败"
-        failedUndoError="撤销草稿失败"
+        saveError="草稿写入失败"
+        onRetrySave={onRetrySave}
       />,
     );
     expect(
       [...feedback.container.querySelectorAll("p")].map((element) => element.textContent),
-    ).toEqual(["生成失败", "撤销草稿失败"]);
+    ).toEqual(["生成失败", "草稿写入失败"]);
     expect(feedback.container.querySelector(".configuration-feedback")?.getAttribute("role")).toBe(
       "alert",
     );
+    await click(feedback.byTestID("retry-draft-save"));
+    expect(onRetrySave).toHaveBeenCalledTimes(1);
     await feedback.unmount();
 
-    const empty = await render(
-      <ConfigurationFeedback error="" failedSaveError={undefined} failedUndoError={undefined} />,
-    );
+    const empty = await render(<ConfigurationFeedback error="" saveError={undefined} />);
     expect(empty.container.querySelector(".configuration-feedback")).toBeNull();
     await empty.unmount();
 
