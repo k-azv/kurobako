@@ -6,29 +6,37 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type ReactElement,
   type ReactNode,
   type Ref,
-  type RefObject,
-  type SetStateAction,
 } from "react";
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
+import { createStore } from "zustand/vanilla";
 import { api, type CanvasNode, type NodeVersion, type UndoResult } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
-import { flushAllEntityWriters } from "@/api/useEntityWriter";
-import type { NodeKind } from "@/components/nodeKinds";
 import {
-  DraftApplyNotice,
-  DraftOverwriteDialog,
-  type DraftApplicationReceipt,
-} from "@/features/configuration/DraftOverwriteDialog";
-import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
-import type { SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
-import type { ViewerMedia } from "@/features/media/MediaViewer";
-import { useMediaExport } from "@/features/media/mediaExportCoordinator";
+  discardFailedEntityWrite,
+  discardFailedEntityWritesNotIn,
+  flushAllEntityWriters,
+  retryFailedEntityWrites,
+  useFailedEntityWrites,
+} from "@/api/useEntityWriter";
+import type { NodeKind } from "@/components/nodeKinds";
+import { DraftApplyNotice, DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
+import { useMediaExport } from "@/components/shared/mediaExport";
+import type {
+  CanvasNodeProjectionMap,
+  CanvasOverlaySlotProps,
+  CanvasReadState,
+  DraftApplicationReceipt,
+  SavePromptSource,
+  SaveToLibrarySource,
+  SelectedNodeAnchor,
+  ViewerMedia,
+} from "@/components/shared/workspaceContracts";
 import { SerialQueue } from "@/lib/asyncQueue";
+import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
 import { focusConnectedElement } from "@/lib/focus";
 import {
   configurationTaskActionFeedback,
@@ -53,7 +61,6 @@ import {
 } from "./canvasAssetActions";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
-import { useCanvasNodeProjection, type CanvasNodeProjectionMap } from "./canvasNodeProjection";
 import { decideCanvasCaptureShortcut } from "./canvasShortcuts";
 import {
   canvasStore,
@@ -61,16 +68,16 @@ import {
   createTextSaver,
   useCanvasStore,
   type CanvasProjectSyncHandle,
-  type CanvasReadState,
   type DragSession,
 } from "./canvasStore";
-import { CanvasSurface, type CanvasSurfaceProps } from "./canvasSurface";
-import type { VersionSelectorContextValue } from "./contexts";
+import { CanvasSurface } from "./canvasSurface";
+import type { ExpandedVersionStoreState, VersionSelectorContextValue } from "./contexts";
 import { createCanvasVersionOperations } from "./draftOverwritePreview";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
-import { useCanvasNodeNaming } from "./nodes/NodeNameControl";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
+import { useCanvasAnchor } from "./useCanvasAnchor";
+import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
 
 export type { SelectedNodeAnchor };
@@ -94,6 +101,7 @@ export interface CanvasProps {
   onCanvasReadStateChange: (state: CanvasReadState) => void;
   onFocusNode: (nodeID: string) => void;
   onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
+  renderOverlays?: (slot: CanvasOverlaySlotProps) => ReactNode;
   children: ReactNode;
 }
 
@@ -168,253 +176,13 @@ export function projectViewerVersions(
   return { ...viewer, versions: [...versions] };
 }
 
-function sameAnchor(left: SelectedNodeAnchor | null, right: SelectedNodeAnchor | null): boolean {
-  if (left === right) return true;
-  if (!left || !right) return false;
-  return (
-    left.nodeID === right.nodeID &&
-    left.type === right.type &&
-    Math.abs(left.x - right.x) < 0.25 &&
-    Math.abs(left.y - right.y) < 0.25 &&
-    Math.abs(left.width - right.width) < 0.25 &&
-    Math.abs(left.height - right.height) < 0.25 &&
-    left.drawerBottom === right.drawerBottom
-  );
-}
-
-function computeAnchor(options: {
-  nodeID: string;
-  container: HTMLDivElement | null;
-  flow: FlowInstance | null;
-  nodes: readonly CanvasFlowNode[];
-  fallbackType: NodeKind | null;
-  canvasRect: DOMRect | null;
-  drawerBottom: number | undefined;
-}): SelectedNodeAnchor | null {
-  const { nodeID, container, flow, nodes, fallbackType, canvasRect, drawerBottom } = options;
-  if (!container) return null;
-  const flowNode = flow?.getNode(nodeID) ?? nodes.find((candidate) => candidate.id === nodeID);
-  const type = (flowNode?.type ?? fallbackType) as NodeKind | null;
-  if (!type) return null;
-
-  if (flowNode && flow && canvasRect && canvasRect.width > 0) {
-    const currentViewport = flow.getViewport();
-    const width = (flowNode.measured?.width ?? flowNode.width ?? 224) * currentViewport.zoom;
-    const height = (flowNode.measured?.height ?? flowNode.height ?? 126) * currentViewport.zoom;
-    const posX = canvasRect.left + flowNode.position.x * currentViewport.zoom + currentViewport.x;
-    const posY = canvasRect.top + flowNode.position.y * currentViewport.zoom + currentViewport.y;
-    return {
-      nodeID,
-      type,
-      x: posX,
-      y: posY,
-      width,
-      height,
-      right: posX + width,
-      bottom: posY + height,
-      centerX: posX + width / 2,
-      centerY: posY + height / 2,
-      ...(drawerBottom !== undefined ? { drawerBottom } : {}),
-    };
-  }
-
-  const element = container.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`);
-  if (!element) return null;
-  const rect = element.getBoundingClientRect();
-  return {
-    nodeID,
-    type,
-    x: rect.x,
-    y: rect.y,
-    width: rect.width,
-    height: rect.height,
-    right: rect.right,
-    bottom: rect.bottom,
-    centerX: rect.left + rect.width / 2,
-    centerY: rect.top + rect.height / 2,
-    ...(drawerBottom !== undefined ? { drawerBottom } : {}),
-  };
-}
-
-function useCanvasAnchor(options: {
-  dragSessions: RefObject<Map<string, DragSession>>;
-  anchorCallback: RefObject<((anchor: SelectedNodeAnchor | null) => void) | undefined>;
-  anchorFrame: RefObject<number | null>;
-  setConfigurationAnchorPending: Dispatch<SetStateAction<boolean>>;
-  selectedID: RefObject<string | null>;
-  selectedType: RefObject<NodeKind | null>;
-  canvas: RefObject<HTMLDivElement | null>;
-  flow: RefObject<FlowInstance | null>;
-  configurationNode: string | null;
-  setSelectedAnchor: Dispatch<SetStateAction<SelectedNodeAnchor | null>>;
-  audioDrawerBottoms: RefObject<Map<string, number>>;
-  setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
-  setConfigurationNode: Dispatch<SetStateAction<string | null>>;
-  nodes: CanvasFlowNode[];
-  nodesRef: RefObject<CanvasFlowNode[]>;
-  setSelectedNodeID: Dispatch<SetStateAction<string | null>>;
-  viewport: Viewport;
-}) {
-  const {
-    dragSessions,
-    anchorCallback,
-    anchorFrame,
-    setConfigurationAnchorPending,
-    selectedID,
-    selectedType,
-    canvas,
-    flow,
-    configurationNode,
-    setSelectedAnchor,
-    audioDrawerBottoms,
-    setExpandedVersionNodeID,
-    setConfigurationNode,
-    nodes,
-    nodesRef,
-    setSelectedNodeID,
-    viewport,
-  } = options;
-  const configurationNodeRef = useRef(configurationNode);
-  configurationNodeRef.current = configurationNode;
-  const canvasRectRef = useRef<DOMRect | null>(null);
-
-  const measureNodeAnchor = useCallback(
-    (nodeID: string): SelectedNodeAnchor | null => {
-      const container = canvas.current;
-      if (container && (!canvasRectRef.current || canvasRectRef.current.width === 0)) {
-        canvasRectRef.current = container.getBoundingClientRect();
-      }
-      const drawerBottom = audioDrawerBottoms.current.has(nodeID)
-        ? (container
-            ?.querySelector<HTMLElement>(`[data-testid="audio-version-drawer-${nodeID}"]`)
-            ?.getBoundingClientRect().bottom ?? audioDrawerBottoms.current.get(nodeID))
-        : undefined;
-      return computeAnchor({
-        nodeID,
-        container,
-        flow: flow.current,
-        nodes: nodesRef.current,
-        fallbackType: selectedType.current,
-        canvasRect: canvasRectRef.current,
-        drawerBottom,
-      });
-    },
-    [audioDrawerBottoms, canvas, flow, nodesRef, selectedType],
-  );
-
-  const commitAnchor = useCallback(
-    (next: SelectedNodeAnchor | null) => {
-      setSelectedAnchor((current) => (sameAnchor(current, next) ? current : next));
-      anchorCallback.current?.(next);
-    },
-    [anchorCallback, setSelectedAnchor],
-  );
-
-  const scheduleAnchor = useCallback(() => {
-    if (dragSessions.current.size > 0) return;
-    // 无浮动配置舱打开且无外部锚点订阅者时跳过每帧测量，避免平移/缩放期间布局抖动
-    if (!configurationNodeRef.current && !anchorCallback.current) {
-      setConfigurationAnchorPending(false);
-      return;
-    }
-    if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
-    anchorFrame.current = requestAnimationFrame(() => {
-      anchorFrame.current = null;
-      if (dragSessions.current.size > 0) return;
-      setConfigurationAnchorPending(false);
-      const targetNodeID = configurationNodeRef.current ?? selectedID.current;
-      commitAnchor(targetNodeID ? measureNodeAnchor(targetNodeID) : null);
-    });
-  }, [
-    anchorCallback,
-    anchorFrame,
-    commitAnchor,
-    dragSessions,
-    measureNodeAnchor,
-    selectedID,
-    setConfigurationAnchorPending,
-  ]);
-
-  const openConfigurationNode = useCallback(
-    (nodeID: string) => {
-      configurationNodeRef.current = nodeID;
-      setConfigurationAnchorPending(false);
-      setConfigurationNode(nodeID);
-      const next = measureNodeAnchor(nodeID);
-      if (next) commitAnchor(next);
-      else scheduleAnchor();
-    },
-    [
-      commitAnchor,
-      measureNodeAnchor,
-      scheduleAnchor,
-      setConfigurationAnchorPending,
-      setConfigurationNode,
-    ],
-  );
-
-  const resizeAudioDrawer = useCallback(
-    (nodeID: string, bottom: number | null) => {
-      if (bottom === null) audioDrawerBottoms.current.delete(nodeID);
-      else audioDrawerBottoms.current.set(nodeID, bottom);
-      scheduleAnchor();
-    },
-    [audioDrawerBottoms, scheduleAnchor],
-  );
-
-  const setExpandedVersion = useCallback(
-    (nodeID: string | null) => setExpandedVersionNodeID(nodeID),
-    [setExpandedVersionNodeID],
-  );
-  const closeCanvasLayer = useCallback(() => {
-    setExpandedVersionNodeID(null);
-    setConfigurationNode(null);
-  }, [setConfigurationNode, setExpandedVersionNodeID]);
-
-  useEffect(() => {
-    const selected = nodes.filter((node) => node.selected);
-    selectedID.current = selected.length === 1 ? selected[0]!.id : null;
-    selectedType.current = selected.length === 1 ? (selected[0]!.type as NodeKind) : null;
-    setSelectedNodeID((current) => (current === selectedID.current ? current : selectedID.current));
-    scheduleAnchor();
-  }, [nodes, scheduleAnchor, selectedID, selectedType, setSelectedNodeID]);
-
-  useEffect(() => {
-    scheduleAnchor();
-  }, [configurationNode, scheduleAnchor, viewport]);
-
-  useEffect(() => {
-    const resize = () => {
-      canvasRectRef.current = canvas.current?.getBoundingClientRect() ?? null;
-      scheduleAnchor();
-    };
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, [canvas, scheduleAnchor]);
-
-  useEffect(
-    () => () => {
-      if (anchorFrame.current !== null) cancelAnimationFrame(anchorFrame.current);
-      anchorCallback.current?.(null);
-    },
-    [anchorCallback, anchorFrame],
-  );
-
-  return {
-    scheduleAnchor,
-    openConfigurationNode,
-    setExpandedVersion,
-    resizeAudioDrawer,
-    closeCanvasLayer,
-  };
-}
-
 function useDraftOverwriteUi(options: {
-  undoNodeConfig: (nodeID: string) => Promise<void>;
+  undo: () => Promise<boolean>;
+  undoNodeConfig: (nodeID: string) => Promise<boolean>;
   showNotice: (message: string) => void;
   setError: (message: string) => void;
 }) {
-  const { undoNodeConfig, showNotice, setError } = options;
+  const { undo, undoNodeConfig, showNotice, setError } = options;
   const [preview, setPreview] = useState<DraftOverwritePreview | null>(null);
   const [receipt, setReceipt] = useState<DraftApplicationReceipt | null>(null);
   const resolver = useRef<((accepted: boolean) => void) | null>(null);
@@ -463,13 +231,16 @@ function useDraftOverwriteUi(options: {
   const handleUndo = useCallback(async () => {
     if (!receipt) return;
     try {
-      await undoNodeConfig(receipt.nodeID);
+      const applied =
+        receipt.undoScope === "canvas" ? await undo() : await undoNodeConfig(receipt.nodeID);
       setReceipt(null);
-      showNotice("已撤销本次应用");
+      if (applied) {
+        showNotice("已撤销本次应用");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "撤销应用失败");
     }
-  }, [receipt, setError, showNotice, undoNodeConfig]);
+  }, [receipt, setError, showNotice, undo, undoNodeConfig]);
 
   const overlay = (
     <>
@@ -493,7 +264,7 @@ function useDraftOverwriteUi(options: {
   return { confirmDraftOverwrite, onDraftApplied, overlay };
 }
 
-const EMPTY_LIBRARY_NODES: CanvasSurfaceProps["libraryCanvasNodes"] = [];
+const EMPTY_LIBRARY_NODES: CanvasOverlaySlotProps["libraryCanvasNodes"] = [];
 
 export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const {
@@ -510,6 +281,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     onCanvasReadStateChange,
     onFocusNode,
     onSelectionAnchorChange,
+    renderOverlays,
     children,
   } = props;
 
@@ -518,7 +290,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const nodes = useCanvasStore((state) => state.nodes);
   const edges = useCanvasStore((state) => state.edges);
   const storeRecords = useCanvasStore((state) => state.records);
+  const nodeProjection = useCanvasStore((state) => state.nodeProjection);
   const canvasReadState = useCanvasStore((state) => state.readState);
+  const failedEntityWrites = useFailedEntityWrites();
   const nodesRef = useRef<CanvasFlowNode[]>(nodes);
   const edgesRef = useRef(edges);
   const records = useRef<CanvasNode[]>(storeRecords as CanvasNode[]);
@@ -547,13 +321,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedNodeAnchor | null>(null);
   const [configurationAnchorPending, setConfigurationAnchorPending] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [saveLibrarySource, setSaveLibrarySource] =
-    useState<CanvasSurfaceProps["saveLibrarySource"]>(null);
-  const [savePromptSource, setSavePromptSource] = useState<{
-    nodeID: string;
-    assetID: string;
-    nodeKind: string;
-  } | null>(null);
+  const [saveLibrarySource, setSaveLibrarySource] = useState<SaveToLibrarySource | null>(null);
+  const [savePromptSource, setSavePromptSource] = useState<SavePromptSource | null>(null);
   const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [editing, setEditing] = useState<TextEditingSession | null>(null);
@@ -585,7 +354,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const playback = useCanvasPlayback();
   const mediaExport = useMediaExport();
   const connectionLineComponent = useMemo(() => createCanvasConnectionLine(connectionDrag), []);
-  const nodeProjection = useCanvasNodeProjection(nodes, onNodeProjectionChange);
+
+  useEffect(() => {
+    onNodeProjectionChange(nodeProjection);
+  }, [nodeProjection, onNodeProjectionChange]);
 
   useEffect(() => {
     const element = canvas.current;
@@ -684,6 +456,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const pruneNodeUI = useCallback(
     (liveNodeIDs: ReadonlySet<string>) => {
       closeMatchingNodeUI((candidate) => !liveNodeIDs.has(candidate));
+      discardFailedEntityWritesNotIn(liveNodeIDs);
     },
     [closeMatchingNodeUI],
   );
@@ -735,6 +508,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       discardPosition: (nodeID) => positionSaver.discardPosition(nodeID),
       onNodeDeleted: (nodeID) => {
         audioDrawerBottoms.current.delete(nodeID);
+        discardFailedEntityWrite(nodeID);
         if (editingID.current === nodeID) editorRequest.current += 1;
         closeMatchingNodeUI((candidate) => candidate === nodeID);
       },
@@ -777,61 +551,66 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useEffect(() => canvasStore.getState().registerPreUndoFlush(flushAllPending), [flushAllPending]);
 
-  const undo = useCallback(async () => {
+  const undo = useCallback(async (): Promise<boolean> => {
     try {
       await canvasStore.getState().flushBeforeUndo();
     } catch (cause) {
       setError(errorMessage(cause));
       throw cause;
     }
-    await queue.enqueue(async () => {
+    return queue.enqueue(async () => {
       let result: UndoResult;
       try {
         result = await api.undo.undo(projectID);
       } catch (cause) {
         if (isMissingUndoAssetError(cause)) {
           showNotice("素材已删除，无法撤销");
-          return;
+          return false;
         }
         throw cause;
       }
       if (!result.applied) {
-        showNotice("没有可撤销的操作");
-        return;
+        showNotice(result.notice || "没有可撤销的操作");
+        return false;
       }
       await reloadCanvas();
       if (result.notice) showNotice(result.notice);
+      return true;
     });
   }, [projectID, queue, reloadCanvas, showNotice]);
 
   const undoNodeConfig = useCallback(
-    async (targetNodeID: string) => {
+    async (targetNodeID: string): Promise<boolean> => {
       try {
         await canvasStore.getState().flushBeforeUndo();
       } catch (cause) {
         setError(errorMessage(cause));
         throw cause;
       }
-      await queue.enqueue(async () => {
+      return queue.enqueue(async () => {
         let result: UndoResult;
         try {
           result = await api.undo.undoNodeConfig(projectID, targetNodeID);
         } catch (cause) {
           if (isMissingUndoAssetError(cause)) {
             showNotice("素材已删除，无法撤销");
-            return;
+            return false;
           }
           throw cause;
         }
-        if (!result.applied) return;
+        if (!result.applied) {
+          if (result.notice) showNotice(result.notice);
+          return false;
+        }
         await reloadCanvas(targetNodeID);
         if (result.notice) showNotice(result.notice);
+        return true;
       });
     },
     [projectID, queue, reloadCanvas, showNotice],
   );
 
-  const draftOverwriteUi = useDraftOverwriteUi({ undoNodeConfig, showNotice, setError });
+  const draftOverwriteUi = useDraftOverwriteUi({ undo, undoNodeConfig, showNotice, setError });
 
   const versionOps = useMemo(
     () =>
@@ -911,6 +690,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [configurationNode, expandedVersionNodeID]);
 
+  const { scheduleAnchor, openConfigurationNode } = anchor;
+
   useImperativeHandle(
     ref,
     () => ({
@@ -921,7 +702,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         const width = node.measured?.width ?? node.width ?? 224;
         const height = node.measured?.height ?? node.height ?? 126;
         if (options?.openDraft) {
-          anchor.openConfigurationNode(nodeID);
+          openConfigurationNode(nodeID);
         } else {
           setConfigurationNode((current) => (current === nodeID ? current : null));
         }
@@ -947,14 +728,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       },
       flushPending: flushAllPending,
     }),
-    [anchor, flushAllPending, replaceNodes],
+    [flushAllPending, openConfigurationNode, replaceNodes],
   );
 
   const notifyNodeResize = useCallback(
     (nodeID: string) => {
-      if (selectedID.current === nodeID) anchor.scheduleAnchor();
+      if (selectedID.current === nodeID) scheduleAnchor();
     },
-    [anchor],
+    [scheduleAnchor],
   );
 
   const textDocuments = useMemo(
@@ -1027,14 +808,16 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     reloadCanvas,
     edgesRef,
     connectionDrag,
-    exportCoordinator: mediaExport.coordinator,
+    exportCoordinator: mediaExport.controller,
   });
 
   const interactions = useCanvasInteractions({
     nodesRef,
     edges,
     deleteNodes: nodeActions.deleteNodes,
-    undo,
+    undo: async () => {
+      await undo();
+    },
     isTaskLocked,
     setError,
     records,
@@ -1057,13 +840,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     run,
   });
 
-  const expandedRef = useRef(expandedVersionNodeID);
-  const expandedListenersRef = useRef(new Set<() => void>());
+  const expandedStore = useMemo(
+    () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
+    [],
+  );
   useEffect(() => {
-    if (expandedRef.current === expandedVersionNodeID) return;
-    expandedRef.current = expandedVersionNodeID;
-    for (const listener of Array.from(expandedListenersRef.current)) listener();
-  }, [expandedVersionNodeID]);
+    if (expandedStore.getState().expandedNodeID === expandedVersionNodeID) return;
+    expandedStore.setState({ expandedNodeID: expandedVersionNodeID });
+  }, [expandedStore, expandedVersionNodeID]);
 
   const versionActionRef = useRef({
     setExpandedVersion: anchor.setExpandedVersion,
@@ -1078,16 +862,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     resizeAudioDrawer: anchor.resizeAudioDrawer,
   };
 
-  // Context 值在画布生命周期内保持恒定引用，展开态由节点级 useSyncExternalStore 细粒度订阅
+  // Context 值在画布生命周期内保持恒定引用，展开态由节点级 Zustand store 细粒度订阅
   const versionSelectorContext = useMemo<VersionSelectorContextValue>(
     () => ({
-      subscribeExpanded: (listener) => {
-        expandedListenersRef.current.add(listener);
-        return () => {
-          expandedListenersRef.current.delete(listener);
-        };
-      },
-      getExpandedNodeID: () => expandedRef.current,
+      expandedStore,
       setExpandedNodeID: (nodeID) => versionActionRef.current.setExpandedVersion(nodeID),
       onRequestSwitchVersion: (nodeID, version, applyConfig, previewPlan) =>
         applyConfig
@@ -1120,7 +898,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       onAudioDrawerResize: (nodeID, bottom) =>
         versionActionRef.current.resizeAudioDrawer(nodeID, bottom),
     }),
-    [],
+    [expandedStore],
   );
 
   const selectedLibraryNode = useMemo(() => {
@@ -1166,6 +944,75 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     taskActionErrors,
   );
 
+  const detachedPromptFailures = useMemo(() => {
+    const entries = Object.values(failedEntityWrites);
+    if (entries.length === 0) return [];
+    const liveIDs = new Set(storeRecords.map((record) => record.node.id));
+    return entries.filter(
+      (entry) => entry.entityID !== configurationNode && liveIDs.has(entry.entityID),
+    );
+  }, [configurationNode, failedEntityWrites, storeRecords]);
+
+  const retryDetachedPromptSaves = useCallback(async () => {
+    const ids = detachedPromptFailures.map((entry) => entry.entityID);
+    if (ids.length === 0) return;
+    await retryFailedEntityWrites(ids);
+  }, [detachedPromptFailures]);
+
+  const discardDetachedPromptSaves = useCallback(() => {
+    for (const entry of detachedPromptFailures) {
+      discardFailedEntityWrite(entry.entityID);
+    }
+  }, [detachedPromptFailures]);
+
+  const overlaySlot: CanvasOverlaySlotProps = {
+    projectID,
+    viewer: projectViewerMedia(viewer, nodes),
+    setViewer,
+    exportViewerMedia: nodeActions.exportViewerMedia,
+    exportState: mediaExport.state,
+    versionSwitchFlow: versionSelectorContext,
+    applyVersionConfig: versionOps.applyVersionConfig,
+    configurationNode,
+    setConfigurationNode,
+    selectedAnchor,
+    dragging,
+    configurationAnchorPending,
+    configurationActiveTask,
+    configurationFailureTask,
+    configurationPendingTaskAction: configurationTaskFeedback.pendingAction,
+    configurationTaskActionError: configurationTaskFeedback.error,
+    configurationTaskActionErrorTask: configurationTaskFeedback.error
+      ? configurationTaskFeedback.task
+      : undefined,
+    onTaskAction,
+    onDismissTaskActionError,
+    enqueueConfigWork: (work) => run(work, false),
+    undoNodeConfig,
+    closeCanvasLayer: anchor.closeCanvasLayer,
+    registerPromptEditorFlush,
+    libraryOpen,
+    setLibraryOpen,
+    selectedLibraryNode,
+    libraryCanvasNodes,
+    nodeProjection,
+    onFocusNode,
+    dropLibraryAsset: assetActions.dropLibraryAsset,
+    dropLibraryItem: assetActions.dropLibraryItem,
+    dropSavedPrompt: assetActions.dropSavedPrompt,
+    addLibraryItemToCanvas: assetActions.addLibraryItemToCanvas,
+    addProjectAssetToCanvas: assetActions.addProjectAssetToCanvas,
+    applyLibraryPrompt: assetActions.applyLibraryPrompt,
+    openLibraryViewer: nodeActions.openLibraryViewer,
+    openLibraryItemViewer: nodeActions.openLibraryItemViewer,
+    openSaveAsset: nodeActions.openSaveAsset,
+    saveLibrarySource,
+    setSaveLibrarySource,
+    savePromptSource,
+    setSavePromptSource,
+    showNotice,
+  };
+
   return (
     <CanvasSurface
       {...assetActions}
@@ -1189,6 +1036,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       setDragging={setDragging}
       commitMovedPositions={positionSaver.commitMovedPositions}
       retryFailedPositions={positionSaver.retryFailedPositions}
+      detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
+      retryDetachedPromptSaves={retryDetachedPromptSaves}
+      discardDetachedPromptSaves={discardDetachedPromptSaves}
       expandedVersionNodeID={expandedVersionNodeID}
       setExpandedVersionNodeID={setExpandedVersionNodeID}
       configurationNode={configurationNode}
@@ -1205,39 +1055,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       playbackSuspension={playbackSuspension}
       notifyNodeResize={notifyNodeResize}
       nodeNameContext={nodeNaming.context}
-      nodeProjection={nodeProjection}
-      onFocusNode={onFocusNode}
       renameNodeFromMenu={nodeNaming.renameNodeFromMenu}
       setLibraryOpen={setLibraryOpen}
-      viewer={projectViewerMedia(viewer, nodes)}
-      setViewer={setViewer}
+      hasOpenViewer={Boolean(viewer)}
       exportState={mediaExport.state}
-      applyVersionConfig={versionOps.applyVersionConfig}
-      selectedAnchor={selectedAnchor}
-      projectID={projectID}
-      dragging={dragging}
-      configurationAnchorPending={configurationAnchorPending}
-      configurationActiveTask={configurationActiveTask}
-      configurationFailureTask={configurationFailureTask}
-      configurationPendingTaskAction={configurationTaskFeedback.pendingAction}
-      configurationTaskActionError={configurationTaskFeedback.error}
-      configurationTaskActionErrorTask={
-        configurationTaskFeedback.error ? configurationTaskFeedback.task : undefined
-      }
-      onTaskAction={onTaskAction}
-      onDismissTaskActionError={onDismissTaskActionError}
-      run={run}
-      undoNodeConfig={undoNodeConfig}
-      closeCanvasLayer={anchor.closeCanvasLayer}
-      registerPromptEditorFlush={registerPromptEditorFlush}
-      libraryOpen={libraryOpen}
-      selectedLibraryNode={selectedLibraryNode}
-      libraryCanvasNodes={libraryCanvasNodes}
-      saveLibrarySource={saveLibrarySource}
-      setSaveLibrarySource={setSaveLibrarySource}
-      showNotice={showNotice}
-      savePromptSource={savePromptSource}
-      setSavePromptSource={setSavePromptSource}
+      overlays={renderOverlays?.(overlaySlot)}
       textEditorRef={textEditorRef}
       textSaver={textSaver}
       notice={notice}

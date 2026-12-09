@@ -10,11 +10,8 @@ import {
   createCanvasVersionOperations,
   formatVersionApplyNotice,
 } from "@/features/canvas/draftOverwritePreview";
-import type {
-  DraftOverwritePreview,
-  DraftPreviewPlan,
-} from "@/features/configuration/draftOverwrite";
-import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
+import type { DraftApplicationReceipt } from "@/components/shared/workspaceContracts";
+import type { DraftOverwritePreview, DraftPreviewPlan } from "@/lib/draftOverwrite";
 import {
   makeApplyVersionResult,
   makeDraft,
@@ -288,7 +285,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       { nodeID: "node", versionID: "new-version", applyConfig: true },
     ]);
     expect(atomic.calls.appliedReceipts).toEqual([
-      { nodeID: "node", label: "已应用 V1 配置到草稿" },
+      { nodeID: "node", label: "已应用 V1 配置到草稿", undoScope: "canvas" },
     ]);
 
     const reloadErr = makeHar();

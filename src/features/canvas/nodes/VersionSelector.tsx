@@ -4,16 +4,15 @@ import type {
   ReactElement,
   RefObject,
 } from "react";
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
 import { api, type NodeVersion } from "@/api/client";
+import { VersionDeleteDialog, VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
+import type {
+  VersionApplyOutcome,
+  VersionDeleteResult,
+  VersionKind,
+} from "@/components/shared/workspaceContracts";
 import { Eye, RotateCcw, SlidersHorizontal, Trash2 } from "@/components/ui/icons";
 import {
   ContextMenu,
@@ -25,21 +24,12 @@ import {
   type MenuAnchor,
 } from "@/components/ui/menu";
 import { VersionSelectorContext } from "@/features/canvas/contexts";
-import type {
-  VersionApplyOutcome,
-  VersionDeleteResult,
-} from "@/features/canvas/draftOverwritePreview";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { translateLibraryError } from "@/lib/errorMessages";
-import { VersionDeleteDialog, VersionSwitchDialog } from "./VersionSwitchDialog";
-import {
-  type VersionKind,
-  renderAudioVersionStack,
-  renderFloatingVersionStack,
-} from "./versionSelectorViews";
+import { renderAudioVersionStack, renderFloatingVersionStack } from "./versionSelectorViews";
 
 const VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS = 600;
 
@@ -201,10 +191,7 @@ export function VersionSelector({
   placement = "inline",
 }: VersionSelectorProps): ReactElement | null {
   const ctx = useContext(VersionSelectorContext);
-  const expanded = useSyncExternalStore(
-    ctx.subscribeExpanded,
-    () => ctx.getExpandedNodeID() === nodeID,
-  );
+  const expanded = useStore(ctx.expandedStore, (state) => state.expandedNodeID === nodeID);
   const [prefetched, setPrefetched] = useState(false);
   const [versions, setVersions] = useState<NodeVersion[]>([]);
   const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(null);

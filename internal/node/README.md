@@ -104,7 +104,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 音频节点以纯白动态指示器表达活跃播放，底部只保留唯一进度与 Seek 条并在右侧显示已播时间；具体视觉和交互契约由 [DESIGN.md](../../DESIGN.md) 与 [画布 Surface Brief](../../.impeccable/surfaces/canvas-workspace.md) 维护。共用查看器使用 Wavesurfer 从受控回环 URL 解码柱状波形。Workspace 挂载时登记当前页面 origin，CORS 契约见 [platform](../platform/README.md#回环媒体服务)，查看器中的 Wavesurfer 因而可以跨源读取本地回环音频
 
-画布按 IntersectionObserver 可见状态及 [活跃消费者注册](../../src/features/media/managedMedia.ts) 按需加载播放器。`registerMediaConsumer(url)` 返回释放注册的回调，查看器关闭时调用。窗口失焦、页面隐藏、打开查看器或文本编辑器、焦点进入配置面板或文本输入控件（`.volume-control` 除外）、选中其他节点，以及播放节点离开视口时暂停画布内播放；节点离开视口且该媒体没有活跃注册，或播放器随项目关闭卸载时，移除 src 并调用 load 释放资源。重新进入视口恢复加载。前端画布播放仲裁、集中焦点监听与共用媒体播放控制职责划分见 [画布前端模块](../../docs/architecture.md#画布前端模块) 与 [画布交互与媒体查看器](../../docs/architecture.md#画布交互与媒体查看器)
+画布按 IntersectionObserver 可见状态及 [活跃消费者注册](../../src/components/shared/managedMedia.ts) 按需加载播放器。`registerMediaConsumer(url)` 返回释放注册的回调，查看器关闭时调用。窗口失焦、页面隐藏、打开查看器或文本编辑器、焦点进入配置面板或文本输入控件（`.volume-control` 除外）、选中其他节点，以及播放节点离开视口时暂停画布内播放；节点离开视口且该媒体没有活跃注册，或播放器随项目关闭卸载时，移除 src 并调用 load 释放资源。重新进入视口恢复加载。前端画布播放仲裁、集中焦点监听与共用媒体播放控制职责划分见 [画布前端模块](../../docs/architecture.md#画布前端模块) 与 [画布交互与媒体查看器](../../docs/architecture.md#画布交互与媒体查看器)
 
 ## 生成配置草稿
 

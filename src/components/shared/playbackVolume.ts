@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 
 export const DEFAULT_PLAYBACK_VOLUME_PCT = 50;
 export const PLAYBACK_VOLUME_STORAGE_KEY = "kurobako.playback-volume";
@@ -211,13 +212,16 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   });
 }
 
-const getPlaybackVolumeSnapshot = defaultStore.getSnapshot;
-const subscribePlaybackVolume = defaultStore.subscribe;
+const defaultVolumeZustand = createStore<PlaybackVolumeState>(() => defaultStore.getSnapshot());
+defaultStore.subscribe(() => {
+  defaultVolumeZustand.setState(defaultStore.getSnapshot());
+});
+
 export const setPlaybackVolumePct = defaultStore.setSliderPct;
 export const stepPlaybackVolume = defaultStore.stepSliderPct;
 export const togglePlaybackMuted = defaultStore.toggleMuted;
 export const persistPlaybackVolume = defaultStore.persist;
 
 export function usePlaybackVolume(): PlaybackVolumeState {
-  return useSyncExternalStore(subscribePlaybackVolume, getPlaybackVolumeSnapshot);
+  return useStore(defaultVolumeZustand);
 }

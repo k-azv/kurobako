@@ -1,16 +1,15 @@
 import type { AssetMetadata, ModelCapabilities, NodeDraft, SavedPrompt } from "@/api/client";
 
-export class DraftPreviewChangedError extends Error {
-  constructor(message = "草稿已更新，请重新确认覆盖内容") {
-    super(message);
-    this.name = "DraftPreviewChangedError";
-  }
+export function createDraftPreviewChangedError(message = "草稿已更新，请重新确认覆盖内容"): Error {
+  const error = new Error(message);
+  error.name = "DraftPreviewChangedError";
+  return error;
 }
 
 export function isDraftPreviewConflict(error: unknown): boolean {
   return (
-    error instanceof DraftPreviewChangedError ||
-    (error instanceof Error && /draft conflict/i.test(error.message))
+    error instanceof Error &&
+    (error.name === "DraftPreviewChangedError" || /draft conflict/i.test(error.message))
   );
 }
 

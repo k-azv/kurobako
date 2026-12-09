@@ -13,14 +13,16 @@ import {
   QueryClientContext,
   QueryClientProvider,
 } from "@tanstack/react-query";
-
-// 以微任务合批代替默认 setTimeout(0)，避免跨帧延迟并让 React act() 同步收口查询状态
-notifyManager.setScheduler(queueMicrotask);
+import type { TaskSummary } from "@/api/client";
 import {
   subscribeResourceChanges,
   type ResourceChange,
   type ResourceChangeListener,
 } from "@/api/events";
+import { isTerminalTaskStatus } from "@/lib/taskState";
+
+// 以微任务合批代替默认 setTimeout(0)，避免跨帧延迟并让 React act() 同步收口查询状态
+notifyManager.setScheduler(queueMicrotask);
 
 export const queryKeys = {
   projects: {
@@ -97,6 +99,16 @@ export function EnsureQueryClientProvider({ children }: { children: ReactNode })
   return createElement(FallbackQueryClientProvider, null, children);
 }
 
+function activeProviderLockSignature(tasks: readonly TaskSummary[]): string {
+  const providerIDs = new Set<string>();
+  for (const task of tasks) {
+    if (!isTerminalTaskStatus(task.status) && task.provider_id) {
+      providerIDs.add(task.provider_id);
+    }
+  }
+  return Array.from(providerIDs).sort().join("|");
+}
+
 function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceChange): void {
   switch (change.resource) {
     case "project":
@@ -117,6 +129,16 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
     case "asset":
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
+      if (change.id) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.assets.metadata(change.id) });
+        void queryClient.invalidateQueries({
+          queryKey: ["assets", "previews"],
+          predicate: (query) =>
+            Array.isArray(query.queryKey) && query.queryKey.slice(2).includes(change.id),
+        });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.assets.all });
+      }
       return;
     case "library":
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
@@ -126,7 +148,10 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
       return;
     case "task":
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
+      // 仅在非进度更新事件时直接失效服务商锁列表；task/updated 的终态解锁由下方任务缓存锁签名变化触发，且绝不失效模型目录
+      if (change.kind !== "updated") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() });
+      }
       return;
     default:
       return;
@@ -137,7 +162,27 @@ export function bridgeResourceChangesToQueries(
   queryClient: QueryClient,
   subscribe: (listener: ResourceChangeListener) => () => void = subscribeResourceChanges,
 ): () => void {
-  return subscribe((change) => {
+  const lockedProviderSignatures = new Map<string, string>();
+  const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    const key = event.query.queryKey;
+    if (!Array.isArray(key) || key[0] !== "tasks" || key[1] !== "project") return;
+    const data = event.query.state.data;
+    if (!Array.isArray(data)) return;
+    const nextSignature = activeProviderLockSignature(data as readonly TaskSummary[]);
+    const previous = lockedProviderSignatures.get(event.query.queryHash);
+    lockedProviderSignatures.set(event.query.queryHash, nextSignature);
+    if (previous !== undefined && previous !== nextSignature) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() });
+    }
+  });
+
+  const unsubscribeEvents = subscribe((change) => {
     invalidateQueriesForChange(queryClient, change);
   });
+
+  return () => {
+    unsubscribeEvents();
+    unsubscribeCache();
+  };
 }

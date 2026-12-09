@@ -3,7 +3,7 @@ import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
 import {
   projectCanvasNodes,
   sameCanvasNodeProjections,
-} from "@/features/canvas/canvasNodeProjection";
+} from "@/components/shared/workspaceContracts";
 import { projectViewerMedia, projectViewerVersions } from "@/features/canvas/Canvas";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { flushMicrotasks, pressKey, render } from "./helpers/dom";

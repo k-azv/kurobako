@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act } from "react";
-import { ProjectHome } from "@/features/projects/ProjectHome";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { App } from "@/App";
 import type { Project } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
 import { makeProject } from "./helpers/factories";
@@ -15,6 +14,7 @@ async function mountProjectHome(initialProjects: Project[]) {
   });
   const find = (id: unknown) => projects.find((item) => item.id === id);
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
+    "Assets.RegisterMediaOrigin": () => "",
     "Projects.ListProjects": () => structuredClone(projects),
     "Projects.GetProject": (id) => structuredClone(find(id)!),
     "Projects.GetCanvas": (id) => ({ project: find(id), nodes: [] }),
@@ -37,11 +37,7 @@ async function mountProjectHome(initialProjects: Project[]) {
   };
   Object.assign(globalThis, { mygo: { call, on: () => () => {} } });
 
-  const view = await render(
-    <ProviderManagerProvider>
-      <ProjectHome />
-    </ProviderManagerProvider>,
-  );
+  const view = await render(<App />);
   const waitID = (id: string) => waitFor(() => Boolean(view.queryTestID(id)), id);
   const tap = (id: string) => click(view.byTestID(id));
   const setField = (id: string, val: string) => setInput(view.byTestID<HTMLInputElement>(id), val);
@@ -166,5 +162,107 @@ describe("project card controls & rename focus", () => {
     await flushMicrotasks();
     expect(document.activeElement).toBe(search);
     expect(home.queryTestID("rename-project-input-alpha")).toBeNull();
+  });
+
+  test("does not show empty state when initial project list query fails", async () => {
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.RegisterMediaOrigin") return "";
+          if (method === "Projects.ListProjects") throw new Error("database unavailable");
+          throw new Error(method);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const view = await render(<App />);
+    await waitFor(
+      () => Boolean(document.querySelector(".inline-error")),
+      "initial list error",
+    );
+    expect(document.querySelector(".inline-error")?.textContent).toContain("database unavailable");
+    expect(view.byTestID("project-list").textContent).not.toContain("还没有项目");
+  });
+
+  test("preserves newer cover and counts when rename response arrives after list refresh", async () => {
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    const listeners = new Set<(change: unknown) => void>();
+    let listCalls = 0;
+    const renameGate = Promise.withResolvers<Project>();
+    const initial = makeProject({
+      id: "alpha",
+      name: "Alpha 旧名",
+      node_count: 1,
+      asset_count: 1,
+    });
+    const refreshed = makeProject({
+      id: "alpha",
+      name: "Alpha 新名",
+      node_count: 5,
+      asset_count: 8,
+      cover_media_url: "/fresh-cover.png",
+      cover_media_kind: "image",
+    });
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.RegisterMediaOrigin") return "";
+          if (method === "Projects.ListProjects") {
+            listCalls += 1;
+            return listCalls === 1 ? [structuredClone(initial)] : [structuredClone(refreshed)];
+          }
+          if (method === "Projects.RenameProject") {
+            // 模拟后端先发事件触发列表重查，再返回不含最新封面的旧重命名响应
+            for (const listener of listeners) {
+              listener({ resource: "project", id: "alpha", kind: "updated", revision: 2 });
+            }
+            return renameGate.promise;
+          }
+          throw new Error(method);
+        },
+        on: (name: string, listener: (change: unknown) => void) => {
+          if (name === "resourceChanged") listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+    });
+
+    const view = await render(<App />);
+    await waitFor(() => Boolean(view.queryTestID("rename-project-alpha")), "project card");
+    await click(view.byTestID("rename-project-alpha"));
+    const input = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    await setInput(input, "Alpha 新名");
+    await act(async () => input.blur());
+    await waitFor(() => listCalls >= 2, "event-triggered list refresh");
+
+    await act(async () => {
+      renameGate.resolve(
+        makeProject({
+          id: "alpha",
+          name: "Alpha 新名",
+          node_count: 1,
+          asset_count: 1,
+          cover_media_url: "",
+        }),
+      );
+      await flushMicrotasks(4);
+    });
+
+    await waitFor(
+      () =>
+        document.querySelector('[data-testid="project-card-alpha"] .project-card-meta')
+          ?.textContent?.includes("5 节点 · 8 素材") ?? false,
+      "fresh cover and counts preserved",
+    );
+    expect(document.querySelector('[data-testid="project-card-alpha"] img')?.getAttribute("src")).toBe(
+      "/fresh-cover.png",
+    );
   });
 });

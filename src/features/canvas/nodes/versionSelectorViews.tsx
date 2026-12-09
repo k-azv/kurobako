@@ -16,12 +16,10 @@ import {
   SlidersHorizontal,
   XIcon,
 } from "@/components/ui/icons";
-import type { NodeKind } from "@/components/nodeKinds";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
-import { formatPlaybackTime } from "@/features/media/MediaScrubber";
+import { VersionVisual } from "@/components/shared/MediaAssetVisual";
+import { formatPlaybackTime } from "@/components/shared/MediaScrubber";
+import type { VersionKind } from "@/components/shared/workspaceContracts";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
-
-export type VersionKind = Extract<NodeKind, "image" | "video" | "audio">;
 
 const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
@@ -378,53 +376,6 @@ function VersionThumbnail({
       </button>
       <span className="sr-only">{nodeID}</span>
     </div>
-  );
-}
-
-export function VersionVisual({
-  version,
-  kind,
-}: {
-  version: NodeVersion;
-  kind: VersionKind;
-}): React.JSX.Element {
-  const media = version.media;
-  if (!media?.media_url) {
-    return (
-      <span className="version-visual-placeholder">
-        <MediaAssetVisual kind={kind} mode="icon" />
-      </span>
-    );
-  }
-  if (kind === "audio") {
-    return (
-      <span className="version-audio-preview">
-        <span aria-hidden="true">
-          {waveformHeights.map((height, index) => (
-            <i key={`${height}-${index}`} style={{ height: `${height}px` }} />
-          ))}
-        </span>
-        <b>V{version.version_number}</b>
-      </span>
-    );
-  }
-  if (kind === "video") {
-    return (
-      <video
-        src={media.media_url}
-        aria-label={media.name || `版本 V${version.version_number}`}
-        muted
-        playsInline
-        preload="metadata"
-      />
-    );
-  }
-  return (
-    <img
-      src={media.media_url}
-      alt={media.name || `版本 V${version.version_number}`}
-      draggable={false}
-    />
   );
 }
 

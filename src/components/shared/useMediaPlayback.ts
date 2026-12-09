@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { mediaElementErrorMessage, mediaPlaybackErrorMessage } from "./mediaAssets";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { mediaElementErrorMessage, mediaPlaybackErrorMessage } from "@/lib/mediaAssets";
 import {
   createMediaPlaybackController,
   type MediaElementLike,
   type MediaPlaybackErrorFormatters,
   type MediaPlaybackHandlers,
   type PlaybackMode,
-} from "./mediaPlayback";
+} from "@/lib/mediaPlayback";
 
 export interface UseMediaPlaybackOptions {
   mode: PlaybackMode;
@@ -67,6 +67,15 @@ export function useMediaPlayback(options: UseMediaPlaybackOptions): UseMediaPlay
     [arbitrator, coordinatedID],
   );
 
+  const [snapshot, setSnapshot] = useState(() => controller.snapshot);
+
+  useEffect(() => {
+    setSnapshot(controller.snapshot);
+    return controller.subscribe(() => {
+      setSnapshot(controller.snapshot);
+    });
+  }, [controller]);
+
   useEffect(() => {
     controller.reset(options.durationMs / 1000);
   }, [controller, options.durationMs, options.mediaURL, options.target]);
@@ -75,8 +84,6 @@ export function useMediaPlayback(options: UseMediaPlaybackOptions): UseMediaPlay
     if (arbitrator === null || coordinatedID === null) return;
     return () => arbitrator.finishPlayback(coordinatedID);
   }, [arbitrator, coordinatedID]);
-
-  const snapshot = useSyncExternalStore(controller.subscribe, () => controller.snapshot);
 
   return {
     paused: snapshot.paused,

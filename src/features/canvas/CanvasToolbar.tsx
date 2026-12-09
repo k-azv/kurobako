@@ -2,21 +2,25 @@ import { useRef, useState, type ReactNode } from "react";
 import { Library, Plus, Upload } from "@/components/ui/icons";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
+import { focusConnectedElement } from "@/lib/focus";
 
 interface CanvasNodeCreateMenuProps {
   triggerClassName: string;
   triggerContent: ReactNode;
   triggerTestID: string;
-  onAdd: (kind: NodeKind) => void;
+  handoffsFocusOnCreate?: boolean;
+  onAdd: (kind: NodeKind) => Promise<boolean | void> | boolean | void;
 }
 
 function CanvasNodeCreateMenu({
   triggerClassName,
   triggerContent,
   triggerTestID,
+  handoffsFocusOnCreate = false,
   onAdd,
 }: CanvasNodeCreateMenuProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const pickedRef = useRef(false);
   return (
     <Popover
@@ -27,6 +31,7 @@ function CanvasNodeCreateMenu({
       }}
     >
       <PopoverTrigger
+        ref={triggerRef}
         type="button"
         className={triggerClassName}
         data-testid={triggerTestID}
@@ -40,7 +45,7 @@ function CanvasNodeCreateMenu({
         align="start"
         sideOffset={10}
         className="canvas-create-menu"
-        finalFocus={() => !pickedRef.current}
+        finalFocus={() => !(handoffsFocusOnCreate && pickedRef.current)}
       >
         <PopoverTitle className="canvas-menu-title">新建节点</PopoverTitle>
         <div className="canvas-create-options">
@@ -53,7 +58,19 @@ function CanvasNodeCreateMenu({
               onClick={() => {
                 pickedRef.current = true;
                 setOpen(false);
-                onAdd(kind);
+                if (!handoffsFocusOnCreate) {
+                  void onAdd(kind);
+                  return;
+                }
+                void Promise.resolve(onAdd(kind))
+                  .then((handedOff) => {
+                    if (!handedOff) {
+                      requestAnimationFrame(() => focusConnectedElement(triggerRef.current));
+                    }
+                  })
+                  .catch(() => {
+                    requestAnimationFrame(() => focusConnectedElement(triggerRef.current));
+                  });
               }}
             >
               <Icon size={16} />
@@ -115,7 +132,7 @@ export function CanvasToolbar({
 }
 
 interface EmptyCanvasGuideProps {
-  onAdd: (kind: NodeKind) => Promise<void> | void;
+  onAdd: (kind: NodeKind) => Promise<boolean | void> | boolean | void;
   onImport: () => Promise<void> | void;
 }
 
@@ -135,9 +152,8 @@ export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): Re
           </>
         }
         triggerTestID="empty-canvas-add"
-        onAdd={(kind) => {
-          void onAdd(kind);
-        }}
+        handoffsFocusOnCreate
+        onAdd={(kind) => onAdd(kind)}
       />
       <button
         className="empty-canvas-action"

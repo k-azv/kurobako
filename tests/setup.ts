@@ -1,5 +1,6 @@
 import { afterEach, beforeEach } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { resetFailedEntityWrites } from "@/api/useEntityWriter";
 
 type CleanupCallback = () => Promise<void> | void;
 
@@ -137,5 +138,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   await runRegisteredCleanups();
+  resetFailedEntityWrites();
   resetDomState();
 });

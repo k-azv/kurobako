@@ -22,8 +22,8 @@ import {
   type SavedPrompt,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
-import { mediaKindLabel, roleLabel } from "@/features/media/mediaAssets";
+import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
+import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { isRemovedAttachmentError } from "@/lib/errorMessages";
 import { inputModeLabel } from "@/lib/presetCatalog";
 import { FolderSelect, ScopeSwitch, formatSaveDestination } from "./LibraryTreeSidebar";

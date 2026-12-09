@@ -1,5 +1,9 @@
+import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Asset, AssetItem, AssetUsage, Folder, SavedPrompt } from "@/api/client";
-import { formatBytes, formatDuration, isMediaKind } from "@/features/media/mediaAssets";
+import type { ApplyPromptOutcome } from "@/components/shared/workspaceContracts";
+import { formatBytes, formatDuration, isMediaKind } from "@/lib/mediaAssets";
+
+export type { ApplyPromptOutcome };
 
 export type LibraryScope = "project-library" | "global-library" | "project-assets";
 export type SaveLibraryScope = "project" | "global";
@@ -49,8 +53,6 @@ export type InlineEditState = {
   name: string;
   surface: "tree" | "grid";
 };
-
-export type ApplyPromptOutcome = "applied" | "cancelled";
 
 export function filterMediaAssets(assets: readonly Asset[]): Asset[] {
   return assets.filter((asset) => isMediaKind(asset.kind));
@@ -196,61 +198,63 @@ export function directFolderCount(
   return count;
 }
 
-export type ProjectAssetOperation = "add" | "delete";
-export type ProjectAssetOperationSnapshot = Readonly<Record<string, ProjectAssetOperation>>;
+type ProjectAssetOperation = "add" | "delete";
+type ProjectAssetOperationSnapshot = Readonly<Record<string, ProjectAssetOperation>>;
 
 type OperationEntry = {
   operation: ProjectAssetOperation;
   token: number;
 };
 
-export class ProjectAssetOperationGate {
-  private nextToken = 0;
-  private readonly operations = new Map<string, OperationEntry>();
-  private readonly listeners = new Set<() => void>();
-  private snapshot: ProjectAssetOperationSnapshot = Object.freeze({});
+export interface ProjectAssetOperationGate {
+  readonly store: StoreApi<{ readonly snapshot: ProjectAssetOperationSnapshot }>;
+  begin: (assetID: string, operation: ProjectAssetOperation) => (() => void) | null;
+  operationFor: (assetID: string) => ProjectAssetOperation | null;
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => ProjectAssetOperationSnapshot;
+  clear: () => void;
+}
 
-  begin(assetID: string, operation: ProjectAssetOperation): (() => void) | null {
-    if (this.operations.has(assetID)) return null;
-    const token = ++this.nextToken;
-    this.operations.set(assetID, { operation, token });
-    this.publish();
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      if (this.operations.get(assetID)?.token === token) {
-        this.operations.delete(assetID);
-        this.publish();
-      }
-    };
-  }
+export function createProjectAssetOperationGate(): ProjectAssetOperationGate {
+  let nextToken = 0;
+  const operations = new Map<string, OperationEntry>();
+  const store = createStore<{ readonly snapshot: ProjectAssetOperationSnapshot }>(() => ({
+    snapshot: Object.freeze({}),
+  }));
 
-  operationFor(assetID: string): ProjectAssetOperation | null {
-    return this.operations.get(assetID)?.operation ?? null;
-  }
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+  const publish = (): void => {
+    const nextSnapshot: ProjectAssetOperationSnapshot = Object.freeze(
+      Object.fromEntries(Array.from(operations, ([assetID, entry]) => [assetID, entry.operation])),
+    );
+    store.setState({ snapshot: nextSnapshot });
   };
 
-  readonly getSnapshot = (): ProjectAssetOperationSnapshot => this.snapshot;
-
-  clear(): void {
-    if (this.operations.size === 0) return;
-    this.operations.clear();
-    this.publish();
-  }
-
-  private publish(): void {
-    this.snapshot = Object.freeze(
-      Object.fromEntries(
-        Array.from(this.operations, ([assetID, entry]) => [assetID, entry.operation]),
-      ),
-    );
-    for (const listener of this.listeners) listener();
-  }
+  return {
+    store,
+    begin(assetID: string, operation: ProjectAssetOperation): (() => void) | null {
+      if (operations.has(assetID)) return null;
+      const token = ++nextToken;
+      operations.set(assetID, { operation, token });
+      publish();
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        if (operations.get(assetID)?.token === token) {
+          operations.delete(assetID);
+          publish();
+        }
+      };
+    },
+    operationFor(assetID: string): ProjectAssetOperation | null {
+      return operations.get(assetID)?.operation ?? null;
+    },
+    subscribe: (listener: () => void): (() => void) => store.subscribe(() => listener()),
+    getSnapshot: (): ProjectAssetOperationSnapshot => store.getState().snapshot,
+    clear(): void {
+      if (operations.size === 0) return;
+      operations.clear();
+      publish();
+    },
+  };
 }

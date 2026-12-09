@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  CanvasPlaybackCoordinator,
+  createCanvasPlaybackCoordinator,
   createCanvasPlaybackFocus,
   type FocusEventLike,
 } from "@/features/canvas/usePlaybackLifecycle";
@@ -47,7 +47,7 @@ function makeTargets() {
 
 describe("CanvasPlaybackCoordinator", () => {
   test("publishes requests, isolates coordinators, and arbitrates stale/audio version tracks", () => {
-    const coord1 = new CanvasPlaybackCoordinator();
+    const coord1 = createCanvasPlaybackCoordinator();
     const published: Array<string | null> = [];
     const unsubscribe = coord1.subscribe(() => published.push(coord1.getPlayingID()));
     const { startPlayback, reportPlayback, finishPlayback, getPlayingID } = coord1;
@@ -65,7 +65,7 @@ describe("CanvasPlaybackCoordinator", () => {
     startPlayback("node-b");
     expect(published).toEqual(["node-a", null]);
 
-    const coord2 = new CanvasPlaybackCoordinator();
+    const coord2 = createCanvasPlaybackCoordinator();
     coord2.startPlayback("node-c");
     finishPlayback("node-b");
     expect(getPlayingID()).toBeNull();

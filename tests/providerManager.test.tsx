@@ -1,9 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { act, type ReactNode, StrictMode } from "react";
-import {
-  ProviderManagerProvider,
-  useProviderManager,
-} from "@/features/providers/ProviderManagerContext";
+import { useProviderManager } from "@/components/shared/providerManagerContext";
+import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import type { ProviderSummary } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, setInput } from "./helpers/dom";
 import { makeProvider } from "./helpers/factories";

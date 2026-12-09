@@ -24,12 +24,12 @@ import {
   type SavedPrompt,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
+import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type {
   CanvasNodeProjection,
   CanvasNodeProjectionMap,
-} from "@/features/canvas/canvasNodeProjection";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
-import { mediaKindLabel, roleLabel } from "@/features/media/mediaAssets";
+} from "@/components/shared/workspaceContracts";
+import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { inputModeLabel } from "@/lib/presetCatalog";
 import { nodeKindTaskTitle } from "@/lib/taskState";
 import { parseParamEntries, type UsageReport } from "./libraryTypes";

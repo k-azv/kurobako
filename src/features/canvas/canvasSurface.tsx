@@ -24,31 +24,13 @@ import {
   type Viewport,
 } from "@xyflow/react";
 import { AnimatePresence } from "motion/react";
-import type {
-  Asset,
-  AssetItem,
-  CanvasNode,
-  Position,
-  SavedPrompt,
-  TaskSummary,
-} from "@/api/client";
+import type { CanvasNode, Position } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import {
-  NodeConfiguration,
-  type SelectedNodeAnchor,
-} from "@/features/configuration/NodeConfiguration";
-import { LibraryModal } from "@/features/library/LibraryModal";
-import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
-import { SavePromptDialog } from "@/features/library/SavePromptDialog";
-import {
-  SaveToLibraryDialog,
-  type SaveToLibrarySource,
-} from "@/features/library/SaveToLibraryDialog";
-import { hasDraggedFiles } from "@/features/media/mediaAssets";
-import { MediaExportFeedback } from "@/features/media/MediaExportFeedback";
-import type { MediaExportSnapshot } from "@/features/media/mediaExportCoordinator";
-import { MediaViewer, type ViewerMedia } from "@/features/media/MediaViewer";
-import type { TaskAction, TaskActionFailure } from "@/lib/taskState";
+import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
+import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
+import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
+import type { CanvasReadState } from "@/components/shared/workspaceContracts";
+import { hasDraggedFiles } from "@/lib/mediaAssets";
 import type { TextEditingSession } from "./canvasAssetActions";
 import { connectionAllowed, type ConnectionDragState } from "./CanvasConnection";
 import {
@@ -62,31 +44,22 @@ import {
   type CreateSelectionMenuHandlerProps,
   type SelectionMenuEdge,
 } from "./CanvasContextMenu";
-import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
-import {
-  canvasStore,
-  type CanvasReadState,
-  type CanvasTextSaver,
-  type DragSession,
-} from "./canvasStore";
+import { canvasStore, type CanvasTextSaver, type DragSession } from "./canvasStore";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
 import {
   EditingTextContext,
-  NodeNameContext,
   NodeResizeContext,
   PlaybackSuspensionContext,
   TextDocumentContext,
   VersionSelectorContext,
-  type NodeNameContextValue,
   type VersionSelectorContextValue,
 } from "./contexts";
-import type { VersionApplyOutcome } from "./draftOverwritePreview";
 import { AudioNode } from "./nodes/AudioNode";
 import { ImageNode } from "./nodes/ImageNode";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import { TextNode } from "./nodes/TextNode";
 import { VideoNode } from "./nodes/VideoNode";
-import type { FlowInstance, ProjectAssetCommit } from "./projectAssetPlacement";
+import type { FlowInstance } from "./projectAssetPlacement";
 import { TextEditor, type TextEditorHandle } from "./TextEditor";
 import type { CanvasPlaybackArbitrator } from "./usePlaybackLifecycle";
 
@@ -223,8 +196,6 @@ export interface CanvasSurfaceProps
   notifyNodeResize: (nodeID: string) => void;
   openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
   nodeNameContext: NodeNameContextValue;
-  nodeProjection: CanvasNodeProjectionMap;
-  onFocusNode: (nodeID: string) => void;
   renameNodeFromMenu: (nodeID: string) => void;
   paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
   drop: (event: ReactDragEvent<HTMLDivElement>) => void;
@@ -238,69 +209,13 @@ export interface CanvasSurfaceProps
   chooseMedia: (nodeID: string) => void;
   exportMedia: (nodeID: string) => void;
   deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
-  viewer: ViewerMedia | null;
-  setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
-  exportViewerMedia: (value: ViewerMedia) => void;
+  hasOpenViewer: boolean;
   exportState: MediaExportSnapshot;
-  applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
-  selectedAnchor: SelectedNodeAnchor | null;
-  projectID: string;
-  dragging: boolean;
-  configurationAnchorPending: boolean;
-  configurationActiveTask: TaskSummary | undefined;
-  configurationFailureTask: TaskSummary | null;
-  configurationPendingTaskAction: TaskAction | undefined;
-  configurationTaskActionError: TaskActionFailure | undefined;
-  configurationTaskActionErrorTask: TaskSummary | undefined;
-  onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
-  onDismissTaskActionError: (taskID: string) => void;
-  run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  undoNodeConfig: (nodeID: string) => Promise<void>;
+  overlays?: ReactNode;
   retryFailedPositions: () => Promise<void>;
-  closeCanvasLayer: () => void;
-  registerPromptEditorFlush: (flush: (() => void) | null) => void;
-  libraryOpen: boolean;
-  selectedLibraryNode:
-    | { nodeID: string; type: "text" | "image" | "video" | "audio"; taskLocked: boolean }
-    | undefined;
-  libraryCanvasNodes: {
-    id: string;
-    type: "text" | "image" | "video" | "audio";
-    hasContent: boolean;
-    taskLocked: boolean;
-  }[];
-  dropLibraryAsset: (
-    asset: Asset,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-    onCommitted?: ProjectAssetCommit,
-  ) => Promise<void>;
-  dropLibraryItem: (
-    item: AssetItem,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ) => Promise<void>;
-  dropSavedPrompt: (
-    prompt: SavedPrompt,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ) => Promise<ApplyPromptOutcome>;
-  addLibraryItemToCanvas: (item: AssetItem) => Promise<void>;
-  addProjectAssetToCanvas: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
-  applyLibraryPrompt: (
-    prompt: SavedPrompt,
-    nodeID: string | undefined,
-  ) => Promise<ApplyPromptOutcome>;
-  openLibraryViewer: (asset: Asset) => void;
-  openLibraryItemViewer: (item: AssetItem) => void;
-  openSaveAsset: (asset: Asset) => void;
-  saveLibrarySource: SaveToLibrarySource | null;
-  setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
-  showNotice: (text: string) => void;
-  savePromptSource: { nodeID: string; assetID: string; nodeKind: string } | null;
-  setSavePromptSource: Dispatch<
-    SetStateAction<{ nodeID: string; assetID: string; nodeKind: string } | null>
-  >;
+  detachedPromptError: string;
+  retryDetachedPromptSaves: () => Promise<void>;
+  discardDetachedPromptSaves: () => void;
   textEditorRef: RefObject<TextEditorHandle | null>;
   textSaver: CanvasTextSaver;
   closeTextEditor: () => void;
@@ -505,47 +420,9 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     deleteNodes,
     changeReference,
     setLibraryOpen,
-    viewer,
-    setViewer,
-    exportViewerMedia,
+    hasOpenViewer,
     exportState,
-    applyVersionConfig,
-    configurationNode,
-    selectedAnchor,
-    projectID,
-    dragging,
-    configurationAnchorPending,
-    configurationActiveTask,
-    configurationFailureTask,
-    configurationPendingTaskAction,
-    configurationTaskActionError,
-    configurationTaskActionErrorTask,
-    onTaskAction,
-    onDismissTaskActionError,
-    run,
-    undoNodeConfig,
-    setConfigurationNode,
-    closeCanvasLayer,
-    registerPromptEditorFlush,
-    libraryOpen,
-    selectedLibraryNode,
-    libraryCanvasNodes,
-    nodeProjection,
-    onFocusNode,
-    dropLibraryAsset,
-    dropLibraryItem,
-    dropSavedPrompt,
-    addLibraryItemToCanvas,
-    addProjectAssetToCanvas,
-    applyLibraryPrompt,
-    openLibraryViewer,
-    openLibraryItemViewer,
-    openSaveAsset,
-    saveLibrarySource,
-    setSaveLibrarySource,
-    showNotice,
-    savePromptSource,
-    setSavePromptSource,
+    overlays,
     textEditorRef,
     nodesRef,
     textSaver,
@@ -554,6 +431,9 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     error,
     positionError,
     retryFailedPositions,
+    detachedPromptError,
+    retryDetachedPromptSaves,
+    discardDetachedPromptSaves,
     canvasReadState,
     onOnboardingNodeCreated,
     draftOverwriteOverlay,
@@ -588,7 +468,11 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     <EmptyCanvasGuide
                       onAdd={async (kind) => {
                         const nodeID = await add(kind);
-                        if (nodeID) onOnboardingNodeCreated(nodeID);
+                        if (nodeID) {
+                          onOnboardingNodeCreated(nodeID);
+                          return true;
+                        }
+                        return false;
                       }}
                       onImport={async () => {
                         const nodeID = await importLocal();
@@ -646,95 +530,11 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     />
                   ) : null}
 
-                  {viewer ? (
-                    <MediaViewer
-                      value={viewer}
-                      close={() => setViewer(null)}
-                      exportMedia={exportViewerMedia}
-                      exportState={exportState}
-                      versionSwitchFlow={versionSelectorContext}
-                      onApplyConfigToDraft={
-                        viewer.nodeID && viewer.versionID
-                          ? (versionID) => applyVersionConfig(viewer.nodeID!, versionID)
-                          : undefined
-                      }
-                    />
-                  ) : null}
-                  {!viewer ? <MediaExportFeedback state={exportState} placement="canvas" /> : null}
-
-                  {configurationNode && selectedAnchor?.nodeID === configurationNode ? (
-                    <NodeConfiguration
-                      nodeID={configurationNode}
-                      projectID={projectID}
-                      anchor={selectedAnchor}
-                      suspended={dragging || configurationAnchorPending}
-                      activeTask={configurationActiveTask}
-                      failureTask={configurationFailureTask}
-                      taskActionError={configurationTaskActionError}
-                      taskActionErrorTask={configurationTaskActionErrorTask}
-                      onTaskActionErrorDismiss={onDismissTaskActionError}
-                      pendingTaskAction={configurationPendingTaskAction}
-                      onTaskAction={onTaskAction}
-                      enqueue={(work) => run(work, false)}
-                      onUndo={() => undoNodeConfig(configurationNode)}
-                      close={() => setConfigurationNode(null)}
-                      closeCanvasLayer={closeCanvasLayer}
-                      registerPromptEditorFlush={registerPromptEditorFlush}
-                    />
+                  {!hasOpenViewer ? (
+                    <MediaExportFeedback state={exportState} placement="canvas" />
                   ) : null}
 
-                  <LibraryModal
-                    open={libraryOpen}
-                    projectID={projectID}
-                    selectedNode={selectedLibraryNode}
-                    canvasNodes={libraryCanvasNodes}
-                    nodeProjection={nodeProjection}
-                    onFocusNode={onFocusNode}
-                    onOpenChange={setLibraryOpen}
-                    onDropAsset={dropLibraryAsset}
-                    onDropLibraryItem={dropLibraryItem}
-                    onDropPrompt={dropSavedPrompt}
-                    onAddLibraryItem={addLibraryItemToCanvas}
-                    onAddProjectAsset={addProjectAssetToCanvas}
-                    onApplyPrompt={applyLibraryPrompt}
-                    onPreview={openLibraryViewer}
-                    onPreviewLibraryItem={openLibraryItemViewer}
-                    onSaveAsset={openSaveAsset}
-                  />
-
-                  <SaveToLibraryDialog
-                    open={Boolean(saveLibrarySource)}
-                    projectID={projectID}
-                    source={saveLibrarySource}
-                    onOpenChange={(next) => {
-                      if (!next) setSaveLibrarySource(null);
-                    }}
-                    onSaved={(item, destination) =>
-                      showNotice(
-                        destination
-                          ? `已保存「${item.name}」到${destination}`
-                          : `已保存「${item.name}」到资源库`,
-                      )
-                    }
-                  />
-
-                  <SavePromptDialog
-                    open={Boolean(savePromptSource)}
-                    projectID={projectID}
-                    sourceNodeID={savePromptSource?.nodeID ?? ""}
-                    sourceAssetID={savePromptSource?.assetID ?? ""}
-                    nodeKind={savePromptSource?.nodeKind ?? ""}
-                    onOpenChange={(next) => {
-                      if (!next) setSavePromptSource(null);
-                    }}
-                    onSaved={(prompt, destination) =>
-                      showNotice(
-                        destination
-                          ? `已保存提示词「${prompt.name}」到${destination}`
-                          : `已保存提示词「${prompt.name}」到资源库`,
-                      )
-                    }
-                  />
+                  {overlays}
 
                   <AnimatePresence>
                     {editing ? (
@@ -756,13 +556,13 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
 
                   {draftOverwriteOverlay}
 
-                  {notice && !error && !positionError ? (
+                  {notice && !error && !positionError && !detachedPromptError ? (
                     <div className="canvas-notice" role="status" data-testid="canvas-notice">
                       {notice}
                     </div>
                   ) : null}
 
-                  {error || positionError ? (
+                  {error || positionError || detachedPromptError ? (
                     <div className="canvas-error" role="alert">
                       {error ? <span>{error}</span> : null}
                       {positionError ? (
@@ -775,6 +575,27 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                               onClick={() => void retryFailedPositions().catch(() => {})}
                             >
                               重试保存位置
+                            </button>
+                          </span>
+                        </>
+                      ) : null}
+                      {detachedPromptError ? (
+                        <>
+                          <span>提示词尚未保存：{detachedPromptError}</span>
+                          <span className="canvas-error-actions">
+                            <button
+                              type="button"
+                              data-testid="retry-detached-prompt-save"
+                              onClick={() => void retryDetachedPromptSaves().catch(() => {})}
+                            >
+                              重试保存提示词
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="discard-detached-prompt-save"
+                              onClick={discardDetachedPromptSaves}
+                            >
+                              放弃未保存提示词
                             </button>
                           </span>
                         </>

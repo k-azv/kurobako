@@ -26,7 +26,6 @@ export async function uploadPendingMedia(
   fileName?: string,
 ): Promise<Asset> {
   const url = new URL(await Assets.imageUploadURL(window.location.origin));
-  url.pathname = "/upload/pending";
   url.searchParams.set("asset_id", assetID);
   url.searchParams.set("name", fileName ?? (file.name || `media-${Date.now()}`));
   const response = await fetch(url, { method: "POST", body: file });

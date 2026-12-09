@@ -6,7 +6,7 @@ import {
   createAppQueryClient,
   queryKeys,
 } from "@/api/queries";
-import { createCanvasStore } from "@/features/canvas/canvasStore";
+import { createCanvasStore, createPositionSaver, createTextSaver } from "@/features/canvas/canvasStore";
 import { SerialQueue } from "@/lib/asyncQueue";
 import { makeCanvasNode, makeProject, makeTaskSummary } from "./helpers/factories";
 
@@ -228,15 +228,32 @@ describe("canvasStore", () => {
       5,
     );
 
+    const queue = new SerialQueue();
     const layoutEvents: Array<[string[], number]> = [];
     const canvasEvents: string[] = [];
-    const unsubCanvas = store.getState().subscribeCanvasChanges(
-      {
-        onLayoutChanged: (nodeIDs, revision) => layoutEvents.push([nodeIDs, revision]),
-        onCanvasChanged: (change) => canvasEvents.push(`${change.resource}:${change.revision}`),
+    let nextZ = 1;
+    const sync = store.getState().startProjectSync({
+      projectID: "project-a",
+      queue,
+      getNextZIndex: () => nextZ,
+      setNextZIndex: (value) => {
+        nextZ = value;
       },
-      hub.subscribe,
-    );
+      invalidateCleanTextBody: () => {},
+      discardTextState: () => {},
+      discardPosition: () => {},
+      onNodeDeleted: () => {},
+      pruneNodeUI: () => {},
+      fetchPositions: async (_projectID, nodeIDs) => {
+        layoutEvents.push([nodeIDs, hub.getLastRevision()]);
+        return nodeIDs.map((id) => ({ id, x: 100, y: 200, z_index: 2 }));
+      },
+      fetchCanvas: async (projectID) => {
+        canvasEvents.push(`canvas:${hub.getLastRevision()}`);
+        return makeCanvasSnapshot(projectID, [makeCanvasNode({ node: { id: "node-1" } })]);
+      },
+      subscribe: hub.subscribe,
+    });
 
     const queryClient = createAppQueryClient();
     const invalidatedKeys: string[] = [];
@@ -259,6 +276,7 @@ describe("canvasStore", () => {
       layout: { node_ids: ["node-1"] },
       revision: 3,
     } as Change);
+    await queue.waitTail();
     expect(layoutEvents).toEqual([]);
     expect(hub.getLastRevision()).toBe(3);
 
@@ -270,6 +288,7 @@ describe("canvasStore", () => {
       layout: { node_ids: ["node-1"] },
       revision: 7,
     } as Change);
+    await queue.waitTail();
     expect(layoutEvents).toEqual([[["node-1"], 7]]);
     expect(hub.getLastRevision()).toBe(7);
 
@@ -279,7 +298,8 @@ describe("canvasStore", () => {
       kind: "updated",
       revision: 8,
     } as Change);
-    expect(canvasEvents).toEqual(["node:8"]);
+    await queue.waitTail();
+    expect(canvasEvents).toEqual(["canvas:8"]);
 
     // 验证 library / provider / task 映射到统一 queryKeys
     sourceChannel.emit?.({
@@ -307,7 +327,7 @@ describe("canvasStore", () => {
     expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.tasks.all));
 
     // 所有订阅取消后自动释放底层订阅
-    unsubCanvas();
+    sync.dispose();
     expect(sourceUnsubscribes).toBe(0);
     unsubQueries();
     expect(sourceUnsubscribes).toBe(1);
@@ -404,5 +424,346 @@ describe("canvasStore", () => {
     hubChannel.emit?.({ resource: "project", id: "project-a", kind: "updated", revision: 4 } as Change);
     await queue.waitTail();
     expect(fetchedCanvas).toEqual([]);
+  });
+
+  test("局部布局修订号按节点独立追踪，不推进全局 lastRevision 也不吞掉其他节点或整图事件", async () => {
+    const store = createCanvasStore();
+    const queue = new SerialQueue();
+    const hubChannel: { emit: ((change: Change) => void) | null } = { emit: null };
+    const hub = createResourceEventHub((listener) => {
+      hubChannel.emit = listener;
+      return () => {
+        hubChannel.emit = null;
+      };
+    });
+
+    const nodeA = makeCanvasNode({ node: { id: "node-a", name: "A" }, x: 10, y: 10, z_index: 1 });
+    const nodeB = makeCanvasNode({ node: { id: "node-b", name: "B" }, x: 20, y: 20, z_index: 2 });
+    store.getState().applySnapshot(makeCanvasSnapshot("project-a", [nodeA, nodeB]), 10);
+
+    // 拖拽帧不重建 nodeProjection Map 引用
+    const projectionBeforeDrag = store.getState().nodeProjection;
+    store.getState().applyFlowNodeChanges([
+      { id: "node-a", type: "position", dragging: true, position: { x: 99, y: 88 } },
+    ]);
+    expect(store.getState().nodeProjection).toBe(projectionBeforeDrag);
+    store.getState().clearActiveDragPositions(["node-a"]);
+
+    let nextZ = 3;
+    const fetchedPositions: Array<string[]> = [];
+    const fetchedCanvasRevisions: number[] = [];
+    const sync = store.getState().startProjectSync({
+      projectID: "project-a",
+      queue,
+      getNextZIndex: () => nextZ,
+      setNextZIndex: (value) => {
+        nextZ = value;
+      },
+      invalidateCleanTextBody: () => {},
+      discardTextState: () => {},
+      discardPosition: () => {},
+      onNodeDeleted: () => {},
+      pruneNodeUI: () => {},
+      fetchPositions: async (_pid, ids) => {
+        fetchedPositions.push(ids);
+        return ids.map((id) =>
+          id === "node-a"
+            ? { id, x: 120, y: 120, z_index: 5 }
+            : { id, x: 220, y: 220, z_index: 6 },
+        );
+      },
+      fetchCanvas: async (pid) => {
+        fetchedCanvasRevisions.push(hub.getLastRevision());
+        return makeCanvasSnapshot(pid, [
+          { ...nodeA, x: 120, y: 120, z_index: 5 },
+          { ...nodeB, node: { ...nodeB.node, name: "B-updated" }, x: 220, y: 220, z_index: 6 },
+        ]);
+      },
+      subscribe: hub.subscribe,
+    });
+
+    // 1) node-a 收到 r12 布局变更，不应推进全局 lastRevision（仍为 10）
+    hubChannel.emit?.({
+      resource: "canvas-layout",
+      id: "project-a",
+      kind: "updated",
+      layout: { node_ids: ["node-a"] },
+      revision: 12,
+    } as Change);
+    await queue.waitTail();
+    expect(store.getState().lastRevision).toBe(10);
+    expect(store.getState().nodes.find((node) => node.id === "node-a")?.position).toEqual({ x: 120, y: 120 });
+
+    // 2) node-a 的更旧布局 r11 被按节点拒绝
+    expect(store.getState().applyPositions([{ id: "node-a", x: 1, y: 1, z_index: 1 }], 11)).toBe(false);
+
+    // 3) 迟到的 node-b r11 布局变更仍然正常应用
+    hubChannel.emit?.({
+      resource: "canvas-layout",
+      id: "project-a",
+      kind: "updated",
+      layout: { node_ids: ["node-b"] },
+      revision: 11,
+    } as Change);
+    await queue.waitTail();
+    expect(fetchedPositions).toEqual([["node-a"], ["node-b"]]);
+    expect(store.getState().nodes.find((node) => node.id === "node-b")?.position).toEqual({ x: 220, y: 220 });
+
+    // 4) 迟到的整图/节点事件 r11 仍被接收，不因 r12 布局事件被吞掉
+    hubChannel.emit?.({
+      resource: "node",
+      id: "node-b",
+      kind: "updated",
+      revision: 11,
+    } as Change);
+    await queue.waitTail();
+    expect(fetchedCanvasRevisions.length).toBe(1);
+    expect(store.getState().nodes.find((node) => node.id === "node-b")?.data.name).toBe("B-updated");
+    expect(store.getState().nodeProjection).not.toBe(projectionBeforeDrag);
+    sync.dispose();
+  });
+
+  test("reload 拒绝过期快照时不执行清理副作用也不误标 ready", async () => {
+    const store = createCanvasStore();
+    const queue = new SerialQueue();
+    const existing = makeCanvasNode({ node: { id: "node-live", name: "存活节点" } });
+    store.getState().applySnapshot(makeCanvasSnapshot("project-a", [existing]), 10);
+    store.getState().setReadState("loading");
+
+    const discardedText: string[] = [];
+    const discardedPos: string[] = [];
+    const prunedCalls: number[] = [];
+    const sync = store.getState().startProjectSync({
+      projectID: "project-a",
+      queue,
+      getNextZIndex: () => 1,
+      setNextZIndex: () => {},
+      invalidateCleanTextBody: () => {},
+      discardTextState: (id) => discardedText.push(id),
+      discardPosition: (id) => discardedPos.push(id),
+      onNodeDeleted: () => {},
+      pruneNodeUI: () => prunedCalls.push(1),
+      fetchCanvas: async () => makeCanvasSnapshot("project-a", []),
+      subscribe: () => () => {},
+    });
+
+    await sync.reload(undefined, 5);
+    expect(discardedText).toEqual([]);
+    expect(discardedPos).toEqual([]);
+    expect(prunedCalls).toEqual([]);
+    expect(store.getState().readState).toBe("loading");
+    expect(store.getState().records.map((record) => record.node.id)).toEqual(["node-live"]);
+    sync.dispose();
+  });
+
+  test("createTextSaver 保护未保存正文、修复 A->B->A 落盘并在任务锁定时阻止静默放行", async () => {
+    const queue = new SerialQueue();
+    const writes: Array<[string, string]> = [];
+    const gates: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
+    let locked = false;
+    let shouldFail = false;
+
+    const globals = Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Nodes.UpdateTextNodeBody") {
+            const [id, body] = args as [string, string];
+            writes.push([id, body]);
+            await new Promise<void>((resolve, reject) => {
+              gates.push({ resolve, reject });
+            });
+            if (shouldFail) throw new Error("save failed");
+            return makeCanvasNode({ node: { id, type: "text", text_body: body } }).node;
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    try {
+      const errors: string[] = [];
+      const saver = createTextSaver({
+        queue,
+        isTaskLocked: () => locked,
+        onError: (msg) => errors.push(msg),
+        clearErrorIfCurrent: () => {},
+        onRevisionChange: () => {},
+      });
+
+      // 1) A -> B (在途) -> A 后立即 flush，必须等待 B 结束后将 A 落盘
+      expect(saver.setTextBodySnapshot("text-1", "A")).toBe("A");
+      saver.stageText("text-1", "B");
+      const firstFlush = saver.flushTextAndWait("text-1");
+      await Promise.resolve();
+      expect(writes).toEqual([["text-1", "B"]]);
+
+      saver.stageText("text-1", "A");
+      const closeFlush = saver.flushAllText();
+      gates[0]!.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(writes).toEqual([
+        ["text-1", "B"],
+        ["text-1", "A"],
+      ]);
+      gates[1]!.resolve();
+      await Promise.all([firstFlush, closeFlush]);
+
+      // 2) 保存失败后重新打开编辑器，setTextBodySnapshot 保留本地未保存正文而不被旧服务端值覆盖
+      shouldFail = true;
+      saver.stageText("text-1", "unsaved-edit");
+      const failFlush = saver.flushTextAndWait("text-1");
+      await Promise.resolve();
+      gates[2]!.resolve();
+      await expect(failFlush).rejects.toThrow("save failed");
+      expect(saver.setTextBodySnapshot("text-1", "A")).toBe("unsaved-edit");
+      expect(saver.getTextBody("text-1")).toBe("unsaved-edit");
+
+      // 3) 节点被任务锁定时，flushAllText 必须拒绝并保留脏正文，解锁后可重试落盘
+      shouldFail = false;
+      locked = true;
+      await expect(saver.flushAllText()).rejects.toThrow("任务");
+      expect(saver.getTextBody("text-1")).toBe("unsaved-edit");
+      expect(errors.length).toBeGreaterThan(0);
+
+      locked = false;
+      const retryFlush = saver.flushAllText();
+      await Promise.resolve();
+      gates[3]!.resolve();
+      await retryFlush;
+      expect(writes.at(-1)).toEqual(["text-1", "unsaved-edit"]);
+    } finally {
+      Reflect.deleteProperty(globals, "mygo");
+    }
+  });
+
+  test("createPositionSaver 在存在 failedPositions 时阻止 flushPendingPositions 静默成功", async () => {
+    const queue = new SerialQueue();
+    let shouldFail = true;
+    const savedCalls: number[] = [];
+    const globals = Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Projects.UpdateNodePositions") {
+            savedCalls.push(1);
+            if (shouldFail) throw new Error("position disk error");
+            return undefined;
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    try {
+      const saver = createPositionSaver({
+        projectID: "project-a",
+        queue,
+        dragSessions: { current: new Map() },
+        onApplySavedPositions: () => {},
+        onError: () => {},
+      });
+
+      await expect(
+        saver.commitMovedPositions([{ id: "node-1", x: 100, y: 200, z_index: 2 }]),
+      ).rejects.toThrow("position disk error");
+
+      // pendingPositions 已清空，但 failedPositions 非空，flushPendingPositions 不得静默放行
+      await expect(saver.flushPendingPositions()).rejects.toThrow("position disk error");
+      expect(savedCalls.length).toBe(2);
+
+      shouldFail = false;
+      await saver.flushPendingPositions();
+      expect(savedCalls.length).toBe(3);
+    } finally {
+      Reflect.deleteProperty(globals, "mygo");
+    }
+  });
+
+  test("事件中心同回调重复注册互不干扰，资产和任务失效范围精确", async () => {
+    let sourceUnsubscribes = 0;
+    const emitter: { emit: ((change: Change) => void) | null } = { emit: null };
+    const hub = createResourceEventHub((listener) => {
+      emitter.emit = listener;
+      return () => {
+        sourceUnsubscribes += 1;
+        emitter.emit = null;
+      };
+    });
+
+    const received: number[] = [];
+    const sharedListener = () => {
+      received.push(1);
+    };
+    const unsub1 = hub.subscribe(sharedListener);
+    const unsub2 = hub.subscribe(sharedListener);
+    unsub1();
+    expect(sourceUnsubscribes).toBe(0);
+    emitter.emit?.({ resource: "node", id: "n1", kind: "updated", revision: 1 } as Change);
+    expect(received.length).toBe(1);
+    unsub2();
+    expect(sourceUnsubscribes).toBe(1);
+
+    // 验证 asset 精准失效 metadata/previews，task 进度不失效 providers/models
+    const queryClient = createAppQueryClient();
+    queryClient.setQueryData(queryKeys.assets.metadata("asset-1"), { id: "asset-1" });
+    queryClient.setQueryData(queryKeys.assets.previews(["asset-1", "asset-2"]), {});
+    queryClient.setQueryData(queryKeys.assets.previews(["asset-3"]), {});
+    queryClient.setQueryData(queryKeys.providers.list(), []);
+    queryClient.setQueryData(queryKeys.providers.models("image"), []);
+    queryClient.setQueryData(queryKeys.tasks.project("p1"), [
+      makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "running", progress: 0.2 }),
+    ]);
+
+    const invalidated: Array<{ key: string; matchedPreviews?: boolean }> = [];
+    const orig = queryClient.invalidateQueries.bind(queryClient);
+    queryClient.invalidateQueries = ((filters: {
+      queryKey?: readonly unknown[];
+      predicate?: (query: { queryKey: readonly unknown[] }) => boolean;
+    }) => {
+      invalidated.push({
+        key: JSON.stringify(filters.queryKey ?? []),
+        matchedPreviews: filters.predicate
+          ? filters.predicate({ queryKey: queryKeys.assets.previews(["asset-1", "asset-2"]) }) &&
+            !filters.predicate({ queryKey: queryKeys.assets.previews(["asset-3"]) })
+          : undefined,
+      });
+      return orig(filters);
+    }) as typeof queryClient.invalidateQueries;
+
+    const unsubBridge = bridgeResourceChangesToQueries(queryClient, hub.subscribe);
+
+    // asset/deleted 精准失效对应 metadata 与包含该 ID 的 previews
+    emitter.emit?.({ resource: "asset", id: "asset-1", kind: "deleted", revision: 2 } as Change);
+    expect(invalidated.some((item) => item.key === JSON.stringify(queryKeys.assets.metadata("asset-1")))).toBe(true);
+    expect(invalidated.some((item) => item.key === JSON.stringify(["assets", "previews"]) && item.matchedPreviews)).toBe(true);
+
+    // task/updated 进度更新不失效 providers.list() 或 providers.models()
+    invalidated.length = 0;
+    emitter.emit?.({ resource: "task", id: "t1", kind: "updated", revision: 3 } as Change);
+    expect(invalidated.map((item) => item.key)).toEqual([JSON.stringify(queryKeys.tasks.all)]);
+
+    // 进度变化（锁签名未变）不触发 providers.list() 失效
+    invalidated.length = 0;
+    queryClient.setQueryData(queryKeys.tasks.project("p1"), [
+      makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "running", progress: 0.6 }),
+    ]);
+    expect(invalidated).toEqual([]);
+
+    // 任务终态导致锁签名变化时，仅失效 providers.list() 而不失效 providers.models()
+    queryClient.setQueryData(queryKeys.tasks.project("p1"), [
+      makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "succeeded", progress: 1 }),
+    ]);
+    expect(invalidated.map((item) => item.key)).toEqual([JSON.stringify(queryKeys.providers.list())]);
+
+    // task/created 仅失效 tasks.all 与 providers.list()
+    invalidated.length = 0;
+    emitter.emit?.({ resource: "task", id: "t2", kind: "created", revision: 4 } as Change);
+    expect(invalidated.map((item) => item.key)).toEqual([
+      JSON.stringify(queryKeys.tasks.all),
+      JSON.stringify(queryKeys.providers.list()),
+    ]);
+
+    unsubBridge();
   });
 });

@@ -11,14 +11,18 @@ import { onFileDrop, type FileDrop } from "mygo-runtime";
 import { api, type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/api/client";
 import { enqueueEntityWrite, flushAllEntityWriters } from "@/api/useEntityWriter";
 import type { NodeKind } from "@/components/nodeKinds";
-import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
-import {
-  isDraftPreviewConflict,
-  type DraftOverwritePreview,
-} from "@/features/configuration/draftOverwrite";
-import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
-import type { SaveToLibrarySource } from "@/features/library/SaveToLibraryDialog";
-import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/features/media/fileDrop";
+import type { MediaExportController } from "@/components/shared/mediaExport";
+import type {
+  ApplyPromptOutcome,
+  DraftApplicationReceipt,
+  SaveToLibrarySource,
+  ViewerMedia,
+  ViewerVersionOpen,
+} from "@/components/shared/workspaceContracts";
+import { isDraftPreviewConflict, type DraftOverwritePreview } from "@/lib/draftOverwrite";
+import { isMissingNode, translateLibraryError } from "@/lib/errorMessages";
+import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
+import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
 import {
   assetPreview,
   clipboardMediaFileName,
@@ -31,11 +35,7 @@ import {
   uploadCanvasNodeMedia,
   uploadEmptyNodeMedia,
   uploadNodeMedia,
-} from "@/features/media/mediaAssets";
-import type { MediaExportCoordinator } from "@/features/media/mediaExportCoordinator";
-import type { ViewerMedia, ViewerVersionOpen } from "@/features/media/MediaViewer";
-import { isMissingNode, translateLibraryError } from "@/lib/errorMessages";
-import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
+} from "@/lib/mediaAssets";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import { hasBlockingOverlay, isInsideConfigurationDock, isTextEntryTarget } from "@/lib/uiTargets";
 import {
@@ -504,7 +504,7 @@ export interface CreateCanvasNodeActionsInput {
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   edgesRef: RefObject<Edge[]>;
   connectionDrag: RefObject<ConnectionDragState | null>;
-  exportCoordinator: MediaExportCoordinator;
+  exportCoordinator: MediaExportController;
 }
 
 export interface CanvasNodeActionsResult {
@@ -749,11 +749,11 @@ export function createCanvasNodeActions(
       if (!nodeRecord || request !== editorRequest.current || nodeRecord.type !== "text") {
         return;
       }
-      textSaver.setTextBodySnapshot(nodeID, nodeRecord.text_body);
+      const initialBody = textSaver.setTextBodySnapshot(nodeID, nodeRecord.text_body);
       bumpTextRevision(nodeID);
       setEditing({
         id: nodeID,
-        body: nodeRecord.text_body,
+        body: initialBody,
         session: ++editorSession.current,
         sourceRect,
       });

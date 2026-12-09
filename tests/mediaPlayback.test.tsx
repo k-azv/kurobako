@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { MediaScrubber } from "@/features/media/MediaScrubber";
+import { MediaScrubber } from "@/components/shared/MediaScrubber";
 import {
   droppedMediaFromDataTransfer,
   fileNameFromPath,
   hasDraggedFiles,
   mediaKindFromPath,
   parseFileUriList,
-} from "@/features/media/mediaAssets";
+} from "@/lib/mediaAssets";
 import {
   createMediaPlaybackController,
   type MediaElementLike,
   type MediaPlaybackErrorFormatters,
   type PlaybackMode,
-} from "@/features/media/mediaPlayback";
+} from "@/lib/mediaPlayback";
 import { dispatchPointer, flushMicrotasks, render } from "./helpers/dom";
 
 const dt = (init: { types?: string[]; files?: File[]; uriList?: string }) =>

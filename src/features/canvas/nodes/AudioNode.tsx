@@ -1,6 +1,6 @@
 import { Pause, Play } from "@/components/ui/icons";
 import type { MediaPreview, TaskSummary } from "@/api/client";
-import { MediaScrubber, formatPlaybackTime } from "@/features/media/MediaScrubber";
+import { MediaScrubber, formatPlaybackTime } from "@/components/shared/MediaScrubber";
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
 import { VersionSelector } from "./VersionSelector";

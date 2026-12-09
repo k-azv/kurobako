@@ -3,7 +3,7 @@ import { type FormEvent } from "react";
 import { LoaderCircle, Plus, Search, Server, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { useProviderManagerActions } from "@/features/providers/ProviderManagerContext";
+import { useProviderManagerActions } from "@/components/shared/providerManagerContext";
 
 function ProjectProviderButton() {
   const { openProviderManager } = useProviderManagerActions();

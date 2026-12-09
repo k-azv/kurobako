@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
@@ -12,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useStore } from "zustand";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Library, LoaderCircle, XIcon } from "@/components/ui/icons";
 import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
@@ -26,8 +26,10 @@ import {
   type SavedPrompt,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
-import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
-import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement";
+import type {
+  CanvasNodeProjectionMap,
+  ProjectAssetCommit,
+} from "@/components/shared/workspaceContracts";
 import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
 import {
@@ -46,7 +48,7 @@ import {
 } from "./LibraryCards";
 import { FolderMoveDialog } from "./LibraryTreeSidebar";
 import {
-  ProjectAssetOperationGate,
+  createProjectAssetOperationGate,
   compareFoldersByName,
   descendantFolderIDs,
   filterMediaAssets,
@@ -60,6 +62,7 @@ import {
   type LibraryScope,
   type MoveTarget,
   type PendingDelete,
+  type ProjectAssetOperationGate,
   type SelectedNodeInfo,
   type SelectionState,
 } from "./libraryTypes";
@@ -117,7 +120,7 @@ export function LibraryModal(props: LibraryModalProps): ReactElement | null {
   }
   if (!rendered) return null;
   if (!assetOperations.current) {
-    assetOperations.current = new ProjectAssetOperationGate();
+    assetOperations.current = createProjectAssetOperationGate();
   }
   return (
     <EnsureQueryClientProvider>
@@ -188,11 +191,7 @@ function LibraryModalBody({
   openRef.current = open;
   const creatingFocusRef = useRef(false);
   const blankMenuReturnFocusRef = useRef<HTMLElement | null>(null);
-  const assetOperationSnapshot = useSyncExternalStore(
-    assetOperations.current.subscribe,
-    assetOperations.current.getSnapshot,
-    assetOperations.current.getSnapshot,
-  );
+  const assetOperationSnapshot = useStore(assetOperations.current.store, (entry) => entry.snapshot);
 
   const libraryScopeKey = scope === "global-library" ? "global" : "project";
   const libraryProjectID = scope === "global-library" ? "" : projectID;

@@ -1,11 +1,22 @@
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import { applyPlaybackVolume, usePlaybackVolume } from "./playbackVolume";
 
-const consumers = new Map<string, Set<symbol>>();
-const listeners = new Set<() => void>();
+interface MediaConsumerState {
+  readonly counts: Readonly<Record<string, number>>;
+}
 
-function notify() {
-  for (const listener of listeners) listener();
+const consumers = new Map<string, Set<symbol>>();
+const consumerStore = createStore<MediaConsumerState>(() => ({ counts: {} }));
+
+function publishConsumerCount(url: string, count: number): void {
+  const current = consumerStore.getState().counts;
+  if ((current[url] ?? 0) === count) return;
+  const next = { ...current };
+  if (count > 0) next[url] = count;
+  else delete next[url];
+  consumerStore.setState({ counts: next });
 }
 
 export function registerMediaConsumer(url: string): () => void {
@@ -13,24 +24,16 @@ export function registerMediaConsumer(url: string): () => void {
   const entries = consumers.get(url) ?? new Set<symbol>();
   entries.add(identity);
   consumers.set(url, entries);
-  notify();
+  publishConsumerCount(url, entries.size);
   return () => {
     entries.delete(identity);
     if (!entries.size) consumers.delete(url);
-    notify();
+    publishConsumerCount(url, entries.size);
   };
 }
 
 export function useMediaConsumers(url: string): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    () => (consumers.get(url)?.size ?? 0) > 0,
-  );
+  return useStore(consumerStore, (state) => (state.counts[url] ?? 0) > 0);
 }
 
 export function useManagedMediaElement(

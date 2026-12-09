@@ -14,17 +14,15 @@ import { LoaderCircle } from "@/components/ui/icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { translateLibraryError } from "@/lib/errorMessages";
 import type { NodeVersion } from "@/api/client";
-import {
-  DraftPreviewChangedError,
-  type DraftPreviewPlan,
-} from "@/features/configuration/draftOverwrite";
-import { DraftOverwriteSummary } from "@/features/configuration/DraftOverwriteDialog";
+import { isDraftPreviewConflict, type DraftPreviewPlan } from "@/lib/draftOverwrite";
+import { DraftOverwriteSummary } from "./DraftOverwriteDialog";
+import { VersionVisual } from "./MediaAssetVisual";
 import type {
   VersionApplyOutcome,
   VersionDeleteResult,
+  VersionKind,
   VersionSwitchResult,
-} from "../draftOverwritePreview";
-import { VersionVisual, type VersionKind } from "./versionSelectorViews";
+} from "./workspaceContracts";
 
 function formatAudioDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return "00:00";
@@ -396,7 +394,7 @@ function useVersionPreviewRetry(
   }, [applyConfig]);
   const recoverPreview = useCallback(
     (cause: unknown): boolean => {
-      if (!(cause instanceof DraftPreviewChangedError)) return false;
+      if (!isDraftPreviewConflict(cause)) return false;
       setError("草稿已更新，请重新确认覆盖内容");
       setPreviewRetryRequired(true);
       void refreshPreviewForRetry();

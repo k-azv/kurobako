@@ -1,5 +1,5 @@
 import { Check, CircleAlert, LoaderCircle } from "@/components/ui/icons";
-import type { MediaExportSnapshot } from "./mediaExportCoordinator";
+import type { MediaExportSnapshot } from "./mediaExport";
 
 interface MediaExportFeedbackProps {
   state: MediaExportSnapshot;

@@ -1,13 +1,18 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { MotionConfig } from "motion/react";
-import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
-import { hasDraggedFiles } from "@/features/media/mediaAssets";
+import type { Project } from "@/api/client";
+import { ProjectHome } from "@/features/projects/ProjectHome";
+import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { Workspace } from "@/features/workspace/Workspace";
 import { installDesktopContextMenuFallback } from "@/lib/desktopContextMenu";
 import { installFocusModalityTracking } from "@/lib/focusModality";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import { ProjectHome } from "@/features/projects/ProjectHome";
+import { hasDraggedFiles } from "@/lib/mediaAssets";
+import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 
 export function App(): React.JSX.Element {
+  const [openProject, setOpenProject] = useState<Project | null>(null);
+  const [projectSearchQuery, setProjectSearchQuery] = useState("");
+
   useEffect(() => {
     void ensureMediaOrigin().catch(() => {});
   }, []);
@@ -32,10 +37,22 @@ export function App(): React.JSX.Element {
     };
   }, []);
 
+  const handleReturnToProjects = useCallback(() => {
+    setOpenProject(null);
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
       <ProviderManagerProvider>
-        <ProjectHome />
+        {openProject ? (
+          <Workspace key={openProject.id} project={openProject} onBack={handleReturnToProjects} />
+        ) : (
+          <ProjectHome
+            searchQuery={projectSearchQuery}
+            onSearchQueryChange={setProjectSearchQuery}
+            onOpenProject={setOpenProject}
+          />
+        )}
       </ProviderManagerProvider>
     </MotionConfig>
   );

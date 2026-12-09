@@ -10,21 +10,9 @@ import {
   type LibrarySnapshot,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
+import type { SaveToLibrarySource } from "@/components/shared/workspaceContracts";
 import { FolderSelect, ScopeSwitch, formatSaveDestination } from "./LibraryTreeSidebar";
 import type { SaveLibraryScope } from "./libraryTypes";
-
-export type SaveToLibrarySource =
-  | {
-      kind: "asset";
-      assetID: string;
-      name: string;
-    }
-  | {
-      kind: "text";
-      nodeID: string;
-      name: string;
-      body: string;
-    };
 
 export interface SaveToLibraryDialogProps {
   open: boolean;

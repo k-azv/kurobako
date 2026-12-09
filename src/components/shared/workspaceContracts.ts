@@ -1,0 +1,233 @@
+import type { Dispatch, SetStateAction } from "react";
+import type {
+  Asset,
+  AssetItem,
+  MediaPreview,
+  NodeVersion,
+  SavedPrompt,
+  TaskSummary,
+} from "@/api/client";
+import type { NodeKind } from "@/components/nodeKinds";
+import type { DraftPreviewPlan } from "@/lib/draftOverwrite";
+import type { TaskAction, TaskActionFailure } from "@/lib/taskState";
+import type { MediaExportSnapshot } from "./mediaExport";
+
+export type CanvasReadState = "loading" | "ready" | "error";
+
+export type VersionKind = Extract<NodeKind, "image" | "video" | "audio">;
+
+export interface CanvasNodeProjection {
+  name: string;
+  kind: NodeKind;
+  media: MediaPreview | null;
+}
+
+export type CanvasNodeProjectionMap = ReadonlyMap<string, CanvasNodeProjection>;
+
+interface ProjectableCanvasNode {
+  id: string;
+  type?: NodeKind;
+  data: {
+    name: string;
+    media?: MediaPreview | null;
+  };
+}
+
+export function projectCanvasNodes(
+  nodes: readonly ProjectableCanvasNode[],
+): CanvasNodeProjectionMap {
+  return new Map(
+    nodes.map((node) => [
+      node.id,
+      {
+        name: node.data.name,
+        kind: node.type ?? "image",
+        media: node.data.media ?? null,
+      },
+    ]),
+  );
+}
+
+export function sameCanvasNodeProjections(
+  left: CanvasNodeProjectionMap,
+  right: CanvasNodeProjectionMap,
+): boolean {
+  if (left.size !== right.size) return false;
+  for (const [nodeID, next] of right) {
+    const previous = left.get(nodeID);
+    if (
+      !previous ||
+      previous.name !== next.name ||
+      previous.kind !== next.kind ||
+      previous.media?.media_url !== next.media?.media_url
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export interface SelectedNodeAnchor {
+  nodeID: string;
+  type: NodeKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+  centerX: number;
+  centerY: number;
+  drawerBottom?: number;
+}
+
+export type ProjectAssetCommit = (nodeID: string) => void;
+
+export type ApplyPromptOutcome = "applied" | "cancelled";
+
+export type SaveToLibrarySource =
+  | {
+      kind: "asset";
+      assetID: string;
+      name: string;
+    }
+  | {
+      kind: "text";
+      nodeID: string;
+      name: string;
+      body: string;
+    };
+
+export interface SavePromptSource {
+  nodeID: string;
+  assetID: string;
+  nodeKind: string;
+}
+
+export interface DraftApplicationReceipt {
+  nodeID: string;
+  label: string;
+  undoScope?: "canvas" | "config";
+  undoCommandID?: string;
+}
+
+export type VersionApplyOutcome =
+  | { status: "applied"; message: string }
+  | { status: "write-failed"; message: string }
+  | { status: "reload-failed"; message: string }
+  | { status: "preview-changed"; message: string }
+  | { status: "cancelled"; message: string };
+
+export interface VersionSwitchResult {
+  apply: VersionApplyOutcome | null;
+}
+
+export interface VersionDeleteResult {
+  remaining: NodeVersion[];
+  collapsed: boolean;
+}
+
+export interface ViewerVersionSwitchFlow {
+  onRequestSwitchVersion: (
+    nodeID: string,
+    version: NodeVersion,
+    applyConfig: boolean,
+    previewPlan?: DraftPreviewPlan,
+  ) => Promise<VersionSwitchResult>;
+  onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
+  onRetryVersionConfig: (
+    nodeID: string,
+    version: NodeVersion,
+    previewPlan?: DraftPreviewPlan,
+  ) => Promise<VersionApplyOutcome>;
+  onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+}
+
+export interface ViewerMedia {
+  nodeID?: string;
+  source?: "project-asset" | "library-item";
+  assetID?: string;
+  blobID?: string;
+  kind: "image" | "video" | "audio";
+  media: MediaPreview;
+  metadataOpen?: boolean;
+  versionID?: string;
+  selectedVersionID?: string;
+  versions?: NodeVersion[];
+  versionTrigger?: HTMLElement | null;
+  taskLocked?: boolean;
+}
+
+export interface ViewerVersionOpen {
+  versionID: string;
+  versions: NodeVersion[];
+  selectedVersionID: string;
+  returnFocus: HTMLElement | null;
+}
+
+export interface CanvasOverlaySlotProps {
+  projectID: string;
+  viewer: ViewerMedia | null;
+  setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
+  exportViewerMedia: (value: ViewerMedia) => void;
+  exportState: MediaExportSnapshot;
+  versionSwitchFlow: ViewerVersionSwitchFlow;
+  applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  configurationNode: string | null;
+  setConfigurationNode: Dispatch<SetStateAction<string | null>>;
+  selectedAnchor: SelectedNodeAnchor | null;
+  dragging: boolean;
+  configurationAnchorPending: boolean;
+  configurationActiveTask: TaskSummary | undefined;
+  configurationFailureTask: TaskSummary | null;
+  configurationPendingTaskAction: TaskAction | undefined;
+  configurationTaskActionError: TaskActionFailure | undefined;
+  configurationTaskActionErrorTask: TaskSummary | undefined;
+  onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
+  onDismissTaskActionError: (taskID: string) => void;
+  enqueueConfigWork: (work: () => Promise<void>) => Promise<void>;
+  undoNodeConfig: (nodeID: string) => Promise<boolean>;
+  closeCanvasLayer: () => void;
+  registerPromptEditorFlush: (flush: (() => void) | null) => void;
+  libraryOpen: boolean;
+  setLibraryOpen: Dispatch<SetStateAction<boolean>>;
+  selectedLibraryNode: { nodeID: string; type: NodeKind; taskLocked: boolean } | undefined;
+  libraryCanvasNodes: {
+    id: string;
+    type: NodeKind;
+    hasContent: boolean;
+    taskLocked: boolean;
+  }[];
+  nodeProjection: CanvasNodeProjectionMap;
+  onFocusNode: (nodeID: string) => void;
+  dropLibraryAsset: (
+    asset: Asset,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+    onCommitted?: ProjectAssetCommit,
+  ) => Promise<void>;
+  dropLibraryItem: (
+    item: AssetItem,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => Promise<void>;
+  dropSavedPrompt: (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => Promise<ApplyPromptOutcome>;
+  addLibraryItemToCanvas: (item: AssetItem) => Promise<void>;
+  addProjectAssetToCanvas: (asset: Asset, onCommitted?: ProjectAssetCommit) => Promise<void>;
+  applyLibraryPrompt: (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+  ) => Promise<ApplyPromptOutcome>;
+  openLibraryViewer: (asset: Asset) => void;
+  openLibraryItemViewer: (item: AssetItem) => void;
+  openSaveAsset: (asset: Asset) => void;
+  saveLibrarySource: SaveToLibrarySource | null;
+  setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
+  savePromptSource: SavePromptSource | null;
+  setSavePromptSource: Dispatch<SetStateAction<SavePromptSource | null>>;
+  showNotice: (text: string) => void;
+}

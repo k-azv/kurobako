@@ -24,8 +24,10 @@ import {
   type TaskActionFailure,
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/api/client";
-import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
-import type { CanvasReadState } from "@/features/canvas/canvasStore";
+import type {
+  CanvasNodeProjectionMap,
+  CanvasReadState,
+} from "@/components/shared/workspaceContracts";
 
 export interface TaskListPopoverProps {
   open: boolean;

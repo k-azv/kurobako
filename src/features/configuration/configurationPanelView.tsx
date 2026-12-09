@@ -14,18 +14,18 @@ import { onFileDrop } from "mygo-runtime";
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { api, type ModelCapabilities, type Node, type TaskSummary } from "@/api/client";
+import { NodeNameControl } from "@/components/shared/NodeNameControl";
 import {
   useProviderManager,
   type ProviderManagerHandle,
-} from "@/features/providers/ProviderManagerContext";
-import { NodeNameControl } from "@/features/canvas/nodes/NodeNameControl";
-import { hasDraggedFiles, isMediaKind, mediaFileFrom } from "@/features/media/mediaAssets";
+} from "@/components/shared/providerManagerContext";
 import {
   claimDesktopFileDrop,
   claimDomFileDrop,
   firstMediaPath,
   isReferenceDropPoint,
-} from "@/features/media/fileDrop";
+} from "@/lib/fileDrop";
+import { hasDraggedFiles, isMediaKind, mediaFileFrom } from "@/lib/mediaAssets";
 import {
   TASK_ACTION_LABELS,
   isTerminalTaskStatus,

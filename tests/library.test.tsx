@@ -7,7 +7,7 @@ import {
 } from "@/features/library/AssetUsageDialog";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import {
-  ProjectAssetOperationGate,
+  createProjectAssetOperationGate,
   buildFolderChildrenMap,
   collectAncestorFolderIDs,
   compareFoldersByName,
@@ -167,7 +167,7 @@ async function renderDeletion(handleDelete: (args: unknown[]) => Promise<DeleteA
   };
   Object.assign(globalThis, { mygo: { call, on: () => () => {} } });
   const refreshAssets = mock(async () => {});
-  const gate = new ProjectAssetOperationGate();
+  const gate = createProjectAssetOperationGate();
   let err = "";
 
   function Harness() {

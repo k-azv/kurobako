@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
-  ReferenceAdmissionRejectionError,
+  isReferenceAdmissionRejectionError,
   uploadReferenceBrowserFile,
 } from "@/features/configuration/configurationReferences";
 import { makeAsset, makeDraft } from "./helpers/factories";
@@ -46,8 +46,9 @@ describe("configuration reference pending uploads", () => {
       },
     });
 
-    await expect(
-      uploadReferenceBrowserFile(
+    let caught: unknown;
+    try {
+      await uploadReferenceBrowserFile(
         {
           nodeID: "node-admission",
           projectID: "project",
@@ -56,8 +57,12 @@ describe("configuration reference pending uploads", () => {
           isStillWritable: () => true,
         },
         new File(["x"], "reference.png", { type: "image/png" }),
-      ),
-    ).rejects.toThrow(ReferenceAdmissionRejectionError);
+      );
+    } catch (cause) {
+      caught = cause;
+    }
+    expect(isReferenceAdmissionRejectionError(caught)).toBe(true);
+    expect(caught instanceof Error ? caught.message : "").toContain(REJECTION);
     expect(calls).toEqual(["Nodes.AssessDraftReferenceAdmission"]);
   });
 
@@ -115,7 +120,7 @@ describe("configuration reference pending uploads", () => {
     expect(result?.revision).toBe(2);
     expect(uploadedURLs).toHaveLength(1);
     const parsed = new URL(uploadedURLs[0]!);
-    expect(parsed.pathname).toBe("/upload/pending");
+    expect(parsed.pathname).toBe("/upload");
     expect(parsed.searchParams.get("asset_id")).toBe("pending-1");
     expect(parsed.searchParams.get("name")).toBe("reference.png");
     expect(calls.map((entry) => entry.method)).toEqual([
@@ -171,5 +176,64 @@ describe("configuration reference pending uploads", () => {
       method: "Assets.FailPendingUpload",
       args: ["pending-fail"],
     });
+  });
+
+  test("recovers and binds reference when upload response drops after server committed ready", async () => {
+    const calls: string[] = [];
+    const initialDraft = readyDraft(1);
+    const plannedDraft = makeDraft({
+      revision: 1,
+      references: [
+        { kind: "independent_asset", source_node_id: "", asset_id: "pending-drop", role: "reference" },
+      ],
+    });
+    const savedDraft = { ...plannedDraft, revision: 2, expected_revision: 2 };
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          calls.push(method);
+          if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+          if (method === "Assets.BeginPendingUpload") {
+            return makeAsset({ id: "pending-drop", kind: "image", name: "drop.png", status: "pending" });
+          }
+          if (method === "Assets.ImageUploadURL") {
+            return "http://127.0.0.1:4567/upload?token=tok";
+          }
+          if (method === "Assets.GetAsset") {
+            return makeAsset({
+              id: "pending-drop",
+              kind: "image",
+              name: "drop.png",
+              status: "ready",
+              blob_id: "blob-ready",
+            });
+          }
+          if (method === "Nodes.GetNodeDraft") return structuredClone(initialDraft);
+          if (method === "Nodes.PlanNodeDraftEdit") return structuredClone(plannedDraft);
+          if (method === "Nodes.UpdateNodeConfig") return structuredClone(savedDraft);
+          throw new Error(`Unexpected call: ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    globalThis.fetch = (async () => {
+      throw new Error("connection reset before JSON read");
+    }) as unknown as typeof fetch;
+
+    const result = await uploadReferenceBrowserFile(
+      {
+        nodeID: "node-1",
+        projectID: "project",
+        draft: initialDraft,
+        sourceTypes: {},
+        isStillWritable: () => true,
+      },
+      new File(["bytes"], "drop.png", { type: "image/png" }),
+    );
+
+    expect(result?.revision).toBe(2);
+    expect(calls).toContain("Assets.GetAsset");
+    expect(calls).not.toContain("Assets.FailPendingUpload");
   });
 });
