@@ -1,18 +1,256 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Check, CircleSlash2, Copy, FileText, LoaderCircle } from "@/components/ui/icons";
+import {
+  api,
+  type AssetMetadata,
+  type InputMode,
+  type MediaPreview,
+  type ModelCapabilities,
+  type Parameter,
+  type ProviderSummary,
+} from "@/api/client";
+import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
+import type { VersionApplyOutcome } from "@/features/canvas/canvasVersionCoordinator";
+import { inputModeLabel } from "@/lib/presetCatalog";
 import { MediaAssetVisual } from "./MediaAssetVisual";
 import { mediaKindLabel, roleLabel } from "./mediaAssets";
-import { Assets, type AssetMetadata, type MediaPreview } from "@/mygo";
-import { type ViewerMedia } from "./MediaViewer";
-import type { VersionApplyOutcome } from "@/features/canvas/canvasVersionCoordinator";
-import {
-  prettyParams,
-  resolveGenerationInfo,
-  resolveParameterRows,
-  useGenerationCatalog,
-  type GenerationInfo,
-  type ParameterSpecificationRow,
-} from "./mediaViewerGenerationInfo";
+import type { ViewerMedia } from "./MediaViewer";
+
+type GenerationCatalogState =
+  | { readonly status: "idle" | "loading" }
+  | {
+      readonly status: "ready";
+      readonly providers: ProviderSummary[];
+      readonly models: ModelCapabilities[];
+    }
+  | { readonly status: "error" };
+
+interface GenerationInfo {
+  readonly provider: string;
+  readonly model: string;
+  readonly inputMode: string;
+  readonly modelCapabilities: ModelCapabilities | null;
+  readonly notice: string;
+}
+
+type ParametersResult =
+  | { readonly ok: true; readonly rows: ParameterSpecificationRow[] }
+  | { readonly ok: false; readonly message: string };
+
+interface ParameterSpecificationRow {
+  readonly key: string;
+  readonly label: string;
+  readonly value: string;
+  readonly rawValue: string;
+}
+
+type ParsedParams =
+  | { readonly ok: true; readonly values: Record<string, unknown> }
+  | { readonly ok: false; readonly message: string };
+
+const EMPTY_PREVIEWS: Record<string, MediaPreview> = {};
+
+function useGenerationCatalog(
+  metadata: AssetMetadata | null,
+  kind: ViewerMedia["kind"],
+): GenerationCatalogState {
+  const enabled = Boolean(metadata);
+  const providersQuery = useQuery({
+    queryKey: queryKeys.providers.list(),
+    queryFn: () => api.generation.listProviders(),
+    enabled,
+  });
+  const modelsQuery = useQuery({
+    queryKey: queryKeys.providers.models(kind),
+    queryFn: () => api.generation.listModels(kind),
+    enabled,
+  });
+
+  if (!enabled) return { status: "idle" };
+  if (providersQuery.isError || modelsQuery.isError) return { status: "error" };
+  if (providersQuery.data && modelsQuery.data) {
+    return { status: "ready", providers: providersQuery.data, models: modelsQuery.data };
+  }
+  return { status: "loading" };
+}
+
+function resolveGenerationInfo(
+  metadata: AssetMetadata | null,
+  catalog: GenerationCatalogState,
+): GenerationInfo {
+  if (!metadata) {
+    return {
+      provider: "",
+      model: "",
+      inputMode: "",
+      modelCapabilities: null,
+      notice: "",
+    };
+  }
+  const inputMode = metadata.input_mode ? inputModeLabel(metadata.input_mode) : "未记录输入模式";
+  if (!metadata.provider_id) {
+    return {
+      provider: "未记录服务商",
+      model: metadata.model_id ? "无法解析模型名称" : "未记录模型",
+      inputMode,
+      modelCapabilities: null,
+      notice: "",
+    };
+  }
+  if (catalog.status === "error") {
+    return {
+      provider: "目录查询失败",
+      model: "目录查询失败",
+      inputMode,
+      modelCapabilities: null,
+      notice: "服务商与模型目录查询失败，暂时无法解析可读名称，原始标识已保留",
+    };
+  }
+  if (catalog.status !== "ready") {
+    return {
+      provider: "读取服务商目录中…",
+      model: "读取模型目录中…",
+      inputMode,
+      modelCapabilities: null,
+      notice: "",
+    };
+  }
+
+  const provider = catalog.providers.find((value) => value.id === metadata.provider_id);
+  if (!provider) {
+    return {
+      provider: "已删除服务商",
+      model: "模型随之不可用",
+      inputMode,
+      modelCapabilities: null,
+      notice: "已删除服务商：暂时无法解析模型名称，原始标识已保留",
+    };
+  }
+  if (!metadata.model_id) {
+    return {
+      provider: provider.name,
+      model: "未记录模型",
+      inputMode,
+      modelCapabilities: null,
+      notice: "",
+    };
+  }
+
+  const model = catalog.models.find(
+    (value) => value.provider_id === metadata.provider_id && value.id === metadata.model_id,
+  );
+  if (!model) {
+    return {
+      provider: provider.name,
+      model: "模型已下架",
+      inputMode,
+      modelCapabilities: null,
+      notice: "模型已下架：当前模型目录中没有该模型，原始标识已保留",
+    };
+  }
+  return {
+    provider: provider.name,
+    model: model.label || model.id,
+    inputMode,
+    modelCapabilities: model,
+    notice: "",
+  };
+}
+
+function resolveParameterRows(
+  metadata: AssetMetadata | null,
+  model: ModelCapabilities | null,
+): ParametersResult {
+  if (!metadata) return { ok: true, rows: [] };
+  const parsed = parseParams(metadata.params_json);
+  if (!parsed.ok) return parsed;
+  if (!model) {
+    return {
+      ok: true,
+      rows: Object.entries(parsed.values).map(([key, value]) => {
+        const rawValue = parameterValueText(value);
+        return { key, label: key, value: rawValue, rawValue };
+      }),
+    };
+  }
+
+  const mode = model.modes.find((value) => value.id === metadata.input_mode);
+  const definitions = mergeParameterDefinitions(model.parameters, mode);
+  const rows: ParameterSpecificationRow[] = [];
+  const used = new Set<string>();
+  for (const definition of definitions) {
+    if (!Object.hasOwn(parsed.values, definition.key)) continue;
+    const rawValue = parameterValueText(parsed.values[definition.key]);
+    rows.push({
+      key: definition.key,
+      label: definition.label || definition.key,
+      value: readableParameterValue(definition, rawValue),
+      rawValue,
+    });
+    used.add(definition.key);
+  }
+  for (const [key, value] of Object.entries(parsed.values)) {
+    if (used.has(key)) continue;
+    const rawValue = parameterValueText(value);
+    rows.push({ key, label: key, value: rawValue, rawValue });
+  }
+  return { ok: true, rows };
+}
+
+function prettyParams(value: string): string {
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value || "{}";
+  }
+}
+
+function mergeParameterDefinitions(parameters: Parameter[], mode: InputMode | undefined) {
+  return parameters.map((parameter) => {
+    const override = mode?.parameter_overrides[parameter.key];
+    return {
+      ...parameter,
+      options: override?.options.length ? override.options : parameter.options,
+      default: override?.default || parameter.default,
+    };
+  });
+}
+
+function readableParameterValue(parameter: Parameter, rawValue: string) {
+  const option = parameter.options.find((candidate) => candidate.value === rawValue);
+  let readable = option?.label || rawValue;
+  if (
+    parameter.key === "duration" &&
+    /^\d+(?:\.\d+)?$/.test(rawValue) &&
+    !readable.includes("秒")
+  ) {
+    readable = `${readable} 秒`;
+  }
+  return readable;
+}
+
+function parseParams(value: string): ParsedParams {
+  try {
+    const parsed: unknown = JSON.parse(value || "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("参数 JSON 不是对象");
+    }
+    return { ok: true, values: parsed as Record<string, unknown> };
+  } catch {
+    return {
+      ok: false,
+      message: "参数 JSON 无法解析，可展开原始信息查看和复制",
+    };
+  }
+}
+
+function parameterValueText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value === null) return "null";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
 
 interface MetadataPanelProps {
   metadata: AssetMetadata | null;
@@ -27,7 +265,15 @@ interface MetadataPanelProps {
   onApplyConfig: () => void;
 }
 
-export function MetadataPanel({
+export function MetadataPanel(props: MetadataPanelProps): React.JSX.Element {
+  return (
+    <EnsureQueryClientProvider>
+      <MetadataPanelContent {...props} />
+    </EnsureQueryClientProvider>
+  );
+}
+
+function MetadataPanelContent({
   metadata,
   previews,
   error,
@@ -214,7 +460,22 @@ function RawGenerationInfo({
       >
         <code>{prettyParams(metadata.params_json)}</code>
       </pre>
-      <CopyRawJSONButton copyState={copyState} copy={copy} />
+      <div className="viewer-raw-copy">
+        <button
+          type="button"
+          className="viewer-copy-action"
+          data-testid="viewer-copy-raw-json"
+          onClick={() => void copy()}
+        >
+          {copyState === "copied" ? <Check size={12} /> : <Copy size={12} />}
+          <span>{copyState === "copied" ? "已复制" : "复制原始 JSON"}</span>
+        </button>
+        {copyState === "failed" ? (
+          <span className="viewer-copy-error" role="alert">
+            复制失败
+          </span>
+        ) : null}
+      </div>
     </details>
   );
 }
@@ -224,33 +485,6 @@ function RawFact({ label, value }: { label: string; value: string }) {
     <div>
       <dt>{label}</dt>
       <dd>{value || "未记录"}</dd>
-    </div>
-  );
-}
-
-function CopyRawJSONButton({
-  copyState,
-  copy,
-}: {
-  copyState: "idle" | "copied" | "failed";
-  copy: () => Promise<void>;
-}) {
-  return (
-    <div className="viewer-raw-copy">
-      <button
-        type="button"
-        className="viewer-copy-action"
-        data-testid="viewer-copy-raw-json"
-        onClick={() => void copy()}
-      >
-        {copyState === "copied" ? <Check size={12} /> : <Copy size={12} />}
-        <span>{copyState === "copied" ? "已复制" : "复制原始 JSON"}</span>
-      </button>
-      {copyState === "failed" ? (
-        <span className="viewer-copy-error" role="alert">
-          复制失败
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -328,60 +562,56 @@ export function useMediaViewerMetadata(
   value: ViewerMedia,
   onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>,
 ): ViewerMetadataState {
-  const [metadata, setMetadata] = useState<AssetMetadata | null>(null);
   const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
-  const [metadataPreviews, setMetadataPreviews] = useState<Record<string, MediaPreview>>({});
-  const [metadataError, setMetadataError] = useState("");
   const [applyingConfig, setApplyingConfig] = useState(false);
   const [applyFeedback, setApplyFeedback] = useState("");
   const [applyFailed, setApplyFailed] = useState(false);
-  const metadataRequest = useRef(0);
+  const versionEpochRef = useRef(0);
+
+  const canQueryMetadata = Boolean(value.source !== "library-item" && value.assetID);
+  const metadataQuery = useQuery({
+    queryKey: queryKeys.assets.metadata(value.assetID ?? ""),
+    queryFn: () => api.assets.getAssetMetadata(value.assetID!),
+    enabled: canQueryMetadata,
+  });
+
+  const metadata = canQueryMetadata ? (metadataQuery.data ?? null) : null;
+  const previewAssetIDs = useMemo(
+    () =>
+      metadata
+        ? metadata.inputs
+            .filter(
+              (input) => !input.removed && input.kind !== "text" && Boolean(input.input_asset_id),
+            )
+            .map((input) => input.input_asset_id)
+        : [],
+    [metadata],
+  );
+
+  const previewsQuery = useQuery({
+    queryKey: queryKeys.assets.previews(previewAssetIDs),
+    queryFn: () => api.assets.getMediaPreviews(previewAssetIDs),
+    enabled: previewAssetIDs.length > 0,
+  });
 
   useEffect(() => {
-    const request = ++metadataRequest.current;
+    versionEpochRef.current += 1;
     setApplyFeedback("");
     setApplyFailed(false);
-    setMetadata(null);
-    setMetadataPreviews({});
-    setMetadataError("");
-    const { assetID, source } = value;
-    void (async () => {
-      if (source === "library-item" || !assetID) return;
-      try {
-        const next = await Assets.getAssetMetadata(assetID);
-        if (request !== metadataRequest.current) return;
-        setMetadata(next);
-        if (!next) return;
-        const assetIDs = next.inputs
-          .filter(
-            (input) => !input.removed && input.kind !== "text" && Boolean(input.input_asset_id),
-          )
-          .map((input) => input.input_asset_id);
-        if (!assetIDs.length) return;
-        const previews = await Assets.getMediaPreviews(assetIDs);
-        if (request === metadataRequest.current) {
-          setMetadataPreviews(previews);
-        }
-      } catch (cause) {
-        if (request === metadataRequest.current) {
-          setMetadataError(metadataMessage(cause));
-        }
-      }
-    })();
     return () => {
-      metadataRequest.current += 1;
+      versionEpochRef.current += 1;
     };
   }, [value.assetID, value.source, value.versionID]);
 
   const applyConfig = async () => {
     if (!value.versionID || !onApplyConfigToDraft || applyingConfig) return;
-    const request = metadataRequest.current;
+    const epoch = versionEpochRef.current;
     setApplyingConfig(true);
     setApplyFeedback("");
     setApplyFailed(false);
     try {
       const outcome = await onApplyConfigToDraft(value.versionID);
-      if (request !== metadataRequest.current) return;
+      if (epoch !== versionEpochRef.current) return;
       if (outcome.status === "cancelled") {
         setApplyFeedback("");
         return;
@@ -389,7 +619,7 @@ export function useMediaViewerMetadata(
       setApplyFailed(outcome.status !== "applied");
       setApplyFeedback(outcome.message || "已应用到草稿");
     } catch (cause) {
-      if (request !== metadataRequest.current) return;
+      if (epoch !== versionEpochRef.current) return;
       setApplyFailed(true);
       setApplyFeedback(cause instanceof Error ? cause.message : "应用配置失败");
     } finally {
@@ -397,11 +627,19 @@ export function useMediaViewerMetadata(
     }
   };
 
+  let metadataError = "";
+  if (canQueryMetadata && metadataQuery.isError) {
+    metadataError = metadataMessage(metadataQuery.error);
+  } else if (previewAssetIDs.length > 0 && previewsQuery.isError) {
+    metadataError = metadataMessage(previewsQuery.error);
+  }
+
   return {
     metadata,
     metadataOpen,
     setMetadataOpen,
-    metadataPreviews,
+    metadataPreviews:
+      previewAssetIDs.length > 0 ? (previewsQuery.data ?? EMPTY_PREVIEWS) : EMPTY_PREVIEWS,
     metadataError,
     applyingConfig,
     applyFeedback,

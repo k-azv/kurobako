@@ -78,23 +78,24 @@ export class MediaExportCoordinator {
     this.inFlight = true;
     const source = { ...request.source };
     const initialFileName = request.suggestedName || "media.bin";
-    this.publish({
-      status: "choosing",
-      source,
-      fileName: initialFileName,
-    });
+    this.publish({ status: "choosing", source, fileName: initialFileName });
 
     let target: string;
     try {
       target = await this.dependencies.chooseExportPath(initialFileName);
     } catch (cause) {
-      this.restoreFocus(request);
-      this.publishFailure(this.dependencies.formatError(cause), initialFileName, source);
+      safeRestoreFocus(request.restoreFocus);
+      this.publish({
+        status: "failed",
+        message: this.dependencies.formatError(cause),
+        fileName: initialFileName,
+        source,
+      });
       this.inFlight = false;
       return "failed";
     }
 
-    this.restoreFocus(request);
+    safeRestoreFocus(request.restoreFocus);
     if (!target) {
       this.inFlight = false;
       this.publish({ status: "idle" });
@@ -109,16 +110,19 @@ export class MediaExportCoordinator {
       } else {
         await this.dependencies.exportBlob(source.id, target);
       }
-      this.publish({
-        status: "saved",
-        receipt: { source, fileName, path: target },
-      });
-      this.inFlight = false;
+      this.publish({ status: "saved", receipt: { source, fileName, path: target } });
       return "saved";
     } catch (cause) {
-      this.publishFailure(this.dependencies.formatError(cause), fileName, source, target);
-      this.inFlight = false;
+      this.publish({
+        status: "failed",
+        message: this.dependencies.formatError(cause),
+        fileName,
+        source,
+        path: target,
+      });
       return "failed";
+    } finally {
+      this.inFlight = false;
     }
   }
 
@@ -131,34 +135,19 @@ export class MediaExportCoordinator {
     });
   }
 
-  private publishFailure(
-    message: string,
-    fileName: string,
-    source?: MediaExportSource,
-    path?: string,
-  ): void {
-    this.publish({
-      status: "failed",
-      message,
-      fileName,
-      ...(source ? { source } : {}),
-      ...(path ? { path } : {}),
-    });
-  }
-
-  private restoreFocus(request: MediaExportRequest): void {
-    try {
-      request.restoreFocus();
-    } catch {
-      // Focus restoration must not change whether the file export completed.
-    }
-  }
-
   private publish(snapshot: MediaExportSnapshot): void {
     this.snapshot = snapshot;
     for (const listener of Array.from(this.listeners)) {
       listener();
     }
+  }
+}
+
+function safeRestoreFocus(restoreFocus: () => void): void {
+  try {
+    restoreFocus();
+  } catch {
+    // 焦点恢复失败不影响文件导出结果
   }
 }
 

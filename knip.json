@@ -13,7 +13,6 @@
     "src/api/events.ts": ["exports"],
 
     // Phase 1-2 删除与清理基线：仅隔离尚未迁移的既有旧文件冗余导出，禁止扩大范围
-    "src/components/tasks/TaskAbandonDialog.tsx": ["types"],
     "src/components/ui/dialog.tsx": ["exports"],
     "src/components/ui/icons.tsx": ["exports"],
     "src/components/ui/popover.tsx": ["exports"],
@@ -22,8 +21,6 @@
     "src/features/canvas/canvasShortcuts.ts": ["types"],
     "src/features/configuration/configurationReferences.tsx": ["exports"],
     "src/features/configuration/draftOverwrite.ts": ["exports", "types"],
-    "src/features/library/AssetUsageDialog.tsx": ["exports", "types"],
-    "src/features/library/libraryTypes.ts": ["types"],
     "src/features/media/MediaScrubber.tsx": ["exports"],
     "src/features/media/MediaViewer.tsx": ["types"],
     "src/features/media/mediaExportCoordinator.ts": ["types"],

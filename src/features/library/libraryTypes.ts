@@ -1,11 +1,19 @@
-import { formatBytes, formatDuration } from "@/features/media/mediaAssets";
-import type { Asset, AssetItem, AssetUsage, Folder, SavedPrompt } from "@/mygo";
+import type { Asset, AssetItem, AssetUsage, Folder, SavedPrompt } from "@/api/client";
+import { formatBytes, formatDuration, isMediaKind } from "@/features/media/mediaAssets";
 
 export type LibraryScope = "project-library" | "global-library" | "project-assets";
 export type SaveLibraryScope = "project" | "global";
 export type AssetFilter = "all" | "image" | "video" | "audio";
 export type ItemFilter = "all" | "assets" | "prompts";
 export type FolderFilter = "all" | string;
+export type SelectedNodeInfo = { nodeID: string; type: string; taskLocked?: boolean };
+export type SelectionState = { kind: "folder" | "asset" | "prompt"; id: string };
+export type MoveTarget = {
+  kind: "folder" | "asset" | "prompt";
+  id: string;
+  name: string;
+  currentFolderID: string;
+};
 export type UsageReport = {
   asset: Asset;
   tier: 1 | 2;
@@ -34,12 +42,6 @@ export type ClipboardItem = {
   scope: string;
   folderID: string;
 };
-export type ContextMenuState = {
-  x: number;
-  y: number;
-  targetKind?: "folder" | "asset" | "prompt" | "blank";
-  targetID?: string;
-};
 export type PendingDelete = { kind: "folder" | "asset" | "prompt"; id: string; name: string };
 export type InlineEditState = {
   kind: "folder" | "asset" | "prompt";
@@ -49,6 +51,10 @@ export type InlineEditState = {
 };
 
 export type ApplyPromptOutcome = "applied" | "cancelled";
+
+export function filterMediaAssets(assets: readonly Asset[]): Asset[] {
+  return assets.filter((asset) => isMediaKind(asset.kind));
+}
 
 export function excerpt(value: string): string {
   const compact = value.trim().replace(/\s+/g, " ");
@@ -73,5 +79,178 @@ export function parseParamEntries(value: string): [string, string][] {
       .filter(([, paramValue]) => paramValue !== "");
   } catch {
     return [];
+  }
+}
+
+const ROOT_FOLDER_ID = "";
+
+export function compareFoldersByName(left: Folder, right: Folder): number {
+  return left.name.localeCompare(right.name, "zh-CN");
+}
+
+export function buildFolderChildrenMap(
+  folders: readonly Folder[],
+  options: { normalizeOrphansToRoot?: boolean } = {},
+): Map<string, Folder[]> {
+  const normalizeOrphansToRoot = options.normalizeOrphansToRoot ?? true;
+  const folderIDs = new Set(folders.map((folder) => folder.id));
+  const children = new Map<string, Folder[]>();
+  for (const folder of folders) {
+    const rawParentID = folder.parent_id ?? ROOT_FOLDER_ID;
+    const parentID =
+      normalizeOrphansToRoot && !folderIDs.has(rawParentID) ? ROOT_FOLDER_ID : rawParentID;
+    const siblings = children.get(parentID);
+    if (siblings) siblings.push(folder);
+    else children.set(parentID, [folder]);
+  }
+  for (const siblings of children.values()) {
+    siblings.sort(compareFoldersByName);
+  }
+  return children;
+}
+
+export function flattenFolders(folders: readonly Folder[]): { folder: Folder; depth: number }[] {
+  const children = buildFolderChildrenMap(folders);
+  const flattened: { folder: Folder; depth: number }[] = [];
+  const visited = new Set<string>();
+  const visit = (parentID: string, depth: number) => {
+    for (const folder of children.get(parentID) ?? []) {
+      if (visited.has(folder.id)) continue;
+      visited.add(folder.id);
+      flattened.push({ folder, depth });
+      visit(folder.id, depth + 1);
+    }
+  };
+  visit(ROOT_FOLDER_ID, 0);
+  return flattened;
+}
+
+export function folderBreadcrumbChain(folders: readonly Folder[], folderID: string): Folder[] {
+  if (!folderID) return [];
+  const byID = new Map(folders.map((folder) => [folder.id, folder]));
+  const chain: Folder[] = [];
+  const visited = new Set<string>();
+  let cursor = byID.get(folderID);
+  while (cursor && !visited.has(cursor.id)) {
+    visited.add(cursor.id);
+    chain.unshift(cursor);
+    cursor = cursor.parent_id ? byID.get(cursor.parent_id) : undefined;
+  }
+  return chain;
+}
+
+export function folderBreadcrumbPath(folders: readonly Folder[], folderID: string): string {
+  const chain = folderBreadcrumbChain(folders, folderID);
+  if (!chain.length) return "根目录";
+  return chain.map((folder) => folder.name).join(" / ");
+}
+
+export function collectAncestorFolderIDs(
+  folders: readonly Folder[],
+  folderID: string,
+): Set<string> {
+  const ancestors = new Set<string>();
+  if (!folderID || folderID === "all") return ancestors;
+  for (const folder of folderBreadcrumbChain(folders, folderID)) {
+    if (folder.id !== folderID) ancestors.add(folder.id);
+  }
+  return ancestors;
+}
+
+export function descendantFolderIDs(folders: readonly Folder[], folderID: string): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const folder of folders) {
+    const parentID = folder.parent_id ?? ROOT_FOLDER_ID;
+    const siblings = children.get(parentID);
+    if (siblings) siblings.push(folder.id);
+    else children.set(parentID, [folder.id]);
+  }
+
+  const descendants = new Set<string>();
+  const visited = new Set<string>([folderID]);
+  const pending = [...(children.get(folderID) ?? [])];
+  let index = 0;
+  while (index < pending.length) {
+    const current = pending[index];
+    index += 1;
+    if (current === undefined || visited.has(current)) continue;
+    visited.add(current);
+    descendants.add(current);
+    pending.push(...(children.get(current) ?? []));
+  }
+  return descendants;
+}
+
+export function directFolderCount(
+  folderID: string,
+  assetItems: readonly AssetItem[],
+  prompts: readonly SavedPrompt[],
+): number {
+  let count = 0;
+  for (const item of assetItems) {
+    if ((item.folder_id ?? ROOT_FOLDER_ID) === folderID) count += 1;
+  }
+  for (const prompt of prompts) {
+    if ((prompt.folder_id ?? ROOT_FOLDER_ID) === folderID) count += 1;
+  }
+  return count;
+}
+
+export type ProjectAssetOperation = "add" | "delete";
+export type ProjectAssetOperationSnapshot = Readonly<Record<string, ProjectAssetOperation>>;
+
+type OperationEntry = {
+  operation: ProjectAssetOperation;
+  token: number;
+};
+
+export class ProjectAssetOperationGate {
+  private nextToken = 0;
+  private readonly operations = new Map<string, OperationEntry>();
+  private readonly listeners = new Set<() => void>();
+  private snapshot: ProjectAssetOperationSnapshot = Object.freeze({});
+
+  begin(assetID: string, operation: ProjectAssetOperation): (() => void) | null {
+    if (this.operations.has(assetID)) return null;
+    const token = ++this.nextToken;
+    this.operations.set(assetID, { operation, token });
+    this.publish();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (this.operations.get(assetID)?.token === token) {
+        this.operations.delete(assetID);
+        this.publish();
+      }
+    };
+  }
+
+  operationFor(assetID: string): ProjectAssetOperation | null {
+    return this.operations.get(assetID)?.operation ?? null;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  readonly getSnapshot = (): ProjectAssetOperationSnapshot => this.snapshot;
+
+  clear(): void {
+    if (this.operations.size === 0) return;
+    this.operations.clear();
+    this.publish();
+  }
+
+  private publish(): void {
+    this.snapshot = Object.freeze(
+      Object.fromEntries(
+        Array.from(this.operations, ([assetID, entry]) => [assetID, entry.operation]),
+      ),
+    );
+    for (const listener of this.listeners) listener();
   }
 }

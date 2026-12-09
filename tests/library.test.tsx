@@ -1,12 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
 import { act, useRef, useState, useSyncExternalStore } from "react";
-import { AssetUsageDialog } from "@/features/library/AssetUsageDialog";
 import {
+  AssetUsageDialog,
   createLibraryAssetUsageActions,
   useAssetUsageReport,
-} from "@/features/library/libraryAssetDeletion";
-import { createLibraryActions } from "@/features/library/libraryPanelActions";
+} from "@/features/library/AssetUsageDialog";
+import { LibraryModal } from "@/features/library/LibraryModal";
 import {
+  ProjectAssetOperationGate,
   buildFolderChildrenMap,
   collectAncestorFolderIDs,
   compareFoldersByName,
@@ -15,9 +16,9 @@ import {
   flattenFolders,
   folderBreadcrumbChain,
   folderBreadcrumbPath,
-} from "@/features/library/libraryTree";
-import type { ApplyPromptOutcome, UsageReport } from "@/features/library/libraryTypes";
-import { ProjectAssetOperationGate } from "@/features/library/projectAssetOperations";
+  type ApplyPromptOutcome,
+  type UsageReport,
+} from "@/features/library/libraryTypes";
 import type { AssetItem, DeleteAssetResult, Folder, SavedPrompt } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render } from "./helpers/dom";
 import { makeAsset, makeMediaPreview } from "./helpers/factories";
@@ -361,26 +362,53 @@ describe("library asset deletion", () => {
 
 test("saved prompt overwrite cancellation closes panel only after applied", async () => {
   const samplePrompt = mkPrompt("prompt");
-  const noop = () => {};
-  const fb = new Proxy({}, { get: () => noop });
   const run = async (outcome: ApplyPromptOutcome) => {
-    const [applying, openChanges, errors] = [[] as string[], [] as boolean[], [] as string[]];
-    const track = (arr: string[]) => (val: string | ((prev: string) => string)) => {
-      const next = typeof val === "function" ? val("") : val;
-      if (next) arr.push(next);
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    const call = async (method: string) => {
+      if (method === "Library.ListLibrary") {
+        return { folders: [], asset_items: [], prompts: [samplePrompt] };
+      }
+      throw new Error(`unexpected call ${method}`);
     };
-    const core = {
-      requestOpenChange: (open: boolean) => openChanges.push(open),
-      onApplyPrompt: async () => outcome,
-      setError: track(errors),
-      setApplyingPrompt: track(applying),
-    };
-    const get = (target: typeof core, prop: PropertyKey) =>
-      prop in target ? Reflect.get(target, prop) : Reflect.get(fb, prop);
-    const deps = new Proxy(core, { get }) as unknown as Parameters<typeof createLibraryActions>[0];
-    const res = await createLibraryActions(deps).applyPrompt(samplePrompt, "node");
-    return [res, openChanges, errors, applying];
+    Object.assign(globalThis, { mygo: { call, on: () => () => {} } });
+
+    const openChanges: boolean[] = [];
+    const appliedCalls: Array<[string, string | undefined]> = [];
+    const view = await render(
+      <LibraryModal
+        open
+        projectID="project"
+        selectedNode={{ nodeID: "node", type: "image" }}
+        nodeProjection={new Map()}
+        onFocusNode={() => {}}
+        onOpenChange={(nextOpen) => openChanges.push(nextOpen)}
+        onDropAsset={async () => {}}
+        onDropLibraryItem={async () => {}}
+        onDropPrompt={async () => outcome}
+        onApplyPrompt={async (prompt, nodeID) => {
+          appliedCalls.push([prompt.id, nodeID]);
+          return outcome;
+        }}
+        onPreview={() => {}}
+        onPreviewLibraryItem={() => {}}
+        onSaveAsset={() => {}}
+      />,
+    );
+    await flushMicrotasks(2);
+    await click(view.byTestID("library-prompt-apply-prompt"));
+    await flushMicrotasks(2);
+    await view.unmount();
+    return { appliedCalls, openChanges };
   };
-  expect(await run("cancelled")).toEqual(["cancelled", [], [], ["prompt"]]);
-  expect(await run("applied")).toEqual(["applied", [false], [], ["prompt"]]);
+
+  expect(await run("cancelled")).toEqual({
+    appliedCalls: [["prompt", "node"]],
+    openChanges: [],
+  });
+  expect(await run("applied")).toEqual({
+    appliedCalls: [["prompt", "node"]],
+    openChanges: [false],
+  });
 });

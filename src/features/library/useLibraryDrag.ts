@@ -6,9 +6,13 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import type { Asset, AssetItem, Folder, SavedPrompt } from "@/mygo";
-import { descendantFolderIDs } from "./libraryTree";
-import type { ApplyPromptOutcome, DragPayload, DragState } from "./libraryTypes";
+import type { Asset, AssetItem, Folder, SavedPrompt } from "@/api/client";
+import {
+  descendantFolderIDs,
+  type ApplyPromptOutcome,
+  type DragPayload,
+  type DragState,
+} from "./libraryTypes";
 
 export type LibraryDragCanvasNode = {
   id: string;

@@ -1,7 +1,7 @@
 import { memo, useEffect, type ReactElement } from "react";
 import { Panel, useReactFlow, useStore, type ReactFlowState } from "@xyflow/react";
 import { Minus, Plus, Scan } from "@/components/ui/icons";
-import type { Viewport } from "@/mygo";
+import type { Viewport } from "@/api/client";
 
 export interface CanvasZoomControlsProps {
   onRegisterViewportSync: (fn: (next: Viewport) => void) => void;

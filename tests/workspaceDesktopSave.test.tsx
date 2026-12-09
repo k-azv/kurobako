@@ -1,10 +1,10 @@
 import { EditorView } from "@tiptap/pm/view";
 import { act } from "react";
-import { expect, test } from "bun:test";
-import type { CanvasNode } from "@/mygo";
+import { describe, expect, test } from "bun:test";
+import type { CanvasNode, Project, TaskSummary, Viewport } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
-import { click, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeProject } from "./helpers/factories";
+import { click, flushMicrotasks, setInput, waitFor } from "./helpers/dom";
+import { makeCanvasNode, makeDraft, makeProject, makeTaskSummary } from "./helpers/factories";
 
 function captureEditorViews() {
   const proto = EditorView.prototype as unknown as {
@@ -148,4 +148,160 @@ test("HUD retry re-runs the canvas flush and stays failed until the text write s
   } finally {
     editor.restore();
   }
+});
+
+test("workspace project name blur saves, retries on error, and syncs external project updates when clean", async () => {
+  let latestProject = makeProject({ name: "画布" });
+  let failRename = true;
+  const renames: string[] = [];
+  const backend = createWorkspaceBackend({
+    project: latestProject,
+    handle: async (method, args) => {
+      if (method === "Projects.GetProject") return structuredClone(latestProject);
+      if (method === "Projects.RenameProject") {
+        const nextName = String(args[1]);
+        renames.push(nextName);
+        if (failRename) throw new Error("磁盘已满");
+        latestProject = { ...latestProject, name: nextName.trim() };
+        return structuredClone(latestProject);
+      }
+      return undefined;
+    },
+  });
+
+  const view = await mountWorkspace({ mygo: backend.mygo, project: latestProject });
+  const nameInput = view.byTestID<HTMLInputElement>("project-name");
+  const saveStatus = () => view.byTestID("save-status").getAttribute("data-state");
+
+  await setInput(nameInput, "  重命名失败  ");
+  await act(async () => nameInput.blur());
+  await waitFor(() => saveStatus() === "error", "名称保存失败");
+  await act(async () => {
+    await expect(window.kurobakoFlushPending!()).rejects.toThrow("项目仍有未保存的变更");
+  });
+
+  failRename = false;
+  await click(view.byTestID("retry-save"));
+  await waitFor(() => saveStatus() === "saved", "名称重试成功");
+  expect(nameInput.value).toBe("重命名失败");
+  expect(renames).toEqual(["  重命名失败  ", "  重命名失败  ", "  重命名失败  "]);
+
+  latestProject = {
+    ...latestProject,
+    name: "外部更新项目名",
+    viewport: { x: 18, y: 24, zoom: 1.25 },
+  };
+  await act(async () => {
+    backend.emit("resourceChanged", {
+      resource: "project",
+      id: latestProject.id,
+      kind: "updated",
+      revision: 1,
+    });
+  });
+  await waitFor(() => nameInput.value === "外部更新项目名", "外部名称同步");
+  expect(view.byTestID("workspace").dataset.viewportZoom).toBe("1.2500");
+});
+
+describe("Workspace task DOM integration", () => {
+  const project = makeProject({ name: "任务工作区", node_count: 1 });
+  const node = makeCanvasNode({
+    node: { id: "node-1", project_id: project.id, name: "镜头 01", name_is_auto: false },
+  });
+  const waitID = (view: Awaited<ReturnType<typeof mountWorkspace>>, id: string, label: string) =>
+    waitFor(() => Boolean(view.queryTestID(id)), label);
+  const waitNode = () =>
+    waitFor(() => Boolean(document.querySelector('[data-id="node-1"]')), "node");
+  const domTask = (id: string, nodeID: string, status: TaskSummary["status"], err?: string) =>
+    makeTaskSummary({
+      id,
+      project_id: project.id,
+      node_id: nodeID,
+      status,
+      error_message: err,
+      finished_at: err ? 2 : 0,
+    });
+
+  test("failed-task draft entry opens the node without submitting until generate is clicked", async () => {
+    const failure = domTask("failed-task", "node-1", "failed", "服务商 API Key 无效");
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: [node],
+      tasks: [failure],
+      drafts: { "node-1": makeDraft({ revision: 3, prompt: "上次失败的提示词" }) },
+      handle: async (method) =>
+        method === "Nodes.SubmitNodeTask"
+          ? structuredClone({ ...failure, status: "queued" })
+          : undefined,
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+
+    await waitNode();
+    await click(view.byTestID("task-list-trigger"));
+    await waitID(view, "task-list-popover", "popover");
+    expect(view.queryTestID("task-failure-resubmit-failed-task")).toBeNull();
+    await click(view.byTestID("task-failure-edit-draft-failed-task"));
+    await waitFor(
+      () => view.queryTestID("node-configuration-dock")?.getAttribute("data-node-id") === "node-1",
+      "dock",
+    );
+    const methods = () => backend.calls.map((entry) => entry.method);
+    expect(methods()).toContain("Nodes.GetNodeDraft");
+    expect(methods()).not.toContain("Nodes.ValidateNodeConfig");
+    expect(methods()).not.toContain("Nodes.SubmitNodeTask");
+
+    await click(document.querySelector<HTMLButtonElement>(".configuration-generate")!);
+    await flushMicrotasks(2);
+    const validateIndex = methods().indexOf("Nodes.ValidateNodeConfig");
+    expect(validateIndex).toBeGreaterThan(-1);
+    expect(methods().indexOf("Nodes.SubmitNodeTask")).toBeGreaterThan(validateIndex);
+  });
+
+  test("task locate keeps the list and focus while projection is unready, then closes on a hit", async () => {
+    const canvas = Promise.withResolvers<{ project: Project; nodes: CanvasNode[] }>();
+    const readyCanvas = () => ({ project, nodes: [structuredClone(node)] });
+    let initialRead = true;
+    const backend = createWorkspaceBackend({
+      project,
+      tasks: [
+        domTask("live", "node-1", "running"),
+        domTask("missing", "node-missing", "failed", "服务商 API Key 无效"),
+      ],
+      handle: async (method, args) => {
+        if (method === "Projects.GetCanvas")
+          return initialRead ? ((initialRead = false), canvas.promise) : readyCanvas();
+        if (method !== "Projects.UpdateViewport") return undefined;
+        return { viewport: structuredClone(args[1] as Viewport) };
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+
+    await click(view.byTestID("task-list-trigger"));
+    await waitID(view, "task-item-live", "live row");
+    const locate = (id: string) =>
+      view.byTestID(`task-item-${id}`).querySelector<HTMLButtonElement>("button.task-item-main");
+    const pending = locate("live")!;
+    pending.focus();
+    expect(document.activeElement).toBe(pending);
+    await click(pending);
+    await flushMicrotasks(2);
+    expect(view.queryTestID("task-list-popover")).not.toBeNull();
+    expect(document.activeElement).toBe(pending);
+    const missingRow = () => view.byTestID("task-item-missing");
+    expect(missingRow().querySelector(".task-item-removed")).toBeNull();
+
+    await act(async () => (canvas.resolve(readyCanvas()), await canvas.promise));
+    await waitNode();
+    await waitFor(() => Boolean(missingRow().querySelector(".task-item-removed")), "removed row");
+    expect(missingRow().textContent).toContain("节点已移除");
+    expect(locate("missing")).toBeNull();
+    expect(view.queryTestID("task-failure-edit-draft-missing")).toBeNull();
+
+    await click(locate("live")!);
+    await waitFor(() => !view.queryTestID("task-list-popover"), "task list close");
+    await waitFor(
+      () => document.activeElement?.getAttribute("data-canvas-main-card") === "node-1",
+      "canvas focus",
+    );
+  });
 });

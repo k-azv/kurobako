@@ -9,7 +9,7 @@ import {
   taskStatusLabel,
   type TaskAction,
 } from "@/lib/taskState";
-import type { TaskSummary } from "@/mygo";
+import type { TaskSummary } from "@/api/client";
 
 export interface TaskActionResult {
   task?: TaskSummary;

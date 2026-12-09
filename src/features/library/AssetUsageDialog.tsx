@@ -1,15 +1,38 @@
-import type { ReactElement } from "react";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Crosshair } from "@/components/ui/icons";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactElement,
+  type RefObject,
+  type SetStateAction,
+} from "react";
+import { useQuery } from "@tanstack/react-query";
+import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { NodeThumbnail } from "@/components/NodeThumbnail";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Check, Copy, Crosshair, XIcon } from "@/components/ui/icons";
+import {
+  api,
+  formatApiError,
+  type Asset,
+  type AssetItem,
+  type AssetUsage,
+  type DeleteAssetResult,
+  type SavedPrompt,
+} from "@/api/client";
+import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import type {
   CanvasNodeProjection,
   CanvasNodeProjectionMap,
 } from "@/features/canvas/canvasNodeProjection";
-import { roleLabel } from "@/features/media/mediaAssets";
+import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
+import { mediaKindLabel, roleLabel } from "@/features/media/mediaAssets";
+import { inputModeLabel } from "@/lib/presetCatalog";
 import { nodeKindTaskTitle } from "@/lib/taskState";
-import type { AssetUsage } from "@/mygo";
-import type { UsageReport } from "./libraryTypes";
+import { parseParamEntries, type UsageReport } from "./libraryTypes";
 
 export interface AssetUsageDialogProps {
   usage: UsageReport | null;
@@ -21,7 +44,7 @@ export interface AssetUsageDialogProps {
   onConfirmDetach: () => void;
 }
 
-export interface UsageOutputGroup {
+interface UsageOutputGroup {
   outputAssetID: string;
   outputName: string;
   entries: AssetUsage[];
@@ -110,6 +133,399 @@ export function AssetUsageDialog({
   );
 }
 
+export function useAssetUsageReport(): {
+  usage: UsageReport | null;
+  usageRef: RefObject<UsageReport | null>;
+  usageError: string;
+  setUsage: (report: UsageReport | null) => void;
+  setUsageError: (error: string) => void;
+  closeUsage: () => void;
+} {
+  const [usage, renderUsage] = useState<UsageReport | null>(null);
+  const [usageError, setUsageError] = useState("");
+  const usageRef = useRef<UsageReport | null>(null);
+  const setUsage = useCallback((report: UsageReport | null) => {
+    usageRef.current = report;
+    setUsageError("");
+    renderUsage(report);
+  }, []);
+  const closeUsage = useCallback(() => setUsage(null), [setUsage]);
+  return { usage, usageRef, usageError, setUsage, setUsageError, closeUsage };
+}
+
+interface CreateLibraryAssetUsageActionsOptions {
+  responseVersion: RefObject<number>;
+  openRef: RefObject<boolean>;
+  usageRef: RefObject<UsageReport | null>;
+  setUsage: (report: UsageReport | null) => void;
+  setUsageError: (error: string) => void;
+  beginProjectAssetOperation: (assetID: string, operation: "add" | "delete") => (() => void) | null;
+  setError: Dispatch<SetStateAction<string>>;
+  refreshAssets: () => Promise<void>;
+  closeUsage: () => void;
+}
+
+export function createLibraryAssetUsageActions({
+  responseVersion,
+  openRef,
+  usageRef,
+  setUsage,
+  setUsageError,
+  beginProjectAssetOperation,
+  setError,
+  refreshAssets,
+  closeUsage,
+}: CreateLibraryAssetUsageActionsOptions): {
+  requestDeleteAsset: (asset: Asset) => Promise<void>;
+  confirmDetach: () => Promise<void>;
+} {
+  const showUsage = (
+    asset: Asset,
+    { usages, blocked_tier: tier, scope_expanded: scopeExpanded }: DeleteAssetResult,
+    version: number,
+    originatingReport: UsageReport | null,
+  ): void => {
+    if (tier !== 1 && tier !== 2) return;
+    if (
+      version !== responseVersion.current ||
+      !openRef.current ||
+      usageRef.current !== originatingReport
+    ) {
+      return;
+    }
+    setUsage({
+      asset,
+      tier,
+      scopeExpanded,
+      expectedAffectedOutputIDs: uniqueOutputIDs(usages),
+      usages,
+    });
+  };
+
+  const requestDeleteAsset = async (asset: Asset) => {
+    const release = beginProjectAssetOperation(asset.id, "delete");
+    if (!release) return;
+    const version = responseVersion.current;
+    try {
+      const result = await api.assets.deleteProjectAsset(asset.id, [], false);
+      if (version !== responseVersion.current || !openRef.current) return;
+      if (result.deleted) {
+        setError("");
+        await refreshAssets();
+        return;
+      }
+      showUsage(asset, result, version, null);
+    } catch (cause) {
+      if (version !== responseVersion.current || !openRef.current) return;
+      setError(formatApiError(cause, "library"));
+    } finally {
+      release();
+    }
+  };
+
+  const confirmDetach = async () => {
+    const report = usageRef.current;
+    if (!report || report.tier !== 2) return;
+    const version = responseVersion.current;
+    const asset = report.asset;
+    // Escape 关闭确认弹窗后请求仍持有锁；仅当前展示的 report 可消费结果
+    const release = beginProjectAssetOperation(asset.id, "delete");
+    if (!release) return;
+    setUsageError("");
+    try {
+      const result = await api.assets.deleteProjectAsset(
+        asset.id,
+        report.expectedAffectedOutputIDs,
+        true,
+      );
+      if (version !== responseVersion.current || !openRef.current) return;
+      if (result.deleted) {
+        if (usageRef.current === report) {
+          setError("");
+          closeUsage();
+        }
+        await refreshAssets();
+        return;
+      }
+      if (usageRef.current !== report) return;
+      if (result.blocked_tier === 1 || result.blocked_tier === 2) {
+        showUsage(asset, result, version, report);
+        if (result.scope_expanded) await refreshAssets();
+      }
+    } catch (cause) {
+      if (version !== responseVersion.current || !openRef.current || usageRef.current !== report) {
+        return;
+      }
+      setUsageError(formatApiError(cause, "library"));
+    } finally {
+      release();
+    }
+  };
+
+  return { requestDeleteAsset, confirmDetach };
+}
+
+export interface LibraryTextPreviewDialogProps {
+  item: AssetItem | null;
+  onOpenChange: (open: boolean) => void;
+  onAddToCanvas?: (item: AssetItem) => void;
+}
+
+export function LibraryTextPreviewDialog({
+  item,
+  onOpenChange,
+  onAddToCanvas,
+}: LibraryTextPreviewDialogProps): ReactElement {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [item?.id]);
+
+  const copyBody = async () => {
+    if (!item?.text_body) return;
+    try {
+      await navigator.clipboard.writeText(item.text_body);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // 受限环境可能不支持剪贴板 API
+    }
+  };
+
+  return (
+    <Dialog open={Boolean(item)} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="library-text-preview-dialog"
+        data-testid="library-text-preview-dialog"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenChange(false);
+        }}
+      >
+        <header className="library-form-header">
+          <div>
+            <DialogTitle>{item?.name || "剧本文本"}</DialogTitle>
+            <DialogDescription>资源库文本条目</DialogDescription>
+          </div>
+          <div className="library-dialog-header-actions">
+            {item?.text_body ? (
+              <button type="button" className="library-copy-pill" onClick={() => void copyBody()}>
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copied ? "已复制" : "复制正文"}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="library-dialog-close"
+              aria-label="关闭文本预览"
+              onClick={() => onOpenChange(false)}
+            >
+              <XIcon size={16} />
+            </button>
+          </div>
+        </header>
+        <div className="library-text-preview-body">
+          {item?.text_body?.trim() ? (
+            <MarkdownPreview source={item.text_body} />
+          ) : (
+            <p className="library-text-preview-empty">空剧本文本</p>
+          )}
+        </div>
+        <div className="library-form-actions">
+          <button type="button" onClick={() => onOpenChange(false)}>
+            关闭
+          </button>
+          {item && onAddToCanvas ? (
+            <button
+              className="is-primary"
+              type="button"
+              onClick={() => {
+                onOpenChange(false);
+                onAddToCanvas(item);
+              }}
+            >
+              添加到画布
+            </button>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export interface SavedPromptDetailDialogProps {
+  prompt: SavedPrompt | null;
+  onOpenChange: (open: boolean) => void;
+  onApply?: (prompt: SavedPrompt) => void;
+  applyLabel?: string;
+}
+
+export function SavedPromptDetailDialog(props: SavedPromptDetailDialogProps): ReactElement {
+  return (
+    <EnsureQueryClientProvider>
+      <SavedPromptDetailDialogContent {...props} />
+    </EnsureQueryClientProvider>
+  );
+}
+
+function SavedPromptDetailDialogContent({
+  prompt,
+  onOpenChange,
+  onApply,
+  applyLabel = "应用",
+}: SavedPromptDetailDialogProps): ReactElement {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [prompt]);
+
+  const providersQuery = useQuery({
+    queryKey: queryKeys.providers.list(),
+    queryFn: () => api.generation.listProviders(),
+    enabled: Boolean(prompt),
+  });
+
+  const providerDisplay = useMemo(() => {
+    if (!prompt?.provider_id) {
+      return { text: "未记录服务商", removed: false };
+    }
+    if (providersQuery.isPending) {
+      return { text: "读取服务商中…", removed: false };
+    }
+    const providers = providersQuery.data ?? [];
+    const matched = providers.find((provider) => provider.id === prompt.provider_id);
+    if (matched) {
+      return { text: matched.name, removed: false };
+    }
+    return { text: "原服务商已移除（应用后需重新选型）", removed: true };
+  }, [prompt?.provider_id, providersQuery.data, providersQuery.isPending]);
+
+  const paramEntries = useMemo(
+    () => (prompt ? parseParamEntries(prompt.params_json) : []),
+    [prompt],
+  );
+
+  const copyPrompt = async () => {
+    if (!prompt?.prompt) return;
+    try {
+      await navigator.clipboard.writeText(prompt.prompt);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // 受限环境可能不支持剪贴板 API
+    }
+  };
+
+  return (
+    <Dialog open={Boolean(prompt)} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="saved-prompt-detail-dialog"
+        data-testid="saved-prompt-detail-dialog"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenChange(false);
+        }}
+      >
+        <header className="library-form-header">
+          <div>
+            <DialogTitle>{prompt?.name || "已保存提示词"}</DialogTitle>
+            <DialogDescription>可跨项目恢复提示词、参数与参考图片</DialogDescription>
+          </div>
+          <button type="button" aria-label="关闭提示词详情" onClick={() => onOpenChange(false)}>
+            <XIcon size={16} />
+          </button>
+        </header>
+        {prompt ? (
+          <div className="saved-prompt-detail">
+            <div className="saved-prompt-facts">
+              <span>{mediaKindLabel(prompt.node_kind)}</span>
+              <span>{prompt.model_id || "未记录模型"}</span>
+              <span className={providerDisplay.removed ? "is-warning" : undefined}>
+                {providerDisplay.text}
+              </span>
+              <span>{inputModeLabel(prompt.input_mode)}</span>
+            </div>
+            <section>
+              <div className="saved-prompt-section-head">
+                <span>提示词</span>
+                {prompt.prompt ? (
+                  <button
+                    type="button"
+                    className="library-copy-pill"
+                    onClick={() => void copyPrompt()}
+                  >
+                    {copied ? <Check size={12} /> : <Copy size={12} />}
+                    <span>{copied ? "已复制" : "复制"}</span>
+                  </button>
+                ) : null}
+              </div>
+              <pre>{prompt.prompt || "空提示词"}</pre>
+            </section>
+            <section>
+              <span>参数</span>
+              {paramEntries.length ? (
+                <div className="saved-prompt-params-grid">
+                  {paramEntries.map(([paramKey, paramValue]) => (
+                    <div key={paramKey} className="saved-prompt-param-item">
+                      <span>{paramKey}</span>
+                      <strong>{paramValue}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="save-prompt-empty">默认参数</p>
+              )}
+            </section>
+            <section>
+              <span>参考图片</span>
+              {prompt.attachments.length ? (
+                <div className="saved-prompt-attachments">
+                  {prompt.attachments.map((attachment) => (
+                    <div key={attachment.id} className="saved-prompt-attachment">
+                      <MediaAssetVisual
+                        kind={attachment.kind}
+                        media={attachment.media}
+                        name={attachment.name}
+                      />
+                      <span>
+                        <strong>{attachment.name || "参考图片"}</strong>
+                        <small>{roleLabel(attachment.role)}</small>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="save-prompt-empty">没有参考图片附件</p>
+              )}
+            </section>
+          </div>
+        ) : null}
+        <div className="library-form-actions">
+          <button type="button" onClick={() => onOpenChange(false)}>
+            关闭
+          </button>
+          {prompt && onApply ? (
+            <button
+              className="is-primary"
+              type="button"
+              data-testid="saved-prompt-detail-apply"
+              onClick={() => onApply(prompt)}
+            >
+              {applyLabel}
+            </button>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function renderUsageReferences(
   usages: AssetUsage[],
   nodeProjection: CanvasNodeProjectionMap,
@@ -163,11 +579,11 @@ function renderUsageReferences(
   });
 }
 
-export function uniqueOutputIDs(usages: AssetUsage[]): string[] {
+function uniqueOutputIDs(usages: AssetUsage[]): string[] {
   return Array.from(new Set(usages.map((usage) => usage.output_asset_id).filter(Boolean))).sort();
 }
 
-export function usageOutputGroups(usages: AssetUsage[]): UsageOutputGroup[] {
+function usageOutputGroups(usages: AssetUsage[]): UsageOutputGroup[] {
   const groups = new Map<string, UsageOutputGroup>();
   for (const usage of usages) {
     const existing = groups.get(usage.output_asset_id);
@@ -186,13 +602,13 @@ export function usageOutputGroups(usages: AssetUsage[]): UsageOutputGroup[] {
   );
 }
 
-export function metadataSlotLabel(location: string): string {
+function metadataSlotLabel(location: string): string {
   const match = /^metadata_input:(\d+):(.*)$/.exec(location);
   if (!match) return "历史生成参考";
   return `槽位 ${Number(match[1]) + 1} · ${roleLabel(match[2] || "reference")}`;
 }
 
-export function usageKindLabel(kind: string): string {
+function usageKindLabel(kind: string): string {
   switch (kind) {
     case "node_content":
       return "当前节点内容";
@@ -207,7 +623,7 @@ export function usageKindLabel(kind: string): string {
   }
 }
 
-export function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): string {
+function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): string {
   if (node) {
     return node.name.trim() || nodeKindTaskTitle(node.kind);
   }
@@ -215,7 +631,7 @@ export function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): 
   return usageKindLabel(entry.kind);
 }
 
-export function usageDetail(entry: AssetUsage, node?: CanvasNodeProjection): string {
+function usageDetail(entry: AssetUsage, node?: CanvasNodeProjection): string {
   const label = usageKindLabel(entry.kind);
   if (node) return `${label} · ${nodeKindTaskTitle(node.kind)}`;
   if (entry.node_id) return `${label} · 该节点已不在当前画布`;

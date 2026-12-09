@@ -1,11 +1,11 @@
 import {
-  Assets,
+  api,
   type Asset,
   type CanvasNode,
   type ImportNodeMediaResult,
   type MediaPreview,
   type Node,
-} from "@/mygo";
+} from "@/api/client";
 
 export type MediaKind = "image" | "video" | "audio";
 
@@ -157,7 +157,7 @@ async function postMediaUpload<Value>(
   file: File,
   fileName?: string,
 ): Promise<Value> {
-  const url = new URL(await Assets.imageUploadURL(window.location.origin));
+  const url = new URL(await api.assets.imageUploadURL(window.location.origin));
   url.pathname = pathname;
   url.searchParams.set("name", fileName ?? (file.name || `media-${Date.now()}`));
   for (const [key, value] of Object.entries(params)) {

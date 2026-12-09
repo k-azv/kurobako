@@ -9,6 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { EnsureQueryClientProvider } from "@/api/queries";
 import { Dialog } from "@/components/ui/dialog";
 import { ProviderManagerDialog, type ProviderSessionGuard } from "./ProviderManagerDialog";
 
@@ -133,19 +134,21 @@ export function ProviderManagerProvider({ children }: ProviderManagerProviderPro
   );
 
   return (
-    <ProviderManagerActionsContext.Provider value={actions}>
-      <ProviderManagerOpenContext.Provider value={open}>
-        {children}
-        <Dialog key={dialogEpoch} open={open} onOpenChange={handleOpenChange}>
-          <ProviderManagerDialog
-            key={sessionEpoch}
-            open={open}
-            onClose={() => commitOpenChange(false)}
-            registerSessionGuard={registerSessionGuard}
-          />
-        </Dialog>
-      </ProviderManagerOpenContext.Provider>
-    </ProviderManagerActionsContext.Provider>
+    <EnsureQueryClientProvider>
+      <ProviderManagerActionsContext.Provider value={actions}>
+        <ProviderManagerOpenContext.Provider value={open}>
+          {children}
+          <Dialog key={dialogEpoch} open={open} onOpenChange={handleOpenChange}>
+            <ProviderManagerDialog
+              key={sessionEpoch}
+              open={open}
+              onClose={() => commitOpenChange(false)}
+              registerSessionGuard={registerSessionGuard}
+            />
+          </Dialog>
+        </ProviderManagerOpenContext.Provider>
+      </ProviderManagerActionsContext.Provider>
+    </EnsureQueryClientProvider>
   );
 }
 
