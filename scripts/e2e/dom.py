@@ -481,7 +481,7 @@ def close_config(automation: Automation) -> None:
 def wait_config_idle(automation: Automation) -> None:
     wait_for(
         automation,
-        "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&d.dataset.draftDirty!=='true'&&d.dataset.draftSaving!=='true';",
+        "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&d.dataset.draftDirty==='false'&&d.dataset.draftSaving==='false';",
         "configuration draft idle",
     )
 

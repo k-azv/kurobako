@@ -221,7 +221,8 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
     # generation_tasks 锁定连接字段与删除、密钥轮换同账号门禁
     with db.temporary_task_lock(db_path, project_id=project, node_id=locked_node, node_kind="video", status="queued", provider_id=media_provider["id"]):
         dom.open_provider_manager(automation)
-        wait_for(automation, f"return (await window.mygo.call('Generation.ListProviders')).find(p=>p.id==={json.dumps(media_provider['id'])})?.locked_by_tasks===true;", "provider locked")
+        dom.wait_selector(automation, "[data-testid=provider-lock-refreshing]", "provider lock refresh settled", absent=True)
+        dom.wait_selector(automation, f"[data-testid=provider-item-{media_provider['id']}] .provider-lock", "provider lock badge")
         dom.click(automation, f"[data-testid=provider-item-{media_provider['id']}]")
         assert automation.eval("return document.querySelector('[data-testid=provider-site-cn]').disabled&&document.querySelector('[data-testid=provider-delete-button]').disabled;")
         dom.set_input(automation, "provider-api-key-input", "rotated-key")
@@ -233,7 +234,13 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
     dom.click(automation, "[data-testid=provider-dirty-discard]")
     dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "manager close", absent=True)
     dom.open_provider_manager(automation)
-    wait_for(automation, f"return (await window.mygo.call('Generation.ListProviders')).find(p=>p.id==={json.dumps(media_provider['id'])})?.locked_by_tasks===false;", "provider unlocked")
+    dom.wait_selector(automation, "[data-testid=provider-lock-refreshing]", "provider unlock refresh settled", absent=True)
+    dom.wait_selector(automation, f"[data-testid=provider-item-{media_provider['id']}] .provider-lock", "provider lock badge cleared", absent=True)
+    wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=provider-site-cn]')?.disabled&&!document.querySelector('[data-testid=provider-delete-button]')?.disabled;",
+        "provider controls unlocked",
+    )
     dom.close_provider_manager(automation)
     return {"text_provider": provider, "manual_model": manual_model, "media_provider_id": media_provider["id"], "long_media_id": long_media["id"]}
 
@@ -505,10 +512,25 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
             "save failure error",
         )
         dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(replacement)})
-        before_assets = len(dom.mygo_call(automation, "Assets.ListProjectAssets", project))
-        _open_reference_picker(automation)
-        dom.click(automation, "[data-testid=reference-tab-local]")
-        dom.click(automation, ".reference-local-upload")
+        before_ids = {a["id"] for a in dom.mygo_call(automation, "Assets.ListProjectAssets", project)}
+        dom.install_mygo_interceptor(automation, "__e2eHoldConfigWrite", "Nodes.UpdateNodeConfig")
+        try:
+            _open_reference_picker(automation)
+            dom.click(automation, "[data-testid=reference-tab-local]")
+            dom.click(automation, ".reference-local-upload")
+            wait_for(
+                automation,
+                "return (window.__e2eHoldConfigWrite?.heldCalls?.length??0)>=1;",
+                "held node config write after local upload",
+            )
+            mid_ids = {a["id"] for a in dom.mygo_call(automation, "Assets.ListProjectAssets", project)}
+            added_ids = mid_ids - before_ids
+            assert len(added_ids) == 1, (before_ids, mid_ids)
+            added_asset_id = next(iter(added_ids))
+            observed_write = dom.release_mygo_interceptor(automation, "__e2eHoldConfigWrite")
+        finally:
+            dom.release_mygo_interceptor(automation, "__e2eHoldConfigWrite")
+        assert observed_write["heldCalls"] and observed_write["heldCalls"][0]["method"] == "Nodes.UpdateNodeConfig", observed_write
         wait_for(
             automation,
             "return !document.querySelector('[data-testid=reference-picker-dialog]') || !!document.querySelector('[data-testid=reference-picker-dialog] [role=alert]');",
@@ -517,8 +539,9 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         if dom.exists(automation, "[data-testid=reference-picker-dialog]"):
             dom.press_escape(automation, "[data-testid=reference-picker-dialog]")
             dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "close picker after failed upload", absent=True)
-        # 节点配置写入失败时自动回收孤儿上传素材，不残留悬空资产
-        assert len(dom.mygo_call(automation, "Assets.ListProjectAssets", project)) == before_assets
+        # 节点配置写入失败时自动回收新增的孤儿上传素材，不残留悬空资产
+        after_ids = {a["id"] for a in dom.mygo_call(automation, "Assets.ListProjectAssets", project)}
+        assert added_asset_id not in after_ids and after_ids == before_ids, (added_asset_id, before_ids, after_ids)
         wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "save failure disables generate")
         dom.install_mygo_interceptor(automation, "__e2eGateSubmit", "Nodes.SubmitNodeTask")
         try:
@@ -539,11 +562,68 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         dom.click(automation, "[data-testid=retry-draft-save]")
         dom.wait_selector(automation, "[data-testid=retry-draft-save]", "retry clears save error", absent=True)
         dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "失败暂停期间提示词", "retry persists draft")
+        dom.click(automation, "[data-testid=retry-save]")
+        dom.wait_for_saved(automation)
         _open_reference_picker(automation)
         dom.click(automation, "[data-testid=reference-tab-local]")
         dom.click(automation, ".reference-local-upload")
         dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "失败暂停期间提示词" and len(d["references"]) == 1, "upload reference after recovery")
         wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after retry")
+        dom.close_config(automation)
+
+        # Esc 卸载配置面板时仍保留失败草稿，等待卸载重试落盘结算后再验证两道保存门禁与恢复
+        dom.open_config(automation, gate)
+        dom.wait_config_idle(automation)
+        db.set_draft_save_failure(db_path, True)
+        dom.set_prompt(automation, "卸载门禁期间提示词")
+        wait_for(
+            automation,
+            "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点草稿保存失败');",
+            "save failure before unmount",
+        )
+        automation.eval(
+            "window.__e2eOrigCall=window.mygo.call;"
+            "window.__e2eDraftWrites={started:0,inFlight:0};"
+            "window.mygo.call=async function(m,...a){"
+            "if(m==='Nodes.UpdateNodeConfig'){window.__e2eDraftWrites.started+=1;window.__e2eDraftWrites.inFlight+=1;"
+            "try{return await window.__e2eOrigCall.call(window.mygo,m,...a);}finally{window.__e2eDraftWrites.inFlight-=1;}}"
+            "return window.__e2eOrigCall.call(window.mygo,m,...a);};return true;"
+        )
+        try:
+            dom.close_config(automation)
+            wait_for(
+                automation,
+                "return window.__e2eDraftWrites.started>=1&&window.__e2eDraftWrites.inFlight===0;",
+                "unmount draft retry settled",
+            )
+        finally:
+            automation.eval(
+                "if(window.__e2eOrigCall){window.mygo.call=window.__e2eOrigCall;delete window.__e2eOrigCall;}"
+                "delete window.__e2eDraftWrites;return true;"
+            )
+        dom.wait_selector(automation, "[data-testid=retry-detached-prompt-save]", "detached prompt error after Esc")
+        dom.click(automation, "[data-testid=back-to-projects]")
+        wait_for(
+            automation,
+            "const s=document.querySelector('[data-testid=save-status]');const b=document.querySelector('[data-testid=back-to-projects]');"
+            "return s?.dataset.state==='error'&&b?.disabled===false;",
+            "detached failed draft blocks back-to-projects",
+        )
+        assert dom.exists(automation, "[data-testid=workspace]"), "detached failed draft must block returning to projects"
+        automation.menu("文件", "退出 Kurobako")
+        time.sleep(0.5)
+        assert automation.eval("return 1+1;") == 2, "detached failed draft must block quitting"
+
+        db.set_draft_save_failure(db_path, False)
+        dom.click(automation, "[data-testid=retry-detached-prompt-save]")
+        dom.wait_selector(automation, "[data-testid=retry-detached-prompt-save]", "detached retry clears error", absent=True)
+        dom.click(automation, "[data-testid=retry-save]")
+        dom.wait_for_saved(automation)
+        dom.open_config(automation, gate)
+        dom.wait_config_idle(automation)
+        dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "卸载门禁期间提示词", "reopened draft retains prompt")
+        assert dom.prompt_text(automation) == "卸载门禁期间提示词"
+        assert not dom.exists(automation, "[data-testid=retry-draft-save]")
         dom.close_config(automation)
     finally:
         db.clear_draft_save_failure(db_path)
