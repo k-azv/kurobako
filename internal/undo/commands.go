@@ -159,7 +159,10 @@ func (cmd editConfigCommand) undo(ctx context.Context, service *Service) (undoOu
 		return undoOutcome{}, err
 	}
 	if !applied {
-		return undoOutcome{applied: false, notice: "提示词已被后续编辑，已跳过恢复"}, nil
+		if cmd.patch.ExpectedPrompt != nil {
+			return undoOutcome{applied: false, notice: "提示词已被后续编辑，已跳过恢复"}, nil
+		}
+		return undoOutcome{applied: false, notice: "配置已与目标一致或已被后续编辑，已跳过恢复"}, nil
 	}
 	return undoOutcome{applied: true}, nil
 }
