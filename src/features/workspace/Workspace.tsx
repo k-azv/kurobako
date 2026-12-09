@@ -17,6 +17,10 @@ import {
   Server,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { Divider } from "@/components/ui/divider";
+import { InputWell } from "@/components/ui/input-well";
+import { Surface } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import { TaskAbandonDialog, type TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
 import { api, formatApiError, type Project, type TaskSummary, type Viewport } from "@/api/client";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
@@ -242,14 +246,14 @@ function WorkspaceContent({
   return (
     <main
       ref={workspaceRef}
-      className="workspace"
+      className="relative isolate h-screen w-screen overflow-hidden bg-canvas"
       data-testid="workspace"
       data-project-id={project.id}
       data-viewport-x={displayedViewport.x.toFixed(4)}
       data-viewport-y={displayedViewport.y.toFixed(4)}
       data-viewport-zoom={displayedViewport.zoom.toFixed(4)}
     >
-      <div className="workspace-hud">
+      <div className="pointer-events-none absolute top-4 right-[18px] left-[18px] z-50 flex items-center justify-between gap-3 max-[760px]:inset-x-3 max-[480px]:flex-wrap max-[480px]:items-start max-[480px]:gap-1.5">
         <WorkspaceProjectPill
           leaving={save.leaving}
           name={save.name}
@@ -270,7 +274,7 @@ function WorkspaceContent({
         />
       </div>
 
-      <section className="canvas-frame">
+      <section className="absolute inset-0 overflow-hidden bg-canvas">
         <Canvas
           ref={canvasRef}
           projectID={project.id}
@@ -320,18 +324,20 @@ function WorkspaceHudRight({
   canvasReadState,
 }: WorkspaceHudRightProps): React.JSX.Element {
   return (
-    <div className="workspace-hud-right">
-      <button
-        className="workspace-provider-trigger"
+    <div className="pointer-events-none flex flex-none items-center gap-2 max-[480px]:ml-auto">
+      <Button
+        className="pointer-events-auto h-[30px]! gap-1.5! bg-interactive-rest! px-3! text-xs! font-normal! text-ink-secondary! shadow-rim-subtle! hover:bg-interactive-active! hover:text-ink-primary!"
         data-testid="hud-providers-button"
         type="button"
+        variant="secondary"
+        size="md"
         onClick={() => openProviderManager()}
       >
         <Server size={13} />
         服务商
-      </button>
+      </Button>
       <VolumeControl variant="horizontal" testID="hud-volume" />
-      <div className="hud-pill task-hud">
+      <div className="hud-pill pointer-events-auto flex min-h-[38px] items-center">
         <TaskListPopover
           open={taskListOpen}
           onOpenChange={onTaskListOpenChange}
@@ -376,21 +382,30 @@ function WorkspaceProjectPill({
   onRetry,
 }: WorkspaceProjectPillProps): React.JSX.Element {
   return (
-    <div className="hud-pill project-hud">
-      <button
-        className="hud-icon-button"
+    <Surface
+      variant="hud"
+      radius="pill"
+      className="hud-pill project-hud pointer-events-auto flex min-h-[38px] min-w-0 items-center gap-2 px-3.5 py-1.5 max-[480px]:flex-[1_1_100%] max-[480px]:rounded-lg"
+      data-testid="project-hud"
+    >
+      <Button
+        className="size-[26px]! flex-none p-0! text-ink-secondary! hover:bg-interactive-hover! hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
         data-testid="back-to-projects"
         type="button"
+        variant="icon"
+        size="sm"
         onClick={() => void onLeave()}
         disabled={leaving}
         aria-label="返回项目列表"
         title="返回项目列表"
       >
         {leaving ? <LoaderCircle className="spin" size={16} /> : <ArrowLeft size={16} />}
-      </button>
+      </Button>
 
-      <input
-        className="project-name-input"
+      <InputWell
+        radius="xs"
+        size="sm"
+        className="h-[27px] w-[min(32vw,260px)] min-w-[110px] border-transparent bg-transparent px-[7px] py-[3px] text-[13px] font-semibold text-ellipsis text-ink-primary hover:bg-interactive-rest focus:border-border-strong focus:bg-input max-[760px]:w-[min(38vw,180px)] max-[480px]:w-auto max-[480px]:min-w-0 max-[480px]:flex-[1_1_90px]"
         data-testid="project-name"
         aria-label="项目名称"
         value={name}
@@ -404,10 +419,14 @@ function WorkspaceProjectPill({
         maxLength={120}
       />
 
-      <span className="hud-divider" aria-hidden="true" />
+      <Divider orientation="vertical" className="h-3.5" />
 
       <span
-        className="save-status"
+        className={cn(
+          "inline-flex min-w-[76px] items-center justify-end gap-[5px] font-mono text-[11px] font-semibold whitespace-nowrap text-ink-muted tabular-nums max-[760px]:min-w-0 max-[480px]:flex-wrap",
+          status === "saved" && "text-status-done",
+          status === "error" && "text-status-failed",
+        )}
         data-testid="save-status"
         data-state={status}
         aria-live="polite"
@@ -428,20 +447,19 @@ function WorkspaceProjectPill({
           <>
             <CircleAlert size={13} />
             <span title={saveError}>保存失败</span>
-            <Button
-              className="save-retry"
+            <button
+              className="inline-flex h-[23px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-transparent px-[7px] text-[11px] font-semibold text-status-failed transition-colors hover:bg-status-failed-soft"
               data-testid="retry-save"
-              variant="ghost"
-              size="sm"
+              type="button"
               onClick={() => void onRetry()}
             >
               <RotateCcw size={12} />
               重试
-            </Button>
+            </button>
           </>
         ) : null}
       </span>
-    </div>
+    </Surface>
   );
 }
 

@@ -298,7 +298,8 @@ describe("MetadataPanel catalog and raw JSON", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: clip });
     try {
       const view = await renderPanel();
-      const facts = () => document.querySelector(".viewer-metadata-facts")!.textContent ?? "";
+      const facts = () =>
+        document.querySelector('[data-testid="viewer-metadata-facts"]')?.textContent ?? "";
       for (const txt of ["MiniMax 主账号", "海螺视频 2.3", "参考生成"])
         expect(facts()).toContain(txt);
       expect(facts()).not.toContain("provider-1");

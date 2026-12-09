@@ -256,7 +256,7 @@ def _switch_version(
 
 def _viewer_state(automation: harness.Automation) -> dict[str, Any]:
     return automation.eval(
-        "const v=document.querySelector('.media-viewer');if(!v)throw new Error('media viewer closed');"
+        "const v=document.querySelector('[data-testid=media-viewer]');if(!v)throw new Error('media viewer closed');"
         "const u=v.querySelector('[data-testid=viewer-use-version]'),p=v.querySelector('[data-testid=viewer-version-previous]'),n=v.querySelector('[data-testid=viewer-version-next]');"
         "return {status:v.querySelector('[data-testid=viewer-version-status]')?.textContent?.replace(/\\s+/g,' ').trim()??'',"
         "selected:v.querySelector('[data-testid=viewer-version-selected]')?.textContent?.trim()??'',"
@@ -634,7 +634,7 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     st = _viewer_state(automation)
     assert st["selected"] == "当前选用" and not st["hasUse"], st
     dom.press_escape(automation, "[data-testid=media-viewer-stage]")
-    harness.wait_for(automation, f"return !document.querySelector('.media-viewer')&&Boolean(document.activeElement?.closest('[data-version-id=\"{v_v1['id']}\"]'));", "video viewer focus return")
+    harness.wait_for(automation, f"return !document.querySelector('[data-testid=media-viewer]')&&Boolean(document.activeElement?.closest('[data-version-id=\"{v_v1['id']}\"]'));", "video viewer focus return")
     dom.close_config(automation)
 
     # 图片版本右键菜单、指针单/双击区分、信息面板跨版保持、底栏选用与任务锁定实时更新
@@ -698,7 +698,7 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     _ensure_strip(automation, image_id)
     _pointer_version_click(automation, v2_sel)
     dom.wait_selector(automation, "[data-testid=version-switch-dialog]", "single click delayed switch", timeout=5.0)
-    assert not dom.exists(automation, ".media-viewer") and dom.get_node(automation, image_id)["selected_version_id"] == img_v1["id"]
+    assert not dom.exists(automation, "[data-testid=media-viewer]") and dom.get_node(automation, image_id)["selected_version_id"] == img_v1["id"]
     dom.press_escape(automation, "[data-testid=version-switch-dialog]")
     harness.wait_for(automation, f"return !document.querySelector('[data-testid=version-switch-dialog]')&&Boolean(document.activeElement?.closest('[data-version-id=\"{img_v2['id']}\"]'));", "cancel single click switch")
 
@@ -722,14 +722,14 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == img_v2["id"], "viewer use version applied")
     harness.wait_for(
         automation,
-        "const v=document.querySelector('.media-viewer');return !document.querySelector('[data-testid=version-switch-dialog]')&&"
+        "const v=document.querySelector('[data-testid=media-viewer]');return !document.querySelector('[data-testid=version-switch-dialog]')&&"
         "Boolean(v?.querySelector('[data-testid=viewer-metadata-panel]'))&&Boolean(v?.querySelector('[data-testid=viewer-version-selected]'))&&!v?.querySelector('[data-testid=viewer-use-version]');",
         "viewer metadata refreshed on use",
     )
     dom.press_escape(automation, "[data-testid=media-viewer-stage]")
-    harness.wait_for(automation, "return !!document.querySelector('.media-viewer')&&!document.querySelector('[data-testid=viewer-metadata-panel]');", "viewer metadata escape layer")
+    harness.wait_for(automation, "return !!document.querySelector('[data-testid=media-viewer]')&&!document.querySelector('[data-testid=viewer-metadata-panel]');", "viewer metadata escape layer")
     dom.press_escape(automation, "[data-testid=media-viewer-stage]")
-    harness.wait_for(automation, f"return !document.querySelector('.media-viewer')&&Boolean(document.activeElement?.closest('[data-version-id=\"{img_v1['id']}\"]'));", "viewer close focus return")
+    harness.wait_for(automation, f"return !document.querySelector('[data-testid=media-viewer]')&&Boolean(document.activeElement?.closest('[data-version-id=\"{img_v1['id']}\"]'));", "viewer close focus return")
 
     _open_config(automation, image_id)
     dom.set_prompt(automation, LOCKED_PROMPT)
@@ -752,7 +752,7 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     dom.press_key(automation, "[data-testid=media-viewer-stage]", "ArrowRight", focus=True)
     harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-version-status]')?.textContent.includes('V3 / 共 3 版')&&!!document.querySelector('[data-testid=viewer-version-selected]');", "viewer V3 selected")
     dom.press_escape(automation, "[data-testid=media-viewer-stage]")
-    harness.wait_for(automation, f"return !document.querySelector('.media-viewer')&&Boolean(document.activeElement?.closest('[data-version-id=\"{img_v2['id']}\"]'));", "locked viewer focus return")
+    harness.wait_for(automation, f"return !document.querySelector('[data-testid=media-viewer]')&&Boolean(document.activeElement?.closest('[data-version-id=\"{img_v2['id']}\"]'));", "locked viewer focus return")
     dom.close_config(automation)
 
     # 音频版本右键菜单、锚定删除确认与删至 1 版焦点回落主卡
@@ -774,7 +774,7 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     dom.press_key(automation, "[data-testid=media-viewer-stage]", "ArrowRight", focus=True)
     harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-version-status]')?.textContent.includes('V2 / 共 2 版');", "audio viewer V2")
     dom.press_escape(automation, "[data-testid=media-viewer-stage]")
-    harness.wait_for(automation, f"return !document.querySelector('.media-viewer')&&Boolean(document.activeElement?.closest('[data-version-id=\"{aud_v1['id']}\"]'));", "audio viewer focus return")
+    harness.wait_for(automation, f"return !document.querySelector('[data-testid=media-viewer]')&&Boolean(document.activeElement?.closest('[data-version-id=\"{aud_v1['id']}\"]'));", "audio viewer focus return")
 
     _press_shift_f10(automation, f'[data-version-id="{aud_v1["id"]}"]')
     _wait_menu(automation)

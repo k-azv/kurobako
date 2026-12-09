@@ -12,6 +12,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, Layers3, LoaderCircle, Pencil, Search } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { InputWell } from "@/components/ui/input-well";
 import {
   ContextMenu,
   MenuItem,
@@ -20,6 +21,7 @@ import {
   useMenuFocusReturn,
   type MenuAnchor,
 } from "@/components/ui/menu";
+import { cn } from "@/lib/utils";
 import { api, type Project } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import {
@@ -89,7 +91,7 @@ function ProjectHomeContent({
     : undefined;
 
   return (
-    <main className="project-home">
+    <main className="mx-auto min-h-screen w-[min(1240px,calc(100%-68px))] pt-7 pb-16 max-[760px]:w-[min(calc(100%-28px),620px)] max-[760px]:pt-[18px]">
       {renderProjectHeader({
         beginCreate: home.beginCreate,
         searchQuery,
@@ -98,20 +100,31 @@ function ProjectHomeContent({
         searchInputRef,
       })}
 
-      {error && !createOpen ? <p className="inline-error">{error}</p> : null}
+      {error && !createOpen ? (
+        <p
+          data-testid="project-list-error"
+          className="mb-4 rounded-sm border border-status-failed-border bg-status-failed-soft px-3 py-2.5 text-xs leading-relaxed text-status-failed"
+        >
+          {error}
+        </p>
+      ) : null}
 
-      <section className="project-grid" data-testid="project-list" aria-label="项目列表">
+      <section
+        className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] content-start gap-3.5"
+        data-testid="project-list"
+        aria-label="项目列表"
+      >
         {home.loading ? (
-          <div className="project-loading">
+          <div className="col-span-full flex min-h-[280px] items-center justify-center gap-3 text-center text-[13px] text-ink-muted">
             <LoaderCircle className="spin" size={18} />
             正在读取项目
           </div>
         ) : null}
 
         {!home.loading && home.hasLoadedProjects && projects.length === 0 ? (
-          <div className="project-empty">
+          <div className="col-span-full grid min-h-[280px] place-items-center content-center gap-3 text-center text-ink-muted">
             <Layers3 size={26} strokeWidth={1.4} />
-            <p>还没有项目</p>
+            <p className="m-0 text-sm font-semibold text-ink-secondary">还没有项目</p>
             <Button type="button" variant="secondary" size="md" onClick={home.beginCreate}>
               新建项目
             </Button>
@@ -123,12 +136,12 @@ function ProjectHomeContent({
         visibleProjects.length === 0 &&
         searchQuery.trim() ? (
           <div
-            className="project-empty project-filter-empty"
+            className="col-span-full grid min-h-[240px] place-items-center content-center gap-3 text-center text-ink-muted"
             data-testid="project-filter-empty"
             role="status"
           >
             <Search size={26} strokeWidth={1.4} />
-            <p>没有匹配的项目</p>
+            <p className="m-0 text-sm font-semibold text-ink-secondary">没有匹配的项目</p>
             <Button type="button" variant="secondary" size="md" onClick={clearSearch}>
               清空搜索
             </Button>
@@ -172,13 +185,15 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
   const renaming = cards.renameDraft?.id === project.id;
   return (
     <article
-      className="project-card"
+      className="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg bg-elevated text-left shadow-aperture-resting transition-[transform,box-shadow] duration-200 ease-optical hover:-translate-y-0.5 hover:shadow-aperture-focused"
+      data-project-card={project.id}
       data-testid={`project-card-${project.id}`}
       aria-busy={opening}
       onContextMenu={(event) => cards.openCardContextMenu(event, project)}
     >
       <button
-        className="project-card-open"
+        className="absolute inset-0 z-[1] cursor-pointer rounded-lg border-0 bg-transparent p-0"
+        data-media-focus="inset"
         data-testid={`open-project-${project.id}`}
         type="button"
         aria-label={`打开项目 ${project.name}`}
@@ -189,12 +204,14 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
 
       <ProjectCover project={project} />
 
-      <div className="project-card-body">
-        <div className="project-card-title-row">
+      <div className="flex flex-col gap-1.5 px-4 pt-4 pb-3.5">
+        <div className="flex min-h-[18px] min-w-0 items-center gap-1.5">
           {renaming ? (
-            <input
+            <InputWell
               ref={cards.renameInputRef}
-              className="project-card-rename-input"
+              radius="xs"
+              size="sm"
+              className="relative z-[2] h-6 flex-1 border-border-strong px-[7px] text-[13px] font-semibold focus-within:border-border-emphasis"
               data-testid={`rename-project-input-${project.id}`}
               value={cards.renameDraft?.value ?? ""}
               maxLength={120}
@@ -227,13 +244,17 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
               }}
             />
           ) : (
-            <span className="project-card-title" title={project.name}>
+            <span
+              className="min-w-0 flex-1 truncate text-[13px] leading-[1.35] font-semibold text-ink-primary"
+              data-testid="project-card-title"
+              title={project.name}
+            >
               {project.name}
             </span>
           )}
           {renaming ? null : (
             <button
-              className="project-card-rename"
+              className="relative z-[2] grid size-[18px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted opacity-65 transition-[background-color,color,opacity] duration-150 ease-optical group-hover:opacity-100 hover:bg-interactive-hover hover:text-ink-primary focus:opacity-100"
               data-testid={`rename-project-${project.id}`}
               type="button"
               aria-label={`重命名项目 ${project.name}`}
@@ -244,13 +265,20 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
             </button>
           )}
         </div>
-        <div className="project-card-meta">
+        <div
+          className="font-mono text-[11px] leading-[1.35] text-ink-muted tabular-nums"
+          data-testid="project-card-meta"
+        >
           {project.node_count} 节点 · {project.asset_count} 素材
         </div>
       </div>
 
       {opening ? (
-        <span className="project-card-loading" aria-hidden="true">
+        <span
+          className="absolute inset-0 z-[3] grid place-items-center bg-canvas/40 text-ink-primary"
+          style={{ backdropFilter: "blur(var(--blur-subtle))" }}
+          aria-hidden="true"
+        >
           <LoaderCircle className="spin" size={18} />
         </span>
       ) : null}
@@ -316,13 +344,24 @@ function ProjectCardMenu({
 }
 
 function ProjectCover({ project }: { project: Project }): ReactElement {
+  const baseClass = "block aspect-video w-full bg-base object-cover";
   if (!project.cover_media_url) {
-    return <div className="project-card-cover project-card-cover-placeholder" aria-hidden="true" />;
+    return (
+      <div
+        className={cn(baseClass, "relative grid place-items-center bg-sunken")}
+        data-testid="project-card-cover"
+        data-placeholder="true"
+        aria-hidden="true"
+      >
+        <span className="size-[42px] rounded-full border border-border-strong ring-1 ring-inset ring-rim-resting" />
+      </div>
+    );
   }
   if (project.cover_media_kind === "video") {
     return (
       <video
-        className="project-card-cover"
+        className={baseClass}
+        data-testid="project-card-cover"
         src={project.cover_media_url}
         muted
         playsInline
@@ -333,7 +372,8 @@ function ProjectCover({ project }: { project: Project }): ReactElement {
   }
   return (
     <img
-      className="project-card-cover"
+      className={baseClass}
+      data-testid="project-card-cover"
       src={project.cover_media_url}
       alt=""
       decoding="async"
@@ -431,7 +471,9 @@ function useProjectCardActions({
     setCardMenu({
       projectID: project.id,
       anchor: menuPointAnchor(event.clientX, event.clientY),
-      returnFocus: event.currentTarget.querySelector<HTMLElement>(".project-card-open"),
+      returnFocus: event.currentTarget.querySelector<HTMLElement>(
+        `[data-testid="open-project-${project.id}"]`,
+      ),
     });
   };
 
@@ -462,7 +504,11 @@ function useProjectCardActions({
 }
 
 function cardOpenButton(input: HTMLInputElement | null): HTMLElement | null {
-  return input?.closest(".project-card")?.querySelector<HTMLElement>(".project-card-open") ?? null;
+  return (
+    input
+      ?.closest("[data-project-card]")
+      ?.querySelector<HTMLElement>('[data-testid^="open-project-"]') ?? null
+  );
 }
 
 function filterProjects(projects: Project[], query: string): Project[] {

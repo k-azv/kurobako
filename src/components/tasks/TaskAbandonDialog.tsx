@@ -49,7 +49,7 @@ function TaskAbandonActions({
   onAbandon,
 }: TaskAbandonActionsProps): React.JSX.Element {
   return (
-    <footer className="task-abandon-actions">
+    <footer className="mt-[18px] flex flex-wrap justify-end gap-1.5">
       <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
         返回
       </Button>
@@ -70,7 +70,8 @@ function TaskAbandonActions({
         </Button>
       ) : null}
       <Button
-        className="task-abandon-confirm"
+        variant="ghost"
+        className="bg-status-warning-soft! text-status-warning! ring-1 ring-inset ring-status-warning-border hover:bg-status-warning-soft! hover:text-status-warning!"
         size="sm"
         data-testid="task-abandon-confirm"
         disabled={busy || !canAbandon}
@@ -100,23 +101,39 @@ function TaskAbandonStatus({
 }: TaskAbandonStatusProps): React.JSX.Element {
   return (
     <>
-      <div className="task-abandon-status" data-testid="task-abandon-status">
+      <div
+        className="mt-3 flex min-h-7 items-center gap-2 text-[11px] text-ink-muted"
+        data-testid="task-abandon-status"
+      >
         <span>最新状态</span>
-        <strong>{taskStatusLabel(task)}</strong>
+        <strong className="text-[11px] font-semibold text-ink-primary">
+          {taskStatusLabel(task)}
+        </strong>
         {hasQueried ? <span>已重新查询</span> : null}
       </div>
       {task.error_message ? (
-        <p className="task-abandon-query-detail" role="alert">
+        <p
+          className="mt-2 mb-0 text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
+          role="alert"
+        >
           {task.error_message}
         </p>
       ) : null}
       {queryError ? (
-        <p className="task-abandon-error" data-testid="task-abandon-query-error" role="alert">
+        <p
+          className="mt-2 mb-0 rounded-sm bg-status-failed-soft px-2 py-[7px] text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
+          data-testid="task-abandon-query-error"
+          role="alert"
+        >
           {queryError}
         </p>
       ) : null}
       {actionError ? (
-        <p className="task-abandon-error" data-testid="task-abandon-action-error" role="alert">
+        <p
+          className="mt-2 mb-0 rounded-sm bg-status-failed-soft px-2 py-[7px] text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
+          data-testid="task-abandon-action-error"
+          role="alert"
+        >
           {actionError}
         </p>
       ) : null}
@@ -200,23 +217,28 @@ export function TaskAbandonDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
-        className="task-abandon-dialog"
+        className="w-[min(430px,100%)]! p-5!"
         data-testid="task-abandon-dialog"
         aria-busy={busy}
       >
-        <div className="task-abandon-heading">
-          <span className="task-abandon-icon" aria-hidden="true">
+        <div className="flex items-start gap-[11px]">
+          <span
+            className="grid size-8 flex-none place-items-center rounded-full bg-status-warning-soft text-status-warning"
+            aria-hidden="true"
+          >
             <CircleAlert size={18} />
           </span>
           <div>
-            <DialogTitle>放弃跟踪生成任务？</DialogTitle>
-            <p className="task-abandon-meta">
+            <DialogTitle className="mt-0 mb-[3px] text-base leading-[1.35] font-semibold">
+              放弃跟踪生成任务？
+            </DialogTitle>
+            <p className="m-0 font-mono text-[11px] leading-[1.4] text-ink-muted tabular-nums">
               {nodeKindTaskTitle(task.node_kind)} · {task.model_id}
             </p>
           </div>
         </div>
 
-        <DialogDescription className="task-abandon-warning">
+        <DialogDescription className="mt-4 mb-0 rounded-sm bg-status-warning-soft px-2.5 py-[9px] text-xs leading-[1.55] text-ink-secondary ring-1 ring-inset ring-status-warning-border">
           仅解除当前节点锁定并停止本地跟踪，远端任务可能仍在继续运行与计费
         </DialogDescription>
 

@@ -164,7 +164,7 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
     try:
         g0 = automation.eval(
             "const r=el=>document.querySelector(el).getBoundingClientRect();"
-            "return {vw:innerWidth,lb:r('.provider-list').bottom,et:r('.provider-editor').top,"
+            "return {vw:innerWidth,lb:r('[data-testid=provider-list]').bottom,et:r('[data-testid=provider-editor]').top,"
             "pt:r('[data-testid=provider-preset-minimax]').top,ct:r('[data-testid=provider-custom]').top};"
         )
         assert g0["vw"] < 780 and g0["lb"] <= g0["et"] + 1, g0
@@ -181,9 +181,9 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
         automation, "跨区域低延迟文本服务商长名称验收节点", track="text", protocol="openai_chat", base_url=stub.base_url, api_key="stub-api-key", manual_models=[manual_model]
     )
     dom.click(automation, "[data-testid=provider-ping-button]")
-    wait_for(automation, "return document.querySelector('.provider-feedback')?.textContent.includes('连通性测试成功');", "text ping")
+    wait_for(automation, "return document.querySelector('[data-testid=provider-feedback]')?.textContent.includes('连通性测试成功');", "text ping")
     dom.click(automation, "[data-testid=provider-discover-models]")
-    wait_for(automation, "return [...document.querySelectorAll('.provider-model-list')].some(l=>l.textContent.includes('remote-e2e-model'));", "discover models")
+    wait_for(automation, "return [...document.querySelectorAll('[data-testid=provider-model-list]')].some(l=>l.textContent.includes('remote-e2e-model'));", "discover models")
     summary = dom.mygo_call(automation, "Generation.GetProviderSummary", provider["id"])
     assert manual_model in summary["models"] and "remote-e2e-model" in summary["models"], summary
 
@@ -201,7 +201,7 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
 
     dom.set_input(automation, "provider-base-url-input", stub.base_url + "/moved")
     dom.click(automation, "[data-testid=provider-ping-button]")
-    wait_for(automation, "return document.querySelector('.provider-feedback')?.textContent.includes('连通性测试成功');", "moved ping")
+    wait_for(automation, "return document.querySelector('[data-testid=provider-feedback]')?.textContent.includes('连通性测试成功');", "moved ping")
     assert stub.requests[-1]["path"] == "/moved/models" and stub.requests[-1]["authorization"] == "Bearer stub-api-key"
     dom.click(automation, "[data-testid=provider-save-button]")
     wait_for(automation, f"return (await window.mygo.call('Generation.GetProviderSummary',{json.dumps(provider['id'])})).base_url==={json.dumps(stub.base_url + '/moved')};", "moved save")
@@ -210,7 +210,7 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
     temp = _create_provider(automation, "待删除服务商", base_url=stub.base_url, api_key="tmp", manual_models=["tmp-m"])
     dom.click(automation, f"[data-testid=provider-item-{temp['id']}]")
     dom.click(automation, "[data-testid=provider-delete-button]")
-    wait_for(automation, "const b=document.querySelector('[data-testid=provider-delete-button]');return b?.classList.contains('is-confirming')&&b.textContent.includes('确认删除');", "delete confirm")
+    wait_for(automation, "const b=document.querySelector('[data-testid=provider-delete-button]');return b?.dataset.confirming==='true'&&b.textContent.includes('确认删除');", "delete confirm")
     dom.click(automation, "[data-testid=provider-delete-button]")
     wait_for(automation, f"return !(await window.mygo.call('Generation.ListProviders')).some(p=>p.id==={json.dumps(temp['id'])});", "provider deleted")
 
@@ -222,20 +222,20 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
     with db.temporary_task_lock(db_path, project_id=project, node_id=locked_node, node_kind="video", status="queued", provider_id=media_provider["id"]):
         dom.open_provider_manager(automation)
         dom.wait_selector(automation, "[data-testid=provider-lock-refreshing]", "provider lock refresh settled", absent=True)
-        dom.wait_selector(automation, f"[data-testid=provider-item-{media_provider['id']}] .provider-lock", "provider lock badge")
+        dom.wait_selector(automation, f"[data-testid=provider-item-{media_provider['id']}] [data-testid=provider-lock]", "provider lock badge")
         dom.click(automation, f"[data-testid=provider-item-{media_provider['id']}]")
         assert automation.eval("return document.querySelector('[data-testid=provider-site-cn]').disabled&&document.querySelector('[data-testid=provider-delete-button]').disabled;")
         dom.set_input(automation, "provider-api-key-input", "rotated-key")
         dom.wait_selector(automation, "[data-testid=provider-confirm-same-account]", "same account gate")
         dom.click(automation, "[data-testid=provider-save-button]")
-        wait_for(automation, "return document.querySelector('.provider-feedback.is-error')?.textContent.includes('同一账号');", "same account error")
+        wait_for(automation, "return document.querySelector('[data-testid=provider-feedback][role=alert]')?.textContent.includes('同一账号');", "same account error")
     dom.click(automation, "[aria-label=关闭服务商管理]")
     dom.wait_selector(automation, "[data-testid=provider-dirty-dialog][data-open]", "dirty on close")
     dom.click(automation, "[data-testid=provider-dirty-discard]")
     dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "manager close", absent=True)
     dom.open_provider_manager(automation)
     dom.wait_selector(automation, "[data-testid=provider-lock-refreshing]", "provider unlock refresh settled", absent=True)
-    dom.wait_selector(automation, f"[data-testid=provider-item-{media_provider['id']}] .provider-lock", "provider lock badge cleared", absent=True)
+    dom.wait_selector(automation, f"[data-testid=provider-item-{media_provider['id']}] [data-testid=provider-lock]", "provider lock badge cleared", absent=True)
     wait_for(
         automation,
         "return !document.querySelector('[data-testid=provider-site-cn]')?.disabled&&!document.querySelector('[data-testid=provider-delete-button]')?.disabled;",
@@ -468,7 +468,7 @@ def _verify_config_dock_and_references(
         wait_for(
             automation,
             "const d=document.querySelector('[data-testid=node-configuration-dock]');"
-            "const msg=(d?.querySelector('.configuration-feedback')?.textContent||'')+(d?.querySelector('.task-failure-details p')?.textContent||'');"
+            "const msg=(d?.querySelector('.configuration-feedback')?.textContent||'')+(d?.querySelector('[data-testid^=task-failure-details-] p')?.textContent||'');"
             "return msg.includes('所选模型的执行服务不可用')||msg.includes('非回环网络请求已被拦截')||msg.includes('当前仅允许访问本机服务地址');",
             "explicit submit failure",
         )

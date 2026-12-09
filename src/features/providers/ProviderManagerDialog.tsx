@@ -12,7 +12,10 @@ import {
   XIcon,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { InputWell } from "@/components/ui/input-well";
+import { cn } from "@/lib/utils";
 import { api, type ProviderSummary } from "@/api/client";
 import { fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { defaultTextProtocol, normalizeSiteID, presetID, protocolLabel } from "@/lib/presetCatalog";
@@ -87,15 +90,24 @@ export function ProviderManagerDialog({
   };
 
   return (
-    <DialogContent className="provider-manager-dialog" data-testid="provider-manager-dialog">
-      <header className="provider-manager-header">
+    <DialogContent
+      className="flex! h-[min(680px,calc(100vh-48px))]! max-h-[calc(100vh-48px)]! w-[min(840px,calc(100vw-48px))]! flex-col overflow-hidden! p-[18px]! max-[780px]:h-[min(640px,calc(100vh-48px))]! max-[780px]:w-[calc(100vw-48px)]!"
+      data-testid="provider-manager-dialog"
+    >
+      <header className="mb-4 flex flex-none items-start justify-between gap-4">
         <div>
-          <DialogTitle>服务商</DialogTitle>
-          <p>配置服务商连接、API Key 与可用模型</p>
+          <DialogTitle className="m-0 text-[17px] font-semibold tracking-[-0.01em] text-ink-primary">
+            服务商
+          </DialogTitle>
+          <p className="mt-[5px] mb-0 text-[13px] text-ink-muted">
+            配置服务商连接、API Key 与可用模型
+          </p>
         </div>
-        <button
-          className="provider-icon-button"
+        <Button
+          className="size-[30px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
           type="button"
+          variant="icon"
+          size="sm"
           aria-label="关闭服务商管理"
           data-testid="provider-close-button"
           title="关闭"
@@ -103,10 +115,10 @@ export function ProviderManagerDialog({
           onClick={requestClose}
         >
           <XIcon size={15} />
-        </button>
+        </Button>
       </header>
 
-      <div className="provider-manager-layout">
+      <div className="grid min-h-0 flex-1 grid-cols-[214px_minmax(0,1fr)] gap-4 overflow-hidden max-[780px]:grid-cols-1 max-[780px]:grid-rows-[auto_minmax(0,1fr)]">
         <ProviderList
           beginNew={beginNew}
           providers={editor.providers}
@@ -136,46 +148,63 @@ interface ProviderListProps {
 
 function ProviderList({ beginNew, providers, editing, editProvider, disabled }: ProviderListProps) {
   return (
-    <aside className="provider-list" aria-label="服务商列表">
-      <div className="provider-list-heading">
+    <aside
+      className="flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto rounded-xl border border-border-subtle bg-input p-2 [scrollbar-gutter:stable] [scrollbar-width:thin] max-[780px]:max-h-[150px] [&>*]:shrink-0"
+      style={{ scrollbarColor: "var(--border-strong) transparent" }}
+      data-testid="provider-list"
+      aria-label="服务商列表"
+    >
+      <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-2 font-mono text-xs text-ink-muted">
         <span>已配置</span>
-        <button
-          className="provider-add-button"
+        <Chip
+          interactive
+          size="sm"
+          variant="status"
+          className="h-[25px] gap-1 bg-interactive-hover px-[9px] font-sans text-xs font-normal text-ink-secondary ring-0 hover:bg-interactive-active hover:text-ink-primary"
           data-testid="provider-new-button"
-          type="button"
           disabled={disabled}
           onClick={beginNew}
         >
           <Plus size={13} />
           新建
-        </button>
+        </Chip>
       </div>
       {providers.length ? (
-        providers.map((provider) => (
-          <button
-            key={provider.id}
-            className={`provider-list-item${editing?.id === provider.id ? " is-active" : ""}`}
-            data-testid={`provider-item-${provider.id}`}
-            type="button"
-            disabled={disabled}
-            onClick={() => editProvider(provider)}
-          >
-            <span className="provider-list-name">
-              {provider.name}
-              {provider.locked_by_tasks ? (
-                <span className="provider-lock" aria-label="有进行中的生成任务">
-                  <Lock size={10} />
-                </span>
-              ) : null}
-            </span>
-            <small>
-              {provider.track === "media" ? "媒体" : protocolLabel(provider.protocol)} ·{" "}
-              {provider.models.length} 个模型
-            </small>
-          </button>
-        ))
+        providers.map((provider) => {
+          const active = editing?.id === provider.id;
+          return (
+            <button
+              key={provider.id}
+              className={cn(
+                "grid min-w-0 cursor-pointer gap-[5px] rounded-md border border-transparent bg-transparent p-2.5 text-left text-ink-secondary transition-colors hover:bg-interactive-subtle hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45",
+                active && "border-border-subtle bg-interactive-hover text-ink-primary",
+              )}
+              data-testid={`provider-item-${provider.id}`}
+              type="button"
+              disabled={disabled}
+              onClick={() => editProvider(provider)}
+            >
+              <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold">
+                <span className="truncate">{provider.name}</span>
+                {provider.locked_by_tasks ? (
+                  <span
+                    className="inline-grid size-4 flex-none place-items-center rounded-full bg-status-failed-soft text-status-failed"
+                    data-testid="provider-lock"
+                    aria-label="有进行中的生成任务"
+                  >
+                    <Lock size={10} />
+                  </span>
+                ) : null}
+              </span>
+              <small className="truncate text-xs text-ink-muted">
+                {provider.track === "media" ? "媒体" : protocolLabel(provider.protocol)} ·{" "}
+                {provider.models.length} 个模型
+              </small>
+            </button>
+          );
+        })
       ) : (
-        <p className="provider-empty">暂无服务商</p>
+        <p className="mx-1.5 my-3 text-[13px] leading-[1.55] text-ink-muted">暂无服务商</p>
       )}
     </aside>
   );
@@ -192,12 +221,23 @@ function ProviderEditorPanel({
 }) {
   const { editing, form, setForm, busy, error, notice } = editor;
   return (
-    <section className="provider-editor">
-      <div className="provider-editor-heading">
-        <h3>{editing ? "编辑服务商" : "新建服务商"}</h3>
+    <section
+      className="flex min-h-0 min-w-0 flex-col gap-[13px] overflow-y-auto py-1 pr-0.5 pl-1 [scrollbar-gutter:stable] [scrollbar-width:thin] [&>*]:shrink-0"
+      style={{ scrollbarColor: "var(--border-strong) transparent" }}
+      data-testid="provider-editor"
+    >
+      <div className="flex min-h-[30px] items-center justify-between gap-3">
+        <h3 className="m-0 text-[13px] font-semibold text-ink-primary">
+          {editing ? "编辑服务商" : "新建服务商"}
+        </h3>
         {editing && editor.providers.some((provider) => provider.id === editing.id) ? (
           <Button
-            className={`provider-delete-button${editor.confirmDelete ? " is-confirming" : ""}`}
+            className={cn(
+              "border! border-status-failed-border! bg-status-failed-soft! text-status-failed! hover:border-status-failed-border! hover:bg-status-failed-soft-strong! hover:text-status-failed!",
+              editor.confirmDelete &&
+                "border-status-failed! bg-status-danger-strong! font-semibold! text-ink-on-strong! shadow-rim-subtle! hover:border-ink-on-strong! hover:bg-status-danger-strong-hover! hover:text-ink-on-strong!",
+            )}
+            data-confirming={editor.confirmDelete ? "true" : undefined}
             data-testid="provider-delete-button"
             type="button"
             variant="ghost"
@@ -212,14 +252,22 @@ function ProviderEditorPanel({
       </div>
 
       {editor.lockRefreshing ? (
-        <p className="provider-model-hint" data-testid="provider-lock-refreshing" role="status">
+        <p
+          className="m-0 text-[13px] text-ink-muted"
+          data-testid="provider-lock-refreshing"
+          role="status"
+        >
           正在刷新服务商状态…
         </p>
       ) : null}
 
-      <label className="provider-field">
-        <span>名称</span>
-        <input
+      <label className="grid min-w-0 gap-[7px]">
+        <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+          名称
+        </span>
+        <InputWell
+          radius="md"
+          className="h-[38px] border-transparent px-[11px] focus:border-border-emphasis focus:bg-input-hover"
           data-testid="provider-name-input"
           value={form.name}
           maxLength={120}
@@ -245,8 +293,9 @@ function ProviderEditorPanel({
         setConfirmSameAccount={editor.setConfirmSameAccount}
       />
 
-      <div className="provider-actions">
+      <div className="flex gap-2">
         <Button
+          className="min-w-[108px]"
           data-testid="provider-save-button"
           type="button"
           variant="primary"
@@ -282,7 +331,7 @@ function ProviderEditorPanel({
 
       {editing ? (
         <button
-          className="provider-edit-shortcut"
+          className="inline-flex cursor-pointer items-center gap-1 self-start border-0 bg-transparent p-0 text-xs text-ink-muted hover:text-ink-secondary disabled:cursor-not-allowed disabled:opacity-45"
           data-testid="provider-edit-shortcut"
           type="button"
           disabled={busy}
@@ -294,12 +343,20 @@ function ProviderEditorPanel({
       ) : null}
 
       {error ? (
-        <p className="provider-feedback is-error" role="alert">
+        <p
+          className="m-0 text-[13px] leading-normal text-status-failed"
+          data-testid="provider-feedback"
+          role="alert"
+        >
           {error}
         </p>
       ) : null}
       {notice ? (
-        <p className="provider-feedback" role="status">
+        <p
+          className="m-0 text-[13px] leading-normal text-status-done"
+          data-testid="provider-feedback"
+          role="status"
+        >
           {notice}
         </p>
       ) : null}
@@ -319,7 +376,7 @@ function ProviderDirtyDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onContinue()}>
       <DialogContent
-        className="provider-dirty-dialog"
+        className="w-[min(400px,100%)]! rounded-xl! p-5!"
         data-testid="provider-dirty-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
@@ -328,14 +385,18 @@ function ProviderDirtyDialog({
           onContinue();
         }}
       >
-        <div className="provider-dirty-heading">
-          <CircleAlert size={17} />
+        <div className="flex items-start gap-3">
+          <CircleAlert className="mt-0.5 flex-none text-status-failed" size={17} />
           <div>
-            <DialogTitle>放弃未保存的修改？</DialogTitle>
-            <DialogDescription>当前未保存的配置和 API Key 将被丢弃</DialogDescription>
+            <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
+              放弃未保存的修改？
+            </DialogTitle>
+            <DialogDescription className="mt-1.5 mb-0 text-xs leading-[1.55] text-ink-secondary">
+              当前未保存的配置和 API Key 将被丢弃
+            </DialogDescription>
           </div>
         </div>
-        <div className="provider-dirty-actions">
+        <div className="mt-[18px] flex justify-end gap-2">
           <Button
             data-testid="provider-dirty-continue"
             type="button"
@@ -345,7 +406,7 @@ function ProviderDirtyDialog({
             继续编辑
           </Button>
           <Button
-            className="provider-dirty-discard"
+            className="bg-status-danger-strong! text-ink-on-strong! hover:bg-status-danger-strong-hover! hover:text-ink-on-strong!"
             data-testid="provider-dirty-discard"
             type="button"
             variant="primary"

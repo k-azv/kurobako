@@ -12,6 +12,8 @@ import {
   type RefObject,
 } from "react";
 import { useWavesurfer } from "@wavesurfer/react";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   ArrowLeft,
@@ -215,7 +217,8 @@ function MediaViewerContent({
       }}
     >
       <DialogContent
-        className="media-viewer"
+        className="media-viewer flex! max-h-[calc(100vh-48px)]! w-[min(820px,calc(100vw-48px))]! flex-col overflow-hidden! rounded-xl! border-border-subtle! bg-glass-popover! p-0! text-ink-primary! shadow-floating-composer! max-[760px]:max-h-[calc(100vh-24px)]! max-[760px]:w-[calc(100vw-24px)]!"
+        data-testid="media-viewer"
         aria-label="媒体查看器"
         finalFocus={restoreViewerFocus}
         onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
@@ -230,8 +233,15 @@ function MediaViewerContent({
           element={element}
           tools={
             value.kind === "audio" ? null : (
-              <div className="viewer-stage-tools">
+              <div
+                className="viewer-stage-tools absolute top-3.5 right-3.5 z-[2] flex gap-2"
+                data-testid="viewer-stage-tools"
+                data-viewer-control="true"
+              >
                 <button
+                  className="grid size-[34px] cursor-pointer place-items-center rounded-pill border border-border-emphasis bg-glass-panel/70 p-0 text-ink-primary transition-[background-color,border-color,color] duration-150 ease-optical hover:border-rim-focused hover:bg-glass-panel disabled:cursor-wait disabled:opacity-55 aria-pressed:border-border-emphasis aria-pressed:bg-interactive-strong"
+                  style={{ backdropFilter: "blur(var(--blur-panel))" }}
+                  data-media-focus="outer"
                   type="button"
                   aria-label="另存为"
                   title={exportBusy ? "正在保存" : "另存为"}
@@ -247,6 +257,9 @@ function MediaViewerContent({
                 </button>
                 {metadataAvailable ? (
                   <button
+                    className="grid size-[34px] cursor-pointer place-items-center rounded-pill border border-border-emphasis bg-glass-panel/70 p-0 text-ink-primary transition-[background-color,border-color,color] duration-150 ease-optical hover:border-rim-focused hover:bg-glass-panel disabled:cursor-wait disabled:opacity-55 aria-pressed:border-border-emphasis aria-pressed:bg-interactive-strong"
+                    style={{ backdropFilter: "blur(var(--blur-panel))" }}
+                    data-media-focus="outer"
                     type="button"
                     aria-label="生成信息"
                     title="生成信息"
@@ -461,16 +474,31 @@ function ViewerFooter({
   onExport,
   onClose,
 }: ViewerFooterProps) {
+  const stepButtonClass =
+    "grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-rest p-0 text-ink-secondary hover:bg-interactive-active hover:text-ink-primary disabled:cursor-default disabled:opacity-35";
+  const actionButtonClass =
+    "grid size-8 cursor-pointer place-items-center rounded-full border-0 bg-interactive-rest p-0 text-ink-secondary hover:bg-interactive-active hover:text-ink-primary disabled:cursor-wait disabled:opacity-55 aria-pressed:bg-interactive-active aria-pressed:text-ink-primary";
+
   return (
-    <footer className="viewer-footer">
-      <div className="viewer-meta-group">
-        <div className="viewer-title">{media.name || "媒体素材"}</div>
-        <div className="viewer-specs">{viewerSpecs(kind, media)}</div>
+    <footer
+      className="flex flex-none items-center justify-between gap-3 px-[18px] py-3.5 select-text"
+      data-testid="viewer-footer"
+    >
+      <div className="flex min-w-0 flex-col gap-[3px]">
+        <div className="cursor-text truncate text-[13.5px] font-semibold text-ink-primary select-text [overflow-wrap:anywhere]">
+          {media.name || "媒体素材"}
+        </div>
+        <div
+          className="cursor-text font-mono text-[11px] text-ink-secondary tabular-nums select-text [overflow-wrap:anywhere]"
+          data-testid="viewer-specs"
+        >
+          {viewerSpecs(kind, media)}
+        </div>
         {versions.length ? (
-          <div className="viewer-version-navigation" role="group" aria-label="生成版本浏览">
+          <div className="mt-0.5 flex items-center gap-1.5" role="group" aria-label="生成版本浏览">
             <button
               type="button"
-              className="viewer-version-step"
+              className={stepButtonClass}
               data-testid="viewer-version-previous"
               aria-label="上一版"
               title="上一版"
@@ -480,20 +508,29 @@ function ViewerFooter({
               <ArrowLeft size={14} />
             </button>
             <span
-              className="viewer-version-status"
+              className="inline-flex min-w-[92px] items-baseline justify-center gap-px font-mono text-[11px] whitespace-nowrap text-ink-secondary tabular-nums"
               data-testid="viewer-version-status"
               role="status"
               aria-live="polite"
             >
-              <b>{previewVersion ? `V${previewVersion.version_number}` : "历史版本"}</b>
+              <b className="font-semibold text-ink-primary">
+                {previewVersion ? `V${previewVersion.version_number}` : "历史版本"}
+              </b>
               <span> / 共 {versions.length} 版</span>
               {previewVersion?.id === selectedVersionID ? (
-                <em data-testid="viewer-version-selected">当前选用</em>
+                <Chip
+                  size="xs"
+                  variant="status"
+                  className="ml-1.5 h-auto! bg-interactive-active! px-1.5! py-px! font-sans text-[11px]! leading-tight text-ink-primary! ring-0"
+                  data-testid="viewer-version-selected"
+                >
+                  当前选用
+                </Chip>
               ) : null}
             </span>
             <button
               type="button"
-              className="viewer-version-step"
+              className={stepButtonClass}
               data-testid="viewer-version-next"
               aria-label="下一版"
               title="下一版"
@@ -505,25 +542,28 @@ function ViewerFooter({
           </div>
         ) : null}
       </div>
-      <div className="viewer-footer-actions">
+      <div className="flex flex-none items-center gap-2.5">
         {previewVersion && canSelectVersion ? (
-          <div ref={selectionAnchor} className="viewer-selection-anchor">
+          <div ref={selectionAnchor} className="flex">
             {showSelectVersion ? (
-              <button
+              <Button
                 type="button"
-                className="viewer-use-version"
+                variant="primary"
+                size="sm"
+                className="h-8! gap-[5px]! px-3.5! text-[11px]! font-bold!"
                 data-testid="viewer-use-version"
                 onClick={onSelectVersion}
               >
                 <Check size={14} />
                 <span>选用此版本</span>
-              </button>
+              </Button>
             ) : null}
           </div>
         ) : null}
-        <div className="viewer-actions">
+        <div className="flex flex-none items-center gap-2">
           {kind === "audio" && metadataAvailable ? (
             <button
+              className={actionButtonClass}
               type="button"
               aria-label="生成信息"
               title="生成信息"
@@ -536,6 +576,7 @@ function ViewerFooter({
           ) : null}
           {kind === "audio" ? (
             <button
+              className={actionButtonClass}
               type="button"
               aria-label="另存为"
               title={exportBusy ? "正在保存" : "另存为"}
@@ -546,7 +587,13 @@ function ViewerFooter({
               {exportBusy ? <LoaderCircle className="spin" size={17} /> : <Download size={17} />}
             </button>
           ) : null}
-          <button type="button" aria-label="关闭" title="关闭" onClick={onClose}>
+          <button
+            className={actionButtonClass}
+            type="button"
+            aria-label="关闭"
+            title="关闭"
+            onClick={onClose}
+          >
             <XIcon size={18} />
           </button>
         </div>
@@ -614,7 +661,8 @@ function MediaViewerStage({
   return (
     <div
       ref={stage}
-      className={`media-viewer-stage is-${kind}`}
+      className="media-viewer-stage relative flex h-[min(56vh,440px)] min-h-[240px] flex-[0_1_auto] items-center justify-center overflow-hidden rounded-t-xl bg-canvas"
+      data-media-focus="inset-overlay"
       role="group"
       aria-label="媒体查看器舞台"
       aria-keyshortcuts="Shift+F10"
@@ -625,6 +673,7 @@ function MediaViewerStage({
     >
       {kind === "image" ? (
         <img
+          className="h-full w-full max-w-none object-contain"
           src={media.media_url}
           alt={media.name || "图片素材"}
           decoding="async"
@@ -634,6 +683,7 @@ function MediaViewerStage({
       {kind === "video" ? (
         <video
           ref={setMediaElement}
+          className="h-full w-full max-w-none bg-canvas object-contain"
           aria-label={media.name || "视频素材"}
           playsInline
           preload="metadata"
@@ -651,8 +701,14 @@ function MediaViewerStage({
       ) : null}
       {tools}
       {kind === "video" ? (
-        <div className="media-viewer-video-controls">
+        <div
+          className="media-viewer-video-controls absolute inset-x-[18px] bottom-3.5 z-[2] flex items-center gap-2.5 rounded-pill bg-media-overlay px-2.5 py-[7px] shadow-rim-subtle"
+          data-testid="media-viewer-video-controls"
+          data-viewer-control="true"
+        >
           <button
+            className="grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse"
+            data-media-focus="outer"
             type="button"
             aria-label={playback.paused ? "播放视频" : "暂停视频"}
             data-testid="viewer-video-play"
@@ -676,7 +732,10 @@ function MediaViewerStage({
         </div>
       ) : null}
       {playback.error ? (
-        <p className="media-viewer-error" role="alert">
+        <p
+          className="absolute top-3 left-1/2 z-[4] m-0 max-w-[calc(100%-48px)] -translate-x-1/2 rounded-xs border border-status-failed-border bg-sunken px-2.5 py-1.5 text-[11px] text-status-failed"
+          role="alert"
+        >
           {playback.error}
         </p>
       ) : null}
@@ -698,9 +757,15 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
     waveformContent = <ViewerWaveform element={element} media={media} />;
   } else if (origin.error) {
     waveformContent = (
-      <div className="waveform-error" role="alert" data-testid="viewer-waveform-error">
+      <div
+        className="flex items-center gap-2 text-xs text-status-failed"
+        role="alert"
+        data-testid="viewer-waveform-error"
+      >
         <span>{`波形初始化失败：${origin.error}`}</span>
-        <button
+        <Button
+          variant="secondary"
+          size="sm"
           type="button"
           data-testid="viewer-waveform-retry"
           onPointerDown={(event) => event.stopPropagation()}
@@ -711,30 +776,39 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
           }}
         >
           点击重试
-        </button>
+        </Button>
       </div>
     );
   } else {
     waveformContent = (
-      <div className="waveform-placeholder" aria-hidden="true">
+      <div
+        className="waveform-placeholder flex h-[76px] items-center gap-[3px] opacity-50"
+        aria-hidden="true"
+      >
         {Array.from({ length: 48 }, (_unused, index) => (
-          <span key={index} style={{ height: `${8 + ((index * 9) % 28)}px` }} />
+          <span
+            key={index}
+            className="w-[2.5px] flex-none rounded-micro bg-ink-primary"
+            style={{ height: `${8 + ((index * 9) % 28)}px` }}
+          />
         ))}
       </div>
     );
   }
 
   return (
-    <div className="media-viewer-audio">
+    <div className="grid w-[min(760px,calc(100%-56px))] grid-cols-[42px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5">
       <audio
-        className="native-media-element"
+        className="pointer-events-none absolute size-0 opacity-0"
         aria-hidden="true"
         ref={setMediaElement}
         preload="metadata"
         {...playback.handlers}
       />
       <button
-        className="media-viewer-play"
+        className="media-viewer-play grid size-[42px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse"
+        data-media-focus="outer"
+        data-viewer-control="true"
         type="button"
         aria-label={playback.paused ? "播放音频" : "暂停音频"}
         data-testid="viewer-audio-play"
@@ -747,7 +821,9 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
         )}
       </button>
       <div
-        className="media-viewer-waveform nodrag"
+        className="media-viewer-waveform nodrag min-h-[76px] w-full cursor-pointer touch-none overflow-hidden"
+        data-testid="media-viewer-waveform"
+        data-viewer-control="true"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.preventDefault();
@@ -769,7 +845,11 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
       >
         {waveformContent}
       </div>
-      <div className="media-viewer-audio-controls">
+      <div
+        className="media-viewer-audio-controls relative z-[2] col-start-2 flex min-w-0 items-center gap-2.5 rounded-pill bg-media-overlay py-[5px] pr-2 pl-3 shadow-rim-subtle"
+        data-testid="media-viewer-audio-controls"
+        data-viewer-control="true"
+      >
         <MediaScrubber
           testID="viewer-audio-scrubber"
           label="音频进度"
@@ -814,7 +894,7 @@ function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: 
   return (
     <div
       ref={container}
-      className="media-viewer-waveform-track"
+      className="w-full"
       data-testid="viewer-audio-waveform"
       data-ready={isReady}
     />
@@ -844,14 +924,7 @@ function cssColorToken(name: string): string {
 }
 
 function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    Boolean(
-      target.closest(
-        ".media-viewer-video-controls, .media-viewer-audio-controls, .media-viewer-play, .media-viewer-waveform, .viewer-stage-tools",
-      ),
-    )
-  );
+  return target instanceof Element && Boolean(target.closest('[data-viewer-control="true"]'));
 }
 
 interface AudioWaveformOriginState {
@@ -925,10 +998,10 @@ function shouldNavigateViewerVersion(target: EventTarget | null, root: HTMLEleme
   if (!(target instanceof Element)) return false;
   if (
     target.closest(
-      "button,input,textarea,select,[role='slider'],[contenteditable='true'],.volume-control,.media-viewer-audio-controls",
+      "button,input,textarea,select,[role='slider'],[contenteditable='true'],.volume-control,[data-testid=media-viewer-audio-controls]",
     )
   ) {
     return false;
   }
-  return Boolean(target.closest(".media-viewer-stage"));
+  return Boolean(target.closest("[data-testid=media-viewer-stage]"));
 }

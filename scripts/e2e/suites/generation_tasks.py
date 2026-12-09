@@ -200,7 +200,7 @@ def _assert_downstream_follow(automation: Automation, source_id: str, downstream
 
 def _configure_providers(automation: Automation, fake: FakeProviderServer) -> dict[str, dict[str, Any]]:
     def wait_feedback(*, error: bool, fragment: str) -> None:
-        sel = ".provider-feedback.is-error" if error else ".provider-feedback"
+        sel = "[data-testid=provider-feedback][role=alert]" if error else "[data-testid=provider-feedback]"
         wait_for(automation, f"return [...document.querySelectorAll({json.dumps(sel)})].some(el=>el.textContent.includes({json.dumps(fragment)}));", fragment)
 
     def set_base_url(url: str) -> None:
@@ -260,7 +260,7 @@ def _configure_providers(automation: Automation, fake: FakeProviderServer) -> di
     click(automation, "[data-testid=provider-ping-button]")
     wait_feedback(error=True, fragment="远端服务暂时不可用")
     feedback_texts = automation.eval(
-        "return [...document.querySelectorAll('.provider-feedback.is-error,[role=alert]')]"
+        "return [...document.querySelectorAll('[data-testid=provider-feedback][role=alert],[role=alert]')]"
         ".map(el=>el.textContent?.trim()??'').filter(Boolean);"
     )
     assert feedback_texts and any("远端服务暂时不可用" in text for text in feedback_texts), feedback_texts
@@ -653,13 +653,13 @@ def _flow_task_controls(
     row_ok = automation.eval(
         f"const r=document.querySelector('[data-testid=\"task-item-{running_task['id']}\"]');"
         "const t=r?.querySelector('time')?.textContent?.trim()??'';"
-        "const th=r?.querySelector('.task-node-thumbnail');"
-        f"return r?.querySelector('.task-item-title')?.textContent==={json.dumps(node_name)} && "
-        "r?.querySelector('.task-item-model')?.textContent==='MiniMax-H3-Max' && "
+        "const th=r?.querySelector('[data-testid=\"task-node-thumbnail\"] [data-node-kind]');"
+        f"return r?.querySelector('[data-testid=\"task-item-title\"]')?.textContent==={json.dumps(node_name)} && "
+        "r?.querySelector('[data-testid=\"task-item-model\"]')?.textContent==='MiniMax-H3-Max' && "
         "/^\\d{2}:\\d{2}$|^\\d{2}-\\d{2} \\d{2}:\\d{2}$/.test(t) && th?.dataset.nodeKind==='video' && Boolean(th.querySelector('svg'));"
     )
     assert row_ok, "task list row metadata invalid"
-    click(automation, f"[data-testid=task-item-{running_task['id']}] .task-item-main")
+    click(automation, f"[data-testid=task-item-{running_task['id']}] [data-testid=task-item-main]")
     wait_for(
         automation,
         f"return !document.querySelector('[data-testid=task-list-popover]') && "

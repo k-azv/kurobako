@@ -152,7 +152,7 @@ describe("MediaExportCoordinator and MediaExportFeedback", () => {
       const feedback = view.byTestID("media-export-feedback");
       expect(feedback.getAttribute("role")).toBe(role);
       for (const expected of texts) expect(feedback.textContent).toContain(expected);
-      if (isCanvas) expect(feedback.classList.contains("is-canvas")).toBe(true);
+      if (isCanvas) expect(feedback.getAttribute("data-placement")).toBe("canvas");
     }
   });
 });

@@ -543,7 +543,7 @@ test("uncached initial provider load re-fetches latest locked_by_tasks when task
 
   expect(listCalls).toBe(2);
   const item = view.byTestID("provider-item-provider-a");
-  expect(item.querySelector(".provider-lock")).not.toBeNull();
+  expect(item.querySelector('[data-testid="provider-lock"]')).not.toBeNull();
   await click(item);
   expect(view.byTestID<HTMLButtonElement>("provider-delete-button").disabled).toBe(true);
   expect(view.byTestID<HTMLButtonElement>("provider-track-media").disabled).toBe(true);

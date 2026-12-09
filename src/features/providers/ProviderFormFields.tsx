@@ -1,6 +1,9 @@
 import type { Dispatch, SetStateAction } from "react";
 import { Plus, RefreshCw, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { Divider } from "@/components/ui/divider";
+import { InputWell } from "@/components/ui/input-well";
 import {
   Select,
   SelectContent,
@@ -8,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { formatApiError, type ProviderSummary } from "@/api/client";
 import {
   defaultSite,
@@ -83,6 +87,18 @@ export function providerErrorMessage(error: unknown): string {
   return formatApiError(error, "provider");
 }
 
+const SEGMENT_TRACK_CLASS =
+  "flex min-w-0 gap-1 rounded-pill border border-border-subtle bg-input p-[3px]";
+
+function segmentButtonClass(active: boolean): string {
+  return cn(
+    "h-[30px] min-w-0 flex-1 cursor-pointer truncate rounded-pill border-0 px-[11px] font-sans text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+    active
+      ? "bg-interactive-active text-ink-primary shadow-rim-subtle"
+      : "bg-transparent text-ink-muted hover:text-ink-primary",
+  );
+}
+
 function ProviderSiteSwitch({
   value,
   disabled,
@@ -93,14 +109,16 @@ function ProviderSiteSwitch({
   onChange: (site: ProviderForm["siteID"]) => void;
 }) {
   return (
-    <div className="provider-field">
-      <span>服务站点</span>
-      <div className="provider-site-switch" role="group" aria-label="服务站点">
+    <div className="grid min-w-0 gap-[7px]">
+      <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+        服务站点
+      </span>
+      <div className={SEGMENT_TRACK_CLASS} role="group" aria-label="服务站点">
         {sites.map((site) => (
           <button
             key={site.id}
             data-testid={`provider-site-${site.id}`}
-            className={value === site.id ? "is-active" : ""}
+            className={segmentButtonClass(value === site.id)}
             type="button"
             aria-pressed={value === site.id}
             disabled={disabled}
@@ -110,7 +128,9 @@ function ProviderSiteSwitch({
           </button>
         ))}
       </div>
-      <small className="provider-site-url">{siteBaseURL(value)}</small>
+      <small className="font-mono text-xs leading-normal text-ink-muted">
+        {siteBaseURL(value)}
+      </small>
     </div>
   );
 }
@@ -124,12 +144,14 @@ interface TextProviderPresetProps {
 function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) {
   return form.track === "text" ? (
     <>
-      <div className="provider-field">
-        <span>服务类型</span>
-        <div className="provider-preset-switch" role="group" aria-label="LLM 服务类型">
+      <div className="grid min-w-0 gap-[7px]">
+        <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+          服务类型
+        </span>
+        <div className={SEGMENT_TRACK_CLASS} role="group" aria-label="LLM 服务类型">
           <button
             data-testid="provider-preset-minimax"
-            className={form.presetID === presetID ? "is-active" : ""}
+            className={segmentButtonClass(form.presetID === presetID)}
             type="button"
             aria-pressed={form.presetID === presetID}
             disabled={locked}
@@ -147,7 +169,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
           </button>
           <button
             data-testid="provider-custom"
-            className={form.presetID === "" ? "is-active" : ""}
+            className={segmentButtonClass(form.presetID === "")}
             type="button"
             aria-pressed={form.presetID === ""}
             disabled={locked}
@@ -174,8 +196,10 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
         />
       ) : (
         <>
-          <div className="provider-field">
-            <span>接口协议</span>
+          <div className="grid min-w-0 gap-[7px]">
+            <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+              接口协议
+            </span>
             <Select
               items={protocols}
               value={form.protocol}
@@ -191,7 +215,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
             >
               <SelectTrigger
                 type="button"
-                className="provider-select-trigger"
+                className="h-[38px]! w-full rounded-md! border-transparent! px-[11px]! font-sans text-[13px]! hover:border-transparent! hover:bg-input-hover!"
                 data-testid="provider-protocol"
                 aria-label="接口协议"
               >
@@ -199,10 +223,11 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
                   {(current) => protocolLabel(String(current ?? form.protocol))}
                 </SelectValue>
               </SelectTrigger>
-              <SelectContent className="provider-select-popup" alignItemWithTrigger={false}>
+              <SelectContent className="rounded-md! p-1.5!" alignItemWithTrigger={false}>
                 {protocols.map((protocol) => (
                   <SelectItem
                     key={protocol.value}
+                    className="min-h-[34px]! px-2.5! text-[13px]!"
                     value={protocol.value}
                     data-testid={`provider-protocol-option-${protocol.value}`}
                   >
@@ -213,9 +238,13 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
             </Select>
           </div>
 
-          <label className="provider-field">
-            <span>Base URL</span>
-            <input
+          <label className="grid min-w-0 gap-[7px]">
+            <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+              Base URL
+            </span>
+            <InputWell
+              radius="md"
+              className="h-[38px] border-transparent px-[11px] focus:border-border-emphasis focus:bg-input-hover"
               data-testid="provider-base-url-input"
               value={form.baseURL}
               placeholder="https://example.com/v1"
@@ -238,10 +267,10 @@ interface ProviderTrackSwitchProps {
 
 function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSwitchProps) {
   return (
-    <div className="provider-track-switch" role="group" aria-label="服务商分类">
+    <div className={SEGMENT_TRACK_CLASS} role="group" aria-label="服务商分类">
       <button
         data-testid="provider-track-media"
-        className={form.track === "media" ? "is-active" : ""}
+        className={segmentButtonClass(form.track === "media")}
         type="button"
         aria-pressed={form.track === "media"}
         disabled={locked}
@@ -259,7 +288,7 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
       </button>
       <button
         data-testid="provider-track-text"
-        className={form.track === "text" ? "is-active" : ""}
+        className={segmentButtonClass(form.track === "text")}
         type="button"
         aria-pressed={form.track === "text"}
         disabled={locked}
@@ -323,11 +352,13 @@ export function ProviderConnectionFields({
       />
 
       {form.track === "media" ? (
-        <div className="provider-field">
-          <span>服务类型</span>
-          <div className="provider-preset-row">
-            <strong>{presetName}</strong>
-            <span>内置图片、视频、音频模型</span>
+        <div className="grid min-w-0 gap-[7px]">
+          <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+            服务类型
+          </span>
+          <div className="flex h-[38px] items-center justify-between gap-3 rounded-md bg-interactive-subtle px-[11px]">
+            <strong className="text-[13px] text-ink-primary">{presetName}</strong>
+            <span className="text-xs text-ink-muted">内置图片、视频、音频模型</span>
           </div>
         </div>
       ) : null}
@@ -349,12 +380,18 @@ export function ProviderConnectionFields({
         />
       ) : null}
 
-      <label className="provider-field">
-        <span>
+      <label className="grid min-w-0 gap-[7px]">
+        <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
           API Key
-          {editing?.has_api_key ? <small>{editing.api_key_masked}</small> : null}
+          {editing?.has_api_key ? (
+            <small className="font-mono text-xs font-medium text-ink-muted">
+              {editing.api_key_masked}
+            </small>
+          ) : null}
         </span>
-        <input
+        <InputWell
+          radius="md"
+          className="h-[38px] border-transparent px-[11px] focus:border-border-emphasis focus:bg-input-hover"
           data-testid="provider-api-key-input"
           type="password"
           autoComplete="off"
@@ -368,8 +405,9 @@ export function ProviderConnectionFields({
         />
       </label>
       {editing?.has_api_key ? (
-        <label className="provider-check">
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
           <input
+            className="size-3.5 accent-accent disabled:cursor-not-allowed disabled:opacity-45"
             data-testid="provider-clear-key"
             type="checkbox"
             checked={clearAPIKey}
@@ -383,8 +421,9 @@ export function ProviderConnectionFields({
         </label>
       ) : null}
       {locked && keyChanged ? (
-        <label className="provider-check provider-check--warning">
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-status-failed">
           <input
+            className="size-3.5 accent-accent disabled:cursor-not-allowed disabled:opacity-45"
             data-testid="provider-confirm-same-account"
             type="checkbox"
             checked={confirmSameAccount}
@@ -407,15 +446,22 @@ interface ModelGroupProps {
 
 function ModelGroup({ title, values, onRemove, disabled }: ModelGroupProps): React.JSX.Element {
   return (
-    <div className="provider-model-group">
-      <span>{title}</span>
+    <div className="grid gap-1.5">
+      <span className="text-xs font-semibold text-ink-muted">{title}</span>
       {values.length ? (
-        <div className="provider-model-list">
+        <div className="flex flex-wrap gap-[5px]" data-testid="provider-model-list">
           {values.map((value) => (
-            <span key={value} className="provider-model-chip">
-              {value}
+            <Chip
+              key={value}
+              variant="status"
+              size="sm"
+              tabular
+              className="max-w-full gap-1 bg-interactive-rest px-2 font-mono text-xs font-normal text-ink-secondary ring-0"
+            >
+              <span className="truncate">{value}</span>
               {onRemove ? (
                 <button
+                  className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-active hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
                   type="button"
                   aria-label={`移除模型 ${value}`}
                   title="移除"
@@ -425,11 +471,11 @@ function ModelGroup({ title, values, onRemove, disabled }: ModelGroupProps): Rea
                   <XIcon size={10} />
                 </button>
               ) : null}
-            </span>
+            </Chip>
           ))}
         </div>
       ) : (
-        <p>暂无模型</p>
+        <p className="m-0 text-[13px] text-ink-muted">暂无模型</p>
       )}
     </div>
   );
@@ -459,9 +505,10 @@ export function ProviderModels({
   editing,
 }: ProviderModelsProps): React.JSX.Element | null {
   return form.track === "text" ? (
-    <section className="provider-models">
-      <header>
-        <h4>可用模型</h4>
+    <section className="grid gap-2.5">
+      <Divider />
+      <header className="flex items-center justify-between gap-3 pt-0.5">
+        <h4 className="m-0 text-[13px] font-semibold text-ink-primary">可用模型</h4>
         <Button
           data-testid="provider-discover-models"
           type="button"
@@ -474,9 +521,14 @@ export function ProviderModels({
           拉取模型
         </Button>
       </header>
-      {discoverDisabled ? <p className="provider-model-hint">保存连接配置后可拉取模型</p> : null}
-      <div className="provider-model-compose">
-        <input
+      {discoverDisabled ? (
+        <p className="m-0 text-[13px] text-ink-muted">保存连接配置后可拉取模型</p>
+      ) : null}
+      <div className="flex gap-1.5">
+        <InputWell
+          radius="pill"
+          size="sm"
+          className="h-8 flex-1 border-transparent px-2.5 text-[13px] focus:border-border-emphasis"
           data-testid="provider-manual-model-input"
           value={manualModel}
           placeholder="输入模型 ID，回车添加"

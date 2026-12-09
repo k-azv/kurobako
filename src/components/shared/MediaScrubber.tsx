@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { cn } from "@/lib/utils";
 
 export function MediaScrubber({
   value,
@@ -22,10 +23,14 @@ export function MediaScrubber({
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
 
   return (
-    <div className={`media-scrubber ${className}`.trim()} data-testid={testID}>
+    <div
+      className={cn("media-scrubber flex min-w-0 flex-1 items-center gap-[7px]", className)}
+      data-testid={testID}
+    >
       <div
         ref={track}
-        className="media-scrubber-track"
+        className="media-scrubber-track relative h-1 min-w-0 flex-1 cursor-pointer touch-none overflow-hidden rounded-pill bg-interactive-strong"
+        data-media-focus="outer"
         role="slider"
         tabIndex={0}
         aria-label={label}
@@ -73,10 +78,13 @@ export function MediaScrubber({
           }
         }}
       >
-        <span className="media-scrubber-fill" style={{ width: `${ratio * 100}%` }} />
+        <span
+          className="media-scrubber-fill pointer-events-none absolute inset-y-0 left-0 rounded-pill bg-ink-primary"
+          style={{ width: `${ratio * 100}%` }}
+        />
       </div>
       {showTime ? (
-        <span className="media-scrubber-time">
+        <span className="media-scrubber-time font-mono text-[11px] whitespace-nowrap text-ink-primary/80 tabular-nums">
           {formatTime(value)} / {formatTime(max)}
         </span>
       ) : null}

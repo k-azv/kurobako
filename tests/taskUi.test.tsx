@@ -257,20 +257,21 @@ describe("TaskListPopover and NodeThumbnail", () => {
     });
 
     const row = ready.byTestID("task-item-running");
-    expect(selText(row, ".task-item-title")).toBe("镜头 02 · 转场推镜");
-    expect(selText(row, ".task-item-model")).toBe("seedance-1.5");
+    expect(selText(row, '[data-testid="task-item-title"]')).toBe("镜头 02 · 转场推镜");
+    expect(selText(row, '[data-testid="task-item-model"]')).toBe("seedance-1.5");
     expect(selText(row, "time")).toBe(formatTaskSubmittedAt(running.created_at));
-    const thumb = row.querySelector(".task-node-thumbnail img");
+    const thumb = row.querySelector('[data-testid="task-node-thumbnail"] img');
     expect(thumb?.getAttribute("src")).toBe(url);
     expect(thumb?.getAttribute("alt")).toBe("");
-    const label = row.querySelector(".task-item-main")?.getAttribute("aria-label") ?? "";
+    const label =
+      row.querySelector('[data-testid="task-item-main"]')?.getAttribute("aria-label") ?? "";
     for (const part of ["镜头 02 · 转场推镜", taskStatusLabel(running), "seedance-1.5"])
       expect(label).toContain(part);
 
     const delRow = ready.byTestID("task-item-deleted-node");
-    expect(selText(delRow, ".task-item-title")).toBe("图片节点");
-    expect(selText(delRow, ".task-item-removed")).toBe("节点已移除");
-    expect(delRow.querySelector("button.task-item-main")).toBeNull();
+    expect(selText(delRow, '[data-testid="task-item-title"]')).toBe("图片节点");
+    expect(selText(delRow, '[data-testid="task-item-removed"]')).toBe("节点已移除");
+    expect(delRow.querySelector('button[data-testid="task-item-main"]')).toBeNull();
     absent(ready, "task-failure-edit-draft-deleted-node");
     expect(ready.queryTestID("task-action-cancel-active")).not.toBeNull();
     await click(delRow);
@@ -282,8 +283,8 @@ describe("TaskListPopover and NodeThumbnail", () => {
 
     const loading = await renderList([deleted], { canvasReadState: "loading" });
     const loadRow = loading.byTestID("task-item-deleted-node");
-    expect(loadRow.querySelector(".task-item-removed")).toBeNull();
-    await click(loadRow.querySelector<HTMLButtonElement>("button.task-item-main")!);
+    expect(loadRow.querySelector('[data-testid="task-item-removed"]')).toBeNull();
+    await click(loadRow.querySelector<HTMLButtonElement>('button[data-testid="task-item-main"]')!);
     expect(loading.onFocusNode).toHaveBeenCalledWith("node-deleted");
     await click(loading.byTestID("task-failure-edit-draft-deleted-node"));
     expect(loading.onEditDraft).toHaveBeenCalledWith("node-deleted");

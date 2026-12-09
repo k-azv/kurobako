@@ -252,7 +252,7 @@ def _verify_image_flow(automation: Automation, project: str, fixtures: dict[str,
     _wait_image(automation, image_node, pw, ph)
 
     _open_node_viewer(automation, image_node)
-    wait_for(automation, f"const img=document.querySelector('.media-viewer img');return !!img&&img.complete&&img.naturalWidth==={pw};", "image viewer open")
+    wait_for(automation, f"const img=document.querySelector('[data-testid=media-viewer] img');return !!img&&img.complete&&img.naturalWidth==={pw};", "image viewer open")
     dom.close_viewer(automation)
     return image_node
 
@@ -498,8 +498,8 @@ def _verify_viewer_volume(
     wait_for(automation, "const p=document.querySelector('[data-testid=viewer-volume-popover]');return p&&parseFloat(getComputedStyle(p).opacity)>0.99;", "viewer volume popover")
 
     geom = automation.eval(
-        f"const vr=document.querySelector('.ui-dialog.media-viewer').getBoundingClientRect(),"
-        f"sr=document.querySelector('.media-viewer-stage').getBoundingClientRect(),bar=document.querySelector({json.dumps(bar_selector)}),"
+        f"const vr=document.querySelector('[data-testid=media-viewer]').getBoundingClientRect(),"
+        f"sr=document.querySelector('[data-testid=media-viewer-stage]').getBoundingClientRect(),bar=document.querySelector({json.dumps(bar_selector)}),"
         "btn=document.querySelector('[data-testid=viewer-volume-mute]').getBoundingClientRect(),"
         "pop=document.querySelector('[data-testid=viewer-volume-popover]'),pr=pop.getBoundingClientRect(),"
         f"m=document.querySelector({json.dumps(media_selector)});"
@@ -600,7 +600,7 @@ def _verify_viewer_and_stage_menu(
     wait_for(automation, "return document.querySelector('[data-testid=viewer-version-status]')?.textContent.includes('V1 / 共 2 版');", "viewer V1")
 
     tool_menus = automation.eval(
-        "const res=[];for(const b of document.querySelectorAll('.viewer-stage-tools button')){b.focus();const r=b.getBoundingClientRect();"
+        "const res=[];for(const b of document.querySelectorAll('[data-testid=viewer-stage-tools] button')){b.focus();const r=b.getBoundingClientRect();"
         "const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:r.x+r.width/2,clientY:r.y+r.height/2});"
         "b.dispatchEvent(ev);await new Promise(requestAnimationFrame);"
         "res.push({label:b.getAttribute('aria-label'),prevented:ev.defaultPrevented,focused:document.activeElement===b,menu:!!document.querySelector('[data-testid=viewer-stage-menu]')});}"
@@ -623,7 +623,7 @@ def _verify_viewer_and_stage_menu(
 
     # 规格文本选区右键放行
     sel = automation.eval(
-        "const sp=document.querySelector('.viewer-specs'),rg=document.createRange();rg.selectNodeContents(sp);"
+        "const sp=document.querySelector('[data-testid=viewer-specs]'),rg=document.createRange();rg.selectNodeContents(sp);"
         "const s=window.getSelection();s.removeAllRanges();s.addRange(rg);"
         "const r=rg.getClientRects()[0]||rg.getBoundingClientRect(),x=r.left+Math.min(3,r.width/2),y=r.top+r.height/2;"
         "const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,buttons:2,clientX:x,clientY:y});"
@@ -635,9 +635,9 @@ def _verify_viewer_and_stage_menu(
     # 共享导出协调（禁用重入、另存为回执与取消静默）
     _install_deferred_export(automation)
     try:
-        dom.click(automation, ".media-viewer [aria-label=另存为]")
+        dom.click(automation, "[data-testid=media-viewer] [aria-label=另存为]")
         wait_for(automation, "return document.querySelector('[data-testid=media-export-feedback]')?.dataset.state==='choosing';", "export choosing")
-        dom.click(automation, ".media-viewer [aria-label=另存为]")
+        dom.click(automation, "[data-testid=media-viewer] [aria-label=另存为]")
         assert automation.eval("return window.__e2eExport.count;") == 1
         _contextmenu_stage(automation, expect_export_focus=False)
         assert automation.eval("const i=document.querySelector('[data-testid=viewer-stage-export]');return i?.getAttribute('aria-disabled')==='true'&&i.textContent.includes('正在保存');")
@@ -649,10 +649,10 @@ def _verify_viewer_and_stage_menu(
         media_fixtures.wait_export_bytes(out_img, primary_path)
         wait_for(automation, "return document.querySelector('[data-testid=media-export-feedback]')?.dataset.state==='saved';", "viewer export saved")
         dom.close_viewer(automation)
-        wait_for(automation, f"const f=document.querySelector('.media-export-feedback.is-canvas');return f?.dataset.state==='saved'&&f.textContent.includes({json.dumps(str(out_img))});", "canvas export receipt")
+        wait_for(automation, f"const f=document.querySelector('[data-testid=media-export-feedback][data-placement=canvas]');return f?.dataset.state==='saved'&&f.textContent.includes({json.dumps(str(out_img))});", "canvas export receipt")
 
         _open_node_viewer(automation, image_node)
-        dom.click(automation, ".media-viewer [aria-label=另存为]")
+        dom.click(automation, "[data-testid=media-viewer] [aria-label=另存为]")
         wait_for(automation, "return document.querySelector('[data-testid=media-export-feedback]')?.dataset.state==='choosing';", "cancel choosing")
         _resolve_deferred_export(automation, "")
         dom.wait_selector(automation, "[data-testid=media-export-feedback]", "cancel silent", absent=True)
@@ -668,22 +668,22 @@ def _verify_viewer_and_stage_menu(
     # 视频查看器：键盘隔离、音量同步、scene-08、离开视口保留流（emptied===0）
     _open_node_viewer(automation, video_id)
     before_canvas = dom.mygo_call(automation, "Projects.GetCanvas", project)
-    dom.press_key(automation, ".media-viewer [aria-label=关闭]", "Delete", focus=True)
-    dom.press_key(automation, ".media-viewer [aria-label=关闭]", "z", control=True)
+    dom.press_key(automation, "[data-testid=media-viewer] [aria-label=关闭]", "Delete", focus=True)
+    dom.press_key(automation, "[data-testid=media-viewer] [aria-label=关闭]", "z", control=True)
     time.sleep(0.2)
     assert dom.mygo_call(automation, "Projects.GetCanvas", project) == before_canvas
 
-    specs = dom.text_of(automation, ".media-viewer .viewer-specs")
+    specs = dom.text_of(automation, "[data-testid=media-viewer] [data-testid=viewer-specs]")
     assert "160×90" in specs and "10 fps" in specs and "0:10" in specs, specs
-    _verify_viewer_volume(automation, ".media-viewer-video-controls", ".media-viewer video", f'[data-id="{video_id}"] video', "[data-testid=viewer-video-play]", 60)
+    _verify_viewer_volume(automation, "[data-testid=media-viewer-video-controls]", "[data-testid=media-viewer] video", f'[data-id="{video_id}"] video', "[data-testid=viewer-video-play]", 60)
 
-    automation.eval("document.querySelector('.media-viewer video').muted=true;return true;")
+    automation.eval("document.querySelector('[data-testid=media-viewer] video').muted=true;return true;")
     dom.click(automation, "[data-testid=viewer-video-play]")
-    wait_for(automation, "const v=document.querySelector('.media-viewer video');return !v.paused&&v.currentTime>0;", "viewer video play")
+    wait_for(automation, "const v=document.querySelector('[data-testid=media-viewer] video');return !v.paused&&v.currentTime>0;", "viewer video play")
     _click_slider_at(automation, "[data-testid=viewer-video-scrubber] [role=slider]", 0.4)
-    wait_for(automation, "const v=document.querySelector('.media-viewer video');return !v.seeking&&Math.abs(v.currentTime-4)<0.5;", "viewer video seek")
+    wait_for(automation, "const v=document.querySelector('[data-testid=media-viewer] video');return !v.seeking&&Math.abs(v.currentTime-4)<0.5;", "viewer video seek")
     dom.click(automation, "[data-testid=viewer-video-play]")
-    wait_for(automation, "return document.querySelector('.media-viewer video').paused;", "viewer video pause")
+    wait_for(automation, "return document.querySelector('[data-testid=media-viewer] video').paused;", "viewer video pause")
     ctx.capture_scene(automation, "kurobako-scene-08-video-viewer.png")
 
     automation.eval(
@@ -694,11 +694,11 @@ def _verify_viewer_and_stage_menu(
     wait_for(automation, f"return document.querySelector('[data-id=\"{video_id}\"]').getBoundingClientRect().right<0;", "video offscreen")
     time.sleep(0.25)
     assert automation.eval(
-        f"return [document.querySelector('.media-viewer video'),document.querySelector('[data-id=\"{video_id}\"] video')]"
+        f"return [document.querySelector('[data-testid=media-viewer] video'),document.querySelector('[data-id=\"{video_id}\"] video')]"
         ".every(p=>Boolean(p.getAttribute('src'))&&p.readyState>=1)&&window.__offscreenEmptied===0;"
     ), "viewer must retain active stream when node moves offscreen"
     automation.eval(
-        f"window.__rel=[document.querySelector('.media-viewer video'),document.querySelector('[data-id=\"{video_id}\"] video')];return true;"
+        f"window.__rel=[document.querySelector('[data-testid=media-viewer] video'),document.querySelector('[data-id=\"{video_id}\"] video')];return true;"
     )
     dom.close_viewer(automation)
     wait_for(automation, "return !window.__rel[0].isConnected&&!window.__rel[0].getAttribute('src')&&!window.__rel[1].getAttribute('src')&&window.__offscreenEmptied>=1;", "offscreen release after viewer close")
@@ -711,24 +711,24 @@ def _verify_viewer_and_stage_menu(
     _open_node_viewer(automation, audio_id)
     dom.wait_selector(automation, "[data-testid=viewer-audio-waveform][data-ready=true]", "viewer waveform ready")
     align = automation.eval(
-        "const w=document.querySelector('.media-viewer-waveform').getBoundingClientRect(),b=document.querySelector('.media-viewer-audio-controls').getBoundingClientRect();"
+        "const w=document.querySelector('[data-testid=media-viewer-waveform]').getBoundingClientRect(),b=document.querySelector('[data-testid=media-viewer-audio-controls]').getBoundingClientRect();"
         "return {l:Math.abs(w.left-b.left),r:Math.abs(w.right-b.right)};"
     )
     assert align["l"] < 2 and align["r"] < 2, align
-    _verify_viewer_volume(automation, ".media-viewer-audio-controls", ".media-viewer audio", f'[data-id="{audio_id}"] audio', "[data-testid=viewer-audio-play]", 80)
+    _verify_viewer_volume(automation, "[data-testid=media-viewer-audio-controls]", "[data-testid=media-viewer] audio", f'[data-id="{audio_id}"] audio', "[data-testid=viewer-audio-play]", 80)
 
-    automation.eval("document.querySelector('.media-viewer audio').currentTime=2;return true;")
+    automation.eval("document.querySelector('[data-testid=media-viewer] audio').currentTime=2;return true;")
     time.sleep(0.2)
     wave_rc = automation.eval(
-        "const wf=document.querySelector('.media-viewer-waveform'),au=document.querySelector('.media-viewer audio'),r=wf.getBoundingClientRect();"
+        "const wf=document.querySelector('[data-testid=media-viewer-waveform]'),au=document.querySelector('[data-testid=media-viewer] audio'),r=wf.getBoundingClientRect();"
         "const b={bubbles:true,cancelable:true,view:window,button:2,buttons:2,clientX:r.left+r.width*0.5,clientY:r.top+r.height*0.5,pointerId:31,pointerType:'mouse',isPrimary:true};"
         "wf.dispatchEvent(new PointerEvent('pointerdown',b));wf.dispatchEvent(new PointerEvent('pointerup',{...b,buttons:0}));"
         "const ev=new MouseEvent('contextmenu',b);return {d:wf.dispatchEvent(ev),p:ev.defaultPrevented,t:au.currentTime,menu:!!document.querySelector('[data-testid=viewer-stage-menu]')};"
     )
     assert not wave_rc["d"] and wave_rc["p"] and not wave_rc["menu"] and abs(wave_rc["t"] - 2) < 0.25, wave_rc
 
-    _click_slider_at(automation, ".media-viewer-waveform", 0.5)
-    wait_for(automation, "return Math.abs(document.querySelector('.media-viewer audio').currentTime-5)<0.6;", "viewer waveform seek")
+    _click_slider_at(automation, "[data-testid=media-viewer-waveform]", 0.5)
+    wait_for(automation, "return Math.abs(document.querySelector('[data-testid=media-viewer] audio').currentTime-5)<0.6;", "viewer waveform seek")
     ctx.capture_scene(automation, "kurobako-scene-06-media-viewer.png")
     dom.close_viewer(automation)
 
@@ -799,21 +799,21 @@ def _run_short_viewer(ctx: SuiteContext) -> None:
                 _open_node_viewer(automation, audio_node)
                 dom.wait_selector(automation, "[data-testid=viewer-audio-waveform][data-ready=true]", "short waveform")
                 dom.real_click(automation, "[data-testid=viewer-audio-play]")
-                wait_for(automation, "const a=document.querySelector('.media-viewer audio');return a&&!a.paused&&a.currentTime>0;", "short playing")
+                wait_for(automation, "const a=document.querySelector('[data-testid=media-viewer] audio');return a&&!a.paused&&a.currentTime>0;", "short playing")
                 dom.real_click(automation, "[data-testid=viewer-volume-mute]")
                 wait_for(automation, "const p=document.querySelector('[data-testid=viewer-volume-popover]');return p&&parseFloat(getComputedStyle(p).opacity)>0.99;", "short popover")
                 b = automation.eval(
-                    "const v=document.querySelector('.ui-dialog.media-viewer').getBoundingClientRect(),"
-                    "s=document.querySelector('.media-viewer-stage').getBoundingClientRect(),"
-                    "f=document.querySelector('.viewer-footer').getBoundingClientRect(),"
+                    "const v=document.querySelector('[data-testid=media-viewer]').getBoundingClientRect(),"
+                    "s=document.querySelector('[data-testid=media-viewer-stage]').getBoundingClientRect(),"
+                    "f=document.querySelector('[data-testid=viewer-footer]').getBoundingClientRect(),"
                     "p=document.querySelector('[data-testid=viewer-volume-popover]').getBoundingClientRect();"
                     "return {w:innerWidth,h:innerHeight,pt:p.top,pb:p.bottom,st:s.top,sb:s.bottom,vt:v.top,vb:v.bottom,fb:f.bottom,"
                     "inVp:p.left>=0&&p.right<=innerWidth&&p.top>=0&&p.bottom<=innerHeight};"
                 )
                 assert b["w"] == 860 and b["h"] == 560 and b["inVp"], b
                 assert b["pt"] >= b["st"] and b["pb"] <= b["sb"] and b["pt"] >= b["vt"] and b["pb"] <= b["vb"] and b["fb"] <= b["vb"] + 0.5, b
-                dom.press_escape(automation, ".media-viewer")
-                dom.wait_selector(automation, ".media-viewer", "short viewer close", absent=True)
+                dom.press_escape(automation, "[data-testid=media-viewer]")
+                dom.wait_selector(automation, "[data-testid=media-viewer]", "short viewer close", absent=True)
                 dom.flush_pending(automation)
                 automation.menu("文件", "退出 Kurobako")
 

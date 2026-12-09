@@ -354,9 +354,9 @@ def run_single_instance(ctx: SuiteContext) -> None:
 
 def _verify_task_popover(automation: Automation) -> None:
     layout = automation.eval(
-        "const p=document.querySelector('.project-hud').getBoundingClientRect(),"
+        "const p=document.querySelector('[data-testid=\"project-hud\"]').getBoundingClientRect(),"
         "t=document.querySelector('[data-testid=\"task-list-trigger\"]').getBoundingClientRect(),"
-        "s=getComputedStyle(document.querySelector('.project-hud'));"
+        "s=getComputedStyle(document.querySelector('[data-testid=\"project-hud\"]'));"
         "return {projectTop:p.top,projectLeft:p.left,paddingTop:s.paddingTop,paddingLeft:s.paddingLeft,taskRight:t.right,viewportWidth:innerWidth};"
     )
     assert abs(layout["projectTop"] - 16) < 2, layout
@@ -525,7 +525,7 @@ def _verify_project_card_menu(automation: Automation, project_id: str, name: str
     press_escape(automation)
     wait_for(
         automation,
-        f"return !document.querySelector('[data-testid=\"{input_tid}\"]')&&document.querySelector({json.dumps(card_sel + ' .project-card-title')})?.textContent.trim()==={json.dumps(name)};",
+        f"return !document.querySelector('[data-testid=\"{input_tid}\"]')&&document.querySelector({json.dumps(card_sel + ' [data-testid=\"project-card-title\"]')})?.textContent.trim()==={json.dumps(name)};",
         "menu rename cancel",
     )
     assert mygo_call(automation, "Projects.GetProject", project_id)["name"] == name
@@ -547,7 +547,7 @@ def _verify_project_card_menu(automation: Automation, project_id: str, name: str
     set_input(automation, input_tid, menu_renamed, follow_up="el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));")
     wait_for(
         automation,
-        f"return !document.querySelector('[data-testid=\"{input_tid}\"]')&&document.querySelector({json.dumps(card_sel + ' .project-card-title')})?.textContent.trim()==={json.dumps(menu_renamed)};",
+        f"return !document.querySelector('[data-testid=\"{input_tid}\"]')&&document.querySelector({json.dumps(card_sel + ' [data-testid=\"project-card-title\"]')})?.textContent.trim()==={json.dumps(menu_renamed)};",
         "menu rename commit",
     )
     return menu_renamed
@@ -584,14 +584,14 @@ def _verify_home_search(automation: Automation, alpha_id: str, alpha_name: str, 
     beta_name = f"Beta 站台 {stamp}"
     create_project(automation, beta_name)
     back_to_projects(automation)
-    titles = lambda: automation.eval("return [...document.querySelectorAll('.project-grid .project-card .project-card-title')].map(e=>e.textContent.trim());")
+    titles = lambda: automation.eval("return [...document.querySelectorAll('[data-testid=\"project-list\"] [data-project-card] [data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());")
     assert sorted(titles()) == sorted([alpha_name, beta_name]), titles()
 
     set_input(automation, "project-search-input", "alpha")
-    wait_for(automation, f"return [...document.querySelectorAll('.project-card-title')].map(e=>e.textContent.trim()).join('|')==={json.dumps(alpha_name)};", "case-insensitive search")
+    wait_for(automation, f"return [...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim()).join('|')==={json.dumps(alpha_name)};", "case-insensitive search")
     wait_selector(automation, "[data-testid=project-search-clear]", "search clear button")
     click(automation, "[data-testid=project-search-clear]")
-    wait_for(automation, "return document.querySelectorAll('.project-grid .project-card').length===2;", "search cleared")
+    wait_for(automation, "return document.querySelectorAll('[data-testid=\"project-list\"] [data-project-card]').length===2;", "search cleared")
 
     set_input(automation, "project-search-input", f"missing-{stamp}")
     wait_for(
@@ -600,7 +600,7 @@ def _verify_home_search(automation: Automation, alpha_id: str, alpha_name: str, 
         "filter empty state",
     )
     click(automation, "[data-testid=project-filter-empty] button")
-    wait_for(automation, "return document.querySelectorAll('.project-grid .project-card').length===2;", "filter empty cleared")
+    wait_for(automation, "return document.querySelectorAll('[data-testid=\"project-list\"] [data-project-card]').length===2;", "filter empty cleared")
 
     search_term = f"persist-{stamp}"
     persistent_name = f"Persist-{stamp} 新镜头"
@@ -608,7 +608,7 @@ def _verify_home_search(automation: Automation, alpha_id: str, alpha_name: str, 
     persistent_id = create_project(automation, persistent_name)
     back_to_projects(automation)
     wait_for(automation, f"return document.querySelector('[data-testid=project-search-input]')?.value==={json.dumps(search_term)};", "search persistence")
-    wait_for(automation, f"return [...document.querySelectorAll('.project-card-title')].some(e=>e.textContent.trim()==={json.dumps(persistent_name)});", "filtered new project")
+    wait_for(automation, f"return [...document.querySelectorAll('[data-testid=\"project-card-title\"]')].some(e=>e.textContent.trim()==={json.dumps(persistent_name)});", "filtered new project")
 
     renamed = f"Renamed-{stamp} 新镜头"
     click(automation, f"[data-testid=rename-project-{persistent_id}]")
@@ -622,7 +622,7 @@ def _verify_home_search(automation: Automation, alpha_id: str, alpha_name: str, 
     wait_selector(automation, "[data-testid=project-filter-empty]", "renamed exits search")
     wait_for(automation, "return document.activeElement?.getAttribute('data-testid')==='project-search-input';", "rename focus return to search")
     click(automation, "[data-testid=project-filter-empty] button")
-    wait_for(automation, f"return [...document.querySelectorAll('.project-card-title')].some(e=>e.textContent.trim()==={json.dumps(renamed)});", "renamed project visible")
+    wait_for(automation, f"return [...document.querySelectorAll('[data-testid=\"project-card-title\"]')].some(e=>e.textContent.trim()==={json.dumps(renamed)});", "renamed project visible")
     assert mygo_call(automation, "Projects.GetProject", alpha_id)["name"] == alpha_name
     return persistent_id, renamed
 
@@ -666,10 +666,10 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
 
     back_to_projects(automation)
     card_info = automation.eval(
-        f"const c=document.querySelector('[data-testid=\"project-card-{project_id}\"]'),cv=c.querySelector('.project-card-cover'),r=cv?.getBoundingClientRect();"
-        "return {cards:document.querySelectorAll('.project-grid .project-card').length,"
-        "cover:!cv?null:{placeholder:cv.classList.contains('project-card-cover-placeholder'),ratio:r.height?r.width/r.height:0},"
-        "meta:c.querySelector('.project-card-meta')?.textContent.trim()??''};"
+        f"const c=document.querySelector('[data-testid=\"project-card-{project_id}\"]'),cv=c.querySelector('[data-testid=\"project-card-cover\"]'),r=cv?.getBoundingClientRect();"
+        "return {cards:document.querySelectorAll('[data-testid=\"project-list\"] [data-project-card]').length,"
+        "cover:!cv?null:{placeholder:cv.dataset.placeholder==='true',ratio:r.height?r.width/r.height:0},"
+        "meta:c.querySelector('[data-testid=\"project-card-meta\"]')?.textContent.trim()??''};"
     )
     assert card_info["cards"] >= 1 and card_info["cover"] and card_info["cover"]["placeholder"], card_info
     assert abs(card_info["cover"]["ratio"] - 16 / 9) < 0.03 and card_info["meta"].endswith("节点 · 0 素材"), card_info
@@ -687,7 +687,7 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
     wait_for(
         automation,
         f"return !document.querySelector('[data-testid=\"rename-project-input-{project_id}\"]')&&"
-        f"document.querySelector('[data-testid=\"project-card-{project_id}\"] .project-card-title')?.textContent.trim()==={json.dumps(card_renamed)};",
+        f"document.querySelector('[data-testid=\"project-card-{project_id}\"] [data-testid=\"project-card-title\"]')?.textContent.trim()==={json.dumps(card_renamed)};",
         "inline project rename",
     )
     assert not automation.eval("return !!document.querySelector('[data-testid=workspace]');"), "inline rename entered canvas"
@@ -706,7 +706,7 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
     assert 32 <= home_layout["bh"] <= 34 and 75 <= home_layout["bw"] <= 95, home_layout
     assert abs(home_layout["cl"] - 34) < 1 and abs(home_layout["ct"] - 83) < 1, home_layout
     hits = automation.eval(
-        f"const c=document.querySelector('[data-testid=\"project-card-{project_id}\"]'),b=c.getBoundingClientRect(),cv=c.querySelector('.project-card-cover').getBoundingClientRect();"
+        f"const c=document.querySelector('[data-testid=\"project-card-{project_id}\"]'),b=c.getBoundingClientRect(),cv=c.querySelector('[data-testid=\"project-card-cover\"]').getBoundingClientRect();"
         "return [document.elementFromPoint(cv.left+cv.width/2,cv.top+cv.height/2)?.getAttribute('data-testid')??'',"
         "document.elementFromPoint(b.left+10,b.bottom-10)?.getAttribute('data-testid')??''];"
     )

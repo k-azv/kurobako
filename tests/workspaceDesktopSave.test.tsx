@@ -387,7 +387,9 @@ describe("Workspace task DOM integration", () => {
     await click(view.byTestID("task-list-trigger"));
     await waitID(view, "task-item-live", "live row");
     const locate = (id: string) =>
-      view.byTestID(`task-item-${id}`).querySelector<HTMLButtonElement>("button.task-item-main");
+      view
+        .byTestID(`task-item-${id}`)
+        .querySelector<HTMLButtonElement>('button[data-testid="task-item-main"]');
     const pending = locate("live")!;
     pending.focus();
     expect(document.activeElement).toBe(pending);
@@ -396,11 +398,14 @@ describe("Workspace task DOM integration", () => {
     expect(view.queryTestID("task-list-popover")).not.toBeNull();
     expect(document.activeElement).toBe(pending);
     const missingRow = () => view.byTestID("task-item-missing");
-    expect(missingRow().querySelector(".task-item-removed")).toBeNull();
+    expect(missingRow().querySelector('[data-testid="task-item-removed"]')).toBeNull();
 
     await act(async () => (canvas.resolve(readyCanvas()), await canvas.promise));
     await waitNode();
-    await waitFor(() => Boolean(missingRow().querySelector(".task-item-removed")), "removed row");
+    await waitFor(
+      () => Boolean(missingRow().querySelector('[data-testid="task-item-removed"]')),
+      "removed row",
+    );
     expect(missingRow().textContent).toContain("节点已移除");
     expect(locate("missing")).toBeNull();
     expect(view.queryTestID("task-failure-edit-draft-missing")).toBeNull();

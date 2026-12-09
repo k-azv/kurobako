@@ -45,9 +45,9 @@ async function mountProjectHome(initialProjects: Project[]) {
   const searchVal = () => view.byTestID<HTMLInputElement>("project-search-input").value;
   const search = (val: string) => setField("project-search-input", val);
   const cardIDs = () =>
-    [...document.querySelectorAll<HTMLElement>(".project-grid .project-card")].map(
-      (el) => el.dataset.testid?.replace("project-card-", "") ?? "",
-    );
+    [
+      ...document.querySelectorAll<HTMLElement>('[data-testid="project-list"] [data-project-card]'),
+    ].map((el) => el.dataset.testid?.replace("project-card-", "") ?? "");
   const beginRenameAlpha = async () => {
     await tap("rename-project-alpha");
     await waitID("rename-project-input-alpha");
@@ -149,7 +149,9 @@ describe("project card controls & rename focus", () => {
     await pressKey(input, key);
     await waitFor(() => !home.queryTestID("rename-project-input-alpha"), "rename input closed");
     await waitFor(() => activeTestID() === "open-project-alpha", "card main focus");
-    const title = document.querySelector('[data-testid="project-card-alpha"] .project-card-title');
+    const title = document.querySelector(
+      '[data-testid="project-card-alpha"] [data-testid="project-card-title"]',
+    );
     expect(title?.textContent).toBe(expected);
     expect(home.projects[0]?.name).toBe(expected);
   });
@@ -181,10 +183,12 @@ describe("project card controls & rename focus", () => {
 
     const view = await render(<App />);
     await waitFor(
-      () => Boolean(document.querySelector(".inline-error")),
+      () => Boolean(document.querySelector('[data-testid="project-list-error"]')),
       "initial list error",
     );
-    expect(document.querySelector(".inline-error")?.textContent).toContain("database unavailable");
+    expect(document.querySelector('[data-testid="project-list-error"]')?.textContent).toContain(
+      "database unavailable",
+    );
     expect(view.byTestID("project-list").textContent).not.toContain("还没有项目");
   });
 
@@ -257,7 +261,8 @@ describe("project card controls & rename focus", () => {
 
     await waitFor(
       () =>
-        document.querySelector('[data-testid="project-card-alpha"] .project-card-meta')
+        document
+          .querySelector('[data-testid="project-card-alpha"] [data-testid="project-card-meta"]')
           ?.textContent?.includes("5 节点 · 8 素材") ?? false,
       "fresh cover and counts preserved",
     );

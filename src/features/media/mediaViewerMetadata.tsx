@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, CircleSlash2, Copy, FileText, LoaderCircle } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
+import { Surface } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import {
   api,
   type AssetMetadata,
@@ -310,25 +313,35 @@ function MetadataPanelContent({
   };
 
   return (
-    <section
-      className="viewer-metadata-panel"
+    <Surface
+      as="section"
+      variant="panel"
+      radius="md"
+      className="mx-3.5 mb-0.5 grid max-h-[min(34vh,310px)] flex-[0_1_auto] gap-3 overflow-y-auto bg-glass-panel px-3.5 pt-[13px] pb-3.5 shadow-card-sm [scrollbar-width:thin]"
+      style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
       data-testid="viewer-metadata-panel"
       aria-label="生成信息"
     >
       {canApplyConfig ? (
-        <div className="viewer-metadata-apply">
-          <button
+        <div className="flex items-center gap-2.5">
+          <Button
             type="button"
+            variant="primary"
+            size="sm"
+            className="h-7! flex-none gap-[5px]! px-3.5! text-[11px]! font-bold!"
             data-testid="viewer-apply-config"
             disabled={applyDisabled || applyingConfig}
             onClick={onApplyConfig}
           >
             {applyingConfig ? <LoaderCircle className="spin" size={12} /> : null}
             <span>应用配置到草稿</span>
-          </button>
+          </Button>
           {applyFeedback ? (
             <p
-              className={`viewer-apply-feedback${applyFailed ? " is-error" : ""}`}
+              className={cn(
+                "m-0 min-w-0 truncate text-[11px] leading-[1.45] text-ink-secondary",
+                applyFailed && "text-status-failed",
+              )}
               role={applyFailed ? "alert" : "status"}
               data-testid="viewer-apply-feedback"
             >
@@ -340,40 +353,49 @@ function MetadataPanelContent({
       {metadata ? (
         <>
           <GenerationFacts generation={generation} />
-          <div className="viewer-metadata-section">
-            <span>提示词</span>
-            <p className="viewer-metadata-prompt">{metadata.prompt || "未记录提示词"}</p>
+          <div className="grid gap-1.5">
+            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">提示词</span>
+            <p className="m-0 max-h-24 overflow-y-auto rounded-sm bg-input/70 px-2.5 py-[9px] text-[11px] leading-[1.55] whitespace-pre-wrap text-ink-secondary select-text">
+              {metadata.prompt || "未记录提示词"}
+            </p>
           </div>
-          <div className="viewer-metadata-section">
-            <span>参数</span>
+          <div className="grid gap-1.5">
+            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">参数</span>
             {parameters.ok ? (
               renderParameterTable(parameters.rows)
             ) : (
-              <p className="viewer-metadata-error" role="alert" data-testid="viewer-params-error">
+              <p
+                className="m-0 text-[11px] text-status-failed select-text"
+                role="alert"
+                data-testid="viewer-params-error"
+              >
                 {parameters.message}
               </p>
             )}
           </div>
           <RawGenerationInfo metadata={metadata} copyState={copyState} copy={copyRawJSON} />
-          <div className="viewer-metadata-section">
-            <span>直接输入</span>
+          <div className="grid gap-1.5">
+            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">直接输入</span>
             {renderMetadataInputs(metadata, previews)}
           </div>
         </>
       ) : null}
       {error ? (
-        <p className="viewer-metadata-error" role="alert">
+        <p className="m-0 text-[11px] text-status-failed select-text" role="alert">
           {error}
         </p>
       ) : null}
-    </section>
+    </Surface>
   );
 }
 
 function GenerationFacts({ generation }: { generation: GenerationInfo }) {
   return (
     <>
-      <div className="viewer-metadata-facts">
+      <div
+        className="grid grid-cols-3 gap-2 max-[680px]:grid-cols-1"
+        data-testid="viewer-metadata-facts"
+      >
         <MetadataFact label="模型" value={generation.model} testID="viewer-metadata-model" />
         <MetadataFact
           label="服务商"
@@ -383,7 +405,10 @@ function GenerationFacts({ generation }: { generation: GenerationInfo }) {
         <MetadataFact label="输入模式" value={generation.inputMode} testID="viewer-metadata-mode" />
       </div>
       {generation.notice ? (
-        <p className="viewer-metadata-degradation" data-testid="viewer-metadata-degradation">
+        <p
+          className="-mt-1 mb-0 rounded-sm bg-interactive-rest px-[9px] py-[7px] text-[11px] leading-normal text-ink-secondary"
+          data-testid="viewer-metadata-degradation"
+        >
           {generation.notice}
         </p>
       ) : null}
@@ -393,33 +418,53 @@ function GenerationFacts({ generation }: { generation: GenerationInfo }) {
 
 function MetadataFact({ label, value, testID }: { label: string; value: string; testID?: string }) {
   return (
-    <div data-testid={testID}>
-      <span>{label}</span>
-      <strong>{value || "未记录"}</strong>
+    <div
+      className="grid min-w-0 gap-[3px] rounded-sm bg-interactive-subtle px-[9px] py-2"
+      data-testid={testID}
+    >
+      <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">{label}</span>
+      <strong className="truncate text-[11px] font-semibold text-ink-primary">
+        {value || "未记录"}
+      </strong>
     </div>
   );
 }
 
 function renderParameterTable(rows: ParameterSpecificationRow[]) {
   return rows.length ? (
-    <div className="viewer-parameter-table-wrap">
-      <table className="viewer-parameter-table">
+    <div className="overflow-x-auto rounded-sm bg-input/65">
+      <table className="w-full border-collapse text-left text-[11px] tabular-nums">
         <caption className="sr-only">生成参数</caption>
         <thead>
           <tr>
-            <th scope="col">参数</th>
-            <th scope="col">取值</th>
+            <th
+              className="px-[9px] py-[7px] align-top font-mono text-[11px] font-medium tracking-[0.04em] text-ink-muted"
+              scope="col"
+            >
+              参数
+            </th>
+            <th
+              className="px-[9px] py-[7px] align-top font-mono text-[11px] font-medium tracking-[0.04em] text-ink-muted"
+              scope="col"
+            >
+              取值
+            </th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.key} data-testid={`viewer-parameter-${row.key}`}>
-              <th scope="row">{row.label}</th>
-              <td>
+              <th
+                className="w-[34%] border-t border-border-subtle px-[9px] py-[7px] align-top font-medium text-ink-secondary"
+                scope="row"
+              >
+                {row.label}
+              </th>
+              <td className="border-t border-border-subtle px-[9px] py-[7px] align-top text-ink-primary [overflow-wrap:anywhere]">
                 <span>{row.value}</span>
                 {row.value !== row.rawValue ? (
                   <code
-                    className="viewer-parameter-raw"
+                    className="mt-0.5 block font-mono text-[11px] break-all text-ink-muted"
                     data-testid={`viewer-parameter-raw-${row.key}`}
                   >
                     {row.rawValue}
@@ -432,7 +477,7 @@ function renderParameterTable(rows: ParameterSpecificationRow[]) {
       </table>
     </div>
   ) : (
-    <p className="viewer-metadata-empty">未记录参数</p>
+    <p className="m-0 text-[11px] text-ink-muted select-text">未记录参数</p>
   );
 }
 
@@ -446,33 +491,40 @@ function RawGenerationInfo({
   copy: () => Promise<void>;
 }) {
   return (
-    <details className="viewer-raw-info" data-testid="viewer-raw-info">
-      <summary>原始信息 / JSON</summary>
-      <dl className="viewer-raw-facts">
+    <details
+      className="group grid gap-2 border-t border-border-subtle pt-[9px]"
+      data-testid="viewer-raw-info"
+    >
+      <summary className="w-fit cursor-pointer font-mono text-[11px] tracking-[0.04em] text-ink-muted group-open:text-ink-secondary">
+        原始信息 / JSON
+      </summary>
+      <dl className="m-0 grid grid-cols-3 gap-[7px] max-[680px]:grid-cols-1">
         <RawFact label="服务商 ID" value={metadata.provider_id} />
         <RawFact label="模型 ID" value={metadata.model_id} />
         <RawFact label="输入模式 ID" value={metadata.input_mode} />
       </dl>
       <pre
-        className="viewer-metadata-params viewer-raw-json"
+        className="m-0 max-h-[140px] overflow-auto rounded-sm bg-input/70 px-2.5 py-[9px] font-mono text-[11px] leading-normal text-ink-secondary select-text"
         role="region"
         aria-label="原始参数 JSON"
         tabIndex={0}
       >
         <code>{prettyParams(metadata.params_json)}</code>
       </pre>
-      <div className="viewer-raw-copy">
-        <button
+      <div className="flex items-center gap-2">
+        <Button
           type="button"
-          className="viewer-copy-action"
+          variant="secondary"
+          size="sm"
+          className="h-[26px]! gap-[5px]! bg-interactive-hover! px-2.5! font-sans text-[11px]! text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
           data-testid="viewer-copy-raw-json"
           onClick={() => void copy()}
         >
           {copyState === "copied" ? <Check size={12} /> : <Copy size={12} />}
           <span>{copyState === "copied" ? "已复制" : "复制原始 JSON"}</span>
-        </button>
+        </Button>
         {copyState === "failed" ? (
-          <span className="viewer-copy-error" role="alert">
+          <span className="text-[11px] text-status-failed" role="alert">
             复制失败
           </span>
         ) : null}
@@ -483,9 +535,11 @@ function RawGenerationInfo({
 
 function RawFact({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <dt>{label}</dt>
-      <dd>{value || "未记录"}</dd>
+    <div className="grid min-w-0 gap-0.5 rounded-xs bg-interactive-subtle px-2 py-[7px]">
+      <dt className="font-mono text-[11px] text-ink-muted">{label}</dt>
+      <dd className="m-0 font-mono text-[11px] text-ink-secondary [overflow-wrap:anywhere]">
+        {value || "未记录"}
+      </dd>
     </div>
   );
 }
@@ -495,33 +549,40 @@ function metadataMessage(error: unknown) {
 }
 
 function renderMetadataInputs(metadata: AssetMetadata, previews: Record<string, MediaPreview>) {
+  const rowBase =
+    "flex min-w-0 items-center gap-[9px] rounded-sm bg-interactive-subtle px-2 py-1.5";
+  const visualBase =
+    "grid size-[34px] flex-none place-items-center overflow-hidden rounded-xs bg-input text-ink-secondary";
+
   return metadata.inputs.length ? (
-    <div className="viewer-metadata-inputs">
+    <div className="grid gap-1.5">
       {metadata.inputs.map((input) =>
         input.removed ? (
           <div
             key={input.slot_index}
-            className="viewer-metadata-input is-removed"
+            className={cn(rowBase, "bg-interactive-subtle/50 text-ink-muted")}
             data-testid={`metadata-input-removed-${input.slot_index}`}
           >
-            <span className="viewer-metadata-input-visual">
+            <span className={cn(visualBase, "text-ink-muted opacity-65")}>
               <CircleSlash2 size={16} />
             </span>
-            <span className="viewer-metadata-input-copy">
-              <strong>{input.name || "未命名输入"}</strong>
-              <small>
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <strong className="truncate text-[11px] font-semibold text-ink-primary">
+                {input.name || "未命名输入"}
+              </strong>
+              <small className="font-mono text-[11px] text-ink-muted">
                 {mediaKindLabel(input.kind)} · {roleLabel(input.role)} · 槽位 {input.slot_index + 1}
               </small>
             </span>
-            <em>已移除（不可用）</em>
+            <em className="flex-none text-[11px] text-ink-muted not-italic">已移除（不可用）</em>
           </div>
         ) : (
           <div
             key={input.slot_index}
-            className="viewer-metadata-input"
+            className={rowBase}
             data-testid={`metadata-input-${input.slot_index}`}
           >
-            <span className="viewer-metadata-input-visual">
+            <span className={visualBase}>
               {input.kind === "text" ? (
                 <FileText size={16} />
               ) : (
@@ -532,9 +593,11 @@ function renderMetadataInputs(metadata: AssetMetadata, previews: Record<string, 
                 />
               )}
             </span>
-            <span className="viewer-metadata-input-copy">
-              <strong>{input.name || "未命名输入"}</strong>
-              <small>
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <strong className="truncate text-[11px] font-semibold text-ink-primary">
+                {input.name || "未命名输入"}
+              </strong>
+              <small className="font-mono text-[11px] text-ink-muted">
                 {mediaKindLabel(input.kind)} · {roleLabel(input.role)} · 槽位 {input.slot_index + 1}
               </small>
             </span>
@@ -543,7 +606,7 @@ function renderMetadataInputs(metadata: AssetMetadata, previews: Record<string, 
       )}
     </div>
   ) : (
-    <p className="viewer-metadata-empty">未记录直接输入</p>
+    <p className="m-0 text-[11px] text-ink-muted select-text">未记录直接输入</p>
   );
 }
 
