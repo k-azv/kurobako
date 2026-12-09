@@ -9,12 +9,15 @@ import type {
 import {
   createCanvasVersionOperations,
   formatVersionApplyNotice,
+  loadVersionDraftPreviewPlan,
 } from "@/features/canvas/draftOverwritePreview";
 import type { DraftApplicationReceipt } from "@/components/shared/workspaceContracts";
 import type { DraftOverwritePreview, DraftPreviewPlan } from "@/lib/draftOverwrite";
 import {
   makeApplyVersionResult,
+  makeAsset,
   makeDraft,
+  makeInputMode,
   makeNode,
   makeVersion,
   nodeReferenceSlot,
@@ -22,7 +25,6 @@ import {
 
 interface HarnessOptions {
   node?: Partial<Node>;
-  useAtomicSwitch?: boolean;
   initialApplyResult?: ApplyVersionConfigResult;
   initialVersions?: NodeVersion[];
   initialDeleteVersions?: NodeVersion[];
@@ -44,10 +46,18 @@ function createVersionHarness(options: HarnessOptions = {}) {
       versionID: string;
       applyConfig: boolean;
       expectedDraftRevision: number;
+      expectedWireSignature: string;
     }>,
     deletes: [] as Array<{ nodeID: string; versionID: string }>,
     reloads: [] as string[],
+    applyConfigs: [] as Array<{
+      nodeID: string;
+      versionID: string;
+      expectedRevision: number;
+      expectedSelectedVersionID: string;
+    }>,
     expectedRevisions: [] as number[],
+    getNodeDraftCalls: [] as string[],
     collapsed: [] as string[],
     previews: [] as string[],
     confirmations: [] as DraftOverwritePreview[],
@@ -70,28 +80,33 @@ function createVersionHarness(options: HarnessOptions = {}) {
     selectBarrier: undefined as ((versionID: string) => Promise<void>) | undefined,
     reloadError: undefined as unknown,
   };
-  const selectNodeVersionWithConfig = options.useAtomicSwitch
-    ? async (
-        nodeID: string,
-        versionID: string,
-        applyConfig: boolean,
-        expectedDraftRevision: number,
-      ): Promise<SelectVersionResult> => {
-        calls.atomicSelects.push({ nodeID, versionID, applyConfig, expectedDraftRevision });
-        if (state.selectBarrier) await state.selectBarrier(versionID);
-        const failure = state.selectErrors.get(versionID);
-        if (failure) throw failure;
-        if (applyConfig && state.applyError) throw state.applyError;
-        state.node = { ...state.node, selected_version_id: versionID };
-        return {
-          node: { ...state.node },
-          applied_config: applyConfig,
-          apply_result: applyConfig ? state.applyResult : undefined,
-          undo_command_id: "cmd-atomic-switch",
-          undo_scope: "canvas",
-        };
-      }
-    : undefined;
+  const selectNodeVersionWithConfig = async (
+    nodeID: string,
+    versionID: string,
+    applyConfig: boolean,
+    expectedDraftRevision: number,
+    expectedWireSignature: string,
+  ): Promise<SelectVersionResult> => {
+    calls.atomicSelects.push({
+      nodeID,
+      versionID,
+      applyConfig,
+      expectedDraftRevision,
+      expectedWireSignature,
+    });
+    if (state.selectBarrier) await state.selectBarrier(versionID);
+    const failure = state.selectErrors.get(versionID);
+    if (failure) throw failure;
+    if (applyConfig && state.applyError) throw state.applyError;
+    state.node = { ...state.node, selected_version_id: versionID };
+    return {
+      node: { ...state.node },
+      applied_config: applyConfig,
+      apply_result: applyConfig ? state.applyResult : undefined,
+      undo_command_id: "cmd-atomic-switch",
+      undo_scope: "canvas",
+    };
+  };
   const ops = createCanvasVersionOperations({
     isTaskLocked: (nodeID) => lockedNodes.has(nodeID),
     getNode: async () => {
@@ -111,14 +126,29 @@ function createVersionHarness(options: HarnessOptions = {}) {
     flushDraft: async (nodeID) => {
       calls.flushes.push(nodeID);
     },
-    applyVersionConfigToDraft: async (_nodeID, _versionID, expectedRevision) => {
+    applyVersionConfigToDraft: async (
+      nodeID,
+      versionID,
+      expectedRevision,
+      expectedSelectedVersionID,
+    ) => {
       calls.expectedRevisions.push(expectedRevision);
+      calls.applyConfigs.push({
+        nodeID,
+        versionID,
+        expectedRevision,
+        expectedSelectedVersionID,
+      });
       if (state.applyError) throw state.applyError;
       return state.applyResult;
     },
-    getNodeDraft: async () =>
-      options.getNodeDraft?.() ??
-      makeDraft({ revision: state.nodeDraftRevision, prompt: "initial" }),
+    getNodeDraft: async (nodeID) => {
+      calls.getNodeDraftCalls.push(nodeID);
+      return (
+        options.getNodeDraft?.() ??
+        makeDraft({ revision: state.nodeDraftRevision, prompt: "initial" })
+      );
+    },
     deleteGenerationVersion: async (nodeID, versionID) => {
       calls.deletes.push({ nodeID, versionID });
       if (state.deleteError) throw state.deleteError;
@@ -160,8 +190,7 @@ const newVer = makeVersion({ id: "new-version" });
 const oldNode = { selected_version_id: "old-version", current_asset_id: "old-asset" };
 const applied = { status: "applied", message: "已应用到草稿" } as const;
 type Har = ReturnType<typeof createVersionHarness>;
-const makeHar = (node = oldNode, useAtomicSwitch = false) =>
-  createVersionHarness({ node, useAtomicSwitch });
+const makeHar = (node = oldNode) => createVersionHarness({ node });
 const sels = (...ids: string[]) => ids.map((versionID) => ({ nodeID: "node", versionID }));
 const applyCfg = (har: Har, verID = "new-version") => har.ops.applyVersionConfig("node", verID);
 const switchApply = (
@@ -217,6 +246,14 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     await expect(applyCfg(skipped)).resolves.toEqual({ status: "applied", message: notice });
     expect(skipped.calls.notices).toEqual([notice]);
     expect(skipped.calls.expectedRevisions).toEqual([9]);
+    expect(skipped.calls.applyConfigs).toEqual([
+      {
+        nodeID: "node",
+        versionID: "new-version",
+        expectedRevision: 9,
+        expectedSelectedVersionID: "",
+      },
+    ]);
     expect(skipped.calls.reloads).toEqual(["node"]);
     expect(skipped.calls.appliedReceipts).toEqual([
       {
@@ -293,11 +330,17 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     expect(har.calls.selects).toEqual(sels("new-version"));
     expect(har.calls.reloads).toEqual(["node"]);
 
-    const atomic = makeHar(oldNode, true);
+    const atomic = makeHar(oldNode);
     await expect(switchApply(atomic)).resolves.toEqual({ apply: applied });
     expect(atomic.calls.flushes).toEqual(["node"]);
     expect(atomic.calls.atomicSelects).toEqual([
-      { nodeID: "node", versionID: "new-version", applyConfig: true, expectedDraftRevision: 9 },
+      {
+        nodeID: "node",
+        versionID: "new-version",
+        applyConfig: true,
+        expectedDraftRevision: 9,
+        expectedWireSignature: "[]",
+      },
     ]);
     expect(atomic.calls.appliedReceipts).toEqual([
       {
@@ -308,16 +351,64 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       },
     ]);
 
+    const wireDraft = makeDraft({
+      revision: 14,
+      prompt: "initial",
+      references: [
+        nodeReferenceSlot("node-b", "asset-b", "last_frame"),
+        nodeReferenceSlot("node-a", "asset-a", "first_frame"),
+      ],
+    });
+    const wireModel = {
+      id: "model",
+      label: "模型",
+      provider_id: "provider",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "generate" })],
+      parameters: [],
+      constraints: [],
+    };
+    const wirePlan = await loadVersionDraftPreviewPlan({
+      nodeKind: "video",
+      draft: wireDraft,
+      version: newVer,
+      repository: {
+        listModels: async () => [wireModel],
+        resolveProviderModel: async () => wireModel,
+        getAssetMetadata: async () => ({
+          asset_id: newVer.output_asset_id,
+          project_id: "project",
+          provider_id: "provider",
+          model_id: "model",
+          input_mode: "generate",
+          prompt: "initial",
+          params_json: "{}",
+          created_at: 0,
+          inputs: [],
+        }),
+        getAsset: async (id) => makeAsset({ id, name: id }),
+      },
+    });
     const atomicPlanned = createVersionHarness({
       node: oldNode,
-      useAtomicSwitch: true,
-      getNodeDraft: () => makeDraft({ revision: 14, prompt: "initial" }),
+      getNodeDraft: () => wireDraft,
     });
-    await expect(
-      switchApply(atomicPlanned, { basis: { revision: 14, wires: [] }, preview: null }),
-    ).resolves.toEqual({ apply: applied });
+    await expect(switchApply(atomicPlanned, wirePlan)).resolves.toEqual({ apply: applied });
     expect(atomicPlanned.calls.atomicSelects).toEqual([
-      { nodeID: "node", versionID: "new-version", applyConfig: true, expectedDraftRevision: 14 },
+      {
+        nodeID: "node",
+        versionID: "new-version",
+        applyConfig: true,
+        expectedDraftRevision: 14,
+        expectedWireSignature: JSON.stringify([
+          { source_node_id: "node-b", asset_id: "asset-b" },
+          { source_node_id: "node-a", asset_id: "asset-a" },
+        ]),
+      },
     ]);
 
     const reloadErr = makeHar();
@@ -330,22 +421,28 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     });
   });
 
-  test("retries draft application after partial failure and rejects if selected version changed", async () => {
-    const har = makeHar();
-    har.state.applyError = new Error("配置应用失败");
-    await expect(switchApply(har)).resolves.toEqual({
-      apply: { status: "write-failed", message: "配置应用失败" },
-    });
-    expect(har.state.node.selected_version_id).toBe("new-version");
-    expect(har.calls.events).toEqual(["reload:node"]);
-
-    har.state.applyError = undefined;
+  test("retries draft application with expectedSelectedVersionID and single flush, and rejects if selected version changed", async () => {
+    const har = makeHar({ selected_version_id: "new-version", current_asset_id: "old-asset" });
     har.state.applyResult = makeApplyVersionResult(makeDraft({ revision: 10 }), {
       undo_command_id: "cmd-retry-1",
       undo_scope: "config",
     });
-    await expect(har.ops.retryVersionConfig("node", newVer)).resolves.toEqual(applied);
-    expect(har.calls.selects).toEqual(sels("new-version"));
+    await expect(
+      har.ops.retryVersionConfig("node", newVer, {
+        basis: { revision: 9, wires: [] },
+        preview: null,
+      }),
+    ).resolves.toEqual(applied);
+    expect(har.calls.flushes).toEqual(["node"]);
+    expect(har.calls.getNodeDraftCalls).toEqual(["node"]);
+    expect(har.calls.applyConfigs).toEqual([
+      {
+        nodeID: "node",
+        versionID: "new-version",
+        expectedRevision: 9,
+        expectedSelectedVersionID: "new-version",
+      },
+    ]);
     expect(har.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
@@ -424,27 +521,28 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     await expect(applyCfg(wireH, "version")).resolves.toEqual(applied);
     expect([wireCalls, wireH.calls.confirmations.length]).toEqual([2, 2]);
 
-    let freshAssetID = "asset-old";
-    const midSwitch = createVersionHarness({
+    const conflictSwitch = createVersionHarness({
       node: { selected_version_id: "old-version" },
       getNodeDraft: () =>
         makeDraft({
           revision: 7,
           prompt: "initial",
-          references: [nodeReferenceSlot("source", freshAssetID)],
+          references: [nodeReferenceSlot("source", "asset-old")],
         }),
     });
-    midSwitch.state.selectBarrier = async () => void (freshAssetID = "asset-new");
+    conflictSwitch.state.selectErrors.set(
+      "new-version",
+      new Error("node: draft revision conflict"),
+    );
     await expect(
-      switchApply(midSwitch, {
+      switchApply(conflictSwitch, {
         basis: { revision: 7, wires: ["source\u0000asset-old\u0000reference"] },
         preview: makePreview(),
       }),
-    ).resolves.toEqual({
-      apply: { status: "preview-changed", message: "草稿已更新，请重新确认覆盖内容" },
-    });
-    expect(midSwitch.state.node.selected_version_id).toBe("new-version");
-    expect(midSwitch.calls.confirmations).toEqual([]);
+    ).rejects.toThrow("草稿已更新，请重新确认覆盖内容");
+    expect(conflictSwitch.state.node.selected_version_id).toBe("old-version");
+    expect(conflictSwitch.calls.reloads).toEqual([]);
+    expect(conflictSwitch.calls.appliedReceipts).toEqual([]);
   });
 
   test("guards version deletion, collapses UI under 2 versions, and retries canvas reload", async () => {

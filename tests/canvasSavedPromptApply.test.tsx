@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { enqueueEntityWrite } from "@/api/useEntityWriter";
 import { createCanvasAssetActions } from "@/features/canvas/canvasAssetActions";
 import type { DraftApplicationReceipt } from "@/components/shared/workspaceContracts";
 import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
@@ -181,6 +182,60 @@ describe("saved prompt draft application", () => {
         label: "已应用提示词「参考配置」到草稿",
         undoScope: "config",
         undoCommandID: "cmd-prompt-1",
+      },
+    ]);
+  });
+
+  test("flushes only target node writer and omits undoCommandID when backend leaves stack unchanged", async () => {
+    const model = {
+      id: "model",
+      label: "模型",
+      provider_id: "provider",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "reference", label: "参考", roles: { reference: ["image"] } })],
+      parameters: [],
+      constraints: [],
+    };
+    const draft = makeDraft({ input_mode: "reference", prompt: "保存提示词" });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel") {
+            return method === "Generation.ListModels" ? [model] : model;
+          }
+          if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+          if (method === "Nodes.ApplySavedPrompt") {
+            return {
+              ...structuredClone(draft),
+              revision: Number(args[1]) + 1,
+              expected_revision: Number(args[1]) + 1,
+            };
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+      },
+    });
+    const unrelatedFailure = enqueueEntityWrite("other-node", async () => {
+      throw new Error("unrelated node save failed");
+    }).catch(() => {});
+
+    const receipts: DraftApplicationReceipt[] = [];
+    const { actions } = createActions({
+      records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
+      confirmDraftOverwrite: async () => true,
+      onDraftApplied: (receipt) => receipts.push(receipt),
+    });
+
+    await expect(actions.applyLibraryPrompt(savedPrompt, "node")).resolves.toBe("applied");
+    await unrelatedFailure;
+    expect(receipts).toEqual([
+      {
+        nodeID: "node",
+        label: "提示词「参考配置」配置已是最新",
       },
     ]);
   });

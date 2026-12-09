@@ -8,7 +8,7 @@ import {
   type SavedPrompt,
   type SelectVersionResult,
 } from "@/api/client";
-import { flushAllEntityWriters } from "@/api/useEntityWriter";
+import { flushEntityWriter } from "@/api/useEntityWriter";
 import type {
   DraftApplicationReceipt,
   VersionApplyOutcome,
@@ -60,6 +60,22 @@ interface SavedPromptPreviewRequest {
   repository?: DraftPreviewRepository;
 }
 
+const wireSignatureByBasis = new WeakMap<DraftPreviewBasis, string>();
+
+function encodeDraftWireSignature(draft: Pick<NodeDraft, "references">): string {
+  return JSON.stringify(
+    draft.references
+      .filter((slot) => slot.kind === "node_reference")
+      .map((slot) => ({ source_node_id: slot.source_node_id, asset_id: slot.asset_id })),
+  );
+}
+
+function capturePreviewBasis(draft: NodeDraft): DraftPreviewBasis {
+  const basis = draftPreviewBasis(draft);
+  wireSignatureByBasis.set(basis, encodeDraftWireSignature(draft));
+  return basis;
+}
+
 export async function prepareStableDraft(
   nodeID: string,
   flushDraft: (nodeID: string) => Promise<void>,
@@ -69,15 +85,28 @@ export async function prepareStableDraft(
   return load(nodeID);
 }
 
+async function loadVerifiedDraft(
+  nodeID: string,
+  basis: DraftPreviewBasis,
+  load: (nodeID: string) => Promise<NodeDraft>,
+): Promise<NodeDraft> {
+  const fresh = await load(nodeID);
+  const expectedSignature = wireSignatureByBasis.get(basis);
+  if (
+    !sameDraftPreviewBasis(basis, draftPreviewBasis(fresh)) ||
+    (expectedSignature !== undefined && expectedSignature !== encodeDraftWireSignature(fresh))
+  ) {
+    throw createDraftPreviewChangedError();
+  }
+  return fresh;
+}
+
 export async function assertDraftPreviewCurrent(
   nodeID: string,
   basis: DraftPreviewBasis,
   load: (nodeID: string) => Promise<NodeDraft>,
 ): Promise<void> {
-  const fresh = await load(nodeID);
-  if (!sameDraftPreviewBasis(basis, draftPreviewBasis(fresh))) {
-    throw createDraftPreviewChangedError();
-  }
+  await loadVerifiedDraft(nodeID, basis, load);
 }
 
 export async function loadVersionDraftPreviewPlan({
@@ -105,7 +134,7 @@ export async function loadVersionDraftPreviewPlan({
     .filter(Boolean);
   const assets = await loadAssets(repository, requiredAssetIDs, optionalAssetIDs);
   return {
-    basis: draftPreviewBasis(draft),
+    basis: capturePreviewBasis(draft),
     preview: computeVersionDraftPreview({
       draft,
       defaults: defaultDraftSelection(models),
@@ -135,7 +164,7 @@ export async function loadSavedPromptDraftPreviewPlan({
   const requiredAssetIDs = draft.references.map((slot) => slot.asset_id).filter(Boolean);
   const assets = await loadAssets(repository, requiredAssetIDs, []);
   return {
-    basis: draftPreviewBasis(draft),
+    basis: capturePreviewBasis(draft),
     preview: computeSavedPromptDraftPreview({
       draft,
       defaults: defaultDraftSelection(models),
@@ -227,11 +256,13 @@ export interface CanvasVersionOperationsDeps {
     versionID: string,
     applyConfig: boolean,
     expectedDraftRevision: number,
+    expectedWireSignature: string,
   ) => Promise<SelectVersionResult>;
   applyVersionConfigToDraft?: (
     nodeID: string,
     versionID: string,
     expectedRevision: number,
+    expectedSelectedVersionID: string,
   ) => Promise<ApplyVersionConfigResult>;
   getNodeDraft?: (nodeID: string) => Promise<NodeDraft>;
   listNodeVersions?: (nodeID: string) => Promise<NodeVersion[]>;
@@ -277,12 +308,13 @@ function buildDraftReceipt(
   label: string,
   source?: { undo_command_id?: string; undo_scope?: string },
   fallbackScope?: DraftApplicationReceipt["undoScope"],
+  unchangedLabel?: string,
 ): DraftApplicationReceipt {
   const undoScope = toUndoScope(source?.undo_scope) ?? fallbackScope;
   const undoCommandID = source?.undo_command_id || undefined;
   return {
     nodeID,
-    label,
+    label: !undoCommandID && unchangedLabel ? unchangedLabel : label,
     ...(undoScope ? { undoScope } : {}),
     ...(undoCommandID ? { undoCommandID } : {}),
   };
@@ -302,11 +334,7 @@ async function previewNodeVersionConfig(
   ]);
   const version = versions.find((candidate) => candidate.id === versionID);
   if (!version) throw new Error("该生成版本已不存在，请刷新后重试");
-  const draft = await prepareStableDraft(
-    nodeID,
-    () => flushAllEntityWriters(),
-    api.nodes.getNodeDraft,
-  );
+  const draft = await prepareStableDraft(nodeID, flushEntityWriter, api.nodes.getNodeDraft);
   return loadVersionDraftPreviewPlan({
     nodeKind: node.type,
     draft,
@@ -336,26 +364,37 @@ export function createCanvasVersionOperations(
   deps: CanvasVersionOperationsDeps,
 ): CanvasVersionOperations {
   const formatError = deps.formatError ?? defaultFormatError;
-  const flushDraft = deps.flushDraft ?? (() => flushAllEntityWriters());
+  const flushDraft = deps.flushDraft ?? flushEntityWriter;
   const previewConfig = deps.previewVersionConfig ?? previewNodeVersionConfig;
   const getNode = deps.getNode ?? ((id: string) => api.nodes.getNode(id));
   const selectNodeVersion =
     deps.selectNodeVersion ??
     ((id: string, versionID: string) => api.nodes.selectNodeVersion(id, versionID));
   const selectNodeVersionWithConfig =
-    deps.selectNodeVersionWithConfig === undefined && deps.selectNodeVersion === undefined
-      ? (id: string, versionID: string, applyConfig: boolean, expectedDraftRevision: number) =>
-          api.nodes.selectNodeVersionWithConfig(
-            id,
-            versionID,
-            applyConfig,
-            applyConfig ? expectedDraftRevision : 0,
-          )
-      : deps.selectNodeVersionWithConfig;
+    deps.selectNodeVersionWithConfig ??
+    ((
+      id: string,
+      versionID: string,
+      applyConfig: boolean,
+      expectedDraftRevision: number,
+      expectedWireSignature: string,
+    ) =>
+      api.nodes.selectNodeVersionWithConfig(
+        id,
+        versionID,
+        applyConfig,
+        applyConfig ? expectedDraftRevision : 0,
+        applyConfig ? expectedWireSignature : "",
+      ));
   const applyConfigToDraft =
     deps.applyVersionConfigToDraft ??
-    ((id: string, versionID: string, expectedRevision: number) =>
-      api.nodes.applyVersionConfigToDraft(id, versionID, expectedRevision));
+    ((id: string, versionID: string, expectedRevision: number, expectedSelectedVersionID: string) =>
+      api.nodes.applyVersionConfigToDraft(
+        id,
+        versionID,
+        expectedRevision,
+        expectedSelectedVersionID,
+      ));
   const getNodeDraft = deps.getNodeDraft ?? ((id: string) => api.nodes.getNodeDraft(id));
   const listNodeVersions =
     deps.listNodeVersions ?? ((id: string) => api.nodes.listNodeVersions(id));
@@ -375,6 +414,7 @@ export function createCanvasVersionOperations(
     nodeID: string,
     versionID: string,
     basis?: DraftPreviewBasis,
+    expectedSelectedVersionID = "",
   ): Promise<{
     outcome: VersionApplyOutcome;
     previewChanged: boolean;
@@ -382,11 +422,15 @@ export function createCanvasVersionOperations(
   }> => {
     try {
       await flushDraft(nodeID);
-      if (basis) {
-        await assertDraftPreviewCurrent(nodeID, basis, getNodeDraft);
-      }
-      const expectedRevision = basis?.revision ?? (await getNodeDraft(nodeID)).revision;
-      const result = await applyConfigToDraft(nodeID, versionID, expectedRevision);
+      const freshDraft = basis ? await loadVerifiedDraft(nodeID, basis, getNodeDraft) : undefined;
+      const expectedRevision =
+        basis?.revision ?? freshDraft?.revision ?? (await getNodeDraft(nodeID)).revision;
+      const result = await applyConfigToDraft(
+        nodeID,
+        versionID,
+        expectedRevision,
+        expectedSelectedVersionID,
+      );
       return {
         previewChanged: false,
         result,
@@ -441,7 +485,15 @@ export function createCanvasVersionOperations(
         const application = await applyConfiguration(nodeID, versionID, plan.basis);
         if (application.previewChanged) continue;
         if (application.outcome.status === "write-failed") return application.outcome;
-        deps.onDraftApplied(buildDraftReceipt(nodeID, "已应用生成版本配置", application.result));
+        deps.onDraftApplied(
+          buildDraftReceipt(
+            nodeID,
+            "已应用生成版本配置",
+            application.result,
+            undefined,
+            "配置已是最新",
+          ),
+        );
         try {
           await deps.reloadCanvas(nodeID);
         } catch (cause) {
@@ -482,74 +534,52 @@ export function createCanvasVersionOperations(
         return { apply: null };
       }
       await flushDraft(nodeID);
+      let expectedDraftRevision: number;
+      let expectedWireSignature: string;
       if (previewPlan) {
-        await assertDraftPreviewCurrent(nodeID, previewPlan.basis, getNodeDraft);
-      }
-      let outcome: VersionApplyOutcome;
-      if (selectNodeVersionWithConfig) {
-        const expectedDraftRevision = previewPlan
-          ? previewPlan.basis.revision
-          : (await getNodeDraft(nodeID)).revision;
-        let switched: SelectVersionResult;
-        try {
-          switched = await selectNodeVersionWithConfig(
-            nodeID,
-            version.id,
-            true,
-            expectedDraftRevision,
-          );
-        } catch (cause) {
-          if (isDraftPreviewConflict(cause)) {
-            return {
-              apply: {
-                status: "preview-changed",
-                message: "草稿已更新，请重新确认覆盖内容",
-              },
-            };
-          }
-          throw new Error(formatError(cause));
-        }
-        outcome = {
-          status: "applied",
-          message: formatAppliedMessage(switched.apply_result),
-        };
-        deps.onDraftApplied(
-          buildDraftReceipt(
-            nodeID,
-            `已应用 V${version.version_number} 配置到草稿`,
-            switched,
-            "canvas",
-          ),
-        );
+        const freshDraft = await loadVerifiedDraft(nodeID, previewPlan.basis, getNodeDraft);
+        expectedDraftRevision = previewPlan.basis.revision;
+        expectedWireSignature =
+          wireSignatureByBasis.get(previewPlan.basis) ?? encodeDraftWireSignature(freshDraft);
       } else {
-        try {
-          await selectNodeVersion(nodeID, version.id);
-        } catch (cause) {
-          throw new Error(formatError(cause));
-        }
-        const application = await applyConfiguration(nodeID, version.id, previewPlan?.basis);
-        outcome = application.outcome;
-        if (outcome.status === "applied") {
-          deps.onDraftApplied(
-            buildDraftReceipt(
-              nodeID,
-              `已应用 V${version.version_number} 配置到草稿`,
-              application.result,
-            ),
-          );
-        }
+        const freshDraft = await getNodeDraft(nodeID);
+        expectedDraftRevision = freshDraft.revision;
+        expectedWireSignature = encodeDraftWireSignature(freshDraft);
       }
+      let switched: SelectVersionResult;
+      try {
+        switched = await selectNodeVersionWithConfig(
+          nodeID,
+          version.id,
+          true,
+          expectedDraftRevision,
+          expectedWireSignature,
+        );
+      } catch (cause) {
+        if (isDraftPreviewConflict(cause)) {
+          throw createDraftPreviewChangedError();
+        }
+        throw new Error(formatError(cause));
+      }
+      let outcome: VersionApplyOutcome = {
+        status: "applied",
+        message: formatAppliedMessage(switched.apply_result),
+      };
+      deps.onDraftApplied(
+        buildDraftReceipt(
+          nodeID,
+          `已应用 V${version.version_number} 配置到草稿`,
+          switched,
+          "canvas",
+        ),
+      );
       try {
         await deps.reloadCanvas(nodeID);
       } catch (cause) {
-        if (outcome.status === "applied") {
-          outcome = {
-            status: "reload-failed",
-            message: `配置已写入草稿，但画布重读失败：${formatError(cause)}`,
-          };
-        } else {
-          deps.onError(formatError(cause));
-        }
+        outcome = {
+          status: "reload-failed",
+          message: `配置已写入草稿，但画布重读失败：${formatError(cause)}`,
+        };
       }
       return { apply: outcome };
     },
@@ -570,11 +600,12 @@ export function createCanvasVersionOperations(
           message: "当前选用版本已变化，无法继续应用该版本配置",
         };
       }
-      await flushDraft(nodeID);
-      if (previewPlan) {
-        await assertDraftPreviewCurrent(nodeID, previewPlan.basis, getNodeDraft);
-      }
-      const application = await applyConfiguration(nodeID, version.id, previewPlan?.basis);
+      const application = await applyConfiguration(
+        nodeID,
+        version.id,
+        previewPlan?.basis,
+        version.id,
+      );
       if (application.outcome.status !== "applied") {
         return application.outcome;
       }
@@ -583,6 +614,8 @@ export function createCanvasVersionOperations(
           nodeID,
           `已重新应用 V${version.version_number} 配置到草稿`,
           application.result,
+          undefined,
+          "配置已是最新",
         ),
       );
       try {

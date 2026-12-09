@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   Pause,
   Play,
+  RotateCcw,
   SlidersHorizontal,
   XIcon,
 } from "@/components/ui/icons";
@@ -385,6 +386,7 @@ interface VersionStackSharedProps {
   nodeID: string;
   selectedVersionID: string;
   taskLocked: boolean;
+  loadError: string;
   applyingVersionID: string | null;
   requestSwitch: (version: NodeVersion) => void;
   requestPointerSwitch: (version: NodeVersion) => void;
@@ -398,16 +400,68 @@ interface VersionStackSharedProps {
   ) => void;
   toggle: () => void;
   prefetchVersions: () => void;
+  retryLoad: () => void;
   dialog: React.JSX.Element | null;
   menu: React.JSX.Element | null;
   deleteDialog: React.JSX.Element | null;
   feedback: React.JSX.Element | null;
 }
 
-export interface RenderFloatingVersionStackProps extends VersionStackSharedProps {
+interface RenderFloatingVersionStackProps extends VersionStackSharedProps {
   strip: RefObject<HTMLDivElement | null>;
   orderedVersions: NodeVersion[];
   kind: VersionKind;
+}
+
+function renderVersionListPlaceholder(
+  nodeID: string,
+  empty: boolean,
+  loadError: string,
+  retryLoad: () => void,
+  spinnerSize: number,
+): ReactElement | null {
+  if (!empty) return null;
+  if (loadError) {
+    return (
+      <button
+        className="version-collapse nodrag nowheel"
+        type="button"
+        data-testid={`version-load-retry-${nodeID}`}
+        aria-label="重试加载版本列表"
+        title={`${loadError}，点击重试`}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          retryLoad();
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <RotateCcw size={11} />
+      </button>
+    );
+  }
+  return (
+    <span className="version-loading" aria-hidden="true">
+      <LoaderCircle className="spin" size={spinnerSize} />
+    </span>
+  );
+}
+
+function renderVersionLoadError(
+  nodeID: string,
+  empty: boolean,
+  loadError: string,
+): ReactElement | null {
+  if (!empty || !loadError) return null;
+  return (
+    <div
+      className="version-apply-feedback is-write-failed"
+      data-testid={`version-load-error-${nodeID}`}
+      role="alert"
+    >
+      <span>{loadError}</span>
+    </div>
+  );
 }
 
 export function renderFloatingVersionStack({
@@ -419,6 +473,7 @@ export function renderFloatingVersionStack({
   kind,
   selectedVersionID,
   taskLocked,
+  loadError,
   applyingVersionID,
   requestSwitch,
   requestPointerSwitch,
@@ -429,6 +484,7 @@ export function renderFloatingVersionStack({
   openVersionMenuFromKeyboard,
   toggle,
   prefetchVersions,
+  retryLoad,
   dialog,
   menu,
   deleteDialog,
@@ -470,11 +526,13 @@ export function renderFloatingVersionStack({
                   onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
                 />
               ))}
-              {!orderedVersions.length ? (
-                <span className="version-loading" aria-hidden="true">
-                  <LoaderCircle className="spin" size={12} />
-                </span>
-              ) : null}
+              {renderVersionListPlaceholder(
+                nodeID,
+                !orderedVersions.length,
+                loadError,
+                retryLoad,
+                12,
+              )}
             </div>
             <button
               className="version-collapse nodrag nowheel"
@@ -491,6 +549,7 @@ export function renderFloatingVersionStack({
               <ChevronRight size={11} />
             </button>
           </div>
+          {renderVersionLoadError(nodeID, !orderedVersions.length, loadError)}
           {feedback}
         </>
       ) : (
@@ -509,7 +568,7 @@ export function renderFloatingVersionStack({
   );
 }
 
-export interface RenderAudioVersionStackProps extends VersionStackSharedProps {
+interface RenderAudioVersionStackProps extends VersionStackSharedProps {
   drawer: RefObject<HTMLDivElement | null>;
   latestFirst: NodeVersion[];
 }
@@ -522,6 +581,7 @@ export function renderAudioVersionStack({
   latestFirst,
   selectedVersionID,
   taskLocked,
+  loadError,
   applyingVersionID,
   requestSwitch,
   requestPointerSwitch,
@@ -532,6 +592,7 @@ export function renderAudioVersionStack({
   openVersionMenuFromKeyboard,
   toggle,
   prefetchVersions,
+  retryLoad,
   dialog,
   menu,
   deleteDialog,
@@ -575,12 +636,9 @@ export function renderAudioVersionStack({
                 onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
               />
             ))}
-            {!latestFirst.length ? (
-              <span className="version-loading" aria-hidden="true">
-                <LoaderCircle className="spin" size={13} />
-              </span>
-            ) : null}
+            {renderVersionListPlaceholder(nodeID, !latestFirst.length, loadError, retryLoad, 13)}
           </div>
+          {renderVersionLoadError(nodeID, !latestFirst.length, loadError)}
           {feedback}
           <button
             className="audio-version-collapse nodrag nowheel"

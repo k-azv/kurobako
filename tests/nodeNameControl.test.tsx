@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { act, useState } from "react";
+import { act, useRef, useState } from "react";
 import { createStore } from "zustand/vanilla";
 import {
   NodeNameContext,
@@ -9,7 +9,9 @@ import {
   type NodeNameEditorStoreState,
 } from "@/components/shared/NodeNameControl";
 import { handleNodeClick, handleNodeDoubleClick } from "@/features/canvas/canvasSurface";
-import { click, pressKey, render, setInput, waitFor } from "./helpers/dom";
+import { useCanvasNodeNaming } from "@/features/canvas/useCanvasNodeNaming";
+import { click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
+import { makeCanvasNode } from "./helpers/factories";
 
 async function renderNameControl(surface: "floating" | "dock", initialName = "图片 1") {
   const saves: Array<{ nodeID: string; name: string; restoreFocus: boolean }> = [];
@@ -132,4 +134,91 @@ test("floating name trigger allows single-click configuration open but blocks do
   handleNodeClick(props, { target: body, detail: 2 } as never, node);
   handleNodeDoubleClick(props, { target: body, detail: 2 } as never, node);
   expect(events).toEqual(["config:node-a", "set:null", "editor:node-a"]);
+});
+
+test("useCanvasNodeNaming closes deleted node editor on same-count snapshot swap and guards concurrent A/B save", async () => {
+  const renameDeferred = Promise.withResolvers<void>();
+  const previousMygo = (globalThis as { mygo?: unknown }).mygo;
+  Object.assign(globalThis, {
+    mygo: {
+      call: async (method: string) => {
+        if (method === "Nodes.RenameNode") {
+          await renameDeferred.promise;
+          return {};
+        }
+        throw new Error(`unexpected call ${method}`);
+      },
+    },
+  });
+
+  const initialRecords = [
+    makeCanvasNode({ node: { id: "node-a", name: "节点 A" } }),
+    makeCanvasNode({ node: { id: "node-b", name: "节点 B" } }),
+  ];
+  let latestContext: NodeNameContextValue | null = null;
+  let capturedNaming: ReturnType<typeof useCanvasNodeNaming> | null = null;
+  function Harness({ storeRecords }: { storeRecords: typeof initialRecords }) {
+    const canvas = useRef<HTMLDivElement | null>(null);
+    const records = useRef(storeRecords);
+    records.current = storeRecords;
+    const naming = useCanvasNodeNaming({
+      canvas,
+      records,
+      storeRecords,
+      reloadCanvas: async () => {},
+      run: (work) => work(),
+    });
+    capturedNaming = naming;
+    if (latestContext) {
+      expect(naming.context).toBe(latestContext);
+    }
+    latestContext = naming.context;
+    return (
+      <div ref={canvas}>
+        <NodeNameContext value={naming.context}>
+          {storeRecords.map((record) => (
+            <NodeNameControl
+              key={record.node.id}
+              nodeID={record.node.id}
+              name={record.node.name}
+              surface="floating"
+            />
+          ))}
+        </NodeNameContext>
+      </div>
+    );
+  }
+
+  try {
+    const view = await render(<Harness storeRecords={initialRecords} />);
+    await act(async () => {
+      capturedNaming!.context.beginRename("node-a", "floating", null);
+    });
+    expect(capturedNaming!.context.editorStore.getState().editor?.nodeID).toBe("node-a");
+
+    // Same node count (2 -> 2), but node-a was replaced by node-c
+    const swappedRecords = [
+      makeCanvasNode({ node: { id: "node-b", name: "节点 B" } }),
+      makeCanvasNode({ node: { id: "node-c", name: "节点 C" } }),
+    ];
+    await view.rerender(<Harness storeRecords={swappedRecords} />);
+    await flushMicrotasks(1);
+    expect(capturedNaming!.context.editorStore.getState().editor).toBeNull();
+
+    // Concurrent rename: start saving node-b, switch editor to node-c before save resolves
+    await act(async () => {
+      capturedNaming!.context.beginRename("node-b", "floating", null);
+    });
+    let savePromise!: Promise<boolean>;
+    await act(async () => {
+      savePromise = capturedNaming!.context.saveRename("node-b", "新名称 B", true);
+      capturedNaming!.context.beginRename("node-c", "floating", null);
+    });
+    renameDeferred.resolve();
+    await expect(savePromise).resolves.toBe(true);
+    expect(capturedNaming!.context.editorStore.getState().editor?.nodeID).toBe("node-c");
+  } finally {
+    if (previousMygo === undefined) Reflect.deleteProperty(globalThis, "mygo");
+    else Object.assign(globalThis, { mygo: previousMygo });
+  }
 });

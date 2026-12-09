@@ -12,14 +12,14 @@ import { focusConnectedElement } from "@/lib/focus";
 export function useCanvasNodeNaming(options: {
   canvas: RefObject<HTMLDivElement | null>;
   records: RefObject<CanvasNode[]>;
-  nodeCount: number;
+  storeRecords: readonly CanvasNode[];
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
 }): {
   context: NodeNameContextValue;
   renameNodeFromMenu: (nodeID: string) => void;
 } {
-  const { canvas, records, nodeCount, reloadCanvas, run } = options;
+  const { canvas, records, storeRecords, reloadCanvas, run } = options;
   const editorStore = useMemo(
     () => createStore<NodeNameEditorStoreState>(() => ({ editor: null })),
     [],
@@ -57,12 +57,13 @@ export function useCanvasNodeNaming(options: {
   useEffect(() => {
     const current = editorStore.getState().editor;
     if (!current) return;
-    if (records.current.some((record) => record.node.id === current.nodeID)) return;
+    if (storeRecords.some((record) => record.node.id === current.nodeID)) return;
     closeRename(false);
-  }, [closeRename, editorStore, nodeCount, records]);
+  }, [closeRename, editorStore, storeRecords]);
 
   const saveRename = useCallback(
     async (nodeID: string, name: string, restoreFocus: boolean): Promise<boolean> => {
+      const activeSession = editorStore.getState().editor;
       let saved = false;
       try {
         await runRef.current(async () => {
@@ -73,10 +74,12 @@ export function useCanvasNodeNaming(options: {
       } catch {
         if (!saved) return false;
       }
-      closeRename(restoreFocus);
+      if (editorStore.getState().editor === activeSession) {
+        closeRename(restoreFocus);
+      }
       return true;
     },
-    [closeRename],
+    [closeRename, editorStore],
   );
 
   const nameFor = useCallback(

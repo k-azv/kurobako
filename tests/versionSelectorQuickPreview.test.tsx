@@ -207,20 +207,40 @@ describe("version selector pointer preview, menu, and shared list", () => {
     };
     await run(async ({ view }) => click(view.byTestID("collapse-versions")), false);
     await run(async ({ rerender }) => rerender({ ...baseProps, taskLocked: true }), false);
+    await run(async ({ view }) => click(view.byTestID("version-delete-v2")), false);
+    await run(async ({ view }) => click(view.byTestID("version-apply-v2")), false);
     await run(
-      async () =>
+      async ({ view }) =>
         void (await act(
           async () =>
-            void document.dispatchEvent(
-              new KeyboardEvent("keydown", {
-                key: "Shift",
-                shiftKey: true,
-                bubbles: true,
-                cancelable: true,
-              }),
-            ),
+            void thumbOf(view.container)
+              .closest('[data-version-id="v2"]')!
+              .dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "ArrowRight",
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              ),
         )),
       true,
+    );
+    await run(
+      async ({ view }) =>
+        void (await act(
+          async () =>
+            void thumbOf(view.container)
+              .closest('[data-version-id="v2"]')!
+              .dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "F10",
+                  shiftKey: true,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              ),
+        )),
+      false,
     );
   });
 

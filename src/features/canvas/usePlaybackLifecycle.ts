@@ -60,6 +60,7 @@ export interface FocusEventLike {
 
 export interface DocumentFocusTarget {
   readonly hidden: boolean;
+  readonly activeElement?: Element | null;
   addEventListener(
     type: "focusin" | "focusout" | "visibilitychange",
     listener: (event: FocusEventLike) => void,
@@ -99,10 +100,12 @@ export function createCanvasPlaybackFocus(options: {
   const focusListeners = new Map<symbol, FocusListener>();
   const pauseHandlers = new Map<symbol, PauseHandler>();
   let disposed = false;
+  let focusSuspended = false;
   let disconnectActive: (() => void) | null = null;
 
   const notifyFocus = (suspended: boolean): void => {
     if (disposed) return;
+    focusSuspended = suspended;
     for (const listener of focusListeners.values()) listener(suspended);
   };
 
@@ -115,6 +118,7 @@ export function createCanvasPlaybackFocus(options: {
     if (disposed) return () => {};
     const key = Symbol("playback-focus-listener");
     focusListeners.set(key, listener);
+    listener(focusSuspended);
     return () => {
       focusListeners.delete(key);
     };
@@ -168,6 +172,10 @@ export function createCanvasPlaybackFocus(options: {
     documentTarget.addEventListener("visibilitychange", onVisibilityChange);
     windowTarget.addEventListener("blur", onBlur);
     disconnectActive = disconnect;
+    const initialSuspended = options.isSuspendedTarget(documentTarget.activeElement ?? null);
+    if (initialSuspended !== focusSuspended) {
+      notifyFocus(initialSuspended);
+    }
     return disconnect;
   };
 
@@ -178,6 +186,7 @@ export function createCanvasPlaybackFocus(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      focusSuspended = false;
       disconnectActive?.();
       disconnectActive = null;
     },

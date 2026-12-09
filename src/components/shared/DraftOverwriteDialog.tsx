@@ -20,15 +20,17 @@ export function DraftApplyNotice({
   return createPortal(
     <div className="draft-apply-notice" role="status" data-testid="draft-apply-notice">
       <span>{receipt.label}</span>
-      <button
-        type="button"
-        data-testid="undo-draft-apply"
-        aria-label="撤销草稿覆盖"
-        title="撤销草稿覆盖"
-        onClick={onUndo}
-      >
-        <RotateCcw size={11} aria-hidden="true" />
-      </button>
+      {receipt.undoCommandID ? (
+        <button
+          type="button"
+          data-testid="undo-draft-apply"
+          aria-label="撤销草稿覆盖"
+          title="撤销草稿覆盖"
+          onClick={onUndo}
+        >
+          <RotateCcw size={11} aria-hidden="true" />
+        </button>
+      ) : null}
       <button
         className="draft-apply-notice-close"
         type="button"
