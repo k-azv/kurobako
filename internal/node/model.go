@@ -21,6 +21,7 @@ var rules = map[string]Rule{
 
 var (
 	ErrNodeNotEmpty          = errors.New("node: target node already has content")
+	ErrAssetNotReady         = errors.New("node: asset not ready")
 	ErrDraftRevisionConflict = errors.New("node: draft revision conflict")
 	ErrUndoTargetChanged     = errors.New("node: 节点当前状态已变更，无法撤销")
 )

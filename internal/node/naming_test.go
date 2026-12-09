@@ -193,3 +193,50 @@ func TestNamingPreservedAcrossTextFillRestoreAndVersionSwitch(t *testing.T) {
 		t.Fatalf("version switch = %#v, err=%v", switched, err)
 	}
 }
+
+func TestAssetNotReadyReturnsDedicatedError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	_, assets, _, nodes, _ := newTestNodeStore(t)
+
+	pending, err := assets.BeginPendingUpload(ctx, "naming", "image", "uploading.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := assets.BeginPendingUpload(ctx, "naming", "image", "broken.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := assets.FailPendingUpload(ctx, failed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, assetID := range []string{pending.ID, failed.ID} {
+		if _, _, err := nodes.PrepareNodeFromAssetStatements(ctx, "naming", assetID); !errors.Is(err, node.ErrAssetNotReady) {
+			t.Fatalf("PrepareNodeFromAssetStatements(%s) err = %v, want ErrAssetNotReady", assetID, err)
+		}
+		emptyNode, err := nodes.CreateNode(ctx, "naming", "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := nodes.FillEmptyNodeFromAsset(ctx, emptyNode.ID, assetID); !errors.Is(err, node.ErrAssetNotReady) {
+			t.Fatalf("FillEmptyNodeFromAsset(%s) err = %v, want ErrAssetNotReady", assetID, err)
+		}
+	}
+
+	// 与类型/项目不兼容错误保持区分
+	textAsset, err := assets.CreateText(ctx, "naming", "纯文本")
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyImg, err := nodes.CreateNode(ctx, "naming", "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := nodes.PrepareNodeFromAssetStatements(ctx, "naming", textAsset.ID); err == nil || errors.Is(err, node.ErrAssetNotReady) {
+		t.Fatalf("PrepareNodeFromAssetStatements(text) err = %v, want incompatible error", err)
+	}
+	if _, err := nodes.FillEmptyNodeFromAsset(ctx, emptyImg.ID, textAsset.ID); err == nil || errors.Is(err, node.ErrAssetNotReady) {
+		t.Fatalf("FillEmptyNodeFromAsset(text) err = %v, want incompatible error", err)
+	}
+}
