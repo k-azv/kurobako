@@ -581,26 +581,19 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
             "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点草稿保存失败');",
             "save failure before unmount",
         )
-        automation.eval(
-            "window.__e2eOrigCall=window.mygo.call;"
-            "window.__e2eDraftWrites={started:0,inFlight:0};"
-            "window.mygo.call=async function(m,...a){"
-            "if(m==='Nodes.UpdateNodeConfig'){window.__e2eDraftWrites.started+=1;window.__e2eDraftWrites.inFlight+=1;"
-            "try{return await window.__e2eOrigCall.call(window.mygo,m,...a);}finally{window.__e2eDraftWrites.inFlight-=1;}}"
-            "return window.__e2eOrigCall.call(window.mygo,m,...a);};return true;"
-        )
+        dom.install_mygo_interceptor(automation, "__e2eHoldUnmountWrite", "Nodes.UpdateNodeConfig")
         try:
             dom.close_config(automation)
             wait_for(
                 automation,
-                "return window.__e2eDraftWrites.started>=1&&window.__e2eDraftWrites.inFlight===0;",
-                "unmount draft retry settled",
+                "return (window.__e2eHoldUnmountWrite?.heldCalls?.length??0)>=1;",
+                "unmount draft retry initiated",
             )
+            observed_unmount = dom.release_mygo_interceptor(automation, "__e2eHoldUnmountWrite")
         finally:
-            automation.eval(
-                "if(window.__e2eOrigCall){window.mygo.call=window.__e2eOrigCall;delete window.__e2eOrigCall;}"
-                "delete window.__e2eDraftWrites;return true;"
-            )
+            dom.release_mygo_interceptor(automation, "__e2eHoldUnmountWrite")
+        assert observed_unmount["heldCalls"] and observed_unmount["heldCalls"][0]["method"] == "Nodes.UpdateNodeConfig", observed_unmount
+        assert automation.eval("try{await window.kurobakoFlushPending();return false;}catch{return true;}") is True
         dom.wait_selector(automation, "[data-testid=retry-detached-prompt-save]", "detached prompt error after Esc")
         dom.click(automation, "[data-testid=back-to-projects]")
         wait_for(

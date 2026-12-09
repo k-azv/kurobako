@@ -248,6 +248,59 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
     expect(savedCalls).toEqual([]);
     expect(openChanges).toEqual([]);
   });
+
+  test("SavePromptDialog keeps submit disabled when catalog succeeds but metadata fails or is null", async () => {
+    let mode: "reject" | "null" = "reject";
+    let saveCalls = 0;
+    const client = createAppQueryClient();
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+      client.clear();
+    });
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.GetAssetMetadata") {
+            if (mode === "reject") throw new Error("metadata unavailable");
+            return null;
+          }
+          if (method === "Library.ListLibrary") {
+            return { folders: [], asset_items: [], prompts: [] };
+          }
+          if (method === "Library.SavePromptFromAsset") {
+            saveCalls += 1;
+            return makePrompt();
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    for (const currentMode of ["reject", "null"] as const) {
+      mode = currentMode;
+      const view = await render(
+        <QueryClientProvider client={client}>
+          <SavePromptDialog
+            open
+            projectID="project"
+            sourceNodeID="node-1"
+            sourceAssetID={`asset-${currentMode}`}
+            nodeKind="image"
+            onOpenChange={() => {}}
+          />
+        </QueryClientProvider>,
+      );
+      await flushMicrotasks(3);
+      await setInput(view.byTestID<HTMLInputElement>("save-prompt-name"), "手动输入名称");
+      const submitButton = view.byTestID<HTMLButtonElement>("save-prompt-submit");
+      expect(submitButton.disabled).toBe(true);
+      await click(submitButton);
+      expect(saveCalls).toBe(0);
+      await view.unmount();
+    }
+  });
 });
 
 describe("AssetUsageDialog provider lookup and copy timers", () => {
