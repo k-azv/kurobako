@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -202,7 +202,7 @@ function ProviderEditorPanel({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={editor.locked || busy}
+            disabled={editor.connectionLocked || busy}
             onClick={() => void editor.deleteProvider()}
           >
             <Trash2 size={12} />
@@ -210,6 +210,12 @@ function ProviderEditorPanel({
           </Button>
         ) : null}
       </div>
+
+      {editor.lockRefreshing ? (
+        <p className="provider-model-hint" data-testid="provider-lock-refreshing" role="status">
+          正在刷新服务商状态…
+        </p>
+      ) : null}
 
       <label className="provider-field">
         <span>名称</span>
@@ -226,6 +232,7 @@ function ProviderEditorPanel({
       <ProviderConnectionFields
         form={form}
         locked={editor.locked}
+        connectionLocked={editor.connectionLocked}
         busy={busy}
         setForm={setForm}
         editing={editing}
@@ -380,12 +387,26 @@ function useProviderEditor(open: boolean) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
+  const [wasOpen, setWasOpen] = useState(open);
+  const [reopenRefreshPending, setReopenRefreshPending] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setReopenRefreshPending(open);
+  }
+  const editingIDRef = useRef<string | null>(null);
+  editingIDRef.current = editing?.id ?? null;
 
   const providersQuery = useQuery({
     queryKey: queryKeys.providers.list(),
     queryFn: () => api.generation.listProviders(),
     enabled: open,
   });
+
+  useEffect(() => {
+    if (open && reopenRefreshPending && !providersQuery.isFetching) {
+      setReopenRefreshPending(false);
+    }
+  }, [open, providersQuery.isFetching, reopenRefreshPending]);
 
   const providers = providersQuery.data ?? [];
   const refetchProviders = providersQuery.refetch;
@@ -413,6 +434,8 @@ function useProviderEditor(open: boolean) {
   }, [form.baseURL, form.presetID, form.siteID, form.track, editing?.id]);
 
   const locked = Boolean(editing?.locked_by_tasks);
+  const lockRefreshing = Boolean(editing) && reopenRefreshPending && providersQuery.isFetching;
+  const connectionLocked = locked || lockRefreshing;
   const dirty =
     !providerFormsEqual(form, baseline) ||
     Boolean(apiKey.trim()) ||
@@ -477,10 +500,14 @@ function useProviderEditor(open: boolean) {
     setActionError("");
     setNotice("");
     try {
+      const mergedManualModels =
+        form.track === "text"
+          ? Array.from(new Set([...form.manualModels, manualModel.trim()].filter(Boolean)))
+          : [];
       const common = {
         name: form.name.trim(),
         ...providerConnectionInput(form),
-        manual_models: form.track === "text" ? form.manualModels : [],
+        manual_models: mergedManualModels,
       };
       const saved = editing
         ? await api.generation.updateProvider({
@@ -499,7 +526,7 @@ function useProviderEditor(open: boolean) {
       loadDraft(saved);
       setNotice("服务商已保存");
       queryClient.setQueryData<ProviderSummary[]>(queryKeys.providers.list(), (current) => {
-        if (!current) return [saved];
+        if (!current) return current;
         const exists = current.some((entry) => entry.id === saved.id);
         return exists
           ? current.map((entry) => (entry.id === saved.id ? saved : entry))
@@ -541,34 +568,49 @@ function useProviderEditor(open: boolean) {
       setActionError("请先保存连接配置后再拉取模型");
       return;
     }
+    const targetID = editing.id;
     setBusy(true);
     setActionError("");
     setNotice("");
     try {
-      const result = await api.generation.discoverProviderModels(editing.id);
-      const latest = await api.generation.getProviderSummary(editing.id);
-      setEditing(latest);
-      queryClient.setQueryData<ProviderSummary[]>(queryKeys.providers.list(), (current) =>
-        current ? current.map((value) => (value.id === latest.id ? latest : value)) : [latest],
-      );
-      setNotice(result.notice || `已拉取 ${result.discovered_models.length} 个模型`);
+      const result = await api.generation.discoverProviderModels(targetID);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
+      const listState = queryClient.getQueryState<ProviderSummary[]>(queryKeys.providers.list());
+      const latestList =
+        listState && listState.status !== "error" && !listState.isInvalidated && listState.data
+          ? listState.data
+          : await queryClient.fetchQuery({
+              queryKey: queryKeys.providers.list(),
+              queryFn: () => api.generation.listProviders(),
+            });
+      const latest = latestList.find((value) => value.id === targetID);
+      if (editingIDRef.current === targetID) {
+        if (latest) setEditing(latest);
+        setNotice(result.notice || `已拉取 ${result.discovered_models.length} 个模型`);
+      }
     } catch (cause) {
-      setActionError(providerErrorMessage(cause));
+      if (editingIDRef.current === targetID) {
+        setActionError(providerErrorMessage(cause));
+      }
     } finally {
       setBusy(false);
     }
   };
 
   const deleteProvider = async () => {
-    if (!editing || locked) return;
+    if (!editing || connectionLocked) return;
     if (!confirmDelete) {
       setConfirmDelete(true);
       return;
     }
+    const removedID = editing.id;
     setBusy(true);
     setActionError("");
     try {
-      await api.generation.deleteProvider(editing.id);
+      await api.generation.deleteProvider(removedID);
+      queryClient.setQueryData<ProviderSummary[]>(queryKeys.providers.list(), (current) =>
+        current ? current.filter((item) => item.id !== removedID) : current,
+      );
       selectProvider(null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
     } catch (cause) {
@@ -595,6 +637,8 @@ function useProviderEditor(open: boolean) {
     setManualModel,
     addManualModel,
     locked,
+    lockRefreshing,
+    connectionLocked,
     dirty,
     keyChanged,
     discoverDisabled,
