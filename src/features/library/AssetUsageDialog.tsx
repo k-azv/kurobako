@@ -277,17 +277,38 @@ export function LibraryTextPreviewDialog({
   onAddToCanvas,
 }: LibraryTextPreviewDialogProps): ReactElement {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const copySessionRef = useRef(0);
+
+  const clearCopyTimer = useCallback(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
+    copySessionRef.current += 1;
+    clearCopyTimer();
     setCopied(false);
-  }, [item?.id]);
+    return () => {
+      copySessionRef.current += 1;
+      clearCopyTimer();
+    };
+  }, [clearCopyTimer, item?.id]);
 
   const copyBody = async () => {
     if (!item?.text_body) return;
+    const session = copySessionRef.current;
     try {
       await navigator.clipboard.writeText(item.text_body);
+      if (session !== copySessionRef.current) return;
+      clearCopyTimer();
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (session === copySessionRef.current) setCopied(false);
+      }, 1500);
     } catch {
       // 受限环境可能不支持剪贴板 API
     }
@@ -378,10 +399,25 @@ function SavedPromptDetailDialogContent({
   applyLabel = "应用",
 }: SavedPromptDetailDialogProps): ReactElement {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const copySessionRef = useRef(0);
+
+  const clearCopyTimer = useCallback(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
+    copySessionRef.current += 1;
+    clearCopyTimer();
     setCopied(false);
-  }, [prompt]);
+    return () => {
+      copySessionRef.current += 1;
+      clearCopyTimer();
+    };
+  }, [clearCopyTimer, prompt]);
 
   const providersQuery = useQuery({
     queryKey: queryKeys.providers.list(),
@@ -396,13 +432,19 @@ function SavedPromptDetailDialogContent({
     if (providersQuery.isPending) {
       return { text: "读取服务商中…", removed: false };
     }
-    const providers = providersQuery.data ?? [];
+    if (providersQuery.isError) {
+      return { text: "服务商读取失败", removed: false };
+    }
+    const providers = providersQuery.data;
+    if (!providers) {
+      return { text: "读取服务商中…", removed: false };
+    }
     const matched = providers.find((provider) => provider.id === prompt.provider_id);
     if (matched) {
       return { text: matched.name, removed: false };
     }
     return { text: "原服务商已移除（应用后需重新选型）", removed: true };
-  }, [prompt?.provider_id, providersQuery.data, providersQuery.isPending]);
+  }, [prompt?.provider_id, providersQuery.data, providersQuery.isError, providersQuery.isPending]);
 
   const paramEntries = useMemo(
     () => (prompt ? parseParamEntries(prompt.params_json) : []),
@@ -411,10 +453,16 @@ function SavedPromptDetailDialogContent({
 
   const copyPrompt = async () => {
     if (!prompt?.prompt) return;
+    const session = copySessionRef.current;
     try {
       await navigator.clipboard.writeText(prompt.prompt);
+      if (session !== copySessionRef.current) return;
+      clearCopyTimer();
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (session === copySessionRef.current) setCopied(false);
+      }, 1500);
     } catch {
       // 受限环境可能不支持剪贴板 API
     }

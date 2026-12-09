@@ -189,6 +189,8 @@ function LibraryModalBody({
   const responseVersion = useRef(0);
   const openRef = useRef(open);
   openRef.current = open;
+  const pastingRef = useRef(false);
+  const moveSessionRef = useRef(0);
   const creatingFocusRef = useRef(false);
   const blankMenuReturnFocusRef = useRef<HTMLElement | null>(null);
   const assetOperationSnapshot = useStore(assetOperations.current.store, (entry) => entry.snapshot);
@@ -208,6 +210,8 @@ function LibraryModalBody({
 
   const assets = assetsQuery.data ?? EMPTY_ASSETS;
   const snapshot = libraryQuery.data ?? EMPTY_SNAPSHOT;
+  const foldersRef = useRef(snapshot.folders);
+  foldersRef.current = snapshot.folders;
   const assetsLoading = scope === "project-assets" && assetsQuery.isPending;
   const libraryLoading = scope !== "project-assets" && libraryQuery.isPending;
 
@@ -276,22 +280,42 @@ function LibraryModalBody({
 
   const moveFolder = useCallback(
     async (folder: Folder, parentID: string) => {
+      const requestScope = libraryScopeKey;
+      const requestProjectID = libraryProjectID;
       await api.library.moveFolder(folder.id, parentID);
-      setError("");
-      await refreshLibrary();
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.library.list(requestScope, requestProjectID),
+      });
     },
-    [refreshLibrary],
+    [libraryProjectID, libraryScopeKey, queryClient],
   );
 
   const moveItem = useCallback(
     async (kind: "asset" | "prompt", id: string, folderID: string) => {
+      const requestScope = libraryScopeKey;
+      const requestProjectID = libraryProjectID;
       if (kind === "asset") await api.library.moveAssetItem(id, folderID);
       else await api.library.moveSavedPrompt(id, folderID);
-      setError("");
-      await refreshLibrary();
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.library.list(requestScope, requestProjectID),
+      });
     },
-    [refreshLibrary],
+    [libraryProjectID, libraryScopeKey, queryClient],
   );
+
+  const openMoveDialog = useCallback((target: MoveTarget) => {
+    moveSessionRef.current += 1;
+    setMoveError("");
+    setMovingBusy(false);
+    setMoveTarget(target);
+  }, []);
+
+  const closeMoveDialog = useCallback(() => {
+    moveSessionRef.current += 1;
+    setMoveTarget(null);
+    setMoveError("");
+    setMovingBusy(false);
+  }, []);
 
   const beginProjectAssetOperation = useCallback(
     (assetID: string, operation: "add" | "delete") =>
@@ -316,6 +340,7 @@ function LibraryModalBody({
     nodeID: string | undefined,
     point: { x: number; y: number },
   ): Promise<void> => {
+    if (asset.status && asset.status !== "ready") return;
     const sessionVersion = responseVersion.current;
     const release = beginProjectAssetOperation(asset.id, "add");
     if (!release) throw new Error("该素材正在处理中，请稍后再试");
@@ -323,7 +348,7 @@ function LibraryModalBody({
       await onDropAsset(asset, nodeID, point, () => {
         if (sessionVersion === responseVersion.current && openRef.current) requestOpenChange(false);
       });
-      if (sessionVersion === responseVersion.current) setError("");
+      if (sessionVersion === responseVersion.current && openRef.current) setError("");
     } catch (cause) {
       if (sessionVersion === responseVersion.current && openRef.current) {
         setError(formatApiError(cause, "library"));
@@ -337,23 +362,40 @@ function LibraryModalBody({
     open,
     folders: snapshot.folders,
     canvasNodes,
+    getSessionVersion: () => responseVersion.current,
     onDropProjectAsset: dropProjectAsset,
     onDropLibraryItem,
     onDropPrompt,
-    onOrganizeFolder: moveFolder,
-    onOrganizeItem: moveItem,
-    onCanvasSuccess: (payload) => {
-      if (payload.kind === "project-asset") return;
-      setError("");
-      onOpenChange(false);
+    onOrganizeFolder: async (folder, targetFolderID) => {
+      const sessionVersion = responseVersion.current;
+      await moveFolder(folder, targetFolderID);
+      if (sessionVersion === responseVersion.current && openRef.current) setError("");
     },
-    onError: (cause) => setError(formatApiError(cause, "library")),
-    onOutsideDropWithoutPane: () => setError("请将条目拖到画布内"),
+    onOrganizeItem: async (kind, id, targetFolderID) => {
+      const sessionVersion = responseVersion.current;
+      await moveItem(kind, id, targetFolderID);
+      if (sessionVersion === responseVersion.current && openRef.current) setError("");
+    },
+    onCanvasSuccess: (payload, sessionVersion) => {
+      if (payload.kind === "project-asset") return;
+      if (sessionVersion !== responseVersion.current || !openRef.current) return;
+      setError("");
+      requestOpenChange(false);
+    },
+    onError: (cause, sessionVersion) => {
+      if (sessionVersion !== responseVersion.current || !openRef.current) return;
+      setError(formatApiError(cause, "library"));
+    },
+    onOutsideDropWithoutPane: (sessionVersion) => {
+      if (sessionVersion !== responseVersion.current || !openRef.current) return;
+      setError("请将条目拖到画布内");
+    },
   });
   cancelDragRef.current = cancelDrag;
 
   useEffect(() => {
     if (!open) {
+      responseVersion.current += 1;
       cancelDrag();
       return;
     }
@@ -364,10 +406,15 @@ function LibraryModalBody({
     setClipboard(null);
     setBlankMenuAnchor(null);
     blankMenuReturnFocusRef.current = null;
-    setMoveTarget(null);
-    setMoveError("");
+    closeMoveDialog();
     setPendingDelete(null);
-  }, [cancelDrag, open, scope]);
+    closeUsage();
+    setTextPreview(null);
+    setPromptDetail(null);
+    setError("");
+    setAddingItemID("");
+    setApplyingPrompt("");
+  }, [cancelDrag, closeMoveDialog, closeUsage, open, scope]);
 
   useEffect(() => {
     if (!drag?.active) return;
@@ -442,39 +489,67 @@ function LibraryModalBody({
   };
 
   const deleteFolder = async (folderID: string) => {
+    const sessionVersion = responseVersion.current;
+    const requestScope = libraryScopeKey;
+    const requestProjectID = libraryProjectID;
+    const removedParentID = folderByID.get(folderID)?.parent_id ?? "";
+    const initialDescendants = descendantFolderIDs(snapshot.folders, folderID);
     setDeleting(folderID);
     try {
-      const removed = folderByID.get(folderID);
       await api.library.deleteFolder(folderID);
-      if (
-        folderFilter === folderID ||
-        descendantFolderIDs(snapshot.folders, folderID).has(folderFilter)
-      ) {
-        setFolderFilter(removed?.parent_id ?? "");
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setFolderFilter((currentFilter) => {
+          if (
+            currentFilter === folderID ||
+            initialDescendants.has(currentFilter) ||
+            descendantFolderIDs(foldersRef.current, folderID).has(currentFilter)
+          ) {
+            return (
+              foldersRef.current.find((entry) => entry.id === folderID)?.parent_id ??
+              removedParentID
+            );
+          }
+          return currentFilter;
+        });
+        setSelection((current) =>
+          current?.kind === "folder" && current.id === folderID ? null : current,
+        );
+        setError("");
       }
-      if (selection?.kind === "folder" && selection.id === folderID) setSelection(null);
-      setError("");
-      await refreshLibrary();
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.library.list(requestScope, requestProjectID),
+      });
     } catch (cause) {
-      setError(formatApiError(cause, "library"));
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setError(formatApiError(cause, "library"));
+      }
     } finally {
-      setDeleting("");
+      setDeleting((current) => (current === folderID ? "" : current));
     }
   };
 
   const deleteItem = async (kind: "asset" | "prompt", id: string) => {
+    const sessionVersion = responseVersion.current;
+    const requestScope = libraryScopeKey;
+    const requestProjectID = libraryProjectID;
     setDeleting(id);
     try {
       if (kind === "asset") await api.library.deleteAssetItem(id);
       else await api.library.deleteSavedPrompt(id);
-      if (selection?.kind === kind && selection.id === id) setSelection(null);
-      if (clipboard?.kind === kind && clipboard.id === id) setClipboard(null);
-      setError("");
-      await refreshLibrary();
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setSelection((current) => (current?.kind === kind && current.id === id ? null : current));
+        setClipboard((current) => (current?.kind === kind && current.id === id ? null : current));
+        setError("");
+      }
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.library.list(requestScope, requestProjectID),
+      });
     } catch (cause) {
-      setError(formatApiError(cause, "library"));
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setError(formatApiError(cause, "library"));
+      }
     } finally {
-      setDeleting("");
+      setDeleting((current) => (current === id ? "" : current));
     }
   };
 
@@ -507,34 +582,65 @@ function LibraryModalBody({
   };
 
   const pasteClipboard = async () => {
-    if (!clipboard || folderFilter === "all" || clipboard.folderID === selectedFolderID) return;
+    const targetClipboard = clipboard;
+    if (
+      pastingRef.current ||
+      !targetClipboard ||
+      folderFilter === "all" ||
+      targetClipboard.folderID === selectedFolderID
+    ) {
+      return;
+    }
+    const sessionVersion = responseVersion.current;
+    pastingRef.current = true;
     setPasting(true);
     try {
-      await moveItem(clipboard.kind, clipboard.id, selectedFolderID);
-      setClipboard(null);
+      await moveItem(targetClipboard.kind, targetClipboard.id, selectedFolderID);
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setClipboard((current) =>
+          current &&
+          current.kind === targetClipboard.kind &&
+          current.id === targetClipboard.id &&
+          current.scope === targetClipboard.scope &&
+          current.folderID === targetClipboard.folderID
+            ? null
+            : current,
+        );
+        setError("");
+      }
     } catch (cause) {
-      setError(formatApiError(cause, "library"));
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setError(formatApiError(cause, "library"));
+      }
     } finally {
-      setPasting(false);
+      pastingRef.current = false;
+      if (openRef.current) {
+        setPasting(false);
+      }
     }
   };
 
   const addAssetItemToCanvas = async (item: AssetItem) => {
     if (!onAddLibraryItem) return;
+    const sessionVersion = responseVersion.current;
     setAddingItemID(item.id);
     try {
       await onAddLibraryItem(item);
+      if (sessionVersion !== responseVersion.current || !openRef.current) return;
       setError("");
       requestOpenChange(false);
     } catch (cause) {
+      if (sessionVersion !== responseVersion.current || !openRef.current) return;
       setError(formatApiError(cause, "library"));
     } finally {
-      setAddingItemID("");
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setAddingItemID("");
+      }
     }
   };
 
   const addProjectAssetToCanvas = async (asset: Asset) => {
-    if (!onAddProjectAsset) return;
+    if (!onAddProjectAsset || (asset.status && asset.status !== "ready")) return;
     const sessionVersion = responseVersion.current;
     const release = beginProjectAssetOperation(asset.id, "add");
     if (!release) return;
@@ -542,7 +648,7 @@ function LibraryModalBody({
       await onAddProjectAsset(asset, () => {
         if (sessionVersion === responseVersion.current && openRef.current) requestOpenChange(false);
       });
-      if (sessionVersion === responseVersion.current) setError("");
+      if (sessionVersion === responseVersion.current && openRef.current) setError("");
     } catch (cause) {
       if (sessionVersion === responseVersion.current && openRef.current) {
         setError(formatApiError(cause, "library"));
@@ -553,36 +659,48 @@ function LibraryModalBody({
   };
 
   const applyPrompt = async (prompt: SavedPrompt, nodeID?: string): Promise<ApplyPromptOutcome> => {
+    const sessionVersion = responseVersion.current;
     setApplyingPrompt(prompt.id);
     try {
       const outcome = await onApplyPrompt(prompt, nodeID);
+      if (sessionVersion !== responseVersion.current || !openRef.current) return outcome;
       setError("");
       if (outcome === "applied") requestOpenChange(false);
       return outcome;
     } catch (cause) {
-      setError(formatApiError(cause, "library"));
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setError(formatApiError(cause, "library"));
+      }
       return "cancelled";
     } finally {
-      setApplyingPrompt("");
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setApplyingPrompt("");
+      }
     }
   };
 
   const confirmMove = async (targetFolderID: string) => {
     if (!moveTarget) return;
+    const moveSession = moveSessionRef.current;
+    const target = moveTarget;
     setMovingBusy(true);
     setMoveError("");
     try {
-      if (moveTarget.kind === "folder") {
-        const folder = folderByID.get(moveTarget.id);
+      if (target.kind === "folder") {
+        const folder = foldersRef.current.find((entry) => entry.id === target.id);
         if (folder) await moveFolder(folder, targetFolderID);
       } else {
-        await moveItem(moveTarget.kind, moveTarget.id, targetFolderID);
+        await moveItem(target.kind, target.id, targetFolderID);
       }
-      setMoveTarget(null);
+      if (moveSession !== moveSessionRef.current) return;
+      closeMoveDialog();
     } catch (cause) {
+      if (moveSession !== moveSessionRef.current) return;
       setMoveError(formatApiError(cause, "library"));
     } finally {
-      setMovingBusy(false);
+      if (moveSession === moveSessionRef.current) {
+        setMovingBusy(false);
+      }
     }
   };
 
@@ -799,7 +917,7 @@ function LibraryModalBody({
               deleting={operation === "delete"}
               onSelect={() => {}}
               onBeginDrag={(event) => {
-                if (operation !== null) return;
+                if (operation !== null || (asset.status && asset.status !== "ready")) return;
                 beginDrag({ kind: "project-asset", asset }, event);
               }}
               onPreview={() => onPreview(asset)}
@@ -858,8 +976,7 @@ function LibraryModalBody({
         setCreatingFolderParent={setCreatingFolderParent}
         setClipboard={setClipboard}
         setBlankMenuAnchor={setBlankMenuAnchor}
-        setMoveError={setMoveError}
-        setMoveTarget={setMoveTarget}
+        openMoveDialog={openMoveDialog}
         setTextPreview={setTextPreview}
         setPromptDetail={setPromptDetail}
         beginDrag={beginDrag}
@@ -990,10 +1107,7 @@ function LibraryModalBody({
         busy={movingBusy}
         error={moveError}
         onOpenChange={(next) => {
-          if (!next) {
-            setMoveTarget(null);
-            setMoveError("");
-          }
+          if (!next) closeMoveDialog();
         }}
         onConfirm={confirmMove}
       />

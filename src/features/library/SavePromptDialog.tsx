@@ -70,6 +70,14 @@ function SavePromptDialogContent({
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
   const metadataRequest = useRef(0);
+  const dialogSessionRef = useRef(0);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  const sourceKey = `${projectID}:${sourceNodeID}:${sourceAssetID}`;
+  const sourceKeyRef = useRef(sourceKey);
+  sourceKeyRef.current = sourceKey;
 
   const scopeProjectID = scope === "project" ? projectID : "";
   const libraryQuery = useQuery({
@@ -78,6 +86,7 @@ function SavePromptDialogContent({
     enabled: open,
   });
   const folders = libraryQuery.data?.folders ?? EMPTY_FOLDERS;
+  const catalogNotReady = libraryQuery.isPending || libraryQuery.isError;
 
   const loadMetadata = useCallback(
     async (keepSelection = false, request = ++metadataRequest.current) => {
@@ -104,11 +113,13 @@ function SavePromptDialogContent({
   );
 
   useEffect(() => {
+    dialogSessionRef.current += 1;
     if (!open) return;
     setScope("project");
     setName("");
     setNameEdited(false);
     setFolderID("");
+    setSaving(false);
     setActionError("");
     setMetadata(null);
     setPreviews({});
@@ -127,9 +138,10 @@ function SavePromptDialogContent({
         }
       });
     return () => {
+      dialogSessionRef.current += 1;
       metadataRequest.current += 1;
     };
-  }, [loadMetadata, open]);
+  }, [loadMetadata, open, projectID, sourceNodeID]);
 
   useEffect(() => {
     if (!open || !folderID || !libraryQuery.data) return;
@@ -157,6 +169,16 @@ function SavePromptDialogContent({
     setName(suggestedName);
   }, [nameEdited, open, suggestedName]);
 
+  const handleDialogOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) {
+        dialogSessionRef.current += 1;
+      }
+      onOpenChange(nextOpen);
+    },
+    [onOpenChange],
+  );
+
   const handleScopeChange = (nextScope: SaveLibraryScope) => {
     if (nextScope === scope) return;
     setScope(nextScope);
@@ -165,30 +187,61 @@ function SavePromptDialogContent({
   };
 
   const createFolder = async (folderName: string) => {
+    if (catalogNotReady) return;
+    const requestScope = scope;
+    const requestProjectID = scopeProjectID;
+    const requestSession = dialogSessionRef.current;
+    const requestSourceKey = sourceKeyRef.current;
     const created = await api.library.createFolder({
-      scope,
-      project_id: scopeProjectID,
+      scope: requestScope,
+      project_id: requestProjectID,
       parent_id: folderID,
       name: folderName,
     });
     queryClient.setQueryData<LibrarySnapshot>(
-      queryKeys.library.list(scope, scopeProjectID),
-      (current) => (current ? { ...current, folders: [...current.folders, created] } : current),
+      queryKeys.library.list(requestScope, requestProjectID),
+      (current) => {
+        if (!current) return current;
+        const exists = current.folders.some((folder) => folder.id === created.id);
+        return exists
+          ? {
+              ...current,
+              folders: current.folders.map((folder) =>
+                folder.id === created.id ? created : folder,
+              ),
+            }
+          : { ...current, folders: [...current.folders, created] };
+      },
     );
-    setFolderID(created.id);
-    setActionError("");
-    void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.library.list(requestScope, requestProjectID),
+    });
+    if (
+      openRef.current &&
+      dialogSessionRef.current === requestSession &&
+      scopeRef.current === requestScope &&
+      sourceKeyRef.current === requestSourceKey
+    ) {
+      setFolderID(created.id);
+      setActionError("");
+    }
   };
 
   const submit = async () => {
-    if (!metadata || saving || loading || !name.trim()) return;
+    if (!metadata || saving || loading || catalogNotReady || !name.trim()) return;
+    const requestSession = dialogSessionRef.current;
+    const requestSourceKey = sourceKeyRef.current;
+    const requestScope = scope;
+    const requestProjectID = scopeProjectID;
+    const requestFolderID = folderID;
+    const requestFolders = folders;
     setSaving(true);
     setActionError("");
     try {
       const prompt = await api.library.savePromptFromAsset({
-        scope,
-        project_id: scopeProjectID,
-        folder_id: folderID,
+        scope: requestScope,
+        project_id: requestProjectID,
+        folder_id: requestFolderID,
         source_node_id: sourceNodeID,
         source_asset_id: sourceAssetID,
         name: name.trim() || suggestedName,
@@ -196,15 +249,34 @@ function SavePromptDialogContent({
         selected_slot_indices: [...selected].sort((left, right) => left - right),
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
-      onSaved?.(prompt, formatSaveDestination(scope, folders, folderID));
-      onOpenChange(false);
+      if (
+        !openRef.current ||
+        dialogSessionRef.current !== requestSession ||
+        sourceKeyRef.current !== requestSourceKey
+      ) {
+        return;
+      }
+      onSaved?.(prompt, formatSaveDestination(requestScope, requestFolders, requestFolderID));
+      handleDialogOpenChange(false);
     } catch (cause) {
+      if (
+        !openRef.current ||
+        dialogSessionRef.current !== requestSession ||
+        sourceKeyRef.current !== requestSourceKey
+      ) {
+        return;
+      }
       setActionError(formatApiError(cause, "library"));
       if (isRemovedAttachmentError(cause)) {
         await loadMetadata(true).catch(() => {});
       }
     } finally {
-      setSaving(false);
+      if (
+        dialogSessionRef.current === requestSession &&
+        sourceKeyRef.current === requestSourceKey
+      ) {
+        setSaving(false);
+      }
     }
   };
 
@@ -212,14 +284,14 @@ function SavePromptDialogContent({
     actionError || (libraryQuery.isError ? formatApiError(libraryQuery.error, "library") : "");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         className="library-form-dialog save-prompt-dialog"
         data-testid="save-prompt-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
           event.preventDefault();
-          onOpenChange(false);
+          handleDialogOpenChange(false);
         }}
       >
         <form
@@ -237,7 +309,7 @@ function SavePromptDialogContent({
             <button
               type="button"
               aria-label="关闭保存提示词窗口"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleDialogOpenChange(false)}
             >
               <XIcon size={16} />
             </button>
@@ -262,11 +334,18 @@ function SavePromptDialogContent({
                   }}
                 />
               </label>
-              <ScopeSwitch prefix="save-prompt" scope={scope} onChange={handleScopeChange} />
+              <ScopeSwitch
+                prefix="save-prompt"
+                scope={scope}
+                disabled={saving}
+                onChange={handleScopeChange}
+              />
               <FolderSelect
                 testID="save-prompt-folder"
                 folders={folders}
                 value={folderID}
+                disabled={saving || catalogNotReady}
+                resetKey={`${open}:${scope}:${sourceKey}`}
                 onChange={setFolderID}
                 onCreateFolder={createFolder}
               />
@@ -304,14 +383,14 @@ function SavePromptDialogContent({
             </p>
           ) : null}
           <div className="library-form-actions">
-            <button type="button" onClick={() => onOpenChange(false)}>
+            <button type="button" onClick={() => handleDialogOpenChange(false)}>
               取消
             </button>
             <button
               className="is-primary"
               type="submit"
               data-testid="save-prompt-submit"
-              disabled={saving || loading || !metadata || !name.trim()}
+              disabled={saving || loading || catalogNotReady || !name.trim()}
             >
               {saving ? <LoaderCircle className="spin" size={14} /> : null}
               保存提示词

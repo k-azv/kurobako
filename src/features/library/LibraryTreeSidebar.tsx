@@ -49,9 +49,9 @@ import {
 } from "@/lib/desktopContextMenu";
 import { InlineNameInput } from "./InlineNameInput";
 import {
+  buildDirectFolderCountMap,
   buildFolderChildrenMap,
   collectAncestorFolderIDs,
-  directFolderCount,
   flattenFolders,
   folderBreadcrumbPath,
   type FolderFilter,
@@ -67,6 +67,7 @@ export type LibraryTreeSidebarProps = {
   folders: Folder[];
   items: AssetItem[];
   prompts: SavedPrompt[];
+  directCountMap?: ReadonlyMap<string, number>;
   folderFilter: FolderFilter;
   dropTargetFolderID: string | null;
   editingFolder: {
@@ -88,8 +89,6 @@ export type LibraryTreeSidebarProps = {
 
 type TreeSharedProps = Pick<
   LibraryTreeSidebarProps,
-  | "items"
-  | "prompts"
   | "folderFilter"
   | "dropTargetFolderID"
   | "editingFolder"
@@ -103,6 +102,7 @@ type TreeSharedProps = Pick<
   | "onMoveFolder"
   | "onDeleteFolder"
 > & {
+  directCountMap: ReadonlyMap<string, number>;
   childrenMap: Map<string, Folder[]>;
   expanded: Set<string>;
   onToggleExpand: (folderID: string) => void;
@@ -142,7 +142,7 @@ function LibraryTreeRow({
   const childFolders = shared.childrenMap.get(folder.id) ?? [];
   const hasChildren = childFolders.length > 0;
   const isExpanded = hasChildren && shared.expanded.has(folder.id);
-  const count = directFolderCount(folder.id, shared.items, shared.prompts);
+  const count = shared.directCountMap.get(folder.id) ?? 0;
 
   const handleOpenChange = (open: boolean) => {
     setMenuOpen(open);
@@ -318,6 +318,11 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
   const seenFolderIDsRef = useRef<Set<string>>(new Set());
   const prevFilterRef = useRef<FolderFilter | null>(null);
   const childrenMap = useMemo(() => buildFolderChildrenMap(folders), [folders]);
+  const fallbackDirectCountMap = useMemo(
+    () => (props.directCountMap ? null : buildDirectFolderCountMap(items, prompts)),
+    [items, prompts, props.directCountMap],
+  );
+  const directCountMap = props.directCountMap ?? fallbackDirectCountMap!;
 
   useEffect(() => {
     const toExpand: string[] = [];
@@ -368,6 +373,7 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
 
   const shared: TreeSharedProps = {
     ...props,
+    directCountMap,
     childrenMap,
     expanded,
     onToggleExpand,
@@ -400,7 +406,7 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
         >
           <FolderOpen size={14} />
           <span>根目录</span>
-          <span className="library-tree-count">{directFolderCount("", items, prompts)}</span>
+          <span className="library-tree-count">{directCountMap.get("") ?? 0}</span>
         </button>
         {(childrenMap.get("") ?? []).map((folder) => (
           <LibraryTreeRow key={folder.id} folder={folder} depth={0} shared={shared} />
@@ -540,15 +546,22 @@ export interface ScopeSwitchProps {
   prefix: string;
   scope: SaveLibraryScope;
   onChange: (scope: SaveLibraryScope) => void;
+  disabled?: boolean;
 }
 
-export function ScopeSwitch({ prefix, scope, onChange }: ScopeSwitchProps): ReactElement {
+export function ScopeSwitch({
+  prefix,
+  scope,
+  onChange,
+  disabled = false,
+}: ScopeSwitchProps): ReactElement {
   return (
     <div className="library-scope-switch" aria-label="保存范围">
       <button
         type="button"
         aria-pressed={scope === "project"}
         data-testid={`${prefix}-scope-project`}
+        disabled={disabled}
         onClick={() => onChange("project")}
       >
         项目资源库
@@ -557,6 +570,7 @@ export function ScopeSwitch({ prefix, scope, onChange }: ScopeSwitchProps): Reac
         type="button"
         aria-pressed={scope === "global"}
         data-testid={`${prefix}-scope-global`}
+        disabled={disabled}
         onClick={() => onChange("global")}
       >
         全局资源库
@@ -572,6 +586,8 @@ export interface FolderSelectProps {
   onChange: (folderID: string) => void;
   onCreateFolder?: (name: string) => Promise<void>;
   label?: string;
+  disabled?: boolean;
+  resetKey?: string;
 }
 
 export function FolderSelect({
@@ -581,45 +597,79 @@ export function FolderSelect({
   onChange,
   onCreateFolder,
   label = "文件夹",
+  disabled = false,
+  resetKey = "",
 }: FolderSelectProps): ReactElement {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [creatingBusy, setCreatingBusy] = useState(false);
   const [createError, setCreateError] = useState("");
+  const createSessionRef = useRef(0);
+
+  useEffect(() => {
+    createSessionRef.current += 1;
+    setCreating(false);
+    setNewName("");
+    setCreatingBusy(false);
+    setCreateError("");
+  }, [resetKey]);
 
   const options = useMemo(() => flattenFolders(folders), [folders]);
-  const labelMap = useMemo(() => {
-    const entries = new Map<string, string>([[ROOT_FOLDER_VALUE, "根目录"]]);
-    for (const { folder } of options) {
-      entries.set(folder.id, folderBreadcrumbPath(folders, folder.id));
-    }
-    return entries;
-  }, [folders, options]);
+  const { labelMap, selectItems } = useMemo(() => {
+    const byID = new Map(folders.map((folder) => [folder.id, folder]));
+    const pathCache = new Map<string, string>();
+    const resolvePath = (folderID: string): string => {
+      const cached = pathCache.get(folderID);
+      if (cached !== undefined) return cached;
+      const chain: string[] = [];
+      const visited = new Set<string>();
+      let cursor = byID.get(folderID);
+      while (cursor && !visited.has(cursor.id)) {
+        const parentCached = pathCache.get(cursor.id);
+        if (parentCached !== undefined) {
+          chain.unshift(parentCached);
+          break;
+        }
+        visited.add(cursor.id);
+        chain.unshift(cursor.name);
+        cursor = cursor.parent_id ? byID.get(cursor.parent_id) : undefined;
+      }
+      const path = chain.length > 0 ? chain.join(" / ") : "根目录";
+      pathCache.set(folderID, path);
+      return path;
+    };
 
-  const selectItems = useMemo(
-    () => [
+    const nextLabelMap = new Map<string, string>([[ROOT_FOLDER_VALUE, "根目录"]]);
+    const nextSelectItems: { value: string; label: string }[] = [
       { value: ROOT_FOLDER_VALUE, label: "根目录" },
-      ...options.map(({ folder }) => ({
-        value: folder.id,
-        label: folderBreadcrumbPath(folders, folder.id),
-      })),
-    ],
-    [folders, options],
-  );
+    ];
+    for (const { folder } of options) {
+      const path = resolvePath(folder.id);
+      nextLabelMap.set(folder.id, path);
+      nextSelectItems.push({ value: folder.id, label: path });
+    }
+    return { labelMap: nextLabelMap, selectItems: nextSelectItems };
+  }, [folders, options]);
 
   const commitInlineFolder = async () => {
     const trimmed = newName.trim();
-    if (!trimmed || !onCreateFolder || creatingBusy) return;
+    if (disabled || !trimmed || !onCreateFolder || creatingBusy) return;
+    const session = createSessionRef.current;
     setCreatingBusy(true);
     setCreateError("");
     try {
       await onCreateFolder(trimmed);
+      if (session !== createSessionRef.current) return;
       setNewName("");
       setCreating(false);
     } catch (cause) {
-      setCreateError(formatApiError(cause, "library"));
+      if (session === createSessionRef.current) {
+        setCreateError(formatApiError(cause, "library"));
+      }
     } finally {
-      setCreatingBusy(false);
+      if (session === createSessionRef.current) {
+        setCreatingBusy(false);
+      }
     }
   };
 
@@ -632,6 +682,7 @@ export function FolderSelect({
             type="button"
             className="library-inline-create-trigger"
             data-testid={`${testID}-create-toggle`}
+            disabled={disabled}
             onClick={() => {
               setCreateError("");
               setNewName("");
@@ -646,6 +697,7 @@ export function FolderSelect({
       <Select
         items={selectItems}
         value={value || ROOT_FOLDER_VALUE}
+        disabled={disabled}
         onValueChange={(nextValue) => {
           if (typeof nextValue === "string") {
             onChange(nextValue === ROOT_FOLDER_VALUE ? "" : nextValue);
@@ -677,6 +729,7 @@ export function FolderSelect({
           <input
             autoFocus
             data-testid={`${testID}-create-input`}
+            disabled={disabled || creatingBusy}
             placeholder={
               value ? `在「${labelMap.get(value) ?? ""}」中新建文件夹` : "在根目录新建文件夹"
             }
@@ -702,7 +755,7 @@ export function FolderSelect({
             type="button"
             aria-label="确认新建文件夹"
             data-testid={`${testID}-create-submit`}
-            disabled={creatingBusy || !newName.trim()}
+            disabled={disabled || creatingBusy || !newName.trim()}
             onClick={() => void commitInlineFolder()}
           >
             {creatingBusy ? <LoaderCircle className="spin" size={12} /> : <Check size={12} />}
