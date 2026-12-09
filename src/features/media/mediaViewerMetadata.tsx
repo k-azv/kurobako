@@ -66,12 +66,14 @@ function useGenerationCatalog(
     enabled,
   });
 
-  if (!enabled) return { status: "idle" };
-  if (providersQuery.isError || modelsQuery.isError) return { status: "error" };
-  if (providersQuery.data && modelsQuery.data) {
-    return { status: "ready", providers: providersQuery.data, models: modelsQuery.data };
-  }
-  return { status: "loading" };
+  return useMemo(() => {
+    if (!enabled) return { status: "idle" };
+    if (providersQuery.data && modelsQuery.data) {
+      return { status: "ready", providers: providersQuery.data, models: modelsQuery.data };
+    }
+    if (providersQuery.isError || modelsQuery.isError) return { status: "error" };
+    return { status: "loading" };
+  }, [enabled, modelsQuery.data, modelsQuery.isError, providersQuery.data, providersQuery.isError]);
 }
 
 function resolveGenerationInfo(
