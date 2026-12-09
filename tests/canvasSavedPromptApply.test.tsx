@@ -31,7 +31,7 @@ function createActions(opts: {
   records?: ActionsOpts["records"];
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied?: (receipt: DraftApplicationReceipt) => void;
-  syncCoordinator?: ActionsOpts["syncCoordinator"];
+  reloadCanvas?: ActionsOpts["reloadCanvas"];
   showNotice?: (text: string) => void;
 }) {
   const actions = createCanvasAssetActions({
@@ -41,8 +41,7 @@ function createActions(opts: {
     canvas: { current: null },
     records: opts.records ?? { current: [] },
     projectID: "project",
-    syncCoordinator:
-      opts.syncCoordinator ?? ({ reload: async () => {} } as unknown as ActionsOpts["syncCoordinator"]),
+    reloadCanvas: opts.reloadCanvas ?? (async () => {}),
     showNotice: opts.showNotice ?? noop,
     isTaskLocked: () => false,
     setError: noop,
@@ -99,11 +98,9 @@ describe("saved prompt draft application", () => {
       flow: {
         current: { screenToFlowPosition: (pt: { x: number; y: number }) => pt },
       } as ActionsOpts["flow"],
-      syncCoordinator: {
-        reload: async () => {
-          throw new Error("refresh failed");
-        },
-      } as unknown as ActionsOpts["syncCoordinator"],
+      reloadCanvas: async () => {
+        throw new Error("refresh failed");
+      },
       showNotice: (text) => notices.push(text),
       confirmDraftOverwrite: async () => Promise.reject(new Error("不应请求覆盖确认")),
     });

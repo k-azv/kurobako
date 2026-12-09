@@ -72,12 +72,10 @@ function createActions(
     canvas: { current: null },
     records: { current: [] },
     projectID: "project",
-    syncCoordinator: {
-      reload: async (nodeID?: string) => {
-        reloads.push(nodeID);
-        if (overrides.reload) await overrides.reload(nodeID);
-      },
-    } as unknown as ActionsOpts["syncCoordinator"],
+    reloadCanvas: async (nodeID?: string) => {
+      reloads.push(nodeID);
+      if (overrides.reload) await overrides.reload(nodeID);
+    },
     showNotice: noop,
     isTaskLocked: overrides.isTaskLocked ?? (() => false),
     setError: noop,

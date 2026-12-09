@@ -1,21 +1,221 @@
-import type { RefObject } from "react";
-import {
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
+import type {
+  AudioHTMLAttributes,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  ReactElement,
+  Ref,
+  RefObject,
 } from "react";
-import { type NodeVersion } from "@/mygo";
+import type { NodeVersion } from "@/api/client";
 import {
   ChevronRight,
   ChevronUp,
   LoaderCircle,
+  Pause,
+  Play,
   SlidersHorizontal,
   XIcon,
 } from "@/components/ui/icons";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
 import type { NodeKind } from "@/components/nodeKinds";
-import { AudioVersionTrack, waveformHeights } from "./AudioVersionTrack";
+import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
+import { formatPlaybackTime } from "@/features/media/MediaScrubber";
+import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
 
 export type VersionKind = Extract<NodeKind, "image" | "video" | "audio">;
+
+const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
+
+type AudioElementProps = AudioHTMLAttributes<HTMLAudioElement> & {
+  ref?: Ref<HTMLAudioElement>;
+};
+
+interface AudioVersionTrackProps {
+  nodeID: string;
+  version: NodeVersion;
+  selected: boolean;
+  taskLocked: boolean;
+  applying: boolean;
+  applyDisabled: boolean;
+  onSwitch: () => void;
+  onPointerSwitch: () => void;
+  onPreview: (trigger: HTMLElement) => void;
+  onApply: () => void;
+  onDelete: () => void;
+  onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+  onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+}
+
+function AudioVersionTrack(props: AudioVersionTrackProps): ReactElement {
+  if (!props.version.media) {
+    return <AudioVersionTrackFrame {...props} playing={false} paused mediaDuration={0} />;
+  }
+  return <AudioVersionTrackLive {...props} />;
+}
+
+function AudioVersionTrackLive(props: AudioVersionTrackProps): ReactElement {
+  const media = props.version.media!;
+  const playback = usePlaybackLifecycle<HTMLAudioElement>({
+    nodeID: `${props.nodeID}:version:${props.version.id}`,
+    media,
+    failureMessage: "音频播放失败",
+  });
+  return (
+    <AudioVersionTrackFrame
+      {...props}
+      playing={!playback.paused}
+      paused={playback.paused}
+      onToggle={playback.toggle}
+      mediaDuration={playback.duration}
+      surfaceRef={playback.surface}
+      audioProps={{
+        ref: playback.mediaRef,
+        ...playback.handlers,
+      }}
+    />
+  );
+}
+
+interface AudioVersionTrackFrameProps extends AudioVersionTrackProps {
+  playing: boolean;
+  paused: boolean;
+  onToggle?: () => void;
+  mediaDuration: number;
+  surfaceRef?: RefObject<HTMLDivElement | null>;
+  audioProps?: AudioElementProps;
+}
+
+function AudioVersionTrackFrame({
+  nodeID,
+  version,
+  selected,
+  taskLocked,
+  applying,
+  applyDisabled,
+  onSwitch,
+  onPointerSwitch,
+  onPreview,
+  onApply,
+  onDelete,
+  onOpenMenu,
+  onOpenMenuKeyDown,
+  playing,
+  paused,
+  onToggle,
+  mediaDuration,
+  surfaceRef,
+  audioProps,
+}: AudioVersionTrackFrameProps): ReactElement {
+  const interactive = !selected && !taskLocked;
+  return (
+    <div
+      ref={surfaceRef}
+      className={`audio-version-track nodrag nowheel${selected ? " is-selected" : ""}${
+        playing ? " is-playing" : ""
+      }`}
+      data-version-id={version.id}
+      role={interactive ? "button" : "group"}
+      tabIndex={0}
+      aria-label={
+        interactive ? `切换到版本 V${version.version_number}` : `版本 V${version.version_number}`
+      }
+      aria-current={selected ? "true" : undefined}
+      onContextMenu={onOpenMenu}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!interactive || event.detail > 1) return;
+        if (event.detail === 0) onSwitch();
+        else onPointerSwitch();
+      }}
+      onDoubleClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onPreview(event.currentTarget);
+      }}
+      onKeyDown={(event) => {
+        onOpenMenuKeyDown(event);
+        if (!interactive) return;
+        if (event.target !== event.currentTarget) return;
+        if (event.defaultPrevented) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onSwitch();
+      }}
+    >
+      {audioProps ? (
+        <audio
+          className="native-media-element"
+          aria-hidden="true"
+          preload="metadata"
+          {...audioProps}
+        />
+      ) : null}
+      <button
+        className="audio-version-play nodrag nowheel"
+        type="button"
+        data-testid={`version-audio-play-${version.id}`}
+        aria-label={paused ? "播放试听" : "暂停试听"}
+        disabled={!onToggle}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onToggle?.();
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        {paused ? <Play size={11} fill="currentColor" /> : <Pause size={11} fill="currentColor" />}
+      </button>
+      <span className="audio-version-wave" aria-hidden="true">
+        {waveformHeights.map((height, index) => (
+          <span key={`${height}-${index}`} style={{ height: `${height}px` }} />
+        ))}
+      </span>
+      <span className="audio-version-meta">
+        <b>V{version.version_number}</b>
+        <small>{formatPlaybackTime(mediaDuration)}</small>
+      </span>
+      <span className="audio-version-actions">
+        <button
+          className="audio-version-action nodrag nowheel"
+          type="button"
+          data-testid={`version-apply-${version.id}`}
+          aria-label={`应用版本 V${version.version_number} 的配置`}
+          title="应用配置到草稿"
+          disabled={taskLocked || applyDisabled}
+          aria-busy={applying}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onApply();
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          {applying ? <LoaderCircle className="spin" size={10} /> : <SlidersHorizontal size={10} />}
+        </button>
+        {selected ? null : (
+          <button
+            className="audio-version-action is-delete nodrag nowheel"
+            type="button"
+            data-testid={`version-delete-${version.id}`}
+            aria-label={`删除版本 V${version.version_number}`}
+            title="删除版本"
+            disabled={taskLocked}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onDelete();
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <XIcon size={9} />
+          </button>
+        )}
+      </span>
+      <span className="sr-only">{nodeID}</span>
+    </div>
+  );
+}
 
 interface VersionStackTriggerProps {
   nodeID: string;
@@ -31,7 +231,7 @@ function VersionStackTrigger({
   versions,
   onClick,
   onPrefetch,
-}: VersionStackTriggerProps) {
+}: VersionStackTriggerProps): ReactElement {
   const stack = versions.slice(-3);
   return (
     <button
@@ -108,7 +308,7 @@ function VersionThumbnail({
   onDelete,
   onOpenMenu,
   onOpenMenuKeyDown,
-}: VersionThumbnailProps) {
+}: VersionThumbnailProps): ReactElement {
   return (
     <div
       className={`version-thumbnail${selected ? " is-selected" : ""}`}
@@ -228,13 +428,10 @@ export function VersionVisual({
   );
 }
 
-interface RenderFloatingVersionStackProps {
+interface VersionStackSharedProps {
   root: RefObject<HTMLDivElement | null>;
   expanded: boolean;
   nodeID: string;
-  strip: RefObject<HTMLDivElement | null>;
-  orderedVersions: NodeVersion[];
-  kind: VersionKind;
   selectedVersionID: string;
   taskLocked: boolean;
   applyingVersionID: string | null;
@@ -254,6 +451,12 @@ interface RenderFloatingVersionStackProps {
   menu: React.JSX.Element | null;
   deleteDialog: React.JSX.Element | null;
   feedback: React.JSX.Element | null;
+}
+
+export interface RenderFloatingVersionStackProps extends VersionStackSharedProps {
+  strip: RefObject<HTMLDivElement | null>;
+  orderedVersions: NodeVersion[];
+  kind: VersionKind;
 }
 
 export function renderFloatingVersionStack({
@@ -355,31 +558,9 @@ export function renderFloatingVersionStack({
   );
 }
 
-interface RenderAudioVersionStackProps {
-  root: RefObject<HTMLDivElement | null>;
-  expanded: boolean;
+export interface RenderAudioVersionStackProps extends VersionStackSharedProps {
   drawer: RefObject<HTMLDivElement | null>;
-  nodeID: string;
   latestFirst: NodeVersion[];
-  selectedVersionID: string;
-  taskLocked: boolean;
-  applyingVersionID: string | null;
-  requestSwitch: (version: NodeVersion) => void;
-  requestPointerSwitch: (version: NodeVersion) => void;
-  previewVersion: (version: NodeVersion, trigger: HTMLElement) => void;
-  applyVersion: (version: NodeVersion) => void;
-  deleteVersion: (version: NodeVersion) => void;
-  openVersionMenu: (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => void;
-  openVersionMenuFromKeyboard: (
-    version: NodeVersion,
-    event: ReactKeyboardEvent<HTMLElement>,
-  ) => void;
-  toggle: () => void;
-  prefetchVersions: () => void;
-  dialog: React.JSX.Element | null;
-  menu: React.JSX.Element | null;
-  deleteDialog: React.JSX.Element | null;
-  feedback: React.JSX.Element | null;
 }
 
 export function renderAudioVersionStack({

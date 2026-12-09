@@ -11,7 +11,6 @@
     // Phase 0 公共基础层对外契约，等待 Phase 1-2 页面迁移消费后移除
     "src/api/client.ts": ["exports"],
     "src/api/events.ts": ["exports"],
-    "src/features/canvas/canvasStore.ts": ["exports", "types"],
 
     // Phase 1-2 删除与清理基线：仅隔离尚未迁移的既有旧文件冗余导出，禁止扩大范围
     "src/components/tasks/TaskAbandonDialog.tsx": ["types"],
@@ -20,12 +19,7 @@
     "src/components/ui/popover.tsx": ["exports"],
     "src/components/ui/tooltip.tsx": ["exports"],
     "src/features/canvas/Canvas.tsx": ["types"],
-    "src/features/canvas/CanvasConnectionLine.tsx": ["exports"],
     "src/features/canvas/canvasShortcuts.ts": ["types"],
-    "src/features/canvas/canvasSyncCoordinator.ts": ["exports"],
-    "src/features/canvas/draftOverwritePreview.ts": ["exports"],
-    "src/features/canvas/nodes/CanvasFlowNode.tsx": ["exports", "types"],
-    "src/features/canvas/nodes/versionSelectorActions.tsx": ["exports"],
     "src/features/configuration/configurationReferences.tsx": ["exports"],
     "src/features/configuration/draftOverwrite.ts": ["exports", "types"],
     "src/features/library/AssetUsageDialog.tsx": ["exports", "types"],

@@ -7,14 +7,15 @@ import {
 } from "@xyflow/react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type {
-  Canvas,
-  CanvasNode,
-  MediaPreview,
-  Node,
-  Position,
-  Project,
-  TaskSummary,
+import {
+  api,
+  type Canvas,
+  type CanvasNode,
+  type MediaPreview,
+  type Node,
+  type Position,
+  type Project,
+  type TaskSummary,
 } from "@/api/client";
 import {
   subscribeResourceChanges,
@@ -22,24 +23,51 @@ import {
   type ResourceChangeListener,
 } from "@/api/events";
 import type { NodeKind } from "@/components/nodeKinds";
-import type { CanvasFlowNode } from "./nodes/CanvasFlowNode";
+import type { RefObject } from "react";
+import type { CanvasSerialQueue } from "@/lib/asyncQueue";
+import { translateLibraryError } from "@/lib/errorMessages";
+import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
-export interface ActiveDragPosition {
+export type CanvasReadState = "loading" | "ready" | "error";
+
+interface ActiveDragPosition {
   readonly x: number;
   readonly y: number;
   readonly zIndex?: number;
 }
 
-export interface CanvasTaskView {
+interface CanvasTaskView {
   readonly lockedNodeIDs: ReadonlySet<string>;
   readonly nodeDisplayTaskByNode: ReadonlyMap<string, TaskSummary>;
 }
 
-export type PreUndoFlushCallback = () => Promise<void> | void;
+type PreUndoFlushCallback = () => Promise<void> | void;
 
-export interface CanvasResourceHandlers {
+interface CanvasResourceHandlers {
   onLayoutChanged?: (nodeIDs: string[], revision: number) => void;
   onCanvasChanged?: (change: ResourceChange) => void;
+}
+
+interface CanvasProjectSyncOptions {
+  projectID: string;
+  queue: CanvasSerialQueue;
+  getNextZIndex: () => number;
+  setNextZIndex: (next: number) => void;
+  invalidateCleanTextBody: (nodeID: string) => void;
+  discardTextState: (nodeID: string) => void;
+  discardPosition: (nodeID: string) => void;
+  onNodeDeleted: (nodeID: string) => void;
+  pruneNodeUI: (liveNodeIDs: ReadonlySet<string>) => void;
+  fetchCanvas?: (projectID: string) => Promise<Canvas>;
+  fetchPositions?: (projectID: string, nodeIDs: string[]) => Promise<Position[]>;
+  subscribe?: (listener: ResourceChangeListener) => () => void;
+}
+
+export interface CanvasProjectSyncHandle {
+  reload: (changedNodeID?: string, revision?: number) => Promise<void>;
+  applySavedPositions: (positions: readonly Position[], revision?: number) => void;
+  enqueueInitialLoad: () => void;
+  dispose: () => void;
 }
 
 export interface CanvasStoreState {
@@ -48,6 +76,7 @@ export interface CanvasStoreState {
   readonly nodes: CanvasFlowNode[];
   readonly edges: Edge[];
   readonly lastRevision: number;
+  readonly readState: CanvasReadState;
   readonly activeDragPositions: Readonly<Record<string, ActiveDragPosition>>;
   readonly taskView: CanvasTaskView;
   applySnapshot: (snapshot: Canvas, revision?: number, changedNodeID?: string) => boolean;
@@ -60,6 +89,7 @@ export interface CanvasStoreState {
   applyFlowEdgeChanges: (changes: EdgeChange[]) => void;
   updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   updateNodeRecord: (node: Node) => void;
+  setReadState: (next: CanvasReadState) => void;
   setActiveDragPositions: (updates: Readonly<Record<string, ActiveDragPosition>>) => void;
   clearActiveDragPositions: (nodeIDs?: readonly string[]) => void;
   registerPreUndoFlush: (flush: PreUndoFlushCallback) => () => void;
@@ -68,6 +98,7 @@ export interface CanvasStoreState {
     handlers: CanvasResourceHandlers,
     subscribe?: (listener: ResourceChangeListener) => () => void,
   ) => () => void;
+  startProjectSync: (options: CanvasProjectSyncOptions) => CanvasProjectSyncHandle;
   reset: () => void;
 }
 
@@ -242,6 +273,9 @@ function isStaleRevision(revision: number | undefined, lastRevision: number): bo
 
 export function createCanvasStore(): StoreApi<CanvasStoreState> {
   const preUndoFlushers = new Set<PreUndoFlushCallback>();
+  let loadGeneration = 0;
+  let subscriptionEpoch = 0;
+  let activeEpoch = 0;
 
   return createStore<CanvasStoreState>((set, get) => ({
     project: null,
@@ -249,6 +283,7 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
     nodes: [],
     edges: [],
     lastRevision: 0,
+    readState: "loading",
     activeDragPositions: {},
     taskView: emptyTaskView,
 
@@ -426,6 +461,11 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       set({ records: nextRecords });
     },
 
+    setReadState(next): void {
+      if (get().readState === next) return;
+      set({ readState: next });
+    },
+
     setActiveDragPositions(updates): void {
       const entries = Object.entries(updates);
       if (entries.length === 0) return;
@@ -562,13 +602,118 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       });
     },
 
+    startProjectSync(options): CanvasProjectSyncHandle {
+      subscriptionEpoch += 1;
+      const epoch = subscriptionEpoch;
+      activeEpoch = epoch;
+      const isCurrent = () => activeEpoch === epoch;
+      const fetchCanvas = options.fetchCanvas ?? api.projects.getCanvas;
+      const fetchPositions = options.fetchPositions ?? api.projects.getCanvasPositions;
+      const subscribe = options.subscribe ?? subscribeResourceChanges;
+
+      const applySavedPositions = (positions: readonly Position[], revision?: number) => {
+        if (!positions.length) return;
+        options.setNextZIndex(
+          Math.max(options.getNextZIndex(), ...positions.map(({ z_index }) => z_index + 1)),
+        );
+        get().applyPositions(positions, revision);
+      };
+
+      const reload = async (changedNodeID?: string, revision?: number): Promise<void> => {
+        const generation = ++loadGeneration;
+        const snapshot = await fetchCanvas(options.projectID);
+        if (generation !== loadGeneration) return;
+        const liveNodeIDs = new Set(snapshot.nodes.map((record) => record.node.id));
+        for (const record of get().records) {
+          if (liveNodeIDs.has(record.node.id)) continue;
+          options.discardTextState(record.node.id);
+          options.discardPosition(record.node.id);
+        }
+        options.setNextZIndex(
+          Math.max(options.getNextZIndex(), ...snapshot.nodes.map((record) => record.z_index + 1)),
+        );
+        get().applySnapshot(snapshot, revision, changedNodeID);
+        options.pruneNodeUI(liveNodeIDs);
+        get().setReadState("ready");
+      };
+
+      const unsubscribe = subscribe((change) => {
+        if (!isCurrent()) return;
+        if (change.revision > 0 && change.revision < get().lastRevision) return;
+
+        if (change.resource === "canvas-layout") {
+          const nodeIDs = change.layout?.node_ids;
+          if (change.id !== options.projectID || !nodeIDs?.length) return;
+          void options.queue.enqueue(async () => {
+            if (!isCurrent()) return;
+            const positions = await fetchPositions(options.projectID, nodeIDs);
+            if (isCurrent()) applySavedPositions(positions, change.revision || undefined);
+          });
+          return;
+        }
+
+        if (change.resource === "node" && change.id) {
+          options.invalidateCleanTextBody(change.id);
+        }
+        if (change.resource === "node" && change.kind === "deleted" && change.id) {
+          options.onNodeDeleted(change.id);
+          options.discardTextState(change.id);
+        }
+
+        const records = get().records;
+        const currentProjectChanged =
+          change.resource === "project" &&
+          change.id === options.projectID &&
+          change.kind !== "viewport-updated";
+        const knownNodeChanged =
+          change.resource === "node" && records.some((record) => record.node.id === change.id);
+        const knownAssetChanged =
+          change.resource === "asset" &&
+          records.some((record) => record.node.current_asset_id === change.id);
+        if (!currentProjectChanged && !knownNodeChanged && !knownAssetChanged) return;
+
+        void options.queue.enqueue(async () => {
+          if (isCurrent()) {
+            await reload(
+              change.resource === "node" ? change.id : undefined,
+              change.revision || undefined,
+            );
+          }
+        });
+      });
+
+      const enqueueInitialLoad = () => {
+        if (get().readState !== "ready") get().setReadState("loading");
+        const load = options.queue.enqueue(async () => {
+          if (isCurrent()) await reload();
+        });
+        void load.catch(() => {
+          if (isCurrent() && get().readState !== "ready") get().setReadState("error");
+        });
+      };
+
+      const dispose = () => {
+        // 归零 activeEpoch 阻止 StrictMode cleanup 后旧轮次排队任务在重挂载后重新发起读取
+        if (activeEpoch === epoch) {
+          activeEpoch = 0;
+        }
+        loadGeneration += 1;
+        unsubscribe();
+      };
+
+      return { reload, applySavedPositions, enqueueInitialLoad, dispose };
+    },
+
     reset(): void {
+      loadGeneration += 1;
+      activeEpoch = 0;
       set({
         project: null,
         records: [],
         nodes: [],
         edges: [],
         lastRevision: 0,
+        readState: "loading",
         activeDragPositions: {},
         taskView: emptyTaskView,
       });
@@ -582,4 +727,220 @@ export function useCanvasStore<Selected>(
   selector: (state: CanvasStoreState) => Selected,
 ): Selected {
   return useStore(canvasStore, selector);
+}
+
+export type DragSession = {
+  promoted: Map<string, number>;
+};
+
+export interface CanvasTextSaver {
+  getTextBody: (nodeID: string) => string | undefined;
+  setTextBodySnapshot: (nodeID: string, body: string) => void;
+  stageText: (nodeID: string, body: string) => void;
+  flushText: (nodeID: string) => void;
+  flushTextAndWait: (nodeID: string) => Promise<void>;
+  invalidateCleanTextBody: (nodeID: string) => void;
+  discardTextState: (nodeID: string) => void;
+  flushAllText: () => Promise<void>;
+  clearTimers: () => void;
+}
+
+const TEXT_SAVE_DEBOUNCE_MS = 400;
+
+export function createTextSaver(options: {
+  queue: CanvasSerialQueue;
+  isTaskLocked: (nodeID: string) => boolean;
+  onError: (message: string) => void;
+  clearErrorIfCurrent: (message: string) => void;
+  onRevisionChange: (nodeID: string) => void;
+}): CanvasTextSaver {
+  const { queue, isTaskLocked, onError, clearErrorIfCurrent, onRevisionChange } = options;
+  const bodies = new Map<string, string>();
+  const savedBodies = new Map<string, string>();
+  const timers = new Map<string, number>();
+  const inFlight = new Map<string, Promise<void>>();
+  let lastErrorMessage = "";
+
+  const clearTimer = (nodeID: string) => {
+    const timer = timers.get(nodeID);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timers.delete(nodeID);
+    }
+  };
+
+  const flushOne = (nodeID: string): Promise<void> => {
+    clearTimer(nodeID);
+    const body = bodies.get(nodeID);
+    if (body === undefined || body === savedBodies.get(nodeID)) {
+      return inFlight.get(nodeID) ?? Promise.resolve();
+    }
+    if (isTaskLocked(nodeID)) return Promise.resolve();
+    const targetBody = body;
+    const task = queue
+      .enqueue(async () => {
+        if (!bodies.has(nodeID) || bodies.get(nodeID) !== targetBody) return;
+        const saved = await api.nodes.updateTextNodeBody(nodeID, targetBody);
+        savedBodies.set(nodeID, targetBody);
+        canvasStore.getState().updateNodeRecord(saved);
+        if (lastErrorMessage) {
+          clearErrorIfCurrent(lastErrorMessage);
+          lastErrorMessage = "";
+        }
+        onRevisionChange(nodeID);
+      }, false)
+      .catch((cause) => {
+        lastErrorMessage = translateLibraryError(cause, "媒体操作失败，请重试");
+        onError(lastErrorMessage);
+        throw cause;
+      });
+    const tracked = task.finally(() => {
+      if (inFlight.get(nodeID) === tracked) inFlight.delete(nodeID);
+    });
+    inFlight.set(nodeID, tracked);
+    return tracked;
+  };
+
+  return {
+    getTextBody: (nodeID) => bodies.get(nodeID),
+    setTextBodySnapshot: (nodeID, body) => {
+      clearTimer(nodeID);
+      bodies.set(nodeID, body);
+      savedBodies.set(nodeID, body);
+    },
+    stageText: (nodeID, body) => {
+      bodies.set(nodeID, body);
+      clearTimer(nodeID);
+      timers.set(
+        nodeID,
+        window.setTimeout(() => {
+          timers.delete(nodeID);
+          void flushOne(nodeID).catch(() => {});
+        }, TEXT_SAVE_DEBOUNCE_MS),
+      );
+    },
+    flushText: (nodeID) => {
+      void flushOne(nodeID).catch(() => {});
+    },
+    flushTextAndWait: async (nodeID) => {
+      await flushOne(nodeID);
+    },
+    invalidateCleanTextBody: (nodeID) => {
+      if (!bodies.has(nodeID)) return;
+      if (bodies.get(nodeID) !== savedBodies.get(nodeID)) return;
+      if (timers.has(nodeID) || inFlight.has(nodeID)) return;
+      bodies.delete(nodeID);
+      savedBodies.delete(nodeID);
+      onRevisionChange(nodeID);
+    },
+    discardTextState: (nodeID) => {
+      clearTimer(nodeID);
+      bodies.delete(nodeID);
+      savedBodies.delete(nodeID);
+    },
+    flushAllText: async () => {
+      const pending: Promise<void>[] = [];
+      for (const nodeID of Array.from(bodies.keys())) {
+        if (bodies.get(nodeID) !== savedBodies.get(nodeID) || timers.has(nodeID)) {
+          pending.push(flushOne(nodeID));
+        }
+      }
+      for (const work of inFlight.values()) pending.push(work);
+      if (pending.length) await Promise.all(pending);
+    },
+    clearTimers: () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    },
+  };
+}
+
+export interface CanvasPositionSaver {
+  commitMovedPositions: (positions: Position[]) => Promise<void>;
+  retryFailedPositions: () => Promise<void>;
+  discardPosition: (nodeID: string) => void;
+  flushPendingPositions: () => Promise<void>;
+}
+
+export function createPositionSaver(options: {
+  projectID: string;
+  queue: CanvasSerialQueue;
+  dragSessions: RefObject<Map<string, DragSession>>;
+  onApplySavedPositions: (positions: readonly Position[]) => void;
+  onError: (message: string) => void;
+}): CanvasPositionSaver {
+  const { projectID, queue, dragSessions, onApplySavedPositions, onError } = options;
+  const pendingPositions = new Map<string, Position>();
+  const failedPositions = new Map<string, Position>();
+
+  const isActivelyDragged = (nodeID: string): boolean => {
+    for (const session of dragSessions.current.values()) {
+      if (session.promoted.has(nodeID)) return true;
+    }
+    return false;
+  };
+
+  const syncStoreDragOverlay = (positions: readonly Position[]) => {
+    const updates: Record<string, ActiveDragPosition> = {};
+    for (const position of positions) {
+      updates[position.id] = { x: position.x, y: position.y, zIndex: position.z_index };
+    }
+    canvasStore.getState().setActiveDragPositions(updates);
+  };
+
+  const flushBatch = async (): Promise<void> => {
+    if (pendingPositions.size === 0) return;
+    await queue.enqueue(async () => {
+      if (pendingPositions.size === 0) return;
+      const batch = Array.from(pendingPositions.values());
+      const committedSnapshot = new Map(batch.map((position) => [position.id, position]));
+      try {
+        await api.projects.updateNodePositions(projectID, batch);
+      } catch (cause) {
+        for (const position of batch) {
+          failedPositions.set(position.id, position);
+          if (pendingPositions.get(position.id) === position) pendingPositions.delete(position.id);
+        }
+        onError(translateLibraryError(cause, "媒体操作失败，请重试"));
+        throw cause;
+      }
+      const clearedIDs: string[] = [];
+      for (const [nodeID, saved] of committedSnapshot) {
+        if (pendingPositions.get(nodeID) === saved) pendingPositions.delete(nodeID);
+        failedPositions.delete(nodeID);
+        if (!pendingPositions.has(nodeID) && !isActivelyDragged(nodeID)) clearedIDs.push(nodeID);
+      }
+      onApplySavedPositions(batch);
+      if (clearedIDs.length) canvasStore.getState().clearActiveDragPositions(clearedIDs);
+      if (failedPositions.size === 0) onError("");
+    }, false);
+  };
+
+  return {
+    commitMovedPositions: async (positions) => {
+      if (!positions.length) return;
+      for (const position of positions) {
+        pendingPositions.set(position.id, position);
+        failedPositions.delete(position.id);
+      }
+      syncStoreDragOverlay(positions);
+      await flushBatch();
+    },
+    retryFailedPositions: async () => {
+      if (failedPositions.size === 0) return;
+      const retryBatch = Array.from(failedPositions.values());
+      for (const position of retryBatch) {
+        if (!pendingPositions.has(position.id)) pendingPositions.set(position.id, position);
+      }
+      syncStoreDragOverlay(retryBatch);
+      await flushBatch();
+    },
+    discardPosition: (nodeID) => {
+      pendingPositions.delete(nodeID);
+      failedPositions.delete(nodeID);
+      canvasStore.getState().clearActiveDragPositions([nodeID]);
+      if (failedPositions.size === 0) onError("");
+    },
+    flushPendingPositions: flushBatch,
+  };
 }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { MediaPreview, TaskSummary } from "@/mygo";
-import { NodeFrame } from "./NodeFrame";
-import { EmptyMediaNode } from "./EmptyMediaNode";
+import type { MediaPreview, TaskSummary } from "@/api/client";
+import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { VersionSelector } from "./VersionSelector";
 
 export function ImageNode({

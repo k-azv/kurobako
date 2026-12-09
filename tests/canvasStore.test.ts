@@ -7,6 +7,7 @@ import {
   queryKeys,
 } from "@/api/queries";
 import { createCanvasStore } from "@/features/canvas/canvasStore";
+import { CanvasSerialQueue } from "@/lib/asyncQueue";
 import { makeCanvasNode, makeProject, makeTaskSummary } from "./helpers/factories";
 
 function makeCanvasSnapshot(
@@ -310,5 +311,98 @@ describe("canvasStore", () => {
     expect(sourceUnsubscribes).toBe(0);
     unsubQueries();
     expect(sourceUnsubscribes).toBe(1);
+  });
+
+  test("startProjectSync 管理初始 readState、仅位置拉取、删除清理与 StrictMode 丢弃", async () => {
+    const store = createCanvasStore();
+    const queue = new CanvasSerialQueue();
+    const hubChannel: { emit: ((change: Change) => void) | null } = { emit: null };
+    const hub = createResourceEventHub((listener) => {
+      hubChannel.emit = listener;
+      return () => {
+        hubChannel.emit = null;
+      };
+    });
+
+    let failLoad = true;
+    let nextZ = 1;
+    const fetchedCanvas: string[] = [];
+    const fetchedPositions: Array<[string, string[]]> = [];
+    const deleted: string[] = [];
+    const discardedText: string[] = [];
+    const invalidated: string[] = [];
+    const pruned: Array<ReadonlySet<string>> = [];
+    const nodes = [
+      makeCanvasNode({ node: { id: "node-a", name: "节点 A" }, x: 10, y: 20, z_index: 3 }),
+      makeCanvasNode({ node: { id: "node-b", name: "节点 B" }, x: 40, y: 50, z_index: 4 }),
+    ];
+
+    const sync = store.getState().startProjectSync({
+      projectID: "project-a",
+      queue,
+      getNextZIndex: () => nextZ,
+      setNextZIndex: (value) => {
+        nextZ = value;
+      },
+      invalidateCleanTextBody: (id) => invalidated.push(id),
+      discardTextState: (id) => discardedText.push(id),
+      discardPosition: () => {},
+      onNodeDeleted: (id) => deleted.push(id),
+      pruneNodeUI: (live) => pruned.push(live),
+      fetchCanvas: async (pid) => {
+        fetchedCanvas.push(pid);
+        if (failLoad) throw new Error("offline");
+        return makeCanvasSnapshot(pid, nodes);
+      },
+      fetchPositions: async (pid, ids) => {
+        fetchedPositions.push([pid, ids]);
+        return [{ id: "node-a", x: 120, y: 240, z_index: 9 }];
+      },
+      subscribe: hub.subscribe,
+    });
+
+    // 初始加载失败转为 error，后续项目变更成功读取转为 ready
+    expect(store.getState().readState).toBe("loading");
+    sync.enqueueInitialLoad();
+    await queue.waitTail();
+    expect(store.getState().readState).toBe("error");
+
+    failLoad = false;
+    hubChannel.emit?.({ resource: "project", id: "project-a", kind: "updated", revision: 1 } as Change);
+    await queue.waitTail();
+    expect(store.getState().readState).toBe("ready");
+    expect(nextZ).toBe(5);
+    expect([...pruned[0]!]).toEqual(["node-a", "node-b"]);
+
+    // canvas-layout 仅调用 GetCanvasPositions 而不整图重读
+    fetchedCanvas.length = 0;
+    hubChannel.emit?.({
+      resource: "canvas-layout",
+      id: "project-a",
+      kind: "updated",
+      layout: { node_ids: ["node-a"] },
+      revision: 2,
+    } as Change);
+    await queue.waitTail();
+    expect(fetchedPositions).toEqual([["project-a", ["node-a"]]]);
+    expect(fetchedCanvas).toEqual([]);
+    expect(store.getState().nodes[0]).toMatchObject({ position: { x: 120, y: 240 }, zIndex: 9 });
+    expect(nextZ).toBe(10);
+
+    // 节点删除事件清理文本与 UI，并触发画布重读
+    nodes.pop();
+    hubChannel.emit?.({ resource: "node", id: "node-b", kind: "deleted", revision: 3 } as Change);
+    await queue.waitTail();
+    expect(invalidated).toContain("node-b");
+    expect(deleted).toEqual(["node-b"]);
+    expect(discardedText).toContain("node-b");
+    expect(store.getState().nodes.map((node) => node.id)).toEqual(["node-a"]);
+
+    // dispose 后忽略后续事件
+    fetchedCanvas.length = 0;
+    sync.dispose();
+    hubChannel.emit?.({ resource: "project", id: "project-a", kind: "updated", revision: 4 } as Change);
+    await queue.waitTail();
+    expect(fetchedCanvas).toEqual([]);
   });
 });

@@ -4,11 +4,8 @@ import {
   projectCanvasNodes,
   sameCanvasNodeProjections,
 } from "@/features/canvas/canvasNodeProjection";
-import {
-  projectViewerMedia,
-  projectViewerVersions,
-} from "@/features/canvas/canvasViewerProjection";
-import type { CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
+import { projectViewerMedia, projectViewerVersions } from "@/features/canvas/Canvas";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { flushMicrotasks, pressKey, render } from "./helpers/dom";
 import { makeMediaPreview, makeVersion } from "./helpers/factories";
 

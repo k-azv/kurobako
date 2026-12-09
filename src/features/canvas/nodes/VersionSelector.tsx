@@ -1,4 +1,9 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  ReactElement,
+  RefObject,
+} from "react";
 import {
   useCallback,
   useContext,
@@ -8,19 +13,175 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Nodes, type NodeVersion } from "@/mygo";
-import { VersionSelectorContext } from "@/features/canvas/contexts";
-import type { VersionContextMenuState } from "./VersionContextMenu";
+import { api, type NodeVersion } from "@/api/client";
+import { Eye, RotateCcw, SlidersHorizontal, Trash2 } from "@/components/ui/icons";
 import {
-  clearVersionSwitchTimer,
-  createVersionActions,
-  type VersionApplyFeedback,
-} from "./versionSelectorActions";
+  ContextMenu,
+  MenuItem,
+  MenuSeparator,
+  menuPointAnchor,
+  menuRectAnchor,
+  useMenuFocusReturn,
+  type MenuAnchor,
+} from "@/components/ui/menu";
+import { VersionSelectorContext } from "@/features/canvas/contexts";
+import type {
+  VersionApplyOutcome,
+  VersionDeleteResult,
+} from "@/features/canvas/draftOverwritePreview";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
+import { translateLibraryError } from "@/lib/errorMessages";
+import { VersionDeleteDialog, VersionSwitchDialog } from "./VersionSwitchDialog";
 import {
   type VersionKind,
   renderAudioVersionStack,
   renderFloatingVersionStack,
 } from "./versionSelectorViews";
+
+const VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS = 600;
+
+interface VersionContextMenuState {
+  version: NodeVersion;
+  anchor: MenuAnchor;
+  returnFocus: HTMLElement | null;
+  fallbackFocus: HTMLElement | null;
+}
+
+interface VersionApplyFeedback {
+  versionID: string;
+  versionNumber: number;
+  status: "applying" | VersionApplyOutcome["status"];
+  message: string;
+}
+
+interface VersionContextMenuProps {
+  menu: VersionContextMenuState;
+  selected: boolean;
+  taskLocked: boolean;
+  onClose: () => void;
+  onPreview: (version: NodeVersion) => void;
+  onSwitch: (version: NodeVersion) => void;
+  onApply: (version: NodeVersion) => void;
+  onDelete: (version: NodeVersion) => void;
+}
+
+function VersionContextMenu({
+  menu,
+  selected,
+  taskLocked,
+  onClose,
+  onPreview,
+  onSwitch,
+  onApply,
+  onDelete,
+}: VersionContextMenuProps): ReactElement {
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menu,
+    returnFocus: menu.returnFocus,
+    fallbackFocus: menu.fallbackFocus,
+  });
+
+  const runAction = (handoffFocus: boolean, action: () => void) => {
+    if (handoffFocus) focusReturn.handoff();
+    action();
+  };
+
+  return (
+    <ContextMenu
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      anchor={menu.anchor}
+      side="bottom"
+      align="start"
+      sideOffset={6}
+      finalFocus={focusReturn.finalFocus}
+      className="version-context-menu"
+      testID="version-context-menu"
+      ariaLabel={`版本 V${menu.version.version_number} 菜单`}
+    >
+      <MenuItem
+        testID="version-context-preview"
+        icon={<Eye size={15} />}
+        disabled={!menu.version.media?.media_url}
+        onClick={() => runAction(true, () => onPreview(menu.version))}
+      >
+        预览此版本
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem
+        testID="version-context-switch"
+        icon={<RotateCcw size={15} />}
+        disabled={taskLocked || selected}
+        onClick={() => runAction(true, () => onSwitch(menu.version))}
+      >
+        切换到此版本
+      </MenuItem>
+      <MenuItem
+        testID="version-context-apply"
+        icon={<SlidersHorizontal size={15} />}
+        disabled={taskLocked}
+        onClick={() => runAction(false, () => onApply(menu.version))}
+      >
+        应用配置到草稿
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem
+        testID="version-context-delete"
+        icon={<Trash2 size={15} />}
+        danger
+        disabled={taskLocked || selected}
+        onClick={() => runAction(true, () => onDelete(menu.version))}
+      >
+        删除版本
+      </MenuItem>
+    </ContextMenu>
+  );
+}
+
+function clearVersionSwitchTimer(switchTimer: RefObject<number | null>): void {
+  if (switchTimer.current === null) return;
+  window.clearTimeout(switchTimer.current);
+  switchTimer.current = null;
+}
+
+function versionDeleteBlockedReason(
+  version: NodeVersion,
+  taskLocked: boolean,
+  selectedVersionID: string,
+): string {
+  if (taskLocked) return "节点存在未结束的生成任务，暂时无法删除版本";
+  if (version.id === selectedVersionID) return "当前选用的生成版本不能删除";
+  return "";
+}
+
+function renderVersionApplyFeedback(feedback: VersionApplyFeedback | null): ReactElement | null {
+  if (!feedback) return null;
+  const role =
+    feedback.status === "applying" ||
+    feedback.status === "applied" ||
+    feedback.status === "cancelled"
+      ? "status"
+      : "alert";
+  return (
+    <div
+      className={`version-apply-feedback is-${feedback.status}`}
+      data-testid="version-apply-feedback"
+      data-version-id={feedback.versionID}
+      data-status={feedback.status}
+      role={role}
+      aria-live={role === "status" ? "polite" : undefined}
+    >
+      <span>
+        V{feedback.versionNumber} {feedback.message}
+      </span>
+    </div>
+  );
+}
 
 interface VersionSelectorProps {
   nodeID: string;
@@ -31,29 +192,19 @@ interface VersionSelectorProps {
   placement?: "inline" | "audio";
 }
 
-function useVersionSelectorModel({
+export function VersionSelector({
   nodeID,
   kind,
   versionCount,
   selectedVersionID,
   taskLocked,
   placement = "inline",
-}: VersionSelectorProps) {
-  const {
-    subscribeExpanded,
-    getExpandedNodeID,
-    setExpandedNodeID,
-    onRequestSwitchVersion,
-    onPreviewVersionConfig,
-    onApplyVersionConfig,
-    onDeleteVersion,
-    onRetryVersionConfig,
-    onRetryVersionCanvasReload,
-    onOpenVersionViewer,
-    onVersionListChange,
-    onAudioDrawerResize,
-  } = useContext(VersionSelectorContext);
-  const expanded = useSyncExternalStore(subscribeExpanded, () => getExpandedNodeID() === nodeID);
+}: VersionSelectorProps): ReactElement | null {
+  const ctx = useContext(VersionSelectorContext);
+  const expanded = useSyncExternalStore(
+    ctx.subscribeExpanded,
+    () => ctx.getExpandedNodeID() === nodeID,
+  );
   const [prefetched, setPrefetched] = useState(false);
   const [versions, setVersions] = useState<NodeVersion[]>([]);
   const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(null);
@@ -65,11 +216,15 @@ function useVersionSelectorModel({
   const strip = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const switchTimer = useRef<number | null>(null);
+  const onVersionListChangeRef = useRef(ctx.onVersionListChange);
+
+  useEffect(() => {
+    onVersionListChangeRef.current = ctx.onVersionListChange;
+  }, [ctx.onVersionListChange]);
+
   // 延迟到悬停/聚焦预取或实际展开后再请求版本列表，避免画布挂载时并发拉取全部多版本节点
   const shouldLoad = versionCount >= 2 && (expanded || prefetched);
-  const prefetchVersions = useCallback(() => {
-    setPrefetched(true);
-  }, []);
+  const prefetchVersions = useCallback(() => setPrefetched(true), []);
 
   useEffect(
     () => () => {
@@ -83,202 +238,9 @@ function useVersionSelectorModel({
   useEffect(() => {
     clearVersionSwitchTimer(switchTimer);
   }, [selectedVersionID, versionCount]);
-
-  const { latestFirst, orderedVersions } = useVersionList({
-    versionCount,
-    expanded,
-    setExpandedNodeID,
-    setVersionMenu,
-    shouldLoad,
-    nodeID,
-    setVersions,
-    selectedVersionID,
-    placement,
-    strip,
-    versions,
-    drawer,
-    onVersionListChange,
-    onAudioDrawerResize,
-  });
-
-  if (versionCount < 2) return null;
-
-  const actions = createVersionActions({
-    root,
-    pendingVersion,
-    setVersionMenu,
-    setExpandedNodeID,
-    expanded,
-    nodeID,
-    kind,
-    taskLocked,
-    selectedVersionID,
-    setPendingVersion,
-    pendingDelete,
-    setPendingDelete,
-    applyFeedback,
-    setApplyFeedback,
-    applyingVersionID,
-    setApplyingVersionID,
-    versions,
-    setVersions,
-    onApplyVersionConfig,
-    onDeleteVersion,
-    onRetryVersionConfig,
-    onRetryVersionCanvasReload,
-    onOpenVersionViewer,
-    onRequestSwitchVersion,
-    onPreviewVersionConfig,
-    versionMenu,
-    switchTimer,
-  });
-  return {
-    expanded,
-    root,
-    strip,
-    drawer,
-    latestFirst,
-    orderedVersions,
-    applyingVersionID,
-    prefetchVersions,
-    ...actions,
-  };
-}
-
-export function VersionSelector({
-  nodeID,
-  kind,
-  versionCount,
-  selectedVersionID,
-  taskLocked,
-  placement = "inline",
-}: VersionSelectorProps): React.JSX.Element | null {
-  const model = useVersionSelectorModel({
-    nodeID,
-    kind,
-    versionCount,
-    selectedVersionID,
-    taskLocked,
-    placement,
-  });
-  if (!model) return null;
-  const {
-    expanded,
-    root,
-    strip,
-    drawer,
-    latestFirst,
-    orderedVersions,
-    requestSwitch,
-    requestPointerSwitch,
-    previewVersion,
-    applyVersion,
-    deleteVersion,
-    openVersionMenu,
-    openVersionMenuFromKeyboard,
-    toggle,
-    dialog,
-    deleteDialog,
-    menu,
-    applyFeedbackElement,
-    applyingVersionID,
-    prefetchVersions,
-  } = model;
-
-  if (placement === "audio") {
-    return renderAudioVersionStack({
-      root,
-      expanded,
-      drawer,
-      nodeID,
-      latestFirst,
-      selectedVersionID,
-      taskLocked,
-      applyingVersionID,
-      requestSwitch,
-      requestPointerSwitch,
-      previewVersion,
-      applyVersion,
-      deleteVersion,
-      openVersionMenu,
-      openVersionMenuFromKeyboard,
-      toggle,
-      prefetchVersions,
-      dialog,
-      deleteDialog,
-      menu,
-      feedback: applyFeedbackElement,
-    });
-  }
-
-  return renderFloatingVersionStack({
-    root,
-    expanded,
-    nodeID,
-    strip,
-    orderedVersions,
-    kind,
-    selectedVersionID,
-    taskLocked,
-    applyingVersionID,
-    requestSwitch,
-    requestPointerSwitch,
-    previewVersion,
-    applyVersion,
-    deleteVersion,
-    openVersionMenu,
-    openVersionMenuFromKeyboard,
-    toggle,
-    prefetchVersions,
-    dialog,
-    deleteDialog,
-    menu,
-    feedback: applyFeedbackElement,
-  });
-}
-
-interface UseVersionListOptions {
-  versionCount: number;
-  expanded: boolean;
-  setExpandedNodeID: (nodeID: string | null) => void;
-  setVersionMenu: Dispatch<SetStateAction<VersionContextMenuState | null>>;
-  shouldLoad: boolean;
-  nodeID: string;
-  setVersions: Dispatch<SetStateAction<NodeVersion[]>>;
-  selectedVersionID: string;
-  placement: "inline" | "audio";
-  strip: RefObject<HTMLDivElement | null>;
-  versions: NodeVersion[];
-  drawer: RefObject<HTMLDivElement | null>;
-  onVersionListChange: (nodeID: string, versions: NodeVersion[]) => void;
-  onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
-}
-
-function useVersionList({
-  versionCount,
-  expanded,
-  setExpandedNodeID,
-  setVersionMenu,
-  shouldLoad,
-  nodeID,
-  setVersions,
-  selectedVersionID,
-  placement,
-  strip,
-  versions,
-  drawer,
-  onVersionListChange,
-  onAudioDrawerResize,
-}: UseVersionListOptions) {
-  const onVersionListChangeRef = useRef(onVersionListChange);
   useEffect(() => {
-    onVersionListChangeRef.current = onVersionListChange;
-  }, [onVersionListChange]);
-
-  useEffect(() => {
-    if (versionCount < 2 && expanded) setExpandedNodeID(null);
-  }, [expanded, setExpandedNodeID, versionCount]);
-
+    if (versionCount < 2 && expanded) ctx.setExpandedNodeID(null);
+  }, [ctx, expanded, versionCount]);
   useEffect(() => {
     if (!expanded || versionCount < 2) setVersionMenu(null);
   }, [expanded, versionCount]);
@@ -286,7 +248,8 @@ function useVersionList({
   useEffect(() => {
     if (!shouldLoad) return;
     let active = true;
-    void Nodes.listNodeVersions(nodeID)
+    void api.nodes
+      .listNodeVersions(nodeID)
       .then((next) => {
         if (!active) return;
         const ordered = [...next].sort((left, right) => left.version_number - right.version_number);
@@ -327,7 +290,7 @@ function useVersionList({
     const element = drawer.current;
     if (!element) return;
     const report = () => {
-      onAudioDrawerResize(nodeID, element.getBoundingClientRect().bottom);
+      ctx.onAudioDrawerResize(nodeID, element.getBoundingClientRect().bottom);
     };
     report();
     const observer = new ResizeObserver(report);
@@ -336,14 +299,230 @@ function useVersionList({
     return () => {
       window.clearTimeout(settle);
       observer.disconnect();
-      onAudioDrawerResize(nodeID, null);
+      ctx.onAudioDrawerResize(nodeID, null);
     };
-  }, [expanded, nodeID, onAudioDrawerResize, placement]);
+  }, [ctx, expanded, nodeID, placement]);
 
   const orderedVersions = useMemo(
     () => [...versions].sort((left, right) => left.version_number - right.version_number),
     [versions],
   );
   const latestFirst = useMemo(() => [...orderedVersions].reverse(), [orderedVersions]);
-  return { latestFirst, orderedVersions };
+
+  if (versionCount < 2) return null;
+
+  const focusTargetFor = (item: HTMLElement): HTMLElement | null => {
+    if (item.classList.contains("audio-version-track")) return item;
+    return item.querySelector<HTMLElement>(".version-thumbnail-select") ?? item;
+  };
+  const restoreVersionFocus = (versionID: string) => {
+    requestAnimationFrame(() => {
+      const item = Array.from(
+        root.current?.querySelectorAll<HTMLElement>("[data-version-id]") ?? [],
+      ).find((element) => element.dataset.versionId === versionID);
+      const target = item ? focusTargetFor(item) : root.current;
+      if (target?.isConnected) target.focus({ preventScroll: true });
+    });
+  };
+  const focusNodeMainCard = () => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const target = Array.from(
+          document.querySelectorAll<HTMLElement>("[data-canvas-main-card]"),
+        ).find((element) => element.dataset.canvasMainCard === nodeID);
+        target?.focus({ preventScroll: true });
+      });
+    });
+  };
+
+  const cancelPendingPointerSwitch = () => clearVersionSwitchTimer(switchTimer);
+  const openVersionMenu = (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => {
+    if (pendingVersion || pendingDelete) return;
+    cancelPendingPointerSwitch();
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setVersionMenu({
+      version,
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: focusTargetFor(event.currentTarget),
+      fallbackFocus: root.current,
+    });
+  };
+  const openVersionMenuFromKeyboard = (
+    version: NodeVersion,
+    event: ReactKeyboardEvent<HTMLElement>,
+  ) => {
+    if (pendingVersion || pendingDelete) return;
+    cancelPendingPointerSwitch();
+    const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+    if (!requested || shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setVersionMenu({
+      version,
+      anchor: menuRectAnchor(event.currentTarget.getBoundingClientRect()),
+      returnFocus: focusTargetFor(event.currentTarget),
+      fallbackFocus: root.current,
+    });
+  };
+  const toggle = () => {
+    cancelPendingPointerSwitch();
+    ctx.setExpandedNodeID(expanded ? null : nodeID);
+  };
+  const requestSwitch = (version: NodeVersion) => {
+    if (pendingDelete || taskLocked || version.id === selectedVersionID) return;
+    cancelPendingPointerSwitch();
+    setPendingVersion(version);
+  };
+  const requestPointerSwitch = (version: NodeVersion) => {
+    if (pendingDelete || taskLocked || version.id === selectedVersionID) return;
+    cancelPendingPointerSwitch();
+    switchTimer.current = window.setTimeout(() => {
+      switchTimer.current = null;
+      setPendingVersion(version);
+    }, VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS);
+  };
+  const previewVersion = (version: NodeVersion, returnFocus: HTMLElement | null) => {
+    cancelPendingPointerSwitch();
+    setVersionMenu(null);
+    if (!version.media?.media_url) return;
+    ctx.onOpenVersionViewer(nodeID, version.id, versions, selectedVersionID, returnFocus);
+  };
+  const openSwitchDialog = (version: NodeVersion) => {
+    cancelPendingPointerSwitch();
+    setVersionMenu(null);
+    setPendingVersion(version);
+  };
+  const closeSwitchDialog = () => {
+    const version = pendingVersion;
+    setPendingVersion(null);
+    if (version) restoreVersionFocus(version.id);
+  };
+  const applyVersion = (version: NodeVersion) => {
+    if (taskLocked || applyingVersionID) return;
+    setApplyingVersionID(version.id);
+    setApplyFeedback({
+      versionID: version.id,
+      versionNumber: version.version_number,
+      status: "applying",
+      message: "应用配置中",
+    });
+    void ctx
+      .onApplyVersionConfig(nodeID, version.id)
+      .catch((cause): VersionApplyOutcome => ({
+        status: "write-failed",
+        message: translateLibraryError(cause, "应用配置失败"),
+      }))
+      .then((outcome) => {
+        setApplyFeedback({
+          versionID: version.id,
+          versionNumber: version.version_number,
+          status: outcome.status,
+          message: outcome.message,
+        });
+        setApplyingVersionID(null);
+      });
+  };
+  const deleteVersion = (version: NodeVersion) => {
+    if (pendingVersion || pendingDelete || taskLocked || version.id === selectedVersionID) {
+      return;
+    }
+    setVersionMenu(null);
+    setPendingDelete(version);
+  };
+  const closeDeleteDialog = () => {
+    const version = pendingDelete;
+    setPendingDelete(null);
+    if (version) restoreVersionFocus(version.id);
+  };
+  const confirmDelete = async (): Promise<VersionDeleteResult> => {
+    if (!pendingDelete) {
+      throw new Error("待删除的生成版本已失效");
+    }
+    const version = pendingDelete;
+    const deletedIndex = orderedVersions.findIndex((item) => item.id === version.id);
+    const result = await ctx.onDeleteVersion(nodeID, version.id);
+    const remaining = [...result.remaining].sort(
+      (left, right) => left.version_number - right.version_number,
+    );
+    setVersions(remaining);
+    setPendingDelete(null);
+    if (result.collapsed || remaining.length < 2) {
+      focusNodeMainCard();
+    } else {
+      const next = remaining[Math.min(Math.max(deletedIndex, 0), remaining.length - 1)];
+      if (next) restoreVersionFocus(next.id);
+    }
+    return result;
+  };
+
+  const dialog = pendingVersion ? (
+    <VersionSwitchDialog
+      anchorRef={root}
+      version={pendingVersion}
+      onClose={closeSwitchDialog}
+      onPreviewApply={() => ctx.onPreviewVersionConfig(nodeID, pendingVersion.id)}
+      onConfirm={(applyConfig, previewPlan) =>
+        ctx.onRequestSwitchVersion(nodeID, pendingVersion, applyConfig, previewPlan)
+      }
+      onRetryApply={(version, previewPlan) =>
+        ctx.onRetryVersionConfig(nodeID, version, previewPlan)
+      }
+      onRetryCanvasReload={() => ctx.onRetryVersionCanvasReload(nodeID)}
+    />
+  ) : null;
+  const deleteDialog = pendingDelete ? (
+    <VersionDeleteDialog
+      anchorRef={root}
+      version={pendingDelete}
+      kind={kind}
+      blockedReason={versionDeleteBlockedReason(pendingDelete, taskLocked, selectedVersionID)}
+      onClose={closeDeleteDialog}
+      onConfirm={confirmDelete}
+    />
+  ) : null;
+  const menu = versionMenu ? (
+    <VersionContextMenu
+      menu={versionMenu}
+      selected={versionMenu.version.id === selectedVersionID}
+      taskLocked={taskLocked}
+      onClose={() => setVersionMenu(null)}
+      onPreview={(version) => previewVersion(version, versionMenu.returnFocus)}
+      onSwitch={openSwitchDialog}
+      onApply={applyVersion}
+      onDelete={deleteVersion}
+    />
+  ) : null;
+  const feedback = renderVersionApplyFeedback(applyFeedback);
+
+  const sharedProps = {
+    root,
+    expanded,
+    nodeID,
+    selectedVersionID,
+    taskLocked,
+    applyingVersionID,
+    requestSwitch,
+    requestPointerSwitch,
+    previewVersion,
+    applyVersion,
+    deleteVersion,
+    openVersionMenu,
+    openVersionMenuFromKeyboard,
+    toggle,
+    prefetchVersions,
+    dialog,
+    deleteDialog,
+    menu,
+    feedback,
+  };
+
+  if (placement === "audio") {
+    return renderAudioVersionStack({ ...sharedProps, drawer, latestFirst });
+  }
+  return renderFloatingVersionStack({ ...sharedProps, strip, orderedVersions, kind });
 }

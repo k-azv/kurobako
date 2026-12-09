@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { Nodes, type TaskSummary } from "@/mygo";
+import { api, type TaskSummary } from "@/api/client";
 import { isMissingNode } from "@/lib/errorMessages";
 import { NodeFrame } from "./NodeFrame";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
@@ -46,7 +46,8 @@ export function TextNode({
   useEffect(() => {
     if (!entered || stagedBody !== undefined) return;
     let active = true;
-    void Nodes.getNode(id)
+    void api.nodes
+      .getNode(id)
       .then((nodeRecord) => {
         if (active) {
           setRemoteBody(nodeRecord.text_body);

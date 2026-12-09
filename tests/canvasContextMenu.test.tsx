@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Edge } from "@xyflow/react";
-import { CanvasContextMenu } from "@/features/canvas/CanvasContextMenu";
 import {
+  CanvasContextMenu,
   collectSelectionMenuTargets,
   selectionMenuDeleteLabel,
-} from "@/features/canvas/canvasSelectionMenu";
+} from "@/features/canvas/CanvasContextMenu";
 import { menuPointAnchor } from "@/components/ui/menu";
 import type { CanvasNode } from "@/mygo";
 import { click, flushMicrotasks, render } from "./helpers/dom";
