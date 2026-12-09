@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { act, useRef } from "react";
-import { handleNodeClick, handleNodeDoubleClick } from "@/features/canvas/canvasFlowSurface";
+import { handleNodeClick, handleNodeDoubleClick } from "@/features/canvas/canvasSurface";
 import {
   NodeNameContext,
   type NodeNameContextValue,

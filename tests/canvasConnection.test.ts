@@ -5,7 +5,7 @@ import {
   connectionAllowed,
   resolveConnectionDrop,
   type ConnectionDropStart,
-} from "@/features/canvas/canvasConnection";
+} from "@/features/canvas/CanvasConnection";
 import { registerCleanup } from "./setup";
 
 type Rect = { left: number; top: number; width: number; height: number };

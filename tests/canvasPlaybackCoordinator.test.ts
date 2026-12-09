@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { CanvasPlaybackCoordinator } from "@/features/canvas/canvasPlaybackCoordinator";
 import {
+  CanvasPlaybackCoordinator,
   createCanvasPlaybackFocus,
   type FocusEventLike,
-} from "@/features/canvas/canvasPlaybackFocus";
+} from "@/features/canvas/usePlaybackLifecycle";
 
 type Listener = (event: FocusEventLike) => void;
 function makeTargets() {

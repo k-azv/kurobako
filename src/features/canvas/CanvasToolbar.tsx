@@ -1,6 +1,57 @@
+import type { ReactNode } from "react";
 import { Library, Plus, Upload } from "@/components/ui/icons";
-import type { NodeKind } from "@/components/nodeKinds";
-import { CanvasNodeCreateMenu } from "./CanvasNodeCreateMenu";
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
+
+interface CanvasNodeCreateMenuProps {
+  triggerClassName: string;
+  triggerContent: ReactNode;
+  triggerTestID: string;
+  onAdd: (kind: NodeKind) => void;
+}
+
+function CanvasNodeCreateMenu({
+  triggerClassName,
+  triggerContent,
+  triggerTestID,
+  onAdd,
+}: CanvasNodeCreateMenuProps): React.JSX.Element {
+  return (
+    <Popover>
+      <PopoverTrigger
+        type="button"
+        className={triggerClassName}
+        data-testid={triggerTestID}
+        aria-label="添加节点"
+        title="添加节点"
+      >
+        {triggerContent}
+      </PopoverTrigger>
+      <PopoverContent side="right" align="start" sideOffset={10} className="canvas-create-menu">
+        <PopoverTitle className="canvas-menu-title">新建节点</PopoverTitle>
+        <div className="canvas-create-options">
+          {nodeKinds.map(({ kind, label, Icon }) => (
+            <PopoverClose
+              key={kind}
+              className="canvas-create-option"
+              data-testid={`add-${kind}`}
+              onClick={() => onAdd(kind)}
+            >
+              <Icon size={16} />
+              <span>{label}</span>
+            </PopoverClose>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export function CanvasToolbar({
   onAdd,
@@ -47,5 +98,45 @@ export function CanvasToolbar({
         <Upload size={16} />
       </button>
     </div>
+  );
+}
+
+interface EmptyCanvasGuideProps {
+  onAdd: (kind: NodeKind) => Promise<void> | void;
+  onImport: () => Promise<void> | void;
+}
+
+export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): React.JSX.Element {
+  return (
+    <section
+      className="empty-canvas-guide"
+      data-testid="empty-canvas-guide"
+      aria-label="空画布起步"
+    >
+      <CanvasNodeCreateMenu
+        triggerClassName="empty-canvas-action empty-canvas-action-primary"
+        triggerContent={
+          <>
+            <Plus size={15} />
+            <span>添加节点</span>
+          </>
+        }
+        triggerTestID="empty-canvas-add"
+        onAdd={(kind) => {
+          void onAdd(kind);
+        }}
+      />
+      <button
+        className="empty-canvas-action"
+        data-testid="empty-canvas-import"
+        type="button"
+        onClick={() => {
+          void onImport();
+        }}
+      >
+        <Upload size={15} />
+        <span>导入本地媒体</span>
+      </button>
+    </section>
   );
 }

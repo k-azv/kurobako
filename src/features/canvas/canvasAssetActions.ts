@@ -1,9 +1,15 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type {
+  ClipboardEvent as ReactClipboardEvent,
+  Dispatch,
+  DragEvent as ReactDragEvent,
+  RefObject,
+  SetStateAction,
+} from "react";
+import { useEffect, useRef } from "react";
+import type { Edge, FinalConnectionState } from "@xyflow/react";
+import { onFileDrop, type FileDrop } from "mygo-runtime";
 import { api, type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/api/client";
 import { enqueueEntityWrite, flushAllEntityWriters } from "@/api/useEntityWriter";
-import { CanvasSyncCoordinator } from "./canvasSyncCoordinator";
-import { type CanvasMenu } from "./CanvasContextMenu";
-import { createCanvasNodeFromProjectAsset, type ProjectAssetCommit } from "./projectAssetPlacement";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
 import {
@@ -11,267 +17,75 @@ import {
   type DraftOverwritePreview,
 } from "@/features/configuration/draftOverwrite";
 import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
-import { type FlowInstance } from "./canvasViewState";
-import { taskLockedContentMessage, errorMessage } from "./canvasActionErrors";
+import type { SaveToLibrarySource } from "@/features/library/SaveToLibraryDialog";
+import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/features/media/fileDrop";
 import {
+  assetPreview,
   clipboardMediaFileName,
+  droppedMediaFromDataTransfer,
+  hasDraggedFiles,
+  isMediaKind,
+  mediaFileFrom,
+  mediaKindFromFile,
+  mediaKindFromPath,
   uploadCanvasNodeMedia,
   uploadEmptyNodeMedia,
   uploadNodeMedia,
 } from "@/features/media/mediaAssets";
+import type { MediaExportCoordinator } from "@/features/media/mediaExportCoordinator";
+import type { ViewerMedia, ViewerVersionOpen } from "@/features/media/MediaViewer";
+import { isMissingNode, translateLibraryError } from "@/lib/errorMessages";
+import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
+import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
+import { hasBlockingOverlay, isInsideConfigurationDock, isTextEntryTarget } from "@/lib/uiTargets";
+import {
+  connectionAllowed,
+  pointerClientPoint,
+  resolveConnectionDrop,
+  type ConnectionDragState,
+} from "./CanvasConnection";
+import type { CanvasMenu, SelectionMenuEdge } from "./CanvasContextMenu";
+import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
+import type { CanvasTextSaver } from "./canvasStore";
 import {
   assertDraftPreviewCurrent,
   loadSavedPromptDraftPreviewPlan,
   prepareStableDraft,
 } from "./draftOverwritePreview";
+import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import {
+  createCanvasNodeFromProjectAsset,
+  defaultNodePlacement,
+  isNodeKind,
   mediaNodeOffset,
   visibleCanvasCenter,
-  isNodeKind,
-  defaultNodePlacement,
-} from "./canvasPlacement";
+  type FlowInstance,
+  type ProjectAssetCommit,
+} from "./projectAssetPlacement";
+import type { TextEditorSourceRect } from "./TextEditor";
+
+const taskLockedDeleteMessage = "节点存在未结束的生成任务，暂时无法删除";
+export const taskLockedContentMessage = "节点存在未结束的生成任务，暂时无法修改内容";
+
+export function errorMessage(error: unknown): string {
+  return translateLibraryError(error, "媒体操作失败，请重试");
+}
+
+export function isMissingUndoAssetError(cause: unknown): boolean {
+  const message = errorMessage(cause).toLowerCase();
+  return message.includes("asset") && (message.includes("not found") || message.includes("已删除"));
+}
+
+export type TextEditingSession = {
+  id: string;
+  body: string;
+  session: number;
+  sourceRect: TextEditorSourceRect | null;
+};
 
 export type LocalMediaSource =
   | { kind: "path"; path: string }
   | { kind: "file"; file: File; clipboard?: boolean };
-
-interface CreateCanvasPromptActionsOptions {
-  isTaskLocked: (nodeID: string) => boolean;
-  syncCoordinator: CanvasSyncCoordinator;
-  setError: Dispatch<SetStateAction<string>>;
-  records: RefObject<CanvasNode[]>;
-  run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  flow: RefObject<FlowInstance | null>;
-  projectID: string;
-  canvas: RefObject<HTMLDivElement | null>;
-  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
-  onDraftApplied: (receipt: DraftApplicationReceipt) => void;
-  showNotice: (text: string) => void;
-}
-
-function createCanvasPromptActions({
-  isTaskLocked,
-  syncCoordinator,
-  setError,
-  records,
-  run,
-  flow,
-  projectID,
-  canvas,
-  confirmDraftOverwrite,
-  onDraftApplied,
-  showNotice,
-}: CreateCanvasPromptActionsOptions) {
-  const applyPromptToNode = async (
-    nodeID: string,
-    prompt: SavedPrompt,
-  ): Promise<ApplyPromptOutcome> => {
-    if (isTaskLocked(nodeID)) {
-      throw new Error(taskLockedContentMessage);
-    }
-    while (true) {
-      const record = records.current.find((candidate) => candidate.node.id === nodeID);
-      if (!record) throw new Error("目标节点已不存在");
-      const draft = await prepareStableDraft(
-        nodeID,
-        () => flushAllEntityWriters(),
-        api.nodes.getNodeDraft,
-      );
-      const plan = await loadSavedPromptDraftPreviewPlan({
-        nodeKind: record.node.type,
-        draft,
-        prompt,
-      });
-      if (plan.preview) {
-        const confirmed = await confirmDraftOverwrite(plan.preview);
-        if (!confirmed) return "cancelled";
-      }
-      try {
-        await enqueueEntityWrite(nodeID, async () => {
-          await assertDraftPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeDraft);
-          await api.nodes.applySavedPrompt(nodeID, plan.basis.revision, prompt.id);
-        });
-        onDraftApplied({
-          nodeID,
-          label: `已应用提示词「${prompt.name}」到草稿`,
-        });
-        await syncCoordinator.reload(nodeID);
-        return "applied";
-      } catch (cause) {
-        if (isDraftPreviewConflict(cause)) {
-          continue;
-        }
-        throw cause;
-      }
-    }
-  };
-
-  const dropSavedPrompt = async (
-    prompt: SavedPrompt,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ): Promise<ApplyPromptOutcome> => {
-    if (nodeID) {
-      if (isTaskLocked(nodeID)) {
-        setError(taskLockedContentMessage);
-        throw new Error(taskLockedContentMessage);
-      }
-      const record = records.current.find((candidate) => candidate.node.id === nodeID);
-      if (!record || record.node.type !== prompt.node_kind) {
-        throw new Error("请拖入兼容类型的节点");
-      }
-      return run(() => applyPromptToNode(nodeID, prompt));
-    }
-    return run(async () => {
-      const position = flow.current!.screenToFlowPosition(point);
-      const created = await api.projects.createCanvasNodeFromSavedPrompt(
-        projectID,
-        prompt.id,
-        position.x + mediaNodeOffset.x,
-        position.y + mediaNodeOffset.y,
-      );
-      try {
-        await syncCoordinator.reload(created.node.id);
-      } catch (cause) {
-        showNotice(`提示词节点已添加到画布，但画布刷新失败：${errorMessage(cause)}`);
-      }
-      return "applied" as const;
-    });
-  };
-
-  const applyLibraryPrompt = async (
-    prompt: SavedPrompt,
-    nodeID: string | undefined,
-  ): Promise<ApplyPromptOutcome> => {
-    if (nodeID) {
-      return run(() => applyPromptToNode(nodeID, prompt));
-    }
-    const center = visibleCanvasCenter(canvas.current);
-    return dropSavedPrompt(prompt, undefined, center);
-  };
-  return { dropSavedPrompt, applyLibraryPrompt };
-}
-
-interface CreateCanvasLibraryAssetActionsOptions {
-  flow: RefObject<FlowInstance | null>;
-  projectID: string;
-  syncCoordinator: CanvasSyncCoordinator;
-  showNotice: (text: string) => void;
-  isTaskLocked: (nodeID: string) => boolean;
-  setError: Dispatch<SetStateAction<string>>;
-  records: RefObject<CanvasNode[]>;
-  run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  canvas: RefObject<HTMLDivElement | null>;
-}
-
-function createCanvasLibraryAssetActions({
-  flow,
-  projectID,
-  syncCoordinator,
-  showNotice,
-  isTaskLocked,
-  setError,
-  records,
-  run,
-  canvas,
-}: CreateCanvasLibraryAssetActionsOptions) {
-  const placeProjectAsset = async (
-    asset: Asset,
-    point: { x: number; y: number },
-    onCommitted?: ProjectAssetCommit,
-  ) => {
-    const placed = await createCanvasNodeFromProjectAsset(asset, point, mediaNodeOffset, {
-      screenToFlowPosition: (screenPoint) => flow.current!.screenToFlowPosition(screenPoint),
-      createCanvasNodeFromAsset: (assetID, flowX, flowY) =>
-        api.projects.createCanvasNodeFromAsset(projectID, assetID, flowX, flowY),
-      reloadCanvas: (nodeID) => syncCoordinator.reload(nodeID),
-      onCommitted: (nodeID) => onCommitted?.(nodeID),
-    });
-    if (placed.refreshError) {
-      showNotice(`素材已添加到画布，但画布刷新失败：${errorMessage(placed.refreshError)}`);
-    }
-  };
-
-  const dropLibraryItem = async (
-    item: AssetItem,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-  ) => {
-    if (nodeID && isTaskLocked(nodeID)) {
-      setError(taskLockedContentMessage);
-      throw new Error(taskLockedContentMessage);
-    }
-    if (!isNodeKind(item.kind)) {
-      throw new Error("该条目不能放入画布");
-    }
-    if (nodeID) {
-      const record = records.current.find((candidate) => candidate.node.id === nodeID);
-      if (!record || record.node.type !== item.kind) {
-        throw new Error("请拖入兼容类型的节点");
-      }
-      if (record.node.current_asset_id) {
-        throw new Error("目标节点已有内容，请拖入空节点或空白画布");
-      }
-      await run(async () => {
-        if (item.kind === "text") {
-          await api.nodes.fillEmptyTextNodeFromLibraryItem(nodeID, item.id);
-        } else {
-          if (!item.blob_id) throw new Error("媒体条目缺少可用文件");
-          await api.nodes.fillEmptyNodeFromLibraryItem(nodeID, item.id);
-        }
-        await syncCoordinator.reload(nodeID);
-      });
-      return;
-    }
-
-    await run(async () => {
-      const position = flow.current!.screenToFlowPosition(point);
-      const created =
-        item.kind === "text"
-          ? await api.projects.createCanvasNodeFromLibraryTextItem(
-              projectID,
-              item.id,
-              position.x + mediaNodeOffset.x,
-              position.y + mediaNodeOffset.y,
-            )
-          : await api.projects.createCanvasNodeFromLibraryItem(
-              projectID,
-              item.id,
-              position.x + mediaNodeOffset.x,
-              position.y + mediaNodeOffset.y,
-            );
-      await syncCoordinator.reload(created.node.id);
-    });
-  };
-
-  const addLibraryItemToCanvas = async (item: AssetItem) => {
-    const center = visibleCanvasCenter(canvas.current);
-    await dropLibraryItem(item, undefined, center);
-  };
-
-  const addProjectAssetToCanvas = async (asset: Asset, onCommitted?: ProjectAssetCommit) => {
-    const center = visibleCanvasCenter(canvas.current);
-    await run(() => placeProjectAsset(asset, center, onCommitted), false);
-  };
-  return { placeProjectAsset, dropLibraryItem, addLibraryItemToCanvas, addProjectAssetToCanvas };
-}
-
-interface CreateCanvasMediaActionsOptions {
-  isTaskLocked: (nodeID: string) => boolean;
-  syncCoordinator: CanvasSyncCoordinator;
-  flow: RefObject<FlowInstance | null>;
-  canvas: RefObject<HTMLDivElement | null>;
-  records: RefObject<CanvasNode[]>;
-  projectID: string;
-  setError: Dispatch<SetStateAction<string>>;
-  run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  showNotice: (text: string) => void;
-  placeProjectAsset: (
-    asset: Asset,
-    point: { x: number; y: number },
-    onCommitted?: ProjectAssetCommit,
-  ) => Promise<void>;
-}
 
 async function replaceNodeMedia(nodeID: string, source: LocalMediaSource): Promise<void> {
   switch (source.kind) {
@@ -332,94 +146,14 @@ async function fillEmptyNodeWithMedia(nodeID: string, source: LocalMediaSource):
   }
 }
 
-function createCanvasMediaActions({
-  isTaskLocked,
-  syncCoordinator,
-  flow,
-  canvas,
-  records,
-  projectID,
-  setError,
-  run,
-  showNotice,
-  placeProjectAsset,
-}: CreateCanvasMediaActionsOptions) {
-  const replaceMedia = async (nodeID: string, source: LocalMediaSource) => {
-    if (isTaskLocked(nodeID)) {
-      throw new Error(taskLockedContentMessage);
-    }
-    await replaceNodeMedia(nodeID, source);
-    await syncCoordinator.reload(nodeID);
-  };
-  const createMedia = async (
-    screenPoint: { x: number; y: number } | undefined,
-    source: LocalMediaSource,
-    offset = { x: 0, y: 0 },
-  ): Promise<string> => {
-    const position = screenPoint
-      ? flow.current!.screenToFlowPosition(screenPoint)
-      : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
-    const createdID = await createNodeFromMedia(
-      projectID,
-      source,
-      position.x + offset.x,
-      position.y + offset.y,
-    );
-    await syncCoordinator.reload(createdID);
-    return createdID;
-  };
-  const fillEmptyMedia = async (nodeID: string, source: LocalMediaSource) => {
-    if (isTaskLocked(nodeID)) {
-      throw new Error(taskLockedContentMessage);
-    }
-    await fillEmptyNodeWithMedia(nodeID, source);
-    await syncCoordinator.reload(nodeID);
-  };
-  const dropLibraryAsset = async (
-    asset: Asset,
-    nodeID: string | undefined,
-    point: { x: number; y: number },
-    onCommitted?: ProjectAssetCommit,
-  ) => {
-    if (nodeID && isTaskLocked(nodeID)) {
-      setError(taskLockedContentMessage);
-      throw new Error(taskLockedContentMessage);
-    }
-    if (!isNodeKind(asset.kind)) {
-      throw new Error("该素材不能放入画布");
-    }
-    if (nodeID) {
-      const record = records.current.find((candidate) => candidate.node.id === nodeID);
-      if (!record || record.node.type !== asset.kind) {
-        throw new Error("请拖入兼容类型的节点");
-      }
-      if (record.node.current_asset_id) {
-        throw new Error("请拖入兼容类型的空节点");
-      }
-      await run(async () => {
-        await api.nodes.fillEmptyNodeFromAsset(nodeID, asset.id);
-        onCommitted?.(nodeID);
-        try {
-          await syncCoordinator.reload(nodeID);
-        } catch (cause) {
-          showNotice(`素材已绑定，但画布刷新失败：${errorMessage(cause)}`);
-        }
-      }, false);
-      return;
-    }
-    await run(() => placeProjectAsset(asset, point, onCommitted), false);
-  };
-  return { replaceMedia, createMedia, fillEmptyMedia, dropLibraryAsset };
-}
-
-interface CreateCanvasAssetActionsInput {
+export interface CreateCanvasAssetActionsInput {
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   flow: RefObject<FlowInstance | null>;
   canvas: RefObject<HTMLDivElement | null>;
   records: RefObject<CanvasNode[]>;
   projectID: string;
-  syncCoordinator: CanvasSyncCoordinator;
+  reloadCanvas: (changedNodeID?: string) => Promise<void>;
   showNotice: (text: string) => void;
   isTaskLocked: (nodeID: string) => boolean;
   setError: Dispatch<SetStateAction<string>>;
@@ -427,7 +161,7 @@ interface CreateCanvasAssetActionsInput {
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
 }
 
-interface CanvasAssetActionsResult {
+export interface CanvasAssetActionsResult {
   replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
   createMedia: (
     screenPoint: { x: number; y: number } | undefined,
@@ -463,7 +197,20 @@ interface CanvasAssetActionsResult {
 export function createCanvasAssetActions(
   context: CreateCanvasAssetActionsInput,
 ): CanvasAssetActionsResult {
-  const { setMenu, run, flow, canvas, records, projectID, syncCoordinator } = context;
+  const {
+    setMenu,
+    run,
+    flow,
+    canvas,
+    records,
+    projectID,
+    reloadCanvas,
+    showNotice,
+    isTaskLocked,
+    setError,
+    confirmDraftOverwrite,
+    onDraftApplied,
+  } = context;
 
   const add = (kind: NodeKind, screenPoint?: { x: number; y: number }): Promise<string | null> => {
     setMenu(null);
@@ -472,20 +219,241 @@ export function createCanvasAssetActions(
         ? flow.current!.screenToFlowPosition(screenPoint)
         : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
       const value = await api.projects.createCanvasNode(projectID, kind, position.x, position.y);
-      await syncCoordinator.reload();
+      await reloadCanvas();
       return value.node.id;
     }).catch(() => null);
   };
 
-  const { placeProjectAsset, dropLibraryItem, addLibraryItemToCanvas, addProjectAssetToCanvas } =
-    createCanvasLibraryAssetActions(context);
+  const placeProjectAsset = async (
+    asset: Asset,
+    point: { x: number; y: number },
+    onCommitted?: ProjectAssetCommit,
+  ) => {
+    const placed = await createCanvasNodeFromProjectAsset(asset, point, mediaNodeOffset, {
+      screenToFlowPosition: (screenPoint) => flow.current!.screenToFlowPosition(screenPoint),
+      createCanvasNodeFromAsset: (assetID, flowX, flowY) =>
+        api.projects.createCanvasNodeFromAsset(projectID, assetID, flowX, flowY),
+      reloadCanvas,
+      onCommitted: (nodeID) => onCommitted?.(nodeID),
+    });
+    if (placed.refreshError) {
+      showNotice(`素材已添加到画布，但画布刷新失败：${errorMessage(placed.refreshError)}`);
+    }
+  };
 
-  const { replaceMedia, createMedia, fillEmptyMedia, dropLibraryAsset } = createCanvasMediaActions({
-    ...context,
-    placeProjectAsset,
-  });
+  const dropLibraryItem = async (
+    item: AssetItem,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ) => {
+    if (nodeID && isTaskLocked(nodeID)) {
+      setError(taskLockedContentMessage);
+      throw new Error(taskLockedContentMessage);
+    }
+    if (!isNodeKind(item.kind)) {
+      throw new Error("该条目不能放入画布");
+    }
+    if (nodeID) {
+      const record = records.current.find((candidate) => candidate.node.id === nodeID);
+      if (!record || record.node.type !== item.kind) {
+        throw new Error("请拖入兼容类型的节点");
+      }
+      if (record.node.current_asset_id) {
+        throw new Error("目标节点已有内容，请拖入空节点或空白画布");
+      }
+      await run(async () => {
+        if (item.kind === "text") {
+          await api.nodes.fillEmptyTextNodeFromLibraryItem(nodeID, item.id);
+        } else {
+          if (!item.blob_id) throw new Error("媒体条目缺少可用文件");
+          await api.nodes.fillEmptyNodeFromLibraryItem(nodeID, item.id);
+        }
+        await reloadCanvas(nodeID);
+      });
+      return;
+    }
 
-  const { dropSavedPrompt, applyLibraryPrompt } = createCanvasPromptActions(context);
+    await run(async () => {
+      const position = flow.current!.screenToFlowPosition(point);
+      const created =
+        item.kind === "text"
+          ? await api.projects.createCanvasNodeFromLibraryTextItem(
+              projectID,
+              item.id,
+              position.x + mediaNodeOffset.x,
+              position.y + mediaNodeOffset.y,
+            )
+          : await api.projects.createCanvasNodeFromLibraryItem(
+              projectID,
+              item.id,
+              position.x + mediaNodeOffset.x,
+              position.y + mediaNodeOffset.y,
+            );
+      await reloadCanvas(created.node.id);
+    });
+  };
+
+  const addLibraryItemToCanvas = async (item: AssetItem) => {
+    await dropLibraryItem(item, undefined, visibleCanvasCenter(canvas.current));
+  };
+
+  const addProjectAssetToCanvas = async (asset: Asset, onCommitted?: ProjectAssetCommit) => {
+    const center = visibleCanvasCenter(canvas.current);
+    await run(() => placeProjectAsset(asset, center, onCommitted), false);
+  };
+
+  const replaceMedia = async (nodeID: string, source: LocalMediaSource) => {
+    if (isTaskLocked(nodeID)) {
+      throw new Error(taskLockedContentMessage);
+    }
+    await replaceNodeMedia(nodeID, source);
+    await reloadCanvas(nodeID);
+  };
+
+  const createMedia = async (
+    screenPoint: { x: number; y: number } | undefined,
+    source: LocalMediaSource,
+    offset = { x: 0, y: 0 },
+  ): Promise<string> => {
+    const position = screenPoint
+      ? flow.current!.screenToFlowPosition(screenPoint)
+      : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
+    const createdID = await createNodeFromMedia(
+      projectID,
+      source,
+      position.x + offset.x,
+      position.y + offset.y,
+    );
+    await reloadCanvas(createdID);
+    return createdID;
+  };
+
+  const fillEmptyMedia = async (nodeID: string, source: LocalMediaSource) => {
+    if (isTaskLocked(nodeID)) {
+      throw new Error(taskLockedContentMessage);
+    }
+    await fillEmptyNodeWithMedia(nodeID, source);
+    await reloadCanvas(nodeID);
+  };
+
+  const dropLibraryAsset = async (
+    asset: Asset,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+    onCommitted?: ProjectAssetCommit,
+  ) => {
+    if (nodeID && isTaskLocked(nodeID)) {
+      setError(taskLockedContentMessage);
+      throw new Error(taskLockedContentMessage);
+    }
+    if (!isNodeKind(asset.kind)) {
+      throw new Error("该素材不能放入画布");
+    }
+    if (nodeID) {
+      const record = records.current.find((candidate) => candidate.node.id === nodeID);
+      if (!record || record.node.type !== asset.kind) {
+        throw new Error("请拖入兼容类型的节点");
+      }
+      if (record.node.current_asset_id) {
+        throw new Error("请拖入兼容类型的空节点");
+      }
+      await run(async () => {
+        await api.nodes.fillEmptyNodeFromAsset(nodeID, asset.id);
+        onCommitted?.(nodeID);
+        try {
+          await reloadCanvas(nodeID);
+        } catch (cause) {
+          showNotice(`素材已绑定，但画布刷新失败：${errorMessage(cause)}`);
+        }
+      }, false);
+      return;
+    }
+    await run(() => placeProjectAsset(asset, point, onCommitted), false);
+  };
+
+  const applyPromptToNode = async (
+    nodeID: string,
+    prompt: SavedPrompt,
+  ): Promise<ApplyPromptOutcome> => {
+    if (isTaskLocked(nodeID)) {
+      throw new Error(taskLockedContentMessage);
+    }
+    while (true) {
+      const record = records.current.find((candidate) => candidate.node.id === nodeID);
+      if (!record) throw new Error("目标节点已不存在");
+      const draft = await prepareStableDraft(
+        nodeID,
+        () => flushAllEntityWriters(),
+        api.nodes.getNodeDraft,
+      );
+      const plan = await loadSavedPromptDraftPreviewPlan({
+        nodeKind: record.node.type,
+        draft,
+        prompt,
+      });
+      if (plan.preview) {
+        const confirmed = await confirmDraftOverwrite(plan.preview);
+        if (!confirmed) return "cancelled";
+      }
+      try {
+        await enqueueEntityWrite(nodeID, async () => {
+          await assertDraftPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeDraft);
+          await api.nodes.applySavedPrompt(nodeID, plan.basis.revision, prompt.id);
+        });
+        onDraftApplied({
+          nodeID,
+          label: `已应用提示词「${prompt.name}」到草稿`,
+        });
+        await reloadCanvas(nodeID);
+        return "applied";
+      } catch (cause) {
+        if (isDraftPreviewConflict(cause)) continue;
+        throw cause;
+      }
+    }
+  };
+
+  const dropSavedPrompt = async (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ): Promise<ApplyPromptOutcome> => {
+    if (nodeID) {
+      if (isTaskLocked(nodeID)) {
+        setError(taskLockedContentMessage);
+        throw new Error(taskLockedContentMessage);
+      }
+      const record = records.current.find((candidate) => candidate.node.id === nodeID);
+      if (!record || record.node.type !== prompt.node_kind) {
+        throw new Error("请拖入兼容类型的节点");
+      }
+      return run(() => applyPromptToNode(nodeID, prompt));
+    }
+    return run(async () => {
+      const position = flow.current!.screenToFlowPosition(point);
+      const created = await api.projects.createCanvasNodeFromSavedPrompt(
+        projectID,
+        prompt.id,
+        position.x + mediaNodeOffset.x,
+        position.y + mediaNodeOffset.y,
+      );
+      try {
+        await reloadCanvas(created.node.id);
+      } catch (cause) {
+        showNotice(`提示词节点已添加到画布，但画布刷新失败：${errorMessage(cause)}`);
+      }
+      return "applied" as const;
+    });
+  };
+
+  const applyLibraryPrompt = async (
+    prompt: SavedPrompt,
+    nodeID: string | undefined,
+  ): Promise<ApplyPromptOutcome> => {
+    if (nodeID) return run(() => applyPromptToNode(nodeID, prompt));
+    return dropSavedPrompt(prompt, undefined, visibleCanvasCenter(canvas.current));
+  };
+
   return {
     replaceMedia,
     createMedia,
@@ -498,4 +466,620 @@ export function createCanvasAssetActions(
     addProjectAssetToCanvas,
     applyLibraryPrompt,
   };
+}
+
+export interface CreateCanvasNodeActionsInput {
+  projectID: string;
+  rejectTaskLockedContentChange: (nodeID: string) => boolean;
+  canvas: RefObject<HTMLDivElement | null>;
+  run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
+  records: RefObject<CanvasNode[]>;
+  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
+  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
+  createMedia: (
+    screenPoint: { x: number; y: number } | undefined,
+    source: LocalMediaSource,
+    offset?: { x: number; y: number },
+  ) => Promise<string>;
+  setConfigurationNode: Dispatch<SetStateAction<string | null>>;
+  setEditing: Dispatch<SetStateAction<TextEditingSession | null>>;
+  setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
+  isTaskLocked: (nodeID: string) => boolean;
+  textSaver: CanvasTextSaver;
+  setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
+  setError: Dispatch<SetStateAction<string>>;
+  setSavePromptSource: Dispatch<
+    SetStateAction<{ nodeID: string; assetID: string; nodeKind: string } | null>
+  >;
+  editorRequest: RefObject<number>;
+  bumpTextRevision: (nodeID: string) => void;
+  editorSession: RefObject<number>;
+  editing: TextEditingSession | null;
+  taskViewRef: RefObject<ProjectTaskView>;
+  audioDrawerBottoms: RefObject<Map<string, number>>;
+  closeMatchingNodeUI: (shouldClose: (nodeID: string) => boolean) => void;
+  reloadCanvas: (changedNodeID?: string) => Promise<void>;
+  edgesRef: RefObject<Edge[]>;
+  connectionDrag: RefObject<ConnectionDragState | null>;
+  exportCoordinator: MediaExportCoordinator;
+}
+
+export interface CanvasNodeActionsResult {
+  deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
+  changeReference: (source: string, target: string, connect: boolean) => Promise<void>;
+  finishConnection: (event: MouseEvent | TouchEvent, state: FinalConnectionState) => void;
+  openTextEditor: (nodeID: string) => void;
+  openViewer: (nodeID: string, metadataOpen?: boolean, versionOpen?: ViewerVersionOpen) => void;
+  importLocal: (screenPoint?: { x: number; y: number }) => Promise<string | null>;
+  openSaveLibrary: (nodeID: string) => void;
+  openSavePrompt: (nodeID: string) => void;
+  chooseMedia: (nodeID: string) => void;
+  exportMedia: (nodeID: string) => void;
+  exportViewerMedia: (value: ViewerMedia) => void;
+  openLibraryViewer: (asset: Asset) => void;
+  openLibraryItemViewer: (item: AssetItem) => void;
+  openSaveAsset: (asset: Asset) => void;
+  closeTextEditor: () => void;
+}
+
+export function createCanvasNodeActions(
+  context: CreateCanvasNodeActionsInput,
+): CanvasNodeActionsResult {
+  const {
+    projectID,
+    rejectTaskLockedContentChange,
+    canvas,
+    run,
+    records,
+    replaceMedia,
+    setMenu,
+    createMedia,
+    setConfigurationNode,
+    setEditing,
+    setViewer,
+    isTaskLocked,
+    textSaver,
+    setSaveLibrarySource,
+    setError,
+    setSavePromptSource,
+    editorRequest,
+    bumpTextRevision,
+    editorSession,
+    editing,
+    taskViewRef,
+    audioDrawerBottoms,
+    closeMatchingNodeUI,
+    reloadCanvas,
+    edgesRef,
+    connectionDrag,
+    exportCoordinator,
+  } = context;
+
+  const chooseMedia = (nodeID: string) => {
+    if (rejectTaskLockedContentChange(nodeID)) return;
+    const focusTrigger = activeFocusElement();
+    const focusFallback = canvas.current;
+    void run(async () => {
+      const record = records.current.find((value) => value.node.id === nodeID);
+      let path: string;
+      try {
+        path =
+          record?.node.type === "image"
+            ? await api.mediaFiles.chooseImage()
+            : await api.mediaFiles.chooseMedia();
+      } finally {
+        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+      }
+      if (!path) return;
+      await replaceMedia(nodeID, { kind: "path", path });
+    });
+  };
+
+  const importLocal = (screenPoint?: { x: number; y: number }): Promise<string | null> => {
+    setMenu(null);
+    const focusTrigger = activeFocusElement();
+    const focusFallback = canvas.current;
+    return run(async () => {
+      let path: string;
+      try {
+        path = await api.mediaFiles.chooseMedia();
+      } finally {
+        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+      }
+      if (!path) return null;
+      return createMedia(screenPoint, { kind: "path", path });
+    }).catch(() => null);
+  };
+
+  const exportMedia = (nodeID: string) => {
+    const focusTrigger = activeFocusElement();
+    const focusFallback = canvas.current;
+    const record = records.current.find((value) => value.node.id === nodeID);
+    if (!record?.node.media || !record.node.current_asset_id) {
+      exportCoordinator.fail("媒体内容尚未就绪");
+      return;
+    }
+    void exportCoordinator.start({
+      source: { kind: "asset", id: record.node.current_asset_id },
+      suggestedName: record.node.media.name || "media.bin",
+      restoreFocus: () => restoreFocusAfterNativeCommand(focusTrigger, focusFallback),
+    });
+  };
+
+  const exportViewerMedia = (value: ViewerMedia) => {
+    const focusTrigger = activeFocusElement();
+    const focusFallback = document.querySelector<HTMLElement>("[data-testid=media-viewer-stage]");
+    const libraryItem = value.source === "library-item" && Boolean(value.blobID);
+    void exportCoordinator.start({
+      source: libraryItem
+        ? { kind: "blob", id: value.blobID ?? "" }
+        : { kind: "asset", id: value.assetID ?? "" },
+      suggestedName: value.media.name || "media.bin",
+      restoreFocus: () => restoreFocusAfterNativeCommand(focusTrigger, focusFallback),
+    });
+  };
+
+  const openViewer = (nodeID: string, metadataOpen = false, versionOpen?: ViewerVersionOpen) => {
+    const record = records.current.find((value) => value.node.id === nodeID)?.node;
+    if (
+      !record ||
+      (record.type !== "image" && record.type !== "video" && record.type !== "audio")
+    ) {
+      return;
+    }
+    const version =
+      versionOpen?.versions.find((candidate) => candidate.id === versionOpen.versionID) ??
+      undefined;
+    const media = versionOpen ? version?.media : record.media;
+    if (!media) return;
+    setConfigurationNode(null);
+    setEditing(null);
+    setViewer({
+      nodeID,
+      source: "project-asset",
+      assetID: version?.output_asset_id ?? record.current_asset_id,
+      kind: record.type,
+      media,
+      metadataOpen,
+      versionID: version?.id ?? (record.selected_version_id || undefined),
+      selectedVersionID:
+        versionOpen?.selectedVersionID ?? (record.selected_version_id || undefined),
+      versions: versionOpen?.versions,
+      versionTrigger: versionOpen?.returnFocus,
+      taskLocked: isTaskLocked(nodeID),
+    });
+  };
+
+  const openLibraryViewer = (asset: Asset) => {
+    if (!isMediaKind(asset.kind)) return;
+    setConfigurationNode(null);
+    setEditing(null);
+    setViewer({
+      source: "project-asset",
+      assetID: asset.id,
+      kind: asset.kind,
+      media: assetPreview(asset),
+    });
+  };
+
+  const openLibraryItemViewer = (item: AssetItem) => {
+    if (!isMediaKind(item.kind) || !item.blob_id || !item.media) return;
+    setConfigurationNode(null);
+    setEditing(null);
+    setViewer({
+      source: "library-item",
+      blobID: item.blob_id,
+      kind: item.kind,
+      media: item.media,
+    });
+  };
+
+  const openSaveLibrary = (nodeID: string) => {
+    void (async () => {
+      try {
+        const record = records.current.find((candidate) => candidate.node.id === nodeID)?.node;
+        if (!record) throw new Error("节点已删除");
+        if (record.type === "text") {
+          await textSaver.flushTextAndWait(nodeID);
+          const latest = await api.nodes.getNode(nodeID);
+          setSaveLibrarySource({
+            kind: "text",
+            nodeID,
+            name: latest.name || latest.text_body.trim().slice(0, 24) || "剧本文本",
+            body: latest.text_body,
+          });
+          return;
+        }
+        if (!record.current_asset_id || !record.media) {
+          throw new Error("媒体内容尚未就绪");
+        }
+        setSaveLibrarySource({
+          kind: "asset",
+          assetID: record.current_asset_id,
+          name: record.name || record.media.name || `${record.type} 素材`,
+        });
+      } catch (cause) {
+        setError(errorMessage(cause));
+      }
+    })();
+  };
+
+  const openSaveAsset = (asset: Asset) => {
+    setSaveLibrarySource({ kind: "asset", assetID: asset.id, name: asset.name });
+  };
+
+  const openSavePrompt = (nodeID: string) => {
+    const record = records.current.find((candidate) => candidate.node.id === nodeID)?.node;
+    if (!record?.current_asset_id || !record.media?.has_metadata) {
+      setError("该节点没有可保存的生成信息");
+      return;
+    }
+    setSavePromptSource({
+      nodeID,
+      assetID: record.current_asset_id,
+      nodeKind: record.type,
+    });
+  };
+
+  const openTextEditor = (nodeID: string) => {
+    const request = ++editorRequest.current;
+    const sourceElement =
+      canvas.current?.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${nodeID}"] .text-node-card`,
+      ) ?? canvas.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`);
+    const bounds = sourceElement?.getBoundingClientRect();
+    const sourceRect = bounds
+      ? {
+          left: bounds.left,
+          top: bounds.top,
+          width: bounds.width,
+          height: bounds.height,
+        }
+      : null;
+    setConfigurationNode(null);
+    setViewer(null);
+    void run(async () => {
+      const nodeRecord = await api.nodes.getNode(nodeID).catch((cause: unknown) => {
+        if (request !== editorRequest.current || isMissingNode(cause)) return null;
+        throw cause;
+      });
+      if (!nodeRecord || request !== editorRequest.current || nodeRecord.type !== "text") {
+        return;
+      }
+      textSaver.setTextBodySnapshot(nodeID, nodeRecord.text_body);
+      bumpTextRevision(nodeID);
+      setEditing({
+        id: nodeID,
+        body: nodeRecord.text_body,
+        session: ++editorSession.current,
+        sourceRect,
+      });
+    });
+  };
+
+  const closeTextEditor = () => {
+    editorRequest.current += 1;
+    const id = editing?.id;
+    setEditing(null);
+    if (id) textSaver.flushText(id);
+  };
+
+  const deleteNodes = (ids: string[], selectedEdges: readonly SelectionMenuEdge[] = []) => {
+    if (!ids.length && !selectedEdges.length) return;
+    if (hasTaskLockedNode(ids, taskViewRef.current.lockedNodeIDs)) {
+      setError(taskLockedDeleteMessage);
+      return;
+    }
+    for (const id of ids) audioDrawerBottoms.current.delete(id);
+    closeMatchingNodeUI((candidate) => ids.includes(candidate));
+    for (const id of ids) textSaver.discardTextState(id);
+    void run(async () => {
+      await api.projects.deleteCanvasSelection(
+        projectID,
+        ids,
+        selectedEdges.map((edge) => ({
+          source_node_id: edge.source,
+          target_node_id: edge.target,
+          role: "",
+          slot_index: -1,
+        })),
+      );
+      await reloadCanvas();
+    });
+  };
+
+  const changeReference = (source: string, target: string, connect: boolean) => {
+    if (connect && !connectionAllowed({ source, target }, edgesRef.current)) {
+      return Promise.resolve();
+    }
+    return run(async () => {
+      const applyChange = connect ? api.nodes.addNodeReference : api.nodes.removeNodeReference;
+      await applyChange(source, target);
+      await reloadCanvas();
+    });
+  };
+
+  const finishConnection = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+    const drag = connectionDrag.current;
+    connectionDrag.current = null;
+    if (!drag || drag.cancelled) return;
+    const root = canvas.current?.querySelector<HTMLElement>(".react-flow");
+    if (!root) return;
+    const point = pointerClientPoint(event, state.pointer, root);
+    if (!point) return;
+    const drop = resolveConnectionDrop({
+      root,
+      clientX: point.clientX,
+      clientY: point.clientY,
+      start: drag,
+      edges: edgesRef.current,
+    });
+    if (drop.kind === "target") {
+      void changeReference(drop.connection.source, drop.connection.target, true);
+    }
+  };
+
+  return {
+    deleteNodes,
+    changeReference,
+    finishConnection,
+    openTextEditor,
+    closeTextEditor,
+    openViewer,
+    openLibraryViewer,
+    openLibraryItemViewer,
+    openSaveLibrary,
+    openSaveAsset,
+    openSavePrompt,
+    importLocal,
+    chooseMedia,
+    exportMedia,
+    exportViewerMedia,
+  };
+}
+
+export interface UseCanvasInteractionsInput {
+  nodesRef: RefObject<CanvasFlowNode[]>;
+  edges: Edge[];
+  deleteNodes: (ids: string[], selectedEdges?: readonly SelectionMenuEdge[]) => void;
+  undo: () => Promise<void>;
+  isTaskLocked: (nodeID: string) => boolean;
+  setError: Dispatch<SetStateAction<string>>;
+  records: RefObject<CanvasNode[]>;
+  run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
+  fillEmptyMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
+  createMedia: (
+    screenPoint: { x: number; y: number } | undefined,
+    source: LocalMediaSource,
+    offset?: { x: number; y: number },
+  ) => Promise<string>;
+  replaceMedia: (nodeID: string, source: LocalMediaSource) => Promise<void>;
+  canvas: RefObject<HTMLDivElement | null>;
+  desktopDropRef: RefObject<(drop: FileDrop) => void>;
+  nextZIndex: RefObject<number>;
+  replaceNodes: (update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
+}
+
+export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
+  paste: (event: ReactClipboardEvent<HTMLDivElement>) => void;
+  drop: (event: ReactDragEvent<HTMLDivElement>) => void;
+  promoteDraggedNodes: (nodeID: string) => Map<string, number>;
+} {
+  const {
+    nodesRef,
+    edges,
+    deleteNodes,
+    undo,
+    isTaskLocked,
+    setError,
+    records,
+    run,
+    fillEmptyMedia,
+    createMedia,
+    replaceMedia,
+    canvas,
+    desktopDropRef,
+    nextZIndex,
+    replaceNodes,
+  } = options;
+
+  const removeSelection = () => {
+    const ids = nodesRef.current.filter((node) => node.selected).map((node) => node.id);
+    const selectedEdges = edges.filter((edge) => edge.selected);
+    deleteNodes(ids, selectedEdges);
+  };
+  const runUndo = () => {
+    void undo().catch(() => {});
+  };
+  const keyboardActions = useRef({ removeSelection, runUndo });
+  keyboardActions.current = { removeSelection, runUndo };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const decision = decideCanvasBubbleShortcut({
+        keyEvent: event,
+        hasBlockingOverlay: () => hasBlockingOverlay(),
+        insideBlockingOverlayTextEntry: () =>
+          isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
+        isTextEntryTarget: () => isTextEntryTarget(event.target),
+        insideConfigurationDock: () => isInsideConfigurationDock(event.target),
+        hasSelection: () =>
+          nodesRef.current.some((node) => node.selected) || edges.some((edge) => edge.selected),
+      });
+      switch (decision.kind) {
+        case "delegate_to_editor":
+          return;
+        case "block_penetration":
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        case "execute_canvas_action":
+          switch (decision.action) {
+            case "undo":
+              event.preventDefault();
+              keyboardActions.current.runUndo();
+              return;
+            case "delete_selection":
+              event.preventDefault();
+              keyboardActions.current.removeSelection();
+              return;
+          }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [edges, nodesRef]);
+
+  const resolveMediaDropTarget = (target: Element, kind: NodeKind) => {
+    const nodeElement = target.closest<HTMLElement>(".react-flow__node");
+    const targetID = nodeElement?.dataset.id;
+    if (!targetID) return { nodeID: undefined, blocked: false };
+    if (isTaskLocked(targetID)) {
+      setError(taskLockedContentMessage);
+      return { nodeID: undefined, blocked: true };
+    }
+    const targetRecord = records.current.find((value) => value.node.id === targetID);
+    if (!targetRecord || targetRecord.node.type !== kind) {
+      setError("请拖入兼容类型的节点");
+      return { nodeID: undefined, blocked: true };
+    }
+    if (targetRecord.node.current_asset_id) {
+      setError("请拖入兼容类型的空节点");
+      return { nodeID: undefined, blocked: true };
+    }
+    return { nodeID: targetID, blocked: false };
+  };
+
+  const bindMediaDropTarget = (
+    target: Element,
+    kind: NodeKind,
+    source: LocalMediaSource,
+    createPoint: { x: number; y: number } | undefined,
+  ) => {
+    const { nodeID, blocked } = resolveMediaDropTarget(target, kind);
+    if (blocked) return;
+    if (nodeID) {
+      void run(() => fillEmptyMedia(nodeID, source));
+      return;
+    }
+    if (!createPoint) return;
+    void run(() => createMedia(createPoint, source, mediaNodeOffset));
+  };
+
+  const drop = (event: ReactDragEvent<HTMLDivElement>) => {
+    const dropped = droppedMediaFromDataTransfer(event.dataTransfer);
+    if (!dropped) {
+      if (hasDraggedFiles(event.dataTransfer)) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    if (hasBlockingOverlay() || !claimDomFileDrop(event.nativeEvent, [dropped.name])) return;
+    if (!(event.target instanceof Element)) return;
+    const point = { x: event.clientX, y: event.clientY };
+    if (dropped.kind === "file") {
+      const kind = mediaKindFromFile(dropped.file);
+      if (!kind) {
+        setError("无法识别媒体类型");
+        return;
+      }
+      bindMediaDropTarget(event.target, kind, { kind: "file", file: dropped.file }, point);
+      return;
+    }
+    bindMediaDropTarget(
+      event.target,
+      dropped.mediaKind,
+      { kind: "path", path: dropped.path },
+      point,
+    );
+  };
+
+  const pasteMedia = async (kind: NodeKind, source: LocalMediaSource) => {
+    const selectedMedia = records.current.find(
+      (record) =>
+        record.node.type === kind &&
+        nodesRef.current.some((node) => node.id === record.node.id && node.selected),
+    );
+    if (selectedMedia) {
+      if (isTaskLocked(selectedMedia.node.id)) {
+        throw new Error(taskLockedContentMessage);
+      }
+      await replaceMedia(selectedMedia.node.id, source);
+      return;
+    }
+    await createMedia(visibleCanvasCenter(canvas.current), source);
+  };
+
+  const paste = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    if (isTextEntryTarget(event.target)) return;
+    const file = mediaFileFrom(event.clipboardData);
+    if (!file) {
+      if (hasBlockingOverlay()) return;
+      void run(async () => {
+        const path = firstMediaPath(await api.mediaFiles.readClipboardMedia());
+        if (!path) return;
+        const kind = mediaKindFromPath(path);
+        if (!kind) throw new Error("无法识别媒体类型");
+        await pasteMedia(kind, { kind: "path", path });
+      });
+      return;
+    }
+    const kind = mediaKindFromFile(file);
+    if (!kind) {
+      setError("无法识别媒体类型");
+      return;
+    }
+    event.preventDefault();
+    if (hasBlockingOverlay() || !claimDomFileDrop(undefined, [file.name])) return;
+    void run(() => pasteMedia(kind, { kind: "file", file, clipboard: true }));
+  };
+
+  desktopDropRef.current = (event) => {
+    if (hasBlockingOverlay()) return;
+    const target = document.elementFromPoint(event.x, event.y);
+    if (
+      !(target instanceof Element) ||
+      !canvas.current?.contains(target) ||
+      target.closest(".node-configuration")
+    ) {
+      return;
+    }
+    const path = firstMediaPath(event.paths);
+    if (!path) return;
+    const kind = mediaKindFromPath(path);
+    if (!kind) {
+      setError("无法识别媒体类型");
+      return;
+    }
+    if (!claimDesktopFileDrop(event)) return;
+    bindMediaDropTarget(
+      target,
+      kind,
+      { kind: "path", path },
+      target.closest(".react-flow__pane") ? { x: event.x, y: event.y } : undefined,
+    );
+  };
+
+  useEffect(() => onFileDrop((fileDrop) => desktopDropRef.current(fileDrop)), [desktopDropRef]);
+
+  const promoteDraggedNodes = (nodeID: string) => {
+    const current = nodesRef.current;
+    const selected = current.filter((node) => node.selected).map((node) => node.id);
+    const candidates = selected.includes(nodeID) ? selected : [nodeID];
+    const ordered = [...candidates.filter((id) => id !== nodeID), nodeID];
+    let next = nextZIndex.current;
+    const assignments = new Map<string, number>();
+    for (const id of ordered) {
+      assignments.set(id, next);
+      next += 1;
+    }
+    nextZIndex.current = next;
+    replaceNodes((values) =>
+      values.map((node) =>
+        assignments.has(node.id) ? { ...node, zIndex: assignments.get(node.id)! } : node,
+      ),
+    );
+    return assignments;
+  };
+
+  return { paste, drop, promoteDraggedNodes };
 }

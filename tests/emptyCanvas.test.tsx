@@ -1,7 +1,7 @@
 import { act } from "react";
 import { describe, expect, test } from "bun:test";
 import type { NodeKind } from "@/components/nodeKinds";
-import { EmptyCanvasGuide } from "@/features/canvas/EmptyCanvasGuide";
+import { EmptyCanvasGuide } from "@/features/canvas/CanvasToolbar";
 import type { CanvasNode, Project, RestoreCanvasSnapshot } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";

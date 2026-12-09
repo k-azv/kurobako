@@ -1,13 +1,12 @@
 import { createContext } from "react";
-import type { CanvasPlaybackArbitrator } from "./canvasPlaybackCoordinator";
-import type { PlaybackFocusRegistry } from "./canvasPlaybackFocus";
+import type { NodeVersion } from "@/api/client";
+import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import type {
   VersionApplyOutcome,
   VersionDeleteResult,
   VersionSwitchResult,
-} from "./canvasVersionCoordinator";
-import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
-import type { NodeVersion } from "@/mygo";
+} from "./draftOverwritePreview";
+import type { CanvasPlaybackArbitrator, PlaybackFocusRegistry } from "./usePlaybackLifecycle";
 
 export type NodeNameSurface = "floating" | "dock";
 

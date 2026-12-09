@@ -1,6 +1,15 @@
-import type { MenuFocusReturn } from "@/components/ui/menu";
+import type {
+  Dispatch,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  ReactElement,
+  ReactNode,
+  RefObject,
+  SetStateAction,
+} from "react";
+import type { Edge } from "@xyflow/react";
 import type { LucideIcon } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import type { CanvasNode } from "@/api/client";
 import {
   Download,
   FileText,
@@ -16,16 +25,51 @@ import {
   ContextMenu,
   MenuItem,
   MenuSeparator,
+  menuPointAnchor,
+  menuRectAnchor,
   useMenuFocusReturn,
   type MenuAnchor,
+  type MenuFocusReturn,
 } from "@/components/ui/menu";
-import type { CanvasNode } from "@/mygo";
 import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
 import {
-  selectionMenuDeleteLabel,
-  type SelectionMenuEdge,
-  type SelectionMenuTargets,
-} from "./canvasSelectionMenu";
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
+import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
+import { visibleCanvasCenter } from "./projectAssetPlacement";
+
+export type SelectionMenuEdge = Pick<Edge, "id" | "source" | "target">;
+
+export interface SelectionMenuTargets {
+  readonly nodeIDs: string[];
+  readonly edges: SelectionMenuEdge[];
+}
+
+export function collectSelectionMenuTargets(
+  selectedNodes: readonly { readonly id: string }[],
+  edges: readonly Edge[],
+): SelectionMenuTargets {
+  const nodeIDs = selectedNodes.map((node) => node.id);
+  const selectedNodeIDs = new Set(nodeIDs);
+  return {
+    nodeIDs,
+    edges: edges
+      .filter(
+        (edge) =>
+          edge.selected && !selectedNodeIDs.has(edge.source) && !selectedNodeIDs.has(edge.target),
+      )
+      .map(({ id, source, target }) => ({ id, source, target })),
+  };
+}
+
+export function selectionMenuDeleteLabel(targets: SelectionMenuTargets): string {
+  const counts = [];
+  if (targets.nodeIDs.length) counts.push(`${targets.nodeIDs.length} 个节点`);
+  if (targets.edges.length) counts.push(`${targets.edges.length} 条连线`);
+  return `删除 ${counts.join("、")}`;
+}
 
 type CanvasMenuBase = {
   anchor: MenuAnchor;
@@ -57,6 +101,323 @@ export type CanvasMenu =
       edges: SelectionMenuEdge[];
       taskLocked: boolean;
     });
+
+export function createPaneMenuHandler(
+  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>,
+  canvas: RefObject<HTMLDivElement | null>,
+): (event: MouseEvent | ReactMouseEvent<Element, MouseEvent>) => void {
+  return (event) => {
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (shouldPreserveNativeContextMenu(nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    setMenu({
+      kind: "pane",
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: canvas.current,
+      fallbackFocus: canvas.current,
+      clientX: event.clientX,
+      clientY: event.clientY,
+    });
+  };
+}
+
+export interface CreateSelectionMenuHandlerProps {
+  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
+  selectionMenu: (
+    selectedNodes: readonly { id: string }[],
+    anchor: MenuAnchor,
+    returnFocus: Element | null,
+  ) => CanvasMenu;
+  canvas: RefObject<HTMLDivElement | null>;
+}
+
+export function createSelectionMenuHandler({
+  setMenu,
+  selectionMenu,
+  canvas,
+}: CreateSelectionMenuHandlerProps): (
+  event: ReactMouseEvent<Element, MouseEvent>,
+  selectedNodes: CanvasFlowNode[],
+) => void {
+  return (event, selectedNodes) => {
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (shouldPreserveNativeContextMenu(nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setMenu(
+      selectionMenu(
+        selectedNodes,
+        menuPointAnchor(event.clientX, event.clientY),
+        event.currentTarget instanceof Element ? event.currentTarget : canvas.current,
+      ),
+    );
+  };
+}
+
+export function createEdgeMenuHandler(
+  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>,
+  edgeElement: (edgeID: string) => SVGGElement | null,
+  canvas: RefObject<HTMLDivElement | null>,
+): (event: ReactMouseEvent<Element, MouseEvent>, edge: Edge) => void {
+  return (event, edge) => {
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (shouldPreserveNativeContextMenu(nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setMenu({
+      kind: "edge",
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: edgeElement(edge.id),
+      fallbackFocus: canvas.current,
+      edgeID: edge.id,
+      source: edge.source,
+      target: edge.target,
+    });
+  };
+}
+
+export interface CreateNodeMenuHandlerProps {
+  nodesRef: RefObject<CanvasFlowNode[]>;
+  replaceNodes: (update: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
+  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
+  nodeElement: (nodeID: string) => HTMLElement | null;
+  canvas: RefObject<HTMLDivElement | null>;
+}
+
+export function createNodeMenuHandler({
+  nodesRef,
+  replaceNodes,
+  setMenu,
+  nodeElement,
+  canvas,
+}: CreateNodeMenuHandlerProps): (
+  event: ReactMouseEvent<Element, MouseEvent>,
+  node: CanvasFlowNode,
+) => void {
+  return (event, node) => {
+    const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
+    if (shouldPreserveNativeContextMenu(nativeEvent)) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (!nodesRef.current.find((value) => value.id === node.id)?.selected) {
+      replaceNodes((current) =>
+        current.map((value) => ({
+          ...value,
+          selected: value.id === node.id,
+        })),
+      );
+    }
+    setMenu({
+      kind: "node",
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: nodeElement(node.id),
+      fallbackFocus: canvas.current,
+      nodeID: node.id,
+      selectedIDs: [node.id],
+      taskLocked: Boolean(node.data.taskLocked),
+    });
+  };
+}
+
+interface CreateCanvasKeyboardMenuOptions {
+  canvas: RefObject<HTMLDivElement | null>;
+  edges: Edge[];
+  taskViewRef: RefObject<ProjectTaskView>;
+  nodesRef: RefObject<CanvasFlowNode[]>;
+  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
+}
+
+export function createCanvasKeyboardMenu({
+  canvas,
+  edges,
+  taskViewRef,
+  nodesRef,
+  setMenu,
+}: CreateCanvasKeyboardMenuOptions): {
+  openContextMenuFromKeyboard: (event: ReactKeyboardEvent<HTMLDivElement>) => boolean;
+  nodeElement: (nodeID: string) => HTMLElement | null;
+  edgeElement: (edgeID: string) => SVGGElement | null;
+  selectionMenu: (
+    selectedNodes: readonly { id: string }[],
+    anchor: MenuAnchor,
+    returnFocus: Element | null,
+  ) => CanvasMenu;
+} {
+  const nodeElement = (nodeID: string): HTMLElement | null =>
+    canvas.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`) ?? null;
+
+  const edgeElement = (edgeID: string): SVGGElement | null =>
+    canvas.current?.querySelector<SVGGElement>(`.react-flow__edge[data-id="${edgeID}"]`) ?? null;
+
+  const elementAnchor = (selector: string): MenuAnchor => {
+    const bounds = canvas.current?.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
+    if (bounds) return menuRectAnchor(bounds);
+    const point = visibleCanvasCenter(canvas.current);
+    return menuPointAnchor(point.x, point.y);
+  };
+
+  const selectionMenuAnchor = (targets: SelectionMenuTargets): MenuAnchor => {
+    const container = canvas.current;
+    const selectionBounds = container
+      ?.querySelector<HTMLElement>(".react-flow__nodesselection-rect")
+      ?.getBoundingClientRect();
+    if (selectionBounds?.width && selectionBounds.height) {
+      return menuRectAnchor(selectionBounds);
+    }
+    const bounds = [
+      ...targets.nodeIDs.map((nodeID) =>
+        container?.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`),
+      ),
+      ...targets.edges.map((edge) =>
+        container?.querySelector<HTMLElement>(`.react-flow__edge[data-id="${edge.id}"]`),
+      ),
+    ]
+      .filter((element): element is HTMLElement => Boolean(element))
+      .map((element) => element.getBoundingClientRect())
+      .filter((rect) => rect.width > 0 || rect.height > 0);
+    if (!bounds.length) {
+      const point = visibleCanvasCenter(container);
+      return menuPointAnchor(point.x, point.y);
+    }
+    const left = Math.min(...bounds.map((rect) => rect.left));
+    const top = Math.min(...bounds.map((rect) => rect.top));
+    const right = Math.max(...bounds.map((rect) => rect.right));
+    const bottom = Math.max(...bounds.map((rect) => rect.bottom));
+    return menuRectAnchor(new DOMRect(left, top, right - left, bottom - top));
+  };
+
+  const selectionMenu = (
+    selectedNodes: readonly { id: string }[],
+    anchor: MenuAnchor,
+    returnFocus: Element | null,
+  ): CanvasMenu => {
+    const targets = collectSelectionMenuTargets(selectedNodes, edges);
+    return {
+      kind: "selection",
+      anchor,
+      returnFocus,
+      fallbackFocus: canvas.current,
+      nodeIDs: targets.nodeIDs,
+      edges: targets.edges,
+      taskLocked: hasTaskLockedNode(targets.nodeIDs, taskViewRef.current.lockedNodeIDs),
+    };
+  };
+
+  const openContextMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>): boolean => {
+    const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+    if (!requested) return false;
+    const focusTarget = event.target instanceof Element ? event.target : null;
+    const onCanvasBody =
+      focusTarget === event.currentTarget ||
+      focusTarget?.classList.contains("react-flow__pane") ||
+      focusTarget?.classList.contains("react-flow__nodesselection-rect");
+    if (!onCanvasBody && shouldPreserveNativeContextMenuForKeyboard(event.target)) return false;
+
+    const nodeTarget =
+      focusTarget instanceof HTMLElement
+        ? focusTarget.closest<HTMLElement>(".react-flow__node[data-id]")
+        : null;
+    if (focusTarget && nodeTarget === focusTarget) {
+      const nodeID = nodeTarget.dataset.id;
+      const node = nodeID
+        ? nodesRef.current.find((candidate) => candidate.id === nodeID)
+        : undefined;
+      if (!nodeID || !node) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu({
+        kind: "node",
+        anchor: menuRectAnchor(nodeTarget.getBoundingClientRect()),
+        returnFocus: nodeTarget,
+        fallbackFocus: canvas.current,
+        nodeID,
+        selectedIDs: [nodeID],
+        taskLocked: Boolean(node.data.taskLocked),
+      });
+      return true;
+    }
+
+    const edgeTarget = focusTarget?.closest<SVGGElement>(".react-flow__edge[data-id]") ?? null;
+    if (focusTarget && edgeTarget === focusTarget) {
+      const edgeID = edgeTarget.dataset.id;
+      const edge = edgeID ? edges.find((candidate) => candidate.id === edgeID) : undefined;
+      if (!edgeID || !edge) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      setMenu({
+        kind: "edge",
+        anchor: menuRectAnchor(edgeTarget.getBoundingClientRect()),
+        returnFocus: edgeTarget,
+        fallbackFocus: canvas.current,
+        edgeID,
+        source: edge.source,
+        target: edge.target,
+      });
+      return true;
+    }
+
+    if (!onCanvasBody) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const returnFocus = focusTarget ?? canvas.current;
+    const selectedNodes = nodesRef.current.filter((node) => node.selected);
+    const targets = collectSelectionMenuTargets(selectedNodes, edges);
+    if (targets.nodeIDs.length + targets.edges.length > 1) {
+      setMenu(selectionMenu(selectedNodes, selectionMenuAnchor(targets), returnFocus));
+      return true;
+    }
+    if (selectedNodes.length) {
+      const node = selectedNodes[0]!;
+      setMenu({
+        kind: "node",
+        anchor: elementAnchor(`.react-flow__node[data-id="${node.id}"]`),
+        returnFocus,
+        fallbackFocus: canvas.current,
+        nodeID: node.id,
+        selectedIDs: selectedNodes.map((value) => value.id),
+        taskLocked: Boolean(node.data.taskLocked),
+      });
+      return true;
+    }
+    const selectedEdge = edges.find((edge) => edge.selected);
+    if (selectedEdge) {
+      setMenu({
+        kind: "edge",
+        anchor: elementAnchor(`.react-flow__edge[data-id="${selectedEdge.id}"]`),
+        returnFocus,
+        fallbackFocus: canvas.current,
+        edgeID: selectedEdge.id,
+        source: selectedEdge.source,
+        target: selectedEdge.target,
+      });
+      return true;
+    }
+    const point = visibleCanvasCenter(canvas.current);
+    setMenu({
+      kind: "pane",
+      anchor: menuPointAnchor(point.x, point.y),
+      returnFocus,
+      fallbackFocus: canvas.current,
+      clientX: point.x,
+      clientY: point.y,
+    });
+    return true;
+  };
+
+  return { openContextMenuFromKeyboard, nodeElement, edgeElement, selectionMenu };
+}
 
 export interface CanvasContextMenuProps {
   menu: CanvasMenu;
@@ -258,88 +619,127 @@ function renameMenuItem(
   );
 }
 
-interface RenderSelectionMenuProps {
-  MediaIcon: LucideIcon;
-  runAction: (handoffFocus: boolean, action: () => void) => void;
-  onPreview: (nodeID: string) => void;
+interface RenderNodeMenuItemsOptions {
   node: CanvasNode["node"];
+  runAction: (handoffFocus: boolean, action: () => void) => void;
+  onEditText: (nodeID: string) => void;
+  onSaveLibrary: (nodeID: string) => void;
+  MediaIcon: LucideIcon;
+  onPreview: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   taskLocked: boolean;
   onReplace: (nodeID: string) => void;
   onRename: (nodeID: string) => void;
   onSavePrompt: (nodeID: string) => void;
-  onSaveLibrary: (nodeID: string) => void;
   onExport: (nodeID: string) => void;
   exportBusy: boolean;
 }
 
-function renderSelectionMenu({
-  MediaIcon,
-  runAction,
-  onPreview,
+function renderNodeMenuItems({
   node,
+  runAction,
+  onEditText,
+  onSaveLibrary,
+  MediaIcon,
+  onPreview,
   onMetadata,
   taskLocked,
   onReplace,
   onRename,
   onSavePrompt,
-  onSaveLibrary,
   onExport,
   exportBusy,
-}: RenderSelectionMenuProps) {
+}: RenderNodeMenuItemsOptions): ReactNode {
+  if (node.type === "text") {
+    return (
+      <>
+        <MenuItem
+          testID="node-context-edit"
+          icon={<Pencil size={15} />}
+          onClick={() => runAction(true, () => onEditText(node.id))}
+        >
+          编辑正文
+        </MenuItem>
+        {renameMenuItem(node.id, runAction, onRename)}
+        <MenuSeparator />
+        <MenuItem
+          testID="node-context-save-library"
+          icon={<Library size={15} />}
+          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
+        >
+          保存到资源库
+        </MenuItem>
+      </>
+    );
+  }
+  if (node.media) {
+    return (
+      <>
+        <MenuItem
+          testID="node-context-preview"
+          icon={<MediaIcon size={15} />}
+          onClick={() => runAction(true, () => onPreview(node.id))}
+        >
+          预览
+        </MenuItem>
+        {node.media?.has_metadata ? (
+          <MenuItem
+            testID="node-context-metadata"
+            icon={<Info size={15} />}
+            onClick={() => runAction(true, () => onMetadata(node.id))}
+          >
+            生成信息
+          </MenuItem>
+        ) : null}
+        <MenuSeparator />
+        {renameMenuItem(node.id, runAction, onRename)}
+        <MenuItem
+          testID="node-context-replace"
+          icon={<Upload size={15} />}
+          disabled={taskLocked}
+          onClick={() => runAction(true, () => onReplace(node.id))}
+        >
+          替换本地媒体
+        </MenuItem>
+        <MenuSeparator />
+        {node.media?.has_metadata ? (
+          <MenuItem
+            testID="node-context-save-prompt"
+            icon={<FileText size={15} />}
+            onClick={() => runAction(true, () => onSavePrompt(node.id))}
+          >
+            保存提示词
+          </MenuItem>
+        ) : null}
+        <MenuItem
+          testID="node-context-save-library"
+          icon={<Library size={15} />}
+          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
+        >
+          保存到资源库
+        </MenuItem>
+        <MenuItem
+          testID="node-context-export"
+          icon={<Download size={15} />}
+          disabled={exportBusy}
+          onClick={() => runAction(true, () => onExport(node.id))}
+        >
+          {exportBusy ? "正在保存…" : "另存为"}
+        </MenuItem>
+      </>
+    );
+  }
   return (
     <>
       <MenuItem
-        testID="node-context-preview"
-        icon={<MediaIcon size={15} />}
-        onClick={() => runAction(true, () => onPreview(node.id))}
-      >
-        预览
-      </MenuItem>
-      {node.media?.has_metadata ? (
-        <MenuItem
-          testID="node-context-metadata"
-          icon={<Info size={15} />}
-          onClick={() => runAction(true, () => onMetadata(node.id))}
-        >
-          生成信息
-        </MenuItem>
-      ) : null}
-      <MenuSeparator />
-      {renameMenuItem(node.id, runAction, onRename)}
-      <MenuItem
-        testID="node-context-replace"
+        testID="node-context-import"
         icon={<Upload size={15} />}
         disabled={taskLocked}
         onClick={() => runAction(true, () => onReplace(node.id))}
       >
-        替换本地媒体
+        导入本地媒体
       </MenuItem>
-      <MenuSeparator />
-      {node.media?.has_metadata ? (
-        <MenuItem
-          testID="node-context-save-prompt"
-          icon={<FileText size={15} />}
-          onClick={() => runAction(true, () => onSavePrompt(node.id))}
-        >
-          保存提示词
-        </MenuItem>
-      ) : null}
-      <MenuItem
-        testID="node-context-save-library"
-        icon={<Library size={15} />}
-        onClick={() => runAction(true, () => onSaveLibrary(node.id))}
-      >
-        保存到资源库
-      </MenuItem>
-      <MenuItem
-        testID="node-context-export"
-        icon={<Download size={15} />}
-        disabled={exportBusy}
-        onClick={() => runAction(true, () => onExport(node.id))}
-      >
-        {exportBusy ? "正在保存…" : "另存为"}
-      </MenuItem>
+      {renameMenuItem(node.id, runAction, onRename)}
     </>
   );
 }
@@ -398,90 +798,6 @@ function renderPaneMenu({
         适应画布
       </MenuItem>
     </CanvasMenuSurface>
-  );
-}
-
-interface RenderNodeMenuItemsOptions {
-  node: CanvasNode["node"];
-  runAction: (handoffFocus: boolean, action: () => void) => void;
-  onEditText: (nodeID: string) => void;
-  onSaveLibrary: (nodeID: string) => void;
-  MediaIcon: LucideIcon;
-  onPreview: (nodeID: string) => void;
-  onMetadata: (nodeID: string) => void;
-  taskLocked: boolean;
-  onReplace: (nodeID: string) => void;
-  onRename: (nodeID: string) => void;
-  onSavePrompt: (nodeID: string) => void;
-  onExport: (nodeID: string) => void;
-  exportBusy: boolean;
-}
-
-function renderNodeMenuItems({
-  node,
-  runAction,
-  onEditText,
-  onSaveLibrary,
-  MediaIcon,
-  onPreview,
-  onMetadata,
-  taskLocked,
-  onReplace,
-  onRename,
-  onSavePrompt,
-  onExport,
-  exportBusy,
-}: RenderNodeMenuItemsOptions): ReactNode {
-  if (node.type === "text") {
-    return (
-      <>
-        <MenuItem
-          testID="node-context-edit"
-          icon={<Pencil size={15} />}
-          onClick={() => runAction(true, () => onEditText(node.id))}
-        >
-          编辑正文
-        </MenuItem>
-        {renameMenuItem(node.id, runAction, onRename)}
-        <MenuSeparator />
-        <MenuItem
-          testID="node-context-save-library"
-          icon={<Library size={15} />}
-          onClick={() => runAction(true, () => onSaveLibrary(node.id))}
-        >
-          保存到资源库
-        </MenuItem>
-      </>
-    );
-  }
-  if (node.media) {
-    return renderSelectionMenu({
-      MediaIcon,
-      runAction,
-      onPreview,
-      node,
-      onMetadata,
-      taskLocked,
-      onReplace,
-      onRename,
-      onSavePrompt,
-      onSaveLibrary,
-      onExport,
-      exportBusy,
-    });
-  }
-  return (
-    <>
-      <MenuItem
-        testID="node-context-import"
-        icon={<Upload size={15} />}
-        disabled={taskLocked}
-        onClick={() => runAction(true, () => onReplace(node.id))}
-      >
-        导入本地媒体
-      </MenuItem>
-      {renameMenuItem(node.id, runAction, onRename)}
-    </>
   );
 }
 

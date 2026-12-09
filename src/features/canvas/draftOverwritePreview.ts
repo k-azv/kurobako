@@ -1,15 +1,29 @@
-import { api, type Asset, type NodeDraft, type NodeVersion, type SavedPrompt } from "@/api/client";
+import {
+  api,
+  type ApplyVersionConfigResult,
+  type Asset,
+  type Node,
+  type NodeDraft,
+  type NodeVersion,
+  type SavedPrompt,
+  type SelectVersionResult,
+} from "@/api/client";
+import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import {
   DraftPreviewChangedError,
   computeSavedPromptDraftPreview,
   computeVersionDraftPreview,
   defaultDraftSelection,
   draftPreviewBasis,
+  isDraftPreviewConflict,
   sameDraftPreviewBasis,
+  type DraftOverwritePreview,
   type DraftPreviewAsset,
   type DraftPreviewBasis,
   type DraftPreviewPlan,
 } from "@/features/configuration/draftOverwrite";
+import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
+import { translateLibraryError } from "@/lib/errorMessages";
 
 export interface DraftPreviewRepository {
   listModels(nodeKind: string): Promise<Awaited<ReturnType<typeof api.generation.listModels>>>;
@@ -18,7 +32,7 @@ export interface DraftPreviewRepository {
   getAsset: typeof api.assets.getAsset;
 }
 
-export const liveDraftPreviewRepository: DraftPreviewRepository = {
+const liveDraftPreviewRepository: DraftPreviewRepository = {
   listModels: api.generation.listModels,
   resolveProviderModel: api.generation.resolveProviderModel,
   getAssetMetadata: api.assets.getAssetMetadata,
@@ -185,5 +199,414 @@ function previewAsset(asset: Asset): DraftPreviewAsset {
     blobID: asset.blob_id,
     name: asset.name,
     kind: asset.kind,
+  };
+}
+
+export type VersionApplyOutcome =
+  | { status: "applied"; message: string }
+  | { status: "write-failed"; message: string }
+  | { status: "reload-failed"; message: string }
+  | { status: "preview-changed"; message: string }
+  | { status: "cancelled"; message: string };
+
+export interface VersionSwitchResult {
+  apply: VersionApplyOutcome | null;
+}
+
+export interface VersionDeleteResult {
+  remaining: NodeVersion[];
+  collapsed: boolean;
+}
+
+export interface CanvasVersionOperationsDeps {
+  isTaskLocked: (nodeID: string) => boolean;
+  reloadCanvas: (changedNodeID?: string) => Promise<void>;
+  onCollapseVersionUI: (nodeID: string) => void;
+  onNotice: (message: string) => void;
+  onError: (message: string) => void;
+  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
+  onDraftApplied: (receipt: DraftApplicationReceipt) => void;
+  formatError?: (cause: unknown) => string;
+  flushDraft?: (nodeID: string) => Promise<void>;
+  previewVersionConfig?: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
+  getNode?: (nodeID: string) => Promise<Node>;
+  selectNodeVersion?: (nodeID: string, versionID: string) => Promise<Node>;
+  selectNodeVersionWithConfig?: (
+    nodeID: string,
+    versionID: string,
+    applyConfig: boolean,
+  ) => Promise<SelectVersionResult>;
+  applyVersionConfigToDraft?: (
+    nodeID: string,
+    versionID: string,
+    expectedRevision: number,
+  ) => Promise<ApplyVersionConfigResult>;
+  getNodeDraft?: (nodeID: string) => Promise<NodeDraft>;
+  listNodeVersions?: (nodeID: string) => Promise<NodeVersion[]>;
+  deleteGenerationVersion?: (nodeID: string, versionID: string) => Promise<NodeVersion[]>;
+}
+
+const taskLockedContentMessage = "节点存在未结束的生成任务，暂时无法修改内容";
+
+export function formatVersionApplyNotice(result: ApplyVersionConfigResult): string {
+  const skipped: string[] = [];
+  if (result.skipped_removed_count > 0) {
+    skipped.push(
+      `${result.skipped_removed_count} 项已删除参考${versionSkipNames(
+        result.skipped_removed_names,
+      )}`,
+    );
+  }
+  if (result.skipped_unwired_text_count > 0) {
+    skipped.push(
+      `${result.skipped_unwired_text_count} 项未连线文本输入${versionSkipNames(
+        result.skipped_unwired_text_names,
+      )}`,
+    );
+  }
+  return skipped.length ? `已跳过 ${skipped.join("、")}` : "";
+}
+
+function versionSkipNames(names: string[]): string {
+  return names.length ? `（${names.join("、")}）` : "";
+}
+
+function formatAppliedMessage(result?: ApplyVersionConfigResult): string {
+  const detail = result ? formatVersionApplyNotice(result) : "";
+  return detail ? `已应用到草稿；${detail}` : "已应用到草稿";
+}
+
+function defaultFormatError(cause: unknown): string {
+  return translateLibraryError(cause, "媒体操作失败，请重试");
+}
+
+async function previewNodeVersionConfig(
+  nodeID: string,
+  versionID: string,
+): Promise<DraftPreviewPlan> {
+  const [node, versions] = await Promise.all([
+    api.nodes.getNode(nodeID),
+    api.nodes.listNodeVersions(nodeID),
+  ]);
+  const version = versions.find((candidate) => candidate.id === versionID);
+  if (!version) throw new Error("该生成版本已不存在，请刷新后重试");
+  const draft = await prepareStableDraft(
+    nodeID,
+    () => flushAllEntityWriters(),
+    api.nodes.getNodeDraft,
+  );
+  return loadVersionDraftPreviewPlan({
+    nodeKind: node.type,
+    draft,
+    version,
+  });
+}
+
+export interface CanvasVersionOperations {
+  previewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
+  applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  switchVersion: (nodeID: string, version: NodeVersion) => Promise<VersionSwitchResult>;
+  switchVersionAndApplyConfig: (
+    nodeID: string,
+    version: NodeVersion,
+    previewPlan?: DraftPreviewPlan,
+  ) => Promise<VersionSwitchResult>;
+  retryVersionConfig: (
+    nodeID: string,
+    version: NodeVersion,
+    previewPlan?: DraftPreviewPlan,
+  ) => Promise<VersionApplyOutcome>;
+  retryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
+  deleteGenerationVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
+}
+
+export function createCanvasVersionOperations(
+  deps: CanvasVersionOperationsDeps,
+): CanvasVersionOperations {
+  const formatError = deps.formatError ?? defaultFormatError;
+  const flushDraft = deps.flushDraft ?? (() => flushAllEntityWriters());
+  const previewConfig = deps.previewVersionConfig ?? previewNodeVersionConfig;
+  const getNode = deps.getNode ?? ((id: string) => api.nodes.getNode(id));
+  const selectNodeVersion =
+    deps.selectNodeVersion ??
+    ((id: string, versionID: string) => api.nodes.selectNodeVersion(id, versionID));
+  const selectNodeVersionWithConfig =
+    deps.selectNodeVersionWithConfig === undefined && deps.selectNodeVersion === undefined
+      ? (id: string, versionID: string, applyConfig: boolean) =>
+          api.nodes.selectNodeVersionWithConfig(id, versionID, applyConfig)
+      : deps.selectNodeVersionWithConfig;
+  const applyConfigToDraft =
+    deps.applyVersionConfigToDraft ??
+    ((id: string, versionID: string, expectedRevision: number) =>
+      api.nodes.applyVersionConfigToDraft(id, versionID, expectedRevision));
+  const getNodeDraft = deps.getNodeDraft ?? ((id: string) => api.nodes.getNodeDraft(id));
+  const listNodeVersions =
+    deps.listNodeVersions ?? ((id: string) => api.nodes.listNodeVersions(id));
+  const deleteVersion =
+    deps.deleteGenerationVersion ??
+    ((id: string, versionID: string) => api.nodes.deleteGenerationVersion(id, versionID));
+
+  const canSwitchVersion = async (nodeID: string, version: NodeVersion): Promise<boolean> => {
+    if (deps.isTaskLocked(nodeID)) {
+      throw new Error(taskLockedContentMessage);
+    }
+    const before = await getNode(nodeID);
+    return before.selected_version_id !== version.id;
+  };
+
+  const applyConfiguration = async (
+    nodeID: string,
+    versionID: string,
+    basis?: DraftPreviewBasis,
+  ): Promise<{ outcome: VersionApplyOutcome; previewChanged: boolean }> => {
+    try {
+      await flushDraft(nodeID);
+      if (basis) {
+        await assertDraftPreviewCurrent(nodeID, basis, getNodeDraft);
+      }
+      const expectedRevision = basis?.revision ?? (await getNodeDraft(nodeID)).revision;
+      const result = await applyConfigToDraft(nodeID, versionID, expectedRevision);
+      return {
+        previewChanged: false,
+        outcome: {
+          status: "applied",
+          message: formatAppliedMessage(result),
+        },
+      };
+    } catch (cause) {
+      if (isDraftPreviewConflict(cause)) {
+        return {
+          previewChanged: true,
+          outcome: {
+            status: "preview-changed",
+            message: "草稿已更新，请重新确认覆盖内容",
+          },
+        };
+      }
+      return {
+        previewChanged: false,
+        outcome: {
+          status: "write-failed",
+          message: formatError(cause),
+        },
+      };
+    }
+  };
+
+  return {
+    previewVersionConfig: previewConfig,
+
+    async applyVersionConfig(nodeID, versionID): Promise<VersionApplyOutcome> {
+      if (deps.isTaskLocked(nodeID)) {
+        throw new Error(taskLockedContentMessage);
+      }
+      while (true) {
+        let plan: DraftPreviewPlan;
+        try {
+          plan = await previewConfig(nodeID, versionID);
+        } catch (cause) {
+          return {
+            status: "write-failed",
+            message: `无法生成草稿差异预览：${formatError(cause)}`,
+          };
+        }
+        if (plan.preview) {
+          const confirmed = await deps.confirmDraftOverwrite(plan.preview);
+          if (!confirmed) {
+            return { status: "cancelled", message: "已取消应用配置" };
+          }
+        }
+        const application = await applyConfiguration(nodeID, versionID, plan.basis);
+        if (application.previewChanged) continue;
+        if (application.outcome.status === "write-failed") return application.outcome;
+        deps.onDraftApplied({ nodeID, label: "已应用生成版本配置" });
+        try {
+          await deps.reloadCanvas(nodeID);
+        } catch (cause) {
+          return {
+            status: "reload-failed",
+            message: `配置已写入草稿，但画布重读失败：${formatError(cause)}`,
+          };
+        }
+        deps.onNotice(application.outcome.message);
+        return application.outcome;
+      }
+    },
+
+    async switchVersion(nodeID, version): Promise<VersionSwitchResult> {
+      if (!(await canSwitchVersion(nodeID, version))) {
+        return { apply: null };
+      }
+      try {
+        await selectNodeVersion(nodeID, version.id);
+      } catch (cause) {
+        throw new Error(formatError(cause));
+      }
+      try {
+        await deps.reloadCanvas(nodeID);
+      } catch (cause) {
+        return {
+          apply: {
+            status: "reload-failed",
+            message: `版本已选用，但画布重读失败：${formatError(cause)}`,
+          },
+        };
+      }
+      return { apply: null };
+    },
+
+    async switchVersionAndApplyConfig(nodeID, version, previewPlan): Promise<VersionSwitchResult> {
+      if (!(await canSwitchVersion(nodeID, version))) {
+        return { apply: null };
+      }
+      await flushDraft(nodeID);
+      if (previewPlan) {
+        await assertDraftPreviewCurrent(nodeID, previewPlan.basis, getNodeDraft);
+      }
+      let outcome: VersionApplyOutcome;
+      if (selectNodeVersionWithConfig) {
+        let switched: SelectVersionResult;
+        try {
+          switched = await selectNodeVersionWithConfig(nodeID, version.id, true);
+        } catch (cause) {
+          if (isDraftPreviewConflict(cause)) {
+            return {
+              apply: {
+                status: "preview-changed",
+                message: "草稿已更新，请重新确认覆盖内容",
+              },
+            };
+          }
+          throw new Error(formatError(cause));
+        }
+        outcome = {
+          status: "applied",
+          message: formatAppliedMessage(switched.apply_result),
+        };
+        deps.onDraftApplied({
+          nodeID,
+          label: `已应用 V${version.version_number} 配置到草稿`,
+        });
+      } else {
+        try {
+          await selectNodeVersion(nodeID, version.id);
+        } catch (cause) {
+          throw new Error(formatError(cause));
+        }
+        const application = await applyConfiguration(nodeID, version.id, previewPlan?.basis);
+        outcome = application.outcome;
+        if (outcome.status === "applied") {
+          deps.onDraftApplied({
+            nodeID,
+            label: `已应用 V${version.version_number} 配置到草稿`,
+          });
+        }
+      }
+      try {
+        await deps.reloadCanvas(nodeID);
+      } catch (cause) {
+        if (outcome.status === "applied") {
+          outcome = {
+            status: "reload-failed",
+            message: `配置已写入草稿，但画布重读失败：${formatError(cause)}`,
+          };
+        } else {
+          deps.onError(formatError(cause));
+        }
+      }
+      return { apply: outcome };
+    },
+
+    async retryVersionConfig(nodeID, version, previewPlan): Promise<VersionApplyOutcome> {
+      if (deps.isTaskLocked(nodeID)) {
+        return { status: "write-failed", message: taskLockedContentMessage };
+      }
+      let current: Node;
+      try {
+        current = await getNode(nodeID);
+      } catch (cause) {
+        return { status: "write-failed", message: formatError(cause) };
+      }
+      if (current.selected_version_id !== version.id) {
+        return {
+          status: "write-failed",
+          message: "当前选用版本已变化，无法继续应用该版本配置",
+        };
+      }
+      await flushDraft(nodeID);
+      if (previewPlan) {
+        await assertDraftPreviewCurrent(nodeID, previewPlan.basis, getNodeDraft);
+      }
+      const application = await applyConfiguration(nodeID, version.id, previewPlan?.basis);
+      if (application.outcome.status !== "applied") {
+        return application.outcome;
+      }
+      deps.onDraftApplied({
+        nodeID,
+        label: `已重新应用 V${version.version_number} 配置到草稿`,
+      });
+      try {
+        await deps.reloadCanvas(nodeID);
+      } catch (cause) {
+        return {
+          status: "reload-failed",
+          message: `配置已写入草稿，但画布重读失败：${formatError(cause)}`,
+        };
+      }
+      deps.onNotice(application.outcome.message);
+      return application.outcome;
+    },
+
+    async retryVersionCanvasReload(nodeID): Promise<VersionApplyOutcome> {
+      try {
+        await deps.reloadCanvas(nodeID);
+        return { status: "applied", message: "已重新读取画布" };
+      } catch (cause) {
+        return {
+          status: "reload-failed",
+          message: `画布重读失败：${formatError(cause)}`,
+        };
+      }
+    },
+
+    async deleteGenerationVersion(nodeID, versionID): Promise<VersionDeleteResult> {
+      if (deps.isTaskLocked(nodeID)) {
+        throw new Error(taskLockedContentMessage);
+      }
+      let node: Node;
+      try {
+        node = await getNode(nodeID);
+      } catch (cause) {
+        throw new Error(formatError(cause));
+      }
+      if (node.selected_version_id === versionID) {
+        throw new Error("当前选用的生成版本不能删除");
+      }
+      let versions: NodeVersion[];
+      try {
+        versions = await listNodeVersions(nodeID);
+      } catch (cause) {
+        throw new Error(formatError(cause));
+      }
+      if (!versions.some((version) => version.id === versionID)) {
+        throw new Error("该生成版本已不存在，请刷新后重试");
+      }
+      let remaining: NodeVersion[];
+      try {
+        remaining = await deleteVersion(nodeID, versionID);
+      } catch (cause) {
+        throw new Error(formatError(cause));
+      }
+      const collapsed = remaining.length < 2;
+      if (collapsed) {
+        deps.onCollapseVersionUI(nodeID);
+      }
+      try {
+        await deps.reloadCanvas(nodeID);
+      } catch (cause) {
+        deps.onError(formatError(cause));
+      }
+      return { remaining, collapsed };
+    },
   };
 }
