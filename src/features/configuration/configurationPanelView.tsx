@@ -573,7 +573,7 @@ export function ConfigurationDockShell({
       variant="popover"
       rim="resting"
       radius="2xl"
-      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-auto px-4 py-3.5 outline-none data-[drawer-transition=true]:transition-[top,bottom] data-[drawer-transition=true]:duration-[320ms] data-[drawer-transition=true]:ease-optical data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible"
+      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-auto px-4 py-3.5 outline-none data-[drawer-transition=true]:transition-[top,bottom] data-[drawer-transition=true]:duration-[320ms] data-[drawer-transition=true]:ease-optical data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
       role="dialog"
       aria-label="生成配置"
       aria-hidden={suspended}

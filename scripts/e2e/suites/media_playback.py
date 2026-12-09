@@ -399,8 +399,8 @@ def _verify_canvas_playback_and_hud_volume(
     dom.click(automation, f"[data-testid=video-play-{video_id}]")
     wait_for(automation, "return !window.__players[1].paused;", "video play before focus checks")
     dom.click(automation, f'[data-id="{video_id}"]')
-    dom.wait_selector(automation, ".node-configuration .configuration-prompt-input", "dock prompt")
-    automation.eval("document.querySelector('.node-configuration .configuration-prompt-input').focus();return true;")
+    dom.wait_selector(automation, "[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]", "dock prompt")
+    automation.eval("document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]').focus();return true;")
     wait_for(automation, "return window.__players[1].paused;", "dock focus pauses video")
     dom.close_config(automation)
 

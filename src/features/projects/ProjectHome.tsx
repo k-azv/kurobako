@@ -386,9 +386,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "操作失败，请重试";
 }
 
-function restoreCardFocus(target: HTMLElement | null): void {
+function restoreCardFocus(
+  target: HTMLElement | null,
+  shouldRestore: () => boolean = () => true,
+): void {
   requestAnimationFrame(() => {
-    if (target?.isConnected) {
+    if (shouldRestore() && target?.isConnected) {
       target.focus({ preventScroll: true });
     }
   });
@@ -414,15 +417,19 @@ function useProjectCardActions({
   const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
   const renameCancelled = useRef(false);
   const renameRestoreFocus = useRef(false);
+  const renameSessionRef = useRef(0);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
 
   const beginRename = (project: Project) => {
+    renameSessionRef.current += 1;
     renameCancelled.current = false;
     renameRestoreFocus.current = false;
     setRenameDraft({ id: project.id, value: project.name });
   };
 
   const commitRename = async (project: Project, nextName: string, restoreFocus: boolean) => {
+    const session = renameSessionRef.current;
+    const shouldRestore = () => renameSessionRef.current === session;
     const openButton = cardOpenButton(renameInputRef.current);
     if (renameCancelled.current) {
       renameCancelled.current = false;
@@ -432,7 +439,7 @@ function useProjectCardActions({
     const trimmed = nextName.trim();
     if (!trimmed || trimmed === project.name) {
       setRenameDraft(null);
-      if (restoreFocus) restoreCardFocus(openButton);
+      if (restoreFocus) restoreCardFocus(openButton, shouldRestore);
       return;
     }
     try {
@@ -442,12 +449,14 @@ function useProjectCardActions({
       if (searchQuery.trim() && !projectMatchesSearch(renamed.name, searchQuery)) {
         focusSearch();
       } else if (restoreFocus) {
-        restoreCardFocus(openButton);
+        restoreCardFocus(openButton, shouldRestore);
       }
     } catch (cause) {
       setError(errorMessage(cause));
       requestAnimationFrame(() => {
-        renameInputRef.current?.focus({ preventScroll: true });
+        if (shouldRestore()) {
+          renameInputRef.current?.focus({ preventScroll: true });
+        }
       });
       return;
     }
@@ -455,10 +464,11 @@ function useProjectCardActions({
   };
 
   const cancelRename = () => {
+    const session = renameSessionRef.current;
     const openButton = cardOpenButton(renameInputRef.current);
     renameCancelled.current = true;
     setRenameDraft(null);
-    restoreCardFocus(openButton);
+    restoreCardFocus(openButton, () => renameSessionRef.current === session);
   };
 
   const openCard = (project: Project) => {

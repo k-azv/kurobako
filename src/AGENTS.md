@@ -10,4 +10,4 @@
   - `src/components/shared/` 容纳跨 feature 共用的业务组件、媒体播放/导出控制、共享上下文（如 `NodeNameControl`、`providerManagerContext`）与跨工作区契约类型（`workspaceContracts.ts`）
   - `src/components/tasks/` 与 `src/components/*.ts(x)` 容纳通用任务反馈与节点缩略图组件
 - `src/lib/` 承载跨模块纯 TypeScript 工具，禁止反向依赖 `features/` 或 `components/`；其中 `src/lib/asyncQueue.ts` 仅允许 `src/api/` 与 `src/features/canvas/` 导入（以上全部由 `../.oxlintrc.json` 与 `../scripts/check-arch-gates.mjs` 强制检查）
-- `src/styles/` 依赖 `src/style.css` 中的 `@import` 层叠顺序（`tokens-base.css` 最先、`responsive.css` 最后），禁止将全局 CSS 散落移入 TSX 功能目录
+- `src/styles/` 依赖 `src/style.css` 中的 `@import` 层叠顺序（`tokens.css` 最先、`responsive.css` 最后，目录内仅保留定稿的 9 个样式文件），禁止将全局 CSS 散落移入 TSX 功能目录；基础视觉 Token、Base UI 隔离边界与闭集 Tailwind 约束由 `bun run check:styles` 与 `bun run check:arch` 强制守卫

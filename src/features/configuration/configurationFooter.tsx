@@ -376,7 +376,7 @@ function GenerateControl({
   );
   const button = (
     <button
-      className="configuration-generate grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-canvas transition-[background-color,transform] duration-160 ease-optical hover:bg-accent-hover hover:scale-[1.03] disabled:transform-none disabled:cursor-not-allowed disabled:bg-ink-primary/52 disabled:opacity-55 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-canvas data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-ink-primary/14 data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:ring-1 data-[generate-state=incomplete]:ring-inset data-[generate-state=incomplete]:ring-border-subtle data-[generate-state=invalid]:bg-ink-primary/14 data-[generate-state=invalid]:text-ink-muted data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:ring-1 data-[generate-state=invalid]:ring-inset data-[generate-state=invalid]:ring-border-strong"
+      className="grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-canvas transition-[background-color,transform] duration-160 ease-optical hover:bg-accent-hover hover:scale-[1.03] disabled:transform-none disabled:cursor-not-allowed disabled:bg-ink-primary/52 disabled:opacity-55 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-canvas data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-ink-primary/14 data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:ring-1 data-[generate-state=incomplete]:ring-inset data-[generate-state=incomplete]:ring-border-subtle data-[generate-state=invalid]:bg-ink-primary/14 data-[generate-state=invalid]:text-ink-muted data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:ring-1 data-[generate-state=invalid]:ring-inset data-[generate-state=invalid]:ring-border-strong"
       data-testid="configuration-generate"
       type="button"
       aria-label="生成"
@@ -450,7 +450,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   const hasMore = Boolean(model && mode && footerParameters.moreGroups.length > 0);
   return (
     <div
-      className="configuration-footer flex min-w-0 flex-nowrap items-center gap-[5px] overflow-visible whitespace-nowrap"
+      className="configuration-footer flex min-w-0 flex-nowrap items-center gap-[5px] overflow-visible whitespace-nowrap max-[760px]:gap-1"
       data-testid="configuration-footer"
     >
       <ConfigurationSelect
@@ -463,7 +463,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         }}
       >
         <SelectTrigger
-          className="configuration-select configuration-node-type h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! px-[9px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 [&_span]:overflow-visible [&_span]:text-clip"
+          className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! px-[9px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:px-[7px]! max-[760px]:text-[11px]! [&_span]:overflow-visible [&_span]:text-clip"
           aria-label="节点类型"
           title={node?.type_locked ? "节点类型已锁定" : "节点类型"}
         >

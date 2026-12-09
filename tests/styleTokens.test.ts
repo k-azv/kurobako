@@ -251,20 +251,11 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
     expect(checkCssFileBudget(["src/styles/extra.css"])).toHaveLength(1);
   });
 
-  test("Wave 1 stylesheets pass style gates and zero Base UI L2 leaks remain across src/styles", () => {
-    expect(inspectStylesheet(read("src/styles/tokens.css"), "src/styles/tokens.css")).toEqual([]);
-    expect(
-      inspectStylesheet(read("src/styles/ui-primitives.css"), "src/styles/ui-primitives.css"),
-    ).toEqual([]);
-    expect(inspectStylesheet(read("src/style.css"), "src/style.css")).toEqual([]);
-
-    const sheets = walk(join(SRC, "styles"), [".css"]).map(rel);
-    const baseUiLeaks = sheets.flatMap((file) =>
-      inspectStylesheet(read(file), file).filter((msg) =>
-        msg.includes("[no-base-ui-data-in-feature-css]"),
-      ),
-    );
-    expect(baseUiLeaks).toEqual([]);
+  test("all repository stylesheets pass style gates and zero Base UI L2 leaks remain", () => {
+    const sheets = walk(SRC, [".css"]).map(rel);
+    expect(checkCssFileBudget(sheets)).toEqual([]);
+    const violations = sheets.flatMap((file) => inspectStylesheet(read(file), file));
+    expect(violations).toEqual([]);
   });
 });
 

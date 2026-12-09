@@ -30,7 +30,7 @@ export const CanvasZoomControls = memo(function CanvasZoomControls({
   return (
     <Panel
       position="bottom-left"
-      className="canvas-zoom-controls !m-4 flex items-center gap-0.5 rounded-pill border border-border-subtle bg-glass-hud p-1 shadow-hud-pill ring-1 ring-inset ring-rim-resting"
+      className="canvas-zoom-controls !m-4 flex items-center gap-0.5 rounded-pill border border-border-subtle bg-glass-hud p-1 ui-surface-hud"
       data-testid="canvas-zoom-controls"
     >
       <button

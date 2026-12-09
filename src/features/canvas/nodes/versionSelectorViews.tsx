@@ -659,7 +659,7 @@ export function renderAudioVersionStack({
       {expanded ? (
         <div
           ref={drawer}
-          className="audio-version-drawer nowheel pointer-events-auto absolute top-[7px] left-0 flex w-[224px] flex-col gap-1.5 border-0 bg-transparent p-0 shadow-none"
+          className="audio-version-drawer nowheel pointer-events-auto absolute top-[7px] left-0 flex w-[224px] flex-col gap-1.5 border-0 bg-transparent p-0"
           data-testid={`audio-version-drawer-${nodeID}`}
           data-node-id={nodeID}
           aria-label="版本历史"

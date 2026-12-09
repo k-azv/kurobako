@@ -417,21 +417,37 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useEffect(() => {
     if (!onboardingFocusNodeID || !nodes.length) return;
-    const focusTarget = (): void => {
+    let cancelled = false;
+    let frame = 0;
+    let attempts = 0;
+
+    // React Flow 新建节点在 ResizeObserver 首帧测量前带有 visibility: hidden，直接 focus() 会被浏览器忽略并跌回 body
+    const focusTarget = (): boolean => {
       const card = [
         ...(canvas.current?.querySelectorAll<HTMLElement>("[data-canvas-main-card]") ?? []),
       ].find((element) => element.dataset.canvasMainCard === onboardingFocusNodeID);
-      focusConnectedElement(card ?? canvas.current);
-    };
-    focusTarget();
-    const frame = requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!active || !active.matches("[data-canvas-main-card], .ticket-canvas")) {
-        focusTarget();
+      if (card && focusConnectedElement(card) && document.activeElement === card) {
+        return true;
       }
-      setOnboardingFocusNodeID(null);
-    });
-    return () => cancelAnimationFrame(frame);
+      focusConnectedElement(canvas.current);
+      return false;
+    };
+
+    const handoff = (): void => {
+      if (cancelled) return;
+      if (focusTarget() || attempts >= 10) {
+        setOnboardingFocusNodeID(null);
+        return;
+      }
+      attempts += 1;
+      frame = requestAnimationFrame(handoff);
+    };
+
+    handoff();
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
   }, [nodes.length, onboardingFocusNodeID]);
 
   const showNotice = useCallback((text: string) => {

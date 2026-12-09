@@ -32,7 +32,7 @@ describe("UI primitives", () => {
     expect(surface.tagName).toBe("SECTION");
     expect(surface.getAttribute("aria-label")).toBe("状态浮层");
     expect(surface.className).toContain("bg-glass-hud");
-    expect(surface.className).toContain("shadow-hud-pill");
+    expect(surface.className).toContain("ui-surface-hud");
     expect(surface.className).toContain("ring-rim-focused");
     expect(surface.className).toContain("rounded-pill");
   });

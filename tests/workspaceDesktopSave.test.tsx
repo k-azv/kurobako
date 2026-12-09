@@ -358,7 +358,7 @@ describe("Workspace task DOM integration", () => {
     expect(methods()).not.toContain("Nodes.ValidateNodeConfig");
     expect(methods()).not.toContain("Nodes.SubmitNodeTask");
 
-    await click(document.querySelector<HTMLButtonElement>(".configuration-generate")!);
+    await click(view.byTestID<HTMLButtonElement>("configuration-generate"));
     await flushMicrotasks(2);
     const validateIndex = methods().indexOf("Nodes.ValidateNodeConfig");
     expect(validateIndex).toBeGreaterThan(-1);

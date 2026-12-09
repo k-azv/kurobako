@@ -326,7 +326,7 @@ function WorkspaceHudRight({
   return (
     <div className="pointer-events-none flex flex-none items-center gap-2 max-[480px]:ml-auto">
       <Button
-        className="pointer-events-auto h-[30px]! gap-1.5! bg-interactive-rest! px-3! text-xs! font-normal! text-ink-secondary! shadow-rim-subtle! hover:bg-interactive-active! hover:text-ink-primary!"
+        className="pointer-events-auto h-[30px]! gap-1.5! bg-interactive-rest! px-3! text-xs! font-normal! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
         data-testid="hud-providers-button"
         type="button"
         variant="secondary"

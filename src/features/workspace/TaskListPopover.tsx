@@ -73,7 +73,7 @@ export function TaskListPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        className="task-trigger inline-flex h-[38px] cursor-pointer items-center gap-2 rounded-pill border-0 bg-glass-hud px-[13px] text-[11.5px] font-semibold text-ink-secondary shadow-hud-pill ring-1 ring-inset ring-rim-resting transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary"
+        className="task-trigger inline-flex h-[38px] cursor-pointer items-center gap-2 rounded-pill border-0 bg-glass-hud px-[13px] text-[11.5px] font-semibold text-ink-secondary ui-surface-hud transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary"
         data-testid="task-list-trigger"
         type="button"
         aria-label="任务列表"

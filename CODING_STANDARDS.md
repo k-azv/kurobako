@@ -4,7 +4,7 @@
 
 ## 定位与分工
 
-语法正确性、类型检查、复杂度阈值、代码格式化、架构边界与死代码检测由工具自动强制执行，具体配置以 [.oxlintrc.json](.oxlintrc.json)、[.oxfmtrc.json](.oxfmtrc.json)、[tsconfig.json](tsconfig.json)、[knip.json](knip.json)、[check-arch-gates.mjs](scripts/check-arch-gates.mjs) 与 [package.json](package.json) 中的 `bun run check` 为准，本文件不重复维护工具规则清单；源码注释与文档分工的通用约定见 [AGENTS.md](AGENTS.md)
+语法正确性、类型检查、复杂度阈值、代码格式化、样式规范、架构边界与死代码检测由工具自动强制执行，具体配置以 [.oxlintrc.json](.oxlintrc.json)、[.oxfmtrc.json](.oxfmtrc.json)、[tsconfig.json](tsconfig.json)、[knip.json](knip.json)、[check-style-gates.mjs](scripts/check-style-gates.mjs)、[check-arch-gates.mjs](scripts/check-arch-gates.mjs) 与 [package.json](package.json) 中的 `bun run check` 为准，本文件不重复维护工具规则清单；源码注释与文档分工的通用约定见 [AGENTS.md](AGENTS.md)
 
 ## 前后端架构与状态边界
 
@@ -56,13 +56,14 @@
 ## 静态检查与代码审查
 
 - `bun run lint` 扫描仓库中的手写 JavaScript 和 TypeScript；MyGo 生成的 [src/mygo.ts](src/mygo.ts) 由生成器维护，Oxlint 规则和目录依赖约束由 [.oxlintrc.json](.oxlintrc.json) 定义
-- `bun run check:arch` 依次执行基于 AST 的前端架构门禁（[check-arch-gates.mjs](scripts/check-arch-gates.mjs)）与 Go 包依赖测试（`internal/platform` 的 `TestModuleDependencies`）：强制禁止 `index.ts(x)/mts/cts` barrel 文件、禁止平级 `src/features/*` 跨目录导入（仅 `src/App.tsx` 与 `src/features/workspace/Workspace.tsx` 做顶层单向装配）、禁止 `src/components/` 反向导入 `src/features/`、禁止 `src/api/` 之外直接导入 `src/mygo.ts` 或 `mygo-runtime` 的底层 `call`/`event`、禁止 `src/api/` 之外直接订阅 `resourceChanged`、限制 `src/lib/asyncQueue.ts` 仅由 `src/api/` 与 `src/features/canvas/` 导入，并禁止 `src/features/` 导出 `class` 或直接调用 `useSyncExternalStore`
+- `bun run check:styles` 执行基于 PostCSS AST 的样式门禁（[check-style-gates.mjs](scripts/check-style-gates.mjs)），零白名单守卫全仓 CSS 的 7 项约束：`no-raw-color`、`no-raw-radius`、`no-raw-shadow`、`no-raw-blur`、`no-sub-11px-font`、`no-base-ui-data-in-feature-css` 与 `css-file-budget`（`src/styles/` 仅允许定稿的 9 个样式文件）
+- `bun run check:arch` 依次执行基于 AST 的前端架构门禁（[check-arch-gates.mjs](scripts/check-arch-gates.mjs)）与 Go 包依赖测试（`internal/platform` 的 `TestModuleDependencies`）：强制禁止 `index.ts(x)/mts/cts` barrel 文件、禁止平级 `src/features/*` 跨目录导入（仅 `src/App.tsx` 与 `src/features/workspace/Workspace.tsx` 做顶层单向装配）、禁止 `src/components/` 反向导入 `src/features/`、禁止 `src/api/` 之外直接导入 `src/mygo.ts` 或 `mygo-runtime` 的底层 `call`/`event`、禁止 `src/api/` 之外直接订阅 `resourceChanged`、限制 `src/lib/asyncQueue.ts` 仅由 `src/api/` 与 `src/features/canvas/` 导入、禁止 `src/features/` 导出 `class` 或直接调用 `useSyncExternalStore`、禁止 `src/components/ui/` 之外导入或再导出 `@base-ui/react`（`base-ui-only-in-ui`），并禁止 TSX 中使用未受约束的视觉 arbitrary 值、默认 Tailwind 物理色类、`<11px` 字号与内联裸色/裸圆角/裸阴影（`no-unconstrained-tailwind`）
 - `bun run check:dead`（[knip.json](knip.json)）检测未使用的文件、导出、类型与依赖，阻止废弃代码与临时 shim 残留
 - 完成复杂功能或跨模块改动后，应独立执行一次 `code-review`，清理增量实现阶段遗留的临时钩子与冗余状态
 
 ## 门禁维护规则
 
-仓库的 7 处自动门禁配置（[.oxlintrc.json](.oxlintrc.json)、[.oxfmtrc.json](.oxfmtrc.json)、[tsconfig.json](tsconfig.json)、[check-arch-gates.mjs](scripts/check-arch-gates.mjs)、[knip.json](knip.json)、[check-test-hygiene.mjs](scripts/check-test-hygiene.mjs) 及 `internal/platform` 的 `TestModuleDependencies` / [hygiene_test.go](internal/testkit/hygiene_test.go)）遵循统一维护边界：
+仓库的 8 处自动门禁配置（[.oxlintrc.json](.oxlintrc.json)、[.oxfmtrc.json](.oxfmtrc.json)、[tsconfig.json](tsconfig.json)、[check-style-gates.mjs](scripts/check-style-gates.mjs)、[check-arch-gates.mjs](scripts/check-arch-gates.mjs)、[knip.json](knip.json)、[check-test-hygiene.mjs](scripts/check-test-hygiene.mjs) 及 `internal/platform` 的 `TestModuleDependencies` / [hygiene_test.go](internal/testkit/hygiene_test.go)）遵循统一维护边界：
 
 - **日常功能开发与缺陷修复**：门禁报错一律通过重构业务代码、提炼共享组件至 `src/components/shared/`、下沉纯工具至 `src/lib/` 或删除死代码解决；严禁通过新增白名单、豁免列表、基线条目、`ignoreIssues` 或关闭规则来绕过检查
 - **允许调整门禁边界的唯一场景**：新增独立业务领域包（如 Go `internal/<new-domain>/` 或前端新顶层装配壳）、引入新的基础设施层或调整仓库级工具链契约，且须在同一次变更中同步更新本文件与对应架构文档说明原因

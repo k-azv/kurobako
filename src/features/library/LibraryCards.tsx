@@ -967,7 +967,6 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
           </Menu>
           <button
             className={cn(
-              "library-asset-delete",
               overlayIconBtnClass,
               "hover:not-disabled:bg-status-danger-strong hover:not-disabled:text-ink-on-strong",
             )}

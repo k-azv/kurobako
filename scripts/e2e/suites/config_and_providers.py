@@ -113,9 +113,9 @@ def _drag_slot(automation: Automation, source: int, target: int) -> None:
 
 def _measure_footer(automation: Automation) -> dict[str, Any]:
     return automation.eval(
-        "const f=document.querySelector('.configuration-footer'),d=document.querySelector('[data-testid=node-configuration-dock]'),"
+        "const f=document.querySelector('[data-testid=configuration-footer]'),d=document.querySelector('[data-testid=node-configuration-dock]'),"
         "tr=document.querySelector('[data-testid=configuration-model-trigger]'),nm=document.querySelector('.configuration-model-name'),"
-        "pv=document.querySelector('.configuration-model-provider'),gen=f.querySelector('.configuration-generate'),"
+        "pv=document.querySelector('.configuration-model-provider'),gen=f.querySelector('[data-testid=configuration-generate]'),"
         "r=el=>el.getBoundingClientRect(),fr=r(f),cs=[...f.children].map(r);"
         "return {vw:innerWidth,vh:innerHeight,dw:r(d).width,dl:r(d).left,tl:r(tr).left,gl:gen?r(gen).left:0,"
         "fcw:f.clientWidth,fsw:f.scrollWidth,fch:f.clientHeight,fsh:f.scrollHeight,tw:r(tr).width,"
@@ -347,9 +347,9 @@ def _verify_config_dock_and_references(
     time.sleep(0.65)
     dom.append_prompt(automation, "追加一")
     dom.wait_draft(automation, video, lambda d: d.get("prompt") == "模式历史基准追加一", "prompt append")
-    dom.press_key(automation, ".node-configuration .configuration-prompt-input", "z", control=True, focus=True)
+    dom.press_key(automation, "[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]", "z", control=True, focus=True)
     dom.wait_draft(automation, video, lambda d: d.get("prompt") == "模式历史基准", "prompt undo")
-    dom.press_key(automation, ".node-configuration .configuration-prompt-input", "y", control=True, focus=True)
+    dom.press_key(automation, "[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]", "y", control=True, focus=True)
     dom.wait_draft(automation, video, lambda d: d.get("prompt") == "模式历史基准追加一", "prompt redo")
     assert dom.text_of(automation, ".configuration-mode-tabs button.is-active") == "全能参考"
 
@@ -542,7 +542,7 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         # 节点配置写入失败时自动回收新增的孤儿上传素材，不残留悬空资产
         after_ids = {a["id"] for a in dom.mygo_call(automation, "Assets.ListProjectAssets", project)}
         assert added_asset_id not in after_ids and after_ids == before_ids, (added_asset_id, before_ids, after_ids)
-        wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "save failure disables generate")
+        wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "save failure disables generate")
         dom.install_mygo_interceptor(automation, "__e2eGateSubmit", "Nodes.SubmitNodeTask")
         try:
             dom.click(automation, "[aria-label=生成]")
@@ -568,7 +568,7 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         dom.click(automation, "[data-testid=reference-tab-local]")
         dom.click(automation, ".reference-local-upload")
         dom.wait_draft(automation, gate, lambda d: d.get("prompt") == "失败暂停期间提示词" and len(d["references"]) == 1, "upload reference after recovery")
-        wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after retry")
+        wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after retry")
         dom.close_config(automation)
 
         # Esc 卸载配置面板时仍保留失败草稿，等待卸载重试落盘结算后再验证两道保存门禁与恢复
@@ -631,7 +631,7 @@ def _verify_generate_readiness(automation: Automation) -> None:
     dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
     dom.wait_draft(automation, node, lambda d: d.get("input_mode") == "text-to-video", "readiness t2v")
     dom.wait_config_idle(automation)
-    wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===true&&g?.dataset.generateState==='incomplete';", "empty prompt incomplete")
+    wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===true&&g?.dataset.generateState==='incomplete';", "empty prompt incomplete")
     assert not dom.exists(automation, "[data-testid=configuration-feedback]")
 
     dom.select_option(automation, "[aria-label=时长]", "15 秒")
@@ -643,7 +643,7 @@ def _verify_generate_readiness(automation: Automation) -> None:
         "2K 15s params",
     )
     dom.wait_config_idle(automation)
-    wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "2K 15s invalid")
+    wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "2K 15s invalid")
     assert not dom.exists(automation, "[data-testid=configuration-feedback]")
 
     dom.select_option(automation, "[aria-label=时长]", "10 秒")
@@ -655,7 +655,7 @@ def _verify_generate_readiness(automation: Automation) -> None:
         "readiness ready draft",
     )
     dom.wait_config_idle(automation)
-    wait_for(automation, "const g=document.querySelector('.configuration-generate');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready")
+    wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready")
     assert not dom.exists(automation, "[data-testid=configuration-feedback]")
 
     dom.close_config(automation)
@@ -687,7 +687,7 @@ def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, tem
     expected = dom.get_draft(automation, video)
     expected["prompt"] += "退出前确认"
     saved_prompt = automation.eval(
-        "const i=document.querySelector('.configuration-prompt-input');i.focus();"
+        "const i=document.querySelector('[data-testid=configuration-prompt-input]');i.focus();"
         "i.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));"
         "i.editor.commands.insertContentAt(i.editor.state.doc.content.size-1,'退出前确认');"
         "i.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'退出前确认'}));"

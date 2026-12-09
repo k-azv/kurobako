@@ -2,20 +2,19 @@
 name: Kurobako
 description: Darkroom optical aperture and floating glass design system for AI animation creation
 colors:
-  primary: "#F8FAFC"
+  accent-primary: "#F8FAFC"
   status-done: "#93C4AE"
   status-running: "#F4F6FA"
   status-failed: "#E59494"
-  danger: "#E59494"
-  warning: "#D8B07A"
-  danger-strong: "#B91C1C"
-  danger-strong-hover: "#991B1B"
-  focus: "rgba(244, 246, 250, 0.56)"
+  status-warning: "#D8B07A"
+  status-danger-strong: "#B91C1C"
+  status-danger-strong-hover: "#991B1B"
+  focus-ring: "rgba(244, 246, 250, 0.56)"
   focus-media-ring: "rgba(244, 246, 250, 0.92)"
   focus-media-backdrop: "rgba(8, 9, 12, 0.85)"
-  canvas-pitch: "#08090C"
-  surface-obsidian: "#12151C"
-  surface-slate: "#1B202B"
+  surface-canvas: "#08090C"
+  surface-panel: "#12151C"
+  surface-well: "#1B202B"
   ink-primary: "#F4F6FA"
   ink-secondary: "#949CAB"
   ink-muted: "#7C8596"
@@ -56,7 +55,8 @@ typography:
     fontSize: "0.6875rem"
     fontWeight: 600
     lineHeight: 1.35
-rounded:
+corner:
+  micro: "2px"
   xs: "5px"
   sm: "10px"
   md: "12px"
@@ -73,37 +73,37 @@ spacing:
   2xl: "28px"
 components:
   button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.canvas-pitch}"
+    backgroundColor: "{colors.accent-primary}"
+    textColor: "{colors.surface-canvas}"
     fontSize: "13px"
     fontWeight: 700
-    rounded: "{rounded.pill}"
+    rounded: "{corner.pill}"
     padding: "8px 24px"
   button-primary-hover:
     backgroundColor: "#FFFFFF"
-    textColor: "{colors.canvas-pitch}"
+    textColor: "{colors.surface-canvas}"
   button-generate-circle:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.canvas-pitch}"
-    rounded: "{rounded.pill}"
+    backgroundColor: "{colors.accent-primary}"
+    textColor: "{colors.surface-canvas}"
+    rounded: "{corner.pill}"
     padding: "0"
   chip-parameter:
-    backgroundColor: "{colors.surface-slate}"
+    backgroundColor: "{colors.surface-well}"
     textColor: "{colors.ink-primary}"
     typography: "{typography.label}"
-    rounded: "{rounded.pill}"
+    rounded: "{corner.pill}"
     padding: "6px 13px"
   card-floating-composer:
-    backgroundColor: "{colors.surface-obsidian}"
+    backgroundColor: "{colors.surface-panel}"
     textColor: "{colors.ink-primary}"
-    rounded: "{rounded.2xl}"
+    rounded: "{corner.2xl}"
     padding: "14px 16px"
   input-prompt-well:
-    backgroundColor: "{colors.canvas-pitch}"
+    backgroundColor: "{colors.surface-canvas}"
     textColor: "{colors.ink-primary}"
     fontSize: "13px"
     lineHeight: 1.55
-    rounded: "{rounded.lg}"
+    rounded: "{corner.lg}"
     padding: "10px 12px"
 ---
 
@@ -113,7 +113,7 @@ components:
 
 **Creative North Star: "The Darkroom Optical Aperture"**
 
-Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭黑背景与满幅呈现的视觉画面结合。界面容器退居幕后，让动画分镜、色彩参考与视频画面占据全部视觉重心
+Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭黑背景与满幅呈现的视觉画面结合，设计 Token 唯一真相源为 [src/styles/tokens.css](../src/styles/tokens.css)（Layer 1 `:root` 语义变量 + Layer 2 Tailwind v4 `@theme inline` 闭集映射）。界面容器退居幕后，让动画分镜、色彩参考与视频画面占据全部视觉重心
 
 控制面板采用半透明毛玻璃浮层与内嵌深色输入槽构建清晰的视觉分区。附属信息与多版本缩略图遵循渐进式显隐原则，在悬停或激活时通过克制顺滑的阻尼过渡呈现，兼顾高密度创作操作与画布整洁度
 
@@ -134,7 +134,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 - **Restrained Sage** (`#93C4AE`): 用于全部任务完成摘要与就绪标识（无晕光）
 - **Specular Progress** (`#F4F6FA`): 用于进行中任务进度环、活跃计数与音频主波形
 - **Muted Alert Rose** (`#E59494`): 用于生成异常提示、失败徽标与不可逆删除确认
-- **Semantic Surfaces** (`--danger-soft`、`--danger-soft-strong`、`--danger-line`、`--danger-muted`、`--warning-soft`): 由语义色派生的透明底色、描边与弱化文字，供错误、警告与任务异常状态统一复用
+- **Semantic Surfaces** (`--status-failed-soft`、`--status-failed-soft-strong`、`--status-failed-border`、`--status-failed-muted`、`--status-warning-soft`、`--status-warning-border`): 由语义色派生的透明底色、描边与弱化文字，供错误、警告与任务异常状态统一复用
 - **Destructive Confirmation** (`#B91C1C` / hover `#991B1B`): 用于不可逆删除的二次确认底色，配白色文字提供高对比度
 
 ### Neutral
@@ -151,7 +151,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 
 ### Focus
 - **Keyboard Focus Modality** (`data-focus-modality`): 焦点环只在键盘输入模态显示，只改变轮廓绘制，不改写 DOM 焦点归属。根元素记录当前模态：指针按下切换为 `pointer`，抑制包括 WebKitGTK 默认描边在内的全部焦点轮廓；非文本目标上的有效按键以及文本输入中的 `Tab`、`Escape`、`Shift+F10`、`ContextMenu` 与组合框上下方向键、`Enter` 切换为 `keyboard`；行内重命名以非 IME `Enter` 提交时显式切入键盘模态。全部焦点环规则以 `:where(:root[data-focus-modality="keyboard"])` 门控并匹配 `:focus`，不依赖 WebKitGTK 的 `:focus-visible` 启发式
-- **Darkroom Focus** (`--focus: rgba(244, 246, 250, 0.56)`): 常规暗房面板中的按钮、输入框与可聚焦控件在键盘模态下使用 `2px` 中性亮白轮廓，保持暗底上的焦点可见性
+- **Darkroom Focus** (`--focus-ring: rgba(244, 246, 250, 0.56)`): 常规暗房面板中的按钮、输入框与可聚焦控件在键盘模态下使用 `2px` 中性亮白轮廓，保持暗底上的焦点可见性
 - **Media Overlay Focus** (`--focus-media-ring: rgba(244, 246, 250, 0.92)` / `--focus-media-backdrop: rgba(8, 9, 12, 0.85)`): 叠在媒体画面上的播放键、查看器舞台与控制条、查看器右上叠层工具键、版本操作键在键盘模态下使用 `2px` 高明度亮环加 `4px` 深色衬边的中性双层焦点环；亮帧靠深色衬边显形，暗帧靠亮环显形，不引入彩色发光环
 - **Clipped Surfaces**: 位于 `overflow: hidden` 容器内或贴边的控件（查看器舞台、版本缩略图与操作键）将双层焦点环绘制在内侧，避免被容器裁切
 
@@ -199,8 +199,8 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 
 ## Shapes
 
-采用同心圆角阶梯（Concentric Radii）与胶囊控件结合的几何语言，组件圆角仅使用 `--radius-xs`（`5px`）、`--radius-sm`（`10px`）、`--radius-md`（`12px`）、`--radius-lg`（`14px`）、`--radius-xl`（`20px`）、`--radius-2xl`（`22px`）与 `--radius-pill`（`999px`）：
-- **画布节点容器**：`10px` 微倒角（`--radius-sm`），降低四角画面遮挡同时保持克制圆润；内部照片叠片采用 `5px` 圆角
+采用同心圆角阶梯（Concentric Radii）与胶囊控件结合的几何语言，组件圆角仅使用 `--corner-xs`（`5px`）、`--corner-sm`（`10px`）、`--corner-md`（`12px`）、`--corner-lg`（`14px`）、`--corner-xl`（`20px`）、`--corner-2xl`（`22px`）与 `--corner-pill`（`999px`）：
+- **画布节点容器**：`10px` 微倒角（`--corner-sm`），降低四角画面遮挡同时保持克制圆润；内部照片叠片采用 `5px` 圆角（`--corner-xs`）
 - **悬浮毛玻璃编辑舱**：外框 `22px` 圆角，内部嵌套 `14px` 圆角的深色提示词输入井与 `12px` 圆角的方形参考槽位，保持内外边距与圆角曲率同心匹配
 - **交互控件与标签**：按钮、模型参数项、参考图芯片与顶部导航栏统一采用全圆角胶囊（`999px`）
 - **微图形例外**：音频波形条使用 `2px` 圆角；圆形图标与圆形按钮使用 `50%`。除此之外不使用阶梯外的圆角字面值
@@ -211,14 +211,14 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 - **Shape:** 全圆角胶囊形态（`999px` radius）
 - **Primary:** 纯白高对比底色（`#F8FAFC`）配深炭黑文字（`#08090C`），字号 `13px`、字重 `700`，内边距 `8px 24px`
 - **Generate Circle:** 画布底栏最右侧生成按钮为 `34×34px` 纯白圆形（`999px`），箭头图标居中，不使用文字标签
-- **Hover / Focus:** 悬停时亮度提升至 `#FFFFFF` 并微幅缩放；暗房面板焦点态使用提亮后的全局中性焦点轮廓 `--focus`（`rgba(244, 246, 250, 0.56)`），媒体叠层按钮使用双层焦点环
+- **Hover / Focus:** 悬停时亮度提升至 `#FFFFFF` 并微幅缩放；暗房面板焦点态使用提亮后的全局中性焦点轮廓 `--focus-ring`（`rgba(244, 246, 250, 0.56)`），媒体叠层按钮使用双层焦点环
 - **Secondary / Ghost:** 半透明深灰底色（`rgba(255, 255, 255, 0.12)`）配亮白文字（`#F4F6FA`），内边距 `5px 12px`
 
 ### Switches
-- **Darkroom Switch:** `34×20px` 胶囊轨道与 `14×14px` 圆形拨珠，复用 `@base-ui/react/switch` 并通过 `role="switch"` 与 `aria-checked` 暴露状态
-- **Off:** 轨道 `--line`、描边 `--line-strong`、拨珠 `--color-ink-secondary`
-- **On:** 轨道与描边 `--color-ink-primary`、拨珠 `--color-canvas-pitch`，拨珠位移 `14px`
-- **Motion:** 背景色、描边色与拨珠位移使用 `180ms --ease-optical`；禁用态降低不透明度且不可切换
+- **Darkroom Switch:** `34×20px` 胶囊轨道与 `14×14px` 圆形拨珠，通过 `src/components/ui/switch.tsx` 封装 `@base-ui/react/switch` 并以 `role="switch"` 与 `aria-checked` 暴露状态
+- **Off:** 轨道 `--border-subtle`、描边 `--border-strong`、拨珠 `--ink-secondary`
+- **On:** 轨道与描边 `--ink-primary`、拨珠 `--ink-inverse`，拨珠位移 `14px`
+- **Motion:** 背景色、描边色与拨珠位移使用 `--motion-normal`（`200ms`）`--motion-ease-optical`；禁用态降低不透明度且不可切换
 
 ### Chips
 - **Style:** 用于承载参考缩略图与模型参数选项，背景采用 `rgba(255, 255, 255, 0.06)`，边框 `1px solid rgba(255, 255, 255, 0.10)`，圆角 `999px`
@@ -233,7 +233,7 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 ### Inputs / Fields
 - **Style:** 采用内嵌暗井式设计（Prompt Well），背景 `rgba(0, 0, 0, 0.36)`，无多余内边框，圆角 `14px`，内边距 `10px 12px`
 - **Focus:** 背景微加深至 `rgba(0, 0, 0, 0.46)`，通过明度阶梯区分边界，不滥用内部元素边框
-- **Error:** 在输入井与底栏之间内嵌浅红提示条（`var(--danger)` on `var(--danger-soft)`），完整保留用户已输入的文本与参考项
+- **Error:** 在输入井与底栏之间内嵌浅红提示条（`var(--status-failed)` on `var(--status-failed-soft)`），完整保留用户已输入的文本与参考项
 
 ### Navigation
 - **Top HUD Pills:** 左右分置的悬浮毛玻璃胶囊（`999px` radius，`6px 14px` padding），左侧承载项目返回、名称编辑与保存状态，右侧承载全局音量入口与任务列表，左下角提供独立缩放控制栏；具体布局与控件形态以 [.impeccable/surfaces/canvas-workspace.md](.impeccable/surfaces/canvas-workspace.md) 为准

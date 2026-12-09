@@ -82,6 +82,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
       <button
         type="button"
         className={cn("volume-mute-button", state.muted && "is-muted")}
+        data-media-focus={isHorizontal ? undefined : "outer"}
         data-testid={testID ? `${testID}-mute` : undefined}
         aria-label={state.muted ? "取消静音" : "静音"}
         aria-pressed={state.muted}
@@ -121,7 +122,10 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
             className={cn("volume-slider-control", `volume-slider-control--${variant}`)}
             data-testid={testID ? `${testID}-slider` : undefined}
           >
-            <SliderTrack className={cn("volume-track", `volume-track--${variant}`)}>
+            <SliderTrack
+              className={cn("volume-track", `volume-track--${variant}`)}
+              data-media-focus-within={isHorizontal ? undefined : "outer"}
+            >
               <SliderIndicator className={cn("volume-fill", `volume-fill--${variant}`)} />
               <SliderThumb
                 aria-label="播放音量"

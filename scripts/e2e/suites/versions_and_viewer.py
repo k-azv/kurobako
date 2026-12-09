@@ -170,7 +170,7 @@ def _delete_project_asset(automation: harness.Automation, asset_id: str, *, conf
     dom.click(automation, "[data-testid=library-filter-image]")
     sel = f"[data-testid=library-asset-{asset_id}]"
     dom.wait_selector(automation, sel, "library asset card")
-    dom.click(automation, f"{sel} .library-asset-delete")
+    dom.click(automation, f"[data-testid=library-asset-delete-{asset_id}]")
     if confirm_detach:
         harness.wait_for(automation, "return document.querySelector('[data-testid=asset-usage-dialog]')?.dataset.tier==='2';", "tier 2 deletion dialog")
         dom.click(automation, "[data-testid=confirm-detach-delete]")
@@ -329,10 +329,10 @@ def _verify_audio_drawer_and_preemption(
     assert drawer_style["bw"] == "0px" and drawer_style["bs"] == "none" and drawer_style["bf"] in ("none", "") and drawer_style["pad"] == "0px", drawer_style
     assert len(drawer_style["tracks"]) == 2 and drawer_style["drTop"] >= drawer_style["cardBottom"] - 1, drawer_style
     for i, tr in enumerate(drawer_style["tracks"]):
-        assert tr["ww"] > 24 and tr["pw"] > 18 and tr["rad"] == "12px" and tr["bg"] in ("rgba(20, 23, 30, 0.96)", "rgba(30, 34, 44, 0.98)"), tr
+        assert tr["ww"] > 24 and tr["pw"] > 18 and tr["rad"] == "12px" and tr["bg"] in ("rgba(20, 23, 30, 0.97)", "rgb(27, 32, 43)"), tr
         if i:
             assert tr["top"] - drawer_style["tracks"][i - 1]["bottom"] >= 5, drawer_style
-    assert abs(drawer_style["col"]["w"] - 52) <= 1 and abs(drawer_style["col"]["h"] - 14) <= 1 and drawer_style["col"]["bg"] == "rgba(24, 27, 35, 0.94)", drawer_style
+    assert abs(drawer_style["col"]["w"] - 52) <= 1 and abs(drawer_style["col"]["h"] - 14) <= 1 and drawer_style["col"]["bg"] == "rgb(18, 21, 28)", drawer_style
     assert drawer_style["col"]["top"] >= drawer_style["tracks"][-1]["bottom"] + 3, drawer_style
 
     _el_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")

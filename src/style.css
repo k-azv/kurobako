@@ -1,16 +1,10 @@
 @import "tailwindcss";
 @import "./styles/tokens.css";
-@import "./styles/projects.css";
-@import "./styles/providers.css";
 @import "./styles/workspace-hud.css";
 @import "./styles/canvas.css";
 @import "./styles/nodes.css";
-@import "./styles/canvas-menus.css";
 @import "./styles/text-editor.css";
 @import "./styles/configuration.css";
-@import "./styles/task-feedback.css";
-@import "./styles/reference-picker.css";
 @import "./styles/library.css";
-@import "./styles/viewer.css";
 @import "./styles/ui-primitives.css";
 @import "./styles/responsive.css";

@@ -185,7 +185,7 @@ def _export_node(automation: Automation, node_id: str, target: Path, expected: b
 
 def _export_viewer(automation: Automation, target: Path, expected: bytes) -> None:
     install_native_responses(automation, {"MediaFiles.ChooseExportPath": str(target)})
-    click(automation, ".media-viewer [aria-label=另存为]")
+    click(automation, "[data-testid=media-viewer] [aria-label=另存为]")
     wait_export_bytes(target, expected)
 
 
@@ -629,8 +629,8 @@ def _flow_task_controls(
     wait_for(
         automation,
         f"const d=document.querySelector('[data-testid=node-configuration-dock]'),p=document.querySelector('[data-testid=node-task-progress-{nid}]');"
-        "return d?.dataset.readOnly==='true' && d.querySelector('.configuration-prompt-input')?.getAttribute('contenteditable')==='false' && "
-        "d.querySelector('.configuration-generate')?.disabled===true && p && getComputedStyle(p).height==='2px';",
+        "return d?.dataset.readOnly==='true' && d.querySelector('[data-testid=configuration-prompt-input]')?.getAttribute('contenteditable')==='false' && "
+        "d.querySelector('[data-testid=configuration-generate]')?.disabled===true && p && getComputedStyle(p).height==='2px';",
         "locked readonly dock & 2px progress",
     )
     canvas_key(automation, "Delete")

@@ -231,8 +231,7 @@ def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: Remo
         "focus returned to project card",
     )
     card_style = _computed_style(automation, f"[data-testid=open-project-{project_id}]")
-    assert card_style["outlineStyle"] == "solid", card_style
-    assert "255, 255, 255" in card_style["outlineColor"], card_style
+    _assert_ring(card_style, "project card focus ring", inset=True)
     return project_id, node_id
 
 
@@ -418,14 +417,14 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
 
     for key, nid, bright in (("bright", bright_id, True), ("dark", dark_id, False)):
         _open_viewer_card(automation, nid)
-        harness.wait_for(automation, "const img=document.querySelector('.media-viewer-stage img');return !!img&&img.complete&&img.naturalWidth>0;", f"{key} viewer image")
+        harness.wait_for(automation, "const img=document.querySelector('[data-testid=media-viewer-stage] img');return !!img&&img.complete&&img.naturalWidth>0;", f"{key} viewer image")
         tab_roundtrip(automation, rd, "[data-testid=media-viewer-stage]", f"{key} stage")
         stage_elem = _computed_style(automation, "[data-testid=media-viewer-stage]")
         stage_after = _computed_style(automation, "[data-testid=media-viewer-stage]", "::after")
         assert stage_elem["outlineStyle"] == "none", (key, stage_elem)
         assert stage_after["opacity"] == "1" and "8, 9, 12" in stage_after["boxShadow"] and "244, 246, 250" in stage_after["boxShadow"], (key, stage_after)
         sample_stage_edge(automation, shot_dir / f"{key}-stage-focus.png", bright=bright)
-        export_tool = ".viewer-stage-tools button[aria-label=另存为]"
+        export_tool = "[data-testid=viewer-stage-tools] button[aria-label=另存为]"
         tab_roundtrip(automation, rd, export_tool, f"{key} stage export tool")
         _assert_ring(_computed_style(automation, export_tool), f"{key} stage export tool")
         dom.close_viewer(automation)
@@ -438,12 +437,12 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     rd.press_tab()
     time.sleep(0.18)
     assert automation.eval("return Boolean(document.activeElement?.closest('.volume-thumb')) && document.activeElement.matches(':focus-visible');")
-    _assert_ring(_computed_style(automation, ".media-viewer-stage .volume-track"), "viewer volume track")
+    _assert_ring(_computed_style(automation, "[data-testid=media-viewer-stage] .volume-track"), "viewer volume track")
     dom.close_viewer(automation)
 
     _open_viewer_card(automation, version_image_id)
     dom.wait_selector(automation, "[data-testid=viewer-metadata-toggle]", "version image metadata tool")
-    for sel, lbl in (("[data-testid=viewer-metadata-toggle]", "viewer stage metadata tool"), (".viewer-stage-tools button[aria-label=另存为]", "viewer stage export tool")):
+    for sel, lbl in (("[data-testid=viewer-metadata-toggle]", "viewer stage metadata tool"), ("[data-testid=viewer-stage-tools] button[aria-label=另存为]", "viewer stage export tool")):
         tab_roundtrip(automation, rd, sel, lbl)
         _assert_ring(_computed_style(automation, sel), lbl)
     dom.close_viewer(automation)
@@ -506,6 +505,24 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
         ".map(el=>({tag:el.tagName,cls:el.className?.toString?.()??'',size:getComputedStyle(el).fontSize}));"
     )
     assert not offenders, offenders
+
+    # 验证真实 WebKitGTK 渲染下通过 [data-theme] 覆写语义变量时关键组件的计算样式实时跟随切换
+    theme_probe = automation.eval(
+        "const root=document.documentElement,status=document.querySelector('[data-testid=save-status]'),ctrl=document.querySelector('[data-testid=canvas-zoom-controls]');"
+        "const before={color:status?getComputedStyle(status).color:null,bg:ctrl?getComputedStyle(ctrl).backgroundColor:null};"
+        "const st=document.createElement('style');"
+        "st.textContent=':root[data-theme=e2e-override]{--status-done:rgb(18, 52, 86);--ink-muted:rgb(18, 52, 86);--surface-glass-hud:rgb(34, 51, 68);}';"
+        "document.head.appendChild(st);root.setAttribute('data-theme','e2e-override');"
+        "await new Promise(requestAnimationFrame);"
+        "const after={color:status?getComputedStyle(status).color:null,bg:ctrl?getComputedStyle(ctrl).backgroundColor:null};"
+        "root.removeAttribute('data-theme');st.remove();"
+        "return {before,after};"
+    )
+    assert (
+        theme_probe["before"] != theme_probe["after"]
+        and theme_probe["after"]["color"] == "rgb(18, 52, 86)"
+        and theme_probe["after"]["bg"] == "rgb(34, 51, 68)"
+    ), theme_probe
 
 
 def run(ctx: harness.SuiteContext) -> None:

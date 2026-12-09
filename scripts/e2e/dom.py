@@ -488,7 +488,7 @@ def wait_config_idle(automation: Automation) -> None:
 
 def set_prompt(automation: Automation, value: str) -> None:
     automation.eval(
-        "const ed=document.querySelector('.node-configuration .configuration-prompt-input')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"
+        "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"
         f"const doc={{type:'doc',content:{json.dumps(value)}.split('\\n').map(l=>l?{{type:'paragraph',content:[{{type:'text',text:l}}]}}:{{type:'paragraph'}})}};"
         "ed.commands.setContent(doc,{emitUpdate:true});ed.commands.focus('end');return true;"
     )
@@ -496,7 +496,7 @@ def set_prompt(automation: Automation, value: str) -> None:
 
 def append_prompt(automation: Automation, value: str) -> None:
     automation.eval(
-        "const ed=document.querySelector('.node-configuration .configuration-prompt-input')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"
+        "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"
         f"ed.commands.focus('end');const {{from,to}}=ed.state.selection;ed.view.dispatch(ed.state.tr.insertText({json.dumps(value)},from,to).scrollIntoView());return true;"
     )
 
@@ -504,7 +504,7 @@ def append_prompt(automation: Automation, value: str) -> None:
 def prompt_text(automation: Automation) -> str:
     return str(
         automation.eval(
-            "const ed=document.querySelector('.node-configuration .configuration-prompt-input')?.editor;if(!ed)return '';"
+            "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;if(!ed)return '';"
             "const t=n=>n.type==='text'?(n.text??''):n.type==='hardBreak'?'\\n':(n.content??[]).map(t).join('');return (ed.getJSON().content??[]).map(t).join('\\n');"
         )
     )
@@ -565,7 +565,7 @@ def open_viewer(automation: Automation, node_id: str | None = None, *, timeout: 
 
 def close_viewer(automation: Automation) -> None:
     if exists(automation, "[aria-label=媒体查看器]"):
-        click(automation, ".media-viewer [aria-label=关闭]")
+        click(automation, "[data-testid=media-viewer] [aria-label=关闭]")
         wait_selector(automation, "[aria-label=媒体查看器]", "media viewer close", absent=True)
 
 
