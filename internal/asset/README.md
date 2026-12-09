@@ -66,7 +66,7 @@
 
 `ReclaimUnreferencedBlobs` 先跳过空串并按首次出现顺序去重。它在独立 `Store.WithWrite` 内逐项查询 `relative_path`，跳过已缺失的 `blobs` 行；对仍存在且无其他显式持有者的标识收集删除语句，并在有候选时以单次 `store.Transaction` 全部提交。查询、相对路径类型或持有者检查错误会中止整批，事务失败也不会进入文件清理。退出本次写作用域后，它仅对已提交删除的 `relative_path` 执行尽力式文件清理。项目删除提交后在项目外层写作用域内调用该入口；`library` 单项删除则在发布 `library/deleted` 后调用，并将回收错误向上返回
 
-`CleanupIncompleteArchives` 第一阶段在 `Store.WithWrite` 内按 `id` 升序扫描全部 `blobs`，判定显式持有者归零后收集删除语句，并在有候选时以单次事务提交。退出写作用域后，第二阶段无条件重新查询存活 `blobs.relative_path`，再递归遍历 `media.Root()` 删除所有未登记文件与中断留下的 `*.tmp`。文件删除仅忽略 `fs.ErrNotExist`；其他错误返回 `asset: remove orphaned media file ...` 包装并立即停止遍历，已提交的第一阶段删行及此前已删除的文件保持生效
+`CleanupIncompleteArchives` 第一阶段在 `Store.WithWrite` 内清理非活跃的 `pending`/`failed` 素材行，并按 `id` 升序扫描全部 `blobs`，跳过活跃上传关联的 `blob_id` 且在显式持有者归零后收集删除语句，并在有候选时以单次事务提交。退出写作用域后，第二阶段无条件重新查询存活 `blobs.relative_path`，再递归遍历 `media.Root()` 删除未受保护的文件与中断留下的 `*.tmp`；对不在初始快照中的文件（及缩略图对应的源文件）先检查内存活跃路径再复核 `blobs` 表，防止并发上传在临时文件创建或刚提交注销时被误删。文件删除仅忽略 `fs.ErrNotExist`；其他错误返回 `asset: remove orphaned media file ...` 包装并立即停止遍历，已提交的第一阶段删行及此前已删除的文件保持生效
 
 应用装配在注册资源库 `BlobHolderChecker` 后、设置上传处理器与绑定前调用 `CleanupIncompleteArchives`；清理错误中止启动
 

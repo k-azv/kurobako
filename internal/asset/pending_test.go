@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -258,52 +260,221 @@ func TestPendingUploadExcludedDuringRuntimeGCAndCleanedOnRestart(t *testing.T) {
 	}
 }
 
+func assertBlobContent(t *testing.T, f *mediaFixture, blobID string, want []byte) {
+	t.Helper()
+	reader, err := f.service.OpenBlob(f.ctx, blobID)
+	if err != nil {
+		t.Fatalf("OpenBlob(%s) failed: %v", blobID, err)
+	}
+	defer reader.Close()
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatalf("read blob %s failed: %v", blobID, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("blob %s content mismatch: got %d bytes, want %d bytes", blobID, len(got), len(want))
+	}
+}
+
 func TestPendingUploadConcurrentReclaimAndCleanup(t *testing.T) {
 	t.Parallel()
 	f := openMediaFixture(t)
 
-	const uploads = 6
-	var wg sync.WaitGroup
-	errs := make(chan error, uploads*2)
+	const (
+		uploadWorkers    = 6
+		uploadsPerWorker = 6
+		cleanupWorkers   = 4
+		totalUploads     = uploadWorkers * uploadsPerWorker
+	)
 
-	for i := range uploads {
-		wg.Add(2)
-		go func(idx int) {
-			defer wg.Done()
-			pending, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "concurrent.png")
-			if err != nil {
-				errs <- err
-				return
-			}
-			ready, err := f.service.CompletePendingUpload(f.ctx, pending.ID, "concurrent.png", "image/png", bytes.NewReader(testkit.PNGShade(4, 3, uint8(idx+1))))
-			if err != nil {
-				errs <- err
-				return
-			}
-			if err := f.service.ReclaimUnreferencedBlobs(f.ctx, []string{ready.BlobID}); err != nil {
-				errs <- err
-			}
-		}(i)
+	var (
+		uploadWG  sync.WaitGroup
+		cleanupWG sync.WaitGroup
+		stopGC    atomic.Bool
+		gcRuns    atomic.Int64
+		mu        sync.Mutex
+		expected  = make(map[string][]byte, totalUploads)
+		errs      = make(chan error, totalUploads*4+cleanupWorkers*4)
+	)
+
+	for range cleanupWorkers {
+		cleanupWG.Add(1)
 		go func() {
-			defer wg.Done()
-			if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
-				errs <- err
+			defer cleanupWG.Done()
+			for !stopGC.Load() {
+				if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+					errs <- err
+					return
+				}
+				gcRuns.Add(1)
 			}
 		}()
 	}
-	wg.Wait()
+
+	for worker := range uploadWorkers {
+		uploadWG.Add(1)
+		go func(workerID int) {
+			defer uploadWG.Done()
+			for round := range uploadsPerWorker {
+				shade := uint8(workerID*uploadsPerWorker + round + 1)
+				payload := testkit.PNGShade(4, 3, shade)
+				name := fmt.Sprintf("concurrent-%d-%d.png", workerID, round)
+
+				pending, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", name)
+				if err != nil {
+					errs <- err
+					return
+				}
+				ready, err := f.service.CompletePendingUpload(f.ctx, pending.ID, name, "image/png", bytes.NewReader(payload))
+				if err != nil {
+					errs <- err
+					return
+				}
+				mu.Lock()
+				expected[ready.ID] = payload
+				mu.Unlock()
+
+				if err := f.service.ReclaimUnreferencedBlobs(f.ctx, []string{ready.BlobID}); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(worker)
+	}
+
+	uploadWG.Wait()
+	stopGC.Store(true)
+	cleanupWG.Wait()
 	close(errs)
 	for err := range errs {
 		t.Fatal(err)
 	}
+	if gcRuns.Load() == 0 {
+		t.Fatal("expected concurrent cleanup workers to run at least once")
+	}
+
+	// 收尾再跑一次清理，验证所有已提交资产及其磁盘文件在后续清理中依然完整存在
+	if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	assets, err := f.service.ListProjectAssets(f.ctx, "project-1")
-	if err != nil || len(assets) != uploads {
-		t.Fatalf("assets = %d, err=%v", len(assets), err)
+	if err != nil || len(assets) != totalUploads {
+		t.Fatalf("assets = %d, want %d, err=%v", len(assets), totalUploads, err)
 	}
 	for _, record := range assets {
 		if record.Status != asset.StatusReady || record.BlobID == "" {
 			t.Fatalf("unexpected asset state: %#v", record)
 		}
+		want, ok := expected[record.ID]
+		if !ok {
+			t.Fatalf("unexpected asset id %s", record.ID)
+		}
+		assertBlobContent(t, f, record.BlobID, want)
+	}
+}
+
+func TestPendingUploadCommitSurvivesConcurrentCleanupWithOrphans(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+
+	// 预先放置一批孤儿文件，拉长 CleanupIncompleteArchives 的目录遍历时间，放大与提交/注销的交错窗口
+	orphans := make([]string, 0, 40)
+	for i := range 20 {
+		tmpOrphan := filepath.Join(f.media.Root(), fmt.Sprintf("import-stale-%02d.tmp", i))
+		pngOrphan := filepath.Join(f.media.Root(), fmt.Sprintf("orphan-%02d.png", i))
+		if err := os.WriteFile(tmpOrphan, []byte("stale-tmp"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(pngOrphan, []byte("stale-png"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		orphans = append(orphans, tmpOrphan, pngOrphan)
+	}
+
+	const (
+		uploadWorkers    = 4
+		uploadsPerWorker = 8
+		cleanupWorkers   = 3
+		totalUploads     = uploadWorkers * uploadsPerWorker
+	)
+
+	var (
+		uploadWG  sync.WaitGroup
+		cleanupWG sync.WaitGroup
+		stopGC    atomic.Bool
+		mu        sync.Mutex
+		committed = make(map[string]struct {
+			blobID  string
+			payload []byte
+		}, totalUploads)
+		errs = make(chan error, totalUploads*2+cleanupWorkers*2)
+	)
+
+	for range cleanupWorkers {
+		cleanupWG.Add(1)
+		go func() {
+			defer cleanupWG.Done()
+			for !stopGC.Load() {
+				if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}()
+	}
+
+	for worker := range uploadWorkers {
+		uploadWG.Add(1)
+		go func(workerID int) {
+			defer uploadWG.Done()
+			for round := range uploadsPerWorker {
+				payload := testkit.PNGShade(5, 4, uint8(workerID*uploadsPerWorker+round+10))
+				name := fmt.Sprintf("commit-race-%d-%d.png", workerID, round)
+
+				pending, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", name)
+				if err != nil {
+					errs <- err
+					return
+				}
+				ready, err := f.service.CompletePendingUpload(f.ctx, pending.ID, name, "image/png", bytes.NewReader(payload))
+				if err != nil {
+					errs <- err
+					return
+				}
+				mu.Lock()
+				committed[ready.ID] = struct {
+					blobID  string
+					payload []byte
+				}{blobID: ready.BlobID, payload: payload}
+				mu.Unlock()
+			}
+		}(worker)
+	}
+
+	uploadWG.Wait()
+	stopGC.Store(true)
+	cleanupWG.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, orphanPath := range orphans {
+		requireMissing(t, orphanPath)
+	}
+
+	if len(committed) != totalUploads {
+		t.Fatalf("committed = %d, want %d", len(committed), totalUploads)
+	}
+	for assetID, want := range committed {
+		got, err := f.service.GetAsset(f.ctx, assetID)
+		if err != nil || got.Status != asset.StatusReady || got.BlobID != want.blobID {
+			t.Fatalf("asset %s = %#v, err=%v", assetID, got, err)
+		}
+		assertBlobContent(t, f, want.blobID, want.payload)
 	}
 }

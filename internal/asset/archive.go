@@ -73,13 +73,14 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 		return Blob{}, "", err
 	}
 	blobID := rand.Text()
-	temporary, err := os.CreateTemp(service.media.Root(), "import-*.tmp")
-	if err != nil {
-		return Blob{}, "", fmt.Errorf("asset: create temporary media: %w", err)
-	}
-	temporaryPath := temporary.Name()
+	temporaryPath := filepath.Join(service.media.Root(), "import-"+blobID+".tmp")
+	// 先登记活跃临时路径再创建磁盘文件，消除创建与追踪之间被并发 CleanupIncompleteArchives 误删的窗口
 	if pendingAssetID != "" {
 		service.trackPendingPath(pendingAssetID, temporaryPath)
+	}
+	temporary, err := os.OpenFile(temporaryPath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		return Blob{}, "", fmt.Errorf("asset: create temporary media: %w", err)
 	}
 	defer func() {
 		_ = temporary.Close()

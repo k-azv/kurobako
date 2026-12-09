@@ -485,6 +485,9 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 	root := service.media.Root()
 	return filepath.WalkDir(root, func(currentPath string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
+			if errors.Is(walkErr, fs.ErrNotExist) && currentPath != root {
+				return nil
+			}
 			return walkErr
 		}
 		if err := ctx.Err(); err != nil {
@@ -498,17 +501,47 @@ func (service *Service) CleanupIncompleteArchives(ctx context.Context) error {
 			return err
 		}
 		slashPath := filepath.ToSlash(relativePath)
-		if registered[slashPath] || service.isActivePendingPath(slashPath) {
+		protected, err := service.isManagedPathProtected(ctx, slashPath, registered)
+		if err != nil {
+			return err
+		}
+		if protected {
 			return nil
 		}
-		if source, isThumbnail := platform.ThumbnailSource(slashPath); isThumbnail && (registered[source] || service.isActivePendingPath(source)) {
-			return nil
+		if source, isThumbnail := platform.ThumbnailSource(slashPath); isThumbnail {
+			sourceProtected, err := service.isManagedPathProtected(ctx, source, registered)
+			if err != nil {
+				return err
+			}
+			if sourceProtected {
+				return nil
+			}
 		}
 		if err := os.Remove(currentPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("asset: remove orphaned media file %s: %w", currentPath, err)
 		}
 		return nil
 	})
+}
+
+func (service *Service) isManagedPathProtected(ctx context.Context, slashPath string, registered map[string]bool) (bool, error) {
+	if registered[slashPath] {
+		return true, nil
+	}
+	// 必须先检查 activePending 再复核 blobs 表：CompletePendingUpload 在数据库事务提交后才注销 activePending，
+	// 因此若此处已非活跃，刚提交的正式文件在随后的数据库查询中必然可见
+	if service.isActivePendingPath(slashPath) {
+		return true, nil
+	}
+	return service.hasBlobRelativePath(ctx, slashPath)
+}
+
+func (service *Service) hasBlobRelativePath(ctx context.Context, slashPath string) (bool, error) {
+	rows, err := service.store.Query(ctx, "SELECT 1 FROM blobs WHERE relative_path=? LIMIT 1", slashPath)
+	if err != nil {
+		return false, err
+	}
+	return len(rows.Values) > 0, nil
 }
 
 func (service *Service) DeleteProjectStatements(ctx context.Context, projectID string) ([]sqlite.Statement, []string, error) {

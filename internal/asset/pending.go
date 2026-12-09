@@ -186,6 +186,7 @@ func (service *Service) CompletePendingUpload(ctx context.Context, assetID, file
 	if pending.Status != StatusPending {
 		return Asset{}, fmt.Errorf("%w: %s (%s)", ErrUploadNotPending, assetID, pending.Status)
 	}
+	// activePending 必须在数据库事务提交后再注销，与 CleanupIncompleteArchives 先查 activePending 再复核 blobs 表的顺序配对
 	service.registerPending(assetID)
 	defer service.unregisterPending(assetID)
 
