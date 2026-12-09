@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
-import { act, useRef } from "react";
-import { handleNodeClick, handleNodeDoubleClick } from "@/features/canvas/canvasSurface";
+import { act, useState } from "react";
+import { createStore } from "zustand/vanilla";
 import {
   NodeNameContext,
+  NodeNameControl,
   type NodeNameContextValue,
   type NodeNameEditorState,
-} from "@/features/canvas/contexts";
-import { NodeNameControl } from "@/features/canvas/nodes/NodeNameControl";
+  type NodeNameEditorStoreState,
+} from "@/components/shared/NodeNameControl";
+import { handleNodeClick, handleNodeDoubleClick } from "@/features/canvas/canvasSurface";
 import { click, pressKey, render, setInput, waitFor } from "./helpers/dom";
 
 async function renderNameControl(surface: "floating" | "dock", initialName = "图片 1") {
@@ -14,24 +16,20 @@ async function renderNameControl(surface: "floating" | "dock", initialName = "�
   const closes: boolean[] = [];
 
   function Harness() {
-    const editorRef = useRef<NodeNameEditorState | null>(null);
-    const listeners = useRef(new Set<() => void>());
+    const [editorStore] = useState(() =>
+      createStore<NodeNameEditorStoreState>(() => ({ editor: null })),
+    );
     const setEditor = (next: NodeNameEditorState | null) => {
-      editorRef.current = next;
-      for (const fn of Array.from(listeners.current)) fn();
+      editorStore.setState({ editor: next });
     };
     const value: NodeNameContextValue = {
-      subscribeEditor: (fn) => {
-        listeners.current.add(fn);
-        return () => listeners.current.delete(fn);
-      },
-      getEditor: () => editorRef.current,
+      editorStore,
       nameFor: () => initialName,
       beginRename: (nodeID, nextSurface, returnFocus) =>
         setEditor({ nodeID, surface: nextSurface, returnFocus }),
       closeRename: (restoreFocus) => {
         closes.push(restoreFocus);
-        const returnFocus = editorRef.current?.returnFocus ?? null;
+        const returnFocus = editorStore.getState().editor?.returnFocus ?? null;
         setEditor(null);
         if (restoreFocus) requestAnimationFrame(() => returnFocus?.focus({ preventScroll: true }));
       },

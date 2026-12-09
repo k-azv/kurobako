@@ -1,40 +1,13 @@
 import { createContext } from "react";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import type { NodeVersion } from "@/api/client";
-import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import type {
   VersionApplyOutcome,
   VersionDeleteResult,
   VersionSwitchResult,
-} from "./draftOverwritePreview";
+} from "@/components/shared/workspaceContracts";
+import type { DraftPreviewPlan } from "@/lib/draftOverwrite";
 import type { CanvasPlaybackArbitrator, PlaybackFocusRegistry } from "./usePlaybackLifecycle";
-
-export type NodeNameSurface = "floating" | "dock";
-
-export interface NodeNameEditorState {
-  nodeID: string;
-  surface: NodeNameSurface;
-  returnFocus: HTMLElement | null;
-}
-
-export interface NodeNameContextValue {
-  subscribeEditor: (listener: () => void) => () => void;
-  getEditor: () => NodeNameEditorState | null;
-  nameFor: (nodeID: string) => string | undefined;
-  beginRename: (nodeID: string, surface: NodeNameSurface, returnFocus: HTMLElement | null) => void;
-  closeRename: (restoreFocus: boolean) => void;
-  saveRename: (nodeID: string, name: string, restoreFocus: boolean) => Promise<boolean>;
-}
-
-const noopSubscribe = () => () => {};
-
-export const NodeNameContext = createContext<NodeNameContextValue>({
-  subscribeEditor: noopSubscribe,
-  getEditor: () => null,
-  nameFor: () => undefined,
-  beginRename: () => {},
-  closeRename: () => {},
-  saveRename: async () => false,
-});
 
 export const TextDocumentContext = createContext<{
   body: (nodeID: string) => string | undefined;
@@ -56,10 +29,15 @@ interface PlaybackSuspensionContextValue extends PlaybackFocusRegistry {
   arbitrator: CanvasPlaybackArbitrator;
 }
 
+const defaultPlaybackStore = createStore<{ readonly playingID: string | null }>(() => ({
+  playingID: null,
+}));
+
 export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContextValue>({
   suspended: false,
   selectedNodeID: null,
   arbitrator: {
+    store: defaultPlaybackStore,
     startPlayback: () => {},
     reportPlayback: () => {},
     finishPlayback: () => {},
@@ -72,9 +50,16 @@ export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContext
 
 export const NodeResizeContext = createContext<(nodeID: string) => void>(() => {});
 
+export interface ExpandedVersionStoreState {
+  readonly expandedNodeID: string | null;
+}
+
+const defaultExpandedStore = createStore<ExpandedVersionStoreState>(() => ({
+  expandedNodeID: null,
+}));
+
 export interface VersionSelectorContextValue {
-  subscribeExpanded: (listener: () => void) => () => void;
-  getExpandedNodeID: () => string | null;
+  expandedStore: StoreApi<ExpandedVersionStoreState>;
   setExpandedNodeID: (nodeID: string | null) => void;
   onRequestSwitchVersion: (
     nodeID: string,
@@ -103,8 +88,7 @@ export interface VersionSelectorContextValue {
 }
 
 export const VersionSelectorContext = createContext<VersionSelectorContextValue>({
-  subscribeExpanded: noopSubscribe,
-  getExpandedNodeID: () => null,
+  expandedStore: defaultExpandedStore,
   setExpandedNodeID: () => {},
   onRequestSwitchVersion: async () => ({ apply: null }),
   onPreviewVersionConfig: async () => ({

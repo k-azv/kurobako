@@ -18,7 +18,7 @@
 
 ## 接口设计与回调约束
 
-- 优先使用具名方法、显式联合类型与 `switch` 分发（参考 [taskState.ts](src/lib/taskState.ts) 与 [playbackVolume.ts](src/features/media/playbackVolume.ts)），不要为了泛化将多个独立业务动作压缩为接收通用 `execute` 或 `plan` 回调的单一入口
+- 优先使用具名方法、显式联合类型与 `switch` 分发（参考 [taskState.ts](src/lib/taskState.ts) 与 [playbackVolume.ts](src/components/shared/playbackVolume.ts)），不要为了泛化将多个独立业务动作压缩为接收通用 `execute` 或 `plan` 回调的单一入口
 - 单个公开方法不得堆叠多个可选行为或生命周期钩子回调；需要不同策略时应拆分为具名方法或独立策略类型
 - 禁止多层嵌套回调包装：接收回调的方法内部不得再层层构造闭包并转交给另一层回调包装执行
 - 串行队列、锁、屏障等并发原语应封装为独立小模块（如 [asyncQueue.ts](src/lib/asyncQueue.ts) 的 `SerialQueue`），不在业务模块中重复手写 `.then()` 链或 `new Promise` 延迟解析样板
@@ -56,6 +56,13 @@
 ## 静态检查与代码审查
 
 - `bun run lint` 扫描仓库中的手写 JavaScript 和 TypeScript；MyGo 生成的 [src/mygo.ts](src/mygo.ts) 由生成器维护，Oxlint 规则和目录依赖约束由 [.oxlintrc.json](.oxlintrc.json) 定义
-- `bun run check:arch`（[check-arch-gates.mjs](scripts/check-arch-gates.mjs)）强制禁止 `index.ts(x)` barrel 文件、禁止 `src/api/` 之外直接导入 `src/mygo.ts`、禁止 `src/api/` 与 `canvasStore.ts` 之外直接订阅 `resourceChanged`，并锁定跨 feature 依赖基线只减不增
+- `bun run check:arch` 依次执行基于 AST 的前端架构门禁（[check-arch-gates.mjs](scripts/check-arch-gates.mjs)）与 Go 包依赖测试（`internal/platform` 的 `TestModuleDependencies`）：强制禁止 `index.ts(x)/mts/cts` barrel 文件、禁止平级 `src/features/*` 跨目录导入（仅 `src/App.tsx` 与 `src/features/workspace/Workspace.tsx` 做顶层单向装配）、禁止 `src/components/` 反向导入 `src/features/`、禁止 `src/api/` 之外直接导入 `src/mygo.ts` 或 `mygo-runtime` 的底层 `call`/`event`、禁止 `src/api/` 之外直接订阅 `resourceChanged`、限制 `src/lib/asyncQueue.ts` 仅由 `src/api/` 与 `src/features/canvas/` 导入，并禁止 `src/features/` 导出 `class` 或直接调用 `useSyncExternalStore`
 - `bun run check:dead`（[knip.json](knip.json)）检测未使用的文件、导出、类型与依赖，阻止废弃代码与临时 shim 残留
 - 完成复杂功能或跨模块改动后，应独立执行一次 `code-review`，清理增量实现阶段遗留的临时钩子与冗余状态
+
+## 门禁维护规则
+
+仓库的 7 处自动门禁配置（[.oxlintrc.json](.oxlintrc.json)、[.oxfmtrc.json](.oxfmtrc.json)、[tsconfig.json](tsconfig.json)、[check-arch-gates.mjs](scripts/check-arch-gates.mjs)、[knip.json](knip.json)、[check-test-hygiene.mjs](scripts/check-test-hygiene.mjs) 及 `internal/platform` 的 `TestModuleDependencies` / [hygiene_test.go](internal/testkit/hygiene_test.go)）遵循统一维护边界：
+
+- **日常功能开发与缺陷修复**：门禁报错一律通过重构业务代码、提炼共享组件至 `src/components/shared/`、下沉纯工具至 `src/lib/` 或删除死代码解决；严禁通过新增白名单、豁免列表、基线条目、`ignoreIssues` 或关闭规则来绕过检查
+- **允许调整门禁边界的唯一场景**：新增独立业务领域包（如 Go `internal/<new-domain>/` 或前端新顶层装配壳）、引入新的基础设施层或调整仓库级工具链契约，且须在同一次变更中同步更新本文件与对应架构文档说明原因

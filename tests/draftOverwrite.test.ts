@@ -6,13 +6,13 @@ import {
   type DraftPreviewRepository,
 } from "@/features/canvas/draftOverwritePreview";
 import {
-  DraftPreviewChangedError,
   computeSavedPromptDraftPreview,
   computeVersionDraftPreview,
   defaultDraftSelection,
   isDraftNonEmpty,
+  isDraftPreviewConflict,
   type DraftPreviewAsset,
-} from "@/features/configuration/draftOverwrite";
+} from "@/lib/draftOverwrite";
 import type {
   Asset,
   AssetMetadata,
@@ -281,16 +281,16 @@ describe("draft overwrite basis freshness guard", () => {
         "node",
         { revision: 3, wires: [] },
         async () => makeDraft({ revision: 4 }),
-      ),
-    ).rejects.toBeInstanceOf(DraftPreviewChangedError);
+      ).catch((cause) => isDraftPreviewConflict(cause)),
+    ).resolves.toBe(true);
 
     await expect(
       assertDraftPreviewCurrent(
         "node",
         { revision: 4, wires: ["source\u0000asset-a\u0000reference"] },
         async () => makeDraft({ revision: 4, references: [nr("source", "asset-b")] }),
-      ),
-    ).rejects.toBeInstanceOf(DraftPreviewChangedError);
+      ).catch((cause) => isDraftPreviewConflict(cause)),
+    ).resolves.toBe(true);
 
     await expect(
       assertDraftPreviewCurrent(

@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { DraftApplyNotice } from "@/features/configuration/DraftOverwriteDialog";
+import { DraftApplyNotice } from "@/components/shared/DraftOverwriteDialog";
 import { click, render } from "./helpers/dom";
 
 describe("DraftApplyNotice", () => {

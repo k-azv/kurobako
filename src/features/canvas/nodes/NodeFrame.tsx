@@ -5,7 +5,7 @@ import type { NodeKind } from "@/components/nodeKinds";
 import { taskNodeOverlayState } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { NodeResizeContext } from "@/features/canvas/contexts";
-import { NodeNameControl } from "./NodeNameControl";
+import { NodeNameControl } from "@/components/shared/NodeNameControl";
 
 interface CanvasNodeData extends Record<string, unknown> {
   name: string;

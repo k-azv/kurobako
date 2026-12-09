@@ -6,56 +6,50 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type RefObject,
 } from "react";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import type { MediaPreview } from "@/api/client";
-import type { MediaPlaybackHandlers, PlaybackArbitrator } from "@/features/media/mediaPlayback";
-import { useManagedMediaElement, useMediaConsumers } from "@/features/media/managedMedia";
-import { useMediaPlayback } from "@/features/media/useMediaPlayback";
+import { useManagedMediaElement, useMediaConsumers } from "@/components/shared/managedMedia";
+import { useMediaPlayback } from "@/components/shared/useMediaPlayback";
+import type { MediaPlaybackHandlers, PlaybackArbitrator } from "@/lib/mediaPlayback";
 import { isPlaybackSuspendedFocusTarget } from "@/lib/uiTargets";
 import { PlaybackSuspensionContext } from "./contexts";
 
 export interface CanvasPlaybackArbitrator extends PlaybackArbitrator {
+  readonly store: StoreApi<{ readonly playingID: string | null }>;
   getPlayingID(): string | null;
   subscribe(listener: () => void): () => void;
 }
 
-export class CanvasPlaybackCoordinator implements PlaybackArbitrator, CanvasPlaybackArbitrator {
-  private requestedID: string | null = null;
-  private playingID: string | null = null;
-  private readonly listeners = new Set<() => void>();
+export function createCanvasPlaybackCoordinator(): CanvasPlaybackArbitrator {
+  const store = createStore<{ readonly playingID: string | null }>(() => ({ playingID: null }));
+  let requestedID: string | null = null;
 
-  readonly startPlayback = (id: string): void => {
-    this.requestedID = id;
-    this.publishPlayingID(id);
+  const publishPlayingID = (id: string | null): void => {
+    if (store.getState().playingID === id) return;
+    store.setState({ playingID: id });
   };
 
-  readonly reportPlayback = (id: string): void => {
-    // <video>/<audio> 的 play 事件异步投递，拒绝已被新播放取代的旧元素回执
-    if (this.requestedID !== id) return;
-    this.publishPlayingID(id);
+  return {
+    store,
+    startPlayback: (id: string): void => {
+      requestedID = id;
+      publishPlayingID(id);
+    },
+    reportPlayback: (id: string): void => {
+      // <video>/<audio> 的 play 事件异步投递，拒绝已被新播放取代的旧元素回执
+      if (requestedID !== id) return;
+      publishPlayingID(id);
+    },
+    finishPlayback: (id: string): void => {
+      if (requestedID === id) requestedID = null;
+      if (store.getState().playingID === id) publishPlayingID(null);
+    },
+    getPlayingID: (): string | null => store.getState().playingID,
+    subscribe: (listener: () => void): (() => void) => store.subscribe(() => listener()),
   };
-
-  readonly finishPlayback = (id: string): void => {
-    if (this.requestedID === id) this.requestedID = null;
-    if (this.playingID === id) this.publishPlayingID(null);
-  };
-
-  readonly getPlayingID = (): string | null => this.playingID;
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
-
-  private publishPlayingID(id: string | null): void {
-    if (this.playingID === id) return;
-    this.playingID = id;
-    for (const listener of this.listeners) listener();
-  }
 }
 
 export interface FocusEventLike {
@@ -204,7 +198,7 @@ export interface CanvasPlaybackState extends PlaybackFocusRegistry {
 }
 
 export function useCanvasPlayback(): CanvasPlaybackState {
-  const arbitrator = useMemo(() => new CanvasPlaybackCoordinator(), []);
+  const arbitrator = useMemo(() => createCanvasPlaybackCoordinator(), []);
   const focus = useMemo(
     () => createCanvasPlaybackFocus({ isSuspendedTarget: isPlaybackSuspendedFocusTarget }),
     [],
@@ -303,10 +297,10 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
     }
   }, [nodeID, selectedNodeID]);
 
-  const anotherNodePlaying = useSyncExternalStore(arbitrator.subscribe, () => {
-    const active = arbitrator.getPlayingID();
-    return active !== null && active !== nodeID;
-  });
+  const anotherNodePlaying = useStore(
+    arbitrator.store,
+    (state) => state.playingID !== null && state.playingID !== nodeID,
+  );
   const suspended = suspensionActive || focusSuspended || selectionSuspended || anotherNodePlaying;
 
   useEffect(() => {

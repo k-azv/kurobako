@@ -15,7 +15,7 @@ import {
 } from "@/features/configuration/configurationPanelView";
 import {
   ConfigurationReferences,
-  DraftReferenceSlotTracker,
+  createDraftReferenceSlotTracker,
   SortableReferenceSlot,
   type ConfigurationReferencesProps,
 } from "@/features/configuration/configurationReferences";
@@ -175,7 +175,7 @@ describe("configuration reference origins & entry", () => {
   });
 
   test("shows the same link origin inside an upstream text capsule", () => {
-    const slots = new DraftReferenceSlotTracker().resolve([nodeReferenceSlot("text-node", "")]);
+    const slots = createDraftReferenceSlotTracker().resolve([nodeReferenceSlot("text-node", "")]);
     const html = renderToStaticMarkup(
       <ConfigurationTextReferences
         slots={slots}

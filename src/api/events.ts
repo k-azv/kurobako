@@ -18,7 +18,7 @@ export function readChangeRevision(change: Change): number {
 }
 
 export function createResourceEventHub(source: ResourceChangeSource): ResourceEventHub {
-  const listeners = new Set<ResourceChangeListener>();
+  const listeners = new Map<symbol, ResourceChangeListener>();
   let unsubscribeSource: (() => void) | null = null;
   let lastRevision = 0;
 
@@ -28,7 +28,7 @@ export function createResourceEventHub(source: ResourceChangeSource): ResourceEv
       lastRevision = revision;
     }
     const normalized: ResourceChange = { ...rawChange, revision };
-    for (const listener of Array.from(listeners)) {
+    for (const listener of Array.from(listeners.values())) {
       listener(normalized);
     }
   };
@@ -38,12 +38,13 @@ export function createResourceEventHub(source: ResourceChangeSource): ResourceEv
       if (listeners.size === 0) {
         unsubscribeSource = source(dispatch);
       }
-      listeners.add(listener);
+      const token = Symbol("resource-change-listener");
+      listeners.set(token, listener);
       let active = true;
       return () => {
         if (!active) return;
         active = false;
-        listeners.delete(listener);
+        listeners.delete(token);
         if (listeners.size === 0 && unsubscribeSource) {
           const release = unsubscribeSource;
           unsubscribeSource = null;

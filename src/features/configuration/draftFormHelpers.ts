@@ -8,21 +8,9 @@ import type {
   ParameterOption,
   ValidationIssue,
 } from "@/api/client";
-import type { NodeKind } from "@/components/nodeKinds";
+import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
 
-export interface SelectedNodeAnchor {
-  nodeID: string;
-  type: NodeKind;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  right: number;
-  bottom: number;
-  centerX: number;
-  centerY: number;
-  drawerBottom?: number;
-}
+export type { SelectedNodeAnchor };
 
 export interface FooterParameterGroup {
   label: string;
@@ -52,7 +40,7 @@ export interface ConfigurationDockLayout {
   placement: "above" | "below" | "viewport";
 }
 
-export function formatRoleLabel(role: string): string {
+function formatRoleLabel(role: string): string {
   switch (role) {
     case "first_frame":
       return "首帧";
@@ -65,7 +53,7 @@ export function formatRoleLabel(role: string): string {
   }
 }
 
-export function formatMediaKindLabel(kind: string): string {
+function formatMediaKindLabel(kind: string): string {
   switch (kind) {
     case "image":
       return "图片";

@@ -9,10 +9,16 @@ import {
   type SelectVersionResult,
 } from "@/api/client";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
+import type {
+  DraftApplicationReceipt,
+  VersionApplyOutcome,
+  VersionDeleteResult,
+  VersionSwitchResult,
+} from "@/components/shared/workspaceContracts";
 import {
-  DraftPreviewChangedError,
   computeSavedPromptDraftPreview,
   computeVersionDraftPreview,
+  createDraftPreviewChangedError,
   defaultDraftSelection,
   draftPreviewBasis,
   isDraftPreviewConflict,
@@ -21,9 +27,10 @@ import {
   type DraftPreviewAsset,
   type DraftPreviewBasis,
   type DraftPreviewPlan,
-} from "@/features/configuration/draftOverwrite";
-import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
+} from "@/lib/draftOverwrite";
 import { translateLibraryError } from "@/lib/errorMessages";
+
+export type { VersionApplyOutcome };
 
 export interface DraftPreviewRepository {
   listModels(nodeKind: string): Promise<Awaited<ReturnType<typeof api.generation.listModels>>>;
@@ -69,7 +76,7 @@ export async function assertDraftPreviewCurrent(
 ): Promise<void> {
   const fresh = await load(nodeID);
   if (!sameDraftPreviewBasis(basis, draftPreviewBasis(fresh))) {
-    throw new DraftPreviewChangedError();
+    throw createDraftPreviewChangedError();
   }
 }
 
@@ -200,22 +207,6 @@ function previewAsset(asset: Asset): DraftPreviewAsset {
     name: asset.name,
     kind: asset.kind,
   };
-}
-
-export type VersionApplyOutcome =
-  | { status: "applied"; message: string }
-  | { status: "write-failed"; message: string }
-  | { status: "reload-failed"; message: string }
-  | { status: "preview-changed"; message: string }
-  | { status: "cancelled"; message: string };
-
-export interface VersionSwitchResult {
-  apply: VersionApplyOutcome | null;
-}
-
-export interface VersionDeleteResult {
-  remaining: NodeVersion[];
-  collapsed: boolean;
 }
 
 export interface CanvasVersionOperationsDeps {
@@ -486,6 +477,7 @@ export function createCanvasVersionOperations(
         deps.onDraftApplied({
           nodeID,
           label: `已应用 V${version.version_number} 配置到草稿`,
+          undoScope: "canvas",
         });
       } else {
         try {

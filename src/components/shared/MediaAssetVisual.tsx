@@ -1,12 +1,15 @@
 import { AudioLines, Film, ImageIcon } from "@/components/ui/icons";
-import type { MediaPreview } from "@/api/client";
-import { mediaPosterThumbnailURL, mediaThumbnailURL } from "./mediaAssets";
+import type { MediaPreview, NodeVersion } from "@/api/client";
+import { mediaPosterThumbnailURL, mediaThumbnailURL } from "@/lib/mediaAssets";
+import type { VersionKind } from "./workspaceContracts";
 
 const visualByKind = {
   image: { Icon: ImageIcon, label: "空媒体" },
   video: { Icon: Film, label: "视频" },
   audio: { Icon: AudioLines, label: "音频" },
 } as const;
+
+const versionWaveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
 export function MediaAssetVisual({
   kind,
@@ -68,5 +71,54 @@ export function MediaAssetVisual({
       <Icon size={mode === "thumbnail" ? 22 : 16} />
       {mode === "thumbnail" ? <small>{visual.label}</small> : null}
     </span>
+  );
+}
+
+export function VersionVisual({
+  version,
+  kind,
+}: {
+  version: NodeVersion;
+  kind: VersionKind;
+}): React.JSX.Element {
+  const media = version.media;
+  if (!media?.media_url) {
+    return (
+      <span className="version-visual-placeholder">
+        <MediaAssetVisual kind={kind} mode="icon" />
+      </span>
+    );
+  }
+  if (kind === "audio") {
+    return (
+      <span className="version-audio-preview">
+        <span aria-hidden="true">
+          {versionWaveformHeights.map((height, index) => (
+            <i key={`${height}-${index}`} style={{ height: `${height}px` }} />
+          ))}
+        </span>
+        <b>V{version.version_number}</b>
+      </span>
+    );
+  }
+  if (kind === "video") {
+    return (
+      <video
+        src={media.media_url}
+        aria-label={media.name || `版本 V${version.version_number}`}
+        muted
+        playsInline
+        preload="metadata"
+      />
+    );
+  }
+  return (
+    <img
+      src={media.media_url}
+      alt={media.name || `版本 V${version.version_number}`}
+      draggable={false}
+      decoding="async"
+      loading="lazy"
+    />
   );
 }

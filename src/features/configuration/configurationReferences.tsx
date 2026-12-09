@@ -33,15 +33,15 @@ import {
   type ReferenceSlot,
 } from "@/api/client";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
+import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
+import { claimDomFileDrop } from "@/lib/fileDrop";
 import {
   droppedMediaFromDataTransfer,
   hasDraggedFiles,
   mediaKindFromFile,
   mediaKindFromPath,
   roleLabel,
-} from "@/features/media/mediaAssets";
-import { claimDomFileDrop } from "@/features/media/fileDrop";
+} from "@/lib/mediaAssets";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
 import { referenceKindRejection } from "./draftFormHelpers";
 
@@ -60,14 +60,19 @@ export const quotaLabels: Record<QuotaKind, string> = {
   audio: "音频参考",
 };
 
-export class ReferenceAdmissionRejectionError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ReferenceAdmissionRejectionError";
-  }
+const REFERENCE_ADMISSION_ERROR_NAME = "ReferenceAdmissionRejectionError";
+
+function createReferenceAdmissionRejectionError(message: string): Error {
+  const error = new Error(message);
+  error.name = REFERENCE_ADMISSION_ERROR_NAME;
+  return error;
 }
 
-export interface ReferenceSlotKeyEntry {
+export function isReferenceAdmissionRejectionError(error: unknown): boolean {
+  return error instanceof Error && error.name === REFERENCE_ADMISSION_ERROR_NAME;
+}
+
+interface ReferenceSlotKeyEntry {
   id: string;
   identity: string;
 }
@@ -83,71 +88,81 @@ export type ReferenceSlotEditCommand =
   | { kind: "remove_text"; sourceNodeID: string }
   | { kind: "reorder"; fromID: string; toID: string };
 
-export interface PlannedReferenceSlotEdit {
+interface PlannedReferenceSlotEdit {
   request: PlanNodeDraftEditRequest;
   nextEntries: ReferenceSlotKeyEntry[];
 }
 
-export interface ReferenceSlotPlanContext {
+interface ReferenceSlotPlanContext {
   isTextReference: (slot: ReferenceSlot) => boolean;
   sourceTypes: Record<string, string>;
 }
 
-export class DraftReferenceSlotTracker {
-  private next = 0;
-  private entries: ReferenceSlotKeyEntry[] = [];
-  // 仅由 planEdit 写入当前规划键表，并在 sync 提交后清空，不随推演在途的普通 resolve() 被清除
-  private reserved: ReferenceSlotKeyEntry[] = [];
-  private readonly bySlot = new WeakMap<ReferenceSlot, string>();
-
-  resolve(references: ReferenceSlot[]): KeyedReferenceSlot[] {
-    return this.computeKeys(references, true);
-  }
-
-  canApply(
+export interface DraftReferenceSlotTracker {
+  resolve: (references: ReferenceSlot[]) => KeyedReferenceSlot[];
+  canApply: (
     base: NodeDraft,
     command: ReferenceSlotEditCommand,
     isTextReference: (slot: ReferenceSlot) => boolean,
-  ): boolean {
-    return (
-      this.buildEdit(base, this.inspectKeys(base.references), command, {
-        isTextReference,
-        sourceTypes: {},
-      }) !== undefined
-    );
-  }
-
-  planEdit(
+  ) => boolean;
+  planEdit: (
     base: NodeDraft,
     command: ReferenceSlotEditCommand,
     context: ReferenceSlotPlanContext,
-  ): PlannedReferenceSlotEdit | undefined {
-    if (!this.canApply(base, command, context.isTextReference)) {
-      return undefined;
+  ) => PlannedReferenceSlotEdit | undefined;
+  sync: (applied: NodeDraft, entries: ReferenceSlotKeyEntry[], live?: NodeDraft) => void;
+}
+
+export function createDraftReferenceSlotTracker(): DraftReferenceSlotTracker {
+  let next = 0;
+  let entries: ReferenceSlotKeyEntry[] = [];
+  // 仅由 planEdit 写入当前规划键表，并在 sync 提交后清空，不随推演在途的普通 resolve() 被清除
+  let reserved: ReferenceSlotKeyEntry[] = [];
+  const bySlot = new WeakMap<ReferenceSlot, string>();
+
+  const computeKeys = (
+    references: ReferenceSlot[],
+    commit: boolean,
+    recordAsReserved = false,
+  ): KeyedReferenceSlot[] => {
+    const claimed = new Set<string>();
+    const directIDs = references.map((slot) => {
+      const existing = bySlot.get(slot);
+      if (existing) claimed.add(existing);
+      return existing;
+    });
+    const queued = new Set<string>(claimed);
+    const preferReserved = reserved.length > 0 && entriesMatchReferences(references, reserved);
+    const primaryPending = collectUnclaimedKeys(preferReserved ? reserved : entries, queued);
+    const fallbackPending = collectUnclaimedKeys(preferReserved ? entries : reserved, queued);
+    const resolved = references.map((slot, index) => {
+      const identity = referenceSlotIdentity(slot);
+      const matched =
+        directIDs[index] ??
+        primaryPending.get(identity)?.shift() ??
+        fallbackPending.get(identity)?.shift();
+      const id = matched ?? (commit ? `reference-slot-${++next}` : "");
+      if (commit) {
+        bySlot.set(slot, id);
+      }
+      return { id, identity, slot, index };
+    });
+    if (commit) {
+      const committed = stripSlotEntries(resolved);
+      entries = committed;
+      if (recordAsReserved) {
+        reserved = committed;
+      }
     }
-    return this.buildEdit(base, this.resolveForPlan(base.references), command, context);
-  }
+    return resolved;
+  };
 
-  sync(applied: NodeDraft, entries: ReferenceSlotKeyEntry[], live?: NodeDraft): void {
-    if (!entriesMatchReferences(applied.references, entries)) return;
-    this.entries = entries.map((entry) => ({ ...entry }));
-    this.reserved = [];
-    const bind = (references: ReferenceSlot[]): void => {
-      if (!entriesMatchReferences(references, entries)) return;
-      references.forEach((reference, index) => {
-        this.bySlot.set(reference, entries[index]!.id);
-      });
-    };
-    bind(applied.references);
-    if (live) bind(live.references);
-  }
-
-  private buildEdit(
+  const buildEdit = (
     base: NodeDraft,
     baseEntries: ReadonlyArray<KeyedReferenceSlot>,
     command: ReferenceSlotEditCommand,
     context: ReferenceSlotPlanContext,
-  ): PlannedReferenceSlotEdit | undefined {
+  ): PlannedReferenceSlotEdit | undefined => {
     switch (command.kind) {
       case "set_role": {
         if (!command.id) return undefined;
@@ -203,59 +218,41 @@ export class DraftReferenceSlotTracker {
         };
       }
     }
-  }
+  };
 
-  private inspectKeys(references: ReferenceSlot[]): KeyedReferenceSlot[] {
-    return this.computeKeys(references, false);
-  }
+  const canApply = (
+    base: NodeDraft,
+    command: ReferenceSlotEditCommand,
+    isTextReference: (slot: ReferenceSlot) => boolean,
+  ): boolean =>
+    buildEdit(base, computeKeys(base.references, false), command, {
+      isTextReference,
+      sourceTypes: {},
+    }) !== undefined;
 
-  private resolveForPlan(references: ReferenceSlot[]): KeyedReferenceSlot[] {
-    return this.computeKeys(references, true, true);
-  }
-
-  private computeKeys(
-    references: ReferenceSlot[],
-    commit: boolean,
-    recordAsReserved = false,
-  ): KeyedReferenceSlot[] {
-    const claimed = new Set<string>();
-    const directIDs = references.map((slot) => {
-      const existing = this.bySlot.get(slot);
-      if (existing) claimed.add(existing);
-      return existing;
-    });
-    const queued = new Set<string>(claimed);
-    const preferReserved =
-      this.reserved.length > 0 && entriesMatchReferences(references, this.reserved);
-    const primaryPending = collectUnclaimedKeys(
-      preferReserved ? this.reserved : this.entries,
-      queued,
-    );
-    const fallbackPending = collectUnclaimedKeys(
-      preferReserved ? this.entries : this.reserved,
-      queued,
-    );
-    const entries = references.map((slot, index) => {
-      const identity = referenceSlotIdentity(slot);
-      const matched =
-        directIDs[index] ??
-        primaryPending.get(identity)?.shift() ??
-        fallbackPending.get(identity)?.shift();
-      const id = matched ?? (commit ? `reference-slot-${++this.next}` : "");
-      if (commit) {
-        this.bySlot.set(slot, id);
+  return {
+    resolve: (references) => computeKeys(references, true),
+    canApply,
+    planEdit: (base, command, context) => {
+      if (!canApply(base, command, context.isTextReference)) {
+        return undefined;
       }
-      return { id, identity, slot, index };
-    });
-    if (commit) {
-      const committed = stripSlotEntries(entries);
-      this.entries = committed;
-      if (recordAsReserved) {
-        this.reserved = committed;
-      }
-    }
-    return entries;
-  }
+      return buildEdit(base, computeKeys(base.references, true, true), command, context);
+    },
+    sync: (applied, nextEntries, live) => {
+      if (!entriesMatchReferences(applied.references, nextEntries)) return;
+      entries = nextEntries.map((entry) => ({ ...entry }));
+      reserved = [];
+      const bind = (references: ReferenceSlot[]): void => {
+        if (!entriesMatchReferences(references, nextEntries)) return;
+        references.forEach((reference, index) => {
+          bySlot.set(reference, nextEntries[index]!.id);
+        });
+      };
+      bind(applied.references);
+      if (live) bind(live.references);
+    },
+  };
 }
 
 function collectUnclaimedKeys(
@@ -331,7 +328,7 @@ async function assertReferenceAdmission(
 ): Promise<void> {
   const localRejection = referenceKindRejection(context.draft.reference_admission, kind);
   if (localRejection) {
-    throw new ReferenceAdmissionRejectionError(localRejection);
+    throw createReferenceAdmissionRejectionError(localRejection);
   }
   const assessment = await api.nodes.assessDraftReferenceAdmission(context.nodeID, {
     draft: context.draft,
@@ -339,7 +336,9 @@ async function assertReferenceAdmission(
     kind,
   });
   if (!assessment.allowed) {
-    throw new ReferenceAdmissionRejectionError(assessment.reason || "当前输入模式不接受该媒体类型");
+    throw createReferenceAdmissionRejectionError(
+      assessment.reason || "当前输入模式不接受该媒体类型",
+    );
   }
 }
 
@@ -379,8 +378,18 @@ export async function uploadReferenceBrowserFile(
   try {
     ready = await uploadPendingMedia(pending.id, file);
   } catch (cause) {
-    await api.assets.failPendingUpload(pending.id).catch(() => {});
-    throw cause;
+    // 若连接在后端提交 ready 后、客户端读完 JSON 前断开，优先查询终态继续绑定，避免误判失败并残留孤立素材
+    const recovered = await api.assets.getAsset(pending.id).catch(() => null);
+    const isRecoveredReady =
+      recovered !== null &&
+      (recovered.status === "ready" ||
+        (recovered.status === undefined && Boolean(recovered.blob_id)));
+    if (isRecoveredReady) {
+      ready = recovered;
+    } else {
+      await api.assets.failPendingUpload(pending.id).catch(() => {});
+      throw cause;
+    }
   }
 
   try {

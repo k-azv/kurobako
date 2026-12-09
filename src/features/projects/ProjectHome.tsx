@@ -22,7 +22,6 @@ import {
 } from "@/components/ui/menu";
 import { api, type Project } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
-import { Workspace } from "@/features/workspace/Workspace";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
@@ -41,17 +40,29 @@ type ProjectCardMenuState = {
   returnFocus: HTMLElement | null;
 };
 
-export function ProjectHome(): React.JSX.Element {
+export interface ProjectHomeProps {
+  searchQuery?: string;
+  onSearchQueryChange?: (value: string) => void;
+  onOpenProject?: (project: Project) => void;
+}
+
+export function ProjectHome(props: ProjectHomeProps = {}): React.JSX.Element {
   return (
     <EnsureQueryClientProvider>
-      <ProjectHomeContent />
+      <ProjectHomeContent {...props} />
     </EnsureQueryClientProvider>
   );
 }
 
-function ProjectHomeContent(): React.JSX.Element {
-  const home = useProjects();
-  const [searchQuery, setSearchQuery] = useState("");
+function ProjectHomeContent({
+  searchQuery: controlledSearchQuery,
+  onSearchQueryChange,
+  onOpenProject,
+}: ProjectHomeProps): React.JSX.Element {
+  const home = useProjects(onOpenProject);
+  const [uncontrolledSearchQuery, setUncontrolledSearchQuery] = useState("");
+  const searchQuery = controlledSearchQuery ?? uncontrolledSearchQuery;
+  const setSearchQuery = onSearchQueryChange ?? setUncontrolledSearchQuery;
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const visibleProjects = useMemo(
     () => filterProjects(home.projects, searchQuery),
@@ -60,7 +71,7 @@ function ProjectHomeContent(): React.JSX.Element {
   const clearSearch = useCallback(() => {
     setSearchQuery("");
     searchInputRef.current?.focus({ preventScroll: true });
-  }, []);
+  }, [setSearchQuery]);
   const cards = useProjectCardActions({
     updateProjectInCache: home.updateProjectInCache,
     setError: home.setError,
@@ -71,11 +82,7 @@ function ProjectHomeContent(): React.JSX.Element {
       requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
     },
   });
-  const { openProject, projects, cardMenu, createOpen, error } = home;
-
-  if (openProject) {
-    return <Workspace key={openProject.id} project={openProject} onBack={home.returnToProjects} />;
-  }
+  const { projects, cardMenu, createOpen, error } = home;
 
   const menuProject = cardMenu
     ? projects.find((project) => project.id === cardMenu.projectID)
@@ -101,7 +108,7 @@ function ProjectHomeContent(): React.JSX.Element {
           </div>
         ) : null}
 
-        {!home.loading && projects.length === 0 ? (
+        {!home.loading && home.hasLoadedProjects && projects.length === 0 ? (
           <div className="project-empty">
             <Layers3 size={26} strokeWidth={1.4} />
             <p>还没有项目</p>
@@ -468,9 +475,8 @@ function projectMatchesSearch(name: string, query: string): boolean {
   return name.toLowerCase().includes(query.trim().toLowerCase());
 }
 
-function useProjects() {
+function useProjects(onOpenProject?: (project: Project) => void) {
   const queryClient = useQueryClient();
-  const [openProject, setOpenProject] = useState<Project | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -478,25 +484,31 @@ function useProjects() {
   const [cardMenu, setCardMenu] = useState<ProjectCardMenuState | null>(null);
   const [actionError, setActionError] = useState("");
 
-  const isHomeVisible = openProject === null;
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects.list(),
     queryFn: () => api.projects.listProjects(),
-    enabled: isHomeVisible,
   });
 
   const projects = projectsQuery.data ?? [];
+  const hasLoadedProjects = projectsQuery.isSuccess;
   const loading = projectsQuery.isPending;
   const error = actionError || (projectsQuery.isError ? errorMessage(projectsQuery.error) : "");
 
   const updateProjectInCache = useCallback(
     (renamed: Project) => {
+      // 仅修补已缓存条目的名称，避免迟到重命名响应覆盖事件触发重查后已更新的封面与计数，并重新失效核对权威摘要
       queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
         current
-          ? current.map((candidate) => (candidate.id === renamed.id ? renamed : candidate))
+          ? current.map((candidate) =>
+              candidate.id === renamed.id ? { ...candidate, name: renamed.name } : candidate,
+            )
           : [renamed],
       );
-      queryClient.setQueryData<Project>(queryKeys.projects.detail(renamed.id), renamed);
+      queryClient.setQueryData<Project>(queryKeys.projects.detail(renamed.id), (current) =>
+        current ? { ...current, name: renamed.name } : renamed,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(renamed.id) });
     },
     [queryClient],
   );
@@ -513,12 +525,12 @@ function useProjects() {
       setName("");
       setCreateOpen(false);
       setActionError("");
-      setOpenProject(project);
       queryClient.setQueryData<Project>(queryKeys.projects.detail(project.id), project);
       queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
         current ? [project, ...current.filter((item) => item.id !== project.id)] : [project],
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
+      onOpenProject?.(project);
     } catch (cause) {
       setActionError(errorMessage(cause));
     } finally {
@@ -535,20 +547,14 @@ function useProjects() {
       const project = await api.projects.getProject(id);
       queryClient.setQueryData<Project>(queryKeys.projects.detail(project.id), project);
       setCardMenu(null);
-      setOpenProject(project);
       setActionError("");
+      onOpenProject?.(project);
     } catch (cause) {
       setActionError(errorMessage(cause));
     } finally {
       setOpeningID(null);
     }
   };
-
-  function returnToProjects() {
-    setCardMenu(null);
-    setOpenProject(null);
-    void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
-  }
 
   function beginCreate() {
     setName("");
@@ -558,8 +564,8 @@ function useProjects() {
 
   return {
     projects,
+    hasLoadedProjects,
     updateProjectInCache,
-    openProject,
     name,
     setName,
     loading,
@@ -573,7 +579,6 @@ function useProjects() {
     setError: setActionError,
     open,
     createProject,
-    returnToProjects,
     beginCreate,
   };
 }

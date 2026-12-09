@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import { SerialQueue } from "@/lib/asyncQueue";
 import { formatApiError } from "@/api/client";
 
@@ -22,12 +24,120 @@ export interface EntityWriterResult<Value> {
   retry: () => Promise<void>;
 }
 
+export interface FailedEntityWrite {
+  readonly entityID: string;
+  readonly value: unknown;
+  readonly error: string;
+  readonly write: (entityID: string, value: unknown) => Promise<unknown>;
+  readonly formatError: (error: unknown) => string;
+  readonly writeSeq: number;
+}
+
+interface FailedEntityWritesState {
+  readonly byEntity: Readonly<Record<string, FailedEntityWrite>>;
+}
+
+interface ActiveExitFlusherEntry {
+  readonly getEntityID: () => string;
+  readonly flush: () => Promise<void>;
+}
+
 const DEFAULT_DEBOUNCE_MS = 300;
 const entityQueues = new Map<
   string,
   { queue: SerialQueue; pending: number; pendingTasks: Set<Promise<unknown>> }
 >();
-const activeExitFlushers = new Set<() => Promise<void>>();
+const activeExitFlushers = new Map<symbol, ActiveExitFlusherEntry>();
+const entityWriteSequences = new Map<string, number>();
+
+const failedWritesStore = createStore<FailedEntityWritesState>(() => ({
+  byEntity: {},
+}));
+
+function nextEntityWriteSeq(entityID: string): number {
+  const next = (entityWriteSequences.get(entityID) ?? 0) + 1;
+  entityWriteSequences.set(entityID, next);
+  return next;
+}
+
+function recordFailedEntityWrite(entry: FailedEntityWrite): void {
+  // 丢弃已被同一实体更新写序覆盖的迟到失败，避免覆盖新一次成功写入
+  if ((entityWriteSequences.get(entry.entityID) ?? 0) > entry.writeSeq) return;
+  const current = failedWritesStore.getState().byEntity;
+  failedWritesStore.setState({
+    byEntity: { ...current, [entry.entityID]: entry },
+  });
+}
+
+function clearFailedEntityWriteIfCurrent(entityID: string, writeSeq: number): void {
+  const current = failedWritesStore.getState().byEntity;
+  const existing = current[entityID];
+  if (!existing || existing.writeSeq > writeSeq) return;
+  const next = { ...current };
+  delete next[entityID];
+  failedWritesStore.setState({ byEntity: next });
+}
+
+export function discardFailedEntityWrite(entityID: string): void {
+  const current = failedWritesStore.getState().byEntity;
+  if (!(entityID in current)) return;
+  const next = { ...current };
+  delete next[entityID];
+  failedWritesStore.setState({ byEntity: next });
+}
+
+export function discardFailedEntityWritesNotIn(liveEntityIDs: ReadonlySet<string>): void {
+  const current = failedWritesStore.getState().byEntity;
+  let changed = false;
+  const next: Record<string, FailedEntityWrite> = {};
+  for (const [entityID, entry] of Object.entries(current)) {
+    if (liveEntityIDs.has(entityID)) {
+      next[entityID] = entry;
+    } else {
+      changed = true;
+    }
+  }
+  if (changed) failedWritesStore.setState({ byEntity: next });
+}
+
+export function resetFailedEntityWrites(): void {
+  if (Object.keys(failedWritesStore.getState().byEntity).length === 0) return;
+  failedWritesStore.setState({ byEntity: {} });
+}
+
+export function useFailedEntityWrites(): Readonly<Record<string, FailedEntityWrite>> {
+  return useStore(failedWritesStore, (state) => state.byEntity);
+}
+
+async function retryFailedEntityWrite(entityID: string): Promise<void> {
+  const failed = failedWritesStore.getState().byEntity[entityID];
+  if (!failed) return;
+  const writeSeq = nextEntityWriteSeq(entityID);
+  await enqueueEntityWrite(entityID, async () => {
+    try {
+      await failed.write(entityID, failed.value);
+      clearFailedEntityWriteIfCurrent(entityID, writeSeq);
+    } catch (cause) {
+      recordFailedEntityWrite({
+        ...failed,
+        error: failed.formatError(cause),
+        writeSeq,
+      });
+      throw cause;
+    }
+  });
+}
+
+export async function retryFailedEntityWrites(entityIDs?: readonly string[]): Promise<void> {
+  const byEntity = failedWritesStore.getState().byEntity;
+  const targetIDs = entityIDs ? entityIDs.filter((id) => id in byEntity) : Object.keys(byEntity);
+  if (targetIDs.length === 0) return;
+  const results = await Promise.allSettled(targetIDs.map((id) => retryFailedEntityWrite(id)));
+  const firstFailure = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (firstFailure) throw firstFailure.reason;
+}
 
 export function enqueueEntityWrite<Result>(
   entityID: string,
@@ -50,16 +160,32 @@ export function enqueueEntityWrite<Result>(
 }
 
 export async function flushAllEntityWriters(): Promise<void> {
-  let firstFailure: { reason: unknown } | null = null;
-  const activeResults = await Promise.allSettled(
-    Array.from(activeExitFlushers, (flush) => flush()),
-  );
-  for (const result of activeResults) {
-    if (result.status === "rejected" && !firstFailure) {
-      firstFailure = { reason: result.reason };
+  const failureRef: { reason: unknown }[] = [];
+  const recordFailure = (reason: unknown): void => {
+    if (failureRef.length === 0) failureRef.push({ reason });
+  };
+
+  // 先快照已在途的全部队列任务，避免已脱离面板的写入在等待其他写入器期间失败并移出集合
+  const awaited = new Set<Promise<unknown>>();
+  const preExistingTasks: Promise<unknown>[] = [];
+  for (const entry of entityQueues.values()) {
+    for (const taskPromise of entry.pendingTasks) {
+      awaited.add(taskPromise);
+      preExistingTasks.push(taskPromise);
     }
   }
-  const awaited = new Set<Promise<unknown>>();
+
+  const activeEntries = Array.from(activeExitFlushers.values());
+  const mountedEntityIDs = new Set(activeEntries.map((entry) => entry.getEntityID()));
+
+  const initialResults = await Promise.allSettled([
+    ...activeEntries.map((entry) => entry.flush()),
+    ...preExistingTasks,
+  ]);
+  for (const result of initialResults) {
+    if (result.status === "rejected") recordFailure(result.reason);
+  }
+
   while (true) {
     const batch: Promise<unknown>[] = [];
     for (const entry of entityQueues.values()) {
@@ -73,12 +199,91 @@ export async function flushAllEntityWriters(): Promise<void> {
     if (batch.length === 0) break;
     const settled = await Promise.allSettled(batch);
     for (const result of settled) {
-      if (result.status === "rejected" && !firstFailure) {
-        firstFailure = { reason: result.reason };
-      }
+      if (result.status === "rejected") recordFailure(result.reason);
     }
   }
-  if (firstFailure) throw firstFailure.reason;
+
+  // 对已脱离面板但仍处于失败态的未落盘写入执行重试，仍失败则阻止退出与撤销
+  const detachedFailedIDs = Object.keys(failedWritesStore.getState().byEntity).filter(
+    (id) => !mountedEntityIDs.has(id),
+  );
+  if (detachedFailedIDs.length > 0) {
+    const retryResults = await Promise.allSettled(
+      detachedFailedIDs.map((id) => retryFailedEntityWrite(id)),
+    );
+    for (const result of retryResults) {
+      if (result.status === "rejected") recordFailure(result.reason);
+    }
+  }
+
+  if (failureRef.length > 0) throw failureRef[0]!.reason;
+}
+
+interface WriterSession<Value> {
+  readonly entityID: string;
+  value: Value;
+  editVersion: number;
+  submittedVersion: number;
+  confirmedVersion: number;
+  inFlightCount: number;
+  error: string | null;
+  lastPromise: Promise<void>;
+  timer: ReturnType<typeof setTimeout> | null;
+  latestServerValue: Value;
+  serverValueVersion: number;
+  hasPendingServerSync: boolean;
+  write: (entityID: string, value: Value) => Promise<Value | void>;
+  formatError: (error: unknown) => string;
+}
+
+function createWriterSession<Value>(
+  entityID: string,
+  serverValue: Value,
+  write: (entityID: string, value: Value) => Promise<Value | void>,
+  formatError: (error: unknown) => string,
+): WriterSession<Value> {
+  const existingFailure = failedWritesStore.getState().byEntity[entityID];
+  if (existingFailure) {
+    return {
+      entityID,
+      value: existingFailure.value as Value,
+      editVersion: 1,
+      submittedVersion: 1,
+      confirmedVersion: 0,
+      inFlightCount: 0,
+      error: existingFailure.error,
+      lastPromise: Promise.resolve(),
+      timer: null,
+      latestServerValue: serverValue,
+      serverValueVersion: 0,
+      hasPendingServerSync: false,
+      write,
+      formatError,
+    };
+  }
+  return {
+    entityID,
+    value: serverValue,
+    editVersion: 0,
+    submittedVersion: 0,
+    confirmedVersion: 0,
+    inFlightCount: 0,
+    error: null,
+    lastPromise: Promise.resolve(),
+    timer: null,
+    latestServerValue: serverValue,
+    serverValueVersion: 0,
+    hasPendingServerSync: false,
+    write,
+    formatError,
+  };
+}
+
+function clearSessionDebounce<Value>(session: WriterSession<Value>): void {
+  if (session.timer !== null) {
+    clearTimeout(session.timer);
+    session.timer = null;
+  }
 }
 
 export function useEntityWriter<Value>({
@@ -94,115 +299,155 @@ export function useEntityWriter<Value>({
   const optionsRef = useRef({ write, formatError, debounceMs });
   optionsRef.current = { write, formatError, debounceMs };
 
-  const stateRef = useRef({
-    entityID,
-    value: serverValue,
-    editVersion: 0,
-    submittedVersion: 0,
-    confirmedVersion: 0,
-    inFlightCount: 0,
-    error: null as string | null,
-    lastPromise: Promise.resolve() as Promise<void>,
-    timer: null as ReturnType<typeof setTimeout> | null,
-  });
+  const sessionRef = useRef<WriterSession<Value> | null>(null);
+  if (sessionRef.current === null) {
+    sessionRef.current = createWriterSession(entityID, serverValue, write, formatError);
+  }
+
+  // 仅当会话仍属于当前 entityID 时刷新回调与 serverValue，避免切实体渲染期污染即将清理的旧会话
+  if (sessionRef.current.entityID === entityID) {
+    sessionRef.current.write = write;
+    sessionRef.current.formatError = formatError;
+    if (!Object.is(sessionRef.current.latestServerValue, serverValue)) {
+      sessionRef.current.latestServerValue = serverValue;
+      sessionRef.current.serverValueVersion += 1;
+      sessionRef.current.hasPendingServerSync = true;
+    }
+  }
 
   const notify = useCallback((): void => {
     if (mountedRef.current) setRenderTick((tick) => tick + 1);
   }, []);
 
-  const clearDebounce = useCallback((): void => {
-    if (stateRef.current.timer !== null) {
-      clearTimeout(stateRef.current.timer);
-      stateRef.current.timer = null;
-    }
-  }, []);
-
   const submitCurrent = useCallback((): Promise<void> => {
-    const state = stateRef.current;
-    const targetEntityID = state.entityID;
-    const targetValue = state.value;
-    const targetVersion = state.editVersion;
-    state.submittedVersion = Math.max(state.submittedVersion, targetVersion);
-    state.inFlightCount += 1;
-    state.error = null;
+    const session = sessionRef.current!;
+    const targetEntityID = session.entityID;
+    const targetValue = session.value;
+    const targetVersion = session.editVersion;
+    const writeFn = session.write;
+    const formatErrorFn = session.formatError;
+    const serverVersionAtSubmit = session.serverValueVersion;
+    const writeSeq = nextEntityWriteSeq(targetEntityID);
+
+    session.submittedVersion = Math.max(session.submittedVersion, targetVersion);
+    session.inFlightCount += 1;
+    session.error = null;
     notify();
 
-    const isActive = (): boolean =>
-      mountedRef.current && stateRef.current.entityID === targetEntityID;
+    // 按独立会话对象引用校验归属，防止 A -> B -> A 切回后旧响应覆盖新会话同版本号输入
+    const isActive = (): boolean => mountedRef.current && sessionRef.current === session;
 
-    // 按实体 ID 串行落盘，并通过版本号丢弃过期或切换实体后的迟到响应
-    const tracked = enqueueEntityWrite(targetEntityID, () =>
-      optionsRef.current.write(targetEntityID, targetValue),
-    )
+    const tracked = enqueueEntityWrite(targetEntityID, () => writeFn(targetEntityID, targetValue))
       .then(
         (persisted) => {
+          clearFailedEntityWriteIfCurrent(targetEntityID, writeSeq);
           if (!isActive()) return;
-          const live = stateRef.current;
-          live.confirmedVersion = Math.max(live.confirmedVersion, targetVersion);
-          if (live.editVersion === targetVersion) {
-            if (persisted !== undefined) live.value = persisted;
-            live.error = null;
+          session.confirmedVersion = Math.max(session.confirmedVersion, targetVersion);
+          if (session.editVersion === targetVersion) {
+            if (persisted !== undefined) {
+              session.value = persisted;
+              session.hasPendingServerSync = false;
+            } else if (session.serverValueVersion > serverVersionAtSubmit) {
+              session.value = session.latestServerValue;
+              session.hasPendingServerSync = false;
+            }
+            session.error = null;
           }
         },
         (cause: unknown) => {
-          if (isActive() && stateRef.current.editVersion === targetVersion) {
-            stateRef.current.error = optionsRef.current.formatError(cause);
+          const formatted = formatErrorFn(cause);
+          recordFailedEntityWrite({
+            entityID: targetEntityID,
+            value: targetValue,
+            error: formatted,
+            write: writeFn as (id: string, value: unknown) => Promise<unknown>,
+            formatError: formatErrorFn,
+            writeSeq,
+          });
+          if (isActive() && session.editVersion === targetVersion) {
+            session.error = formatted;
           }
           throw cause;
         },
       )
       .finally(() => {
         if (!isActive()) return;
-        stateRef.current.inFlightCount = Math.max(0, stateRef.current.inFlightCount - 1);
+        session.inFlightCount = Math.max(0, session.inFlightCount - 1);
+        if (
+          session.inFlightCount === 0 &&
+          session.editVersion === session.confirmedVersion &&
+          session.hasPendingServerSync &&
+          session.serverValueVersion > serverVersionAtSubmit &&
+          !Object.is(session.value, session.latestServerValue)
+        ) {
+          session.value = session.latestServerValue;
+          session.hasPendingServerSync = false;
+        }
         notify();
       });
 
     // 挂接空 catch 避免无人等待时触发未处理拒绝，同时保留 tracked 供 flush 感知失败
     void tracked.catch(() => {});
-    state.lastPromise = tracked;
+    session.lastPromise = tracked;
     return tracked;
   }, [notify]);
 
   const flush = useCallback((): Promise<void> => {
-    clearDebounce();
-    const state = stateRef.current;
-    if (state.editVersion > state.submittedVersion) return submitCurrent();
-    if (state.inFlightCount > 0) return state.lastPromise;
-    if (state.editVersion > state.confirmedVersion) return submitCurrent();
+    const session = sessionRef.current!;
+    clearSessionDebounce(session);
+    if (session.editVersion > session.submittedVersion) return submitCurrent();
+    if (session.inFlightCount > 0) return session.lastPromise;
+    if (session.editVersion > session.confirmedVersion) return submitCurrent();
     return Promise.resolve();
-  }, [clearDebounce, submitCurrent]);
+  }, [submitCurrent]);
 
   const retry = useCallback((): Promise<void> => {
-    clearDebounce();
-    const state = stateRef.current;
-    return state.editVersion === state.confirmedVersion ? Promise.resolve() : submitCurrent();
-  }, [clearDebounce, submitCurrent]);
+    const session = sessionRef.current!;
+    clearSessionDebounce(session);
+    return session.editVersion === session.confirmedVersion ? Promise.resolve() : submitCurrent();
+  }, [submitCurrent]);
 
   const onChange = useCallback(
     (nextValue: Value): void => {
-      const state = stateRef.current;
-      state.value = nextValue;
-      state.editVersion += 1;
-      state.error = null;
-      const version = state.editVersion;
-      const targetEntityID = state.entityID;
-      clearDebounce();
+      const session = sessionRef.current!;
+      session.value = nextValue;
+      session.editVersion += 1;
+      session.error = null;
+      const version = session.editVersion;
+      const targetEntityID = session.entityID;
+      clearSessionDebounce(session);
       // 卸载期间（例如 PromptEditor 清理阶段冲刷 IME 组合确认文本）直接落盘，避免悬空防抖定时器
       if (!mountedRef.current) {
-        state.submittedVersion = Math.max(state.submittedVersion, version);
-        void enqueueEntityWrite(targetEntityID, () =>
-          optionsRef.current.write(targetEntityID, nextValue),
-        ).catch(() => {});
+        session.submittedVersion = Math.max(session.submittedVersion, version);
+        const writeFn = session.write;
+        const formatErrorFn = session.formatError;
+        const writeSeq = nextEntityWriteSeq(targetEntityID);
+        void enqueueEntityWrite(targetEntityID, async () => {
+          try {
+            await writeFn(targetEntityID, nextValue);
+            clearFailedEntityWriteIfCurrent(targetEntityID, writeSeq);
+          } catch (cause) {
+            recordFailedEntityWrite({
+              entityID: targetEntityID,
+              value: nextValue,
+              error: formatErrorFn(cause),
+              write: writeFn as (id: string, value: unknown) => Promise<unknown>,
+              formatError: formatErrorFn,
+              writeSeq,
+            });
+            throw cause;
+          }
+        }).catch(() => {});
         return;
       }
-      state.timer = setTimeout(() => {
-        if (stateRef.current.entityID !== targetEntityID) return;
-        stateRef.current.timer = null;
-        if (stateRef.current.editVersion === version) void submitCurrent();
+      session.timer = setTimeout(() => {
+        if (!mountedRef.current || sessionRef.current !== session) return;
+        session.timer = null;
+        if (session.editVersion === version) void submitCurrent();
       }, optionsRef.current.debounceMs);
       notify();
     },
-    [clearDebounce, notify, submitCurrent],
+    [notify, submitCurrent],
   );
 
   const onBlur = useCallback((): void => {
@@ -211,31 +456,47 @@ export function useEntityWriter<Value>({
 
   useEffect(() => {
     mountedRef.current = true;
-    const state = stateRef.current;
-    if (state.entityID !== entityID) {
-      Object.assign(state, {
+    if (sessionRef.current!.entityID !== entityID) {
+      sessionRef.current = createWriterSession(
         entityID,
-        value: serverValue,
-        editVersion: 0,
-        submittedVersion: 0,
-        confirmedVersion: 0,
-        inFlightCount: 0,
-        error: null,
-        lastPromise: Promise.resolve(),
-      });
+        serverValue,
+        optionsRef.current.write,
+        optionsRef.current.formatError,
+      );
       notify();
     }
+    const activeSession = sessionRef.current!;
     return () => {
-      clearDebounce();
-      const snapshot = stateRef.current;
-      if (snapshot.entityID === entityID && snapshot.editVersion > snapshot.submittedVersion) {
-        snapshot.submittedVersion = snapshot.editVersion;
-        void enqueueEntityWrite(entityID, () =>
-          optionsRef.current.write(entityID, snapshot.value),
-        ).catch(() => {});
+      clearSessionDebounce(activeSession);
+      if (
+        activeSession.entityID === entityID &&
+        activeSession.editVersion > activeSession.submittedVersion
+      ) {
+        activeSession.submittedVersion = activeSession.editVersion;
+        // 在切实体/卸载入队前捕获旧会话值与回调，防止新实体初始化覆盖待提交内容
+        const pendingValue = activeSession.value;
+        const writeFn = activeSession.write;
+        const formatErrorFn = activeSession.formatError;
+        const writeSeq = nextEntityWriteSeq(entityID);
+        void enqueueEntityWrite(entityID, async () => {
+          try {
+            await writeFn(entityID, pendingValue);
+            clearFailedEntityWriteIfCurrent(entityID, writeSeq);
+          } catch (cause) {
+            recordFailedEntityWrite({
+              entityID,
+              value: pendingValue,
+              error: formatErrorFn(cause),
+              write: writeFn as (id: string, value: unknown) => Promise<unknown>,
+              formatError: formatErrorFn,
+              writeSeq,
+            });
+            throw cause;
+          }
+        }).catch(() => {});
       }
     };
-  }, [clearDebounce, entityID, notify]);
+  }, [entityID, notify]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -245,35 +506,47 @@ export function useEntityWriter<Value>({
   }, []);
 
   useEffect(() => {
-    const state = stateRef.current;
+    const session = sessionRef.current!;
     if (
-      state.entityID !== entityID ||
-      state.editVersion !== state.confirmedVersion ||
-      state.inFlightCount > 0 ||
-      Object.is(state.value, serverValue)
+      session.entityID !== entityID ||
+      session.editVersion !== session.confirmedVersion ||
+      session.inFlightCount > 0 ||
+      Object.is(session.value, serverValue)
     ) {
       return;
     }
-    state.value = serverValue;
+    session.value = serverValue;
+    session.hasPendingServerSync = false;
     notify();
   }, [entityID, notify, serverValue]);
 
   useEffect(() => {
-    activeExitFlushers.add(flush);
+    const token = Symbol("entity-exit-flusher");
+    activeExitFlushers.set(token, {
+      getEntityID: () => sessionRef.current!.entityID,
+      flush,
+    });
     const unregisterExternal = registerExitFlush?.(flush);
     return () => {
-      activeExitFlushers.delete(flush);
+      activeExitFlushers.delete(token);
       unregisterExternal?.();
     };
   }, [flush, registerExitFlush]);
 
-  const current = stateRef.current;
+  const current = sessionRef.current!;
   const switchingEntity = current.entityID !== entityID;
+  const preservedFailure = switchingEntity
+    ? failedWritesStore.getState().byEntity[entityID]
+    : undefined;
   return {
-    value: switchingEntity ? serverValue : current.value,
-    isDirty: switchingEntity ? false : current.editVersion !== current.confirmedVersion,
+    value: switchingEntity
+      ? ((preservedFailure?.value as Value | undefined) ?? serverValue)
+      : current.value,
+    isDirty: switchingEntity
+      ? Boolean(preservedFailure)
+      : current.editVersion !== current.confirmedVersion,
     isSaving: switchingEntity ? false : current.inFlightCount > 0,
-    error: switchingEntity ? null : current.error,
+    error: switchingEntity ? (preservedFailure?.error ?? null) : current.error,
     onChange,
     onBlur,
     flush,

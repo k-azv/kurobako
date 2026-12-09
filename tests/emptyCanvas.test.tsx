@@ -1,7 +1,7 @@
 import { act } from "react";
 import { describe, expect, test } from "bun:test";
 import type { NodeKind } from "@/components/nodeKinds";
-import { EmptyCanvasGuide } from "@/features/canvas/CanvasToolbar";
+import { CanvasToolbar, EmptyCanvasGuide } from "@/features/canvas/CanvasToolbar";
 import type { CanvasNode, Project, RestoreCanvasSnapshot } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
@@ -142,5 +142,34 @@ describe("empty canvas", () => {
       "canvas error",
     );
     expect(view.queryTestID("empty-canvas-guide")).toBeNull();
+  });
+
+  test("restores trigger focus for toolbar creation and failed empty-canvas creation", async () => {
+    const toolbarView = await render(
+      <CanvasToolbar onAdd={() => {}} onImport={() => {}} onOpenLibrary={() => {}} />,
+    );
+    const toolbarTrigger = toolbarView.byTestID("toolbar-add");
+    toolbarTrigger.focus();
+    await click(toolbarTrigger);
+    await waitFor(() => Boolean(toolbarView.queryTestID("add-image")), "toolbar create menu");
+    await click(toolbarView.byTestID("add-image"));
+    await waitFor(
+      () => document.activeElement === toolbarTrigger,
+      "toolbar trigger focus restored",
+    );
+    await toolbarView.unmount();
+
+    const guideView = await render(
+      <EmptyCanvasGuide onAdd={async () => false} onImport={() => {}} />,
+    );
+    const guideTrigger = guideView.byTestID("empty-canvas-add");
+    guideTrigger.focus();
+    await click(guideTrigger);
+    await waitFor(() => Boolean(guideView.queryTestID("add-text")), "guide create menu");
+    await click(guideView.byTestID("add-text"));
+    await waitFor(
+      () => document.activeElement === guideTrigger,
+      "guide trigger focus restored on failed create",
+    );
   });
 });

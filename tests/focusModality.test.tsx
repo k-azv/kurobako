@@ -4,10 +4,8 @@ import { join } from "node:path";
 import { act } from "react";
 import { InlineNameInput } from "@/features/library/InlineNameInput";
 import { ProjectHome } from "@/features/projects/ProjectHome";
-import {
-  ProviderManagerProvider,
-  useProviderManager,
-} from "@/features/providers/ProviderManagerContext";
+import { useProviderManager } from "@/components/shared/providerManagerContext";
+import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import type { Project } from "@/mygo";
 import {
   FOCUS_MODALITY_ATTR,

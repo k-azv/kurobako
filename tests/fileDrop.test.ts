@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/features/media/fileDrop";
+import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
 
 describe("file drop coordination", () => {
   test("selects the first supported local media path", () => {

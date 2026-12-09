@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  DraftReferenceSlotTracker,
+  createDraftReferenceSlotTracker,
+  type DraftReferenceSlotTracker,
   type ReferenceSlotEditCommand,
 } from "@/features/configuration/configurationReferences";
 import type { ReferenceSlot } from "@/mygo";
@@ -34,7 +35,7 @@ const expectIDs = (entries: ReadonlyArray<{ id: string }>, expected: string[]) =
 
 describe("DraftReferenceSlotTracker", () => {
   test("reorders and removes duplicate asset slots across text references while preserving remaining keys", () => {
-    const tracker = new DraftReferenceSlotTracker();
+    const tracker = createDraftReferenceSlotTracker();
     const initial = [
       sl("shared-img", "first_frame"),
       nodeReferenceSlot("text-1"),
@@ -67,7 +68,7 @@ describe("DraftReferenceSlotTracker", () => {
     tracker.sync(applied, planned.nextEntries);
     expectIDs(tracker.resolve(applied.references), [k2!, kText!, k1!]);
 
-    const t2 = new DraftReferenceSlotTracker();
+    const t2 = createDraftReferenceSlotTracker();
     const [r1, rText, r2] = idsOf(t2.resolve(initial));
     const rmFirst = plan(t2, initial, { kind: "remove_slot", id: r1! }, { "text-1": "text" })!;
     expect(rmFirst.request).toMatchObject({ operation: "remove_reference", slot_index: 0 });
@@ -84,7 +85,7 @@ describe("DraftReferenceSlotTracker", () => {
   });
 
   test("plans role edits, skips missing targets without polluting entries, and avoids collisions on concurrent adds", () => {
-    const tracker = new DraftReferenceSlotTracker();
+    const tracker = createDraftReferenceSlotTracker();
     const initial = [sl("img-a"), sl("img-b")];
     const [kA, kB] = idsOf(tracker.resolve(initial));
     const roleEdit = plan(tracker, initial, { kind: "set_role", id: kB!, role: "first_frame" })!;
@@ -103,7 +104,7 @@ describe("DraftReferenceSlotTracker", () => {
     }
     expectIDs(tracker.resolve(initial), [kA!, kB!]);
 
-    const tConc = new DraftReferenceSlotTracker();
+    const tConc = createDraftReferenceSlotTracker();
     const [cA] = idsOf(tConc.resolve([sl("img-a")]));
     const withConc = [sl("img-a"), sl("img-b")];
     const planned = plan(tConc, withConc, { kind: "set_role", id: cA!, role: "first_frame" })!;
@@ -117,8 +118,8 @@ describe("DraftReferenceSlotTracker", () => {
   });
 
   test("does not consume key sequence counters during canApply inspection", () => {
-    const inspected = new DraftReferenceSlotTracker();
-    const baseline = new DraftReferenceSlotTracker();
+    const inspected = createDraftReferenceSlotTracker();
+    const baseline = createDraftReferenceSlotTracker();
     const initial = [sl("img-a")];
     const [kA] = idsOf(inspected.resolve(initial));
     baseline.resolve(initial);
@@ -133,7 +134,7 @@ describe("DraftReferenceSlotTracker", () => {
   test.each([false, true])(
     "keeps unrendered slot key stable during in-flight planEdit (reRenderOlderFirst=%p)",
     (olderFirst) => {
-      const tracker = new DraftReferenceSlotTracker();
+      const tracker = createDraftReferenceSlotTracker();
       const [kA] = idsOf(tracker.resolve([sl("img-a")]));
       const planned = plan(tracker, [sl("img-a"), sl("img-b")], {
         kind: "set_role",
@@ -153,7 +154,7 @@ describe("DraftReferenceSlotTracker", () => {
   );
 
   test("keeps duplicate slot keys and order stable across intermediate renders and refuses mismatched sync", () => {
-    const t1 = new DraftReferenceSlotTracker();
+    const t1 = createDraftReferenceSlotTracker();
     const [initKey] = idsOf(t1.resolve([sl("shared-img")]));
     const planned1 = plan(t1, [sl("shared-img", "first_frame"), sl("shared-img", "last_frame")], {
       kind: "set_role",
@@ -171,7 +172,7 @@ describe("DraftReferenceSlotTracker", () => {
     expectIDs(t1.resolve(applied1.references), firstNewKeys);
 
     // 验证中间渲染仅保留第二个重复槽位时顺序不漂移
-    const t2 = new DraftReferenceSlotTracker();
+    const t2 = createDraftReferenceSlotTracker();
     const first = sl("shared-img", "first_frame");
     const second = sl("shared-img", "last_frame");
     const [k1, k2] = idsOf(t2.resolve([first, second]));
@@ -189,7 +190,7 @@ describe("DraftReferenceSlotTracker", () => {
     ).toBe(1);
 
     // 长度一致但身份不一致时拒绝同步到 live 或 applied
-    const t3 = new DraftReferenceSlotTracker();
+    const t3 = createDraftReferenceSlotTracker();
     const initial = [sl("img-a"), sl("img-b")];
     const [kA, kB] = idsOf(t3.resolve(initial));
     const planned3 = plan(t3, initial, { kind: "set_role", id: kA!, role: "first_frame" })!;
@@ -201,7 +202,7 @@ describe("DraftReferenceSlotTracker", () => {
     expect(liveResolved[1]!.id).toBe(kA);
     expect([liveResolved[0]!.id === kA, liveResolved[0]!.id === kB]).toEqual([false, false]);
 
-    const t4 = new DraftReferenceSlotTracker();
+    const t4 = createDraftReferenceSlotTracker();
     const [t4A, t4B] = idsOf(t4.resolve(initial));
     t4.sync(sd([sl("img-b"), sl("img-a")]), planned3.nextEntries);
     expectIDs(t4.resolve(initial), [t4A!, t4B!]);

@@ -38,8 +38,8 @@ import {
   type MenuAnchor,
 } from "@/components/ui/menu";
 import type { Asset, AssetItem, Folder, SavedPrompt } from "@/api/client";
-import { formatBytes, formatDuration, mediaKindLabel } from "@/features/media/mediaAssets";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
+import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
+import { formatBytes, formatDuration, mediaKindLabel } from "@/lib/mediaAssets";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,

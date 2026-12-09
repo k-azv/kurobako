@@ -1,7 +1,8 @@
 import { act } from "react";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
-import { VersionSelectorContext } from "@/features/canvas/contexts";
+import { createStore } from "zustand/vanilla";
+import { VersionSelectorContext, type ExpandedVersionStoreState } from "@/features/canvas/contexts";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, render, type RenderedView } from "./helpers/dom";
 import { makeMediaPreview, makeVersion } from "./helpers/factories";
@@ -77,19 +78,16 @@ interface Props {
 }
 const okApply = async () => ({ status: "applied" as const, message: "" });
 function makeHarness(props: Props) {
-  let expandedID: string | null = null;
-  const subs = new Set<() => void>();
+  const expandedStore = createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null }));
   const setExpandedNodeID = (next: string | null) => {
-    if (expandedID !== next) {
-      expandedID = next;
-      subs.forEach((fn) => fn());
+    if (expandedStore.getState().expandedNodeID !== next) {
+      expandedStore.setState({ expandedNodeID: next });
     }
   };
   const node = (cur: Props) => (
     <VersionSelectorContext
       value={{
-        subscribeExpanded: (fn) => (subs.add(fn), () => subs.delete(fn)),
-        getExpandedNodeID: () => expandedID,
+        expandedStore,
         setExpandedNodeID,
         onRequestSwitchVersion: async (_n, target) => (
           await cur.onSwitch?.(target.id),

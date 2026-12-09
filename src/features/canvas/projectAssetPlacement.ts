@@ -1,13 +1,14 @@
 import type { Edge, ReactFlowInstance, XYPosition } from "@xyflow/react";
 import type { Asset } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import { isMediaKind } from "@/features/media/mediaAssets";
+import type { ProjectAssetCommit } from "@/components/shared/workspaceContracts";
+import { isMediaKind } from "@/lib/mediaAssets";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
 export type FlowInstance = ReactFlowInstance<CanvasFlowNode, Edge>;
 
 type CanvasPoint = { x: number; y: number };
-export type ProjectAssetCommit = (nodeID: string) => void;
+export type { ProjectAssetCommit };
 
 export const mediaNodeOffset = { x: -112, y: -63 };
 const defaultNodeSize = { width: 224, height: 126 };

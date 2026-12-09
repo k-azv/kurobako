@@ -9,6 +9,9 @@
 | MyGo | 桌面窗口、应用生命周期、系统原生 WebView 承载、类型化绑定与本地系统能力（保留后续按需混用 MyGo Native UI 的空间） | 桌面运行、构建、打包与 Linux WebKitGTK 硬件加速已接入；目标平台安装验证按阶段完成 |
 | Go | 业务模块、持久化、任务调度、媒体流服务及 CLI 后台实现 | 业务模块与本地服务已接入；依赖版本以 `go.mod` 为准 |
 | React + TypeScript | WebView 界面与类型化前端开发 | 工程配置与依赖版本已接入 |
+| Zustand（`zustand`） | 画布高频热路径状态（节点/连线/内容投影、拖拽瞬态坐标 `activeDragPositions`、项目同步）及跨模块轻量外部状态订阅 | `canvasStore`、未落盘写失败状态与共享媒体/播放控制状态已接入 |
+| TanStack Query（`@tanstack/react-query`） | 前端服务端读模型缓存、失效重读与按 `resourceChanged` 事件桥接的统一刷新 | `src/api/queries.ts` 与项目、任务、资源库、素材元数据及服务商查询已接入 |
+| Knip（`knip`） | 前端死代码、未使用文件/导出/类型与依赖的静态门禁检测 | 已接入 `bun run check:dead` 与 `knip.json` |
 | React Flow（`@xyflow/react`） | 节点画布、视口、选择与连线交互 | 画布、视口、选择、连线、四类自定义节点、拖动置顶与 `z_index` 持久化已接入；实际负载验证待完成 |
 | Tailwind CSS v4（`tailwindcss`、`@tailwindcss/vite`、`clsx`、`tailwind-merge`） | 界面样式组织与 [DESIGN.md](../DESIGN.md) 设计 Token（色阶、同心圆角、背景模糊、阴影与 `tabular-nums` 排版）承载 | 已接入 `@tailwindcss/vite`、`@theme` token 与全局样式层 |
 | Base UI（`@base-ui/react`，shadcn/ui 无头内核） | 下拉选择器（Select）、可搜索组合框（Combobox）、模态框（Dialog）、悬浮面板（Popover）、标签页（Tabs）与目录树折叠（Collapsible）的无头交互状态机、视口防越界定位及焦点管理 | 暗色 Button、Dialog、Popover、Select、Combobox、Tabs、Collapsible 原语已封装于 `src/components/ui/`；节点类型、模型与音色选择、四来源参考窗口、三标签资源库、占用提示及共用媒体查看器已接入 |

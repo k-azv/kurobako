@@ -1,10 +1,14 @@
 import { act, createElement } from "react";
 import { describe, expect, test } from "bun:test";
 import {
+  discardFailedEntityWrite,
   enqueueEntityWrite,
   flushAllEntityWriters,
+  retryFailedEntityWrites,
   useEntityWriter,
+  useFailedEntityWrites,
   type EntityWriterResult,
+  type FailedEntityWrite,
 } from "@/api/useEntityWriter";
 import { flushMicrotasks, render, waitFor } from "./helpers/dom";
 
@@ -398,5 +402,271 @@ describe("useEntityWriter", () => {
     const failingFlush = flushAllEntityWriters();
     failGate.resolve(undefined);
     await expect(failingFlush).rejects.toThrow("save failed in queue");
+  });
+
+  test("切换实体时清理写入捕获旧实体值与写回调，不被新实体状态覆盖", async () => {
+    let latest!: EntityWriterResult<string>;
+    const writesA: Array<[string, string]> = [];
+    const writesB: Array<[string, string]> = [];
+    const writeA = async (id: string, value: string): Promise<void> => {
+      writesA.push([id, value]);
+    };
+    const writeB = async (id: string, value: string): Promise<void> => {
+      writesB.push([id, value]);
+    };
+
+    const view = await render(
+      createElement(WriterHarness, {
+        entityID: "entity-a",
+        serverValue: "A-init",
+        write: writeA,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+
+    await act(async () => {
+      latest.onChange("A-unsaved");
+    });
+
+    await view.rerender(
+      createElement(WriterHarness, {
+        entityID: "entity-b",
+        serverValue: "B-init",
+        write: writeB,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+
+    await waitFor(() => writesA.length === 1, "entity-a cleanup flush");
+    expect(writesA).toEqual([["entity-a", "A-unsaved"]]);
+    expect(writesB).toEqual([]);
+    expect(latest.value).toBe("B-init");
+  });
+
+  test("A -> B -> A 切回后旧会话同版本号响应不得覆盖新会话输入", async () => {
+    let latest!: EntityWriterResult<string>;
+    const gates: Array<Deferred<string>> = [];
+    const started: Array<[string, string]> = [];
+    const write = (id: string, value: string): Promise<string> => {
+      started.push([id, value]);
+      const gate = createDeferred<string>();
+      gates.push(gate);
+      return gate.promise;
+    };
+
+    const view = await render(
+      createElement(WriterHarness, {
+        entityID: "node-a",
+        serverValue: "initial",
+        write,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+
+    // 旧会话 A 发起版本 1 写入且尚未完成
+    await act(async () => {
+      latest.onChange("old-A-v1");
+    });
+    await act(async () => {
+      void latest.flush();
+    });
+    expect(started).toEqual([["node-a", "old-A-v1"]]);
+
+    // 切到 B 再切回 A，新会话 A 也编辑到版本 1（尚未提交）
+    await view.rerender(
+      createElement(WriterHarness, {
+        entityID: "node-b",
+        serverValue: "B-val",
+        write,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+    await view.rerender(
+      createElement(WriterHarness, {
+        entityID: "node-a",
+        serverValue: "initial",
+        write,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+    await act(async () => {
+      latest.onChange("new-A-v1");
+    });
+
+    // 旧会话 A 响应到达，不得覆写新会话输入或将其标记为已确认
+    await act(async () => {
+      gates[0]!.resolve("old-A-v1");
+      await flushMicrotasks(3);
+    });
+    expect(latest.value).toBe("new-A-v1");
+    expect(latest.isDirty).toBe(true);
+
+    // 新会话失焦冲刷仍会提交 new-A-v1
+    await act(async () => {
+      void latest.flush();
+      await flushMicrotasks(2);
+    });
+    expect(started).toEqual([
+      ["node-a", "old-A-v1"],
+      ["node-a", "new-A-v1"],
+    ]);
+    gates[1]!.resolve("new-A-v1");
+  });
+
+  test("已卸载面板的失败写入保留到全局恢复状态并阻止退出，支持重试或放弃", async () => {
+    let latest!: EntityWriterResult<string>;
+    let observedFailures: Readonly<Record<string, FailedEntityWrite>> = {};
+    let shouldFail = true;
+    const writes: Array<[string, string]> = [];
+    const write = async (id: string, value: string): Promise<void> => {
+      writes.push([id, value]);
+      if (shouldFail) throw new Error("disk busy");
+    };
+
+    function FailureObserver(): React.JSX.Element | null {
+      observedFailures = useFailedEntityWrites();
+      return null;
+    }
+
+    const observerView = await render(createElement(FailureObserver));
+    const view = await render(
+      createElement(WriterHarness, {
+        entityID: "node-detached-fail",
+        serverValue: "orig",
+        write,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+
+    await act(async () => {
+      latest.onChange("unsaved-prompt");
+    });
+    await act(async () => {
+      try {
+        await latest.flush();
+      } catch {
+        // expected failure
+      }
+    });
+    expect(observedFailures["node-detached-fail"]?.value).toBe("unsaved-prompt");
+
+    // 关闭配置面板卸载写入器后，失败状态继续保留并阻断全局退出冲刷
+    await view.unmount();
+    await expect(flushAllEntityWriters()).rejects.toThrow("disk busy");
+    expect(observedFailures["node-detached-fail"]?.value).toBe("unsaved-prompt");
+
+    // 重新打开同一实体时优先恢复未保存输入与错误态
+    const reopened = await render(
+      createElement(WriterHarness, {
+        entityID: "node-detached-fail",
+        serverValue: "orig",
+        write,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+    expect(latest.value).toBe("unsaved-prompt");
+    expect(latest.isDirty).toBe(true);
+    expect(latest.error).toBeTruthy();
+    await reopened.unmount();
+
+    // 后端恢复后经全局重试落盘并清除失败态
+    shouldFail = false;
+    await act(async () => {
+      await retryFailedEntityWrites(["node-detached-fail"]);
+    });
+    expect(observedFailures["node-detached-fail"]).toBeUndefined();
+    await flushAllEntityWriters();
+
+    // 明确放弃也应清除失败态并放行退出
+    shouldFail = true;
+    const view2 = await render(
+      createElement(WriterHarness, {
+        entityID: "node-discard",
+        serverValue: "init",
+        write,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+    await act(async () => {
+      latest.onChange("drop-me");
+    });
+    await view2.unmount();
+    await waitFor(() => Boolean(observedFailures["node-discard"]), "detached failure recorded");
+    await act(async () => {
+      discardFailedEntityWrite("node-discard");
+    });
+    expect(observedFailures["node-discard"]).toBeUndefined();
+    await flushAllEntityWriters();
+    await observerView.unmount();
+  });
+
+  test("Promise<void> 写入期间到达的服务端规范化 serverValue 在确认后正确同步", async () => {
+    let latest!: EntityWriterResult<string>;
+    const gate = createDeferred<void>();
+    const write = async (): Promise<void> => gate.promise;
+
+    const view = await render(
+      createElement(WriterHarness, {
+        entityID: "node-void",
+        serverValue: "initial",
+        write,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+
+    await act(async () => {
+      latest.onChange("  trimmed  ");
+    });
+    await act(async () => {
+      void latest.flush();
+    });
+
+    // 写入在途期间服务端通过查询推送了规范化后的值
+    await view.rerender(
+      createElement(WriterHarness, {
+        entityID: "node-void",
+        serverValue: "trimmed",
+        write,
+        debounceMs: 5000,
+        onState: (state) => {
+          latest = state;
+        },
+      }),
+    );
+    expect(latest.value).toBe("  trimmed  ");
+
+    await act(async () => {
+      gate.resolve(undefined);
+      await flushMicrotasks(3);
+    });
+    expect(latest.isDirty).toBe(false);
+    expect(latest.value).toBe("trimmed");
   });
 });

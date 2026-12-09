@@ -6,11 +6,12 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import type { SelectRootProps } from "@base-ui/react/select";
 import { ChevronDown, CircleAlert, Ellipsis, RefreshCw } from "@/components/ui/icons";
 import {
@@ -57,9 +58,10 @@ interface OptionList {
   refreshError?: string;
 }
 
-const optionLists = new Map<string, OptionList>();
+const optionStore = createStore<{ readonly lists: ReadonlyMap<string, OptionList> }>(() => ({
+  lists: new Map(),
+}));
 const optionRequests = new Map<string, { providerID: string }>();
-const optionListeners = new Set<() => void>();
 
 const modelCache = new Map<string, ModelCapabilities[]>();
 const modelInFlight = new Map<string, Promise<ModelCapabilities[]>>();
@@ -70,15 +72,10 @@ function optionKey(providerID: string, parameterKey: string): string {
   return JSON.stringify([providerID, parameterKey]);
 }
 
-function notifyOptionListeners(): void {
-  for (const listener of optionListeners) listener();
-}
-
-function subscribeOptionStore(listener: () => void): () => void {
-  optionListeners.add(listener);
-  return () => {
-    optionListeners.delete(listener);
-  };
+function setOptionListEntry(key: string, value: OptionList): void {
+  const next = new Map(optionStore.getState().lists);
+  next.set(key, value);
+  optionStore.setState({ lists: next });
 }
 
 function invalidateProviderCaches(providerID?: string): void {
@@ -91,14 +88,17 @@ function invalidateProviderCaches(providerID?: string): void {
       optionRequests.delete(key);
     }
   }
+  const current = optionStore.getState().lists;
   let changed = false;
-  for (const [key, list] of optionLists) {
+  const next = new Map<string, OptionList>();
+  for (const [key, list] of current) {
     if (!providerID || list.providerID === providerID) {
-      optionLists.delete(key);
       changed = true;
+    } else {
+      next.set(key, list);
     }
   }
-  if (changed) notifyOptionListeners();
+  if (changed) optionStore.setState({ lists: next });
 }
 
 function ensureProviderSubscription(): void {
@@ -120,9 +120,8 @@ async function loadOptionList(
 
   const request = { providerID };
   optionRequests.set(key, request);
-  const existing = optionLists.get(key);
-  optionLists.set(key, { providerID, options: existing?.options, loading: true });
-  notifyOptionListeners();
+  const existing = optionStore.getState().lists.get(key);
+  setOptionListEntry(key, { providerID, options: existing?.options, loading: true });
 
   let result: OptionList;
   try {
@@ -138,11 +137,10 @@ async function loadOptionList(
   }
   if (optionRequests.get(key) !== request) return;
   optionRequests.delete(key);
-  optionLists.set(key, {
+  setOptionListEntry(key, {
     ...result,
-    options: result.options ?? optionLists.get(key)?.options,
+    options: result.options ?? optionStore.getState().lists.get(key)?.options,
   });
-  notifyOptionListeners();
 }
 
 export function getCachedModels(nodeKind: string): ModelCapabilities[] | undefined {
@@ -186,8 +184,7 @@ export function resetConfigurationCaches(): void {
   modelCache.clear();
   modelInFlight.clear();
   optionRequests.clear();
-  optionLists.clear();
-  notifyOptionListeners();
+  optionStore.setState({ lists: new Map() });
 }
 
 export function ConfigurationOptionsProvider({ children }: { children: ReactNode }): ReactElement {
@@ -205,11 +202,7 @@ function useConfigurationOptions(
   refresh: () => void;
 } {
   const key = optionKey(providerID, parameterKey);
-  const list = useSyncExternalStore(
-    subscribeOptionStore,
-    () => optionLists.get(key),
-    () => optionLists.get(key),
-  );
+  const list = useStore(optionStore, (state) => state.lists.get(key));
   const needsLoad = !list;
   useEffect(() => {
     if (providerID && needsLoad) void loadOptionList(providerID, parameterKey, false);

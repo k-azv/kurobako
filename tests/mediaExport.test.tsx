@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { MediaExportFeedback } from "@/features/media/MediaExportFeedback";
+import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import {
-  MediaExportCoordinator,
+  createMediaExportController,
   type MediaExportSnapshot,
-} from "@/features/media/mediaExportCoordinator";
+} from "@/components/shared/mediaExport";
 import { cleanupDom, render, waitFor } from "./helpers/dom";
 
 const src = { kind: "asset" as const, id: "asset-v1" };
@@ -15,7 +15,7 @@ function exportHarness() {
   const choices: string[] = [];
   const assetWrites: Array<[string, string]> = [];
   const blobWrites: Array<[string, string]> = [];
-  const co = new MediaExportCoordinator({
+  const co = createMediaExportController({
     chooseExportPath: (name) => (choices.push(name), choose.promise),
     exportAsset: (id, path) => (assetWrites.push([id, path]), assetWrite.promise),
     exportBlob: (id, path) => (blobWrites.push([id, path]), blobWrite.promise),

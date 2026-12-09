@@ -1,11 +1,13 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import { api, formatApiError } from "@/api/client";
 
 type MediaExportSource =
   | { readonly kind: "asset"; readonly id: string }
   | { readonly kind: "blob"; readonly id: string };
 
-export interface MediaExportRequest {
+interface MediaExportRequest {
   readonly source: MediaExportSource;
   readonly suggestedName: string;
   readonly restoreFocus: () => void;
@@ -39,111 +41,111 @@ export type MediaExportSnapshot =
       readonly path?: string;
     };
 
-export type MediaExportOutcome = "busy" | "cancelled" | "saved" | "failed";
+type MediaExportOutcome = "busy" | "cancelled" | "saved" | "failed";
 
-export interface MediaExportCoordinatorDependencies {
+export interface MediaExportDependencies {
   chooseExportPath: (suggestedName: string) => Promise<string>;
   exportAsset: (assetID: string, targetPath: string) => Promise<void>;
   exportBlob: (blobID: string, targetPath: string) => Promise<void>;
   formatError: (cause: unknown) => string;
 }
 
-export class MediaExportCoordinator {
-  private readonly dependencies: MediaExportCoordinatorDependencies;
-  private readonly listeners = new Set<() => void>();
-  private inFlight = false;
-  private snapshot: MediaExportSnapshot = { status: "idle" };
+export interface MediaExportController {
+  readonly store: StoreApi<{ readonly snapshot: MediaExportSnapshot }>;
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => MediaExportSnapshot;
+  isBusy: () => boolean;
+  start: (request: MediaExportRequest) => Promise<MediaExportOutcome>;
+  fail: (message: string, fileName?: string) => void;
+}
 
-  constructor(dependencies: MediaExportCoordinatorDependencies) {
-    this.dependencies = dependencies;
-  }
+export function createMediaExportController(
+  dependencies: MediaExportDependencies,
+): MediaExportController {
+  const store = createStore<{ readonly snapshot: MediaExportSnapshot }>(() => ({
+    snapshot: { status: "idle" },
+  }));
+  let inFlight = false;
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+  const publish = (snapshot: MediaExportSnapshot): void => {
+    store.setState({ snapshot });
   };
 
-  getSnapshot = (): MediaExportSnapshot => this.snapshot;
+  const fail = (message: string, fileName?: string): void => {
+    if (inFlight) return;
+    publish({
+      status: "failed",
+      message,
+      ...(fileName ? { fileName } : {}),
+    });
+  };
 
-  isBusy(): boolean {
-    return this.inFlight;
-  }
-
-  async start(request: MediaExportRequest): Promise<MediaExportOutcome> {
-    if (this.inFlight) return "busy";
+  const start = async (request: MediaExportRequest): Promise<MediaExportOutcome> => {
+    if (inFlight) return "busy";
     if (!request.source.id) {
-      this.fail("媒体内容尚未就绪", request.suggestedName);
+      fail("媒体内容尚未就绪", request.suggestedName);
       return "failed";
     }
 
-    this.inFlight = true;
+    inFlight = true;
     const source = { ...request.source };
     const initialFileName = request.suggestedName || "media.bin";
-    this.publish({ status: "choosing", source, fileName: initialFileName });
+    publish({ status: "choosing", source, fileName: initialFileName });
 
     let target: string;
     try {
-      target = await this.dependencies.chooseExportPath(initialFileName);
+      target = await dependencies.chooseExportPath(initialFileName);
     } catch (cause) {
       safeRestoreFocus(request.restoreFocus);
-      this.publish({
+      publish({
         status: "failed",
-        message: this.dependencies.formatError(cause),
+        message: dependencies.formatError(cause),
         fileName: initialFileName,
         source,
       });
-      this.inFlight = false;
+      inFlight = false;
       return "failed";
     }
 
     safeRestoreFocus(request.restoreFocus);
     if (!target) {
-      this.inFlight = false;
-      this.publish({ status: "idle" });
+      inFlight = false;
+      publish({ status: "idle" });
       return "cancelled";
     }
 
     const fileName = baseName(target) || initialFileName;
-    this.publish({ status: "writing", source, fileName, path: target });
+    publish({ status: "writing", source, fileName, path: target });
     try {
       if (source.kind === "asset") {
-        await this.dependencies.exportAsset(source.id, target);
+        await dependencies.exportAsset(source.id, target);
       } else {
-        await this.dependencies.exportBlob(source.id, target);
+        await dependencies.exportBlob(source.id, target);
       }
-      this.publish({ status: "saved", receipt: { source, fileName, path: target } });
+      publish({ status: "saved", receipt: { source, fileName, path: target } });
       return "saved";
     } catch (cause) {
-      this.publish({
+      publish({
         status: "failed",
-        message: this.dependencies.formatError(cause),
+        message: dependencies.formatError(cause),
         fileName,
         source,
         path: target,
       });
       return "failed";
     } finally {
-      this.inFlight = false;
+      inFlight = false;
     }
-  }
+  };
 
-  fail(message: string, fileName?: string): void {
-    if (this.inFlight) return;
-    this.publish({
-      status: "failed",
-      message,
-      ...(fileName ? { fileName } : {}),
-    });
-  }
-
-  private publish(snapshot: MediaExportSnapshot): void {
-    this.snapshot = snapshot;
-    for (const listener of Array.from(this.listeners)) {
-      listener();
-    }
-  }
+  return {
+    store,
+    subscribe: (listener) => store.subscribe(() => listener()),
+    getSnapshot: () => store.getState().snapshot,
+    isBusy: () => inFlight,
+    start,
+    fail,
+  };
 }
 
 function safeRestoreFocus(restoreFocus: () => void): void {
@@ -160,14 +162,14 @@ function baseName(path: string): string {
 }
 
 interface MediaExportHandle {
-  coordinator: MediaExportCoordinator;
+  controller: MediaExportController;
   state: MediaExportSnapshot;
 }
 
 export function useMediaExport(): MediaExportHandle {
-  const coordinator = useMemo(
+  const controller = useMemo(
     () =>
-      new MediaExportCoordinator({
+      createMediaExportController({
         chooseExportPath: api.mediaFiles.chooseExportPath,
         exportAsset: api.assets.exportAssetToFile,
         exportBlob: api.assets.exportBlobToFile,
@@ -175,6 +177,6 @@ export function useMediaExport(): MediaExportHandle {
       }),
     [],
   );
-  const state = useSyncExternalStore(coordinator.subscribe, coordinator.getSnapshot);
-  return { coordinator, state };
+  const state = useStore(controller.store, (entry) => entry.snapshot);
+  return { controller, state };
 }

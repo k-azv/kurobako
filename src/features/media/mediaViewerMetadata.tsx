@@ -11,11 +11,10 @@ import {
   type ProviderSummary,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
-import type { VersionApplyOutcome } from "@/features/canvas/draftOverwritePreview";
+import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
+import type { VersionApplyOutcome, ViewerMedia } from "@/components/shared/workspaceContracts";
+import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { inputModeLabel } from "@/lib/presetCatalog";
-import { MediaAssetVisual } from "./MediaAssetVisual";
-import { mediaKindLabel, roleLabel } from "./mediaAssets";
-import type { ViewerMedia } from "./MediaViewer";
 
 type GenerationCatalogState =
   | { readonly status: "idle" | "loading" }

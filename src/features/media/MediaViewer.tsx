@@ -33,64 +33,31 @@ import {
 } from "@/components/ui/menu";
 import type { MediaPreview, NodeVersion } from "@/api/client";
 import { EnsureQueryClientProvider } from "@/api/queries";
+import { registerMediaConsumer, useManagedMediaElement } from "@/components/shared/managedMedia";
+import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
+import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
+import { MediaScrubber, seekFromElementPointer } from "@/components/shared/MediaScrubber";
+import {
+  useMediaPlayback,
+  type UseMediaPlaybackResult,
+} from "@/components/shared/useMediaPlayback";
+import { VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
+import { VolumeControl } from "@/components/shared/VolumeControl";
 import type {
   VersionApplyOutcome,
-  VersionSwitchResult,
-} from "@/features/canvas/draftOverwritePreview";
-import { VersionSwitchDialog } from "@/features/canvas/nodes/VersionSwitchDialog";
-import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
+  ViewerMedia,
+  ViewerVersionSwitchFlow,
+} from "@/components/shared/workspaceContracts";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { isConnectedFocusable } from "@/lib/focus";
-import { registerMediaConsumer, useManagedMediaElement } from "./managedMedia";
-import { formatBytes, formatDuration, type MediaKind } from "./mediaAssets";
-import type { MediaExportSnapshot } from "./mediaExportCoordinator";
-import { MediaExportFeedback } from "./MediaExportFeedback";
-import { ensureMediaOrigin } from "./mediaOrigin";
-import { MediaScrubber, seekFromElementPointer } from "./MediaScrubber";
+import { formatBytes, formatDuration, type MediaKind } from "@/lib/mediaAssets";
+import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
-import { useMediaPlayback, type UseMediaPlaybackResult } from "./useMediaPlayback";
-import { VolumeControl } from "./VolumeControl";
 
-export interface ViewerMedia {
-  nodeID?: string;
-  source?: "project-asset" | "library-item";
-  assetID?: string;
-  blobID?: string;
-  kind: "image" | "video" | "audio";
-  media: MediaPreview;
-  metadataOpen?: boolean;
-  versionID?: string;
-  selectedVersionID?: string;
-  versions?: NodeVersion[];
-  versionTrigger?: HTMLElement | null;
-  taskLocked?: boolean;
-}
-
-interface ViewerVersionSwitchFlow {
-  onRequestSwitchVersion: (
-    nodeID: string,
-    version: NodeVersion,
-    applyConfig: boolean,
-    previewPlan?: DraftPreviewPlan,
-  ) => Promise<VersionSwitchResult>;
-  onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
-  onRetryVersionConfig: (
-    nodeID: string,
-    version: NodeVersion,
-    previewPlan?: DraftPreviewPlan,
-  ) => Promise<VersionApplyOutcome>;
-  onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
-}
-
-export interface ViewerVersionOpen {
-  versionID: string;
-  versions: NodeVersion[];
-  selectedVersionID: string;
-  returnFocus: HTMLElement | null;
-}
+export type { ViewerMedia };
 
 export interface ViewerStageMenuState {
   anchor: MenuAnchor;

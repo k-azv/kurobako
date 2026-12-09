@@ -1,11 +1,12 @@
 import { act, useState } from "react";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { createStore } from "zustand/vanilla";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
-import { VersionSelectorContext } from "@/features/canvas/contexts";
+import { VersionSelectorContext, type ExpandedVersionStoreState } from "@/features/canvas/contexts";
 import {
-  DraftPreviewChangedError,
+  createDraftPreviewChangedError,
   type DraftPreviewPlan,
-} from "@/features/configuration/draftOverwrite";
+} from "@/lib/draftOverwrite";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
 import { makeMediaPreview, makeVersion } from "./helpers/factories";
@@ -102,26 +103,20 @@ function Harness({
   onRetryApply,
 }: Props) {
   const [versions, setVersions] = useState(initialVersions);
-  const [store] = useState(() => {
-    let cur: string | null = null;
-    const subs = new Set<() => void>();
-    return {
-      subscribeExpanded: (fn: () => void) => (subs.add(fn), () => subs.delete(fn)),
-      getExpandedNodeID: () => cur,
-      setExpandedNodeID: (next: string | null) => {
-        if (cur !== next) {
-          cur = next;
-          subs.forEach((fn) => fn());
-        }
-      },
-    };
-  });
+  const [expandedStore] = useState(() =>
+    createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
+  );
   const del = onDelete ?? (async () => ({ remaining: versions.slice(0, 1), collapsed: true }));
   const sw = onSwitch ?? (async () => ({ apply: null }));
   return (
     <VersionSelectorContext
       value={{
-        ...store,
+        expandedStore,
+        setExpandedNodeID: (next) => {
+          if (expandedStore.getState().expandedNodeID !== next) {
+            expandedStore.setState({ expandedNodeID: next });
+          }
+        },
         onRequestSwitchVersion: async (_n, target, apply, plan) => sw(target.id, apply, plan),
         onPreviewVersionConfig: async (_n, id) =>
           onPreview ? onPreview(id) : { basis: { revision: 0, wires: [] }, preview: null },
@@ -321,7 +316,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
       onPreview: async () => diffPlan(++previewCalls),
       onSwitch: async (versionID, _apply, previewPlan) => {
         switchCalls.push({ versionID, previewPlan });
-        if (switchCalls.length === 1) throw new DraftPreviewChangedError();
+        if (switchCalls.length === 1) throw createDraftPreviewChangedError();
         return { apply: null };
       },
     });

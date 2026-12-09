@@ -30,7 +30,7 @@ import {
 } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
 import { enqueueEntityWrite, useEntityWriter } from "@/api/useEntityWriter";
-import { NodeNameContext } from "@/features/canvas/contexts";
+import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import { isMissingNode } from "@/lib/errorMessages";
 import { inputModeLabel } from "@/lib/presetCatalog";
 import { taskAllowedActions, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
@@ -53,10 +53,11 @@ import {
 } from "./configurationPanelView";
 import {
   ConfigurationReferences,
-  DraftReferenceSlotTracker,
-  ReferenceAdmissionRejectionError,
+  createDraftReferenceSlotTracker,
   importReferenceLocalPath,
+  isReferenceAdmissionRejectionError,
   uploadReferenceBrowserFile,
+  type DraftReferenceSlotTracker,
   type KeyedReferenceSlot,
   type ReferenceSlotEditCommand,
 } from "./configurationReferences";
@@ -76,8 +77,6 @@ import {
 } from "./draftFormHelpers";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { ReferencePicker } from "./ReferencePickerPanel";
-
-export type { SelectedNodeAnchor };
 
 export interface NodeConfigurationProps {
   nodeID: string;
@@ -189,7 +188,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [drawerTransition, setDrawerTransition] = useState(false);
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
-  const [slotTracker, setSlotTracker] = useState(() => new DraftReferenceSlotTracker());
+  const [slotTracker, setSlotTracker] = useState(() => createDraftReferenceSlotTracker());
   const [submitting, setSubmitting] = useState(false);
   const [pendingMutations, setPendingMutations] = useState(0);
 
@@ -210,7 +209,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setActiveSlot(null);
     setSubmitting(false);
     setPendingMutations(0);
-    setSlotTracker(new DraftReferenceSlotTracker());
+    setSlotTracker(createDraftReferenceSlotTracker());
   }
 
   const readOnly = Boolean(activeTask) || submitting;
@@ -890,8 +889,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         }
       } catch (cause) {
         if (!isCurrentSession(session)) return;
-        if (cause instanceof ReferenceAdmissionRejectionError) {
-          setNotice(cause.message);
+        if (isReferenceAdmissionRejectionError(cause)) {
+          setNotice(cause instanceof Error ? cause.message : "当前输入模式不接受该媒体类型");
         } else {
           setError(formatConfigurationError(cause));
         }
@@ -923,8 +922,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         }
       } catch (cause) {
         if (!isCurrentSession(session)) return;
-        if (cause instanceof ReferenceAdmissionRejectionError) {
-          setNotice(cause.message);
+        if (isReferenceAdmissionRejectionError(cause)) {
+          setNotice(cause instanceof Error ? cause.message : "当前输入模式不接受该媒体类型");
           return;
         }
         throw cause;

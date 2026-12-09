@@ -2,13 +2,9 @@ import { useRef } from "react";
 import { createPortal } from "react-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RotateCcw, XIcon } from "@/components/ui/icons";
-import { formatMediaKindLabel, formatRoleLabel } from "./draftFormHelpers";
-import type { DraftPreviewReference, DraftOverwritePreview } from "./draftOverwrite";
-
-export interface DraftApplicationReceipt {
-  nodeID: string;
-  label: string;
-}
+import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
+import type { DraftPreviewReference, DraftOverwritePreview } from "@/lib/draftOverwrite";
+import type { DraftApplicationReceipt } from "./workspaceContracts";
 
 interface DraftApplyNoticeProps {
   receipt: DraftApplicationReceipt;
@@ -204,11 +200,7 @@ function ReferenceChanges({
           <li key={item.key}>
             <strong>{item.name}</strong>
             <span>
-              {[
-                formatMediaKindLabel(item.kind),
-                formatRoleLabel(item.role),
-                showReason ? skipText(item) : "",
-              ]
+              {[mediaKindLabel(item.kind), roleLabel(item.role), showReason ? skipText(item) : ""]
                 .filter(Boolean)
                 .join(" · ")}
             </span>

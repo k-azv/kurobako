@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createCanvasAssetActions } from "@/features/canvas/canvasAssetActions";
-import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
-import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
+import type { DraftApplicationReceipt } from "@/components/shared/workspaceContracts";
+import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
 import type { SavedPrompt } from "@/mygo";
 import { makeCanvasNode, makeDraft, makeInputMode, makeNode } from "./helpers/factories";
 

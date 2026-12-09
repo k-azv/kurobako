@@ -12,8 +12,8 @@ import {
   type MediaPreview,
 } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
-import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
-import { assetPreview, isMediaKind, mediaKindLabel } from "@/features/media/mediaAssets";
+import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
+import { assetPreview, isMediaKind, mediaKindLabel } from "@/lib/mediaAssets";
 import { shouldIsolateOverlayUndo } from "@/lib/uiTargets";
 import {
   referenceKindAdmission,

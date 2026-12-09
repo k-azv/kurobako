@@ -20,15 +20,23 @@ import { Button } from "@/components/ui/button";
 import { TaskAbandonDialog, type TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
 import { api, formatApiError, type Project, type TaskSummary, type Viewport } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
-import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
-import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
-import type { CanvasReadState } from "@/features/canvas/canvasStore";
-import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
-import { VolumeControl } from "@/features/media/VolumeControl";
 import {
   useProviderManagerActions,
   type OpenProviderManagerOptions,
-} from "@/features/providers/ProviderManagerContext";
+} from "@/components/shared/providerManagerContext";
+import { VolumeControl } from "@/components/shared/VolumeControl";
+import type {
+  CanvasNodeProjectionMap,
+  CanvasOverlaySlotProps,
+  CanvasReadState,
+} from "@/components/shared/workspaceContracts";
+import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
+import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
+import { LibraryModal } from "@/features/library/LibraryModal";
+import { SavePromptDialog } from "@/features/library/SavePromptDialog";
+import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
+import { MediaViewer } from "@/features/media/MediaViewer";
+import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import {
   TASK_ACTION_LABELS,
   deriveProjectTaskView,
@@ -51,6 +59,103 @@ type WorkspaceSaveStatus = "pending" | "saved" | "error";
 const DEFAULT_SAVE_DEBOUNCE_MS = 420;
 const UNSAVED_PROJECT_MESSAGE = "项目仍有未保存的变更";
 const EMPTY_TASKS: TaskSummary[] = [];
+
+function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Element {
+  return (
+    <>
+      {slot.viewer ? (
+        <MediaViewer
+          value={slot.viewer}
+          close={() => slot.setViewer(null)}
+          exportMedia={slot.exportViewerMedia}
+          exportState={slot.exportState}
+          versionSwitchFlow={slot.versionSwitchFlow}
+          onApplyConfigToDraft={
+            slot.viewer.nodeID && slot.viewer.versionID
+              ? (versionID) => slot.applyVersionConfig(slot.viewer!.nodeID!, versionID)
+              : undefined
+          }
+        />
+      ) : null}
+
+      {slot.configurationNode && slot.selectedAnchor?.nodeID === slot.configurationNode ? (
+        <NodeConfiguration
+          nodeID={slot.configurationNode}
+          projectID={slot.projectID}
+          anchor={slot.selectedAnchor}
+          suspended={slot.dragging || slot.configurationAnchorPending}
+          activeTask={slot.configurationActiveTask}
+          failureTask={slot.configurationFailureTask}
+          taskActionError={slot.configurationTaskActionError}
+          taskActionErrorTask={slot.configurationTaskActionErrorTask}
+          onTaskActionErrorDismiss={slot.onDismissTaskActionError}
+          pendingTaskAction={slot.configurationPendingTaskAction}
+          onTaskAction={slot.onTaskAction}
+          enqueue={slot.enqueueConfigWork}
+          onUndo={async () => {
+            await slot.undoNodeConfig(slot.configurationNode!);
+          }}
+          close={() => slot.setConfigurationNode(null)}
+          closeCanvasLayer={slot.closeCanvasLayer}
+          registerPromptEditorFlush={slot.registerPromptEditorFlush}
+        />
+      ) : null}
+
+      <LibraryModal
+        open={slot.libraryOpen}
+        projectID={slot.projectID}
+        selectedNode={slot.selectedLibraryNode}
+        canvasNodes={slot.libraryCanvasNodes}
+        nodeProjection={slot.nodeProjection}
+        onFocusNode={slot.onFocusNode}
+        onOpenChange={slot.setLibraryOpen}
+        onDropAsset={slot.dropLibraryAsset}
+        onDropLibraryItem={slot.dropLibraryItem}
+        onDropPrompt={slot.dropSavedPrompt}
+        onAddLibraryItem={slot.addLibraryItemToCanvas}
+        onAddProjectAsset={slot.addProjectAssetToCanvas}
+        onApplyPrompt={slot.applyLibraryPrompt}
+        onPreview={slot.openLibraryViewer}
+        onPreviewLibraryItem={slot.openLibraryItemViewer}
+        onSaveAsset={slot.openSaveAsset}
+      />
+
+      <SaveToLibraryDialog
+        open={Boolean(slot.saveLibrarySource)}
+        projectID={slot.projectID}
+        source={slot.saveLibrarySource}
+        onOpenChange={(next) => {
+          if (!next) slot.setSaveLibrarySource(null);
+        }}
+        onSaved={(item, destination) =>
+          slot.showNotice(
+            destination
+              ? `已保存「${item.name}」到${destination}`
+              : `已保存「${item.name}」到资源库`,
+          )
+        }
+      />
+
+      <SavePromptDialog
+        open={Boolean(slot.savePromptSource)}
+        projectID={slot.projectID}
+        sourceNodeID={slot.savePromptSource?.nodeID ?? ""}
+        sourceAssetID={slot.savePromptSource?.assetID ?? ""}
+        nodeKind={slot.savePromptSource?.nodeKind ?? ""}
+        onOpenChange={(next) => {
+          if (!next) slot.setSavePromptSource(null);
+        }}
+        onSaved={(prompt, destination) =>
+          slot.showNotice(
+            destination
+              ? `已保存提示词「${prompt.name}」到${destination}`
+              : `已保存提示词「${prompt.name}」到资源库`,
+          )
+        }
+      />
+    </>
+  );
+}
 
 export function Workspace({
   project,
@@ -177,6 +282,7 @@ function WorkspaceContent({
           onTaskAction={tasks.requestTaskAction}
           onDismissTaskActionError={tasks.dismissTaskActionError}
           onMove={handleViewportMove}
+          renderOverlays={renderWorkspaceOverlays}
         >
           <CanvasZoomControls onRegisterViewportSync={save.registerViewportSync} />
         </Canvas>

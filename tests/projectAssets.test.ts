@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { createCanvasNodeFromProjectAsset } from "@/features/canvas/projectAssetPlacement";
-import { ProjectAssetOperationGate } from "@/features/library/libraryTypes";
+import { createProjectAssetOperationGate } from "@/features/library/libraryTypes";
 import { makeAsset, makeCanvasNode } from "./helpers/factories";
 
 type PlacementDeps = Parameters<typeof createCanvasNodeFromProjectAsset>[3];
 
 test("ProjectAssetOperationGate enforces per-asset locks, ignores stale releases, and notifies stable snapshots", () => {
-  const gate = new ProjectAssetOperationGate();
+  const gate = createProjectAssetOperationGate();
   const initial = gate.getSnapshot();
   let notes = 0;
   const unsub = gate.subscribe(() => {
