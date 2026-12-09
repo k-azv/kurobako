@@ -203,6 +203,114 @@ test("workspace project name blur saves, retries on error, and syncs external pr
   expect(view.byTestID("workspace").dataset.viewportZoom).toBe("1.2500");
 });
 
+test("concurrent flushNow calls share one save loop without looping infinitely", async () => {
+  let latestProject = makeProject({ name: "原名称" });
+  const renameGate = Promise.withResolvers<Project>();
+  let renameCount = 0;
+  const backend = createWorkspaceBackend({
+    project: latestProject,
+    handle: async (method, args) => {
+      if (method === "Projects.RenameProject") {
+        renameCount += 1;
+        latestProject = { ...latestProject, name: String(args[1]).trim() };
+        return renameGate.promise;
+      }
+      return undefined;
+    },
+  });
+
+  let returned = false;
+  const view = await mountWorkspace({
+    mygo: backend.mygo,
+    project: latestProject,
+    onBack: () => void (returned = true),
+  });
+  try {
+    const nameInput = view.byTestID<HTMLInputElement>("project-name");
+    await setInput(nameInput, "新名称");
+
+    await act(async () => {
+      nameInput.focus();
+      nameInput.blur();
+    });
+    await waitFor(() => renameCount === 1, "rename started");
+
+    // 在首笔保存尚未落盘时并发触发退出冲刷与返回项目列表，二者必须共享同一循环而不死循环重跑
+    let quitFlushed = false;
+    const quitPromise = window.kurobakoFlushPending!().then(() => void (quitFlushed = true));
+    await click(view.byTestID("back-to-projects"));
+    expect(quitFlushed).toBe(false);
+    expect(returned).toBe(false);
+
+    await act(async () => {
+      renameGate.resolve(structuredClone(latestProject));
+      await quitPromise;
+    });
+    await flushMicrotasks(3);
+
+    expect(renameCount).toBe(1);
+    expect(quitFlushed).toBe(true);
+    expect(returned).toBe(true);
+  } finally {
+    renameGate.resolve(structuredClone(latestProject));
+  }
+});
+
+test("no-op save after reverting title reconciles skipped external project updates immediately", async () => {
+  let latestProject = makeProject({
+    name: "画布",
+    viewport: { x: 0, y: 0, zoom: 1 },
+  });
+  let renameCalls = 0;
+  const backend = createWorkspaceBackend({
+    project: latestProject,
+    handle: async (method) => {
+      if (method === "Projects.GetProject") return structuredClone(latestProject);
+      if (method === "Projects.RenameProject") {
+        renameCalls += 1;
+        return structuredClone(latestProject);
+      }
+      return undefined;
+    },
+  });
+
+  const view = await mountWorkspace({ mygo: backend.mygo, project: latestProject });
+  const nameInput = view.byTestID<HTMLInputElement>("project-name");
+
+  // 1) 本地编辑进入防抖，使期间到达的外部更新被暂缓
+  await setInput(nameInput, "临时标题");
+  latestProject = {
+    ...latestProject,
+    name: "外部同步标题",
+    viewport: { x: 42, y: 84, zoom: 1.5 },
+  };
+  await act(async () => {
+    backend.emit("resourceChanged", {
+      resource: "project",
+      id: latestProject.id,
+      kind: "updated",
+      revision: 1,
+    });
+  });
+  await waitFor(
+    () => backend.calls.some((entry) => entry.method === "Projects.GetProject"),
+    "拉取外部项目快照",
+  );
+  // 本地仍处于待保存状态，外部快照暂不覆盖输入
+  expect(nameInput.value).toBe("临时标题");
+
+  // 2) 用户改回原标题并失焦触发空保存，结束后必须立即对账应用被跳过的外部标题与视口
+  await setInput(nameInput, "画布");
+  await act(async () => {
+    nameInput.blur();
+  });
+  await waitFor(() => nameInput.value === "外部同步标题", "空保存后对账外部标题");
+  expect(renameCalls).toBe(0);
+  expect(view.byTestID("workspace").dataset.viewportX).toBe("42.0000");
+  expect(view.byTestID("workspace").dataset.viewportY).toBe("84.0000");
+  expect(view.byTestID("workspace").dataset.viewportZoom).toBe("1.5000");
+});
+
 describe("Workspace task DOM integration", () => {
   const project = makeProject({ name: "任务工作区", node_count: 1 });
   const node = makeCanvasNode({
@@ -303,5 +411,65 @@ describe("Workspace task DOM integration", () => {
       () => document.activeElement?.getAttribute("data-canvas-main-card") === "node-1",
       "canvas focus",
     );
+  });
+
+  test("manual task refresh does not overwrite a task that has already reached terminal status in cache", async () => {
+    let serverTasks: TaskSummary[] = [
+      domTask("t-archiving", "node-1", "downloading_archiving", undefined),
+    ];
+    serverTasks[0] = { ...serverTasks[0]!, remote_task_id: "remote-1" };
+    const refreshGate = Promise.withResolvers<TaskSummary>();
+
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: [node],
+      handle: async (method) => {
+        if (method === "Generation.ListProjectTasks") return structuredClone(serverTasks);
+        if (method === "Generation.RefreshTask") return refreshGate.promise;
+        return undefined;
+      },
+    });
+
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    try {
+      await waitNode();
+      await click(view.byTestID("task-list-trigger"));
+      await waitID(view, "task-action-refresh-t-archiving", "refresh button");
+      await click(view.byTestID("task-action-refresh-t-archiving"));
+
+      // 在手动刷新响应返回前，后端已完成任务并通过事件更新缓存为 succeeded
+      const terminalTask = {
+        ...serverTasks[0]!,
+        status: "succeeded" as const,
+        finished_at: 10,
+      };
+      serverTasks = [terminalTask];
+      await act(async () => {
+        backend.emit("resourceChanged", {
+          resource: "task",
+          id: "t-archiving",
+          kind: "updated",
+          revision: 5,
+        });
+      });
+      await waitFor(
+        () => view.queryTestID("task-action-refresh-t-archiving") === null,
+        "终态任务不再显示刷新按钮",
+      );
+
+      // 迟到的刷新响应仍返回 downloading_archiving，不能把缓存倒退回非终态
+      await act(async () => {
+        refreshGate.resolve({
+          ...terminalTask,
+          status: "downloading_archiving",
+          finished_at: 0,
+        });
+        await flushMicrotasks(4);
+      });
+      expect(view.byTestID("task-item-t-archiving").textContent).toContain("已完成");
+      expect(view.queryTestID("task-action-refresh-t-archiving")).toBeNull();
+    } finally {
+      refreshGate.resolve(serverTasks[0]!);
+    }
   });
 });

@@ -4,6 +4,7 @@ import {
   discardFailedEntityWrite,
   enqueueEntityWrite,
   flushAllEntityWriters,
+  flushEntityWriter,
   retryFailedEntityWrites,
   useEntityWriter,
   useFailedEntityWrites,
@@ -668,5 +669,100 @@ describe("useEntityWriter", () => {
     });
     expect(latest.isDirty).toBe(false);
     expect(latest.value).toBe("trimmed");
+  });
+
+  test("flushEntityWriter 仅冲刷目标实体且不等待或传播其他实体的写入失败", async () => {
+    let targetState!: EntityWriterResult<string>;
+    let otherState!: EntityWriterResult<string>;
+    const targetWrites: Array<[string, string]> = [];
+
+    const viewTarget = await render(
+      createElement(WriterHarness, {
+        entityID: "entity-target",
+        serverValue: "t-0",
+        write: async (id, value) => {
+          targetWrites.push([id, value]);
+        },
+        debounceMs: 5000,
+        onState: (state) => {
+          targetState = state;
+        },
+      }),
+    );
+
+    const otherSlowGate = createDeferred<void>();
+    const viewOther = await render(
+      createElement(WriterHarness, {
+        entityID: "entity-other-failing",
+        serverValue: "o-0",
+        write: async () => {
+          await otherSlowGate.promise;
+          throw new Error("other entity write failed");
+        },
+        debounceMs: 5000,
+        onState: (state) => {
+          otherState = state;
+        },
+      }),
+    );
+
+    // 其他实体先触发一笔挂起且注定失败的写入，同时再给另一个未挂载实体挂入阻塞队列任务
+    const detachedBlockedGate = createDeferred<void>();
+    void enqueueEntityWrite("entity-other-blocked", async () => {
+      await detachedBlockedGate.promise;
+      throw new Error("blocked entity error");
+    }).catch(() => {});
+
+    await act(async () => {
+      otherState.onChange("o-fail");
+    });
+    await act(async () => {
+      void otherState.flush().catch(() => {});
+    });
+
+    await act(async () => {
+      targetState.onChange("t-1");
+    });
+
+    // 目标实体的冲刷必须立即完成并忽略其他实体的挂起与失败
+    await act(async () => {
+      await flushEntityWriter("entity-target");
+    });
+    expect(targetWrites).toEqual([["entity-target", "t-1"]]);
+
+    // 卸载目标实体且写入失败后，单实体冲刷仍会重试该实体并传播其自身错误
+    let failTarget = true;
+    const targetRetryView = await render(
+      createElement(WriterHarness, {
+        entityID: "entity-target-retry",
+        serverValue: "init",
+        write: async (id, value) => {
+          targetWrites.push([id, value]);
+          if (failTarget) throw new Error("target retry failed");
+        },
+        debounceMs: 5000,
+        onState: (state) => {
+          targetState = state;
+        },
+      }),
+    );
+    await act(async () => {
+      targetState.onChange("t-unsaved");
+    });
+    await act(async () => {
+      await targetState.flush().catch(() => {});
+    });
+    await targetRetryView.unmount();
+
+    await expect(flushEntityWriter("entity-target-retry")).rejects.toThrow("target retry failed");
+    failTarget = false;
+    await flushEntityWriter("entity-target-retry");
+
+    otherSlowGate.resolve(undefined);
+    detachedBlockedGate.resolve(undefined);
+    await flushMicrotasks(2);
+    discardFailedEntityWrite("entity-other-failing");
+    await viewOther.unmount();
+    await viewTarget.unmount();
   });
 });

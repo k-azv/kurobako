@@ -299,6 +299,10 @@ describe("draft overwrite basis freshness guard", () => {
         async () => makeDraft({ revision: 4, references: [nr("source", "asset-a")] }),
       ),
     ).resolves.toBeUndefined();
+
+    expect(isDraftPreviewConflict(new Error("node: draft revision conflict"))).toBe(true);
+    expect(isDraftPreviewConflict(new Error("generation: revision conflict"))).toBe(true);
+    expect(isDraftPreviewConflict(new Error("node: not found"))).toBe(false);
   });
 });
 

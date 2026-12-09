@@ -159,23 +159,28 @@ export function enqueueEntityWrite<Result>(
   });
 }
 
-export async function flushAllEntityWriters(): Promise<void> {
+async function flushEntityWritersByTarget(targetEntityID?: string): Promise<void> {
+  const matchesEntity = (entityID: string): boolean =>
+    targetEntityID === undefined || entityID === targetEntityID;
   const failureRef: { reason: unknown }[] = [];
   const recordFailure = (reason: unknown): void => {
     if (failureRef.length === 0) failureRef.push({ reason });
   };
 
-  // 先快照已在途的全部队列任务，避免已脱离面板的写入在等待其他写入器期间失败并移出集合
+  // 先快照已在途的全部目标队列任务，避免已脱离面板的写入在等待期间失败并移出集合
   const awaited = new Set<Promise<unknown>>();
   const preExistingTasks: Promise<unknown>[] = [];
-  for (const entry of entityQueues.values()) {
+  for (const [id, entry] of entityQueues) {
+    if (!matchesEntity(id)) continue;
     for (const taskPromise of entry.pendingTasks) {
       awaited.add(taskPromise);
       preExistingTasks.push(taskPromise);
     }
   }
 
-  const activeEntries = Array.from(activeExitFlushers.values());
+  const activeEntries = Array.from(activeExitFlushers.values()).filter((entry) =>
+    matchesEntity(entry.getEntityID()),
+  );
   const mountedEntityIDs = new Set(activeEntries.map((entry) => entry.getEntityID()));
 
   const initialResults = await Promise.allSettled([
@@ -188,7 +193,8 @@ export async function flushAllEntityWriters(): Promise<void> {
 
   while (true) {
     const batch: Promise<unknown>[] = [];
-    for (const entry of entityQueues.values()) {
+    for (const [id, entry] of entityQueues) {
+      if (!matchesEntity(id)) continue;
       for (const taskPromise of entry.pendingTasks) {
         if (!awaited.has(taskPromise)) {
           awaited.add(taskPromise);
@@ -203,9 +209,9 @@ export async function flushAllEntityWriters(): Promise<void> {
     }
   }
 
-  // 对已脱离面板但仍处于失败态的未落盘写入执行重试，仍失败则阻止退出与撤销
+  // 对已脱离面板但仍处于失败态的未落盘写入执行重试，仍失败则阻止退出、撤销或后续依赖操作
   const detachedFailedIDs = Object.keys(failedWritesStore.getState().byEntity).filter(
-    (id) => !mountedEntityIDs.has(id),
+    (id) => matchesEntity(id) && !mountedEntityIDs.has(id),
   );
   if (detachedFailedIDs.length > 0) {
     const retryResults = await Promise.allSettled(
@@ -217,6 +223,14 @@ export async function flushAllEntityWriters(): Promise<void> {
   }
 
   if (failureRef.length > 0) throw failureRef[0]!.reason;
+}
+
+export function flushEntityWriter(entityID: string): Promise<void> {
+  return flushEntityWritersByTarget(entityID);
+}
+
+export function flushAllEntityWriters(): Promise<void> {
+  return flushEntityWritersByTarget();
 }
 
 interface WriterSession<Value> {

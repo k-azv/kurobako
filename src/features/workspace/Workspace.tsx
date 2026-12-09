@@ -19,7 +19,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { TaskAbandonDialog, type TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
 import { api, formatApiError, type Project, type TaskSummary, type Viewport } from "@/api/client";
-import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
+import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
+import { enqueueEntityWrite } from "@/api/useEntityWriter";
 import {
   useProviderManagerActions,
   type OpenProviderManagerOptions,
@@ -40,6 +41,7 @@ import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import {
   TASK_ACTION_LABELS,
   deriveProjectTaskView,
+  isTerminalTaskStatus,
   taskAllowedActions,
   type ProjectTaskView,
   type TaskAction,
@@ -495,7 +497,7 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
     savedRevision: 0,
     saveTimer: null as ReturnType<typeof setTimeout> | null,
     activeSave: null as Promise<boolean> | null,
-    rerun: false,
+    hasSkippedExternalUpdate: false,
     // 返回或退出保存失败后，普通名称/视口落盘成功也不能解除完整路径失败状态
     fullSaveFailed: false,
   });
@@ -539,76 +541,132 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
     [publishUI],
   );
 
-  const saveSnapshot = useCallback(async (): Promise<boolean> => {
-    const live = stateRef.current;
-    const currentRevision = live.revision;
-    const nextName = live.name;
-    const nextViewport = live.viewport;
-    if (!live.fullSaveFailed) {
-      live.status = "pending";
+  // 记住挂载/切换时由最新 project prop 写入的缓存对象，防止重入项目时被旧缓存覆写
+  const seededProjectRef = useRef<Project | undefined>(project);
+
+  const applyExternalProject = useCallback(
+    (latest: Project) => {
+      const live = stateRef.current;
+      seededProjectRef.current = latest;
+      live.hasSkippedExternalUpdate = false;
+      const viewportChanged = !sameViewport(latest.viewport, live.persistedViewport);
+      if (latest.name !== live.persistedName) {
+        live.persistedName = latest.name;
+        live.name = latest.name;
+      }
+      live.persistedViewport = copyViewport(latest.viewport);
+      live.viewport = copyViewport(latest.viewport);
       publishUI();
+      if (viewportChanged) {
+        applyViewportRef.current?.(latest.viewport);
+      }
+    },
+    [publishUI],
+  );
+
+  const reconcileSkippedExternalProject = useCallback(() => {
+    const live = stateRef.current;
+    if (
+      !live.hasSkippedExternalUpdate ||
+      live.activeSave ||
+      live.saveTimer ||
+      live.revision !== live.savedRevision ||
+      live.status === "error" ||
+      live.fullSaveFailed
+    ) {
+      return;
     }
-    try {
-      if (nextName !== live.persistedName) {
-        const renamed = await api.projects.renameProject(live.projectID, nextName);
-        live.persistedName = renamed.name;
-        if (live.name === nextName) {
-          live.name = renamed.name;
-          publishUI();
+    const latest = queryClient.getQueryData<Project>(queryKeys.projects.detail(live.projectID));
+    if (!latest || latest === seededProjectRef.current) {
+      live.hasSkippedExternalUpdate = false;
+      return;
+    }
+    applyExternalProject(latest);
+  }, [applyExternalProject, queryClient]);
+
+  const saveSnapshot = useCallback(
+    async (targetRevision: number): Promise<boolean> => {
+      const live = stateRef.current;
+      const nextName = live.name;
+      const nextViewport = copyViewport(live.viewport);
+      const needsRename = nextName !== live.persistedName;
+      const needsViewport = !sameViewport(nextViewport, live.persistedViewport);
+      if ((needsRename || needsViewport) && !live.fullSaveFailed) {
+        live.status = "pending";
+        publishUI();
+      }
+      try {
+        if (needsRename || needsViewport) {
+          await enqueueEntityWrite(`project-save:${live.projectID}`, async () => {
+            if (needsRename) {
+              const renamed = await api.projects.renameProject(live.projectID, nextName);
+              live.persistedName = renamed.name;
+              if (live.name === nextName) {
+                live.name = renamed.name;
+                publishUI();
+              }
+              queryClient.setQueryData<Project>(
+                queryKeys.projects.detail(live.projectID),
+                (cached) => (cached ? { ...cached, name: renamed.name } : cached),
+              );
+            }
+            if (needsViewport) {
+              const updated = await api.projects.updateViewport(live.projectID, nextViewport);
+              live.persistedViewport = copyViewport(updated.viewport);
+              queryClient.setQueryData<Project>(
+                queryKeys.projects.detail(live.projectID),
+                (cached) =>
+                  cached ? { ...cached, viewport: copyViewport(updated.viewport) } : cached,
+              );
+            }
+          });
         }
-        queryClient.setQueryData<Project>(queryKeys.projects.detail(live.projectID), (cached) =>
-          cached ? { ...cached, name: renamed.name } : cached,
-        );
-      }
-      if (!sameViewport(nextViewport, live.persistedViewport)) {
-        const updated = await api.projects.updateViewport(live.projectID, nextViewport);
-        live.persistedViewport = copyViewport(updated.viewport);
-        queryClient.setQueryData<Project>(queryKeys.projects.detail(live.projectID), (cached) =>
-          cached ? { ...cached, viewport: copyViewport(updated.viewport) } : cached,
-        );
-      }
-      if (
-        live.name !== live.persistedName ||
-        !sameViewport(live.viewport, live.persistedViewport)
-      ) {
-        live.rerun = true;
-      }
-      live.savedRevision = currentRevision;
-      if (live.fullSaveFailed) {
+        live.savedRevision = targetRevision;
+        if (live.fullSaveFailed) {
+          publishUI();
+          return true;
+        }
+        live.saveError = "";
+        live.status = live.revision === targetRevision ? "saved" : "pending";
         publishUI();
         return true;
+      } catch (cause) {
+        reportSaveError(cause);
+        return false;
       }
-      live.saveError = "";
-      live.status = live.revision === currentRevision && !live.rerun ? "saved" : "pending";
-      publishUI();
-      return true;
-    } catch (cause) {
-      reportSaveError(cause);
-      return false;
-    }
-  }, [publishUI, queryClient, reportSaveError]);
+    },
+    [publishUI, queryClient, reportSaveError],
+  );
 
-  const flushNow = useCallback(async (): Promise<boolean> => {
+  // 由单个共享 loop Promise 持有整个排空周期，并发 flush 只复用该 Promise，仅当 revision 前进时追加下一轮
+  const flushNow = useCallback((): Promise<boolean> => {
     const live = stateRef.current;
     if (live.saveTimer) {
       clearTimeout(live.saveTimer);
       live.saveTimer = null;
     }
-    while (true) {
-      if (live.activeSave) {
-        live.rerun = true;
-      }
-      const savePromise = live.activeSave ?? saveSnapshot();
-      live.activeSave = savePromise;
-      const saved = await savePromise;
-      if (live.activeSave === savePromise) {
-        live.activeSave = null;
-      }
-      if (!saved) return false;
-      if (!live.rerun && live.revision === live.savedRevision) return true;
-      live.rerun = false;
+    if (live.activeSave) {
+      return live.activeSave;
     }
-  }, [saveSnapshot]);
+    let loop: Promise<boolean> | null = null;
+    loop = (async (): Promise<boolean> => {
+      try {
+        while (true) {
+          const targetRevision = live.revision;
+          const saved = await saveSnapshot(targetRevision);
+          if (!saved) return false;
+          if (live.revision === targetRevision) return true;
+        }
+      } finally {
+        if (live.activeSave === loop) {
+          live.activeSave = null;
+        }
+        reconcileSkippedExternalProject();
+      }
+    })();
+    live.activeSave = loop;
+    return loop;
+  }, [reconcileSkippedExternalProject, saveSnapshot]);
 
   const scheduleSave = useCallback(() => {
     const live = stateRef.current;
@@ -623,11 +681,11 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
     (nextName: string) => {
       const live = stateRef.current;
       live.name = nextName;
+      live.revision += 1;
       if (live.status === "error") {
         publishUI();
         return;
       }
-      live.revision += 1;
       if (!live.fullSaveFailed) {
         live.status = "pending";
       }
@@ -639,7 +697,7 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
 
   const commitName = useCallback(() => {
     const live = stateRef.current;
-    if (live.name !== live.persistedName) {
+    if (live.name !== live.persistedName || live.revision !== live.savedRevision) {
       void flushNow();
     }
   }, [flushNow]);
@@ -676,9 +734,10 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
       live.saveError = "";
       live.status = "saved";
       publishUI();
+      reconcileSkippedExternalProject();
     }
     return saved;
-  }, [flushNow, publishUI]);
+  }, [flushNow, publishUI, reconcileSkippedExternalProject]);
 
   const retrySave = useCallback(async (): Promise<void> => {
     if (!stateRef.current.fullSaveFailed) {
@@ -727,9 +786,6 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
     refetchOnMount: false,
   });
 
-  // 记住挂载/切换时由最新 project prop 写入的缓存对象，防止重入项目时被旧缓存覆写
-  const seededProjectRef = useRef<Project | undefined>(projectQuery.data);
-
   useEffect(() => {
     seededProjectRef.current = project;
     queryClient.setQueryData<Project>(queryKeys.projects.detail(project.id), project);
@@ -738,28 +794,21 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
   useEffect(() => {
     const latest = projectQuery.data;
     const live = stateRef.current;
-    if (
-      !latest ||
-      latest === seededProjectRef.current ||
-      live.activeSave ||
-      live.saveTimer ||
-      live.revision !== live.savedRevision
-    ) {
+    if (!latest || latest === seededProjectRef.current) {
       return;
     }
-    seededProjectRef.current = latest;
-    const viewportChanged = !sameViewport(latest.viewport, live.persistedViewport);
-    if (latest.name !== live.persistedName) {
-      live.persistedName = latest.name;
-      live.name = latest.name;
+    if (
+      live.activeSave ||
+      live.saveTimer ||
+      live.revision !== live.savedRevision ||
+      live.status === "error" ||
+      live.fullSaveFailed
+    ) {
+      live.hasSkippedExternalUpdate = true;
+      return;
     }
-    live.persistedViewport = copyViewport(latest.viewport);
-    live.viewport = copyViewport(latest.viewport);
-    publishUI();
-    if (viewportChanged) {
-      applyViewportRef.current?.(latest.viewport);
-    }
-  }, [projectQuery.data, projectQuery.dataUpdatedAt, publishUI]);
+    applyExternalProject(latest);
+  }, [applyExternalProject, projectQuery.data, projectQuery.dataUpdatedAt]);
 
   useEffect(() => {
     window.kurobakoFlushPending = () => flushForQuit();
@@ -840,7 +889,8 @@ function useWorkspaceTasks({
   const queryClient = useQueryClient();
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks.project(projectID),
-    queryFn: () => api.generation.listProjectTasks(projectID),
+    queryFn: () =>
+      fetchWithTopicFreshness("tasks", () => api.generation.listProjectTasks(projectID)),
   });
   const tasks = tasksQuery.data ?? EMPTY_TASKS;
   const tasksRef = useRef(tasks);
@@ -896,13 +946,20 @@ function useWorkspaceTasks({
       setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
       try {
         const updated = await runGenerationTaskAction(action, taskID);
+        let effectiveTask = updated;
         queryClient.setQueryData<TaskSummary[]>(queryKeys.tasks.project(projectID), (current) => {
           const list = current ?? [];
-          return list.some((item) => item.id === updated.id)
+          const cached = list.find((item) => item.id === updated.id);
+          // 缓存已处于终态时拒绝被迟到的手动动作响应（如 downloading_archiving）倒退覆写
+          if (cached && isTerminalTaskStatus(cached.status)) {
+            effectiveTask = cached;
+            return current;
+          }
+          return cached
             ? list.map((item) => (item.id === updated.id ? updated : item))
             : [updated, ...list];
         });
-        return { task: updated };
+        return { task: effectiveTask };
       } catch (cause) {
         const message = formatApiError(cause, "task");
         setActionError(taskID, { action, message });
