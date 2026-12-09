@@ -101,7 +101,7 @@ func (service *Service) prepareSavedPromptAttachments(
 func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (saved NodeDraft, err error) {
 	createdAssetIDs := []string{}
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
-		config, revision, exists, err := service.loadDraftConfig(ctx, nodeID)
+		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 		if err != nil {
 			return err
 		}
@@ -153,7 +153,7 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 		config.Prompt = recipe.Prompt
 		config.Params = cloneStringMap(params)
 		config.References = plan.references
-		draftStatements, err := draftConfigStatements(nodeID, config, revision+1)
+		draftStatements, err := nodeConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
 		}

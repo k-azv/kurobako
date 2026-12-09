@@ -1,0 +1,159 @@
+package node
+
+import (
+	"context"
+	"errors"
+
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+)
+
+type Rule struct {
+	ContentKind string
+}
+
+var rules = map[string]Rule{
+	"text":  {"text"},
+	"image": {"image"},
+	"video": {"video"},
+	"audio": {"audio"},
+}
+
+var (
+	ErrNodeNotEmpty          = errors.New("node: target node already has content")
+	ErrDraftRevisionConflict = errors.New("node: draft revision conflict")
+)
+
+type DraftAsset struct {
+	Slot    string `json:"slot"`
+	AssetID string `json:"asset_id"`
+}
+
+type NodeReference struct {
+	SourceNodeID   string              `json:"source_node_id"`
+	SourceType     string              `json:"source_type"`
+	CurrentAssetID string              `json:"current_asset_id"`
+	SourceMedia    *asset.MediaPreview `json:"media,omitempty"`
+}
+
+type Node struct {
+	Draft             *NodeDraft          `json:"draft,omitempty"`
+	NodeReferences    []NodeReference     `json:"node_references"`
+	DraftAssets       []DraftAsset        `json:"draft_assets"`
+	ID                string              `json:"id"`
+	ProjectID         string              `json:"project_id"`
+	Type              string              `json:"type"`
+	Name              string              `json:"name"`
+	NameIsAuto        bool                `json:"name_is_auto"`
+	TypeLocked        bool                `json:"type_locked"`
+	CurrentAssetID    string              `json:"current_asset_id"`
+	SelectedVersionID string              `json:"selected_version_id"`
+	NextVersionNumber int                 `json:"next_version_number"`
+	VersionCount      int                 `json:"version_count"`
+	TextBody          string              `json:"text_body"`
+	Media             *asset.MediaPreview `json:"media,omitempty"`
+}
+
+type ReferenceSlot struct {
+	Kind         string              `json:"kind"`
+	SourceNodeID string              `json:"source_node_id"`
+	AssetID      string              `json:"asset_id"`
+	Role         string              `json:"role"`
+	Media        *asset.MediaPreview `json:"media,omitempty"`
+}
+
+type DraftReferenceKindAdmission struct {
+	Accepted      bool   `json:"accepted"`
+	Used          int    `json:"used"`
+	HasLimit      bool   `json:"has_limit"`
+	Limit         int    `json:"limit"`
+	RoleAvailable bool   `json:"role_available"`
+	DefaultRole   string `json:"default_role,omitempty"`
+}
+
+type DraftReferenceAdmission struct {
+	Ready bool                                   `json:"ready"`
+	Kinds map[string]DraftReferenceKindAdmission `json:"kinds"`
+}
+
+type NodeDraft struct {
+	Revision           int                          `json:"revision"`
+	ExpectedRevision   int                          `json:"expected_revision"`
+	ProviderID         string                       `json:"provider_id"`
+	ProviderName       string                       `json:"provider_name"`
+	ProviderAvailable  bool                         `json:"provider_available"`
+	ModelID            string                       `json:"model_id"`
+	ModelAvailable     bool                         `json:"model_available"`
+	OrderedImageMode   bool                         `json:"ordered_image_mode,omitempty"`
+	ReferenceAdmission *DraftReferenceAdmission     `json:"reference_admission,omitempty"`
+	InputMode          string                       `json:"input_mode"`
+	Prompt             string                       `json:"prompt"`
+	Params             map[string]string            `json:"params"`
+	ParamStash         map[string]map[string]string `json:"param_stash"`
+	References         []ReferenceSlot              `json:"references"`
+	Errors             []string                     `json:"errors"`
+	Warnings           []string                     `json:"warnings"`
+	SubmitErrors       []generation.ValidationIssue `json:"submit_errors,omitempty"`
+}
+
+// nodeConfig 是持久化在 node_config 表中的节点生成配置，不含派生的预览与校验诊断字段
+type nodeConfig struct {
+	ProviderID string                       `json:"provider_id"`
+	ModelID    string                       `json:"model_id"`
+	InputMode  string                       `json:"input_mode"`
+	Prompt     string                       `json:"prompt"`
+	Params     map[string]string            `json:"params"`
+	ParamStash map[string]map[string]string `json:"param_stash"`
+	References []ReferenceSlot              `json:"references"`
+}
+
+type SavedPromptAttachmentRecipe struct {
+	SlotIndex int
+	Role      string
+	Kind      string
+	Name      string
+	BlobID    string
+}
+
+type SavedPromptRecipe struct {
+	ID          string
+	Scope       string
+	ProjectID   string
+	NodeKind    string
+	ProviderID  string
+	ModelID     string
+	InputMode   string
+	Prompt      string
+	ParamsJSON  string
+	Attachments []SavedPromptAttachmentRecipe
+}
+
+type SavedPromptReader interface {
+	GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (SavedPromptRecipe, error)
+}
+
+type LibraryItemMedia struct {
+	ID        string
+	Scope     string
+	ProjectID string
+	Kind      string
+	Name      string
+	BlobID    string
+}
+
+type LibraryItemReader interface {
+	GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (LibraryItemMedia, error)
+}
+
+type LibraryTextItem struct {
+	ID        string
+	Scope     string
+	ProjectID string
+	Kind      string
+	Name      string
+	TextBody  string
+}
+
+type LibraryTextItemReader interface {
+	GetLibraryTextItem(ctx context.Context, id, targetProjectID string) (LibraryTextItem, error)
+}

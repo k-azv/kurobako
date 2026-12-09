@@ -6,7 +6,7 @@
 
 | 编号 | 业务不变量 | 权威源码定位 | 覆盖测试包 / 用例 |
 | --- | --- | --- | --- |
-| Go#1 | 乐观并发控制：基于过期 `expected_revision` 保存草稿必须返回 `ErrDraftRevisionConflict`，禁止覆盖较新草稿 | [internal/node/draft.go](../../internal/node/draft.go) `(*Service).SaveNodeDraft` | `internal/node` (`TestDraftDefaultsRevisionAndConfigPersistence`) |
+| Go#1 | 乐观并发控制：基于过期 `expected_revision` 保存草稿必须返回 `ErrDraftRevisionConflict`，禁止覆盖较新草稿 | [internal/node/config.go](../../internal/node/config.go) `(*Service).SaveNodeDraft` | `internal/node` (`TestDraftDefaultsRevisionAndConfigPersistence`) |
 | Go#2 | 启动恢复双阶段边界：文本阶段先提交再通用扫描；提交期间中断且无 `RemoteTaskID` 的媒体任务必须收敛为 `uncertain` 并保持节点锁定，避免重复远端提交 | [internal/generation/recovery.go](../../internal/generation/recovery.go) `(*Service).scanInterruptedTasks` | `internal/generation` (`TestStartupReconcilesInterruptedTextAndUnidentifiedTasks`、`TestStartupRecoveryTwoPhaseBoundaryAC13`) |
 | Go#3 | Blob 引用计数与安全回收：仅当 `project_assets`、库项及全部外部注册 holder checker 均归零时才允许回收 Blob 记录与磁盘文件 | [internal/asset/blob.go](../../internal/asset/blob.go) `(*Service).ReclaimUnreferencedBlobs` | `internal/asset` (`TestBlobSharingReclaimAndExternalHolders`) |
 | Go#4 | 节点任务写锁：节点存在非终态生成任务时，草稿保存、内容替换、版本切换与删除等写边界必须被 `ErrNodeLocked` 拒绝 | [internal/generation/task.go](../../internal/generation/task.go) `EnsureNodeWritable` | `internal/generation` (`TestStartupReconcilesInterruptedTextAndUnidentifiedTasks`、`TestStartupRecoveryRemoteOutcomes`) |

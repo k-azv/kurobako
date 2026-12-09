@@ -16,7 +16,7 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 	}
 	createdAssetID := ""
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
-		config, revision, exists, err := service.loadDraftConfig(ctx, nodeID)
+		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 		if err != nil {
 			return err
 		}
@@ -50,7 +50,7 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 			Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
 		})
 		service.normalizeDedicatedImageRoleOrder(ctx, record, &config, nil)
-		draftStatements, err := draftConfigStatements(nodeID, config, revision+1)
+		draftStatements, err := nodeConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 	return saved, nil
 }
 
-func (service *Service) validateDraftLibraryReference(ctx context.Context, record Node, config draftConfig, item LibraryItemMedia, role string) error {
+func (service *Service) validateDraftLibraryReference(ctx context.Context, record Node, config nodeConfig, item LibraryItemMedia, role string) error {
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return nil
 	}
@@ -123,7 +123,7 @@ func (service *Service) validateDraftLibraryReference(ctx context.Context, recor
 	return nil
 }
 
-func (service *Service) countDraftReferences(ctx context.Context, record Node, config draftConfig) (map[string]int, map[string]int) {
+func (service *Service) countDraftReferences(ctx context.Context, record Node, config nodeConfig) (map[string]int, map[string]int) {
 	inputs := make([]generation.Input, 0, len(config.References)+len(record.NodeReferences))
 	linked := make(map[string]NodeReference, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {

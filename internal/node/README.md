@@ -1,6 +1,6 @@
 # node
 
-管理节点身份、类型、名称与当前素材关联，公开契约见 [service.go](service.go)，名称分配与重命名见 [naming.go](naming.go)；媒体导入与预提交素材见 [media_import.go](media_import.go)；生成配置草稿见 [draft.go](draft.go)，只读推演见 [draft_plan.go](draft_plan.go)，资源库参考选入与校验见 [draft_library.go](draft_library.go)；画布引用写入见 [references.go](references.go)，角色与准入规则见 [reference_rules.go](reference_rules.go)；删除与恢复快照见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
+管理节点身份、类型、名称与当前素材关联，领域模型见 [model.go](model.go)，公开契约见 [service.go](service.go)，名称分配与重命名见 [naming.go](naming.go)；媒体导入与预提交素材见 [media_import.go](media_import.go)；节点生成配置持久化见 [config.go](config.go)，纯规则计算见 [config_rules.go](config_rules.go)，补丁提交见 [config_commit.go](config_commit.go)，未提交编辑态只读推演见 [draft_plan.go](draft_plan.go)，资源库参考选入与校验见 [draft_library.go](draft_library.go)；画布引用写入见 [references.go](references.go)，角色与准入规则见 [reference_rules.go](reference_rules.go)；撤销字段恢复见 [undo_restore.go](undo_restore.go)，删除与恢复快照见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
 
 `Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_drafts` 与 `node_references`；版本 7 为 `nodes` 增加 `name TEXT NOT NULL DEFAULT ''` 与 `name_is_auto INTEGER NOT NULL DEFAULT 1 CHECK(name_is_auto IN (0, 1))`。`nodes` 保存当前素材、节点名称与自动标记、可空 `selected_version_id` 与单调递增的 `next_version_number`；`node_config` 保存草稿 JSON 与单调递增的 `revision`
 
@@ -108,7 +108,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 ## 生成配置草稿
 
-`GetNodeDraft`、`SaveNodeDraft` 与 `SetDraftAsset` 位于 [draft.go](draft.go)，管理服务商、模型、输入模式、提示词、参数、按 `(provider_id, model_id)` 隔离的 `param_stash`、修订号和有序参考槽位。`param_stash` 外层键由 `ParamStashKey` 生成，格式为 `provider_id + "|" + model_id`。持久化 JSON 只保存这些配置事实；`revision`、`expected_revision`、服务商与模型可用性、`ordered_image_mode`、`reference_admission`、`errors`、`warnings` 与 `submit_errors` 是读取视图（均不写入 `node_config`）。`errors` 与 `warnings` 来自草稿级校验，`submit_errors` 来自提交级校验且包含必填提示词与角色检查，为空时省略；读取时 `expected_revision` 与 `revision` 相等，`SaveNodeDraft` 再把 `expected_revision` 作为并发乐观锁前置条件。`node_config` 尚无记录时返回 `revision = 0`，并选用当前节点类型的首个可用服务商与模型及默认参数；没有可用服务商时服务商与模型为空且 `provider_available` 为假
+`GetNodeDraft`、`SaveNodeDraft` 与 `SetDraftAsset` 位于 [config.go](config.go)，管理服务商、模型、输入模式、提示词、参数、按 `(provider_id, model_id)` 隔离的 `param_stash`、修订号和有序参考槽位。`param_stash` 外层键由 `ParamStashKey` 生成，格式为 `provider_id + "|" + model_id`。持久化 JSON 只保存这些配置事实；`revision`、`expected_revision`、服务商与模型可用性、`ordered_image_mode`、`reference_admission`、`errors`、`warnings` 与 `submit_errors` 是读取视图（均不写入 `node_config`）。`errors` 与 `warnings` 来自草稿级校验，`submit_errors` 来自提交级校验且包含必填提示词与角色检查，为空时省略；读取时 `expected_revision` 与 `revision` 相等，`SaveNodeDraft` 再把 `expected_revision` 作为并发乐观锁前置条件。`node_config` 尚无记录时返回 `revision = 0`，并选用当前节点类型的首个可用服务商与模型及默认参数；没有可用服务商时服务商与模型为空且 `provider_available` 为假
 
 `NodeDraft.ReferenceAdmission` 是只读准入摘要，`Ready` 表示当前模型与输入模式已解析，`Kinds` 为 `image`、`video`、`audio` 各媒体类型的 `Accepted`、`Used`、`HasLimit`/`Limit`、`RoleAvailable` 与 `DefaultRole`；`HasLimit` 精确区分缺省不限与显式 `0` 上限，角色可用性按排序后的角色检查支持类型、规则上限与双向互斥。`GetNodeDraft`、`SaveNodeDraft`、`AddDraftLibraryReference`、`ApplySavedPrompt` 与 `PlanNodeDraftEdit`（含 `refresh_view`）均同步刷新该视图，字段本身不写入 `node_config`
 

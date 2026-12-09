@@ -60,8 +60,6 @@ type projectStack struct {
 type Service struct {
 	projects *project.Service
 	nodes    *node.Service
-	assets   *asset.Service
-	catalog  *generation.Service
 	changes  *platform.Changes
 
 	mu       sync.Mutex
@@ -72,15 +70,13 @@ type Service struct {
 func New(
 	projects *project.Service,
 	nodes *node.Service,
-	assets *asset.Service,
-	catalog *generation.Service,
+	_ *asset.Service,
+	_ *generation.Service,
 	changes *platform.Changes,
 ) *Service {
 	return &Service{
 		projects: projects,
 		nodes:    nodes,
-		assets:   assets,
-		catalog:  catalog,
 		changes:  changes,
 		stacks:   map[string]*projectStack{},
 		maxDepth: DefaultMaxDepth,

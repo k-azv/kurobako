@@ -118,7 +118,7 @@ func (service *Service) DeleteSelectionStatements(ctx context.Context, nodeIDs [
 		}
 
 		type configState struct {
-			config   draftConfig
+			config   nodeConfig
 			revision int
 			exists   bool
 		}
@@ -127,7 +127,7 @@ func (service *Service) DeleteSelectionStatements(ctx context.Context, nodeIDs [
 			if state, ok := configs[targetID]; ok {
 				return state, nil
 			}
-			config, revision, exists, err := service.loadDraftConfig(ctx, targetID)
+			config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
 			if err != nil {
 				return configState{}, err
 			}
@@ -197,7 +197,7 @@ func (service *Service) DeleteSelectionStatements(ctx context.Context, nodeIDs [
 				filtered = append(filtered, slot)
 			}
 			state.config.References = filtered
-			draftStatements, err := draftConfigStatements(targetID, state.config, state.revision+1)
+			draftStatements, err := nodeConfigStatements(targetID, state.config, state.revision+1)
 			if err != nil {
 				return err
 			}

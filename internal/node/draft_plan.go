@@ -413,35 +413,6 @@ func (service *Service) resolveDraftReferenceKinds(ctx context.Context, referenc
 	return kinds, nil
 }
 
-func mediaPreviewKind(media *asset.MediaPreview) string {
-	if media == nil {
-		return ""
-	}
-	switch {
-	case strings.HasPrefix(media.MIMEType, "image/"):
-		return "image"
-	case strings.HasPrefix(media.MIMEType, "video/"):
-		return "video"
-	case strings.HasPrefix(media.MIMEType, "audio/"):
-		return "audio"
-	default:
-		return ""
-	}
-}
-
-func preparePlannedDraft(req PlanNodeDraftEditRequest) NodeDraft {
-	draft := cloneNodeDraft(req.Draft)
-	draft.ProviderAvailable = false
-	draft.ProviderName = ""
-	draft.ModelAvailable = false
-	draft.OrderedImageMode = false
-	draft.ReferenceAdmission = nil
-	draft.Errors = []string{}
-	draft.Warnings = []string{}
-	draft.SubmitErrors = nil
-	return draft
-}
-
 func (service *Service) finishPlannedDraft(ctx context.Context, nodeType string, draft NodeDraft, kinds []string, linked []NodeReference, sourceTypes map[string]string) (NodeDraft, error) {
 	if service.catalog == nil {
 		return draft, nil
@@ -505,35 +476,6 @@ func (service *Service) finishDraftEditPlan(ctx context.Context, nodeType string
 	return draft, nil
 }
 
-func validateDraftSlotIndex(index, length int) error {
-	if index < 0 || index >= length {
-		return fmt.Errorf("node: 参考槽位超出范围")
-	}
-	return nil
-}
-
-func isDraftTextReference(slot ReferenceSlot, kind string) bool {
-	return slot.Kind == "node_reference" && kind == "text"
-}
-
-func reorderDraftReferences(references []ReferenceSlot, kinds []string, positions []int, from, to int) {
-	type resolvedSlot struct {
-		slot ReferenceSlot
-		kind string
-	}
-	media := make([]resolvedSlot, len(positions))
-	for index, position := range positions {
-		media[index] = resolvedSlot{slot: references[position], kind: kinds[position]}
-	}
-	moved := media[from]
-	media = slices.Delete(media, from, from+1)
-	media = slices.Insert(media, to, moved)
-	for index, position := range positions {
-		references[position] = media[index].slot
-		kinds[position] = media[index].kind
-	}
-}
-
 func (service *Service) resolveDraftModel(ctx context.Context, nodeType string, draft NodeDraft) (generation.ModelCapabilities, bool, error) {
 	if service.catalog == nil || draft.ProviderID == "" || draft.ModelID == "" {
 		return generation.ModelCapabilities{}, false, nil
@@ -562,77 +504,4 @@ func (service *Service) applyDedicatedImageRoleOrderForDraft(ctx context.Context
 	}
 	draft.References = applyDedicatedImageRoleOrder(draft.References, kinds, mode)
 	return nil
-}
-
-func selectSwitchModelInputMode(model generation.ModelCapabilities, draft NodeDraft, requested string) string {
-	if requested != "" {
-		if _, ok := referenceInputMode(model, requested); ok {
-			return requested
-		}
-	}
-	if _, ok := referenceInputMode(model, draft.InputMode); ok {
-		return draft.InputMode
-	}
-	if len(model.Modes) > 0 {
-		return model.Modes[0].ID
-	}
-	return ""
-}
-
-func resolveSwitchModelParams(draft NodeDraft, model generation.ModelCapabilities, mode generation.InputMode, modeFound bool, stashed map[string]string) map[string]string {
-	params := map[string]string{}
-	for _, parameter := range model.Parameters {
-		override, overridden := mode.ParameterOverrides[parameter.Key]
-		if modeFound && overridden && override.Disabled {
-			if existing, ok := draft.Params[parameter.Key]; ok {
-				params[parameter.Key] = existing
-			}
-			continue
-		}
-		options := parameter.Options
-		if modeFound && overridden && len(override.Options) > 0 {
-			options = override.Options
-		}
-		if stashedValue, ok := stashed[parameter.Key]; ok && validDraftParameterValue(parameter, options, stashedValue) {
-			params[parameter.Key] = stashedValue
-			continue
-		}
-		if inherited, ok := draft.Params[parameter.Key]; ok &&
-			validDraftParameterValue(parameter, options, inherited) &&
-			(!parameter.DynamicOptions || model.ProviderID == draft.ProviderID) {
-			params[parameter.Key] = inherited
-			continue
-		}
-		defaultValue := parameter.Default
-		if modeFound && overridden && override.Default != "" {
-			defaultValue = override.Default
-		}
-		params[parameter.Key] = defaultValue
-	}
-	return params
-}
-
-func validDraftParameterValue(parameter generation.Parameter, options []generation.ParameterOption, value string) bool {
-	if value == "" {
-		return false
-	}
-	if len(options) == 0 {
-		return parameter.DynamicOptions
-	}
-	return slices.ContainsFunc(options, func(option generation.ParameterOption) bool {
-		return option.Value == value
-	})
-}
-
-func switchModelResolveError(err error) error {
-	switch {
-	case errors.Is(err, generation.ErrProviderNotFound):
-		return fmt.Errorf("node: 所选服务商不可用: %w", err)
-	case errors.Is(err, generation.ErrModelNotFound):
-		return fmt.Errorf("node: 所选模型不可用: %w", err)
-	case errors.Is(err, generation.ErrModelNodeKind):
-		return fmt.Errorf("node: 所选模型与节点类型不匹配: %w", err)
-	default:
-		return err
-	}
 }

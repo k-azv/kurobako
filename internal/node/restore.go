@@ -26,7 +26,7 @@ var ErrRestoreMediaDeleted = errors.New("素材已删除，无法撤销")
 
 type restoreCandidate struct {
 	snapshot             DeletedNodeSnapshot
-	config               draftConfig
+	config               nodeConfig
 	hasConfig            bool
 	revision             int
 	currentAssetID       string
@@ -343,7 +343,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			if !candidate.restorable || !candidate.hasConfig {
 				continue
 			}
-			draftStatements, err := draftConfigStatements(candidate.snapshot.Node.ID, candidate.config, candidate.revision)
+			draftStatements, err := nodeConfigStatements(candidate.snapshot.Node.ID, candidate.config, candidate.revision)
 			if err != nil {
 				return err
 			}
@@ -364,7 +364,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 		sort.Strings(targetIDs)
 		updatedStatements := make([]sqlite.Statement, 0, len(targetIDs))
 		for _, targetID := range targetIDs {
-			config, revision, exists, err := service.loadDraftConfig(ctx, targetID)
+			config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
 			if err != nil {
 				return err
 			}
@@ -416,7 +416,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			if !added {
 				continue
 			}
-			draftStatements, err := draftConfigStatements(targetID, config, revision+1)
+			draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
 			if err != nil {
 				return err
 			}

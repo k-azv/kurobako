@@ -141,7 +141,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		if service.catalog == nil {
 			return fmt.Errorf("node: generation service is unavailable")
 		}
-		config, _, exists, err := service.loadDraftConfig(ctx, id)
+		config, _, exists, err := service.loadNodeConfig(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -205,7 +205,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 	return summary, nil
 }
 
-func (service *Service) generationInputs(ctx context.Context, record Node, config draftConfig) ([]generation.Input, []generation.FrozenInput, error) {
+func (service *Service) generationInputs(ctx context.Context, record Node, config nodeConfig) ([]generation.Input, []generation.FrozenInput, error) {
 	type resolvedSlot struct {
 		role   string
 		kind   string

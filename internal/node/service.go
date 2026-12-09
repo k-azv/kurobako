@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -13,94 +12,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-type Rule struct {
-	ContentKind string
-}
-
-var rules = map[string]Rule{"text": {"text"}, "image": {"image"}, "video": {"video"}, "audio": {"audio"}}
-
-var ErrNodeNotEmpty = errors.New("node: target node already has content")
-
-type DraftAsset struct {
-	Slot    string `json:"slot"`
-	AssetID string `json:"asset_id"`
-}
-
-type SavedPromptAttachmentRecipe struct {
-	SlotIndex int
-	Role      string
-	Kind      string
-	Name      string
-	BlobID    string
-}
-
-type SavedPromptRecipe struct {
-	ID          string
-	Scope       string
-	ProjectID   string
-	NodeKind    string
-	ProviderID  string
-	ModelID     string
-	InputMode   string
-	Prompt      string
-	ParamsJSON  string
-	Attachments []SavedPromptAttachmentRecipe
-}
-
-type SavedPromptReader interface {
-	GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (SavedPromptRecipe, error)
-}
-
-type LibraryItemMedia struct {
-	ID        string
-	Scope     string
-	ProjectID string
-	Kind      string
-	Name      string
-	BlobID    string
-}
-
-type LibraryItemReader interface {
-	GetLibraryMediaItem(ctx context.Context, id, targetProjectID string) (LibraryItemMedia, error)
-}
-
-type LibraryTextItem struct {
-	ID        string
-	Scope     string
-	ProjectID string
-	Kind      string
-	Name      string
-	TextBody  string
-}
-
-type LibraryTextItemReader interface {
-	GetLibraryTextItem(ctx context.Context, id, targetProjectID string) (LibraryTextItem, error)
-}
-
-type NodeReference struct {
-	SourceNodeID   string              `json:"source_node_id"`
-	SourceType     string              `json:"source_type"`
-	CurrentAssetID string              `json:"current_asset_id"`
-	SourceMedia    *asset.MediaPreview `json:"media,omitempty"`
-}
-
-type Node struct {
-	Draft             *NodeDraft          `json:"draft,omitempty"`
-	NodeReferences    []NodeReference     `json:"node_references"`
-	DraftAssets       []DraftAsset        `json:"draft_assets"`
-	ID                string              `json:"id"`
-	ProjectID         string              `json:"project_id"`
-	Type              string              `json:"type"`
-	Name              string              `json:"name"`
-	NameIsAuto        bool                `json:"name_is_auto"`
-	TypeLocked        bool                `json:"type_locked"`
-	CurrentAssetID    string              `json:"current_asset_id"`
-	SelectedVersionID string              `json:"selected_version_id"`
-	NextVersionNumber int                 `json:"next_version_number"`
-	VersionCount      int                 `json:"version_count"`
-	TextBody          string              `json:"text_body"`
-	Media             *asset.MediaPreview `json:"media,omitempty"`
-}
 type Service struct {
 	changes *platform.Changes
 	store   *platform.Store
@@ -205,11 +116,11 @@ func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, 
 	if created.Draft == nil {
 		return statements, nil
 	}
-	draftStatements, err := draftConfigStatements(created.ID, configFromDraft(*created.Draft), max(1, created.Draft.Revision))
+	configStatements, err := nodeConfigStatements(created.ID, configFromDraft(*created.Draft), max(1, created.Draft.Revision))
 	if err != nil {
 		return nil, err
 	}
-	return append(statements, draftStatements...), nil
+	return append(statements, configStatements...), nil
 }
 
 func (service *Service) CreateNode(ctx context.Context, projectID, kind string) (Node, error) {
@@ -523,7 +434,7 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 			currentRevision = nodeRecord.Draft.Revision
 		}
 		defaults := service.defaultDraft(ctx, kind)
-		draftStatements, encodeErr := draftConfigStatements(id, configFromDraft(defaults), currentRevision+1)
+		configStatements, encodeErr := nodeConfigStatements(id, configFromDraft(defaults), currentRevision+1)
 		if encodeErr != nil {
 			return encodeErr
 		}
@@ -540,7 +451,7 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 				Args: []any{kind, name, id},
 			}
 		}
-		if _, operationErr = service.store.Transaction(ctx, append(statements, draftStatements...)); operationErr != nil {
+		if _, operationErr = service.store.Transaction(ctx, append(statements, configStatements...)); operationErr != nil {
 			return operationErr
 		}
 		nodeRecord, operationErr = service.GetNode(ctx, id)

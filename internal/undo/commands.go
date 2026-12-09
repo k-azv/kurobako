@@ -481,85 +481,73 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 }
 
 func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (node.NodeDraft, error) {
-	projectID, beforeDraft, captured := service.captureDraftBefore(ctx, nodeID)
-	afterDraft, err := service.nodes.UpdateNodeConfig(ctx, nodeID, patch)
+	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
+	afterConfig, err := service.nodes.UpdateNodeConfig(ctx, nodeID, patch)
 	if err != nil {
 		return node.NodeDraft{}, err
 	}
 	if captured {
-		if inverse, changed := buildConfigInversePatch(beforeDraft, afterDraft); changed {
-			service.push(projectID, editConfigCommand{nodeID: nodeID, patch: inverse})
-		}
+		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
 	}
-	return afterDraft, nil
+	return afterConfig, nil
 }
 
 func (service *Service) SaveNodeDraft(ctx context.Context, nodeID string, draft node.NodeDraft) (node.NodeDraft, error) {
-	projectID, beforeDraft, captured := service.captureDraftBefore(ctx, nodeID)
-	afterDraft, err := service.nodes.SaveNodeDraft(ctx, nodeID, draft)
+	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
+	afterConfig, err := service.nodes.SaveNodeDraft(ctx, nodeID, draft)
 	if err != nil {
 		return node.NodeDraft{}, err
 	}
 	if captured {
-		if inverse, changed := buildConfigInversePatch(beforeDraft, afterDraft); changed {
-			service.push(projectID, editConfigCommand{nodeID: nodeID, patch: inverse})
-		}
+		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
 	}
-	return afterDraft, nil
+	return afterConfig, nil
 }
 
 func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeDraft, error) {
-	projectID, beforeDraft, captured := service.captureDraftBefore(ctx, nodeID)
-	afterDraft, err := service.nodes.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
+	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
+	afterConfig, err := service.nodes.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
 	if err != nil {
 		return node.NodeDraft{}, err
 	}
 	if captured {
-		if inverse, changed := buildConfigInversePatch(beforeDraft, afterDraft); changed {
-			service.push(projectID, editConfigCommand{nodeID: nodeID, patch: inverse})
-		}
+		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
 	}
-	return afterDraft, nil
+	return afterConfig, nil
 }
 
 func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeDraft, error) {
-	projectID, beforeDraft, captured := service.captureDraftBefore(ctx, nodeID)
-	afterDraft, err := service.nodes.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
+	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
+	afterConfig, err := service.nodes.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
 	if err != nil {
 		return node.NodeDraft{}, err
 	}
 	if captured {
-		if inverse, changed := buildConfigInversePatch(beforeDraft, afterDraft); changed {
-			service.push(projectID, editConfigCommand{nodeID: nodeID, patch: inverse})
-		}
+		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
 	}
-	return afterDraft, nil
+	return afterConfig, nil
 }
 
 func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (node.ApplyVersionConfigResult, error) {
-	projectID, beforeDraft, captured := service.captureDraftBefore(ctx, nodeID)
+	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
 	result, err := service.nodes.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision)
 	if err != nil {
 		return node.ApplyVersionConfigResult{}, err
 	}
 	if captured {
-		if inverse, changed := buildConfigInversePatch(beforeDraft, result.Draft); changed {
-			service.push(projectID, editConfigCommand{nodeID: nodeID, patch: inverse})
-		}
+		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, result.Draft)
 	}
 	return result, nil
 }
 
 func (service *Service) SetDraftAsset(ctx context.Context, nodeID, slot, assetID string) error {
-	projectID, beforeDraft, captured := service.captureDraftBefore(ctx, nodeID)
+	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
 	if err := service.nodes.SetDraftAsset(ctx, nodeID, slot, assetID); err != nil {
 		return err
 	}
 	if captured {
-		if afterDraft, err := service.nodes.GetNodeDraft(ctx, nodeID); err == nil {
-			if inverse, changed := buildConfigInversePatch(beforeDraft, afterDraft); changed {
-				service.push(projectID, editConfigCommand{nodeID: nodeID, patch: inverse})
-			}
+		if afterConfig, err := service.nodes.GetNodeDraft(ctx, nodeID); err == nil {
+			service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
 		}
 	}
 	return nil
@@ -621,16 +609,22 @@ func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID,
 	return result, nil
 }
 
-func (service *Service) captureDraftBefore(ctx context.Context, nodeID string) (string, node.NodeDraft, bool) {
+func (service *Service) captureNodeConfigBefore(ctx context.Context, nodeID string) (string, node.NodeDraft, bool) {
 	record, err := service.nodes.GetNode(ctx, nodeID)
 	if err != nil {
 		return "", node.NodeDraft{}, false
 	}
-	draft, err := service.nodes.GetNodeDraft(ctx, nodeID)
+	config, err := service.nodes.GetNodeDraft(ctx, nodeID)
 	if err != nil {
 		return "", node.NodeDraft{}, false
 	}
-	return record.ProjectID, draft, true
+	return record.ProjectID, config, true
+}
+
+func (service *Service) recordNodeConfigChange(projectID, nodeID string, before, after node.NodeDraft) {
+	if inverse, changed := buildConfigInversePatch(before, after); changed {
+		service.push(projectID, editConfigCommand{nodeID: nodeID, patch: inverse})
+	}
 }
 
 func buildConfigInversePatch(before, after node.NodeDraft) (node.NodeConfigPatch, bool) {

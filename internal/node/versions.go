@@ -245,7 +245,7 @@ func (service *Service) planApplyVersionConfig(
 		SkippedRemovedNames:     []string{},
 		SkippedUnwiredTextNames: []string{},
 	}
-	config, revision, exists, err := service.loadDraftConfig(ctx, record.ID)
+	config, revision, exists, err := service.loadNodeConfig(ctx, record.ID)
 	if err != nil {
 		return ApplyVersionConfigResult{}, nil, err
 	}
@@ -345,7 +345,7 @@ func (service *Service) planApplyVersionConfig(
 	config.Prompt = metadata.Prompt
 	config.Params = cloneStringMap(params)
 	config.References = append(references, independent...)
-	draftStatements, err := draftConfigStatements(record.ID, config, revision+1)
+	draftStatements, err := nodeConfigStatements(record.ID, config, revision+1)
 	if err != nil {
 		return ApplyVersionConfigResult{}, nil, err
 	}

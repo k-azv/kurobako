@@ -146,7 +146,7 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 		if sourceID == targetID || source.ProjectID != target.ProjectID {
 			return fmt.Errorf("node: incompatible reference")
 		}
-		config, revision, exists, err := service.loadDraftConfig(ctx, targetID)
+		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 			})
 		}
 		service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
-		draftStatements, err := draftConfigStatements(targetID, config, revision+1)
+		draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
 		if err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 	return err
 }
 
-func (service *Service) referenceRole(ctx context.Context, targetType string, config draftConfig, sourceType string) string {
+func (service *Service) referenceRole(ctx context.Context, targetType string, config nodeConfig, sourceType string) string {
 	const fallback = "reference"
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return fallback
@@ -244,7 +244,7 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 			SQL:  "DELETE FROM node_references WHERE source_node_id=? AND target_node_id=?",
 			Args: []any{sourceID, targetID},
 		}}
-		config, revision, exists, err := service.loadDraftConfig(ctx, targetID)
+		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
 		if err != nil {
 			return err
 		}
@@ -262,7 +262,7 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 				return err
 			}
 			service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
-			draftStatements, err := draftConfigStatements(targetID, config, revision+1)
+			draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
 			if err != nil {
 				return err
 			}
@@ -277,7 +277,7 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 	return err
 }
 
-func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *draftConfig, knownAssets map[string]asset.Asset) {
+func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *nodeConfig, knownAssets map[string]asset.Asset) {
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return
 	}

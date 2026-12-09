@@ -22,19 +22,6 @@ type NodeConfigPatch struct {
 	References      *[]ReferenceSlot  `json:"references,omitempty"`
 }
 
-type NodeContentRestore struct {
-	AssetID           string
-	SelectedVersionID string
-	TypeLocked        bool
-	RestoreName       bool
-	Name              string
-	NameIsAuto        bool
-}
-
-func assetReady(record asset.Asset) bool {
-	return record.Status == "" || record.Status == asset.StatusReady
-}
-
 func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, error) {
 	return service.commitNodeConfigPatch(ctx, nodeID, patch, true)
 }
@@ -55,7 +42,7 @@ func (service *Service) commitNodeConfigPatch(ctx context.Context, nodeID string
 		if err := generation.EnsureNodeWritable(ctx, service.store, nodeID); err != nil {
 			return err
 		}
-		config, revision, exists, err := service.loadDraftConfig(ctx, nodeID)
+		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 		if err != nil {
 			return err
 		}
@@ -97,11 +84,11 @@ func (service *Service) commitNodeConfigPatch(ctx context.Context, nodeID string
 			}
 		}
 
-		draftStatements, err := draftConfigStatements(nodeID, nextConfig, revision+1)
+		configStatements, err := nodeConfigStatements(nodeID, nextConfig, revision+1)
 		if err != nil {
 			return err
 		}
-		statements = append(statements, draftStatements...)
+		statements = append(statements, configStatements...)
 		prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, nextConfig, revision+1, true, assetsByID)
 		if err != nil {
 			return err
@@ -132,7 +119,7 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 		if err != nil {
 			return err
 		}
-		config, _, exists, err := service.loadDraftConfig(ctx, nodeID)
+		config, _, exists, err := service.loadNodeConfig(ctx, nodeID)
 		if err != nil {
 			return err
 		}
@@ -220,11 +207,11 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 func (service *Service) applyNodeConfigPatch(
 	ctx context.Context,
 	target draftTarget,
-	current draftConfig,
+	current nodeConfig,
 	patch NodeConfigPatch,
 	applyModelRules bool,
-) (draftConfig, error) {
-	next := draftConfig{
+) (nodeConfig, error) {
+	next := nodeConfig{
 		ProviderID: current.ProviderID,
 		ModelID:    current.ModelID,
 		InputMode:  current.InputMode,
@@ -247,7 +234,7 @@ func (service *Service) applyNodeConfigPatch(
 			service.catalog != nil && providerID != "" && modelID != "" {
 			model, err := service.catalog.ResolveProviderModel(ctx, providerID, modelID, target.nodeType)
 			if err != nil {
-				return draftConfig{}, switchModelResolveError(err)
+				return nodeConfig{}, switchModelResolveError(err)
 			}
 			requestedMode := ""
 			if patch.InputMode != nil {
@@ -265,7 +252,7 @@ func (service *Service) applyNodeConfigPatch(
 			if patch.References == nil && modeFound {
 				kinds, err := service.resolveDraftReferenceKinds(ctx, next.References, nil, target.linkedReferences)
 				if err != nil {
-					return draftConfig{}, err
+					return nodeConfig{}, err
 				}
 				next.References = remapReferencesForMode(next.References, kinds, mode)
 			}
@@ -275,11 +262,11 @@ func (service *Service) applyNodeConfigPatch(
 				switch {
 				case resolveErr == nil:
 					if model.NodeKind != target.nodeType {
-						return draftConfig{}, fmt.Errorf("node: 模型与节点类型不兼容")
+						return nodeConfig{}, fmt.Errorf("node: 模型与节点类型不兼容")
 					}
 				case errors.Is(resolveErr, generation.ErrProviderNotFound), errors.Is(resolveErr, generation.ErrModelNotFound):
 				default:
-					return draftConfig{}, resolveErr
+					return nodeConfig{}, resolveErr
 				}
 			}
 			next.ProviderID = providerID
@@ -288,7 +275,7 @@ func (service *Service) applyNodeConfigPatch(
 				next.InputMode = *patch.InputMode
 				if applyModelRules && patch.References == nil {
 					if err := service.remapConfigReferencesForMode(ctx, target, &next); err != nil {
-						return draftConfig{}, err
+						return nodeConfig{}, err
 					}
 				}
 			}
@@ -297,7 +284,7 @@ func (service *Service) applyNodeConfigPatch(
 		next.InputMode = *patch.InputMode
 		if applyModelRules && patch.References == nil {
 			if err := service.remapConfigReferencesForMode(ctx, target, &next); err != nil {
-				return draftConfig{}, err
+				return nodeConfig{}, err
 			}
 		}
 	}
@@ -321,7 +308,7 @@ func (service *Service) applyNodeConfigPatch(
 	return next, nil
 }
 
-func (service *Service) remapConfigReferencesForMode(ctx context.Context, target draftTarget, config *draftConfig) error {
+func (service *Service) remapConfigReferencesForMode(ctx context.Context, target draftTarget, config *nodeConfig) error {
 	model, resolved, err := service.resolveDraftModel(ctx, target.nodeType, draftFromConfig(*config))
 	if err != nil || !resolved {
 		return err
@@ -423,212 +410,4 @@ func (service *Service) prepareConfigReferences(
 		}
 	}
 	return statements, nodeRefs, assetsByID, nil
-}
-
-func sanitizeReferenceSlots(references []ReferenceSlot) []ReferenceSlot {
-	out := make([]ReferenceSlot, len(references))
-	for index, slot := range references {
-		slot.Media = nil
-		if slot.Kind == "node_reference" {
-			slot.AssetID = ""
-		}
-		out[index] = slot
-	}
-	return out
-}
-
-func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, state NodeContentRestore) (Node, error) {
-	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
-		if state.AssetID != "" {
-			assetRecord, err := service.assets.GetAsset(ctx, state.AssetID)
-			if err != nil {
-				return err
-			}
-			if !assetReady(assetRecord) || rules[current.Type].ContentKind != assetRecord.Kind || current.ProjectID != assetRecord.ProjectID {
-				return fmt.Errorf("node: incompatible content")
-			}
-		}
-		selectedVersionID := ""
-		if state.SelectedVersionID != "" && state.AssetID != "" {
-			version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, state.SelectedVersionID)
-			switch {
-			case err == nil && version.ProjectID == current.ProjectID && version.OutputAssetID == state.AssetID:
-				selectedVersionID = version.ID
-			case errors.Is(err, generation.ErrVersionNotFound):
-				// 目标版本已被显式删除时仅恢复对应素材指针，避免破坏撤销
-			case err != nil:
-				return err
-			}
-		}
-		// 节点一旦存在生成版本或非空内容，不可解除 type_locked
-		typeLocked := state.TypeLocked || state.AssetID != "" || current.VersionCount > 0
-		var stmt sqlite.Statement
-		if state.RestoreName {
-			stmt = sqlite.Statement{
-				SQL: `UPDATE nodes
-					SET current_asset_id=NULLIF(?,''),
-						selected_version_id=NULLIF(?,''),
-						type_locked=?,
-						name=?,
-						name_is_auto=?
-					WHERE id=?`,
-				Args: []any{state.AssetID, selectedVersionID, typeLocked, state.Name, state.NameIsAuto, nodeID},
-			}
-		} else {
-			stmt = sqlite.Statement{
-				SQL: `UPDATE nodes
-					SET current_asset_id=NULLIF(?,''),
-						selected_version_id=NULLIF(?,''),
-						type_locked=?
-					WHERE id=?`,
-				Args: []any{state.AssetID, selectedVersionID, typeLocked, nodeID},
-			}
-		}
-		_, err := service.store.Transaction(ctx, []sqlite.Statement{stmt})
-		return err
-	})
-	if err != nil {
-		return Node{}, err
-	}
-	if service.changes != nil {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	}
-	return service.GetNode(ctx, nodeID)
-}
-
-func (service *Service) RestoreNodeName(ctx context.Context, nodeID, name string, nameIsAuto bool) (Node, error) {
-	var updated Node
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		current, err := service.getNode(ctx, nodeID)
-		if err != nil {
-			return err
-		}
-		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
-			SQL:  "UPDATE nodes SET name=?,name_is_auto=? WHERE id=?",
-			Args: []any{name, nameIsAuto, nodeID},
-		}}); err != nil {
-			return err
-		}
-		current.Name = name
-		current.NameIsAuto = nameIsAuto
-		updated = current
-		return nil
-	})
-	if err != nil {
-		return Node{}, err
-	}
-	if service.changes != nil {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "renamed"})
-	}
-	return updated, nil
-}
-
-func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedReferenceSnapshot) error {
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		source, err := service.getNode(ctx, ref.SourceNodeID)
-		if err != nil {
-			return err
-		}
-		target, err := service.getNode(ctx, ref.TargetNodeID)
-		if err != nil {
-			return err
-		}
-		if ref.SourceNodeID == ref.TargetNodeID || source.ProjectID != target.ProjectID {
-			return fmt.Errorf("node: incompatible reference")
-		}
-		if err := generation.EnsureNodeWritable(ctx, service.store, ref.TargetNodeID); err != nil {
-			return err
-		}
-		config, revision, exists, err := service.loadDraftConfig(ctx, ref.TargetNodeID)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, target.Type))
-			revision = 0
-		}
-		role := ref.Role
-		if role == "" {
-			role = "reference"
-		}
-		found := false
-		for index := range config.References {
-			if config.References[index].Kind == "node_reference" && config.References[index].SourceNodeID == ref.SourceNodeID {
-				config.References[index].Role = role
-				found = true
-				break
-			}
-		}
-		if !found {
-			slotIndex := ref.SlotIndex
-			if slotIndex < 0 || slotIndex > len(config.References) {
-				slotIndex = len(config.References)
-			}
-			config.References = append(config.References, ReferenceSlot{})
-			copy(config.References[slotIndex+1:], config.References[slotIndex:])
-			config.References[slotIndex] = ReferenceSlot{
-				Kind:         "node_reference",
-				SourceNodeID: ref.SourceNodeID,
-				Role:         role,
-			}
-		}
-		draftStatements, err := draftConfigStatements(ref.TargetNodeID, config, revision+1)
-		if err != nil {
-			return err
-		}
-		statements := []sqlite.Statement{{
-			SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?) ON CONFLICT DO NOTHING",
-			Args: []any{ref.SourceNodeID, ref.TargetNodeID},
-		}}
-		_, err = service.store.Transaction(ctx, append(statements, draftStatements...))
-		return err
-	})
-	if err == nil && service.changes != nil {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: ref.TargetNodeID, Kind: "updated"})
-	}
-	return err
-}
-
-func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, prevName string, prevNameIsAuto bool, prevConfig *NodeConfigPatch) (Node, error) {
-	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
-		if current.TypeLocked {
-			return fmt.Errorf("node: type locked")
-		}
-		if _, ok := rules[prevType]; !ok {
-			return fmt.Errorf("node: invalid type")
-		}
-		statements := []sqlite.Statement{{
-			SQL:  "UPDATE nodes SET type=?,name=?,name_is_auto=? WHERE id=?",
-			Args: []any{prevType, prevName, prevNameIsAuto, nodeID},
-		}}
-		if prevConfig != nil {
-			config, revision, exists, err := service.loadDraftConfig(ctx, nodeID)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				config = configFromDraft(service.defaultDraft(ctx, prevType))
-				revision = 0
-			}
-			target := draftTarget{projectID: current.ProjectID, nodeType: prevType, linkedReferences: current.NodeReferences}
-			restoredConfig, err := service.applyNodeConfigPatch(ctx, target, config, *prevConfig, false)
-			if err != nil {
-				return err
-			}
-			draftStatements, err := draftConfigStatements(nodeID, restoredConfig, revision+1)
-			if err != nil {
-				return err
-			}
-			statements = append(statements, draftStatements...)
-		}
-		_, err := service.store.Transaction(ctx, statements)
-		return err
-	})
-	if err != nil {
-		return Node{}, err
-	}
-	if service.changes != nil {
-		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	}
-	return service.GetNode(ctx, nodeID)
 }
