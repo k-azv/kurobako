@@ -74,7 +74,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, f.store, verTarget.ID, "version-1", 1, outID, 100)
-		if av, err := f.nodes.ApplyVersionConfigToDraft(ctx, verTarget.ID, "version-1", 0); err != nil || !av.Draft.OrderedImageMode {
+		if av, err := f.nodes.ApplyVersionConfigToDraft(ctx, verTarget.ID, "version-1", 0, ""); err != nil || !av.Draft.OrderedImageMode {
 			t.Fatalf("version ordered = %#v, err=%v", av, err)
 		}
 	})
@@ -154,7 +154,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, f.store, vt.ID, "version-admission", 1, outID, 100)
-		av, err := f.nodes.ApplyVersionConfigToDraft(ctx, vt.ID, "version-admission", 0)
+		av, err := f.nodes.ApplyVersionConfigToDraft(ctx, vt.ID, "version-admission", 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}

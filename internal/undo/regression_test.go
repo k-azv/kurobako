@@ -243,7 +243,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied, err := f.undo.ApplyVersionConfigToDraft(f.ctx, target.Node.ID, "ver-cfg", beforeApply.Revision)
+	applied, err := f.undo.ApplyVersionConfigToDraft(f.ctx, target.Node.ID, "ver-cfg", beforeApply.Revision, "")
 	if err != nil || applied.UndoCommandID == "" || applied.UndoScope != undo.ScopeConfig {
 		t.Fatalf("apply version config = %#v, err=%v", applied, err)
 	}
@@ -447,7 +447,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	}
 
 	// 1. 过期的 expectedDraftRevision 必须返回 ErrDraftRevisionConflict，且版本指针与草稿均不写入
-	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, d0.Revision-1); !errors.Is(err, node.ErrDraftRevisionConflict) {
+	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, d0.Revision-1, "[]"); !errors.Is(err, node.ErrDraftRevisionConflict) {
 		t.Fatalf("stale revision err = %v, want ErrDraftRevisionConflict", err)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-3" {
@@ -455,11 +455,11 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	}
 
 	// 2. 连续两次组合切换 ver-3 -> ver-2 -> ver-1，使用 UndoCommand 精准撤销两次应完整链式回退到 ver-3 + 初始草稿
-	sw1, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-2", true, d0.Revision)
+	sw1, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-2", true, d0.Revision, "[]")
 	if err != nil || sw1.UndoCommandID == "" || sw1.UndoScope != undo.ScopeCanvas {
 		t.Fatalf("sw1 = %#v, err=%v", sw1, err)
 	}
-	sw2, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, sw1.ApplyResult.Draft.Revision)
+	sw2, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, sw1.ApplyResult.Draft.Revision, "[]")
 	if err != nil || sw2.UndoCommandID == "" || sw2.UndoScope != undo.ScopeCanvas {
 		t.Fatalf("sw2 = %#v, err=%v", sw2, err)
 	}
@@ -500,7 +500,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sw3, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, curDraft.Revision)
+	sw3, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, curDraft.Revision, "[]")
 	if err != nil {
 		t.Fatal(err)
 	}

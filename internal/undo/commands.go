@@ -585,8 +585,8 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 	return afterConfig, nil
 }
 
-func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (node.ApplyVersionConfigResult, error) {
-	result, transition, err := service.nodes.ApplyVersionConfigToDraftWithTransition(ctx, nodeID, versionID, expectedRevision)
+func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
+	result, transition, err := service.nodes.ApplyVersionConfigToDraftWithTransition(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
 	if err != nil {
 		return node.ApplyVersionConfigResult{}, err
 	}
@@ -627,8 +627,8 @@ func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID
 	return after, nil
 }
 
-func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int) (node.SelectVersionResult, error) {
-	result, before, transition, err := service.nodes.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedDraftRevision)
+func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int, expectedWireSignature string) (node.SelectVersionResult, error) {
+	result, before, transition, err := service.nodes.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature)
 	if err != nil {
 		return node.SelectVersionResult{}, err
 	}
