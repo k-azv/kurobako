@@ -1,0 +1,464 @@
+package undo_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/testkit"
+	"github.com/k-azv/kurobako/internal/undo"
+)
+
+type undoFixture struct {
+	ctx      context.Context
+	store    *platform.Store
+	changes  *platform.Changes
+	media    *platform.MediaServer
+	assets   *asset.Service
+	catalog  *generation.Service
+	nodes    *node.Service
+	projects *project.Service
+	undo     *undo.Service
+}
+
+func newUndoFixture(t *testing.T) *undoFixture {
+	t.Helper()
+	migrations := append(project.Migrations(), asset.Migrations()...)
+	migrations = append(migrations, generation.Migrations()...)
+	migrations = append(migrations, node.Migrations()...)
+	migrations = append(migrations, project.CanvasMigrations()...)
+
+	store := testkit.OpenStore(t, migrations...)
+	changes := testkit.NewChanges(t)
+	media := testkit.NewMediaServer(t)
+	assets := asset.New(store, changes, media)
+	catalog := generation.New(store, changes, t.TempDir())
+	nodes := node.New(store, assets, changes, catalog)
+	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
+	assets.RegisterUsageChecker(nodes)
+	assets.RegisterUsageChecker(catalog)
+	assets.RegisterProjectChecker(projects)
+	undoService := undo.New(projects, nodes, assets, catalog, changes)
+	return &undoFixture{
+		ctx:      context.Background(),
+		store:    store,
+		changes:  changes,
+		media:    media,
+		assets:   assets,
+		catalog:  catalog,
+		nodes:    nodes,
+		projects: projects,
+		undo:     undoService,
+	}
+}
+
+func strPtr(v string) *string { return &v }
+
+func (f *undoFixture) createProject(t *testing.T, name string) project.Project {
+	t.Helper()
+	rec, err := f.projects.CreateProject(f.ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func (f *undoFixture) importPNG(t *testing.T, projectID, name string, shade uint8) asset.Asset {
+	t.Helper()
+	path := testkit.WritePNG(t, "", name, 4, 4)
+	_ = shade
+	rec, err := f.assets.ImportImageFile(f.ctx, projectID, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func (f *undoFixture) seedVersion(t *testing.T, projectID, nodeID, versionID, taskID string, number int, outputAsset asset.Asset, providerID, modelID, mode, prompt string) {
+	t.Helper()
+	now := time.Now().UnixMilli()
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
+		{
+			SQL: `INSERT INTO generation_tasks(
+				id,project_id,node_id,node_kind,provider_id,model_id,input_mode,
+				prompt,params_json,status,output_asset_id,created_at,updated_at,finished_at
+			) VALUES(?,?,?,'image',?,?,?,?,'{}','succeeded',?,?,?,?)`,
+			Args: []any{taskID, projectID, nodeID, providerID, modelID, mode, prompt, outputAsset.ID, now, now, now},
+		},
+		{
+			SQL: `INSERT INTO generation_versions(
+				id,project_id,node_id,task_id,version_number,output_asset_id,created_at
+			) VALUES(?,?,?,?,?,?,?)`,
+			Args: []any{versionID, projectID, nodeID, taskID, number, outputAsset.ID, now},
+		},
+		{
+			SQL: `UPDATE nodes
+				SET current_asset_id=?,selected_version_id=?,type_locked=1,next_version_number=?
+				WHERE id=?`,
+			Args: []any{outputAsset.ID, versionID, number + 1, nodeID},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
+		AssetID:    outputAsset.ID,
+		ProjectID:  projectID,
+		ProviderID: providerID,
+		ModelID:    modelID,
+		InputMode:  mode,
+		Prompt:     prompt,
+		ParamsJSON: `{"aspect_ratio":"16:9"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUndoProjectIsolationAndClear(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	projA := f.createProject(t, "项目 A")
+	projB := f.createProject(t, "项目 B")
+
+	// 空栈撤销幂等返回 Applied=false
+	emptyRes, err := f.undo.Undo(f.ctx, projA.ID)
+	if err != nil || emptyRes.Applied || emptyRes.State.CanUndo {
+		t.Fatalf("empty undo = %#v, err=%v", emptyRes, err)
+	}
+
+	nodeA, err := f.undo.CreateCanvasNode(f.ctx, projA.ID, "image", 10, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeB, err := f.undo.CreateCanvasNode(f.ctx, projB.ID, "text", 30, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stateA, err := f.undo.State(f.ctx, projA.ID)
+	if err != nil || !stateA.CanUndo || stateA.Depth != 1 || stateA.NextKind != undo.KindCreateNode {
+		t.Fatalf("stateA = %#v, err=%v", stateA, err)
+	}
+	if err := f.undo.ClearProject(f.ctx, projA.ID); err != nil {
+		t.Fatal(err)
+	}
+	stateA, _ = f.undo.State(f.ctx, projA.ID)
+	stateB, _ := f.undo.State(f.ctx, projB.ID)
+	if stateA.CanUndo || stateA.Depth != 0 {
+		t.Fatalf("stateA after clear = %#v", stateA)
+	}
+	if !stateB.CanUndo || stateB.Depth != 1 {
+		t.Fatalf("stateB affected by clearA = %#v", stateB)
+	}
+
+	// 撤销 B 的节点创建不影响 A 的画布
+	resB, err := f.undo.Undo(f.ctx, projB.ID)
+	if err != nil || !resB.Applied || resB.Kind != undo.KindCreateNode || resB.State.CanUndo {
+		t.Fatalf("undoB = %#v, err=%v", resB, err)
+	}
+	canvasA, err := f.projects.GetCanvas(f.ctx, projA.ID)
+	if err != nil || len(canvasA.Nodes) != 1 || canvasA.Nodes[0].Node.ID != nodeA.Node.ID {
+		t.Fatalf("canvasA = %#v, err=%v", canvasA, err)
+	}
+	canvasB, err := f.projects.GetCanvas(f.ctx, projB.ID)
+	if err != nil || len(canvasB.Nodes) != 0 {
+		t.Fatalf("canvasB after undo = %#v, err=%v", canvasB, err)
+	}
+	_ = nodeB
+}
+
+func TestUndoCanvasOperationsAndReferences(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "画布操作")
+
+	src, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 10, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 100, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 移动节点 + 无变更移动不入栈
+	if err := f.undo.UpdateNodePositions(f.ctx, proj.ID, []project.Position{
+		{ID: dst.Node.ID, X: 100, Y: 200, ZIndex: dst.ZIndex},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := f.undo.State(f.ctx, proj.ID)
+	if st.Depth != 2 {
+		t.Fatalf("no-op move pushed entry: depth=%d", st.Depth)
+	}
+	if err := f.undo.UpdateNodePositions(f.ctx, proj.ID, []project.Position{
+		{ID: dst.Node.ID, X: 320, Y: 440, ZIndex: dst.ZIndex + 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindMoveNodes {
+		t.Fatalf("undo move = %#v, err=%v", res, err)
+	}
+	positions, err := f.projects.GetCanvasPositions(f.ctx, proj.ID, []string{dst.Node.ID})
+	if err != nil || len(positions) != 1 || positions[0].X != 100 || positions[0].Y != 200 || positions[0].ZIndex != dst.ZIndex {
+		t.Fatalf("restored positions = %#v, err=%v", positions, err)
+	}
+
+	// 添加连线 -> 撤销 -> 重新添加 -> 移除连线 -> 撤销恢复连线
+	if err := f.undo.AddNodeReference(f.ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindAddReference {
+		t.Fatalf("undo add ref = %#v, err=%v", res, err)
+	}
+	if got, _ := f.nodes.GetNode(f.ctx, dst.Node.ID); len(got.NodeReferences) != 0 {
+		t.Fatalf("refs after undo add = %#v", got.NodeReferences)
+	}
+	if err := f.undo.AddNodeReference(f.ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.undo.RemoveNodeReference(f.ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindRemoveReference {
+		t.Fatalf("undo remove ref = %#v, err=%v", res, err)
+	}
+	if got, _ := f.nodes.GetNode(f.ctx, dst.Node.ID); len(got.NodeReferences) != 1 || got.NodeReferences[0].SourceNodeID != src.Node.ID {
+		t.Fatalf("refs after undo remove = %#v", got.NodeReferences)
+	}
+
+	// 删除选区快照 -> 撤销恢复节点与连线
+	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{dst.Node.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if canvas, _ := f.projects.GetCanvas(f.ctx, proj.ID); len(canvas.Nodes) != 1 {
+		t.Fatalf("canvas after delete = %#v", canvas.Nodes)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindDeleteSelection {
+		t.Fatalf("undo delete = %#v, err=%v", res, err)
+	}
+	canvas, err := f.projects.GetCanvas(f.ctx, proj.ID)
+	if err != nil || len(canvas.Nodes) != 2 {
+		t.Fatalf("canvas after undo delete = %#v, err=%v", canvas.Nodes, err)
+	}
+	if got, _ := f.nodes.GetNode(f.ctx, dst.Node.ID); len(got.NodeReferences) != 1 || got.NodeReferences[0].SourceNodeID != src.Node.ID {
+		t.Fatalf("restored node refs = %#v", got.NodeReferences)
+	}
+}
+
+func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "异步生成不覆盖")
+	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
+		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cn, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 初始配置
+	if _, err := f.undo.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
+		ProviderID: strPtr(provider.ID),
+		ModelID:    strPtr("image-01"),
+		InputMode:  strPtr("text"),
+		Prompt:     strPtr("初版提示词"),
+		Params:     map[string]string{"aspect_ratio": "1:1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 仅编辑 prompt 字段
+	if _, err := f.undo.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
+		Prompt: strPtr("改版提示词"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 模拟后台异步生成归档（不经由 GUI 撤销栈）：写入新成果与版本，并另有一处 CLI 直接修改 params
+	generatedAsset := f.importPNG(t, proj.ID, "gen-v1.png", 99)
+	f.seedVersion(t, proj.ID, cn.Node.ID, "ver-1", "task-1", 1, generatedAsset, provider.ID, "image-01", "text", "后台生成提示词")
+	if _, err := f.nodes.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
+		Params: map[string]string{"aspect_ratio": "16:9"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 撤销最后一次 GUI 操作（prompt 编辑）：应只恢复 prompt，绝不覆盖异步生成成果、版本或后续未触碰的 aspect_ratio
+	res, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
+		t.Fatalf("undo config = %#v, err=%v", res, err)
+	}
+	gotNode, err := f.nodes.GetNode(f.ctx, cn.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotNode.CurrentAssetID != generatedAsset.ID || gotNode.SelectedVersionID != "ver-1" || gotNode.VersionCount != 1 {
+		t.Fatalf("undo clobbered async generation outcome: %#v", gotNode)
+	}
+	gotDraft, err := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotDraft.Prompt != "初版提示词" {
+		t.Fatalf("prompt = %q, want 初版提示词", gotDraft.Prompt)
+	}
+	if gotDraft.Params["aspect_ratio"] != "16:9" {
+		t.Fatalf("unrelated param clobbered: %#v", gotDraft.Params)
+	}
+}
+
+func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "版本切换联动")
+	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
+		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cn, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset1 := f.importPNG(t, proj.ID, "v1.png", 10)
+	asset2 := f.importPNG(t, proj.ID, "v2.png", 20)
+	f.seedVersion(t, proj.ID, cn.Node.ID, "ver-1", "task-1", 1, asset1, provider.ID, "image-01", "text", "版本一提示词")
+	f.seedVersion(t, proj.ID, cn.Node.ID, "ver-2", "task-2", 2, asset2, provider.ID, "image-01", "text", "版本二提示词")
+	if _, err := f.nodes.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
+		ProviderID: strPtr(provider.ID), ModelID: strPtr("image-01"), InputMode: strPtr("text"), Prompt: strPtr("当前草稿提示词"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 切换至 ver-1 并联动应用其配置
+	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true)
+	if err != nil || !switched.AppliedConfig || switched.Node.SelectedVersionID != "ver-1" {
+		t.Fatalf("switched = %#v, err=%v", switched, err)
+	}
+	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "版本一提示词" {
+		t.Fatalf("linked draft prompt = %q", draft.Prompt)
+	}
+
+	// 一次撤销同时回退版本指针与联动配置，且保留全部生成版本
+	res, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindSelectVersion {
+		t.Fatalf("undo select version = %#v, err=%v", res, err)
+	}
+	gotNode, err := f.nodes.GetNode(f.ctx, cn.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotNode.SelectedVersionID != "ver-2" || gotNode.CurrentAssetID != asset2.ID || gotNode.VersionCount != 2 {
+		t.Fatalf("node after undo version switch = %#v", gotNode)
+	}
+	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "当前草稿提示词" {
+		t.Fatalf("draft prompt after undo = %q, want 当前草稿提示词", draft.Prompt)
+	}
+}
+
+func TestUndoRetainsEntryWhenNodeLockedAndDropsWhenMediaDeleted(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "撤销错误策略")
+	cn, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := f.importPNG(t, proj.ID, "first.png", 1)
+	second := f.importPNG(t, proj.ID, "second.png", 2)
+	if _, err := f.undo.SetNodeContent(f.ctx, cn.Node.ID, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.SetNodeContent(f.ctx, cn.Node.ID, second.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 模拟节点正在执行生成任务（ErrNodeLocked）：撤销应报错并保留栈顶供任务结束后重试
+	now := time.Now().UnixMilli()
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL: `INSERT INTO generation_tasks(
+			id,project_id,node_id,node_kind,provider_id,model_id,input_mode,
+			prompt,params_json,status,created_at,updated_at
+		) VALUES('active-task',?,?,'image','p','m','text','x','{}','running',?,?)`,
+		Args: []any{proj.ID, cn.Node.ID, now, now},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.undo.Undo(f.ctx, proj.ID)
+	if !errors.Is(err, generation.ErrNodeLocked) || res.Applied || !res.State.CanUndo {
+		t.Fatalf("locked undo = %#v, err=%v", res, err)
+	}
+
+	// 任务结束且物理删除 first 素材（不可逆操作不入栈）：此时该条内容撤销不可恢复，报错同时弹出死项，不阻断下方栈项
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL: "UPDATE generation_tasks SET status='failed',finished_at=? WHERE id='active-task'", Args: []any{now},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.assets.DeleteAsset(f.ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	depthBefore, _ := f.undo.State(f.ctx, proj.ID)
+	res, err = f.undo.Undo(f.ctx, proj.ID)
+	if !errors.Is(err, asset.ErrAssetNotFound) || res.Applied || res.State.Depth != depthBefore.Depth-1 {
+		t.Fatalf("deleted-asset undo = %#v, err=%v (before=%d)", res, err, depthBefore.Depth)
+	}
+}
+
+func TestUndoConcurrentMultiProjectRace(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	projA := f.createProject(t, "并发 A")
+	projB := f.createProject(t, "并发 B")
+	nodeA, err := f.undo.CreateCanvasNode(f.ctx, projA.ID, "text", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeB, err := f.undo.CreateCanvasNode(f.ctx, projB.ID, "text", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 64)
+	run := func(projectID, nodeID string) {
+		defer wg.Done()
+		for step := range 8 {
+			if err := f.undo.UpdateNodePositions(f.ctx, projectID, []project.Position{
+				{ID: nodeID, X: float64(step + 1), Y: float64(step * 2), ZIndex: 1},
+			}); err != nil {
+				errs <- err
+				return
+			}
+			if _, err := f.undo.State(f.ctx, projectID); err != nil {
+				errs <- err
+				return
+			}
+			if step%2 == 1 {
+				if _, err := f.undo.Undo(f.ctx, projectID); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}
+	}
+	wg.Add(2)
+	go run(projA.ID, nodeA.Node.ID)
+	go run(projB.ID, nodeB.Node.ID)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+}

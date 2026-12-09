@@ -18,6 +18,7 @@ func TestModuleDependencies(test *testing.T) {
 		"node": "asset platform generation", "project": "node platform",
 		"generation": "asset platform", "library": "asset platform",
 		"edit": "asset platform", "search": "project node asset platform",
+		"undo": "project node asset generation platform",
 	}
 	dec := json.NewDecoder(strings.NewReader(string(out)))
 	for dec.More() {

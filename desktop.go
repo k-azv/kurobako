@@ -37,7 +37,7 @@ type desktop struct {
 
 func (a *desktop) configure(services *appServices) {
 	files := &desktopFiles{}
-	bindServices(services.nodes, services.catalog, services.assets, files, services.projects, services.libraries)
+	bindServices(services.nodes, services.catalog, services.assets, files, services.projects, services.libraries, services.undo)
 	a.services = services
 	a.catalog = services.catalog
 	a.coordinator = platform.NewQuitCoordinator(

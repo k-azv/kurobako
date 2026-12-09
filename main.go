@@ -14,6 +14,7 @@ import (
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/undo"
 	"github.com/rs/zerolog/log"
 )
 
@@ -32,7 +33,7 @@ func main() {
 	mygo.App.SetVersion("0.1.0")
 
 	if os.Getenv("MYGO_GENERATE") != "" {
-		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{})
+		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{}, &undo.Service{})
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal().Err(err).Msg("run app")
 		}

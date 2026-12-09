@@ -12,6 +12,7 @@ import (
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/undo"
 )
 
 type appServiceOptions struct {
@@ -31,6 +32,7 @@ type appServices struct {
 	nodes     *node.Service
 	projects  *project.Service
 	libraries *library.Service
+	undo      *undo.Service
 }
 
 func appMigrations() []platform.Migration {
@@ -196,8 +198,10 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 		cleanup()
 		return nil, err
 	}
+	undoService := undo.New(projects, nodes, assets, catalog, changes)
 	return &appServices{
 		store: store, media: media, changes: changes, assets: assets,
 		catalog: catalog, nodes: nodes, projects: projects, libraries: libraries,
+		undo: undoService,
 	}, nil
 }

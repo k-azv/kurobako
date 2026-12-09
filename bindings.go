@@ -9,26 +9,35 @@ import (
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/project"
+	"github.com/k-azv/kurobako/internal/undo"
 )
 
-func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service) {
-	mygo.BindAs("Nodes", nodesAPI{service: nodes})
+func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service, undoService *undo.Service) {
+	mygo.BindAs("Nodes", nodesAPI{service: nodes, undo: undoService})
 	mygo.BindAs("Generation", generationAPI{service: catalog})
 	mygo.BindAs("Assets", assetsAPI{service: assets})
 	mygo.BindAs("MediaFiles", files)
-	mygo.BindAs("Projects", projectsAPI{service: projects})
+	mygo.BindAs("Projects", projectsAPI{service: projects, undo: undoService})
 	mygo.BindAs("Library", libraryAPI{service: libraries})
+	mygo.BindAs("Undo", undoAPI{service: undoService})
 }
 
 type nodesAPI struct {
 	service *node.Service
+	undo    *undo.Service
 }
 
 func (api nodesAPI) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeDraft, error) {
+	if api.undo != nil {
+		return api.undo.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
+	}
 	return api.service.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
 }
 
 func (api nodesAPI) AddNodeReference(ctx context.Context, sourceID, targetID string) error {
+	if api.undo != nil {
+		return api.undo.AddNodeReference(ctx, sourceID, targetID)
+	}
 	return api.service.AddNodeReference(ctx, sourceID, targetID)
 }
 
@@ -37,14 +46,23 @@ func (api nodesAPI) AssessDraftReferenceAdmission(ctx context.Context, nodeID st
 }
 
 func (api nodesAPI) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (node.ApplyVersionConfigResult, error) {
+	if api.undo != nil {
+		return api.undo.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision)
+	}
 	return api.service.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision)
 }
 
 func (api nodesAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeDraft, error) {
+	if api.undo != nil {
+		return api.undo.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
+	}
 	return api.service.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
 }
 
 func (api nodesAPI) ChangeNodeType(ctx context.Context, id, kind string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.ChangeNodeType(ctx, id, kind)
+	}
 	return api.service.ChangeNodeType(ctx, id, kind)
 }
 
@@ -61,10 +79,16 @@ func (api nodesAPI) DeleteGenerationVersion(ctx context.Context, nodeID, version
 }
 
 func (api nodesAPI) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID)
+	}
 	return api.service.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID)
 }
 
 func (api nodesAPI) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.FillEmptyNodeFromAsset(ctx, nodeID, assetID)
+	}
 	return api.service.FillEmptyNodeFromAsset(ctx, nodeID, assetID)
 }
 
@@ -73,10 +97,16 @@ func (api nodesAPI) FillEmptyNodeFromMediaFile(ctx context.Context, nodeID, sour
 }
 
 func (api nodesAPI) FillEmptyTextNode(ctx context.Context, nodeID, body string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.FillEmptyTextNode(ctx, nodeID, body)
+	}
 	return api.service.FillEmptyTextNode(ctx, nodeID, body)
 }
 
 func (api nodesAPI) FillEmptyTextNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.FillEmptyTextNodeFromLibraryItem(ctx, nodeID, itemID)
+	}
 	return api.service.FillEmptyTextNodeFromLibraryItem(ctx, nodeID, itemID)
 }
 
@@ -113,10 +143,16 @@ func (api nodesAPI) ProjectSummary(ctx context.Context, projectID string) (node.
 }
 
 func (api nodesAPI) RemoveNodeReference(ctx context.Context, sourceID, targetID string) error {
+	if api.undo != nil {
+		return api.undo.RemoveNodeReference(ctx, sourceID, targetID)
+	}
 	return api.service.RemoveNodeReference(ctx, sourceID, targetID)
 }
 
 func (api nodesAPI) RenameNode(ctx context.Context, nodeID, name string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.RenameNode(ctx, nodeID, name)
+	}
 	return api.service.RenameNode(ctx, nodeID, name)
 }
 
@@ -125,14 +161,23 @@ func (api nodesAPI) RestoreNode(ctx context.Context, nodeRecord node.Node) error
 }
 
 func (api nodesAPI) SaveNodeDraft(ctx context.Context, id string, draft node.NodeDraft) (node.NodeDraft, error) {
+	if api.undo != nil {
+		return api.undo.SaveNodeDraft(ctx, id, draft)
+	}
 	return api.service.SaveNodeDraft(ctx, id, draft)
 }
 
 func (api nodesAPI) SetDraftAsset(ctx context.Context, id, slot, assetID string) error {
+	if api.undo != nil {
+		return api.undo.SetDraftAsset(ctx, id, slot, assetID)
+	}
 	return api.service.SetDraftAsset(ctx, id, slot, assetID)
 }
 
 func (api nodesAPI) SetNodeContent(ctx context.Context, id, assetID string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.SetNodeContent(ctx, id, assetID)
+	}
 	return api.service.SetNodeContent(ctx, id, assetID)
 }
 
@@ -141,15 +186,39 @@ func (api nodesAPI) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath
 }
 
 func (api nodesAPI) SelectNodeVersion(ctx context.Context, nodeID, versionID string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.SelectNodeVersion(ctx, nodeID, versionID)
+	}
 	return api.service.SelectNodeVersion(ctx, nodeID, versionID)
+}
+
+func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool) (node.SelectVersionResult, error) {
+	if api.undo != nil {
+		return api.undo.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig)
+	}
+	return api.service.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig)
 }
 
 func (api nodesAPI) SubmitNodeTask(ctx context.Context, id string) (generation.TaskSummary, error) {
 	return api.service.SubmitNodeTask(ctx, id)
 }
 
+func (api nodesAPI) UpdateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (node.NodeDraft, error) {
+	if api.undo != nil {
+		return api.undo.UpdateNodeConfig(ctx, nodeID, patch)
+	}
+	return api.service.UpdateNodeConfig(ctx, nodeID, patch)
+}
+
 func (api nodesAPI) UpdateTextNodeBody(ctx context.Context, id, body string) (node.Node, error) {
+	if api.undo != nil {
+		return api.undo.UpdateTextNodeBody(ctx, id, body)
+	}
 	return api.service.UpdateTextNodeBody(ctx, id, body)
+}
+
+func (api nodesAPI) ValidateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (generation.ValidationResult, error) {
+	return api.service.ValidateNodeConfig(ctx, nodeID, patch)
 }
 
 func (api nodesAPI) ValidateNodeDraft(ctx context.Context, nodeID string, req node.ValidateNodeDraftRequest) (generation.ValidationResult, error) {
@@ -164,12 +233,24 @@ func (api assetsAPI) AssetUsages(ctx context.Context, id string) ([]asset.AssetU
 	return api.service.AssetUsages(ctx, id)
 }
 
+func (api assetsAPI) BeginPendingUpload(ctx context.Context, projectID, kind, name string) (asset.Asset, error) {
+	return api.service.BeginPendingUpload(ctx, projectID, kind, name)
+}
+
+func (api assetsAPI) CleanupFailedUpload(ctx context.Context, assetID string) error {
+	return api.service.CleanupFailedUpload(ctx, assetID)
+}
+
 func (api assetsAPI) DeleteAsset(ctx context.Context, id string) error {
 	return api.service.DeleteAsset(ctx, id)
 }
 
 func (api assetsAPI) DeleteProjectAsset(ctx context.Context, id string, expectedAffectedOutputIDs []string, confirmDetach bool) (asset.DeleteAssetResult, error) {
 	return api.service.DeleteProjectAsset(ctx, id, expectedAffectedOutputIDs, confirmDetach)
+}
+
+func (api assetsAPI) FailPendingUpload(ctx context.Context, assetID string) (asset.Asset, error) {
+	return api.service.FailPendingUpload(ctx, assetID)
 }
 
 func (api assetsAPI) ExportAssetToFile(ctx context.Context, assetID, targetPath string) error {
@@ -218,6 +299,11 @@ func (api assetsAPI) RecordAssetMetadata(ctx context.Context, metadata asset.Ass
 
 type projectsAPI struct {
 	service *project.Service
+	undo    *undo.Service
+}
+
+func (api projectsAPI) CurrentRevision() uint64 {
+	return api.undo.CurrentRevision()
 }
 
 func (api projectsAPI) CreateProject(ctx context.Context, name string) (project.Project, error) {
@@ -241,7 +327,13 @@ func (api projectsAPI) UpdateViewport(ctx context.Context, id string, viewport p
 }
 
 func (api projectsAPI) DeleteProject(ctx context.Context, id string) error {
-	return api.service.DeleteProject(ctx, id)
+	if err := api.service.DeleteProject(ctx, id); err != nil {
+		return err
+	}
+	if api.undo != nil {
+		_ = api.undo.ClearProject(ctx, id)
+	}
+	return nil
 }
 
 func (api projectsAPI) GetCanvas(ctx context.Context, id string) (project.Canvas, error) {
@@ -253,18 +345,30 @@ func (api projectsAPI) GetCanvasPositions(ctx context.Context, projectID string,
 }
 
 func (api projectsAPI) CreateCanvasNode(ctx context.Context, projectID, kind string, positionX, positionY float64) (project.CanvasNode, error) {
+	if api.undo != nil {
+		return api.undo.CreateCanvasNode(ctx, projectID, kind, positionX, positionY)
+	}
 	return api.service.CreateCanvasNode(ctx, projectID, kind, positionX, positionY)
 }
 
 func (api projectsAPI) CreateCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, positionX, positionY float64) (project.CanvasNode, error) {
+	if api.undo != nil {
+		return api.undo.CreateCanvasNodeFromAsset(ctx, projectID, assetID, positionX, positionY)
+	}
 	return api.service.CreateCanvasNodeFromAsset(ctx, projectID, assetID, positionX, positionY)
 }
 
 func (api projectsAPI) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (project.CanvasNode, error) {
+	if api.undo != nil {
+		return api.undo.CreateCanvasNodeFromLibraryItem(ctx, projectID, itemID, positionX, positionY)
+	}
 	return api.service.CreateCanvasNodeFromLibraryItem(ctx, projectID, itemID, positionX, positionY)
 }
 
 func (api projectsAPI) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (project.CanvasNode, error) {
+	if api.undo != nil {
+		return api.undo.CreateCanvasNodeFromLibraryTextItem(ctx, projectID, itemID, positionX, positionY)
+	}
 	return api.service.CreateCanvasNodeFromLibraryTextItem(ctx, projectID, itemID, positionX, positionY)
 }
 
@@ -273,27 +377,58 @@ func (api projectsAPI) CreateCanvasNodeFromMediaFile(ctx context.Context, projec
 }
 
 func (api projectsAPI) CreateCanvasNodeFromSavedPrompt(ctx context.Context, projectID, savedPromptID string, positionX, positionY float64) (project.CanvasNode, error) {
+	if api.undo != nil {
+		return api.undo.CreateCanvasNodeFromSavedPrompt(ctx, projectID, savedPromptID, positionX, positionY)
+	}
 	return api.service.CreateCanvasNodeFromSavedPrompt(ctx, projectID, savedPromptID, positionX, positionY)
 }
 
 func (api projectsAPI) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (project.CanvasNode, error) {
+	if api.undo != nil {
+		return api.undo.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY)
+	}
 	return api.service.CreateCanvasNodeWithText(ctx, projectID, textBody, positionX, positionY)
 }
 
 func (api projectsAPI) UpdateNodePositions(ctx context.Context, projectID string, positions []project.Position) error {
+	if api.undo != nil {
+		return api.undo.UpdateNodePositions(ctx, projectID, positions)
+	}
 	return api.service.UpdateNodePositions(ctx, projectID, positions)
 }
 
 func (api projectsAPI) DeleteCanvasNodes(ctx context.Context, projectID string, ids []string) error {
+	if api.undo != nil {
+		return api.undo.DeleteCanvasNodes(ctx, projectID, ids)
+	}
 	return api.service.DeleteCanvasNodes(ctx, projectID, ids)
 }
 
 func (api projectsAPI) DeleteCanvasSelection(ctx context.Context, projectID string, ids []string, edges []node.DeletedReferenceSnapshot) (project.RestoreCanvasSnapshot, error) {
+	if api.undo != nil {
+		return api.undo.DeleteCanvasSelection(ctx, projectID, ids, edges)
+	}
 	return api.service.DeleteCanvasSelection(ctx, projectID, ids, edges)
 }
 
 func (api projectsAPI) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot project.RestoreCanvasSnapshot) (node.RestoreNodesResult, error) {
 	return api.service.RestoreCanvasNodes(ctx, projectID, snapshot)
+}
+
+type undoAPI struct {
+	service *undo.Service
+}
+
+func (api undoAPI) Undo(ctx context.Context, projectID string) (undo.UndoResult, error) {
+	return api.service.Undo(ctx, projectID)
+}
+
+func (api undoAPI) State(ctx context.Context, projectID string) (undo.StackState, error) {
+	return api.service.State(ctx, projectID)
+}
+
+func (api undoAPI) ClearProject(ctx context.Context, projectID string) error {
+	return api.service.ClearProject(ctx, projectID)
 }
 
 type generationAPI struct {

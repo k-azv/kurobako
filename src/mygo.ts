@@ -23,6 +23,7 @@ export interface Asset {
   id: string;
   project_id: string;
   kind: string;
+  status?: string;
   blob_id: string;
   text_body: string;
   name: string;
@@ -106,6 +107,7 @@ export interface Change {
   id?: string;
   kind: string;
   layout?: CanvasLayoutChange;
+  revision?: number;
 }
 
 export interface CreateFolderInput {
@@ -268,6 +270,17 @@ export interface Node {
   version_count: number;
   text_body: string;
   media?: MediaPreview;
+}
+
+export interface NodeConfigPatch {
+  provider_id?: string;
+  model_id?: string;
+  input_mode?: string;
+  prompt?: string;
+  params?: Record<string, string>;
+  delete_param_keys?: string[];
+  replace_params?: boolean;
+  references?: ReferenceSlot[];
 }
 
 export interface NodeDraft {
@@ -515,6 +528,20 @@ export interface SavedPromptAttachment {
   media?: MediaPreview;
 }
 
+export interface SelectVersionResult {
+  node: Node;
+  applied_config: boolean;
+  apply_result?: ApplyVersionConfigResult;
+}
+
+export interface StackState {
+  project_id: string;
+  can_undo: boolean;
+  depth: number;
+  next_kind?: string;
+  next_label?: string;
+}
+
 export type TaskStatus = "local_queued" | "submitting" | "queued" | "running" | "downloading_archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
 
 export interface TaskSummary {
@@ -533,6 +560,13 @@ export interface TaskSummary {
   created_at: number;
   updated_at: number;
   finished_at: number;
+}
+
+export interface UndoResult {
+  applied: boolean;
+  kind?: string;
+  label?: string;
+  state: StackState;
 }
 
 /**
@@ -663,6 +697,9 @@ export const Nodes = {
   selectNodeVersion(nodeID: string, versionID: string): Promise<Node> {
     return call("Nodes.SelectNodeVersion", nodeID, versionID);
   },
+  selectNodeVersionWithConfig(nodeID: string, versionID: string, applyConfig: boolean): Promise<SelectVersionResult> {
+    return call("Nodes.SelectNodeVersionWithConfig", nodeID, versionID, applyConfig);
+  },
   setDraftAsset(id: string, slot: string, assetID: string): Promise<void> {
     return call("Nodes.SetDraftAsset", id, slot, assetID);
   },
@@ -675,8 +712,14 @@ export const Nodes = {
   submitNodeTask(id: string): Promise<TaskSummary> {
     return call("Nodes.SubmitNodeTask", id);
   },
+  updateNodeConfig(nodeID: string, patch: NodeConfigPatch): Promise<NodeDraft> {
+    return call("Nodes.UpdateNodeConfig", nodeID, patch);
+  },
   updateTextNodeBody(id: string, body: string): Promise<Node> {
     return call("Nodes.UpdateTextNodeBody", id, body);
+  },
+  validateNodeConfig(nodeID: string, patch: NodeConfigPatch): Promise<ValidationResult> {
+    return call("Nodes.ValidateNodeConfig", nodeID, patch);
   },
   validateNodeDraft(nodeID: string, req: ValidateNodeDraftRequest): Promise<ValidationResult> {
     return call("Nodes.ValidateNodeDraft", nodeID, req);
@@ -747,6 +790,12 @@ export const Assets = {
   assetUsages(id: string): Promise<AssetUsage[]> {
     return call("Assets.AssetUsages", id);
   },
+  beginPendingUpload(projectID: string, kind: string, name: string): Promise<Asset> {
+    return call("Assets.BeginPendingUpload", projectID, kind, name);
+  },
+  cleanupFailedUpload(assetID: string): Promise<void> {
+    return call("Assets.CleanupFailedUpload", assetID);
+  },
   deleteAsset(id: string): Promise<void> {
     return call("Assets.DeleteAsset", id);
   },
@@ -758,6 +807,9 @@ export const Assets = {
   },
   exportBlobToFile(blobID: string, targetPath: string): Promise<void> {
     return call("Assets.ExportBlobToFile", blobID, targetPath);
+  },
+  failPendingUpload(assetID: string): Promise<Asset> {
+    return call("Assets.FailPendingUpload", assetID);
   },
   getAsset(id: string): Promise<Asset> {
     return call("Assets.GetAsset", id);
@@ -827,6 +879,9 @@ export const Projects = {
   },
   createProject(name: string): Promise<Project> {
     return call("Projects.CreateProject", name);
+  },
+  currentRevision(): Promise<number> {
+    return call("Projects.CurrentRevision");
   },
   deleteCanvasNodes(projectID: string, ids: string[]): Promise<void> {
     return call("Projects.DeleteCanvasNodes", projectID, ids);
@@ -914,6 +969,18 @@ export const Library = {
   },
   saveTextToLibrary(input: SaveTextToLibraryInput): Promise<AssetItem> {
     return call("Library.SaveTextToLibrary", input);
+  },
+} as const;
+
+export const Undo = {
+  clearProject(projectID: string): Promise<void> {
+    return call("Undo.ClearProject", projectID);
+  },
+  state(projectID: string): Promise<StackState> {
+    return call("Undo.State", projectID);
+  },
+  undo(projectID: string): Promise<UndoResult> {
+    return call("Undo.Undo", projectID);
   },
 } as const;
 
