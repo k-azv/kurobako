@@ -7,7 +7,7 @@ import {
   type TaskActionFailure,
   type TaskFailureRecoveryAction,
 } from "@/lib/taskState";
-import type { TaskSummary } from "@/mygo";
+import type { TaskSummary } from "@/api/client";
 
 export interface TaskActionErrorNoticeProps {
   task: TaskSummary;

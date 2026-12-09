@@ -1,21 +1,79 @@
-import { useRef, useState, type ReactElement, type RefObject } from "react";
-import { type Asset, type AssetItem, type SavedPrompt } from "@/mygo";
-import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement";
-import { type LibraryDragCanvasNode } from "./useLibraryDrag";
-import { type SelectedNodeInfo, type ProjectAssetDropHandler } from "./libraryPanelTypes";
-import type { ApplyPromptOutcome } from "./libraryTypes";
-import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
-import { ProjectAssetOperationGate } from "./projectAssetOperations";
 import {
-  useLibraryQueries,
-  useLibrarySubscriptions,
-  useLibraryFiltering,
-} from "./libraryPanelData";
-import { useLibraryDragActions } from "./libraryPanelDrag";
-import { useLibraryState } from "./libraryPanelState";
-import { createLibraryActions } from "./libraryPanelActions";
-import { createLibraryPanelActions } from "./libraryPanelKeyboard";
-import { renderLibrary } from "./libraryPanelView";
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactElement,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Library, LoaderCircle, XIcon } from "@/components/ui/icons";
+import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import {
+  api,
+  formatApiError,
+  type Asset,
+  type AssetItem,
+  type Folder,
+  type LibrarySnapshot,
+  type SavedPrompt,
+} from "@/api/client";
+import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
+import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
+import type { ProjectAssetCommit } from "@/features/canvas/projectAssetPlacement";
+import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
+import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
+import {
+  AssetUsageDialog,
+  LibraryTextPreviewDialog,
+  SavedPromptDetailDialog,
+  createLibraryAssetUsageActions,
+  useAssetUsageReport,
+} from "./AssetUsageDialog";
+import { LibraryBrowserPanel } from "./LibraryBrowser";
+import {
+  DragGhost,
+  ProjectAssetCard,
+  canApplyPromptToSelected,
+  promptApplyLabel,
+} from "./LibraryCards";
+import { FolderMoveDialog } from "./LibraryTreeSidebar";
+import {
+  ProjectAssetOperationGate,
+  compareFoldersByName,
+  descendantFolderIDs,
+  filterMediaAssets,
+  folderBreadcrumbChain,
+  type ApplyPromptOutcome,
+  type AssetFilter,
+  type ClipboardItem,
+  type FolderFilter,
+  type InlineEditState,
+  type ItemFilter,
+  type LibraryScope,
+  type MoveTarget,
+  type PendingDelete,
+  type SelectedNodeInfo,
+  type SelectionState,
+} from "./libraryTypes";
+import { useLibraryDrag, type LibraryDragCanvasNode } from "./useLibraryDrag";
+
+const EMPTY_SNAPSHOT: LibrarySnapshot = { folders: [], asset_items: [], prompts: [] };
+const EMPTY_ASSETS: Asset[] = [];
+
+type ProjectAssetDropHandler = (
+  asset: Asset,
+  nodeID: string | undefined,
+  point: { x: number; y: number },
+  onCommitted?: ProjectAssetCommit,
+) => Promise<void>;
 
 export interface LibraryModalProps {
   open: boolean;
@@ -62,14 +120,16 @@ export function LibraryModal(props: LibraryModalProps): ReactElement | null {
     assetOperations.current = new ProjectAssetOperationGate();
   }
   return (
-    <LibraryModalBody
-      key={session}
-      {...props}
-      assetOperations={assetOperations as RefObject<ProjectAssetOperationGate>}
-      onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) setRendered(false);
-      }}
-    />
+    <EnsureQueryClientProvider>
+      <LibraryModalBody
+        key={session}
+        {...props}
+        assetOperations={assetOperations as RefObject<ProjectAssetOperationGate>}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) setRendered(false);
+        }}
+      />
+    </EnsureQueryClientProvider>
   );
 }
 
@@ -98,51 +158,931 @@ function LibraryModalBody({
   onPreviewLibraryItem,
   onSaveAsset,
 }: LibraryModalBodyProps): ReactElement {
-  const state = useLibraryState(open, assetOperations);
-  const queries = useLibraryQueries({ ...state, projectID });
-  const drag = useLibraryDragActions({
-    refreshLibrary: queries.refreshLibrary,
-    ...state,
+  const queryClient = useQueryClient();
+  const [scope, setScope] = useState<LibraryScope>("project-library");
+  const [assetFilter, setAssetFilter] = useState<AssetFilter>("all");
+  const [itemFilter, setItemFilter] = useState<ItemFilter>("all");
+  const [folderFilter, setFolderFilter] = useState<FolderFilter>("");
+  const [choosingMedia, setChoosingMedia] = useState(false);
+  const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState("");
+  const [addingItemID, setAddingItemID] = useState("");
+  const [applyingPrompt, setApplyingPrompt] = useState("");
+  const { usage, usageRef, usageError, setUsage, setUsageError, closeUsage } =
+    useAssetUsageReport();
+  const [selection, setSelection] = useState<SelectionState | null>(null);
+  const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
+  const [creatingFolderParent, setCreatingFolderParent] = useState<string | null>(null);
+  const [clipboard, setClipboard] = useState<ClipboardItem | null>(null);
+  const [pasting, setPasting] = useState(false);
+  const [blankMenuAnchor, setBlankMenuAnchor] = useState<MenuAnchor | null>(null);
+  const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null);
+  const [movingBusy, setMovingBusy] = useState(false);
+  const [moveError, setMoveError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [textPreview, setTextPreview] = useState<AssetItem | null>(null);
+  const [promptDetail, setPromptDetail] = useState<SavedPrompt | null>(null);
+
+  const responseVersion = useRef(0);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const creatingFocusRef = useRef(false);
+  const blankMenuReturnFocusRef = useRef<HTMLElement | null>(null);
+  const assetOperationSnapshot = useSyncExternalStore(
+    assetOperations.current.subscribe,
+    assetOperations.current.getSnapshot,
+    assetOperations.current.getSnapshot,
+  );
+
+  const libraryScopeKey = scope === "global-library" ? "global" : "project";
+  const libraryProjectID = scope === "global-library" ? "" : projectID;
+  const assetsQuery = useQuery({
+    queryKey: queryKeys.library.projectAssets(projectID),
+    queryFn: async () => filterMediaAssets(await api.assets.listProjectAssets(projectID)),
+    enabled: open && scope === "project-assets",
+  });
+  const libraryQuery = useQuery({
+    queryKey: queryKeys.library.list(libraryScopeKey, libraryProjectID),
+    queryFn: () => api.library.listLibrary(libraryScopeKey, libraryProjectID),
+    enabled: open && scope !== "project-assets",
+  });
+
+  const assets = assetsQuery.data ?? EMPTY_ASSETS;
+  const snapshot = libraryQuery.data ?? EMPTY_SNAPSHOT;
+  const assetsLoading = scope === "project-assets" && assetsQuery.isPending;
+  const libraryLoading = scope !== "project-assets" && libraryQuery.isPending;
+
+  let loadError = "";
+  if (scope === "project-assets" && assetsQuery.isError) {
+    loadError = formatApiError(assetsQuery.error, "library");
+  } else if (scope !== "project-assets" && libraryQuery.isError) {
+    loadError = formatApiError(libraryQuery.error, "library");
+  }
+
+  const refreshLibrary = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.library.list(libraryScopeKey, libraryProjectID),
+    });
+  }, [libraryProjectID, libraryScopeKey, queryClient]);
+
+  const refreshAssets = useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.library.projectAssets(projectID),
+    });
+  }, [projectID, queryClient]);
+
+  const filteredAssets = useMemo(
+    () => (assetFilter === "all" ? assets : assets.filter((asset) => asset.kind === assetFilter)),
+    [assetFilter, assets],
+  );
+  const folderByID = useMemo(
+    () => new Map(snapshot.folders.map((folder) => [folder.id, folder])),
+    [snapshot.folders],
+  );
+  const selectedFolderID = folderByID.has(folderFilter) ? folderFilter : "";
+  const childFolders = useMemo(() => {
+    if (folderFilter === "all") return [];
+    return snapshot.folders
+      .filter((folder) => (folder.parent_id ?? "") === selectedFolderID)
+      .sort(compareFoldersByName);
+  }, [folderFilter, selectedFolderID, snapshot.folders]);
+  const breadcrumbs = useMemo(
+    () => (folderFilter === "all" ? [] : folderBreadcrumbChain(snapshot.folders, selectedFolderID)),
+    [folderFilter, selectedFolderID, snapshot.folders],
+  );
+  const visibleAssetItems = useMemo(
+    () =>
+      folderFilter === "all"
+        ? snapshot.asset_items
+        : snapshot.asset_items.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
+    [folderFilter, selectedFolderID, snapshot.asset_items],
+  );
+  const visiblePrompts = useMemo(
+    () =>
+      folderFilter === "all"
+        ? snapshot.prompts
+        : snapshot.prompts.filter((entry) => (entry.folder_id ?? "") === selectedFolderID),
+    [folderFilter, selectedFolderID, snapshot.prompts],
+  );
+  const itemCount =
+    (itemFilter === "prompts" ? 0 : visibleAssetItems.length) +
+    (itemFilter === "assets" ? 0 : visiblePrompts.length);
+
+  const moveExcludedIDs = useMemo(() => {
+    if (moveTarget?.kind !== "folder") return undefined;
+    const excluded = descendantFolderIDs(snapshot.folders, moveTarget.id);
+    excluded.add(moveTarget.id);
+    return excluded;
+  }, [moveTarget, snapshot.folders]);
+
+  const moveFolder = useCallback(
+    async (folder: Folder, parentID: string) => {
+      await api.library.moveFolder(folder.id, parentID);
+      setError("");
+      await refreshLibrary();
+    },
+    [refreshLibrary],
+  );
+
+  const moveItem = useCallback(
+    async (kind: "asset" | "prompt", id: string, folderID: string) => {
+      if (kind === "asset") await api.library.moveAssetItem(id, folderID);
+      else await api.library.moveSavedPrompt(id, folderID);
+      setError("");
+      await refreshLibrary();
+    },
+    [refreshLibrary],
+  );
+
+  const beginProjectAssetOperation = useCallback(
+    (assetID: string, operation: "add" | "delete") =>
+      assetOperations.current.begin(assetID, operation),
+    [assetOperations],
+  );
+
+  const cancelDragRef = useRef<() => void>(() => {});
+  const requestOpenChange = useCallback(
+    (next: boolean) => {
+      if (!next) {
+        responseVersion.current += 1;
+        cancelDragRef.current();
+      }
+      onOpenChange(next);
+    },
+    [onOpenChange],
+  );
+
+  const dropProjectAsset = async (
+    asset: Asset,
+    nodeID: string | undefined,
+    point: { x: number; y: number },
+  ): Promise<void> => {
+    const sessionVersion = responseVersion.current;
+    const release = beginProjectAssetOperation(asset.id, "add");
+    if (!release) throw new Error("该素材正在处理中，请稍后再试");
+    try {
+      await onDropAsset(asset, nodeID, point, () => {
+        if (sessionVersion === responseVersion.current && openRef.current) requestOpenChange(false);
+      });
+      if (sessionVersion === responseVersion.current) setError("");
+    } catch (cause) {
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setError(formatApiError(cause, "library"));
+      }
+    } finally {
+      release();
+    }
+  };
+
+  const { drag, dropTargetFolderID, beginDrag, cancelDrag } = useLibraryDrag({
     open,
-    onDropAsset,
+    folders: snapshot.folders,
     canvasNodes,
+    onDropProjectAsset: dropProjectAsset,
     onDropLibraryItem,
     onDropPrompt,
-    onOpenChange,
+    onOrganizeFolder: moveFolder,
+    onOrganizeItem: moveItem,
+    onCanvasSuccess: (payload) => {
+      if (payload.kind === "project-asset") return;
+      setError("");
+      onOpenChange(false);
+    },
+    onError: (cause) => setError(formatApiError(cause, "library")),
+    onOutsideDropWithoutPane: () => setError("请将条目拖到画布内"),
   });
-  useLibrarySubscriptions({ ...state, ...queries, ...drag, open });
-  const listing = useLibraryFiltering(state);
-  const actions = createLibraryActions({
-    ...state,
-    ...queries,
-    ...drag,
-    ...listing,
-    projectID,
-    onAddLibraryItem,
-    onAddProjectAsset,
-    onApplyPrompt,
+  cancelDragRef.current = cancelDrag;
+
+  useEffect(() => {
+    if (!open) {
+      cancelDrag();
+      return;
+    }
+    setFolderFilter("");
+    setSelection(null);
+    setInlineEdit(null);
+    setCreatingFolderParent(null);
+    setClipboard(null);
+    setBlankMenuAnchor(null);
+    blankMenuReturnFocusRef.current = null;
+    setMoveTarget(null);
+    setMoveError("");
+    setPendingDelete(null);
+  }, [cancelDrag, open, scope]);
+
+  useEffect(() => {
+    if (!drag?.active) return;
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (drag.payload.kind === "project-asset" || drag.mode === "canvas-drop") {
+        requestOpenChange(false);
+        return;
+      }
+      cancelDrag();
+    };
+    window.addEventListener("keydown", handleEscape, true);
+    return () => window.removeEventListener("keydown", handleEscape, true);
+  }, [cancelDrag, drag?.active, drag?.mode, drag?.payload.kind, requestOpenChange]);
+
+  const { requestDeleteAsset, confirmDetach } = createLibraryAssetUsageActions({
+    responseVersion,
+    openRef,
+    usageRef,
+    setUsage,
+    setUsageError,
+    beginProjectAssetOperation,
+    setError,
+    refreshAssets,
+    closeUsage,
   });
-  const panelActions = createLibraryPanelActions({
-    ...state,
-    ...drag,
-    ...listing,
-    ...actions,
-    onPreviewLibraryItem,
-    onPreview,
-    onSaveAsset,
-  });
-  return renderLibrary({
-    ...state,
-    ...drag,
-    ...listing,
-    ...actions,
-    ...panelActions,
-    onPreviewLibraryItem,
-    selectedNode,
-    nodeProjection,
-    onFocusNode,
-    open,
-    onOpenChangeComplete,
-    onAddLibraryItem,
-  });
+
+  const startCreateFolder = (parentID = selectedFolderID) => {
+    const targetParent = folderByID.has(parentID) ? parentID : "";
+    if (folderFilter === "all" || folderFilter !== targetParent) setFolderFilter(targetParent);
+    setSelection(null);
+    setInlineEdit(null);
+    setCreatingFolderParent(targetParent);
+  };
+
+  const commitCreateFolder = async (name: string) => {
+    const parentID = creatingFolderParent ?? selectedFolderID;
+    setCreatingFolderParent(null);
+    try {
+      await api.library.createFolder({
+        scope: libraryScopeKey,
+        project_id: libraryProjectID,
+        parent_id: parentID,
+        name,
+      });
+      setError("");
+      await refreshLibrary();
+    } catch (cause) {
+      setError(formatApiError(cause, "library"));
+    }
+  };
+
+  const commitRename = async (
+    kind: InlineEditState["kind"],
+    id: string,
+    currentName: string,
+    nextName: string,
+  ) => {
+    setInlineEdit(null);
+    if (!nextName || nextName === currentName) return;
+    try {
+      if (kind === "folder") await api.library.renameFolder(id, nextName);
+      else if (kind === "asset") await api.library.renameAssetItem(id, nextName);
+      else await api.library.renameSavedPrompt(id, nextName);
+      setError("");
+      await refreshLibrary();
+    } catch (cause) {
+      setError(formatApiError(cause, "library"));
+    }
+  };
+
+  const deleteFolder = async (folderID: string) => {
+    setDeleting(folderID);
+    try {
+      const removed = folderByID.get(folderID);
+      await api.library.deleteFolder(folderID);
+      if (
+        folderFilter === folderID ||
+        descendantFolderIDs(snapshot.folders, folderID).has(folderFilter)
+      ) {
+        setFolderFilter(removed?.parent_id ?? "");
+      }
+      if (selection?.kind === "folder" && selection.id === folderID) setSelection(null);
+      setError("");
+      await refreshLibrary();
+    } catch (cause) {
+      setError(formatApiError(cause, "library"));
+    } finally {
+      setDeleting("");
+    }
+  };
+
+  const deleteItem = async (kind: "asset" | "prompt", id: string) => {
+    setDeleting(id);
+    try {
+      if (kind === "asset") await api.library.deleteAssetItem(id);
+      else await api.library.deleteSavedPrompt(id);
+      if (selection?.kind === kind && selection.id === id) setSelection(null);
+      if (clipboard?.kind === kind && clipboard.id === id) setClipboard(null);
+      setError("");
+      await refreshLibrary();
+    } catch (cause) {
+      setError(formatApiError(cause, "library"));
+    } finally {
+      setDeleting("");
+    }
+  };
+
+  const importMedia = async () => {
+    const focusTrigger = activeFocusElement();
+    const focusFallback = document.querySelector<HTMLElement>("[data-testid=library-import-media]");
+    setChoosingMedia(true);
+    try {
+      let path: string;
+      try {
+        path = await api.mediaFiles.chooseMedia();
+      } finally {
+        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+      }
+      if (!path) return;
+      await api.library.importMediaFile({
+        scope: libraryScopeKey,
+        project_id: libraryProjectID,
+        folder_id: selectedFolderID,
+        name: path.split(/[\\/]/).pop() ?? "",
+        source_path: path,
+      });
+      setError("");
+      await refreshLibrary();
+    } catch (cause) {
+      setError(formatApiError(cause, "library"));
+    } finally {
+      setChoosingMedia(false);
+    }
+  };
+
+  const pasteClipboard = async () => {
+    if (!clipboard || folderFilter === "all" || clipboard.folderID === selectedFolderID) return;
+    setPasting(true);
+    try {
+      await moveItem(clipboard.kind, clipboard.id, selectedFolderID);
+      setClipboard(null);
+    } catch (cause) {
+      setError(formatApiError(cause, "library"));
+    } finally {
+      setPasting(false);
+    }
+  };
+
+  const addAssetItemToCanvas = async (item: AssetItem) => {
+    if (!onAddLibraryItem) return;
+    setAddingItemID(item.id);
+    try {
+      await onAddLibraryItem(item);
+      setError("");
+      requestOpenChange(false);
+    } catch (cause) {
+      setError(formatApiError(cause, "library"));
+    } finally {
+      setAddingItemID("");
+    }
+  };
+
+  const addProjectAssetToCanvas = async (asset: Asset) => {
+    if (!onAddProjectAsset) return;
+    const sessionVersion = responseVersion.current;
+    const release = beginProjectAssetOperation(asset.id, "add");
+    if (!release) return;
+    try {
+      await onAddProjectAsset(asset, () => {
+        if (sessionVersion === responseVersion.current && openRef.current) requestOpenChange(false);
+      });
+      if (sessionVersion === responseVersion.current) setError("");
+    } catch (cause) {
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setError(formatApiError(cause, "library"));
+      }
+    } finally {
+      release();
+    }
+  };
+
+  const applyPrompt = async (prompt: SavedPrompt, nodeID?: string): Promise<ApplyPromptOutcome> => {
+    setApplyingPrompt(prompt.id);
+    try {
+      const outcome = await onApplyPrompt(prompt, nodeID);
+      setError("");
+      if (outcome === "applied") requestOpenChange(false);
+      return outcome;
+    } catch (cause) {
+      setError(formatApiError(cause, "library"));
+      return "cancelled";
+    } finally {
+      setApplyingPrompt("");
+    }
+  };
+
+  const confirmMove = async (targetFolderID: string) => {
+    if (!moveTarget) return;
+    setMovingBusy(true);
+    setMoveError("");
+    try {
+      if (moveTarget.kind === "folder") {
+        const folder = folderByID.get(moveTarget.id);
+        if (folder) await moveFolder(folder, targetFolderID);
+      } else {
+        await moveItem(moveTarget.kind, moveTarget.id, targetFolderID);
+      }
+      setMoveTarget(null);
+    } catch (cause) {
+      setMoveError(formatApiError(cause, "library"));
+    } finally {
+      setMovingBusy(false);
+    }
+  };
+
+  const confirmPendingDelete = async () => {
+    if (!pendingDelete) return;
+    const target = pendingDelete;
+    setPendingDelete(null);
+    if (target.kind === "folder") await deleteFolder(target.id);
+    else await deleteItem(target.kind, target.id);
+  };
+
+  const navigateUp = () => {
+    if (folderFilter === "all" || !selectedFolderID) return;
+    setSelection(null);
+    setFolderFilter(folderByID.get(selectedFolderID)?.parent_id ?? "");
+  };
+
+  const resolveSelectedRecord = (target: SelectionState) => {
+    if (target.kind === "folder") return folderByID.get(target.id);
+    if (target.kind === "asset") return snapshot.asset_items.find((item) => item.id === target.id);
+    return snapshot.prompts.find((prompt) => prompt.id === target.id);
+  };
+
+  const handleBlankContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        ".library-folder-card,.library-item-card,.library-prompt-card,button,input",
+      )
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    creatingFocusRef.current = false;
+    blankMenuReturnFocusRef.current = event.currentTarget;
+    setBlankMenuAnchor(menuPointAnchor(event.clientX, event.clientY));
+  };
+
+  const handleModalKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.target instanceof Element && event.target.closest(".ui-menu-popup")) return;
+    if (event.key === "Escape") {
+      if (inlineEdit) {
+        event.preventDefault();
+        event.stopPropagation();
+        setInlineEdit(null);
+        return;
+      }
+      if (creatingFolderParent !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        setCreatingFolderParent(null);
+        return;
+      }
+      if (blankMenuAnchor) {
+        event.preventDefault();
+        event.stopPropagation();
+        setBlankMenuAnchor(null);
+        blankMenuReturnFocusRef.current = null;
+        return;
+      }
+      if (moveTarget || textPreview || promptDetail || usage || pendingDelete) {
+        event.stopPropagation();
+        return;
+      }
+      if (drag?.active) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (drag.payload.kind === "project-asset" || drag.mode === "canvas-drop") {
+          requestOpenChange(false);
+        } else {
+          cancelDrag();
+        }
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      requestOpenChange(false);
+      return;
+    }
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      if (scope === "project-assets" || isEditableTarget(event.target)) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          ".library-folder-card,.library-item-card,.library-prompt-card,.library-tree-row,button,a,input,select,textarea,[role='tab']",
+        )
+      ) {
+        return;
+      }
+      const browser = event.currentTarget.querySelector<HTMLElement>(".library-browser-scroll");
+      if (!browser) return;
+      event.preventDefault();
+      event.stopPropagation();
+      creatingFocusRef.current = false;
+      blankMenuReturnFocusRef.current = event.target instanceof HTMLElement ? event.target : null;
+      setBlankMenuAnchor(menuRectAnchor(browser.getBoundingClientRect()));
+      return;
+    }
+    if (
+      scope === "project-assets" ||
+      inlineEdit ||
+      creatingFolderParent !== null ||
+      moveTarget ||
+      textPreview ||
+      promptDetail ||
+      usage ||
+      pendingDelete ||
+      isEditableTarget(event.target)
+    ) {
+      return;
+    }
+    if (event.key === "F2" && selection) {
+      const record = resolveSelectedRecord(selection);
+      if (record) {
+        event.preventDefault();
+        setInlineEdit({ kind: selection.kind, id: record.id, name: record.name, surface: "grid" });
+      }
+      return;
+    }
+    if (
+      event.key === "Enter" &&
+      selection &&
+      !(event.target instanceof Element && event.target.closest("button,a,[role='group']"))
+    ) {
+      event.preventDefault();
+      if (selection.kind === "folder") {
+        setFolderFilter(selection.id);
+        setSelection(null);
+      } else if (selection.kind === "asset") {
+        const item = snapshot.asset_items.find((entry) => entry.id === selection.id);
+        if (item) {
+          if (item.kind === "text") setTextPreview(item);
+          else onPreviewLibraryItem(item);
+        }
+      } else {
+        const prompt = snapshot.prompts.find((entry) => entry.id === selection.id);
+        if (prompt) setPromptDetail(prompt);
+      }
+      return;
+    }
+    if (
+      (event.key === "Backspace" || (event.altKey && event.key === "ArrowUp")) &&
+      folderFilter !== "all" &&
+      selectedFolderID
+    ) {
+      event.preventDefault();
+      navigateUp();
+      return;
+    }
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === "x" &&
+      selection &&
+      selection.kind !== "folder"
+    ) {
+      const item = resolveSelectedRecord(selection);
+      if (item && "folder_id" in item) {
+        event.preventDefault();
+        setClipboard({
+          kind: selection.kind,
+          id: item.id,
+          name: item.name,
+          scope,
+          folderID: item.folder_id ?? "",
+        });
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v" && clipboard) {
+      event.preventDefault();
+      void pasteClipboard();
+      return;
+    }
+    if (event.key === "Delete" && selection) {
+      const record = resolveSelectedRecord(selection);
+      if (record) {
+        event.preventDefault();
+        setPendingDelete({ kind: selection.kind, id: record.id, name: record.name });
+      }
+    }
+  };
+
+  const showCreateCard =
+    creatingFolderParent !== null &&
+    creatingFolderParent === selectedFolderID &&
+    folderFilter !== "all";
+  const showFoldersGrid = (folderFilter !== "all" && childFolders.length > 0) || showCreateCard;
+  let emptyLabel = "当前目录暂无内容";
+  if (itemFilter === "prompts") emptyLabel = "当前目录暂无已保存提示词";
+  else if (itemFilter === "assets") emptyLabel = "当前目录暂无素材条目";
+
+  let projectAssetContent: ReactElement;
+  if (assetsLoading) {
+    projectAssetContent = (
+      <div className="library-empty">
+        <LoaderCircle className="spin" size={24} />
+        <strong>正在读取本项目素材</strong>
+      </div>
+    );
+  } else if (filteredAssets.length) {
+    projectAssetContent = (
+      <div className="library-assets-grid">
+        {filteredAssets.map((asset) => {
+          const operation = assetOperationSnapshot[asset.id] ?? null;
+          return (
+            <ProjectAssetCard
+              key={asset.id}
+              asset={asset}
+              busy={operation !== null}
+              adding={operation === "add"}
+              deleting={operation === "delete"}
+              onSelect={() => {}}
+              onBeginDrag={(event) => {
+                if (operation !== null) return;
+                beginDrag({ kind: "project-asset", asset }, event);
+              }}
+              onPreview={() => onPreview(asset)}
+              onAddToCanvas={() => void addProjectAssetToCanvas(asset)}
+              onSaveToLibrary={() => onSaveAsset(asset)}
+              onDelete={() => void requestDeleteAsset(asset)}
+            />
+          );
+        })}
+      </div>
+    );
+  } else {
+    projectAssetContent = (
+      <div className="library-empty">
+        <Library size={24} />
+        <strong>当前类型暂无本项目素材</strong>
+        <span>从画布导入或拖入本地媒体后会显示在这里</span>
+      </div>
+    );
+  }
+
+  const libraryPanel =
+    scope === "project-assets" ? null : (
+      <LibraryBrowserPanel
+        scope={scope}
+        snapshot={snapshot}
+        folderFilter={folderFilter}
+        selectedFolderID={selectedFolderID}
+        breadcrumbs={breadcrumbs}
+        childFolders={childFolders}
+        visibleAssetItems={visibleAssetItems}
+        visiblePrompts={visiblePrompts}
+        itemFilter={itemFilter}
+        itemCount={itemCount}
+        libraryLoading={libraryLoading}
+        showFoldersGrid={showFoldersGrid}
+        showCreateCard={showCreateCard}
+        emptyLabel={emptyLabel}
+        dropTargetFolderID={dropTargetFolderID}
+        selection={selection}
+        clipboard={clipboard}
+        inlineEdit={inlineEdit}
+        deleting={deleting}
+        addingItemID={addingItemID}
+        applyingPrompt={applyingPrompt}
+        choosingMedia={choosingMedia}
+        pasting={pasting}
+        selectedNode={selectedNode}
+        blankMenuAnchor={blankMenuAnchor}
+        blankMenuReturnFocusRef={blankMenuReturnFocusRef}
+        creatingFocusRef={creatingFocusRef}
+        setFolderFilter={setFolderFilter}
+        setItemFilter={setItemFilter}
+        setSelection={setSelection}
+        setInlineEdit={setInlineEdit}
+        setCreatingFolderParent={setCreatingFolderParent}
+        setClipboard={setClipboard}
+        setBlankMenuAnchor={setBlankMenuAnchor}
+        setMoveError={setMoveError}
+        setMoveTarget={setMoveTarget}
+        setTextPreview={setTextPreview}
+        setPromptDetail={setPromptDetail}
+        beginDrag={beginDrag}
+        navigateUp={navigateUp}
+        startCreateFolder={startCreateFolder}
+        commitCreateFolder={commitCreateFolder}
+        commitRename={commitRename}
+        deleteFolder={deleteFolder}
+        deleteItem={deleteItem}
+        importMedia={importMedia}
+        pasteClipboard={pasteClipboard}
+        addAssetItemToCanvas={addAssetItemToCanvas}
+        applyPrompt={applyPrompt}
+        onPreviewLibraryItem={onPreviewLibraryItem}
+        handleBlankContextMenu={handleBlankContextMenu}
+      />
+    );
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={requestOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+    >
+      <DialogContent
+        className="library-modal"
+        backdropClassName={
+          drag?.active && drag.mode === "canvas-drop" ? "is-dragging-out" : undefined
+        }
+        data-testid="library-modal"
+        onKeyDown={handleModalKeyDown}
+      >
+        <Tabs
+          value={scope}
+          onValueChange={(value) => {
+            responseVersion.current += 1;
+            setScope(value as LibraryScope);
+            setItemFilter("all");
+          }}
+          className="library-scope-tabs"
+        >
+          <header className="library-modal-header">
+            <TabsList aria-label="资源库范围">
+              <TabsTab value="project-library" data-testid="library-tab-project">
+                项目资源库
+              </TabsTab>
+              <TabsTab value="global-library" data-testid="library-tab-global">
+                全局资源库
+              </TabsTab>
+              <TabsTab value="project-assets" data-testid="library-tab-assets">
+                本项目素材
+              </TabsTab>
+            </TabsList>
+            <DialogTitle className="sr-only">资源库</DialogTitle>
+            <button
+              type="button"
+              aria-label="关闭资源库"
+              title="关闭资源库"
+              onClick={() => requestOpenChange(false)}
+            >
+              <XIcon size={17} />
+            </button>
+          </header>
+          <TabsPanel value="project-library" className="library-panel">
+            {scope === "project-library" ? libraryPanel : null}
+          </TabsPanel>
+          <TabsPanel value="global-library" className="library-panel">
+            {scope === "global-library" ? libraryPanel : null}
+          </TabsPanel>
+          <TabsPanel value="project-assets" className="library-panel">
+            <div className="library-assets-toolbar">
+              <div className="library-kind-filters" role="group" aria-label="素材类型">
+                {(
+                  [
+                    ["all", "全部"],
+                    ["video", "视频"],
+                    ["image", "图片"],
+                    ["audio", "音频"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={assetFilter === value ? "is-active" : ""}
+                    aria-pressed={assetFilter === value}
+                    data-testid={`library-filter-${value}`}
+                    onClick={() => setAssetFilter(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span>{filteredAssets.length} 项</span>
+            </div>
+            {projectAssetContent}
+          </TabsPanel>
+        </Tabs>
+        {error || loadError ? (
+          <p className="library-error" role="alert">
+            {error || loadError}
+          </p>
+        ) : null}
+      </DialogContent>
+
+      <AssetUsageDialog
+        usage={usage}
+        nodeProjection={nodeProjection}
+        onLocateNode={(nodeID) => {
+          closeUsage();
+          requestOpenChange(false);
+          // 两层 Base UI 弹窗关闭后再移交焦点，避免其焦点恢复覆盖画布主卡
+          requestAnimationFrame(() => onFocusNode(nodeID));
+        }}
+        error={usageError}
+        deleting={
+          usage && assetOperationSnapshot[usage.asset.id] === "delete" ? usage.asset.id : ""
+        }
+        onClose={closeUsage}
+        onConfirmDetach={() => void confirmDetach()}
+      />
+      <FolderMoveDialog
+        open={Boolean(moveTarget)}
+        title={moveTarget?.kind === "folder" ? "移动文件夹" : "移动到文件夹"}
+        targetName={moveTarget?.name ?? ""}
+        folders={snapshot.folders}
+        excludedFolderIDs={moveExcludedIDs}
+        currentFolderID={moveTarget?.currentFolderID ?? ""}
+        busy={movingBusy}
+        error={moveError}
+        onOpenChange={(next) => {
+          if (!next) {
+            setMoveTarget(null);
+            setMoveError("");
+          }
+        }}
+        onConfirm={confirmMove}
+      />
+      <LibraryTextPreviewDialog
+        item={textPreview}
+        onOpenChange={(next) => !next && setTextPreview(null)}
+        onAddToCanvas={
+          onAddLibraryItem
+            ? (item) => {
+                void addAssetItemToCanvas(item);
+              }
+            : undefined
+        }
+      />
+      <SavedPromptDetailDialog
+        prompt={promptDetail}
+        onOpenChange={(next) => !next && setPromptDetail(null)}
+        applyLabel={promptApplyLabel(promptDetail, selectedNode)}
+        onApply={(prompt) => {
+          setPromptDetail(null);
+          const canApply = canApplyPromptToSelected(prompt, selectedNode);
+          void applyPrompt(prompt, canApply ? selectedNode?.nodeID : undefined);
+        }}
+      />
+      <Dialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(next) => {
+          if (!next) setPendingDelete(null);
+        }}
+      >
+        <DialogContent
+          className="library-form-dialog library-delete-dialog"
+          data-testid="library-delete-dialog"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            setPendingDelete(null);
+          }}
+        >
+          <header className="library-form-header">
+            <div>
+              <DialogTitle>
+                {pendingDelete?.kind === "folder" ? "删除空文件夹" : "确认删除"}
+              </DialogTitle>
+              <DialogDescription>
+                确认删除「{pendingDelete?.name ?? ""}」吗？此操作无法撤销
+              </DialogDescription>
+            </div>
+            <button type="button" aria-label="关闭删除确认" onClick={() => setPendingDelete(null)}>
+              <XIcon size={16} />
+            </button>
+          </header>
+          <div className="library-form-actions">
+            <button type="button" onClick={() => setPendingDelete(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="is-danger"
+              data-testid="library-delete-confirm"
+              disabled={Boolean(pendingDelete && deleting === pendingDelete.id)}
+              onClick={() => void confirmPendingDelete()}
+            >
+              {pendingDelete && deleting === pendingDelete.id ? (
+                <LoaderCircle className="spin" size={14} />
+              ) : null}
+              确认删除
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {drag?.active
+        ? createPortal(
+            <div className="library-drag-ghost" style={{ left: drag.x + 12, top: drag.y + 12 }}>
+              <DragGhost payload={drag.payload} />
+            </div>,
+            document.body,
+          )
+        : null}
+    </Dialog>
+  );
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || Boolean(target.closest("input,textarea,select")))
+  );
 }

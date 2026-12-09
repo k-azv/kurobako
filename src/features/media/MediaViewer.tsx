@@ -5,27 +5,54 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+  type ReactNode,
   type RefObject,
 } from "react";
+import { useWavesurfer } from "@wavesurfer/react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Check, Download, Info, LoaderCircle, XIcon } from "@/components/ui/icons";
-import { registerMediaConsumer, useManagedMediaElement } from "./managedMedia";
-import { MediaViewerStageMenu, type ViewerStageMenuState } from "./MediaViewerStageMenu";
-import { useMediaPlayback } from "./useMediaPlayback";
-import { type MediaPreview, type NodeVersion } from "@/mygo";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Download,
+  Info,
+  LoaderCircle,
+  Pause,
+  Play,
+  XIcon,
+} from "@/components/ui/icons";
+import {
+  ContextMenu,
+  MenuItem,
+  menuPointAnchor,
+  menuRectAnchor,
+  useMenuFocusReturn,
+  type MenuAnchor,
+} from "@/components/ui/menu";
+import type { MediaPreview, NodeVersion } from "@/api/client";
+import { EnsureQueryClientProvider } from "@/api/queries";
 import type {
   VersionApplyOutcome,
   VersionSwitchResult,
 } from "@/features/canvas/canvasVersionCoordinator";
-import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
-import { useMediaViewerMetadata, MetadataPanel } from "./mediaViewerMetadata";
-import { MediaViewerStage, viewerSpecs } from "./MediaViewerStage";
-import { MediaExportFeedback } from "./MediaExportFeedback";
-import type { MediaExportSnapshot } from "./mediaExportCoordinator";
-import { ViewerVersionNavigation } from "./ViewerVersionNavigation";
-import { ViewerStageTools } from "./ViewerStageTools";
 import { VersionSwitchDialog } from "@/features/canvas/nodes/VersionSwitchDialog";
+import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
 import { isConnectedFocusable } from "@/lib/focus";
+import { registerMediaConsumer, useManagedMediaElement } from "./managedMedia";
+import { formatBytes, formatDuration, type MediaKind } from "./mediaAssets";
+import type { MediaExportSnapshot } from "./mediaExportCoordinator";
+import { MediaExportFeedback } from "./MediaExportFeedback";
+import { ensureMediaOrigin } from "./mediaOrigin";
+import { MediaScrubber, seekFromElementPointer } from "./MediaScrubber";
+import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
+import { useMediaPlayback, type UseMediaPlaybackResult } from "./useMediaPlayback";
+import { VolumeControl } from "./VolumeControl";
 
 export interface ViewerMedia {
   nodeID?: string;
@@ -65,6 +92,74 @@ export interface ViewerVersionOpen {
   returnFocus: HTMLElement | null;
 }
 
+export interface ViewerStageMenuState {
+  anchor: MenuAnchor;
+  returnFocus: HTMLElement | null;
+}
+
+export interface MediaViewerStageMenuProps {
+  menu: ViewerStageMenuState;
+  metadataAvailable: boolean;
+  metadataOpen: boolean;
+  exportBusy: boolean;
+  onClose: () => void;
+  onExport: () => void;
+  onToggleMetadata: () => void;
+}
+
+export function MediaViewerStageMenu({
+  menu,
+  metadataAvailable,
+  metadataOpen,
+  exportBusy,
+  onClose,
+  onExport,
+  onToggleMetadata,
+}: MediaViewerStageMenuProps): ReactElement {
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menu,
+    returnFocus: menu.returnFocus,
+  });
+  const runAction = (action: () => void) => {
+    onClose();
+    action();
+  };
+
+  return (
+    <ContextMenu
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      anchor={menu.anchor}
+      align="start"
+      side="bottom"
+      sideOffset={6}
+      finalFocus={focusReturn.finalFocus}
+      testID="viewer-stage-menu"
+      ariaLabel="媒体查看器菜单"
+    >
+      <MenuItem
+        testID="viewer-stage-export"
+        icon={<Download size={15} />}
+        disabled={exportBusy}
+        onClick={() => runAction(onExport)}
+      >
+        {exportBusy ? "正在保存…" : "另存为"}
+      </MenuItem>
+      {metadataAvailable ? (
+        <MenuItem
+          testID="viewer-stage-metadata"
+          icon={<Info size={15} />}
+          onClick={() => runAction(onToggleMetadata)}
+        >
+          {metadataOpen ? "隐藏生成信息" : "显示生成信息"}
+        </MenuItem>
+      ) : null}
+    </ContextMenu>
+  );
+}
+
 interface MediaViewerProps {
   value: ViewerMedia;
   close: () => void;
@@ -72,6 +167,210 @@ interface MediaViewerProps {
   exportState: MediaExportSnapshot;
   onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>;
   versionSwitchFlow?: ViewerVersionSwitchFlow;
+}
+
+export function MediaViewer(props: MediaViewerProps): React.JSX.Element {
+  return (
+    <EnsureQueryClientProvider>
+      <MediaViewerContent {...props} />
+    </EnsureQueryClientProvider>
+  );
+}
+
+function MediaViewerContent({
+  value,
+  close,
+  exportMedia,
+  exportState,
+  onApplyConfigToDraft,
+  versionSwitchFlow,
+}: MediaViewerProps): React.JSX.Element {
+  const versionState = useViewerVersionState(value);
+  const [pendingSelection, setPendingSelection] = useState<NodeVersion | null>(null);
+  const selectionAnchor = useRef<HTMLDivElement>(null);
+  const restoreViewerFocus = useViewerFocusReturn(value);
+  const { media } = versionState.effectiveValue;
+  const [element, setElement] = useState<HTMLMediaElement | null>(null);
+  useManagedMediaElement(media.media_url, value.kind !== "image", element);
+  const [stageMenu, setStageMenu] = useState<ViewerStageMenuState | null>(null);
+
+  useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
+
+  const playback = useMediaPlayback({
+    mode: { kind: "standalone" },
+    target: element,
+    mediaURL: media.media_url,
+    durationMs: media.duration_ms,
+    failureMessage: "媒体播放失败",
+  });
+  const metadataState = useMediaViewerMetadata(versionState.effectiveValue, onApplyConfigToDraft);
+  const canApplyConfig = Boolean(
+    versionState.effectiveValue.nodeID &&
+    versionState.effectiveValue.versionID &&
+    onApplyConfigToDraft,
+  );
+  const showMetadataPanel = Boolean(
+    metadataState.metadataOpen &&
+    (metadataState.metadata || metadataState.metadataError || canApplyConfig),
+  );
+  const metadataAvailable = Boolean(metadataState.metadata || metadataState.metadataError);
+  const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
+  const exportCurrent = () => exportMedia(versionState.effectiveValue);
+  const toggleMetadata = () => metadataState.setMetadataOpen((current) => !current);
+  const closePendingSelection = () => {
+    setPendingSelection(null);
+    requestAnimationFrame(() => {
+      const target =
+        selectionAnchor.current?.querySelector<HTMLElement>("[data-testid=viewer-use-version]") ??
+        document.querySelector<HTMLElement>("[data-testid=media-viewer-stage]");
+      target?.focus({ preventScroll: true });
+    });
+  };
+  const navigateVersion = (step: -1 | 1) => {
+    if (pendingSelection) return;
+    const target = step < 0 ? versionState.previousVersion : versionState.nextVersion;
+    if (target) versionState.setPreviewVersionID(target.id);
+  };
+  const dismiss = () => {
+    if (showMetadataPanel) {
+      metadataState.setMetadataOpen(false);
+      return;
+    }
+    close();
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) dismiss();
+      }}
+    >
+      <DialogContent
+        className="media-viewer"
+        aria-label="媒体查看器"
+        finalFocus={restoreViewerFocus}
+        onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
+      >
+        <DialogTitle className="sr-only">{media.name || "媒体素材"}</DialogTitle>
+        <MediaViewerStage
+          kind={value.kind}
+          onMenuChange={setStageMenu}
+          media={media}
+          playback={playback}
+          setMediaElement={setElement}
+          element={element}
+          tools={
+            value.kind === "audio" ? null : (
+              <div className="viewer-stage-tools">
+                <button
+                  type="button"
+                  aria-label="另存为"
+                  title={exportBusy ? "正在保存" : "另存为"}
+                  aria-busy={exportBusy}
+                  disabled={exportBusy}
+                  onClick={exportCurrent}
+                >
+                  {exportBusy ? (
+                    <LoaderCircle className="spin" size={14} />
+                  ) : (
+                    <Download size={14} />
+                  )}
+                </button>
+                {metadataAvailable ? (
+                  <button
+                    type="button"
+                    aria-label="生成信息"
+                    title="生成信息"
+                    aria-pressed={metadataState.metadataOpen}
+                    data-testid="viewer-metadata-toggle"
+                    onClick={toggleMetadata}
+                  >
+                    <Info size={14} />
+                  </button>
+                ) : null}
+              </div>
+            )
+          }
+        />
+        <MediaExportFeedback state={exportState} placement="viewer" />
+        {showMetadataPanel ? (
+          <MetadataPanel
+            metadata={metadataState.metadata}
+            previews={metadataState.metadataPreviews}
+            error={metadataState.metadataError}
+            kind={value.kind}
+            canApplyConfig={canApplyConfig}
+            applyingConfig={metadataState.applyingConfig}
+            applyDisabled={Boolean(value.taskLocked)}
+            applyFeedback={metadataState.applyFeedback}
+            applyFailed={metadataState.applyFailed}
+            onApplyConfig={() => void metadataState.applyConfig()}
+          />
+        ) : null}
+        <ViewerFooter
+          kind={value.kind}
+          media={media}
+          versions={versionState.versions}
+          previewVersion={versionState.previewVersion}
+          previousVersion={versionState.previousVersion}
+          nextVersion={versionState.nextVersion}
+          selectedVersionID={versionState.selectedVersionID}
+          canSelectVersion={Boolean(versionSwitchFlow)}
+          showSelectVersion={
+            Boolean(versionSwitchFlow) &&
+            !value.taskLocked &&
+            versionState.previewVersion?.id !== versionState.selectedVersionID
+          }
+          metadataAvailable={metadataAvailable}
+          metadataOpen={metadataState.metadataOpen}
+          exportBusy={exportBusy}
+          selectionAnchor={selectionAnchor}
+          onNavigate={navigateVersion}
+          onSelectVersion={() => {
+            if (versionState.previewVersion) setPendingSelection(versionState.previewVersion);
+          }}
+          onToggleMetadata={toggleMetadata}
+          onExport={exportCurrent}
+          onClose={close}
+        />
+        {stageMenu ? (
+          <MediaViewerStageMenu
+            menu={stageMenu}
+            metadataAvailable={metadataAvailable}
+            metadataOpen={showMetadataPanel}
+            exportBusy={exportBusy}
+            onClose={() => setStageMenu(null)}
+            onExport={exportCurrent}
+            onToggleMetadata={toggleMetadata}
+          />
+        ) : null}
+        {pendingSelection && versionSwitchFlow && value.nodeID ? (
+          <VersionSwitchDialog
+            anchorRef={selectionAnchor}
+            version={pendingSelection}
+            onClose={closePendingSelection}
+            onPreviewApply={() =>
+              versionSwitchFlow.onPreviewVersionConfig(value.nodeID!, pendingSelection.id)
+            }
+            onConfirm={(applyConfig, previewPlan) =>
+              versionSwitchFlow.onRequestSwitchVersion(
+                value.nodeID!,
+                pendingSelection,
+                applyConfig,
+                previewPlan,
+              )
+            }
+            onRetryApply={(target, previewPlan) =>
+              versionSwitchFlow.onRetryVersionConfig(value.nodeID!, target, previewPlan)
+            }
+            onRetryCanvasReload={() => versionSwitchFlow.onRetryVersionCanvasReload(value.nodeID!)}
+            onSelectionCommitted={(version) => versionState.setSelectedVersionID(version.id)}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function useViewerVersionState(value: ViewerMedia) {
@@ -200,14 +499,42 @@ function ViewerFooter({
         <div className="viewer-title">{media.name || "媒体素材"}</div>
         <div className="viewer-specs">{viewerSpecs(kind, media)}</div>
         {versions.length ? (
-          <ViewerVersionNavigation
-            current={previewVersion}
-            previous={previousVersion}
-            next={nextVersion}
-            count={versions.length}
-            selectedVersionID={selectedVersionID}
-            onNavigate={onNavigate}
-          />
+          <div className="viewer-version-navigation" role="group" aria-label="生成版本浏览">
+            <button
+              type="button"
+              className="viewer-version-step"
+              data-testid="viewer-version-previous"
+              aria-label="上一版"
+              title="上一版"
+              disabled={!previousVersion}
+              onClick={() => onNavigate(-1)}
+            >
+              <ArrowLeft size={14} />
+            </button>
+            <span
+              className="viewer-version-status"
+              data-testid="viewer-version-status"
+              role="status"
+              aria-live="polite"
+            >
+              <b>{previewVersion ? `V${previewVersion.version_number}` : "历史版本"}</b>
+              <span> / 共 {versions.length} 版</span>
+              {previewVersion?.id === selectedVersionID ? (
+                <em data-testid="viewer-version-selected">当前选用</em>
+              ) : null}
+            </span>
+            <button
+              type="button"
+              className="viewer-version-step"
+              data-testid="viewer-version-next"
+              aria-label="下一版"
+              title="下一版"
+              disabled={!nextVersion}
+              onClick={() => onNavigate(1)}
+            >
+              <ArrowRight size={14} />
+            </button>
+          </div>
         ) : null}
       </div>
       <div className="viewer-footer-actions">
@@ -260,74 +587,295 @@ function ViewerFooter({
   );
 }
 
-interface ViewerSelectionDialogProps {
-  nodeID: string;
-  version: NodeVersion;
-  anchorRef: RefObject<HTMLDivElement | null>;
-  flow: ViewerVersionSwitchFlow;
-  onClose: () => void;
-  onSelected: (version: NodeVersion) => void;
+interface MediaViewerStageProps {
+  kind: MediaKind;
+  onMenuChange: (menu: ViewerStageMenuState | null) => void;
+  media: MediaPreview;
+  playback: UseMediaPlaybackResult;
+  setMediaElement: (next: HTMLMediaElement | null) => void;
+  element: HTMLMediaElement | null;
+  tools?: ReactNode;
 }
 
-function ViewerSelectionDialog({
-  nodeID,
-  version,
-  anchorRef,
-  flow,
-  onClose,
-  onSelected,
-}: ViewerSelectionDialogProps) {
+function MediaViewerStage({
+  kind,
+  onMenuChange,
+  media,
+  playback,
+  setMediaElement,
+  element,
+  tools,
+}: MediaViewerStageProps): React.JSX.Element {
+  const stage = useRef<HTMLDivElement>(null);
+  const originReady = useAudioWaveformOrigin(kind);
+
+  const openStageMenuAtPoint = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (isMediaViewerStageControlTarget(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      onMenuChange(null);
+      return;
+    }
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stage.current?.focus({ preventScroll: true });
+    onMenuChange({
+      anchor: menuPointAnchor(event.clientX, event.clientY),
+      returnFocus: stage.current,
+    });
+  };
+
+  const openStageMenuFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    if (isMediaViewerStageControlTarget(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = stage.current?.getBoundingClientRect();
+    onMenuChange({
+      anchor: bounds ? menuRectAnchor(bounds) : menuPointAnchor(0, 0),
+      returnFocus: stage.current,
+    });
+  };
+
   return (
-    <VersionSwitchDialog
-      anchorRef={anchorRef}
-      version={version}
-      onClose={onClose}
-      onPreviewApply={() => flow.onPreviewVersionConfig(nodeID, version.id)}
-      onConfirm={(applyConfig, previewPlan) =>
-        flow.onRequestSwitchVersion(nodeID, version, applyConfig, previewPlan)
-      }
-      onRetryApply={(target, previewPlan) => flow.onRetryVersionConfig(nodeID, target, previewPlan)}
-      onRetryCanvasReload={() => flow.onRetryVersionCanvasReload(nodeID)}
-      onSelectionCommitted={onSelected}
+    <div
+      ref={stage}
+      className={`media-viewer-stage is-${kind}`}
+      role="group"
+      aria-label="媒体查看器舞台"
+      aria-keyshortcuts="Shift+F10"
+      data-testid="media-viewer-stage"
+      tabIndex={0}
+      onContextMenu={openStageMenuAtPoint}
+      onKeyDown={openStageMenuFromKeyboard}
+    >
+      {kind === "image" ? (
+        <img
+          src={media.media_url}
+          alt={media.name || "图片素材"}
+          decoding="async"
+          onError={() => playback.setError("图片加载失败")}
+        />
+      ) : null}
+      {kind === "video" ? (
+        <video
+          ref={setMediaElement}
+          aria-label={media.name || "视频素材"}
+          playsInline
+          preload="metadata"
+          {...playback.handlers}
+        />
+      ) : null}
+      {kind === "audio" ? (
+        <ViewerAudio
+          media={media}
+          playback={playback}
+          setMediaElement={setMediaElement}
+          originReady={originReady}
+          element={element}
+        />
+      ) : null}
+      {tools}
+      {kind === "video" ? (
+        <div className="media-viewer-video-controls">
+          <button
+            type="button"
+            aria-label={playback.paused ? "播放视频" : "暂停视频"}
+            data-testid="viewer-video-play"
+            onClick={playback.toggle}
+          >
+            {playback.paused ? (
+              <Play size={17} fill="currentColor" />
+            ) : (
+              <Pause size={17} fill="currentColor" />
+            )}
+          </button>
+          <MediaScrubber
+            testID="viewer-video-scrubber"
+            label="视频进度"
+            value={playback.position}
+            max={playback.duration}
+            showTime
+            onSeek={playback.seek}
+          />
+          <VolumeControl variant="vertical" testID="viewer-volume" />
+        </div>
+      ) : null}
+      {playback.error ? (
+        <p className="media-viewer-error" role="alert">
+          {playback.error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+interface ViewerAudioProps {
+  setMediaElement: (next: HTMLMediaElement | null) => void;
+  playback: UseMediaPlaybackResult;
+  originReady: boolean;
+  element: HTMLMediaElement | null;
+  media: MediaPreview;
+}
+
+function ViewerAudio({ setMediaElement, playback, originReady, element, media }: ViewerAudioProps) {
+  return (
+    <div className="media-viewer-audio">
+      <audio
+        className="native-media-element"
+        aria-hidden="true"
+        ref={setMediaElement}
+        preload="metadata"
+        {...playback.handlers}
+      />
+      <button
+        className="media-viewer-play"
+        type="button"
+        aria-label={playback.paused ? "播放音频" : "暂停音频"}
+        data-testid="viewer-audio-play"
+        onClick={playback.toggle}
+      >
+        {playback.paused ? (
+          <Play size={20} fill="currentColor" />
+        ) : (
+          <Pause size={20} fill="currentColor" />
+        )}
+      </button>
+      <div
+        className="media-viewer-waveform nodrag"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // 合成事件没有可捕获的指针句柄
+          }
+          seekFromElementPointer(event, event.currentTarget, playback.duration, playback.seek);
+        }}
+        onPointerMove={(event) => {
+          if (event.buttons !== 1) return;
+          seekFromElementPointer(event, event.currentTarget, playback.duration, playback.seek);
+        }}
+        onPointerUp={(event) => {
+          if (event.button !== 0) return;
+          seekFromElementPointer(event, event.currentTarget, playback.duration, playback.seek);
+        }}
+      >
+        {originReady && element ? (
+          <ViewerWaveform element={element} media={media} />
+        ) : (
+          <div className="waveform-placeholder" aria-hidden="true">
+            {Array.from({ length: 48 }, (_unused, index) => (
+              <span key={index} style={{ height: `${8 + ((index * 9) % 28)}px` }} />
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="media-viewer-audio-controls">
+        <MediaScrubber
+          testID="viewer-audio-scrubber"
+          label="音频进度"
+          value={playback.position}
+          max={playback.duration}
+          showTime
+          onSeek={playback.seek}
+        />
+        <VolumeControl variant="vertical" testID="viewer-volume" />
+      </div>
+    </div>
+  );
+}
+
+function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: MediaPreview }) {
+  const container = useRef<HTMLDivElement>(null);
+  const { waveColor, progressColor } = useMemo(
+    () => ({
+      waveColor: cssColorToken("--wave-unplayed"),
+      progressColor: cssColorToken("--wave-played"),
+    }),
+    [],
+  );
+  const { isReady } = useWavesurfer({
+    container,
+    media: element,
+    url: media.media_url,
+    height: 76,
+    waveColor,
+    progressColor,
+    barWidth: 2,
+    barGap: 2,
+    barRadius: 2,
+    normalize: true,
+    interact: false,
+    dragToSeek: false,
+  });
+  return (
+    <div
+      ref={container}
+      className="media-viewer-waveform-track"
+      data-testid="viewer-audio-waveform"
+      data-ready={isReady}
     />
   );
 }
 
-interface ViewerMediaSurfaceProps {
-  value: ViewerMedia;
-  media: MediaPreview;
-  playback: ReturnType<typeof useMediaPlayback>;
-  element: HTMLMediaElement | null;
-  setElement: (element: HTMLMediaElement | null) => void;
-  exportState: MediaExportSnapshot;
-  setStageMenu: (menu: ViewerStageMenuState | null) => void;
-  tools: React.ReactNode;
+function viewerSpecs(kind: MediaKind, media: MediaPreview): string {
+  const fps = formatFrameRate(media.fps);
+  return [
+    media.width > 0 && media.height > 0 ? `${media.width}×${media.height}` : "",
+    kind === "video" ? fps : "",
+    kind !== "image" && media.duration_ms > 0 ? formatDuration(media.duration_ms) : "",
+    formatBytes(media.size_bytes),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
-function ViewerMediaSurface({
-  value,
-  media,
-  playback,
-  element,
-  setElement,
-  exportState,
-  setStageMenu,
-  tools,
-}: ViewerMediaSurfaceProps) {
+function formatFrameRate(fps: number): string {
+  if (!Number.isFinite(fps) || fps <= 0) return "";
+  const rounded = Math.round(fps * 100) / 100;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)} fps`;
+}
+
+function cssColorToken(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
   return (
-    <>
-      <MediaViewerStage
-        kind={value.kind}
-        onMenuChange={setStageMenu}
-        media={media}
-        playback={playback}
-        setMediaElement={setElement}
-        element={element}
-        tools={tools}
-      />
-      <MediaExportFeedback state={exportState} placement="viewer" />
-    </>
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        ".media-viewer-video-controls, .media-viewer-audio-controls, .media-viewer-play, .media-viewer-waveform, .viewer-stage-tools",
+      ),
+    )
   );
+}
+
+function useAudioWaveformOrigin(kind: MediaKind): boolean {
+  const [originReady, setOriginReady] = useState(false);
+
+  useEffect(() => {
+    if (kind !== "audio") return;
+    let active = true;
+    void ensureMediaOrigin()
+      .then(() => {
+        if (active) setOriginReady(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [kind]);
+
+  return originReady;
 }
 
 function handleViewerKeyDown(
@@ -349,251 +897,6 @@ function handleViewerKeyDown(
     event.stopPropagation();
     navigateVersion(event.key === "ArrowLeft" ? -1 : 1);
   }
-}
-
-interface ViewerDialogContentProps {
-  value: ViewerMedia;
-  media: MediaPreview;
-  playback: ReturnType<typeof useMediaPlayback>;
-  element: HTMLMediaElement | null;
-  setElement: (element: HTMLMediaElement | null) => void;
-  metadataState: ReturnType<typeof useMediaViewerMetadata>;
-  stageMenu: ViewerStageMenuState | null;
-  setStageMenu: (menu: ViewerStageMenuState | null) => void;
-  canApplyConfig: boolean;
-  showMetadataPanel: boolean;
-  metadataAvailable: boolean;
-  exportState: MediaExportSnapshot;
-  versionState: ReturnType<typeof useViewerVersionState>;
-  pendingSelection: NodeVersion | null;
-  setPendingSelection: (version: NodeVersion | null) => void;
-  selectionAnchor: RefObject<HTMLDivElement | null>;
-  restoreViewerFocus: () => boolean;
-  versionSwitchFlow?: ViewerVersionSwitchFlow;
-  close: () => void;
-  exportMedia: () => void;
-  toggleMetadata: () => void;
-  navigateVersion: (step: -1 | 1) => void;
-  dismiss: () => void;
-  closePendingSelection: () => void;
-}
-
-function ViewerDialogContent({
-  value,
-  media,
-  playback,
-  element,
-  setElement,
-  metadataState,
-  stageMenu,
-  setStageMenu,
-  canApplyConfig,
-  showMetadataPanel,
-  metadataAvailable,
-  exportState,
-  versionState,
-  pendingSelection,
-  setPendingSelection,
-  selectionAnchor,
-  restoreViewerFocus,
-  versionSwitchFlow,
-  close,
-  exportMedia,
-  toggleMetadata,
-  navigateVersion,
-  dismiss,
-  closePendingSelection,
-}: ViewerDialogContentProps) {
-  const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
-  return (
-    <DialogContent
-      className="media-viewer"
-      aria-label="媒体查看器"
-      finalFocus={restoreViewerFocus}
-      onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
-    >
-      <DialogTitle className="sr-only">{media.name || "媒体素材"}</DialogTitle>
-      <ViewerMediaSurface
-        value={value}
-        media={media}
-        playback={playback}
-        element={element}
-        setElement={setElement}
-        exportState={exportState}
-        setStageMenu={setStageMenu}
-        tools={
-          value.kind === "audio" ? null : (
-            <ViewerStageTools
-              metadataAvailable={metadataAvailable}
-              metadataOpen={metadataState.metadataOpen}
-              exportBusy={exportBusy}
-              onToggleMetadata={toggleMetadata}
-              onExport={exportMedia}
-            />
-          )
-        }
-      />
-      {showMetadataPanel ? (
-        <MetadataPanel
-          metadata={metadataState.metadata}
-          previews={metadataState.metadataPreviews}
-          error={metadataState.metadataError}
-          kind={value.kind}
-          canApplyConfig={canApplyConfig}
-          applyingConfig={metadataState.applyingConfig}
-          applyDisabled={Boolean(value.taskLocked)}
-          applyFeedback={metadataState.applyFeedback}
-          applyFailed={metadataState.applyFailed}
-          onApplyConfig={() => void metadataState.applyConfig()}
-        />
-      ) : null}
-      <ViewerFooter
-        kind={value.kind}
-        media={media}
-        versions={versionState.versions}
-        previewVersion={versionState.previewVersion}
-        previousVersion={versionState.previousVersion}
-        nextVersion={versionState.nextVersion}
-        selectedVersionID={versionState.selectedVersionID}
-        canSelectVersion={Boolean(versionSwitchFlow)}
-        showSelectVersion={
-          Boolean(versionSwitchFlow) &&
-          !value.taskLocked &&
-          versionState.previewVersion?.id !== versionState.selectedVersionID
-        }
-        metadataAvailable={metadataAvailable}
-        metadataOpen={metadataState.metadataOpen}
-        exportBusy={exportBusy}
-        selectionAnchor={selectionAnchor}
-        onNavigate={navigateVersion}
-        onSelectVersion={() => {
-          if (versionState.previewVersion) setPendingSelection(versionState.previewVersion);
-        }}
-        onToggleMetadata={toggleMetadata}
-        onExport={exportMedia}
-        onClose={close}
-      />
-      {stageMenu ? (
-        <MediaViewerStageMenu
-          menu={stageMenu}
-          metadataAvailable={metadataAvailable}
-          metadataOpen={showMetadataPanel}
-          exportBusy={exportBusy}
-          onClose={() => setStageMenu(null)}
-          onExport={exportMedia}
-          onToggleMetadata={toggleMetadata}
-        />
-      ) : null}
-      {pendingSelection && versionSwitchFlow && value.nodeID ? (
-        <ViewerSelectionDialog
-          nodeID={value.nodeID}
-          version={pendingSelection}
-          anchorRef={selectionAnchor}
-          flow={versionSwitchFlow}
-          onClose={closePendingSelection}
-          onSelected={(version) => versionState.setSelectedVersionID(version.id)}
-        />
-      ) : null}
-    </DialogContent>
-  );
-}
-
-export function MediaViewer({
-  value,
-  close,
-  exportMedia,
-  exportState,
-  onApplyConfigToDraft,
-  versionSwitchFlow,
-}: MediaViewerProps): React.JSX.Element {
-  const versionState = useViewerVersionState(value);
-  const [pendingSelection, setPendingSelection] = useState<NodeVersion | null>(null);
-  const selectionAnchor = useRef<HTMLDivElement>(null);
-  const restoreViewerFocus = useViewerFocusReturn(value);
-  const { media } = versionState.effectiveValue;
-  const [element, setElement] = useState<HTMLMediaElement | null>(null);
-  useManagedMediaElement(media.media_url, value.kind !== "image", element);
-  const [stageMenu, setStageMenu] = useState<ViewerStageMenuState | null>(null);
-
-  useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
-
-  const playback = useMediaPlayback({
-    mode: { kind: "standalone" },
-    target: element,
-    mediaURL: media.media_url,
-    durationMs: media.duration_ms,
-    failureMessage: "媒体播放失败",
-  });
-  const metadataState = useMediaViewerMetadata(versionState.effectiveValue, onApplyConfigToDraft);
-  const canApplyConfig = Boolean(
-    versionState.effectiveValue.nodeID &&
-    versionState.effectiveValue.versionID &&
-    onApplyConfigToDraft,
-  );
-  const showMetadataPanel = Boolean(
-    metadataState.metadataOpen &&
-    (metadataState.metadata || metadataState.metadataError || canApplyConfig),
-  );
-  const metadataAvailable = Boolean(metadataState.metadata || metadataState.metadataError);
-  const exportCurrent = () => exportMedia(versionState.effectiveValue);
-  const toggleMetadata = () => metadataState.setMetadataOpen((current) => !current);
-  const closePendingSelection = () => {
-    setPendingSelection(null);
-    requestAnimationFrame(() => {
-      const target =
-        selectionAnchor.current?.querySelector<HTMLElement>("[data-testid=viewer-use-version]") ??
-        document.querySelector<HTMLElement>("[data-testid=media-viewer-stage]");
-      target?.focus({ preventScroll: true });
-    });
-  };
-  const navigateVersion = (step: -1 | 1) => {
-    if (pendingSelection) return;
-    const target = step < 0 ? versionState.previousVersion : versionState.nextVersion;
-    if (target) versionState.setPreviewVersionID(target.id);
-  };
-  const dismiss = () => {
-    if (showMetadataPanel) {
-      metadataState.setMetadataOpen(false);
-      return;
-    }
-    close();
-  };
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) dismiss();
-      }}
-    >
-      <ViewerDialogContent
-        value={value}
-        media={media}
-        playback={playback}
-        element={element}
-        setElement={setElement}
-        metadataState={metadataState}
-        stageMenu={stageMenu}
-        setStageMenu={setStageMenu}
-        canApplyConfig={canApplyConfig}
-        showMetadataPanel={showMetadataPanel}
-        metadataAvailable={metadataAvailable}
-        exportState={exportState}
-        versionState={versionState}
-        pendingSelection={pendingSelection}
-        setPendingSelection={setPendingSelection}
-        selectionAnchor={selectionAnchor}
-        restoreViewerFocus={restoreViewerFocus}
-        versionSwitchFlow={versionSwitchFlow}
-        close={close}
-        exportMedia={exportCurrent}
-        toggleMetadata={toggleMetadata}
-        navigateVersion={navigateVersion}
-        dismiss={dismiss}
-        closePendingSelection={closePendingSelection}
-      />
-    </Dialog>
-  );
 }
 
 function shouldNavigateViewerVersion(target: EventTarget | null, root: HTMLElement): boolean {

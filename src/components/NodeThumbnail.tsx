@@ -1,6 +1,6 @@
 import { AudioLines, FileText, Film, ImageIcon } from "@/components/ui/icons";
 import type { ReactElement } from "react";
-import type { MediaPreview } from "@/mygo";
+import type { MediaPreview } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import { mediaPosterThumbnailURL, mediaThumbnailURL } from "@/features/media/mediaAssets";
 import { cn } from "@/lib/utils";

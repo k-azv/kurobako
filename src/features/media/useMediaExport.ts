@@ -1,6 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { Assets, MediaFiles } from "@/mygo";
-import { translateLibraryError } from "@/lib/errorMessages";
+import { api, formatApiError } from "@/api/client";
 import { MediaExportCoordinator, type MediaExportSnapshot } from "./mediaExportCoordinator";
 
 interface MediaExportHandle {
@@ -12,10 +11,10 @@ export function useMediaExport(): MediaExportHandle {
   const coordinator = useMemo(
     () =>
       new MediaExportCoordinator({
-        chooseExportPath: MediaFiles.chooseExportPath,
-        exportAsset: Assets.exportAssetToFile,
-        exportBlob: Assets.exportBlobToFile,
-        formatError: (cause) => translateLibraryError(cause, "另存为失败，请重试"),
+        chooseExportPath: api.mediaFiles.chooseExportPath,
+        exportAsset: api.assets.exportAssetToFile,
+        exportBlob: api.assets.exportBlobToFile,
+        formatError: (cause) => formatApiError(cause, "library", "另存为失败，请重试"),
       }),
     [],
   );

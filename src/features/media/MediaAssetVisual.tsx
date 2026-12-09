@@ -1,5 +1,5 @@
 import { AudioLines, Film, ImageIcon } from "@/components/ui/icons";
-import type { MediaPreview } from "@/mygo";
+import type { MediaPreview } from "@/api/client";
 import { mediaPosterThumbnailURL, mediaThumbnailURL } from "./mediaAssets";
 
 const visualByKind = {

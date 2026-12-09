@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import {
   MediaViewerStageMenu,
   type ViewerStageMenuState,
-} from "@/features/media/MediaViewerStageMenu";
+} from "@/features/media/MediaViewer";
 import { cleanupDom, click, flushMicrotasks, pressKey, render } from "./helpers/dom";
 
 function Harness({

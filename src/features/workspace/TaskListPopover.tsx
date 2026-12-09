@@ -23,7 +23,7 @@ import {
   type TaskAction,
   type TaskActionFailure,
 } from "@/lib/taskState";
-import type { TaskSummary } from "@/mygo";
+import type { TaskSummary } from "@/api/client";
 import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
 import type { CanvasReadState } from "@/features/canvas/canvasSyncCoordinator";
 

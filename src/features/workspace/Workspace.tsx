@@ -1,5 +1,13 @@
-import type { WorkspaceSaveStatus } from "@/features/workspace/workspaceSaveCoordinator";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Check,
@@ -9,22 +17,56 @@ import {
   Server,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import { VolumeControl } from "@/features/media/VolumeControl";
+import { TaskAbandonDialog, type TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
+import { api, formatApiError, type Project, type TaskSummary, type Viewport } from "@/api/client";
+import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
-import { events, Projects, type Project, type Viewport } from "@/mygo";
-import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
-import { useProviderManagerActions } from "@/features/providers/ProviderManagerContext";
-import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
 import type { CanvasNodeProjectionMap } from "@/features/canvas/canvasNodeProjection";
 import type { CanvasReadState } from "@/features/canvas/canvasSyncCoordinator";
+import { ensureMediaOrigin } from "@/features/media/mediaOrigin";
+import { VolumeControl } from "@/features/media/VolumeControl";
+import {
+  useProviderManagerActions,
+  type OpenProviderManagerOptions,
+} from "@/features/providers/ProviderManagerContext";
+import {
+  TASK_ACTION_LABELS,
+  deriveProjectTaskView,
+  taskAllowedActions,
+  type ProjectTaskView,
+  type TaskAction,
+  type TaskActionFailure,
+} from "@/lib/taskState";
 import { CanvasZoomControls } from "./CanvasZoomControls";
 import { TaskListPopover } from "./TaskListPopover";
-import { WorkspaceSaveCoordinator, syncWorkspaceProjectChange } from "./workspaceSaveCoordinator";
-import { useWorkspaceTasks, type WorkspaceTasksResult } from "./useWorkspaceTasks";
-import { useWorkspaceSave } from "./useWorkspaceSave";
-import type { WorkspaceTaskCoordinator } from "./workspaceTaskCoordinator";
+
+declare global {
+  interface Window {
+    kurobakoFlushPending?: () => Promise<void>;
+  }
+}
+
+type WorkspaceSaveStatus = "pending" | "saved" | "error";
+
+const DEFAULT_SAVE_DEBOUNCE_MS = 420;
+const UNSAVED_PROJECT_MESSAGE = "项目仍有未保存的变更";
+const EMPTY_TASKS: TaskSummary[] = [];
 
 export function Workspace({
+  project,
+  onBack,
+}: {
+  project: Project;
+  onBack: () => void;
+}): React.JSX.Element {
+  return (
+    <EnsureQueryClientProvider>
+      <WorkspaceContent project={project} onBack={onBack} />
+    </EnsureQueryClientProvider>
+  );
+}
+
+function WorkspaceContent({
   project,
   onBack,
 }: {
@@ -48,20 +90,24 @@ export function Workspace({
     canvasRef.current?.focusNode(nodeID);
   }, []);
 
-  const { saveCoordinator, name, viewport, status, saveError, leaving, registerViewportSync } =
-    useWorkspaceSave({ project, onBack, flushCanvas });
-  const committedViewportRef = useRef(viewport);
-  const liveViewportRef = useRef(viewport);
-  if (committedViewportRef.current !== viewport) {
-    committedViewportRef.current = viewport;
-    liveViewportRef.current = viewport;
+  const save = useWorkspaceProjectSave({ project, onBack, flushCanvas });
+  const committedViewportRef = useRef(save.viewport);
+  const liveViewportRef = useRef(save.viewport);
+  if (committedViewportRef.current !== save.viewport) {
+    committedViewportRef.current = save.viewport;
+    liveViewportRef.current = save.viewport;
   }
+
   const tasks = useWorkspaceTasks({
     projectID: project.id,
     setTaskListOpen,
     openProviderManager,
     focusCanvasNode,
   });
+
+  useEffect(() => {
+    void ensureMediaOrigin().catch(() => {});
+  }, []);
 
   const handleViewportMove = useCallback(
     (_event: MouseEvent | TouchEvent | null, next: Viewport) => {
@@ -72,19 +118,18 @@ export function Workspace({
         element.dataset.viewportY = next.y.toFixed(4);
         element.dataset.viewportZoom = next.zoom.toFixed(4);
       }
-      saveCoordinator.updateViewport(next);
+      save.updateViewport(next);
     },
-    [saveCoordinator],
+    [save.updateViewport],
   );
+
   const handleTaskListOpenChange = useCallback(
     (next: boolean) => {
       setTaskListOpen(next);
-      if (next) tasks.taskCoordinator.refreshOnOpen();
+      if (next) tasks.refreshOnOpen();
     },
-    [tasks.taskCoordinator],
+    [tasks.refreshOnOpen],
   );
-
-  useWorkspaceSubscriptions(tasks.taskCoordinator, project, saveCoordinator);
 
   const displayedViewport = liveViewportRef.current;
   return (
@@ -99,11 +144,14 @@ export function Workspace({
     >
       <div className="workspace-hud">
         <WorkspaceProjectPill
-          saveCoordinator={saveCoordinator}
-          leaving={leaving}
-          name={name}
-          status={status}
-          saveError={saveError}
+          leaving={save.leaving}
+          name={save.name}
+          status={save.status}
+          saveError={save.saveError}
+          onLeave={save.leaveToProjects}
+          onNameChange={save.updateName}
+          onNameBlur={save.commitName}
+          onRetry={save.retrySave}
         />
         <WorkspaceHudRight
           openProviderManager={openProviderManager}
@@ -130,7 +178,7 @@ export function Workspace({
           onDismissTaskActionError={tasks.dismissTaskActionError}
           onMove={handleViewportMove}
         >
-          <CanvasZoomControls onRegisterViewportSync={registerViewportSync} />
+          <CanvasZoomControls onRegisterViewportSync={save.registerViewportSync} />
         </Canvas>
       </section>
 
@@ -199,19 +247,25 @@ function WorkspaceHudRight({
 }
 
 interface WorkspaceProjectPillProps {
-  saveCoordinator: WorkspaceSaveCoordinator;
   leaving: boolean;
   name: string;
   status: WorkspaceSaveStatus;
   saveError: string;
+  onLeave: () => Promise<void>;
+  onNameChange: (nextName: string) => void;
+  onNameBlur: () => void;
+  onRetry: () => Promise<void>;
 }
 
 function WorkspaceProjectPill({
-  saveCoordinator,
   leaving,
   name,
   status,
   saveError,
+  onLeave,
+  onNameChange,
+  onNameBlur,
+  onRetry,
 }: WorkspaceProjectPillProps): React.JSX.Element {
   return (
     <div className="hud-pill project-hud">
@@ -219,7 +273,7 @@ function WorkspaceProjectPill({
         className="hud-icon-button"
         data-testid="back-to-projects"
         type="button"
-        onClick={() => void saveCoordinator.leaveToProjects()}
+        onClick={() => void onLeave()}
         disabled={leaving}
         aria-label="返回项目列表"
         title="返回项目列表"
@@ -232,8 +286,8 @@ function WorkspaceProjectPill({
         data-testid="project-name"
         aria-label="项目名称"
         value={name}
-        onChange={(event) => saveCoordinator.updateName(event.target.value)}
-        onBlur={() => saveCoordinator.commitName()}
+        onChange={(event) => onNameChange(event.target.value)}
+        onBlur={onNameBlur}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.currentTarget.blur();
@@ -271,7 +325,7 @@ function WorkspaceProjectPill({
               data-testid="retry-save"
               variant="ghost"
               size="sm"
-              onClick={() => void saveCoordinator.retrySave()}
+              onClick={() => void onRetry()}
             >
               <RotateCcw size={12} />
               重试
@@ -283,29 +337,558 @@ function WorkspaceProjectPill({
   );
 }
 
-function useWorkspaceSubscriptions(
-  taskCoordinator: WorkspaceTaskCoordinator,
-  project: Project,
-  saveCoordinator: WorkspaceSaveCoordinator,
-) {
-  useEffect(() => {
-    const unsubscribe = events.resourceChanged.on((change) =>
-      taskCoordinator.handleResourceChange(change),
-    );
-    void taskCoordinator.loadTasks();
-    return () => {
-      unsubscribe();
-      taskCoordinator.dispose();
-    };
-  }, [taskCoordinator]);
+function sameViewport(first: Viewport, second: Viewport): boolean {
+  return (
+    Math.abs(first.x - second.x) < 0.001 &&
+    Math.abs(first.y - second.y) < 0.001 &&
+    Math.abs(first.zoom - second.zoom) < 0.0001
+  );
+}
 
-  useEffect(() => {
-    void ensureMediaOrigin().catch(() => {});
+function copyViewport(viewport: Viewport): Viewport {
+  return { x: viewport.x, y: viewport.y, zoom: viewport.zoom };
+}
+
+function formatSaveError(error: unknown): string {
+  return error instanceof Error ? error.message : "保存失败，请重试";
+}
+
+interface WorkspaceSaveUI {
+  name: string;
+  viewport: Viewport;
+  status: WorkspaceSaveStatus;
+  saveError: string;
+  leaving: boolean;
+}
+
+interface UseWorkspaceProjectSaveOptions {
+  project: Project;
+  onBack: () => void;
+  flushCanvas: () => Promise<void>;
+}
+
+function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceProjectSaveOptions) {
+  const queryClient = useQueryClient();
+  const flushCanvasRef = useRef(flushCanvas);
+  const onBackRef = useRef(onBack);
+  const applyViewportRef = useRef<((next: Viewport) => void) | null>(null);
+  flushCanvasRef.current = flushCanvas;
+  onBackRef.current = onBack;
+
+  const initialViewport = copyViewport(project.viewport);
+  const stateRef = useRef({
+    projectID: project.id,
+    name: project.name,
+    viewport: initialViewport,
+    persistedName: project.name,
+    persistedViewport: copyViewport(initialViewport),
+    status: "saved" as WorkspaceSaveStatus,
+    saveError: "",
+    leaving: false,
+    revision: 0,
+    savedRevision: 0,
+    saveTimer: null as ReturnType<typeof setTimeout> | null,
+    activeSave: null as Promise<boolean> | null,
+    rerun: false,
+    // 返回或退出保存失败后，普通名称/视口落盘成功也不能解除完整路径失败状态
+    fullSaveFailed: false,
+  });
+
+  const [ui, setUI] = useState<WorkspaceSaveUI>({
+    name: project.name,
+    viewport: initialViewport,
+    status: "saved",
+    saveError: "",
+    leaving: false,
+  });
+
+  const publishUI = useCallback(() => {
+    const live = stateRef.current;
+    setUI((current) => {
+      if (
+        current.name === live.name &&
+        sameViewport(current.viewport, live.viewport) &&
+        current.status === live.status &&
+        current.saveError === live.saveError &&
+        current.leaving === live.leaving
+      ) {
+        return current;
+      }
+      return {
+        name: live.name,
+        viewport: live.viewport,
+        status: live.status,
+        saveError: live.saveError,
+        leaving: live.leaving,
+      };
+    });
   }, []);
 
+  const reportSaveError = useCallback(
+    (cause: unknown) => {
+      stateRef.current.saveError = formatSaveError(cause);
+      stateRef.current.status = "error";
+      publishUI();
+    },
+    [publishUI],
+  );
+
+  const saveSnapshot = useCallback(async (): Promise<boolean> => {
+    const live = stateRef.current;
+    const currentRevision = live.revision;
+    const nextName = live.name;
+    const nextViewport = live.viewport;
+    if (!live.fullSaveFailed) {
+      live.status = "pending";
+      publishUI();
+    }
+    try {
+      if (nextName !== live.persistedName) {
+        const renamed = await api.projects.renameProject(live.projectID, nextName);
+        live.persistedName = renamed.name;
+        if (live.name === nextName) {
+          live.name = renamed.name;
+          publishUI();
+        }
+        queryClient.setQueryData<Project>(queryKeys.projects.detail(live.projectID), (cached) =>
+          cached ? { ...cached, name: renamed.name } : cached,
+        );
+      }
+      if (!sameViewport(nextViewport, live.persistedViewport)) {
+        const updated = await api.projects.updateViewport(live.projectID, nextViewport);
+        live.persistedViewport = copyViewport(updated.viewport);
+        queryClient.setQueryData<Project>(queryKeys.projects.detail(live.projectID), (cached) =>
+          cached ? { ...cached, viewport: copyViewport(updated.viewport) } : cached,
+        );
+      }
+      if (
+        live.name !== live.persistedName ||
+        !sameViewport(live.viewport, live.persistedViewport)
+      ) {
+        live.rerun = true;
+      }
+      live.savedRevision = currentRevision;
+      if (live.fullSaveFailed) {
+        publishUI();
+        return true;
+      }
+      live.saveError = "";
+      live.status = live.revision === currentRevision && !live.rerun ? "saved" : "pending";
+      publishUI();
+      return true;
+    } catch (cause) {
+      reportSaveError(cause);
+      return false;
+    }
+  }, [publishUI, queryClient, reportSaveError]);
+
+  const flushNow = useCallback(async (): Promise<boolean> => {
+    const live = stateRef.current;
+    if (live.saveTimer) {
+      clearTimeout(live.saveTimer);
+      live.saveTimer = null;
+    }
+    while (true) {
+      if (live.activeSave) {
+        live.rerun = true;
+      }
+      const savePromise = live.activeSave ?? saveSnapshot();
+      live.activeSave = savePromise;
+      const saved = await savePromise;
+      if (live.activeSave === savePromise) {
+        live.activeSave = null;
+      }
+      if (!saved) return false;
+      if (!live.rerun && live.revision === live.savedRevision) return true;
+      live.rerun = false;
+    }
+  }, [saveSnapshot]);
+
+  const scheduleSave = useCallback(() => {
+    const live = stateRef.current;
+    if (live.saveTimer) clearTimeout(live.saveTimer);
+    live.saveTimer = setTimeout(() => {
+      live.saveTimer = null;
+      void flushNow();
+    }, DEFAULT_SAVE_DEBOUNCE_MS);
+  }, [flushNow]);
+
+  const updateName = useCallback(
+    (nextName: string) => {
+      const live = stateRef.current;
+      live.name = nextName;
+      if (live.status === "error") {
+        publishUI();
+        return;
+      }
+      live.revision += 1;
+      if (!live.fullSaveFailed) {
+        live.status = "pending";
+      }
+      publishUI();
+      scheduleSave();
+    },
+    [publishUI, scheduleSave],
+  );
+
+  const commitName = useCallback(() => {
+    const live = stateRef.current;
+    if (live.name !== live.persistedName) {
+      void flushNow();
+    }
+  }, [flushNow]);
+
+  const updateViewport = useCallback(
+    (next: Viewport) => {
+      const live = stateRef.current;
+      if (sameViewport(next, live.viewport)) return;
+      live.viewport = copyViewport(next);
+      live.revision += 1;
+      // 平移/缩放期间仅首次切为 pending 时通知 React，避免每帧重渲染
+      if (!live.fullSaveFailed && live.status !== "pending") {
+        live.status = "pending";
+        publishUI();
+      }
+      scheduleSave();
+    },
+    [publishUI, scheduleSave],
+  );
+
+  const flushBeforeLeaving = useCallback(async (): Promise<boolean> => {
+    const live = stateRef.current;
+    try {
+      await flushCanvasRef.current();
+    } catch (cause) {
+      live.fullSaveFailed = true;
+      throw cause;
+    }
+    const saved = await flushNow();
+    if (!saved) {
+      live.fullSaveFailed = true;
+    } else if (live.fullSaveFailed) {
+      live.fullSaveFailed = false;
+      live.saveError = "";
+      live.status = "saved";
+      publishUI();
+    }
+    return saved;
+  }, [flushNow, publishUI]);
+
+  const retrySave = useCallback(async (): Promise<void> => {
+    if (!stateRef.current.fullSaveFailed) {
+      await flushNow();
+      return;
+    }
+    try {
+      await flushBeforeLeaving();
+    } catch (cause) {
+      reportSaveError(cause);
+    }
+  }, [flushBeforeLeaving, flushNow, reportSaveError]);
+
+  const flushForQuit = useCallback(async (): Promise<void> => {
+    try {
+      const saved = await flushBeforeLeaving();
+      if (!saved) throw new Error(UNSAVED_PROJECT_MESSAGE);
+    } catch (cause) {
+      reportSaveError(cause);
+      throw cause;
+    }
+  }, [flushBeforeLeaving, reportSaveError]);
+
+  const leaveToProjects = useCallback(async (): Promise<void> => {
+    const live = stateRef.current;
+    live.leaving = true;
+    publishUI();
+    try {
+      const saved = await flushBeforeLeaving();
+      if (saved) onBackRef.current();
+    } catch (cause) {
+      reportSaveError(cause);
+    } finally {
+      live.leaving = false;
+      publishUI();
+    }
+  }, [flushBeforeLeaving, publishUI, reportSaveError]);
+
+  // 以 initialData + staleTime: Infinity 承接外部 project/viewport-updated 事件触发的失效重读，不增加初始挂载 IPC
+  const projectQuery = useQuery({
+    queryKey: queryKeys.projects.detail(project.id),
+    queryFn: () => api.projects.getProject(project.id),
+    initialData: project,
+    initialDataUpdatedAt: () => Date.now(),
+    staleTime: Infinity,
+    refetchOnMount: false,
+  });
+
   useEffect(() => {
-    return events.resourceChanged.on((change) => {
-      void syncWorkspaceProjectChange(change, project.id, saveCoordinator, Projects.getProject);
+    const latest = projectQuery.data;
+    const live = stateRef.current;
+    if (!latest || live.activeSave || live.saveTimer || live.revision !== live.savedRevision) {
+      return;
+    }
+    const viewportChanged = !sameViewport(latest.viewport, live.persistedViewport);
+    if (latest.name !== live.persistedName) {
+      live.persistedName = latest.name;
+      live.name = latest.name;
+    }
+    live.persistedViewport = copyViewport(latest.viewport);
+    live.viewport = copyViewport(latest.viewport);
+    publishUI();
+    if (viewportChanged) {
+      applyViewportRef.current?.(latest.viewport);
+    }
+  }, [projectQuery.data, projectQuery.dataUpdatedAt, publishUI]);
+
+  useEffect(() => {
+    window.kurobakoFlushPending = () => flushForQuit();
+    return () => {
+      delete window.kurobakoFlushPending;
+      if (stateRef.current.saveTimer) {
+        clearTimeout(stateRef.current.saveTimer);
+        stateRef.current.saveTimer = null;
+      }
+    };
+  }, [flushForQuit]);
+
+  const registerViewportSync = useCallback((fn: (next: Viewport) => void) => {
+    applyViewportRef.current = fn;
+  }, []);
+
+  return {
+    name: ui.name,
+    viewport: ui.viewport,
+    status: ui.status,
+    saveError: ui.saveError,
+    leaving: ui.leaving,
+    updateName,
+    commitName,
+    updateViewport,
+    retrySave,
+    leaveToProjects,
+    registerViewportSync,
+  };
+}
+
+function runGenerationTaskAction(action: TaskAction, taskID: string): Promise<TaskSummary> {
+  switch (action) {
+    case "withdraw":
+      return api.generation.withdrawTask(taskID);
+    case "cancel":
+      return api.generation.cancelTask(taskID);
+    case "refresh":
+      return api.generation.refreshTask(taskID);
+    case "abandon":
+      return api.generation.abandonTask(taskID);
+  }
+}
+
+interface UseWorkspaceTasksOptions {
+  projectID: string;
+  setTaskListOpen: Dispatch<SetStateAction<boolean>>;
+  openProviderManager: (options?: OpenProviderManagerOptions) => void;
+  focusCanvasNode: (nodeID: string, options?: { openDraft?: boolean }) => boolean;
+}
+
+interface WorkspaceTasksResult {
+  taskView: ProjectTaskView;
+  pendingTaskActions: Readonly<Record<string, TaskAction>>;
+  taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskListError: string;
+  refreshOnOpen: () => void;
+  requestTaskAction: (action: TaskAction, taskID: string) => void;
+  focusTaskNode: (nodeID: string) => void;
+  openTaskDraft: (nodeID: string) => void;
+  openProvidersFromTask: () => void;
+  dismissTaskActionError: (taskID: string) => void;
+  dismissTask: (taskID: string) => void;
+  clearFinishedTasks: () => void;
+  abandonTask: TaskSummary | null;
+  abandonTaskAction: TaskAction | undefined;
+  closeAbandonDialog: () => void;
+  refreshAbandonTask: (taskID: string) => Promise<TaskActionResult>;
+  confirmAbandonTask: (taskID: string) => Promise<TaskActionResult>;
+}
+
+function useWorkspaceTasks({
+  projectID,
+  setTaskListOpen,
+  openProviderManager,
+  focusCanvasNode,
+}: UseWorkspaceTasksOptions): WorkspaceTasksResult {
+  const queryClient = useQueryClient();
+  const tasksQuery = useQuery({
+    queryKey: queryKeys.tasks.project(projectID),
+    queryFn: () => api.generation.listProjectTasks(projectID),
+  });
+  const tasks = tasksQuery.data ?? EMPTY_TASKS;
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+
+  const [dismissedTaskIDs, setDismissedTaskIDs] = useState<Set<string>>(() => new Set());
+  const [pendingTaskActions, setPendingTaskActions] = useState<Record<string, TaskAction>>({});
+  const [taskActionErrors, setTaskActionErrors] = useState<Record<string, TaskActionFailure>>({});
+  const [abandonTaskID, setAbandonTaskID] = useState<string | null>(null);
+  const inFlightRef = useRef(new Map<string, TaskAction>());
+
+  const taskView = useMemo(
+    () => deriveProjectTaskView(tasks, dismissedTaskIDs),
+    [dismissedTaskIDs, tasks],
+  );
+  const taskViewRef = useRef(taskView);
+  taskViewRef.current = taskView;
+
+  const abandonTask = useMemo(
+    () =>
+      [...taskView.pinnedTasks, ...taskView.recentCompletedTasks].find(
+        (value) => value.id === abandonTaskID,
+      ) ?? null,
+    [abandonTaskID, taskView.pinnedTasks, taskView.recentCompletedTasks],
+  );
+
+  useEffect(() => {
+    if (abandonTaskID && !abandonTask) setAbandonTaskID(null);
+  }, [abandonTask, abandonTaskID]);
+
+  const setActionError = useCallback((taskID: string, failure: TaskActionFailure | undefined) => {
+    setTaskActionErrors((current) => {
+      if (!failure && !(taskID in current)) return current;
+      const next = { ...current };
+      if (failure) next[taskID] = failure;
+      else delete next[taskID];
+      return next;
     });
-  }, [project.id, saveCoordinator]);
+  }, []);
+
+  const executeAction = useCallback(
+    async (action: TaskAction, taskID: string): Promise<TaskActionResult> => {
+      if (inFlightRef.current.has(taskID)) return {};
+      const existing = tasksRef.current.find((value) => value.id === taskID);
+      if (existing && !taskAllowedActions(existing).includes(action)) {
+        const message = `任务状态已更新，暂时无法${TASK_ACTION_LABELS[action]}`;
+        setActionError(taskID, { action, message });
+        return { error: message };
+      }
+
+      inFlightRef.current.set(taskID, action);
+      setActionError(taskID, undefined);
+      setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
+      try {
+        const updated = await runGenerationTaskAction(action, taskID);
+        queryClient.setQueryData<TaskSummary[]>(queryKeys.tasks.project(projectID), (current) => {
+          const list = current ?? [];
+          return list.some((item) => item.id === updated.id)
+            ? list.map((item) => (item.id === updated.id ? updated : item))
+            : [updated, ...list];
+        });
+        return { task: updated };
+      } catch (cause) {
+        const message = formatApiError(cause, "task");
+        setActionError(taskID, { action, message });
+        return { error: message };
+      } finally {
+        inFlightRef.current.delete(taskID);
+        setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
+      }
+    },
+    [projectID, queryClient, setActionError],
+  );
+
+  const refetchTasks = tasksQuery.refetch;
+  const refreshOnOpen = useCallback(() => {
+    void refetchTasks();
+  }, [refetchTasks]);
+
+  const focusTaskNode = useCallback(
+    (nodeID: string) => {
+      if (!focusCanvasNode(nodeID)) return;
+      setTaskListOpen(false);
+    },
+    [focusCanvasNode, setTaskListOpen],
+  );
+
+  const openTaskDraft = useCallback(
+    (nodeID: string) => {
+      if (!focusCanvasNode(nodeID, { openDraft: true })) return;
+      setTaskListOpen(false);
+    },
+    [focusCanvasNode, setTaskListOpen],
+  );
+
+  const requestTaskAction = useCallback(
+    (action: TaskAction, taskID: string) => {
+      if (action === "abandon") {
+        setAbandonTaskID(taskID);
+        return;
+      }
+      void executeAction(action, taskID);
+    },
+    [executeAction],
+  );
+
+  const openProvidersFromTask = useCallback(() => {
+    setTaskListOpen(false);
+    openProviderManager();
+  }, [openProviderManager, setTaskListOpen]);
+
+  const dismissTaskActionError = useCallback(
+    (taskID: string) => {
+      setActionError(taskID, undefined);
+    },
+    [setActionError],
+  );
+
+  const dismissTask = useCallback((taskID: string) => {
+    setDismissedTaskIDs((current) => {
+      if (current.has(taskID)) return current;
+      const next = new Set(current);
+      next.add(taskID);
+      return next;
+    });
+  }, []);
+
+  const clearFinishedTasks = useCallback(() => {
+    const clearable = taskViewRef.current.clearableCompletedIDs;
+    setDismissedTaskIDs((current) => {
+      let changed = false;
+      const next = new Set(current);
+      for (const taskID of clearable) {
+        if (next.has(taskID)) continue;
+        next.add(taskID);
+        changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, []);
+
+  const closeAbandonDialog = useCallback(() => setAbandonTaskID(null), []);
+  const refreshAbandonTask = useCallback(
+    (targetTaskID: string) => executeAction("refresh", targetTaskID),
+    [executeAction],
+  );
+  const confirmAbandonTask = useCallback(
+    (targetTaskID: string) => executeAction("abandon", targetTaskID),
+    [executeAction],
+  );
+
+  return {
+    taskView,
+    pendingTaskActions,
+    taskActionErrors,
+    taskListError: tasksQuery.isError ? formatApiError(tasksQuery.error, "task") : "",
+    refreshOnOpen,
+    requestTaskAction,
+    focusTaskNode,
+    openTaskDraft,
+    openProvidersFromTask,
+    dismissTaskActionError,
+    dismissTask,
+    clearFinishedTasks,
+    abandonTask,
+    abandonTaskAction: abandonTask ? pendingTaskActions[abandonTask.id] : undefined,
+    closeAbandonDialog,
+    refreshAbandonTask,
+    confirmAbandonTask,
+  };
 }

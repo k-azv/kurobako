@@ -1,4 +1,4 @@
-import { Assets } from "@/mygo";
+import { api } from "@/api/client";
 
 let pending: Promise<void> | null = null;
 
@@ -8,7 +8,7 @@ export function ensureMediaOrigin(): Promise<void> {
       window.location.origin === "null"
         ? `${window.location.protocol}//${window.location.host}`
         : window.location.origin;
-    pending = Assets.registerMediaOrigin(origin).catch((cause) => {
+    pending = api.assets.registerMediaOrigin(origin).catch((cause) => {
       pending = null;
       throw cause;
     });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createCanvasNodeFromProjectAsset } from "@/features/canvas/projectAssetPlacement";
-import { ProjectAssetOperationGate } from "@/features/library/projectAssetOperations";
+import { ProjectAssetOperationGate } from "@/features/library/libraryTypes";
 import { makeAsset, makeCanvasNode } from "./helpers/factories";
 
 type PlacementDeps = Parameters<typeof createCanvasNodeFromProjectAsset>[3];

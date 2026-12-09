@@ -1,4 +1,17 @@
-import { memo, useRef, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import {
   Ellipsis,
   Eye,
@@ -9,16 +22,191 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  Save,
   Scissors,
   Trash2,
 } from "@/components/ui/icons";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
-import { formatDuration, mediaKindLabel } from "@/features/media/mediaAssets";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  menuPointAnchor,
+  menuRectAnchor,
+  useMenuFocusReturn,
+  type MenuAnchor,
+} from "@/components/ui/menu";
+import type { Asset, AssetItem, Folder, SavedPrompt } from "@/api/client";
+import { formatBytes, formatDuration, mediaKindLabel } from "@/features/media/mediaAssets";
 import { MediaAssetVisual } from "@/features/media/MediaAssetVisual";
-import type { AssetItem, Folder, SavedPrompt } from "@/mygo";
+import {
+  shouldPreserveNativeContextMenu,
+  shouldPreserveNativeContextMenuForKeyboard,
+} from "@/lib/desktopContextMenu";
 import { InlineNameInput } from "./InlineNameInput";
-import { cardInteractions, useCardMenu, type CardMenu } from "./libraryCardMenu";
-import { excerpt, formatAssetItemMetric, type DragPayload } from "./libraryTypes";
+import {
+  excerpt,
+  formatAssetItemMetric,
+  type DragPayload,
+  type SelectedNodeInfo,
+} from "./libraryTypes";
+
+const INTERACTIVE_SELECTOR = "button,input,select,[role='menu'],[role='menuitem']";
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR));
+}
+
+export function canApplyPromptToSelected(
+  prompt: SavedPrompt,
+  selectedNode?: SelectedNodeInfo,
+): boolean {
+  return Boolean(
+    selectedNode && selectedNode.type === prompt.node_kind && !selectedNode.taskLocked,
+  );
+}
+
+export function promptApplyLabel(
+  prompt: SavedPrompt | null,
+  selectedNode?: SelectedNodeInfo,
+): string {
+  if (!prompt) return "应用";
+  if (canApplyPromptToSelected(prompt, selectedNode)) return "应用到选中节点";
+  return `新建${mediaKindLabel(prompt.node_kind)}节点`;
+}
+
+interface CardMenu {
+  readonly menuOpen: boolean;
+  readonly menuAnchor: MenuAnchor | null;
+  readonly confirmDelete: boolean;
+  readonly setConfirmDelete: Dispatch<SetStateAction<boolean>>;
+  readonly inlineEditActiveRef: RefObject<boolean>;
+  onOpenChange(open: boolean): void;
+  openAtPoint(event: MouseEvent<HTMLElement>): void;
+  openFromKeyboard(event: KeyboardEvent<HTMLElement>): boolean;
+  prepareTrigger(): void;
+  handoffFocus(): void;
+  finalFocus(): boolean | HTMLElement;
+}
+
+function useCardMenu(
+  renaming: boolean,
+  onSelect: () => void,
+  cardRef: RefObject<HTMLElement | null>,
+): CardMenu {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const inlineEditActiveRef = useRef(renaming);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menuAnchor,
+    returnFocus: returnFocusRef.current,
+    blockReturn: () => inlineEditActiveRef.current,
+  });
+
+  useEffect(() => {
+    inlineEditActiveRef.current = renaming;
+  }, [renaming]);
+
+  const onOpenChange = (open: boolean): void => {
+    setMenuOpen(open);
+    if (!open) {
+      setConfirmDelete(false);
+      setMenuAnchor(null);
+    }
+  };
+
+  const openAtPoint = (event: MouseEvent<HTMLElement>): void => {
+    if (shouldPreserveNativeContextMenu(event.nativeEvent)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onSelect();
+    focusReturn.reset();
+    returnFocusRef.current = cardRef.current;
+    setMenuAnchor(menuPointAnchor(event.clientX, event.clientY));
+    setConfirmDelete(false);
+    setMenuOpen(true);
+  };
+
+  const openFromKeyboard = (event: KeyboardEvent<HTMLElement>): boolean => {
+    const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+    if (!requested || event.target !== event.currentTarget) return false;
+    if (shouldPreserveNativeContextMenuForKeyboard(event.currentTarget)) return false;
+    const card = cardRef.current;
+    if (!card) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    onSelect();
+    focusReturn.reset();
+    returnFocusRef.current = card;
+    setMenuAnchor(menuRectAnchor(card.getBoundingClientRect()));
+    setConfirmDelete(false);
+    setMenuOpen(true);
+    return true;
+  };
+
+  const prepareTrigger = (): void => {
+    focusReturn.reset();
+    returnFocusRef.current = null;
+    setMenuAnchor(null);
+  };
+
+  return {
+    menuOpen,
+    menuAnchor,
+    confirmDelete,
+    setConfirmDelete,
+    inlineEditActiveRef,
+    onOpenChange,
+    openAtPoint,
+    openFromKeyboard,
+    prepareTrigger,
+    handoffFocus: focusReturn.handoff,
+    finalFocus: focusReturn.finalFocus,
+  };
+}
+
+type CardInteractionOptions = {
+  selected?: boolean;
+  cut?: boolean;
+  renaming?: boolean;
+  onSelect: () => void;
+  onActivate: () => void;
+  onBeginDrag: (event: PointerEvent<HTMLElement>) => void;
+  onContextMenu: (event: MouseEvent<HTMLElement>) => void;
+  onContextMenuFromKeyboard: (event: KeyboardEvent<HTMLElement>) => boolean;
+};
+
+function cardInteractions(baseClass: string, options: CardInteractionOptions) {
+  return {
+    className: [baseClass, options.selected ? "is-selected" : "", options.cut ? "is-cut" : ""]
+      .filter(Boolean)
+      .join(" "),
+    role: "group" as const,
+    tabIndex: 0,
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      if (!isInteractiveTarget(event.target)) options.onSelect();
+    },
+    onDoubleClick: (event: MouseEvent<HTMLElement>) => {
+      if (!isInteractiveTarget(event.target)) options.onActivate();
+    },
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      if (!options.renaming && !isInteractiveTarget(event.target)) {
+        options.onBeginDrag(event);
+      }
+    },
+    onContextMenu: options.onContextMenu,
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (options.onContextMenuFromKeyboard(event)) return;
+      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        options.onActivate();
+      }
+    },
+  };
+}
 
 type CommonCardProps = {
   selected?: boolean;
@@ -409,19 +597,45 @@ export const SavedPromptCard = memo(function SavedPromptCard({
       data-testid={`library-prompt-${prompt.id}`}
       aria-label={`已保存提示词 ${prompt.name}`}
     >
-      {renderPromptCardHeading({
-        prompt,
-        menu,
-        deleting,
-        onStartRename,
-        onCut,
-        onMove,
-        onDelete,
-        onOpen,
-        applying,
-        onApply,
-        primaryLabel,
-      })}
+      <div className="library-prompt-heading">
+        <span className="library-prompt-kind">{mediaKindLabel(prompt.node_kind)}</span>
+        <CardActionMenu
+          menu={menu}
+          triggerTestID={`library-prompt-menu-${prompt.id}`}
+          triggerLabel={`提示词操作 ${prompt.name}`}
+          menuTestID={`library-prompt-context-menu-${prompt.id}`}
+          deleteLabel="删除"
+          deleting={deleting}
+          deleteHandoffFocus
+          onStartRename={onStartRename}
+          onCut={onCut}
+          onMove={onMove}
+          onDelete={onDelete}
+          primaryItems={
+            <>
+              <MenuItem
+                onClick={() => {
+                  menu.handoffFocus();
+                  onOpen();
+                }}
+              >
+                <Eye size={14} />
+                查看详情
+              </MenuItem>
+              <MenuItem
+                disabled={applying}
+                onClick={() => {
+                  menu.handoffFocus();
+                  onApply();
+                }}
+              >
+                <Plus size={14} />
+                {primaryLabel}
+              </MenuItem>
+            </>
+          }
+        />
+      </div>
       {renaming ? (
         <InlineNameInput
           className="library-inline-input"
@@ -468,6 +682,202 @@ export const SavedPromptCard = memo(function SavedPromptCard({
   );
 });
 
+export interface ProjectAssetCardProps {
+  asset: Asset;
+  selected?: boolean;
+  busy?: boolean;
+  adding?: boolean;
+  deleting?: boolean;
+  onSelect: () => void;
+  onBeginDrag: (event: PointerEvent<HTMLElement>) => void;
+  onPreview: () => void;
+  onAddToCanvas: () => void;
+  onSaveToLibrary: () => void;
+  onDelete: () => void;
+}
+
+export const ProjectAssetCard = memo(function ProjectAssetCard({
+  asset,
+  selected = false,
+  busy = false,
+  adding = false,
+  deleting = false,
+  onSelect,
+  onBeginDrag,
+  onPreview,
+  onAddToCanvas,
+  onSaveToLibrary,
+  onDelete,
+}: ProjectAssetCardProps): ReactElement {
+  const cardRef = useRef<HTMLElement>(null);
+  const menu = useCardMenu(false, onSelect, cardRef);
+  const name = asset.name || asset.id;
+
+  const runMenuAction = (action: () => void) => {
+    menu.handoffFocus();
+    action();
+  };
+
+  return (
+    <article
+      ref={cardRef}
+      {...cardInteractions("library-asset-card", {
+        selected,
+        onSelect,
+        onActivate: onPreview,
+        onBeginDrag,
+        onContextMenu: menu.openAtPoint,
+        onContextMenuFromKeyboard: menu.openFromKeyboard,
+      })}
+      data-testid={`library-asset-${asset.id}`}
+      aria-label={`素材 ${name}`}
+    >
+      <div className="library-asset-visual">
+        <MediaAssetVisual kind={asset.kind} media={asset} name={asset.name} />
+      </div>
+      <div className="library-asset-copy">
+        <strong>{name}</strong>
+        <span>
+          {mediaKindLabel(asset.kind)}
+          {asset.width > 0 && asset.height > 0 ? ` · ${asset.width}×${asset.height}` : ""}
+        </span>
+        <small>
+          {asset.kind === "audio"
+            ? formatDuration(asset.duration_ms)
+            : formatBytes(asset.size_bytes)}
+        </small>
+      </div>
+      <div className="library-asset-actions">
+        <button
+          className="library-asset-preview"
+          type="button"
+          aria-label={`预览素材 ${name}`}
+          title="预览素材"
+          disabled={busy}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onPreview();
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <Eye size={13} />
+        </button>
+        <div className="library-asset-action-group">
+          <button
+            className="library-asset-add"
+            type="button"
+            aria-label={`将 ${name} 添加到画布`}
+            title="添加到画布"
+            data-testid={`library-asset-add-${asset.id}`}
+            disabled={busy}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onAddToCanvas();
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            {adding ? <LoaderCircle className="spin" size={13} /> : <Plus size={13} />}
+          </button>
+          <button
+            className="library-asset-save"
+            type="button"
+            aria-label={`将 ${name} 保存到资源库`}
+            title="保存到资源库"
+            data-testid={`library-asset-save-${asset.id}`}
+            disabled={busy}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSaveToLibrary();
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <Save size={13} />
+          </button>
+          <Menu open={menu.menuOpen} onOpenChange={menu.onOpenChange}>
+            <MenuTrigger
+              type="button"
+              className="library-asset-menu-trigger"
+              aria-label={`素材操作 ${name}`}
+              data-testid={`library-asset-menu-${asset.id}`}
+              disabled={busy}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                menu.prepareTrigger();
+              }}
+              onClick={(event) => {
+                event.stopPropagation();
+                menu.prepareTrigger();
+              }}
+            >
+              <Ellipsis size={14} />
+            </MenuTrigger>
+            <MenuContent
+              open={menu.menuOpen}
+              anchor={menu.menuAnchor ?? undefined}
+              align={menu.menuAnchor ? "start" : "end"}
+              finalFocus={menu.finalFocus}
+              data-testid={`library-asset-context-menu-${asset.id}`}
+            >
+              <MenuItem
+                disabled={busy}
+                testID={`library-asset-context-preview-${asset.id}`}
+                onClick={() => runMenuAction(onPreview)}
+              >
+                <Eye size={14} />
+                预览
+              </MenuItem>
+              <MenuItem
+                disabled={busy}
+                testID={`library-asset-context-add-${asset.id}`}
+                onClick={() => runMenuAction(onAddToCanvas)}
+              >
+                <Plus size={14} />
+                添加到画布
+              </MenuItem>
+              <MenuItem
+                disabled={busy}
+                testID={`library-asset-context-save-${asset.id}`}
+                onClick={() => runMenuAction(onSaveToLibrary)}
+              >
+                <Save size={14} />
+                保存到资源库
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                danger
+                disabled={busy}
+                testID={`library-asset-context-delete-${asset.id}`}
+                onClick={() => runMenuAction(onDelete)}
+              >
+                <Trash2 size={14} />
+                删除素材
+              </MenuItem>
+            </MenuContent>
+          </Menu>
+          <button
+            className="library-asset-delete"
+            type="button"
+            aria-label={`删除素材 ${name}`}
+            title="删除素材"
+            disabled={busy}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onDelete();
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            {deleting ? <LoaderCircle className="spin" size={13} /> : <Trash2 size={13} />}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+});
+
 export interface DragGhostProps {
   payload: DragPayload;
 }
@@ -507,76 +917,6 @@ export function DragGhost({ payload }: DragGhostProps): ReactElement {
     <div className="library-drag-text">
       <FileText size={20} />
       <span>{payload.prompt.name}</span>
-    </div>
-  );
-}
-
-interface RenderPromptCardHeadingProps {
-  prompt: SavedPrompt;
-  menu: CardMenu;
-  deleting: boolean;
-  onStartRename: () => void;
-  onCut: () => void;
-  onMove: () => void;
-  onDelete: () => void;
-  onOpen: () => void;
-  applying: boolean;
-  onApply: () => void;
-  primaryLabel: string;
-}
-
-function renderPromptCardHeading({
-  prompt,
-  menu,
-  deleting,
-  onStartRename,
-  onCut,
-  onMove,
-  onDelete,
-  onOpen,
-  applying,
-  onApply,
-  primaryLabel,
-}: RenderPromptCardHeadingProps) {
-  return (
-    <div className="library-prompt-heading">
-      <span className="library-prompt-kind">{mediaKindLabel(prompt.node_kind)}</span>
-      <CardActionMenu
-        menu={menu}
-        triggerTestID={`library-prompt-menu-${prompt.id}`}
-        triggerLabel={`提示词操作 ${prompt.name}`}
-        menuTestID={`library-prompt-context-menu-${prompt.id}`}
-        deleteLabel="删除"
-        deleting={deleting}
-        deleteHandoffFocus
-        onStartRename={onStartRename}
-        onCut={onCut}
-        onMove={onMove}
-        onDelete={onDelete}
-        primaryItems={
-          <>
-            <MenuItem
-              onClick={() => {
-                menu.handoffFocus();
-                onOpen();
-              }}
-            >
-              <Eye size={14} />
-              查看详情
-            </MenuItem>
-            <MenuItem
-              disabled={applying}
-              onClick={() => {
-                menu.handoffFocus();
-                onApply();
-              }}
-            >
-              <Plus size={14} />
-              {primaryLabel}
-            </MenuItem>
-          </>
-        }
-      />
     </div>
   );
 }

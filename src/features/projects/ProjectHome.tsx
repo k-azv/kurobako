@@ -1,20 +1,28 @@
 import type { Dispatch, SetStateAction } from "react";
 import {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactElement,
 } from "react";
-import { Layers3, LoaderCircle, Pencil, Search } from "@/components/ui/icons";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { FolderOpen, Layers3, LoaderCircle, Pencil, Search } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
-import { events, Projects, type Project } from "@/mygo";
+import {
+  ContextMenu,
+  MenuItem,
+  menuPointAnchor,
+  menuRectAnchor,
+  useMenuFocusReturn,
+  type MenuAnchor,
+} from "@/components/ui/menu";
+import { api, type Project } from "@/api/client";
+import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { Workspace } from "@/features/workspace/Workspace";
-import { ProjectCardMenu, type ProjectCardMenuState } from "@/features/projects/ProjectCardMenu";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
@@ -27,7 +35,21 @@ type RenameDraft = {
   value: string;
 };
 
+type ProjectCardMenuState = {
+  projectID: string;
+  anchor: MenuAnchor;
+  returnFocus: HTMLElement | null;
+};
+
 export function ProjectHome(): React.JSX.Element {
+  return (
+    <EnsureQueryClientProvider>
+      <ProjectHomeContent />
+    </EnsureQueryClientProvider>
+  );
+}
+
+function ProjectHomeContent(): React.JSX.Element {
   const home = useProjects();
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -40,7 +62,7 @@ export function ProjectHome(): React.JSX.Element {
     searchInputRef.current?.focus({ preventScroll: true });
   }, []);
   const cards = useProjectCardActions({
-    setProjects: home.setProjects,
+    updateProjectInCache: home.updateProjectInCache,
     setError: home.setError,
     open: home.open,
     setCardMenu: home.setCardMenu,
@@ -71,16 +93,50 @@ export function ProjectHome(): React.JSX.Element {
 
       {error && !createOpen ? <p className="inline-error">{error}</p> : null}
 
-      {renderProjectGrid({
-        projects: visibleProjects,
-        totalProjectCount: projects.length,
-        searchQuery,
-        loading: home.loading,
-        openingID: home.openingID,
-        beginCreate: home.beginCreate,
-        clearSearch,
-        cards,
-      })}
+      <section className="project-grid" data-testid="project-list" aria-label="项目列表">
+        {home.loading ? (
+          <div className="project-loading">
+            <LoaderCircle className="spin" size={18} />
+            正在读取项目
+          </div>
+        ) : null}
+
+        {!home.loading && projects.length === 0 ? (
+          <div className="project-empty">
+            <Layers3 size={26} strokeWidth={1.4} />
+            <p>还没有项目</p>
+            <Button type="button" variant="secondary" size="md" onClick={home.beginCreate}>
+              新建项目
+            </Button>
+          </div>
+        ) : null}
+
+        {!home.loading &&
+        projects.length > 0 &&
+        visibleProjects.length === 0 &&
+        searchQuery.trim() ? (
+          <div
+            className="project-empty project-filter-empty"
+            data-testid="project-filter-empty"
+            role="status"
+          >
+            <Search size={26} strokeWidth={1.4} />
+            <p>没有匹配的项目</p>
+            <Button type="button" variant="secondary" size="md" onClick={clearSearch}>
+              清空搜索
+            </Button>
+          </div>
+        ) : null}
+
+        {visibleProjects.map((project) => (
+          <ProjectCard
+            key={project.id}
+            project={project}
+            opening={home.openingID === project.id}
+            cards={cards}
+          />
+        ))}
+      </section>
 
       {cardMenu && menuProject ? (
         <ProjectCardMenu
@@ -99,7 +155,160 @@ export function ProjectHome(): React.JSX.Element {
   );
 }
 
-function ProjectCover({ project }: { project: Project }) {
+interface ProjectCardProps {
+  project: Project;
+  opening: boolean;
+  cards: ReturnType<typeof useProjectCardActions>;
+}
+
+function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElement {
+  const renaming = cards.renameDraft?.id === project.id;
+  return (
+    <article
+      className="project-card"
+      data-testid={`project-card-${project.id}`}
+      aria-busy={opening}
+      onContextMenu={(event) => cards.openCardContextMenu(event, project)}
+    >
+      <button
+        className="project-card-open"
+        data-testid={`open-project-${project.id}`}
+        type="button"
+        aria-label={`打开项目 ${project.name}`}
+        title={project.name}
+        onClick={() => cards.openCard(project)}
+        onKeyDown={(event) => cards.openCardMenuWithKeyboard(event, project)}
+      />
+
+      <ProjectCover project={project} />
+
+      <div className="project-card-body">
+        <div className="project-card-title-row">
+          {renaming ? (
+            <input
+              ref={cards.renameInputRef}
+              className="project-card-rename-input"
+              data-testid={`rename-project-input-${project.id}`}
+              value={cards.renameDraft?.value ?? ""}
+              maxLength={120}
+              autoFocus
+              aria-label={`项目名称 ${project.name}`}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) =>
+                cards.setRenameDraft({
+                  id: project.id,
+                  value: event.target.value,
+                })
+              }
+              onBlur={(event) => {
+                const restoreFocus = cards.renameRestoreFocus.current;
+                cards.renameRestoreFocus.current = false;
+                void cards.commitRename(project, event.currentTarget.value, restoreFocus);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                  event.preventDefault();
+                  enterKeyboardFocusModality();
+                  cards.renameRestoreFocus.current = true;
+                  event.currentTarget.blur();
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  cards.cancelRename();
+                }
+              }}
+            />
+          ) : (
+            <span className="project-card-title" title={project.name}>
+              {project.name}
+            </span>
+          )}
+          {renaming ? null : (
+            <button
+              className="project-card-rename"
+              data-testid={`rename-project-${project.id}`}
+              type="button"
+              aria-label={`重命名项目 ${project.name}`}
+              title="重命名项目"
+              onClick={() => cards.beginRename(project)}
+            >
+              <Pencil size={12} />
+            </button>
+          )}
+        </div>
+        <div className="project-card-meta">
+          {project.node_count} 节点 · {project.asset_count} 素材
+        </div>
+      </div>
+
+      {opening ? (
+        <span className="project-card-loading" aria-hidden="true">
+          <LoaderCircle className="spin" size={18} />
+        </span>
+      ) : null}
+    </article>
+  );
+}
+
+interface ProjectCardMenuProps {
+  menu: ProjectCardMenuState;
+  project: Project;
+  onClose: () => void;
+  onOpen: (projectID: string) => void;
+  onRename: (project: Project) => void;
+}
+
+function ProjectCardMenu({
+  menu,
+  project,
+  onClose,
+  onOpen,
+  onRename,
+}: ProjectCardMenuProps): ReactElement {
+  const focusReturn = useMenuFocusReturn({
+    menuKey: menu,
+    returnFocus: menu.returnFocus,
+  });
+
+  const runAction = (action: () => void) => {
+    focusReturn.handoff();
+    action();
+  };
+
+  return (
+    <ContextMenu
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      anchor={menu.anchor}
+      align="start"
+      side="bottom"
+      sideOffset={8}
+      finalFocus={focusReturn.finalFocus}
+      testID="project-card-menu"
+      ariaLabel={`项目 ${project.name} 菜单`}
+    >
+      <MenuItem
+        testID="project-context-open"
+        icon={<FolderOpen size={15} />}
+        onClick={() => runAction(() => onOpen(project.id))}
+      >
+        打开
+      </MenuItem>
+      <MenuItem
+        testID="project-context-rename"
+        icon={<Pencil size={15} />}
+        onClick={() => runAction(() => onRename(project))}
+      >
+        重命名
+      </MenuItem>
+    </ContextMenu>
+  );
+}
+
+function ProjectCover({ project }: { project: Project }): ReactElement {
   if (!project.cover_media_url) {
     return <div className="project-card-cover project-card-cover-placeholder" aria-hidden="true" />;
   }
@@ -126,11 +335,11 @@ function ProjectCover({ project }: { project: Project }) {
   );
 }
 
-function errorMessage(error: unknown) {
+function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "操作失败，请重试";
 }
 
-function restoreCardFocus(target: HTMLElement | null) {
+function restoreCardFocus(target: HTMLElement | null): void {
   requestAnimationFrame(() => {
     if (target?.isConnected) {
       target.focus({ preventScroll: true });
@@ -138,124 +347,17 @@ function restoreCardFocus(target: HTMLElement | null) {
   });
 }
 
-interface RenderProjectGridProps {
-  loading: boolean;
-  projects: Project[];
-  totalProjectCount: number;
-  searchQuery: string;
-  beginCreate: () => void;
-  clearSearch: () => void;
-  openingID: string | null;
-  cards: ReturnType<typeof useProjectCardActions>;
-}
-function renderProjectGrid({
-  loading,
-  projects,
-  totalProjectCount,
-  searchQuery,
-  beginCreate,
-  clearSearch,
-  openingID,
-  cards,
-}: RenderProjectGridProps) {
-  return (
-    <section className="project-grid" data-testid="project-list" aria-label="项目列表">
-      {loading ? (
-        <div className="project-loading">
-          <LoaderCircle className="spin" size={18} />
-          正在读取项目
-        </div>
-      ) : null}
-
-      {!loading && totalProjectCount === 0 ? (
-        <div className="project-empty">
-          <Layers3 size={26} strokeWidth={1.4} />
-          <p>还没有项目</p>
-          <Button type="button" variant="secondary" size="md" onClick={beginCreate}>
-            新建项目
-          </Button>
-        </div>
-      ) : null}
-
-      {!loading && totalProjectCount > 0 && projects.length === 0 && searchQuery.trim() ? (
-        <div
-          className="project-empty project-filter-empty"
-          data-testid="project-filter-empty"
-          role="status"
-        >
-          <Search size={26} strokeWidth={1.4} />
-          <p>没有匹配的项目</p>
-          <Button type="button" variant="secondary" size="md" onClick={clearSearch}>
-            清空搜索
-          </Button>
-        </div>
-      ) : null}
-
-      {projects.map((project) => {
-        const renaming = cards.renameDraft?.id === project.id;
-        return (
-          <article
-            key={project.id}
-            className="project-card"
-            data-testid={`project-card-${project.id}`}
-            aria-busy={openingID === project.id}
-            onContextMenu={(event) => cards.openCardContextMenu(event, project)}
-          >
-            <button
-              className="project-card-open"
-              data-testid={`open-project-${project.id}`}
-              type="button"
-              aria-label={`打开项目 ${project.name}`}
-              title={project.name}
-              onClick={() => cards.openCard(project)}
-              onKeyDown={(event) => cards.openCardMenuWithKeyboard(event, project)}
-            />
-
-            <ProjectCover project={project} />
-
-            <div className="project-card-body">
-              <div className="project-card-title-row">
-                {renderProjectName(project, cards, renaming)}
-                {renaming ? null : (
-                  <button
-                    className="project-card-rename"
-                    data-testid={`rename-project-${project.id}`}
-                    type="button"
-                    aria-label={`重命名项目 ${project.name}`}
-                    title="重命名项目"
-                    onClick={() => cards.beginRename(project)}
-                  >
-                    <Pencil size={12} />
-                  </button>
-                )}
-              </div>
-              <div className="project-card-meta">
-                {project.node_count} 节点 · {project.asset_count} 素材
-              </div>
-            </div>
-
-            {openingID === project.id ? (
-              <span className="project-card-loading" aria-hidden="true">
-                <LoaderCircle className="spin" size={18} />
-              </span>
-            ) : null}
-          </article>
-        );
-      })}
-    </section>
-  );
-}
-
 interface UseProjectCardActionsOptions {
-  setProjects: Dispatch<SetStateAction<Project[]>>;
+  updateProjectInCache: (renamed: Project) => void;
   setError: (message: string) => void;
   open: (id: string) => Promise<void>;
   setCardMenu: Dispatch<SetStateAction<ProjectCardMenuState | null>>;
   searchQuery: string;
   focusSearch: () => void;
 }
+
 function useProjectCardActions({
-  setProjects,
+  updateProjectInCache,
   setError,
   open,
   setCardMenu,
@@ -266,6 +368,7 @@ function useProjectCardActions({
   const renameCancelled = useRef(false);
   const renameRestoreFocus = useRef(false);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+
   const beginRename = (project: Project) => {
     renameCancelled.current = false;
     renameRestoreFocus.current = false;
@@ -286,10 +389,8 @@ function useProjectCardActions({
       return;
     }
     try {
-      const renamed = await Projects.renameProject(project.id, trimmed);
-      setProjects((current) =>
-        current.map((candidate) => (candidate.id === renamed.id ? renamed : candidate)),
-      );
+      const renamed = await api.projects.renameProject(project.id, trimmed);
+      updateProjectInCache(renamed);
       setError("");
       if (searchQuery.trim() && !projectMatchesSearch(renamed.name, searchQuery)) {
         focusSearch();
@@ -338,10 +439,10 @@ function useProjectCardActions({
       returnFocus: event.currentTarget,
     });
   };
+
   return {
     renameDraft,
     setRenameDraft,
-    renameCancelled,
     renameRestoreFocus,
     renameInputRef,
     openCard,
@@ -368,46 +469,36 @@ function projectMatchesSearch(name: string, query: string): boolean {
 }
 
 function useProjects() {
-  const [projects, setProjects] = useState<Project[]>([]);
+  const queryClient = useQueryClient();
   const [openProject, setOpenProject] = useState<Project | null>(null);
   const [name, setName] = useState("");
-  const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [openingID, setOpeningID] = useState<string | null>(null);
   const [cardMenu, setCardMenu] = useState<ProjectCardMenuState | null>(null);
-  const [error, setError] = useState("");
-
-  const refresh = useCallback(async (showLoading = false) => {
-    if (showLoading) {
-      setLoading(true);
-    }
-    try {
-      setProjects(await Projects.listProjects());
-      setError("");
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      if (showLoading) {
-        setLoading(false);
-      }
-    }
-  }, []);
+  const [actionError, setActionError] = useState("");
 
   const isHomeVisible = openProject === null;
-  const initialLoadDone = useRef(false);
+  const projectsQuery = useQuery({
+    queryKey: queryKeys.projects.list(),
+    queryFn: () => api.projects.listProjects(),
+    enabled: isHomeVisible,
+  });
 
-  useEffect(() => {
-    if (!isHomeVisible) return;
-    const showLoading = !initialLoadDone.current;
-    initialLoadDone.current = true;
-    void refresh(showLoading);
-    return events.resourceChanged.on((change) => {
-      if (change.resource === "project") {
-        void refresh();
-      }
-    });
-  }, [isHomeVisible, refresh]);
+  const projects = projectsQuery.data ?? [];
+  const loading = projectsQuery.isPending;
+  const error = actionError || (projectsQuery.isError ? errorMessage(projectsQuery.error) : "");
+
+  const updateProjectInCache = useCallback(
+    (renamed: Project) => {
+      queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
+        current
+          ? current.map((candidate) => (candidate.id === renamed.id ? renamed : candidate))
+          : [renamed],
+      );
+    },
+    [queryClient],
+  );
 
   const createProject = async (event: FormEvent) => {
     event.preventDefault();
@@ -417,13 +508,17 @@ function useProjects() {
     }
     setCreating(true);
     try {
-      const project = await Projects.createProject(projectName);
+      const project = await api.projects.createProject(projectName);
       setName("");
       setCreateOpen(false);
+      setActionError("");
       setOpenProject(project);
-      await refresh();
+      queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
+        current ? [project, ...current.filter((item) => item.id !== project.id)] : [project],
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
     } catch (cause) {
-      setError(errorMessage(cause));
+      setActionError(errorMessage(cause));
     } finally {
       setCreating(false);
     }
@@ -435,30 +530,32 @@ function useProjects() {
     }
     setOpeningID(id);
     try {
-      const project = await Projects.getProject(id);
+      const project = await api.projects.getProject(id);
       setCardMenu(null);
       setOpenProject(project);
-      setError("");
+      setActionError("");
     } catch (cause) {
-      setError(errorMessage(cause));
+      setActionError(errorMessage(cause));
     } finally {
       setOpeningID(null);
     }
   };
+
   function returnToProjects() {
     setCardMenu(null);
     setOpenProject(null);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
   }
 
   function beginCreate() {
     setName("");
-    setError("");
+    setActionError("");
     setCreateOpen(true);
   }
 
   return {
     projects,
-    setProjects,
+    updateProjectInCache,
     openProject,
     name,
     setName,
@@ -470,65 +567,10 @@ function useProjects() {
     cardMenu,
     setCardMenu,
     error,
-    setError,
+    setError: setActionError,
     open,
     createProject,
     returnToProjects,
     beginCreate,
   };
-}
-
-function renderProjectName(
-  project: Project,
-  cards: ReturnType<typeof useProjectCardActions>,
-  renaming: boolean,
-) {
-  const {
-    renameInputRef,
-    renameDraft,
-    setRenameDraft,
-    renameRestoreFocus,
-    commitRename,
-    cancelRename,
-  } = cards;
-  return renaming ? (
-    <input
-      ref={renameInputRef}
-      className="project-card-rename-input"
-      data-testid={`rename-project-input-${project.id}`}
-      value={renameDraft?.value ?? ""}
-      maxLength={120}
-      autoFocus
-      aria-label={`项目名称 ${project.name}`}
-      onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) =>
-        setRenameDraft({
-          id: project.id,
-          value: event.target.value,
-        })
-      }
-      onBlur={(event) => {
-        const restoreFocus = renameRestoreFocus.current;
-        renameRestoreFocus.current = false;
-        void commitRename(project, event.currentTarget.value, restoreFocus);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          event.preventDefault();
-          enterKeyboardFocusModality();
-          renameRestoreFocus.current = true;
-          event.currentTarget.blur();
-        }
-        if (event.key === "Escape") {
-          event.preventDefault();
-          cancelRename();
-        }
-      }}
-    />
-  ) : (
-    <span className="project-card-title" title={project.name}>
-      {project.name}
-    </span>
-  );
 }
