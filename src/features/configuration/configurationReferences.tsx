@@ -1,11 +1,4 @@
 import type { SensorDescriptor, SensorOptions } from "@dnd-kit/core";
-import type {
-  Dispatch,
-  DragEvent as ReactDragEvent,
-  ReactElement,
-  RefObject,
-  SetStateAction,
-} from "react";
 import {
   closestCenter,
   DndContext,
@@ -20,7 +13,17 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { memo } from "react";
+import {
+  memo,
+  useCallback,
+  useRef,
+  useState,
+  type Dispatch,
+  type DragEvent as ReactDragEvent,
+  type ReactElement,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import { createPortal } from "react-dom";
 import { AudioLines, Film, ImageIcon, Link, Plus, XIcon } from "@/components/ui/icons";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -28,6 +31,7 @@ import {
   api,
   uploadPendingMedia,
   type Asset,
+  type AssetItem,
   type NodeDraft,
   type PlanNodeDraftEditRequest,
   type ReferenceSlot,
@@ -38,12 +42,13 @@ import { claimDomFileDrop } from "@/lib/fileDrop";
 import {
   droppedMediaFromDataTransfer,
   hasDraggedFiles,
+  isMediaKind,
   mediaKindFromFile,
   mediaKindFromPath,
   roleLabel,
 } from "@/lib/mediaAssets";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
-import { referenceKindRejection } from "./draftFormHelpers";
+import { adjustReservedKinds, referenceKindRejection } from "./draftFormHelpers";
 
 const quotaKinds = ["image", "video", "audio"] as const;
 type QuotaKind = (typeof quotaKinds)[number];
@@ -308,8 +313,35 @@ function stripSlotEntries(entries: ReadonlyArray<ReferenceSlotKeyEntry>): Refere
   return entries.map(({ id, identity }) => ({ id, identity }));
 }
 
+export function partitionKeyedSlots(
+  keyed: KeyedReferenceSlot[],
+  isTextReference: (slot: ReferenceSlot) => boolean,
+  slotKind: (slot: ReferenceSlot) => string,
+): {
+  keyedDraftReferences: KeyedReferenceSlot[];
+  textSlots: KeyedReferenceSlot[];
+  mediaSlots: KeyedReferenceSlot[];
+  imageSlots: KeyedReferenceSlot[];
+} {
+  const textSlots: KeyedReferenceSlot[] = [];
+  const mediaSlots: KeyedReferenceSlot[] = [];
+  const imageSlots: KeyedReferenceSlot[] = [];
+  for (const entry of keyed) {
+    if (isTextReference(entry.slot)) {
+      textSlots.push(entry);
+    } else {
+      mediaSlots.push(entry);
+      if (slotKind(entry.slot) === "image") imageSlots.push(entry);
+    }
+  }
+  return { keyedDraftReferences: keyed, textSlots, mediaSlots, imageSlots };
+}
+
 function referenceSlotIdentity(slot: ReferenceSlot): string {
-  return JSON.stringify([slot.kind, slot.source_node_id, slot.asset_id]);
+  if (slot.kind === "node_reference") {
+    return JSON.stringify([slot.kind, slot.source_node_id]);
+  }
+  return JSON.stringify([slot.kind, slot.asset_id]);
 }
 
 // ---- Go pending 上传与本地路径导入参考素材 ----
@@ -319,6 +351,8 @@ export interface ReferenceUploadContext {
   nodeID: string;
   draft: NodeDraft;
   sourceTypes: Record<string, string>;
+  reservedKinds?: Record<string, number>;
+  getReservedKinds?: () => Record<string, number>;
   isStillWritable: () => boolean;
 }
 
@@ -326,7 +360,12 @@ async function assertReferenceAdmission(
   context: ReferenceUploadContext,
   kind: string,
 ): Promise<void> {
-  const localRejection = referenceKindRejection(context.draft.reference_admission, kind);
+  const reservedKinds = context.getReservedKinds?.() ?? context.reservedKinds ?? {};
+  const localRejection = referenceKindRejection(
+    context.draft.reference_admission,
+    kind,
+    reservedKinds,
+  );
   if (localRejection) {
     throw createReferenceAdmissionRejectionError(localRejection);
   }
@@ -334,6 +373,7 @@ async function assertReferenceAdmission(
     draft: context.draft,
     source_types: context.sourceTypes,
     kind,
+    ...(Object.keys(reservedKinds).length > 0 ? { reserved_pending_kinds: reservedKinds } : {}),
   });
   if (!assessment.allowed) {
     throw createReferenceAdmissionRejectionError(
@@ -343,30 +383,53 @@ async function assertReferenceAdmission(
 }
 
 async function attachUploadedReference(
-  nodeID: string,
-  sourceTypes: Record<string, string>,
+  context: ReferenceUploadContext,
   uploaded: Asset,
-): Promise<NodeDraft> {
-  return enqueueEntityWrite(nodeID, async () => {
-    const latest = await api.nodes.getNodeDraft(nodeID);
-    const planned = await api.nodes.planNodeDraftEdit(nodeID, {
-      operation: "add_independent_asset",
-      draft: latest,
-      source_types: sourceTypes,
-      asset_id: uploaded.id,
-      kind: uploaded.kind,
+): Promise<NodeDraft | undefined> {
+  let deleted = false;
+  const cleanup = async () => {
+    if (deleted) return;
+    deleted = true;
+    await api.assets.deleteAsset(uploaded.id).catch(() => {});
+  };
+  try {
+    return await enqueueEntityWrite(context.nodeID, async () => {
+      if (!context.isStillWritable()) {
+        await cleanup();
+        return undefined;
+      }
+      const latest = await api.nodes.getNodeDraft(context.nodeID);
+      if (!context.isStillWritable()) {
+        await cleanup();
+        return undefined;
+      }
+      const planned = await api.nodes.planNodeDraftEdit(context.nodeID, {
+        operation: "add_independent_asset",
+        draft: latest,
+        source_types: context.sourceTypes,
+        asset_id: uploaded.id,
+        kind: uploaded.kind,
+      });
+      if (!context.isStillWritable()) {
+        await cleanup();
+        return undefined;
+      }
+      return api.nodes.updateNodeConfig(context.nodeID, {
+        expected_revision: latest.revision,
+        references: planned.references,
+      });
     });
-    return api.nodes.updateNodeConfig(nodeID, {
-      expected_revision: latest.revision,
-      references: planned.references,
-    });
-  });
+  } catch (cause) {
+    await cleanup();
+    throw cause;
+  }
 }
 
 export async function uploadReferenceBrowserFile(
   context: ReferenceUploadContext,
   file: File,
 ): Promise<NodeDraft | undefined> {
+  if (!context.isStillWritable()) return undefined;
   const kind = mediaKindFromFile(file);
   if (!kind) {
     throw new Error("无法识别媒体类型");
@@ -375,6 +438,10 @@ export async function uploadReferenceBrowserFile(
   if (!context.isStillWritable()) return undefined;
 
   const pending = await api.assets.beginPendingUpload(context.projectID, kind, file.name);
+  if (!context.isStillWritable()) {
+    await api.assets.failPendingUpload(pending.id).catch(() => {});
+    return undefined;
+  }
   let ready: Asset;
   try {
     ready = await uploadPendingMedia(pending.id, file);
@@ -393,30 +460,456 @@ export async function uploadReferenceBrowserFile(
     }
   }
 
-  try {
-    return await attachUploadedReference(context.nodeID, context.sourceTypes, ready);
-  } catch (cause) {
+  if (!context.isStillWritable()) {
     await api.assets.deleteAsset(ready.id).catch(() => {});
-    throw cause;
+    return undefined;
   }
+
+  return attachUploadedReference(context, ready);
 }
 
 export async function importReferenceLocalPath(
   context: ReferenceUploadContext,
   path: string,
 ): Promise<NodeDraft | undefined> {
+  if (!context.isStillWritable()) return undefined;
   const guessedKind = mediaKindFromPath(path);
   if (guessedKind) {
     await assertReferenceAdmission(context, guessedKind);
     if (!context.isStillWritable()) return undefined;
+  } else if (context.draft.reference_admission?.ready !== true) {
+    throw createReferenceAdmissionRejectionError("节点草稿尚未加载");
   }
   const imported = await api.assets.importMediaFile(context.projectID, path);
-  try {
-    return await attachUploadedReference(context.nodeID, context.sourceTypes, imported);
-  } catch (cause) {
+  if (!context.isStillWritable()) {
     await api.assets.deleteAsset(imported.id).catch(() => {});
-    throw cause;
+    return undefined;
   }
+  if (!guessedKind || imported.kind !== guessedKind) {
+    try {
+      await assertReferenceAdmission(context, imported.kind);
+    } catch (cause) {
+      await api.assets.deleteAsset(imported.id).catch(() => {});
+      throw cause;
+    }
+    if (!context.isStillWritable()) {
+      await api.assets.deleteAsset(imported.id).catch(() => {});
+      return undefined;
+    }
+  }
+  return attachUploadedReference(context, imported);
+}
+
+export interface UseNodeReferenceActionsOptions {
+  nodeID: string;
+  projectID: string;
+  sessionID: RefObject<number>;
+  isCurrentSession: (session: number) => boolean;
+  readOnlyRef: RefObject<boolean>;
+  taskLockedRef: RefObject<boolean>;
+  submittingValidationRef: RefObject<boolean>;
+  serverDraftRef: RefObject<NodeDraft | undefined>;
+  slotTracker: DraftReferenceSlotTracker;
+  isTextReference: (slot: ReferenceSlot) => boolean;
+  sourceTypes: Record<string, string>;
+  applyServerDraft: (nextDraft: NodeDraft, allowPromptReset: boolean) => boolean;
+  clearValidationIssues: () => void;
+  setPendingMutations: Dispatch<SetStateAction<number>>;
+  setError: Dispatch<SetStateAction<string>>;
+  setNotice: Dispatch<SetStateAction<string>>;
+  runConfigMutation: (
+    mutation: (currentNodeID: string) => Promise<NodeDraft>,
+    expectedSession: number,
+    retryFn?: () => void,
+  ) => Promise<NodeDraft | undefined>;
+  reportMutationError: (cause: unknown, expectedSession: number, retryFn?: () => void) => void;
+  clearMutationErrorState: () => void;
+}
+
+export interface NodeReferenceActionsResult {
+  pendingUploads: number;
+  reservedUploadKinds: Record<string, number>;
+  changeReferenceRole: (id: string, role: string) => void;
+  removeReferenceSlot: (id: string) => void;
+  removeTextReference: (sourceNodeID: string) => void;
+  reorder: (fromID: string, toID: string) => void;
+  addAsset: (asset: { id: string; kind: string }) => Promise<void>;
+  addLibraryItem: (item: AssetItem) => Promise<void>;
+  addBrowserFile: (file: File) => Promise<void>;
+  addLocalPath: (path: string) => Promise<void>;
+  addLocalPathRef: RefObject<(path: string) => Promise<void>>;
+  waitForPendingUploads: () => Promise<boolean>;
+  resetUploadTracking: (clearQueue?: boolean) => void;
+}
+
+export function useNodeReferenceActions({
+  nodeID,
+  projectID,
+  sessionID,
+  isCurrentSession,
+  readOnlyRef,
+  taskLockedRef,
+  submittingValidationRef,
+  serverDraftRef,
+  slotTracker,
+  isTextReference,
+  sourceTypes,
+  applyServerDraft,
+  clearValidationIssues,
+  setPendingMutations,
+  setError,
+  setNotice,
+  runConfigMutation,
+  reportMutationError,
+  clearMutationErrorState,
+}: UseNodeReferenceActionsOptions): NodeReferenceActionsResult {
+  const [pendingUploads, setPendingUploads] = useState(0);
+  const [reservedUploadKinds, setReservedUploadKinds] = useState<Record<string, number>>({});
+  const reservedUploadKindsRef = useRef<Record<string, number>>({});
+  const pendingUploadPromisesRef = useRef(new Set<Promise<boolean>>());
+
+  const resetUploadTracking = useCallback((clearQueue = false) => {
+    reservedUploadKindsRef.current = {};
+    setReservedUploadKinds({});
+    setPendingUploads(0);
+    if (clearQueue) {
+      pendingUploadPromisesRef.current.clear();
+    }
+  }, []);
+
+  const waitForPendingUploads = useCallback(async (): Promise<boolean> => {
+    let allSucceeded = true;
+    while (pendingUploadPromisesRef.current.size > 0) {
+      const batch = Array.from(pendingUploadPromisesRef.current);
+      const outcomes = await Promise.all(batch);
+      if (outcomes.some((ok) => !ok)) {
+        allSucceeded = false;
+      }
+    }
+    return allSucceeded;
+  }, []);
+
+  const dispatchSlotEdit = useCallback(
+    async (command: ReferenceSlotEditCommand) => {
+      const session = sessionID.current;
+      const currentDraft = serverDraftRef.current;
+      if (!isCurrentSession(session) || readOnlyRef.current || !currentDraft) return;
+      if (!slotTracker.canApply(currentDraft, command, isTextReference)) return;
+      setError("");
+      clearMutationErrorState();
+      clearValidationIssues();
+      setPendingMutations((count) => count + 1);
+      try {
+        let plannedEntries: ReturnType<DraftReferenceSlotTracker["planEdit"]> | undefined;
+        const saved = await enqueueEntityWrite(nodeID, async () => {
+          const latest = await api.nodes.getNodeDraft(nodeID);
+          const prepared = slotTracker.planEdit(latest, command, { isTextReference, sourceTypes });
+          if (!prepared) return undefined;
+          plannedEntries = prepared;
+          const plannedDraft = await api.nodes.planNodeDraftEdit(nodeID, prepared.request);
+          return api.nodes.updateNodeConfig(nodeID, {
+            expected_revision: latest.revision,
+            references: plannedDraft.references,
+          });
+        });
+        if (!saved || !isCurrentSession(session)) return;
+        applyServerDraft(saved, false);
+        clearMutationErrorState();
+        if (plannedEntries) {
+          slotTracker.sync(saved, plannedEntries.nextEntries, saved);
+        }
+      } catch (cause) {
+        reportMutationError(cause, session, () => void dispatchSlotEdit(command));
+      } finally {
+        if (isCurrentSession(session)) {
+          setPendingMutations((count) => Math.max(0, count - 1));
+        }
+      }
+    },
+    [
+      applyServerDraft,
+      clearMutationErrorState,
+      clearValidationIssues,
+      isCurrentSession,
+      isTextReference,
+      nodeID,
+      readOnlyRef,
+      reportMutationError,
+      serverDraftRef,
+      sessionID,
+      setError,
+      setPendingMutations,
+      slotTracker,
+      sourceTypes,
+    ],
+  );
+
+  const dispatchSlotEditRef = useRef(dispatchSlotEdit);
+  dispatchSlotEditRef.current = dispatchSlotEdit;
+
+  const changeReferenceRole = useCallback((id: string, role: string) => {
+    void dispatchSlotEditRef.current({ kind: "set_role", id, role });
+  }, []);
+  const removeReferenceSlot = useCallback((id: string) => {
+    void dispatchSlotEditRef.current({ kind: "remove_slot", id });
+  }, []);
+  const removeTextReference = useCallback((sourceNodeID: string) => {
+    void dispatchSlotEditRef.current({ kind: "remove_text", sourceNodeID });
+  }, []);
+  const reorder = useCallback((fromID: string, toID: string) => {
+    if (fromID === toID) return;
+    void dispatchSlotEditRef.current({ kind: "reorder", fromID, toID });
+  }, []);
+
+  const addAsset = useCallback(
+    async (asset: { id: string; kind: string }) => {
+      if (readOnlyRef.current) return;
+      const session = sessionID.current;
+      const currentDraft = serverDraftRef.current;
+      const rejection = referenceKindRejection(
+        currentDraft?.reference_admission,
+        asset.kind,
+        reservedUploadKindsRef.current,
+      );
+      if (rejection) throw new Error(rejection);
+      const saved = await runConfigMutation(async (targetNodeID) => {
+        const latest = await api.nodes.getNodeDraft(targetNodeID);
+        const planned = await api.nodes.planNodeDraftEdit(targetNodeID, {
+          operation: "add_independent_asset",
+          draft: latest,
+          source_types: sourceTypes,
+          asset_id: asset.id,
+          kind: asset.kind,
+        });
+        return api.nodes.updateNodeConfig(targetNodeID, {
+          expected_revision: latest.revision,
+          references: planned.references,
+        });
+      }, session);
+      if (!saved && isCurrentSession(session)) {
+        throw new Error("节点草稿已更新，请重试");
+      }
+    },
+    [isCurrentSession, readOnlyRef, runConfigMutation, serverDraftRef, sessionID, sourceTypes],
+  );
+
+  const addLibraryItem = useCallback(
+    async (item: AssetItem) => {
+      if (readOnlyRef.current) return;
+      const session = sessionID.current;
+      if (!isMediaKind(item.kind) || !item.blob_id) {
+        throw new Error("该资源库条目不能作为参考素材");
+      }
+      const rejection = referenceKindRejection(
+        serverDraftRef.current?.reference_admission,
+        item.kind,
+        reservedUploadKindsRef.current,
+      );
+      if (rejection) throw new Error(rejection);
+      const reservedPending = { ...reservedUploadKindsRef.current };
+      await runConfigMutation(async (targetNodeID) => {
+        const latest = await api.nodes.getNodeDraft(targetNodeID);
+        const assessment = await api.nodes.assessDraftReferenceAdmission(targetNodeID, {
+          draft: latest,
+          source_types: sourceTypes,
+          kind: item.kind,
+          ...(Object.keys(reservedPending).length > 0
+            ? { reserved_pending_kinds: reservedPending }
+            : {}),
+        });
+        if (!assessment.allowed || !assessment.role) {
+          throw new Error(assessment.reason || "没有可用的参考角色");
+        }
+        return api.nodes.addDraftLibraryReference(
+          targetNodeID,
+          latest.revision,
+          item.id,
+          assessment.role,
+        );
+      }, session);
+    },
+    [readOnlyRef, runConfigMutation, serverDraftRef, sessionID, sourceTypes],
+  );
+
+  const runTrackedUpload = useCallback(
+    (
+      session: number,
+      reservedKind: string | undefined,
+      task: () => Promise<boolean>,
+    ): Promise<boolean> => {
+      if (reservedKind) {
+        reservedUploadKindsRef.current = adjustReservedKinds(
+          reservedUploadKindsRef.current,
+          reservedKind,
+          1,
+        );
+        setReservedUploadKinds(reservedUploadKindsRef.current);
+      }
+      setPendingUploads((count) => count + 1);
+      const runPromise = task().finally(() => {
+        pendingUploadPromisesRef.current.delete(tracked);
+        if (sessionID.current === session) {
+          if (reservedKind) {
+            reservedUploadKindsRef.current = adjustReservedKinds(
+              reservedUploadKindsRef.current,
+              reservedKind,
+              -1,
+            );
+            setReservedUploadKinds(reservedUploadKindsRef.current);
+          }
+          setPendingUploads((count) => Math.max(0, count - 1));
+        }
+      });
+      const tracked = runPromise.then(
+        (ok) => ok,
+        () => false,
+      );
+      pendingUploadPromisesRef.current.add(tracked);
+      return runPromise;
+    },
+    [sessionID],
+  );
+
+  const addBrowserFile = useCallback(
+    async (file: File) => {
+      if (readOnlyRef.current) return;
+      const session = sessionID.current;
+      const currentDraft = serverDraftRef.current;
+      if (!currentDraft) return;
+      const reservedKind = mediaKindFromFile(file);
+      await runTrackedUpload(session, reservedKind, async () => {
+        try {
+          const saved = await uploadReferenceBrowserFile(
+            {
+              projectID,
+              nodeID,
+              draft: currentDraft,
+              sourceTypes,
+              getReservedKinds: () =>
+                reservedKind
+                  ? adjustReservedKinds(reservedUploadKindsRef.current, reservedKind, -1)
+                  : reservedUploadKindsRef.current,
+              isStillWritable: () =>
+                isCurrentSession(session) &&
+                !taskLockedRef.current &&
+                !submittingValidationRef.current,
+            },
+            file,
+          );
+          if (!saved || !isCurrentSession(session)) return false;
+          applyServerDraft(saved, false);
+          setError("");
+          clearMutationErrorState();
+          return true;
+        } catch (cause) {
+          if (!isCurrentSession(session)) return false;
+          if (isReferenceAdmissionRejectionError(cause)) {
+            setNotice(cause instanceof Error ? cause.message : "当前输入模式不接受该媒体类型");
+            return true;
+          }
+          reportMutationError(cause, session);
+          return false;
+        }
+      });
+    },
+    [
+      applyServerDraft,
+      clearMutationErrorState,
+      isCurrentSession,
+      nodeID,
+      projectID,
+      readOnlyRef,
+      reportMutationError,
+      runTrackedUpload,
+      serverDraftRef,
+      sessionID,
+      setError,
+      setNotice,
+      sourceTypes,
+      submittingValidationRef,
+      taskLockedRef,
+    ],
+  );
+
+  const addLocalPath = useCallback(
+    async (path: string) => {
+      if (readOnlyRef.current) return;
+      const session = sessionID.current;
+      const currentDraft = serverDraftRef.current;
+      if (!currentDraft) return;
+      const reservedKind = mediaKindFromPath(path);
+      await runTrackedUpload(session, reservedKind, async () => {
+        try {
+          const saved = await importReferenceLocalPath(
+            {
+              projectID,
+              nodeID,
+              draft: currentDraft,
+              sourceTypes,
+              getReservedKinds: () =>
+                reservedKind
+                  ? adjustReservedKinds(reservedUploadKindsRef.current, reservedKind, -1)
+                  : reservedUploadKindsRef.current,
+              isStillWritable: () =>
+                isCurrentSession(session) &&
+                !taskLockedRef.current &&
+                !submittingValidationRef.current,
+            },
+            path,
+          );
+          if (!saved || !isCurrentSession(session)) return false;
+          applyServerDraft(saved, false);
+          setError("");
+          clearMutationErrorState();
+          return true;
+        } catch (cause) {
+          if (!isCurrentSession(session)) return false;
+          if (isReferenceAdmissionRejectionError(cause)) {
+            setNotice(cause instanceof Error ? cause.message : "当前输入模式不接受该媒体类型");
+            return true;
+          }
+          reportMutationError(cause, session);
+          throw cause;
+        }
+      });
+    },
+    [
+      applyServerDraft,
+      clearMutationErrorState,
+      isCurrentSession,
+      nodeID,
+      projectID,
+      readOnlyRef,
+      reportMutationError,
+      runTrackedUpload,
+      serverDraftRef,
+      sessionID,
+      setError,
+      setNotice,
+      sourceTypes,
+      submittingValidationRef,
+      taskLockedRef,
+    ],
+  );
+
+  const addLocalPathRef = useRef(addLocalPath);
+  addLocalPathRef.current = addLocalPath;
+
+  return {
+    pendingUploads,
+    reservedUploadKinds,
+    changeReferenceRole,
+    removeReferenceSlot,
+    removeTextReference,
+    reorder,
+    addAsset,
+    addLibraryItem,
+    addBrowserFile,
+    addLocalPath,
+    addLocalPathRef,
+    waitForPendingUploads,
+    resetUploadTracking,
+  };
 }
 
 // ---- Reference Slot Components ----

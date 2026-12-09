@@ -6,6 +6,7 @@ import type {
   NodeDraft,
   Parameter,
   ParameterOption,
+  ReferenceSlot,
   ValidationIssue,
 } from "@/api/client";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
@@ -231,6 +232,7 @@ export interface DraftReadinessInput {
   mode: InputMode | undefined;
   readOnly: boolean;
   submitting: boolean;
+  hasPendingWrites?: boolean;
   hasDraftFailure: boolean;
   textSlotCount: number;
   moreParamKeys: readonly string[];
@@ -243,12 +245,6 @@ const incompleteCodes = new Set([
   "model_required",
   "role_required",
   "prompt_required",
-]);
-
-const parameterCodes = new Set([
-  "parameter_value_invalid",
-  "parameter_unknown",
-  "constraint_violation",
 ]);
 
 const issueFallbacks: Record<string, string> = {
@@ -323,7 +319,8 @@ export function resolveParameterConstraints(
       hint ||= message;
       if (
         constraint.disabled ||
-        (constraint.allowed_values.length > 0 && !constraint.allowed_values.includes(targetValue))
+        constraint.allowed_values.length === 0 ||
+        !constraint.allowed_values.includes(targetValue)
       ) {
         warningMessage ||= message;
       }
@@ -335,7 +332,11 @@ export function resolveParameterConstraints(
       violationMessage ||= message;
       continue;
     }
-    if (!constraint.allowed_values.length) continue;
+    if (constraint.allowed_values.length === 0) {
+      allowed = [];
+      violationMessage ||= message;
+      continue;
+    }
     allowed =
       allowed === undefined
         ? [...constraint.allowed_values]
@@ -412,7 +413,6 @@ function dedupe(messages: readonly string[]): string[] {
 interface ParameterDiagnostics {
   states: Record<string, ParameterDiagnostic>;
   warnings: string[];
-  errors: string[];
 }
 
 function computeParameterDiagnostics(
@@ -422,24 +422,14 @@ function computeParameterDiagnostics(
 ): ParameterDiagnostics {
   const states: Record<string, ParameterDiagnostic> = {};
   const warnings: string[] = [];
-  const errors: string[] = [];
   for (const parameter of model.parameters) {
     const resolution = resolveParameterConstraints(model, mode, parameter, draft.params);
     states[parameter.key] = resolution.diagnostic;
     if (resolution.diagnostic.severity === "warning") {
       warnings.push(resolution.diagnostic.message ?? "");
-    } else if (resolution.diagnostic.severity === "invalid") {
-      errors.push(resolution.diagnostic.message ?? "");
     }
   }
-  let unknownReported = false;
-  for (const [key, rawValue] of Object.entries(draft.params)) {
-    if (rawValue.trim() === "") continue;
-    if (parameterByKey(model, key) || unknownReported) continue;
-    unknownReported = true;
-    errors.push("包含当前模型不支持的参数");
-  }
-  return { states, warnings, errors };
+  return { states, warnings };
 }
 
 function modelAvailability(draft: NodeDraft): { unavailable: boolean; reason: string } {
@@ -459,6 +449,7 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
     mode,
     readOnly,
     submitting,
+    hasPendingWrites = false,
     hasDraftFailure,
     textSlotCount,
     moreParamKeys,
@@ -470,10 +461,14 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
     draft && model && mode ? computeParameterDiagnostics(draft, model, mode) : undefined;
   const parameterStates = diagnostics?.states ?? {};
   const availability = draft ? modelAvailability(draft) : { unavailable: false, reason: "" };
+  const activeValidationWarnings =
+    validationIssues.draftKey === currentDraftKey ? validationIssues.warnings : [];
   const warnings = dedupe(
-    (model && mode ? (diagnostics?.warnings ?? []) : (draft?.warnings ?? [])).filter(
-      (message) => message !== "",
-    ),
+    [
+      ...(draft?.warnings ?? []),
+      ...(diagnostics?.warnings ?? []),
+      ...activeValidationWarnings,
+    ].filter((message) => message !== ""),
   );
 
   const invalidReasons: string[] = [];
@@ -484,6 +479,9 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
   if (readOnly) {
     state = "busy";
     reason = submitting ? "正在提交生成" : "任务执行中";
+  } else if (hasPendingWrites) {
+    state = "busy";
+    reason = "正在同步节点配置";
   } else if (!draft) {
     state = "incomplete";
     reason = "节点草稿尚未加载";
@@ -499,19 +497,15 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
 
     const promptEmpty = draft.prompt.trim() === "";
     let submitErrors: ValidationIssue[];
-    if (model && mode) {
-      submitErrors = applyPromptOverride(
-        draft.submit_errors ?? [],
-        promptEmpty,
-        textSlotCount,
-      ).filter((issue) => !parameterCodes.has(issue.code));
-      invalidReasons.push(...(diagnostics?.errors ?? []).filter((message) => message !== ""));
-    } else if (draft.submit_errors !== undefined) {
+    if (draft.submit_errors !== undefined) {
       submitErrors = applyPromptOverride(draft.submit_errors, promptEmpty, textSlotCount);
     } else if (draft.provider_available && draft.model_available) {
       submitErrors = applyPromptOverride([], promptEmpty, textSlotCount);
     } else {
       submitErrors = [];
+    }
+    if (draft.errors?.length) {
+      invalidReasons.push(...draft.errors);
     }
 
     for (const issue of submitErrors) {
@@ -561,7 +555,7 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
 
 export const referenceMediaKinds = ["image", "video", "audio"] as const;
 
-export type ReferenceMediaKind = (typeof referenceMediaKinds)[number];
+type ReferenceMediaKind = (typeof referenceMediaKinds)[number];
 
 type ReferenceKindStatus =
   | "not-ready"
@@ -587,7 +581,7 @@ export interface ReferenceKindAdmission {
   canAdd: boolean;
 }
 
-export interface ReferenceRoleFact {
+interface ReferenceRoleFact {
   role: string;
   kind: string;
 }
@@ -602,7 +596,7 @@ export interface ReferenceRoleSlot {
   remaining: number;
 }
 
-export interface ReferenceQuotaEntry {
+interface ReferenceQuotaEntry {
   kind: ReferenceMediaKind;
   used: number;
   maximum: number;
@@ -867,6 +861,47 @@ export function shouldRefreshForChange(
     return false;
   }
   return true;
+}
+
+export function collectSourceTypes(
+  node: Node | undefined,
+  sources: Record<string, Node>,
+): Record<string, string> {
+  const mapped: Record<string, string> = {};
+  for (const reference of node?.node_references ?? []) {
+    mapped[reference.source_node_id] = reference.source_type;
+  }
+  for (const [sourceID, source] of Object.entries(sources)) {
+    mapped[sourceID] = source.type;
+  }
+  return mapped;
+}
+
+export function resolveReferenceSlotKind(
+  slot: ReferenceSlot,
+  sourceTypes: Record<string, string>,
+): string {
+  const mime = slot.media?.mime_type ?? "";
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  return sourceTypes[slot.source_node_id] ?? "image";
+}
+
+export function adjustReservedKinds(
+  current: Record<string, number>,
+  kind: string,
+  delta: number,
+): Record<string, number> {
+  if (!kind) return current;
+  const nextCount = Math.max(0, (current[kind] ?? 0) + delta);
+  const next = { ...current };
+  if (nextCount > 0) {
+    next[kind] = nextCount;
+  } else {
+    delete next[kind];
+  }
+  return next;
 }
 
 export function formatModelDisplay(

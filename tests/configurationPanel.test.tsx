@@ -3,6 +3,8 @@ import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ConfigurationOptionsProvider,
+  getCachedModels,
+  loadModelsCached,
   ParameterControl,
   resetConfigurationCaches,
 } from "@/features/configuration/ConfigurationControls";
@@ -27,7 +29,7 @@ import {
   type ModelCapabilities,
   type Parameter,
 } from "@/mygo";
-import { click, render, waitFor } from "./helpers/dom";
+import { click, pressKey, render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
   makeDraft,
@@ -648,5 +650,209 @@ describe("generate readiness surface", () => {
     });
     expect(recorded).toEqual(["10"]);
     expect(trigger.textContent).toContain("10 秒");
+  });
+
+  test("loadModelsCached rejects stale normal or forceRefresh responses and resolves consumers with latest list", async () => {
+    resetConfigurationCaches();
+    const slowFirst = Promise.withResolvers<ModelCapabilities[]>();
+    const fastSecond = Promise.withResolvers<ModelCapabilities[]>();
+    let calls = 0;
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        if (method !== "Generation.ListModels") return [];
+        calls += 1;
+        return calls === 1 ? slowFirst.promise : fastSecond.promise;
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      resetConfigurationCaches();
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+    });
+
+    const staleModel: ModelCapabilities = {
+      id: "stale-model",
+      label: "旧模型",
+      provider_id: "p1",
+      provider_name: "P1",
+      preset_id: "",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: false,
+      modes: [],
+      parameters: [],
+      constraints: [],
+    };
+    const freshModel: ModelCapabilities = { ...staleModel, id: "fresh-model", label: "新模型" };
+
+    const p1 = loadModelsCached("video", false);
+    const p2 = loadModelsCached("video", true);
+    fastSecond.resolve([freshModel]);
+    expect((await p2).map((model) => model.id)).toEqual(["fresh-model"]);
+
+    slowFirst.resolve([staleModel]);
+    expect((await p1).map((model) => model.id)).toEqual(["fresh-model"]);
+    expect(getCachedModels("video")?.map((model) => model.id)).toEqual(["fresh-model"]);
+  });
+
+  test("re-partitions inline footer parameters when viewportWidth crosses 760px", async () => {
+    resetConfigurationCaches();
+    const previousInnerWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1000 });
+    registerCleanup(() => {
+      resetConfigurationCaches();
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: previousInnerWidth,
+      });
+    });
+
+    const ratioParam: Parameter = {
+      key: "aspect_ratio",
+      label: "画幅",
+      kind: "select",
+      default: "16:9",
+      options: [{ value: "16:9", label: "16:9" }],
+      advanced: false,
+      dynamic_options: false,
+    };
+    const model: ModelCapabilities = {
+      id: "model",
+      label: "图片模型",
+      provider_id: "provider",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "image",
+      supports_cancel: false,
+      modes: [makeInputMode()],
+      parameters: [ratioParam],
+      constraints: [],
+    };
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: "node-resize", type: "image" });
+        if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "提示词" });
+        if (method === "Generation.ListModels") return [model];
+        return [];
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-resize"
+          projectID="project"
+          anchor={{
+            nodeID: "node-resize",
+            type: "image",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    await waitFor(
+      () => Boolean(view.container.querySelector('.configuration-footer [aria-label="画幅"]')),
+      "inline param at wide viewport",
+    );
+    expect(view.queryTestID("configuration-more-trigger")).toBeNull();
+
+    await act(async () => {
+      window.innerWidth = 700;
+      window.dispatchEvent(new Event("resize"));
+    });
+    await waitFor(
+      () => Boolean(view.queryTestID("configuration-more-trigger")),
+      "more trigger at compact viewport",
+    );
+    expect(view.container.querySelector('.configuration-footer [aria-label="画幅"]')).toBeNull();
+
+    await act(async () => {
+      window.innerWidth = 900;
+      window.dispatchEvent(new Event("resize"));
+    });
+    await waitFor(
+      () => Boolean(view.container.querySelector('.configuration-footer [aria-label="画幅"]')),
+      "inline param restored on widen",
+    );
+  });
+
+  test("catches rejected onUndo shortcut inside configuration dock and displays error feedback", async () => {
+    resetConfigurationCaches();
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: "node-undo-err", type: "image" });
+        if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "提示词" });
+        if (method === "Generation.ListModels") return [];
+        return [];
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      resetConfigurationCaches();
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-undo-err"
+          projectID="project"
+          anchor={{
+            nodeID: "node-undo-err",
+            type: "image",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          onUndo={async () => {
+            throw new Error("撤销失败");
+          }}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    const dock = view.byTestID("node-configuration-dock");
+    await waitFor(() => !view.container.querySelector(".configuration-generate")?.hasAttribute("disabled"), "ready");
+    await pressKey(dock, "z", { ctrlKey: true });
+    await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "undo error shown");
+    expect(view.byTestID("configuration-feedback").textContent).toContain("撤销失败");
   });
 });

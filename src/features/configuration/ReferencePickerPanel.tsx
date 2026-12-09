@@ -1,5 +1,6 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Library, LoaderCircle, Search, Upload, XIcon } from "@/components/ui/icons";
@@ -11,7 +12,7 @@ import {
   type DraftReferenceAdmission,
   type MediaPreview,
 } from "@/api/client";
-import { subscribeResourceChanges } from "@/api/events";
+import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { assetPreview, isMediaKind, mediaKindLabel } from "@/lib/mediaAssets";
 import { shouldIsolateOverlayUndo } from "@/lib/uiTargets";
@@ -90,8 +91,6 @@ const REFERENCE_SOURCES = [
   { value: "local", label: "本地上传" },
 ] as const;
 
-const RESOURCE_REFRESH_DEBOUNCE_MS = 100;
-
 export interface ReferencePickerProps {
   open: boolean;
   suspended?: boolean;
@@ -160,7 +159,15 @@ export const ReferencePicker = memo(function ReferencePicker({
   );
 });
 
-export function ReferencePickerPanel({
+export function ReferencePickerPanel(props: ReferencePickerPanelProps): React.JSX.Element {
+  return (
+    <EnsureQueryClientProvider>
+      <ReferencePickerPanelContent {...props} />
+    </EnsureQueryClientProvider>
+  );
+}
+
+function ReferencePickerPanelContent({
   open,
   suspended = false,
   projectID,
@@ -179,34 +186,81 @@ export function ReferencePickerPanel({
   const [source, setSource] = useState<ReferenceSource>("canvas");
   const [libraryScope, setLibraryScope] = useState<LibraryScopeFilter>("all");
   const [query, setQuery] = useState("");
-  const [choices, setChoices] = useState<ReferenceAssetChoice[]>([]);
-  const [libraryItems, setLibraryItems] = useState<AssetItem[]>([]);
-  const [loading, setLoading] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const [refreshTick, setRefreshTick] = useState(0);
-  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
 
-  useReferenceSources({
-    open,
-    setSource,
-    setLibraryScope,
-    setQuery,
-    setError,
-    source,
-    setRefreshTick,
-    suspended,
-    onOpenChange,
-    setChoices,
-    setLibraryItems,
-    setLoading,
-    projectID,
-    refreshTick,
+  useEffect(() => {
+    if (!open) return;
+    setSource("canvas");
+    setLibraryScope("all");
+    setQuery("");
+    setActionError("");
+  }, [open, projectID]);
+
+  useEffect(() => {
+    if (suspended && open) onOpenChange(false);
+  }, [onOpenChange, open, suspended]);
+
+  const canvasQuery = useQuery({
+    queryKey: [...queryKeys.projects.all, "canvas", projectID] as const,
+    queryFn: () =>
+      fetchWithTopicFreshness("tasks", async () =>
+        canvasNodeReferenceChoices((await api.projects.getCanvas(projectID)).nodes),
+      ),
+    enabled: open && source === "canvas",
   });
+  const projectAssetsQuery = useQuery({
+    queryKey: queryKeys.library.projectAssets(projectID),
+    queryFn: async () =>
+      (await api.assets.listProjectAssets(projectID)).filter((asset) => isMediaKind(asset.kind)),
+    enabled: open && source === "project",
+  });
+  const libraryItemsQuery = useQuery({
+    queryKey: queryKeys.library.mediaItems(projectID),
+    queryFn: async () =>
+      (await api.library.listMediaItems(projectID)).filter((item) => isMediaKind(item.kind)),
+    enabled: open && source === "library",
+  });
+
+  const projectChoices = useMemo<ReferenceAssetChoice[]>(
+    () =>
+      (projectAssetsQuery.data ?? [])
+        .filter((asset) => isMediaKind(asset.kind))
+        .map((asset) => ({
+          assetID: asset.id,
+          kind: asset.kind,
+          name: asset.name,
+          media: assetPreview(asset),
+        })),
+    [projectAssetsQuery.data],
+  );
+
+  let choices: ReferenceAssetChoice[] = [];
+  if (source === "canvas") {
+    choices = canvasQuery.data ?? [];
+  } else if (source === "project") {
+    choices = projectChoices;
+  }
+  const libraryItems = source === "library" ? (libraryItemsQuery.data ?? []) : [];
+  const loading =
+    (source === "canvas" && canvasQuery.isPending) ||
+    (source === "project" && projectAssetsQuery.isPending) ||
+    (source === "library" && libraryItemsQuery.isPending);
+
+  let queryError = "";
+  if (source === "canvas" && canvasQuery.isError) {
+    queryError = referencePickerErrorMessage(canvasQuery.error);
+  } else if (source === "project" && projectAssetsQuery.isError) {
+    queryError = referencePickerErrorMessage(projectAssetsQuery.error);
+  } else if (source === "library" && libraryItemsQuery.isError) {
+    queryError = referencePickerErrorMessage(libraryItemsQuery.error);
+  }
+  const error = actionError || queryError;
 
   const { upload, choose, chooseLibraryItem } = createReferencePickerActions({
     setChoosing,
     onChoose,
-    setError,
+    setError: setActionError,
     onOpenChange,
     onChooseLibraryItem,
     onChoosePath,
@@ -256,7 +310,10 @@ export function ReferencePickerPanel({
 
       <ReferencePickerTabs
         source={source}
-        onSourceChange={setSource}
+        onSourceChange={(nextSource) => {
+          setActionError("");
+          setSource(nextSource);
+        }}
         choices={choices}
         libraryItems={libraryItems}
         libraryScope={libraryScope}
@@ -501,186 +558,6 @@ function createReferencePickerActions({
     }
   };
   return { upload, choose, chooseLibraryItem };
-}
-
-interface SourceSessionCache {
-  projectID: string;
-  canvas?: ReferenceAssetChoice[];
-  project?: ReferenceAssetChoice[];
-  library?: AssetItem[];
-  generations: { canvas: number; project: number; library: number };
-}
-
-function createSourceSessionCache(projectID: string): SourceSessionCache {
-  return { projectID, generations: { canvas: 0, project: 0, library: 0 } };
-}
-
-interface UseReferenceSourcesOptions {
-  open: boolean;
-  setSource: Dispatch<SetStateAction<ReferenceSource>>;
-  setLibraryScope: Dispatch<SetStateAction<LibraryScopeFilter>>;
-  setQuery: Dispatch<SetStateAction<string>>;
-  setError: Dispatch<SetStateAction<string>>;
-  source: ReferenceSource;
-  setRefreshTick: Dispatch<SetStateAction<number>>;
-  suspended: boolean;
-  onOpenChange: (open: boolean) => void;
-  setChoices: Dispatch<SetStateAction<ReferenceAssetChoice[]>>;
-  setLibraryItems: Dispatch<SetStateAction<AssetItem[]>>;
-  setLoading: Dispatch<SetStateAction<boolean>>;
-  projectID: string;
-  refreshTick: number;
-}
-
-function useReferenceSources({
-  open,
-  setSource,
-  setLibraryScope,
-  setQuery,
-  setError,
-  source,
-  setRefreshTick,
-  suspended,
-  onOpenChange,
-  setChoices,
-  setLibraryItems,
-  setLoading,
-  projectID,
-  refreshTick,
-}: UseReferenceSourcesOptions) {
-  const cacheRef = useRef<SourceSessionCache>(createSourceSessionCache(projectID));
-
-  useEffect(() => {
-    if (!open) return;
-    cacheRef.current = createSourceSessionCache(projectID);
-    setSource("canvas");
-    setLibraryScope("all");
-    setQuery("");
-    setError("");
-  }, [open, projectID, setError, setLibraryScope, setQuery, setSource]);
-
-  useEffect(() => {
-    if (!open) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = subscribeResourceChanges((change) => {
-      let relevant = false;
-      if (change.resource === "node") {
-        cacheRef.current.canvas = undefined;
-        cacheRef.current.generations.canvas += 1;
-        relevant = source === "canvas";
-      } else if (change.resource === "asset") {
-        cacheRef.current.project = undefined;
-        cacheRef.current.generations.project += 1;
-        relevant = source === "project";
-      } else if (change.resource === "library") {
-        cacheRef.current.library = undefined;
-        cacheRef.current.generations.library += 1;
-        relevant = source === "library";
-      }
-      if (!relevant) return;
-      if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = undefined;
-        setRefreshTick((current) => current + 1);
-      }, RESOURCE_REFRESH_DEBOUNCE_MS);
-    });
-    return () => {
-      unsubscribe();
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [open, setRefreshTick, source]);
-
-  useEffect(() => {
-    if (suspended && open) onOpenChange(false);
-  }, [onOpenChange, open, suspended]);
-
-  useEffect(() => {
-    if (!open || (source !== "canvas" && source !== "project" && source !== "library")) {
-      setChoices([]);
-      setLibraryItems([]);
-      setLoading(false);
-      return;
-    }
-    if (cacheRef.current.projectID !== projectID) {
-      cacheRef.current = createSourceSessionCache(projectID);
-    }
-    const cache = cacheRef.current;
-    const cached = readCachedSource(cache, source);
-    if (cached) {
-      setChoices(cached.choices);
-      setLibraryItems(cached.libraryItems);
-      setLoading(false);
-      return;
-    }
-
-    let active = true;
-    const generation = cache.generations[source];
-    setLoading(true);
-    void fetchReferenceSource(source, projectID)
-      .then((loaded) => {
-        if (!active) return;
-        if (cacheRef.current === cache && cache.generations[source] === generation) {
-          writeCachedSource(cache, source, loaded);
-        }
-        setChoices(loaded.choices);
-        setLibraryItems(loaded.libraryItems);
-      })
-      .catch((cause) => {
-        if (active) setError(referencePickerErrorMessage(cause));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open, projectID, refreshTick, setChoices, setError, setLibraryItems, setLoading, source]);
-}
-
-function readCachedSource(
-  cache: SourceSessionCache,
-  source: Exclude<ReferenceSource, "local">,
-): { choices: ReferenceAssetChoice[]; libraryItems: AssetItem[] } | undefined {
-  if (source === "canvas" && cache.canvas) return { choices: cache.canvas, libraryItems: [] };
-  if (source === "project" && cache.project) return { choices: cache.project, libraryItems: [] };
-  if (source === "library" && cache.library) return { choices: [], libraryItems: cache.library };
-  return undefined;
-}
-
-function writeCachedSource(
-  cache: SourceSessionCache,
-  source: Exclude<ReferenceSource, "local">,
-  loaded: { choices: ReferenceAssetChoice[]; libraryItems: AssetItem[] },
-): void {
-  if (source === "canvas") cache.canvas = loaded.choices;
-  else if (source === "project") cache.project = loaded.choices;
-  else cache.library = loaded.libraryItems;
-}
-
-async function fetchReferenceSource(
-  source: Exclude<ReferenceSource, "local">,
-  projectID: string,
-): Promise<{ choices: ReferenceAssetChoice[]; libraryItems: AssetItem[] }> {
-  if (source === "project") {
-    const values = await api.assets.listProjectAssets(projectID);
-    const nextChoices = values
-      .filter((asset) => isMediaKind(asset.kind))
-      .map((asset) => ({
-        assetID: asset.id,
-        kind: asset.kind,
-        name: asset.name,
-        media: assetPreview(asset),
-      }));
-    return { choices: nextChoices, libraryItems: [] };
-  }
-  if (source === "canvas") {
-    const canvas = await api.projects.getCanvas(projectID);
-    const nextChoices = canvasNodeReferenceChoices(canvas.nodes);
-    return { choices: nextChoices, libraryItems: [] };
-  }
-  const items = await api.library.listMediaItems(projectID);
-  const libraryValues = items.filter((item) => isMediaKind(item.kind));
-  return { choices: [], libraryItems: libraryValues };
 }
 
 function ReferenceSearch({

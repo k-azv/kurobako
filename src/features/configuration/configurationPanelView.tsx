@@ -25,7 +25,7 @@ import {
   firstMediaPath,
   isReferenceDropPoint,
 } from "@/lib/fileDrop";
-import { hasDraggedFiles, isMediaKind, mediaFileFrom } from "@/lib/mediaAssets";
+import { hasDraggedFiles, mediaFileFrom } from "@/lib/mediaAssets";
 import {
   TASK_ACTION_LABELS,
   isTerminalTaskStatus,
@@ -47,8 +47,6 @@ import {
   type KeyedReferenceSlot,
 } from "./configurationReferences";
 import type { ConfigurationDockLayout, DraftReadiness } from "./draftFormHelpers";
-
-export { isMediaKind };
 
 export interface ConfigurationTaskBarProps {
   task: TaskSummary;
@@ -173,12 +171,18 @@ export interface ConfigurationFeedbackProps {
   error: string;
   saveError?: string | null;
   onRetrySave?: () => void;
+  onRetryMutation?: () => void;
+  retryMutationLabel?: string;
+  onDismissError?: () => void;
 }
 
 export const ConfigurationFeedback = memo(function ConfigurationFeedback({
   error,
   saveError,
   onRetrySave,
+  onRetryMutation,
+  retryMutationLabel,
+  onDismissError,
 }: ConfigurationFeedbackProps): ReactElement | null {
   const messages = [
     ...new Set([error, saveError ?? ""].map((message) => message.trim()).filter(Boolean)),
@@ -198,6 +202,28 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
         >
           <RotateCcw size={12} aria-hidden="true" />
           重试保存
+        </button>
+      ) : null}
+      {error && onRetryMutation ? (
+        <button
+          type="button"
+          className="configuration-retry-save"
+          data-testid="retry-mutation-error"
+          onClick={onRetryMutation}
+        >
+          <RotateCcw size={12} aria-hidden="true" />
+          {retryMutationLabel ?? "重试"}
+        </button>
+      ) : null}
+      {error && onDismissError ? (
+        <button
+          type="button"
+          className="configuration-retry-save"
+          data-testid="clear-mutation-error"
+          onClick={onDismissError}
+        >
+          <XIcon size={12} aria-hidden="true" />
+          清除
         </button>
       ) : null}
     </div>
@@ -497,6 +523,9 @@ export function ConfigurationDockShell({
           setModelPopoverOpen,
           providerManager,
           closeCanvasLayerRef,
+          sessionID,
+          isCurrentSession,
+          setError,
         })
       }
     >
@@ -532,6 +561,9 @@ function handleDockKeyDown(
     setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
     providerManager: ProviderManagerHandle;
     closeCanvasLayerRef: RefObject<() => void>;
+    sessionID: RefObject<number>;
+    isCurrentSession: (session: number) => boolean;
+    setError: Dispatch<SetStateAction<string>>;
   },
 ): void {
   if (shouldIsolateOverlayUndo(event.nativeEvent)) {
@@ -556,7 +588,12 @@ function handleDockKeyDown(
     event.preventDefault();
     event.stopPropagation();
     if (!context.readOnly && context.onUndo) {
-      void context.onUndo();
+      const session = context.sessionID.current;
+      void context.onUndo().catch((cause) => {
+        if (context.isCurrentSession(session)) {
+          context.setError(formatConfigurationError(cause));
+        }
+      });
     }
     return;
   }

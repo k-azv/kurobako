@@ -295,6 +295,64 @@ describe("PromptEditor and NodeConfiguration integration", () => {
     expect(savedPrompts).toEqual(["基于"]);
   });
 
+  test("switching nodeID right after compositionend still flushes confirmed IME text to the previous node", async () => {
+    const capture = captureViews();
+    const drafts: Record<string, NodeDraft> = {
+      "node-a": makeDraft({ prompt: "节点A" }),
+      "node-b": makeDraft({ prompt: "节点B" }),
+    };
+    const saves: Array<{ nodeID: string; patch: NodeConfigPatch }> = [];
+    installMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]) });
+      if (method === "Nodes.GetNodeDraft") return structuredClone(drafts[String(args[0])]!);
+      if (method === "Nodes.UpdateNodeConfig") {
+        const targetNodeID = String(args[0]);
+        const patch = args[1] as NodeConfigPatch;
+        saves.push({ nodeID: targetNodeID, patch });
+        drafts[targetNodeID] = {
+          ...drafts[targetNodeID]!,
+          revision: drafts[targetNodeID]!.revision + 1,
+          prompt: patch.prompt ?? drafts[targetNodeID]!.prompt,
+        };
+        return structuredClone(drafts[targetNodeID]!);
+      }
+      return [];
+    });
+
+    const nodeElement = (nodeID: string) => (
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID={nodeID}
+          projectID="project"
+          anchor={anchorFor(nodeID)}
+          failureTask={null}
+          suspended={false}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>
+    );
+
+    const rendered = await render(nodeElement("node-a"));
+    registerCleanup(settle);
+    await waitFor(() => capture.views.size === 1, "editor ready");
+    const dom = rendered.container.querySelector<HTMLElement>(".configuration-prompt-input")!;
+    const view = [...capture.views][0]!;
+    await waitFor(() => view.state.doc.textContent === "节点A", "node-a loaded");
+
+    await startComp(dom);
+    // 同步帧内 compositionend 后立即切换节点到 node-b，微任务结算前旧会话写入上下文必须保活
+    await act(async () => {
+      view.dispatch(view.state.tr.insertText("拼音", endPos(view)));
+      dom.dispatchEvent(compEvent("compositionend"));
+      await rendered.rerender(nodeElement("node-b"));
+    });
+    await act(async () => flushAllEntityWriters());
+    await waitFor(() => view.state.doc.textContent === "节点B", "node-b loaded");
+    expect(saves).toEqual([{ nodeID: "node-a", patch: { prompt: "节点A拼音" } }]);
+  });
+
   test("configuration flushes dirty prompt edits before validation and generation submission", async () => {
     const capture = captureViews();
     let draft: NodeDraft = makeDraft({ prompt: "旧提示词" });

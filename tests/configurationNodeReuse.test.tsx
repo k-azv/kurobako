@@ -6,8 +6,8 @@ import { resetConfigurationCaches } from "@/features/configuration/Configuration
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ConfigurationModeRow } from "@/features/configuration/configurationPanelView";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import type { NodeConfigPatch, NodeDraft } from "@/mygo";
-import { click, render, waitFor } from "./helpers/dom";
+import type { ModelCapabilities, NodeConfigPatch, NodeDraft } from "@/mygo";
+import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
   makeAsset,
@@ -15,6 +15,7 @@ import {
   makeInputMode,
   makeMediaPreview,
   makeNode,
+  nodeReferenceSlot,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
@@ -353,5 +354,693 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     );
     await waitFor(() => patches.length === 2, "add asset reference saved");
     expect(patches[1]).toEqual({ expected_revision: 8, references: [addedSlot] });
+  });
+
+  test("guards draft revision monotonically, lifts deletedSources on restored, and rejects out-of-order loadSources", async () => {
+    resetConfigurationCaches();
+    let listener: ((change: { resource: string; kind: string; id?: string }) => void) | undefined;
+    const staleDraftGate = Promise.withResolvers<NodeDraft>();
+    const slowSourceGate = Promise.withResolvers<ReturnType<typeof makeNode>>();
+    let draftFetches = 0;
+    let srcAFetches = 0;
+    let draft = makeDraft({
+      revision: 5,
+      prompt: "最新修订提示词",
+      references: [nodeReferenceSlot("src-a", "asset-a", "reference")],
+    });
+    const sourceNodes: Record<string, ReturnType<typeof makeNode>> = {
+      "src-a": makeNode({ id: "src-a", type: "text", text_body: "原始文本A" }),
+      "src-b": makeNode({ id: "src-b", type: "text", text_body: "最新文本B" }),
+    };
+
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string, ...args: unknown[]) => {
+        if (method === "Nodes.GetNode") {
+          const id = String(args[0]);
+          if (id === "node-mono") {
+            return makeNode({
+              id,
+              type: "video",
+              node_references: [
+                { source_node_id: "src-a", source_type: "text", current_asset_id: "" },
+                { source_node_id: "src-b", source_type: "text", current_asset_id: "" },
+              ],
+            });
+          }
+          if (id === "src-a") {
+            srcAFetches += 1;
+            if (srcAFetches === 1) return slowSourceGate.promise;
+            return structuredClone(sourceNodes["src-a"]!);
+          }
+          return structuredClone(sourceNodes[id]!);
+        }
+        if (method === "Nodes.GetNodeDraft") {
+          draftFetches += 1;
+          if (draftFetches === 2) return staleDraftGate.promise;
+          return structuredClone(draft);
+        }
+        if (method === "Generation.ListModels") return [];
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: (name: string, cb: (change: { resource: string; kind: string; id?: string }) => void) => {
+        if (name === "resourceChanged") listener = cb;
+        return () => {};
+      },
+    };
+    registerCleanup(() => {
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+      resetConfigurationCaches();
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-mono"
+          projectID="project"
+          anchor={{
+            nodeID: "node-mono",
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    await waitFor(
+      () => view.container.querySelector(".ProseMirror")?.textContent === "最新修订提示词",
+      "initial rev 5 loaded",
+    );
+
+    // 触发一次将返回低修订号 (rev 2) 的草稿重读，不应覆写当前 rev 5 的提示词
+    await act(async () => listener?.({ resource: "node", kind: "updated", id: "node-mono" }));
+    await act(async () =>
+      staleDraftGate.resolve(makeDraft({ revision: 2, prompt: "过期低版本" })),
+    );
+    await flushMicrotasks();
+    expect(view.container.querySelector(".ProseMirror")?.textContent).toBe("最新修订提示词");
+
+    // 切换引用到 src-b，再让早先的 src-a 慢响应到达：不得覆盖 src-b
+    draft = makeDraft({
+      revision: 6,
+      prompt: "最新修订提示词",
+      references: [nodeReferenceSlot("src-b", "asset-b", "reference")],
+    });
+    await act(async () => listener?.({ resource: "node", kind: "updated", id: "node-mono" }));
+    await waitFor(() => view.container.textContent.includes("最新文本B"), "src-b displayed");
+    await act(async () =>
+      slowSourceGate.resolve(makeNode({ id: "src-a", type: "text", text_body: "迟到文本A" })),
+    );
+    await flushMicrotasks();
+    expect(view.container.textContent).toContain("最新文本B");
+    expect(view.container.textContent).not.toContain("迟到文本A");
+
+    // 恢复指向 src-a，删除再恢复 src-a：restored 事件必须解除 deletedSources 屏蔽并重新加载文本
+    draft = makeDraft({
+      revision: 7,
+      prompt: "最新修订提示词",
+      references: [nodeReferenceSlot("src-a", "asset-a", "reference")],
+    });
+    await act(async () => listener?.({ resource: "node", kind: "updated", id: "node-mono" }));
+    await waitFor(() => view.container.textContent.includes("原始文本A"), "src-a restored to draft");
+
+    await act(async () => listener?.({ resource: "node", kind: "deleted", id: "src-a" }));
+    await waitFor(() => !view.container.textContent.includes("原始文本A"), "deleted source masked");
+
+    sourceNodes["src-a"] = makeNode({ id: "src-a", type: "text", text_body: "恢复后文本A" });
+    await act(async () => listener?.({ resource: "node", kind: "restored", id: "src-a" }));
+    await waitFor(() => view.container.textContent.includes("恢复后文本A"), "restored source reloaded");
+  });
+
+  test("disables old controls during model switch, sends expected provider/model, and blocks generate on mutationError until cleared", async () => {
+    resetConfigurationCaches();
+    const modelSwitchGate = Promise.withResolvers<void>();
+    let failParamWrite = true;
+    const patches: NodeConfigPatch[] = [];
+
+    const modelA: ModelCapabilities = {
+      id: "model-a",
+      label: "模型 A",
+      provider_id: "prov-a",
+      provider_name: "服务商 A",
+      preset_id: "",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "mode-a", label: "模式 A" })],
+      parameters: [
+        {
+          key: "duration",
+          label: "时长",
+          kind: "select",
+          default: "5",
+          options: [
+            { value: "5", label: "5" },
+            { value: "10", label: "10" },
+          ],
+          advanced: false,
+          dynamic_options: false,
+        },
+      ],
+      constraints: [],
+    };
+    const modelB: ModelCapabilities = {
+      ...modelA,
+      id: "model-b",
+      label: "模型 B",
+      provider_id: "prov-b",
+      provider_name: "服务商 B",
+      modes: [makeInputMode({ id: "mode-b", label: "模式 B" })],
+    };
+
+    let draft = makeDraft({
+      revision: 1,
+      provider_id: "prov-a",
+      model_id: "model-a",
+      input_mode: "mode-a",
+      prompt: "提示词",
+      params: { duration: "5" },
+    });
+
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string, ...args: unknown[]) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: "node-mut", type: "video" });
+        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+        if (method === "Generation.ListModels") return [modelA, modelB];
+        if (method === "Nodes.UpdateNodeConfig") {
+          const patch = args[1] as NodeConfigPatch;
+          patches.push(structuredClone(patch));
+          if (patch.model_id === "model-b") {
+            await modelSwitchGate.promise;
+            draft = {
+              ...draft,
+              revision: draft.revision + 1,
+              provider_id: "prov-b",
+              model_id: "model-b",
+              input_mode: "mode-b",
+            };
+            return structuredClone(draft);
+          }
+          if (patch.params && failParamWrite) {
+            throw new Error("参数写入失败");
+          }
+          draft = {
+            ...draft,
+            revision: draft.revision + 1,
+            ...(patch.input_mode ? { input_mode: patch.input_mode } : {}),
+            ...(patch.params ? { params: { ...draft.params, ...patch.params } } : {}),
+          };
+          return structuredClone(draft);
+        }
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+      resetConfigurationCaches();
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-mut"
+          projectID="project"
+          anchor={{
+            nodeID: "node-mut",
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    const dock = () => view.byTestID("node-configuration-dock");
+    const generateBtn = () =>
+      view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    const modeBtn = () =>
+      view.container.querySelector<HTMLButtonElement>(".configuration-mode-tabs button")!;
+    const paramTrigger = () =>
+      view.container.querySelector<HTMLButtonElement>('[aria-label="时长"]')!;
+
+    await waitFor(() => !generateBtn().disabled, "ready");
+
+    // 模型切换在途期间禁用旧模型的输入模式和参数控件
+    await click(view.byTestID("configuration-model-trigger"));
+    await waitFor(
+      () => Boolean(document.querySelector('[data-model-id="model-b"]')),
+      "model popover",
+    );
+    await click(document.querySelector<HTMLElement>('[data-model-id="model-b"]')!);
+    await waitFor(() => modeBtn().disabled && paramTrigger().hasAttribute("data-disabled") || paramTrigger().getAttribute("aria-disabled") === "true" || (paramTrigger() as HTMLButtonElement).disabled, "controls disabled during model switch");
+    expect(modeBtn().disabled).toBe(true);
+
+    await act(async () => modelSwitchGate.resolve());
+    await waitFor(() => modeBtn().textContent === "模式 B" && !modeBtn().disabled, "model switched");
+
+    // 切换输入模式携带 expected_provider_id / expected_model_id
+    await click(modeBtn());
+    await waitFor(() => patches.some((patch) => patch.input_mode === "mode-b"), "mode patch sent");
+    expect(patches.find((patch) => patch.input_mode === "mode-b")).toMatchObject({
+      expected_provider_id: "prov-b",
+      expected_model_id: "model-b",
+    });
+
+    // 参数写入失败设置 mutationError 阻塞生成，清除/重试恢复
+    await act(async () => {
+      paramTrigger().click();
+    });
+    await waitFor(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('[role="option"]')].some(
+          (item) => item.textContent?.includes("10"),
+        ),
+      "duration options",
+    );
+    await click(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+        item.textContent?.includes("10"),
+      )!,
+    );
+    await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "mutation error shown");
+    expect(patches.at(-1)).toMatchObject({
+      params: { duration: "10" },
+      expected_provider_id: "prov-b",
+      expected_model_id: "model-b",
+    });
+    expect(dock().dataset.draftFailed).toBe("true");
+    expect(generateBtn().disabled).toBe(true);
+    expect(generateBtn().dataset.generateState).toBe("invalid");
+
+    // 点击重试恢复并解除阻塞
+    failParamWrite = false;
+    await click(view.byTestID("retry-mutation-error"));
+    await waitFor(() => !view.queryTestID("configuration-feedback"), "mutation retry recovered");
+    expect(dock().dataset.draftFailed).toBe("false");
+    expect(generateBtn().disabled).toBe(false);
+  });
+
+  test("changeNodeType serializes on entity queue and supports independent partial recovery retry", async () => {
+    resetConfigurationCaches();
+    let failDraftFetchOnce = true;
+    const calls: string[] = [];
+    const imageModel: ModelCapabilities = {
+      id: "img-m",
+      label: "图片模型",
+      provider_id: "p",
+      provider_name: "P",
+      preset_id: "",
+      protocol: "",
+      node_kind: "image",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "t2i", label: "文生图" })],
+      parameters: [],
+      constraints: [],
+    };
+    let currentType = "video";
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string, ...args: unknown[]) => {
+        calls.push(method);
+        if (method === "Nodes.GetNode") return makeNode({ id: "node-type", type: currentType });
+        if (method === "Nodes.GetNodeDraft") {
+          if (currentType === "image" && failDraftFetchOnce) {
+            failDraftFetchOnce = false;
+            throw new Error("草稿读取超时");
+          }
+          return makeDraft({
+            revision: currentType === "image" ? 2 : 1,
+            provider_id: "p",
+            model_id: "img-m",
+            input_mode: "t2i",
+            prompt: "切换后提示词",
+          });
+        }
+        if (method === "Generation.ListModels") {
+          return String(args[0]) === "image" ? [imageModel] : [];
+        }
+        if (method === "Nodes.ChangeNodeType") {
+          currentType = String(args[1]);
+          return makeNode({ id: "node-type", type: currentType });
+        }
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+      resetConfigurationCaches();
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-type"
+          projectID="project"
+          anchor={{
+            nodeID: "node-type",
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    const typeSelect = () =>
+      view.container.querySelector<HTMLButtonElement>('[aria-label="节点类型"]')!;
+    await waitFor(() => !typeSelect().disabled, "type select ready");
+    await click(typeSelect());
+    await waitFor(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('[role="option"]')].some(
+          (item) => item.textContent === "图片",
+        ),
+      "image type option",
+    );
+    await click(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (item) => item.textContent === "图片",
+      )!,
+    );
+
+    await waitFor(() => Boolean(view.queryTestID("retry-mutation-error")), "recovery retry shown");
+    // 模型目录已独立恢复，无需重复拉取模型
+    expect(view.byTestID("configuration-model-trigger").textContent).toContain("选择模型");
+    const callsBeforeRetry = calls.length;
+    await click(view.byTestID("retry-mutation-error"));
+    await waitFor(() => !view.queryTestID("configuration-feedback"), "draft recovery completed");
+    expect(calls.slice(callsBeforeRetry)).toEqual(["Nodes.GetNodeDraft"]);
+    expect(view.byTestID("configuration-model-trigger").textContent).toContain("图片模型");
+  });
+
+  test("waits for in-flight uploads before generate and enforces reserved upload quota on rapid drops", async () => {
+    resetConfigurationCaches();
+    const originalFetch = globalThis.fetch;
+    const uploadGate = Promise.withResolvers<void>();
+    const submitted = Promise.withResolvers<void>();
+    let beginUploads = 0;
+    const calls: string[] = [];
+
+    let draft = makeDraft({
+      revision: 1,
+      prompt: "带图生成",
+      input_mode: "ref",
+      reference_admission: {
+        ready: true,
+        kinds: {
+          image: {
+            accepted: true,
+            used: 0,
+            has_limit: true,
+            limit: 1,
+            role_available: true,
+            default_role: "reference",
+          },
+        },
+      },
+    });
+    const uploadedSlot = independentReferenceSlot("pending-1", "reference", makeMediaPreview());
+
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        calls.push(method);
+        if (method === "Nodes.GetNode") return makeNode({ id: "node-up", type: "video" });
+        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+        if (method === "Generation.ListModels") return [];
+        if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+        if (method === "Assets.BeginPendingUpload") {
+          beginUploads += 1;
+          return makeAsset({ id: "pending-1", kind: "image", name: "a.png" });
+        }
+        if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:4567/upload";
+        if (method === "Nodes.PlanNodeDraftEdit") {
+          return structuredClone({ ...draft, references: [uploadedSlot] });
+        }
+        if (method === "Nodes.UpdateNodeConfig") {
+          draft = {
+            ...draft,
+            revision: 2,
+            references: [uploadedSlot],
+            reference_admission: {
+              ready: true,
+              kinds: {
+                image: {
+                  accepted: true,
+                  used: 1,
+                  has_limit: true,
+                  limit: 1,
+                  role_available: false,
+                },
+              },
+            },
+          };
+          return structuredClone(draft);
+        }
+        if (method === "Nodes.ValidateNodeConfig") return { valid: true, errors: [], warnings: [] };
+        if (method === "Nodes.SubmitNodeTask") return (submitted.resolve(), {});
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: () => () => {},
+    };
+    globalThis.fetch = (async () => {
+      await uploadGate.promise;
+      return {
+        ok: true,
+        json: async () => makeAsset({ id: "pending-1", kind: "image", name: "a.png" }),
+        text: async () => "",
+      } as unknown as Response;
+    }) as typeof fetch;
+    registerCleanup(() => {
+      globalThis.fetch = originalFetch;
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+      resetConfigurationCaches();
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-up"
+          projectID="project"
+          anchor={{
+            nodeID: "node-up",
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    const generateBtn = () =>
+      view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    await waitFor(() => !generateBtn().disabled, "ready");
+
+    const dropZone = view.container.querySelector<HTMLElement>(".configuration-slots")!;
+    const makeDropEvent = (name: string) => {
+      const file = new File(["bytes"], name, { type: "image/png" });
+      const event = new Event("drop", { bubbles: true, cancelable: true }) as unknown as {
+        dataTransfer: unknown;
+      };
+      event.dataTransfer = {
+        files: [file],
+        items: [{ kind: "file", getAsFile: () => file }],
+        types: ["Files"],
+      };
+      return event as unknown as Event;
+    };
+
+    // 连续拖入两张图（配额上限为 1）：第二张应被预留配额拦住不启动传输；同期点击生成须等待第一张上传落盘完成后再提交
+    await act(async () => {
+      dropZone.dispatchEvent(makeDropEvent("first.png"));
+      dropZone.dispatchEvent(makeDropEvent("second.png"));
+      generateBtn().click();
+    });
+
+    expect(beginUploads).toBe(1);
+    expect(view.queryTestID("configuration-notice")?.textContent).toContain(
+      "该输入模式最多支持 1 个图片参考",
+    );
+    expect(generateBtn().disabled).toBe(true);
+    expect(calls).not.toContain("Nodes.SubmitNodeTask");
+
+    await act(async () => {
+      uploadGate.resolve();
+      await submitted.promise;
+    });
+    expect(calls.indexOf("Nodes.UpdateNodeConfig")).toBeLessThan(
+      calls.indexOf("Nodes.SubmitNodeTask"),
+    );
+  });
+
+  test("aborts generate and preserves error when awaited upload fails, then clears via dismiss", async () => {
+    resetConfigurationCaches();
+    const originalFetch = globalThis.fetch;
+    const uploadGate = Promise.withResolvers<void>();
+    const calls: string[] = [];
+    const draft = makeDraft({
+      revision: 1,
+      prompt: "带图生成",
+      input_mode: "ref",
+      reference_admission: {
+        ready: true,
+        kinds: {
+          image: {
+            accepted: true,
+            used: 0,
+            has_limit: true,
+            limit: 1,
+            role_available: true,
+            default_role: "reference",
+          },
+        },
+      },
+    });
+
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        calls.push(method);
+        if (method === "Nodes.GetNode") return makeNode({ id: "node-up-fail", type: "video" });
+        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+        if (method === "Generation.ListModels") return [];
+        if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+        if (method === "Assets.BeginPendingUpload") {
+          return makeAsset({ id: "pending-fail", kind: "image", name: "fail.png" });
+        }
+        if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:4567/upload";
+        if (method === "Assets.FailPendingUpload") {
+          return makeAsset({ id: "pending-fail", kind: "image", name: "fail.png" });
+        }
+        throw new Error(`Unexpected call: ${method}`);
+      },
+      on: () => () => {},
+    };
+    globalThis.fetch = (async () => {
+      await uploadGate.promise;
+      return {
+        ok: false,
+        text: async () => "upload failed",
+      } as unknown as Response;
+    }) as typeof fetch;
+    registerCleanup(() => {
+      globalThis.fetch = originalFetch;
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+      resetConfigurationCaches();
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-up-fail"
+          projectID="project"
+          anchor={{
+            nodeID: "node-up-fail",
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    const generateBtn = () =>
+      view.container.querySelector<HTMLButtonElement>(".configuration-generate")!;
+    await waitFor(() => !generateBtn().disabled, "ready");
+
+    const dropZone = view.container.querySelector<HTMLElement>(".configuration-slots")!;
+    const file = new File(["bytes"], "fail.png", { type: "image/png" });
+    const event = new Event("drop", { bubbles: true, cancelable: true }) as unknown as {
+      dataTransfer: unknown;
+    };
+    event.dataTransfer = {
+      files: [file],
+      items: [{ kind: "file", getAsFile: () => file }],
+      types: ["Files"],
+    };
+
+    await act(async () => {
+      dropZone.dispatchEvent(event as unknown as Event);
+      generateBtn().click();
+    });
+    await act(async () => uploadGate.resolve());
+
+    await waitFor(() => Boolean(view.queryTestID("clear-mutation-error")), "upload failure shown");
+    expect(calls).not.toContain("Nodes.ValidateNodeConfig");
+    expect(calls).not.toContain("Nodes.SubmitNodeTask");
+    expect(generateBtn().disabled).toBe(true);
+
+    await click(view.byTestID("clear-mutation-error"));
+    await waitFor(() => !view.queryTestID("configuration-feedback"), "error cleared");
+    expect(generateBtn().disabled).toBe(false);
   });
 });

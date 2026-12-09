@@ -65,7 +65,9 @@ const optionRequests = new Map<string, { providerID: string }>();
 
 const modelCache = new Map<string, ModelCapabilities[]>();
 const modelInFlight = new Map<string, Promise<ModelCapabilities[]>>();
+const modelKindGenerations = new Map<string, number>();
 let modelCacheEpoch = 0;
+let modelResetSeq = 0;
 let unsubscribeProviderEvents: (() => void) | null = null;
 
 function optionKey(providerID: string, parameterKey: string): string {
@@ -159,20 +161,34 @@ export function loadModelsCached(
     if (pending) return pending;
   }
   const epoch = modelCacheEpoch;
-  const request = api.generation.listModels(nodeKind).then((models) => {
-    if (modelInFlight.get(nodeKind) === request) {
-      modelInFlight.delete(nodeKind);
-    }
-    if (epoch === modelCacheEpoch) {
+  const resetSeq = modelResetSeq;
+  const generation = (modelKindGenerations.get(nodeKind) ?? 0) + 1;
+  modelKindGenerations.set(nodeKind, generation);
+  const request = api.generation.listModels(nodeKind).then(
+    (models): Promise<ModelCapabilities[]> | ModelCapabilities[] => {
+      if (modelInFlight.get(nodeKind) === request) {
+        modelInFlight.delete(nodeKind);
+      }
+      if (resetSeq !== modelResetSeq) {
+        return models;
+      }
+      if (epoch !== modelCacheEpoch || modelKindGenerations.get(nodeKind) !== generation) {
+        const latestPending = modelInFlight.get(nodeKind);
+        if (latestPending) return latestPending;
+        const latestCached = modelCache.get(nodeKind);
+        if (latestCached) return latestCached;
+        return loadModelsCached(nodeKind, false);
+      }
       modelCache.set(nodeKind, models);
-    }
-    return models;
-  });
-  request.catch(() => {
-    if (modelInFlight.get(nodeKind) === request) {
-      modelInFlight.delete(nodeKind);
-    }
-  });
+      return models;
+    },
+    (cause: unknown) => {
+      if (modelInFlight.get(nodeKind) === request) {
+        modelInFlight.delete(nodeKind);
+      }
+      throw cause;
+    },
+  );
   modelInFlight.set(nodeKind, request);
   return request;
 }
@@ -180,9 +196,11 @@ export function loadModelsCached(
 export function resetConfigurationCaches(): void {
   unsubscribeProviderEvents?.();
   unsubscribeProviderEvents = null;
+  modelResetSeq += 1;
   modelCacheEpoch += 1;
   modelCache.clear();
   modelInFlight.clear();
+  modelKindGenerations.clear();
   optionRequests.clear();
   optionStore.setState({ lists: new Map() });
 }
