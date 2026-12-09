@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -31,7 +32,11 @@ func newMediaUploadHandler(
 			value, err := assets.CompletePendingUpload(
 				request.Context(), assetID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
 			if err != nil {
-				http.Error(response, err.Error(), http.StatusBadRequest)
+				status := http.StatusBadRequest
+				if errors.Is(err, asset.ErrUploadInProgress) {
+					status = http.StatusConflict
+				}
+				http.Error(response, err.Error(), status)
 				return
 			}
 			writeUploadJSON(response, value)

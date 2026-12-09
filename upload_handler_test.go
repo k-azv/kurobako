@@ -4,16 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
+	"github.com/k-azv/kurobako/internal/undo"
 )
 
 func uploadEndpoint(t *testing.T, services *appServices, path, origin string, params map[string]string) string {
@@ -286,5 +290,139 @@ func TestMediaUploadHandlerPendingRoute(t *testing.T) {
 	}
 	if files := managedFiles(t, services.media.Root()); len(files) != 1 {
 		t.Fatalf("managed files after corrupt pending = %v", files)
+	}
+}
+
+type failingBlobHolderChecker struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (c *failingBlobHolderChecker) BlobHolders(context.Context, string) ([]asset.BlobHolder, error) {
+	c.mu.Lock()
+	err := c.err
+	c.mu.Unlock()
+	return nil, err
+}
+
+func (c *failingBlobHolderChecker) clear() {
+	c.mu.Lock()
+	c.err = nil
+	c.mu.Unlock()
+}
+
+func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndUnifiesFirstFill(t *testing.T) {
+	t.Parallel()
+	services := openAppServices(t)
+	ctx := context.Background()
+	projAPI := projectsAPI{service: services.projects, undo: services.undo}
+	nodeAPI := nodesAPI{service: services.nodes, undo: services.undo}
+
+	// 1. 统一空节点首填语义：FillEmptyNodeFromAsset 与 FillEmptyNodeFromMediaFile 均不压入替换撤销项
+	proj, err := projAPI.CreateProject(ctx, "统一首填与删项清栈")
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyNode, err := projAPI.CreateCanvasNode(ctx, proj.ID, "image", 10, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgAsset, err := services.assets.ImportImageFile(ctx, proj.ID, testkit.WritePNG(t, "", "first.png", 4, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nodeAPI.FillEmptyNodeFromAsset(ctx, emptyNode.Node.ID, imgAsset.ID); err != nil {
+		t.Fatal(err)
+	}
+	st, err := services.undo.State(ctx, proj.ID)
+	if err != nil || st.Depth != 1 || st.NextKind != undo.KindCreateNode {
+		t.Fatalf("FillEmptyNodeFromAsset pushed unexpected undo entry: %#v, err=%v", st, err)
+	}
+
+	// 2. DeleteProject 数据库事务提交后即便 Blob 回收失败，也必须清空项目撤销栈并注销活跃 pending
+	pending, err := services.assets.BeginPendingUpload(ctx, proj.ID, "image", "orphan.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sentinel := errors.New("reclaim failed sentinel")
+	checker := &failingBlobHolderChecker{err: sentinel}
+	services.assets.RegisterBlobHolderChecker(checker)
+	delErr := projAPI.DeleteProject(ctx, proj.ID)
+	if !errors.Is(delErr, sentinel) || !errors.Is(delErr, project.ErrProjectReclaimFailed) {
+		t.Fatalf("DeleteProject err = %v, want wrapped sentinel + ErrProjectReclaimFailed", delErr)
+	}
+	afterClear, err := services.undo.State(ctx, proj.ID)
+	if err != nil || afterClear.CanUndo || afterClear.Depth != 0 {
+		t.Fatalf("undo stack leaked after committed DeleteProject: %#v, err=%v", afterClear, err)
+	}
+	checker.clear()
+	if err := services.assets.CleanupIncompleteArchives(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := services.assets.GetAsset(ctx, pending.ID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("pending upload survived DeleteProject: err=%v", err)
+	}
+
+	// 3. 并发重复 POST /upload/pending 仅一个成功（200），重复请求返回 409 Conflict
+	proj2, err := projAPI.CreateProject(ctx, "并发 pending HTTP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending2, err := services.assets.BeginPendingUpload(ctx, proj2.ID, "image", "http-race.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := "http://localhost:5173"
+	endpoint := uploadEndpoint(t, services, "/upload/pending", origin, map[string]string{
+		"asset_id": pending2.ID, "name": "http-race.png",
+	})
+	pngData := testkit.PNG(6, 4)
+	pr, pw := io.Pipe()
+	started := make(chan struct{})
+	var (
+		firstStatus int
+		wg          sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		req, err := http.NewRequest(http.MethodPost, endpoint, pr)
+		if err != nil {
+			return
+		}
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "image/png")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.ReadAll(resp.Body)
+		firstStatus = resp.StatusCode
+	}()
+	go func() {
+		_, _ = pw.Write(pngData[:8])
+		close(started)
+	}()
+	<-started
+	// 等待服务端真正进入 CompletePendingUpload 并创建临时归档文件（此时已认领上传权）后再发重复 POST
+	testkit.Eventually(t, 0, "first pending upload creates temp archive", func() bool {
+		entries, err := os.ReadDir(services.media.Root())
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), "import-") && strings.HasSuffix(entry.Name(), ".tmp") {
+				return true
+			}
+		}
+		return false
+	})
+	secondStatus, _, _ := doMediaUpload(t, http.MethodPost, endpoint, origin, "image/png", []byte("corrupt"))
+	_, _ = pw.Write(pngData[8:])
+	_ = pw.Close()
+	wg.Wait()
+	if firstStatus != http.StatusOK || secondStatus != http.StatusConflict {
+		t.Fatalf("concurrent /upload/pending statuses = (%d, %d), want (200, 409)", firstStatus, secondStatus)
 	}
 }

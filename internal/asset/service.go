@@ -120,14 +120,16 @@ type Service struct {
 	blobCheckers    []BlobHolderChecker
 	projectCheckers []ProjectChecker
 	activePending   map[string]*pendingUploadState
+	activeArchives  map[string]*pendingUploadState
 }
 
 func New(store *platform.Store, changes *platform.Changes, media *platform.MediaServer) *Service {
 	return &Service{
-		store:         store,
-		changes:       changes,
-		media:         media,
-		activePending: map[string]*pendingUploadState{},
+		store:          store,
+		changes:        changes,
+		media:          media,
+		activePending:  map[string]*pendingUploadState{},
+		activeArchives: map[string]*pendingUploadState{},
 	}
 }
 
@@ -198,7 +200,6 @@ func Migrations() []platform.Migration {
 			)`},
 			{SQL: `CREATE INDEX project_assets_project_kind ON project_assets(project_id,kind)`},
 			{SQL: `CREATE INDEX project_assets_blob ON project_assets(blob_id)`},
-			{SQL: `CREATE INDEX project_assets_status ON project_assets(status) WHERE status<>'ready'`},
 			{SQL: `CREATE TABLE asset_metadata(
 				asset_id TEXT PRIMARY KEY,
 				project_id TEXT NOT NULL,
@@ -227,6 +228,11 @@ func Migrations() []platform.Migration {
 				UNIQUE(output_asset_id,slot_index)
 			)`},
 			{SQL: `CREATE INDEX asset_metadata_inputs_input_asset ON asset_metadata_inputs(input_asset_id) WHERE input_asset_id IS NOT NULL`},
+		},
+	}, {
+		Version: 8,
+		Statements: []sqlite.Statement{
+			{SQL: `CREATE INDEX project_assets_status ON project_assets(status) WHERE status<>'ready'`},
 		},
 	}}
 }
@@ -357,7 +363,7 @@ func (service *Service) ListProjectAssets(ctx context.Context, projectID string)
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx, `SELECT `+projectAssetColumns+`
 			FROM project_assets pa
-			WHERE pa.project_id=? AND pa.kind!='text' ORDER BY pa.id`, projectID)
+			WHERE pa.project_id=? AND pa.kind!='text' AND pa.status='ready' ORDER BY pa.id`, projectID)
 		if err != nil {
 			return err
 		}

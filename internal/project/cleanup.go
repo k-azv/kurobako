@@ -9,12 +9,15 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-var ErrProjectHasActiveTasks = errors.New("project: non-terminal generation tasks")
+var (
+	ErrProjectHasActiveTasks = errors.New("project: non-terminal generation tasks")
+	ErrProjectReclaimFailed  = errors.New("project: post-commit blob reclaim failed")
+)
 
 type Deletion interface {
 	HasNonTerminalTasks(ctx context.Context, projectID string) (bool, error)
 	PrepareCleanup(ctx context.Context, projectID string) (CleanupPlan, error)
-	ReclaimBlobs(ctx context.Context, libraryBlobIDs, projectAssetBlobIDs []string) error
+	ReclaimBlobs(ctx context.Context, projectID string, libraryBlobIDs, projectAssetBlobIDs []string) error
 }
 
 type CleanupPlan struct {
@@ -67,7 +70,10 @@ func (service *Service) DeleteProject(ctx context.Context, id string) (err error
 			return operationErr
 		}
 		deleted = true
-		return service.deletion.ReclaimBlobs(ctx, cleanup.LibraryBlobIDs, cleanup.ProjectAssetBlobIDs)
+		if reclaimErr := service.deletion.ReclaimBlobs(ctx, id, cleanup.LibraryBlobIDs, cleanup.ProjectAssetBlobIDs); reclaimErr != nil {
+			return fmt.Errorf("%w: %w", ErrProjectReclaimFailed, reclaimErr)
+		}
+		return nil
 	})
 	if deleted {
 		service.changes.Publish(platform.Change{

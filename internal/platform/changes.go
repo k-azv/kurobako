@@ -29,12 +29,21 @@ type CanvasLayoutChange struct {
 
 var ResourceChanged = mygo.NewEvent[Change]("resourceChanged")
 
+type queuedDelivery struct {
+	events []Change
+	subs   []func(Change)
+}
+
 type Changes struct {
 	mu       sync.Mutex
 	next     uint64
 	revision uint64
 	subs     map[uint64]func(Change)
-	released bool
+	// pending 与 delivering 组成单 drainer FIFO 队列：revision 分配与入队在同一锁内完成，
+	// 保证订阅者和前端严格按 Revision 升序收到事件，同时允许订阅回调内重入 Publish 而不死锁
+	pending    []queuedDelivery
+	delivering bool
+	released   bool
 }
 
 func NewChanges() *Changes {
@@ -99,6 +108,10 @@ func (changes *Changes) PublishBatch(batch ...Change) {
 	}
 
 	changes.mu.Lock()
+	if changes.released {
+		changes.mu.Unlock()
+		return
+	}
 	subs := make([]func(Change), 0, len(changes.subs))
 	for _, fn := range changes.subs {
 		subs = append(subs, fn)
@@ -107,19 +120,39 @@ func (changes *Changes) PublishBatch(batch ...Change) {
 		changes.revision++
 		unique[index].Revision = changes.revision
 	}
-	changes.mu.Unlock()
-
-	for _, change := range unique {
-		for _, fn := range subs {
-			fn(change)
-		}
-		_ = ResourceChanged.Broadcast(change)
+	changes.pending = append(changes.pending, queuedDelivery{events: unique, subs: subs})
+	if changes.delivering {
+		changes.mu.Unlock()
+		return
 	}
+	changes.delivering = true
+	for len(changes.pending) > 0 {
+		item := changes.pending[0]
+		changes.pending[0] = queuedDelivery{}
+		changes.pending = changes.pending[1:]
+		changes.mu.Unlock()
+
+		for _, change := range item.events {
+			for _, fn := range item.subs {
+				fn(change)
+			}
+			_ = ResourceChanged.Broadcast(change)
+		}
+
+		changes.mu.Lock()
+		if changes.released {
+			changes.pending = nil
+			break
+		}
+	}
+	changes.delivering = false
+	changes.mu.Unlock()
 }
 
 func (changes *Changes) Close() {
 	changes.mu.Lock()
 	changes.released = true
 	changes.subs = nil
+	changes.pending = nil
 	changes.mu.Unlock()
 }

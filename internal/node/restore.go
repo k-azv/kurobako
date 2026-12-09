@@ -330,14 +330,6 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 		if err != nil {
 			return err
 		}
-		referenceStatements := make([]sqlite.Statement, 0, len(survivingReferences))
-		for _, reference := range survivingReferences {
-			referenceStatements = append(referenceStatements, sqlite.Statement{
-				SQL: `INSERT INTO node_references(source_node_id,target_node_id)
-					VALUES(?,?) ON CONFLICT DO NOTHING`,
-				Args: []any{reference.SourceNodeID, reference.TargetNodeID},
-			})
-		}
 		configStatements := make([]sqlite.Statement, 0, len(candidates))
 		for _, candidate := range candidates {
 			if !candidate.restorable || !candidate.hasConfig {
@@ -350,9 +342,21 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			configStatements = append(configStatements, draftStatements...)
 		}
 
+		finalNodeKinds := make(map[string]string, len(existingNodes)+len(candidates))
+		for id, kind := range existingNodes {
+			finalNodeKinds[id] = kind
+		}
+		for _, candidate := range candidates {
+			if candidate.restorable {
+				finalNodeKinds[candidate.snapshot.Node.ID] = candidate.snapshot.Node.Type
+			}
+		}
+
 		existingTargets := map[string][]DeletedReferenceSnapshot{}
+		acceptedReferences := make([]DeletedReferenceSnapshot, 0, len(survivingReferences))
 		for _, reference := range survivingReferences {
 			if restorable[reference.TargetNodeID] {
+				acceptedReferences = append(acceptedReferences, reference)
 				continue
 			}
 			existingTargets[reference.TargetNodeID] = append(existingTargets[reference.TargetNodeID], reference)
@@ -364,24 +368,56 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 		sort.Strings(targetIDs)
 		updatedStatements := make([]sqlite.Statement, 0, len(targetIDs))
 		for _, targetID := range targetIDs {
+			targetKind, targetExists := existingNodes[targetID]
+			if !targetExists {
+				result.SkippedReferenceCount += len(existingTargets[targetID])
+				continue
+			}
 			config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
 			if err != nil {
 				return err
 			}
 			if !exists {
-				kind, ok := existingNodes[targetID]
-				if !ok {
-					continue
-				}
-				config = configFromDraft(service.defaultDraft(ctx, kind))
+				config = configFromDraft(service.defaultDraft(ctx, targetKind))
 				revision = 0
 			}
+			currentRefs, err := service.listNodeReferences(ctx, targetID)
+			if err != nil {
+				return err
+			}
 			present := map[string]bool{}
+			for _, existingRef := range currentRefs {
+				present[existingRef.SourceNodeID] = true
+			}
 			for _, slot := range config.References {
 				if slot.Kind == "node_reference" {
 					present[slot.SourceNodeID] = true
 				}
 			}
+
+			var (
+				checkMode  bool
+				activeMode generation.InputMode
+				roleCounts map[string]int
+				kindCounts map[string]int
+			)
+			model, resolved, err := service.resolveDraftModel(ctx, targetKind, draftFromConfig(config))
+			if err != nil {
+				return err
+			}
+			if resolved {
+				if mode, ok := referenceInputMode(model, config.InputMode); ok {
+					checkMode = true
+					activeMode = mode
+					roleCounts, kindCounts = service.countDraftReferences(ctx, Node{
+						ID:             targetID,
+						ProjectID:      projectID,
+						Type:           targetKind,
+						NodeReferences: currentRefs,
+					}, config)
+				}
+			}
+
 			pending := append([]DeletedReferenceSnapshot(nil), existingTargets[targetID]...)
 			sort.SliceStable(pending, func(left, right int) bool {
 				if pending[left].SlotIndex == pending[right].SlotIndex {
@@ -398,6 +434,20 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				if role == "" {
 					role = "reference"
 				}
+				sourceKind := finalNodeKinds[reference.SourceNodeID]
+				// 恢复连线时按目标节点当前模型、输入模式与已占槽位校验容量与角色冲突，冲突项跳过不写入
+				if checkMode && sourceKind != "" {
+					if limit, hasLimit := activeMode.Limits[sourceKind]; hasLimit && kindCounts[sourceKind]+1 > limit {
+						result.SkippedReferenceCount++
+						continue
+					}
+					if !canAssignDraftRole(role, sourceKind, activeMode, roleCounts) {
+						result.SkippedReferenceCount++
+						continue
+					}
+					roleCounts[role]++
+					kindCounts[sourceKind]++
+				}
 				slotIndex := reference.SlotIndex
 				if slotIndex < 0 {
 					slotIndex = 0
@@ -411,6 +461,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 					Kind: "node_reference", SourceNodeID: reference.SourceNodeID, Role: role,
 				}
 				present[reference.SourceNodeID] = true
+				acceptedReferences = append(acceptedReferences, reference)
 				added = true
 			}
 			if !added {
@@ -423,6 +474,15 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			updatedStatements = append(updatedStatements,
 				draftStatements...)
 			result.UpdatedNodeIDs = append(result.UpdatedNodeIDs, targetID)
+		}
+
+		referenceStatements := make([]sqlite.Statement, 0, len(acceptedReferences))
+		for _, reference := range acceptedReferences {
+			referenceStatements = append(referenceStatements, sqlite.Statement{
+				SQL: `INSERT INTO node_references(source_node_id,target_node_id)
+					VALUES(?,?) ON CONFLICT DO NOTHING`,
+				Args: []any{reference.SourceNodeID, reference.TargetNodeID},
+			})
 		}
 
 		statements = append(statements, nodeStatements...)

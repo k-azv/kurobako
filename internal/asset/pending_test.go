@@ -76,7 +76,7 @@ func TestPendingUploadLifecycleAndReadyQueries(t *testing.T) {
 		t.Fatalf("pending = %#v", pending)
 	}
 
-	// pending 素材不计入就绪统计、封面、预览或摘要，但在 GetAsset / ListProjectAssets 中可见其 pending 状态
+	// pending 素材不计入就绪统计、封面、预览、摘要与项目素材列表，仅在单条 GetAsset 中可见其 pending 状态
 	counts, err := f.service.CountProjectMediaAssets(f.ctx, []string{"project-1"})
 	if err != nil || counts["project-1"] != 0 {
 		t.Fatalf("counts while pending = %#v, err=%v", counts, err)
@@ -94,8 +94,12 @@ func TestPendingUploadLifecycleAndReadyQueries(t *testing.T) {
 		t.Fatalf("summaries while pending = %#v, err=%v", summaries, err)
 	}
 	list, err := f.service.ListProjectAssets(f.ctx, "project-1")
-	if err != nil || len(list) != 1 || list[0].Status != asset.StatusPending {
+	if err != nil || len(list) != 0 {
 		t.Fatalf("ListProjectAssets while pending = %#v, err=%v", list, err)
+	}
+	gotPending, err := f.service.GetAsset(f.ctx, pending.ID)
+	if err != nil || gotPending.Status != asset.StatusPending {
+		t.Fatalf("GetAsset while pending = %#v, err=%v", gotPending, err)
 	}
 
 	pngBytes := testkit.PNG(6, 5)
@@ -477,4 +481,109 @@ func TestPendingUploadCommitSurvivesConcurrentCleanupWithOrphans(t *testing.T) {
 		}
 		assertBlobContent(t, f, want.blobID, want.payload)
 	}
+}
+
+func TestPendingUploadConcurrentClaimFailedPruningAndRegularArchiveProtection(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+
+	// 1. 同一 asset_id 的两个并发 CompletePendingUpload 仅允许一个认领上传权
+	pending, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "race.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := testkit.PNG(6, 5)
+	slowReader := &blockingReader{
+		prefix:  pngBytes[:8],
+		rest:    pngBytes[8:],
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	var (
+		firstRes asset.Asset
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		firstRes, firstErr = f.service.CompletePendingUpload(f.ctx, pending.ID, "race.png", "image/png", slowReader)
+	}()
+	<-slowReader.entered
+
+	// 第二条并发上传必须立即被拒绝为 ErrUploadInProgress，且不得将占位改标 failed
+	if _, secondErr := f.service.CompletePendingUpload(f.ctx, pending.ID, "dup.png", "image/png", bytes.NewReader([]byte("broken"))); !errors.Is(secondErr, asset.ErrUploadInProgress) {
+		t.Fatalf("concurrent duplicate upload err = %v, want ErrUploadInProgress", secondErr)
+	}
+	close(slowReader.release)
+	wg.Wait()
+	if firstErr != nil || firstRes.Status != asset.StatusReady || firstRes.BlobID == "" {
+		t.Fatalf("first upload failed after concurrent duplicate: res=%#v err=%v", firstRes, firstErr)
+	}
+
+	// 2. 连续失败的占位在下一次 BeginPendingUpload 时自动回收，不累积也不进入 ListProjectAssets
+	fail1, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "fail1.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.FailPendingUpload(f.ctx, fail1.ID); err != nil {
+		t.Fatal(err)
+	}
+	fail2, err := f.service.BeginPendingUpload(f.ctx, "project-1", "image", "fail2.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.GetAsset(f.ctx, fail1.ID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("previous failed placeholder not pruned on next BeginPendingUpload: err=%v", err)
+	}
+	if list, err := f.service.ListProjectAssets(f.ctx, "project-1"); err != nil || len(list) != 1 || list[0].ID != firstRes.ID {
+		t.Fatalf("ListProjectAssets should only return ready assets: %#v, err=%v", list, err)
+	}
+	f.service.UnregisterProjectPending("project-1")
+	if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.GetAsset(f.ctx, fail2.ID); !errors.Is(err, asset.ErrAssetNotFound) {
+		t.Fatalf("unregistered pending survived cleanup: err=%v", err)
+	}
+
+	// 3. 普通媒体归档（PrepareMedia）同样受活跃路径保护，并发运行期 CleanupIncompleteArchives 不得误删其文件
+	regularBytes := testkit.PNG(9, 7)
+	regReader := &blockingReader{
+		prefix:  regularBytes[:8],
+		rest:    regularBytes[8:],
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	var (
+		prepared *asset.PreparedMedia
+		prepErr  error
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		prepared, prepErr = f.service.PrepareMedia(f.ctx, "project-1", "regular.png", "image/png", regReader, "image")
+	}()
+	<-regReader.entered
+	if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	close(regReader.release)
+	wg.Wait()
+	if prepErr != nil {
+		t.Fatalf("PrepareMedia failed under concurrent cleanup: %v", prepErr)
+	}
+	defer prepared.Release()
+	// PrepareMedia 返回后、SQLite 提交前再次执行运行期 GC，正式目标文件仍应受保护不被误删
+	if err := f.service.CleanupIncompleteArchives(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(managedPath(f, prepared.Blob.RelativePath)); err != nil {
+		t.Fatalf("regular archive target deleted before DB commit: %v", err)
+	}
+	if _, err := f.store.Transaction(f.ctx, prepared.Statements); err != nil {
+		t.Fatal(err)
+	}
+	prepared.Commit()
+	assertBlobContent(t, f, prepared.Blob.ID, regularBytes)
 }

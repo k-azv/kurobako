@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -97,7 +98,8 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 		t.Fatal("expected SetNodeContent to reject pending asset")
 	}
 	refs := []node.ReferenceSlot{{Kind: "independent_asset", AssetID: pending.ID, Role: "reference"}}
-	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{References: &refs}); err == nil {
+	rev := updated2.Revision
+	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{ExpectedRevision: &rev, References: &refs}); err == nil {
 		t.Fatal("expected UpdateNodeConfig to reject pending asset reference")
 	}
 }
@@ -200,4 +202,133 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 	}
 
 	_ = asset.StatusReady
+}
+
+func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	_, assets, _, service, catalog := newTestNodeStore(t)
+
+	provider, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. UpdateNodeConfig 整表替换 References 必须校验 ExpectedRevision，拒绝缺失或过期修订号
+	n1, err := service.CreateNode(ctx, "project-1", "video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgSrc, err := service.CreateNode(ctx, "project-1", "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{
+		ProviderID: strPtr(provider.ID),
+		ModelID:    strPtr("MiniMax-H3"),
+		InputMode:  strPtr("first-frame"),
+		Prompt:     strPtr("首帧视频"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyRefs := []node.ReferenceSlot{}
+	if _, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{References: &emptyRefs}); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		t.Fatalf("missing ExpectedRevision err = %v, want ErrDraftRevisionConflict", err)
+	}
+	staleRev := d1.Revision - 1
+	if _, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{ExpectedRevision: &staleRev, References: &emptyRefs}); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		t.Fatalf("stale ExpectedRevision err = %v, want ErrDraftRevisionConflict", err)
+	}
+
+	// 2. 写锁内校验请求的 InputMode 属于当前模型，拒绝已切换模型不支持的旧模式
+	if _, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{
+		ProviderID: strPtr(provider.ID),
+		ModelID:    strPtr("MiniMax-Hailuo-2.3"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{
+		InputMode: strPtr("first-last-frame"),
+	}); err == nil {
+		t.Fatal("expected UpdateNodeConfig to reject unsupported input_mode for MiniMax-Hailuo-2.3")
+	}
+
+	// 3. 模式/模型切换前合入缺槽位的实时连线（如 ChangeNodeType 保留连线后切到 first-frame）
+	wireTarget, err := service.CreateNode(ctx, "project-1", "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AddNodeReference(ctx, imgSrc.ID, wireTarget.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ChangeNodeType(ctx, wireTarget.ID, "video"); err != nil {
+		t.Fatal(err)
+	}
+	switchedMode, err := service.UpdateNodeConfig(ctx, wireTarget.ID, node.NodeConfigPatch{
+		InputMode: strPtr("first-frame"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(switchedMode.References) != 1 || switchedMode.References[0].SourceNodeID != imgSrc.ID || switchedMode.References[0].Role != "first_frame" {
+		t.Fatalf("unslotted wire not merged before mode remap: %#v", switchedMode.References)
+	}
+
+	// 4. ValidateNodeConfig 与 SubmitNodeTask 共用真实源节点素材，不回退到过期的 slot.AssetID
+	imgAsset, err := assets.ImportImageFile(ctx, "project-1", testkit.WritePNG(t, "", "frame.png", 4, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleSlot := []node.ReferenceSlot{{
+		Kind: "node_reference", SourceNodeID: imgSrc.ID, AssetID: imgAsset.ID, Role: "first_frame",
+	}}
+	valEmpty, err := service.ValidateNodeConfig(ctx, wireTarget.ID, node.NodeConfigPatch{
+		Prompt:     strPtr("测试"),
+		References: &staleSlot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if valEmpty.Valid {
+		t.Fatalf("ValidateNodeConfig should reject empty upstream node despite stale slot.AssetID: %#v", valEmpty)
+	}
+
+	// 5. DeleteSelectionStatements 过滤不存在的 extraEdges；RestoreNodesStatements 跳过角色容量冲突连线
+	planNoop, err := service.DeleteSelectionStatements(ctx, nil, []node.DeletedReferenceSnapshot{{
+		SourceNodeID: imgSrc.ID, TargetNodeID: n1.ID, Role: "reference", SlotIndex: 0,
+	}})
+	if err != nil || len(planNoop.References) != 0 {
+		t.Fatalf("non-existent extraEdge should be filtered: %#v, err=%v", planNoop.References, err)
+	}
+	// 在 wireTarget（first-frame 模式，最多 1 张图）删除连线后，配置加入独立首帧图，再恢复旧连线应计入 SkippedReferenceCount
+	delPlan, err := service.DeleteSelectionStatements(ctx, nil, []node.DeletedReferenceSnapshot{{
+		SourceNodeID: imgSrc.ID, TargetNodeID: wireTarget.ID,
+	}})
+	if err != nil || len(delPlan.References) != 1 {
+		t.Fatalf("delete edge plan = %#v, err=%v", delPlan.References, err)
+	}
+	if err := service.RemoveNodeReference(ctx, imgSrc.ID, wireTarget.ID); err != nil {
+		t.Fatal(err)
+	}
+	curWireDraft, err := service.GetNodeDraft(ctx, wireTarget.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indepFirst := []node.ReferenceSlot{{Kind: "independent_asset", AssetID: imgAsset.ID, Role: "first_frame"}}
+	if _, err := service.UpdateNodeConfig(ctx, wireTarget.ID, node.NodeConfigPatch{
+		ExpectedRevision: &curWireDraft.Revision,
+		References:       &indepFirst,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, restoreRes, err := service.RestoreNodesStatements(ctx, "project-1", nil, delPlan.References)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restoreRes.SkippedReferenceCount != 1 {
+		t.Fatalf("conflicting restored reference SkippedReferenceCount = %d, want 1", restoreRes.SkippedReferenceCount)
+	}
 }

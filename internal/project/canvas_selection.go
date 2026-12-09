@@ -138,6 +138,66 @@ func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string,
 	return err
 }
 
+// 供节点创建撤销使用：在同一写作用域内检测节点是否已产出生成版本或生成成果，有成果时保留节点并返回 false
+func (service *Service) DeleteCreatedCanvasNode(ctx context.Context, projectID, nodeID string) (bool, error) {
+	if nodeID == "" {
+		return false, nil
+	}
+	deleted := false
+	var affected []string
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		record, operationErr := service.nodes.GetNode(ctx, nodeID)
+		if operationErr != nil {
+			return operationErr
+		}
+		if record.ProjectID != projectID {
+			return fmt.Errorf("project: node belongs to another project")
+		}
+		hasOutcomes, operationErr := service.nodes.HasGenerationOutcomes(ctx, nodeID)
+		if operationErr != nil {
+			return operationErr
+		}
+		if hasOutcomes {
+			return nil
+		}
+		rows, operationErr := service.store.Query(ctx,
+			"SELECT 1 FROM canvas_nodes WHERE project_id=? AND node_id=?", projectID, nodeID)
+		if operationErr != nil {
+			return operationErr
+		}
+		if len(rows.Values) == 0 {
+			return fmt.Errorf("project: node is not on the canvas")
+		}
+		plan, operationErr := service.nodes.DeleteSelectionStatements(ctx, []string{nodeID}, nil)
+		if operationErr != nil {
+			return operationErr
+		}
+		statements := append([]sqlite.Statement{{
+			SQL:  "DELETE FROM canvas_nodes WHERE project_id=? AND node_id=?",
+			Args: []any{projectID, nodeID},
+		}}, plan.Statements...)
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		affected = plan.AffectedNodeIDs
+		deleted = true
+		return nil
+	})
+	if err != nil || !deleted {
+		return deleted, err
+	}
+	batch := make([]platform.Change, 0, 2+len(affected))
+	batch = append(batch,
+		platform.Change{Resource: platform.ProjectResource, ID: projectID, Kind: "canvas-updated"},
+		platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "deleted"},
+	)
+	for _, id := range affected {
+		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
+	}
+	service.changes.PublishBatch(batch...)
+	return true, nil
+}
+
 func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string, snapshot RestoreCanvasSnapshot) (result node.RestoreNodesResult, err error) {
 	var layouts map[string]CanvasNode
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {

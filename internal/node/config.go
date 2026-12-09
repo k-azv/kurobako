@@ -136,7 +136,7 @@ func (service *Service) loadNodeConfigRevision(ctx context.Context, nodeID strin
 
 // 单条 SELECT 读取节点、节点生成配置与连线，避免 WAL 读视图在 node_config 与 node_references 间出现撕裂读
 func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (Node, nodeConfig, int, bool, error) {
-	rows, err := service.store.Query(ctx, `SELECT n.type, c.config, c.revision, s.id, s.type, s.current_asset_id
+	rows, err := service.store.Query(ctx, `SELECT n.project_id, n.type, c.config, c.revision, s.id, s.type, s.current_asset_id
 		FROM nodes n
 		LEFT JOIN node_config c ON c.node_id = n.id
 		LEFT JOIN node_references r ON r.target_node_id = n.id
@@ -149,19 +149,23 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 	if len(rows.Values) == 0 {
 		return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: not found: %s", id)
 	}
-	nodeType, ok := rows.Values[0][0].(string)
+	projectID, ok := rows.Values[0][0].(string)
 	if !ok {
-		return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][0])
+		return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored project_id has unexpected type %T", rows.Values[0][0])
+	}
+	nodeType, ok := rows.Values[0][1].(string)
+	if !ok {
+		return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][1])
 	}
 	var config nodeConfig
 	var revision int
 	var exists bool
-	if rows.Values[0][1] != nil {
-		raw, ok := rows.Values[0][1].(string)
+	if rows.Values[0][2] != nil {
+		raw, ok := rows.Values[0][2].(string)
 		if !ok {
-			return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored config has type %T", rows.Values[0][1])
+			return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored config has type %T", rows.Values[0][2])
 		}
-		rev, ok := rows.Values[0][2].(int64)
+		rev, ok := rows.Values[0][3].(int64)
 		if !ok {
 			return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored config revision has unexpected type")
 		}
@@ -175,19 +179,19 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 	}
 	references := []NodeReference{}
 	for _, row := range rows.Values {
-		if row[3] == nil {
+		if row[4] == nil {
 			continue
 		}
-		sourceID, sourceIDOK := row[3].(string)
-		sourceType, sourceTypeOK := row[4].(string)
+		sourceID, sourceIDOK := row[4].(string)
+		sourceType, sourceTypeOK := row[5].(string)
 		if !sourceIDOK || !sourceTypeOK {
 			return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored reference source has unexpected column types")
 		}
 		assetID := ""
-		if row[5] != nil {
-			value, assetOK := row[5].(string)
+		if row[6] != nil {
+			value, assetOK := row[6].(string)
 			if !assetOK {
-				return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored reference asset has unexpected type %T", row[5])
+				return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored reference asset has unexpected type %T", row[6])
 			}
 			assetID = value
 		}
@@ -197,7 +201,7 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 			CurrentAssetID: assetID,
 		})
 	}
-	return Node{Type: nodeType, NodeReferences: references}, config, revision, exists, nil
+	return Node{ID: id, ProjectID: projectID, Type: nodeType, NodeReferences: references}, config, revision, exists, nil
 }
 
 func (service *Service) defaultDraft(ctx context.Context, kind string) NodeDraft {
@@ -449,32 +453,47 @@ func (service *Service) GetNodeDraft(ctx context.Context, id string) (NodeDraft,
 	return draft, nil
 }
 
+func draftSnapshotForUndo(config nodeConfig, linked []NodeReference, revision int) NodeDraft {
+	draft := draftFromConfig(config)
+	draft.Revision = revision
+	draft.ExpectedRevision = revision
+	draft.References = sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, linked))
+	normalizeDraft(&draft)
+	return draft
+}
+
 func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft NodeDraft) (NodeDraft, error) {
-	var saved NodeDraft
+	saved, _, err := service.SaveNodeDraftWithTransition(ctx, id, draft)
+	return saved, err
+}
+
+func (service *Service) SaveNodeDraftWithTransition(ctx context.Context, id string, draft NodeDraft) (NodeDraft, NodeConfigTransition, error) {
+	var (
+		saved      NodeDraft
+		transition NodeConfigTransition
+	)
 	committed := false
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		rows, err := service.store.Query(ctx, "SELECT project_id,type FROM nodes WHERE id=?", id)
+		target, err := service.loadDraftTarget(ctx, id)
 		if err != nil {
 			return err
 		}
-		if len(rows.Values) == 0 {
-			return fmt.Errorf("node: not found: %s", id)
-		}
-		projectID, projectOK := rows.Values[0][0].(string)
-		nodeType, typeOK := rows.Values[0][1].(string)
-		if !projectOK || !typeOK {
-			return fmt.Errorf("node: stored node metadata has unexpected column types")
-		}
+		projectID, nodeType := target.projectID, target.nodeType
 		if err := generation.EnsureNodeWritable(ctx, service.store, id); err != nil {
 			return err
 		}
-		currentRevision, err := service.loadNodeConfigRevision(ctx, id)
+		beforeConfig, currentRevision, exists, err := service.loadNodeConfig(ctx, id)
 		if err != nil {
 			return err
 		}
 		if draft.ExpectedRevision != currentRevision {
 			return ErrDraftRevisionConflict
 		}
+		if !exists {
+			beforeConfig = configFromDraft(service.defaultDraft(ctx, nodeType))
+		}
+		beforeSnapshot := draftSnapshotForUndo(beforeConfig, target.linkedReferences, currentRevision)
+
 		if service.catalog != nil && draft.ProviderID != "" && draft.ModelID != "" {
 			model, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, "")
 			switch {
@@ -516,24 +535,35 @@ func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft Node
 		}
 		committed = true
 		saved = prepared
+		transition = NodeConfigTransition{
+			ProjectID: projectID,
+			NodeType:  nodeType,
+			Before:    beforeSnapshot,
+			After:     draftSnapshotForUndo(config, nodeRefs, currentRevision+1),
+		}
 		return nil
 	})
 	if committed {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 	}
 	if err != nil {
-		return NodeDraft{}, err
+		return NodeDraft{}, NodeConfigTransition{}, err
 	}
-	return saved, nil
+	return saved, transition, nil
 }
 
-func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string) (err error) {
+func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string) error {
+	_, err := service.SetDraftAssetWithTransition(ctx, id, slot, aid)
+	return err
+}
+
+func (service *Service) SetDraftAssetWithTransition(ctx context.Context, id, slot, aid string) (transition NodeConfigTransition, err error) {
 	defer func() {
 		if err == nil {
 			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 		}
 	}()
-	return service.withWritableNode(ctx, id, func(ctx context.Context, nodeRecord Node) error {
+	err = service.withWritableNode(ctx, id, func(ctx context.Context, nodeRecord Node) error {
 		assetRecord, operationErr := service.assets.GetAsset(ctx, aid)
 		if operationErr != nil {
 			return operationErr
@@ -549,6 +579,7 @@ func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string)
 			config = configFromDraft(service.defaultDraft(ctx, nodeRecord.Type))
 			revision = 0
 		}
+		beforeSnapshot := draftSnapshotForUndo(config, nodeRecord.NodeReferences, revision)
 		references := make([]ReferenceSlot, 0, len(config.References)+1)
 		for _, existing := range config.References {
 			if existing.Kind == "independent_asset" && existing.AssetID == aid {
@@ -562,7 +593,16 @@ func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string)
 		if operationErr != nil {
 			return operationErr
 		}
-		_, operationErr = service.store.Transaction(ctx, statements)
-		return operationErr
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		transition = NodeConfigTransition{
+			ProjectID: nodeRecord.ProjectID,
+			NodeType:  nodeRecord.Type,
+			Before:    beforeSnapshot,
+			After:     draftSnapshotForUndo(config, nodeRecord.NodeReferences, revision+1),
+		}
+		return nil
 	})
+	return transition, err
 }

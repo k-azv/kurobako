@@ -191,12 +191,21 @@ func (service *Service) FillEmptyNodeFromAsset(
 }
 
 func (service *Service) RenameNode(ctx context.Context, nodeID, name string) (Node, error) {
-	var updated Node
+	updated, _, err := service.RenameNodeCaptured(ctx, nodeID, name)
+	return updated, err
+}
+
+func (service *Service) RenameNodeCaptured(ctx context.Context, nodeID, name string) (Node, NodeContentSnapshot, error) {
+	var (
+		updated Node
+		before  NodeContentSnapshot
+	)
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		current, err := service.getNode(ctx, nodeID)
 		if err != nil {
 			return err
 		}
+		before = snapshotFromNode(current)
 		name = strings.TrimSpace(name)
 		nameIsAuto := name == ""
 		if nameIsAuto {
@@ -218,10 +227,10 @@ func (service *Service) RenameNode(ctx context.Context, nodeID, name string) (No
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, err
 	}
 	service.changes.Publish(platform.Change{
 		Resource: platform.NodeResource, ID: nodeID, Kind: "renamed",
 	})
-	return updated, nil
+	return updated, before, nil
 }

@@ -22,6 +22,7 @@ var rules = map[string]Rule{
 var (
 	ErrNodeNotEmpty          = errors.New("node: target node already has content")
 	ErrDraftRevisionConflict = errors.New("node: draft revision conflict")
+	ErrUndoTargetChanged     = errors.New("node: 节点当前状态已变更，无法撤销")
 )
 
 type DraftAsset struct {
@@ -94,6 +95,35 @@ type NodeDraft struct {
 	Errors             []string                     `json:"errors"`
 	Warnings           []string                     `json:"warnings"`
 	SubmitErrors       []generation.ValidationIssue `json:"submit_errors,omitempty"`
+	UndoCommandID      string                       `json:"undo_command_id,omitempty"`
+	UndoScope          string                       `json:"undo_scope,omitempty"`
+}
+
+// NodeConfigTransition 记录单次写作用域内配置提交前后的实际快照，供撤销栈构建精确逆操作
+type NodeConfigTransition struct {
+	ProjectID string
+	NodeType  string
+	Before    NodeDraft
+	After     NodeDraft
+}
+
+// ReferenceRestorePatch 描述某次配置编辑对参考槽位的精确变更，用于在当前画布连线上执行三路逆向合入
+type ReferenceRestorePatch struct {
+	Before []ReferenceSlot
+	After  []ReferenceSlot
+}
+
+// NodeContentSnapshot 记录节点内容写操作在写作用域内提交前的实际快照
+type NodeContentSnapshot struct {
+	ProjectID         string
+	NodeID            string
+	NodeType          string
+	AssetID           string
+	SelectedVersionID string
+	TypeLocked        bool
+	Name              string
+	NameIsAuto        bool
+	TextBody          string
 }
 
 // nodeConfig 是持久化在 node_config 表中的节点生成配置，不含派生的预览与校验诊断字段

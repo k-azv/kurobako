@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -12,32 +14,62 @@ import (
 )
 
 type NodeConfigPatch struct {
-	ProviderID      *string           `json:"provider_id,omitempty"`
-	ModelID         *string           `json:"model_id,omitempty"`
-	InputMode       *string           `json:"input_mode,omitempty"`
-	Prompt          *string           `json:"prompt,omitempty"`
-	Params          map[string]string `json:"params,omitempty"`
-	DeleteParamKeys []string          `json:"delete_param_keys,omitempty"`
-	ReplaceParams   bool              `json:"replace_params,omitempty"`
-	References      *[]ReferenceSlot  `json:"references,omitempty"`
+	ExpectedRevision *int                         `json:"expected_revision,omitempty"`
+	ProviderID       *string                      `json:"provider_id,omitempty"`
+	ModelID          *string                      `json:"model_id,omitempty"`
+	InputMode        *string                      `json:"input_mode,omitempty"`
+	Prompt           *string                      `json:"prompt,omitempty"`
+	Params           map[string]string            `json:"params,omitempty"`
+	DeleteParamKeys  []string                     `json:"delete_param_keys,omitempty"`
+	ReplaceParams    bool                         `json:"replace_params,omitempty"`
+	References       *[]ReferenceSlot             `json:"references,omitempty"`
+	ExpectedPrompt   *string                      `json:"-"`
+	ExpectedNodeType string                       `json:"-"`
+	ParamStash       map[string]map[string]string `json:"-"`
+	DeleteStashKeys  []string                     `json:"-"`
+	ReferenceRestore *ReferenceRestorePatch       `json:"-"`
 }
 
 func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, error) {
-	return service.commitNodeConfigPatch(ctx, nodeID, patch, true)
+	saved, _, _, err := service.commitNodeConfigPatch(ctx, nodeID, patch, true)
+	return saved, err
+}
+
+func (service *Service) UpdateNodeConfigWithTransition(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, NodeConfigTransition, error) {
+	saved, transition, _, err := service.commitNodeConfigPatch(ctx, nodeID, patch, true)
+	return saved, transition, err
 }
 
 // 按字段字面值恢复配置，不触发前向模型切换参数推导，供内存撤销栈执行字段级逆操作
 func (service *Service) RestoreNodeConfigFields(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, error) {
-	return service.commitNodeConfigPatch(ctx, nodeID, patch, false)
+	saved, _, _, err := service.commitNodeConfigPatch(ctx, nodeID, patch, false)
+	return saved, err
 }
 
-func (service *Service) commitNodeConfigPatch(ctx context.Context, nodeID string, patch NodeConfigPatch, applyModelRules bool) (NodeDraft, error) {
-	var saved NodeDraft
-	committed := false
+// RestoreNodeConfigFieldsChecked 与 RestoreNodeConfigFields 相同，并额外返回本次是否实际写入变更（例如仅恢复提示词但当前提示词已被后续手动修改时返回 applied=false）
+func (service *Service) RestoreNodeConfigFieldsChecked(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, bool, error) {
+	saved, _, applied, err := service.commitNodeConfigPatch(ctx, nodeID, patch, false)
+	return saved, applied, err
+}
+
+func (service *Service) commitNodeConfigPatch(
+	ctx context.Context,
+	nodeID string,
+	patch NodeConfigPatch,
+	applyModelRules bool,
+) (NodeDraft, NodeConfigTransition, bool, error) {
+	var (
+		saved      NodeDraft
+		transition NodeConfigTransition
+		applied    bool
+	)
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
 		target, err := service.loadDraftTarget(ctx, nodeID)
 		if err != nil {
 			return err
+		}
+		if patch.ExpectedNodeType != "" && target.nodeType != patch.ExpectedNodeType {
+			return fmt.Errorf("%w: 节点类型已变更", ErrUndoTargetChanged)
 		}
 		if err := generation.EnsureNodeWritable(ctx, service.store, nodeID); err != nil {
 			return err
@@ -46,49 +78,33 @@ func (service *Service) commitNodeConfigPatch(ctx context.Context, nodeID string
 		if err != nil {
 			return err
 		}
+		if patch.ExpectedRevision != nil && *patch.ExpectedRevision != revision {
+			return ErrDraftRevisionConflict
+		}
+		// 整表替换参考槽位必须携带规划基线修订号，防止覆盖随后由画布队列提交的连线
+		if applyModelRules && patch.References != nil && patch.ExpectedRevision == nil {
+			return ErrDraftRevisionConflict
+		}
 		if !exists {
 			config = configFromDraft(service.defaultDraft(ctx, target.nodeType))
 			revision = 0
 		}
+		beforeSnapshot := draftSnapshotForUndo(config, target.linkedReferences, revision)
 
-		nextConfig, err := service.applyNodeConfigPatch(ctx, target, config, patch, applyModelRules)
+		statements, nextConfig, preparedRecord, assetsByID, didChange, err := service.planNodeConfigCommit(
+			ctx, nodeID, target, config, revision, patch, applyModelRules,
+		)
 		if err != nil {
 			return err
 		}
-
-		preparedRecord := Node{
-			ID:             nodeID,
-			ProjectID:      target.projectID,
-			Type:           target.nodeType,
-			NodeReferences: target.linkedReferences,
-		}
-		var (
-			statements []sqlite.Statement
-			assetsByID map[string]asset.Asset
-		)
-		if patch.References != nil {
-			refStatements, nextRefs, loadedAssets, err := service.prepareConfigReferences(ctx, nodeID, target.projectID, nextConfig.References)
+		if !applyModelRules && !didChange {
+			prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, config, revision, exists, assetsByID)
 			if err != nil {
 				return err
 			}
-			statements = append(statements, refStatements...)
-			preparedRecord.NodeReferences = nextRefs
-			assetsByID = loadedAssets
-			nextConfig.References = sanitizeReferenceSlots(nextConfig.References)
-			if applyModelRules {
-				service.normalizeDedicatedImageRoleOrder(ctx, preparedRecord, &nextConfig, assetsByID)
-			}
-		} else {
-			if err := service.attachMediaPreviews(ctx, []*Node{&preparedRecord}); err != nil {
-				return err
-			}
+			saved = prepared
+			return nil
 		}
-
-		configStatements, err := nodeConfigStatements(nodeID, nextConfig, revision+1)
-		if err != nil {
-			return err
-		}
-		statements = append(statements, configStatements...)
 		prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, nextConfig, revision+1, true, assetsByID)
 		if err != nil {
 			return err
@@ -96,17 +112,98 @@ func (service *Service) commitNodeConfigPatch(ctx context.Context, nodeID string
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
-		committed = true
+		applied = true
 		saved = prepared
+		transition = NodeConfigTransition{
+			ProjectID: target.projectID,
+			NodeType:  target.nodeType,
+			Before:    beforeSnapshot,
+			After:     draftSnapshotForUndo(nextConfig, preparedRecord.NodeReferences, revision+1),
+		}
 		return nil
 	})
-	if committed && service.changes != nil {
+	if applied && service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
 	if err != nil {
-		return NodeDraft{}, err
+		return NodeDraft{}, NodeConfigTransition{}, false, err
 	}
-	return saved, nil
+	return saved, transition, applied, nil
+}
+
+func (service *Service) planNodeConfigCommit(
+	ctx context.Context,
+	nodeID string,
+	target draftTarget,
+	config nodeConfig,
+	revision int,
+	patch NodeConfigPatch,
+	applyModelRules bool,
+) ([]sqlite.Statement, nodeConfig, Node, map[string]asset.Asset, bool, error) {
+	nextConfig, err := service.applyNodeConfigPatch(ctx, target, config, patch, applyModelRules)
+	if err != nil {
+		return nil, nodeConfig{}, Node{}, nil, false, err
+	}
+
+	preparedRecord := Node{
+		ID:             nodeID,
+		ProjectID:      target.projectID,
+		Type:           target.nodeType,
+		NodeReferences: target.linkedReferences,
+	}
+	var (
+		statements []sqlite.Statement
+		assetsByID map[string]asset.Asset
+		refsDiff   bool
+	)
+	switch {
+	case patch.ReferenceRestore != nil:
+		currentMerged := sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, target.linkedReferences))
+		restoredSlots := mergeReferenceRestore(
+			sanitizeReferenceSlots(patch.ReferenceRestore.Before),
+			sanitizeReferenceSlots(patch.ReferenceRestore.After),
+			currentMerged,
+		)
+		nextConfig.References = sanitizeReferenceSlots(restoredSlots)
+		refStatements, nextRefs, loadedAssets, err := service.prepareReferenceRestoreStatements(
+			ctx, nodeID, target.projectID, target.linkedReferences, nextConfig.References,
+		)
+		if err != nil {
+			return nil, nodeConfig{}, Node{}, nil, false, err
+		}
+		statements = append(statements, refStatements...)
+		preparedRecord.NodeReferences = nextRefs
+		assetsByID = loadedAssets
+		refsDiff = len(refStatements) > 0 || !slices.Equal(sanitizeReferenceSlots(config.References), nextConfig.References)
+	case patch.References != nil:
+		refStatements, nextRefs, loadedAssets, err := service.prepareConfigReferences(ctx, nodeID, target.projectID, nextConfig.References)
+		if err != nil {
+			return nil, nodeConfig{}, Node{}, nil, false, err
+		}
+		statements = append(statements, refStatements...)
+		preparedRecord.NodeReferences = nextRefs
+		assetsByID = loadedAssets
+		nextConfig.References = sanitizeReferenceSlots(nextConfig.References)
+		if applyModelRules {
+			service.normalizeDedicatedImageRoleOrder(ctx, preparedRecord, &nextConfig, assetsByID)
+		}
+		refsDiff = true
+	default:
+		if err := service.attachMediaPreviews(ctx, []*Node{&preparedRecord}); err != nil {
+			return nil, nodeConfig{}, Node{}, nil, false, err
+		}
+	}
+
+	didChange := applyModelRules || refsDiff || !nodeConfigEqual(config, nextConfig)
+	if !didChange {
+		return nil, nextConfig, preparedRecord, assetsByID, false, nil
+	}
+	configStatements, err := nodeConfigStatements(nodeID, nextConfig, revision+1)
+	if err != nil {
+		return nil, nodeConfig{}, Node{}, nil, false, err
+	}
+	statements = append(statements, configStatements...)
+	return statements, nextConfig, preparedRecord, assetsByID, true, nil
 }
 
 func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (generation.ValidationResult, error) {
@@ -115,13 +212,14 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 	}
 	var result generation.ValidationResult
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
-		target, err := service.loadDraftTarget(ctx, nodeID)
+		record, config, _, exists, err := service.loadNodeConfigSnapshot(ctx, nodeID)
 		if err != nil {
 			return err
 		}
-		config, _, exists, err := service.loadNodeConfig(ctx, nodeID)
-		if err != nil {
-			return err
+		target := draftTarget{
+			projectID:        record.ProjectID,
+			nodeType:         record.Type,
+			linkedReferences: record.NodeReferences,
 		}
 		if !exists {
 			config = configFromDraft(service.defaultDraft(ctx, target.nodeType))
@@ -130,6 +228,17 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 		if err != nil {
 			return err
 		}
+		candidateRecord := record
+		if patch.References != nil {
+			_, nextRefs, loadedAssets, err := service.prepareConfigReferences(ctx, nodeID, target.projectID, candidate.References)
+			if err != nil {
+				return err
+			}
+			candidateRecord.NodeReferences = nextRefs
+			candidate.References = sanitizeReferenceSlots(candidate.References)
+			service.normalizeDedicatedImageRoleOrder(ctx, candidateRecord, &candidate, loadedAssets)
+		}
+
 		draft := draftFromConfig(candidate)
 		model, resolved, err := service.resolveDraftModel(ctx, target.nodeType, draft)
 		if err != nil {
@@ -150,41 +259,9 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 			return nil
 		}
 
-		linkedBySource := make(map[string]NodeReference, len(target.linkedReferences))
-		for _, reference := range target.linkedReferences {
-			linkedBySource[reference.SourceNodeID] = reference
-		}
-		inputs := make([]generation.Input, len(draft.References))
-		for index, slot := range draft.References {
-			input := generation.Input{Role: slot.Role}
-			switch slot.Kind {
-			case "independent_asset":
-				assetRecord, err := service.independentGenerationAsset(ctx, target.projectID, slot.AssetID)
-				if err != nil {
-					return err
-				}
-				if !assetReady(assetRecord) {
-					return fmt.Errorf("node: 参考素材尚未上传完成")
-				}
-				input.Kind = assetRecord.Kind
-			case "node_reference":
-				assetRecord, empty, err := service.resolveNodeReferenceAsset(
-					ctx, validationAssetCandidates(slot, nil, linkedBySource)...,
-				)
-				if err != nil {
-					return err
-				}
-				input.Empty = empty
-				input.Kind = assetRecord.Kind
-				if input.Kind == "" {
-					if ref, ok := linkedBySource[slot.SourceNodeID]; ok {
-						input.Kind = ref.SourceType
-					}
-				}
-			default:
-				return fmt.Errorf("node: 未知参考素材类型")
-			}
-			inputs[index] = input
+		inputs, _, err := service.generationInputs(ctx, candidateRecord, candidate)
+		if err != nil {
+			return err
 		}
 		result, err = service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
 			ProviderID: model.ProviderID,
@@ -250,6 +327,7 @@ func (service *Service) applyNodeConfigPatch(
 			next.ModelID = model.ID
 			next.InputMode = inputMode
 			if patch.References == nil && modeFound {
+				next.References = mergeLinkedReferencesIntoConfig(next.References, target.linkedReferences)
 				kinds, err := service.resolveDraftReferenceKinds(ctx, next.References, nil, target.linkedReferences)
 				if err != nil {
 					return nodeConfig{}, err
@@ -257,7 +335,7 @@ func (service *Service) applyNodeConfigPatch(
 				next.References = remapReferencesForMode(next.References, kinds, mode)
 			}
 		} else {
-			if applyModelRules && service.catalog != nil && providerID != "" && modelID != "" {
+			if service.catalog != nil && providerID != "" && modelID != "" {
 				model, resolveErr := service.catalog.ResolveProviderModel(ctx, providerID, modelID, "")
 				switch {
 				case resolveErr == nil:
@@ -272,6 +350,11 @@ func (service *Service) applyNodeConfigPatch(
 			next.ProviderID = providerID
 			next.ModelID = modelID
 			if patch.InputMode != nil {
+				if applyModelRules {
+					if err := service.validateInputModeForCurrentModel(ctx, target.nodeType, next, *patch.InputMode); err != nil {
+						return nodeConfig{}, err
+					}
+				}
 				next.InputMode = *patch.InputMode
 				if applyModelRules && patch.References == nil {
 					if err := service.remapConfigReferencesForMode(ctx, target, &next); err != nil {
@@ -281,6 +364,11 @@ func (service *Service) applyNodeConfigPatch(
 			}
 		}
 	} else if patch.InputMode != nil {
+		if applyModelRules {
+			if err := service.validateInputModeForCurrentModel(ctx, target.nodeType, next, *patch.InputMode); err != nil {
+				return nodeConfig{}, err
+			}
+		}
 		next.InputMode = *patch.InputMode
 		if applyModelRules && patch.References == nil {
 			if err := service.remapConfigReferencesForMode(ctx, target, &next); err != nil {
@@ -290,7 +378,9 @@ func (service *Service) applyNodeConfigPatch(
 	}
 
 	if patch.Prompt != nil {
-		next.Prompt = *patch.Prompt
+		if patch.ExpectedPrompt == nil || current.Prompt == *patch.ExpectedPrompt {
+			next.Prompt = *patch.Prompt
+		}
 	}
 	if patch.ReplaceParams {
 		next.Params = cloneStringMap(patch.Params)
@@ -302,10 +392,27 @@ func (service *Service) applyNodeConfigPatch(
 			next.Params[key] = value
 		}
 	}
+	for _, key := range patch.DeleteStashKeys {
+		delete(next.ParamStash, key)
+	}
+	for key, entry := range patch.ParamStash {
+		next.ParamStash[key] = cloneStringMap(entry)
+	}
 	if patch.References != nil {
 		next.References = cloneReferenceSlots(*patch.References)
 	}
 	return next, nil
+}
+
+func (service *Service) validateInputModeForCurrentModel(ctx context.Context, nodeType string, config nodeConfig, requestedMode string) error {
+	model, resolved, err := service.resolveDraftModel(ctx, nodeType, draftFromConfig(config))
+	if err != nil || !resolved {
+		return err
+	}
+	if _, ok := referenceInputMode(model, requestedMode); !ok {
+		return fmt.Errorf("node: 所选模型不支持输入模式 %q", requestedMode)
+	}
+	return nil
 }
 
 func (service *Service) remapConfigReferencesForMode(ctx context.Context, target draftTarget, config *nodeConfig) error {
@@ -317,12 +424,276 @@ func (service *Service) remapConfigReferencesForMode(ctx context.Context, target
 	if !ok {
 		return nil
 	}
+	config.References = mergeLinkedReferencesIntoConfig(config.References, target.linkedReferences)
 	kinds, err := service.resolveDraftReferenceKinds(ctx, config.References, nil, target.linkedReferences)
 	if err != nil {
 		return err
 	}
 	config.References = remapReferencesForMode(config.References, kinds, mode)
 	return nil
+}
+
+func mergeLinkedReferencesIntoConfig(references []ReferenceSlot, linked []NodeReference) []ReferenceSlot {
+	linkedSet := make(map[string]bool, len(linked))
+	for _, ref := range linked {
+		linkedSet[ref.SourceNodeID] = true
+	}
+	merged := make([]ReferenceSlot, 0, len(references)+len(linked))
+	seenSources := make(map[string]bool, len(linked))
+	for _, slot := range references {
+		if slot.Kind == "node_reference" {
+			if !linkedSet[slot.SourceNodeID] || seenSources[slot.SourceNodeID] {
+				continue
+			}
+			seenSources[slot.SourceNodeID] = true
+			if slot.Role == "" {
+				slot.Role = "reference"
+			}
+		}
+		merged = append(merged, slot)
+	}
+	for _, ref := range linked {
+		if seenSources[ref.SourceNodeID] {
+			continue
+		}
+		seenSources[ref.SourceNodeID] = true
+		merged = append(merged, ReferenceSlot{
+			Kind:         "node_reference",
+			SourceNodeID: ref.SourceNodeID,
+			Role:         "reference",
+		})
+	}
+	return merged
+}
+
+func independentReferenceSlots(slots []ReferenceSlot) []ReferenceSlot {
+	out := make([]ReferenceSlot, 0, len(slots))
+	for _, slot := range slots {
+		if slot.Kind == "independent_asset" {
+			out = append(out, ReferenceSlot{
+				Kind:    slot.Kind,
+				AssetID: slot.AssetID,
+				Role:    slot.Role,
+			})
+		}
+	}
+	return out
+}
+
+// 对 (before, after, current) 执行三路合并，仅逆转本次配置命令实际改动的槽位，保留随后通过画布增删的 node_references
+func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSlot {
+	beforeWire := make(map[string]ReferenceSlot)
+	for _, slot := range before {
+		if slot.Kind == "node_reference" {
+			beforeWire[slot.SourceNodeID] = slot
+		}
+	}
+	afterWire := make(map[string]ReferenceSlot)
+	for _, slot := range after {
+		if slot.Kind == "node_reference" {
+			afterWire[slot.SourceNodeID] = slot
+		}
+	}
+	currentWire := make(map[string]ReferenceSlot)
+	for _, slot := range current {
+		if slot.Kind == "node_reference" {
+			currentWire[slot.SourceNodeID] = slot
+		}
+	}
+
+	beforeIndep := independentReferenceSlots(before)
+	afterIndep := independentReferenceSlots(after)
+	currentIndep := independentReferenceSlots(current)
+	indepChanged := !slices.Equal(beforeIndep, afterIndep)
+	preserveCurrentIndep := !indepChanged && !slices.Equal(currentIndep, afterIndep)
+
+	type indepKey struct{ assetID, role string }
+	afterIndepCounts := make(map[indepKey]int, len(afterIndep))
+	for _, slot := range afterIndep {
+		afterIndepCounts[indepKey{assetID: slot.AssetID, role: slot.Role}]++
+	}
+	var extraCurrent []ReferenceSlot
+	for _, slot := range current {
+		switch slot.Kind {
+		case "node_reference":
+			if _, inBefore := beforeWire[slot.SourceNodeID]; !inBefore {
+				if _, inAfter := afterWire[slot.SourceNodeID]; !inAfter {
+					extraCurrent = append(extraCurrent, slot)
+				}
+			}
+		case "independent_asset":
+			if preserveCurrentIndep {
+				continue
+			}
+			key := indepKey{assetID: slot.AssetID, role: slot.Role}
+			if afterIndepCounts[key] > 0 {
+				afterIndepCounts[key]--
+				continue
+			}
+			extraCurrent = append(extraCurrent, slot)
+		}
+	}
+
+	result := make([]ReferenceSlot, 0, len(before)+len(extraCurrent))
+	for _, slot := range before {
+		switch slot.Kind {
+		case "node_reference":
+			afterSlot, wasInAfter := afterWire[slot.SourceNodeID]
+			if !wasInAfter {
+				// 本次配置编辑移除了该连线，撤销时恢复
+				result = append(result, slot)
+				continue
+			}
+			curSlot, stillInCurrent := currentWire[slot.SourceNodeID]
+			if !stillInCurrent {
+				// 本次编辑未移除该连线，而是随后经画布删除，不得复活
+				continue
+			}
+			role := curSlot.Role
+			if slot.Role != afterSlot.Role {
+				role = slot.Role
+			}
+			result = append(result, ReferenceSlot{
+				Kind:         "node_reference",
+				SourceNodeID: slot.SourceNodeID,
+				Role:         role,
+			})
+		case "independent_asset":
+			if preserveCurrentIndep {
+				continue
+			}
+			result = append(result, slot)
+		}
+	}
+	if preserveCurrentIndep {
+		result = append(result, currentIndep...)
+	}
+	result = append(result, extraCurrent...)
+	return result
+}
+
+func (service *Service) prepareReferenceRestoreStatements(
+	ctx context.Context,
+	nodeID, projectID string,
+	currentLinked []NodeReference,
+	references []ReferenceSlot,
+) ([]sqlite.Statement, []NodeReference, map[string]asset.Asset, error) {
+	independentAssetIDs := make([]string, 0, len(references))
+	sourceNodeIDs := make([]string, 0, len(references))
+	for _, slot := range references {
+		switch slot.Kind {
+		case "independent_asset":
+			if slot.AssetID != "" {
+				independentAssetIDs = append(independentAssetIDs, slot.AssetID)
+			}
+		case "node_reference":
+			if slot.SourceNodeID != "" {
+				sourceNodeIDs = append(sourceNodeIDs, slot.SourceNodeID)
+			}
+		}
+	}
+	assetsByID, err := service.assets.GetAssets(ctx, independentAssetIDs)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	sourcesByID, err := service.nodeReferenceSources(ctx, sourceNodeIDs)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	sourceAssetIDs := make([]string, 0, len(sourcesByID))
+	for _, source := range sourcesByID {
+		if source.sourceType != "text" && source.currentAssetID != "" {
+			sourceAssetIDs = append(sourceAssetIDs, source.currentAssetID)
+		}
+	}
+	sourcePreviews, err := service.assets.GetMediaPreviews(ctx, sourceAssetIDs)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	currentSet := make(map[string]bool, len(currentLinked))
+	for _, ref := range currentLinked {
+		currentSet[ref.SourceNodeID] = true
+	}
+	nextSet := make(map[string]bool, len(sourceNodeIDs))
+	nodeRefs := make([]NodeReference, 0, len(references))
+	var statements []sqlite.Statement
+
+	for _, slot := range references {
+		switch slot.Kind {
+		case "independent_asset":
+			if slot.SourceNodeID != "" {
+				return nil, nil, nil, fmt.Errorf("node: independent assets only reference an asset id")
+			}
+			assetRecord, ok := assetsByID[slot.AssetID]
+			if !ok {
+				return nil, nil, nil, fmt.Errorf("%w: %s", asset.ErrAssetNotFound, slot.AssetID)
+			}
+			if !assetReady(assetRecord) || assetRecord.Kind == "text" || assetRecord.ProjectID != projectID {
+				return nil, nil, nil, fmt.Errorf("node: 请选择本项目媒体素材")
+			}
+		case "node_reference":
+			source, ok := sourcesByID[slot.SourceNodeID]
+			if !ok {
+				return nil, nil, nil, fmt.Errorf("node: not found: %s", slot.SourceNodeID)
+			}
+			if slot.SourceNodeID == nodeID || source.projectID != projectID {
+				return nil, nil, nil, fmt.Errorf("node: 节点引用不兼容")
+			}
+			var sourceMedia *asset.MediaPreview
+			if source.sourceType != "text" && source.currentAssetID != "" {
+				if preview, exists := sourcePreviews[source.currentAssetID]; exists {
+					copyPreview := preview
+					sourceMedia = &copyPreview
+				}
+			}
+			nodeRefs = append(nodeRefs, NodeReference{
+				SourceNodeID:   slot.SourceNodeID,
+				SourceType:     source.sourceType,
+				CurrentAssetID: source.currentAssetID,
+				SourceMedia:    sourceMedia,
+			})
+			nextSet[slot.SourceNodeID] = true
+			if !currentSet[slot.SourceNodeID] {
+				statements = append(statements, sqlite.Statement{
+					SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?) ON CONFLICT DO NOTHING",
+					Args: []any{slot.SourceNodeID, nodeID},
+				})
+			}
+		default:
+			return nil, nil, nil, fmt.Errorf("node: 未知参考素材类型")
+		}
+	}
+	for _, ref := range currentLinked {
+		if !nextSet[ref.SourceNodeID] {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "DELETE FROM node_references WHERE source_node_id=? AND target_node_id=?",
+				Args: []any{ref.SourceNodeID, nodeID},
+			})
+		}
+	}
+	return statements, nodeRefs, assetsByID, nil
+}
+
+func nodeConfigEqual(left, right nodeConfig) bool {
+	if left.ProviderID != right.ProviderID ||
+		left.ModelID != right.ModelID ||
+		left.InputMode != right.InputMode ||
+		left.Prompt != right.Prompt ||
+		!maps.Equal(left.Params, right.Params) ||
+		!slices.Equal(sanitizeReferenceSlots(left.References), sanitizeReferenceSlots(right.References)) {
+		return false
+	}
+	if len(left.ParamStash) != len(right.ParamStash) {
+		return false
+	}
+	for key, leftEntry := range left.ParamStash {
+		rightEntry, ok := right.ParamStash[key]
+		if !ok || !maps.Equal(leftEntry, rightEntry) {
+			return false
+		}
+	}
+	return true
 }
 
 func (service *Service) prepareConfigReferences(

@@ -318,6 +318,7 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
+		prepared.Commit()
 		summary = succeededSummary
 		changes = plan.Changes
 		return nil
@@ -325,7 +326,6 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 	if err != nil {
 		return err
 	}
-	prepared.Commit()
 	for _, change := range changes {
 		if service.changes != nil {
 			service.changes.Publish(change)

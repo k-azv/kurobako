@@ -2,8 +2,10 @@ package undo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -18,8 +20,11 @@ type moveNodesCommand struct {
 
 func (moveNodesCommand) kind() string  { return KindMoveNodes }
 func (moveNodesCommand) label() string { return "移动节点" }
-func (cmd moveNodesCommand) undo(ctx context.Context, service *Service) (string, error) {
-	return "", service.projects.UpdateNodePositions(ctx, cmd.projectID, cmd.previous)
+func (cmd moveNodesCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	if err := service.projects.UpdateNodePositions(ctx, cmd.projectID, cmd.previous); err != nil {
+		return undoOutcome{}, err
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type createNodeCommand struct {
@@ -29,8 +34,15 @@ type createNodeCommand struct {
 
 func (createNodeCommand) kind() string  { return KindCreateNode }
 func (createNodeCommand) label() string { return "创建节点" }
-func (cmd createNodeCommand) undo(ctx context.Context, service *Service) (string, error) {
-	return "", service.projects.DeleteCanvasNodes(ctx, cmd.projectID, []string{cmd.nodeID})
+func (cmd createNodeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	deleted, err := service.projects.DeleteCreatedCanvasNode(ctx, cmd.projectID, cmd.nodeID)
+	if err != nil {
+		return undoOutcome{}, err
+	}
+	if !deleted {
+		return undoOutcome{applied: false, notice: "节点已有生成成果，已跳过撤销创建"}, nil
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type deleteSelectionCommand struct {
@@ -40,12 +52,12 @@ type deleteSelectionCommand struct {
 
 func (deleteSelectionCommand) kind() string  { return KindDeleteSelection }
 func (deleteSelectionCommand) label() string { return "删除画布元素" }
-func (cmd deleteSelectionCommand) undo(ctx context.Context, service *Service) (string, error) {
+func (cmd deleteSelectionCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	result, err := service.projects.RestoreCanvasNodes(ctx, cmd.projectID, cmd.snapshot)
 	if err != nil {
-		return "", err
+		return undoOutcome{}, err
 	}
-	return formatRestoreSkipNotice(result), nil
+	return undoOutcome{applied: true, notice: formatRestoreSkipNotice(result)}, nil
 }
 
 func formatRestoreSkipNotice(result node.RestoreNodesResult) string {
@@ -75,8 +87,11 @@ type addReferenceCommand struct {
 
 func (addReferenceCommand) kind() string  { return KindAddReference }
 func (addReferenceCommand) label() string { return "添加连线" }
-func (cmd addReferenceCommand) undo(ctx context.Context, service *Service) (string, error) {
-	return "", service.nodes.RemoveNodeReference(ctx, cmd.sourceID, cmd.targetID)
+func (cmd addReferenceCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	if err := service.nodes.RemoveNodeReference(ctx, cmd.sourceID, cmd.targetID); err != nil {
+		return undoOutcome{}, err
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type removeReferenceCommand struct {
@@ -85,8 +100,11 @@ type removeReferenceCommand struct {
 
 func (removeReferenceCommand) kind() string  { return KindRemoveReference }
 func (removeReferenceCommand) label() string { return "移除连线" }
-func (cmd removeReferenceCommand) undo(ctx context.Context, service *Service) (string, error) {
-	return "", service.nodes.RestoreNodeReference(ctx, cmd.ref)
+func (cmd removeReferenceCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	if err := service.nodes.RestoreNodeReference(ctx, cmd.ref); err != nil {
+		return undoOutcome{}, err
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type nodeContentCommand struct {
@@ -96,32 +114,33 @@ type nodeContentCommand struct {
 
 func (nodeContentCommand) kind() string  { return KindNodeContent }
 func (nodeContentCommand) label() string { return "替换节点内容" }
-func (cmd nodeContentCommand) undo(ctx context.Context, service *Service) (string, error) {
+func (cmd nodeContentCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	_, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, cmd.restore)
-	return "", err
+	if errors.Is(err, node.ErrUndoTargetChanged) {
+		return undoOutcome{applied: false, notice: "节点当前内容已更新，已跳过本次撤销"}, nil
+	}
+	if err != nil {
+		return undoOutcome{}, err
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type textBodyCommand struct {
-	nodeID                string
-	prevAssetID           string
-	prevSelectedVersionID string
-	prevTypeLocked        bool
-	prevTextBody          string
+	nodeID  string
+	restore node.TextBodyRestore
 }
 
 func (textBodyCommand) kind() string  { return KindTextBody }
 func (textBodyCommand) label() string { return "编辑文本内容" }
-func (cmd textBodyCommand) undo(ctx context.Context, service *Service) (string, error) {
-	if cmd.prevAssetID == "" || cmd.prevSelectedVersionID != "" {
-		_, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, node.NodeContentRestore{
-			AssetID:           cmd.prevAssetID,
-			SelectedVersionID: cmd.prevSelectedVersionID,
-			TypeLocked:        cmd.prevTypeLocked,
-		})
-		return "", err
+func (cmd textBodyCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	_, err := service.nodes.RestoreTextNodeBody(ctx, cmd.nodeID, cmd.restore)
+	if errors.Is(err, node.ErrUndoTargetChanged) {
+		return undoOutcome{applied: false, notice: "文本内容已更新，已跳过本次撤销"}, nil
 	}
-	_, err := service.nodes.UpdateTextNodeBody(ctx, cmd.nodeID, cmd.prevTextBody)
-	return "", err
+	if err != nil {
+		return undoOutcome{}, err
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type editConfigCommand struct {
@@ -131,34 +150,45 @@ type editConfigCommand struct {
 
 func (editConfigCommand) kind() string  { return KindEditConfig }
 func (editConfigCommand) label() string { return "编辑节点配置" }
-func (cmd editConfigCommand) undo(ctx context.Context, service *Service) (string, error) {
-	_, err := service.nodes.RestoreNodeConfigFields(ctx, cmd.nodeID, cmd.patch)
-	return "", err
+func (cmd editConfigCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	_, applied, err := service.nodes.RestoreNodeConfigFieldsChecked(ctx, cmd.nodeID, cmd.patch)
+	if errors.Is(err, node.ErrUndoTargetChanged) {
+		return undoOutcome{applied: false, notice: "节点类型已变更，已跳过本次配置撤销"}, nil
+	}
+	if err != nil {
+		return undoOutcome{}, err
+	}
+	if !applied {
+		return undoOutcome{applied: false, notice: "提示词已被后续编辑，已跳过恢复"}, nil
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type selectVersionCommand struct {
-	nodeID                string
-	restore               node.NodeContentRestore
-	inverseConfig         *node.NodeConfigPatch
-	expectedDraftRevision int
+	nodeID              string
+	restore             node.NodeContentRestore
+	inverseConfig       *node.NodeConfigPatch
+	expectedAfterConfig *node.NodeDraft
 }
 
 func (selectVersionCommand) kind() string  { return KindSelectVersion }
 func (selectVersionCommand) label() string { return "切换版本" }
-func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) (string, error) {
-	if _, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, cmd.restore); err != nil {
-		return "", err
+func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	result, err := service.nodes.RestoreNodeVersionAndConfig(ctx, cmd.nodeID, node.RestoreVersionAndConfigRequest{
+		Content:             cmd.restore,
+		InverseConfig:       cmd.inverseConfig,
+		ExpectedAfterConfig: cmd.expectedAfterConfig,
+	})
+	if errors.Is(err, node.ErrUndoTargetChanged) {
+		return undoOutcome{applied: false, notice: "节点当前内容已更新，已跳过本次版本撤销"}, nil
 	}
-	// 仅在切换后未发生后续草稿编辑时联动回退草稿，否则降级为仅恢复节点版本内容
-	if cmd.inverseConfig != nil && cmd.expectedDraftRevision > 0 {
-		currentDraft, err := service.nodes.GetNodeDraft(ctx, cmd.nodeID)
-		if err == nil && currentDraft.Revision == cmd.expectedDraftRevision {
-			if _, err := service.nodes.RestoreNodeConfigFields(ctx, cmd.nodeID, *cmd.inverseConfig); err != nil {
-				return "", err
-			}
-		}
+	if err != nil {
+		return undoOutcome{}, err
 	}
-	return "", nil
+	if result.ConfigSkipped {
+		return undoOutcome{applied: true, notice: "草稿已被后续编辑，仅恢复节点版本"}, nil
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type renameNodeCommand struct {
@@ -169,9 +199,11 @@ type renameNodeCommand struct {
 
 func (renameNodeCommand) kind() string  { return KindRenameNode }
 func (renameNodeCommand) label() string { return "重命名节点" }
-func (cmd renameNodeCommand) undo(ctx context.Context, service *Service) (string, error) {
-	_, err := service.nodes.RestoreNodeName(ctx, cmd.nodeID, cmd.prevName, cmd.prevNameIsAuto)
-	return "", err
+func (cmd renameNodeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	if _, err := service.nodes.RestoreNodeName(ctx, cmd.nodeID, cmd.prevName, cmd.prevNameIsAuto); err != nil {
+		return undoOutcome{}, err
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 type changeNodeTypeCommand struct {
@@ -184,11 +216,13 @@ type changeNodeTypeCommand struct {
 
 func (changeNodeTypeCommand) kind() string  { return KindChangeNodeType }
 func (changeNodeTypeCommand) label() string { return "切换节点类型" }
-func (cmd changeNodeTypeCommand) undo(ctx context.Context, service *Service) (string, error) {
-	_, err := service.nodes.RestoreNodeType(
+func (cmd changeNodeTypeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	if _, err := service.nodes.RestoreNodeType(
 		ctx, cmd.nodeID, cmd.prevType, cmd.prevName, cmd.prevNameIsAuto, cmd.inverseConfig,
-	)
-	return "", err
+	); err != nil {
+		return undoOutcome{}, err
+	}
+	return undoOutcome{applied: true}, nil
 }
 
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []project.Position) error {
@@ -303,86 +337,45 @@ func (service *Service) DeleteCanvasNodes(ctx context.Context, projectID string,
 }
 
 func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID string) error {
-	target, beforeErr := service.nodes.GetNode(ctx, targetID)
-	alreadyLinked := false
-	if beforeErr == nil {
-		for _, ref := range target.NodeReferences {
-			if ref.SourceNodeID == sourceID {
-				alreadyLinked = true
-				break
-			}
-		}
-	}
-	if err := service.nodes.AddNodeReference(ctx, sourceID, targetID); err != nil {
+	projectID, added, err := service.nodes.AddNodeReferenceCaptured(ctx, sourceID, targetID)
+	if err != nil {
 		return err
 	}
-	if beforeErr == nil && !alreadyLinked {
-		service.push(target.ProjectID, addReferenceCommand{sourceID: sourceID, targetID: targetID})
+	if added {
+		service.push(projectID, addReferenceCommand{sourceID: sourceID, targetID: targetID})
 	}
 	return nil
 }
 
 func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targetID string) error {
-	target, beforeErr := service.nodes.GetNode(ctx, targetID)
-	linked := false
-	if beforeErr == nil {
-		for _, ref := range target.NodeReferences {
-			if ref.SourceNodeID == sourceID {
-				linked = true
-				break
-			}
-		}
-	}
-	role := "reference"
-	slotIndex := -1
-	if beforeErr == nil && linked {
-		if draft, err := service.nodes.GetNodeDraft(ctx, targetID); err == nil {
-			for index, slot := range draft.References {
-				if slot.Kind == "node_reference" && slot.SourceNodeID == sourceID {
-					if slot.Role != "" {
-						role = slot.Role
-					}
-					slotIndex = index
-					break
-				}
-			}
-		}
-	}
-	if err := service.nodes.RemoveNodeReference(ctx, sourceID, targetID); err != nil {
+	projectID, removedRef, removed, err := service.nodes.RemoveNodeReferenceCaptured(ctx, sourceID, targetID)
+	if err != nil {
 		return err
 	}
-	if beforeErr == nil && linked {
-		service.push(target.ProjectID, removeReferenceCommand{
-			ref: node.DeletedReferenceSnapshot{
-				SourceNodeID: sourceID,
-				TargetNodeID: targetID,
-				Role:         role,
-				SlotIndex:    slotIndex,
-			},
-		})
+	if removed {
+		service.push(projectID, removeReferenceCommand{ref: removedRef})
 	}
 	return nil
 }
 
 func (service *Service) SetNodeContent(ctx context.Context, id, assetID string) (node.Node, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, id)
-	after, err := service.nodes.SetNodeContent(ctx, id, assetID)
+	after, before, err := service.nodes.SetNodeContentCaptured(ctx, id, assetID)
 	if err != nil {
 		return node.Node{}, err
 	}
-	if beforeErr == nil {
+	// 空媒体节点首填不压入替换撤销栈，仅当设置前已有内容时记录可撤销的显式替换
+	if before.AssetID != "" {
 		service.recordContentChange(before, after)
 	}
 	return after, nil
 }
 
 func (service *Service) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (node.ImportNodeMediaResult, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-	result, err := service.nodes.SetNodeMediaFromFile(ctx, nodeID, sourcePath)
+	result, before, err := service.nodes.SetNodeMediaFromFileCaptured(ctx, nodeID, sourcePath)
 	if err != nil {
 		return node.ImportNodeMediaResult{}, err
 	}
-	if beforeErr == nil && before.CurrentAssetID != "" {
+	if before.AssetID != "" {
 		service.recordContentChange(before, result.Node)
 	}
 	return result, nil
@@ -391,39 +384,14 @@ func (service *Service) SetNodeMediaFromFile(ctx context.Context, nodeID, source
 func (service *Service) SetNodeMediaFromReader(
 	ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader,
 ) (node.ImportNodeMediaResult, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-	result, err := service.nodes.SetNodeMediaFromReader(ctx, nodeID, fileName, declaredMIME, source)
+	result, before, err := service.nodes.SetNodeMediaFromReaderCaptured(ctx, nodeID, fileName, declaredMIME, source)
 	if err != nil {
 		return node.ImportNodeMediaResult{}, err
 	}
-	if beforeErr == nil && before.CurrentAssetID != "" {
+	if before.AssetID != "" {
 		service.recordContentChange(before, result.Node)
 	}
 	return result, nil
-}
-
-func (service *Service) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID string) (node.Node, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-	after, err := service.nodes.FillEmptyNodeFromAsset(ctx, nodeID, assetID)
-	if err != nil {
-		return node.Node{}, err
-	}
-	if beforeErr == nil {
-		service.recordContentChange(before, after)
-	}
-	return after, nil
-}
-
-func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-	after, err := service.nodes.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID)
-	if err != nil {
-		return node.Node{}, err
-	}
-	if beforeErr == nil {
-		service.recordContentChange(before, after)
-	}
-	return after, nil
 }
 
 func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body string) (node.Node, error) {
@@ -433,7 +401,19 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 		return node.Node{}, err
 	}
 	if beforeErr == nil {
-		service.recordContentChange(before, after)
+		service.push(before.ProjectID, textBodyCommand{
+			nodeID: nodeID,
+			restore: node.TextBodyRestore{
+				PrevAssetID:               before.CurrentAssetID,
+				PrevSelectedVersionID:     before.SelectedVersionID,
+				PrevTypeLocked:            before.TypeLocked,
+				PrevTextBody:              before.TextBody,
+				CheckExpectedCurrent:      true,
+				ExpectedAssetID:           after.CurrentAssetID,
+				ExpectedSelectedVersionID: after.SelectedVersionID,
+				ExpectedTextBody:          after.TextBody,
+			},
+		})
 	}
 	return after, nil
 }
@@ -445,57 +425,74 @@ func (service *Service) FillEmptyTextNodeFromLibraryItem(ctx context.Context, no
 		return node.Node{}, err
 	}
 	if beforeErr == nil {
-		service.recordContentChange(before, after)
+		service.recordContentChange(node.NodeContentSnapshot{
+			ProjectID:         before.ProjectID,
+			NodeID:            before.ID,
+			NodeType:          before.Type,
+			AssetID:           before.CurrentAssetID,
+			SelectedVersionID: before.SelectedVersionID,
+			TypeLocked:        before.TypeLocked,
+			Name:              before.Name,
+			NameIsAuto:        before.NameIsAuto,
+			TextBody:          before.TextBody,
+		}, after)
 	}
 	return after, nil
 }
 
-func (service *Service) recordContentChange(before, after node.Node) {
+func (service *Service) recordContentChange(before node.NodeContentSnapshot, after node.Node) {
 	nameChanged := before.Name != after.Name || before.NameIsAuto != after.NameIsAuto
-	if before.CurrentAssetID == after.CurrentAssetID &&
+	if before.AssetID == after.CurrentAssetID &&
 		before.SelectedVersionID == after.SelectedVersionID &&
 		before.TypeLocked == after.TypeLocked &&
 		!nameChanged {
 		return
 	}
 	service.push(before.ProjectID, nodeContentCommand{
-		nodeID: before.ID,
+		nodeID: before.NodeID,
 		restore: node.NodeContentRestore{
-			AssetID:           before.CurrentAssetID,
-			SelectedVersionID: before.SelectedVersionID,
-			TypeLocked:        before.TypeLocked,
-			RestoreName:       nameChanged,
-			Name:              before.Name,
-			NameIsAuto:        before.NameIsAuto,
+			AssetID:                   before.AssetID,
+			SelectedVersionID:         before.SelectedVersionID,
+			TypeLocked:                before.TypeLocked,
+			RestoreName:               nameChanged,
+			Name:                      before.Name,
+			NameIsAuto:                before.NameIsAuto,
+			CheckExpectedCurrent:      true,
+			ExpectedAssetID:           after.CurrentAssetID,
+			ExpectedSelectedVersionID: after.SelectedVersionID,
 		},
 	})
 }
 
 func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string) (node.Node, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, id)
-	after, err := service.nodes.UpdateTextNodeBody(ctx, id, body)
+	after, before, err := service.nodes.UpdateTextNodeBodyCaptured(ctx, id, body)
 	if err != nil {
 		return node.Node{}, err
 	}
-	if beforeErr == nil && (before.CurrentAssetID == "" || before.TextBody != after.TextBody || before.SelectedVersionID != after.SelectedVersionID) {
+	if before.AssetID == "" || before.TextBody != after.TextBody || before.SelectedVersionID != after.SelectedVersionID {
 		service.push(before.ProjectID, textBodyCommand{
-			nodeID:                id,
-			prevAssetID:           before.CurrentAssetID,
-			prevSelectedVersionID: before.SelectedVersionID,
-			prevTypeLocked:        before.TypeLocked,
-			prevTextBody:          before.TextBody,
+			nodeID: id,
+			restore: node.TextBodyRestore{
+				PrevAssetID:               before.AssetID,
+				PrevSelectedVersionID:     before.SelectedVersionID,
+				PrevTypeLocked:            before.TypeLocked,
+				PrevTextBody:              before.TextBody,
+				CheckExpectedCurrent:      true,
+				ExpectedAssetID:           after.CurrentAssetID,
+				ExpectedSelectedVersionID: after.SelectedVersionID,
+				ExpectedTextBody:          after.TextBody,
+			},
 		})
 	}
 	return after, nil
 }
 
 func (service *Service) RenameNode(ctx context.Context, nodeID, name string) (node.Node, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-	after, err := service.nodes.RenameNode(ctx, nodeID, name)
+	after, before, err := service.nodes.RenameNodeCaptured(ctx, nodeID, name)
 	if err != nil {
 		return node.Node{}, err
 	}
-	if beforeErr == nil && (before.Name != after.Name || before.NameIsAuto != after.NameIsAuto) {
+	if before.Name != after.Name || before.NameIsAuto != after.NameIsAuto {
 		service.push(before.ProjectID, renameNodeCommand{
 			nodeID:         nodeID,
 			prevName:       before.Name,
@@ -506,24 +503,22 @@ func (service *Service) RenameNode(ctx context.Context, nodeID, name string) (no
 }
 
 func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (node.Node, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, id)
-	beforeDraft, draftErr := service.nodes.GetNodeDraft(ctx, id)
-	after, err := service.nodes.ChangeNodeType(ctx, id, kind)
+	after, before, transition, err := service.nodes.ChangeNodeTypeCaptured(ctx, id, kind)
 	if err != nil {
 		return node.Node{}, err
 	}
-	if beforeErr == nil && before.Type != after.Type {
+	if before.NodeType != after.Type {
+		// 类型变更会重置节点配置，清空该节点旧类型的配置撤销项，防止旧模型被撤销写回新类型节点
+		service.clearNodeConfig(before.ProjectID, id)
 		var inverseConfig *node.NodeConfigPatch
-		if draftErr == nil {
-			if afterDraft, err := service.nodes.GetNodeDraft(ctx, id); err == nil {
-				if patch, changed := buildConfigInversePatch(beforeDraft, afterDraft); changed {
-					inverseConfig = &patch
-				}
+		if transition != nil {
+			if patch, changed := buildConfigInversePatch(transition.NodeType, transition.Before, transition.After); changed {
+				inverseConfig = &patch
 			}
 		}
 		service.push(before.ProjectID, changeNodeTypeCommand{
 			nodeID:         id,
-			prevType:       before.Type,
+			prevType:       before.NodeType,
 			prevName:       before.Name,
 			prevNameIsAuto: before.NameIsAuto,
 			inverseConfig:  inverseConfig,
@@ -539,6 +534,8 @@ func isPromptOnlyConfigPatch(patch node.NodeConfigPatch) bool {
 		patch.InputMode == nil &&
 		len(patch.Params) == 0 &&
 		len(patch.DeleteParamKeys) == 0 &&
+		len(patch.ParamStash) == 0 &&
+		len(patch.DeleteStashKeys) == 0 &&
 		patch.References == nil
 }
 
@@ -547,159 +544,140 @@ func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, pat
 	if isPromptOnlyConfigPatch(patch) {
 		return service.nodes.UpdateNodeConfig(ctx, nodeID, patch)
 	}
-	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
-	afterConfig, err := service.nodes.UpdateNodeConfig(ctx, nodeID, patch)
+	afterConfig, transition, err := service.nodes.UpdateNodeConfigWithTransition(ctx, nodeID, patch)
 	if err != nil {
 		return node.NodeDraft{}, err
 	}
-	if captured {
-		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
-	}
+	service.recordNodeConfigTransition(nodeID, transition)
 	return afterConfig, nil
 }
 
 func (service *Service) SaveNodeDraft(ctx context.Context, nodeID string, draft node.NodeDraft) (node.NodeDraft, error) {
-	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
-	afterConfig, err := service.nodes.SaveNodeDraft(ctx, nodeID, draft)
+	afterConfig, transition, err := service.nodes.SaveNodeDraftWithTransition(ctx, nodeID, draft)
 	if err != nil {
 		return node.NodeDraft{}, err
 	}
-	if captured {
-		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
-	}
+	service.recordNodeConfigTransition(nodeID, transition)
 	return afterConfig, nil
 }
 
 func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeDraft, error) {
-	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
-	afterConfig, err := service.nodes.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
+	afterConfig, transition, err := service.nodes.ApplySavedPromptWithTransition(ctx, nodeID, expectedRevision, savedPromptID)
 	if err != nil {
 		return node.NodeDraft{}, err
 	}
-	if captured {
-		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
+	if cmdID := service.recordNodeConfigTransition(nodeID, transition); cmdID != "" {
+		afterConfig.UndoCommandID = cmdID
+		afterConfig.UndoScope = ScopeConfig
 	}
 	return afterConfig, nil
 }
 
 func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeDraft, error) {
-	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
-	afterConfig, err := service.nodes.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
+	afterConfig, transition, err := service.nodes.AddDraftLibraryReferenceWithTransition(ctx, nodeID, expectedRevision, itemID, role)
 	if err != nil {
 		return node.NodeDraft{}, err
 	}
-	if captured {
-		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
-	}
+	service.recordNodeConfigTransition(nodeID, transition)
 	return afterConfig, nil
 }
 
 func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (node.ApplyVersionConfigResult, error) {
-	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
-	result, err := service.nodes.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision)
+	result, transition, err := service.nodes.ApplyVersionConfigToDraftWithTransition(ctx, nodeID, versionID, expectedRevision)
 	if err != nil {
 		return node.ApplyVersionConfigResult{}, err
 	}
-	if captured {
-		service.recordNodeConfigChange(projectID, nodeID, beforeConfig, result.Draft)
+	if cmdID := service.recordNodeConfigTransition(nodeID, transition); cmdID != "" {
+		result.UndoCommandID = cmdID
+		result.UndoScope = ScopeConfig
 	}
 	return result, nil
 }
 
 func (service *Service) SetDraftAsset(ctx context.Context, nodeID, slot, assetID string) error {
-	projectID, beforeConfig, captured := service.captureNodeConfigBefore(ctx, nodeID)
-	if err := service.nodes.SetDraftAsset(ctx, nodeID, slot, assetID); err != nil {
+	transition, err := service.nodes.SetDraftAssetWithTransition(ctx, nodeID, slot, assetID)
+	if err != nil {
 		return err
 	}
-	if captured {
-		if afterConfig, err := service.nodes.GetNodeDraft(ctx, nodeID); err == nil {
-			service.recordNodeConfigChange(projectID, nodeID, beforeConfig, afterConfig)
-		}
-	}
+	service.recordNodeConfigTransition(nodeID, transition)
 	return nil
 }
 
 func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID string) (node.Node, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-	after, err := service.nodes.SelectNodeVersion(ctx, nodeID, versionID)
+	after, before, err := service.nodes.SelectNodeVersionCaptured(ctx, nodeID, versionID)
 	if err != nil {
 		return node.Node{}, err
 	}
-	if beforeErr == nil && (before.CurrentAssetID != after.CurrentAssetID || before.SelectedVersionID != after.SelectedVersionID) {
+	if before.AssetID != after.CurrentAssetID || before.SelectedVersionID != after.SelectedVersionID {
 		service.push(before.ProjectID, selectVersionCommand{
 			nodeID: nodeID,
 			restore: node.NodeContentRestore{
-				AssetID:           before.CurrentAssetID,
-				SelectedVersionID: before.SelectedVersionID,
-				TypeLocked:        before.TypeLocked,
+				AssetID:                   before.AssetID,
+				SelectedVersionID:         before.SelectedVersionID,
+				TypeLocked:                before.TypeLocked,
+				CheckExpectedCurrent:      true,
+				ExpectedAssetID:           after.CurrentAssetID,
+				ExpectedSelectedVersionID: after.SelectedVersionID,
 			},
 		})
 	}
 	return after, nil
 }
 
-func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool) (node.SelectVersionResult, error) {
-	before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-	var (
-		beforeDraft node.NodeDraft
-		draftErr    error
-	)
-	if applyConfig {
-		beforeDraft, draftErr = service.nodes.GetNodeDraft(ctx, nodeID)
-	}
-	result, err := service.nodes.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig)
+func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int) (node.SelectVersionResult, error) {
+	result, before, transition, err := service.nodes.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedDraftRevision)
 	if err != nil {
 		return node.SelectVersionResult{}, err
 	}
-	if beforeErr != nil {
-		return result, nil
-	}
 	var (
-		inverseConfig         *node.NodeConfigPatch
-		expectedDraftRevision int
+		inverseConfig       *node.NodeConfigPatch
+		expectedAfterConfig *node.NodeDraft
 	)
-	if applyConfig && draftErr == nil && result.ApplyResult != nil {
-		if patch, changed := buildConfigInversePatch(beforeDraft, result.ApplyResult.Draft); changed {
+	if applyConfig && transition != nil {
+		if patch, changed := buildConfigInversePatch(transition.NodeType, transition.Before, transition.After); changed {
 			inverseConfig = &patch
-			expectedDraftRevision = result.ApplyResult.Draft.Revision
+			afterCopy := transition.After
+			expectedAfterConfig = &afterCopy
 		}
 	}
-	contentChanged := before.CurrentAssetID != result.Node.CurrentAssetID || before.SelectedVersionID != result.Node.SelectedVersionID
+	contentChanged := before.AssetID != result.Node.CurrentAssetID || before.SelectedVersionID != result.Node.SelectedVersionID
 	if contentChanged || inverseConfig != nil {
-		service.push(before.ProjectID, selectVersionCommand{
+		cmdID := service.push(before.ProjectID, selectVersionCommand{
 			nodeID: nodeID,
 			restore: node.NodeContentRestore{
-				AssetID:           before.CurrentAssetID,
-				SelectedVersionID: before.SelectedVersionID,
-				TypeLocked:        before.TypeLocked,
+				AssetID:                   before.AssetID,
+				SelectedVersionID:         before.SelectedVersionID,
+				TypeLocked:                before.TypeLocked,
+				CheckExpectedCurrent:      true,
+				ExpectedAssetID:           result.Node.CurrentAssetID,
+				ExpectedSelectedVersionID: result.Node.SelectedVersionID,
 			},
-			inverseConfig:         inverseConfig,
-			expectedDraftRevision: expectedDraftRevision,
+			inverseConfig:       inverseConfig,
+			expectedAfterConfig: expectedAfterConfig,
 		})
+		result.UndoCommandID = cmdID
+		result.UndoScope = ScopeCanvas
 	}
 	return result, nil
 }
 
-func (service *Service) captureNodeConfigBefore(ctx context.Context, nodeID string) (string, node.NodeDraft, bool) {
-	record, err := service.nodes.GetNode(ctx, nodeID)
-	if err != nil {
-		return "", node.NodeDraft{}, false
+func (service *Service) recordNodeConfigTransition(nodeID string, transition node.NodeConfigTransition) string {
+	if transition.ProjectID == "" {
+		return ""
 	}
-	config, err := service.nodes.GetNodeDraft(ctx, nodeID)
-	if err != nil {
-		return "", node.NodeDraft{}, false
+	if inverse, changed := buildConfigInversePatch(transition.NodeType, transition.Before, transition.After); changed {
+		return service.pushNodeConfig(transition.ProjectID, nodeID, transition.After.Revision, editConfigCommand{
+			nodeID: nodeID,
+			patch:  inverse,
+		})
 	}
-	return record.ProjectID, config, true
+	return ""
 }
 
-func (service *Service) recordNodeConfigChange(projectID, nodeID string, before, after node.NodeDraft) {
-	if inverse, changed := buildConfigInversePatch(before, after); changed {
-		service.pushNodeConfig(projectID, nodeID, editConfigCommand{nodeID: nodeID, patch: inverse})
+func buildConfigInversePatch(nodeType string, before, after node.NodeDraft) (node.NodeConfigPatch, bool) {
+	patch := node.NodeConfigPatch{
+		ExpectedNodeType: nodeType,
 	}
-}
-
-func buildConfigInversePatch(before, after node.NodeDraft) (node.NodeConfigPatch, bool) {
-	var patch node.NodeConfigPatch
 	changed := false
 
 	if before.ProviderID != after.ProviderID {
@@ -718,8 +696,10 @@ func buildConfigInversePatch(before, after node.NodeDraft) (node.NodeConfigPatch
 		changed = true
 	}
 	if before.Prompt != after.Prompt {
-		value := before.Prompt
-		patch.Prompt = &value
+		prevValue := before.Prompt
+		afterValue := after.Prompt
+		patch.Prompt = &prevValue
+		patch.ExpectedPrompt = &afterValue
 		changed = true
 	}
 
@@ -745,10 +725,39 @@ func buildConfigInversePatch(before, after node.NodeDraft) (node.NodeConfigPatch
 		changed = true
 	}
 
+	restoreStash := map[string]map[string]string{}
+	for key, beforeEntry := range before.ParamStash {
+		if afterEntry, exists := after.ParamStash[key]; !exists || !maps.Equal(beforeEntry, afterEntry) {
+			cloned := make(map[string]string, len(beforeEntry))
+			for k, v := range beforeEntry {
+				cloned[k] = v
+			}
+			restoreStash[key] = cloned
+		}
+	}
+	var deleteStashKeys []string
+	for key := range after.ParamStash {
+		if _, exists := before.ParamStash[key]; !exists {
+			deleteStashKeys = append(deleteStashKeys, key)
+		}
+	}
+	if len(restoreStash) > 0 {
+		patch.ParamStash = restoreStash
+		changed = true
+	}
+	if len(deleteStashKeys) > 0 {
+		slices.Sort(deleteStashKeys)
+		patch.DeleteStashKeys = deleteStashKeys
+		changed = true
+	}
+
 	beforeRefs := canonicalReferenceSlots(before.References)
 	afterRefs := canonicalReferenceSlots(after.References)
 	if !slices.Equal(beforeRefs, afterRefs) {
-		patch.References = &beforeRefs
+		patch.ReferenceRestore = &node.ReferenceRestorePatch{
+			Before: beforeRefs,
+			After:  afterRefs,
+		}
 		changed = true
 	}
 

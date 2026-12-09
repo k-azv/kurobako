@@ -17,8 +17,9 @@ type PreparedMedia struct {
 	Blob       Blob
 	Statements []sqlite.Statement
 
-	managedPath string
-	released    bool
+	managedPath       string
+	releaseProtection func()
+	released          bool
 }
 
 func (prepared *PreparedMedia) Release() {
@@ -29,11 +30,18 @@ func (prepared *PreparedMedia) Release() {
 	if prepared.managedPath != "" {
 		_ = os.Remove(prepared.managedPath)
 	}
+	if prepared.releaseProtection != nil {
+		prepared.releaseProtection()
+	}
 }
 
 func (prepared *PreparedMedia) Commit() {
-	if prepared != nil {
-		prepared.released = true
+	if prepared == nil || prepared.released {
+		return
+	}
+	prepared.released = true
+	if prepared.releaseProtection != nil {
+		prepared.releaseProtection()
 	}
 }
 
@@ -50,7 +58,7 @@ func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, d
 	if err := service.ensureProjectExists(ctx, projectID); err != nil {
 		return nil, err
 	}
-	blob, managedPath, err := service.archiveBlob(ctx, fileName, declaredMIME, source, requiredKind)
+	blob, managedPath, releaseProtection, err := service.archiveBlob(ctx, fileName, declaredMIME, source, requiredKind)
 	if err != nil {
 		return nil, err
 	}
@@ -73,9 +81,10 @@ func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, d
 		ThumbnailURL: blob.ThumbnailURL,
 	}
 	return &PreparedMedia{
-		Asset:       record,
-		Blob:        blob,
-		managedPath: managedPath,
+		Asset:             record,
+		Blob:              blob,
+		managedPath:       managedPath,
+		releaseProtection: releaseProtection,
 		Statements: []sqlite.Statement{
 			insertBlobStatement(blob),
 			{

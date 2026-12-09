@@ -134,7 +134,12 @@ func (service *Service) nodeReferenceSources(ctx context.Context, sourceIDs []st
 }
 
 func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID string) error {
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+	_, _, err := service.AddNodeReferenceCaptured(ctx, sourceID, targetID)
+	return err
+}
+
+func (service *Service) AddNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, added bool, err error) {
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		source, err := service.GetNode(ctx, sourceID)
 		if err != nil {
 			return err
@@ -177,13 +182,17 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 		statements := []sqlite.Statement{
 			{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{sourceID, targetID}},
 		}
-		_, err = service.store.Transaction(ctx, append(statements, draftStatements...))
-		return err
+		if _, err = service.store.Transaction(ctx, append(statements, draftStatements...)); err != nil {
+			return err
+		}
+		projectID = target.ProjectID
+		added = true
+		return nil
 	})
 	if err == nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
 	}
-	return err
+	return projectID, added, err
 }
 
 func (service *Service) referenceRole(ctx context.Context, targetType string, config nodeConfig, sourceType string) string {
@@ -230,8 +239,12 @@ func (service *Service) referenceRole(ctx context.Context, targetType string, co
 }
 
 func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targetID string) error {
-	removed := false
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+	_, _, _, err := service.RemoveNodeReferenceCaptured(ctx, sourceID, targetID)
+	return err
+}
+
+func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, removedRef DeletedReferenceSnapshot, removed bool, err error) {
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx, "SELECT 1 FROM node_references WHERE source_node_id=? AND target_node_id=?", sourceID, targetID)
 		if err != nil {
 			return err
@@ -239,28 +252,33 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 		if len(rows.Values) == 0 {
 			return nil
 		}
-		removed = true
+		target, err := service.GetNode(ctx, targetID)
+		if err != nil {
+			return err
+		}
 		statements := []sqlite.Statement{{
 			SQL:  "DELETE FROM node_references WHERE source_node_id=? AND target_node_id=?",
 			Args: []any{sourceID, targetID},
 		}}
+		role := "reference"
+		slotIndex := -1
 		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
 		if err != nil {
 			return err
 		}
 		if exists {
 			filtered := make([]ReferenceSlot, 0, len(config.References))
-			for _, slot := range config.References {
+			for idx, slot := range config.References {
 				if slot.Kind == "node_reference" && slot.SourceNodeID == sourceID {
+					if slot.Role != "" {
+						role = slot.Role
+					}
+					slotIndex = idx
 					continue
 				}
 				filtered = append(filtered, slot)
 			}
 			config.References = filtered
-			target, err := service.GetNode(ctx, targetID)
-			if err != nil {
-				return err
-			}
 			service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
 			draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
 			if err != nil {
@@ -268,13 +286,23 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 			}
 			statements = append(statements, draftStatements...)
 		}
-		_, err = service.store.Transaction(ctx, statements)
-		return err
+		if _, err = service.store.Transaction(ctx, statements); err != nil {
+			return err
+		}
+		projectID = target.ProjectID
+		removedRef = DeletedReferenceSnapshot{
+			SourceNodeID: sourceID,
+			TargetNodeID: targetID,
+			Role:         role,
+			SlotIndex:    slotIndex,
+		}
+		removed = true
+		return nil
 	})
 	if err == nil && removed {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
 	}
-	return err
+	return projectID, removedRef, removed, err
 }
 
 func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *nodeConfig, knownAssets map[string]asset.Asset) {

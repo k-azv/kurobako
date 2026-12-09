@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -55,7 +56,11 @@ func MediaUploadHandler(service *Service) http.Handler {
 			record, err = service.importMedia(request.Context(), query.Get("project_id"), query.Get("name"), request.Header.Get("Content-Type"), request.Body, "")
 		}
 		if err != nil {
-			http.Error(response, err.Error(), http.StatusBadRequest)
+			status := http.StatusBadRequest
+			if errors.Is(err, ErrUploadInProgress) {
+				status = http.StatusConflict
+			}
+			http.Error(response, err.Error(), status)
 			return
 		}
 		response.Header().Set("Content-Type", "application/json")
@@ -63,24 +68,34 @@ func MediaUploadHandler(service *Service) http.Handler {
 	})
 }
 
-// 返回 nil 后调用方接管 managedPath，后续数据库事务失败时必须自行删除
-func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind string) (blob Blob, managedPath string, err error) {
+// 返回 nil 后调用方接管 managedPath 及 releaseProtection：事务提交后调用 releaseProtection，失败时须先删文件再释放保护
+func (service *Service) archiveBlob(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind string) (blob Blob, managedPath string, releaseProtection func(), err error) {
 	return service.archiveBlobForPending(ctx, fileName, declaredMIME, source, requiredKind, "")
 }
 
-func (service *Service) archiveBlobForPending(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind, pendingAssetID string) (blob Blob, managedPath string, err error) {
+func (service *Service) archiveBlobForPending(ctx context.Context, fileName, declaredMIME string, source io.Reader, requiredKind, pendingAssetID string) (blob Blob, managedPath string, releaseProtection func(), err error) {
 	if err = ctx.Err(); err != nil {
-		return Blob{}, "", err
+		return Blob{}, "", nil, err
 	}
 	blobID := rand.Text()
+	isPending := pendingAssetID != ""
+	guardKey := pendingAssetID
+	if !isPending {
+		guardKey = blobID
+		service.registerArchive(guardKey)
+		releaseProtection = func() {
+			service.unregisterArchive(guardKey)
+		}
+	}
 	temporaryPath := filepath.Join(service.media.Root(), "import-"+blobID+".tmp")
 	// 先登记活跃临时路径再创建磁盘文件，消除创建与追踪之间被并发 CleanupIncompleteArchives 误删的窗口
-	if pendingAssetID != "" {
-		service.trackPendingPath(pendingAssetID, temporaryPath)
-	}
+	service.trackProtectedPath(guardKey, isPending, temporaryPath)
 	temporary, err := os.OpenFile(temporaryPath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
-		return Blob{}, "", fmt.Errorf("asset: create temporary media: %w", err)
+		if releaseProtection != nil {
+			releaseProtection()
+		}
+		return Blob{}, "", nil, fmt.Errorf("asset: create temporary media: %w", err)
 	}
 	defer func() {
 		_ = temporary.Close()
@@ -89,21 +104,24 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 			if managedPath != "" {
 				_ = os.Remove(managedPath)
 			}
+			if releaseProtection != nil {
+				releaseProtection()
+			}
 		}
 	}()
 
 	size, err := io.Copy(temporary, source)
 	if err != nil {
 		if ctx.Err() != nil {
-			return Blob{}, "", ctx.Err()
+			return Blob{}, "", nil, ctx.Err()
 		}
-		return Blob{}, "", fmt.Errorf("asset: write media: %w", err)
+		return Blob{}, "", nil, fmt.Errorf("asset: write media: %w", err)
 	}
 	if size == 0 {
-		return Blob{}, "", invalidMediaf("media is empty")
+		return Blob{}, "", nil, invalidMediaf("media is empty")
 	}
 	if _, err = temporary.Seek(0, io.SeekStart); err != nil {
-		return Blob{}, "", fmt.Errorf("asset: inspect media: %w", err)
+		return Blob{}, "", nil, fmt.Errorf("asset: inspect media: %w", err)
 	}
 	declared := normalizeMediaMIME(declaredMIME)
 	kind, detectedMIME, extension := "image", "", ""
@@ -113,29 +131,29 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 	config, format, configErr := image.DecodeConfig(temporary)
 	if configErr == nil {
 		if err = validateImageDimensions(config.Width, config.Height); err != nil {
-			return Blob{}, "", err
+			return Blob{}, "", nil, err
 		}
 		var supported bool
 		detectedMIME, extension, supported = imageFormat(format)
 		if !supported {
-			return Blob{}, "", invalidMediaf("unsupported image format %q", format)
+			return Blob{}, "", nil, invalidMediaf("unsupported image format %q", format)
 		}
 		if _, err = temporary.Seek(0, io.SeekStart); err != nil {
-			return Blob{}, "", fmt.Errorf("asset: rewind media: %w", err)
+			return Blob{}, "", nil, fmt.Errorf("asset: rewind media: %w", err)
 		}
 		if _, _, decodeErr := image.Decode(temporary); decodeErr != nil {
 			if ctx.Err() != nil {
-				return Blob{}, "", ctx.Err()
+				return Blob{}, "", nil, ctx.Err()
 			}
-			return Blob{}, "", invalidMediaWrap("decode image", decodeErr)
+			return Blob{}, "", nil, invalidMediaWrap("decode image", decodeErr)
 		}
 		width, height = config.Width, config.Height
 	} else {
 		if ctx.Err() != nil {
-			return Blob{}, "", ctx.Err()
+			return Blob{}, "", nil, ctx.Err()
 		}
 		if requiredKind == "image" || strings.HasPrefix(declared, "image/") || format != "" {
-			return Blob{}, "", invalidMediaWrap("decode image header", configErr)
+			return Blob{}, "", nil, invalidMediaWrap("decode image header", configErr)
 		}
 		var probed probedMedia
 		probed, err = probeMedia(ctx, temporaryPath, fileName)
@@ -143,29 +161,27 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 		width, height, duration = probed.width, probed.height, probed.duration
 		fps = probed.fps
 		if err != nil {
-			return Blob{}, "", err
+			return Blob{}, "", nil, err
 		}
 	}
 	if requiredKind != "" && kind != requiredKind {
-		return Blob{}, "", invalidMediaf("expected %s, detected %s", requiredKind, kind)
+		return Blob{}, "", nil, invalidMediaf("expected %s, detected %s", requiredKind, kind)
 	}
 	if declared != "" && declared != detectedMIME {
-		return Blob{}, "", invalidMediaf("declared MIME type %q does not match %q", declaredMIME, detectedMIME)
+		return Blob{}, "", nil, invalidMediaf("declared MIME type %q does not match %q", declaredMIME, detectedMIME)
 	}
 	if err = temporary.Sync(); err != nil {
-		return Blob{}, "", fmt.Errorf("asset: sync media: %w", err)
+		return Blob{}, "", nil, fmt.Errorf("asset: sync media: %w", err)
 	}
 	if err = temporary.Close(); err != nil {
-		return Blob{}, "", fmt.Errorf("asset: close media: %w", err)
+		return Blob{}, "", nil, fmt.Errorf("asset: close media: %w", err)
 	}
 
 	relativePath := blobID + extension
 	targetPath := filepath.Join(service.media.Root(), relativePath)
-	if pendingAssetID != "" {
-		service.trackPendingBlob(pendingAssetID, blobID, targetPath)
-	}
+	service.trackProtectedBlob(guardKey, isPending, blobID, targetPath)
 	if err = os.Rename(temporaryPath, targetPath); err != nil {
-		return Blob{}, "", fmt.Errorf("asset: archive media: %w", err)
+		return Blob{}, "", nil, fmt.Errorf("asset: archive media: %w", err)
 	}
 	managedPath = targetPath
 	return Blob{
@@ -181,7 +197,7 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 		CreatedAt:    time.Now().UnixMilli(),
 		MediaURL:     service.media.URL(relativePath),
 		ThumbnailURL: service.media.ThumbnailURL(relativePath, detectedMIME, width, height),
-	}, managedPath, nil
+	}, managedPath, releaseProtection, nil
 }
 
 func (service *Service) importMedia(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, requiredKind string) (assetRecord Asset, err error) {
@@ -194,13 +210,15 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 		if err := service.ensureProjectExists(ctx, projectID); err != nil {
 			return err
 		}
-		_, err := service.store.Transaction(ctx, prepared.Statements)
-		return err
+		if _, err := service.store.Transaction(ctx, prepared.Statements); err != nil {
+			return err
+		}
+		prepared.Commit()
+		return nil
 	})
 	if err != nil {
 		return Asset{}, fmt.Errorf("asset: record media: %w", err)
 	}
-	prepared.Commit()
 	assetRecord = prepared.Asset
 	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
 	return assetRecord, nil

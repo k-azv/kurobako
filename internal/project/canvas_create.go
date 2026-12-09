@@ -178,13 +178,15 @@ func (service *Service) createCanvasNodeFromPreparedMedia(ctx context.Context, p
 			return operationErr
 		}
 		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
-		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))
-		return operationErr
+		if _, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value))); operationErr != nil {
+			return operationErr
+		}
+		prepared.Commit()
+		return nil
 	})
 	if err != nil {
 		return CanvasNode{}, err
 	}
-	prepared.Commit()
 	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: value.Node.CurrentAssetID, Kind: "created"})
 	service.publishCanvas(projectID)
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: value.Node.ID, Kind: "created"})

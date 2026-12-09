@@ -112,6 +112,23 @@ func (service *Service) DeleteSelectionStatements(ctx context.Context, nodeIDs [
 			}
 		}
 		for _, edge := range extraEdges {
+			if edge.SourceNodeID == "" || edge.TargetNodeID == "" || edge.SourceNodeID == edge.TargetNodeID {
+				return fmt.Errorf("node: invalid reference %q -> %q", edge.SourceNodeID, edge.TargetNodeID)
+			}
+			key := edge.SourceNodeID + "\x00" + edge.TargetNodeID
+			if edgeKeys[key] {
+				continue
+			}
+			// 仅收录当前数据库真实存在的连线，避免重复删除空边并污染撤销快照
+			edgeRows, err := service.store.Query(ctx,
+				"SELECT 1 FROM node_references WHERE source_node_id=? AND target_node_id=?",
+				edge.SourceNodeID, edge.TargetNodeID)
+			if err != nil {
+				return err
+			}
+			if len(edgeRows.Values) == 0 {
+				continue
+			}
 			if err := addEdge(edge.SourceNodeID, edge.TargetNodeID); err != nil {
 				return err
 			}

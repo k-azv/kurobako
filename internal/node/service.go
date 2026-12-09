@@ -339,13 +339,37 @@ func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 	}
 	return nodeRecord, nil
 }
-func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (nodeRecord Node, err error) {
+func snapshotFromNode(record Node) NodeContentSnapshot {
+	return NodeContentSnapshot{
+		ProjectID:         record.ProjectID,
+		NodeID:            record.ID,
+		NodeType:          record.Type,
+		AssetID:           record.CurrentAssetID,
+		SelectedVersionID: record.SelectedVersionID,
+		TypeLocked:        record.TypeLocked,
+		Name:              record.Name,
+		NameIsAuto:        record.NameIsAuto,
+		TextBody:          record.TextBody,
+	}
+}
+
+func (service *Service) HasGenerationOutcomes(ctx context.Context, nodeID string) (bool, error) {
+	return generation.HasNodeGenerationOutcomes(ctx, service.store, nodeID)
+}
+
+func (service *Service) SetNodeContent(ctx context.Context, id, aid string) (Node, error) {
+	updated, _, err := service.SetNodeContentCaptured(ctx, id, aid)
+	return updated, err
+}
+
+func (service *Service) SetNodeContentCaptured(ctx context.Context, id, aid string) (nodeRecord Node, before NodeContentSnapshot, err error) {
 	defer func() {
 		if err == nil {
 			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 		}
 	}()
 	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		nodeRecord = current
 		assetRecord, operationErr := service.assets.GetAsset(ctx, aid)
 		if operationErr != nil {
@@ -411,13 +435,19 @@ func (service *Service) attachMediaPreviews(ctx context.Context, nodes []*Node) 
 	}
 	return nil
 }
-func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (nodeRecord Node, err error) {
+func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (Node, error) {
+	updated, _, _, err := service.ChangeNodeTypeCaptured(ctx, id, kind)
+	return updated, err
+}
+
+func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind string) (nodeRecord Node, before NodeContentSnapshot, transition *NodeConfigTransition, err error) {
 	defer func() {
 		if err == nil {
 			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 		}
 	}()
 	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		nodeRecord = current
 		var operationErr error
 		if nodeRecord.TypeLocked {
@@ -429,12 +459,18 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 		if nodeRecord.Type == kind {
 			return nil
 		}
-		currentRevision := 0
-		if nodeRecord.Draft != nil {
-			currentRevision = nodeRecord.Draft.Revision
+		beforeConfig, currentRevision, exists, cfgErr := service.loadNodeConfig(ctx, id)
+		if cfgErr != nil {
+			return cfgErr
 		}
+		if !exists {
+			beforeConfig = configFromDraft(service.defaultDraft(ctx, nodeRecord.Type))
+			currentRevision = 0
+		}
+		beforeSnapshot := draftSnapshotForUndo(beforeConfig, current.NodeReferences, currentRevision)
 		defaults := service.defaultDraft(ctx, kind)
-		configStatements, encodeErr := nodeConfigStatements(id, configFromDraft(defaults), currentRevision+1)
+		afterConfig := configFromDraft(defaults)
+		configStatements, encodeErr := nodeConfigStatements(id, afterConfig, currentRevision+1)
 		if encodeErr != nil {
 			return encodeErr
 		}
@@ -454,15 +490,28 @@ func (service *Service) ChangeNodeType(ctx context.Context, id, kind string) (no
 		if _, operationErr = service.store.Transaction(ctx, append(statements, configStatements...)); operationErr != nil {
 			return operationErr
 		}
+		transition = &NodeConfigTransition{
+			ProjectID: current.ProjectID,
+			NodeType:  current.Type,
+			Before:    beforeSnapshot,
+			After:     draftSnapshotForUndo(afterConfig, current.NodeReferences, currentRevision+1),
+		}
 		nodeRecord, operationErr = service.GetNode(ctx, id)
 		return operationErr
 	})
 	return
 }
-func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string) (nodeRecord Node, err error) {
+
+func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string) (Node, error) {
+	updated, _, err := service.UpdateTextNodeBodyCaptured(ctx, id, body)
+	return updated, err
+}
+
+func (service *Service) UpdateTextNodeBodyCaptured(ctx context.Context, id, body string) (nodeRecord Node, before NodeContentSnapshot, err error) {
 	var assetID string
 	var changes []platform.Change
 	err = service.withWritableNode(ctx, id, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		nodeRecord = current
 		var operationErr error
 		if nodeRecord.Type != "text" {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -11,62 +13,97 @@ import (
 )
 
 type NodeContentRestore struct {
-	AssetID           string
-	SelectedVersionID string
-	TypeLocked        bool
-	RestoreName       bool
-	Name              string
-	NameIsAuto        bool
+	AssetID                   string
+	SelectedVersionID         string
+	TypeLocked                bool
+	RestoreName               bool
+	Name                      string
+	NameIsAuto                bool
+	CheckExpectedCurrent      bool
+	ExpectedAssetID           string
+	ExpectedSelectedVersionID string
+}
+
+type TextBodyRestore struct {
+	PrevAssetID               string
+	PrevSelectedVersionID     string
+	PrevTypeLocked            bool
+	PrevTextBody              string
+	CheckExpectedCurrent      bool
+	ExpectedAssetID           string
+	ExpectedSelectedVersionID string
+	ExpectedTextBody          string
+}
+
+type RestoreVersionAndConfigRequest struct {
+	Content             NodeContentRestore
+	InverseConfig       *NodeConfigPatch
+	ExpectedAfterConfig *NodeDraft
+}
+
+type RestoreVersionAndConfigResult struct {
+	Node           Node
+	ConfigRestored bool
+	ConfigSkipped  bool
+}
+
+func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, nodeID string, current Node, state NodeContentRestore) (sqlite.Statement, error) {
+	if state.CheckExpectedCurrent &&
+		(current.CurrentAssetID != state.ExpectedAssetID || current.SelectedVersionID != state.ExpectedSelectedVersionID) {
+		return sqlite.Statement{}, fmt.Errorf("%w: 节点当前内容已更新", ErrUndoTargetChanged)
+	}
+	if state.AssetID != "" {
+		assetRecord, err := service.assets.GetAsset(ctx, state.AssetID)
+		if err != nil {
+			return sqlite.Statement{}, err
+		}
+		if !assetReady(assetRecord) || rules[current.Type].ContentKind != assetRecord.Kind || current.ProjectID != assetRecord.ProjectID {
+			return sqlite.Statement{}, fmt.Errorf("node: incompatible content")
+		}
+	}
+	selectedVersionID := ""
+	if state.SelectedVersionID != "" && state.AssetID != "" {
+		version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, state.SelectedVersionID)
+		switch {
+		case err == nil && version.ProjectID == current.ProjectID && version.OutputAssetID == state.AssetID:
+			selectedVersionID = version.ID
+		case errors.Is(err, generation.ErrVersionNotFound):
+			// 目标版本已被显式删除时仅恢复对应素材指针，避免破坏撤销
+		case err != nil:
+			return sqlite.Statement{}, err
+		}
+	}
+	// 节点一旦存在生成版本或非空内容，不可解除 type_locked
+	typeLocked := state.TypeLocked || state.AssetID != "" || current.VersionCount > 0
+	if state.RestoreName {
+		return sqlite.Statement{
+			SQL: `UPDATE nodes
+				SET current_asset_id=NULLIF(?,''),
+					selected_version_id=NULLIF(?,''),
+					type_locked=?,
+					name=?,
+					name_is_auto=?
+				WHERE id=?`,
+			Args: []any{state.AssetID, selectedVersionID, typeLocked, state.Name, state.NameIsAuto, nodeID},
+		}, nil
+	}
+	return sqlite.Statement{
+		SQL: `UPDATE nodes
+			SET current_asset_id=NULLIF(?,''),
+				selected_version_id=NULLIF(?,''),
+				type_locked=?
+			WHERE id=?`,
+		Args: []any{state.AssetID, selectedVersionID, typeLocked, nodeID},
+	}, nil
 }
 
 func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, state NodeContentRestore) (Node, error) {
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
-		if state.AssetID != "" {
-			assetRecord, err := service.assets.GetAsset(ctx, state.AssetID)
-			if err != nil {
-				return err
-			}
-			if !assetReady(assetRecord) || rules[current.Type].ContentKind != assetRecord.Kind || current.ProjectID != assetRecord.ProjectID {
-				return fmt.Errorf("node: incompatible content")
-			}
+		stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, state)
+		if err != nil {
+			return err
 		}
-		selectedVersionID := ""
-		if state.SelectedVersionID != "" && state.AssetID != "" {
-			version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, state.SelectedVersionID)
-			switch {
-			case err == nil && version.ProjectID == current.ProjectID && version.OutputAssetID == state.AssetID:
-				selectedVersionID = version.ID
-			case errors.Is(err, generation.ErrVersionNotFound):
-				// 目标版本已被显式删除时仅恢复对应素材指针，避免破坏撤销
-			case err != nil:
-				return err
-			}
-		}
-		// 节点一旦存在生成版本或非空内容，不可解除 type_locked
-		typeLocked := state.TypeLocked || state.AssetID != "" || current.VersionCount > 0
-		var stmt sqlite.Statement
-		if state.RestoreName {
-			stmt = sqlite.Statement{
-				SQL: `UPDATE nodes
-					SET current_asset_id=NULLIF(?,''),
-						selected_version_id=NULLIF(?,''),
-						type_locked=?,
-						name=?,
-						name_is_auto=?
-					WHERE id=?`,
-				Args: []any{state.AssetID, selectedVersionID, typeLocked, state.Name, state.NameIsAuto, nodeID},
-			}
-		} else {
-			stmt = sqlite.Statement{
-				SQL: `UPDATE nodes
-					SET current_asset_id=NULLIF(?,''),
-						selected_version_id=NULLIF(?,''),
-						type_locked=?
-					WHERE id=?`,
-				Args: []any{state.AssetID, selectedVersionID, typeLocked, nodeID},
-			}
-		}
-		_, err := service.store.Transaction(ctx, []sqlite.Statement{stmt})
+		_, err = service.store.Transaction(ctx, []sqlite.Statement{stmt})
 		return err
 	})
 	if err != nil {
@@ -76,6 +113,128 @@ func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, s
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
 	return service.GetNode(ctx, nodeID)
+}
+
+func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, state TextBodyRestore) (Node, error) {
+	var changes []platform.Change
+	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		if current.Type != "text" {
+			return fmt.Errorf("node: expected text")
+		}
+		if state.CheckExpectedCurrent &&
+			(current.CurrentAssetID != state.ExpectedAssetID ||
+				current.SelectedVersionID != state.ExpectedSelectedVersionID ||
+				current.TextBody != state.ExpectedTextBody) {
+			return fmt.Errorf("%w: 文本内容已更新", ErrUndoTargetChanged)
+		}
+		if state.PrevAssetID == "" || state.PrevSelectedVersionID != "" {
+			stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, NodeContentRestore{
+				AssetID:           state.PrevAssetID,
+				SelectedVersionID: state.PrevSelectedVersionID,
+				TypeLocked:        state.PrevTypeLocked,
+			})
+			if err != nil {
+				return err
+			}
+			if _, err := service.store.Transaction(ctx, []sqlite.Statement{stmt}); err != nil {
+				return err
+			}
+			changes = []platform.Change{{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"}}
+			return nil
+		}
+		_, statements, textChanges, err := service.prepareTextBodyPlan(
+			ctx, current.ProjectID, nodeID, current.CurrentAssetID, state.PrevTextBody,
+		)
+		if err != nil {
+			return err
+		}
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
+			return err
+		}
+		changes = textChanges
+		return nil
+	})
+	if err != nil {
+		return Node{}, err
+	}
+	if service.changes != nil {
+		for _, change := range changes {
+			service.changes.Publish(change)
+		}
+	}
+	return service.GetNode(ctx, nodeID)
+}
+
+func configMatchesAppliedVersionDraft(current nodeConfig, expectedAfter NodeDraft) bool {
+	return current.ProviderID == expectedAfter.ProviderID &&
+		current.ModelID == expectedAfter.ModelID &&
+		current.InputMode == expectedAfter.InputMode &&
+		current.Prompt == expectedAfter.Prompt &&
+		maps.Equal(current.Params, expectedAfter.Params) &&
+		slices.Equal(
+			independentReferenceSlots(sanitizeReferenceSlots(current.References)),
+			independentReferenceSlots(sanitizeReferenceSlots(expectedAfter.References)),
+		)
+}
+
+// 在同一节点写锁与单次事务内原子校验并回退版本指针及匹配的联动草稿，避免素材缺失时只提交一半，
+// 同时按写入字段值比较支持连续版本切换的链式撤销
+func (service *Service) RestoreNodeVersionAndConfig(
+	ctx context.Context,
+	nodeID string,
+	req RestoreVersionAndConfigRequest,
+) (RestoreVersionAndConfigResult, error) {
+	var result RestoreVersionAndConfigResult
+	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		contentStmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, req.Content)
+		if err != nil {
+			return err
+		}
+		statements := []sqlite.Statement{contentStmt}
+		if req.InverseConfig != nil && req.ExpectedAfterConfig != nil {
+			config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				config = configFromDraft(service.defaultDraft(ctx, current.Type))
+				revision = 0
+			}
+			if configMatchesAppliedVersionDraft(config, *req.ExpectedAfterConfig) {
+				target := draftTarget{
+					projectID:        current.ProjectID,
+					nodeType:         current.Type,
+					linkedReferences: current.NodeReferences,
+				}
+				configStatements, _, _, _, didChange, err := service.planNodeConfigCommit(
+					ctx, nodeID, target, config, revision, *req.InverseConfig, false,
+				)
+				if err != nil {
+					return err
+				}
+				if didChange {
+					statements = append(statements, configStatements...)
+					result.ConfigRestored = true
+				}
+			} else {
+				result.ConfigSkipped = true
+			}
+		}
+		_, err = service.store.Transaction(ctx, statements)
+		return err
+	})
+	if err != nil {
+		return RestoreVersionAndConfigResult{}, err
+	}
+	if service.changes != nil {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+	}
+	updated, err := service.GetNode(ctx, nodeID)
+	if err != nil {
+		return RestoreVersionAndConfigResult{}, err
+	}
+	result.Node = updated
+	return result, nil
 }
 
 func (service *Service) RestoreNodeName(ctx context.Context, nodeID, name string, nameIsAuto bool) (Node, error) {
@@ -154,6 +313,22 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 				Role:         role,
 			}
 		}
+		// 恢复源节点连线后纳入类型解析并按恢复后的槽位顺序重算专职有序图片角色（first_frame/last_frame）
+		hasSource := false
+		for _, existing := range target.NodeReferences {
+			if existing.SourceNodeID == source.ID {
+				hasSource = true
+				break
+			}
+		}
+		if !hasSource {
+			target.NodeReferences = append(target.NodeReferences, NodeReference{
+				SourceNodeID:   source.ID,
+				SourceType:     source.Type,
+				CurrentAssetID: source.CurrentAssetID,
+			})
+		}
+		service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
 		configStatements, err := nodeConfigStatements(ref.TargetNodeID, config, revision+1)
 		if err != nil {
 			return err
@@ -196,6 +371,21 @@ func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, p
 			restoredConfig, err := service.applyNodeConfigPatch(ctx, target, config, *prevConfig, false)
 			if err != nil {
 				return err
+			}
+			if prevConfig.ReferenceRestore != nil {
+				currentMerged := sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, current.NodeReferences))
+				restoredConfig.References = sanitizeReferenceSlots(mergeReferenceRestore(
+					sanitizeReferenceSlots(prevConfig.ReferenceRestore.Before),
+					sanitizeReferenceSlots(prevConfig.ReferenceRestore.After),
+					currentMerged,
+				))
+				refStatements, _, _, err := service.prepareReferenceRestoreStatements(
+					ctx, nodeID, current.ProjectID, current.NodeReferences, restoredConfig.References,
+				)
+				if err != nil {
+					return err
+				}
+				statements = append(statements, refStatements...)
 			}
 			configStatements, err := nodeConfigStatements(nodeID, restoredConfig, revision+1)
 			if err != nil {

@@ -344,7 +344,11 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	}
 
 	// 切换至 ver-1 并联动应用其配置
-	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true)
+	draftBeforeSwitch, err := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, draftBeforeSwitch.Revision)
 	if err != nil || !switched.AppliedConfig || switched.Node.SelectedVersionID != "ver-1" {
 		t.Fatalf("switched = %#v, err=%v", switched, err)
 	}
@@ -369,7 +373,11 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	}
 
 	// 耦合切换后若用户继续修改提示词，则纯提示词修改不入画布/配置栈且画布撤销降级为仅回退版本内容
-	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true); err != nil {
+	draftBeforeSecondSwitch, err := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, draftBeforeSecondSwitch.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{

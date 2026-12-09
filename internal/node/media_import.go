@@ -88,26 +88,36 @@ type ImportNodeMediaResult struct {
 }
 
 func (service *Service) FillEmptyNodeFromMediaFile(ctx context.Context, nodeID, sourcePath string) (Node, error) {
-	result, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
+	result, _, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
 		return service.assets.PrepareMediaFromFile(ctx, projectID, sourcePath)
 	})
 	return result.Node, err
 }
 
 func (service *Service) FillEmptyNodeFromMediaReader(ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader) (Node, error) {
-	result, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
+	result, _, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
 		return service.assets.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, "")
 	})
 	return result.Node, err
 }
 
 func (service *Service) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (ImportNodeMediaResult, error) {
+	result, _, err := service.SetNodeMediaFromFileCaptured(ctx, nodeID, sourcePath)
+	return result, err
+}
+
+func (service *Service) SetNodeMediaFromFileCaptured(ctx context.Context, nodeID, sourcePath string) (ImportNodeMediaResult, NodeContentSnapshot, error) {
 	return service.importNodeMedia(ctx, nodeID, false, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
 		return service.assets.PrepareMediaFromFile(ctx, projectID, sourcePath)
 	})
 }
 
 func (service *Service) SetNodeMediaFromReader(ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader) (ImportNodeMediaResult, error) {
+	result, _, err := service.SetNodeMediaFromReaderCaptured(ctx, nodeID, fileName, declaredMIME, source)
+	return result, err
+}
+
+func (service *Service) SetNodeMediaFromReaderCaptured(ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader) (ImportNodeMediaResult, NodeContentSnapshot, error) {
 	return service.importNodeMedia(ctx, nodeID, false, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
 		return service.assets.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, "")
 	})
@@ -118,43 +128,47 @@ func (service *Service) importNodeMedia(
 	nodeID string,
 	requireEmpty bool,
 	prepare func(ctx context.Context, projectID string) (*asset.PreparedMedia, error),
-) (ImportNodeMediaResult, error) {
+) (ImportNodeMediaResult, NodeContentSnapshot, error) {
 	rows, err := service.store.Query(ctx,
 		`SELECT project_id,type,COALESCE(current_asset_id,'') FROM nodes WHERE id=?`, nodeID)
 	if err != nil {
-		return ImportNodeMediaResult{}, err
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, err
 	}
 	if len(rows.Values) == 0 {
-		return ImportNodeMediaResult{}, fmt.Errorf("node: not found: %s", nodeID)
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, fmt.Errorf("node: not found: %s", nodeID)
 	}
 	row := rows.Values[0]
 	projectID, projectOK := row[0].(string)
 	nodeType, typeOK := row[1].(string)
 	currentAssetID, assetOK := row[2].(string)
 	if !projectOK || !typeOK || !assetOK {
-		return ImportNodeMediaResult{}, fmt.Errorf("node: stored node has unexpected column types")
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, fmt.Errorf("node: stored node has unexpected column types")
 	}
 	if nodeType == "text" {
-		return ImportNodeMediaResult{}, fmt.Errorf("node: 内容类型与节点不兼容")
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, fmt.Errorf("node: 内容类型与节点不兼容")
 	}
 	if requireEmpty && currentAssetID != "" {
-		return ImportNodeMediaResult{}, ErrNodeNotEmpty
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, ErrNodeNotEmpty
 	}
 	if err := generation.EnsureNodeWritable(ctx, service.store, nodeID); err != nil {
-		return ImportNodeMediaResult{}, err
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, err
 	}
 
 	prepared, err := prepare(ctx, projectID)
 	if err != nil {
-		return ImportNodeMediaResult{}, err
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, err
 	}
 	defer prepared.Release()
 	if prepared.Asset.Kind == "text" || rules[nodeType].ContentKind != prepared.Asset.Kind {
-		return ImportNodeMediaResult{}, fmt.Errorf("node: 内容类型与节点不兼容")
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, fmt.Errorf("node: 内容类型与节点不兼容")
 	}
 
-	var result ImportNodeMediaResult
+	var (
+		result ImportNodeMediaResult
+		before NodeContentSnapshot
+	)
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		if current.Type == "text" || rules[current.Type].ContentKind != prepared.Asset.Kind {
 			return fmt.Errorf("node: 内容类型与节点不兼容")
 		}
@@ -190,6 +204,7 @@ func (service *Service) importNodeMedia(
 		if _, operationErr := service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
+		prepared.Commit()
 		result = ImportNodeMediaResult{Node: current, PreviousAssetID: previousAssetID}
 		result.Node.CurrentAssetID = prepared.Asset.ID
 		result.Node.SelectedVersionID = ""
@@ -201,10 +216,9 @@ func (service *Service) importNodeMedia(
 		return nil
 	})
 	if err != nil {
-		return ImportNodeMediaResult{}, err
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, err
 	}
-	prepared.Commit()
 	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: prepared.Asset.ID, Kind: "created"})
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	return result, nil
+	return result, before, nil
 }

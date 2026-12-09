@@ -98,6 +98,20 @@ func CountNodeVersions(ctx context.Context, store *platform.Store, nodeID string
 	return int(count), nil
 }
 
+func HasNodeGenerationOutcomes(ctx context.Context, store *platform.Store, nodeID string) (bool, error) {
+	if store == nil || nodeID == "" {
+		return false, nil
+	}
+	count, err := CountNodeVersions(ctx, store, nodeID)
+	if err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return true, nil
+	}
+	return countTasks(ctx, store, `SELECT COUNT(*) FROM generation_tasks WHERE node_id=? AND status='succeeded'`, nodeID)
+}
+
 func DeleteGenerationVersionStatement(nodeID, versionID string) sqlite.Statement {
 	return sqlite.Statement{
 		SQL:  "DELETE FROM generation_versions WHERE id=? AND node_id=?",

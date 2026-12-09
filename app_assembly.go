@@ -131,7 +131,9 @@ func (deletion projectDeletion) PrepareCleanup(ctx context.Context, projectID st
 	}, nil
 }
 
-func (deletion projectDeletion) ReclaimBlobs(ctx context.Context, libraryBlobIDs, projectAssetBlobIDs []string) error {
+func (deletion projectDeletion) ReclaimBlobs(ctx context.Context, projectID string, libraryBlobIDs, projectAssetBlobIDs []string) error {
+	// 项目删除事务已提交，先注销该项目全部活跃 pending 上传占位，防止内存残留及回收阶段误跳过 Blob
+	deletion.assets.UnregisterProjectPending(projectID)
 	libraryErr := deletion.assets.ReclaimUnreferencedBlobs(ctx, libraryBlobIDs)
 	assetErr := deletion.assets.ReclaimUnreferencedBlobs(ctx, projectAssetBlobIDs)
 	return errors.Join(libraryErr, assetErr)

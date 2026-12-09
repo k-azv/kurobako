@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 
 	"github.com/egoist/mygo"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -58,13 +59,11 @@ func (api projectsAPI) UpdateViewport(ctx context.Context, id string, viewport p
 }
 
 func (api projectsAPI) DeleteProject(ctx context.Context, id string) error {
-	if err := api.service.DeleteProject(ctx, id); err != nil {
-		return err
-	}
-	if api.undo != nil {
+	err := api.service.DeleteProject(ctx, id)
+	if (err == nil || errors.Is(err, project.ErrProjectReclaimFailed)) && api.undo != nil {
 		_ = api.undo.ClearProject(ctx, id)
 	}
-	return nil
+	return err
 }
 
 // 画布查询与定位
@@ -236,16 +235,10 @@ func (api nodesAPI) UpdateTextNodeBody(ctx context.Context, id, body string) (no
 }
 
 func (api nodesAPI) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID string) (node.Node, error) {
-	if api.undo != nil {
-		return api.undo.FillEmptyNodeFromAsset(ctx, nodeID, assetID)
-	}
 	return api.service.FillEmptyNodeFromAsset(ctx, nodeID, assetID)
 }
 
 func (api nodesAPI) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
-	if api.undo != nil {
-		return api.undo.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID)
-	}
 	return api.service.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID)
 }
 
@@ -360,11 +353,11 @@ func (api nodesAPI) SelectNodeVersion(ctx context.Context, nodeID, versionID str
 	return api.service.SelectNodeVersion(ctx, nodeID, versionID)
 }
 
-func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool) (node.SelectVersionResult, error) {
+func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int) (node.SelectVersionResult, error) {
 	if api.undo != nil {
-		return api.undo.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig)
+		return api.undo.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedDraftRevision)
 	}
-	return api.service.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig)
+	return api.service.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedDraftRevision)
 }
 
 func (api nodesAPI) DeleteGenerationVersion(ctx context.Context, nodeID, versionID string) ([]node.NodeVersion, error) {
@@ -645,6 +638,10 @@ func (api undoAPI) Undo(ctx context.Context, projectID string) (undo.UndoResult,
 
 func (api undoAPI) UndoNodeConfig(ctx context.Context, projectID, nodeID string) (undo.UndoResult, error) {
 	return api.service.UndoNodeConfig(ctx, projectID, nodeID)
+}
+
+func (api undoAPI) UndoCommand(ctx context.Context, projectID, scope, nodeID, commandID string) (undo.UndoResult, error) {
+	return api.service.UndoCommand(ctx, projectID, scope, nodeID, commandID)
 }
 
 func (api undoAPI) State(ctx context.Context, projectID string) (undo.StackState, error) {

@@ -10,9 +10,14 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (saved NodeDraft, err error) {
+func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (NodeDraft, error) {
+	saved, _, err := service.AddDraftLibraryReferenceWithTransition(ctx, nodeID, expectedRevision, itemID, role)
+	return saved, err
+}
+
+func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (saved NodeDraft, transition NodeConfigTransition, err error) {
 	if service.libraryItems == nil {
-		return NodeDraft{}, fmt.Errorf("node: 资源库服务不可用")
+		return NodeDraft{}, NodeConfigTransition{}, fmt.Errorf("node: 资源库服务不可用")
 	}
 	createdAssetID := ""
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
@@ -26,6 +31,7 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 		if !exists {
 			config = configFromDraft(service.defaultDraft(ctx, record.Type))
 		}
+		beforeSnapshot := draftSnapshotForUndo(config, record.NodeReferences, revision)
 		if role == "" {
 			role = "reference"
 		}
@@ -67,19 +73,25 @@ func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID str
 			return err
 		}
 		saved = prepared
+		transition = NodeConfigTransition{
+			ProjectID: record.ProjectID,
+			NodeType:  record.Type,
+			Before:    beforeSnapshot,
+			After:     draftSnapshotForUndo(config, record.NodeReferences, revision+1),
+		}
 		if created {
 			createdAssetID = assetRecord.ID
 		}
 		return nil
 	})
 	if err != nil {
-		return NodeDraft{}, err
+		return NodeDraft{}, NodeConfigTransition{}, err
 	}
 	if createdAssetID != "" {
 		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: createdAssetID, Kind: "created"})
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	return saved, nil
+	return saved, transition, nil
 }
 
 func (service *Service) validateDraftLibraryReference(ctx context.Context, record Node, config nodeConfig, item LibraryItemMedia, role string) error {

@@ -98,15 +98,16 @@ func TestChangesRevisionConcurrentUniqueness(t *testing.T) {
 		t.Fatalf("CurrentRevision() = %d, want %d", got, wantTotal)
 	}
 	mu.Lock()
-	sorted := append([]uint64(nil), revisions...)
+	observed := append([]uint64(nil), revisions...)
 	mu.Unlock()
-	if len(sorted) != wantTotal {
-		t.Fatalf("received %d revisions, want %d", len(sorted), wantTotal)
+	if len(observed) != wantTotal {
+		t.Fatalf("received %d revisions, want %d", len(observed), wantTotal)
 	}
-	slices.Sort(sorted)
-	for index, rev := range sorted {
+	// 并发发布必须严格按 Revision 升序投递，不允许任何乱序反转
+	for index, rev := range observed {
 		if rev != uint64(index+1) {
-			t.Fatalf("revision[%d] = %d, want %d", index, rev, index+1)
+			t.Fatalf("out-of-order delivery at index %d: got revision %d, want %d", index, rev, index+1)
 		}
 	}
+	_ = slices.IsSorted(observed)
 }

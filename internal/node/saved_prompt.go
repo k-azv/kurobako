@@ -98,7 +98,12 @@ func (service *Service) prepareSavedPromptAttachments(
 	return plan, nil
 }
 
-func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (saved NodeDraft, err error) {
+func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (NodeDraft, error) {
+	saved, _, err := service.ApplySavedPromptWithTransition(ctx, nodeID, expectedRevision, savedPromptID)
+	return saved, err
+}
+
+func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (saved NodeDraft, transition NodeConfigTransition, err error) {
 	createdAssetIDs := []string{}
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
 		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
@@ -125,6 +130,7 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 		if !exists {
 			config = configFromDraft(service.defaultDraft(ctx, record.Type))
 		}
+		beforeSnapshot := draftSnapshotForUndo(config, record.NodeReferences, revision)
 
 		references := preservedNodeReferenceSlots(record, config.References)
 		wireCounts := map[promptInputKey]int{}
@@ -152,7 +158,7 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 		config.InputMode = recipe.InputMode
 		config.Prompt = recipe.Prompt
 		config.Params = cloneStringMap(params)
-		config.References = plan.references
+		config.References = sanitizeReferenceSlots(plan.references)
 		draftStatements, err := nodeConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
@@ -166,16 +172,22 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 			return err
 		}
 		saved = prepared
+		transition = NodeConfigTransition{
+			ProjectID: record.ProjectID,
+			NodeType:  record.Type,
+			Before:    beforeSnapshot,
+			After:     draftSnapshotForUndo(config, record.NodeReferences, revision+1),
+		}
 		return nil
 	})
 	if err != nil {
-		return NodeDraft{}, err
+		return NodeDraft{}, NodeConfigTransition{}, err
 	}
 	for _, assetID := range createdAssetIDs {
 		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "created"})
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	return saved, nil
+	return saved, transition, nil
 }
 
 func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context, projectID, savedPromptID string) (Node, []sqlite.Statement, []string, error) {

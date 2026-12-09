@@ -129,6 +129,9 @@ func (service *Service) independentGenerationAsset(ctx context.Context, projectI
 	if err != nil {
 		return asset.Asset{}, err
 	}
+	if !assetReady(assetRecord) {
+		return asset.Asset{}, fmt.Errorf("node: 参考素材尚未上传完成")
+	}
 	if assetRecord.Kind == generation.NodeKindText || assetRecord.ProjectID != projectID {
 		return asset.Asset{}, fmt.Errorf("node: 请选择本项目媒体素材")
 	}

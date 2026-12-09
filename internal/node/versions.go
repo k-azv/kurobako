@@ -48,6 +48,8 @@ type ApplyVersionConfigResult struct {
 	SkippedRemovedNames     []string  `json:"skipped_removed_names"`
 	SkippedUnwiredTextCount int       `json:"skipped_unwired_text_count"`
 	SkippedUnwiredTextNames []string  `json:"skipped_unwired_text_names"`
+	UndoCommandID           string    `json:"undo_command_id,omitempty"`
+	UndoScope               string    `json:"undo_scope,omitempty"`
 }
 
 func (service *Service) ListNodeVersions(ctx context.Context, nodeID string) ([]NodeVersion, error) {
@@ -92,8 +94,14 @@ func (service *Service) ListNodeVersions(ctx context.Context, nodeID string) ([]
 	return versions, nil
 }
 
-func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID string) (nodeRecord Node, err error) {
+func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID string) (Node, error) {
+	updated, _, err := service.SelectNodeVersionCaptured(ctx, nodeID, versionID)
+	return updated, err
+}
+
+func (service *Service) SelectNodeVersionCaptured(ctx context.Context, nodeID, versionID string) (nodeRecord Node, before NodeContentSnapshot, err error) {
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, versionID)
 		if errors.Is(err, generation.ErrVersionNotFound) {
 			return ErrVersionNotFound
@@ -119,10 +127,11 @@ func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID
 		return err
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, err
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	return service.GetNode(ctx, nodeID)
+	updated, err := service.GetNode(ctx, nodeID)
+	return updated, before, err
 }
 
 func (service *Service) DeleteGenerationVersion(ctx context.Context, nodeID, versionID string) ([]NodeVersion, error) {
@@ -152,11 +161,28 @@ type SelectVersionResult struct {
 	Node          Node                      `json:"node"`
 	AppliedConfig bool                      `json:"applied_config"`
 	ApplyResult   *ApplyVersionConfigResult `json:"apply_result,omitempty"`
+	UndoCommandID string                    `json:"undo_command_id,omitempty"`
+	UndoScope     string                    `json:"undo_scope,omitempty"`
 }
 
-func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool) (SelectVersionResult, error) {
-	var out SelectVersionResult
+func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int) (SelectVersionResult, error) {
+	result, _, _, err := service.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedDraftRevision)
+	return result, err
+}
+
+func (service *Service) SelectNodeVersionWithConfigCaptured(
+	ctx context.Context,
+	nodeID, versionID string,
+	applyConfig bool,
+	expectedDraftRevision int,
+) (SelectVersionResult, NodeContentSnapshot, *NodeConfigTransition, error) {
+	var (
+		out        SelectVersionResult
+		beforeNode NodeContentSnapshot
+		transition *NodeConfigTransition
+	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		beforeNode = snapshotFromNode(current)
 		version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, versionID)
 		if errors.Is(err, generation.ErrVersionNotFound) {
 			return ErrVersionNotFound
@@ -180,13 +206,14 @@ func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID,
 			Args: []any{assetRecord.ID, version.ID, nodeID},
 		}}
 		if applyConfig {
-			applyResult, draftStatements, err := service.planApplyVersionConfig(ctx, current, version, false, 0)
+			applyResult, draftStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, current, version, true, expectedDraftRevision)
 			if err != nil {
 				return err
 			}
 			statements = append(statements, draftStatements...)
 			out.AppliedConfig = true
 			out.ApplyResult = &applyResult
+			transition = &cfgTransition
 		}
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
@@ -194,18 +221,23 @@ func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID,
 		return nil
 	})
 	if err != nil {
-		return SelectVersionResult{}, err
+		return SelectVersionResult{}, NodeContentSnapshot{}, nil, err
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	updated, err := service.GetNode(ctx, nodeID)
 	if err != nil {
-		return SelectVersionResult{}, err
+		return SelectVersionResult{}, NodeContentSnapshot{}, nil, err
 	}
 	out.Node = updated
-	return out, nil
+	return out, beforeNode, transition, nil
 }
 
-func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (result ApplyVersionConfigResult, err error) {
+func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int) (ApplyVersionConfigResult, error) {
+	result, _, err := service.ApplyVersionConfigToDraftWithTransition(ctx, nodeID, versionID, expectedRevision)
+	return result, err
+}
+
+func (service *Service) ApplyVersionConfigToDraftWithTransition(ctx context.Context, nodeID, versionID string, expectedRevision int) (result ApplyVersionConfigResult, transition NodeConfigTransition, err error) {
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
 		version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, versionID)
 		if errors.Is(err, generation.ErrVersionNotFound) {
@@ -217,7 +249,7 @@ func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, v
 		if version.ProjectID != record.ProjectID {
 			return ErrVersionNotFound
 		}
-		planned, draftStatements, err := service.planApplyVersionConfig(ctx, record, version, true, expectedRevision)
+		planned, draftStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, record, version, true, expectedRevision)
 		if err != nil {
 			return err
 		}
@@ -225,13 +257,14 @@ func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, v
 			return err
 		}
 		result = planned
+		transition = cfgTransition
 		return nil
 	})
 	if err != nil {
-		return ApplyVersionConfigResult{}, err
+		return ApplyVersionConfigResult{}, NodeConfigTransition{}, err
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	return result, nil
+	return result, transition, nil
 }
 
 func (service *Service) planApplyVersionConfig(
@@ -240,37 +273,38 @@ func (service *Service) planApplyVersionConfig(
 	version generation.VersionRow,
 	checkRevision bool,
 	expectedRevision int,
-) (ApplyVersionConfigResult, []sqlite.Statement, error) {
+) (ApplyVersionConfigResult, []sqlite.Statement, NodeConfigTransition, error) {
 	result := ApplyVersionConfigResult{
 		SkippedRemovedNames:     []string{},
 		SkippedUnwiredTextNames: []string{},
 	}
 	config, revision, exists, err := service.loadNodeConfig(ctx, record.ID)
 	if err != nil {
-		return ApplyVersionConfigResult{}, nil, err
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 	}
 	if checkRevision && expectedRevision != revision {
-		return ApplyVersionConfigResult{}, nil, ErrDraftRevisionConflict
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, ErrDraftRevisionConflict
 	}
 	if !exists {
 		config = configFromDraft(service.defaultDraft(ctx, record.Type))
 	}
+	beforeSnapshot := draftSnapshotForUndo(config, record.NodeReferences, revision)
 	metadata, err := service.assets.GetAssetMetadata(ctx, version.OutputAssetID)
 	if err != nil {
-		return ApplyVersionConfigResult{}, nil, err
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 	}
 	if metadata == nil {
-		return ApplyVersionConfigResult{}, nil, fmt.Errorf("node: 生成版本缺少素材元数据")
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本缺少素材元数据")
 	}
 	if metadata.ProjectID != record.ProjectID {
-		return ApplyVersionConfigResult{}, nil, fmt.Errorf("node: 生成版本的素材元数据不属于当前项目")
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本的素材元数据不属于当前项目")
 	}
 	params := map[string]string{}
 	if err := json.Unmarshal([]byte(metadata.ParamsJSON), &params); err != nil {
-		return ApplyVersionConfigResult{}, nil, fmt.Errorf("node: 生成版本参数不是有效的 JSON 对象: %w", err)
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本参数不是有效的 JSON 对象: %w", err)
 	}
 	if params == nil {
-		return ApplyVersionConfigResult{}, nil, fmt.Errorf("node: 生成版本参数不是有效的 JSON 对象")
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本参数不是有效的 JSON 对象")
 	}
 
 	references := preservedNodeReferenceSlots(record, config.References)
@@ -286,7 +320,7 @@ func (service *Service) planApplyVersionConfig(
 		wiredAssetIDs[slot.AssetID] = true
 		assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
 		if err != nil {
-			return ApplyVersionConfigResult{}, nil, err
+			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 		}
 		if assetRecord.BlobID != "" {
 			wiredBlobIDs[assetRecord.BlobID] = true
@@ -323,7 +357,7 @@ func (service *Service) planApplyVersionConfig(
 			continue
 		}
 		if err != nil {
-			return ApplyVersionConfigResult{}, nil, err
+			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 		}
 		if !assetReady(assetRecord) {
 			result.SkippedRemovedCount++
@@ -344,17 +378,23 @@ func (service *Service) planApplyVersionConfig(
 	config.InputMode = metadata.InputMode
 	config.Prompt = metadata.Prompt
 	config.Params = cloneStringMap(params)
-	config.References = append(references, independent...)
+	config.References = sanitizeReferenceSlots(append(references, independent...))
 	draftStatements, err := nodeConfigStatements(record.ID, config, revision+1)
 	if err != nil {
-		return ApplyVersionConfigResult{}, nil, err
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 	}
 	prepared, err := service.completeDraftViewWithAssets(
 		ctx, record, config, revision+1, true, nil,
 	)
 	if err != nil {
-		return ApplyVersionConfigResult{}, nil, err
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 	}
 	result.Draft = prepared
-	return result, draftStatements, nil
+	transition := NodeConfigTransition{
+		ProjectID: record.ProjectID,
+		NodeType:  record.Type,
+		Before:    beforeSnapshot,
+		After:     draftSnapshotForUndo(config, record.NodeReferences, revision+1),
+	}
+	return result, draftStatements, transition, nil
 }

@@ -10,6 +10,8 @@ export interface ApplyVersionConfigResult {
   skipped_removed_names: string[];
   skipped_unwired_text_count: number;
   skipped_unwired_text_names: string[];
+  undo_command_id?: string;
+  undo_scope?: string;
 }
 
 export interface AssessDraftReferenceAdmissionRequest {
@@ -273,6 +275,7 @@ export interface Node {
 }
 
 export interface NodeConfigPatch {
+  expected_revision?: number;
   provider_id?: string;
   model_id?: string;
   input_mode?: string;
@@ -301,6 +304,8 @@ export interface NodeDraft {
   errors: string[];
   warnings: string[];
   submit_errors?: ValidationIssue[];
+  undo_command_id?: string;
+  undo_scope?: string;
 }
 
 export interface NodeReference {
@@ -532,6 +537,8 @@ export interface SelectVersionResult {
   node: Node;
   applied_config: boolean;
   apply_result?: ApplyVersionConfigResult;
+  undo_command_id?: string;
+  undo_scope?: string;
 }
 
 export interface StackState {
@@ -567,6 +574,8 @@ export interface UndoResult {
   kind?: string;
   label?: string;
   notice?: string;
+  command_id?: string;
+  scope?: string;
   state: StackState;
 }
 
@@ -698,8 +707,8 @@ export const Nodes = {
   selectNodeVersion(nodeID: string, versionID: string): Promise<Node> {
     return call("Nodes.SelectNodeVersion", nodeID, versionID);
   },
-  selectNodeVersionWithConfig(nodeID: string, versionID: string, applyConfig: boolean): Promise<SelectVersionResult> {
-    return call("Nodes.SelectNodeVersionWithConfig", nodeID, versionID, applyConfig);
+  selectNodeVersionWithConfig(nodeID: string, versionID: string, applyConfig: boolean, expectedDraftRevision: number): Promise<SelectVersionResult> {
+    return call("Nodes.SelectNodeVersionWithConfig", nodeID, versionID, applyConfig, expectedDraftRevision);
   },
   setDraftAsset(id: string, slot: string, assetID: string): Promise<void> {
     return call("Nodes.SetDraftAsset", id, slot, assetID);
@@ -982,6 +991,9 @@ export const Undo = {
   },
   undo(projectID: string): Promise<UndoResult> {
     return call("Undo.Undo", projectID);
+  },
+  undoCommand(projectID: string, scope: string, nodeID: string, commandID: string): Promise<UndoResult> {
+    return call("Undo.UndoCommand", projectID, scope, nodeID, commandID);
   },
   undoNodeConfig(projectID: string, nodeID: string): Promise<UndoResult> {
     return call("Undo.UndoNodeConfig", projectID, nodeID);

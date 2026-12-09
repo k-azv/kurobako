@@ -4,13 +4,13 @@
 
 ## 数据模型
 
-`Migrations()` 版本 2 创建 `blobs`、`project_assets`、`asset_metadata` 与 `asset_metadata_inputs`
+`Migrations()` 版本 2 创建 `blobs`、`project_assets`（含 `status` 列与状态约束）、`asset_metadata` 与 `asset_metadata_inputs`，版本 8 创建 `project_assets_status` 部分索引以将 `project_assets` 状态演进显式体现在迁移版本号中
 
 `Blob` 保存不可变媒体字节流的技术规格与受管相对路径，不归属单个项目。`ProjectAsset` 保存项目归属、名称、文本正文或 `blob_id`。同一 `blob_id` 可由多个项目素材显式持有
 
 `Asset` 返回 `blob_id`、技术规格、当前进程的 `media_url`、可选的 `thumbnail_url` 与 `has_metadata`。`MediaPreview` 同步返回可选的 `thumbnail_url` 与 `has_metadata`，供缩略图预览与节点右键菜单判断是否提供「生成信息」入口
 
-`ListProjectAssets` 返回图片、视频和音频素材，不包含文本。文本正文通过 `CreateText`、`GetAsset` 与 `EditText` 管理
+`ListProjectAssets` 仅返回 `status='ready'` 的图片、视频和音频素材，不包含文本及尚未完成或已失败的上传占位。文本正文通过 `CreateText`、`GetAsset` 与 `EditText` 管理，单条上传状态查询经 `GetAsset` 完成
 
 `ReuseBlobInProject` 在写锁内查找同项目已有的 `blob_id` 逻辑素材；不存在时新建 `ProjectAsset` 并复用同一受管文件。`GetBlob` 读取底层媒体记录
 
@@ -66,7 +66,7 @@
 
 `ReclaimUnreferencedBlobs` 先跳过空串并按首次出现顺序去重。它在独立 `Store.WithWrite` 内逐项查询 `relative_path`，跳过已缺失的 `blobs` 行；对仍存在且无其他显式持有者的标识收集删除语句，并在有候选时以单次 `store.Transaction` 全部提交。查询、相对路径类型或持有者检查错误会中止整批，事务失败也不会进入文件清理。退出本次写作用域后，它仅对已提交删除的 `relative_path` 执行尽力式文件清理。项目删除提交后在项目外层写作用域内调用该入口；`library` 单项删除则在发布 `library/deleted` 后调用，并将回收错误向上返回
 
-`CleanupIncompleteArchives` 第一阶段在 `Store.WithWrite` 内清理非活跃的 `pending`/`failed` 素材行，并按 `id` 升序扫描全部 `blobs`，跳过活跃上传关联的 `blob_id` 且在显式持有者归零后收集删除语句，并在有候选时以单次事务提交。退出写作用域后，第二阶段无条件重新查询存活 `blobs.relative_path`，再递归遍历 `media.Root()` 删除未受保护的文件与中断留下的 `*.tmp`；对不在初始快照中的文件（及缩略图对应的源文件）先检查内存活跃路径再复核 `blobs` 表，防止并发上传在临时文件创建或刚提交注销时被误删。文件删除仅忽略 `fs.ErrNotExist`；其他错误返回 `asset: remove orphaned media file ...` 包装并立即停止遍历，已提交的第一阶段删行及此前已删除的文件保持生效
+`CleanupIncompleteArchives` 第一阶段在 `Store.WithWrite` 内清理非活跃的 `pending`/`failed` 素材行，并按 `id` 升序扫描全部 `blobs`，跳过活跃上传与进行中归档关联的 `blob_id` 且在显式持有者归零后收集删除语句，并在有候选时以单次事务提交。退出写作用域后，第二阶段无条件重新查询存活 `blobs.relative_path`，再递归遍历 `media.Root()` 删除未受保护的文件与中断留下的 `*.tmp`；对不在初始快照中的文件（及缩略图对应的源文件）先检查内存活跃上传及普通归档保护路径再复核 `blobs` 表，防止并发上传或媒体导入在临时文件创建或刚提交注销时被误删。文件删除仅忽略 `fs.ErrNotExist`；其他错误返回 `asset: remove orphaned media file ...` 包装并立即停止遍历，已提交的第一阶段删行及此前已删除的文件保持生效
 
 应用装配在注册资源库 `BlobHolderChecker` 后、设置上传处理器与绑定前调用 `CleanupIncompleteArchives`；清理错误中止启动
 

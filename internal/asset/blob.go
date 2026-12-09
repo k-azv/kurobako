@@ -243,8 +243,9 @@ type PreparedBlob struct {
 	Blob       Blob
 	Statements []sqlite.Statement
 
-	managedPath string
-	released    bool
+	managedPath       string
+	releaseProtection func()
+	released          bool
 }
 
 func (service *Service) PrepareBlobFromFile(ctx context.Context, sourcePath string) (PreparedBlob, error) {
@@ -253,29 +254,41 @@ func (service *Service) PrepareBlobFromFile(ctx context.Context, sourcePath stri
 		return PreparedBlob{}, fmt.Errorf("asset: open media: %w", err)
 	}
 	defer source.Close()
-	blob, managedPath, err := service.archiveBlob(ctx, filepath.Base(sourcePath), "", source, "")
+	blob, managedPath, releaseProtection, err := service.archiveBlob(ctx, filepath.Base(sourcePath), "", source, "")
 	if err != nil {
 		return PreparedBlob{}, err
 	}
 	return PreparedBlob{
-		Blob:        blob,
-		Statements:  []sqlite.Statement{insertBlobStatement(blob)},
-		managedPath: managedPath,
+		Blob:              blob,
+		Statements:        []sqlite.Statement{insertBlobStatement(blob)},
+		managedPath:       managedPath,
+		releaseProtection: releaseProtection,
 	}, nil
 }
 
 func (prepared *PreparedBlob) Cleanup() {
-	if prepared == nil || prepared.released || prepared.managedPath == "" {
+	if prepared == nil || prepared.released {
 		return
 	}
 	prepared.released = true
-	if err := os.Remove(prepared.managedPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Error().Err(err).Str("path", prepared.managedPath).Msg("asset: remove prepared blob")
+	if prepared.managedPath != "" {
+		if err := os.Remove(prepared.managedPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Error().Err(err).Str("path", prepared.managedPath).Msg("asset: remove prepared blob")
+		}
+	}
+	if prepared.releaseProtection != nil {
+		prepared.releaseProtection()
 	}
 }
 
 func (prepared *PreparedBlob) Commit() {
+	if prepared == nil || prepared.released {
+		return
+	}
 	prepared.released = true
+	if prepared.releaseProtection != nil {
+		prepared.releaseProtection()
+	}
 }
 
 func (service *Service) ReuseBlobInProject(ctx context.Context, projectID, blobID, name string) (assetRecord Asset, err error) {

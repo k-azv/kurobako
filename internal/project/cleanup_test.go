@@ -23,7 +23,7 @@ func (taskCheckedDeletion) PrepareCleanup(context.Context, string) (project.Clea
 	return project.CleanupPlan{}, errors.New("project cleanup ran past a failed precondition")
 }
 
-func (taskCheckedDeletion) ReclaimBlobs(context.Context, []string, []string) error {
+func (taskCheckedDeletion) ReclaimBlobs(context.Context, string, []string, []string) error {
 	return errors.New("blob reclamation ran past a failed precondition")
 }
 

@@ -423,13 +423,15 @@ func (service *Service) ImportMediaFile(ctx context.Context, input ImportLibrary
 				item.Kind, item.Name, item.BlobID, now, now,
 			},
 		})
-		_, err := service.store.Transaction(ctx, statements)
-		return err
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
+			return err
+		}
+		prepared.Commit()
+		return nil
 	})
 	if err != nil {
 		return AssetItem{}, err
 	}
-	prepared.Commit()
 	item.Media = mediaPreview(prepared.Blob, item.Name)
 	service.publish(item.ID, "created")
 	return item, nil
