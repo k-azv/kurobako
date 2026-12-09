@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+import ctypes
 from dataclasses import dataclass, field
 import errno
 import json
@@ -227,24 +228,97 @@ def capture_scene(
     return path
 
 
+_SETPRIV = shutil.which("setpriv") if sys.platform.startswith("linux") else None
+
+
+def with_pdeathsig(argv: list[str]) -> list[str]:
+    # 通过 setpriv 在 exec 目标进程前绑定父死信号，避免在多线程测试进程中用 preexec_fn 死锁
+    if _SETPRIV:
+        return [_SETPRIV, "--pdeathsig", "TERM", "--", *argv]
+    return argv
+
+
+def set_parent_death_signal(parent_pid: int, sig: int = signal.SIGTERM) -> None:
+    # PR_SET_PDEATHSIG=1 后复检 PPID，消除父进程在调用前已退出引起的竞态窗口
+    if not sys.platform.startswith("linux"):
+        return
+    libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    if libc.prctl(1, int(sig), 0, 0, 0) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    if os.getppid() != parent_pid:
+        os.kill(os.getpid(), sig)
+
+
+def _prepare_isolated_runtime(temp_path: Path, env: dict[str, str], *, strip_session_bus: bool) -> Path:
+    runtime_dir = temp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(runtime_dir, 0o700)
+    # 只覆写传给子进程的环境字典，保留宿主 os.environ["XDG_RUNTIME_DIR"] 供宿主总线防误连校验使用
+    env["XDG_RUNTIME_DIR"] = str(runtime_dir)
+    env.pop("DISPLAY", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    env.pop("WAYLAND_SOCKET", None)
+    if strip_session_bus:
+        for key in (
+            "DBUS_SESSION_BUS_ADDRESS",
+            "DBUS_STARTER_ADDRESS",
+            "DBUS_STARTER_BUS_TYPE",
+            "PIPEWIRE_RUNTIME_DIR",
+            "PIPEWIRE_REMOTE",
+            "PULSE_SERVER",
+            "PULSE_COOKIE",
+            "PULSE_RUNTIME_PATH",
+        ):
+            env.pop(key, None)
+    return runtime_dir
+
+
+def _popen_session(argv: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
+    process = subprocess.Popen(with_pdeathsig(argv), start_new_session=True, **kwargs)
+    setattr(process, "_kurobako_own_pgid", True)
+    return process
+
+
+def _pgid_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
 def stop_process(process: subprocess.Popen[Any], timeout: float = 3.0) -> None:
     """优先按进程组发送 SIGTERM，超时后 SIGKILL 回收全部后代进程"""
-    if process.poll() is not None:
+    leader_exited = process.poll() is not None
+    pgid: int | None = None
+    if not leader_exited:
+        try:
+            pgid = process.pid if os.getpgid(process.pid) == process.pid else None
+        except OSError:
+            pgid = None
+    elif getattr(process, "_kurobako_own_pgid", False) and process.pid != os.getpgrp() and _pgid_alive(process.pid):
+        pgid = process.pid
+    else:
         return
-    try:
-        pgid = process.pid if os.getpgid(process.pid) == process.pid else None
-    except OSError:
-        pgid = None
+
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(pgid, sig) if pgid is not None else process.send_signal(sig)
         except OSError:
             pass
-        try:
-            process.wait(timeout=timeout)
+        deadline = time.monotonic() + timeout
+        if process.poll() is None:
+            try:
+                process.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                continue
+        if pgid is None:
             return
-        except subprocess.TimeoutExpired:
-            continue
+        while _pgid_alive(pgid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if not _pgid_alive(pgid):
+            return
 
 
 def wait_for_exit(process: subprocess.Popen[Any], timeout: float = 10.0) -> None:
@@ -356,14 +430,12 @@ def isolated_session_bus(temp_path: Path, env: dict[str, str]):
     if not daemon:
         raise RuntimeError("desktop E2E requires dbus-daemon")
     bus_path = require_short_unix_socket(temp_path / "bus")
-    runtime_dir = temp_path / "runtime"
-    runtime_dir.mkdir(mode=0o700, exist_ok=True)
-    os.chmod(runtime_dir, 0o700)
+    runtime_dir = _prepare_isolated_runtime(temp_path, env, strip_session_bus=True)
     log = (temp_path / "dbus.log").open("w")
-    process = subprocess.Popen(
+    process = _popen_session(
         [daemon, "--session", "--nofork", "--print-address=1", f"--address=unix:path={bus_path}"],
-        env={**env, "XDG_RUNTIME_DIR": str(runtime_dir)},
-        stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True,
+        env=env,
+        stdout=subprocess.PIPE, stderr=log, text=True,
     )
     previous = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     try:
@@ -462,10 +534,10 @@ def status_notifier_watcher(temp_path: Path, env: dict[str, str]):
 
     log_path = temp_path / "status-notifier-watcher.log"
     with log_path.open("w") as log:
-        process = subprocess.Popen(
+        process = _popen_session(
             [sys.executable, str(Path(__file__).resolve())],
             env={**env, "KUROBAKO_E2E_SNI_WATCHER": "1"},
-            stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+            stdout=log, stderr=subprocess.STDOUT,
         )
         try:
             address, deadline = env["DBUS_SESSION_BUS_ADDRESS"], time.monotonic() + 10.0
@@ -633,7 +705,7 @@ def isolated_audio(temp_path: Path, env: dict[str, str], runtime_dir: Path):
         log_path = temp_path / log_name
         handle = log_path.open("w")
         logs.append(handle)
-        proc = subprocess.Popen(argv, env=audio_env, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
+        proc = _popen_session(argv, env=audio_env, stdout=handle, stderr=subprocess.STDOUT)
         procs.append(proc)
         return proc, log_path
 
@@ -666,14 +738,8 @@ def isolated_display(
     mutter = shutil.which("mutter")
     if not mutter:
         raise RuntimeError("headless E2E requires mutter")
-    runtime_dir = temp_path / "runtime"
-    runtime_dir.mkdir(mode=0o700, exist_ok=True)
-    os.chmod(runtime_dir, 0o700)
-    env["XDG_RUNTIME_DIR"] = str(runtime_dir)
+    runtime_dir = _prepare_isolated_runtime(temp_path, env, strip_session_bus=False)
     env.setdefault("KUROBAKO_E2E_CONTENT_SIZE", content_size)
-
-    env.pop("DISPLAY", None)
-    env.pop("WAYLAND_DISPLAY", None)
     if disable_dmabuf:
         env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
     else:
@@ -683,9 +749,9 @@ def isolated_display(
     with isolated_audio(temp_path, env, runtime_dir):
         log_path = temp_path / "mutter.log"
         with log_path.open("w") as mutter_log:
-            compositor = subprocess.Popen(
+            compositor = _popen_session(
                 [mutter, "--wayland", "--headless", "--no-x11", "--virtual-monitor", monitor_size, "--wayland-display", display_name],
-                env=env, stdout=mutter_log, stderr=subprocess.STDOUT, start_new_session=True,
+                env=env, stdout=mutter_log, stderr=subprocess.STDOUT,
             )
             try:
                 deadline = time.monotonic() + 10.0
@@ -711,6 +777,7 @@ def isolated_desktop(
     Path(env.setdefault("XDG_CONFIG_HOME", str(temp_path / "config"))).mkdir(parents=True, exist_ok=True)
     Path(env.setdefault("XDG_DATA_HOME", str(temp_path / "data"))).mkdir(parents=True, exist_ok=True)
     env.setdefault("KUROBAKO_LOOPBACK_ONLY", "1")
+    _prepare_isolated_runtime(temp_path, env, strip_session_bus=True)
     # 在隔离总线和合成器启动前执行钩子，使总线激活服务与 mutter 继承预设环境
     if prepare_environment is not None:
         prepare_environment(temp_path, env)
@@ -758,9 +825,7 @@ def start_app(
         sock.unlink()
     child_env = {**env, "MYGO_AUTOMATION": str(sock)}
     log_file = log_path.open("w")
-    process = subprocess.Popen(
-        [str(app)], cwd=app.parent, env=child_env, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True
-    )
+    process = _popen_session([str(app)], cwd=app.parent, env=child_env, stdout=log_file, stderr=subprocess.STDOUT)
     automation: Automation | None = None
     try:
         wait_for_socket(sock, process, timeout=socket_timeout)
@@ -769,13 +834,14 @@ def start_app(
         if wait_selector:
             wait_for(automation, f"return !!document.querySelector({json.dumps(wait_selector)})", wait_selector)
         return AppSession(process, automation, window, process.pid, sock, log_path, log_file, child_env)
-    except Exception:
+    except BaseException as cause:
         if automation is not None:
             automation.close()
         stop_process(process)
         log_file.flush()
         log_file.close()
-        print(log_path.read_text(errors="replace"), file=sys.stderr)
+        if isinstance(cause, Exception):
+            print(log_path.read_text(errors="replace"), file=sys.stderr)
         raise
 
 
@@ -788,10 +854,11 @@ def app_session(
     failed = False
     try:
         yield session
-    except Exception:
+    except BaseException as cause:
         failed = True
         session.log_file.flush()
-        print(session.log_path.read_text(errors="replace"), file=sys.stderr)
+        if isinstance(cause, Exception):
+            print(session.log_path.read_text(errors="replace"), file=sys.stderr)
         raise
     finally:
         session.close(graceful=graceful_close and not failed)

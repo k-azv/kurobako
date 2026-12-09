@@ -109,14 +109,14 @@ def make_mp4(
         raise RuntimeError("video E2E fixtures require ffmpeg")
     path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
-        ffmpeg, "-y", "-v", "error",
+        ffmpeg, "-y", "-nostdin", "-v", "error",
         "-f", "lavfi", "-i", f"color=c={color}:s={width}x{height}:r={fps}",
         "-t", str(duration), "-pix_fmt", "yuv420p", "-c:v", codec,
     ]
     if path.suffix.lower() == ".mp4":
         cmd.extend(["-movflags", "+faststart"])
     cmd.append(str(path))
-    subprocess.run(cmd, check=True, capture_output=True)
+    subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True)
     return path.read_bytes()
 
 

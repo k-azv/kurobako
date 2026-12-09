@@ -15,9 +15,11 @@ import io
 import multiprocessing
 import os
 from pathlib import Path
+import signal
 import sys
 import time
 import traceback
+from typing import Any
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -25,7 +27,7 @@ SUITES_DIR = SCRIPTS_DIR / "e2e" / "suites"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from e2e.harness import SuiteContext, build_app, short_temp_dir
+from e2e.harness import SuiteContext, build_app, set_parent_death_signal, short_temp_dir
 
 
 SUITE_CATALOG: tuple[tuple[str, str], ...] = (
@@ -39,6 +41,8 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
     ("a11y_and_motion", "GSettings 减弱动态即时卸载 + Mutter RemoteDesktop 可信 Tab 媒体焦点环对比"),
 )
 SINGLE_INSTANCE = "single-instance"
+_is_pool_worker = False
+_termination_signum: int | None = None
 
 
 @dataclass
@@ -94,9 +98,59 @@ def _screenshot_for(base: Path | None, suite_name: str, total: int) -> Path | No
     return base.with_name(f"{base.stem}-{suite_name}{base.suffix}")
 
 
+def _handle_sigterm(signum: int, _frame: object) -> None:
+    # 屏蔽后续 SIGTERM 防止进程组广播或父进程转发打断 finally 回收
+    global _termination_signum
+    _termination_signum = signum
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
+def _install_sigterm_handler() -> None:
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+
+
+def _detach_tty_stdin() -> None:
+    # timeout 在 PTY 下会创建后台进程组，剥离 tty 标准输入以防子进程读 fd 0 触发 SIGTTIN 冻结整组
+    try:
+        if not os.isatty(0):
+            return
+        devnull = os.open(os.devnull, os.O_RDONLY)
+        try:
+            os.dup2(devnull, 0)
+        finally:
+            os.close(devnull)
+    except OSError:
+        pass
+
+
+def _init_suite_worker(parent_pid: int) -> None:
+    global _is_pool_worker
+    _is_pool_worker = True
+    _install_sigterm_handler()
+    set_parent_death_signal(parent_pid, signal.SIGTERM)
+
+
+def _terminate_children(children: list[Any], timeout: float = 10.0) -> None:
+    alive = [proc for proc in children if proc.is_alive()]
+    if not alive:
+        return
+    for proc in alive:
+        proc.terminate()
+    deadline = time.monotonic() + timeout
+    for proc in alive:
+        proc.join(timeout=max(0.0, deadline - time.monotonic()))
+    for proc in alive:
+        if proc.is_alive():
+            proc.kill()
+            proc.join(timeout=1.0)
+
+
 def _run_suite_worker(
     name: str, app_path: str, temp_root: str | None, artifacts_dir: str | None, screenshot: str | None, scene_dir: str | None
 ) -> SuiteResult:
+    if _is_pool_worker and _termination_signum is not None:
+        os._exit(128 + _termination_signum)
     if str(SCRIPTS_DIR) not in sys.path:
         sys.path.insert(0, str(SCRIPTS_DIR))
     out_buf, err_buf, started = io.StringIO(), io.StringIO(), time.monotonic()
@@ -116,7 +170,15 @@ def _run_suite_worker(
                 raise RuntimeError(f"e2e.suites.{name} missing callable run(ctx)")
             entry(ctx)
         return SuiteResult(name, True, time.monotonic() - started, out_buf.getvalue(), err_buf.getvalue(), artifacts_dir, screenshot)
-    except BaseException:
+    except (KeyboardInterrupt, SystemExit) as cause:
+        if _is_pool_worker:
+            # CPython ProcessPoolExecutor 的 worker 循环会捕获任务抛出的 SystemExit 并继续取下一项任务
+            code = cause.code if isinstance(cause, SystemExit) and isinstance(cause.code, int) else 130
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(code)
+        raise
+    except Exception:
         return SuiteResult(
             name, False, time.monotonic() - started, out_buf.getvalue(), err_buf.getvalue() + traceback.format_exc(), artifacts_dir, screenshot
         )
@@ -160,6 +222,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _install_sigterm_handler()
+    _detach_tty_stdin()
     args = _parse_args(argv)
     discovered = discover_suites()
     if args.list:
@@ -212,12 +276,26 @@ def main(argv: list[str] | None = None) -> int:
                 results[name] = res
                 print(f"[{'PASS' if res.passed else 'FAIL'}] {res.name} ({res.duration_s:.1f}s)", flush=True)
         else:
-            with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            mp_ctx = multiprocessing.get_context("spawn")
+            pool = ProcessPoolExecutor(
+                max_workers=workers,
+                mp_context=mp_ctx,
+                initializer=_init_suite_worker,
+                initargs=(os.getpid(),),
+            )
+            interrupted = False
+            try:
                 futs = {pool.submit(_run_suite_worker, *job_args(n)): n for n in selected}
                 for fut in as_completed(futs):
                     res = fut.result()
                     results[res.name] = res
                     print(f"[{'PASS' if res.passed else 'FAIL'}] {res.name} ({res.duration_s:.1f}s)", flush=True)
+            except (KeyboardInterrupt, SystemExit):
+                interrupted = True
+                _terminate_children(mp_ctx.active_children(), timeout=10.0)
+                raise
+            finally:
+                pool.shutdown(wait=not interrupted, cancel_futures=interrupted)
 
         failed = [results[n] for n in selected if not results[n].passed]
         print(f"\nE2E summary: {len(selected) - len(failed)}/{len(selected)} passed in {time.monotonic() - started:.1f}s")

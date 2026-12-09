@@ -50,9 +50,9 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 
 Agent 执行桌面自动验收时，只能使用 [run_e2e.py](run_e2e.py) 与 [harness.py](e2e/harness.py) 提供的隔离无头 `mutter` 会话。禁止在宿主 GNOME、Wayland 或 X11 桌面会话启动可见窗口，禁止向宿主桌面注入鼠标或键盘事件
 
-无头会话通过独立 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 运行，子进程默认设置 `KUROBAKO_E2E_CONTENT_SIZE=1280x860`、`WEBKIT_DISABLE_DMABUF_RENDERER=1`（`isolated_desktop` 与 `isolated_display` 支持通过 `disable_dmabuf=False` 关闭，供硬件 DMA-BUF 与高刷新率门禁按需启用）与 `KUROBAKO_LOOPBACK_ONLY=1`（拦截非回环外网请求），并将 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_RUNTIME_DIR`、`PIPEWIRE_RUNTIME_DIR`、`PULSE_SERVER` 与 `DBUS_SESSION_BUS_ADDRESS` 全部指向当前测试的短临时根目录，支持安全并发并在退出后等待 `runtime/doc` 卸载再清理临时目录
+无头会话通过独立 `mutter --wayland --headless --no-x11 --virtual-monitor 1440x1000` 运行，子进程默认设置 `KUROBAKO_E2E_CONTENT_SIZE=1280x860`、`WEBKIT_DISABLE_DMABUF_RENDERER=1`（`isolated_desktop` 与 `isolated_display` 支持通过 `disable_dmabuf=False` 关闭，供硬件 DMA-BUF 与高刷新率门禁按需启用）与 `KUROBAKO_LOOPBACK_ONLY=1`（拦截非回环外网请求），并将 `XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_RUNTIME_DIR`、`PIPEWIRE_RUNTIME_DIR`、`PULSE_SERVER` 与 `DBUS_SESSION_BUS_ADDRESS` 全部指向当前测试的短临时根目录，支持安全并发并在退出后等待 `runtime/doc` 卸载再清理临时目录。`isolated_session_bus` 与 `isolated_desktop` 在启动 `dbus-daemon` 及前置钩子前即覆写 `XDG_RUNTIME_DIR` 并剥离宿主会话、显示与音频连接变量；Linux 上 `setpriv` 可用时为隔离后台子进程绑定父进程死亡 `SIGTERM`（缺失 `setpriv` 时退化为直接启动），多进程 worker 通过 `PR_SET_PDEATHSIG` 绑定父死 `SIGTERM`；`run_e2e.py` 在收到 `SIGTERM` 等可捕获终止信号时回收进程组、等待 `runtime/doc` 卸载并清理临时目录（直接 `SIGKILL` 场景无法执行 Python 临时目录删除，仅依赖父死信号触发后台进程退出与 FUSE 自动卸载）
 
-完整运行依赖系统工具与库：`mutter`、`dbus-daemon`、`python3-dbus`、PyGObject（`gi`）、`pipewire`、`pipewire-pulse`、`wireplumber`、`pw-dump`、`ffmpeg`/`ffprobe`、`gsettings` 与 `gdbus`
+完整运行依赖系统工具与库：`mutter`、`dbus-daemon`、`setpriv`（`util-linux`）、`python3-dbus`、PyGObject（`gi`）、`pipewire`、`pipewire-pulse`、`wireplumber`、`pw-dump`、`ffmpeg`/`ffprobe`、`gsettings` 与 `gdbus`
 
 ### 真实虚拟指针与合成 DOM 事件的验证边界
 

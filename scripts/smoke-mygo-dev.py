@@ -80,7 +80,7 @@ def main():
                     with harness.isolated_display(temp_path, env):
                         with log_path.open('w') as log:
                             process = subprocess.Popen(
-                                [str(project / 'node_modules/.bin/mygo'), 'dev'],
+                                harness.with_pdeathsig([str(project / 'node_modules/.bin/mygo'), 'dev']),
                                 cwd=project, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                             )
                             automation = None

@@ -38,6 +38,7 @@ from e2e.harness import (
     wait_for,
     wait_for_exit,
     window_visible,
+    with_pdeathsig,
 )
 
 
@@ -151,7 +152,7 @@ def _si_verify_second_activation(
     second_env = make_app_env(env, config, data, temp / "activation-second.sock")
     with (temp / "activation-second.log").open("w") as second_log:
         second = subprocess.Popen(
-            [str(app)], cwd=app.parent, env=second_env, stdout=second_log, stderr=subprocess.STDOUT, start_new_session=True
+            with_pdeathsig([str(app)]), cwd=app.parent, env=second_env, stdout=second_log, stderr=subprocess.STDOUT, start_new_session=True
         )
         try:
             wait_for_exit(second)
@@ -299,7 +300,7 @@ def _verify_fail_closed(app: Path, temp: Path, env: dict[str, str]) -> None:
     fail_env = make_app_env(env, config, data, sock)
     with (temp / "fail-closed.log").open("w") as log:
         process = subprocess.Popen(
-            [str(app)], cwd=app.parent, env=fail_env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+            with_pdeathsig([str(app)]), cwd=app.parent, env=fail_env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
         )
         try:
             deadline = time.monotonic() + 20.0
