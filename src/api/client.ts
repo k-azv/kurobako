@@ -1,4 +1,4 @@
-import { Assets, Generation, Library, MediaFiles, Nodes, Projects } from "@/mygo";
+import { Assets, Generation, Library, MediaFiles, Nodes, Projects, Undo, type Asset } from "@/mygo";
 import {
   isMissingNode,
   translateConfigurationError,
@@ -17,7 +17,22 @@ export const api = {
   mediaFiles: MediaFiles,
   nodes: Nodes,
   projects: Projects,
+  undo: Undo,
 } as const;
+
+export async function uploadPendingMedia(
+  assetID: string,
+  file: File,
+  fileName?: string,
+): Promise<Asset> {
+  const url = new URL(await Assets.imageUploadURL(window.location.origin));
+  url.pathname = "/upload/pending";
+  url.searchParams.set("asset_id", assetID);
+  url.searchParams.set("name", fileName ?? (file.name || `media-${Date.now()}`));
+  const response = await fetch(url, { method: "POST", body: file });
+  if (!response.ok) throw new Error(await response.text());
+  return (await response.json()) as Asset;
+}
 
 export type ApiErrorDomain =
   | "general"

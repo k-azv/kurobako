@@ -41,13 +41,14 @@ type UndoResult struct {
 	Applied bool       `json:"applied"`
 	Kind    string     `json:"kind,omitempty"`
 	Label   string     `json:"label,omitempty"`
+	Notice  string     `json:"notice,omitempty"`
 	State   StackState `json:"state"`
 }
 
 type command interface {
 	kind() string
 	label() string
-	undo(ctx context.Context, service *Service) error
+	undo(ctx context.Context, service *Service) (string, error)
 }
 
 type projectStack struct {
@@ -194,7 +195,8 @@ func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult,
 	stack.entries = stack.entries[:topIndex]
 	service.mu.Unlock()
 
-	if err := cmd.undo(ctx, service); err != nil {
+	notice, err := cmd.undo(ctx, service)
+	if err != nil {
 		service.mu.Lock()
 		if shouldRetainOnUndoError(err) {
 			stack.entries = append(stack.entries, cmd)
@@ -211,6 +213,7 @@ func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult,
 		Applied: true,
 		Kind:    cmd.kind(),
 		Label:   cmd.label(),
+		Notice:  notice,
 		State:   state,
 	}, nil
 }
