@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react";
 import type { Edge, FinalConnectionState } from "@xyflow/react";
 import { onFileDrop, type FileDrop } from "mygo-runtime";
 import { api, type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/api/client";
-import { enqueueEntityWrite, flushAllEntityWriters } from "@/api/useEntityWriter";
+import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { MediaExportController } from "@/components/shared/mediaExport";
 import type {
@@ -20,7 +20,7 @@ import type {
   ViewerVersionOpen,
 } from "@/components/shared/workspaceContracts";
 import { isDraftPreviewConflict, type DraftOverwritePreview } from "@/lib/draftOverwrite";
-import { isMissingNode, translateLibraryError } from "@/lib/errorMessages";
+import { isMissingNode, rawErrorMessage, translateLibraryError } from "@/lib/errorMessages";
 import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
 import {
@@ -72,9 +72,18 @@ export function errorMessage(error: unknown): string {
 }
 
 export function isMissingUndoAssetError(cause: unknown): boolean {
+  const raw = rawErrorMessage(cause);
+  if (
+    /asset:\s*not found/i.test(raw) ||
+    /asset\s+not\s+found/i.test(raw) ||
+    /素材已删除|素材不存在或已被删除/.test(raw)
+  ) {
+    return true;
+  }
   const message = errorMessage(cause).toLowerCase();
   return (
     message.includes("素材已删除") ||
+    message.includes("素材不存在或已被删除") ||
     (message.includes("asset") && (message.includes("not found") || message.includes("已删除")))
   );
 }
@@ -220,9 +229,13 @@ export function createCanvasAssetActions(
     return run(async () => {
       const position = screenPoint
         ? flow.current!.screenToFlowPosition(screenPoint)
-        : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
+        : defaultNodePlacement(flow.current!, canvas.current, records.current);
       const value = await api.projects.createCanvasNode(projectID, kind, position.x, position.y);
-      await reloadCanvas();
+      try {
+        await reloadCanvas();
+      } catch (cause) {
+        showNotice(`节点已创建，但画布刷新失败：${errorMessage(cause)}`);
+      }
       return value.node.id;
     }).catch(() => null);
   };
@@ -271,7 +284,11 @@ export function createCanvasAssetActions(
           if (!item.blob_id) throw new Error("媒体条目缺少可用文件");
           await api.nodes.fillEmptyNodeFromLibraryItem(nodeID, item.id);
         }
-        await reloadCanvas(nodeID);
+        try {
+          await reloadCanvas(nodeID);
+        } catch (cause) {
+          showNotice(`素材已绑定，但画布刷新失败：${errorMessage(cause)}`);
+        }
       });
       return;
     }
@@ -292,7 +309,11 @@ export function createCanvasAssetActions(
               position.x + mediaNodeOffset.x,
               position.y + mediaNodeOffset.y,
             );
-      await reloadCanvas(created.node.id);
+      try {
+        await reloadCanvas(created.node.id);
+      } catch (cause) {
+        showNotice(`资源库条目已添加到画布，但画布刷新失败：${errorMessage(cause)}`);
+      }
     });
   };
 
@@ -320,14 +341,18 @@ export function createCanvasAssetActions(
   ): Promise<string> => {
     const position = screenPoint
       ? flow.current!.screenToFlowPosition(screenPoint)
-      : defaultNodePlacement(flow.current!, canvas.current, records.current.length);
+      : defaultNodePlacement(flow.current!, canvas.current, records.current);
     const createdID = await createNodeFromMedia(
       projectID,
       source,
       position.x + offset.x,
       position.y + offset.y,
     );
-    await reloadCanvas(createdID);
+    try {
+      await reloadCanvas(createdID);
+    } catch (cause) {
+      showNotice(`媒体已添加到画布，但画布刷新失败：${errorMessage(cause)}`);
+    }
     return createdID;
   };
 
@@ -384,11 +409,7 @@ export function createCanvasAssetActions(
     while (true) {
       const record = records.current.find((candidate) => candidate.node.id === nodeID);
       if (!record) throw new Error("目标节点已不存在");
-      const draft = await prepareStableDraft(
-        nodeID,
-        () => flushAllEntityWriters(),
-        api.nodes.getNodeDraft,
-      );
+      const draft = await prepareStableDraft(nodeID, flushEntityWriter, api.nodes.getNodeDraft);
       const plan = await loadSavedPromptDraftPreviewPlan({
         nodeKind: record.node.type,
         draft,
@@ -407,11 +428,14 @@ export function createCanvasAssetActions(
           applied.undo_scope === "canvas" || applied.undo_scope === "config"
             ? applied.undo_scope
             : undefined;
+        const undoCommandID = applied.undo_command_id || undefined;
         onDraftApplied({
           nodeID,
-          label: `已应用提示词「${prompt.name}」到草稿`,
+          label: undoCommandID
+            ? `已应用提示词「${prompt.name}」到草稿`
+            : `提示词「${prompt.name}」配置已是最新`,
           ...(undoScope ? { undoScope } : {}),
-          ...(applied.undo_command_id ? { undoCommandID: applied.undo_command_id } : {}),
+          ...(undoCommandID ? { undoCommandID } : {}),
         });
         await reloadCanvas(nodeID);
         return "applied";
@@ -779,9 +803,6 @@ export function createCanvasNodeActions(
       setError(taskLockedDeleteMessage);
       return;
     }
-    for (const id of ids) audioDrawerBottoms.current.delete(id);
-    closeMatchingNodeUI((candidate) => ids.includes(candidate));
-    for (const id of ids) textSaver.discardTextState(id);
     void run(async () => {
       await api.projects.deleteCanvasSelection(
         projectID,
@@ -793,6 +814,9 @@ export function createCanvasNodeActions(
           slot_index: -1,
         })),
       );
+      for (const id of ids) audioDrawerBottoms.current.delete(id);
+      closeMatchingNodeUI((candidate) => ids.includes(candidate));
+      for (const id of ids) textSaver.discardTextState(id);
       await reloadCanvas();
     });
   };

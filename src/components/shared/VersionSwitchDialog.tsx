@@ -17,20 +17,13 @@ import type { NodeVersion } from "@/api/client";
 import { isDraftPreviewConflict, type DraftPreviewPlan } from "@/lib/draftOverwrite";
 import { DraftOverwriteSummary } from "./DraftOverwriteDialog";
 import { VersionVisual } from "./MediaAssetVisual";
+import { formatPlaybackTime } from "./MediaScrubber";
 import type {
   VersionApplyOutcome,
   VersionDeleteResult,
   VersionKind,
   VersionSwitchResult,
 } from "./workspaceContracts";
-
-function formatAudioDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "00:00";
-  const rounded = Math.floor(seconds);
-  const mins = Math.floor(rounded / 60);
-  const secs = rounded % 60;
-  return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-}
 
 interface VersionDialogShellProps {
   anchorRef: RefObject<HTMLDivElement | null>;
@@ -139,7 +132,7 @@ function VersionDialogShell({
   );
 }
 
-export interface VersionSwitchDialogProps {
+interface VersionSwitchDialogProps {
   anchorRef: RefObject<HTMLDivElement | null>;
   version: NodeVersion;
   onClose: () => void;
@@ -556,7 +549,7 @@ function versionSwitchRetryControl(
   return { testID: "version-switch-retry-reload", label: "重新读取画布" };
 }
 
-export interface VersionDeleteDialogProps {
+interface VersionDeleteDialogProps {
   anchorRef: RefObject<HTMLDivElement | null>;
   version: NodeVersion;
   kind: VersionKind;
@@ -619,7 +612,7 @@ export function VersionDeleteDialog({
         <VersionVisual version={version} kind={kind} />
         {kind === "audio" && version.media ? (
           <span className="version-dialog-duration">
-            {formatAudioDuration(version.media.duration_ms / 1000)}
+            {formatPlaybackTime(version.media.duration_ms / 1000)}
           </span>
         ) : null}
       </div>

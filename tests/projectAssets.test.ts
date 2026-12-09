@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { createCanvasNodeFromProjectAsset } from "@/features/canvas/projectAssetPlacement";
+import {
+  createCanvasNodeFromProjectAsset,
+  defaultNodePlacement,
+  type FlowInstance,
+} from "@/features/canvas/projectAssetPlacement";
 import { createProjectAssetOperationGate } from "@/features/library/libraryTypes";
 import { makeAsset, makeCanvasNode } from "./helpers/factories";
 
@@ -110,4 +114,67 @@ test("createCanvasNodeFromProjectAsset handles atomic create and error boundarie
   );
   expect(partial).toEqual({ nodeID: "node-created", refreshError: reloadErr });
   expect(reloadEvents).toContain("committed:node-created");
+});
+
+test("defaultNodePlacement avoids existing nodes across wide grids, narrow clamped viewports, and occupied slots", () => {
+  const prevWidth = window.innerWidth;
+  const prevHeight = window.innerHeight;
+  const flow = {
+    getZoom: () => 1,
+    flowToScreenPosition: (pt: { x: number; y: number }) => pt,
+    screenToFlowPosition: (pt: { x: number; y: number }) => pt,
+  } as unknown as FlowInstance;
+  const fakeCanvas = (width: number, height: number) =>
+    ({
+      getBoundingClientRect: () =>
+        ({ left: 0, top: 0, right: width, bottom: height, width, height }) as DOMRect,
+    }) as HTMLElement;
+  const overlapsAny = (
+    pos: { x: number; y: number },
+    existing: readonly { x: number; y: number }[],
+  ) =>
+    existing.some(
+      (box) =>
+        pos.x < box.x + 224 && pos.x + 224 > box.x && pos.y < box.y + 126 && pos.y + 126 > box.y,
+    );
+
+  try {
+    Object.assign(window, { innerWidth: 1280, innerHeight: 800 });
+    const wideCanvas = fakeCanvas(1280, 800);
+    const wideNodes: Array<{ x: number; y: number; width: number; height: number }> = [];
+    for (let idx = 0; idx < 12; idx += 1) {
+      const pos = defaultNodePlacement(flow, wideCanvas, wideNodes);
+      expect(overlapsAny(pos, wideNodes)).toBe(false);
+      wideNodes.push({ ...pos, width: 224, height: 126 });
+    }
+
+    // Legacy slot (100, 100) occupied: skips to next free legacy slot without overlap
+    const occupiedFirst = defaultNodePlacement(flow, wideCanvas, [
+      { x: 100, y: 100, width: 224, height: 126 },
+    ]);
+    expect(overlapsAny(occupiedFirst, [{ x: 100, y: 100 }])).toBe(false);
+
+    // Exhausted wide fallback offsets without canvas bounds: 10th node expands to non-overlapping grid
+    const centerSlots: Array<{ x: number; y: number; width: number; height: number }> = [];
+    for (let idx = 0; idx < 10; idx += 1) {
+      const pos = defaultNodePlacement(flow, null, centerSlots);
+      expect(overlapsAny(pos, centerSlots)).toBe(false);
+      centerSlots.push({ ...pos, width: 224, height: 126 });
+    }
+
+    // Narrow viewport (360x420): 8+ nodes never land on identical coordinates after boundary clamping
+    Object.assign(window, { innerWidth: 360, innerHeight: 420 });
+    const narrowCanvas = fakeCanvas(360, 420);
+    const narrowNodes: Array<{ x: number; y: number; width: number; height: number }> = [];
+    for (let idx = 0; idx < 9; idx += 1) {
+      const pos = defaultNodePlacement(flow, narrowCanvas, narrowNodes);
+      const duplicate = narrowNodes.some(
+        (existing) => Math.abs(existing.x - pos.x) < 24 && Math.abs(existing.y - pos.y) < 24,
+      );
+      expect(duplicate).toBe(false);
+      narrowNodes.push({ ...pos, width: 224, height: 126 });
+    }
+  } finally {
+    Object.assign(window, { innerWidth: prevWidth, innerHeight: prevHeight });
+  }
 });

@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 const audio = makeMediaPreview({
-  duration_ms: 12_000,
+  duration_ms: 12_300,
   name: "版本音频",
   mime_type: "audio/mpeg",
   media_url: "/version-2.mp3",
@@ -198,7 +198,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
       delBtn.click();
     });
     await flushMicrotasks(1);
-    has(viewA, delDlg, ["V2", "仅移除此生成版本记录", "本项目素材本体仍会保留", "00:12"]);
+    has(viewA, delDlg, ["V2", "仅移除此生成版本记录", "本项目素材本体仍会保留", "00:12.3"]);
     await pressKey(viewA.byTestID("version-delete-confirm"), "Escape");
     await flushMicrotasks(1);
     open(viewA, delDlg, false);
@@ -312,18 +312,23 @@ describe("version selector deletion, feedback, and switch preview", () => {
     const versions = [ver("v1", 1), ver("v2", 2)];
     const switchCalls: Array<{ versionID: string; previewPlan?: DraftPreviewPlan }> = [];
     let previewCalls = 0;
+    const committed: string[] = [];
     const viewR = await mount(versions, {
       onPreview: async () => diffPlan(++previewCalls),
       onSwitch: async (versionID, _apply, previewPlan) => {
         switchCalls.push({ versionID, previewPlan });
         if (switchCalls.length === 1) throw createDraftPreviewChangedError();
+        committed.push(versionID);
         return { apply: null };
       },
     });
     await confirmSw(viewR);
     open(viewR, swDlg);
+    expect(committed).toEqual([]);
+    expect(viewR.queryTestID("version-switch-partial")).toBeNull();
     expect(previewCalls).toBe(2);
     await tap(viewR, "version-switch-confirm");
+    expect(committed).toEqual(["v2"]);
     expect(switchCalls).toEqual([
       { versionID: "v2", previewPlan: diffPlan(1) },
       { versionID: "v2", previewPlan: diffPlan(2) },
@@ -379,5 +384,40 @@ describe("version selector deletion, feedback, and switch preview", () => {
     expect(retryCalls).toEqual(["v2"]);
     open(viewA, swDlg, false);
     expect(document.activeElement).toBe(thumb(viewA, "v2"));
+  });
+
+  test("resets failed prefetch for expand reload and renders retry control when expanded load fails", async () => {
+    const versions = [ver("v1", 1), ver("v2", 2)];
+    activeSpy?.mockRestore();
+    activeSpy = spyOn(Nodes, "listNodeVersions")
+      .mockRejectedValueOnce(new Error("网络繁忙"))
+      .mockResolvedValueOnce(versions);
+    const viewPrefetch = await render(<Harness initialVersions={versions} />);
+    await act(async () => {
+      viewPrefetch.byTestID("version-trigger-node").focus();
+    });
+    await flushMicrotasks(2);
+    expect(activeSpy).toHaveBeenCalledTimes(1);
+
+    await tap(viewPrefetch, "version-trigger-node");
+    await flushMicrotasks(2);
+    expect(activeSpy).toHaveBeenCalledTimes(2);
+    expect(thumb(viewPrefetch, "v2")).not.toBeNull();
+    await viewPrefetch.unmount();
+
+    activeSpy.mockRestore();
+    activeSpy = spyOn(Nodes, "listNodeVersions")
+      .mockRejectedValueOnce(new Error("版本服务暂不可用"))
+      .mockResolvedValueOnce(versions);
+    const viewRetry = await render(<Harness initialVersions={versions} />);
+    await tap(viewRetry, "version-trigger-node");
+    await flushMicrotasks(2);
+    open(viewRetry, "version-load-error-node");
+    expect(viewRetry.container.querySelector(".version-loading")).toBeNull();
+    await tap(viewRetry, "version-load-retry-node");
+    await flushMicrotasks(2);
+    expect(activeSpy).toHaveBeenCalledTimes(2);
+    open(viewRetry, "version-load-error-node", false);
+    expect(thumb(viewRetry, "v2")).not.toBeNull();
   });
 });

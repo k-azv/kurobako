@@ -193,6 +193,8 @@ export function VersionSelector({
   const ctx = useContext(VersionSelectorContext);
   const expanded = useStore(ctx.expandedStore, (state) => state.expandedNodeID === nodeID);
   const [prefetched, setPrefetched] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [reloadToken, setReloadToken] = useState(0);
   const [versions, setVersions] = useState<NodeVersion[]>([]);
   const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(null);
   const [pendingDelete, setPendingDelete] = useState<NodeVersion | null>(null);
@@ -212,6 +214,10 @@ export function VersionSelector({
   // 延迟到悬停/聚焦预取或实际展开后再请求版本列表，避免画布挂载时并发拉取全部多版本节点
   const shouldLoad = versionCount >= 2 && (expanded || prefetched);
   const prefetchVersions = useCallback(() => setPrefetched(true), []);
+  const retryLoad = useCallback(() => {
+    setLoadError("");
+    setReloadToken((count) => count + 1);
+  }, []);
 
   useEffect(
     () => () => {
@@ -235,22 +241,27 @@ export function VersionSelector({
   useEffect(() => {
     if (!shouldLoad) return;
     let active = true;
+    setLoadError("");
     void api.nodes
       .listNodeVersions(nodeID)
       .then((next) => {
         if (!active) return;
         const ordered = [...next].sort((left, right) => left.version_number - right.version_number);
         setVersions(ordered);
+        setLoadError("");
         // 发布回调会随展开状态重建，不能把它的身份变化当成重读版本列表的信号
         onVersionListChangeRef.current(nodeID, ordered);
       })
-      .catch(() => {
-        if (active) setVersions([]);
+      .catch((cause) => {
+        if (!active) return;
+        setVersions([]);
+        setPrefetched(false);
+        setLoadError(translateLibraryError(cause, "版本列表加载失败"));
       });
     return () => {
       active = false;
     };
-  }, [nodeID, selectedVersionID, shouldLoad, versionCount]);
+  }, [nodeID, reloadToken, selectedVersionID, shouldLoad, versionCount]);
 
   useEffect(() => {
     if (!expanded || placement !== "inline") return;
@@ -344,9 +355,9 @@ export function VersionSelector({
     event: ReactKeyboardEvent<HTMLElement>,
   ) => {
     if (pendingVersion || pendingDelete) return;
-    cancelPendingPointerSwitch();
     const requested = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
     if (!requested || shouldPreserveNativeContextMenuForKeyboard(event.target)) return;
+    cancelPendingPointerSwitch();
     event.preventDefault();
     event.stopPropagation();
     setVersionMenu({
@@ -391,6 +402,7 @@ export function VersionSelector({
   };
   const applyVersion = (version: NodeVersion) => {
     if (taskLocked || applyingVersionID) return;
+    cancelPendingPointerSwitch();
     setApplyingVersionID(version.id);
     setApplyFeedback({
       versionID: version.id,
@@ -418,6 +430,7 @@ export function VersionSelector({
     if (pendingVersion || pendingDelete || taskLocked || version.id === selectedVersionID) {
       return;
     }
+    cancelPendingPointerSwitch();
     setVersionMenu(null);
     setPendingDelete(version);
   };
@@ -492,6 +505,7 @@ export function VersionSelector({
     nodeID,
     selectedVersionID,
     taskLocked,
+    loadError,
     applyingVersionID,
     requestSwitch,
     requestPointerSwitch,
@@ -502,6 +516,7 @@ export function VersionSelector({
     openVersionMenuFromKeyboard,
     toggle,
     prefetchVersions,
+    retryLoad,
     dialog,
     deleteDialog,
     menu,

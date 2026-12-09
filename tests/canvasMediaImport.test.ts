@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   createCanvasAssetActions,
+  createCanvasNodeActions,
+  isMissingUndoAssetError,
   type LocalMediaSource,
 } from "@/features/canvas/canvasAssetActions";
-import type { ImportNodeMediaResult, Node } from "@/mygo";
+import type { CanvasTextSaver } from "@/features/canvas/canvasStore";
+import { deriveProjectTaskView } from "@/lib/taskState";
+import type { AssetItem, ImportNodeMediaResult, Node } from "@/mygo";
+import { flushMicrotasks } from "./helpers/dom";
 
 const originalFetch = globalThis.fetch;
 
@@ -58,6 +63,7 @@ function createActions(
   overrides: {
     isTaskLocked?: (nodeID: string) => boolean;
     reload?: (nodeID?: string) => Promise<void>;
+    showNotice?: (text: string) => void;
   } = {},
 ) {
   const reloads: Array<string | undefined> = [];
@@ -66,6 +72,8 @@ function createActions(
     run: (work) => work(),
     flow: {
       current: {
+        getZoom: () => 1,
+        flowToScreenPosition: (point: { x: number; y: number }) => point,
         screenToFlowPosition: (point: { x: number; y: number }) => point,
       },
     } as ActionsOpts["flow"],
@@ -76,7 +84,7 @@ function createActions(
       reloads.push(nodeID);
       if (overrides.reload) await overrides.reload(nodeID);
     },
-    showNotice: noop,
+    showNotice: overrides.showNotice ?? noop,
     isTaskLocked: overrides.isTaskLocked ?? (() => false),
     setError: noop,
     confirmDraftOverwrite: async () => true,
@@ -304,5 +312,109 @@ describe("replaceMedia", () => {
     ).rejects.toThrow("replace failed");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
     expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
+  });
+});
+
+describe("reload resilience, deleteNodes retention, and undo asset detection", () => {
+  test("add, createMedia, and dropLibraryItem keep created node and notify when reloadCanvas fails", async () => {
+    const notices: string[] = [];
+    installBackend({
+      "Projects.CreateCanvasNode": () => ({ node: { id: "node-added" } }),
+      "Projects.CreateCanvasNodeFromMediaFile": () => ({ node: { id: "node-media" } }),
+      "Projects.CreateCanvasNodeFromLibraryItem": () => ({ node: { id: "node-lib" } }),
+    });
+    const { actions } = createActions({
+      reload: async () => {
+        throw new Error("reload failed");
+      },
+      showNotice: (text) => notices.push(text),
+    });
+
+    await expect(actions.add("image")).resolves.toBe("node-added");
+    await expect(
+      actions.createMedia({ x: 10, y: 20 }, { kind: "path", path: "/tmp/a.png" }),
+    ).resolves.toBe("node-media");
+    const libItem: AssetItem = {
+      id: "item-1",
+      scope: "project",
+      project_id: "project",
+      folder_id: "",
+      name: "参考图",
+      kind: "image",
+      blob_id: "blob-1",
+      text_body: "",
+      created_at: 0,
+      updated_at: 0,
+    };
+    await expect(actions.dropLibraryItem(libItem, undefined, { x: 10, y: 20 })).resolves.toBeUndefined();
+    expect(notices).toHaveLength(3);
+    expect(notices.every((msg) => msg.includes("画布刷新失败"))).toBe(true);
+  });
+
+  test("deleteNodes keeps text state and UI intact on backend failure and discards only after success", async () => {
+    let shouldFail = true;
+    installBackend({
+      "Projects.DeleteCanvasSelection": () => {
+        if (shouldFail) throw new Error("node has non-terminal tasks");
+        return {};
+      },
+    });
+    const discarded: string[] = [];
+    const closed: string[] = [];
+    const drawerBottoms = new Map<string, number>([["node-1", 200]]);
+    const textSaver = {
+      discardTextState: (id: string) => discarded.push(id),
+    } as unknown as CanvasTextSaver;
+
+    const nodeActions = createCanvasNodeActions({
+      projectID: "project",
+      rejectTaskLockedContentChange: () => false,
+      canvas: { current: null },
+      run: (work) => work().catch(() => undefined as never),
+      records: { current: [] },
+      replaceMedia: async () => {},
+      setMenu: noop,
+      createMedia: async () => "",
+      setConfigurationNode: noop,
+      setEditing: noop,
+      setViewer: noop,
+      isTaskLocked: () => false,
+      textSaver,
+      setSaveLibrarySource: noop,
+      setError: noop,
+      setSavePromptSource: noop,
+      editorRequest: { current: 0 },
+      bumpTextRevision: noop,
+      editorSession: { current: 0 },
+      editing: null,
+      taskViewRef: { current: deriveProjectTaskView([], new Set()) },
+      audioDrawerBottoms: { current: drawerBottoms },
+      closeMatchingNodeUI: (predicate) => {
+        if (predicate("node-1")) closed.push("node-1");
+      },
+      reloadCanvas: async () => {},
+      edgesRef: { current: [] },
+      connectionDrag: { current: null },
+      exportCoordinator: {} as never,
+    });
+
+    nodeActions.deleteNodes(["node-1"]);
+    await flushMicrotasks(3);
+    expect(discarded).toEqual([]);
+    expect(closed).toEqual([]);
+    expect(drawerBottoms.has("node-1")).toBe(true);
+
+    shouldFail = false;
+    nodeActions.deleteNodes(["node-1"]);
+    await flushMicrotasks(3);
+    expect(discarded).toEqual(["node-1"]);
+    expect(closed).toEqual(["node-1"]);
+    expect(drawerBottoms.has("node-1")).toBe(false);
+  });
+
+  test("isMissingUndoAssetError recognizes raw backend asset not found errors", () => {
+    expect(isMissingUndoAssetError(new Error("asset: not found: asset-123"))).toBe(true);
+    expect(isMissingUndoAssetError(new Error("undo: asset not found"))).toBe(true);
+    expect(isMissingUndoAssetError(new Error("unrelated error"))).toBe(false);
   });
 });

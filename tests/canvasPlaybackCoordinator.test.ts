@@ -6,8 +6,9 @@ import {
 } from "@/features/canvas/usePlaybackLifecycle";
 
 type Listener = (event: FocusEventLike) => void;
-function makeTargets() {
+function makeTargets(initialActiveElement: Element | null = null) {
   let hidden = false;
+  let activeElement: Element | null = initialActiveElement;
   const [doc, win] = [new Map<string, Set<Listener>>(), new Map<string, Set<Listener>>()];
   const add = (map: Map<string, Set<Listener>>, type: string, fn: Listener) =>
     map.set(type, (map.get(type) ?? new Set()).add(fn));
@@ -23,6 +24,9 @@ function makeTargets() {
       get hidden() {
         return hidden;
       },
+      get activeElement() {
+        return activeElement;
+      },
       addEventListener: (tp: string, fn: Listener) => add(doc, tp, fn),
       removeEventListener: (tp: string, fn: Listener) => del(doc, tp, fn),
     },
@@ -32,6 +36,9 @@ function makeTargets() {
     },
     setHidden: (val: boolean) => {
       hidden = val;
+    },
+    setActiveElement: (el: Element | null) => {
+      activeElement = el;
     },
     emitFocus: (
       type: "focusin" | "focusout",
@@ -115,13 +122,13 @@ describe("CanvasPlaybackFocus", () => {
 
     targets.emitFocus("focusin", suspended);
     focus.registerFocusListener((val) => late.push(val));
-    expect(first).toEqual([true]);
-    expect(late).toEqual([]);
+    expect(first).toEqual([false, true]);
+    expect(late).toEqual([true]);
     targets.emitFocus("focusout", suspended, null);
     targets.emitFocus("focusout", suspended, other);
     targets.emitFocus("focusin", other);
-    expect(first).toEqual([true, false, false, false]);
-    expect(late).toEqual([false, false, false]);
+    expect(first).toEqual([false, true, false, false, false]);
+    expect(late).toEqual([true, false, false, false]);
 
     targets.setHidden(false);
     targets.emitVis();
@@ -154,14 +161,14 @@ describe("CanvasPlaybackFocus", () => {
     rmPauseB();
     t1.emitFocus("focusin", {} as EventTarget);
     t1.emitBlur();
-    expect(states).toEqual([true]);
+    expect(states).toEqual([false, false, true]);
     expect(autoPauses).toBe(1);
 
     const disconnectSecond = autoFocus.connect(t2);
     expect([t1.docCount("focusin"), t1.winCount("blur")]).toEqual([0, 0]);
     t1.emitFocus("focusout", null, null);
     t2.emitFocus("focusout", null, null);
-    expect(states).toEqual([true, false]);
+    expect(states).toEqual([false, false, true, false, false]);
     disconnectSecond();
     expect(t2.docCount("focusin")).toBe(0);
 
@@ -172,8 +179,30 @@ describe("CanvasPlaybackFocus", () => {
     autoFocus.registerFocusListener(() => states.push(true));
     t2.emitFocus("focusin", {} as EventTarget);
     t2.emitBlur();
-    expect(states).toEqual([true, false]);
+    expect(states).toEqual([false, false, true, false, false]);
     expect(autoPauses).toBe(1);
     expect(t2.docCount("focusin")).toBe(0);
+  });
+
+  test("reads document.activeElement on connect and dispatches suspended state to newly registered listeners", () => {
+    const activeInput = document.createElement("input");
+    const targets = makeTargets(activeInput);
+    const focus = createCanvasPlaybackFocus({
+      isSuspendedTarget: (target) => target === activeInput,
+      documentTarget: targets.documentTarget,
+      windowTarget: targets.windowTarget,
+    });
+    const lateStates: boolean[] = [];
+    focus.registerFocusListener((suspended) => lateStates.push(suspended));
+    expect(lateStates).toEqual([true]);
+
+    targets.setActiveElement(null);
+    const clearedTargets = makeTargets(null);
+    focus.connect({
+      documentTarget: clearedTargets.documentTarget,
+      windowTarget: clearedTargets.windowTarget,
+    });
+    expect(lateStates).toEqual([true, false]);
+    focus.dispose();
   });
 });

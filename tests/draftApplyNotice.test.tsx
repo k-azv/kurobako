@@ -190,7 +190,7 @@ describe("DraftApplyNotice", () => {
     const onDismiss = mock(() => {});
     const view = await render(
       <DraftApplyNotice
-        receipt={{ nodeID: "node", label: "已应用提示词" }}
+        receipt={{ nodeID: "node", label: "已应用提示词", undoCommandID: "cmd-1" }}
         onUndo={onUndo}
         onDismiss={onDismiss}
       />,
@@ -202,6 +202,17 @@ describe("DraftApplyNotice", () => {
 
     await click(document.querySelector<HTMLButtonElement>('[aria-label="关闭应用提示"]')!);
     expect(onDismiss).toHaveBeenCalledTimes(1);
+    await view.unmount();
+
+    const noUndoView = await render(
+      <DraftApplyNotice
+        receipt={{ nodeID: "node", label: "配置已是最新" }}
+        onUndo={onUndo}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(noUndoView.byTestID("draft-apply-notice").textContent).toContain("配置已是最新");
+    expect(noUndoView.queryTestID("undo-draft-apply")).toBeNull();
   });
 
   test("undoes applied draft receipts by exact backend command ID and displays result notices", async () => {
@@ -262,7 +273,7 @@ describe("DraftApplyNotice", () => {
     expect(
       harness.backend.calls.filter((entry) => entry.method === "Nodes.SelectNodeVersionWithConfig"),
     ).toEqual([
-      { method: "Nodes.SelectNodeVersionWithConfig", args: ["node-1", "ver-2", true, 5] },
+      { method: "Nodes.SelectNodeVersionWithConfig", args: ["node-1", "ver-2", true, 5, "[]"] },
     ]);
     await waitFor(() => Boolean(view.queryTestID("draft-apply-notice")), "switch version toast");
     const reloadsAfterSwitch = harness.backend.calls.filter(
@@ -307,7 +318,7 @@ describe("DraftApplyNotice", () => {
     ).toEqual([]);
   });
 
-  test("rejects undo without popping unrelated commands when backend returns no command ID", async () => {
+  test("omits undo button and performs no undo call when backend returns no command ID", async () => {
     const harness = mountCanvasWithUndo({
       applyVersionUndo: {},
       undoHandler: () => {
@@ -320,13 +331,10 @@ describe("DraftApplyNotice", () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
     await waitFor(() => Boolean(view.queryTestID("draft-apply-notice")), "no-op toast");
-    await click(view.byTestID("undo-draft-apply"));
+    expect(view.byTestID("draft-apply-notice").textContent).toContain("配置已是最新");
+    expect(view.queryTestID("undo-draft-apply")).toBeNull();
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="关闭应用提示"]')!);
     await waitFor(() => !view.queryTestID("draft-apply-notice"), "no-op toast dismissed");
-    await waitFor(
-      () =>
-        view.queryTestID("canvas-notice")?.textContent?.includes("该操作已撤销或已失效") ?? false,
-      "invalidated notice",
-    );
     expect(
       harness.backend.calls.filter((entry) => entry.method.startsWith("Undo.")),
     ).toEqual([]);

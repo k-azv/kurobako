@@ -878,7 +878,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const nodeNaming = useCanvasNodeNaming({
     canvas,
     records,
-    nodeCount: nodes.length,
+    storeRecords,
     reloadCanvas,
     run,
   });
