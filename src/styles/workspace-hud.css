@@ -112,8 +112,7 @@
 
 .volume-control--horizontal:hover .volume-popover--horizontal,
 .volume-control--horizontal:focus-within .volume-popover--horizontal,
-.volume-control--horizontal.is-focused .volume-popover--horizontal,
-.volume-control--horizontal:has([data-dragging]) .volume-popover--horizontal {
+.volume-control--horizontal.is-focused .volume-popover--horizontal {
   transform: translateX(-50%) translateY(0) scale(1);
 }
 
@@ -246,8 +245,7 @@
     color 160ms var(--ease-optical);
 }
 
-.task-trigger:hover,
-.task-trigger[data-popup-open] {
+.task-trigger:hover {
   background: rgba(27, 32, 43, 0.92);
   color: var(--ink);
 }
@@ -288,37 +286,6 @@
   min-width: 6px;
   font-variant-numeric: tabular-nums;
   text-align: center;
-}
-
-.ui-popover-positioner {
-  z-index: 100;
-}
-
-.ui-popover,
-.ui-select-popup {
-  border: 1px solid var(--line);
-  outline: none;
-  box-shadow:
-    var(--shadow-floating-composer),
-    inset 0 0 0 1px var(--rim);
-  color: var(--ink);
-  transform-origin: var(--transform-origin);
-  transition:
-    opacity 160ms var(--ease-optical),
-    transform 200ms var(--ease-optical);
-}
-
-.ui-popover {
-  border-radius: var(--radius-lg);
-  background: rgba(20, 23, 30, 0.96);
-}
-
-.ui-popover[data-starting-style],
-.ui-popover[data-ending-style],
-.ui-select-popup[data-starting-style],
-.ui-select-popup[data-ending-style] {
-  opacity: 0;
-  transform: translateY(-4px) scale(0.98);
 }
 
 .task-list-popover {
@@ -726,10 +693,6 @@
 .task-recent-chevron {
   flex: none;
   transition: transform 180ms var(--ease-optical);
-}
-
-.task-recent .task-recent-toggle[data-panel-open] .task-recent-chevron {
-  transform: rotate(180deg);
 }
 
 .task-list-empty {

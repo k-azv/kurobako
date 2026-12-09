@@ -12,7 +12,6 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import type { SelectRootProps } from "@base-ui/react/select";
 import { ChevronDown, CircleAlert, Ellipsis, RefreshCw } from "@/components/ui/icons";
 import {
   ComboboxEmpty,
@@ -31,6 +30,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  type SelectRootProps,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {

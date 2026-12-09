@@ -1,6 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createRequire } from "node:module";
+import { compile } from "tailwindcss";
+import { cn } from "../src/lib/utils";
+
+const require = createRequire(import.meta.url);
+const { inspectArchSource } = require("../scripts/check-arch-gates.mjs") as {
+  inspectArchSource: (source: string, rawFile: string) => string[];
+};
+const { ALLOWED_STYLE_FILES, checkCssFileBudget, inspectStylesheet, prepareCssForTestDom } =
+  require("../scripts/check-style-gates.mjs") as {
+    ALLOWED_STYLE_FILES: Set<string>;
+    checkCssFileBudget: (files: string[]) => string[];
+    inspectStylesheet: (source: string, rawFile: string) => string[];
+    prepareCssForTestDom: (source: string) => string;
+  };
 
 const ROOT = join(import.meta.dir, "..");
 const SRC = join(ROOT, "src");
@@ -12,7 +27,8 @@ const DEPRECATED_RGB = (
 ).split(" ");
 const DEPRECATED_COLORS = [...DEPRECATED_HEX, ...DEPRECATED_RGB];
 const WAVE_SEL = /(?:audio-wave|waveform-placeholder|audio-version-wave|version-audio-preview)/;
-const ALLOWED_RAD = /^var\(--radius-(?:xs|sm|md|lg|xl|2xl|pill)\)$/;
+const ALLOWED_RAD =
+  /^var\(--(?:corner-(?:micro|xs|sm|md|lg|xl|2xl|pill)|radius-(?:xs|sm|md|lg|xl|2xl|pill))\)$/;
 const RAW_RAD = new Set(["0", "0px", "50%", "inherit"]);
 
 const norm = (text: string) => text.toLowerCase().replace(/\s+/g, "");
@@ -55,7 +71,7 @@ function scanLine(
 }
 
 export function findStylesheetViolations(source: string, file = "fixture.css"): string[] {
-  const colors = file.endsWith("tokens-base.css") ? DEPRECATED_RGB : DEPRECATED_COLORS;
+  const colors = file.endsWith("tokens.css") ? DEPRECATED_RGB : DEPRECATED_COLORS;
   const stack: string[] = [];
   let buf = "";
   return strip(source)
@@ -110,15 +126,15 @@ describe("style token guard", () => {
     expect(findStylesheetViolations(css)).toEqual(exp.map((msg) => `fixture.css:${msg}`));
   });
 
-  test("allows tokens-base hex, waveform 2px, 50% circular controls, and flags inline violations", () => {
+  test("allows tokens hex, waveform 2px, 50% circular controls, and flags inline violations", () => {
     const okBase =
       ":root {\n  --c: #e59494;\n  --d: color-mix(in srgb, var(--danger) 12%, transparent);\n}";
     const badBase = ":root {\n  --danger-soft: rgba(229, 148, 148, 0.12);\n}";
     const okCss =
-      ".audio-wave span {\n  border-radius: 2px;\n}\n.version-audio-preview i {\n  border-radius: 2px;\n}\n.play {\n  border-radius: 50%;\n}\n.tok {\n  border-radius: var(--radius-xs);\n  font-size: 0.6875rem;\n}";
-    expect(findStylesheetViolations(okBase, "tokens-base.css")).toEqual([]);
-    expect(findStylesheetViolations(badBase, "tokens-base.css")).toEqual([
-      "tokens-base.css:2: deprecated semantic color rgba(229,148,148,",
+      ".audio-wave span {\n  border-radius: 2px;\n}\n.version-audio-preview i {\n  border-radius: 2px;\n}\n.play {\n  border-radius: 50%;\n}\n.tok {\n  border-radius: var(--corner-xs);\n  font-size: 0.6875rem;\n}";
+    expect(findStylesheetViolations(okBase, "tokens.css")).toEqual([]);
+    expect(findStylesheetViolations(badBase, "tokens.css")).toEqual([
+      "tokens.css:2: deprecated semantic color rgba(229,148,148,",
     ]);
     expect(findStylesheetViolations(okCss)).toEqual([]);
     const inline = 'const style = { fontSize: 10, borderRadius: "8px", color: "#f0b2b2" };';
@@ -132,8 +148,9 @@ describe("style token guard", () => {
   test("repository scan covers shared stylesheets/sources with zero style token regressions", () => {
     const sheets = walk(SRC, [".css"]).map(rel);
     const srcs = walk(SRC, [".ts", ".tsx"]).map(rel);
-    expect(sheets).toContain("src/styles/tokens-base.css");
+    expect(sheets).toContain("src/styles/tokens.css");
     expect(sheets).toContain("src/styles/ui-primitives.css");
+    expect(sheets).not.toContain("src/styles/tokens-base.css");
     expect(srcs).toContain("src/App.tsx");
     expect(srcs.length).toBeGreaterThan(10);
     const goHits = walk(ROOT, [".go"]).flatMap((file) =>
@@ -146,5 +163,239 @@ describe("style token guard", () => {
       ...srcs.flatMap((file) => findInlineStyleViolations(read(file), file)),
       ...goHits,
     ]).toEqual([]);
+  });
+});
+
+describe("CSS AST gate (check-style-gates.mjs)", () => {
+  test("blocks raw colors, radii, shadows, blurs, sub-11px font sizes, and feature Base UI selectors", () => {
+    const badCss = `
+.bad {
+  color: #123456;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: red;
+  border-radius: 7px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  font-size: 9px;
+}
+.bad-shadow {
+  box-shadow: 0 4px 12px var(--surface-canvas);
+}
+.leak[data-popup-open] {
+  transform-origin: var(--transform-origin);
+}
+.leak[data-dragging] {
+  opacity: 0.5;
+}
+`;
+    const violations = inspectStylesheet(badCss, "src/styles/feature.css");
+    expect(violations.some((msg) => msg.includes("[no-raw-color]") && msg.includes("#123456"))).toBe(
+      true,
+    );
+    expect(violations.some((msg) => msg.includes("[no-raw-color]") && msg.includes("rgba("))).toBe(
+      true,
+    );
+    expect(violations.some((msg) => msg.includes("[no-raw-color]") && msg.includes('"red"'))).toBe(
+      true,
+    );
+    expect(violations.some((msg) => msg.includes("[no-raw-radius]") && msg.includes("7px"))).toBe(
+      true,
+    );
+    expect(violations.some((msg) => msg.includes("[no-raw-shadow]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[no-raw-blur]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[no-sub-11px-font]"))).toBe(true);
+    expect(
+      violations.some(
+        (msg) =>
+          msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("[data-popup-open]"),
+      ),
+    ).toBe(true);
+    expect(
+      violations.some(
+        (msg) =>
+          msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("--transform-origin"),
+      ),
+    ).toBe(true);
+    expect(
+      violations.some(
+        (msg) => msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("[data-dragging]"),
+      ),
+    ).toBe(true);
+  });
+
+  test("allows compliant semantic tokens and restricts Base UI selectors to ui-primitives.css", () => {
+    const okFeatureCss = `
+.good {
+  color: var(--ink-primary);
+  background: color-mix(in srgb, var(--surface-panel) 80%, transparent);
+  border-radius: var(--corner-sm);
+  box-shadow: var(--elevation-hud-pill);
+  backdrop-filter: blur(var(--blur-scrim));
+  font-size: 11px;
+}
+.circle {
+  border-radius: 50%;
+  box-shadow: none;
+}
+`;
+    expect(inspectStylesheet(okFeatureCss, "src/styles/feature.css")).toEqual([]);
+
+    const okPrimitivesCss = `
+.ui-popover[data-starting-style] {
+  transform-origin: var(--transform-origin);
+  box-shadow: 0 0 0 4px var(--focus-media-backdrop);
+}
+`;
+    expect(inspectStylesheet(okPrimitivesCss, "src/styles/ui-primitives.css")).toEqual([]);
+    expect(checkCssFileBudget(Array.from(ALLOWED_STYLE_FILES))).toEqual([]);
+    expect(checkCssFileBudget(["src/styles/extra.css"])).toHaveLength(1);
+  });
+
+  test("Wave 1 stylesheets pass style gates and zero Base UI L2 leaks remain across src/styles", () => {
+    expect(inspectStylesheet(read("src/styles/tokens.css"), "src/styles/tokens.css")).toEqual([]);
+    expect(
+      inspectStylesheet(read("src/styles/ui-primitives.css"), "src/styles/ui-primitives.css"),
+    ).toEqual([]);
+    expect(inspectStylesheet(read("src/style.css"), "src/style.css")).toEqual([]);
+
+    const sheets = walk(join(SRC, "styles"), [".css"]).map(rel);
+    const baseUiLeaks = sheets.flatMap((file) =>
+      inspectStylesheet(read(file), file).filter((msg) =>
+        msg.includes("[no-base-ui-data-in-feature-css]"),
+      ),
+    );
+    expect(baseUiLeaks).toEqual([]);
+  });
+});
+
+describe("TS/TSX AST gates (check-arch-gates.mjs)", () => {
+  test("blocks @base-ui/react outside src/components/ui/ and allows inside ui/", () => {
+    const badFeature = `import { Slider } from "@base-ui/react/slider"; export const x = Slider;`;
+    const badShared = `export { Dialog } from "@base-ui/react/dialog";`;
+    const okUi = `import { Slider } from "@base-ui/react/slider"; export function Demo(): null { return null; }`;
+
+    expect(
+      inspectArchSource(badFeature, "src/features/canvas/Bad.tsx").some((msg) =>
+        msg.includes("[base-ui-only-in-ui]"),
+      ),
+    ).toBe(true);
+    expect(
+      inspectArchSource(badShared, "src/components/shared/Bad.ts").some((msg) =>
+        msg.includes("[base-ui-only-in-ui]"),
+      ),
+    ).toBe(true);
+    expect(inspectArchSource(okUi, "src/components/ui/demo.tsx")).toEqual([]);
+  });
+
+  test("blocks unconstrained Tailwind classes and inline styles in TSX", () => {
+    const badTsx = `
+export function Bad(): React.JSX.Element {
+  return (
+    <div
+      className="bg-red-500 text-white bg-[#123456] rounded-[13px] shadow-[0_2px_8px_black] text-[9px]"
+      style={{ color: "#ffffff", borderRadius: "8px", fontSize: 10 }}
+    />
+  );
+}
+`;
+    const violations = inspectArchSource(badTsx, "src/features/canvas/Bad.tsx");
+    expect(violations.some((msg) => msg.includes("bg-red-500"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("text-white"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("bg-[#123456]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("rounded-[13px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("shadow-[0_2px_8px_black]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("text-[9px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("color"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("borderRadius"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("fontSize"))).toBe(true);
+
+    const okTsx = `
+export function Good(): React.JSX.Element {
+  return (
+    <div
+      className="bg-panel text-ink-primary rounded-sm shadow-hud-pill w-[224px] text-[11px]"
+      style={{ width: "50%", aspectRatio: "16/9" }}
+    />
+  );
+}
+`;
+    expect(inspectArchSource(okTsx, "src/features/canvas/Good.tsx")).toEqual([]);
+  });
+});
+
+describe("tokens.css + @theme inline runtime switching & cn() merge", () => {
+  test("Tailwind v4 enforces closed token set and supports [data-theme] runtime override without self-reference", async () => {
+    const tokensSource = read("src/styles/tokens.css");
+    const compiler = await compile(`@import "tailwindcss";\n${tokensSource}`, {
+      base: ROOT,
+      loadStylesheet: async (id, base) => {
+        const target = id === "tailwindcss" ? join(ROOT, "node_modules/tailwindcss/index.css") : id;
+        return {
+          path: target,
+          base,
+          content: readFileSync(target, "utf8"),
+        };
+      },
+    });
+
+    const compiled = compiler.build([
+      "bg-canvas",
+      "bg-canvas/80",
+      "text-ink-primary",
+      "rounded-sm",
+      "shadow-hud-pill",
+      "bg-red-500",
+      "bg-white",
+      "bg-black",
+      "rounded-lg",
+      "shadow-md",
+    ]);
+
+    expect(compiled).toContain("var(--surface-canvas)");
+    expect(compiled).toContain("color-mix(in oklab, var(--surface-canvas) 80%, transparent)");
+    expect(compiled).toContain("var(--ink-primary)");
+    expect(compiled).toContain("var(--corner-sm)");
+    expect(compiled).toContain("var(--elevation-hud-pill)");
+
+    expect(compiled).not.toContain(".bg-red-500");
+    expect(compiled).not.toContain(".bg-white");
+    expect(compiled).not.toContain(".bg-black");
+    expect(compiled).not.toContain(".shadow-md");
+
+    // Happy-DOM does not evaluate CSS @layer/@property/@supports blocks; flatten after verifying Tailwind output
+    const styleEl = document.createElement("style");
+    styleEl.textContent = `
+${prepareCssForTestDom(compiled)}
+[data-theme="test-override"] {
+  --surface-canvas: #1a2030;
+  --ink-primary: #d0e0f0;
+  --corner-sm: 18px;
+}
+`;
+    document.head.appendChild(styleEl);
+
+    const host = document.createElement("div");
+    const probe = document.createElement("div");
+    probe.className = "bg-canvas text-ink-primary rounded-sm";
+    host.appendChild(probe);
+    document.body.appendChild(host);
+
+    expect(getComputedStyle(probe).backgroundColor).toBe("#08090c");
+    expect(getComputedStyle(probe).color).toBe("#f4f6fa");
+    expect(getComputedStyle(probe).borderRadius).toBe("10px");
+
+    host.setAttribute("data-theme", "test-override");
+    expect(getComputedStyle(probe).backgroundColor).toBe("#1a2030");
+    expect(getComputedStyle(probe).color).toBe("#d0e0f0");
+    expect(getComputedStyle(probe).borderRadius).toBe("18px");
+
+    styleEl.remove();
+  });
+
+  test("cn() merges custom rounded and shadow token groups without conflict leaks", () => {
+    expect(cn("rounded-sm", "rounded-pill")).toBe("rounded-pill");
+    expect(cn("shadow-hud-pill", "shadow-none")).toBe("shadow-none");
+    expect(cn("shadow-rim-subtle", "shadow-aperture-focused")).toBe("shadow-aperture-focused");
+    expect(cn("bg-panel", "bg-elevated")).toBe("bg-elevated");
   });
 });

@@ -295,8 +295,7 @@
 }
 
 .provider-field input:focus,
-:where(:root[data-focus-modality="keyboard"]) .provider-select-trigger.ui-select-trigger:focus,
-.provider-select-trigger.ui-select-trigger[data-popup-open] {
+:where(:root[data-focus-modality="keyboard"]) .provider-select-trigger.ui-select-trigger:focus {
   border-color: rgba(255, 255, 255, 0.24);
   background: rgba(0, 0, 0, 0.48);
 }

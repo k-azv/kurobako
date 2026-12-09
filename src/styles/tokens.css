@@ -1,0 +1,248 @@
+:root {
+  color-scheme: dark;
+  font-family: var(--type-sans);
+  font-synthesis: none;
+
+  /* 表面明度阶梯 */
+  --surface-canvas: #08090c;
+  --surface-sunken: #0d0f14;
+  --surface-base: #101319;
+  --surface-panel: #12151c;
+  --surface-elevated: #14171f;
+  --surface-well: #1b202b;
+  --surface-glass-hud: rgba(16, 19, 25, 0.95);
+  --surface-glass-popover: rgba(18, 21, 28, 0.98);
+  --surface-glass-menu: rgba(20, 23, 30, 0.97);
+  --surface-glass-panel: rgba(18, 21, 28, 0.84);
+  --surface-media-overlay: rgba(10, 12, 16, 0.88);
+  --surface-input: rgba(0, 0, 0, 0.36);
+  --surface-input-hover: rgba(0, 0, 0, 0.48);
+  --surface-scrim: rgba(0, 0, 0, 0.72);
+
+  /* 文字与主强调 */
+  --ink-primary: #f4f6fa;
+  --ink-secondary: #949cab;
+  --ink-muted: #7c8596;
+  --ink-inverse: #08090c;
+  --ink-on-strong: #ffffff;
+  --accent-primary: #f8fafc;
+  --accent-primary-hover: #ffffff;
+
+  /* 交互透明阶梯 */
+  --interactive-subtle: rgba(255, 255, 255, 0.04);
+  --interactive-rest: rgba(255, 255, 255, 0.06);
+  --interactive-hover: rgba(255, 255, 255, 0.08);
+  --interactive-active: rgba(255, 255, 255, 0.12);
+  --interactive-strong: rgba(255, 255, 255, 0.16);
+
+  /* 边框、1px 微高光内描边与画布线 */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-emphasis: rgba(255, 255, 255, 0.24);
+  --rim-resting: rgba(255, 255, 255, 0.08);
+  --rim-focused: rgba(255, 255, 255, 0.18);
+  --canvas-dot: rgba(255, 255, 255, 0.06);
+  --canvas-edge: rgba(244, 246, 250, 0.24);
+  --canvas-edge-selected: rgba(244, 246, 250, 0.72);
+  --canvas-connection: rgba(244, 246, 250, 0.52);
+  --canvas-selection-bg: rgba(244, 246, 250, 0.035);
+  --canvas-selection-border: rgba(244, 246, 250, 0.18);
+  --selection-bg: rgba(244, 246, 250, 0.2);
+
+  /* 状态色 */
+  --status-done: #93c4ae;
+  --status-running: #f4f6fa;
+  --status-failed: #e59494;
+  --status-warning: #d8b07a;
+  --status-danger-strong: #b91c1c;
+  --status-danger-strong-hover: #991b1b;
+  --status-done-soft: color-mix(in srgb, var(--status-done) 12%, transparent);
+  --status-failed-soft: color-mix(in srgb, var(--status-failed) 12%, transparent);
+  --status-failed-soft-strong: color-mix(in srgb, var(--status-failed) 18%, transparent);
+  --status-failed-border: color-mix(in srgb, var(--status-failed) 24%, transparent);
+  --status-failed-muted: color-mix(in srgb, var(--status-failed) 76%, transparent);
+  --status-warning-soft: color-mix(in srgb, var(--status-warning) 10%, transparent);
+  --status-warning-border: color-mix(in srgb, var(--status-warning) 24%, transparent);
+
+  /* 焦点环与音频波形 */
+  --focus-ring: rgba(244, 246, 250, 0.56);
+  --focus-media-ring: rgba(244, 246, 250, 0.92);
+  --focus-media-backdrop: rgba(8, 9, 12, 0.85);
+  --wave-unplayed: #4a4f5a;
+  --wave-played: #f4f6fa;
+
+  /* 圆角、阴影、模糊、动效与字体 */
+  --corner-micro: 2px;
+  --corner-xs: 5px;
+  --corner-sm: 10px;
+  --corner-md: 12px;
+  --corner-lg: 14px;
+  --corner-xl: 20px;
+  --corner-2xl: 22px;
+  --corner-pill: 999px;
+
+  --elevation-rim-subtle: inset 0 0 0 1px var(--rim-resting);
+  --elevation-rim-strong: inset 0 0 0 1px var(--rim-focused);
+  --elevation-aperture-resting: 0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px var(--rim-resting);
+  --elevation-aperture-focused: 0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px var(--rim-focused);
+  --elevation-floating-composer: 0 28px 68px rgba(0, 0, 0, 0.82);
+  --elevation-hud-pill: 0 10px 28px rgba(0, 0, 0, 0.52);
+  --elevation-card-sm: 0 8px 22px rgba(0, 0, 0, 0.48), inset 0 0 0 1px var(--rim-resting);
+  --elevation-thumb: 0 1px 3px rgba(0, 0, 0, 0.45);
+
+  --blur-subtle: 2px;
+  --blur-scrim: 8px;
+  --blur-panel: 12px;
+
+  --motion-ease-optical: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-fast: 160ms;
+  --motion-normal: 200ms;
+  --motion-drawer: 320ms;
+
+  --type-sans: Inter, "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  --type-mono: "JetBrains Mono", "SFMono-Regular", monospace;
+}
+
+@theme inline {
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  --color-canvas: var(--surface-canvas);
+  --color-sunken: var(--surface-sunken);
+  --color-base: var(--surface-base);
+  --color-panel: var(--surface-panel);
+  --color-elevated: var(--surface-elevated);
+  --color-well: var(--surface-well);
+  --color-glass-hud: var(--surface-glass-hud);
+  --color-glass-popover: var(--surface-glass-popover);
+  --color-glass-menu: var(--surface-glass-menu);
+  --color-glass-panel: var(--surface-glass-panel);
+  --color-media-overlay: var(--surface-media-overlay);
+  --color-input: var(--surface-input);
+  --color-input-hover: var(--surface-input-hover);
+  --color-scrim: var(--surface-scrim);
+
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-inverse: var(--ink-inverse);
+  --color-ink-on-strong: var(--ink-on-strong);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-primary-hover);
+
+  --color-interactive-subtle: var(--interactive-subtle);
+  --color-interactive-rest: var(--interactive-rest);
+  --color-interactive-hover: var(--interactive-hover);
+  --color-interactive-active: var(--interactive-active);
+  --color-interactive-strong: var(--interactive-strong);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-border-emphasis: var(--border-emphasis);
+  --color-rim-resting: var(--rim-resting);
+  --color-rim-focused: var(--rim-focused);
+
+  --color-status-done: var(--status-done);
+  --color-status-running: var(--status-running);
+  --color-status-failed: var(--status-failed);
+  --color-status-warning: var(--status-warning);
+  --color-status-danger-strong: var(--status-danger-strong);
+  --color-status-danger-strong-hover: var(--status-danger-strong-hover);
+  --color-status-done-soft: var(--status-done-soft);
+  --color-status-failed-soft: var(--status-failed-soft);
+  --color-status-failed-soft-strong: var(--status-failed-soft-strong);
+  --color-status-failed-border: var(--status-failed-border);
+  --color-status-failed-muted: var(--status-failed-muted);
+  --color-status-warning-soft: var(--status-warning-soft);
+  --color-status-warning-border: var(--status-warning-border);
+
+  --color-focus-ring: var(--focus-ring);
+  --color-focus-media-ring: var(--focus-media-ring);
+  --color-focus-media-backdrop: var(--focus-media-backdrop);
+
+  --color-wave-unplayed: var(--wave-unplayed);
+  --color-wave-played: var(--wave-played);
+
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --radius-micro: var(--corner-micro);
+  --radius-xs: var(--corner-xs);
+  --radius-sm: var(--corner-sm);
+  --radius-md: var(--corner-md);
+  --radius-lg: var(--corner-lg);
+  --radius-xl: var(--corner-xl);
+  --radius-2xl: var(--corner-2xl);
+  --radius-pill: var(--corner-pill);
+  --radius-full: 9999px;
+  --radius-none: 0px;
+
+  --shadow-rim-subtle: var(--elevation-rim-subtle);
+  --shadow-rim-strong: var(--elevation-rim-strong);
+  --shadow-aperture-resting: var(--elevation-aperture-resting);
+  --shadow-aperture-focused: var(--elevation-aperture-focused);
+  --shadow-floating-composer: var(--elevation-floating-composer);
+  --shadow-hud-pill: var(--elevation-hud-pill);
+  --shadow-card-sm: var(--elevation-card-sm);
+  --shadow-thumb: var(--elevation-thumb);
+  --shadow-none: none;
+
+  --ease-optical: var(--motion-ease-optical);
+
+  --font-sans: var(--type-sans);
+  --font-mono: var(--type-mono);
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    min-width: 100%;
+    min-height: 100%;
+    margin: 0;
+  }
+
+  body {
+    min-width: 320px;
+    overflow-x: hidden;
+    background: var(--surface-canvas);
+    color: var(--ink-primary);
+    font-family: var(--type-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  button {
+    color: inherit;
+  }
+
+  :where(:root:not([data-focus-modality="keyboard"]) :focus),
+  :where(:root:not([data-focus-modality="keyboard"]) :focus-visible) {
+    outline: none;
+  }
+
+  :where(:root[data-focus-modality="keyboard"]) button:focus,
+  :where(:root[data-focus-modality="keyboard"]) input:focus,
+  :where(:root[data-focus-modality="keyboard"]) textarea:focus,
+  :where(:root[data-focus-modality="keyboard"]) select:focus {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--selection-bg);
+  }
+}

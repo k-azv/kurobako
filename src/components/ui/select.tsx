@@ -3,6 +3,8 @@ import { useLayoutEffect, useRef, type ComponentProps } from "react";
 import { Check, ChevronDown } from "./icons";
 import { cn } from "@/lib/utils";
 
+export type { SelectRootProps };
+
 type PositionerProps = ComponentProps<typeof SelectPrimitive.Positioner>;
 
 export function Select<Value, Multiple extends boolean | undefined = false>({

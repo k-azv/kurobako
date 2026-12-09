@@ -1,0 +1,155 @@
+import { describe, expect, test } from "bun:test";
+import { render } from "./helpers/dom";
+import { Chip } from "../src/components/ui/chip";
+import { Divider } from "../src/components/ui/divider";
+import { InputWell, TextAreaWell } from "../src/components/ui/input-well";
+import { MediaFrame } from "../src/components/ui/media-frame";
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+} from "../src/components/ui/slider";
+import { Surface } from "../src/components/ui/surface";
+
+describe("UI primitives", () => {
+  test("Surface renders semantic element, variant, rim, and radius classes", async () => {
+    const view = await render(
+      <Surface
+        as="section"
+        variant="hud"
+        rim="focused"
+        radius="pill"
+        data-testid="surface-probe"
+        aria-label="状态浮层"
+      >
+        内容
+      </Surface>,
+    );
+
+    const surface = view.byTestID<HTMLElement>("surface-probe");
+    expect(surface.tagName).toBe("SECTION");
+    expect(surface.getAttribute("aria-label")).toBe("状态浮层");
+    expect(surface.className).toContain("bg-glass-hud");
+    expect(surface.className).toContain("shadow-hud-pill");
+    expect(surface.className).toContain("ring-rim-focused");
+    expect(surface.className).toContain("rounded-pill");
+  });
+
+  test("InputWell and TextAreaWell support plain inputs, leading/trailing adornments, and radius merging", async () => {
+    const view = await render(
+      <div>
+        <InputWell
+          aria-label="项目搜索"
+          placeholder="搜索项目"
+          radius="pill"
+          leading={<span data-testid="search-icon">S</span>}
+          trailing={<button type="button">清除</button>}
+        />
+        <InputWell aria-label="纯输入框" radius="xs" />
+        <TextAreaWell aria-label="提示词输入" radius="lg" />
+      </div>,
+    );
+
+    const searchInput = view.byRole<HTMLInputElement>("textbox", "项目搜索");
+    expect(searchInput.closest(".ui-input-well")?.className).toContain("rounded-pill");
+    expect(view.byTestID("search-icon").textContent).toBe("S");
+
+    const plainInput = view.byRole<HTMLInputElement>("textbox", "纯输入框");
+    expect(plainInput.className).toContain("bg-input");
+    expect(plainInput.className).toContain("rounded-xs");
+
+    const textarea = view.byRole<HTMLTextAreaElement>("textbox", "提示词输入");
+    expect(textarea.tagName).toBe("TEXTAREA");
+    expect(textarea.className).toContain("rounded-lg");
+  });
+
+  test("Chip renders static badges and interactive buttons with tabular numbers", async () => {
+    const view = await render(
+      <div>
+        <Chip variant="done" tabular data-testid="timecode-chip">
+          00:12
+        </Chip>
+        <Chip variant="parameter" interactive>
+          1080p
+        </Chip>
+      </div>,
+    );
+
+    const badge = view.byTestID("timecode-chip");
+    expect(badge.tagName).toBe("SPAN");
+    expect(badge.className).toContain("bg-status-done-soft");
+    expect(badge.className).toContain("font-mono");
+    expect(badge.className).toContain("tabular-nums");
+
+    const button = view.byRole<HTMLButtonElement>("button", "1080p");
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.type).toBe("button");
+    expect(button.className).toContain("bg-well");
+  });
+
+  test("MediaFrame attaches data-media-focus attribute and rim classes", async () => {
+    const view = await render(
+      <div>
+        <MediaFrame data-testid="media-outer" mediaFocus="outer" radius="sm" tabIndex={0}>
+          <img alt="预览" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" />
+        </MediaFrame>
+        <MediaFrame data-testid="media-plain" mediaFocus="none" rim={false} radius="md">
+          <span>空帧</span>
+        </MediaFrame>
+      </div>,
+    );
+
+    const outer = view.byTestID("media-outer");
+    expect(outer.getAttribute("data-media-focus")).toBe("outer");
+    expect(outer.className).toContain("rounded-sm");
+    expect(outer.className).toContain("ring-rim-resting");
+
+    const plain = view.byTestID("media-plain");
+    expect(plain.getAttribute("data-media-focus")).toBeNull();
+    expect(plain.className).toContain("rounded-md");
+    expect(plain.className).not.toContain("ring-rim-resting");
+  });
+
+  test("Divider exposes separator role and orientation", async () => {
+    const view = await render(
+      <div>
+        <Divider data-testid="div-h" />
+        <Divider orientation="vertical" data-testid="div-v" />
+      </div>,
+    );
+
+    const horizontal = view.byTestID("div-h");
+    expect(horizontal.getAttribute("role")).toBe("separator");
+    expect(horizontal.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(horizontal.className).toContain("h-px");
+
+    const vertical = view.byTestID("div-v");
+    expect(vertical.getAttribute("role")).toBe("separator");
+    expect(vertical.getAttribute("aria-orientation")).toBe("vertical");
+    expect(vertical.className).toContain("w-px");
+  });
+
+  test("Slider wraps Base UI slider with ui-slider-* hooks and accessible thumb", async () => {
+    const view = await render(
+      <Slider min={0} max={100} defaultValue={40}>
+        <SliderControl data-testid="slider-control">
+          <SliderTrack data-testid="slider-track">
+            <SliderIndicator data-testid="slider-indicator" />
+            <SliderThumb aria-label="音量滑块" />
+          </SliderTrack>
+        </SliderControl>
+      </Slider>,
+    );
+
+    expect(view.byTestID("slider-control").className).toContain("ui-slider-control");
+    expect(view.byTestID("slider-track").className).toContain("ui-slider-track");
+    expect(view.byTestID("slider-indicator").className).toContain("ui-slider-indicator");
+    const thumb = view.container.querySelector<HTMLInputElement>(
+      'input[type="range"][aria-label="音量滑块"]',
+    );
+    expect(thumb).not.toBeNull();
+    expect(thumb?.getAttribute("aria-valuenow")).toBe("40");
+  });
+});

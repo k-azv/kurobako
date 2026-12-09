@@ -10,6 +10,8 @@
  * 6. async-queue-restricted：src/lib/asyncQueue.ts 仅允许 src/api/ 与 src/features/canvas/ 导入
  * 7. no-feature-export-class：禁止 src/features/ 导出 class
  * 8. no-feature-use-sync-external-store：禁止 src/features/ 直接导入或调用 useSyncExternalStore
+ * 9. base-ui-only-in-ui：禁止 src/components/ui/ 之外导入或再导出 @base-ui/react
+ * 10. no-unconstrained-tailwind：禁止 TSX 中使用未受约束的视觉 arbitrary 值、默认 Tailwind 物理色类、<11px 字号与内联裸色/裸圆角/裸阴影
  *
  * 门禁维护铁律：
  * 严禁通过新增白名单、豁免条目、基线列表或 ignore 绕过门禁报错
@@ -25,6 +27,195 @@ const ALLOWED_MYGO_RUNTIME_IMPORTS = new Set(["onFileDrop", "FileDrop"]);
 const TS_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts)$/;
 const MODULE_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const SUBSCRIPTION_CALLEE_NAMES = new Set(["on", "once", "off", "event", "addEventListener"]);
+
+const DEFAULT_TAILWIND_COLOR_PATTERN =
+  /^(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|accent|caret|decoration)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)(?:-\d+)?(?:\/(?:\d+|\[[^\]]+\]))?$/;
+const ARBITRARY_VISUAL_PATTERN =
+  /^(?:rounded|shadow|backdrop-blur)-\[.+|^(?:bg|text|border|ring|outline|fill|stroke|from|via|to|divide|accent|caret|decoration)-\[(?:#|rgb|rgba|hsl|hsla|oklch|oklab|color-mix|color:|0_|\d+px_\d+px)/i;
+const ARBITRARY_FONT_SIZE_PATTERN = /^text-\[(?:length:)?([0-9.]+)(px|rem|em)\]$/i;
+
+const RAW_COLOR_PATTERN =
+  /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|color|hwb|lab|lch)\s*\(/i;
+const INLINE_COLOR_PROPS = new Set([
+  "color",
+  "background",
+  "backgroundColor",
+  "border",
+  "borderColor",
+  "borderTopColor",
+  "borderRightColor",
+  "borderBottomColor",
+  "borderLeftColor",
+  "outline",
+  "outlineColor",
+  "fill",
+  "stroke",
+  "caretColor",
+  "accentColor",
+]);
+const INLINE_RADIUS_PROPS = new Set([
+  "borderRadius",
+  "borderTopLeftRadius",
+  "borderTopRightRadius",
+  "borderBottomRightRadius",
+  "borderBottomLeftRadius",
+]);
+const INLINE_SHADOW_PROPS = new Set(["boxShadow", "textShadow"]);
+const INLINE_BLUR_PROPS = new Set(["backdropFilter", "WebkitBackdropFilter"]);
+const ALLOWED_CORNER_VAR_PATTERN = /^var\(--corner-(?:micro|xs|sm|md|lg|xl|2xl|pill)\)$/;
+const ALLOWED_SHADOW_VAR_PATTERN = /var\(--(?:elevation|rim|focus|status)-/;
+const ALLOWED_BLUR_VAR_PATTERN = /^blur\(var\(--blur-(?:subtle|scrim|panel)\)\)$/;
+const ALLOWED_STATIC_RADIUS = new Set(["0", "0px", "50%", "inherit", "initial", "unset"]);
+const CSS_NAMED_COLORS = new Set([
+  "aliceblue",
+  "antiquewhite",
+  "aqua",
+  "aquamarine",
+  "azure",
+  "beige",
+  "bisque",
+  "black",
+  "blanchedalmond",
+  "blue",
+  "blueviolet",
+  "brown",
+  "burlywood",
+  "cadetblue",
+  "chartreuse",
+  "chocolate",
+  "coral",
+  "cornflowerblue",
+  "cornsilk",
+  "crimson",
+  "cyan",
+  "darkblue",
+  "darkcyan",
+  "darkgoldenrod",
+  "darkgray",
+  "darkgreen",
+  "darkgrey",
+  "darkkhaki",
+  "darkmagenta",
+  "darkolivegreen",
+  "darkorange",
+  "darkorchid",
+  "darkred",
+  "darksalmon",
+  "darkseagreen",
+  "darkslateblue",
+  "darkslategray",
+  "darkslategrey",
+  "darkturquoise",
+  "darkviolet",
+  "deeppink",
+  "deepskyblue",
+  "dimgray",
+  "dimgrey",
+  "dodgerblue",
+  "firebrick",
+  "floralwhite",
+  "forestgreen",
+  "fuchsia",
+  "gainsboro",
+  "ghostwhite",
+  "gold",
+  "goldenrod",
+  "gray",
+  "green",
+  "greenyellow",
+  "grey",
+  "honeydew",
+  "hotpink",
+  "indianred",
+  "indigo",
+  "ivory",
+  "khaki",
+  "lavender",
+  "lavenderblush",
+  "lawngreen",
+  "lemonchiffon",
+  "lightblue",
+  "lightcoral",
+  "lightcyan",
+  "lightgoldenrodyellow",
+  "lightgray",
+  "lightgreen",
+  "lightgrey",
+  "lightpink",
+  "lightsalmon",
+  "lightseagreen",
+  "lightskyblue",
+  "lightslategray",
+  "lightslategrey",
+  "lightsteelblue",
+  "lightyellow",
+  "lime",
+  "limegreen",
+  "linen",
+  "magenta",
+  "maroon",
+  "mediumaquamarine",
+  "mediumblue",
+  "mediumorchid",
+  "mediumpurple",
+  "mediumseagreen",
+  "mediumslateblue",
+  "mediumspringgreen",
+  "mediumturquoise",
+  "mediumvioletred",
+  "midnightblue",
+  "mintcream",
+  "mistyrose",
+  "moccasin",
+  "navajowhite",
+  "navy",
+  "oldlace",
+  "olive",
+  "olivedrab",
+  "orange",
+  "orangered",
+  "orchid",
+  "palegoldenrod",
+  "palegreen",
+  "paleturquoise",
+  "palevioletred",
+  "papayawhip",
+  "peachpuff",
+  "peru",
+  "pink",
+  "plum",
+  "powderblue",
+  "purple",
+  "rebeccapurple",
+  "red",
+  "rosybrown",
+  "royalblue",
+  "saddlebrown",
+  "salmon",
+  "sandybrown",
+  "seagreen",
+  "seashell",
+  "sienna",
+  "silver",
+  "skyblue",
+  "slateblue",
+  "slategray",
+  "slategrey",
+  "snow",
+  "springgreen",
+  "steelblue",
+  "tan",
+  "teal",
+  "thistle",
+  "tomato",
+  "turquoise",
+  "violet",
+  "wheat",
+  "white",
+  "whitesmoke",
+  "yellow",
+  "yellowgreen",
+]);
 
 function walkTypeScriptFiles(dir, output = []) {
   if (!fs.existsSync(dir)) return output;
@@ -90,6 +281,10 @@ function resolveSrcModule(file, specifier) {
 function featureOfPath(normalizedPath) {
   const match = normalizedPath.match(/^src\/features\/([^/]+)(?:\/|$)/);
   return match?.[1] ?? null;
+}
+
+function isBaseUiSpecifier(specifier) {
+  return specifier === "@base-ui/react" || specifier.startsWith("@base-ui/react/");
 }
 
 function collectForbiddenMygoRuntimeImports(importNode, targetSet) {
@@ -178,19 +373,236 @@ function exportsDeclaredClass(program, declaredClassNames) {
   return false;
 }
 
-function inspectFile(file, failures) {
+function stripTailwindVariantPrefix(token) {
+  let bracketDepth = 0;
+  let lastColon = -1;
+  for (let idx = 0; idx < token.length; idx++) {
+    const ch = token[idx];
+    if (ch === "[") bracketDepth++;
+    else if (ch === "]" && bracketDepth > 0) bracketDepth--;
+    else if (ch === ":" && bracketDepth === 0) lastColon = idx;
+  }
+  const base = lastColon >= 0 ? token.slice(lastColon + 1) : token;
+  return base.replace(/^!/, "").replace(/!$/, "");
+}
+
+function toPxValue(rawNumber, unit) {
+  const value = Number(rawNumber);
+  if (!Number.isFinite(value)) return null;
+  if (unit === "rem" || unit === "em") return value * 16;
+  return value;
+}
+
+function inspectTailwindClassString(rawText, file, seenTokens, failures) {
+  for (const rawToken of rawText.split(/\s+/)) {
+    if (!rawToken) continue;
+    const baseToken = stripTailwindVariantPrefix(rawToken);
+    if (!baseToken || seenTokens.has(rawToken)) continue;
+
+    if (DEFAULT_TAILWIND_COLOR_PATTERN.test(baseToken)) {
+      seenTokens.add(rawToken);
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止使用默认 Tailwind 物理色类 "${rawToken}": ${file}（请改用 tokens.css 语义色类）`,
+      );
+      continue;
+    }
+
+    if (ARBITRARY_VISUAL_PATTERN.test(baseToken)) {
+      seenTokens.add(rawToken);
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止使用视觉 arbitrary 类 "${rawToken}": ${file}（请改用 @theme inline 闭集类或语义原语）`,
+      );
+      continue;
+    }
+
+    const fontMatch = ARBITRARY_FONT_SIZE_PATTERN.exec(baseToken);
+    if (fontMatch) {
+      const px = toPxValue(fontMatch[1], fontMatch[2].toLowerCase());
+      if (px !== null && px < 11) {
+        seenTokens.add(rawToken);
+        failures.push(
+          `[no-unconstrained-tailwind] 禁止 <11px 字号类 "${rawToken}": ${file}`,
+        );
+      }
+    }
+  }
+}
+
+function collectClassStringsFromExpr(node, out) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "Literal" && typeof node.value === "string") {
+    out.push(node.value);
+    return;
+  }
+  if (node.type === "TemplateLiteral") {
+    for (const quasi of node.quasis ?? []) {
+      const text = quasi?.value?.cooked ?? quasi?.value?.raw;
+      if (typeof text === "string" && text) out.push(text);
+    }
+    for (const expr of node.expressions ?? []) {
+      collectClassStringsFromExpr(expr, out);
+    }
+    return;
+  }
+  if (node.type === "JSXExpressionContainer") {
+    collectClassStringsFromExpr(node.expression, out);
+    return;
+  }
+  if (node.type === "ConditionalExpression") {
+    collectClassStringsFromExpr(node.consequent, out);
+    collectClassStringsFromExpr(node.alternate, out);
+    return;
+  }
+  if (node.type === "LogicalExpression") {
+    collectClassStringsFromExpr(node.left, out);
+    collectClassStringsFromExpr(node.right, out);
+    return;
+  }
+  if (node.type === "ArrayExpression") {
+    for (const elem of node.elements ?? []) collectClassStringsFromExpr(elem, out);
+    return;
+  }
+  if (node.type === "ObjectExpression") {
+    for (const prop of node.properties ?? []) {
+      if (prop.type !== "Property") continue;
+      if (prop.key?.type === "Literal" && typeof prop.key.value === "string") {
+        out.push(prop.key.value);
+      } else if (prop.key?.type === "Identifier") {
+        out.push(prop.key.name);
+      }
+    }
+    return;
+  }
+  if (node.type === "CallExpression") {
+    for (const arg of node.arguments ?? []) collectClassStringsFromExpr(arg, out);
+  }
+}
+
+function hasNamedColorToken(rawValue) {
+  const withoutFuncs = rawValue.replace(/var\([^)]*\)|url\([^)]*\)/gi, " ");
+  for (const word of withoutFuncs.toLowerCase().split(/[^a-z-]+/)) {
+    if (word && CSS_NAMED_COLORS.has(word)) return word;
+  }
+  return null;
+}
+
+function inspectInlineFontSize(valueNode, file, failures) {
+  if (valueNode?.type === "Literal" && typeof valueNode.value === "number") {
+    if (valueNode.value < 11) {
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止内联 style fontSize < 11px (${valueNode.value}): ${file}`,
+      );
+    }
+    return;
+  }
+  const strVal = readStaticString(valueNode);
+  if (!strVal) return;
+  const match = /^([0-9.]+)(px|rem|em)?$/i.exec(strVal.trim());
+  if (!match) return;
+  const px = toPxValue(match[1], (match[2] ?? "px").toLowerCase());
+  if (px !== null && px < 11) {
+    failures.push(
+      `[no-unconstrained-tailwind] 禁止内联 style fontSize < 11px (${strVal}): ${file}`,
+    );
+  }
+}
+
+function inspectInlineRadius(keyName, valueNode, file, failures) {
+  if (valueNode?.type === "Literal" && typeof valueNode.value === "number") {
+    if (valueNode.value !== 0) {
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止内联 style 未登记圆角 ${keyName}: ${valueNode.value} (${file})`,
+      );
+    }
+    return;
+  }
+  const strVal = readStaticString(valueNode);
+  if (!strVal) return;
+  for (const tok of strVal.replace(/!important/g, "").trim().split(/[\s/]+/)) {
+    if (tok && !ALLOWED_STATIC_RADIUS.has(tok) && !ALLOWED_CORNER_VAR_PATTERN.test(tok)) {
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止内联 style 未登记圆角 ${keyName}: "${tok}" (${file})`,
+      );
+    }
+  }
+}
+
+function inspectInlineStyleProp(keyName, valueNode, file, failures) {
+  if (keyName === "fontSize") {
+    inspectInlineFontSize(valueNode, file, failures);
+    return;
+  }
+  if (INLINE_RADIUS_PROPS.has(keyName)) {
+    inspectInlineRadius(keyName, valueNode, file, failures);
+    return;
+  }
+  const strVal = readStaticString(valueNode);
+  if (!strVal) return;
+
+  if (INLINE_SHADOW_PROPS.has(keyName)) {
+    const trimmed = strVal.trim();
+    if (trimmed === "none" || trimmed === "inherit") return;
+    if (
+      RAW_COLOR_PATTERN.test(trimmed) ||
+      hasNamedColorToken(trimmed) ||
+      !ALLOWED_SHADOW_VAR_PATTERN.test(trimmed)
+    ) {
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止内联 style 裸阴影 ${keyName}: "${trimmed}" (${file})`,
+      );
+    }
+    return;
+  }
+
+  if (INLINE_BLUR_PROPS.has(keyName)) {
+    const trimmed = strVal.trim();
+    if (trimmed !== "none" && trimmed !== "inherit" && !ALLOWED_BLUR_VAR_PATTERN.test(trimmed)) {
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止内联 style 裸模糊 ${keyName}: "${trimmed}" (${file})`,
+      );
+    }
+    return;
+  }
+
+  if (INLINE_COLOR_PROPS.has(keyName)) {
+    const namedColor = hasNamedColorToken(strVal);
+    if (RAW_COLOR_PATTERN.test(strVal) || namedColor) {
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止内联 style 裸颜色 ${keyName}: "${strVal}" (${file})`,
+      );
+    }
+  }
+}
+
+function inspectInlineStyleObject(objExpr, file, failures) {
+  for (const prop of objExpr.properties ?? []) {
+    if (prop.type !== "Property" || prop.computed) continue;
+    let keyName = null;
+    if (prop.key?.type === "Identifier") keyName = prop.key.name;
+    else if (prop.key?.type === "Literal" && typeof prop.key.value === "string") {
+      keyName = prop.key.value;
+    }
+    if (keyName) {
+      inspectInlineStyleProp(keyName, prop.value, file, failures);
+    }
+  }
+}
+
+export function inspectArchSource(source, rawFile) {
+  const file = rawFile.replaceAll("\\", "/");
+  const failures = [];
+
   if (/\/index\.(?:ts|tsx|mts|cts)$/.test(file)) {
     failures.push(
       `[no-barrel] 禁止 barrel 入口文件: ${file}（请直接导入具名模块，严禁添加白名单）`,
     );
   }
 
-  const source = fs.readFileSync(file, "utf8");
   const parsed = parseSync(file, source);
   if (parsed.errors.length > 0) {
     const first = parsed.errors[0];
     failures.push(`[parse-error] 无法解析 TypeScript AST: ${file} (${first.message})`);
-    return;
+    return failures;
   }
 
   const program = parsed.program;
@@ -198,6 +610,7 @@ function inspectFile(file, failures) {
   const declaredClassNames = new Set();
   const isFeatureFile = file.startsWith("src/features/");
   const isComponentFile = file.startsWith("src/components/");
+  const isUiPrimitiveFile = file.startsWith("src/components/ui/");
   const isApiOrMygo = file === "src/mygo.ts" || file.startsWith("src/api/");
   const isAsyncQueueAllowed =
     file === "src/lib/asyncQueue.ts" ||
@@ -212,6 +625,8 @@ function inspectFile(file, failures) {
   let hasFeatureExportClass = false;
   let hasFeatureUseSyncExternalStore = false;
   const forbiddenMygoRuntimeImports = new Set();
+  const forbiddenBaseUiSpecifiers = new Set();
+  const seenTailwindTokens = new Set();
 
   walkAst(program, (node) => {
     switch (node.type) {
@@ -222,6 +637,9 @@ function inspectFile(file, failures) {
       case "ImportDeclaration": {
         const raw = readStaticString(node.source);
         recordSpecifier(raw);
+        if (!isUiPrimitiveFile && raw && isBaseUiSpecifier(raw)) {
+          forbiddenBaseUiSpecifiers.add(raw);
+        }
         if (!isApiOrMygo && raw === "mygo-runtime") {
           collectForbiddenMygoRuntimeImports(node, forbiddenMygoRuntimeImports);
         }
@@ -234,6 +652,9 @@ function inspectFile(file, failures) {
       case "ExportNamedDeclaration": {
         const raw = readStaticString(node.source);
         recordSpecifier(raw);
+        if (!isUiPrimitiveFile && raw && isBaseUiSpecifier(raw)) {
+          forbiddenBaseUiSpecifiers.add(raw);
+        }
         if (!isApiOrMygo && raw === "mygo-runtime") {
           collectForbiddenMygoRuntimeExports(node, forbiddenMygoRuntimeImports);
         }
@@ -256,6 +677,9 @@ function inspectFile(file, failures) {
       case "ExportAllDeclaration": {
         const raw = readStaticString(node.source);
         recordSpecifier(raw);
+        if (!isUiPrimitiveFile && raw && isBaseUiSpecifier(raw)) {
+          forbiddenBaseUiSpecifiers.add(raw);
+        }
         if (!isApiOrMygo && raw === "mygo-runtime") {
           forbiddenMygoRuntimeImports.add("*");
         }
@@ -265,6 +689,9 @@ function inspectFile(file, failures) {
       case "ImportExpression": {
         const raw = readStaticString(node.source);
         recordSpecifier(raw);
+        if (!isUiPrimitiveFile && raw && isBaseUiSpecifier(raw)) {
+          forbiddenBaseUiSpecifiers.add(raw);
+        }
         if (!isApiOrMygo && raw === "mygo-runtime") {
           forbiddenMygoRuntimeImports.add("import()");
         }
@@ -275,6 +702,9 @@ function inspectFile(file, failures) {
         if (node.moduleReference?.type === "TSExternalModuleReference") {
           const raw = readStaticString(node.moduleReference.expression);
           recordSpecifier(raw);
+          if (!isUiPrimitiveFile && raw && isBaseUiSpecifier(raw)) {
+            forbiddenBaseUiSpecifiers.add(raw);
+          }
           if (!isApiOrMygo && raw === "mygo-runtime") {
             forbiddenMygoRuntimeImports.add("require()");
           }
@@ -286,6 +716,9 @@ function inspectFile(file, failures) {
         const raw =
           readStaticString(node.argument?.literal ?? node.argument) ?? readStaticString(node.source);
         recordSpecifier(raw);
+        if (!isUiPrimitiveFile && raw && isBaseUiSpecifier(raw)) {
+          forbiddenBaseUiSpecifiers.add(raw);
+        }
         return;
       }
 
@@ -303,13 +736,64 @@ function inspectFile(file, failures) {
         return;
       }
 
+      case "VariableDeclarator": {
+        if (file.endsWith(".tsx") && node.init) {
+          const strings = [];
+          collectClassStringsFromExpr(node.init, strings);
+          for (const str of strings) {
+            inspectTailwindClassString(str, file, seenTailwindTokens, failures);
+          }
+        }
+        return;
+      }
+
+      case "Property": {
+        if (file.endsWith(".tsx") && node.value) {
+          const strings = [];
+          collectClassStringsFromExpr(node.value, strings);
+          for (const str of strings) {
+            inspectTailwindClassString(str, file, seenTailwindTokens, failures);
+          }
+        }
+        return;
+      }
+
+      case "JSXAttribute": {
+        if (node.name?.type !== "JSXIdentifier") return;
+        if (node.name.name === "className") {
+          const strings = [];
+          collectClassStringsFromExpr(node.value, strings);
+          for (const str of strings) {
+            inspectTailwindClassString(str, file, seenTailwindTokens, failures);
+          }
+          return;
+        }
+        if (
+          node.name.name === "style" &&
+          node.value?.type === "JSXExpressionContainer" &&
+          node.value.expression?.type === "ObjectExpression"
+        ) {
+          inspectInlineStyleObject(node.value.expression, file, failures);
+        }
+        return;
+      }
+
       case "CallExpression": {
         if (isFeatureFile && isUseSyncExternalStoreCall(node.callee)) {
           hasFeatureUseSyncExternalStore = true;
         }
+        const calleeName = extractCalleeName(node.callee);
+        if (calleeName === "cn" || calleeName === "clsx") {
+          const strings = [];
+          for (const arg of node.arguments ?? []) {
+            collectClassStringsFromExpr(arg, strings);
+          }
+          for (const str of strings) {
+            inspectTailwindClassString(str, file, seenTailwindTokens, failures);
+          }
+        }
         if (isApiOrMygo || !Array.isArray(node.arguments) || node.arguments.length === 0) return;
         if (readStaticString(node.arguments[0]) !== "resourceChanged") return;
-        const calleeName = extractCalleeName(node.callee);
         if (calleeName && SUBSCRIPTION_CALLEE_NAMES.has(calleeName)) {
           hasRawResourceChanged = true;
         }
@@ -371,6 +855,12 @@ function inspectFile(file, failures) {
     }
   }
 
+  if (forbiddenBaseUiSpecifiers.size > 0) {
+    failures.push(
+      `[base-ui-only-in-ui] 禁止在 src/components/ui/ 之外导入或再导出 @base-ui/react (${Array.from(forbiddenBaseUiSpecifiers).sort().join(", ")}): ${file}（请经 src/components/ui/ 封装原语导入）`,
+    );
+  }
+
   if (forbiddenMygoRuntimeImports.size > 0) {
     failures.push(
       `[mygo-only-in-api] 禁止在 src/api/ 之外导入 mygo-runtime 底层通信符号 (${Array.from(forbiddenMygoRuntimeImports).sort().join(", ")}): ${file}（仅保留 onFileDrop/FileDrop 等桌面事件；业务 IPC 统一经 src/api/client.ts）`,
@@ -394,19 +884,24 @@ function inspectFile(file, failures) {
       `[no-feature-use-sync-external-store] 禁止在 src/features/ 下直接导入或调用 useSyncExternalStore: ${file}（请改用 Zustand useStore 或 TanStack Query）`,
     );
   }
+
+  return failures;
 }
 
-const sourceFiles = walkTypeScriptFiles("src").sort();
-const failures = [];
+if (import.meta.main) {
+  const sourceFiles = walkTypeScriptFiles("src").sort();
+  const failures = [];
 
-for (const file of sourceFiles) {
-  inspectFile(file, failures);
-}
+  for (const file of sourceFiles) {
+    const source = fs.readFileSync(file, "utf8");
+    failures.push(...inspectArchSource(source, file));
+  }
 
-if (failures.length > 0) {
-  process.stderr.write(`${failures.join("\n")}\n\n`);
-  process.stderr.write(
-    "架构门禁未通过：严禁通过新增白名单、豁免条目或 ignore 绕过报错；请按上述指引调整业务代码边界后重跑 bun run check:arch\n",
-  );
-  process.exit(1);
+  if (failures.length > 0) {
+    process.stderr.write(`${failures.join("\n")}\n\n`);
+    process.stderr.write(
+      "架构门禁未通过：严禁通过新增白名单、豁免条目或 ignore 绕过报错；请按上述指引调整业务代码边界后重跑 bun run check:arch\n",
+    );
+    process.exit(1);
+  }
 }

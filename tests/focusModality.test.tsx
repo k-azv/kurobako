@@ -316,7 +316,7 @@ describe("focus ring style guard", () => {
         .flatMap((line, index) => {
           if (!line.includes(":focus-visible")) return [];
           if (
-            file === "tokens-base.css" &&
+            file === "tokens.css" &&
             line.includes(':root:not([data-focus-modality="keyboard"])')
           ) {
             return [];
@@ -332,10 +332,8 @@ describe("focus ring style guard", () => {
     expect(css).toContain(
       ':where(:root[data-focus-modality="keyboard"]) .version-thumbnail:focus-within::before',
     );
-    const baseCss = readFileSync(join(stylesDir, "tokens-base.css"), "utf8");
-    expect(baseCss).toContain(
-      ':where(:root:not([data-focus-modality="keyboard"]) :focus),\n' +
-        ':where(:root:not([data-focus-modality="keyboard"]) :focus-visible)',
-    );
+    const baseCss = readFileSync(join(stylesDir, "tokens.css"), "utf8");
+    expect(baseCss).toContain(':where(:root:not([data-focus-modality="keyboard"]) :focus)');
+    expect(baseCss).toContain(':where(:root:not([data-focus-modality="keyboard"]) :focus-visible)');
   });
 });

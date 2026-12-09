@@ -10,11 +10,21 @@ export type PopoverContentProps = Omit<ComponentProps<typeof PopoverPrimitive.Po
     children?: ReactNode;
   };
 
+export type PopoverTriggerProps = Omit<
+  ComponentProps<typeof PopoverPrimitive.Trigger>,
+  "className"
+> & {
+  className?: string;
+};
+
 export const Popover = PopoverPrimitive.Root;
-export const PopoverTrigger = PopoverPrimitive.Trigger;
 export const PopoverTitle = PopoverPrimitive.Title;
 export const PopoverDescription = PopoverPrimitive.Description;
 export const PopoverClose = PopoverPrimitive.Close;
+
+export function PopoverTrigger({ className, ...props }: PopoverTriggerProps): React.JSX.Element {
+  return <PopoverPrimitive.Trigger {...props} className={cn("ui-popover-trigger", className)} />;
+}
 
 export function PopoverContent({
   align = "end",

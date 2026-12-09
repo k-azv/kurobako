@@ -183,8 +183,7 @@
 
 .volume-control--vertical:hover .volume-popover--vertical,
 .volume-control--vertical:focus-within .volume-popover--vertical,
-.volume-control--vertical.is-focused .volume-popover--vertical,
-.volume-control--vertical:has([data-dragging]) .volume-popover--vertical {
+.volume-control--vertical.is-focused .volume-popover--vertical {
   transform: translateX(-50%) translateY(0);
 }
 

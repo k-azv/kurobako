@@ -1,5 +1,11 @@
 import type { PlaybackVolumeState } from "./playbackVolume";
-import { Slider } from "@base-ui/react/slider";
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+} from "@/components/ui/slider";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import {
@@ -91,7 +97,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
         role="group"
         aria-label="播放音量"
       >
-        <Slider.Root
+        <Slider
           className="volume-slider"
           min={0}
           max={100}
@@ -111,21 +117,21 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          <Slider.Control
+          <SliderControl
             className={cn("volume-slider-control", `volume-slider-control--${variant}`)}
             data-testid={testID ? `${testID}-slider` : undefined}
           >
-            <Slider.Track className={cn("volume-track", `volume-track--${variant}`)}>
-              <Slider.Indicator className={cn("volume-fill", `volume-fill--${variant}`)} />
-              <Slider.Thumb
+            <SliderTrack className={cn("volume-track", `volume-track--${variant}`)}>
+              <SliderIndicator className={cn("volume-fill", `volume-fill--${variant}`)} />
+              <SliderThumb
                 aria-label="播放音量"
                 aria-valuetext={`${effective}%`}
                 className={cn("volume-thumb", `volume-thumb--${variant}`)}
                 onKeyDown={handleThumbKeyDown}
               />
-            </Slider.Track>
-          </Slider.Control>
-        </Slider.Root>
+            </SliderTrack>
+          </SliderControl>
+        </Slider>
 
         <span className="volume-percent" data-testid={testID ? `${testID}-value` : undefined}>
           {isHorizontal ? `${effective}%` : effective}
