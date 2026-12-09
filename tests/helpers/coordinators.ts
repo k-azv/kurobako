@@ -1,16 +1,11 @@
 import { createElement } from "react";
 import { CanvasSerialQueue } from "@/lib/asyncQueue";
-import { CanvasUndoHistory } from "@/features/canvas/canvasUndoHistory";
-import {
-  CanvasVersionCoordinator,
-  type VersionDraftController,
-} from "@/features/canvas/canvasVersionCoordinator";
-import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
+import { CanvasVersionCoordinator } from "@/features/canvas/canvasVersionCoordinator";
 import type {
   DraftOverwritePreview,
   DraftPreviewPlan,
 } from "@/features/configuration/draftOverwrite";
-import type { DraftApplicationReceipt } from "@/features/configuration/DraftApplyNotice";
+import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import { Workspace } from "@/features/workspace/Workspace";
 import type {
@@ -20,6 +15,7 @@ import type {
   NodeDraft,
   NodeVersion,
   Project,
+  SelectVersionResult,
   TaskSummary,
   Viewport,
 } from "@/mygo";
@@ -76,7 +72,13 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
         case "Nodes.GetNodeDraft":
           return structuredClone(drafts[String(args[0])] ?? makeDraft());
         case "Nodes.ValidateNodeDraft":
+        case "Nodes.ValidateNodeConfig":
           return { valid: true, errors: [], warnings: [] };
+        case "Undo.Undo":
+          return {
+            applied: false,
+            state: { project_id: project.id, can_undo: false, depth: 0 },
+          };
         default:
           throw new Error(`unexpected call ${method}`);
       }
@@ -139,60 +141,9 @@ export async function mountWorkspace(options: {
   };
 }
 
-export class StubVersionDraftController implements VersionDraftController {
-  snapshot: { failedUndoError?: string } = {};
-  applyCalls: Array<{
-    expectedRevision: number;
-    notice: string;
-    options?: { coupledToken?: string; expectedRevision?: number };
-  }> = [];
-  undoTokens: string[] = [];
-  executeRevision = 9;
-  applyFailure: unknown;
-  undoFailure: unknown;
-  trackCoupled = true;
-  respectExpectedRevision = false;
-  undoResult: { reverted: boolean; skippedDueToIndependentEdit: boolean; error?: string } = {
-    reverted: true,
-    skippedDueToIndependentEdit: false,
-  };
-
-  async applyVersionConfig(
-    execute: (expectedRevision: number) => Promise<{ draft: NodeDraft; notice: string }>,
-    options?: { coupledToken?: string; expectedRevision?: number },
-  ) {
-    if (
-      this.respectExpectedRevision &&
-      options?.expectedRevision !== undefined &&
-      options.expectedRevision !== this.executeRevision
-    ) {
-      throw new DraftPreviewChangedError();
-    }
-    if (this.applyFailure) throw this.applyFailure;
-    const applied = await execute(this.executeRevision);
-    this.applyCalls.push({
-      expectedRevision: this.executeRevision,
-      notice: applied.notice,
-      options,
-    });
-    return {
-      draft: applied.draft,
-      appliedRevision: applied.draft.revision,
-      notice: applied.notice,
-      coupledTracked: this.trackCoupled && Boolean(options?.coupledToken),
-    };
-  }
-
-  async tryUndoCoupledApply(coupledToken: string) {
-    this.undoTokens.push(coupledToken);
-    if (this.undoFailure) throw this.undoFailure;
-    return this.undoResult;
-  }
-}
-
 export interface VersionCoordinatorHarnessOptions {
   node?: Partial<Node>;
-  controller?: VersionDraftController;
+  useAtomicSwitch?: boolean;
   initialApplyResult?: ApplyVersionConfigResult;
   initialVersions?: NodeVersion[];
   initialDeleteVersions?: NodeVersion[];
@@ -204,17 +155,15 @@ export interface VersionCoordinatorHarnessOptions {
 }
 
 export function createVersionCoordinatorHarness(options: VersionCoordinatorHarnessOptions = {}) {
-  const controller = options.controller ?? new StubVersionDraftController();
   const lockedNodes = new Set<string>();
   const calls = {
     events: [] as string[],
     notices: [] as string[],
-    undoNotices: [] as string[],
     errors: [] as string[],
     queueErrors: [] as unknown[],
-    controllerRequests: [] as string[],
+    flushes: [] as string[],
     selects: [] as Array<{ nodeID: string; versionID: string }>,
-    contentSets: [] as Array<{ nodeID: string; assetID: string }>,
+    atomicSelects: [] as Array<{ nodeID: string; versionID: string; applyConfig: boolean }>,
     deletes: [] as Array<{ nodeID: string; versionID: string }>,
     versionLists: [] as string[],
     reloads: [] as string[],
@@ -233,9 +182,9 @@ export function createVersionCoordinatorHarness(options: VersionCoordinatorHarne
       makeVersion({ id: "other" }),
     ],
     applyResult: options.initialApplyResult ?? makeApplyVersionResult(),
+    applyError: undefined as unknown,
     deleteRemaining: options.initialDeleteVersions ?? [],
     selectErrors: new Map<string, unknown>(),
-    contentErrors: new Map<string, unknown>(),
     deleteError: undefined as unknown,
     listVersionsError: undefined as unknown,
     getNodeError: undefined as unknown,
@@ -245,17 +194,26 @@ export function createVersionCoordinatorHarness(options: VersionCoordinatorHarne
   };
   const formatError = (cause: unknown) => (cause instanceof Error ? cause.message : "未知错误");
   const queue = new CanvasSerialQueue((cause) => calls.queueErrors.push(cause));
-  const undoHistory = new CanvasUndoHistory({
-    queue,
-    formatError,
-    onNotice: (message) => calls.undoNotices.push(message),
-  });
+  const selectNodeVersionWithConfig = options.useAtomicSwitch
+    ? async (
+        nodeID: string,
+        versionID: string,
+        applyConfig: boolean,
+      ): Promise<SelectVersionResult> => {
+        calls.atomicSelects.push({ nodeID, versionID, applyConfig });
+        if (state.selectBarrier) await state.selectBarrier(versionID);
+        const failure = state.selectErrors.get(versionID);
+        if (failure) throw failure;
+        if (applyConfig && state.applyError) throw state.applyError;
+        state.node = { ...state.node, selected_version_id: versionID };
+        return {
+          node: { ...state.node },
+          applied_config: applyConfig,
+          apply_result: applyConfig ? state.applyResult : undefined,
+        };
+      }
+    : undefined;
   const coordinator = new CanvasVersionCoordinator({
-    undoHistory,
-    getDraftController: (nodeID) => {
-      calls.controllerRequests.push(nodeID);
-      return controller;
-    },
     isTaskLocked: (nodeID) => lockedNodes.has(nodeID),
     getNode: async () => {
       calls.getNodeCalls += 1;
@@ -270,15 +228,13 @@ export function createVersionCoordinatorHarness(options: VersionCoordinatorHarne
       state.node = { ...state.node, selected_version_id: versionID };
       return { ...state.node };
     },
-    setNodeContent: async (nodeID, assetID) => {
-      calls.contentSets.push({ nodeID, assetID });
-      const failure = state.contentErrors.get(assetID);
-      if (failure) throw failure;
-      state.node = { ...state.node, current_asset_id: assetID };
-      return { ...state.node };
+    selectNodeVersionWithConfig,
+    flushDraft: async (nodeID) => {
+      calls.flushes.push(nodeID);
     },
     applyVersionConfigToDraft: async (_nodeID, _versionID, expectedRevision) => {
       calls.expectedRevisions.push(expectedRevision);
+      if (state.applyError) throw state.applyError;
       return state.applyResult;
     },
     getNodeDraft: async () =>
@@ -327,14 +283,11 @@ export function createVersionCoordinatorHarness(options: VersionCoordinatorHarne
       calls.appliedReceipts.push(receipt);
       options.onDraftApplied?.(receipt);
     },
-    now: () => 123,
   });
 
   return {
     coordinator,
-    controller,
     queue,
-    undoHistory,
     calls,
     state,
     lockedNodes,

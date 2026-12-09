@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Edge } from "@xyflow/react";
 import { CanvasSerialQueue } from "@/lib/asyncQueue";
-import { CanvasSaveCoordinator } from "@/features/canvas/canvasSaveCoordinator";
 import {
   CanvasSyncCoordinator,
   type ActiveDragNodeState,
@@ -102,7 +101,6 @@ function makeSync(
       events.push(`discard:${id}`);
       opts.discardText?.(id);
     },
-    disposeDraftController: (id) => events.push(`disposeDraft:${id}`),
     onNodeDeleted: (id) => events.push(`onNodeDeleted:${id}`),
     pruneNodeUI: (ids) => pruneCalls.push(ids),
     getRecords: () => state.records,
@@ -208,39 +206,17 @@ describe("CanvasSyncCoordinator layout and pending positions", () => {
 });
 
 describe("CanvasSyncCoordinator notification filtering", () => {
-  test("invalidates clean text bodies while preserving dirty local text", async () => {
-    const queue = new CanvasSerialQueue();
-    const revisions: string[] = [];
-    const saveCoord = new CanvasSaveCoordinator({
-      queue,
-      saveTextBody: async (id, body) => makeNode({ id, type: "text", text_body: body }),
-      flushPositions: async () => {},
-      getDraftControllers: () => [],
-      isTaskLocked: () => false,
-      formatError: String,
-      onError: noop,
-      clearErrorIfCurrent: noop,
-      onTextSaved: noop,
-      onTextRevisionChange: (id) => revisions.push(id),
-      debounceMs: 100_000,
-    });
+  test("forwards clean-text invalidation callbacks on node updates", async () => {
+    const invalidated: string[] = [];
     const har = makeSync({
-      queue,
       records: [cRec("node-clean"), cRec("node-dirty")],
-      invalidateClean: (id) => saveCoord.invalidateCleanTextBody(id),
-      discardText: (id) => saveCoord.discardTextState(id),
+      invalidateClean: (id) => invalidated.push(id),
     });
     const sub = har.coordinator.beginSubscription();
-    saveCoord.setTextBodySnapshot("node-clean", "服务端正文");
-    saveCoord.setTextBodySnapshot("node-dirty", "服务端旧正文");
-    saveCoord.stageText("node-dirty", "本地未保存正文");
     await har.emitAndWait(sub, { resource: "node", id: "node-clean", kind: "updated" });
-    expect(saveCoord.getTextBody("node-clean")).toBeUndefined();
-    expect(revisions).toEqual(["node-dirty", "node-clean"]);
     await har.emitAndWait(sub, { resource: "node", id: "node-dirty", kind: "updated" });
-    expect(saveCoord.getTextBody("node-dirty")).toBe("本地未保存正文");
+    expect(invalidated).toEqual(["node-clean", "node-dirty"]);
     sub.dispose();
-    saveCoord.clearTimers();
   });
 
   test("handles deletions, matching resource filtering, and StrictMode cleanup", async () => {
@@ -332,7 +308,6 @@ describe("CanvasSyncCoordinator generations, projection, and initial state", () 
     });
     await pruneH.coordinator.reload();
     expect(pruneH.byPre("discard:")).toEqual(["node-removed"]);
-    expect(pruneH.byPre("disposeDraft:")).toEqual(["node-removed"]);
     expect(pruneH.state.records.map((rec) => rec.node.id)).toEqual(["node-live"]);
   });
 

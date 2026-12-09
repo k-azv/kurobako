@@ -1,36 +1,24 @@
-import { describe, expect, test } from "bun:test";
-import { act } from "react";
-import { DraftApplyNotice } from "@/features/configuration/DraftApplyNotice";
-import { render } from "./helpers/dom";
-import { createDraftHarness } from "./helpers/draftController";
+import { describe, expect, mock, test } from "bun:test";
+import { DraftApplyNotice } from "@/features/configuration/DraftOverwriteDialog";
+import { click, render } from "./helpers/dom";
 
 describe("DraftApplyNotice", () => {
-  test("disappears when a later draft edit invalidates the application receipt", async () => {
-    const hd = createDraftHarness({ initialDraft: { prompt: "原草稿" } });
-    await hd.controller.applyVersionConfig(
-      async (rev, base) => ({
-        draft: { ...base, revision: rev + 1, expected_revision: rev + 1, prompt: "应用后" },
-        notice: "已应用",
-      }),
-      { coupledToken: "receipt", expectedRevision: 1 },
-    );
-
+  test("renders applied label and wires undo and dismiss actions", async () => {
+    const onUndo = mock(() => {});
+    const onDismiss = mock(() => {});
     const view = await render(
       <DraftApplyNotice
-        controller={hd.controller}
-        receipt={{ nodeID: "node", token: "receipt", label: "已应用提示词" }}
-        onUndo={() => {}}
-        onDismiss={() => {}}
+        receipt={{ nodeID: "node", label: "已应用提示词" }}
+        onUndo={onUndo}
+        onDismiss={onDismiss}
       />,
     );
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用提示词");
 
-    await act(async () => {
-      hd.controller.editDraft({
-        ...structuredClone(hd.controller.effectiveDraft()!),
-        prompt: "后续编辑",
-      });
-    });
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    await click(view.byTestID("undo-draft-apply"));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="关闭应用提示"]')!);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

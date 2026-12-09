@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { formatVersionApplyNotice } from "@/features/canvas/canvasVersionCoordinator";
 import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
-import {
-  createVersionCoordinatorHarness,
-  StubVersionDraftController,
-} from "./helpers/coordinators";
+import { createVersionCoordinatorHarness } from "./helpers/coordinators";
 import {
   makeApplyVersionResult,
   makeDraft,
@@ -17,10 +14,8 @@ const newVer = makeVersion({ id: "new-version" });
 const oldNode = { selected_version_id: "old-version", current_asset_id: "old-asset" };
 const applied = { status: "applied", message: "已应用到草稿" } as const;
 type Har = ReturnType<typeof createVersionCoordinatorHarness>;
-const makeHar = (node = oldNode) => createVersionCoordinatorHarness({ node });
-const stub = (har: Har) => har.controller as StubVersionDraftController;
-const defer = () => Promise.withResolvers<void>();
-const defer2 = () => [defer(), defer()] as const;
+const makeHar = (node = oldNode, useAtomicSwitch = false) =>
+  createVersionCoordinatorHarness({ node, useAtomicSwitch });
 const sels = (...ids: string[]) => ids.map((versionID) => ({ nodeID: "node", versionID }));
 const applyCfg = (har: Har, verID = "new-version") =>
   har.coordinator.applyVersionConfig("node", verID);
@@ -57,7 +52,7 @@ const makePreview = (): DraftOverwritePreview => ({
 });
 
 describe("formatVersionApplyNotice & applyVersionConfig", () => {
-  test("formats skipped notices and applies through draft controller without canvas undo", async () => {
+  test("formats skipped notices and applies version config directly", async () => {
     expect(
       formatVersionApplyNotice(
         makeApplyVersionResult(makeDraft(), {
@@ -80,16 +75,9 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(skipped.calls.notices).toEqual([notice]);
     expect(skipped.calls.expectedRevisions).toEqual([9]);
     expect(skipped.calls.reloads).toEqual(["node"]);
-    expect(skipped.undoHistory.size).toBe(0);
-    expect(stub(skipped).applyCalls[0]).toEqual({
-      expectedRevision: 9,
-      notice: skipNotice,
-      options: {
-        basis: { revision: 9, wires: [] },
-        coupledToken: "node:application:version:123:1",
-        expectedRevision: 9,
-      },
-    });
+    expect(skipped.calls.appliedReceipts).toEqual([
+      { nodeID: "node", label: "已应用生成版本配置" },
+    ]);
 
     const plain = createVersionCoordinatorHarness();
     await expect(applyCfg(plain)).resolves.toEqual(applied);
@@ -100,12 +88,12 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     const locked = createVersionCoordinatorHarness();
     locked.lockedNodes.add("node");
     await expect(applyCfg(locked)).rejects.toThrow(taskLockedMsg);
-    expect(locked.calls.controllerRequests).toEqual([]);
+    expect(locked.calls.previews).toEqual([]);
 
     for (const [setup, status, msg, reloads] of [
       [
         (har: Har) => {
-          stub(har).applyFailure = new Error("配置读取失败");
+          har.state.applyError = new Error("配置读取失败");
         },
         "write-failed",
         "配置读取失败",
@@ -124,7 +112,6 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
       setup(har);
       await expectRes(applyCfg(har), status, msg);
       expect(har.calls.reloads).toEqual([...reloads]);
-      expect(har.undoHistory.size).toBe(0);
     }
   });
 });
@@ -150,21 +137,23 @@ describe("CanvasVersionCoordinator switchVersion & retryVersionConfig", () => {
     selectErr.state.selectErrors.set("new-version", new Error("版本不可用"));
     await expect(switchApply(selectErr)).rejects.toThrow("版本不可用");
     expect(selectErr.calls.reloads).toEqual([]);
-    expect(selectErr.undoHistory.size).toBe(0);
   });
 
-  test("switches version, restores through canvas undo, and keeps reload failure recoverable", async () => {
+  test("switches version, supports atomic switch-with-config, and keeps reload failure recoverable", async () => {
     const har = makeHar();
     await har.coordinator.switchVersion("node", newVer);
     expect(har.calls.selects).toEqual(sels("new-version"));
-    expect(har.undoHistory.size).toBe(1);
-    expect(stub(har).applyCalls).toEqual([]);
+    expect(har.calls.reloads).toEqual(["node"]);
 
-    await har.undoHistory.undo();
-    expect(har.calls.selects).toEqual(sels("new-version", "old-version"));
-    expect(har.calls.contentSets).toEqual([]);
-    expect(har.calls.reloads).toEqual(["node", "node"]);
-    expect(har.undoHistory.size).toBe(0);
+    const atomic = makeHar(oldNode, true);
+    await expect(switchApply(atomic)).resolves.toEqual({ apply: applied });
+    expect(atomic.calls.flushes).toEqual(["node"]);
+    expect(atomic.calls.atomicSelects).toEqual([
+      { nodeID: "node", versionID: "new-version", applyConfig: true },
+    ]);
+    expect(atomic.calls.appliedReceipts).toEqual([
+      { nodeID: "node", label: "已应用 V1 配置到草稿" },
+    ]);
 
     const reloadErr = makeHar();
     reloadErr.state.reloadError = new Error("画布读取失败");
@@ -173,48 +162,21 @@ describe("CanvasVersionCoordinator switchVersion & retryVersionConfig", () => {
       "reload-failed",
       "版本已选用，但画布重读失败：画布读取失败",
     );
-    expect(reloadErr.undoHistory.size).toBe(1);
   });
 
-  test("couples switch undo token when tracked and skips coupled undo when untracked or failed", async () => {
-    const coupled = makeHar();
-    await expect(switchApply(coupled)).resolves.toEqual({ apply: applied });
-    expect(stub(coupled).applyCalls[0]?.options).toEqual({
-      coupledToken: "node:switch:new-version:123",
-    });
-    await coupled.undoHistory.undo();
-    expect(stub(coupled).undoTokens).toEqual(["node:switch:new-version:123"]);
-
-    const partial = makeHar();
-    stub(partial).applyFailure = new Error("配置应用失败");
-    await expectSwitch(switchApply(partial), "write-failed", "配置应用失败");
-    expect(partial.state.node.selected_version_id).toBe("new-version");
-    expect(partial.calls.events).toEqual(["reload:node"]);
-    await partial.undoHistory.undo();
-    expect(stub(partial).undoTokens).toEqual([]);
-
-    const untracked = makeHar();
-    stub(untracked).trackCoupled = false;
-    await switchApply(untracked);
-    await untracked.undoHistory.undo();
-    expect(stub(untracked).undoTokens).toEqual([]);
-    expect(untracked.state.node.selected_version_id).toBe("old-version");
-  });
-
-  test("retries draft application with independent undo and rejects if selected version changed", async () => {
+  test("retries draft application after partial failure and rejects if selected version changed", async () => {
     const har = makeHar();
-    stub(har).applyFailure = new Error("配置应用失败");
-    await switchApply(har);
-    stub(har).applyFailure = undefined;
+    har.state.applyError = new Error("配置应用失败");
+    await expectSwitch(switchApply(har), "write-failed", "配置应用失败");
+    expect(har.state.node.selected_version_id).toBe("new-version");
+    expect(har.calls.events).toEqual(["reload:node"]);
+
+    har.state.applyError = undefined;
     await expect(har.coordinator.retryVersionConfig("node", newVer)).resolves.toEqual(applied);
     expect(har.calls.selects).toEqual(sels("new-version"));
-    expect(stub(har).applyCalls[0]?.options?.coupledToken).toMatch(/^node:retry:new-version:/);
-    expect(har.undoHistory.size).toBe(2);
-    await har.undoHistory.undo();
-    expect(stub(har).undoTokens).toHaveLength(1);
-    expect(har.state.node.selected_version_id).toBe("new-version");
-    await har.undoHistory.undo();
-    expect(har.state.node.selected_version_id).toBe("old-version");
+    expect(har.calls.appliedReceipts).toEqual([
+      { nodeID: "node", label: "已重新应用 V1 配置到草稿" },
+    ]);
 
     const stale = makeHar({ selected_version_id: "other-version", current_asset_id: "old-asset" });
     await expectRes(
@@ -227,7 +189,7 @@ describe("CanvasVersionCoordinator switchVersion & retryVersionConfig", () => {
   });
 });
 
-describe("CanvasVersionCoordinator overwrite preview & queue handoff", () => {
+describe("CanvasVersionCoordinator overwrite preview & revision conflicts", () => {
   test("confirms overwrite, cancels cleanly, and refreshes preview on revision or wire change", async () => {
     const preview = makePreview();
     const mkPreviewH = (
@@ -238,16 +200,14 @@ describe("CanvasVersionCoordinator overwrite preview & queue handoff", () => {
         preview: DraftOverwritePreview;
       }>,
       wires = [] as ReturnType<typeof nodeReferenceSlot>[],
-    ) => {
-      const har = createVersionCoordinatorHarness({
+    ) =>
+      createVersionCoordinatorHarness({
         previewVersionConfig:
           nextPlan ?? (async () => ({ basis: { revision: 4, wires: [] }, preview })),
         confirmDraftOverwrite: async () => confirm,
         getNodeDraft: () => makeDraft({ revision: execRev, prompt: "initial", references: wires }),
       });
-      stub(har).executeRevision = execRev;
-      return har;
-    };
+
     const accepted = mkPreviewH(true);
     await expect(applyCfg(accepted, "version")).resolves.toEqual(applied);
     expect(accepted.calls.previews).toEqual(["node:version"]);
@@ -264,7 +224,6 @@ describe("CanvasVersionCoordinator overwrite preview & queue handoff", () => {
       basis: { revision: revCalls++ === 0 ? 7 : 8, wires: [] },
       preview,
     }));
-    stub(revH).respectExpectedRevision = true;
     await expect(applyCfg(revH, "version")).resolves.toEqual(applied);
     expect([revCalls, revH.calls.confirmations.length]).toEqual([2, 2]);
     expect(revH.calls.expectedRevisions).toEqual([8]);
@@ -312,71 +271,5 @@ describe("CanvasVersionCoordinator overwrite preview & queue handoff", () => {
     );
     expect(har.state.node.selected_version_id).toBe("new-version");
     expect(har.calls.confirmations).toEqual([]);
-  });
-
-  test("runs version actions outside queue while undo waits inside, and skips stale switch undo", async () => {
-    const har = createVersionCoordinatorHarness({
-      node: oldNode,
-      initialVersions: [makeVersion({ id: "unused-version" })],
-      initialDeleteVersions: [
-        makeVersion({ id: "remaining-a" }),
-        makeVersion({ id: "remaining-b" }),
-      ],
-    });
-    const [bStart, bRel] = defer2();
-    const blocker = har.queue.enqueue(async () => (bStart.resolve(), bRel.promise));
-    await bStart.promise;
-    await har.coordinator.switchVersion("node", newVer);
-    await expect(applyCfg(har)).resolves.toEqual(applied);
-    await har.coordinator.deleteGenerationVersion("node", "unused-version");
-
-    const undo = har.undoHistory.undo();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(har.calls.selects).toEqual(sels("new-version"));
-    bRel.resolve();
-    await blocker;
-    await undo;
-    expect(har.calls.selects).toEqual(sels("new-version", "old-version"));
-
-    const raceH = makeHar();
-    const previous: string[] = [];
-    raceH.undoHistory.push(async () => void previous.push("previous"));
-    const [[rbStart, rbEnd], [selStart, selEnd], [relStart, relEnd]] = [
-      defer2(),
-      defer2(),
-      defer2(),
-    ];
-    const rBlocker = raceH.queue.enqueue(async () => (rbStart.resolve(), rbEnd.promise));
-    await rbStart.promise;
-    raceH.state.selectBarrier = async (id) =>
-      id === "new-version" ? (selStart.resolve(), await selEnd.promise) : undefined;
-    raceH.state.reloadBarrier = async () => {
-      raceH.state.reloadBarrier = undefined;
-      relStart.resolve();
-      await relEnd.promise;
-    };
-    const switching = raceH.coordinator.switchVersion("node", newVer);
-    await selStart.promise;
-    const raceUndo = raceH.undoHistory.undo();
-    selEnd.resolve();
-    await relStart.promise;
-    rbEnd.resolve();
-    await rBlocker;
-    await raceUndo;
-    expect(previous).toEqual([]);
-    expect(raceH.calls.selects).toEqual(sels("new-version", "old-version"));
-    expect(raceH.undoHistory.size).toBe(1);
-    relEnd.resolve();
-    await switching;
-
-    const staleH = makeHar();
-    await staleH.coordinator.switchVersion("node", newVer);
-    staleH.setNode({ selected_version_id: "other-version" });
-    await staleH.undoHistory.undo();
-    expect(staleH.calls.selects).toEqual(sels("new-version"));
-    expect(staleH.calls.contentSets).toEqual([]);
-    expect(staleH.calls.reloads).toEqual(["node"]);
-    expect(staleH.undoHistory.size).toBe(0);
   });
 });

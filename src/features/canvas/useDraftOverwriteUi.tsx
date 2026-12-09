@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import type { NodeDraftController } from "@/features/configuration/nodeDraftController";
+import { subscribeResourceChanges } from "@/api/events";
 import {
   DraftApplyNotice,
+  DraftOverwriteDialog,
   type DraftApplicationReceipt,
-} from "@/features/configuration/DraftApplyNotice";
-import { DraftOverwriteDialog } from "@/features/configuration/DraftOverwriteDialog";
+} from "@/features/configuration/DraftOverwriteDialog";
 import type { DraftOverwritePreview } from "@/features/configuration/draftOverwrite";
 
 interface UseDraftOverwriteUiOptions {
-  draftControllerFor: (nodeID: string) => NodeDraftController;
-  reloadCanvas: (changedNodeID?: string) => Promise<void>;
+  undo: () => Promise<void>;
   showNotice: (message: string) => void;
   setError: (message: string) => void;
 }
@@ -21,14 +20,14 @@ interface DraftOverwriteUi {
 }
 
 export function useDraftOverwriteUi({
-  draftControllerFor,
-  reloadCanvas,
+  undo,
   showNotice,
   setError,
 }: UseDraftOverwriteUiOptions): DraftOverwriteUi {
   const [preview, setPreview] = useState<DraftOverwritePreview | null>(null);
   const [receipt, setReceipt] = useState<DraftApplicationReceipt | null>(null);
   const resolver = useRef<((accepted: boolean) => void) | null>(null);
+  const appliedAtRef = useRef(0);
 
   const settle = useCallback((accepted: boolean) => {
     const resolve = resolver.current;
@@ -52,26 +51,33 @@ export function useDraftOverwriteUi({
     };
   }, []);
 
+  useEffect(() => {
+    if (!receipt) return;
+    const nodeID = receipt.nodeID;
+    const graceDeadline = appliedAtRef.current + 300;
+    return subscribeResourceChanges((change) => {
+      if (Date.now() < graceDeadline) return;
+      if (change.resource === "node" && change.id === nodeID) {
+        setReceipt(null);
+      }
+    });
+  }, [receipt]);
+
   const onDraftApplied = useCallback((next: DraftApplicationReceipt) => {
+    appliedAtRef.current = Date.now();
     setReceipt(next);
   }, []);
 
-  const undo = useCallback(async () => {
+  const handleUndo = useCallback(async () => {
     if (!receipt) return;
-    const controller = draftControllerFor(receipt.nodeID);
     try {
-      const result = await controller.tryUndoCoupledApply(receipt.token);
-      await reloadCanvas(receipt.nodeID);
-      if (result.error) {
-        setError(result.error);
-        return;
-      }
+      await undo();
       setReceipt(null);
-      showNotice(result.reverted ? "已撤销本次应用" : "草稿已有后续修改，未撤销本次应用");
+      showNotice("已撤销本次应用");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "撤销应用失败");
     }
-  }, [draftControllerFor, receipt, reloadCanvas, setError, showNotice]);
+  }, [receipt, setError, showNotice, undo]);
 
   const overlay = (
     <>
@@ -84,9 +90,8 @@ export function useDraftOverwriteUi({
       ) : null}
       {receipt ? (
         <DraftApplyNotice
-          controller={draftControllerFor(receipt.nodeID)}
           receipt={receipt}
-          onUndo={() => void undo()}
+          onUndo={() => void handleUndo()}
           onDismiss={() => setReceipt(null)}
         />
       ) : null}

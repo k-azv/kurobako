@@ -2,8 +2,10 @@ import { act, useState } from "react";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
 import { VersionSelectorContext } from "@/features/canvas/contexts";
-import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
-import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
+import {
+  DraftPreviewChangedError,
+  type DraftPreviewPlan,
+} from "@/features/configuration/draftOverwrite";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
 import { makeMediaPreview, makeVersion } from "./helpers/factories";

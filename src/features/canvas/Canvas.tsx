@@ -27,6 +27,7 @@ import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
 import { useCanvasNodeProjection } from "./useCanvasNodeProjection";
 import { useMediaExport } from "@/features/media/useMediaExport";
 import { projectViewerMedia } from "./canvasViewerProjection";
+import { canvasStore } from "./canvasStore";
 
 export type { SelectedNodeAnchor };
 
@@ -59,9 +60,7 @@ function useCanvasImperativeHandle({
   setConfigurationNode,
   openConfigurationNode,
   replaceNodes,
-  textEditorRef,
-  saveCoordinator,
-  promptEditorFlushRef,
+  flushAllPending,
 }: {
   ref: Ref<CanvasHandle> | undefined;
   flow: ReturnType<typeof useCanvasViewState>["flow"];
@@ -69,9 +68,7 @@ function useCanvasImperativeHandle({
   setConfigurationNode: ReturnType<typeof useCanvasViewState>["setConfigurationNode"];
   openConfigurationNode: (nodeID: string) => void;
   replaceNodes: ReturnType<typeof useCanvasGraphModel>["replaceNodes"];
-  textEditorRef: ReturnType<typeof useCanvasGraphState>["textEditorRef"];
-  saveCoordinator: ReturnType<typeof useCanvasGraphModel>["saveCoordinator"];
-  promptEditorFlushRef: React.RefObject<(() => void) | null>;
+  flushAllPending: () => Promise<void>;
 }) {
   useImperativeHandle(
     ref,
@@ -107,22 +104,9 @@ function useCanvasImperativeHandle({
         });
         return true;
       },
-      flushPending: async () => {
-        promptEditorFlushRef.current?.();
-        textEditorRef.current?.flushPendingComposition();
-        await saveCoordinator.flushPending();
-      },
+      flushPending: flushAllPending,
     }),
-    [
-      canvas,
-      flow,
-      openConfigurationNode,
-      promptEditorFlushRef,
-      replaceNodes,
-      saveCoordinator,
-      setConfigurationNode,
-      textEditorRef,
-    ],
+    [canvas, flow, flushAllPending, openConfigurationNode, replaceNodes, setConfigurationNode],
   );
 }
 
@@ -149,8 +133,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const graphModel = useCanvasGraphModel({ ...viewState, ...graphState, taskView, projectID });
   const mediaExport = useMediaExport();
   const draftOverwriteUi = useDraftOverwriteUi({
-    draftControllerFor: graphModel.draftControllerFor,
-    reloadCanvas: (changedNodeID) => graphModel.syncCoordinator.reload(changedNodeID),
+    undo: graphModel.undo,
     showNotice: graphModel.showNotice,
     setError: viewState.setError,
   });
@@ -167,6 +150,15 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     promptEditorFlushRef.current = flush;
   }, []);
 
+  const flushAllPending = useCallback(async () => {
+    promptEditorFlushRef.current?.();
+    graphState.textEditorRef.current?.flushPendingComposition();
+    await graphModel.flushPending();
+  }, [graphModel, graphState.textEditorRef]);
+
+  useEffect(() => canvasStore.getState().registerPreUndoFlush(flushAllPending), [flushAllPending]);
+  useEffect(() => () => canvasStore.getState().reset(), [projectID]);
+
   useCanvasImperativeHandle({
     ref,
     flow: viewState.flow,
@@ -174,9 +166,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setConfigurationNode: viewState.setConfigurationNode,
     openConfigurationNode: nodeLayers.openConfigurationNode,
     replaceNodes: graphModel.replaceNodes,
-    textEditorRef: graphState.textEditorRef,
-    saveCoordinator: graphModel.saveCoordinator,
-    promptEditorFlushRef,
+    flushAllPending,
   });
 
   const shared = { ...viewState, ...graphState, ...graphModel, ...nodeLayers };
@@ -202,7 +192,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   }, [onCanvasReadStateChange, onboarding.readState]);
   const nodeNaming = useCanvasNodeNaming({
     canvas: viewState.canvas,
-    records: graphState.records,
+    records: viewState.records,
     nodes: viewState.nodes,
     reloadCanvas: (changedNodeID) => graphModel.syncCoordinator.reload(changedNodeID),
     run: nodeLayers.run,
@@ -221,6 +211,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     ...assetActions,
     ...nodeActions,
     ...interactions,
+    commitMovedPositions: graphModel.positionSaver.commitMovedPositions,
+    retryFailedPositions: graphModel.positionSaver.retryFailedPositions,
     registerPromptEditorFlush,
     viewport,
     onMove,

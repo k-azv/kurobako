@@ -9,9 +9,11 @@ import {
 } from "react";
 import { LoaderCircle } from "@/components/ui/icons";
 import { translateLibraryError } from "@/lib/errorMessages";
-import type { NodeVersion } from "@/mygo";
-import { DraftPreviewChangedError } from "@/features/configuration/draftControllerTypes";
-import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
+import type { NodeVersion } from "@/api/client";
+import {
+  DraftPreviewChangedError,
+  type DraftPreviewPlan,
+} from "@/features/configuration/draftOverwrite";
 import { DraftOverwriteSummary } from "@/features/configuration/DraftOverwriteDialog";
 import type { VersionApplyOutcome, VersionSwitchResult } from "../canvasVersionCoordinator";
 import { VersionDialogShell } from "./VersionDialogShell";

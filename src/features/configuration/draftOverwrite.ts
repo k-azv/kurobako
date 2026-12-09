@@ -1,4 +1,18 @@
-import type { AssetMetadata, ModelCapabilities, NodeDraft, SavedPrompt } from "@/mygo";
+import type { AssetMetadata, ModelCapabilities, NodeDraft, SavedPrompt } from "@/api/client";
+
+export class DraftPreviewChangedError extends Error {
+  constructor(message = "草稿已更新，请重新确认覆盖内容") {
+    super(message);
+    this.name = "DraftPreviewChangedError";
+  }
+}
+
+export function isDraftPreviewConflict(error: unknown): boolean {
+  return (
+    error instanceof DraftPreviewChangedError ||
+    (error instanceof Error && /draft conflict/i.test(error.message))
+  );
+}
 
 export interface DraftSelectionDefaults {
   providerID: string;

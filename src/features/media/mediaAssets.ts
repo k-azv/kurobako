@@ -168,14 +168,6 @@ async function postMediaUpload<Value>(
   return (await response.json()) as Value;
 }
 
-export async function uploadBrowserMedia(
-  projectID: string,
-  file: File,
-  fileName?: string,
-): Promise<Asset> {
-  return postMediaUpload<Asset>("/upload", { project_id: projectID }, file, fileName);
-}
-
 export async function uploadCanvasNodeMedia(
   projectID: string,
   file: File,

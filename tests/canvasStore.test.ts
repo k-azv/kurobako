@@ -157,6 +157,21 @@ describe("canvasStore", () => {
     store.getState().clearActiveDragPositions(["node-drag"]);
     expect(store.getState().activeDragPositions["node-drag"]).toBeUndefined();
     expect(store.getState().nodes[0]?.position).toEqual({ x: 110, y: 110 });
+
+    // applyFlowNodeChanges 在拖拽帧仅更新局部瞬态坐标与 dragging 标记，保持静止节点引用
+    const staticBeforeFlowDrag = store.getState().nodes[1];
+    store.getState().applyFlowNodeChanges(
+      [{ id: "node-drag", type: "position", dragging: true, position: { x: 260, y: 310 } }],
+      new Map([["node-drag", 12]]),
+    );
+    expect(store.getState().nodes[0]?.position).toEqual({ x: 260, y: 310 });
+    expect(store.getState().nodes[0]?.dragging).toBe(true);
+    expect(store.getState().activeDragPositions["node-drag"]).toEqual({
+      x: 260,
+      y: 310,
+      zIndex: 12,
+    });
+    expect(store.getState().nodes[1]).toBe(staticBeforeFlowDrag);
   });
 
   test("pre-undo flush 注册表在撤销前统一提交并传播失败", async () => {

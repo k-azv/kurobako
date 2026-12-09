@@ -26,7 +26,10 @@ const DEFAULT_DEBOUNCE_MS = 300;
 const entityQueues = new Map<string, { queue: SerialQueue; pending: number }>();
 const activeExitFlushers = new Set<() => Promise<void>>();
 
-function enqueueForEntity<Result>(entityID: string, task: () => Promise<Result>): Promise<Result> {
+export function enqueueEntityWrite<Result>(
+  entityID: string,
+  task: () => Promise<Result>,
+): Promise<Result> {
   let entry = entityQueues.get(entityID);
   if (!entry) {
     entry = { queue: new SerialQueue(), pending: 0 };
@@ -97,7 +100,7 @@ export function useEntityWriter<Value>({
       mountedRef.current && stateRef.current.entityID === targetEntityID;
 
     // 按实体 ID 串行落盘，并通过版本号丢弃过期或切换实体后的迟到响应
-    const tracked = enqueueForEntity(targetEntityID, () =>
+    const tracked = enqueueEntityWrite(targetEntityID, () =>
       optionsRef.current.write(targetEntityID, targetValue),
     )
       .then(
@@ -153,6 +156,14 @@ export function useEntityWriter<Value>({
       const version = state.editVersion;
       const targetEntityID = state.entityID;
       clearDebounce();
+      // 卸载期间（例如 PromptEditor 清理阶段冲刷 IME 组合确认文本）直接落盘，避免悬空防抖定时器
+      if (!mountedRef.current) {
+        state.submittedVersion = Math.max(state.submittedVersion, version);
+        void enqueueEntityWrite(targetEntityID, () =>
+          optionsRef.current.write(targetEntityID, nextValue),
+        ).catch(() => {});
+        return;
+      }
       state.timer = setTimeout(() => {
         if (stateRef.current.entityID !== targetEntityID) return;
         stateRef.current.timer = null;
@@ -188,7 +199,7 @@ export function useEntityWriter<Value>({
       const snapshot = stateRef.current;
       if (snapshot.entityID === entityID && snapshot.editVersion > snapshot.submittedVersion) {
         snapshot.submittedVersion = snapshot.editVersion;
-        void enqueueForEntity(entityID, () =>
+        void enqueueEntityWrite(entityID, () =>
           optionsRef.current.write(entityID, snapshot.value),
         ).catch(() => {});
       }
@@ -226,11 +237,12 @@ export function useEntityWriter<Value>({
   }, [flush, registerExitFlush]);
 
   const current = stateRef.current;
+  const switchingEntity = current.entityID !== entityID;
   return {
-    value: current.value,
-    isDirty: current.editVersion !== current.confirmedVersion,
-    isSaving: current.inFlightCount > 0,
-    error: current.error,
+    value: switchingEntity ? serverValue : current.value,
+    isDirty: switchingEntity ? false : current.editVersion !== current.confirmedVersion,
+    isSaving: switchingEntity ? false : current.inFlightCount > 0,
+    error: switchingEntity ? null : current.error,
     onChange,
     onBlur,
     flush,

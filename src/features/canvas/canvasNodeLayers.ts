@@ -3,13 +3,15 @@ import type { CanvasPlaybackState } from "./useCanvasPlayback";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo } from "react";
 import { type Viewport } from "@xyflow/react";
+import { api, type NodeVersion } from "@/api/client";
+import { subscribeResourceChanges } from "@/api/events";
+import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import { type ViewerMedia } from "@/features/media/MediaViewer";
 import { type SelectedNodeAnchor } from "@/features/configuration/NodeConfiguration";
 import { CanvasSerialQueue } from "@/lib/asyncQueue";
-import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import { decideCanvasCaptureShortcut } from "./canvasShortcuts";
 import { CanvasSyncCoordinator } from "./canvasSyncCoordinator";
-import { CanvasUndoHistory } from "./canvasUndoHistory";
+import { type CanvasTextSaver } from "./canvasGraphModel";
 import {
   CanvasVersionCoordinator,
   type VersionApplyOutcome,
@@ -19,9 +21,7 @@ import {
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { type TextEditorSourceRect } from "./TextEditor";
 import { type ConnectionDragState } from "./canvasConnection";
-import { Nodes, events, type NodeVersion } from "@/mygo";
-import { NodeDraftController } from "@/features/configuration/nodeDraftController";
-import type { DraftApplicationReceipt } from "@/features/configuration/DraftApplyNotice";
+import type { DraftApplicationReceipt } from "@/features/configuration/DraftOverwriteDialog";
 import type {
   DraftOverwritePreview,
   DraftPreviewPlan,
@@ -45,7 +45,7 @@ interface UseCanvasPlaybackContextOptions {
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   selectedID: RefObject<string | null>;
   scheduleAnchor: () => void;
-  saveCoordinator: CanvasSaveCoordinator;
+  textSaver: CanvasTextSaver;
   textRevisions: Record<string, number>;
   viewer: ViewerMedia | null;
   editing: {
@@ -66,7 +66,7 @@ function useCanvasPlaybackContext({
   setConfigurationNode,
   selectedID,
   scheduleAnchor,
-  saveCoordinator,
+  textSaver,
   textRevisions,
   viewer,
   editing,
@@ -106,23 +106,29 @@ function useCanvasPlaybackContext({
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [configurationNode, expandedVersionNodeID]);
+  }, [
+    configurationNode,
+    connectionDrag,
+    expandedVersionNodeID,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+  ]);
 
   const notifyNodeResize = useCallback(
     (nodeID: string) => {
       if (selectedID.current === nodeID) scheduleAnchor();
     },
-    [scheduleAnchor],
+    [scheduleAnchor, selectedID],
   );
 
   const textDocuments = useMemo(
     () => ({
-      body: (id: string) => saveCoordinator.getTextBody(id),
-      change: (id: string, body: string) => saveCoordinator.stageText(id, body),
-      flush: (id: string) => saveCoordinator.flushText(id),
+      body: (id: string) => textSaver.getTextBody(id),
+      change: (id: string, body: string) => textSaver.stageText(id, body),
+      flush: (id: string) => textSaver.flushText(id),
       revision: (id: string) => textRevisions[id] ?? 0,
     }),
-    [saveCoordinator, textRevisions],
+    [textSaver, textRevisions],
   );
 
   const playbackSuspension = useMemo(
@@ -146,8 +152,6 @@ function useCanvasPlaybackContext({
 }
 
 interface UseCanvasVersionsOptions {
-  undoHistory: CanvasUndoHistory;
-  draftControllerFor: (nodeID: string) => NodeDraftController;
   isTaskLocked: (nodeID: string) => boolean;
   syncCoordinator: CanvasSyncCoordinator;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
@@ -159,30 +163,28 @@ interface UseCanvasVersionsOptions {
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
 }
 
-function useVersionPreviewConfig(draftControllerFor: (nodeID: string) => NodeDraftController) {
-  return useCallback(
-    async (nodeID: string, versionID: string): Promise<DraftPreviewPlan> => {
-      const [node, versions] = await Promise.all([
-        Nodes.getNode(nodeID),
-        Nodes.listNodeVersions(nodeID),
-      ]);
-      const version = versions.find((candidate) => candidate.id === versionID);
-      if (!version) throw new Error("该生成版本已不存在，请刷新后重试");
-      const controller = draftControllerFor(nodeID);
-      const draft = await prepareStableDraft(nodeID, controller, Nodes.getNodeDraft);
-      return loadVersionDraftPreviewPlan({
-        nodeKind: node.type,
-        draft,
-        version,
-      });
-    },
-    [draftControllerFor],
-  );
+function useVersionPreviewConfig() {
+  return useCallback(async (nodeID: string, versionID: string): Promise<DraftPreviewPlan> => {
+    const [node, versions] = await Promise.all([
+      api.nodes.getNode(nodeID),
+      api.nodes.listNodeVersions(nodeID),
+    ]);
+    const version = versions.find((candidate) => candidate.id === versionID);
+    if (!version) throw new Error("该生成版本已不存在，请刷新后重试");
+    const draft = await prepareStableDraft(
+      nodeID,
+      () => flushAllEntityWriters(),
+      api.nodes.getNodeDraft,
+    );
+    return loadVersionDraftPreviewPlan({
+      nodeKind: node.type,
+      draft,
+      version,
+    });
+  }, []);
 }
 
 function useCanvasVersions({
-  undoHistory,
-  draftControllerFor,
   isTaskLocked,
   syncCoordinator,
   setExpandedVersionNodeID,
@@ -193,25 +195,26 @@ function useCanvasVersions({
   confirmDraftOverwrite,
   onDraftApplied,
 }: UseCanvasVersionsOptions) {
-  const previewVersionConfig = useVersionPreviewConfig(draftControllerFor);
+  const previewVersionConfig = useVersionPreviewConfig();
 
   const versionCoordinator = useMemo(
     () =>
       new CanvasVersionCoordinator({
-        undoHistory,
-        getDraftController: draftControllerFor,
         isTaskLocked,
-        getNode: (id) => Nodes.getNode(id),
-        selectNodeVersion: (id, versionID) => Nodes.selectNodeVersion(id, versionID),
-        setNodeContent: (id, assetID) => Nodes.setNodeContent(id, assetID),
+        getNode: (id) => api.nodes.getNode(id),
+        selectNodeVersion: (id, versionID) => api.nodes.selectNodeVersion(id, versionID),
+        selectNodeVersionWithConfig: (id, versionID, applyConfig) =>
+          api.nodes.selectNodeVersionWithConfig(id, versionID, applyConfig),
         applyVersionConfigToDraft: (id, versionID, expectedRevision) =>
-          Nodes.applyVersionConfigToDraft(id, versionID, expectedRevision),
+          api.nodes.applyVersionConfigToDraft(id, versionID, expectedRevision),
+        flushDraft: () => flushAllEntityWriters(),
         previewVersionConfig,
-        getNodeDraft: (id) => Nodes.getNodeDraft(id),
+        getNodeDraft: (id) => api.nodes.getNodeDraft(id),
         confirmDraftOverwrite,
         onDraftApplied,
-        listNodeVersions: (id) => Nodes.listNodeVersions(id),
-        deleteGenerationVersion: (id, versionID) => Nodes.deleteGenerationVersion(id, versionID),
+        listNodeVersions: (id) => api.nodes.listNodeVersions(id),
+        deleteGenerationVersion: (id, versionID) =>
+          api.nodes.deleteGenerationVersion(id, versionID),
         reloadCanvas: (changedNodeID) => syncCoordinator.reload(changedNodeID),
         onCollapseVersionUI: (nodeID) => {
           setExpandedVersionNodeID((current) => (current === nodeID ? null : current));
@@ -222,14 +225,15 @@ function useCanvasVersions({
         formatError: errorMessage,
       }),
     [
+      audioDrawerBottoms,
       confirmDraftOverwrite,
-      draftControllerFor,
       isTaskLocked,
       onDraftApplied,
       previewVersionConfig,
+      setError,
+      setExpandedVersionNodeID,
       showNotice,
       syncCoordinator,
-      undoHistory,
     ],
   );
 
@@ -272,7 +276,7 @@ function useCanvasVersions({
   useEffect(() => {
     const subscription = syncCoordinator.beginSubscription();
     subscription.enqueueInitialLoad();
-    const unsubscribe = events.resourceChanged.on(subscription.handleResourceChange);
+    const unsubscribe = subscribeResourceChanges(subscription.handleResourceChange);
     return () => {
       subscription.dispose();
       unsubscribe();
@@ -290,8 +294,6 @@ function useCanvasVersions({
 }
 
 interface UseCanvasNodeLayersInput {
-  undoHistory: CanvasUndoHistory;
-  draftControllerFor: (nodeID: string) => NodeDraftController;
   isTaskLocked: (nodeID: string) => boolean;
   syncCoordinator: CanvasSyncCoordinator;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
@@ -302,7 +304,7 @@ interface UseCanvasNodeLayersInput {
   queue: CanvasSerialQueue;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
-  saveCoordinator: CanvasSaveCoordinator;
+  textSaver: CanvasTextSaver;
   dragSessions: RefObject<Map<string, DragSession>>;
   anchorCallback: RefObject<((anchor: SelectedNodeAnchor | null) => void) | undefined>;
   anchorFrame: RefObject<number | null>;

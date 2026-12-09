@@ -5,8 +5,6 @@ import { useMemo, useRef, type ReactElement, type ReactNode } from "react";
 import {
   Background,
   ReactFlow,
-  applyEdgeChanges,
-  applyNodeChanges,
   type Connection,
   type Edge,
   type EdgeChange,
@@ -14,11 +12,11 @@ import {
   type NodeChange,
   type Viewport,
 } from "@xyflow/react";
-import { CanvasPositionCoordinator } from "./canvasPositionCoordinator";
+import { type CanvasNode, type Position } from "@/api/client";
 import { canvasNodeTypes, type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { connectionAllowed, type ConnectionDragState } from "./canvasConnection";
-import { type CanvasNode } from "@/mygo";
 import { type DragSession, type FlowInstance } from "./canvasViewState";
+import { canvasStore } from "./canvasStore";
 import {
   createNodeMenuHandler,
   type CreateNodeMenuHandlerProps,
@@ -44,7 +42,20 @@ interface CreateNodeDragStopHandlerProps {
   setDragging: Dispatch<SetStateAction<boolean>>;
   scheduleAnchor: () => void;
   records: RefObject<CanvasNode[]>;
-  positionCoordinator: CanvasPositionCoordinator;
+  commitMovedPositions: (positions: Position[]) => Promise<void>;
+}
+
+function activePromotedZIndices(
+  dragSessions: Map<string, DragSession>,
+): ReadonlyMap<string, number> | undefined {
+  if (dragSessions.size === 0) return undefined;
+  const merged = new Map<string, number>();
+  for (const session of dragSessions.values()) {
+    for (const [nodeID, zIndex] of session.promoted) {
+      merged.set(nodeID, zIndex);
+    }
+  }
+  return merged;
 }
 
 function handleNodeDragStop(
@@ -53,7 +64,7 @@ function handleNodeDragStop(
     setDragging,
     scheduleAnchor,
     records,
-    positionCoordinator,
+    commitMovedPositions,
   }: CreateNodeDragStopHandlerProps,
   node: CanvasFlowNode,
   moved: CanvasFlowNode[],
@@ -75,7 +86,7 @@ function handleNodeDragStop(
       0,
   }));
   if (!positions.length) return;
-  void positionCoordinator.enqueueMove(positions).catch(() => {});
+  void commitMovedPositions(positions).catch(() => {});
 }
 
 interface NodeClickProps {
@@ -132,7 +143,6 @@ export interface RenderCanvasFlowInput
   edges: Edge[];
   viewport: Viewport;
   flow: RefObject<FlowInstance | null>;
-  setEdges: Dispatch<SetStateAction<Edge[]>>;
   connectionLineComponent: (
     props: ConnectionLineComponentProps<CanvasFlowNode>,
   ) => ReactElement | null;
@@ -160,10 +170,12 @@ function useStableFlowHandlers(inputRef: RefObject<RenderCanvasFlowInput>) {
         inputRef.current.scheduleAnchor();
       },
       onNodesChange: (changes: NodeChange<CanvasFlowNode>[]) => {
-        inputRef.current.replaceNodes((current) => applyNodeChanges(changes, current));
+        // 拖拽帧仅写 canvasStore 局部瞬态位置，保持零 IPC 与 ReactFlow dragging 图层隔离
+        const promoted = activePromotedZIndices(inputRef.current.dragSessions.current);
+        canvasStore.getState().applyFlowNodeChanges(changes, promoted);
       },
       onEdgesChange: (changes: EdgeChange[]) => {
-        inputRef.current.setEdges((current) => applyEdgeChanges(changes, current));
+        canvasStore.getState().applyFlowEdgeChanges(changes);
       },
       isValidConnection: (connection: Connection | Edge) =>
         connectionAllowed(connection, inputRef.current.edgesRef.current),

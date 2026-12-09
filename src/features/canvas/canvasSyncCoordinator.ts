@@ -2,7 +2,7 @@ import type { Edge } from "@xyflow/react";
 import type { CanvasSerialQueue } from "@/lib/asyncQueue";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import type { NodeKind } from "@/components/nodeKinds";
-import type { CanvasNode, Change, Position } from "@/mygo";
+import type { Canvas, CanvasNode, Change, Position } from "@/api/client";
 import type { ProjectTaskView } from "@/lib/taskState";
 
 export interface ActiveDragNodeState {
@@ -21,23 +21,26 @@ export interface CanvasSyncSubscription {
 export interface CanvasSyncCoordinatorDependencies {
   projectID: string;
   queue: CanvasSerialQueue;
-  fetchCanvas: (projectID: string) => Promise<{ nodes: CanvasNode[] }>;
+  fetchCanvas: (
+    projectID: string,
+  ) => Promise<Pick<Canvas, "nodes"> & Partial<Pick<Canvas, "project">>>;
   fetchPositions: (projectID: string, nodeIDs: string[]) => Promise<Position[]>;
   invalidateCleanTextBody: (nodeID: string) => void;
   discardTextState: (nodeID: string) => void;
   discardPosition: (nodeID: string) => void;
-  disposeDraftController: (nodeID: string) => void;
   onNodeDeleted: (nodeID: string) => void;
   pruneNodeUI: (liveNodeIDs: ReadonlySet<string>) => void;
   getRecords: () => readonly CanvasNode[];
-  setRecords: (next: CanvasNode[]) => void;
+  setRecords?: (next: CanvasNode[]) => void;
+  applySnapshot?: (snapshot: Canvas, changedNodeID?: string) => void;
+  applySavedPositions?: (positions: readonly Position[]) => void;
   getNextZIndex: () => number;
   setNextZIndex: (next: number) => void;
   getActiveDragNodes: () => ReadonlyMap<string, ActiveDragNodeState>;
   getPendingPosition: (nodeID: string) => Position | undefined;
   getTaskView: () => Pick<ProjectTaskView, "lockedNodeIDs" | "nodeDisplayTaskByNode">;
-  updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
-  updateEdges: (updater: (current: Edge[]) => Edge[]) => void;
+  updateNodes?: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
+  updateEdges?: (updater: (current: Edge[]) => Edge[]) => void;
 }
 
 export function reconcileCanvasEdges(
@@ -249,44 +252,56 @@ export class CanvasSyncCoordinator {
       if (liveNodeIDs.has(record.node.id)) continue;
       this.dependencies.discardTextState(record.node.id);
       this.dependencies.discardPosition(record.node.id);
-      this.dependencies.disposeDraftController(record.node.id);
     }
-    this.dependencies.setRecords(canvasValue.nodes);
     this.dependencies.setNextZIndex(
       Math.max(
         this.dependencies.getNextZIndex(),
         ...canvasValue.nodes.map((value) => value.z_index + 1),
       ),
     );
-    this.dependencies.updateEdges((current) => reconcileCanvasEdges(canvasValue.nodes, current));
-    const getLocalPosition = this.localPositions();
-    const taskView = this.dependencies.getTaskView();
-    this.dependencies.updateNodes((currentNodes) =>
-      reconcileCanvasNodes(
-        canvasValue.nodes,
-        currentNodes,
-        getLocalPosition,
-        taskView,
+    if (this.dependencies.applySnapshot && canvasValue.project) {
+      this.dependencies.applySnapshot(
+        { project: canvasValue.project, nodes: canvasValue.nodes },
         changedNodeID,
-      ),
-    );
+      );
+    } else {
+      this.dependencies.setRecords?.(canvasValue.nodes);
+      this.dependencies.updateEdges?.((current) =>
+        reconcileCanvasEdges(canvasValue.nodes, current),
+      );
+      const getLocalPosition = this.localPositions();
+      const taskView = this.dependencies.getTaskView();
+      this.dependencies.updateNodes?.((currentNodes) =>
+        reconcileCanvasNodes(
+          canvasValue.nodes,
+          currentNodes,
+          getLocalPosition,
+          taskView,
+          changedNodeID,
+        ),
+      );
+    }
     this.dependencies.pruneNodeUI(liveNodeIDs);
     this.setReadState("ready");
   }
 
   applyPositions(positions: readonly Position[]): void {
     if (!positions.length) return;
+    this.dependencies.setNextZIndex(
+      Math.max(this.dependencies.getNextZIndex(), ...positions.map(({ z_index }) => z_index + 1)),
+    );
+    if (this.dependencies.applySavedPositions) {
+      this.dependencies.applySavedPositions(positions);
+      return;
+    }
     const positionsByID = new Map(positions.map((position) => [position.id, position]));
     const records = this.dependencies.getRecords();
-    this.dependencies.setRecords(
+    this.dependencies.setRecords?.(
       records.map((record) => {
         const position = positionsByID.get(record.node.id);
         if (!position || samePosition(record.x, record.y, record.z_index, position)) return record;
         return { ...record, x: position.x, y: position.y, z_index: position.z_index };
       }),
-    );
-    this.dependencies.setNextZIndex(
-      Math.max(this.dependencies.getNextZIndex(), ...positions.map(({ z_index }) => z_index + 1)),
     );
     this.projectPositions(positions, this.localPositions());
   }
@@ -307,7 +322,7 @@ export class CanvasSyncCoordinator {
     getLocalPosition: (nodeID: string) => ActiveDragNodeState | undefined,
   ): void {
     const positionsByID = new Map(positions.map((position) => [position.id, position]));
-    this.dependencies.updateNodes((current) => {
+    this.dependencies.updateNodes?.((current) => {
       let changed = false;
       const next = current.map((node) => {
         const position = positionsByID.get(node.id);

@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { CanvasSerialQueue } from "@/lib/asyncQueue";
-import { CanvasUndoHistory } from "@/features/canvas/canvasUndoHistory";
 import {
   createCanvasAssetActions,
   type LocalMediaSource,
@@ -56,15 +54,12 @@ function installUploads(response: { ok: boolean; payload?: unknown; errorText?: 
   return uploads;
 }
 
-function createActions(overrides: {
-  isTaskLocked?: (nodeID: string) => boolean;
-  reload?: (nodeID?: string) => Promise<void>;
-} = {}) {
-  const undoHistory = new CanvasUndoHistory({
-    queue: new CanvasSerialQueue(),
-    formatError: String,
-    onNotice: noop,
-  });
+function createActions(
+  overrides: {
+    isTaskLocked?: (nodeID: string) => boolean;
+    reload?: (nodeID?: string) => Promise<void>;
+  } = {},
+) {
   const reloads: Array<string | undefined> = [];
   const actions = createCanvasAssetActions({
     setMenu: noop,
@@ -77,7 +72,6 @@ function createActions(overrides: {
     canvas: { current: null },
     records: { current: [] },
     projectID: "project",
-    undoHistory,
     syncCoordinator: {
       reload: async (nodeID?: string) => {
         reloads.push(nodeID);
@@ -87,13 +81,10 @@ function createActions(overrides: {
     showNotice: noop,
     isTaskLocked: overrides.isTaskLocked ?? (() => false),
     setError: noop,
-    draftControllerFor: () => {
-      throw new Error("媒体导入不应请求草稿控制器");
-    },
     confirmDraftOverwrite: async () => true,
     onDraftApplied: noop,
   });
-  return { actions, undoHistory, reloads };
+  return { actions, reloads };
 }
 
 const imageFile = (name = "photo.png") => new File(["image-bytes"], name, { type: "image/png" });
@@ -118,9 +109,8 @@ describe("createMedia", () => {
   test("creates a node from a local path through the atomic backend entry", async () => {
     const calls = installBackend({
       "Projects.CreateCanvasNodeFromMediaFile": () => ({ node: { id: "node-path" } }),
-      "Projects.DeleteCanvasNodes": () => undefined,
     });
-    const { actions, undoHistory, reloads } = createActions();
+    const { actions, reloads } = createActions();
 
     await expect(
       actions.createMedia({ x: 100, y: 200 }, { kind: "path", path: "/tmp/a.png" }, { x: 5, y: 7 }),
@@ -129,22 +119,14 @@ describe("createMedia", () => {
       { method: "Projects.CreateCanvasNodeFromMediaFile", args: ["project", "/tmp/a.png", 105, 207] },
     ]);
     expect(reloads).toEqual(["node-path"]);
-    expect(undoHistory.size).toBe(1);
-
-    await undoHistory.undo();
-    expect(calls.at(-1)).toEqual({
-      method: "Projects.DeleteCanvasNodes",
-      args: ["project", ["node-path"]],
-    });
   });
 
   test("streams a browser file to the canvas-node upload route", async () => {
     installBackend({
       "Assets.ImageUploadURL": () => "http://127.0.0.1:4567/upload?token=secret",
-      "Projects.DeleteCanvasNodes": () => undefined,
     });
     const uploads = installUploads({ ok: true, payload: { node: { id: "node-file" } } });
-    const { actions, undoHistory } = createActions();
+    const { actions } = createActions();
     const file = imageFile();
 
     await expect(
@@ -160,13 +142,11 @@ describe("createMedia", () => {
     expect(upload.url.searchParams.get("y")).toBe("34");
     expect(upload.method).toBe("POST");
     expect(upload.body).toBe(file);
-    expect(undoHistory.size).toBe(1);
   });
 
   test("uses the clipboard name for pasted files", async () => {
     installBackend({
       "Assets.ImageUploadURL": () => "http://127.0.0.1:4567/upload?token=secret",
-      "Projects.DeleteCanvasNodes": () => undefined,
     });
     const uploads = installUploads({ ok: true, payload: { node: { id: "node-clip" } } });
     const { actions } = createActions();
@@ -188,14 +168,13 @@ describe("createMedia", () => {
         throw new Error("create failed");
       },
     });
-    const { actions, undoHistory, reloads } = createActions();
+    const { actions, reloads } = createActions();
 
     await expect(
       actions.createMedia({ x: 0, y: 0 }, { kind: "path", path: "/tmp/a.png" }),
     ).rejects.toThrow("create failed");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
     expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
-    expect(undoHistory.size).toBe(0);
     expect(reloads).toEqual([]);
   });
 
@@ -204,30 +183,28 @@ describe("createMedia", () => {
       "Assets.ImageUploadURL": () => "http://127.0.0.1:4567/upload?token=secret",
     });
     installUploads({ ok: false, errorText: "invalid media" });
-    const { actions, undoHistory } = createActions();
+    const { actions } = createActions();
 
     await expect(
       actions.createMedia({ x: 0, y: 0 }, { kind: "file", file: imageFile() }),
     ).rejects.toThrow("invalid media");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
     expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
-    expect(undoHistory.size).toBe(0);
   });
 });
 
 describe("fillEmptyMedia", () => {
-  test("fills an empty node from a local path without pushing a replace undo", async () => {
+  test("fills an empty node from a local path", async () => {
     const calls = installBackend({
       "Nodes.FillEmptyNodeFromMediaFile": () => makeMediaNode("node", "asset-new"),
     });
-    const { actions, undoHistory, reloads } = createActions();
+    const { actions, reloads } = createActions();
 
     await actions.fillEmptyMedia("node", { kind: "path", path: "/tmp/a.png" });
     expect(calls).toEqual([
       { method: "Nodes.FillEmptyNodeFromMediaFile", args: ["node", "/tmp/a.png"] },
     ]);
     expect(reloads).toEqual(["node"]);
-    expect(undoHistory.size).toBe(0);
   });
 
   test("streams a browser file to the node-fill-empty upload route", async () => {
@@ -235,7 +212,7 @@ describe("fillEmptyMedia", () => {
       "Assets.ImageUploadURL": () => "http://127.0.0.1:4567/upload?token=secret",
     });
     const uploads = installUploads({ ok: true, payload: makeMediaNode("node", "asset-new") });
-    const { actions, undoHistory } = createActions();
+    const { actions } = createActions();
     const file = imageFile();
 
     await actions.fillEmptyMedia("node", { kind: "file", file });
@@ -244,18 +221,16 @@ describe("fillEmptyMedia", () => {
     expect(upload.url.searchParams.get("node_id")).toBe("node");
     expect(upload.url.searchParams.get("name")).toBe("photo.png");
     expect(upload.body).toBe(file);
-    expect(undoHistory.size).toBe(0);
   });
 
   test("rejects task-locked nodes before any backend call", async () => {
     const calls = installBackend({});
-    const { actions, undoHistory } = createActions({ isTaskLocked: () => true });
+    const { actions } = createActions({ isTaskLocked: () => true });
 
     await expect(
       actions.fillEmptyMedia("node", { kind: "path", path: "/tmp/a.png" }),
     ).rejects.toThrow(taskLockedMessage);
     expect(calls).toEqual([]);
-    expect(undoHistory.size).toBe(0);
   });
 
   test("propagates failures without compensation", async () => {
@@ -264,52 +239,32 @@ describe("fillEmptyMedia", () => {
         throw new Error("fill failed");
       },
     });
-    const { actions, undoHistory } = createActions();
+    const { actions } = createActions();
 
     await expect(
       actions.fillEmptyMedia("node", { kind: "path", path: "/tmp/a.png" }),
     ).rejects.toThrow("fill failed");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
     expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
-    expect(undoHistory.size).toBe(0);
   });
 });
 
 describe("replaceMedia", () => {
-  test("first fill reports no previous asset and pushes no undo", async () => {
-    const result: ImportNodeMediaResult = { node: makeMediaNode("node", "asset-new"), previous_asset_id: "" };
+  test("replaces node media from a local path and reloads the node", async () => {
+    const result: ImportNodeMediaResult = {
+      node: makeMediaNode("node", "asset-new"),
+      previous_asset_id: "asset-old",
+    };
     const calls = installBackend({
       "Nodes.SetNodeMediaFromFile": () => result,
     });
-    const { actions, undoHistory, reloads } = createActions();
+    const { actions, reloads } = createActions();
 
     await actions.replaceMedia("node", { kind: "path", path: "/tmp/a.png" });
     expect(calls).toEqual([
       { method: "Nodes.SetNodeMediaFromFile", args: ["node", "/tmp/a.png"] },
     ]);
     expect(reloads).toEqual(["node"]);
-    expect(undoHistory.size).toBe(0);
-  });
-
-  test("replacing content restores the previous asset through undo", async () => {
-    const calls = installBackend({
-      "Nodes.SetNodeMediaFromFile": () => ({
-        node: makeMediaNode("node", "asset-new"),
-        previous_asset_id: "asset-old",
-      }),
-      "Nodes.SetNodeContent": () => makeMediaNode("node", "asset-old"),
-    });
-    const { actions, undoHistory, reloads } = createActions();
-
-    await actions.replaceMedia("node", { kind: "path", path: "/tmp/a.png" });
-    expect(undoHistory.size).toBe(1);
-
-    await undoHistory.undo();
-    expect(calls.at(-1)).toEqual({
-      method: "Nodes.SetNodeContent",
-      args: ["node", "asset-old"],
-    });
-    expect(reloads).toEqual(["node", undefined]);
   });
 
   test("streams clipboard files to the node-replace upload route", async () => {
@@ -320,7 +275,7 @@ describe("replaceMedia", () => {
       ok: true,
       payload: { node: makeMediaNode("node", "asset-new"), previous_asset_id: "" },
     });
-    const { actions, undoHistory } = createActions();
+    const { actions } = createActions();
     const file = imageFile();
 
     await actions.replaceMedia("node", { kind: "file", file, clipboard: true });
@@ -331,7 +286,6 @@ describe("replaceMedia", () => {
     expect(name.startsWith("kurobako-clipboard-")).toBe(true);
     expect(name.endsWith(".png")).toBe(true);
     expect(upload.body).toBe(file);
-    expect(undoHistory.size).toBe(0);
   });
 
   test("rejects task-locked nodes and propagates failures without compensation", async () => {
@@ -341,7 +295,6 @@ describe("replaceMedia", () => {
       locked.actions.replaceMedia("node", { kind: "path", path: "/tmp/a.png" }),
     ).rejects.toThrow(taskLockedMessage);
     expect(lockedCalls).toEqual([]);
-    expect(locked.undoHistory.size).toBe(0);
 
     const calls = installBackend({
       "Assets.ImageUploadURL": () => "http://127.0.0.1:4567/upload?token=secret",
@@ -353,6 +306,5 @@ describe("replaceMedia", () => {
     ).rejects.toThrow("replace failed");
     expect(callNames(calls)).not.toContain("Assets.DeleteAsset");
     expect(callNames(calls)).not.toContain("Projects.DeleteCanvasNodes");
-    expect(failing.undoHistory.size).toBe(0);
   });
 });

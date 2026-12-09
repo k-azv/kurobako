@@ -2,7 +2,7 @@ import { act } from "react";
 import { describe, expect, test } from "bun:test";
 import type { NodeKind } from "@/components/nodeKinds";
 import { EmptyCanvasGuide } from "@/features/canvas/EmptyCanvasGuide";
-import type { CanvasNode, Project, RestoreCanvasSnapshot, RestoreNodesResult } from "@/mygo";
+import type { CanvasNode, Project, RestoreCanvasSnapshot } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeProject } from "./helpers/factories";
@@ -13,6 +13,7 @@ function createEmptyCanvasBackend(
   initialCanvas: Promise<{ project: Project; nodes: CanvasNode[] }> | Error,
 ) {
   let canvasNodes: CanvasNode[] = [];
+  let deletedSnapshot: RestoreCanvasSnapshot | null = null;
   let initialRead = true;
   return createWorkspaceBackend({
     project,
@@ -34,22 +35,24 @@ function createEmptyCanvasBackend(
         const ids = new Set(args[1] as string[]);
         const removed = canvasNodes.filter((entry) => ids.has(entry.node.id));
         canvasNodes = canvasNodes.filter((entry) => !ids.has(entry.node.id));
-        return structuredClone({
+        deletedSnapshot = structuredClone({
           nodes: removed.map((entry) => ({ ...entry, versions: [] })),
           references: [],
         } satisfies RestoreCanvasSnapshot);
+        return structuredClone(deletedSnapshot);
       }
-      if (method === "Projects.RestoreCanvasNodes") {
-        const snapshot = args[1] as RestoreCanvasSnapshot;
-        canvasNodes = snapshot.nodes.map(({ versions: _versions, ...entry }) => entry);
+      if (method === "Undo.Undo") {
+        if (!deletedSnapshot) {
+          return { applied: false, state: { project_id: project.id, can_undo: false, depth: 0 } };
+        }
+        canvasNodes = deletedSnapshot.nodes.map(({ versions: _versions, ...entry }) => entry);
+        deletedSnapshot = null;
         return {
-          restored_node_ids: canvasNodes.map((entry) => entry.node.id),
-          updated_node_ids: [],
-          skipped_asset_count: 0,
-          skipped_version_count: 0,
-          skipped_reference_count: 0,
-          skipped_node_count: 0,
-        } satisfies RestoreNodesResult;
+          applied: true,
+          kind: "delete_selection",
+          label: "删除节点",
+          state: { project_id: project.id, can_undo: false, depth: 0 },
+        };
       }
       return undefined;
     },

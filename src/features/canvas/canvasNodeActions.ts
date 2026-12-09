@@ -1,9 +1,9 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { type Edge, type FinalConnectionState } from "@xyflow/react";
+import { api, type Asset, type AssetItem, type CanvasNode } from "@/api/client";
 import { type ViewerMedia, type ViewerVersionOpen } from "@/features/media/MediaViewer";
-import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import { CanvasSyncCoordinator } from "./canvasSyncCoordinator";
-import { CanvasUndoHistory, restoreSkipNotice } from "./canvasUndoHistory";
+import { type CanvasTextSaver } from "./canvasGraphModel";
 import { type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
 import { type SaveToLibrarySource } from "@/features/library/SaveToLibraryDialog";
@@ -16,7 +16,6 @@ import {
   resolveConnectionDrop,
   type ConnectionDragState,
 } from "./canvasConnection";
-import { MediaFiles, Nodes, Projects, type Asset, type AssetItem, type CanvasNode } from "@/mygo";
 import { assetPreview, isMediaKind } from "@/features/media/mediaAssets";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import { taskLockedDeleteMessage, errorMessage } from "./canvasActionErrors";
@@ -28,12 +27,10 @@ interface CreateCanvasGraphActionsOptions {
   setError: Dispatch<SetStateAction<string>>;
   audioDrawerBottoms: RefObject<Map<string, number>>;
   closeMatchingNodeUI: (shouldClose: (nodeID: string) => boolean) => void;
-  saveCoordinator: CanvasSaveCoordinator;
+  textSaver: CanvasTextSaver;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
   projectID: string;
-  undoHistory: CanvasUndoHistory;
   syncCoordinator: CanvasSyncCoordinator;
-  showNotice: (text: string) => void;
   edgesRef: RefObject<Edge[]>;
   connectionDrag: RefObject<ConnectionDragState | null>;
   canvas: RefObject<HTMLDivElement | null>;
@@ -44,12 +41,10 @@ function createCanvasGraphActions({
   setError,
   audioDrawerBottoms,
   closeMatchingNodeUI,
-  saveCoordinator,
+  textSaver,
   run,
   projectID,
-  undoHistory,
   syncCoordinator,
-  showNotice,
   edgesRef,
   connectionDrag,
   canvas,
@@ -62,9 +57,9 @@ function createCanvasGraphActions({
     }
     for (const id of ids) audioDrawerBottoms.current.delete(id);
     closeMatchingNodeUI((candidate) => ids.includes(candidate));
-    for (const id of ids) saveCoordinator.discardTextState(id);
+    for (const id of ids) textSaver.discardTextState(id);
     void run(async () => {
-      const snapshot = await Projects.deleteCanvasSelection(
+      await api.projects.deleteCanvasSelection(
         projectID,
         ids,
         selectedEdges.map((edge) => ({
@@ -74,12 +69,6 @@ function createCanvasGraphActions({
           slot_index: -1,
         })),
       );
-      undoHistory.push(async () => {
-        const result = await Projects.restoreCanvasNodes(projectID, snapshot);
-        await syncCoordinator.reload();
-        const skipped = restoreSkipNotice(result);
-        if (skipped) showNotice(skipped);
-      });
       await syncCoordinator.reload();
     });
   };
@@ -89,13 +78,8 @@ function createCanvasGraphActions({
       return Promise.resolve();
     }
     return run(async () => {
-      const applyChange = connect ? Nodes.addNodeReference : Nodes.removeNodeReference;
-      const revertChange = connect ? Nodes.removeNodeReference : Nodes.addNodeReference;
+      const applyChange = connect ? api.nodes.addNodeReference : api.nodes.removeNodeReference;
       await applyChange(source, target);
-      undoHistory.push(async () => {
-        await revertChange(source, target);
-        await syncCoordinator.reload();
-      });
       await syncCoordinator.reload();
     });
   };
@@ -128,7 +112,7 @@ interface CreateCanvasEditorActionsOptions {
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
-  saveCoordinator: CanvasSaveCoordinator;
+  textSaver: CanvasTextSaver;
   bumpTextRevision: (nodeID: string) => void;
   setEditing: Dispatch<
     SetStateAction<{
@@ -153,7 +137,7 @@ function createCanvasEditorActions({
   setConfigurationNode,
   setViewer,
   run,
-  saveCoordinator,
+  textSaver,
   bumpTextRevision,
   setEditing,
   editorSession,
@@ -177,7 +161,7 @@ function createCanvasEditorActions({
     setConfigurationNode(null);
     setViewer(null);
     void run(async () => {
-      const nodeRecord = await Nodes.getNode(nodeID).catch((cause: unknown) => {
+      const nodeRecord = await api.nodes.getNode(nodeID).catch((cause: unknown) => {
         if (request !== editorRequest.current || isMissingNode(cause)) {
           return null;
         }
@@ -186,7 +170,7 @@ function createCanvasEditorActions({
       if (!nodeRecord || request !== editorRequest.current || nodeRecord.type !== "text") {
         return;
       }
-      saveCoordinator.setTextBodySnapshot(nodeID, nodeRecord.text_body);
+      textSaver.setTextBodySnapshot(nodeID, nodeRecord.text_body);
       bumpTextRevision(nodeID);
       setEditing({
         id: nodeID,
@@ -201,7 +185,7 @@ function createCanvasEditorActions({
     editorRequest.current += 1;
     const id = editing?.id;
     setEditing(null);
-    if (id) saveCoordinator.flushText(id);
+    if (id) textSaver.flushText(id);
   };
   return { openTextEditor, closeTextEditor };
 }
@@ -219,7 +203,7 @@ interface CreateCanvasLibraryDialogsOptions {
   >;
   setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
   isTaskLocked: (nodeID: string) => boolean;
-  saveCoordinator: CanvasSaveCoordinator;
+  textSaver: CanvasTextSaver;
   setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
   setError: Dispatch<SetStateAction<string>>;
   setSavePromptSource: Dispatch<
@@ -302,7 +286,7 @@ function createCanvasLibraryDialogs({
   setEditing,
   setViewer,
   isTaskLocked,
-  saveCoordinator,
+  textSaver,
   setSaveLibrarySource,
   setError,
   setSavePromptSource,
@@ -321,8 +305,8 @@ function createCanvasLibraryDialogs({
         const record = records.current.find((candidate) => candidate.node.id === nodeID)?.node;
         if (!record) throw new Error("节点已删除");
         if (record.type === "text") {
-          await saveCoordinator.flushTextAndWait(nodeID);
-          const latest = await Nodes.getNode(nodeID);
+          await textSaver.flushTextAndWait(nodeID);
+          const latest = await api.nodes.getNode(nodeID);
           setSaveLibrarySource({
             kind: "text",
             nodeID,
@@ -412,8 +396,8 @@ function createCanvasMediaFileActions({
       try {
         path =
           record?.node.type === "image"
-            ? await MediaFiles.chooseImage()
-            : await MediaFiles.chooseMedia();
+            ? await api.mediaFiles.chooseImage()
+            : await api.mediaFiles.chooseMedia();
       } finally {
         restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
       }
@@ -429,7 +413,7 @@ function createCanvasMediaFileActions({
     return run(async () => {
       let path: string;
       try {
-        path = await MediaFiles.chooseMedia();
+        path = await api.mediaFiles.chooseMedia();
       } finally {
         restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
       }
@@ -492,7 +476,7 @@ interface CreateCanvasNodeActionsInput {
   >;
   setViewer: Dispatch<SetStateAction<ViewerMedia | null>>;
   isTaskLocked: (nodeID: string) => boolean;
-  saveCoordinator: CanvasSaveCoordinator;
+  textSaver: CanvasTextSaver;
   setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
   setError: Dispatch<SetStateAction<string>>;
   setSavePromptSource: Dispatch<
@@ -510,9 +494,7 @@ interface CreateCanvasNodeActionsInput {
   taskViewRef: RefObject<ProjectTaskView>;
   audioDrawerBottoms: RefObject<Map<string, number>>;
   closeMatchingNodeUI: (shouldClose: (nodeID: string) => boolean) => void;
-  undoHistory: CanvasUndoHistory;
   syncCoordinator: CanvasSyncCoordinator;
-  showNotice: (text: string) => void;
   edgesRef: RefObject<Edge[]>;
   connectionDrag: RefObject<ConnectionDragState | null>;
   exportCoordinator: MediaExportCoordinator;

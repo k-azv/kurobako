@@ -566,6 +566,7 @@ export interface UndoResult {
   applied: boolean;
   kind?: string;
   label?: string;
+  notice?: string;
   state: StackState;
 }
 

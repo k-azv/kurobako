@@ -6,6 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import type { CanvasNode, NodeVersion, TaskSummary } from "@/api/client";
 import type { ViewerMedia, ViewerVersionOpen } from "@/features/media/MediaViewer";
 import type { DraftPreviewPlan } from "@/features/configuration/draftOverwrite";
 import type { CanvasMenu } from "./CanvasContextMenu";
@@ -15,8 +16,6 @@ import type {
   VersionDeleteResult,
   VersionSwitchResult,
 } from "./canvasVersionCoordinator";
-import type { NodeDraftController } from "@/features/configuration/nodeDraftController";
-import type { CanvasNode, NodeVersion, TaskSummary } from "@/mygo";
 import {
   configurationTaskActionFeedback,
   type ProjectTaskView,
@@ -28,9 +27,7 @@ import { projectViewerVersions } from "./canvasViewerProjection";
 export interface UseCanvasVersionContextOptions {
   menu: CanvasMenu | null;
   records: RefObject<CanvasNode[]>;
-  draftControllers: RefObject<Map<string, NodeDraftController>>;
   configurationNode: string | null;
-  draftControllerFor: (nodeID: string) => NodeDraftController;
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
@@ -59,13 +56,11 @@ export interface UseCanvasVersionContextOptions {
 export interface CanvasVersionContextState {
   versionSelectorContext: VersionSelectorContextValue;
   nodeMenuRecord: CanvasNode | undefined;
-  configurationController: NodeDraftController | null;
   configurationActiveTask: TaskSummary | undefined;
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;
   configurationTaskActionErrorTask: TaskSummary | undefined;
-  failedDraftControllers: NodeDraftController[];
 }
 
 export function useCanvasVersionContext(
@@ -74,9 +69,7 @@ export function useCanvasVersionContext(
   const {
     menu,
     records,
-    draftControllers,
     configurationNode,
-    draftControllerFor,
     taskView,
     pendingTaskActions,
     taskActionErrors,
@@ -100,10 +93,6 @@ export function useCanvasVersionContext(
     menu?.kind === "node"
       ? records.current.find((record) => record.node.id === menu.nodeID)
       : undefined;
-  const failedDraftControllers = [...draftControllers.current.values()].filter(
-    (controller) => controller.snapshot.hasFailure,
-  );
-  const configurationController = configurationNode ? draftControllerFor(configurationNode) : null;
   const configurationActiveTask = configurationNode
     ? taskView.activeTaskByNode.get(configurationNode)
     : undefined;
@@ -164,12 +153,10 @@ export function useCanvasVersionContext(
   return {
     versionSelectorContext,
     nodeMenuRecord,
-    configurationController,
     configurationActiveTask,
     configurationFailureTask,
     configurationPendingTaskAction,
     configurationTaskActionError,
     configurationTaskActionErrorTask,
-    failedDraftControllers,
   };
 }

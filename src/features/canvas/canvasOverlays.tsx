@@ -1,12 +1,10 @@
-import type { TaskSummary } from "@/mygo";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { AnimatePresence } from "motion/react";
+import type { Asset, AssetItem, CanvasNode, SavedPrompt, TaskSummary } from "@/api/client";
 import {
   NodeConfiguration,
   type SelectedNodeAnchor,
 } from "@/features/configuration/NodeConfiguration";
-import { CanvasPositionCoordinator } from "./canvasPositionCoordinator";
-import { CanvasSaveCoordinator } from "./canvasSaveCoordinator";
 import { type CanvasFlowNode } from "@/features/canvas/nodes/CanvasFlowNode";
 import { CanvasContextMenu, type CanvasMenu } from "./CanvasContextMenu";
 import { type SelectionMenuEdge } from "./canvasSelectionMenu";
@@ -19,42 +17,26 @@ import {
 } from "@/features/library/SaveToLibraryDialog";
 import { TextEditor, type TextEditorHandle, type TextEditorSourceRect } from "./TextEditor";
 import type { NodeKind } from "@/components/nodeKinds";
-import { type Asset, type AssetItem, type CanvasNode, type SavedPrompt } from "@/mygo";
 import type { ApplyPromptOutcome } from "@/features/library/libraryTypes";
-import { NodeDraftController } from "@/features/configuration/nodeDraftController";
 import { type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import { type FlowInstance } from "./canvasViewState";
 import type { CanvasNodeProjectionMap } from "./canvasNodeProjection";
+import type { CanvasTextSaver } from "./canvasGraphModel";
 
 interface RenderCanvasErrorsProps {
   error: string;
   positionError: string;
-  failedDraftControllers: NodeDraftController[];
-  draftVersion: number;
-  saveCoordinator: CanvasSaveCoordinator;
-  positionCoordinator: CanvasPositionCoordinator;
+  retryFailedPositions: () => Promise<void>;
 }
 
 export function renderCanvasErrors({
   error,
   positionError,
-  failedDraftControllers,
-  draftVersion,
-  saveCoordinator,
-  positionCoordinator,
+  retryFailedPositions,
 }: RenderCanvasErrorsProps): React.JSX.Element | null {
-  return error || positionError || failedDraftControllers.length ? (
-    <div
-      className="canvas-error"
-      role="alert"
-      data-save-version={draftVersion}
-      data-failed-assets={failedDraftControllers
-        .flatMap((controller) => controller.snapshot.failedSave?.draft.references ?? [])
-        .filter((slot) => slot.kind === "independent_asset")
-        .map((slot) => slot.asset_id)
-        .join(",")}
-    >
-      {error && !saveCoordinator.isTrackedDraftFailure(error) ? <span>{error}</span> : null}
+  return error || positionError ? (
+    <div className="canvas-error" role="alert">
+      {error ? <span>{error}</span> : null}
       {positionError ? (
         <>
           <span>节点位置保存失败：{positionError}</span>
@@ -62,33 +44,12 @@ export function renderCanvasErrors({
             <button
               type="button"
               data-testid="retry-position-save"
-              onClick={() => void positionCoordinator.retryFailedPositions().catch(() => {})}
+              onClick={() => void retryFailedPositions().catch(() => {})}
             >
               重试保存位置
             </button>
           </span>
         </>
-      ) : null}
-      {failedDraftControllers.map((controller) => (
-        <span key={controller.nodeID}>{controller.snapshot.failureError}</span>
-      ))}
-      {failedDraftControllers.length ? (
-        <span className="canvas-error-actions">
-          <button
-            type="button"
-            data-testid="retry-draft-save"
-            onClick={() => void saveCoordinator.retryFailedDrafts()}
-          >
-            重试保存
-          </button>
-          <button
-            type="button"
-            data-testid="discard-draft-save"
-            onClick={() => void saveCoordinator.discardFailedDrafts()}
-          >
-            放弃未保存修改
-          </button>
-        </span>
       ) : null}
     </div>
   ) : null;
@@ -97,7 +58,6 @@ export function renderCanvasErrors({
 interface RenderCanvasDialogsProps {
   configurationNode: string | null;
   selectedAnchor: SelectedNodeAnchor | null;
-  configurationController: NodeDraftController | null;
   projectID: string;
   dragging: boolean;
   configurationAnchorPending: boolean;
@@ -109,6 +69,7 @@ interface RenderCanvasDialogsProps {
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
+  undo: () => Promise<void>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;
@@ -165,7 +126,7 @@ interface RenderCanvasDialogsProps {
   } | null;
   textEditorRef: RefObject<TextEditorHandle | null>;
   nodesRef: RefObject<CanvasFlowNode[]>;
-  saveCoordinator: CanvasSaveCoordinator;
+  textSaver: CanvasTextSaver;
   closeTextEditor: () => void;
 }
 
@@ -195,7 +156,7 @@ export function renderCanvasDialogs(options: RenderCanvasDialogsProps): React.JS
     editing,
     textEditorRef,
     nodesRef,
-    saveCoordinator,
+    textSaver,
     closeTextEditor,
   } = options;
   return (
@@ -262,8 +223,8 @@ export function renderCanvasDialogs(options: RenderCanvasDialogsProps): React.JS
             readOnly={Boolean(
               nodesRef.current.find((node) => node.id === editing.id)?.data.taskLocked,
             )}
-            onChange={(body) => saveCoordinator.stageText(editing.id, body)}
-            onFlush={() => saveCoordinator.flushText(editing.id)}
+            onChange={(body) => textSaver.stageText(editing.id, body)}
+            onFlush={() => textSaver.flushText(editing.id)}
             onClose={closeTextEditor}
           />
         ) : null}
@@ -347,7 +308,6 @@ export function renderCanvasContextMenu({
 interface RenderCanvasConfigurationProps {
   configurationNode: string | null;
   selectedAnchor: SelectedNodeAnchor | null;
-  configurationController: NodeDraftController | null;
   projectID: string;
   dragging: boolean;
   configurationAnchorPending: boolean;
@@ -359,6 +319,7 @@ interface RenderCanvasConfigurationProps {
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   run: <Value>(work: () => Promise<Value>, reportError?: boolean) => Promise<Value>;
+  undo: () => Promise<void>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;
@@ -367,7 +328,6 @@ interface RenderCanvasConfigurationProps {
 function renderCanvasConfiguration({
   configurationNode,
   selectedAnchor,
-  configurationController,
   projectID,
   dragging,
   configurationAnchorPending,
@@ -379,18 +339,16 @@ function renderCanvasConfiguration({
   onTaskAction,
   onDismissTaskActionError,
   run,
+  undo,
   setConfigurationNode,
   closeCanvasLayer,
   registerPromptEditorFlush,
 }: RenderCanvasConfigurationProps) {
-  return configurationNode &&
-    selectedAnchor?.nodeID === configurationNode &&
-    configurationController ? (
+  return configurationNode && selectedAnchor?.nodeID === configurationNode ? (
     <NodeConfiguration
       nodeID={configurationNode}
       projectID={projectID}
       anchor={selectedAnchor}
-      controller={configurationController}
       suspended={dragging || configurationAnchorPending}
       activeTask={configurationActiveTask}
       failureTask={configurationFailureTask}
@@ -400,10 +358,10 @@ function renderCanvasConfiguration({
       pendingTaskAction={configurationPendingTaskAction}
       onTaskAction={onTaskAction}
       enqueue={(work) => run(work, false)}
+      onUndo={undo}
       close={() => setConfigurationNode(null)}
       closeCanvasLayer={closeCanvasLayer}
       registerPromptEditorFlush={registerPromptEditorFlush}
-      suppressTrackedDraftFailure
     />
   ) : null;
 }

@@ -2,7 +2,9 @@ package undo
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/project"
@@ -15,8 +17,8 @@ type moveNodesCommand struct {
 
 func (moveNodesCommand) kind() string  { return KindMoveNodes }
 func (moveNodesCommand) label() string { return "移动节点" }
-func (cmd moveNodesCommand) undo(ctx context.Context, service *Service) error {
-	return service.projects.UpdateNodePositions(ctx, cmd.projectID, cmd.previous)
+func (cmd moveNodesCommand) undo(ctx context.Context, service *Service) (string, error) {
+	return "", service.projects.UpdateNodePositions(ctx, cmd.projectID, cmd.previous)
 }
 
 type createNodeCommand struct {
@@ -26,8 +28,8 @@ type createNodeCommand struct {
 
 func (createNodeCommand) kind() string  { return KindCreateNode }
 func (createNodeCommand) label() string { return "创建节点" }
-func (cmd createNodeCommand) undo(ctx context.Context, service *Service) error {
-	return service.projects.DeleteCanvasNodes(ctx, cmd.projectID, []string{cmd.nodeID})
+func (cmd createNodeCommand) undo(ctx context.Context, service *Service) (string, error) {
+	return "", service.projects.DeleteCanvasNodes(ctx, cmd.projectID, []string{cmd.nodeID})
 }
 
 type deleteSelectionCommand struct {
@@ -37,9 +39,32 @@ type deleteSelectionCommand struct {
 
 func (deleteSelectionCommand) kind() string  { return KindDeleteSelection }
 func (deleteSelectionCommand) label() string { return "删除画布元素" }
-func (cmd deleteSelectionCommand) undo(ctx context.Context, service *Service) error {
-	_, err := service.projects.RestoreCanvasNodes(ctx, cmd.projectID, cmd.snapshot)
-	return err
+func (cmd deleteSelectionCommand) undo(ctx context.Context, service *Service) (string, error) {
+	result, err := service.projects.RestoreCanvasNodes(ctx, cmd.projectID, cmd.snapshot)
+	if err != nil {
+		return "", err
+	}
+	return formatRestoreSkipNotice(result), nil
+}
+
+func formatRestoreSkipNotice(result node.RestoreNodesResult) string {
+	skipped := make([]string, 0, 4)
+	if result.SkippedNodeCount > 0 {
+		skipped = append(skipped, fmt.Sprintf("%d 个节点", result.SkippedNodeCount))
+	}
+	if result.SkippedAssetCount > 0 {
+		skipped = append(skipped, fmt.Sprintf("%d 个素材", result.SkippedAssetCount))
+	}
+	if result.SkippedVersionCount > 0 {
+		skipped = append(skipped, fmt.Sprintf("%d 个版本", result.SkippedVersionCount))
+	}
+	if result.SkippedReferenceCount > 0 {
+		skipped = append(skipped, fmt.Sprintf("%d 条失效连线", result.SkippedReferenceCount))
+	}
+	if len(skipped) == 0 {
+		return ""
+	}
+	return "已恢复，跳过 " + strings.Join(skipped, "、")
 }
 
 type addReferenceCommand struct {
@@ -49,8 +74,8 @@ type addReferenceCommand struct {
 
 func (addReferenceCommand) kind() string  { return KindAddReference }
 func (addReferenceCommand) label() string { return "添加连线" }
-func (cmd addReferenceCommand) undo(ctx context.Context, service *Service) error {
-	return service.nodes.RemoveNodeReference(ctx, cmd.sourceID, cmd.targetID)
+func (cmd addReferenceCommand) undo(ctx context.Context, service *Service) (string, error) {
+	return "", service.nodes.RemoveNodeReference(ctx, cmd.sourceID, cmd.targetID)
 }
 
 type removeReferenceCommand struct {
@@ -59,8 +84,8 @@ type removeReferenceCommand struct {
 
 func (removeReferenceCommand) kind() string  { return KindRemoveReference }
 func (removeReferenceCommand) label() string { return "移除连线" }
-func (cmd removeReferenceCommand) undo(ctx context.Context, service *Service) error {
-	return service.nodes.RestoreNodeReference(ctx, cmd.ref)
+func (cmd removeReferenceCommand) undo(ctx context.Context, service *Service) (string, error) {
+	return "", service.nodes.RestoreNodeReference(ctx, cmd.ref)
 }
 
 type nodeContentCommand struct {
@@ -70,9 +95,9 @@ type nodeContentCommand struct {
 
 func (nodeContentCommand) kind() string  { return KindNodeContent }
 func (nodeContentCommand) label() string { return "替换节点内容" }
-func (cmd nodeContentCommand) undo(ctx context.Context, service *Service) error {
+func (cmd nodeContentCommand) undo(ctx context.Context, service *Service) (string, error) {
 	_, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, cmd.restore)
-	return err
+	return "", err
 }
 
 type textBodyCommand struct {
@@ -85,17 +110,17 @@ type textBodyCommand struct {
 
 func (textBodyCommand) kind() string  { return KindTextBody }
 func (textBodyCommand) label() string { return "编辑文本内容" }
-func (cmd textBodyCommand) undo(ctx context.Context, service *Service) error {
+func (cmd textBodyCommand) undo(ctx context.Context, service *Service) (string, error) {
 	if cmd.prevAssetID == "" || cmd.prevSelectedVersionID != "" {
 		_, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, node.NodeContentRestore{
 			AssetID:           cmd.prevAssetID,
 			SelectedVersionID: cmd.prevSelectedVersionID,
 			TypeLocked:        cmd.prevTypeLocked,
 		})
-		return err
+		return "", err
 	}
 	_, err := service.nodes.UpdateTextNodeBody(ctx, cmd.nodeID, cmd.prevTextBody)
-	return err
+	return "", err
 }
 
 type editConfigCommand struct {
@@ -105,9 +130,9 @@ type editConfigCommand struct {
 
 func (editConfigCommand) kind() string  { return KindEditConfig }
 func (editConfigCommand) label() string { return "编辑节点配置" }
-func (cmd editConfigCommand) undo(ctx context.Context, service *Service) error {
+func (cmd editConfigCommand) undo(ctx context.Context, service *Service) (string, error) {
 	_, err := service.nodes.RestoreNodeConfigFields(ctx, cmd.nodeID, cmd.patch)
-	return err
+	return "", err
 }
 
 type selectVersionCommand struct {
@@ -118,16 +143,16 @@ type selectVersionCommand struct {
 
 func (selectVersionCommand) kind() string  { return KindSelectVersion }
 func (selectVersionCommand) label() string { return "切换版本" }
-func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) error {
+func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) (string, error) {
 	if _, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, cmd.restore); err != nil {
-		return err
+		return "", err
 	}
 	if cmd.inverseConfig != nil {
 		if _, err := service.nodes.RestoreNodeConfigFields(ctx, cmd.nodeID, *cmd.inverseConfig); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return "", nil
 }
 
 type renameNodeCommand struct {
@@ -138,9 +163,9 @@ type renameNodeCommand struct {
 
 func (renameNodeCommand) kind() string  { return KindRenameNode }
 func (renameNodeCommand) label() string { return "重命名节点" }
-func (cmd renameNodeCommand) undo(ctx context.Context, service *Service) error {
+func (cmd renameNodeCommand) undo(ctx context.Context, service *Service) (string, error) {
 	_, err := service.nodes.RestoreNodeName(ctx, cmd.nodeID, cmd.prevName, cmd.prevNameIsAuto)
-	return err
+	return "", err
 }
 
 type changeNodeTypeCommand struct {
@@ -153,11 +178,11 @@ type changeNodeTypeCommand struct {
 
 func (changeNodeTypeCommand) kind() string  { return KindChangeNodeType }
 func (changeNodeTypeCommand) label() string { return "切换节点类型" }
-func (cmd changeNodeTypeCommand) undo(ctx context.Context, service *Service) error {
+func (cmd changeNodeTypeCommand) undo(ctx context.Context, service *Service) (string, error) {
 	_, err := service.nodes.RestoreNodeType(
 		ctx, cmd.nodeID, cmd.prevType, cmd.prevName, cmd.prevNameIsAuto, cmd.inverseConfig,
 	)
-	return err
+	return "", err
 }
 
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []project.Position) error {

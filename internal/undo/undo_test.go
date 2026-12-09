@@ -462,3 +462,80 @@ func TestUndoConcurrentMultiProjectRace(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUndoDeleteSelectionReportsSkipNoticeWhenPeerDeleted(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "恢复跳过提示")
+	src, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "text", 10, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 120, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.undo.AddNodeReference(f.ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.DeleteCanvasSelection(f.ctx, proj.ID, []string{dst.Node.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// 通过内部服务直接删除上游节点（模拟不可逆物理清理/CLI 写入，不入撤销栈）
+	if err := f.projects.DeleteCanvasNodes(f.ctx, proj.ID, []string{src.Node.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindDeleteSelection {
+		t.Fatalf("undo delete = %#v, err=%v", res, err)
+	}
+	if res.Notice != "已恢复，跳过 1 条失效连线" {
+		t.Fatalf("notice = %q, want 已恢复，跳过 1 条失效连线", res.Notice)
+	}
+}
+
+func TestUndoRenameChangeTypeAndTextBody(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "节点属性撤销")
+	cn, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalName := cn.Node.Name
+
+	if _, err := f.undo.RenameNode(f.ctx, cn.Node.ID, "镜头 A"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.ChangeNodeType(f.ctx, cn.Node.ID, "text"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.undo.UpdateTextNodeBody(f.ctx, cn.Node.ID, "第一段正文"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 撤销文本内容
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindTextBody {
+		t.Fatalf("undo text body = %#v, err=%v", res, err)
+	}
+	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.TextBody != "" || got.CurrentAssetID != "" {
+		t.Fatalf("after undo text body = %#v", got)
+	}
+
+	// 2. 撤销节点类型切换
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindChangeNodeType {
+		t.Fatalf("undo type = %#v, err=%v", res, err)
+	}
+	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.Type != "image" || got.Name != "镜头 A" {
+		t.Fatalf("after undo type = %#v", got)
+	}
+
+	// 3. 撤销节点重命名
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindRenameNode {
+		t.Fatalf("undo rename = %#v, err=%v", res, err)
+	}
+	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.Name != originalName || !got.NameIsAuto {
+		t.Fatalf("after undo rename = %#v", got)
+	}
+}

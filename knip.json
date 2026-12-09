@@ -27,13 +27,7 @@
     "src/features/canvas/nodes/CanvasFlowNode.tsx": ["exports", "types"],
     "src/features/canvas/nodes/versionSelectorActions.tsx": ["exports"],
     "src/features/configuration/configurationReferences.tsx": ["exports"],
-    "src/features/configuration/draftControllerTypes.ts": ["types"],
-    "src/features/configuration/draftHelpers.ts": ["exports"],
     "src/features/configuration/draftOverwrite.ts": ["exports", "types"],
-    "src/features/configuration/draftReadiness.ts": ["types"],
-    "src/features/configuration/nodeDraftController.ts": ["types"],
-    "src/features/configuration/referenceAdmission.ts": ["types"],
-    "src/features/configuration/referencePickerChoices.tsx": ["exports"],
     "src/features/library/AssetUsageDialog.tsx": ["exports", "types"],
     "src/features/library/libraryTypes.ts": ["types"],
     "src/features/media/MediaScrubber.tsx": ["exports"],
@@ -44,7 +38,6 @@
     "src/lib/imeComposition.ts": ["exports"],
     "src/lib/taskState.ts": ["exports", "types"],
     "src/lib/uiTargets.ts": ["exports"],
-    "tests/helpers/draftController.ts": ["types"],
     "tests/helpers/factories.ts": ["exports"]
   }
 }

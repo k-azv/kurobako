@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { act, useState } from "react";
-import { ParameterControl } from "@/features/configuration/ConfigurationControls";
+import {
+  ConfigurationOptionsProvider,
+  ParameterControl,
+} from "@/features/configuration/ConfigurationControls";
 import { ConfigurationModelPicker } from "@/features/configuration/configurationFooter";
-import { ConfigurationOptionsProvider } from "@/features/configuration/configurationOptions";
-import type { ProviderManagerHandle } from "@/features/providers/ProviderManagerContext";
 import { hasOpenEscapeLayer } from "@/lib/uiTargets";
 import {
   events,
@@ -59,16 +60,12 @@ async function renderModelPicker({
     model_id: "alpha",
     input_mode: "",
   }),
-  providerManager = {
-    isOpen: false,
-    openProviderManager: () => {},
-    closeProviderManager: () => {},
-  },
+  onOpenProviders = () => {},
   changeModel = () => {},
 }: {
   models: ModelCapabilities[];
   current?: NodeDraft;
-  providerManager?: ProviderManagerHandle;
+  onOpenProviders?: () => void;
   changeModel?: (providerID: string, modelID: string) => void;
 }) {
   let setSuspended!: (value: boolean) => void;
@@ -91,8 +88,7 @@ async function renderModelPicker({
         modelDisplay={{ name: cur?.label ?? current.model_id, provider: cur?.provider_name ?? "" }}
         modelUnavailable={false}
         modelReason=""
-        providerManager={providerManager}
-        restoreDockFocus={() => {}}
+        onOpenProviders={onOpenProviders}
         models={models}
         draft={current}
         changeModel={changeModel}
@@ -162,7 +158,7 @@ describe("configuration comboboxes", () => {
     const picker = await renderModelPicker({
       models: sampleModels,
       changeModel: (providerID, modelID) => calls.push([providerID, modelID]),
-      providerManager: { isOpen: false, openProviderManager, closeProviderManager: () => {} },
+      onOpenProviders: openProviderManager,
     });
     const runAndWaitClose = async (msg: string, action: () => Promise<void>) => {
       await picker.open();
