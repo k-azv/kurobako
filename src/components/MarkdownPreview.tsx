@@ -22,12 +22,14 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   );
   if (empty) {
     return (
-      <div className="text-node-empty">
+      <div className="grid min-h-[94px] place-items-center text-[11.5px] text-ink-muted">
         <span>双击编辑正文</span>
       </div>
     );
   }
-  return <div className="markdown-preview">{content}</div>;
+  return (
+    <div className="markdown-preview max-h-[156px] overflow-hidden select-text">{content}</div>
+  );
 });
 
 function renderTokenSequence(tokens: MarkdownToken[], keyPrefix: string): ReactNode[] {
@@ -66,21 +68,42 @@ function renderOpenToken(token: MarkdownToken, children: MarkdownToken[], key: s
   const content = renderTokenSequence(children, key);
   switch (token.type) {
     case "paragraph_open":
-      return token.hidden ? <Fragment key={key}>{content}</Fragment> : <p key={key}>{content}</p>;
+      return token.hidden ? (
+        <Fragment key={key}>{content}</Fragment>
+      ) : (
+        <p key={key} className="mt-0 mb-[7px] text-[12.5px] leading-[1.6] text-ink-secondary">
+          {content}
+        </p>
+      );
     case "heading_open":
       return <Fragment key={key}>{renderHeading(token.tag, content)}</Fragment>;
     case "blockquote_open":
-      return <blockquote key={key}>{content}</blockquote>;
+      return (
+        <blockquote
+          key={key}
+          className="mt-0 mb-[7px] border-l-2 border-border-emphasis pl-[9px] text-[11.5px] leading-[1.55] text-ink-muted"
+        >
+          {content}
+        </blockquote>
+      );
     case "bullet_list_open":
-      return <ul key={key}>{content}</ul>;
+      return (
+        <ul key={key} className="mt-0 mb-[7px] pl-[17px]">
+          {content}
+        </ul>
+      );
     case "ordered_list_open":
       return (
-        <ol key={key} start={orderedListStart(token)}>
+        <ol key={key} start={orderedListStart(token)} className="mt-0 mb-[7px] pl-[17px]">
           {content}
         </ol>
       );
     case "list_item_open":
-      return <li key={key}>{content}</li>;
+      return (
+        <li key={key} className="text-xs leading-[1.55] text-ink-secondary">
+          {content}
+        </li>
+      );
     case "strong_open":
       return <strong key={key}>{content}</strong>;
     case "em_open":
@@ -105,19 +128,20 @@ function renderOpenToken(token: MarkdownToken, children: MarkdownToken[], key: s
 }
 
 function renderHeading(tag: string, content: ReactNode[]) {
+  const cls = "mt-0 mb-1.5 text-[13.5px] font-semibold leading-[1.4] text-ink-primary";
   switch (tag) {
     case "h1":
-      return <h1>{content}</h1>;
+      return <h1 className={cls}>{content}</h1>;
     case "h2":
-      return <h2>{content}</h2>;
+      return <h2 className={cls}>{content}</h2>;
     case "h3":
-      return <h3>{content}</h3>;
+      return <h3 className={cls}>{content}</h3>;
     case "h4":
-      return <h4>{content}</h4>;
+      return <h4 className={cls}>{content}</h4>;
     case "h5":
-      return <h5>{content}</h5>;
+      return <h5 className={cls}>{content}</h5>;
     default:
-      return <h6>{content}</h6>;
+      return <h6 className={cls}>{content}</h6>;
   }
 }
 
@@ -135,12 +159,18 @@ function renderStandaloneToken(token: MarkdownToken, key: string): ReactNode {
     case "html_block":
       return token.content;
     case "code_inline":
-      return <code key={key}>{token.content}</code>;
+      return (
+        <code key={key} className="rounded-xs bg-input px-1 py-px font-mono text-[11px]">
+          {token.content}
+        </code>
+      );
     case "code_block":
     case "fence":
       return (
         <pre key={key}>
-          <code>{token.content}</code>
+          <code className="rounded-xs bg-input px-1 py-px font-mono text-[11px]">
+            {token.content}
+          </code>
         </pre>
       );
     case "hardbreak":

@@ -95,15 +95,6 @@
     width: calc(100vw - 24px);
     max-height: calc(100vh - 24px);
   }
-
-  .text-editor-window {
-    width: calc(100vw - 24px);
-    height: min(620px, calc(100vh - 24px));
-  }
-
-  .text-editor-body .tiptap {
-    padding: 22px 24px;
-  }
 }
 
 @media (max-width: 480px) {
@@ -115,7 +106,7 @@
 
   .project-hud {
     flex: 1 1 100%;
-    border-radius: var(--radius-lg);
+    border-radius: var(--corner-lg);
   }
 
   .project-name-input {

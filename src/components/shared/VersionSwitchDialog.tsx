@@ -10,8 +10,10 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import { Button } from "@/components/ui/button";
 import { LoaderCircle } from "@/components/ui/icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 import { translateLibraryError } from "@/lib/errorMessages";
 import type { NodeVersion } from "@/api/client";
 import { isDraftPreviewConflict, type DraftPreviewPlan } from "@/lib/draftOverwrite";
@@ -98,9 +100,9 @@ function VersionDialogShell({
     >
       <DialogContent
         ref={dialogRef}
-        className="version-dialog"
+        className="version-dialog fixed grid max-h-[calc(100vh-20px)] w-[min(320px,calc(100vw-20px))] gap-2.5 overflow-auto rounded-lg border border-border-subtle bg-glass-popover px-3.5 pt-3 pb-3.5 text-ink-primary shadow-floating-composer ring-1 ring-inset ring-rim-resting outline-none pointer-events-auto transform-none"
         backdropClassName="version-dialog-backdrop"
-        viewportClassName="version-dialog-viewport"
+        viewportClassName="version-dialog-viewport z-[120] p-0"
         data-testid={testID}
         aria-labelledby={titleID}
         aria-describedby={description ? descriptionID : undefined}
@@ -118,11 +120,17 @@ function VersionDialogShell({
         }}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        <DialogTitle id={titleID} className="version-dialog-title">
+        <DialogTitle
+          id={titleID}
+          className="version-dialog-title m-0 text-sm font-semibold leading-[1.4] tabular-nums text-ink-primary"
+        >
           {title}
         </DialogTitle>
         {description ? (
-          <DialogDescription id={descriptionID} className="version-dialog-description">
+          <DialogDescription
+            id={descriptionID}
+            className="version-dialog-description -mt-0.5 mb-0 text-xs leading-[1.5] text-ink-secondary"
+          >
             {description}
           </DialogDescription>
         ) : null}
@@ -184,7 +192,11 @@ export function VersionSwitchDialog({
         onApplyConfigChange={state.setApplyConfig}
       />
       {state.error ? (
-        <p className="version-dialog-error" role="alert" data-testid="version-switch-error">
+        <p
+          className="m-0 text-[11px] leading-[1.45] tabular-nums text-status-failed"
+          role="alert"
+          data-testid="version-switch-error"
+        >
           {state.error}
         </p>
       ) : null}
@@ -429,21 +441,29 @@ function VersionSwitchBody({
     return (
       <>
         <p
-          className="version-dialog-partial"
+          className="m-0 rounded-sm bg-status-failed-soft px-2 py-[7px] text-[11px] leading-[1.45] tabular-nums text-status-failed ring-1 ring-inset ring-status-failed-border"
           data-status={partial.status}
           data-testid="version-switch-partial"
           role="alert"
         >
-          <strong>已选用 V{versionNumber}</strong>
+          <strong className="mb-[3px] block font-semibold text-ink-primary">
+            已选用 V{versionNumber}
+          </strong>
           <span>{partial.message}</span>
         </p>
         {previewLoading ? (
-          <p className="version-dialog-preview-status" role="status">
+          <p
+            className="m-0 text-[11px] leading-[1.45] tabular-nums text-ink-secondary"
+            role="status"
+          >
             正在重新读取草稿差异
           </p>
         ) : null}
         {previewError ? (
-          <p className="version-dialog-error" role="alert">
+          <p
+            className="m-0 text-[11px] leading-[1.45] tabular-nums text-status-failed"
+            role="alert"
+          >
             {previewError}
           </p>
         ) : null}
@@ -453,9 +473,10 @@ function VersionSwitchBody({
   }
   return (
     <>
-      <label className="version-dialog-check">
+      <label className="flex cursor-pointer items-center gap-2 select-none text-xs leading-[1.4] text-ink-secondary">
         <input
           type="checkbox"
+          className="m-0 size-3.5 accent-ink-primary"
           data-testid="version-switch-apply-checkbox"
           checked={applyConfig}
           disabled={busy}
@@ -464,12 +485,12 @@ function VersionSwitchBody({
         <span>同时应用此版本配置到草稿</span>
       </label>
       {applyConfig && previewLoading ? (
-        <p className="version-dialog-preview-status" role="status">
+        <p className="m-0 text-[11px] leading-[1.45] tabular-nums text-ink-secondary" role="status">
           正在读取草稿差异
         </p>
       ) : null}
       {previewError ? (
-        <p className="version-dialog-error" role="alert">
+        <p className="m-0 text-[11px] leading-[1.45] tabular-nums text-status-failed" role="alert">
           {previewError}
         </p>
       ) : null}
@@ -507,19 +528,19 @@ function VersionSwitchFooter({
   if (previewRetryRequired) onClick = onRetryPreview;
   else if (partial) onClick = onRetry;
   return (
-    <footer className="version-dialog-actions">
-      <button
-        className="version-dialog-secondary nodrag nowheel"
-        type="button"
+    <footer className="flex justify-end gap-1.5">
+      <Button
+        variant="secondary"
+        className="nodrag nowheel h-[30px] gap-[5px] bg-interactive-hover px-3.5 text-xs font-semibold text-ink-secondary shadow-none ring-0 hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
         data-testid="version-switch-cancel"
         disabled={busy}
         onClick={onClose}
       >
         {partial ? "关闭" : "取消"}
-      </button>
-      <button
-        className="version-dialog-primary nodrag nowheel"
-        type="button"
+      </Button>
+      <Button
+        variant="primary"
+        className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold hover:not-disabled:scale-100 disabled:opacity-[0.55]"
         data-testid={retryControl.testID}
         disabled={disabled}
         aria-busy={busy || previewLoading || (!previewRetryRequired && previewBlocked)}
@@ -527,7 +548,7 @@ function VersionSwitchFooter({
       >
         {busy || previewLoading ? <LoaderCircle className="spin" size={12} /> : null}
         <span>{retryControl.label}</span>
-      </button>
+      </Button>
     </footer>
   );
 }
@@ -583,13 +604,21 @@ export function VersionDeleteDialog({
   let feedback: React.JSX.Element | null = null;
   if (error) {
     feedback = (
-      <p className="version-dialog-error" role="alert" data-testid="version-delete-error">
+      <p
+        className="m-0 text-[11px] leading-[1.45] tabular-nums text-status-failed"
+        role="alert"
+        data-testid="version-delete-error"
+      >
         {error}
       </p>
     );
   } else if (blockedReason) {
     feedback = (
-      <p className="version-dialog-error" role="alert" data-testid="version-delete-blocked">
+      <p
+        className="m-0 text-[11px] leading-[1.45] tabular-nums text-status-failed"
+        role="alert"
+        data-testid="version-delete-blocked"
+      >
         {blockedReason}
       </p>
     );
@@ -606,31 +635,34 @@ export function VersionDeleteDialog({
       testID="version-delete-dialog"
     >
       <div
-        className={`version-dialog-preview${kind === "audio" ? " is-audio" : ""}`}
+        className={cn(
+          "relative grid w-full place-items-center overflow-hidden rounded-sm bg-sunken ring-1 ring-inset ring-rim-resting [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover",
+          kind === "audio" ? "h-[72px]" : "h-[118px]",
+        )}
         data-testid="version-delete-preview"
       >
         <VersionVisual version={version} kind={kind} />
         {kind === "audio" && version.media ? (
-          <span className="version-dialog-duration">
+          <span className="absolute right-[7px] bottom-1.5 rounded-xs bg-media-overlay px-[5px] py-px font-mono text-[11px] font-semibold tabular-nums text-ink-primary">
             {formatPlaybackTime(version.media.duration_ms / 1000)}
           </span>
         ) : null}
       </div>
       {feedback}
-      <footer className="version-dialog-actions">
-        <button
+      <footer className="flex justify-end gap-1.5">
+        <Button
           ref={cancelRef}
-          className="version-dialog-secondary nodrag nowheel"
-          type="button"
+          variant="secondary"
+          className="nodrag nowheel h-[30px] gap-[5px] bg-interactive-hover px-3.5 text-xs font-semibold text-ink-secondary shadow-none ring-0 hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
           data-testid="version-delete-cancel"
           disabled={busy}
           onClick={onClose}
         >
           取消
-        </button>
-        <button
-          className="version-dialog-danger nodrag nowheel"
-          type="button"
+        </Button>
+        <Button
+          variant="secondary"
+          className="nodrag nowheel h-[30px] gap-[5px] bg-status-danger-strong px-3.5 text-xs font-semibold text-ink-on-strong shadow-none ring-0 hover:not-disabled:bg-status-danger-strong-hover disabled:opacity-[0.55]"
           data-testid="version-delete-confirm"
           disabled={busy || Boolean(blockedReason)}
           aria-busy={busy}
@@ -638,7 +670,7 @@ export function VersionDeleteDialog({
         >
           {busy ? <LoaderCircle className="spin" size={12} /> : null}
           <span>删除版本</span>
-        </button>
+        </Button>
       </footer>
     </VersionDialogShell>
   );

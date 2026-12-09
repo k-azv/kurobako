@@ -413,7 +413,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     await tap(viewRetry, "version-trigger-node");
     await flushMicrotasks(2);
     open(viewRetry, "version-load-error-node");
-    expect(viewRetry.container.querySelector(".version-loading")).toBeNull();
+    expect(viewRetry.queryTestID("version-loading-node")).toBeNull();
     await tap(viewRetry, "version-load-retry-node");
     await flushMicrotasks(2);
     expect(activeSpy).toHaveBeenCalledTimes(2);

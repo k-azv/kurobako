@@ -24,6 +24,8 @@ import {
   type Viewport,
 } from "@xyflow/react";
 import { AnimatePresence } from "motion/react";
+import { Button } from "@/components/ui/button";
+import { Surface } from "@/components/ui/surface";
 import type { CanvasNode, Position } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
@@ -385,7 +387,7 @@ function CanvasFlowSurface(input: CanvasSurfaceProps): ReactElement {
       className="flow-canvas"
       data-testid="flow-canvas"
     >
-      <Background gap={24} color="rgba(255, 255, 255, 0.06)" bgColor="#08090C" />
+      <Background gap={24} color="var(--canvas-dot)" bgColor="var(--surface-canvas)" />
       {input.children}
     </ReactFlow>
   );
@@ -557,50 +559,69 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   {draftOverwriteOverlay}
 
                   {notice && !error && !positionError && !detachedPromptError ? (
-                    <div className="canvas-notice" role="status" data-testid="canvas-notice">
+                    <Surface
+                      variant="hud"
+                      radius="pill"
+                      className="pointer-events-none absolute bottom-[72px] left-1/2 z-[80] max-w-[min(560px,calc(100%-48px))] -translate-x-1/2 border border-status-done/30 bg-glass-panel px-3.5 py-[9px] text-xs font-medium text-ink-primary"
+                      role="status"
+                      data-testid="canvas-notice"
+                    >
                       {notice}
-                    </div>
+                    </Surface>
                   ) : null}
 
                   {error || positionError || detachedPromptError ? (
-                    <div className="canvas-error" role="alert">
+                    <Surface
+                      variant="hud"
+                      radius="sm"
+                      rim="none"
+                      className="canvas-error absolute bottom-[72px] left-1/2 z-[80] max-w-[min(640px,calc(100%-48px))] -translate-x-1/2 border border-status-failed-border bg-panel px-[13px] py-[9px] text-[11px] text-status-failed"
+                      role="alert"
+                      data-testid="canvas-error"
+                    >
                       {error ? <span>{error}</span> : null}
                       {positionError ? (
                         <>
                           <span>节点位置保存失败：{positionError}</span>
-                          <span className="canvas-error-actions">
-                            <button
-                              type="button"
+                          <span className="ml-2 inline-flex items-center gap-1.5">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
                               data-testid="retry-position-save"
                               onClick={() => void retryFailedPositions().catch(() => {})}
                             >
                               重试保存位置
-                            </button>
+                            </Button>
                           </span>
                         </>
                       ) : null}
                       {detachedPromptError ? (
                         <>
                           <span>提示词尚未保存：{detachedPromptError}</span>
-                          <span className="canvas-error-actions">
-                            <button
-                              type="button"
+                          <span className="ml-2 inline-flex items-center gap-1.5">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
                               data-testid="retry-detached-prompt-save"
                               onClick={() => void retryDetachedPromptSaves().catch(() => {})}
                             >
                               重试保存提示词
-                            </button>
-                            <button
-                              type="button"
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
                               data-testid="discard-detached-prompt-save"
                               onClick={discardDetachedPromptSaves}
                             >
                               放弃未保存提示词
-                            </button>
+                            </Button>
                           </span>
                         </>
                       ) : null}
-                    </div>
+                    </Surface>
                   ) : null}
                 </div>
               </NodeResizeContext>

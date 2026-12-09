@@ -74,7 +74,10 @@ function VideoPlayer({
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
     >
-      <div ref={playback.surface} className="video-surface">
+      <div
+        ref={playback.surface}
+        className="relative overflow-hidden bg-sunken [&_video]:block [&_video]:h-auto [&_video]:w-full [&_video]:object-cover"
+      >
         <video
           ref={playback.mediaRef}
           preload="metadata"
@@ -84,8 +87,9 @@ function VideoPlayer({
           {...playback.handlers}
         />
         <button
-          className="video-inline-play nodrag"
+          className="video-inline-play nodrag absolute top-1/2 left-1/2 z-[5] grid size-[38px] -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay text-ink-primary ring-1 ring-inset ring-interactive-strong transition-[background,transform] duration-[180ms] ease-optical hover:scale-[1.06] hover:bg-glass-panel"
           type="button"
+          data-media-focus="outer"
           aria-label={playback.paused ? "播放视频" : "暂停视频"}
           data-testid={`video-play-${id}`}
           onPointerDown={(event) => event.stopPropagation()}
@@ -103,7 +107,7 @@ function VideoPlayer({
         </button>
         {playback.paused ? null : (
           <div
-            className="video-inline-scrubber nodrag"
+            className="video-inline-scrubber nodrag absolute bottom-2 left-1/2 z-[5] w-[142px] -translate-x-1/2 rounded-pill bg-media-overlay px-2 py-[5px]"
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
@@ -118,7 +122,10 @@ function VideoPlayer({
           </div>
         )}
         {playback.error ? (
-          <span className="media-inline-error" role="alert">
+          <span
+            className="absolute inset-x-2 bottom-2 z-[7] rounded-xs bg-panel px-[7px] py-1 text-[11px] text-status-failed ring-1 ring-inset ring-status-failed-border"
+            role="alert"
+          >
             {playback.error}
           </span>
         ) : null}

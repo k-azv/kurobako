@@ -586,7 +586,7 @@ function CanvasMenuSurface({
       align="start"
       sideOffset={menu.kind === "pane" ? 0 : 8}
       finalFocus={finalFocus}
-      className="canvas-context-menu"
+      className="min-w-[188px]"
       testID={testID}
       ariaLabel="画布菜单"
     >

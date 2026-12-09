@@ -3,6 +3,7 @@ import type { MediaPreview, TaskSummary } from "@/api/client";
 import { MediaScrubber, formatPlaybackTime } from "@/components/shared/MediaScrubber";
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
+import { cn } from "@/lib/utils";
 import { VersionSelector } from "./VersionSelector";
 
 const audioWaveHeights = [7, 14, 18, 11, 15] as const;
@@ -41,7 +42,7 @@ export function AudioNode({
           />
         }
       >
-        <EmptyMediaNode kind="音频" />
+        <EmptyMediaNode kind="音频" compact />
       </NodeFrame>
     );
   }
@@ -75,7 +76,7 @@ function AudioPlayer({
       nodeID={id}
       name={data.name}
       variant="audio"
-      mainCardClassName={playback.paused ? "" : "is-expanded"}
+      mainCardClassName={playback.paused ? "" : "is-expanded h-[88px]"}
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
       afterCard={
@@ -89,18 +90,19 @@ function AudioPlayer({
         />
       }
     >
-      <div ref={playback.surface} className="audio-node-shell">
+      <div ref={playback.surface} className="flex h-full min-h-0 min-w-0 flex-col">
         <audio
-          className="native-media-element"
+          className="hidden"
           aria-hidden="true"
           ref={playback.mediaRef}
           preload="metadata"
           {...playback.handlers}
         />
-        <div className="audio-main-row">
+        <div className="flex w-full min-w-0 flex-none items-center gap-2.5">
           <button
-            className="audio-play-circle nodrag"
+            className="audio-play-circle nodrag grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-hover text-ink-primary transition-[background,transform] duration-[160ms] ease-optical hover:scale-[1.05] hover:bg-interactive-strong"
             type="button"
+            data-media-focus="outer"
             aria-label={playback.paused ? "播放音频" : "暂停音频"}
             data-testid={`audio-play-${id}`}
             onPointerDown={(event) => event.stopPropagation()}
@@ -116,33 +118,54 @@ function AudioPlayer({
               <Pause size={15} fill="currentColor" />
             )}
           </button>
-          <span className="audio-node-meta">
-            <strong>{media.name || "音频内容"}</strong>
-            <small>{formatPlaybackTime(playback.duration)}</small>
+          <span className="grid min-w-0 flex-1 gap-px">
+            <strong className="truncate text-[13px] font-semibold leading-[1.35] text-ink-primary">
+              {media.name || "音频内容"}
+            </strong>
+            <small className="font-mono text-[11px] tabular-nums text-ink-muted">
+              {formatPlaybackTime(playback.duration)}
+            </small>
           </span>
           <div
-            className={`audio-wave${playback.paused ? "" : " playing"}`}
+            className={cn(
+              "audio-wave ml-auto flex h-[18px] flex-none items-center gap-[2.5px]",
+              !playback.paused && "playing",
+            )}
             data-testid={`audio-waveform-${id}`}
             aria-hidden="true"
           >
             {audioWaveHeights.map((height, index) => (
-              <span key={`${height}-${index}`} style={{ height }} />
+              <span
+                key={`${height}-${index}`}
+                className="w-[2.5px] flex-none origin-center rounded-micro bg-ink-primary"
+                style={{ height }}
+              />
             ))}
           </div>
         </div>
-        <div className="audio-scrubber-row">
+        <div
+          className={cn(
+            "audio-scrubber-row flex flex-none items-center overflow-hidden transition-[max-height,opacity,margin-top] duration-[260ms,220ms,260ms] ease-optical",
+            playback.paused ? "max-h-0 opacity-0" : "mt-2 max-h-[22px] opacity-100",
+          )}
+        >
           <MediaScrubber
             testID={`audio-scrubber-${id}`}
             label="音频进度"
             value={playback.position}
             max={playback.duration}
-            className="audio-progress"
+            className="h-[22px] w-full flex-1 [&_.media-scrubber-track]:bg-ink-primary/35"
             onSeek={playback.seek}
           />
-          <span className="audio-elapsed">{formatPlaybackTime(playback.position)}</span>
+          <span className="flex-none whitespace-nowrap font-mono text-[11px] tabular-nums text-ink-primary/80">
+            {formatPlaybackTime(playback.position)}
+          </span>
         </div>
         {playback.error ? (
-          <span className="media-inline-error" role="alert">
+          <span
+            className="absolute inset-x-2 bottom-2 z-[7] rounded-xs bg-panel px-[7px] py-1 text-[11px] text-status-failed ring-1 ring-inset ring-status-failed-border"
+            role="alert"
+          >
             {playback.error}
           </span>
         ) : null}

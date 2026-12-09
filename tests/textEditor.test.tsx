@@ -150,14 +150,16 @@ describe("TextEditor format toolbar", () => {
     await renderTextEditor();
     const attr = (sel: string, name: string) =>
       [...document.querySelectorAll(sel)].map((el) => el.getAttribute(name)).join(",");
-    expect(attr(".text-editor-format-group", "aria-label")).toBe("行内格式,段落格式");
-    expect(attr(".text-editor-format-group", "role")).toBe("group,group");
+    expect(attr('[data-testid="text-editor-format"] [role="group"]', "aria-label")).toBe(
+      "行内格式,段落格式",
+    );
+    expect(attr('[data-testid="text-editor-format"] [role="group"]', "role")).toBe("group,group");
     const labels = "加粗,斜体,标题,引用,项目列表,有序列表";
-    expect(attr(".text-editor-format-button", "aria-label")).toBe(labels);
-    const divider = document.querySelector(".text-editor-format > .text-editor-format-divider");
+    expect(attr('[data-testid="text-editor-format"] button', "aria-label")).toBe(labels);
+    const divider = document.querySelector('[data-testid="text-editor-format"] > [role="separator"]');
     expect(divider).not.toBeNull();
-    expect(document.querySelector(".text-editor-format .text-editor-close")).toBeNull();
-    const closeBtn = document.querySelector(".text-editor-toolbar .text-editor-close");
+    expect(document.querySelector('[data-testid="text-editor-format"] [data-testid="close-text-editor"]')).toBeNull();
+    const closeBtn = document.querySelector('[data-testid="text-editor-toolbar"] [data-testid="close-text-editor"]');
     expect(closeBtn?.textContent).toBe("完成");
   });
 

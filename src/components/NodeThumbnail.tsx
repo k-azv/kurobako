@@ -13,7 +13,14 @@ export interface NodeThumbnailProps {
 
 export function NodeThumbnail({ kind, media, className }: NodeThumbnailProps): ReactElement {
   return (
-    <span className={cn("node-thumbnail", className)} data-node-kind={kind} aria-hidden="true">
+    <span
+      className={cn(
+        "node-thumbnail grid place-items-center overflow-hidden rounded-xs bg-interactive-rest text-ink-secondary [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover",
+        className,
+      )}
+      data-node-kind={kind}
+      aria-hidden="true"
+    >
       {nodeThumbnailVisual(kind, media)}
     </span>
   );

@@ -14,8 +14,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Markdown } from "tiptap-markdown";
+import { Button } from "@/components/ui/button";
+import { Divider } from "@/components/ui/divider";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote } from "@/components/ui/icons";
 import { ImeComposition } from "@/lib/imeComposition";
+import { cn } from "@/lib/utils";
 
 export interface TextEditorSourceRect {
   left: number;
@@ -382,9 +385,14 @@ function FormatButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      className="text-editor-format-button"
-      type="button"
+    <Button
+      variant="ghost"
+      className={cn(
+        "h-7 w-[30px] rounded-xs border p-0 text-ink-secondary transition-[background,border-color,color] duration-[160ms] ease-optical disabled:cursor-default disabled:opacity-[0.42]",
+        active
+          ? "border-border-strong bg-interactive-active text-ink-primary"
+          : "border-transparent bg-transparent hover:border-border-strong hover:bg-interactive-active hover:text-ink-primary",
+      )}
       aria-label={label}
       title={label}
       aria-pressed={active}
@@ -392,7 +400,7 @@ function FormatButton({
       onClick={onClick}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -415,8 +423,8 @@ function TextEditorFormatToolbar({
     }),
   });
   return (
-    <div className="text-editor-format">
-      <div className="text-editor-format-group" role="group" aria-label="行内格式">
+    <div className="flex items-center gap-[5px]" data-testid="text-editor-format">
+      <div className="inline-flex items-center gap-1" role="group" aria-label="行内格式">
         <FormatButton
           label="加粗"
           active={active.bold}
@@ -434,8 +442,8 @@ function TextEditorFormatToolbar({
           <Italic size={15} />
         </FormatButton>
       </div>
-      <span className="text-editor-format-divider" aria-hidden="true" />
-      <div className="text-editor-format-group" role="group" aria-label="段落格式">
+      <Divider orientation="vertical" className="mx-1.5 h-4 bg-border-strong" />
+      <div className="inline-flex items-center gap-1" role="group" aria-label="段落格式">
         <FormatButton
           label="标题"
           active={active.heading}
@@ -568,7 +576,7 @@ function renderTextEditorSurface({
 }: RenderTextEditorSurfaceProps) {
   return (
     <motion.div
-      className="text-editor-backdrop"
+      className="fixed inset-0 z-[2000] grid place-items-center bg-scrim p-6"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -578,7 +586,8 @@ function renderTextEditorSurface({
     >
       <motion.section
         ref={windowRef}
-        className="text-editor-window"
+        className="text-editor-window flex h-[min(620px,72vh)] w-[min(1024px,80vw)] origin-top-left flex-col overflow-hidden rounded-xl bg-panel shadow-floating-composer ring-1 ring-inset ring-rim-resting max-[760px]:h-[min(620px,calc(100vh-24px))] max-[760px]:w-[calc(100vw-24px)]"
+        data-testid="text-editor-window"
         initial={surfaceMotion.windowInitial}
         animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
         exit={surfaceMotion.windowExit}
@@ -604,20 +613,24 @@ function renderTextEditorSurface({
           }
         }}
       >
-        <header className="text-editor-toolbar">
+        <header
+          className="flex items-center justify-between gap-3 border-b border-border-subtle bg-interactive-subtle py-3 pr-4 pl-2.5"
+          data-testid="text-editor-toolbar"
+        >
           <TextEditorFormatToolbar editor={editor} readOnly={readOnly} />
-          <button
-            className="text-editor-close"
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-7 flex-none border border-border-strong bg-interactive-rest px-3.5 text-[11px] font-bold text-ink-primary shadow-none ring-0 hover:scale-[1.03] hover:border-rim-focused hover:bg-interactive-active"
             aria-label="完成正文编辑"
             data-testid="close-text-editor"
             onClick={closeEditor}
           >
             完成
-          </button>
+          </Button>
         </header>
         <div
-          className="text-editor-body"
+          className="text-editor-body min-h-0 flex-1 overflow-auto"
           onKeyDown={(event) => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
               event.stopPropagation();

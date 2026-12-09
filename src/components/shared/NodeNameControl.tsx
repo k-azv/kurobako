@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactEleme
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
+import { cn } from "@/lib/utils";
 
 export type NodeNameSurface = "floating" | "dock";
 
@@ -52,11 +53,26 @@ export function NodeNameControl({ nodeID, name, surface }: NodeNameControlProps)
   };
 
   return (
-    <span className={`node-name-control${isEditing ? " is-editing" : ""}`} data-surface={surface}>
+    <span
+      className={cn(
+        "node-name-control min-w-0",
+        surface === "dock"
+          ? "static max-w-[148px] flex-[0_1_auto]"
+          : "absolute bottom-[calc(100%+6px)] left-[2px] z-[7] max-w-[calc(100%-4px)]",
+        isEditing && "is-editing",
+      )}
+      data-surface={surface}
+    >
       <button
         ref={triggerRef}
         type="button"
-        className="node-name-trigger nodrag"
+        className={cn(
+          "node-name-trigger nodrag w-full min-w-0 cursor-text truncate rounded-xs border-0 bg-transparent text-left text-[11px] font-medium leading-[1.35] tracking-[0.01em] text-ink-secondary transition-[background-color,color,opacity] duration-[160ms] ease-optical hover:bg-interactive-rest motion-reduce:transition-none",
+          isEditing ? "hidden" : "block",
+          surface === "dock"
+            ? "min-h-6 px-[5px] py-0.5 opacity-[0.82] hover:text-ink-primary hover:opacity-100"
+            : "px-1 py-px opacity-[0.72]",
+        )}
         hidden={isEditing}
         data-testid={`node-name-label-${surface}-${nodeID}`}
         data-node-name={nodeID}
@@ -143,7 +159,12 @@ function NodeNameEditor({ nodeID, initialValue, surface }: NodeNameEditorProps):
     <input
       ref={inputRef}
       type="text"
-      className="node-name-editor nodrag nowheel"
+      className={cn(
+        "node-name-editor nodrag nowheel max-w-full rounded-xs border border-border-strong bg-panel text-[11px] font-medium leading-[1.35] text-ink-primary outline-none focus:border-ink-primary/40",
+        surface === "dock"
+          ? "min-h-6 w-[148px] px-1.5 py-0.5"
+          : "min-h-[22px] w-[180px] px-1.5 py-px",
+      )}
       data-testid={`node-name-input-${surface}-${nodeID}`}
       aria-label={`重命名节点 ${initialValue}`}
       value={value}

@@ -4,8 +4,10 @@ import type { MediaPreview, TaskSummary } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import { taskNodeOverlayState } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
+import { Chip } from "@/components/ui/chip";
 import { NodeResizeContext } from "@/features/canvas/contexts";
 import { NodeNameControl } from "@/components/shared/NodeNameControl";
+import { cn } from "@/lib/utils";
 
 interface CanvasNodeData extends Record<string, unknown> {
   name: string;
@@ -20,9 +22,22 @@ interface CanvasNodeData extends Record<string, unknown> {
 
 export type CanvasFlowNode = FlowNode<CanvasNodeData, NodeKind>;
 
-export function EmptyMediaNode({ kind }: { kind: string }): React.JSX.Element {
+export function EmptyMediaNode({
+  kind,
+  compact = false,
+}: {
+  kind: string;
+  compact?: boolean;
+}): React.JSX.Element {
   return (
-    <div className="empty-media-node" aria-label={`导入${kind}`} role="img">
+    <div
+      className={cn(
+        "empty-media-node grid w-full place-items-center rounded-sm border border-dashed border-interactive-strong bg-panel/72 text-ink-secondary",
+        compact ? "h-full min-h-0 p-0" : "min-h-[126px] p-[18px]",
+      )}
+      aria-label={`导入${kind}`}
+      role="img"
+    >
       <svg
         width="22"
         height="22"
@@ -64,6 +79,17 @@ function useNodeInternals(nodeID: string, target: RefObject<HTMLElement | null>)
   }, [nodeID, onResize, target, updateNodeInternals]);
 }
 
+function taskChipVariant(tone: "active" | "uncertain" | "failed"): "status" | "warning" | "danger" {
+  switch (tone) {
+    case "failed":
+      return "danger";
+    case "uncertain":
+      return "warning";
+    case "active":
+      return "status";
+  }
+}
+
 interface NodeFrameProps {
   nodeID: string;
   name: string;
@@ -94,11 +120,15 @@ export function NodeFrame({
   return (
     <article
       ref={root}
-      className={`canvas-node ${variant}-node${hidden ? " is-editor-source" : ""}`}
+      className={cn(
+        "canvas-node w-[224px] overflow-visible text-ink-primary",
+        `${variant}-node`,
+        hidden && "is-editor-source",
+      )}
       data-task-locked={taskLocked ? "true" : undefined}
       aria-busy={taskLocked ? "true" : undefined}
     >
-      <div className="node-main-anchor">
+      <div className="relative w-[224px]">
         <NodeNameControl nodeID={nodeID} name={name} surface="floating" />
         <Handle
           type="target"
@@ -113,22 +143,33 @@ export function NodeFrame({
           aria-label="输出连接"
         />
         <div
-          className={`node-main-card ${variant}-node-card ${mainCardClassName}`.trim()}
+          className={cn(
+            "node-main-card relative z-[6] w-[224px] overflow-hidden rounded-sm bg-panel shadow-aperture-resting outline-none transition-[box-shadow,height] duration-[180ms,300ms] ease-optical",
+            `${variant}-node-card`,
+            variant === "text" && "min-h-[126px] max-h-[188px] bg-elevated",
+            variant === "video" && "bg-sunken",
+            variant === "audio" &&
+              "flex h-16 flex-col px-3.5 py-3 transition-[height,box-shadow] duration-[300ms,180ms] ease-optical",
+            mainCardClassName,
+          )}
           data-canvas-main-card={nodeID}
           tabIndex={-1}
         >
           {children}
           {taskOverlay && displayTask ? (
-            <div className="node-task-overlay" data-task-tone={taskOverlay.tone}>
+            <div
+              className="pointer-events-none absolute inset-0 z-[8] overflow-hidden rounded-sm"
+              data-task-tone={taskOverlay.tone}
+            >
               {taskOverlay.showProgress ? (
                 <div
-                  className="node-task-progress"
+                  className="node-task-progress absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-ink-primary/10"
                   data-testid={`node-task-progress-${nodeID}`}
                   data-indeterminate={taskOverlay.progress === undefined ? "true" : "false"}
                   aria-hidden="true"
                 >
                   <span
-                    className="node-task-progress-fill"
+                    className="node-task-progress-fill block h-full bg-status-running transition-[width] duration-[260ms] ease-optical"
                     style={
                       taskOverlay.progress === undefined
                         ? undefined
@@ -137,8 +178,14 @@ export function NodeFrame({
                   />
                 </div>
               ) : null}
-              <span
-                className="node-task-badge"
+              <Chip
+                variant={taskChipVariant(taskOverlay.tone)}
+                size="xs"
+                tabular
+                className={cn(
+                  "absolute top-1.5 right-1.5 min-h-[18px] bg-media-overlay py-0.5 pr-[7px] pl-1.5 text-[11px] font-semibold leading-[1.35] [&_svg]:flex-none",
+                  taskOverlay.tone === "active" && "text-status-running",
+                )}
                 data-testid={`node-task-badge-${nodeID}`}
                 data-task-status={displayTask.status}
                 title={
@@ -153,7 +200,7 @@ export function NodeFrame({
                   <CircleAlert size={11} />
                 )}
                 <span>{taskOverlay.badgeLabel}</span>
-              </span>
+              </Chip>
             </div>
           ) : null}
         </div>

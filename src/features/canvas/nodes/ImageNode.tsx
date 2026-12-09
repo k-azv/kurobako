@@ -63,7 +63,7 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
   return (
     <div
       ref={holder}
-      className="image-preview"
+      className="image-preview m-0 grid w-full place-items-center overflow-hidden bg-sunken [&_img]:block [&_img]:size-full [&_img]:object-cover"
       style={{ aspectRatio: ratio }}
       data-media-width={media.width}
       data-media-height={media.height}
@@ -72,7 +72,7 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
       {entered ? (
         <img src={previewURL} alt={media.name || "图片内容"} draggable={false} decoding="async" />
       ) : (
-        <span className="image-preview-placeholder">图片预览</span>
+        <span className="text-[11px] text-ink-muted">图片预览</span>
       )}
     </div>
   );

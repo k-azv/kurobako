@@ -256,7 +256,7 @@ def _verify_tiptap_and_markdown(automation: Automation, text_node: str, ctx: Sui
     flush_pending(automation)
     after_init = get_node(automation, text_node)
     assert after_init["current_asset_id"] == before_init["current_asset_id"] and after_init["text_body"] == before_init["text_body"]
-    assert automation.eval("return [...document.querySelectorAll('.text-editor-format-button')].map(b=>b.getAttribute('aria-label'));") == [
+    assert automation.eval("return [...document.querySelectorAll('[data-testid=text-editor-format] button')].map(b=>b.getAttribute('aria-label'));") == [
         "加粗", "斜体", "标题", "引用", "项目列表", "有序列表"
     ]
 

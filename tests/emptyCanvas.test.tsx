@@ -138,7 +138,7 @@ describe("empty canvas", () => {
       project,
     });
     await waitFor(
-      () => Boolean(document.querySelector(".canvas-error[role=alert]")),
+      () => Boolean(view.queryTestID("canvas-error")),
       "canvas error",
     );
     expect(view.queryTestID("empty-canvas-guide")).toBeNull();

@@ -29,6 +29,7 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { translateLibraryError } from "@/lib/errorMessages";
+import { cn } from "@/lib/utils";
 import { renderAudioVersionStack, renderFloatingVersionStack } from "./versionSelectorViews";
 
 const VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS = 600;
@@ -90,7 +91,6 @@ function VersionContextMenu({
       align="start"
       sideOffset={6}
       finalFocus={focusReturn.finalFocus}
-      className="version-context-menu"
       testID="version-context-menu"
       ariaLabel={`版本 V${menu.version.version_number} 菜单`}
     >
@@ -149,6 +149,14 @@ function versionDeleteBlockedReason(
   return "";
 }
 
+function feedbackToneClass(status: VersionApplyFeedback["status"]): string {
+  if (status === "applied") return "text-status-done";
+  if (status === "write-failed" || status === "reload-failed" || status === "preview-changed") {
+    return "text-status-failed";
+  }
+  return "text-ink-secondary";
+}
+
 function renderVersionApplyFeedback(feedback: VersionApplyFeedback | null): ReactElement | null {
   if (!feedback) return null;
   const role =
@@ -159,7 +167,10 @@ function renderVersionApplyFeedback(feedback: VersionApplyFeedback | null): Reac
       : "alert";
   return (
     <div
-      className={`version-apply-feedback is-${feedback.status}`}
+      className={cn(
+        "version-apply-feedback mt-1 max-w-full rounded-xs bg-glass-popover px-[7px] py-1 text-[11px] leading-[1.4] tabular-nums shadow-card-sm [overflow-wrap:anywhere]",
+        feedbackToneClass(feedback.status),
+      )}
       data-testid="version-apply-feedback"
       data-version-id={feedback.versionID}
       data-status={feedback.status}

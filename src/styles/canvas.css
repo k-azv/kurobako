@@ -14,7 +14,7 @@
 }
 
 .flow-canvas {
-  background: #08090c;
+  background: var(--surface-canvas);
 }
 
 .ticket-canvas .react-flow__background {
@@ -29,7 +29,7 @@
 }
 
 .react-flow__node {
-  font-family: var(--font-sans);
+  font-family: var(--type-sans);
 }
 
 .react-flow__node.dragging {
@@ -37,213 +37,47 @@
 }
 
 .react-flow__edge-path {
-  stroke: rgba(244, 246, 250, 0.24);
+  stroke: var(--canvas-edge);
   stroke-width: 1.25;
 }
 
 .react-flow__edge.selected .react-flow__edge-path {
-  stroke: rgba(244, 246, 250, 0.72);
+  stroke: var(--canvas-edge-selected);
 }
 
 .react-flow__connection-path {
-  stroke: rgba(244, 246, 250, 0.52);
+  stroke: var(--canvas-connection);
 }
 
 .react-flow__selection,
 .react-flow__nodesselection-rect {
-  border: 1px solid rgba(244, 246, 250, 0.18);
-  background: rgba(244, 246, 250, 0.035);
+  border: 1px solid var(--canvas-selection-border);
+  background: var(--canvas-selection-bg);
 }
 
-.canvas-zoom-controls {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin: 16px !important;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: rgba(16, 19, 25, 0.95);
-  box-shadow:
-    var(--shadow-hud-pill),
-    inset 0 0 0 1px var(--rim);
+.react-flow__node:hover .node-name-trigger,
+.react-flow__node.selected .node-name-trigger,
+.node-name-control.is-editing .node-name-trigger {
+  color: var(--ink-primary);
+  opacity: 1;
 }
 
-.canvas-zoom-controls button {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition:
-    background 160ms var(--ease-optical),
-    color 160ms var(--ease-optical);
+:where(:root[data-focus-modality="keyboard"]) .react-flow__node:focus .node-main-card,
+:where(:root[data-focus-modality="keyboard"]) .node-main-card:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
-.canvas-zoom-controls button:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--ink);
+.react-flow__node.selected .node-main-card {
+  box-shadow: var(--elevation-aperture-focused);
 }
 
-.canvas-zoom-controls .zoom-level {
-  width: 50px;
-  color: var(--ink-soft);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
+.react-flow__node:hover .canvas-node-handle,
+.react-flow__node.selected .canvas-node-handle {
+  opacity: 1;
 }
 
-.zoom-divider {
-  width: 1px;
-  height: 14px;
-  margin: 0 3px;
-  background: var(--line);
-}
-
-.node-error {
-  margin: 0;
-  padding: 8px 12px;
-  border-top: 1px solid var(--line);
-  color: var(--danger);
-  font-size: 11.5px;
-}
-
-.canvas-toolbar {
-  position: absolute;
-  z-index: 45;
-  left: 18px;
-  top: 50%;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 7px;
-  border-radius: var(--radius-pill);
-  background: rgba(16, 19, 25, 0.95);
-  box-shadow:
-    var(--shadow-hud-pill),
-    inset 0 0 0 1px var(--rim);
-  transform: translateY(-50%);
-}
-
-.canvas-toolbar-button {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition:
-    background 160ms var(--ease-optical),
-    color 160ms var(--ease-optical),
-    transform 160ms var(--ease-optical);
-}
-
-.canvas-toolbar-button:hover {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--ink);
-}
-
-.canvas-toolbar-primary {
-  background: var(--ink);
-  color: var(--canvas);
-}
-
-.canvas-toolbar-primary:hover {
-  background: #ffffff;
-  color: var(--canvas);
-  transform: scale(1.05);
-}
-
-.empty-canvas-guide {
-  position: absolute;
-  z-index: 20;
-  top: 50%;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px;
-  border-radius: var(--radius-pill);
-  background: rgba(16, 19, 25, 0.92);
-  box-shadow:
-    0 16px 44px rgba(0, 0, 0, 0.42),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-}
-
-.empty-canvas-action {
-  display: inline-flex;
-  height: 34px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.055);
-  color: var(--ink-secondary);
-  cursor: pointer;
-  font-size: 11.5px;
-  font-weight: 600;
-  pointer-events: auto;
-  transition:
-    background 160ms var(--ease-optical),
-    color 160ms var(--ease-optical);
-}
-
-.empty-canvas-action-primary {
-  background: rgba(244, 246, 250, 0.1);
-  color: var(--ink);
-}
-
-.empty-canvas-action:hover {
-  background: rgba(255, 255, 255, 0.13);
-  color: var(--ink);
-}
-
-.canvas-create-menu {
-  min-width: 156px;
-  padding: 6px;
-}
-
-.canvas-menu-title {
-  display: block;
-  padding: 6px 9px 7px;
-  color: var(--ink-faint);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.canvas-create-options {
-  display: grid;
-  gap: 2px;
-}
-
-.canvas-create-option {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--ink-soft);
-  cursor: pointer;
-  font-size: 11.5px;
-  font-weight: 600;
-  text-align: left;
-}
-
-.canvas-create-option:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--ink);
+.react-flow__node.selected .canvas-node-handle {
+  border-color: var(--ink-primary) !important;
+  background: var(--ink-primary) !important;
 }
