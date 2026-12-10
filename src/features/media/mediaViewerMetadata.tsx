@@ -1,6 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, CircleSlash2, Copy, FileText, LoaderCircle } from "@/components/ui/icons";
+import {
+  Check,
+  CircleSlash2,
+  Copy,
+  FileText,
+  LoaderCircle,
+  RotateCcw,
+} from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
 import { cn } from "@/lib/utils";
@@ -15,7 +30,14 @@ import {
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import type { VersionApplyOutcome, ViewerMedia } from "@/components/shared/workspaceContracts";
+import type {
+  DraftApplicationReceipt,
+  VersionApplyError,
+  VersionApplyOutcome,
+  ViewerMedia,
+  ViewerReceiptActionResult,
+  ViewerVersionApplyFeedback,
+} from "@/components/shared/workspaceContracts";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { inputModeLabel } from "@/lib/presetCatalog";
 
@@ -52,6 +74,7 @@ type ParsedParams =
   | { readonly ok: false; readonly message: string };
 
 const EMPTY_PREVIEWS: Record<string, MediaPreview> = {};
+const VIEWER_APPLY_FEEDBACK_TTL_MS = 3200;
 
 function useGenerationCatalog(
   metadata: AssetMetadata | null,
@@ -256,6 +279,8 @@ function parameterValueText(value: unknown): string {
   return String(value);
 }
 
+type ViewerReloadError = Extract<VersionApplyError, { kind: "reload-failed" }>;
+
 interface MetadataPanelProps {
   metadata: AssetMetadata | null;
   previews: Record<string, MediaPreview>;
@@ -267,6 +292,14 @@ interface MetadataPanelProps {
   applyFeedback: string;
   applyFailed: boolean;
   onApplyConfig: () => void;
+  activeReceipt?: DraftApplicationReceipt | null;
+  undoingReceipt?: boolean;
+  onUndoReceipt?: () => void;
+  reloadError?: ViewerReloadError | null;
+  reloadingError?: boolean;
+  undoingReloadError?: boolean;
+  onRetryReload?: () => void;
+  onUndoReloadError?: () => void;
 }
 
 export function MetadataPanel(props: MetadataPanelProps): React.JSX.Element {
@@ -288,6 +321,14 @@ function MetadataPanelContent({
   applyFeedback,
   applyFailed,
   onApplyConfig,
+  activeReceipt,
+  undoingReceipt = false,
+  onUndoReceipt,
+  reloadError,
+  reloadingError = false,
+  undoingReloadError = false,
+  onRetryReload,
+  onUndoReloadError,
 }: MetadataPanelProps): React.JSX.Element {
   const catalog = useGenerationCatalog(metadata, kind);
   const generation = useMemo(() => resolveGenerationInfo(metadata, catalog), [catalog, metadata]);
@@ -312,6 +353,9 @@ function MetadataPanelContent({
     }
   };
 
+  const visibleFeedback = applyFeedback || reloadError?.message || "";
+  const visibleFailed = applyFeedback ? applyFailed : Boolean(reloadError);
+
   return (
     <Surface
       as="section"
@@ -323,7 +367,7 @@ function MetadataPanelContent({
       aria-label="生成信息"
     >
       {canApplyConfig ? (
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
             variant="primary"
@@ -334,18 +378,75 @@ function MetadataPanelContent({
             onClick={onApplyConfig}
           >
             {applyingConfig ? <LoaderCircle className="spin" size={12} /> : null}
-            <span>应用配置到草稿</span>
+            <span>应用配置</span>
           </Button>
-          {applyFeedback ? (
+          {activeReceipt?.undoCommandID && onUndoReceipt ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-7! flex-none gap-1! bg-status-done-soft! px-2.5! text-[11px]! font-semibold! text-status-done! shadow-none! ring-0! hover:not-disabled:bg-status-done/22! hover:not-disabled:text-status-done!"
+              data-testid="viewer-apply-undo"
+              aria-label="撤销配置覆盖"
+              title="撤销配置覆盖"
+              disabled={applyDisabled || applyingConfig || undoingReceipt}
+              aria-busy={undoingReceipt || undefined}
+              onClick={onUndoReceipt}
+            >
+              {undoingReceipt ? (
+                <LoaderCircle className="spin" size={12} aria-hidden="true" />
+              ) : (
+                <RotateCcw size={12} aria-hidden="true" />
+              )}
+              <span>撤销</span>
+            </Button>
+          ) : null}
+          {reloadError && onRetryReload ? (
+            <span className="inline-flex flex-none items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7! flex-none gap-1! border! border-border-strong! bg-interactive-rest! px-2.5! text-[11px]! font-normal! text-ink-primary! shadow-none! ring-0! hover:not-disabled:bg-interactive-active!"
+                data-testid="viewer-retry-reload"
+                disabled={reloadingError || undoingReloadError}
+                aria-busy={reloadingError || undefined}
+                onClick={onRetryReload}
+              >
+                {reloadingError ? (
+                  <LoaderCircle className="spin" size={12} aria-hidden="true" />
+                ) : null}
+                <span>重新读取画布</span>
+              </Button>
+              {reloadError.pendingReceipt.undoCommandID && onUndoReloadError ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-7! flex-none gap-1! border! border-border-strong! bg-interactive-rest! px-2.5! text-[11px]! font-normal! text-ink-primary! shadow-none! ring-0! hover:not-disabled:bg-interactive-active!"
+                  data-testid="viewer-reload-undo"
+                  disabled={reloadingError || undoingReloadError}
+                  aria-busy={undoingReloadError || undefined}
+                  onClick={onUndoReloadError}
+                >
+                  {undoingReloadError ? (
+                    <LoaderCircle className="spin" size={12} aria-hidden="true" />
+                  ) : null}
+                  <span>撤销</span>
+                </Button>
+              ) : null}
+            </span>
+          ) : null}
+          {visibleFeedback ? (
             <p
               className={cn(
                 "m-0 min-w-0 text-[11px] leading-[1.45] text-ink-secondary [overflow-wrap:anywhere]",
-                applyFailed && "text-status-failed",
+                visibleFailed && "text-status-failed",
               )}
-              role={applyFailed ? "alert" : "status"}
+              role={visibleFailed ? "alert" : "status"}
               data-testid="viewer-apply-feedback"
             >
-              {applyFeedback}
+              {visibleFeedback}
             </p>
           ) : null}
         </div>
@@ -620,17 +721,28 @@ interface ViewerMetadataState {
   applyFeedback: string;
   applyFailed: boolean;
   applyConfig: () => Promise<void>;
+  activeReceipt: DraftApplicationReceipt | null;
+  undoingReceipt: boolean;
+  undoReceipt: () => Promise<void>;
+  reloadError: ViewerReloadError | null;
+  reloadingError: boolean;
+  undoingReloadError: boolean;
+  retryReload: () => Promise<void>;
+  undoReloadError: () => Promise<void>;
 }
 
 export function useMediaViewerMetadata(
   value: ViewerMedia,
   onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>,
+  versionApplyFeedback?: ViewerVersionApplyFeedback,
 ): ViewerMetadataState {
   const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
   const [applyingConfig, setApplyingConfig] = useState(false);
   const [applyFeedback, setApplyFeedback] = useState("");
   const [applyFailed, setApplyFailed] = useState(false);
+  const [suppressedErrorID, setSuppressedErrorID] = useState<string | null>(null);
   const versionEpochRef = useRef(0);
+  const feedbackTimerRef = useRef<number | null>(null);
 
   const canQueryMetadata = Boolean(value.source !== "library-item" && value.assetID);
   const metadataQuery = useQuery({
@@ -658,30 +770,82 @@ export function useMediaViewerMetadata(
     enabled: previewAssetIDs.length > 0,
   });
 
+  const matchingReceipt =
+    value.nodeID && versionApplyFeedback?.activeReceipt?.nodeID === value.nodeID
+      ? versionApplyFeedback.activeReceipt
+      : null;
+  const rawReloadError =
+    value.nodeID &&
+    versionApplyFeedback?.versionApplyError?.kind === "reload-failed" &&
+    versionApplyFeedback.versionApplyError.nodeID === value.nodeID
+      ? versionApplyFeedback.versionApplyError
+      : null;
+  const reloadError =
+    rawReloadError && rawReloadError.id !== suppressedErrorID ? rawReloadError : null;
+  const latestReloadErrorIDRef = useRef<string | null>(rawReloadError?.id ?? null);
+  latestReloadErrorIDRef.current = rawReloadError?.id ?? null;
+
+  const clearFeedbackTimer = useCallback(() => {
+    if (feedbackTimerRef.current === null) return;
+    window.clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = null;
+  }, []);
+
+  const scheduleFeedbackClear = useCallback(
+    (epoch: number) => {
+      clearFeedbackTimer();
+      feedbackTimerRef.current = window.setTimeout(() => {
+        feedbackTimerRef.current = null;
+        if (versionEpochRef.current !== epoch) return;
+        setApplyFeedback("");
+        setApplyFailed(false);
+      }, VIEWER_APPLY_FEEDBACK_TTL_MS);
+    },
+    [clearFeedbackTimer],
+  );
+
+  const versionKey = `${value.source ?? ""}\u0000${value.assetID ?? ""}\u0000${value.versionID ?? ""}`;
+  const prevVersionKeyRef = useRef(versionKey);
+
   useEffect(() => {
+    if (prevVersionKeyRef.current !== versionKey) {
+      prevVersionKeyRef.current = versionKey;
+      setSuppressedErrorID(latestReloadErrorIDRef.current);
+    }
     versionEpochRef.current += 1;
+    clearFeedbackTimer();
     setApplyFeedback("");
     setApplyFailed(false);
     return () => {
       versionEpochRef.current += 1;
+      clearFeedbackTimer();
     };
-  }, [value.assetID, value.source, value.versionID]);
+  }, [clearFeedbackTimer, versionKey]);
 
   const applyConfig = async () => {
     if (!value.versionID || !onApplyConfigToDraft || applyingConfig) return;
     const epoch = versionEpochRef.current;
+    clearFeedbackTimer();
     setApplyingConfig(true);
     setApplyFeedback("");
     setApplyFailed(false);
+    setSuppressedErrorID(null);
     try {
       const outcome = await onApplyConfigToDraft(value.versionID);
       if (epoch !== versionEpochRef.current) return;
       if (outcome.status === "cancelled") {
         setApplyFeedback("");
+        setApplyFailed(false);
         return;
       }
-      setApplyFailed(outcome.status !== "applied");
-      setApplyFeedback(outcome.message || "已应用到草稿");
+      if (outcome.status === "applied") {
+        setApplyFailed(false);
+        setApplyFeedback(outcome.message || "已应用配置");
+        scheduleFeedbackClear(epoch);
+        return;
+      }
+      setApplyFailed(true);
+      setApplyFeedback(outcome.message || "应用配置失败");
     } catch (cause) {
       if (epoch !== versionEpochRef.current) return;
       setApplyFailed(true);
@@ -689,6 +853,65 @@ export function useMediaViewerMetadata(
     } finally {
       setApplyingConfig(false);
     }
+  };
+
+  const runFeedbackAction = async (
+    action: () => Promise<ViewerReceiptActionResult>,
+    fallbackSuccess = "",
+  ) => {
+    const epoch = versionEpochRef.current;
+    clearFeedbackTimer();
+    const result = await action();
+    if (epoch !== versionEpochRef.current) return;
+    const message = result.message || (result.ok ? fallbackSuccess : "");
+    if (!message) return;
+    if (result.ok) {
+      setApplyFailed(false);
+      setApplyFeedback(message);
+      scheduleFeedbackClear(epoch);
+      return;
+    }
+    setApplyFailed(true);
+    setApplyFeedback(message);
+  };
+
+  const undoReceipt = async () => {
+    if (
+      !matchingReceipt ||
+      !versionApplyFeedback ||
+      versionApplyFeedback.undoingReceipt ||
+      applyingConfig
+    ) {
+      return;
+    }
+    await runFeedbackAction(() => versionApplyFeedback.onUndoReceipt());
+  };
+
+  const retryReload = async () => {
+    if (
+      !reloadError ||
+      !versionApplyFeedback ||
+      versionApplyFeedback.reloadingError ||
+      versionApplyFeedback.undoingError
+    ) {
+      return;
+    }
+    await runFeedbackAction(
+      () => versionApplyFeedback.onRetryReload(reloadError),
+      "已重新读取画布",
+    );
+  };
+
+  const undoReloadError = async () => {
+    if (
+      !reloadError ||
+      !versionApplyFeedback ||
+      versionApplyFeedback.reloadingError ||
+      versionApplyFeedback.undoingError
+    ) {
+      return;
+    }
+    await runFeedbackAction(() => versionApplyFeedback.onUndoError(reloadError));
   };
 
   let metadataError = "";
@@ -709,5 +932,13 @@ export function useMediaViewerMetadata(
     applyFeedback,
     applyFailed,
     applyConfig,
+    activeReceipt: matchingReceipt,
+    undoingReceipt: Boolean(versionApplyFeedback?.undoingReceipt),
+    undoReceipt,
+    reloadError,
+    reloadingError: Boolean(versionApplyFeedback?.reloadingError),
+    undoingReloadError: Boolean(versionApplyFeedback?.undoingError),
+    retryReload,
+    undoReloadError,
   };
 }

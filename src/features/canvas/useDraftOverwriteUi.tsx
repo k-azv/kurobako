@@ -5,6 +5,7 @@ import { DraftApplyNotice, DraftOverwriteDialog } from "@/components/shared/Draf
 import type {
   DraftApplicationReceipt,
   VersionApplyError,
+  ViewerReceiptActionResult,
 } from "@/components/shared/workspaceContracts";
 import type { SerialQueue } from "@/lib/asyncQueue";
 import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
@@ -31,11 +32,18 @@ export interface DraftOverwriteUiState {
   overlay: ReactNode;
   draftApplyNotice: ReactNode;
   hasActiveReceipt: boolean;
+  activeReceipt: DraftApplicationReceipt | null;
+  undoingReceipt: boolean;
+  undoActiveReceipt: () => Promise<ViewerReceiptActionResult>;
   versionApplyError: VersionApplyError | null;
   reloadingVersionApplyError: boolean;
   undoingVersionApplyError: boolean;
-  retryVersionApplyReload: (target: Extract<VersionApplyError, { kind: "reload-failed" }>) => void;
-  undoVersionApplyError: (target: Extract<VersionApplyError, { kind: "reload-failed" }>) => void;
+  retryVersionApplyReload: (
+    target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+  ) => Promise<ViewerReceiptActionResult>;
+  undoVersionApplyError: (
+    target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+  ) => Promise<ViewerReceiptActionResult>;
   dismissVersionApplyError: (errorID?: string) => void;
 }
 
@@ -190,21 +198,22 @@ export function useDraftOverwriteUi(options: {
     async (
       targetReceipt: DraftApplicationReceipt,
       source: { kind: "receipt" | "error"; id: string },
-    ) => {
+    ): Promise<ViewerReceiptActionResult> => {
       const { nodeID, undoCommandID } = targetReceipt;
       const scope = targetReceipt.undoScope ?? "config";
       if (!undoCommandID) {
         clearMatchingTarget(source);
-        showNotice("该操作已撤销或已失效");
-        return;
+        const message = "该操作已撤销或已失效";
+        showNotice(message);
+        return { ok: true, message };
       }
       if (source.kind === "receipt") {
-        if (undoingReceiptIDRef.current === source.id) return;
+        if (undoingReceiptIDRef.current === source.id) return { ok: false, message: "" };
         undoingReceiptIDRef.current = source.id;
         setUndoingReceiptID(source.id);
       } else {
         if (undoingErrorIDRef.current === source.id || reloadingErrorIDRef.current === source.id) {
-          return;
+          return { ok: false, message: "" };
         }
         undoingErrorIDRef.current = source.id;
         setUndoingErrorID(source.id);
@@ -213,8 +222,9 @@ export function useDraftOverwriteUi(options: {
         try {
           await canvasStore.getState().flushBeforeUndo();
         } catch (cause) {
-          setError(errorMessage(cause));
-          return;
+          const message = errorMessage(cause);
+          setError(message);
+          return { ok: false, message };
         }
         const result = await queue.enqueue(async () => {
           const undone = await api.undo.undoCommand(projectID, scope, nodeID, undoCommandID);
@@ -225,17 +235,23 @@ export function useDraftOverwriteUi(options: {
           return undone;
         }, false);
         if (!result.applied) {
-          showNotice(result.notice || "该操作已撤销或已失效");
-          return;
+          const message = result.notice || "该操作已撤销或已失效";
+          showNotice(message);
+          return { ok: true, message };
         }
-        showNotice(result.notice || "已撤销本次应用");
+        const message = result.notice || "已撤销本次应用";
+        showNotice(message);
+        return { ok: true, message };
       } catch (cause) {
         if (isMissingUndoAssetError(cause)) {
           clearMatchingTarget(source);
-          showNotice("素材已删除，无法撤销");
-          return;
+          const message = "素材已删除，无法撤销";
+          showNotice(message);
+          return { ok: true, message };
         }
-        setError(formatApiError(cause, "library", "撤销应用失败"));
+        const message = formatApiError(cause, "library", "撤销应用失败");
+        setError(message);
+        return { ok: false, message };
       } finally {
         if (source.kind === "receipt") {
           if (undoingReceiptIDRef.current === source.id) {
@@ -251,41 +267,49 @@ export function useDraftOverwriteUi(options: {
     [clearMatchingTarget, projectID, queue, reloadCanvas, setError, showNotice],
   );
 
-  const handleUndoReceipt = useCallback(async () => {
-    if (!receiptState) return;
-    await executeReceiptUndo(receiptState.receipt, {
+  const handleUndoReceipt = useCallback(async (): Promise<ViewerReceiptActionResult> => {
+    if (!receiptState) return { ok: false, message: "" };
+    return executeReceiptUndo(receiptState.receipt, {
       kind: "receipt",
       id: receiptState.receipt.id,
     });
   }, [executeReceiptUndo, receiptState]);
 
   const handleUndoError = useCallback(
-    async (target: Extract<VersionApplyError, { kind: "reload-failed" }>) => {
-      if (!target.id) return;
-      await executeReceiptUndo(target.pendingReceipt, { kind: "error", id: target.id });
+    async (
+      target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+    ): Promise<ViewerReceiptActionResult> => {
+      if (!target.id) return { ok: false, message: "" };
+      return executeReceiptUndo(target.pendingReceipt, { kind: "error", id: target.id });
     },
     [executeReceiptUndo],
   );
 
   const handleRetryReload = useCallback(
-    async (target: Extract<VersionApplyError, { kind: "reload-failed" }>) => {
+    async (
+      target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+    ): Promise<ViewerReceiptActionResult> => {
       const errorID = target.id;
-      if (!errorID) return;
-      if (reloadingErrorIDRef.current === errorID || undoingErrorIDRef.current === errorID) return;
+      if (!errorID) return { ok: false, message: "" };
+      if (reloadingErrorIDRef.current === errorID || undoingErrorIDRef.current === errorID) {
+        return { ok: false, message: "" };
+      }
       reloadingErrorIDRef.current = errorID;
       setReloadingErrorID(errorID);
       try {
         await reloadCanvas(target.nodeID);
         // 仅在原错误实例仍处于激活态时清除错误并补发回执，避免迟到重读覆盖新状态
-        if (versionApplyErrorRef.current?.id !== errorID) return;
+        if (versionApplyErrorRef.current?.id !== errorID) return { ok: false, message: "" };
         setVersionApplyErrorState((current) => (current?.id === errorID ? null : current));
         onDraftApplied(target.pendingReceipt);
+        return { ok: true, message: target.pendingReceipt.label };
       } catch (cause) {
-        if (versionApplyErrorRef.current?.id !== errorID) return;
+        if (versionApplyErrorRef.current?.id !== errorID) return { ok: false, message: "" };
         const message = `配置已写入，但画布重读失败：${errorMessage(cause)}`;
         setVersionApplyErrorState((current) =>
           current?.id === errorID ? { ...current, message } : current,
         );
+        return { ok: false, message };
       } finally {
         if (reloadingErrorIDRef.current === errorID) {
           reloadingErrorIDRef.current = null;
@@ -345,6 +369,9 @@ export function useDraftOverwriteUi(options: {
     overlay,
     draftApplyNotice,
     hasActiveReceipt: Boolean(receiptState),
+    activeReceipt: receiptState?.receipt ?? null,
+    undoingReceipt: Boolean(receiptState && undoingReceiptID === receiptState.receipt.id),
+    undoActiveReceipt: handleUndoReceipt,
     versionApplyError,
     reloadingVersionApplyError: Boolean(
       versionApplyError?.id && reloadingErrorID === versionApplyError.id,
@@ -352,16 +379,8 @@ export function useDraftOverwriteUi(options: {
     undoingVersionApplyError: Boolean(
       versionApplyError?.id && undoingErrorID === versionApplyError.id,
     ),
-    retryVersionApplyReload: (
-      target: Extract<VersionApplyError, { kind: "reload-failed" }>,
-    ): void => {
-      void handleRetryReload(target);
-    },
-    undoVersionApplyError: (
-      target: Extract<VersionApplyError, { kind: "reload-failed" }>,
-    ): void => {
-      void handleUndoError(target);
-    },
+    retryVersionApplyReload: handleRetryReload,
+    undoVersionApplyError: handleUndoError,
     dismissVersionApplyError,
   };
 }

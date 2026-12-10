@@ -341,7 +341,7 @@ function useVersionPreview(active: boolean, onPreviewApply: () => Promise<DraftP
     } catch (cause) {
       if (sequence === request.current) {
         setPlan(null);
-        setError(translateLibraryError(cause, "读取草稿差异失败"));
+        setError(translateLibraryError(cause, "读取配置差异失败"));
       }
       return undefined;
     } finally {
@@ -400,7 +400,7 @@ function useVersionPreviewRetry(
   const recoverPreview = useCallback(
     (cause: unknown): boolean => {
       if (!isDraftPreviewConflict(cause)) return false;
-      setError("草稿已更新，请重新确认覆盖内容");
+      setError("当前配置已更新，请重新确认覆盖内容");
       setPreviewRetryRequired(true);
       void refreshPreviewForRetry();
       return true;
@@ -456,7 +456,7 @@ function VersionSwitchBody({
             className="m-0 text-[11px] leading-[1.45] tabular-nums text-ink-secondary"
             role="status"
           >
-            正在重新读取草稿差异
+            正在重新读取配置差异
           </p>
         ) : null}
         {previewError ? (
@@ -482,11 +482,11 @@ function VersionSwitchBody({
           disabled={busy}
           onChange={(event) => onApplyConfigChange(event.target.checked)}
         />
-        <span>同时应用此版本配置到草稿</span>
+        <span>同时应用此版本配置</span>
       </label>
       {applyConfig && previewLoading ? (
         <p className="m-0 text-[11px] leading-[1.45] tabular-nums text-ink-secondary" role="status">
-          正在读取草稿差异
+          正在读取配置差异
         </p>
       ) : null}
       {previewError ? (
@@ -561,7 +561,7 @@ function versionSwitchRetryControl(
   label: string;
 } {
   if (previewRetryRequired) {
-    return { testID: "version-switch-retry-preview", label: "重新读取草稿差异" };
+    return { testID: "version-switch-retry-preview", label: "重新读取配置差异" };
   }
   if (!partial) return { testID: "version-switch-confirm", label: "确认切换" };
   if (partial.status === "write-failed") {

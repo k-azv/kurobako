@@ -299,7 +299,7 @@ function versionSkipNames(names: string[]): string {
 
 function formatAppliedMessage(result?: ApplyVersionConfigResult): string {
   const detail = result ? formatVersionApplyNotice(result) : "";
-  return detail ? `已应用到草稿；${detail}` : "已应用到草稿";
+  return detail ? `已应用配置；${detail}` : "已应用配置";
 }
 
 function toUndoScope(value?: string): DraftApplicationReceipt["undoScope"] {
@@ -472,7 +472,7 @@ export function createCanvasVersionOperations(
           previewChanged: true,
           outcome: {
             status: "preview-changed",
-            message: "草稿已更新，请重新确认覆盖内容",
+            message: "当前配置已更新，请重新确认覆盖内容",
           },
         };
       }

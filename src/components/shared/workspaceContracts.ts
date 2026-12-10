@@ -185,6 +185,26 @@ export interface ViewerVersionOpen {
   returnFocus: HTMLElement | null;
 }
 
+export interface ViewerReceiptActionResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface ViewerVersionApplyFeedback {
+  activeReceipt: DraftApplicationReceipt | null;
+  undoingReceipt: boolean;
+  onUndoReceipt: () => Promise<ViewerReceiptActionResult>;
+  versionApplyError: VersionApplyError | null;
+  reloadingError: boolean;
+  undoingError: boolean;
+  onRetryReload: (
+    target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+  ) => Promise<ViewerReceiptActionResult>;
+  onUndoError: (
+    target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+  ) => Promise<ViewerReceiptActionResult>;
+}
+
 export interface CanvasOverlaySlotProps {
   projectID: string;
   viewer: ViewerMedia | null;
@@ -193,6 +213,7 @@ export interface CanvasOverlaySlotProps {
   exportState: MediaExportSnapshot;
   versionSwitchFlow: ViewerVersionSwitchFlow;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
+  versionApplyFeedback: ViewerVersionApplyFeedback;
   configurationNode: string | null;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   selectedAnchor: SelectedNodeAnchor | null;

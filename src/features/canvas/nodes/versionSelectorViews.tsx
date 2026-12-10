@@ -345,7 +345,7 @@ function AudioVersionTrackFrame({
           data-testid={`version-apply-${version.id}`}
           data-apply-state={applyState}
           aria-label={`应用版本 V${version.version_number} 的配置`}
-          title="应用配置到草稿"
+          title="应用配置"
           disabled={taskLocked || applyDisabled}
           aria-busy={applying || undefined}
           onPointerDown={(event) => event.stopPropagation()}
@@ -562,7 +562,7 @@ function VersionThumbnail({
         data-testid={`version-apply-${version.id}`}
         data-apply-state={applyState}
         aria-label={`应用版本 V${version.version_number} 的配置`}
-        title="应用配置到草稿"
+        title="应用配置"
         disabled={taskLocked || applyDisabled}
         aria-busy={applying || undefined}
         onPointerDown={(event) => event.stopPropagation()}

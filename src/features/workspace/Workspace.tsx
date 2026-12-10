@@ -81,6 +81,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
               ? (versionID) => slot.applyVersionConfig(slot.viewer!.nodeID!, versionID)
               : undefined
           }
+          versionApplyFeedback={slot.versionApplyFeedback}
         />
       ) : null}
 

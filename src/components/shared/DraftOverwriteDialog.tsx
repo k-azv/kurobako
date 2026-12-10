@@ -182,10 +182,10 @@ export function DraftOverwriteDialog({
         <header className="flex items-start justify-between gap-3">
           <div>
             <DialogTitle className="draft-overwrite-title m-0 text-sm font-semibold leading-[1.4]">
-              覆盖当前草稿？
+              覆盖当前配置？
             </DialogTitle>
             <DialogDescription className="draft-overwrite-description mt-[3px] mb-0 text-xs leading-[1.45] text-ink-secondary">
-              应用{preview.sourceLabel}会改写当前草稿内容
+              应用{preview.sourceLabel}会改写当前配置
             </DialogDescription>
           </div>
           <Button
@@ -228,7 +228,7 @@ export function DraftOverwriteSummary({
   preview: DraftOverwritePreview;
 }): React.JSX.Element {
   return (
-    <section className="draft-overwrite-summary grid min-w-0 gap-2.5" aria-label="草稿变更摘要">
+    <section className="draft-overwrite-summary grid min-w-0 gap-2.5" aria-label="配置变更摘要">
       <p className="draft-overwrite-source m-0 font-mono text-[11px] tabular-nums text-ink-secondary">
         {preview.sourceLabel}
       </p>

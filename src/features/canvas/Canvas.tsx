@@ -1008,14 +1008,34 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     }
   }, [detachedPromptFailures]);
 
+  const effectiveViewer = projectViewerMedia(viewer, nodes);
+  const viewerNodeID = effectiveViewer?.nodeID;
+  const viewerApplyFeedback: CanvasOverlaySlotProps["versionApplyFeedback"] = {
+    activeReceipt:
+      viewerNodeID && draftOverwriteUi.activeReceipt?.nodeID === viewerNodeID
+        ? draftOverwriteUi.activeReceipt
+        : null,
+    undoingReceipt: draftOverwriteUi.undoingReceipt,
+    onUndoReceipt: draftOverwriteUi.undoActiveReceipt,
+    versionApplyError:
+      viewerNodeID && draftOverwriteUi.versionApplyError?.nodeID === viewerNodeID
+        ? draftOverwriteUi.versionApplyError
+        : null,
+    reloadingError: draftOverwriteUi.reloadingVersionApplyError,
+    undoingError: draftOverwriteUi.undoingVersionApplyError,
+    onRetryReload: draftOverwriteUi.retryVersionApplyReload,
+    onUndoError: draftOverwriteUi.undoVersionApplyError,
+  };
+
   const overlaySlot: CanvasOverlaySlotProps = {
     projectID,
-    viewer: projectViewerMedia(viewer, nodes),
+    viewer: effectiveViewer,
     setViewer,
     exportViewerMedia: nodeActions.exportViewerMedia,
     exportState: mediaExport.state,
     versionSwitchFlow: versionSelectorContext,
     applyVersionConfig: versionOps.applyVersionConfig,
+    versionApplyFeedback: viewerApplyFeedback,
     configurationNode,
     setConfigurationNode,
     selectedAnchor,

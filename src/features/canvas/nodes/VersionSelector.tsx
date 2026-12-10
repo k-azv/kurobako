@@ -121,7 +121,7 @@ function VersionContextMenu({
         disabled={taskLocked || applyDisabled}
         onClick={() => runAction(false, () => onApply(menu.version))}
       >
-        应用配置到草稿
+        应用配置
       </MenuItem>
       <MenuSeparator />
       <MenuItem

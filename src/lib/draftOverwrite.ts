@@ -1,7 +1,9 @@
 import type { AssetMetadata, ModelCapabilities, NodeDraft, SavedPrompt } from "@/api/client";
 import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
 
-export function createDraftPreviewChangedError(message = "草稿已更新，请重新确认覆盖内容"): Error {
+export function createDraftPreviewChangedError(
+  message = "当前配置已更新，请重新确认覆盖内容",
+): Error {
   const error = new Error(message);
   error.name = "DraftPreviewChangedError";
   return error;

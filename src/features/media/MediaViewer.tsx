@@ -49,6 +49,7 @@ import { VolumeControl } from "@/components/shared/VolumeControl";
 import type {
   VersionApplyOutcome,
   ViewerMedia,
+  ViewerVersionApplyFeedback,
   ViewerVersionSwitchFlow,
 } from "@/components/shared/workspaceContracts";
 import {
@@ -140,6 +141,7 @@ interface MediaViewerProps {
   exportState: MediaExportSnapshot;
   onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>;
   versionSwitchFlow?: ViewerVersionSwitchFlow;
+  versionApplyFeedback?: ViewerVersionApplyFeedback;
 }
 
 export function MediaViewer(props: MediaViewerProps): React.JSX.Element {
@@ -157,6 +159,7 @@ function MediaViewerContent({
   exportState,
   onApplyConfigToDraft,
   versionSwitchFlow,
+  versionApplyFeedback,
 }: MediaViewerProps): React.JSX.Element {
   const versionState = useViewerVersionState(value);
   const [pendingSelection, setPendingSelection] = useState<NodeVersion | null>(null);
@@ -176,7 +179,11 @@ function MediaViewerContent({
     durationMs: media.duration_ms,
     failureMessage: "媒体播放失败",
   });
-  const metadataState = useMediaViewerMetadata(versionState.effectiveValue, onApplyConfigToDraft);
+  const metadataState = useMediaViewerMetadata(
+    versionState.effectiveValue,
+    onApplyConfigToDraft,
+    versionApplyFeedback,
+  );
   const canApplyConfig = Boolean(
     versionState.effectiveValue.nodeID &&
     versionState.effectiveValue.versionID &&
@@ -288,6 +295,14 @@ function MediaViewerContent({
             applyFeedback={metadataState.applyFeedback}
             applyFailed={metadataState.applyFailed}
             onApplyConfig={() => void metadataState.applyConfig()}
+            activeReceipt={metadataState.activeReceipt}
+            undoingReceipt={metadataState.undoingReceipt}
+            onUndoReceipt={() => void metadataState.undoReceipt()}
+            reloadError={metadataState.reloadError}
+            reloadingError={metadataState.reloadingError}
+            undoingReloadError={metadataState.undoingReloadError}
+            onRetryReload={() => void metadataState.retryReload()}
+            onUndoReloadError={() => void metadataState.undoReloadError()}
           />
         ) : null}
         <ViewerFooter
