@@ -3,9 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReactFlowProvider } from "@xyflow/react";
+import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
 import { CanvasToolbar } from "@/features/canvas/CanvasToolbar";
+import { TextDocumentContext } from "@/features/canvas/contexts";
 import { AudioNode } from "@/features/canvas/nodes/AudioNode";
+import { TextNode } from "@/features/canvas/nodes/TextNode";
 import { VideoNode } from "@/features/canvas/nodes/VideoNode";
 import { TextEditor } from "@/features/canvas/TextEditor";
 import type { CanvasNode, Project } from "@/mygo";
@@ -14,6 +17,31 @@ import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
 
 describe("canvas nodes and focus handoff regressions", () => {
+  test("canvas text card disables in-card selection while library text previews stay selectable", async () => {
+    const libraryView = await render(<MarkdownPreview source="剧本正文" />);
+    expect(libraryView.container.querySelector(".markdown-preview")!.className).toContain(
+      "select-text",
+    );
+    await libraryView.unmount();
+
+    const view = await render(
+      <ReactFlowProvider>
+        <TextDocumentContext
+          value={{ body: () => "剧本正文", change: () => {}, flush: () => {}, revision: () => 1 }}
+        >
+          <TextNode id="text-1" data={{ name: "文本 1" }} />
+        </TextDocumentContext>
+      </ReactFlowProvider>,
+    );
+
+    const preview = view.container.querySelector<HTMLElement>(".markdown-preview")!;
+    expect(preview.textContent).toContain("剧本正文");
+    expect(preview.className).toContain("select-none");
+    expect(preview.className).not.toContain("select-text");
+    const card = view.container.querySelector<HTMLElement>('[data-canvas-main-card="text-1"]')!;
+    expect(card.className).not.toContain("cursor-text");
+  });
+
   test("AudioNode sets inert on paused scrubber and returns focus to play button on pause", async () => {
     const media = makeMediaPreview({
       mime_type: "audio/mpeg",

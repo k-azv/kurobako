@@ -1,5 +1,6 @@
 import MarkdownIt from "markdown-it";
 import { Fragment, memo, useMemo, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
 const markdown = new MarkdownIt({
   html: false,
@@ -12,8 +13,10 @@ type MarkdownToken = ReturnType<typeof markdown.parse>[number];
 
 export const MarkdownPreview = memo(function MarkdownPreview({
   source,
+  selectable = true,
 }: {
   source: string;
+  selectable?: boolean;
 }): React.JSX.Element {
   const empty = !source.trim();
   const content = useMemo(
@@ -22,13 +25,25 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   );
   if (empty) {
     return (
-      <div className="grid min-h-[94px] place-items-center text-[11.5px] text-ink-muted">
+      <div
+        className={cn(
+          "grid min-h-[94px] place-items-center text-[11.5px] text-ink-muted",
+          selectable ? "select-text" : "select-none",
+        )}
+      >
         <span>双击编辑正文</span>
       </div>
     );
   }
   return (
-    <div className="markdown-preview max-h-[156px] overflow-hidden select-text">{content}</div>
+    <div
+      className={cn(
+        "markdown-preview max-h-[156px] overflow-hidden",
+        selectable ? "select-text" : "select-none",
+      )}
+    >
+      {content}
+    </div>
   );
 });
 

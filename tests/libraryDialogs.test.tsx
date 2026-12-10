@@ -379,6 +379,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     const textView = await render(
       <LibraryTextPreviewDialog item={textA} onOpenChange={() => {}} />,
     );
+    expect(document.querySelector(".markdown-preview")?.className).toContain("select-text");
     await click(
       Array.from(document.querySelectorAll("button")).find((el) =>
         el.textContent?.includes("复制正文"),

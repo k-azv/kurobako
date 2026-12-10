@@ -67,11 +67,11 @@ export function NodeNameControl({ nodeID, name, surface }: NodeNameControlProps)
         ref={triggerRef}
         type="button"
         className={cn(
-          "node-name-trigger nodrag w-full min-w-0 cursor-text truncate rounded-xs border-0 bg-transparent text-left text-[11px] font-medium leading-[1.35] tracking-[0.01em] text-ink-secondary transition-[background-color,color,opacity] duration-[160ms] ease-optical hover:bg-interactive-rest motion-reduce:transition-none",
+          "node-name-trigger nodrag w-full min-w-0 truncate rounded-xs border-0 bg-transparent text-left text-[11px] font-medium leading-[1.35] tracking-[0.01em] text-ink-secondary transition-[background-color,color,opacity] duration-[160ms] ease-optical hover:bg-interactive-rest motion-reduce:transition-none",
           isEditing ? "hidden" : "block",
           surface === "dock"
-            ? "min-h-6 px-[5px] py-0.5 opacity-[0.82] hover:text-ink-primary hover:opacity-100"
-            : "px-1 py-px opacity-[0.72]",
+            ? "min-h-6 cursor-text px-[5px] py-0.5 opacity-[0.82] hover:text-ink-primary hover:opacity-100"
+            : "cursor-default px-1 py-px opacity-[0.72]",
         )}
         hidden={isEditing}
         data-testid={`node-name-label-${surface}-${nodeID}`}

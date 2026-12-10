@@ -67,6 +67,19 @@ async function renderNameControl(surface: "floating" | "dock", initialName = "å›
   return { ...view, saves, closes, openEditor };
 }
 
+test("floating canvas name uses the regular pointer while dock name keeps the text cursor", async () => {
+  const floating = await renderNameControl("floating");
+  const floatingLabel = floating.byTestID("node-name-label-floating-node-a");
+  expect(floatingLabel.className).toContain("cursor-default");
+  expect(floatingLabel.className).not.toContain("cursor-text");
+  await floating.unmount();
+
+  const dock = await renderNameControl("dock");
+  const dockLabel = dock.byTestID("node-name-label-dock-node-a");
+  expect(dockLabel.className).toContain("cursor-text");
+  await dock.unmount();
+});
+
 test("floating name opens on double click and commits Chinese IME input on Enter", async () => {
   const ctrl = await renderNameControl("floating");
   const input = await ctrl.openEditor();

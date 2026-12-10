@@ -73,8 +73,8 @@ export function TextNode({
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
     >
-      <div ref={holder} className="max-h-[188px] cursor-text overflow-hidden px-[18px] py-4">
-        <MarkdownPreview source={body} />
+      <div ref={holder} className="max-h-[188px] cursor-default overflow-hidden px-[18px] py-4">
+        <MarkdownPreview source={body} selectable={false} />
         {readError ? (
           <p
             className="m-0 border-t border-border-subtle px-3 py-2 text-[11.5px] text-status-failed"
