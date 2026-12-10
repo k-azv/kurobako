@@ -369,6 +369,7 @@ describe("draft overwrite preview plan & asset freshness", () => {
       version,
       repository: repo(async () => makeAsset({ id: "asset-history", blob_id: "blob-history" })),
     });
+    expect(plan.versionNumber).toBe(2);
     expect(plan.basis).toEqual({
       revision: 4,
       wires: [
@@ -376,6 +377,15 @@ describe("draft overwrite preview plan & asset freshness", () => {
         "source-2\u0000asset-wire-2\u0000first_frame",
       ],
     });
+
+    const pristinePlan = await loadVersionDraftPreviewPlan({
+      nodeKind: "video",
+      draft: owDraft({ revision: 9 }),
+      version,
+      repository: repo(async () => makeAsset({ id: "asset-history", blob_id: "blob-history" })),
+    });
+    expect(pristinePlan.preview).toBeNull();
+    expect(pristinePlan.versionNumber).toBe(2);
 
     const run = (getAsset: () => Promise<Asset>) =>
       loadVersionDraftPreviewPlan({

@@ -15,14 +15,7 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
 import { createStore } from "zustand/vanilla";
-import {
-  api,
-  formatApiError,
-  type CanvasNode,
-  type NodeVersion,
-  type UndoResult,
-} from "@/api/client";
-import { subscribeResourceChanges } from "@/api/events";
+import { api, type CanvasNode, type NodeVersion, type UndoResult } from "@/api/client";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
@@ -33,20 +26,17 @@ import {
   useFailedEntityWrites,
 } from "@/api/useEntityWriter";
 import type { NodeKind } from "@/components/nodeKinds";
-import { DraftApplyNotice, DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
 import { useMediaExport } from "@/components/shared/mediaExport";
 import type {
   CanvasNodeProjectionMap,
   CanvasOverlaySlotProps,
   CanvasReadState,
-  DraftApplicationReceipt,
   SavePromptSource,
   SaveToLibrarySource,
   SelectedNodeAnchor,
   ViewerMedia,
 } from "@/components/shared/workspaceContracts";
 import { SerialQueue } from "@/lib/asyncQueue";
-import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
 import { focusConnectedElement } from "@/lib/focus";
 import {
   configurationTaskActionFeedback,
@@ -91,6 +81,7 @@ import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
+import { useDraftOverwriteUi } from "./useDraftOverwriteUi";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
 
 export type { SelectedNodeAnchor };
@@ -187,125 +178,6 @@ export function projectViewerVersions(
     return viewer;
   }
   return { ...viewer, versions: [...versions] };
-}
-
-function useDraftOverwriteUi(options: {
-  projectID: string;
-  queue: SerialQueue;
-  reloadCanvas: (changedNodeID?: string) => Promise<void>;
-  showNotice: (message: string) => void;
-  setError: (message: string) => void;
-}) {
-  const { projectID, queue, reloadCanvas, showNotice, setError } = options;
-  const [preview, setPreview] = useState<DraftOverwritePreview | null>(null);
-  const [receipt, setReceipt] = useState<DraftApplicationReceipt | null>(null);
-  const resolver = useRef<((accepted: boolean) => void) | null>(null);
-  const appliedAtRef = useRef(0);
-  const undoingRef = useRef(false);
-
-  const settle = useCallback((accepted: boolean) => {
-    const resolve = resolver.current;
-    resolver.current = null;
-    setPreview(null);
-    resolve?.(accepted);
-  }, []);
-
-  const confirmDraftOverwrite = useCallback((next: DraftOverwritePreview) => {
-    resolver.current?.(false);
-    setPreview(next);
-    return new Promise<boolean>((resolve) => {
-      resolver.current = resolve;
-    });
-  }, []);
-
-  useEffect(
-    () => () => {
-      resolver.current?.(false);
-      resolver.current = null;
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!receipt) return;
-    const nodeID = receipt.nodeID;
-    const graceDeadline = appliedAtRef.current + 300;
-    return subscribeResourceChanges((change) => {
-      if (Date.now() < graceDeadline) return;
-      if (change.resource === "node" && change.id === nodeID) {
-        setReceipt(null);
-      }
-    });
-  }, [receipt]);
-
-  const onDraftApplied = useCallback((next: DraftApplicationReceipt) => {
-    appliedAtRef.current = Date.now();
-    setReceipt(next);
-  }, []);
-
-  const handleUndo = useCallback(async () => {
-    if (!receipt || undoingRef.current) return;
-    const currentReceipt = receipt;
-    const { nodeID, undoCommandID } = currentReceipt;
-    const scope = currentReceipt.undoScope ?? "config";
-    if (!undoCommandID) {
-      setReceipt((current) => (current === currentReceipt ? null : current));
-      showNotice("该操作已撤销或已失效");
-      return;
-    }
-    undoingRef.current = true;
-    try {
-      try {
-        await canvasStore.getState().flushBeforeUndo();
-      } catch (cause) {
-        setError(errorMessage(cause));
-        return;
-      }
-      const result = await queue.enqueue(async () => {
-        const undone = await api.undo.undoCommand(projectID, scope, nodeID, undoCommandID);
-        setReceipt((current) => (current === currentReceipt ? null : current));
-        if (undone.applied) {
-          await reloadCanvas(scope === "config" ? nodeID : undefined);
-        }
-        return undone;
-      }, false);
-      if (!result.applied) {
-        showNotice(result.notice || "该操作已撤销或已失效");
-        return;
-      }
-      showNotice(result.notice || "已撤销本次应用");
-    } catch (cause) {
-      if (isMissingUndoAssetError(cause)) {
-        setReceipt((current) => (current === currentReceipt ? null : current));
-        showNotice("素材已删除，无法撤销");
-        return;
-      }
-      setError(formatApiError(cause, "library", "撤销应用失败"));
-    } finally {
-      undoingRef.current = false;
-    }
-  }, [projectID, queue, receipt, reloadCanvas, setError, showNotice]);
-
-  const overlay = (
-    <>
-      {preview ? (
-        <DraftOverwriteDialog
-          preview={preview}
-          onCancel={() => settle(false)}
-          onConfirm={() => settle(true)}
-        />
-      ) : null}
-      {receipt ? (
-        <DraftApplyNotice
-          receipt={receipt}
-          onUndo={() => void handleUndo()}
-          onDismiss={() => setReceipt(null)}
-        />
-      ) : null}
-    </>
-  );
-
-  return { confirmDraftOverwrite, onDraftApplied, overlay };
 }
 
 const EMPTY_LIBRARY_NODES: CanvasOverlaySlotProps["libraryCanvasNodes"] = [];
@@ -408,6 +280,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const taskViewRef = useRef(taskView);
   const promptEditorFlushRef = useRef<(() => void) | null>(null);
   const syncHandleRef = useRef<CanvasProjectSyncHandle | null>(null);
+  const discardNodeFeedbackRef = useRef<(nodeID: string) => void>(() => {});
   const fileDialogOpenRef = useRef(false);
 
   taskViewRef.current = taskView;
@@ -594,6 +467,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       onNodeDeleted: (nodeID) => {
         audioDrawerHeights.current.delete(nodeID);
         discardFailedEntityWrite(nodeID);
+        discardNodeFeedbackRef.current(nodeID);
         if (editingID.current === nodeID) editorRequest.current += 1;
         closeMatchingNodeUI((candidate) => candidate === nodeID);
       },
@@ -712,10 +586,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const draftOverwriteUi = useDraftOverwriteUi({
     projectID,
     queue,
+    hasOpenViewer: Boolean(viewer),
     reloadCanvas,
     showNotice,
     setError,
   });
+  discardNodeFeedbackRef.current = draftOverwriteUi.discardNodeFeedback;
 
   const versionOps = useMemo(
     () =>
@@ -730,10 +606,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         onError: setError,
         confirmDraftOverwrite: draftOverwriteUi.confirmDraftOverwrite,
         onDraftApplied: draftOverwriteUi.onDraftApplied,
+        onVersionApplyError: draftOverwriteUi.onVersionApplyError,
       }),
     [
       draftOverwriteUi.confirmDraftOverwrite,
       draftOverwriteUi.onDraftApplied,
+      draftOverwriteUi.onVersionApplyError,
       isTaskLocked,
       reloadCanvas,
       setExpandedVersionNodeID,
@@ -935,6 +813,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     setError,
     confirmDraftOverwrite: draftOverwriteUi.confirmDraftOverwrite,
     onDraftApplied: draftOverwriteUi.onDraftApplied,
+    onVersionApplyError: draftOverwriteUi.onVersionApplyError,
   });
 
   const nodeActions = createCanvasNodeActions({
@@ -1101,6 +980,22 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     );
   }, [configurationNode, failedEntityWrites, storeRecords]);
 
+  const hasBottomViewer = Boolean(viewer);
+  const hasDetachedPromptError = detachedPromptFailures.length > 0;
+  useEffect(() => {
+    scheduleAnchor();
+  }, [
+    draftOverwriteUi.hasActiveReceipt,
+    draftOverwriteUi.versionApplyError,
+    error,
+    hasBottomViewer,
+    hasDetachedPromptError,
+    mediaExport.state,
+    notice,
+    positionError,
+    scheduleAnchor,
+  ]);
+
   const retryDetachedPromptSaves = useCallback(async () => {
     const ids = detachedPromptFailures.map((entry) => entry.entityID);
     if (ids.length === 0) return;
@@ -1219,6 +1114,13 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       aggregateCommit={commitAggregateReferences}
       onOnboardingNodeCreated={setOnboardingFocusNodeID}
       draftOverwriteOverlay={draftOverwriteUi.overlay}
+      draftApplyNotice={draftOverwriteUi.draftApplyNotice}
+      versionApplyError={draftOverwriteUi.versionApplyError}
+      reloadingVersionApplyError={draftOverwriteUi.reloadingVersionApplyError}
+      undoingVersionApplyError={draftOverwriteUi.undoingVersionApplyError}
+      onRetryVersionApplyReload={draftOverwriteUi.retryVersionApplyReload}
+      onUndoVersionApplyError={draftOverwriteUi.undoVersionApplyError}
+      onDismissVersionApplyError={draftOverwriteUi.dismissVersionApplyError}
     >
       {children}
     </CanvasSurface>

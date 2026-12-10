@@ -16,6 +16,7 @@ import type {
   ApplyPromptOutcome,
   DraftApplicationReceipt,
   SaveToLibrarySource,
+  VersionApplyError,
   ViewerMedia,
   ViewerVersionOpen,
 } from "@/components/shared/workspaceContracts";
@@ -171,6 +172,7 @@ export interface CreateCanvasAssetActionsInput {
   setError: Dispatch<SetStateAction<string>>;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
+  onVersionApplyError?: (error: VersionApplyError | null) => void;
 }
 
 export interface CanvasAssetActionsResult {
@@ -222,6 +224,7 @@ export function createCanvasAssetActions(
     setError,
     confirmDraftOverwrite,
     onDraftApplied,
+    onVersionApplyError,
   } = context;
 
   const add = (kind: NodeKind, screenPoint?: { x: number; y: number }): Promise<string | null> => {
@@ -429,15 +432,28 @@ export function createCanvasAssetActions(
             ? applied.undo_scope
             : undefined;
         const undoCommandID = applied.undo_command_id || undefined;
-        onDraftApplied({
+        const receipt: DraftApplicationReceipt = {
           nodeID,
           label: undoCommandID
-            ? `已应用提示词「${prompt.name}」到草稿`
+            ? `已应用提示词「${prompt.name}」`
             : `提示词「${prompt.name}」配置已是最新`,
           ...(undoScope ? { undoScope } : {}),
           ...(undoCommandID ? { undoCommandID } : {}),
-        });
-        await reloadCanvas(nodeID);
+        };
+        try {
+          await reloadCanvas(nodeID);
+        } catch (cause) {
+          if (!onVersionApplyError) throw cause;
+          onVersionApplyError({
+            kind: "reload-failed",
+            nodeID,
+            message: `配置已写入，但画布重读失败：${errorMessage(cause)}`,
+            pendingReceipt: receipt,
+          });
+          return "applied";
+        }
+        onVersionApplyError?.(null);
+        onDraftApplied(receipt);
         return "applied";
       } catch (cause) {
         if (isDraftPreviewConflict(cause)) continue;

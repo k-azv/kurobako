@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
 import { createCanvasAssetActions } from "@/features/canvas/canvasAssetActions";
-import type { DraftApplicationReceipt } from "@/components/shared/workspaceContracts";
+import type {
+  DraftApplicationReceipt,
+  VersionApplyError,
+} from "@/components/shared/workspaceContracts";
 import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
 import type { SavedPrompt } from "@/mygo";
 import { makeCanvasNode, makeDraft, makeInputMode, makeNode } from "./helpers/factories";
@@ -32,6 +35,7 @@ function createActions(opts: {
   records?: ActionsOpts["records"];
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied?: (receipt: DraftApplicationReceipt) => void;
+  onVersionApplyError?: (error: VersionApplyError | null) => void;
   reloadCanvas?: ActionsOpts["reloadCanvas"];
   showNotice?: (text: string) => void;
 }) {
@@ -48,6 +52,7 @@ function createActions(opts: {
     setError: noop,
     confirmDraftOverwrite: opts.confirmDraftOverwrite,
     onDraftApplied: opts.onDraftApplied ?? noop,
+    onVersionApplyError: opts.onVersionApplyError,
   });
   return { actions };
 }
@@ -179,9 +184,74 @@ describe("saved prompt draft application", () => {
     expect(applyH.receipts).toEqual([
       {
         nodeID: "node",
-        label: "已应用提示词「参考配置」到草稿",
+        label: "已应用提示词「参考配置」",
         undoScope: "config",
         undoCommandID: "cmd-prompt-1",
+      },
+    ]);
+  });
+
+  test("defers saved prompt receipt when canvas reload fails and emits reload-failed error", async () => {
+    const model = {
+      id: "model",
+      label: "模型",
+      provider_id: "provider",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "reference", label: "参考", roles: { reference: ["image"] } })],
+      parameters: [],
+      constraints: [],
+    };
+    const draft = makeDraft({ input_mode: "reference", prompt: "已有草稿" });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel") {
+            return method === "Generation.ListModels" ? [model] : model;
+          }
+          if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+          if (method === "Nodes.ApplySavedPrompt") {
+            return {
+              ...structuredClone(draft),
+              revision: Number(args[1]) + 1,
+              expected_revision: Number(args[1]) + 1,
+              prompt: "保存提示词",
+              undo_command_id: "cmd-prompt-reload",
+              undo_scope: "config",
+            };
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+      },
+    });
+    const receipts: DraftApplicationReceipt[] = [];
+    const errors: Array<VersionApplyError | null> = [];
+    const { actions } = createActions({
+      records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
+      reloadCanvas: async () => {
+        throw new Error("画布离线");
+      },
+      confirmDraftOverwrite: async () => true,
+      onDraftApplied: (receipt) => receipts.push(receipt),
+      onVersionApplyError: (applyError) => errors.push(applyError),
+    });
+
+    await expect(actions.applyLibraryPrompt(savedPrompt, "node")).resolves.toBe("applied");
+    expect(receipts).toEqual([]);
+    expect(errors).toEqual([
+      {
+        kind: "reload-failed",
+        nodeID: "node",
+        message: "配置已写入，但画布重读失败：画布离线",
+        pendingReceipt: {
+          nodeID: "node",
+          label: "已应用提示词「参考配置」",
+          undoScope: "config",
+          undoCommandID: "cmd-prompt-reload",
+        },
       },
     ]);
   });

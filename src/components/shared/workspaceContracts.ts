@@ -106,11 +106,30 @@ export interface SavePromptSource {
 }
 
 export interface DraftApplicationReceipt {
+  id?: string;
   nodeID: string;
   label: string;
+  skippedSummary?: string;
   undoScope?: "canvas" | "config";
   undoCommandID?: string;
 }
+
+export type VersionApplyError =
+  | {
+      id?: string;
+      kind: "write-failed";
+      nodeID: string;
+      versionNumber?: number;
+      message: string;
+    }
+  | {
+      id?: string;
+      kind: "reload-failed";
+      nodeID: string;
+      versionNumber?: number;
+      message: string;
+      pendingReceipt: DraftApplicationReceipt;
+    };
 
 export type VersionApplyOutcome =
   | { status: "applied"; message: string }

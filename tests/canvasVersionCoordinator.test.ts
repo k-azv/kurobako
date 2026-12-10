@@ -11,7 +11,10 @@ import {
   formatVersionApplyNotice,
   loadVersionDraftPreviewPlan,
 } from "@/features/canvas/draftOverwritePreview";
-import type { DraftApplicationReceipt } from "@/components/shared/workspaceContracts";
+import type {
+  DraftApplicationReceipt,
+  VersionApplyError,
+} from "@/components/shared/workspaceContracts";
 import type { DraftOverwritePreview, DraftPreviewPlan } from "@/lib/draftOverwrite";
 import {
   makeApplyVersionResult,
@@ -62,6 +65,7 @@ function createVersionHarness(options: HarnessOptions = {}) {
     previews: [] as string[],
     confirmations: [] as DraftOverwritePreview[],
     appliedReceipts: [] as DraftApplicationReceipt[],
+    versionApplyErrors: [] as Array<VersionApplyError | null>,
     getNodeCalls: 0,
   };
   const state = {
@@ -174,13 +178,14 @@ function createVersionHarness(options: HarnessOptions = {}) {
       calls.previews.push(`${nodeID}:${versionID}`);
       return options.previewVersionConfig
         ? options.previewVersionConfig(nodeID, versionID)
-        : { basis: { revision: state.nodeDraftRevision, wires: [] }, preview: null };
+        : { basis: { revision: state.nodeDraftRevision, wires: [] }, preview: null, versionNumber: 2 };
     },
     confirmDraftOverwrite: async (preview) => {
       calls.confirmations.push(preview);
       return options.confirmDraftOverwrite ? options.confirmDraftOverwrite(preview) : true;
     },
     onDraftApplied: (receipt) => calls.appliedReceipts.push(receipt),
+    onVersionApplyError: (applyError) => calls.versionApplyErrors.push(applyError),
   });
   return { ops, calls, state, lockedNodes };
 }
@@ -244,7 +249,7 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     const skipNotice = "已跳过 1 项已删除参考（旧图）、2 项未连线文本输入（提示 A、提示 B）";
     const notice = `已应用到草稿；${skipNotice}`;
     await expect(applyCfg(skipped)).resolves.toEqual({ status: "applied", message: notice });
-    expect(skipped.calls.notices).toEqual([notice]);
+    expect(skipped.calls.notices).toEqual([]);
     expect(skipped.calls.expectedRevisions).toEqual([9]);
     expect(skipped.calls.applyConfigs).toEqual([
       {
@@ -258,46 +263,112 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(skipped.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
-        label: "已应用生成版本配置",
+        label: `已应用 V2 配置（${skipNotice}）`,
+        skippedSummary: skipNotice,
         undoScope: "config",
         undoCommandID: "cmd-apply-1",
       },
     ]);
+    expect(skipped.calls.versionApplyErrors).toEqual([null]);
 
     const plain = createVersionHarness();
     await expect(applyCfg(plain)).resolves.toEqual(applied);
-    expect(plain.calls.notices).toEqual(["已应用到草稿"]);
+    expect(plain.calls.notices).toEqual([]);
+    expect(plain.calls.appliedReceipts).toEqual([
+      {
+        nodeID: "node",
+        label: "当前配置已与 V2 一致",
+      },
+    ]);
+
+    const noopSkipped = createVersionHarness({
+      initialApplyResult: makeApplyVersionResult(makeDraft({ revision: 2 }), {
+        skipped_removed_count: 1,
+        skipped_removed_names: ["旧图"],
+      }),
+    });
+    await expect(applyCfg(noopSkipped)).resolves.toEqual({
+      status: "applied",
+      message: "已应用到草稿；已跳过 1 项已删除参考（旧图）",
+    });
+    expect(noopSkipped.calls.notices).toEqual([]);
+    expect(noopSkipped.calls.appliedReceipts).toEqual([
+      {
+        nodeID: "node",
+        label: "当前配置已与 V2 一致（已跳过 1 项已删除参考（旧图））",
+        skippedSummary: "已跳过 1 项已删除参考（旧图）",
+      },
+    ]);
   });
 
-  test("guards task lock and reports write-failed and reload-failed outcomes", async () => {
+  test("guards task lock and reports write-failed and reload-failed outcomes without premature receipt", async () => {
     const locked = createVersionHarness();
     locked.lockedNodes.add("node");
     await expect(applyCfg(locked)).rejects.toThrow(taskLockedMsg);
     expect(locked.calls.previews).toEqual([]);
 
-    for (const [setup, status, msg, reloads] of [
-      [
-        (har: Har) => {
-          har.state.applyError = new Error("配置读取失败");
+    const previewErr = createVersionHarness({
+      previewVersionConfig: async () => {
+        throw new Error("元数据丢失");
+      },
+    });
+    await expect(applyCfg(previewErr)).resolves.toEqual({
+      status: "write-failed",
+      message: "无法生成配置差异预览：元数据丢失",
+    });
+    expect(previewErr.calls.appliedReceipts).toEqual([]);
+    expect(previewErr.calls.versionApplyErrors).toEqual([
+      {
+        kind: "write-failed",
+        nodeID: "node",
+        message: "无法生成配置差异预览：元数据丢失",
+      },
+    ]);
+
+    const writeErr = createVersionHarness();
+    writeErr.state.applyError = new Error("配置读取失败");
+    await expect(applyCfg(writeErr)).resolves.toEqual({
+      status: "write-failed",
+      message: "配置读取失败",
+    });
+    expect(writeErr.calls.reloads).toEqual([]);
+    expect(writeErr.calls.appliedReceipts).toEqual([]);
+    expect(writeErr.calls.versionApplyErrors).toEqual([
+      {
+        kind: "write-failed",
+        nodeID: "node",
+        versionNumber: 2,
+        message: "配置读取失败",
+      },
+    ]);
+
+    const reloadErr = createVersionHarness({
+      initialApplyResult: makeApplyVersionResult(makeDraft({ revision: 2 }), {
+        undo_command_id: "cmd-reload-1",
+        undo_scope: "config",
+      }),
+    });
+    reloadErr.state.reloadError = new Error("画布读取失败");
+    await expect(applyCfg(reloadErr)).resolves.toEqual({
+      status: "reload-failed",
+      message: "配置已写入，但画布重读失败：画布读取失败",
+    });
+    expect(reloadErr.calls.reloads).toEqual(["node"]);
+    expect(reloadErr.calls.appliedReceipts).toEqual([]);
+    expect(reloadErr.calls.versionApplyErrors).toEqual([
+      {
+        kind: "reload-failed",
+        nodeID: "node",
+        versionNumber: 2,
+        message: "配置已写入，但画布重读失败：画布读取失败",
+        pendingReceipt: {
+          nodeID: "node",
+          label: "已应用 V2 配置",
+          undoScope: "config",
+          undoCommandID: "cmd-reload-1",
         },
-        "write-failed",
-        "配置读取失败",
-        [],
-      ],
-      [
-        (har: Har) => {
-          har.state.reloadError = new Error("画布读取失败");
-        },
-        "reload-failed",
-        "配置已写入草稿，但画布重读失败：画布读取失败",
-        ["node"],
-      ],
-    ] as const) {
-      const har = createVersionHarness();
-      setup(har);
-      await expect(applyCfg(har)).resolves.toEqual({ status, message: msg });
-      expect(har.calls.reloads).toEqual([...reloads]);
-    }
+      },
+    ]);
   });
 });
 
@@ -345,7 +416,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     expect(atomic.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
-        label: "已应用 V1 配置到草稿",
+        label: "已应用 V1 配置",
         undoScope: "canvas",
         undoCommandID: "cmd-atomic-switch",
       },
@@ -443,10 +514,11 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         expectedSelectedVersionID: "new-version",
       },
     ]);
+    expect(har.calls.notices).toEqual([]);
     expect(har.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
-        label: "已重新应用 V1 配置到草稿",
+        label: "已应用 V1 配置",
         undoScope: "config",
         undoCommandID: "cmd-retry-1",
       },
@@ -491,6 +563,9 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       message: "已取消应用配置",
     });
     expect(cancelled.calls.expectedRevisions).toEqual([]);
+    expect(cancelled.calls.appliedReceipts).toEqual([]);
+    expect(cancelled.calls.notices).toEqual([]);
+    expect(cancelled.calls.versionApplyErrors).toEqual([]);
 
     let revCalls = 0;
     const revH = mkPreviewH(true, 8, async () => ({
@@ -589,14 +664,32 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
 
     const reloadH = createVersionHarness();
     reloadH.state.reloadError = new Error("画布离线");
+    await expect(
+      reloadH.ops.switchVersionAndApplyConfig("node", newVer),
+    ).resolves.toEqual({
+      apply: {
+        status: "reload-failed",
+        message: "配置已写入，但画布重读失败：画布离线",
+      },
+    });
+    expect(reloadH.calls.appliedReceipts).toEqual([]);
     await expect(reloadH.ops.retryVersionCanvasReload("node")).resolves.toEqual({
       status: "reload-failed",
       message: "画布重读失败：画布离线",
     });
+    expect(reloadH.calls.appliedReceipts).toEqual([]);
     reloadH.state.reloadError = undefined;
     await expect(reloadH.ops.retryVersionCanvasReload("node")).resolves.toEqual({
       status: "applied",
       message: "已重新读取画布",
     });
+    expect(reloadH.calls.appliedReceipts).toEqual([
+      {
+        nodeID: "node",
+        label: "已应用 V1 配置",
+        undoScope: "canvas",
+        undoCommandID: "cmd-atomic-switch",
+      },
+    ]);
   });
 });

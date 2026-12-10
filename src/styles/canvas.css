@@ -269,3 +269,23 @@
   color: var(--ink-inverse);
   transform: translate(calc(-100% - 10px), -50%);
 }
+
+@keyframes draft-apply-ttl-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.draft-apply-ttl-fill {
+  animation-name: draft-apply-ttl-drain;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+:where(:root[data-focus-modality="keyboard"]) .draft-apply-summary:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

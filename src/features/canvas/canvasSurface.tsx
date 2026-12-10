@@ -26,13 +26,14 @@ import {
 } from "@xyflow/react";
 import { AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
+import { LoaderCircle, XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
 import type { CanvasNode, Position } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
-import type { CanvasReadState } from "@/components/shared/workspaceContracts";
+import type { CanvasReadState, VersionApplyError } from "@/components/shared/workspaceContracts";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
 import type { TextEditingSession } from "./canvasAssetActions";
@@ -266,6 +267,15 @@ export interface CanvasSurfaceProps
   aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
   onOnboardingNodeCreated: (nodeID: string) => void;
   draftOverwriteOverlay: ReactNode;
+  draftApplyNotice: ReactNode;
+  versionApplyError: VersionApplyError | null;
+  reloadingVersionApplyError: boolean;
+  undoingVersionApplyError: boolean;
+  onRetryVersionApplyReload: (
+    target: Extract<VersionApplyError, { kind: "reload-failed" }>,
+  ) => void;
+  onUndoVersionApplyError: (target: Extract<VersionApplyError, { kind: "reload-failed" }>) => void;
+  onDismissVersionApplyError: (errorID?: string) => void;
 }
 
 const PRO_OPTIONS = { hideAttribution: true };
@@ -510,6 +520,13 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     canvasReadState,
     onOnboardingNodeCreated,
     draftOverwriteOverlay,
+    draftApplyNotice,
+    versionApplyError,
+    reloadingVersionApplyError,
+    undoingVersionApplyError,
+    onRetryVersionApplyReload,
+    onUndoVersionApplyError,
+    onDismissVersionApplyError,
     toolMode,
     setConfigurationNode,
     setExpandedVersionNodeID,
@@ -757,6 +774,67 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         ) : null}
                       </Surface>
                     ) : null}
+
+                    {!hasOpenViewer && versionApplyError ? (
+                      <Surface
+                        variant="hud"
+                        radius="sm"
+                        rim="none"
+                        className="pointer-events-auto flex max-w-[min(640px,100%)] flex-wrap items-center gap-2 border border-status-failed-border bg-panel px-[13px] py-[9px] text-[11px] leading-[1.45] text-status-failed"
+                        role="alert"
+                        data-testid="version-apply-error"
+                        data-error-kind={versionApplyError.kind}
+                      >
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                          {versionApplyError.message}
+                        </span>
+                        {versionApplyError.kind === "reload-failed" ? (
+                          <span className="inline-flex flex-none items-center gap-1.5">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                              data-testid="retry-version-apply-reload"
+                              disabled={reloadingVersionApplyError || undoingVersionApplyError}
+                              aria-busy={reloadingVersionApplyError || undefined}
+                              onClick={() => onRetryVersionApplyReload(versionApplyError)}
+                            >
+                              {reloadingVersionApplyError ? (
+                                <LoaderCircle className="spin" size={11} aria-hidden="true" />
+                              ) : null}
+                              <span>重新读取画布</span>
+                            </Button>
+                            {versionApplyError.pendingReceipt.undoCommandID ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                                data-testid="undo-version-apply-reload"
+                                disabled={reloadingVersionApplyError || undoingVersionApplyError}
+                                aria-busy={undoingVersionApplyError || undefined}
+                                onClick={() => onUndoVersionApplyError(versionApplyError)}
+                              >
+                                {undoingVersionApplyError ? (
+                                  <LoaderCircle className="spin" size={11} aria-hidden="true" />
+                                ) : null}
+                                <span>撤销</span>
+                              </Button>
+                            ) : null}
+                          </span>
+                        ) : null}
+                        <Button
+                          variant="icon"
+                          className="size-[22px] flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
+                          data-testid="dismiss-version-apply-error"
+                          aria-label="关闭应用错误"
+                          onClick={() => onDismissVersionApplyError(versionApplyError.id)}
+                        >
+                          <XIcon size={10} />
+                        </Button>
+                      </Surface>
+                    ) : null}
+
+                    {!hasOpenViewer ? draftApplyNotice : null}
 
                     {!hasOpenViewer ? (
                       <MediaExportFeedback state={exportState} placement="canvas" />

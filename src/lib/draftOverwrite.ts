@@ -72,6 +72,7 @@ export interface DraftPreviewBasis {
 export interface DraftPreviewPlan {
   basis: DraftPreviewBasis;
   preview: DraftOverwritePreview | null;
+  versionNumber?: number;
 }
 
 interface PreviewSource {

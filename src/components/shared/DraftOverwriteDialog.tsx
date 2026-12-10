@@ -1,41 +1,120 @@
-import { useRef } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { RotateCcw, XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import type { DraftPreviewReference, DraftOverwritePreview } from "@/lib/draftOverwrite";
 import type { DraftApplicationReceipt } from "./workspaceContracts";
 
 interface DraftApplyNoticeProps {
   receipt: DraftApplicationReceipt;
+  ttlMs?: number;
+  initialElapsedMs?: number;
+  paused?: boolean;
+  undoBusy?: boolean;
+  onPauseChange?: (paused: boolean) => void;
   onUndo: () => void;
   onDismiss: () => void;
 }
 
 export function DraftApplyNotice({
   receipt,
+  ttlMs,
+  initialElapsedMs = 0,
+  paused = false,
+  undoBusy = false,
+  onPauseChange,
   onUndo,
   onDismiss,
 }: DraftApplyNoticeProps): React.JSX.Element {
-  return createPortal(
+  const hoveredRef = useRef(false);
+  const focusedRef = useRef(false);
+  const pauseChangeRef = useRef(onPauseChange);
+  pauseChangeRef.current = onPauseChange;
+
+  const publishPaused = () => {
+    pauseChangeRef.current?.(hoveredRef.current || focusedRef.current);
+  };
+
+  useEffect(
+    () => () => {
+      hoveredRef.current = false;
+      focusedRef.current = false;
+      pauseChangeRef.current?.(false);
+    },
+    [],
+  );
+
+  const labelNode = receipt.skippedSummary ? (
+    <Tooltip>
+      <TooltipTrigger
+        delay={0}
+        render={
+          <span
+            tabIndex={0}
+            data-testid="draft-apply-summary"
+            className="draft-apply-summary min-w-0 truncate rounded-xs"
+          />
+        }
+      >
+        {receipt.label}
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        align="center"
+        className="max-w-[min(420px,calc(100vw-32px))] [overflow-wrap:anywhere]"
+      >
+        {receipt.label}
+      </TooltipContent>
+    </Tooltip>
+  ) : (
+    <span className="min-w-0 truncate">{receipt.label}</span>
+  );
+
+  return (
     <Surface
       variant="hud"
       radius="pill"
-      className="fixed bottom-[72px] left-1/2 z-[92] flex max-w-[min(560px,calc(100%-48px))] -translate-x-1/2 items-center gap-2 border border-status-done/28 bg-glass-popover py-[7px] pr-[9px] pl-[13px] text-xs"
+      className="draft-apply-notice pointer-events-auto relative flex max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 bg-glass-popover py-[7px] pr-[9px] pl-[13px] text-xs"
       role="status"
+      aria-live="polite"
       data-testid="draft-apply-notice"
+      onPointerEnter={() => {
+        hoveredRef.current = true;
+        publishPaused();
+      }}
+      onPointerLeave={() => {
+        hoveredRef.current = false;
+        publishPaused();
+      }}
+      onFocus={() => {
+        focusedRef.current = true;
+        publishPaused();
+      }}
+      onBlur={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        ) {
+          return;
+        }
+        focusedRef.current = false;
+        publishPaused();
+      }}
     >
-      <span className="min-w-0 truncate">{receipt.label}</span>
+      {labelNode}
       {receipt.undoCommandID ? (
         <Button
           variant="ghost"
           size="sm"
-          className="h-[26px] gap-1 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done hover:bg-status-done/22 hover:text-status-done"
+          className="h-[26px] flex-none gap-1 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done hover:bg-status-done/22 hover:text-status-done"
           data-testid="undo-draft-apply"
-          aria-label="撤销草稿覆盖"
-          title="撤销草稿覆盖"
+          aria-label="撤销配置覆盖"
+          title="撤销配置覆盖"
+          disabled={undoBusy}
+          aria-busy={undoBusy || undefined}
           onClick={onUndo}
         >
           <RotateCcw size={11} aria-hidden="true" />
@@ -49,8 +128,24 @@ export function DraftApplyNotice({
       >
         <XIcon size={10} />
       </Button>
-    </Surface>,
-    document.body,
+      {ttlMs && ttlMs > 0 ? (
+        <span
+          className="draft-apply-ttl-track pointer-events-none absolute right-3 bottom-0 left-3 h-0.5 overflow-hidden rounded-micro bg-status-done/16"
+          aria-hidden="true"
+          data-testid="draft-apply-ttl"
+        >
+          <span
+            key={receipt.id ?? receipt.label}
+            className="draft-apply-ttl-fill block h-full w-full origin-left bg-status-done/70"
+            style={{
+              animationDuration: `${ttlMs}ms`,
+              animationDelay: initialElapsedMs > 0 ? `-${initialElapsedMs}ms` : undefined,
+              animationPlayState: paused ? "paused" : "running",
+            }}
+          />
+        </span>
+      ) : null}
+    </Surface>
   );
 }
 
