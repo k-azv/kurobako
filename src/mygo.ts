@@ -634,6 +634,9 @@ export const Nodes = {
   addNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddNodeReference", sourceID, targetID);
   },
+  addNodeReferences(sourceIDs: string[], targetID: string): Promise<void> {
+    return call("Nodes.AddNodeReferences", sourceIDs, targetID);
+  },
   applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeDraft> {
     return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);
   },

@@ -333,6 +333,13 @@ func (api nodesAPI) AddNodeReference(ctx context.Context, sourceID, targetID str
 	return api.service.AddNodeReference(ctx, sourceID, targetID)
 }
 
+func (api nodesAPI) AddNodeReferences(ctx context.Context, sourceIDs []string, targetID string) error {
+	if api.undo != nil {
+		return api.undo.AddNodeReferences(ctx, sourceIDs, targetID)
+	}
+	return api.service.AddNodeReferences(ctx, sourceIDs, targetID)
+}
+
 func (api nodesAPI) RemoveNodeReference(ctx context.Context, sourceID, targetID string) error {
 	if api.undo != nil {
 		return api.undo.RemoveNodeReference(ctx, sourceID, targetID)
