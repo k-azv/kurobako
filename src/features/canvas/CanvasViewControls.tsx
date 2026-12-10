@@ -3,6 +3,7 @@ import { Panel, useReactFlow, useStore, type ReactFlowState } from "@xyflow/reac
 import { Divider } from "@/components/ui/divider";
 import { Hand, Minus, MousePointer2, Plus, Scan } from "@/components/ui/icons";
 import type { Viewport } from "@/api/client";
+import { cn } from "@/lib/utils";
 import { canvasStore, useCanvasStore } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
 
@@ -21,8 +22,13 @@ function selectToolMode(state: { toolMode: CanvasToolMode; spacePanActive: boole
 const iconBtnClass =
   "grid size-[30px] cursor-pointer place-items-center rounded-pill border-0 bg-transparent text-ink-secondary transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary";
 
-const toolBtnClass =
-  "inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-pill border-0 bg-transparent px-2.5 text-[11px] font-semibold text-ink-secondary transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary";
+const toolBtnBaseClass =
+  "grid size-[30px] cursor-pointer place-items-center rounded-pill border-0 transition-[background-color,color] duration-150 ease-optical";
+
+const toolBtnRestingClass =
+  "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary";
+
+const toolBtnActiveClass = "bg-ink-primary text-ink-inverse";
 
 export const CanvasViewControls = memo(function CanvasViewControls({
   onRegisterViewportSync,
@@ -52,7 +58,10 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         data-tool-mode={toolMode}
       >
         <button
-          className={`${toolBtnClass} ${toolMode === "select" ? "bg-interactive-active text-ink-primary" : ""}`}
+          className={cn(
+            toolBtnBaseClass,
+            toolMode === "select" ? toolBtnActiveClass : toolBtnRestingClass,
+          )}
           type="button"
           data-testid="canvas-tool-select"
           aria-pressed={toolMode === "select"}
@@ -61,10 +70,12 @@ export const CanvasViewControls = memo(function CanvasViewControls({
           onClick={() => setToolMode("select")}
         >
           <MousePointer2 size={15} />
-          <span className="max-[480px]:hidden">选择</span>
         </button>
         <button
-          className={`${toolBtnClass} ${toolMode === "hand" ? "bg-interactive-active text-ink-primary" : ""}`}
+          className={cn(
+            toolBtnBaseClass,
+            toolMode === "hand" ? toolBtnActiveClass : toolBtnRestingClass,
+          )}
           type="button"
           data-testid="canvas-tool-hand"
           aria-pressed={toolMode === "hand"}
@@ -73,7 +84,6 @@ export const CanvasViewControls = memo(function CanvasViewControls({
           onClick={() => setToolMode("hand")}
         >
           <Hand size={15} />
-          <span className="max-[480px]:hidden">抓手</span>
         </button>
       </div>
 
