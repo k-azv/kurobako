@@ -86,9 +86,10 @@ func (e *libraryAuthEnv) insertPrompt(t *testing.T, id, scope, pid, prompt strin
 	if pid != "" {
 		storedPID = pid
 	}
+	encodedPrompt := must(asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText(prompt)))(t)
 	stmts := []sqlite.Statement{{
 		SQL:  `INSERT INTO saved_prompts(id,scope,project_id,name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES(?,?,?,?,'image','provider','model','reference',?,'{"seed":"1"}',1,1)`,
-		Args: []any{id, scope, storedPID, id, prompt},
+		Args: []any{id, scope, storedPID, id, encodedPrompt},
 	}}
 	for _, s := range slots {
 		stmts = append(stmts, sqlite.Statement{

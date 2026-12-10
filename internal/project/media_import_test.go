@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
@@ -44,11 +45,12 @@ func savedPromptStatements(promptID, scope, scopeProjectID, paramsJSON string, a
 	if scopeProjectID != "" {
 		projectID = scopeProjectID
 	}
+	encodedPrompt, _ := asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText("提示词正文"))
 	statements := []sqlite.Statement{{
 		SQL: `INSERT INTO saved_prompts(
 			id,scope,project_id,name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at
-		) VALUES(?,?,?,'测试提示词','image','provider','model','reference','提示词正文',?,1,1)`,
-		Args: []any{promptID, scope, projectID, paramsJSON},
+		) VALUES(?,?,?,'测试提示词','image','provider','model','reference',?,?,1,1)`,
+		Args: []any{promptID, scope, projectID, encodedPrompt, paramsJSON},
 	}}
 	for _, attachment := range attachments {
 		statements = append(statements, sqlite.Statement{

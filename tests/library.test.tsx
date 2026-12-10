@@ -20,6 +20,7 @@ import {
   type ApplyPromptOutcome,
   type UsageReport,
 } from "@/features/library/libraryTypes";
+import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import type { AssetItem, DeleteAssetResult, Folder, SavedPrompt } from "@/mygo";
 import {
   click,
@@ -54,7 +55,7 @@ const mkPrompt = (id: string, fid?: string): SavedPrompt => ({
   provider_id: "",
   model_id: "",
   input_mode: "",
-  prompt: "",
+  prompt: [],
   params_json: "",
   attachments: [],
 });
@@ -762,7 +763,12 @@ describe("LibraryModal race guards and upload readiness", () => {
     const promptWithMedia: SavedPrompt = {
       ...mkPrompt("prompt-with-thumbs"),
       name: "带参考图提示词",
-      prompt: "雨夜镜头",
+      prompt: [
+        ...archivedPromptTokensFromText("雨夜镜头 "),
+        { type: "ref", slot_index: 0, fallback_label: "旧名" },
+        ...archivedPromptTokensFromText(" 与 "),
+        { type: "ref", slot_index: -1, fallback_label: "未勾选背景" },
+      ],
       attachments: [
         {
           id: "att-img",
@@ -796,6 +802,8 @@ describe("LibraryModal race guards and upload readiness", () => {
     });
 
     const card = view.byTestID("library-prompt-prompt-with-thumbs");
+    expect(card.textContent).toContain("雨夜镜头 @角色参考 与 @未勾选背景");
+    expect(card.textContent).not.toContain("slot_index");
     const thumbImg = card.querySelector<HTMLImageElement>("img");
     expect(thumbImg).not.toBeNull();
     expect(thumbImg?.getAttribute("src")).toBe("/thumb/character.png");

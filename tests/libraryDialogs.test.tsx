@@ -8,6 +8,7 @@ import {
 } from "@/features/library/AssetUsageDialog";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
+import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import type { AssetItem, AssetMetadata, Folder, LibrarySnapshot, SavedPrompt } from "@/mygo";
 import { click, flushMicrotasks, render, setInput } from "./helpers/dom";
 import { makeProvider } from "./helpers/factories";
@@ -35,7 +36,7 @@ function makePrompt(overrides: Partial<SavedPrompt> = {}): SavedPrompt {
     provider_id: "provider-1",
     model_id: "model-1",
     input_mode: "generate",
-    prompt: "雨夜镜头",
+    prompt: archivedPromptTokensFromText("雨夜镜头"),
     params_json: "{}",
     attachments: [],
     ...overrides,
@@ -439,5 +440,143 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     expect(chip.className).toContain("wrap-anywhere");
     expect(chip.className).toContain("max-w-full");
     expect(chip.className).not.toContain("whitespace-nowrap");
+  });
+
+  test("SavePromptDialog projects pure-ref prompt as readable non-empty preview and suggested name", async () => {
+    const client: QueryClient = createAppQueryClient();
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+      client.clear();
+    });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Library.ListLibrary") {
+            return { folders: [], asset_items: [], prompts: [] } satisfies LibrarySnapshot;
+          }
+          if (method === "Assets.GetAssetMetadata") {
+            return {
+              asset_id: "asset-out",
+              project_id: "project",
+              provider_id: "provider-1",
+              model_id: "model-1",
+              input_mode: "omni-reference",
+              prompt: [{ type: "ref", slot_index: 0, fallback_label: "旧快照" }],
+              params_json: "{}",
+              created_at: 0,
+              inputs: [
+                {
+                  slot_index: 0,
+                  role: "reference",
+                  kind: "image",
+                  name: "hero-face.png",
+                  input_asset_id: "in-1",
+                  input_blob_id: "blob-1",
+                  removed: false,
+                },
+              ],
+            } satisfies AssetMetadata;
+          }
+          if (method === "Assets.GetMediaPreviews") return {};
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const view = await render(
+      <QueryClientProvider client={client}>
+        <SavePromptDialog
+          open
+          projectID="project"
+          sourceNodeID="node-1"
+          sourceAssetID="asset-out"
+          nodeKind="image"
+          onOpenChange={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    await flushMicrotasks(4);
+
+    expect(view.byTestID("save-prompt-preview-text").textContent).toBe("@hero-face");
+    expect(view.byTestID<HTMLInputElement>("save-prompt-name").value).toBe("@hero-face");
+    expect(view.byTestID<HTMLButtonElement>("save-prompt-submit").disabled).toBe(false);
+  });
+
+  test("SavedPromptDetailDialog projects structured prompt refs and copies readable text", async () => {
+    const copiedTexts: string[] = [];
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copiedTexts.push(text);
+        },
+      },
+    });
+    registerCleanup(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: originalClipboard,
+      });
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Generation.ListProviders") return [];
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const structuredPrompt = makePrompt({
+      prompt: [
+        { type: "ref", slot_index: 0, fallback_label: "旧名" },
+        { type: "text", text: " 搭配 " },
+        { type: "ref", slot_index: -1, fallback_label: "未勾选背景" },
+      ],
+      attachments: [
+        {
+          id: "att-0",
+          slot_index: 0,
+          role: "reference",
+          kind: "image",
+          name: "主角正脸.png",
+          blob_id: "blob-0",
+        },
+      ],
+    });
+    const view = await render(
+      <SavedPromptDetailDialog prompt={structuredPrompt} onOpenChange={() => {}} />,
+    );
+    await flushMicrotasks(2);
+
+    expect(view.byTestID("saved-prompt-detail-text").textContent).toBe("@主角正脸 搭配 @未勾选背景");
+    const copyButton = Array.from(document.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "复制",
+    );
+    expect(copyButton).toBeTruthy();
+    await click(copyButton!);
+    await flushMicrotasks();
+    expect(copiedTexts).toEqual(["@主角正脸 搭配 @未勾选背景"]);
+
+    // Pure-ref saved prompt also shows copy button and never falls back to 空提示词
+    await view.rerender(
+      <SavedPromptDetailDialog
+        prompt={makePrompt({
+          prompt: [{ type: "ref", slot_index: -1, fallback_label: "纯引用角色" }],
+          attachments: [],
+        })}
+        onOpenChange={() => {}}
+      />,
+    );
+    await flushMicrotasks(2);
+    expect(view.byTestID("saved-prompt-detail-text").textContent).toBe("@纯引用角色");
+    const pureRefCopy = Array.from(document.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "复制",
+    );
+    expect(pureRefCopy).toBeTruthy();
   });
 });

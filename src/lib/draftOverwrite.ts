@@ -202,7 +202,7 @@ export function computeSavedPromptDraftPreview(
     providerID: input.prompt.provider_id,
     modelID: input.prompt.model_id,
     inputMode: input.prompt.input_mode,
-    prompt: input.prompt.prompt,
+    prompt: archivedPromptTokensDisplayText(input.prompt.prompt, input.prompt.attachments),
     params: parseParamsJSON(input.prompt.params_json),
   };
   const references = savedPromptReferences(input.draft, input.prompt, input.assets);

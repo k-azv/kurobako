@@ -35,6 +35,10 @@ import type {
 } from "@/components/shared/workspaceContracts";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { inputModeLabel } from "@/lib/presetCatalog";
+import {
+  archivedPromptTokensDisplayText,
+  archivedPromptTokensHaveContent,
+} from "@/lib/promptTokens";
 import { nodeKindTaskTitle } from "@/lib/taskState";
 import { cn } from "@/lib/utils";
 import { parseParamEntries, type PendingDelete, type UsageReport } from "./libraryTypes";
@@ -482,12 +486,17 @@ function SavedPromptDetailDialogContent({
     () => (prompt ? parseParamEntries(prompt.params_json) : []),
     [prompt],
   );
+  const hasPromptContent = Boolean(prompt && archivedPromptTokensHaveContent(prompt.prompt));
+  const promptDisplayText = useMemo(
+    () => (prompt ? archivedPromptTokensDisplayText(prompt.prompt, prompt.attachments) : ""),
+    [prompt],
+  );
 
   const copyPrompt = async () => {
-    if (!prompt?.prompt) return;
+    if (!hasPromptContent) return;
     const session = copySessionRef.current;
     try {
-      await navigator.clipboard.writeText(prompt.prompt);
+      await navigator.clipboard.writeText(promptDisplayText);
       if (session !== copySessionRef.current) return;
       clearCopyTimer();
       setCopied(true);
@@ -559,7 +568,7 @@ function SavedPromptDetailDialogContent({
             <section className="grid gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-ink-muted">提示词</span>
-                {prompt.prompt ? (
+                {hasPromptContent ? (
                   <Chip
                     interactive
                     size="md"
@@ -572,8 +581,11 @@ function SavedPromptDetailDialogContent({
                   </Chip>
                 ) : null}
               </div>
-              <pre className="m-0 max-h-[200px] overflow-auto rounded-sm bg-input p-2.5 font-mono text-[11px] leading-[1.6] break-words whitespace-pre-wrap text-ink-secondary">
-                {prompt.prompt || "空提示词"}
+              <pre
+                className="m-0 max-h-[200px] overflow-auto rounded-sm bg-input p-2.5 font-mono text-[11px] leading-[1.6] break-words whitespace-pre-wrap text-ink-secondary"
+                data-testid="saved-prompt-detail-text"
+              >
+                {hasPromptContent ? promptDisplayText : "空提示词"}
               </pre>
             </section>
             <section className="grid gap-1.5">

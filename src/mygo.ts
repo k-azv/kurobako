@@ -546,7 +546,7 @@ export interface SavedPrompt {
   provider_id: string;
   model_id: string;
   input_mode: string;
-  prompt: string;
+  prompt: ArchivedPromptToken[];
   params_json: string;
   attachments: SavedPromptAttachment[];
   created_at: number;

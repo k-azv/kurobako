@@ -158,7 +158,7 @@ type SavedPromptRecipe struct {
 	ProviderID  string
 	ModelID     string
 	InputMode   string
-	Prompt      string
+	Prompt      []asset.ArchivedPromptToken
 	ParamsJSON  string
 	Attachments []SavedPromptAttachmentRecipe
 }

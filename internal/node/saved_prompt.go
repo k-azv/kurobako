@@ -9,21 +9,23 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
-	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-type promptInputKey struct {
+type existingSavedPromptWire struct {
+	slotID string
 	blobID string
 	role   string
+	used   bool
 }
 
 type savedPromptAttachmentPlan struct {
-	references      []ReferenceSlot
-	draftAssets     []DraftAsset
-	statements      []sqlite.Statement
-	createdAssetIDs []string
-	pendingAssets   map[string]asset.Asset
+	references         []ReferenceSlot
+	draftAssets        []DraftAsset
+	statements         []sqlite.Statement
+	createdAssetIDs    []string
+	pendingAssets      map[string]asset.Asset
+	slotIDBySavedIndex map[int]string
 }
 
 func parseSavedPromptParams(paramsJSON string) (map[string]string, error) {
@@ -47,11 +49,12 @@ func (service *Service) prepareSavedPromptAttachments(
 	projectID string,
 	recipe SavedPromptRecipe,
 	references []ReferenceSlot,
-	wireCounts map[promptInputKey]int,
+	wires []existingSavedPromptWire,
 ) (savedPromptAttachmentPlan, error) {
 	plan := savedPromptAttachmentPlan{
-		references:    references,
-		pendingAssets: map[string]asset.Asset{},
+		references:         references,
+		pendingAssets:      map[string]asset.Asset{},
+		slotIDBySavedIndex: make(map[int]string, len(recipe.Attachments)),
 	}
 	attachments := append([]SavedPromptAttachmentRecipe(nil), recipe.Attachments...)
 	sort.SliceStable(attachments, func(left, right int) bool {
@@ -59,9 +62,18 @@ func (service *Service) prepareSavedPromptAttachments(
 	})
 	reusedByBlob := map[string]asset.Asset{}
 	for _, attachment := range attachments {
-		key := promptInputKey{blobID: attachment.BlobID, role: attachment.Role}
-		if wireCounts[key] > 0 {
-			wireCounts[key]--
+		attachmentRole := normalizeVersionInputRole(attachment.Role)
+		matchedWireID := ""
+		for index := range wires {
+			if wires[index].used || wires[index].blobID != attachment.BlobID || wires[index].role != attachmentRole {
+				continue
+			}
+			wires[index].used = true
+			matchedWireID = wires[index].slotID
+			break
+		}
+		if matchedWireID != "" {
+			plan.slotIDBySavedIndex[attachment.SlotIndex] = matchedWireID
 			continue
 		}
 		assetRecord, cached := reusedByBlob[attachment.BlobID]
@@ -92,9 +104,11 @@ func (service *Service) prepareSavedPromptAttachments(
 			Slot:    fmt.Sprintf("reference:%d:%s", len(plan.references), attachment.Role),
 			AssetID: assetRecord.ID,
 		})
-		plan.references = append(plan.references, ReferenceSlot{
+		newSlot := ReferenceSlot{
 			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
-		})
+		}
+		plan.references = append(plan.references, newSlot)
+		plan.slotIDBySavedIndex[attachment.SlotIndex] = newSlot.ID
 	}
 	return plan, nil
 }
@@ -134,7 +148,7 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 		beforeSnapshot := draftSnapshotForUndo(config, record.NodeReferences, revision)
 
 		references := preservedNodeReferenceSlots(record, config.References)
-		wireCounts := map[promptInputKey]int{}
+		wires := make([]existingSavedPromptWire, 0, len(references))
 		for _, slot := range references {
 			if slot.Kind != "node_reference" || slot.AssetID == "" {
 				continue
@@ -144,11 +158,15 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 				return err
 			}
 			if assetRecord.BlobID != "" {
-				wireCounts[promptInputKey{blobID: assetRecord.BlobID, role: slot.Role}]++
+				wires = append(wires, existingSavedPromptWire{
+					slotID: slot.ID,
+					blobID: assetRecord.BlobID,
+					role:   normalizeVersionInputRole(slot.Role),
+				})
 			}
 		}
 
-		plan, err := service.prepareSavedPromptAttachments(ctx, record.ProjectID, recipe, references, wireCounts)
+		plan, err := service.prepareSavedPromptAttachments(ctx, record.ProjectID, recipe, references, wires)
 		if err != nil {
 			return err
 		}
@@ -157,7 +175,7 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 		config.ProviderID = recipe.ProviderID
 		config.ModelID = recipe.ModelID
 		config.InputMode = recipe.InputMode
-		config.Prompt = generation.PromptTokensFromText(recipe.Prompt)
+		config.Prompt = restoreArchivedPromptTokens(recipe.Prompt, plan.slotIDBySavedIndex)
 		config.Params = cloneStringMap(params)
 		config.References = sanitizeReferenceSlots(plan.references)
 		draftStatements, err := nodeConfigStatements(nodeID, config, revision+1)
@@ -218,7 +236,7 @@ func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context
 		created.Name = name
 		created.NameIsAuto = true
 
-		plan, err := service.prepareSavedPromptAttachments(ctx, projectID, recipe, nil, map[promptInputKey]int{})
+		plan, err := service.prepareSavedPromptAttachments(ctx, projectID, recipe, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -228,7 +246,7 @@ func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context
 		config.ProviderID = recipe.ProviderID
 		config.ModelID = recipe.ModelID
 		config.InputMode = recipe.InputMode
-		config.Prompt = generation.PromptTokensFromText(recipe.Prompt)
+		config.Prompt = restoreArchivedPromptTokens(recipe.Prompt, plan.slotIDBySavedIndex)
 		config.Params = cloneStringMap(params)
 		config.References = plan.references
 		preparedDraft, err := service.completeDraftViewWithAssets(ctx, created, config, 1, true, plan.pendingAssets)
