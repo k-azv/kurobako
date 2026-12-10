@@ -15,7 +15,7 @@ from .harness import Automation, capture_window, wait_until
 
 
 KEY_ESC, KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_SPACE, KEY_LEFT, KEY_RIGHT = 1, 15, 28, 42, 57, 105, 106
-KEY_A, KEY_F10 = 30, 68
+KEY_A, KEY_F10, KEY_H, KEY_V = 30, 68, 35, 47
 BTN_LEFT, BTN_RIGHT = 0x110, 0x111
 
 _POINTER_STATE_JS = (
@@ -180,6 +180,20 @@ class RemoteDesktopSession:
                     raise
         raise AssertionError("pointer move retry exhausted")
 
+    def key_down(self, keycode: int) -> None:
+        import dbus
+
+        if self._closed:
+            raise RuntimeError("RemoteDesktopSession is already closed")
+        self._session.NotifyKeyboardKeycode(dbus.UInt32(keycode), True, timeout=5)
+
+    def key_up(self, keycode: int) -> None:
+        import dbus
+
+        if self._closed:
+            raise RuntimeError("RemoteDesktopSession is already closed")
+        self._session.NotifyKeyboardKeycode(dbus.UInt32(keycode), False, timeout=5)
+
     def _release_pointer_button(self, button: int, *, swallow_errors: bool = False) -> None:
         import dbus
 
@@ -191,7 +205,7 @@ class RemoteDesktopSession:
             return
         self._pressed_buttons.discard(button)
 
-    def press_pointer_button(self, button: int = BTN_LEFT, *, hold_s: float = 0.04) -> None:
+    def pointer_down(self, button: int = BTN_LEFT, *, hold_s: float = 0.04) -> None:
         import dbus
 
         if self._closed:
@@ -200,8 +214,38 @@ class RemoteDesktopSession:
         try:
             self._session.NotifyPointerButton(dbus.Int32(button), True, timeout=5)
             time.sleep(hold_s)
+        except Exception:
+            self._pressed_buttons.discard(button)
+            raise
+
+    def pointer_up(self, button: int = BTN_LEFT) -> None:
+        self._release_pointer_button(button)
+
+    def press_pointer_button(self, button: int = BTN_LEFT, *, hold_s: float = 0.04) -> None:
+        self.pointer_down(button, hold_s=hold_s)
+        self.pointer_up(button)
+
+    def drag_pointer(
+        self,
+        automation: Automation,
+        start: tuple[float, float],
+        end: tuple[float, float],
+        *,
+        button: int = BTN_LEFT,
+        steps: int = 10,
+        settle_s: float = 0.02,
+    ) -> None:
+        """以可信 evdev 指针按下并分步移动，供真实命中测试与框选拖拽使用"""
+        self.move_pointer(automation, start[0], start[1])
+        self.pointer_down(button)
+        try:
+            for step in range(1, steps + 1):
+                x = start[0] + (end[0] - start[0]) * step / steps
+                y = start[1] + (end[1] - start[1]) * step / steps
+                self.move_pointer(automation, x, y)
+                time.sleep(settle_s)
         finally:
-            self._release_pointer_button(button, swallow_errors=False)
+            self.pointer_up(button)
 
     def click_point(
         self,

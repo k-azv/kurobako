@@ -28,6 +28,7 @@ import {
 import type { RefObject } from "react";
 import type { SerialQueue } from "@/lib/asyncQueue";
 import { translateLibraryError } from "@/lib/errorMessages";
+import type { CanvasToolMode } from "./canvasToolMode";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
 interface ActiveDragPosition {
@@ -75,6 +76,10 @@ export interface CanvasStoreState {
   readonly readState: CanvasReadState;
   readonly activeDragPositions: Readonly<Record<string, ActiveDragPosition>>;
   readonly taskView: CanvasTaskView;
+  readonly toolMode: CanvasToolMode;
+  readonly spacePanActive: boolean;
+  setToolMode: (mode: CanvasToolMode) => void;
+  setSpacePanActive: (active: boolean) => void;
   applySnapshot: (snapshot: Canvas, revision?: number, changedNodeID?: string) => boolean;
   applyPositions: (positions: readonly Position[], revision?: number) => boolean;
   applyTaskView: (taskView: CanvasTaskView) => void;
@@ -298,6 +303,19 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
     readState: "loading",
     activeDragPositions: {},
     taskView: emptyTaskView,
+    toolMode: "select",
+    spacePanActive: false,
+
+    setToolMode(mode): void {
+      const state = get();
+      if (state.toolMode === mode && !state.spacePanActive) return;
+      set({ toolMode: mode, spacePanActive: false });
+    },
+
+    setSpacePanActive(active): void {
+      if (get().spacePanActive === active) return;
+      set({ spacePanActive: active });
+    },
 
     applySnapshot(snapshot, revision, changedNodeID): boolean {
       const state = get();
@@ -734,6 +752,8 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         readState: "loading",
         activeDragPositions: {},
         taskView: emptyTaskView,
+        toolMode: "select",
+        spacePanActive: false,
       });
     },
   }));

@@ -24,8 +24,63 @@
   pointer-events: none;
 }
 
-.ticket-canvas .react-flow__panel.bottom.left {
-  margin: 16px !important;
+.ticket-canvas .react-flow__pane,
+.ticket-canvas .react-flow__pane.selection {
+  cursor: default;
+}
+
+.ticket-canvas .react-flow__pane.selection .react-flow__panel.canvas-view-controls {
+  pointer-events: auto;
+}
+
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__pane,
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__node,
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__node *,
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__handle,
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__edge,
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__nodesselection,
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__nodesselection-rect {
+  cursor: grab;
+}
+
+.ticket-canvas[data-canvas-tool="hand"][data-canvas-panning="true"] .react-flow__pane,
+.ticket-canvas[data-canvas-tool="hand"][data-canvas-panning="true"] .react-flow__node,
+.ticket-canvas[data-canvas-tool="hand"][data-canvas-panning="true"] .react-flow__node *,
+.ticket-canvas[data-canvas-tool="hand"][data-canvas-panning="true"] .react-flow__handle,
+.ticket-canvas[data-canvas-tool="hand"][data-canvas-panning="true"] .react-flow__edge,
+.ticket-canvas[data-canvas-tool="hand"][data-canvas-panning="true"] .react-flow__nodesselection,
+.ticket-canvas[data-canvas-tool="hand"][data-canvas-panning="true"]
+  .react-flow__nodesselection-rect {
+  cursor: grabbing;
+}
+
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__panel {
+  cursor: default;
+}
+
+.ticket-canvas[data-canvas-tool="hand"]
+  .react-flow__node
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    audio,
+    video,
+    [contenteditable="true"],
+    [role="slider"],
+    .node-name-trigger,
+    .node-name-editor,
+    .version-selector,
+    .version-switch-dialog,
+    .react-flow__handle
+  ) {
+  pointer-events: none !important;
+}
+
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__nodesselection,
+.ticket-canvas[data-canvas-tool="hand"] .react-flow__nodesselection-rect {
+  pointer-events: none;
 }
 
 .react-flow__node {

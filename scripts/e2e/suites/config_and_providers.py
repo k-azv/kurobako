@@ -138,6 +138,12 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
 
     # 桌面端媒体与 LLM 分类及服务类型切换时弹窗尺寸与位置保持稳定
     dom.open_provider_manager(automation)
+    wait_for(
+        automation,
+        "const d=document.querySelector('[data-testid=provider-manager-dialog]');const s=d&&getComputedStyle(d);"
+        "return !!s&&!d.hasAttribute('data-starting-style')&&(s.transform==='none'||s.transform==='matrix(1, 0, 0, 1, 0, 0)');",
+        "provider dialog settled",
+    )
     dom.click(automation, "[data-testid=provider-new-button]")
     box_js = (
         "const r=document.querySelector('[data-testid=provider-manager-dialog]').getBoundingClientRect();"
@@ -722,6 +728,21 @@ def _run_short_footer(ctx: SuiteContext) -> None:
         dom.open_config(automation, video)
         dom.choose_model(automation, media_p["id"], "MiniMax-H3")
         dom.wait_config_idle(automation)
+        hud = automation.eval(
+            "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
+            "const b=r('[data-testid=canvas-view-controls]'),f=r('[data-testid=canvas-bottom-feedback]'),d=r('[data-testid=node-configuration-dock]');"
+            "return {vw:innerWidth,vh:innerHeight,bt:b.top,bb:b.bottom,fb:f.bottom,db:d.bottom,"
+            "hit:!!document.elementFromPoint((b.left+b.right)/2,b.top+b.height/2)?.closest('[data-testid=canvas-view-controls]')};"
+        )
+        assert (
+            hud["vw"] == 860
+            and hud["vh"] == 560
+            and hud["bb"] <= hud["vh"] - 8
+            and hud["fb"] <= hud["bt"] - 8
+            and hud["db"] <= hud["bt"] - 8
+            and hud["hit"]
+        ), hud
+        ctx.capture_scene(automation, "kurobako-scene-config-short-bottom-hud.png")
         m0 = _measure_footer(automation)
         assert m0["vw"] == 860 and m0["vh"] == 560 and m0["singleLine"] and m0["fsh"] <= m0["fch"] + 1 and m0["fsw"] <= m0["fcw"] + 1 and m0["within"], m0
         dom.choose_model(automation, media_p["id"], "MiniMax-Hailuo-02")

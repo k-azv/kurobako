@@ -51,6 +51,8 @@ import {
   type TaskActionFailure,
 } from "@/lib/taskState";
 import {
+  blocksCanvasSpaceShortcut,
+  blocksCanvasToolShortcut,
   hasBlockingOverlay,
   hasOpenEscapeLayer,
   isInsideConfigurationDock,
@@ -67,7 +69,7 @@ import {
 } from "./canvasAssetActions";
 import { createCanvasConnectionLine, type ConnectionDragState } from "./CanvasConnection";
 import { createCanvasKeyboardMenu, type CanvasMenu } from "./CanvasContextMenu";
-import { decideCanvasCaptureShortcut } from "./canvasShortcuts";
+import { decideCanvasCaptureShortcut, decideCanvasToolShortcut } from "./canvasShortcuts";
 import {
   canvasStore,
   createPositionSaver,
@@ -76,6 +78,7 @@ import {
   type CanvasProjectSyncHandle,
   type DragSession,
 } from "./canvasStore";
+import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { CanvasSurface } from "./canvasSurface";
 import type { ExpandedVersionStoreState, VersionSelectorContextValue } from "./contexts";
 import { createCanvasVersionOperations } from "./draftOverwritePreview";
@@ -329,6 +332,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const storeRecords = useCanvasStore((state) => state.records);
   const nodeProjection = useCanvasStore((state) => state.nodeProjection);
   const canvasReadState = useCanvasStore((state) => state.readState);
+  const toolMode = useCanvasStore(effectiveCanvasToolMode);
   const failedEntityWrites = useFailedEntityWrites();
   const nodesRef = useRef<CanvasFlowNode[]>(nodes);
   const edgesRef = useRef(edges);
@@ -734,26 +738,71 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           event.target instanceof Element && Boolean(event.target.closest(".node-name-editor")),
         hasCanvasLayer: () => Boolean(configurationNode || expandedVersionNodeID),
       });
-      switch (decision.kind) {
-        case "delegate_to_editor":
-          return;
-        case "block_penetration":
+      if (decision.kind === "block_penetration") {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (decision.kind === "execute_canvas_action") {
+        if (decision.action === "close_canvas_layer") {
           event.preventDefault();
           event.stopPropagation();
+          setExpandedVersionNodeID(null);
+          setConfigurationNode(null);
+        }
+        return;
+      }
+
+      const toolDecision = decideCanvasToolShortcut({
+        keyEvent: event,
+        hasBlockingOverlay: () => hasBlockingOverlay(),
+        blocksToolKey: () => blocksCanvasToolShortcut(event.target),
+        blocksSpaceKey: () => blocksCanvasSpaceShortcut(event.target),
+        hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
+        hasCanvasLayer: () => Boolean(configurationNode || expandedVersionNodeID),
+        hasSelection: () => {
+          const state = canvasStore.getState();
+          return (
+            state.nodes.some((node) => node.selected) || state.edges.some((edge) => edge.selected)
+          );
+        },
+        toolMode: canvasStore.getState().toolMode,
+        spacePanActive: canvasStore.getState().spacePanActive,
+      });
+      if (toolDecision.kind === "delegate_to_editor") return;
+      event.preventDefault();
+      event.stopPropagation();
+      switch (toolDecision.action) {
+        case "set_select":
+          canvasStore.getState().setToolMode("select");
           return;
-        case "execute_canvas_action":
-          if (decision.action === "close_canvas_layer") {
-            event.preventDefault();
-            event.stopPropagation();
-            setExpandedVersionNodeID(null);
-            setConfigurationNode(null);
-          }
+        case "set_hand":
+          canvasStore.getState().setToolMode("hand");
+          return;
+        case "activate_space_pan":
+          canvasStore.getState().setSpacePanActive(true);
           return;
       }
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [configurationNode, expandedVersionNodeID]);
+
+  useEffect(() => {
+    const releaseSpacePan = () => {
+      const state = canvasStore.getState();
+      if (state.spacePanActive) state.setSpacePanActive(false);
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === " " || event.key === "Spacebar") releaseSpacePan();
+    };
+    window.addEventListener("keyup", handleKeyUp, true);
+    window.addEventListener("blur", releaseSpacePan);
+    return () => {
+      window.removeEventListener("keyup", handleKeyUp, true);
+      window.removeEventListener("blur", releaseSpacePan);
+    };
+  }, []);
 
   const { scheduleAnchor, openConfigurationNode } = anchor;
 
@@ -1131,6 +1180,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       error={error}
       positionError={positionError}
       canvasReadState={canvasReadState}
+      toolMode={toolMode}
       onOnboardingNodeCreated={setOnboardingFocusNodeID}
       draftOverwriteOverlay={draftOverwriteUi.overlay}
     >

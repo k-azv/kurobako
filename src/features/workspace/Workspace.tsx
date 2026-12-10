@@ -36,6 +36,7 @@ import type {
   CanvasReadState,
 } from "@/components/shared/workspaceContracts";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
+import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { LibraryModal } from "@/features/library/LibraryModal";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
@@ -51,7 +52,6 @@ import {
   type TaskAction,
   type TaskActionFailure,
 } from "@/lib/taskState";
-import { CanvasZoomControls } from "./CanvasZoomControls";
 import { TaskListPopover } from "./TaskListPopover";
 
 declare global {
@@ -290,7 +290,7 @@ function WorkspaceContent({
           onMove={handleViewportMove}
           renderOverlays={renderWorkspaceOverlays}
         >
-          <CanvasZoomControls onRegisterViewportSync={save.registerViewportSync} />
+          <CanvasViewControls onRegisterViewportSync={save.registerViewportSync} />
         </Canvas>
       </section>
 

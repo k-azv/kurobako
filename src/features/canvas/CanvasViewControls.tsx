@@ -1,0 +1,127 @@
+import { memo, useEffect, type ReactElement } from "react";
+import { Panel, useReactFlow, useStore, type ReactFlowState } from "@xyflow/react";
+import { Divider } from "@/components/ui/divider";
+import { Hand, Minus, MousePointer2, Plus, Scan } from "@/components/ui/icons";
+import type { Viewport } from "@/api/client";
+import { canvasStore, useCanvasStore } from "./canvasStore";
+import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
+
+export interface CanvasViewControlsProps {
+  onRegisterViewportSync: (fn: (next: Viewport) => void) => void;
+}
+
+function selectZoomPercent(state: ReactFlowState): number {
+  return Math.round(state.transform[2] * 100);
+}
+
+function selectToolMode(state: { toolMode: CanvasToolMode; spacePanActive: boolean }) {
+  return effectiveCanvasToolMode(state);
+}
+
+const iconBtnClass =
+  "grid size-[30px] cursor-pointer place-items-center rounded-pill border-0 bg-transparent text-ink-secondary transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary";
+
+const toolBtnClass =
+  "inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-pill border-0 bg-transparent px-2.5 text-[11px] font-semibold text-ink-secondary transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary";
+
+export const CanvasViewControls = memo(function CanvasViewControls({
+  onRegisterViewportSync,
+}: CanvasViewControlsProps): ReactElement {
+  const zoomPercent = useStore(selectZoomPercent);
+  const toolMode = useCanvasStore(selectToolMode);
+  const { fitView, setViewport, zoomIn, zoomOut, zoomTo } = useReactFlow();
+
+  useEffect(() => {
+    onRegisterViewportSync((next) => {
+      void setViewport(next);
+    });
+  }, [onRegisterViewportSync, setViewport]);
+
+  const setToolMode = (mode: CanvasToolMode) => canvasStore.getState().setToolMode(mode);
+
+  return (
+    <Panel
+      position="bottom-center"
+      className="canvas-view-controls !m-4 flex items-center gap-0.5 rounded-pill border border-border-subtle bg-glass-hud p-1 ui-surface-hud"
+      data-testid="canvas-view-controls"
+    >
+      <div
+        className="flex items-center gap-0.5"
+        role="group"
+        aria-label="画布工具模式"
+        data-tool-mode={toolMode}
+      >
+        <button
+          className={`${toolBtnClass} ${toolMode === "select" ? "bg-interactive-active text-ink-primary" : ""}`}
+          type="button"
+          data-testid="canvas-tool-select"
+          aria-pressed={toolMode === "select"}
+          aria-label="选择工具 (V)"
+          title="选择 (V)"
+          onClick={() => setToolMode("select")}
+        >
+          <MousePointer2 size={15} />
+          <span className="max-[480px]:hidden">选择</span>
+        </button>
+        <button
+          className={`${toolBtnClass} ${toolMode === "hand" ? "bg-interactive-active text-ink-primary" : ""}`}
+          type="button"
+          data-testid="canvas-tool-hand"
+          aria-pressed={toolMode === "hand"}
+          aria-label="抓手工具 (H)"
+          title="抓手 (H)"
+          onClick={() => setToolMode("hand")}
+        >
+          <Hand size={15} />
+          <span className="max-[480px]:hidden">抓手</span>
+        </button>
+      </div>
+
+      <Divider orientation="vertical" className="mx-[3px]" aria-hidden="true" />
+
+      <button
+        className={iconBtnClass}
+        type="button"
+        data-testid="zoom-out"
+        onClick={() => void zoomOut({ duration: 160 })}
+        aria-label="缩小"
+        title="缩小"
+      >
+        <Minus size={15} />
+      </button>
+      <button
+        className="grid h-[30px] w-[50px] cursor-pointer place-items-center rounded-pill border-0 bg-transparent font-mono text-[11px] font-semibold text-ink-secondary tabular-nums transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
+        type="button"
+        data-testid="zoom-level"
+        onClick={() => void zoomTo(1, { duration: 160 })}
+        aria-label="重置为 100%"
+        title="重置为 100%"
+      >
+        {zoomPercent}%
+      </button>
+      <button
+        className={iconBtnClass}
+        type="button"
+        data-testid="zoom-in"
+        onClick={() => void zoomIn({ duration: 160 })}
+        aria-label="放大"
+        title="放大"
+      >
+        <Plus size={15} />
+      </button>
+
+      <Divider orientation="vertical" className="mx-[3px]" aria-hidden="true" />
+
+      <button
+        className={iconBtnClass}
+        type="button"
+        data-testid="zoom-fit"
+        onClick={() => void fitView({ padding: 0.2, duration: 220 })}
+        aria-label="适应画布"
+        title="适应画布"
+      >
+        <Scan size={15} />
+      </button>
+    </Panel>
+  );
+});

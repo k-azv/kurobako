@@ -1,4 +1,5 @@
 import { isUndoRedoShortcut, isUndoShortcut } from "@/lib/uiTargets";
+import type { CanvasToolMode } from "./canvasToolMode";
 
 export interface CanvasShortcutKeyEvent {
   readonly key: string;
@@ -30,17 +31,36 @@ export interface CanvasBubbleShortcutFacts {
   readonly hasSelection: FactValue;
 }
 
+export interface CanvasToolShortcutFacts {
+  readonly keyEvent: CanvasShortcutKeyEvent;
+  readonly hasBlockingOverlay: FactValue;
+  readonly blocksToolKey: FactValue;
+  readonly blocksSpaceKey: FactValue;
+  readonly hasOpenEscapeLayer: FactValue;
+  readonly hasCanvasLayer: FactValue;
+  readonly hasSelection: FactValue;
+  readonly toolMode: CanvasToolMode;
+  readonly spacePanActive: boolean;
+}
+
 type CanvasCaptureAction = "close_canvas_layer";
 
 type CanvasBubbleAction = "undo" | "delete_selection";
+
+type CanvasToolAction = "set_select" | "set_hand" | "activate_space_pan";
 
 type ShortcutDecision<Action extends string> =
   | { readonly kind: "delegate_to_editor" }
   | { readonly kind: "block_penetration" }
   | { readonly kind: "execute_canvas_action"; readonly action: Action };
 
+type ToolShortcutDecision =
+  | { readonly kind: "delegate_to_editor" }
+  | { readonly kind: "execute_canvas_tool_action"; readonly action: CanvasToolAction };
+
 export type CanvasCaptureShortcutDecision = ShortcutDecision<CanvasCaptureAction>;
 export type CanvasBubbleShortcutDecision = ShortcutDecision<CanvasBubbleAction>;
+export type CanvasToolShortcutDecision = ToolShortcutDecision;
 
 type OverlayUndoIsolation =
   | "not_undo_redo"
@@ -116,4 +136,62 @@ export function decideCanvasBubbleShortcut(
     return { kind: "execute_canvas_action", action: "delete_selection" };
   }
   return { kind: "delegate_to_editor" };
+}
+
+export function decideCanvasToolShortcut(
+  facts: CanvasToolShortcutFacts,
+): CanvasToolShortcutDecision {
+  const { keyEvent } = facts;
+  const delegate = { kind: "delegate_to_editor" } as const;
+
+  if (keyEvent.key === "Escape") {
+    if (
+      keyEvent.defaultPrevented ||
+      readFact(facts.hasBlockingOverlay) ||
+      readFact(facts.blocksToolKey) ||
+      readFact(facts.hasOpenEscapeLayer) ||
+      readFact(facts.hasCanvasLayer) ||
+      readFact(facts.hasSelection)
+    ) {
+      return delegate;
+    }
+    if (facts.toolMode === "hand" || facts.spacePanActive) {
+      return { kind: "execute_canvas_tool_action", action: "set_select" };
+    }
+    return delegate;
+  }
+
+  if (keyEvent.key === " " || keyEvent.key === "Spacebar") {
+    if (
+      keyEvent.defaultPrevented ||
+      readFact(facts.hasBlockingOverlay) ||
+      readFact(facts.hasOpenEscapeLayer) ||
+      readFact(facts.blocksSpaceKey) ||
+      readFact(facts.blocksToolKey) ||
+      facts.toolMode === "hand" ||
+      facts.spacePanActive
+    ) {
+      return delegate;
+    }
+    return { kind: "execute_canvas_tool_action", action: "activate_space_pan" };
+  }
+
+  if (!keyEvent.ctrlKey && !keyEvent.metaKey && !keyEvent.altKey) {
+    const key = keyEvent.key.toLowerCase();
+    if (key !== "v" && key !== "h") return delegate;
+    if (
+      keyEvent.defaultPrevented ||
+      readFact(facts.hasBlockingOverlay) ||
+      readFact(facts.hasOpenEscapeLayer) ||
+      readFact(facts.blocksToolKey)
+    ) {
+      return delegate;
+    }
+    return {
+      kind: "execute_canvas_tool_action",
+      action: key === "v" ? "set_select" : "set_hand",
+    };
+  }
+
+  return delegate;
 }

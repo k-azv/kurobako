@@ -2,12 +2,16 @@ import { describe, expect, test } from "bun:test";
 import {
   decideCanvasBubbleShortcut,
   decideCanvasCaptureShortcut,
+  decideCanvasToolShortcut,
   type CanvasBubbleShortcutDecision,
   type CanvasBubbleShortcutFacts,
   type CanvasCaptureShortcutDecision,
   type CanvasCaptureShortcutFacts,
   type CanvasShortcutKeyEvent,
+  type CanvasToolShortcutDecision,
+  type CanvasToolShortcutFacts,
 } from "@/features/canvas/canvasShortcuts";
+import { effectiveCanvasToolMode } from "@/features/canvas/canvasToolMode";
 
 type KeyOv = Partial<CanvasShortcutKeyEvent>;
 const keyEvt = (ov: KeyOv = {}): CanvasShortcutKeyEvent => ({
@@ -36,6 +40,18 @@ const bubFacts = (ov: Partial<CanvasBubbleShortcutFacts> = {}): CanvasBubbleShor
   isTextEntryTarget: false,
   insideConfigurationDock: false,
   hasSelection: false,
+  ...ov,
+});
+const toolFacts = (ov: Partial<CanvasToolShortcutFacts> = {}): CanvasToolShortcutFacts => ({
+  keyEvent: keyEvt(),
+  hasBlockingOverlay: false,
+  blocksToolKey: false,
+  blocksSpaceKey: false,
+  hasOpenEscapeLayer: false,
+  hasCanvasLayer: false,
+  hasSelection: false,
+  toolMode: "select",
+  spacePanActive: false,
   ...ov,
 });
 
@@ -143,4 +159,90 @@ describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
       expected,
     ),
   );
+});
+
+const toolDelegate = { kind: "delegate_to_editor" } as const;
+const setSelect = { kind: "execute_canvas_tool_action", action: "set_select" } as const;
+const setHand = { kind: "execute_canvas_tool_action", action: "set_hand" } as const;
+const activateSpacePan = {
+  kind: "execute_canvas_tool_action",
+  action: "activate_space_pan",
+} as const;
+
+describe("canvas tool mode shortcuts", () => {
+  test("derives the effective mode from the persistent mode and Space quasimode", () => {
+    expect(effectiveCanvasToolMode({ toolMode: "select", spacePanActive: false })).toBe("select");
+    expect(effectiveCanvasToolMode({ toolMode: "select", spacePanActive: true })).toBe("hand");
+    expect(effectiveCanvasToolMode({ toolMode: "hand", spacePanActive: false })).toBe("hand");
+    expect(effectiveCanvasToolMode({ toolMode: "hand", spacePanActive: true })).toBe("hand");
+  });
+
+  test.each<[string, KeyOv, Partial<CanvasToolShortcutFacts>, CanvasToolShortcutDecision]>([
+    ["V selects", { key: "v" }, {}, setSelect],
+    ["H hands", { key: "h" }, {}, setHand],
+    ["uppercase V selects", { key: "V" }, {}, setSelect],
+    ["uppercase H hands", { key: "H" }, { toolMode: "select" }, setHand],
+    ["Space activates quasimode", { key: " " }, {}, activateSpacePan],
+    ["blocking overlay blocks V", { key: "v" }, { hasBlockingOverlay: true }, toolDelegate],
+    ["blocking overlay blocks H", { key: "h" }, { hasBlockingOverlay: true }, toolDelegate],
+    ["blocking overlay blocks Space", { key: " " }, { hasBlockingOverlay: true }, toolDelegate],
+    ["open popover blocks V", { key: "v" }, { hasOpenEscapeLayer: true }, toolDelegate],
+    ["open popover blocks Space", { key: " " }, { hasOpenEscapeLayer: true }, toolDelegate],
+    ["text entry blocks V", { key: "v" }, { blocksToolKey: true }, toolDelegate],
+    ["playback control blocks Space", { key: " " }, { blocksSpaceKey: true }, toolDelegate],
+    ["text entry blocks Space", { key: " " }, { blocksToolKey: true }, toolDelegate],
+    ["Space does nothing in hand mode", { key: " " }, { toolMode: "hand" }, toolDelegate],
+    [
+      "Space does nothing while quasimode is active",
+      { key: " " },
+      { spacePanActive: true },
+      toolDelegate,
+    ],
+    ["Ctrl+V is not a tool shortcut", { key: "v", ctrlKey: true }, {}, toolDelegate],
+    ["Cmd+H is not a tool shortcut", { key: "h", metaKey: true }, {}, toolDelegate],
+    ["Alt+V is not a tool shortcut", { key: "v", altKey: true }, {}, toolDelegate],
+    ["prevented V is not a tool shortcut", { key: "v", defaultPrevented: true }, {}, toolDelegate],
+  ])("Tool action (%s)", (_label, evt, facts, expected) =>
+    expect(decideCanvasToolShortcut(toolFacts({ keyEvent: keyEvt(evt), ...facts }))).toEqual(
+      expected,
+    ),
+  );
+
+  test.each<[string, Partial<CanvasToolShortcutFacts>, CanvasToolShortcutDecision]>([
+    ["hand with nothing left to close", { toolMode: "hand" }, setSelect],
+    ["space quasimode with nothing left to close", { spacePanActive: true }, setSelect],
+    ["select mode does not consume Escape", {}, toolDelegate],
+    ["hand keeps layers open", { toolMode: "hand", hasCanvasLayer: true }, toolDelegate],
+    ["hand keeps escape layers open", { toolMode: "hand", hasOpenEscapeLayer: true }, toolDelegate],
+    [
+      "hand keeps blocking overlays open",
+      { toolMode: "hand", hasBlockingOverlay: true },
+      toolDelegate,
+    ],
+    ["hand keeps the selection", { toolMode: "hand", hasSelection: true }, toolDelegate],
+    ["hand keeps text entry focus", { toolMode: "hand", blocksToolKey: true }, toolDelegate],
+  ])("Escape fallback (%s)", (_label, facts, expected) =>
+    expect(
+      decideCanvasToolShortcut(toolFacts({ keyEvent: keyEvt({ key: "Escape" }), ...facts })),
+    ).toEqual(expected),
+  );
+
+  test("reads no lazy facts for unrelated keys", () => {
+    let reads = 0;
+    const read = () => ((reads += 1), true);
+    expect(
+      decideCanvasToolShortcut(
+        toolFacts({
+          keyEvent: keyEvt({ key: "a" }),
+          hasBlockingOverlay: read,
+          blocksToolKey: read,
+          blocksSpaceKey: read,
+          hasOpenEscapeLayer: read,
+          hasCanvasLayer: read,
+          hasSelection: read,
+        }),
+      ),
+    ).toEqual(toolDelegate);
+    expect(reads).toBe(0);
+  });
 });

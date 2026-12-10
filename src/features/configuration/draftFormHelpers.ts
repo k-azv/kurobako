@@ -10,6 +10,7 @@ import type {
   ValidationIssue,
 } from "@/api/client";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
+import { canvasBottomHudInset } from "@/lib/canvasHudLayout";
 
 export type { SelectedNodeAnchor };
 
@@ -110,7 +111,7 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
   );
   const left = Math.min(Math.max(anchor.centerX, configurationMargin + halfWidth), maximumLeft);
   const effectiveBottom = Math.max(anchor.bottom, anchor.drawerBottom ?? anchor.bottom);
-  const availableBelow = viewportHeight - effectiveBottom - configurationGap - configurationMargin;
+  const availableBelow = viewportHeight - effectiveBottom - configurationGap - canvasBottomHudInset;
   const availableAbove = anchor.y - configurationGap - configurationMargin;
   let placement: "above" | "below" | "viewport" = "below";
   if (availableBelow < configurationMinimumHeight) {
@@ -124,14 +125,15 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
       left,
       top: configurationMargin,
       width,
-      maxHeight: Math.max(1, viewportHeight - configurationMargin * 2),
+      maxHeight: Math.max(1, viewportHeight - configurationMargin - canvasBottomHudInset),
       placement,
     };
   }
   if (placement === "above") {
     const maximumBottom = Math.max(configurationMargin, viewportHeight - configurationMargin - 1);
+    const minimumBottom = Math.min(canvasBottomHudInset, maximumBottom);
     const bottom = Math.min(
-      Math.max(configurationMargin, viewportHeight - anchor.y + configurationGap),
+      Math.max(minimumBottom, viewportHeight - anchor.y + configurationGap),
       maximumBottom,
     );
     return {
@@ -142,7 +144,7 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
       placement,
     };
   }
-  const maximumTop = Math.max(configurationMargin, viewportHeight - configurationMargin - 1);
+  const maximumTop = Math.max(configurationMargin, viewportHeight - canvasBottomHudInset - 1);
   const top = Math.min(
     Math.max(configurationMargin, effectiveBottom + configurationGap),
     maximumTop,
@@ -151,7 +153,7 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
     left,
     top,
     width,
-    maxHeight: Math.max(1, viewportHeight - configurationMargin - top),
+    maxHeight: Math.max(1, viewportHeight - canvasBottomHudInset - top),
     placement,
   };
 }
