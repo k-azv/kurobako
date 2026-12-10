@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
 type taskRecord struct {
 	TaskSummary
 	InputMode  string
-	Prompt     string
+	Prompt     []asset.ArchivedPromptToken
 	ParamsJSON string
 }
 
@@ -39,6 +40,10 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		return TaskSummary{}, nil, fmt.Errorf("%w: incomplete task submission", ErrTaskStateConflict)
 	}
 	paramsJSON, err := json.Marshal(submission.Params)
+	if err != nil {
+		return TaskSummary{}, nil, err
+	}
+	promptJSON, err := asset.EncodeArchivedPromptTokens(submission.Prompt)
 	if err != nil {
 		return TaskSummary{}, nil, err
 	}
@@ -96,7 +101,7 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 			Args: []any{
 				taskID, submission.ProjectID, submission.NodeID, submission.NodeKind,
 				string(TaskStatusLocalQueued), submission.ProviderID, submission.ModelID,
-				submission.InputMode, submission.Prompt, string(paramsJSON),
+				submission.InputMode, promptJSON, string(paramsJSON),
 				submission.SupportsCancel, now, now,
 			},
 		}}
@@ -261,9 +266,13 @@ func taskRecordFromRow(row []any) (taskRecord, error) {
 	if err != nil {
 		return taskRecord{}, err
 	}
-	prompt, err := text(8)
+	promptRaw, err := text(8)
 	if err != nil {
 		return taskRecord{}, err
+	}
+	prompt, err := asset.DecodeArchivedPromptTokens(promptRaw)
+	if err != nil {
+		return taskRecord{}, fmt.Errorf("generation: invalid stored task prompt: %w", err)
 	}
 	paramsJSON, err := text(9)
 	if err != nil {

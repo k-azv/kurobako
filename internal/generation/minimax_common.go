@@ -169,29 +169,64 @@ func doMiniMaxJSONRequestWithLimit(ctx context.Context, conn Connection, stage m
 	return nil
 }
 
-func joinTextInputs(inputs []ExecutionInput) string {
-	parts := make([]string, 0, len(inputs))
+// miniMaxMediaRefLabels 按驱动实际上传顺序为每类媒体预编译引用词；固定首尾帧图片仍占用图片上传序
+func miniMaxMediaRefLabels(inputs []ExecutionInput, imagesOnly bool) map[int]string {
+	labels := make(map[int]string, len(inputs))
+	counts := map[string]int{}
 	for _, input := range inputs {
-		if input.Kind != NodeKindText {
+		switch input.Kind {
+		case NodeKindImage:
+		case NodeKindVideo, NodeKindAudio:
+			if imagesOnly {
+				continue
+			}
+		default:
 			continue
 		}
-		text := strings.TrimSpace(input.Text)
-		if text != "" {
-			parts = append(parts, text)
+		counts[input.Kind]++
+		switch input.Kind {
+		case NodeKindImage:
+			switch input.Role {
+			case "first_frame":
+				labels[input.SlotIndex] = "首帧"
+				continue
+			case "last_frame":
+				labels[input.SlotIndex] = "尾帧"
+				continue
+			}
+			labels[input.SlotIndex] = fmt.Sprintf("<Picture %d>", counts[NodeKindImage])
+		case NodeKindVideo:
+			labels[input.SlotIndex] = fmt.Sprintf("<Video %d>", counts[NodeKindVideo])
+		case NodeKindAudio:
+			labels[input.SlotIndex] = fmt.Sprintf("<Audio %d>", counts[NodeKindAudio])
 		}
 	}
-	return strings.Join(parts, "\n")
+	return labels
 }
 
-func joinExecutionText(request ExecutionRequest) string {
-	parts := make([]string, 0, 2)
-	if prompt := strings.TrimSpace(request.Prompt); prompt != "" {
-		parts = append(parts, prompt)
+func miniMaxRefRenderer(labels map[int]string) func(ExecutionInput) (string, error) {
+	return func(input ExecutionInput) (string, error) {
+		label, ok := labels[input.SlotIndex]
+		if !ok {
+			return "", executionPromptRefError("提示词引用的参考类型不受当前模型支持")
+		}
+		return label, nil
 	}
-	if linked := joinTextInputs(request.Inputs); linked != "" {
-		parts = append(parts, linked)
+}
+
+func compileMiniMaxPrompt(request ExecutionRequest, imagesOnly bool) (string, error) {
+	labels := miniMaxMediaRefLabels(request.Inputs, imagesOnly)
+	compiled, referenced, err := compileExecutionPrompt(request.Prompt, request.Inputs, miniMaxRefRenderer(labels))
+	if err != nil {
+		return "", err
 	}
-	return strings.Join(parts, "\n")
+	return joinCompiledExecutionText(compiled, unreferencedExecutionText(request.Inputs, referenced)), nil
+}
+
+func compileTextOnlyPrompt(request ExecutionRequest) (string, map[int]bool, error) {
+	return compileExecutionPrompt(request.Prompt, request.Inputs, func(ExecutionInput) (string, error) {
+		return "", executionPromptRefError("提示词引用的参考类型不受当前模型支持")
+	})
 }
 
 func readExecutionInputBytes(ctx context.Context, input ExecutionInput, maxBytes int64) ([]byte, string, error) {

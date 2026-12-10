@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/testkit"
@@ -160,7 +161,7 @@ func TestE2ELoopbackDriverCarriesFrozenInputsAndProtocolResults(t *testing.T) {
 	conn := generation.Connection{BaseURL: "http://127.0.0.1:1", Client: platform.NewLoopbackHTTPClient(5 * time.Second)}
 	req := generation.ExecutionRequest{
 		TaskID: "task-1", ProjectID: "project-1", NodeID: "node-1", NodeKind: generation.NodeKindImage,
-		ProviderID: "provider-1", ModelID: "image-01", InputMode: "reference", Prompt: "异步提交", Params: map[string]string{"aspect_ratio": "16:9"},
+		ProviderID: "provider-1", ModelID: "image-01", InputMode: "reference", Prompt: []asset.ArchivedPromptToken{asset.NewArchivedTextToken("异步提交")}, Params: map[string]string{"aspect_ratio": "16:9"},
 		Inputs: []generation.ExecutionInput{
 			{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindText, Name: "剧本", Text: "上游正文"},
 			{SlotIndex: 1, Role: "reference", Kind: generation.NodeKindImage, Name: "参考.png", AssetID: "asset-1", BlobID: "blob-1", Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader([]byte("abc"))), nil }},
@@ -191,7 +192,7 @@ func TestE2ELoopbackDriverCarriesFrozenInputsAndProtocolResults(t *testing.T) {
 	}
 	for _, tc := range []struct{ prompt, name string }{{"直接媒体", "direct.png"}, {"编码媒体", "encoded.png"}} {
 		r := req
-		r.Prompt = tc.prompt
+		r.Prompt = []asset.ArchivedPromptToken{asset.NewArchivedTextToken(tc.prompt)}
 		got := must(driver.Submit(context.Background(), conn, r))(t)
 		body := must(io.ReadAll(got.Output.Body))(t)
 		_ = got.Output.Body.Close()

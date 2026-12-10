@@ -42,7 +42,7 @@ func TestTextResponseHeaderTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	err := (textHTTPDriver{}).StreamText(ctx, Connection{Protocol: ProtocolOpenAIChat, BaseURL: srv.URL, Client: client},
-		ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
+		ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(string) error { return nil })
 	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 		t.Fatalf("err=%v parent=%v", err, ctx.Err())
 	}
@@ -62,7 +62,7 @@ func TestTextReadIdleTimeoutAndHeartbeats(t *testing.T) {
 		defer cancel()
 		err := (textHTTPDriver{readIdleTimeout: 150 * time.Millisecond}).StreamText(ctx,
 			Connection{Protocol: ProtocolOpenAIChat, BaseURL: srv.URL, Client: platform.NewLoopbackHTTPClient(0)},
-			ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
+			ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(string) error { return nil })
 		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 			t.Fatalf("err=%v parent=%v", err, ctx.Err())
 		}
@@ -101,7 +101,7 @@ func TestTextReadIdleTimeoutAndHeartbeats(t *testing.T) {
 		var body strings.Builder
 		err := (textHTTPDriver{readIdleTimeout: 300 * time.Millisecond}).StreamText(ctx,
 			Connection{Protocol: ProtocolOpenAIChat, BaseURL: srv.URL, Client: platform.NewLoopbackHTTPClient(0)},
-			ExecutionRequest{ModelID: "model", Prompt: "test"}, func(d string) error { body.WriteString(d); return nil })
+			ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(d string) error { body.WriteString(d); return nil })
 		if err != nil || body.String() != "正文" {
 			t.Fatalf("body=%q err=%v", body.String(), err)
 		}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 type DraftSourceFact struct {
@@ -156,7 +157,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		if err != nil {
 			return err
 		}
-		inputs, frozen, err := service.generationInputs(ctx, record, config)
+		inputs, plan, err := service.generationInputs(ctx, record, config)
 		if err != nil {
 			return err
 		}
@@ -180,6 +181,10 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			}
 			return fmt.Errorf("node: %s", strings.Join(messages, "；"))
 		}
+		prompt, err := archivePromptTokens(config.Prompt, plan.slotIndices, plan.labels)
+		if err != nil {
+			return err
+		}
 		var commit func()
 		summary, commit, err = service.catalog.SubmitTask(ctx, generation.TaskSubmission{
 			ProjectID:      record.ProjectID,
@@ -188,9 +193,9 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			ProviderID:     config.ProviderID,
 			ModelID:        config.ModelID,
 			InputMode:      config.InputMode,
-			Prompt:         generation.PromptTokensPlainText(config.Prompt),
+			Prompt:         prompt,
 			Params:         generation.EffectiveParams(model, config.InputMode, config.Params),
-			Inputs:         frozen,
+			Inputs:         plan.frozen,
 			SupportsCancel: model.SupportsCancel,
 		})
 		if err != nil {
@@ -209,17 +214,31 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 	return summary, nil
 }
 
-func (service *Service) generationInputs(ctx context.Context, record Node, config nodeConfig) ([]generation.Input, []generation.FrozenInput, error) {
+type frozenInputPlan struct {
+	frozen      []generation.FrozenInput
+	slotIndices map[string]int
+	labels      map[string]string
+}
+
+func (service *Service) generationInputs(ctx context.Context, record Node, config nodeConfig) ([]generation.Input, frozenInputPlan, error) {
 	type resolvedSlot struct {
 		slotID string
 		role   string
 		kind   string
+		label  string
 		asset  asset.Asset
 		empty  bool
 		frozen bool
 	}
+	sourceNames, err := service.sourceNodeNames(ctx, record)
+	if err != nil {
+		return nil, frozenInputPlan{}, err
+	}
 	resolveNodeReference := func(reference NodeReference, role, slotID string) (resolvedSlot, error) {
-		resolved := resolvedSlot{slotID: slotID, role: role, kind: reference.SourceType}
+		resolved := resolvedSlot{
+			slotID: slotID, role: role, kind: reference.SourceType,
+			label: strings.TrimSpace(sourceNames[reference.SourceNodeID]),
+		}
 		assetRecord, empty, err := service.resolveNodeReferenceAsset(ctx, reference.CurrentAssetID)
 		if err != nil {
 			return resolvedSlot{}, err
@@ -251,19 +270,21 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 			delete(linked, slot.SourceNodeID)
 			resolved, err := resolveNodeReference(reference, role, slot.ID)
 			if err != nil {
-				return nil, nil, err
+				return nil, frozenInputPlan{}, err
 			}
 			slots = append(slots, resolved)
 		case "independent_asset":
 			assetRecord, err := service.independentGenerationAsset(ctx, record.ProjectID, slot.AssetID)
 			if err != nil {
-				return nil, nil, err
+				return nil, frozenInputPlan{}, err
 			}
 			slots = append(slots, resolvedSlot{
-				slotID: slot.ID, role: role, kind: assetRecord.Kind, asset: assetRecord, frozen: true,
+				slotID: slot.ID, role: role, kind: assetRecord.Kind,
+				label: nodeNameWithoutExtension(assetRecord.Name),
+				asset: assetRecord, frozen: true,
 			})
 		default:
-			return nil, nil, fmt.Errorf("node: 未知参考素材类型")
+			return nil, frozenInputPlan{}, fmt.Errorf("node: 未知参考素材类型")
 		}
 	}
 	for _, reference := range record.NodeReferences {
@@ -272,23 +293,97 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		}
 		resolved, err := resolveNodeReference(reference, "reference", "")
 		if err != nil {
-			return nil, nil, err
+			return nil, frozenInputPlan{}, err
 		}
 		slots = append(slots, resolved)
 	}
 	inputs := make([]generation.Input, 0, len(slots))
 	frozen := make([]generation.FrozenInput, 0, len(slots))
+	frozenSlotIndices := make(map[string]int, len(slots))
+	labels := make(map[string]string, len(slots))
 	for _, slot := range slots {
 		inputs = append(inputs, generation.Input{
 			Kind: slot.kind, Role: slot.role, SlotID: slot.slotID, Empty: slot.empty,
 		})
+		if slot.slotID != "" {
+			labels[slot.slotID] = slot.label
+		}
 		if !slot.frozen {
 			continue
+		}
+		if slot.slotID != "" {
+			frozenSlotIndices[slot.slotID] = len(frozen)
 		}
 		frozen = append(frozen, generation.FrozenInput{
 			SlotIndex: len(frozen), Role: slot.role, Kind: slot.kind,
 			Name: slot.asset.Name, AssetID: slot.asset.ID, BlobID: slot.asset.BlobID,
 		})
 	}
-	return inputs, frozen, nil
+	return inputs, frozenInputPlan{
+		frozen: frozen, slotIndices: frozenSlotIndices, labels: labels,
+	}, nil
+}
+
+// sourceNodeNames 与输入冻结处于同一次读边界，冻结源节点当前名称供 fallback_label 使用
+func (service *Service) sourceNodeNames(ctx context.Context, record Node) (map[string]string, error) {
+	ids := make([]string, 0, len(record.NodeReferences))
+	seen := make(map[string]bool, len(record.NodeReferences))
+	for _, reference := range record.NodeReferences {
+		if reference.SourceNodeID == "" || seen[reference.SourceNodeID] {
+			continue
+		}
+		seen[reference.SourceNodeID] = true
+		ids = append(ids, reference.SourceNodeID)
+	}
+	names := make(map[string]string, len(ids))
+	if len(ids) == 0 {
+		return names, nil
+	}
+	args := make([]any, len(ids))
+	for index, id := range ids {
+		args[index] = id
+	}
+	rows, err := service.store.Query(ctx,
+		`SELECT id,name FROM nodes WHERE id IN (`+platform.SQLPlaceholders(len(ids))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows.Values {
+		if len(row) != 2 {
+			return nil, fmt.Errorf("node: expected 2 node name columns")
+		}
+		id, idOK := row[0].(string)
+		name, nameOK := row[1].(string)
+		if !idOK || !nameOK {
+			return nil, fmt.Errorf("node: stored node name has unexpected type")
+		}
+		names[id] = name
+	}
+	return names, nil
+}
+
+// archivePromptTokens 把配置提示词改写为冻结索引空间；引用无法解析为冻结输入时拒绝提交
+func archivePromptTokens(
+	prompt []generation.PromptToken,
+	frozenSlotIndices map[string]int,
+	labels map[string]string,
+) ([]asset.ArchivedPromptToken, error) {
+	archived := make([]asset.ArchivedPromptToken, 0, len(prompt))
+	for _, token := range prompt {
+		switch token.Type {
+		case generation.PromptTokenTypeText:
+			archived = append(archived, asset.NewArchivedTextToken(token.Text))
+		case generation.PromptTokenTypeRef:
+			index, ok := frozenSlotIndices[token.SlotID]
+			if !ok {
+				return nil, fmt.Errorf("node: 提示词引用的参考未冻结为出站输入")
+			}
+			label := labels[token.SlotID]
+			if label == "" {
+				label = token.FallbackLabel
+			}
+			archived = append(archived, asset.NewArchivedRefToken(index, label))
+		}
+	}
+	return archived, nil
 }

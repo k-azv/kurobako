@@ -191,7 +191,7 @@ func TestTextProtocolsStreamTextAndImages(t *testing.T) {
 			var chunks []string
 			err := textDriverForProtocol(t, tc.protocol).StreamText(
 				context.Background(), textConn(tc.protocol, srv.URL+tc.baseSuffix, tc.apiKey, tc.modelID),
-				ExecutionRequest{ModelID: tc.modelID, Prompt: tc.prompt, Params: map[string]string{"temperature": tc.temp}, Inputs: tc.inputs},
+				ExecutionRequest{ModelID: tc.modelID, Prompt: archivedTextPrompt(tc.prompt), Params: map[string]string{"temperature": tc.temp}, Inputs: tc.inputs},
 				func(d string) error { chunks = append(chunks, d); return nil },
 			)
 			if err != nil || strings.Join(chunks, "") != tc.wantOut || len(chunks) != tc.wantChunks {
@@ -219,7 +219,7 @@ func TestOpenAIChatMiniMaxPresetAndMaxTokens(t *testing.T) {
 			conn := textConn(ProtocolOpenAIChat, srv.URL, "minimax-key", id)
 			conn.PresetID, conn.SiteID = "minimax", "cn"
 			mustOK(t, textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
-				context.Background(), conn, ExecutionRequest{ModelID: id, Prompt: "生成旁白"},
+				context.Background(), conn, ExecutionRequest{ModelID: id, Prompt: archivedTextPrompt("生成旁白")},
 				func(d string) error { out.WriteString(d); return nil },
 			))
 			req := <-reqs
@@ -278,7 +278,7 @@ func TestOpenAIChatMiniMaxPresetAndMaxTokens(t *testing.T) {
 		var out strings.Builder
 		mustOK(t, textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
 			ctx, textConn(ProtocolOpenAIChat, srv.URL, "live-smoke-key", tc.id),
-			ExecutionRequest{ModelID: tc.id, Prompt: "请直接输出：修订完成", Params: tc.params},
+			ExecutionRequest{ModelID: tc.id, Prompt: archivedTextPrompt("请直接输出：修订完成"), Params: tc.params},
 			func(d string) error { out.WriteString(d); return nil },
 		))
 		m := mustJSONMap(t, (<-reqs).Body)
@@ -332,7 +332,7 @@ func TestTextDriverSSEEdgeCasesAndErrorMatrix(t *testing.T) {
 			var out strings.Builder
 			err := textDriverForProtocol(t, tc.protocol).StreamText(
 				context.Background(), textConn(tc.protocol, srv.URL, redactKey, "model"),
-				ExecutionRequest{ModelID: "model", Prompt: "test"},
+				ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")},
 				func(d string) error { out.WriteString(d); return nil },
 			)
 			if out.String() != tc.wantPartial {
@@ -357,7 +357,7 @@ func TestTextDriverSSEEdgeCasesAndErrorMatrix(t *testing.T) {
 		stop, calls := errors.New("stop streaming"), 0
 		err := textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
 			context.Background(), textConn(ProtocolOpenAIChat, srv.URL, "key", "model"),
-			ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { calls++; return stop },
+			ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(string) error { calls++; return stop },
 		)
 		if !errors.Is(err, stop) || calls != 1 {
 			t.Fatalf("err=%v calls=%d", err, calls)
@@ -389,7 +389,7 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 			srv, _ := newSSEServer(t, tc.status, "application/json; charset=utf-8", tc.body)
 			err := textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
 				context.Background(), textConn(ProtocolOpenAIChat, srv.URL, key, "model"),
-				ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil },
+				ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(string) error { return nil },
 			)
 			var taskErr *TaskError
 			if !errors.As(err, &taskErr) || taskErr.Retryable != tc.retryable || strings.Contains(taskErr.Message, key) || !strings.Contains(taskErr.Message, "[REDACTED]") {
@@ -404,8 +404,8 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 		req  ExecutionRequest
 		code string
 	}{
-		{"empty input", ExecutionRequest{Prompt: " \n ", Inputs: []ExecutionInput{{Kind: NodeKindText, Text: "\t"}}}, "empty_input"},
-		{"invalid temperature", ExecutionRequest{Prompt: "test", Params: map[string]string{"temperature": "warm"}}, "invalid_temperature"},
+		{"empty input", ExecutionRequest{Prompt: archivedTextPrompt(" \n "), Inputs: []ExecutionInput{{Kind: NodeKindText, Text: "\t"}}}, "empty_input"},
+		{"invalid temperature", ExecutionRequest{Prompt: archivedTextPrompt("test"), Params: map[string]string{"temperature": "warm"}}, "invalid_temperature"},
 		{"unsupported image", ExecutionRequest{Inputs: []ExecutionInput{{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("bad")), nil }}}}, "invalid_input"},
 		{"oversized image", ExecutionRequest{Inputs: []ExecutionInput{{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(oversized)), nil }}}}, "invalid_input"},
 	} {
@@ -442,7 +442,7 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 		}{{"", false}, {"   ", false}, {"NaN", true}, {"Inf", true}, {"-Inf", true}} {
 			before := calls.Load()
 			err := driver.StreamText(context.Background(), conn, ExecutionRequest{
-				ModelID: "test-model", Prompt: "hi", Params: map[string]string{"temperature": tc.raw},
+				ModelID: "test-model", Prompt: archivedTextPrompt("hi"), Params: map[string]string{"temperature": tc.raw},
 			}, func(string) error { return nil })
 			if tc.wantErr {
 				var opErr *TaskError
@@ -558,7 +558,7 @@ func TestTextDriverLoopbackCancelAndAbandon(t *testing.T) {
 			{Protocol: ProtocolOpenAIChat, BaseURL: "https://example.com", APIKey: "k", ModelID: "model"},
 			textConn(ProtocolOpenAIChat, redirectSrv.URL, "k", "model"),
 		} {
-			if err := driver.StreamText(context.Background(), conn, ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil }); !errors.Is(err, platform.ErrLoopbackOnly) {
+			if err := driver.StreamText(context.Background(), conn, ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(string) error { return nil }); !errors.Is(err, platform.ErrLoopbackOnly) {
 				t.Fatalf("conn %s err = %v", conn.BaseURL, err)
 			}
 		}
@@ -569,7 +569,7 @@ func TestTextDriverLoopbackCancelAndAbandon(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		res := make(chan error, 1)
 		go func() {
-			res <- driver.StreamText(ctx, textConn(ProtocolOpenAIChat, srv.URL, "k", "model"), ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
+			res <- driver.StreamText(ctx, textConn(ProtocolOpenAIChat, srv.URL, "k", "model"), ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(string) error { return nil })
 		}()
 		<-entered
 		cancel()
@@ -580,7 +580,7 @@ func TestTextDriverLoopbackCancelAndAbandon(t *testing.T) {
 		srv2, entered2, _ := newBlockingSSEServer(t)
 		ctx2, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		defer cancel2()
-		err := driver.StreamText(ctx2, textConn(ProtocolOpenAIChat, srv2.URL, "k", "model"), ExecutionRequest{ModelID: "model", Prompt: "test"}, func(string) error { return nil })
+		err := driver.StreamText(ctx2, textConn(ProtocolOpenAIChat, srv2.URL, "k", "model"), ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(string) error { return nil })
 		<-entered2
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v", err)
@@ -599,7 +599,7 @@ func TestTextDriverLoopbackCancelAndAbandon(t *testing.T) {
 		srv, entered, canceled := newBlockingSSEServer(t)
 		p, err := service.CreateProvider(ctx, CreateProviderInput{Name: "放弃文本账号", Track: TrackText, Protocol: ProtocolOpenAIChat, BaseURL: srv.URL, APIKey: "abandon-key", ManualModels: []string{"abandon-model"}})
 		mustOK(t, err)
-		task, commit, err := service.SubmitTask(ctx, TaskSubmission{ProjectID: "project", NodeID: "text-node", NodeKind: NodeKindText, ProviderID: p.ID, ModelID: "abandon-model", InputMode: "script", Prompt: "开始生成"})
+		task, commit, err := service.SubmitTask(ctx, TaskSubmission{ProjectID: "project", NodeID: "text-node", NodeKind: NodeKindText, ProviderID: p.ID, ModelID: "abandon-model", InputMode: "script", Prompt: archivedTextPrompt("开始生成")})
 		mustOK(t, err)
 		commit()
 		<-entered

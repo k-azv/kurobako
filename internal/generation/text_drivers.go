@@ -153,30 +153,59 @@ func readTextResponse(ctx context.Context, connection Connection, response *http
 }
 
 func assembleTextInput(ctx context.Context, request ExecutionRequest) (string, []textImageInput, error) {
+	imageLabels := textImageRefLabels(request.Inputs)
+	compiled, referenced, err := compileExecutionPrompt(request.Prompt, request.Inputs, func(input ExecutionInput) (string, error) {
+		label, ok := imageLabels[input.SlotIndex]
+		if !ok {
+			return "", executionPromptRefError("提示词引用的参考类型不受当前协议支持")
+		}
+		return label, nil
+	})
+	if err != nil {
+		return "", nil, err
+	}
 	textParts := []string{}
-	images := []textImageInput{}
 	for _, input := range request.Inputs {
-		switch input.Kind {
-		case NodeKindText:
-			if strings.TrimSpace(input.Text) != "" {
-				textParts = append(textParts, input.Text)
-			}
-		case NodeKindImage:
-			image, err := readTextImage(ctx, input)
-			if err != nil {
-				return "", nil, err
-			}
-			images = append(images, image)
+		if input.Kind != NodeKindText || referenced[input.SlotIndex] {
+			continue
+		}
+		if strings.TrimSpace(input.Text) != "" {
+			textParts = append(textParts, input.Text)
 		}
 	}
-	if strings.TrimSpace(request.Prompt) != "" {
-		textParts = append(textParts, request.Prompt)
+	if strings.TrimSpace(compiled) != "" {
+		textParts = append(textParts, compiled)
 	}
 	text := strings.Join(textParts, "\n\n")
+	images := []textImageInput{}
+	for _, input := range request.Inputs {
+		if input.Kind != NodeKindImage {
+			continue
+		}
+		image, err := readTextImage(ctx, input)
+		if err != nil {
+			return "", nil, err
+		}
+		images = append(images, image)
+	}
 	if text == "" && len(images) == 0 {
 		return "", nil, &TaskError{Code: "empty_input", Message: "文本与图片输入均为空"}
 	}
 	return text, images, nil
+}
+
+// textImageRefLabels 按发送图片数组的 1-based 顺序预编译图片引用词
+func textImageRefLabels(inputs []ExecutionInput) map[int]string {
+	labels := make(map[int]string, len(inputs))
+	count := 0
+	for _, input := range inputs {
+		if input.Kind != NodeKindImage {
+			continue
+		}
+		count++
+		labels[input.SlotIndex] = fmt.Sprintf("图片 %d", count)
+	}
+	return labels
 }
 
 func readTextImage(ctx context.Context, input ExecutionInput) (textImageInput, error) {

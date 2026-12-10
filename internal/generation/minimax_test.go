@@ -329,10 +329,10 @@ func TestMiniMaxVideoDownloadRecoveryAndV2Cancel(t *testing.T) {
 	fake.SetWrapV2Query(true)
 	conn := Connection{BaseURL: fake.URL(), APIKey: "recovery-key", ModelID: "MiniMax-Hailuo-02", Client: platform.NewLoopbackHTTPClient(5 * time.Second)}
 	v1, v2 := miniMaxV1VideoDriver{}, miniMaxH3VideoDriver{}
-	v1Sub, err := v1.Submit(ctx, conn, ExecutionRequest{ModelID: "MiniMax-Hailuo-02", InputMode: "text-to-video", Prompt: "v1"})
+	v1Sub, err := v1.Submit(ctx, conn, ExecutionRequest{ModelID: "MiniMax-Hailuo-02", InputMode: "text-to-video", Prompt: archivedTextPrompt("v1")})
 	mustOK(t, err)
 	v2Sub, err := v2.Submit(ctx, Connection{BaseURL: fake.URL(), APIKey: "recovery-key", ModelID: "MiniMax-H3", Client: conn.Client},
-		ExecutionRequest{ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: "v2", Params: map[string]string{"duration": "5", "resolution": "768P", "aspect_ratio": "16:9"}})
+		ExecutionRequest{ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: archivedTextPrompt("v2"), Params: map[string]string{"duration": "5", "resolution": "768P", "aspect_ratio": "16:9"}})
 	mustOK(t, err)
 
 	for _, tc := range []struct {
@@ -442,7 +442,7 @@ func TestMiniMaxV2SubmitPreUploadLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := (miniMaxH3VideoDriver{}).Submit(context.Background(), conn, ExecutionRequest{
-				ModelID: "MiniMax-H3", InputMode: "omni-reference", Prompt: "test",
+				ModelID: "MiniMax-H3", InputMode: "omni-reference", Prompt: archivedTextPrompt("test"),
 				Params: map[string]string{"duration": "5", "resolution": "768P", "aspect_ratio": tc.aspect}, Inputs: tc.inputs,
 			}); err == nil {
 				t.Fatal("expected pre-upload rejection")

@@ -357,6 +357,25 @@ func promptText(tokens []generation.PromptToken) string {
 	return generation.PromptTokensPlainText(tokens)
 }
 
+func decodeArchivedPrompt(t *testing.T, raw string) []asset.ArchivedPromptToken {
+	t.Helper()
+	tokens, err := asset.DecodeArchivedPromptTokens(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tokens
+}
+
+func archivedPromptText(tokens []asset.ArchivedPromptToken) string {
+	var builder strings.Builder
+	for _, token := range tokens {
+		if token.Type == asset.ArchivedPromptTokenTypeText {
+			builder.WriteString(token.Text)
+		}
+	}
+	return builder.String()
+}
+
 func createProviderAndSubmit(t *testing.T, f *taskEngineFixture, projectID, kind, providerID, modelID, mode, prompt string, refs []node.ReferenceSlot) generation.TaskSummary {
 	t.Helper()
 	if providerID == "" {

@@ -25,6 +25,13 @@ func noErr(t *testing.T, err error) {
 	}
 }
 
+func archivedPromptText(text string) []asset.ArchivedPromptToken {
+	if text == "" {
+		return nil
+	}
+	return []asset.ArchivedPromptToken{asset.NewArchivedTextToken(text)}
+}
+
 func newTestService(t *testing.T, store *platform.Store, dataDir string) *generation.Service {
 	t.Helper()
 	return generation.New(store, testkit.NewChanges(t), dataDir)

@@ -52,7 +52,10 @@ func (miniMaxV1ImageDriver) Submit(ctx context.Context, conn Connection, request
 	if v1 == "" {
 		return SubmitResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
 	}
-	prompt := joinExecutionText(request)
+	prompt, err := compileMiniMaxPrompt(request, true)
+	if err != nil {
+		return SubmitResult{}, err
+	}
 	if prompt == "" {
 		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少图片生成提示词", Retryable: false}
 	}
@@ -145,7 +148,10 @@ func (miniMaxH3ImageDriver) Submit(ctx context.Context, conn Connection, request
 	if v1 == "" {
 		return SubmitResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
 	}
-	prompt := joinExecutionText(request)
+	prompt, err := compileMiniMaxPrompt(request, true)
+	if err != nil {
+		return SubmitResult{}, err
+	}
 	if prompt == "" {
 		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少图片生成提示词", Retryable: false}
 	}

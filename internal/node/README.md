@@ -144,7 +144,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 预校验与 `SubmitNodeTask` 共用真实素材读取判空规则：空标识或 `TrimSpace` 后为空的文本置 `Empty`，其他读取错误直接返回。对 `node_reference` 槽位按「视图 `current_asset_id` → `node_references` 中 `current_asset_id` → 槽位 `asset_id`」顺序读取非空候选：候选返回 `asset.ErrAssetNotFound` 时继续下一个，读取到现有素材即停止；现有文本正文为空时置 `Empty` 且不回退旧正文，非空素材使用读取结果的实际 `kind`。所有候选都不存在时置 `Empty`。`independent_asset` 不适用空引用豁免，缺失或读取错误仍返回错误。只有既无有效文本输入、提示词中也没有非空白文本或有效引用时，预校验才触发 `prompt_required`；引用 token 绑定已移除槽位、空来源或当前输入模式拒绝的输入时返回 `prompt_ref_invalid`；最终委托 [generation](../generation/README.md#分级校验) 的 `ValidateDraft(ForSubmit: true)` 返回 `ValidationResult`
 
-`SubmitNodeTask` 通过统一的私有节点写边界重新读取节点、草稿与当前连线，先执行 generation 的统一节点任务谓词，再按草稿引用顺序解析源节点当前内容与独立素材。解析结果使用素材实际的 kind、name、asset id 与正文，按同一判空规则保留空或缺失的 `node_reference`，其他读取错误传播；只把实际可用的直接输入交给 generation 冻结，并保留其相对顺序与角色。空首帧不满足首帧必填，即使尾帧有效也返回 `role_required`。先使用原始草稿参数执行 `ForSubmit` 校验，错误时不写入任务或冻结行，警告允许提交；随后 generation 合并模式默认参数、确认 Provider 与驱动，并在同一写作用域创建 `local_queued` 任务
+`SubmitNodeTask` 通过统一的私有节点写边界重新读取节点、草稿与当前连线，先执行 generation 的统一节点任务谓词，再按草稿引用顺序解析源节点当前内容与独立素材。解析结果使用素材实际的 kind、name、asset id 与正文，按同一判空规则保留空或缺失的 `node_reference`，其他读取错误传播；只把实际可用的直接输入交给 generation 冻结，并保留其相对顺序与角色。冻结时在同一读边界写入 `slot_id → 冻结槽位索引` 映射（跳过空槽后按 `0..N-1` 分配），并把配置提示词改写为 `[]asset.ArchivedPromptToken`：引用 token 的 `fallback_label` 取源节点当前 `nodes.name`，为空时回落到 token 快照，独立素材取去扩展名后的素材名；`generation_task_inputs.name` 继续保存真实素材名称。任何无法解析为冻结输入的引用都拒绝提交。空首帧不满足首帧必填，即使尾帧有效也返回 `role_required`。先使用原始草稿参数执行 `ForSubmit` 校验，错误时不写入任务或冻结行，警告允许提交；随后 generation 合并模式默认参数、确认 Provider 与驱动，并在同一写作用域创建 `local_queued` 任务
 
 提交成功后 generation 返回提交后回调，节点外层写作用域退出后同步调用一次。回调依次发布 `task/created`、`node/updated`，然后唤醒调度器，通知与调度器都不会在写锁内执行。提交失败不发布节点或任务通知，也不入队
 

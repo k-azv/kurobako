@@ -88,7 +88,10 @@ func (miniMaxH3VideoDriver) Submit(ctx context.Context, conn Connection, request
 	if err != nil {
 		return SubmitResult{}, err
 	}
-	mergedPrompt := joinExecutionText(request)
+	mergedPrompt, err := compileMiniMaxPrompt(request, false)
+	if err != nil {
+		return SubmitResult{}, err
+	}
 	if mergedPrompt == "" && mediaTotal == 0 {
 		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少视频生成提示词", Retryable: false}
 	}

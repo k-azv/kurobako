@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -135,7 +136,7 @@ type ExecutionRequest struct {
 	ProviderID string
 	ModelID    string
 	InputMode  string
-	Prompt     string
+	Prompt     []asset.ArchivedPromptToken
 	Params     map[string]string
 	Inputs     []ExecutionInput
 }
@@ -245,7 +246,7 @@ type TaskSubmission struct {
 	ProviderID     string
 	ModelID        string
 	InputMode      string
-	Prompt         string
+	Prompt         []asset.ArchivedPromptToken
 	Params         map[string]string
 	Inputs         []FrozenInput
 	SupportsCancel bool

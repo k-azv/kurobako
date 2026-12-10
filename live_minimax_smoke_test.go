@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/testkit"
@@ -184,9 +185,12 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 
 	seedStore := testkit.OpenStoreAt(t, dbPath)
 	now := time.Now().UnixMilli()
+	promptJSON := must(asset.EncodeArchivedPromptTokens([]asset.ArchivedPromptToken{
+		asset.NewArchivedTextToken(generation.PromptTokensPlainText(expiredDraft.Prompt)),
+	}))(t)
 	mustExec(t, seedStore, sqlite.Statement{
 		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,remote_task_id,supports_cancel,progress,error_message,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,'',?,?,0)`,
-		Args: []any{"live-smoke-expired-task-record", proj.ID, expiredNode.Node.ID, generation.NodeKindVideo, string(generation.TaskStatusRunning), mediaProv.ID, "MiniMax-H3-Max", expiredDraft.InputMode, generation.PromptTokensPlainText(expiredDraft.Prompt), string(paramsJSON), "expired-smoke-task-000000", 1, now, now},
+		Args: []any{"live-smoke-expired-task-record", proj.ID, expiredNode.Node.ID, generation.NodeKindVideo, string(generation.TaskStatusRunning), mediaProv.ID, "MiniMax-H3-Max", expiredDraft.InputMode, promptJSON, string(paramsJSON), "expired-smoke-task-000000", 1, now, now},
 	})
 	_ = seedStore.Close()
 

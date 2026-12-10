@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 )
@@ -24,6 +25,16 @@ const (
 	e2eProviderURLEnv = "KUROBAKO_E2E_PROVIDER_URL"
 	e2eDriverEnv      = "KUROBAKO_E2E_DRIVER"
 )
+
+func e2eArchivedPromptText(tokens []asset.ArchivedPromptToken) string {
+	var builder strings.Builder
+	for _, token := range tokens {
+		if token.Type == asset.ArchivedPromptTokenTypeText {
+			builder.WriteString(token.Text)
+		}
+	}
+	return builder.String()
+}
 
 func registerE2ELoopbackDrivers(catalog *generation.Service) error {
 	driver := &e2eLoopbackDriver{}
@@ -304,7 +315,7 @@ func e2eLoopbackPayload(ctx context.Context, request generation.ExecutionRequest
 	payload := e2eLoopbackSubmitRequest{
 		TaskID: request.TaskID, ProjectID: request.ProjectID, NodeID: request.NodeID,
 		NodeKind: request.NodeKind, ProviderID: request.ProviderID, ModelID: request.ModelID,
-		InputMode: request.InputMode, Prompt: request.Prompt, Params: params,
+		InputMode: request.InputMode, Prompt: e2eArchivedPromptText(request.Prompt), Params: params,
 		Inputs: make([]e2eLoopbackInput, 0, len(request.Inputs)),
 	}
 	for _, input := range request.Inputs {

@@ -199,7 +199,7 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 		sqlite.Statement{SQL: "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,1)", Args: []any{pNodeID, `{"references":[]}`}},
 		sqlite.Statement{SQL: "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)", Args: []any{pNodeID, "reference:0:reference", taskInput.ID}},
 		sqlite.Statement{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{remNode.Node.ID, pNodeID}},
-		sqlite.Statement{SQL: "INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('cleanup-task',?,?,'image','uncertain','p','m','reference','清理','{}',1,1)", Args: []any{srcProj.ID, pNodeID}},
+		sqlite.Statement{SQL: "INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('cleanup-task',?,?,'image','uncertain','p','m','reference','','{}',1,1)", Args: []any{srcProj.ID, pNodeID}},
 		sqlite.Statement{SQL: "INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('cleanup-task',0,'reference','image','任务输入',?,?)", Args: []any{taskInput.ID, taskInput.BlobID}},
 		sqlite.Statement{SQL: "INSERT INTO generation_versions(id,project_id,node_id,task_id,version_number,output_asset_id,created_at) VALUES('cleanup-ver',?,?,'cleanup-task',1,?,1)", Args: []any{srcProj.ID, pNodeID, pOut.ID}},
 	)

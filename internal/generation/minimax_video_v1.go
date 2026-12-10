@@ -83,7 +83,10 @@ func (miniMaxV1VideoDriver) Submit(ctx context.Context, conn Connection, request
 		}
 	}
 
-	prompt := joinExecutionText(request)
+	prompt, err := compileMiniMaxPrompt(request, true)
+	if err != nil {
+		return SubmitResult{}, err
+	}
 	if prompt == "" && request.InputMode == "text-to-video" {
 		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少视频生成提示词", Retryable: false}
 	}

@@ -38,7 +38,11 @@ func (miniMaxTTSDriver) Submit(ctx context.Context, conn Connection, request Exe
 	if v1 == "" {
 		return SubmitResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
 	}
-	text := joinExecutionText(request)
+	compiledText, referenced, err := compileTextOnlyPrompt(request)
+	if err != nil {
+		return SubmitResult{}, err
+	}
+	text := joinCompiledExecutionText(compiledText, unreferencedExecutionText(request.Inputs, referenced))
 	if text == "" {
 		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少语音合成文本", Retryable: false}
 	}
@@ -128,8 +132,12 @@ func (miniMaxMusicDriver) Submit(ctx context.Context, conn Connection, request E
 	}
 
 	instrumental := request.Params["instrumental"] == "true"
-	stylePrompt := strings.TrimSpace(request.Prompt)
-	lyricsText := joinTextInputs(request.Inputs)
+	compiledStyle, referenced, err := compileTextOnlyPrompt(request)
+	if err != nil {
+		return SubmitResult{}, err
+	}
+	stylePrompt := strings.TrimSpace(compiledStyle)
+	lyricsText := unreferencedExecutionText(request.Inputs, referenced)
 
 	format := strings.TrimSpace(request.Params["format"])
 	if format == "" {

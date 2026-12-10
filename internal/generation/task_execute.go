@@ -290,7 +290,7 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 		metadata := asset.AssetMetadata{
 			AssetID: prepared.Asset.ID, ProjectID: task.ProjectID,
 			ProviderID: task.ProviderID, ModelID: task.ModelID,
-			InputMode: task.InputMode, Prompt: task.Prompt,
+			InputMode: task.InputMode, Prompt: archivedPromptMetadataText(task.Prompt),
 			ParamsJSON: current.ParamsJSON, Inputs: metadataInputs,
 		}
 		metadataStatements, err := assets.PreparedAssetMetadataStatements(ctx, prepared.Asset, metadata)

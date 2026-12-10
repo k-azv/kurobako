@@ -82,9 +82,10 @@ func TestLoopbackSyncImageDeliversResponseBodyDirectly(t *testing.T) {
 	wantParams, gotParams := generation.DefaultParams(model, "text-to-image"), map[string]string{}
 	_ = json.Unmarshal([]byte(meta.ParamsJSON), &gotParams)
 	rows, _ := f.store.Query(f.ctx, `SELECT provider_id,model_id,input_mode,prompt FROM generation_tasks WHERE id=?`, task.ID)
+	storedPrompt := decodeArchivedPrompt(t, rows.Values[0][3].(string))
 	if d.submitCount.Load() != 1 || d.statusCount.Load() != 0 || d.downloadCount.Load() != 0 ||
 		!bytes.Equal(data, output) || detail.SelectedVersionID == "" || meta.Prompt != "同步回环" ||
-		len(gotParams) != len(wantParams) || rows.Values[0][0] != p.ID || rows.Values[0][3] != "同步回环" {
+		len(gotParams) != len(wantParams) || rows.Values[0][0] != p.ID || archivedPromptText(storedPrompt) != "同步回环" {
 		t.Fatalf("loopback sync mismatch: fin=%#v meta=%#v", fin, meta)
 	}
 	for k, v := range wantParams {

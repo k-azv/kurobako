@@ -590,7 +590,7 @@ func TestActiveLocalTaskCountAndPauseForQuit(t *testing.T) {
 		sub := func(nodeID string) generation.TaskSubmission {
 			return generation.TaskSubmission{
 				ProjectID: "project", NodeID: nodeID, NodeKind: generation.NodeKindImage,
-				ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: "退出宽限", Params: map[string]string{},
+				ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: archivedPromptText("退出宽限"), Params: map[string]string{},
 			}
 		}
 		first, commit1, err := stack.catalog.SubmitTask(stack.ctx, sub("pause-node-1"))
